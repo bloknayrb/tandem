@@ -1,0 +1,48 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+
+/**
+ * Every `CLAUDE.md` in the repository, repo-relative and forward-slashed.
+ *
+ * Since the root `CLAUDE.md` was slimmed (ADR-058, amended 2026-11-28), rules
+ * live in colocated files too (`src/server/CLAUDE.md`, `src/client/CLAUDE.md`,
+ * `tests/CLAUDE.md`). A test that asserts "no instruction file claims X" must
+ * scan all of them, or a claim moved out of the root passes vacuously.
+ *
+ * The set is `git ls-files` unioned with untracked-but-not-ignored files, the
+ * same selection `scripts/check-doc-links.mjs` uses, so a new file counts
+ * before it is `git add`ed and a gitignored tree never does. `.claude/worktrees/`
+ * and `node_modules/` are excluded by path as well, in case either is not
+ * ignored in some checkout.
+ *
+ * `rootOnly: true` answers just the root file, for a positive assertion about a
+ * passage that by decision stays in the root.
+ */
+export const REPO_ROOT = join(import.meta.dirname, "..", "..");
+
+export function claudeMdFiles(opts: { rootOnly?: boolean } = {}): string[] {
+  if (opts.rootOnly) return ["CLAUDE.md"];
+  const list = (args: string[]): string[] =>
+    execFileSync("git", ["ls-files", "-z", ...args, "--", "CLAUDE.md", "**/CLAUDE.md"], {
+      cwd: REPO_ROOT,
+      encoding: "utf-8",
+    })
+      .split("\0")
+      .filter(Boolean);
+  const all = new Set([...list([]), ...list(["--others", "--exclude-standard"])]);
+  const files = [...all]
+    .map((p) => p.replace(/\\/g, "/"))
+    .filter(
+      (p) =>
+        (p === "CLAUDE.md" || p.endsWith("/CLAUDE.md")) &&
+        !p.startsWith(".claude/worktrees/") &&
+        !p.split("/").includes("node_modules"),
+    )
+    .sort();
+  if (!files.includes("CLAUDE.md")) {
+    throw new Error(
+      "claudeMdFiles(): the root CLAUDE.md is not in the set; is this a git checkout?",
+    );
+  }
+  return files;
+}

@@ -44,4 +44,4 @@ For each finding:
 - **Proof**: How to trigger it (or why the existing mitigation works)
 - **Recommendation**: Fix if needed
 
-Start by reading the Security section of CLAUDE.md, then examine the actual implementation files.
+Start by reading the Security section of CLAUDE.md, then `docs/security.md` (the posture and the open-findings register, with each accepted finding's bound) and `src/server/CLAUDE.md` (the server-only rules: notes guards, file-watcher self-writes, MCP session handling), then examine the actual implementation files.
