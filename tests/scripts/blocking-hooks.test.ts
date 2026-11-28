@@ -284,7 +284,10 @@ describe("block-plan-without-agent-review.mjs", () => {
     expect(run.stderr).toContain("fail-closed");
   });
 
-  describe("a transcript over the 50 MB cap is scanned from its tail", () => {
+  // Each case writes a transcript of more than 51 MiB and runs the gate over
+  // it. On the Windows runner the first case has exceeded the 15 s default
+  // (vitest-windows on master at 0a22364 and 355e0c2d), so the block gets 60 s.
+  describe("a transcript over the 50 MB cap is scanned from its tail", { timeout: 60_000 }, () => {
     // 51 lines of 1 MiB: more than the cap, so everything written before the
     // padding is outside the scanned tail and everything after is inside it.
     const padding = `${JSON.stringify({ message: { content: "x".repeat(1024 * 1024) } })}\n`.repeat(
