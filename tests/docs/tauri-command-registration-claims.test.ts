@@ -184,11 +184,10 @@ describe("Tauri command registration, which only source-scanning can pin", () =>
 
   it("registers every command the crate defines, invoked from the client or not", () => {
     // The other direction, and the one the client-driven check above cannot
-    // reach. Five of the Cowork commands are invoked from nowhere at all — no
-    // `invoke()` in `src/client`, no other caller (see UNINVOKED_ALLOWLIST
-    // below) — so dropping any of them from `generate_handler!` during a
-    // module move compiles clean and passes every suite in the repo, including
-    // the parity check above. That is precisely the edit Unit 11 makes over and
+    // reach. A registered command with no client caller (none today; see
+    // UNINVOKED_ALLOWLIST and the reverse check below) could be dropped from
+    // `generate_handler!` during a module move, compile clean and pass every
+    // other suite in the repo, including the parity check above. That is precisely the edit Unit 11 makes over and
     // over: 11d alone re-qualified eleven entries in one commit.
     //
     // Definitions are derived from disk, not from `lib.rs`, because after the

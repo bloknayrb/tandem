@@ -154,6 +154,7 @@ Three things about it that are easy to get wrong:
 | `npm run check:links` | Relative Markdown links, anchors and images across the repo, plus docs-vault reachability. Runs in CI's `check` job, not in the hooks |
 | `npm run audit:origins` / `npm run audit:ymap-keys` | Static walks for the Y.Doc origin-tagging and Y.Map-key invariants |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | The Rust/Tauri layer |
+| `node scripts/ci/knip-ratchet.mjs` | Dead code (knip) as a ratchet: fails on a new unused file, export or dependency, and on a frozen one that was fixed but not pruned (`--prune`). Moving a file renames its frozen keys: edit them in the same change. A knip upgrade that changes its output needs a hand prune. Runs in CI's `check` job |
 
 `npm run check:links` is the one to run after moving or renaming any Markdown file, since nothing
 else will catch the dangling links before CI does. It reads relative links only; `docs/workflows.md`
@@ -173,8 +174,7 @@ files from `git ls-files`, plus untracked files that are not ignored, so it need
 
 `.github/workflows/ci.yml` runs on every pull request, on pushes to `master` and on the merge
 queue. The checks a PR needs before it can merge are `check`, the three `rust-test` legs (Ubuntu,
-macOS and Windows, each running `cargo test`), `windows-acl-proof` and, while multi-session
-ownership ships dark, `ownership-flag-on`; `coverage`, CodeQL and `vitest-windows`
+macOS and Windows, each running `cargo test`) and `windows-acl-proof`; `coverage`, CodeQL and `vitest-windows`
 report but do not block. `vitest-windows` is advisory: it runs the build and the full vitest suite on Windows, which
 `check` does not, so read it even though it cannot stop a merge. Compare a red one with the job's
 latest run on `master`: a failure `master` also has is not yours. A new one usually is, and a test
@@ -276,6 +276,11 @@ alias) is **hard-blocked** in agent sessions for exactly that reason. Use `HUSKY
 - Rune-based hooks/modules: `camelCase.svelte.ts`
 - Tests: `*.test.ts` / `*.spec.ts`, under the owning `tests/<area>/`
 - Route/service files: kebab-case where the surrounding directory already is
+- File size: `src/**/*.{ts,svelte}` stays under 800 lines and `src-tauri/src/**/*.rs` under
+  1,000 code lines (non-blank, not counting comments or `#[cfg(test)]` items; a file declared
+  only as `#[cfg(test)] mod x;` is not counted). Files already over that are listed in
+  `scripts/file-size-baseline.json` at their current size, which is a ceiling that only goes
+  down. `tests/scripts/file-size-ratchet.test.ts` enforces it and prints the JSON to write.
 
 On Windows: if `biome check .` fails locally with only CRLF errors while CI is green, check
 `git ls-files --eol | grep "w/crlf"` before blaming your change. The fix is

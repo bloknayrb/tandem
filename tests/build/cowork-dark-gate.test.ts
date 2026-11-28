@@ -335,6 +335,10 @@ describe("Cowork ships dark (ADR-055): who can write into a workspace", () => {
       "plugin_file_exists(",
       "read_plugin_file(",
       "fs::",
+      "check_acl(",
+      "probe(",
+      "warn_if_onedrive(",
+      "warn_if_roaming(",
     ]
       .map((t) => body.indexOf(t))
       .filter((i) => i >= 0);

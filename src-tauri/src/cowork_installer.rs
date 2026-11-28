@@ -324,8 +324,8 @@ pub fn install_tandem_plugin_into_workspace(
     let workspace_id = parent_component(ws_path);
     let vm_id = leaf_component(ws_path);
 
-    // Write-time revalidation (#433 defense, applied to ALL write paths — not
-    // just the handle-based install): re-run the five-step path guard
+    // Write-time revalidation (#433 defense, applied to every write path): re-run
+    // the five-step path guard
     // immediately before any file I/O so a directory swapped for a junction
     // after the scan cannot receive the token.
     let ws_path = match crate::cowork_workspace_scan::revalidate_resolved_path(ws_path) {
@@ -471,7 +471,8 @@ pub fn uninstall_tandem_plugin_from_workspace(
 /// Delete the temp files a Cowork write leaves when it dies between writing
 /// and renaming, from one workspace's `cowork_plugins` (#2144).
 ///
-/// An install or token-apply temp holds the whole `installed_plugins.json`,
+/// An install temp, or one from `reconcile_stale_workspace_tokens`'s token
+/// rewrite, holds the whole `installed_plugins.json`,
 /// auth token included, and neither scrub removed one before. Run by the
 /// desktop uninstall scrub; see `cowork_atomic_json::sweep_orphaned_temps_in`
 /// for why it holds all three registry locks. Scrub-only on purpose, as #2144
@@ -487,10 +488,6 @@ pub fn sweep_orphaned_temps(ws_path: &Path) -> Result<SweepOutcome, String> {
         _ => sweep_orphaned_temps_in(&plugins_dir, ORPHAN_MIN_AGE).map_err(|e| e.to_string()),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Token rotation
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Orphan reconciliation
