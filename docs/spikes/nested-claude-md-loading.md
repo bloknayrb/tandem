@@ -52,6 +52,17 @@ control cases never echoed it. Every case echoed `ROOTMARK-7731`.
 | c8 | no tool, cwd = `src/server` | **yes, at startup** |
 | c9 | control: `Read src/client/c.ts` | no |
 
+**Depth (added 2026-11-28, same build).** A second repo had only `src/server/CLAUDE.md`, plus
+files one and two levels below it, so the question was whether a file deeper in `D` loads `D`'s
+file:
+
+| Case | Action | Nested file loaded |
+|---|---|---|
+| n1 | `Read src/server/launcher/sup.ts` | **yes** |
+| n2 | `Read src/server/launcher/deep/x.ts` | **yes** |
+| n3 | `Edit src/server/launcher/sup.ts` (after its Read) | **yes** |
+| n4 | `Write` creating `src/server/launcher/new.ts`, nothing read | **yes** |
+
 ## What this means for rule (b)
 
 - **It holds for:** the Read, Edit and Write tools (Write even for a new file nothing has read),
@@ -79,5 +90,5 @@ control cases never echoed it. Every case echoed `ROOTMARK-7731`.
 - Detection depends on the model reporting the marker. A false negative is possible in principle.
   None was seen in the cases where loading was expected, and no false positive appeared in the
   controls.
-- Not tested: `NotebookEdit`, MCP tools that touch files, paths given as absolute or `../`, and a
-  CLAUDE.md nested more than one level below the root.
+- Not tested: `NotebookEdit`, MCP tools that touch files, and paths given as absolute or `../`.
+  Depth is covered: a file two levels below `D` loads `D/CLAUDE.md` (cases n1–n4).
