@@ -33,10 +33,20 @@ interface Budget {
 }
 
 const BUDGETS: Record<string, Budget> = {
-  "CLAUDE.md": { ceiling: 11130, measured: 11130 },
+  "CLAUDE.md": {
+    ceiling: 11156,
+    measured: 11130,
+    reason:
+      "Step 10 audit of #2481 (2026-11-28, docs/reviews/2026-11-28-context-audit-2481-after.md): the session asked for this rule here. The indeterminate mode was spread over three files.",
+  },
   "src/client/CLAUDE.md": { ceiling: 240, measured: 240 },
   "src/server/CLAUDE.md": { ceiling: 1540, measured: 1540 },
-  "tests/CLAUDE.md": { ceiling: 168, measured: 168 },
+  "tests/CLAUDE.md": {
+    ceiling: 212,
+    measured: 168,
+    reason:
+      "Step 10 audit of #2481 (2026-11-28, docs/reviews/2026-11-28-context-audit-2481-after.md): the session asked for this rule here. The pull-surface harness was named only in one test header.",
+  },
 };
 
 function words(rel: string): number {
