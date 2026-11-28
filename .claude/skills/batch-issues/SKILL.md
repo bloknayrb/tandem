@@ -39,7 +39,9 @@ section names it), ask him which to use before starting; do not run both.
 
 List open issues with the GitHub MCP tools. Start from what Bryan named (a
 count, a label, a fix track from `docs/reviews/2026-09-02-v1-review/`); with
-nothing named, prefer `v1-review` issues. For each candidate record: number,
+nothing named, prefer `v1-review` issues. If none of those is small enough for a
+group (the open ones may all be multi-item batches, as on 2026-11-28), take the
+most recent small issues instead, newest first, and say so. For each candidate record: number,
 title, author, labels, the files it names, and whether it is **decided** (the
 fix is stated or obvious from the code) or **needs a decision** (UX, policy,
 a choice between designs, anything reading "not decided").
