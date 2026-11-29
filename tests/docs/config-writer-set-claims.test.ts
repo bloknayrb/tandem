@@ -284,6 +284,11 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // no Claude config file is reachable from either — so this is a census
   // update, not a widening of the accepted scope in docs/security.md.
   "src/server/annotations/store.ts": 7,
+  // #2009: rename recovery's bounded READ of its target envelope's head, an
+  // `fs.open(file, "r")`. The idiom list counts every `fs.open`
+  // conservatively; this one writes nothing, and never a Claude config, so the
+  // accepted #1599 scope is unchanged.
+  "src/server/annotations/rename-recovery.ts": 1,
   "src/server/auth/token-store.ts": 3,
   // 4 since ADR-057 PR 2: `kept-unseen.json` (which kept edits the user has
   // not been shown), a temp `writeFile` plus a `rename`, in the per-path
@@ -334,9 +339,11 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // `fs.open` + `atomicWriteBuffer`) is gone; the sidecar now restores through
   // `restoreDocumentFromBackup`, which is where the O_NOFOLLOW open moved to.
   "src/server/mcp/docx-apply.ts": 2,
-  // 2 writes (the docx buffer arm and the text arm of one restore triple) plus
-  // the O_NOFOLLOW sidecar READ the idiom list counts conservatively (#1768).
-  "src/server/documents/reload-family.ts": 3,
+  // 2 writes: the docx buffer arm and the text arm of one restore triple.
+  "src/server/documents/reload-family.ts": 2,
+  // Not a writer: the O_NOFOLLOW sidecar READ the idiom list counts
+  // conservatively (#1768), moved out of reload-family.ts (#2621 review).
+  "src/server/documents/docx-sidecar-read.ts": 1,
   // #2404: `local-model-announced.json` (what the user last set in Tandem's own
   // window, or was told, about local-model commenting and the answering model)
   // and `local-model-baseline.json` (the once-only marker of the first start

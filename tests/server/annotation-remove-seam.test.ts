@@ -92,6 +92,75 @@ describe("the browser's Archive route — ADR-027 (#1680), pinned at the ROUTE",
   });
 });
 
+describe("the highlight toggle-off on the same route (#2553) narrows it, never guards it", () => {
+  it("a flagged request leaves a note; the same id unflagged (Archive) removes it", () => {
+    const ydoc = setupDoc("rm-route-toggle-note", "Hello world");
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    const id = createAnnotation(map, ydoc, "note", unanchored(0, 5), "");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const flagged = mockRes();
+    handleRemoveAnnotation(
+      reqWith({ annotationId: id, documentId: "rm-route-toggle-note", highlightToggle: true }),
+      flagged,
+    );
+    expect(flagged._status).toBe(200);
+    expect(flagged._json).toEqual({
+      data: { removed: false, annotationId: id, reason: "changed" },
+    });
+    expect(map.has(id), "the flag only narrows what is deleted").toBe(true);
+    warn.mockRestore();
+
+    const archive = mockRes();
+    handleRemoveAnnotation(
+      reqWith({ annotationId: id, documentId: "rm-route-toggle-note" }),
+      archive,
+    );
+    expect(archive._status).toBe(200);
+    expect(map.has(id), "Archive is still the user's unguarded delete").toBe(false);
+  });
+
+  it("removes a user highlight under browser, with no refusal logged", () => {
+    const ydoc = setupDoc("rm-route-toggle-origin", "Hello world");
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    withBrowser(ydoc, () =>
+      map.set("h1", {
+        id: "h1",
+        author: "user",
+        type: "highlight",
+        audience: "private",
+        range: { from: 0, to: 5 },
+        content: "",
+        status: "pending",
+        timestamp: 1,
+        color: "yellow",
+      }),
+    );
+    const seen: unknown[] = [];
+    map.observe((event, txn) => {
+      if (event.changes.keys.has("h1")) seen.push(txn.origin);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const res = mockRes();
+    handleRemoveAnnotation(
+      reqWith({
+        annotationId: "h1",
+        documentId: "rm-route-toggle-origin",
+        highlightToggle: true,
+        expectColor: "yellow",
+      }),
+      res,
+    );
+
+    const logged = warn.mock.calls.map((c) => String(c[0]));
+    warn.mockRestore();
+    expect(res._json).toEqual({ data: { removed: true, annotationId: "h1" } });
+    expect(seen).toStrictEqual([BROWSER_ORIGIN]);
+    expect(logged.filter((l) => /refused|removed nothing|API error/.test(l))).toEqual([]);
+  });
+});
+
 /**
  * The client half of an Archive failure is one-way: `removeAnnotation` in
  * `panels/annotation-actions.ts` returns `Promise<void>`, `SidePanel.svelte`
