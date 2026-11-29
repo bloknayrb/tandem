@@ -78,6 +78,8 @@ pub fn run(opts: ReaperOpts) -> i32 {
 
     let child_pid = match unsafe { fork() } {
         Ok(ForkResult::Child) => {
+            // fds 0/1/2 are inherited across fork + execvp unchanged (stdio
+            // contract, `reaper/tests/stdio_contract.rs`, #1869).
             let _ = execvp(&program, &argv);
             eprintln!("tandem-reaper: execvp({}) failed", opts.child_program);
             std::process::exit(127);

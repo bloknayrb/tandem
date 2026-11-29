@@ -161,8 +161,13 @@ jobs:
       # Linux sidecar trampoline, and `reaper/tests/exec_pdeathsig.rs` is its
       # only proof (thread-death delivery, the parent re-check, no PATH search).
       # The tests are `cfg(target_os = "linux")`, so the other legs compile
-      # them to nothing. This job is advisory; `tests/scripts/reaper-test-wiring.test.ts`
-      # inside `check` pins this step (ADR-051).
+      # them to nothing.
+      # #1869: `reaper/tests/stdio_contract.rs` is not cfg-gated and runs on all
+      # three legs; the windows-latest one is the proof that the reaper's stdin,
+      # stdout and stderr reach Claude (Windows passes them by std-handle
+      # duplication, not inheritance). It refuses a run with fewer scenarios than
+      # its platform owes. This job is advisory; `tests/scripts/reaper-test-wiring.test.ts`
+      # inside `check` pins this step, its windows leg and that test (ADR-051).
       - name: Test reaper
         run: cargo test --manifest-path reaper/Cargo.toml
 

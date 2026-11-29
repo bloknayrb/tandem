@@ -177,6 +177,8 @@ pub fn run(opts: ReaperOpts) -> i32 {
             // the target is setuid/setgid). The child Claude will receive SIGTERM
             // if WE die. That's the correct semantic: if the supervisor dies,
             // the child should too.
+            // fds 0/1/2 are inherited across fork + execvp unchanged (stdio
+            // contract, `reaper/tests/stdio_contract.rs`, #1869).
             let _ = execvp(&program, &argv);
             // execvp only returns on failure.
             eprintln!("tandem-reaper: execvp({}) failed", opts.child_program);

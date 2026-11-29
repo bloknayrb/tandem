@@ -14,6 +14,12 @@
 //! 4. Spawn child SUSPENDED, assign to job, resume. The SUSPENDED window
 //!    prevents the child from forking grandchildren before they inherit job
 //!    membership.
+//! 4a. Stdio contract (#1869): Claude receives duplicates of this process's
+//!    stdin/stdout/stderr and no other handle. That follows from
+//!    bInheritHandles=FALSE + no STARTF_USESTDHANDLES + a console-subsystem
+//!    child + no console-creation flag; see the comment at CreateProcessW.
+//!    Proven by `reaper/tests/stdio_contract.rs` on the windows-latest leg of
+//!    CI's `reaper-build` job.
 //! 5. WaitForSingleObject on the parent handle. When parent dies, this returns
 //!    and we exit — closing our job handle, triggering KILL_ON_JOB_CLOSE on
 //!    every member.
@@ -106,6 +112,28 @@ pub fn run(opts: ReaperOpts) -> i32 {
 
         // 4. Spawn child SUSPENDED so it can't fork grandchildren before
         //    inheriting job membership.
+        //
+        // Stdio contract (#1869). The supervisor writes stream-json turns to
+        // OUR stdin and reads Claude's from OUR stdout, so:
+        // - Claude's three standard handles are duplicated by the OS from this
+        //   process's std slots (the supervisor's pipes). That happens because
+        //   `si` sets no STARTF_USESTDHANDLES, the child is a console-subsystem
+        //   image, and its creation flags ask for no console of its own.
+        // - bInheritHandles must stay FALSE, so the job handle, the parent
+        //   handle and any inheritable handle our caller passed us never reach
+        //   Claude. Do not switch to STARTF_USESTDHANDLES + bInheritHandles=TRUE
+        //   "to be explicit": that forwards every inheritable handle we hold.
+        // - Never add CREATE_NEW_CONSOLE, DETACHED_PROCESS or CREATE_NO_WINDOW
+        //   to the CHILD's flags: each gives it a console other than ours, the
+        //   duplication is documented and tested only without them, and a lost
+        //   stdin makes every wake after the bootstrap turn go silently nowhere.
+        // - This process never reads its stdin or writes its stdout, so it adds
+        //   no bytes to the protocol stream (stdout is reserved). Its only
+        //   output is `tandem-reaper:` diagnostics on stderr — the nested-job
+        //   notice above among them — which the supervisor logs, never parses.
+        // A GUI-subsystem TANDEM_CLAUDE_CMD would get no std handles; the
+        // launcher only resolves console `<name>.exe` CLIs.
+        // `reaper/tests/stdio_contract.rs` proves the outcome.
         let mut cmdline = build_command_line(&opts.child_program, &opts.child_args);
         let mut si = STARTUPINFOW::default();
         si.cb = mem::size_of::<STARTUPINFOW>() as u32;
