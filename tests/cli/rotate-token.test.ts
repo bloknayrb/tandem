@@ -6,7 +6,6 @@
  * via `.mockResolvedValue` / `.mockRejectedValue`.
  */
 
-import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearPreviousToken,
@@ -457,15 +456,5 @@ describe("rotateToken CLI", () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
 
     exitSpy.mockRestore();
-  });
-
-  it("fingerprint produces 8-char lowercase hex", () => {
-    const fp = (t: string) => createHash("sha256").update(t, "utf8").digest("hex").slice(0, 8);
-    const fp1 = fp(OLD_TOKEN);
-    const fp2 = fp(NEW_TOKEN);
-    expect(fp1).toHaveLength(8);
-    expect(fp2).toHaveLength(8);
-    expect(fp1).toMatch(/^[0-9a-f]{8}$/);
-    expect(fp1).not.toBe(fp2);
   });
 });
