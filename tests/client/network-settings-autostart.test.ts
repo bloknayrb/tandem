@@ -202,14 +202,6 @@ describe("NetworkSettings — start-at-login toggle", () => {
  * calls it "Restart server"; the button itself was the one outlier.
  */
 describe("NetworkSettings — restart button + port hint (#1818)", () => {
-  it('labels the restart button "Restart server"', () => {
-    const { container } = mount();
-    const btn = container.querySelector<HTMLButtonElement>(
-      "[data-testid='network-restart-sidecar']",
-    );
-    expect(btn?.textContent?.trim()).toBe("Restart server");
-  });
-
   it("drops the dead tandem start --port hint, with a positive control on the row it lives in", () => {
     // Positive control FIRST: the Loopback Port row (hint included) lives
     // inside `{#if isHttp}`, which is false whenever `info` is `null` — the

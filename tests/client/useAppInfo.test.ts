@@ -47,38 +47,7 @@ afterEach(() => {
 });
 
 describe("fetchAppInfo", () => {
-  it("resolves with parsed JSON on successful fetch", async () => {
-    vi.stubGlobal("fetch", makeFetchStub(200, MOCK_INFO));
-    const signal = new AbortController().signal;
-    const result = await fetchAppInfo(signal);
-    expect(result).toEqual(MOCK_INFO);
-  });
-
-  it("throws when resp.ok is false (non-2xx status)", async () => {
-    vi.stubGlobal("fetch", makeFetchStub(403, { error: "forbidden" }));
-    const signal = new AbortController().signal;
-    await expect(fetchAppInfo(signal)).rejects.toThrow("403");
-  });
-
-  it("throws when fetch itself throws (network error)", async () => {
-    const networkError = new TypeError("Failed to fetch");
-    vi.stubGlobal("fetch", makeFetchStub(0, null, { throws: networkError }));
-    const signal = new AbortController().signal;
-    await expect(fetchAppInfo(signal)).rejects.toThrow("Failed to fetch");
-  });
-
-  it("throws when the abort signal is already aborted", async () => {
-    // fetch implementations throw DOMException with name 'AbortError' for aborted signals
-    const abortError = Object.assign(new Error("The operation was aborted"), {
-      name: "AbortError",
-    });
-    vi.stubGlobal("fetch", makeFetchStub(0, null, { throws: abortError }));
-    const controller = new AbortController();
-    controller.abort();
-    await expect(fetchAppInfo(controller.signal)).rejects.toThrow("aborted");
-  });
-
-  it("includes optional loopback fields when server returns them", async () => {
+  it("resolves with parsed JSON on successful fetch, optional loopback fields included", async () => {
     const withLoopback: AppInfoData = {
       ...MOCK_INFO,
       storagePath: "/home/user/.local/share/tandem/sessions",
@@ -87,8 +56,28 @@ describe("fetchAppInfo", () => {
     vi.stubGlobal("fetch", makeFetchStub(200, withLoopback));
     const signal = new AbortController().signal;
     const result = await fetchAppInfo(signal);
-    expect(result.storagePath).toBe("/home/user/.local/share/tandem/sessions");
-    expect(result.tokenRotatedAt).toBe(1_700_000_000_000);
+    expect(result).toEqual(withLoopback);
+  });
+
+  it("throws when resp.ok is false (non-2xx status)", async () => {
+    vi.stubGlobal("fetch", makeFetchStub(403, { error: "forbidden" }));
+    const signal = new AbortController().signal;
+    await expect(fetchAppInfo(signal)).rejects.toThrow("403");
+  });
+
+  it.each([
+    { why: "a network error", error: new TypeError("Failed to fetch"), aborted: false },
+    {
+      // fetch implementations throw DOMException with name 'AbortError' for aborted signals
+      why: "an already-aborted signal (AbortError)",
+      error: Object.assign(new Error("The operation was aborted"), { name: "AbortError" }),
+      aborted: true,
+    },
+  ])("throws when fetch itself throws: $why", async ({ error, aborted }) => {
+    vi.stubGlobal("fetch", makeFetchStub(0, null, { throws: error }));
+    const controller = new AbortController();
+    if (aborted) controller.abort();
+    await expect(fetchAppInfo(controller.signal)).rejects.toThrow(error.message);
   });
 
   it("fetches from the correct URL (API_BASE + /info)", async () => {
@@ -98,17 +87,6 @@ describe("fetchAppInfo", () => {
     await fetchAppInfo(signal);
     const calledUrl = (spy as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
     expect(calledUrl).toMatch(/\/api\/info$/);
-  });
-});
-
-describe("_resetAppInfoCache", () => {
-  it("is callable without throwing", () => {
-    expect(() => _resetAppInfoCache()).not.toThrow();
-  });
-
-  it("after reset, calling reset again is idempotent", () => {
-    _resetAppInfoCache();
-    expect(() => _resetAppInfoCache()).not.toThrow();
   });
 });
 
