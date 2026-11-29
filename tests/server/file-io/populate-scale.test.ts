@@ -26,8 +26,7 @@
  * shares the worker pool.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -177,22 +176,18 @@ describe("populate scale (#2610)", () => {
   });
 
   it("md: every installed copy of the two remark packages is at or above the fixed version", () => {
-    // Read by file path: both packages' `exports` maps refuse `./package.json`.
+    // Read from package-lock.json's `packages` map, whose keys name every
+    // installed copy at any nesting depth (`node_modules/a/node_modules/b/...`).
     // Every copy counts, not only the hoisted one: a nested older copy under an
-    // importer (`mdast-util-gfm-autolink-literal`, `remark-parse`) is the one
-    // that importer loads.
-    const root = fileURLToPath(new URL("../../../node_modules/", import.meta.url));
-    const copies = (pkg: string): string[] => {
-      const dirs = [root];
-      for (const name of readdirSync(root)) {
-        const scoped = name.startsWith("@") ? readdirSync(path.join(root, name)) : [""];
-        for (const sub of scoped) dirs.push(path.join(root, name, sub, "node_modules"));
-      }
-      return dirs
-        .map((dir) => path.join(dir, pkg, "package.json"))
-        .filter((file) => existsSync(file))
-        .map((file) => JSON.parse(readFileSync(file, "utf-8")).version as string);
-    };
+    // importer is the one that importer loads, and `npm ci` installs exactly
+    // the lockfile.
+    const lock = JSON.parse(
+      readFileSync(fileURLToPath(new URL("../../../package-lock.json", import.meta.url)), "utf-8"),
+    ) as { packages: Record<string, { version?: string }> };
+    const copies = (pkg: string): string[] =>
+      Object.entries(lock.packages)
+        .filter(([key]) => key === `node_modules/${pkg}` || key.endsWith(`/node_modules/${pkg}`))
+        .map(([, entry]) => entry.version ?? "");
     // Semver order on the release triple; a prerelease of the floor itself is
     // below it, and build metadata is ignored.
     const atLeast = (version: string, floor: [number, number, number]) => {

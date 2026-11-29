@@ -92,7 +92,10 @@ function replaceWithPieces(
   prev: AnyChild | null,
   pieces: Piece[],
 ): AnyChild {
-  // An O(index) walk, but `index` is small: only textblocks hold Y.XmlText children.
+  // An O(index) walk: Yjs has no public delete by reference. Usually cheap, since
+  // Y.XmlText children sit in textblocks, but a container can hold direct text
+  // too (a blockquote, list or table cell written that way, see docx-export.ts),
+  // and there a run of many replaced children is quadratic. Open on #2624.
   element.delete(index, 1);
   // The casts below only satisfy the declared type: Yjs takes any child type as an
   // `insertAfter` reference (it reads `ref._item`), a `Y.XmlHook` included.
