@@ -14,7 +14,8 @@ import { join } from "node:path";
  * same selection `scripts/check-doc-links.mjs` uses, so a new file counts
  * before it is `git add`ed and a gitignored tree never does. `.claude/worktrees/`
  * and `node_modules/` are excluded by path as well, in case either is not
- * ignored in some checkout.
+ * ignored in some checkout. A tracked file deleted from the working tree is
+ * excluded too (it loads into no session), as `check-doc-links.mjs` does.
  *
  * `rootOnly: true` answers just the root file, for a positive assertion about a
  * passage that by decision stays in the root. `trackedOnly: true` drops the

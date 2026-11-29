@@ -68,8 +68,8 @@ truth-table rows, and checked that six fail against the old `=== true`.
 - **Slimming as built saves about 2.3k tokens of startup per session** (−2.8%). The root this
   run loaded was 11,007 words against the baseline's 12,012 (both `wc -w`, section 1), so the
   saving pairs with about 1,000 fewer words. (By the budget test's whitespace count the step 9
-  branch went from 12,613 to 11,156 when this ran; merged master later reads 11,225, after two new
-  skill entries.) The saving is smaller than planned because the reviews kept the route lists, the integration gates, the
+  branch went from 12,613 to 11,156 when this ran; merged master later reads 11,225, after this report's root addition
+  (finding 3) and two new skill entries.) The saving is smaller than planned because the reviews kept the route lists, the integration gates, the
   Windows-gated rule and the core notes rule in the root, and the open-findings bullet (about 2k
   words) stays by decision. The essay's 600-word figure stays out of reach while those stay
   inline, as the plan predicted.
@@ -87,7 +87,7 @@ truth-table rows, and checked that six fail against the old `=== true`.
 | 3 | The indeterminate mode is not described where a reader looks | **Fixed here:** one sentence in the root's Solo/Tandem bullet |
 | 4 | The pull-surface test harness is named only in one test header | **Fixed here:** a bullet in `tests/CLAUDE.md` |
 
-The two additions were folded into the budgets when #2609 re-measured them at landing, so `tests/docs/claude-md-budget.test.ts` carries no raise reason for them. The next
+The two additions were folded into the budgets when #2609 re-measured them at landing (root 11,225); the root entry's raise reason in `tests/docs/claude-md-budget.test.ts` belongs to #2622's later rewording of the finding-3 sentence, not to the additions themselves. The next
 audit is due under #2593 (2027-02-27, a report dated 2027-02-01 or later).
 
 ## Appendix: ordered tool calls (48)
