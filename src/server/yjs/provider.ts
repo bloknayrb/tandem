@@ -1,6 +1,11 @@
 import { Hocuspocus } from "@hocuspocus/server";
 import * as Y from "yjs";
-import { MAX_FILE_SIZE, TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../shared/constants.js";
+import {
+  CTRL_ROOM,
+  MAX_FILE_SIZE,
+  TAURI_HOSTNAME,
+  TAURI_LINUX_ORIGIN,
+} from "../../shared/constants.js";
 import { sanitizeForLog } from "../log-sanitize.js";
 import type { HocuspocusLifecycle } from "./lifecycle.js";
 
@@ -61,6 +66,30 @@ export function getOrCreateDocument(name: string): Y.Doc {
  */
 export function removeDocument(name: string): boolean {
   return documents.delete(name);
+}
+
+/**
+ * Drop a document that was never admitted from the map, unless a Hocuspocus
+ * room holds it (#1982). Returns whether it was dropped.
+ *
+ * A room-held entry must stay: deleting it would let the next
+ * `getOrCreateDocument` mint a second Y.Doc that the loaded room never merges
+ * (`onLoadDocument` does not run again). The caller empties such a document
+ * instead; as it is not in `openDocs`, `shouldKeepDocument` answers false and
+ * `afterUnloadDocument` removes it once the last client leaves.
+ *
+ * `documents.has` is enough because Hocuspocus 2.15.3's `loadDocument` lists a
+ * room's document in `documents` BEFORE it awaits `onLoadDocument`, the only
+ * place our map takes that document: there is no window in which our map holds
+ * a room's Y.Doc that `documents` does not (pinned in `provider.test.ts`).
+ */
+export function releaseUnservedDocument(name: string): boolean {
+  if (name === CTRL_ROOM || hocuspocusInstance?.documents.has(name)) return false;
+  const doc = documents.get(name);
+  if (!doc) return false;
+  documents.delete(name);
+  doc.destroy();
+  return true;
 }
 
 /**
@@ -136,41 +165,43 @@ export function describeRejectedToken(token: string | undefined): string {
  * unauthenticated peer is refused without the bytes ever being read. ws answers
  * close code 1009.
  *
- * Derivation: `MAX_FILE_SIZE` (the on-disk / upload ceiling for a document) plus
- * 16 MiB of headroom. The cap bounds INBOUND frames only — server→client is
- * unbounded — and the repo has no client-side Yjs persistence (no
- * `y-indexeddb` anywhere in `src/` or `package.json`), so a browser's
+ * Derivation: `MAX_FILE_SIZE * 4` (#1982; it was `MAX_FILE_SIZE + 16 MiB`, 66 MiB,
+ * when the file limit was 50 MiB). The cap bounds INBOUND frames only —
+ * server→client is unbounded — and the repo has no client-side Yjs persistence
+ * (no `y-indexeddb` anywhere in `src/` or `package.json`), so a browser's
  * first-connect `syncStep2` is empty and every later frame carries only what
  * that client typed or pasted. Ordinary editing frames are bytes, not megabytes.
  *
- * **Measured, and the measurement is why this is a bound on the frame rather
- * than a guarantee about documents.** A whole-document Yjs update is 1.02x–3.09x
- * the text it carries, the ratio driven by BLOCK COUNT rather than text volume
- * (2 MB of text: 1.02x at 2000 chars/paragraph, 1.51x at 80, 3.09x at 20). So a
- * `MAX_FILE_SIZE` (50 MiB) document's full state spans ~51–154 MiB depending on
- * block shape — which STRADDLES this cap rather than sitting above it.
+ * **The frame that can reach the cap is a whole-document re-send.** After the
+ * server drops a room (`afterUnloadDocument`) a reconnecting client's
+ * `syncStep2` is the diff against the server's now-empty state vector, which is
+ * everything: about `Y.encodeStateAsUpdate(doc)` of the client's copy, the same
+ * structs and the same V1 encoding, plus under 100 bytes of Hocuspocus framing
+ * and whatever the client created itself (unsynced edits, y-prosemirror schema
+ * fix-ups on first bind). Against a server that still holds the document the
+ * diff is small. ws answers an over-cap frame with close 1009,
+ * `HocuspocusProvider` reconnects and re-sends the identical frame, and sync
+ * wedges silently — which is why `logOversizedFrame` below names this constant.
  *
- * **This cap therefore narrows the supported band, and the narrowing is the
- * cost being paid.** An earlier draft of this comment claimed "no cap at or
- * below ws's 100 MiB default fits such a document"; that is false at the low
- * end by its own arithmetic — 50 MiB of text at 1.02x is ~51 MiB, which BOTH
- * this cap and the default accept, so there was never a document size for which
- * every cap failed equally. The band that regresses is real and worth naming:
- * a whole-document update landing in (66 MiB, 100 MiB] synced under the old
- * default and is now refused. Within `MAX_FILE_SIZE` that band is reachable
- * from ~21 MiB of text at the densest measured block shape (3.09x, 20
- * chars/paragraph) and from ~44 MiB at 1.51x; at 1.02x it is unreachable,
- * because the text needed (~65 MiB) exceeds `MAX_FILE_SIZE` itself. Above
- * 100 MiB nothing changed — that was already broken, and #1982 tracks it.
+ * **Measured: a size limit alone cannot keep a document under the cap.** A
+ * whole-document update's size per byte of file is driven by BLOCK COUNT, not
+ * text volume. 20-character paragraphs, the densest shape #1982 first measured,
+ * encode at 3.09x (2 MB of text) rising to 3.23x at 16 MiB as the varints
+ * lengthen: 16 MiB → 54,237,681 bytes (51.7 MiB), which fits. Through the real
+ * adapters, short-block files encode far denser per byte on disk: `.txt` empty
+ * lines ~30x, one-character `.txt` lines ~21x, repeated two-column `.md` tables
+ * ~24x, one-character `.md` list items ~15x. A 16 MiB file of those shapes holds
+ * 240–490 MiB of state, over every cap at or below ws's default; covering 30x
+ * by size alone would need a ~2 MiB file limit. So the size limit is set for
+ * the ordinary shapes, and `MAX_DOCUMENT_STATE_BYTES` below is what refuses the
+ * rest, by measuring the state itself.
  *
- * Reaching the cap still needs an inbound frame carrying whole-document state,
- * which normal editing does not produce: a reconnect after the server dropped
- * the room, or one enormous paste. When it happens ws answers close 1009 and
- * `HocuspocusProvider` reconnects and re-sends the identical frame, so the
- * symptom is a silent wedge rather than a dropped message — which is why
- * `logOversizedFrame` below turns it into one named log line naming this
- * constant. That log is the only thing standing between the band above and an
- * undiagnosable "the document stopped syncing".
+ * **Still a bound on the frame, not a guarantee about documents.** The state
+ * check runs when a document is admitted (every open path) and when its content
+ * is replaced (every reload path). A document that grows after that, by a large
+ * paste (one y-prosemirror transaction, so one inbound frame), repeated MCP
+ * appends or long editing, is not re-checked, and a whole-state re-send of it
+ * can still exceed this cap.
  *
  * Raising the cap above ws's default was considered and declined: at that point
  * it bounds nothing the default did not already bound, and the DoS this exists
@@ -180,15 +211,27 @@ export function describeRejectedToken(token: string | undefined): string {
  * This closes the PER-FRAME bound only. N connections each just under the cap
  * remain unbounded — a connection ceiling was considered and declined.
  */
-export const MAX_SYNC_PAYLOAD_BYTES = MAX_FILE_SIZE + 16 * 1024 * 1024; // 66 MiB
+export const MAX_SYNC_PAYLOAD_BYTES = MAX_FILE_SIZE * 4; // 64 MiB
+
+/**
+ * Largest whole-document state admitted at open or by a reload (#1982): the
+ * frame cap less 1/16 of it (60 MiB of 64). The headroom is for what lands
+ * after the check — sync framing (under 100 B), `writeDocMeta` and the saved
+ * baseline (under 1 KiB), durable annotations merged by `wireAnnotationStore`
+ * (~0.5–1 KB a record, so several thousand), tutorial seeds, and a client's own
+ * edits and schema fix-ups. A ratio rather than a fixed number so a test can
+ * scale every limit by mocking `MAX_FILE_SIZE`. Enforced in
+ * `documents/sync-state-cap.ts`.
+ */
+export const MAX_DOCUMENT_STATE_BYTES = MAX_SYNC_PAYLOAD_BYTES - MAX_SYNC_PAYLOAD_BYTES / 16;
 
 /**
  * Turn a cap rejection into one named log line (#1822 item 2, review round 1).
  *
  * `ws` answers an over-cap frame with close 1009 and `HocuspocusProvider`
  * reconnects and re-sends the identical frame, so without this the only symptom
- * of the regressed band described on `MAX_SYNC_PAYLOAD_BYTES` is a document
- * that silently stops syncing. Hocuspocus attaches its own `error` listener to
+ * of an over-cap frame (see `MAX_SYNC_PAYLOAD_BYTES`) is a document that
+ * silently stops syncing. Hocuspocus attaches its own `error` listener to
  * every incoming socket and routes it to `this.hocuspocus.debugger.log`, which
  * is off unless debugging is enabled — so it swallows exactly this signal.
  * Listeners are additive; ours does not displace theirs.
@@ -199,7 +242,7 @@ export const MAX_SYNC_PAYLOAD_BYTES = MAX_FILE_SIZE + 16 * 1024 * 1024; // 66 Mi
  * error log.
  *
  * Exported for direct unit coverage: the wiring runs inside `startHocuspocus`,
- * and a spec that had to provoke a real 66 MiB frame to see the line would be
+ * and a spec that had to provoke a real cap-sized frame to see the line would be
  * a memory test rather than a behaviour one.
  */
 export function logOversizedFrame(err: unknown): void {

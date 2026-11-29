@@ -61,12 +61,7 @@ import { isOnPath, resolveManyOnPath } from "../shared/integrations/path-lookup.
 import { formatGraceEndDate } from "../shared/license-copy.js";
 import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
-import {
-  ANNOTATION_SCAN_MAX_FILE_BYTES,
-  ANNOTATION_SCAN_MAX_FILES,
-  ANNOTATION_SCAN_MAX_TOTAL_BYTES,
-  scanAnnotationStore,
-} from "./annotation-store-scan.js";
+import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
 import { nodeVersionError } from "./node-version.js";
 
 // Moved to `src/shared/claude-config-read.ts` (#2358 PR 3a) so the launcher can
@@ -120,6 +115,11 @@ export interface DoctorResult {
   message: string;
   fix?: string;
   data?: Record<string, unknown>;
+  /**
+   * Files the fix refers to, one per line. Set only for `tandem doctor` in a
+   * terminal (`listArchivePaths`); never rendered by Copy Diagnostics.
+   */
+  details?: string[];
 }
 
 export interface DoctorReport {
@@ -179,10 +179,12 @@ class Recorder {
     msg: string,
     fix?: string,
     fields?: Record<string, unknown>,
+    details?: string[],
   ): void {
     const entry: DoctorResult = { check: this.currentCheck, status, message: msg };
     if (fix) entry.fix = fix;
     if (fields) entry.data = fields;
+    if (details?.length) entry.details = details;
     this.results.push(entry);
   }
 
@@ -190,9 +192,9 @@ class Recorder {
     this.record("pass", msg, fix, fields);
   }
 
-  warn(msg: string, fix?: string, fields?: Record<string, unknown>): void {
+  warn(msg: string, fix?: string, fields?: Record<string, unknown>, details?: string[]): void {
     this.warnings++;
-    this.record("warn", msg, fix, fields);
+    this.record("warn", msg, fix, fields, details);
   }
 
   fail(msg: string, fix?: string, fields?: Record<string, unknown>): void {
@@ -3532,18 +3534,6 @@ function isPidLive(pid: number): boolean {
   }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** The fix both app-data path refusals emit. */
-const UNSAFE_APP_DATA_FIX =
-  "Tandem refuses network and extended-length paths because reading one can leak a " +
-  "Windows credential hash. Point TANDEM_APP_DATA_DIR (or your local app-data location) " +
-  "at a local drive.";
-
 /**
  * Resolve the app-data dir, screening the raw inputs BEFORE deriving a path or
  * touching the filesystem — reading a UNC path can leak a Windows credential
@@ -3582,144 +3572,12 @@ function resolveSafeAppDataDir(r: Recorder, label: string): string | null {
  * `annotation-store-scan.ts` for why a bounded full scan is not a regression on
  * the request-led work this unit is also asked to cap.
  */
-async function checkAnnotationStore(r: Recorder): Promise<void> {
+async function checkAnnotationStore(r: Recorder, listArchivePaths: boolean): Promise<void> {
   const base = resolveSafeAppDataDir(r, "Annotation store location");
   if (base === null) return;
 
   const dir = join(base, "annotations");
-  const scan = await scanAnnotationStore(dir);
-
-  if (scan.kind === "unsafe-path") {
-    r.fail(
-      `Annotation store dir is a network or extended-length path; refusing to read it: ${scan.reason}`,
-      UNSAFE_APP_DATA_FIX,
-      { dir, unsafePath: true },
-    );
-    return;
-  }
-
-  if (scan.kind === "absent") {
-    r.pass(`Annotation store dir not yet created (${dir}) — first open will create it`, undefined, {
-      dir,
-      docCount: 0,
-      totalBytes: 0,
-      corruptCount: 0,
-      exists: false,
-    });
-    return;
-  }
-
-  if (scan.kind === "unreadable-dir") {
-    r.fail(`Annotation store dir unreadable: ${scan.error}`, `Check permissions on ${dir}`);
-    return;
-  }
-
-  const summary = `Annotation store: ${scan.docCount} doc(s), ${formatBytes(scan.totalBytes)} total`;
-  const summaryData = {
-    dir,
-    docCount: scan.docCount,
-    examined: scan.examined,
-    totalBytes: scan.totalBytes,
-    corruptCount: scan.quarantined,
-    unreadableActive: scan.unreadableActive,
-    // The only honest account of `examined < docCount` on a complete scan.
-    // Benign, so it does not warn — but leaving it out of the data bag is what
-    // made the vanished file untraceable in the first place.
-    vanished: scan.vanished,
-    scan: scan.scan,
-  };
-  // The headline itself carries the verdict. A `warn` line elsewhere in the
-  // report does not undo a `pass` an operator reads as the summary — and an
-  // INCOMPLETE scan degrades it too, because `docCount` is then a number the
-  // check did not validate. Passing on a partial scan is the same lie as the
-  // filename-only corrupt count, one level up.
-  if (scan.unreadableActive > 0) {
-    r.warn(
-      `${summary} — ${scan.unreadableActive} of ${scan.examined} examined file(s) could not be read or did not validate`,
-      "Those annotations will not load. Inspect the named files; Tandem quarantines a file it fails to parse at startup.",
-      { ...summaryData, unreadableSample: scan.unreadableSample },
-    );
-  } else if (scan.scan === "incomplete") {
-    r.warn(`${summary} — only ${scan.examined} of them examined`, undefined, summaryData);
-  } else {
-    r.pass(summary, undefined, summaryData);
-  }
-
-  if (scan.scan === "incomplete") {
-    const cap =
-      scan.limit === "files"
-        ? `${ANNOTATION_SCAN_MAX_FILES} file(s)`
-        : `${formatBytes(ANNOTATION_SCAN_MAX_TOTAL_BYTES)} read in total`;
-    r.warn(
-      `Annotation store scan stopped after ${scan.examined} of ${scan.docCount} file(s) at the ${scan.limit} limit — this report covers only what was examined`,
-      `The scan is bounded at ${cap} so a diagnostics request cannot stall the server.`,
-      { scan: "incomplete", limit: scan.limit, examined: scan.examined, docCount: scan.docCount },
-    );
-  }
-
-  if (scan.oversize > 0) {
-    r.warn(
-      `${scan.oversize} annotation file(s) exceed ${formatBytes(ANNOTATION_SCAN_MAX_FILE_BYTES)} and were not validated`,
-      "An annotation file this large is unusual; check the document it belongs to.",
-      { oversize: scan.oversize },
-    );
-  }
-
-  if (scan.futureActive > 0) {
-    r.warn(
-      `${scan.futureActive} active annotation file(s) carry a newer schema than this build understands`,
-      "Update Tandem. Until then those annotations are left on disk untouched rather than loaded.",
-      { futureActive: scan.futureActive },
-    );
-  }
-
-  // #1791(a): a partial load keeps the readable rows and parks the rest in a
-  // `.partial.<hex>` copy. The active count goes to zero at the next write, so
-  // the copies are the durable evidence and either one is enough to warn.
-  if (scan.partialActive > 0 || scan.partialCopies > 0) {
-    r.warn(
-      `${scan.partialActive} annotation file(s) hold rows this build cannot read; ${scan.partialCopies} .partial copy(ies) in ${dir}`,
-      "Written by a newer Tandem. The readable annotations load; the rest are dropped from the active file on its next write and survive only in the .partial.<hex> copy beside it. Update Tandem before editing those documents.",
-      { partialActive: scan.partialActive, partialCopies: scan.partialCopies, dir },
-    );
-  }
-
-  if (scan.newest) {
-    const ageMs = Date.now() - scan.newest.mtimeMs;
-    const ageStr =
-      ageMs < 60_000 ? `${Math.floor(ageMs / 1000)}s` : `${Math.floor(ageMs / 60_000)}m`;
-    r.pass(`Most recent annotation write: ${scan.newest.name} (${ageStr} ago)`, undefined, {
-      name: scan.newest.name,
-      mtimeMs: scan.newest.mtimeMs,
-      ageMs,
-    });
-  }
-
-  if (scan.schemaVersion !== null) {
-    r.pass(`Annotation schema version: ${scan.schemaVersion}`, undefined, {
-      schemaVersion: scan.schemaVersion,
-    });
-  }
-
-  if (scan.quarantined > 0) {
-    r.warn(
-      `${scan.quarantined} quarantined annotation file(s) in ${dir}`,
-      `Kept indefinitely: nothing deletes them, and they may hold private notes, so delete only after inspecting. Files are in ${dir} as <hash>.json.corrupt.<ts>. Tandem never reads them back. To recover by hand: quit Tandem, back up the live <hash>.json, then open the quarantined file in a text editor. It may be malformed or truncated, so look for the annotation records (normally under "annotations") and copy what you need into <hash>.json, or re-create them in the editor. See #1980.`,
-      { corruptCount: scan.quarantined, dir },
-    );
-  }
-
-  // `<hash>.json.future` files were parked by a NEWER Tandem than the one
-  // running now. The previous check matched neither `.json` nor `.corrupt.`,
-  // so a downgraded install saw no evidence its annotations had stopped
-  // loading.
-  if (scan.parkedFuture > 0) {
-    r.warn(
-      `${scan.parkedFuture} annotation file(s) parked as .future in ${dir}`,
-      `Written by a newer Tandem and renamed aside in ${dir} to <hash>.json.future (older parks are archived as <hash>.json.future.<ts>-<hex>), so this build does not load them; it reads <hash>.json. They are never deleted. Recover by hand: quit Tandem, then COPY the .future file under a new name and inspect it. Do not overwrite <hash>.json, because it is usually rewritten with current annotations after a park. Back up <hash>.json, and after updating Tandem merge any rows you want from the copy into it, keeping only rows that build accepts. See #1980.`,
-      { parkedFuture: scan.parkedFuture, dir },
-    );
-  }
+  if (!(await reportAnnotationStoreScan(r, dir, listArchivePaths))) return;
 
   // Lock status
   const lockPath = join(dir, "store.lock");
@@ -4075,6 +3933,12 @@ export interface RunDoctorOptions {
    * `tandem_diagnostics`, so it reports what the last boot's probe left.
    */
   claudeCodeBridgeVerdict?: () => Promise<ClaudeCodeBridgeVerdict | null>;
+  /**
+   * List each annotation archive by name (#1980). Off by default so that
+   * `tandem_diagnostics` and `/api/diagnostics` fail closed; only
+   * `runDoctorCli` sets it. The files may hold private notes (ADR-027).
+   */
+  listArchivePaths?: boolean;
 }
 
 /**
@@ -4150,7 +4014,7 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   await r.check("node-toolchain", () => checkNodeToolchain(r));
   await r.check("claude-cli", () => checkClaudeCli(r));
   await r.check("tandem-plugin", () => checkTandemPlugin(r));
-  await r.check("annotation-store", () => checkAnnotationStore(r));
+  await r.check("annotation-store", () => checkAnnotationStore(r, opts.listArchivePaths ?? false));
   await r.check("integrations-file", () => checkIntegrationsFile(r));
   await r.check("stale-global", () => checkStaleGlobal(r));
 
@@ -4268,7 +4132,7 @@ export async function runDoctorCli(opts: RunDoctorCliOptions = {}): Promise<numb
 
   let report: DoctorReport;
   try {
-    report = await runDoctor(resolveDoctorPortsFromEnv());
+    report = await runDoctor({ ...resolveDoctorPortsFromEnv(), listArchivePaths: true });
   } catch (err) {
     const message = errMsg(err);
     if (json) {
@@ -4309,6 +4173,7 @@ export async function runDoctorCli(opts: RunDoctorCliOptions = {}): Promise<numb
     out(`  ${colorTag(res.status)} ${res.message}`);
     if (res.status !== "pass" && res.fix) {
       out(`         Fix: ${res.fix}`);
+      for (const line of res.details ?? []) out(`           ${line}`);
     }
   }
 
