@@ -917,9 +917,9 @@ Browser renders OnboardingTutorial as a strip in the top-of-shell banner stack (
 - WebSocket origin validation rejects non-localhost connections (prevents DNS rebinding)
 - UNC paths rejected (prevents NTLM credential hash leakage via SMB) -- **and the rejection is order-dependent, which is the part that regresses silently.** The screen is worthless unless it runs *before* the `stat`/`realpath`/`readdir`/`existsSync`/`canonicalize` it protects, because on Windows those perform the SMB handshake themselves. [#1417](https://github.com/bloknayrb/tandem/issues/1417) fixed seven sites where they ran in the wrong order. A new site needs a new ordering test -- the static duplication detector cannot see ordering, and a return-value assertion passes against the broken code. See [security.md](security.md#open-findings).
 - Symlinks resolved before path validation -- and, where a reparse point could be planted mid-descent, `lstat` before `readdir` rather than after (`readdirNoFollow` in `src/cli/uninstall-scrub.ts`).
-- File size limit: 50MB
+- File size limit: 16 MB (`MAX_FILE_SIZE`), and a document whose whole Yjs state would exceed `MAX_DOCUMENT_STATE_BYTES` (60 MiB, `src/server/yjs/provider.ts`) is refused at every open path and every reload path (#1982, `src/server/documents/sync-state-cap.ts` and `open-state-cap.ts`). A document that grows past it after open is not re-checked.
 - Atomic file saves: write to temp file, then rename
-- **No WebSocket connection cap and no WebSocket payload cap.** `src/server/yjs/provider.ts` configures Hocuspocus with `port`, `address`, `quiet` and hooks only. The one payload limit in the tree is 1 KiB on the `/api/wake` upgrade (`src/server/events/wake-socket.ts`). The bound on WS exposure is the loopback bind plus origin validation, not a quota -- do not read a quota into this list.
+- **A per-frame WebSocket payload cap, and no connection cap.** Hocuspocus's `ws` server refuses an inbound frame over `MAX_SYNC_PAYLOAD_BYTES` (64 MiB, `MAX_FILE_SIZE * 4`, `src/server/yjs/provider.ts`, #1822) at its header, with close 1009; the `/api/wake` upgrade has its own 1 KiB limit (`src/server/events/wake-socket.ts`). Nothing bounds the number of connections. The bound on WS exposure is the loopback bind plus origin validation and that per-frame cap, not a quota -- do not read a quota into this list.
 
 ---
 

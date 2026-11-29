@@ -659,7 +659,7 @@ describe("open failures keep their error codes", () => {
   });
 
   it("an oversized file on disk throws FILE_TOO_LARGE (→ 413) before any read", async () => {
-    // Sparse: `truncate` sets the size without writing 50MB, and the gate reads
+    // Sparse: `truncate` sets the size without writing MAX_FILE_SIZE bytes, and the gate reads
     // `stat.size`, so this exercises the real branch at real cost.
     const filePath = path.join(tmpDir, "huge-on-disk.md");
     await fs.writeFile(filePath, "");
