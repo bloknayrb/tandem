@@ -109,10 +109,12 @@ describe("the reaper's tests run in CI (#1988, #1994, ADR-051)", () => {
     ]) {
       const at = source.indexOf(`fn ${name}()`);
       expect(at, name).toBeGreaterThan(-1);
-      // The attributes right above the fn: #[test], and no narrower cfg.
+      // The attributes right above the fn: #[test], no narrower cfg, and no
+      // #[ignore], which `cargo test` reports as passed-by-skipping.
       const head = source.slice(source.lastIndexOf("}", at), at);
       expect(head, name).toContain("#[test]");
       expect(head, name).not.toMatch(/#\[cfg/);
+      expect(head, name).not.toMatch(/#\[ignore/);
     }
   });
 

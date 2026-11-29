@@ -54,18 +54,51 @@ fn temp_dir(tag: &str) -> PathBuf {
 
 /// Alive and not a zombie. An orphaned child whose new parent never reaps it
 /// (a container's pid 1, say) stays a zombie, which `kill(pid, 0)` still finds.
+/// A tool that cannot run must never read as "alive": that would let a leaked
+/// child pass as one the test saw die, or the reverse, for the wrong reason.
 fn pid_alive(pid: i32) -> bool {
     let found = unsafe { libc::kill(pid, 0) } == 0
         || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
     if !found {
         return false;
     }
-    let stat = Command::new("ps")
+    match process_state(pid) {
+        Some(state) => !state.is_empty() && !state.starts_with('Z'),
+        // No way to read the state: `kill(pid, 0)` found it, so it exists.
+        None => true,
+    }
+}
+
+/// The process's state letter(s), `Some("")` when it is gone, `None` when it
+/// cannot be read. Linux: field 3 of `/proc/<pid>/stat`, after the `)` that
+/// ends the command name (which may itself hold spaces or parens).
+#[cfg(target_os = "linux")]
+fn process_state(pid: i32) -> Option<String> {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => Some(
+            stat.rsplit_once(')')
+                .map(|(_, rest)| rest.trim_start().chars().take(1).collect())
+                .unwrap_or_default(),
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
+        Err(_) => None,
+    }
+}
+
+/// Elsewhere: `ps`. A `ps` that fails to spawn or exits non-zero for a reason
+/// other than "no such pid" is `None`, never a guess.
+#[cfg(not(target_os = "linux"))]
+fn process_state(pid: i32) -> Option<String> {
+    let out = Command::new("ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
-    !stat.starts_with('Z')
+        .ok()?;
+    let stat = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.success() || (stat.is_empty() && out.stderr.is_empty()) {
+        Some(stat)
+    } else {
+        None
+    }
 }
 
 fn signal(pid: u32, sig: i32) {

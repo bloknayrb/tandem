@@ -18,22 +18,21 @@
 //!    signals stay blocked from before fork until the child's kevent is
 //!    registered, so none is lost or forwarded to pid 0.
 //! 5. fork() — child execs Claude; parent half blocks on kevent.
-//! 6. When kevent returns (parent died), SIGTERM Claude, sleep up to 5s,
-//!    SIGKILL if still alive. Exit with child's exit code (or 128+signum if
-//!    child died from a signal during normal operation).
+//! 6. If the child's kevent fired, it has exited: stop forwarding and reap it.
+//!    Otherwise (the parent died, or the kevent wait failed) SIGTERM Claude,
+//!    SIGKILL it if still alive after 5s, forwarding until it is seen exited.
+//!    Exit with child's exit code (or 128+signum if it died of a signal).
 //!
 //! Residual: there is no parent-death signal, so a SIGKILLed reaper (the
 //! supervisor's 6 s escalation, `kill -9`) still orphans Claude.
 
-use crate::common::{ReaperOpts, GRACE_PERIOD_SECS};
+use crate::common::ReaperOpts;
 use crate::relay::Relay;
 use nix::sys::event::{EventFilter, EventFlag, FilterFlag, KEvent, Kqueue};
 use nix::sys::signal::{kill, Signal};
 use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
 use nix::unistd::{execvp, fork, getppid, ForkResult, Pid};
 use std::ffi::CString;
-use std::thread;
-use std::time::{Duration, Instant};
 
 pub fn run(opts: ReaperOpts) -> i32 {
     // 1. Create kqueue.
@@ -148,51 +147,38 @@ pub fn run(opts: ReaperOpts) -> i32 {
         0,
     )];
 
-    loop {
+    // Only a NOTE_EXIT on the child proves it has exited; anything else (the
+    // parent's NOTE_EXIT, or a kevent failure) leaves it possibly alive.
+    let woke_for_child = loop {
         match kq.kevent(&[], &mut events, None) {
-            Ok(n) if n > 0 => break,
+            Ok(n) if n > 0 => break events[0].ident() == child_pid.as_raw() as usize,
             Ok(_) => continue,
             Err(nix::errno::Errno::EINTR) => continue,
             Err(e) => {
-                eprintln!("tandem-reaper: kevent wait failed: {}", e);
-                break;
+                // We can no longer tell when the child exits, so end it now:
+                // the same SIGTERM-then-SIGKILL as a parent death, with the
+                // relay still forwarding until the child is seen exited.
+                eprintln!(
+                    "tandem-reaper: kevent wait failed: {} — ending the child",
+                    e
+                );
+                break false;
             }
         }
-    }
+    };
 
-    // Which exited? ident == parent_pid means parent died → kill child.
-    let woke_for_parent = events[0].ident() as u32 == opts.parent_pid;
-    // Stop forwarding before anything reaps the child and frees its pid.
-    relay.clear_child();
-
-    if woke_for_parent {
-        // SIGTERM, wait up to grace period, SIGKILL.
-        let _ = kill(child_pid, Signal::SIGTERM);
-        let deadline = Instant::now() + Duration::from_secs(GRACE_PERIOD_SECS as u64);
-        loop {
-            match waitpid(child_pid, Some(WaitPidFlag::WNOHANG)) {
-                Ok(WaitStatus::StillAlive) => {
-                    if Instant::now() >= deadline {
-                        let _ = kill(child_pid, Signal::SIGKILL);
-                        let _ = reap(child_pid);
-                        return 128 + (Signal::SIGTERM as i32);
-                    }
-                    thread::sleep(Duration::from_millis(100));
-                }
-                Ok(WaitStatus::Exited(_, code)) => return code,
-                Ok(WaitStatus::Signaled(_, sig, _)) => return 128 + (sig as i32),
-                Ok(_) => continue,
-                Err(nix::errno::Errno::EINTR) => continue,
-                Err(_) => return 1,
-            }
-        }
-    } else {
-        // Child died (on its own, or of a relayed signal) — collect status.
+    if woke_for_child {
+        // The child has exited (on its own, or of a relayed signal) and is
+        // still unreaped, so its pid is not yet free: stop forwarding, then
+        // collect the status.
+        relay.clear_child();
         match reap(child_pid) {
             Ok(WaitStatus::Exited(_, code)) => code,
             Ok(WaitStatus::Signaled(_, sig, _)) => 128 + (sig as i32),
             _ => 1,
         }
+    } else {
+        relay.terminate_and_reap(child_pid)
     }
 }
 

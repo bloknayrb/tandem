@@ -23,8 +23,10 @@ use nix::errno::Errno;
 use nix::sys::signal::{
     kill, sigaction, sigprocmask, SaFlags, SigAction, SigHandler, SigSet, SigmaskHow, Signal,
 };
+use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
 use nix::unistd::{alarm, Pid};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::time::{Duration, Instant};
 
 static CHILD_PID: AtomicI32 = AtomicI32::new(0);
 static ESCALATION_ARMED: AtomicBool = AtomicBool::new(false);
@@ -103,7 +105,10 @@ impl Relay {
     /// The fork child, before exec: restore the inherited dispositions FIRST,
     /// then the mask. The mask survives exec, and a handler still installed
     /// when it lifts would see `CHILD_PID == 0` and swallow a signal meant for
-    /// Claude. Async-signal-safe calls only, and no allocation.
+    /// Claude. Async-signal-safe calls only, and no allocation. SIGPIPE is
+    /// deliberately left as the Rust runtime set it (ignored, which survives
+    /// exec): this undoes only what the relay changed, and resetting it would
+    /// change what Claude inherits, a separate decision for a follow-up.
     pub fn restore_in_child(&self) {
         for (sig, old) in &self.old_actions {
             let _ = unsafe { sigaction(*sig, old) };
@@ -122,8 +127,123 @@ impl Relay {
         CHILD_PID.store(0, Ordering::SeqCst);
     }
 
+    /// Block the relayed signals and SIGALRM, so no handler runs until
+    /// `unblock`. A caller that reaps with `WNOHANG` does it under this block and
+    /// calls `clear_child` before lifting it, so no handler can `kill` the
+    /// freed pid (macOS has no `waitid(WNOWAIT)` to wait without reaping).
+    fn block(&self) {
+        let mut set = SigSet::empty();
+        for sig in RELAYED {
+            set.add(sig);
+        }
+        set.add(Signal::SIGALRM);
+        let _ = sigprocmask(SigmaskHow::SIG_BLOCK, Some(&set), None);
+    }
+
     /// Lift the block. A signal that arrived meanwhile is delivered now.
     pub fn unblock(&self) {
         let _ = sigprocmask(SigmaskHow::SIG_SETMASK, Some(&self.old_mask), None);
+    }
+
+    /// SIGTERM the child, SIGKILL it if it outlives the grace period, and
+    /// return its status as the reaper reports it. For when the child may
+    /// still be running and its exit can no longer be waited for normally:
+    /// the parent died (macOS), or the wait for the child failed (both).
+    ///
+    /// Forwarding stays on throughout, so a supervisor SIGTERM landing
+    /// meanwhile is never dropped. Each non-blocking `waitpid` runs under
+    /// `block`, and `clear_child` runs before the block lifts, so no handler can
+    /// `kill` the pid once the reap has freed it.
+    pub fn terminate_and_reap(&self, child: Pid) -> i32 {
+        let _ = kill(child, Signal::SIGTERM);
+        let deadline = Instant::now() + Duration::from_secs(GRACE_PERIOD_SECS as u64);
+        let mut killed = false;
+        loop {
+            self.block();
+            let done = match waitpid(child, Some(WaitPidFlag::WNOHANG)) {
+                Ok(WaitStatus::Exited(_, code)) => Some(code),
+                Ok(WaitStatus::Signaled(_, sig, _)) => Some(128 + (sig as i32)),
+                Ok(_) | Err(Errno::EINTR) => None,
+                // ECHILD and the like: there is nothing left to wait for.
+                Err(_) => Some(1),
+            };
+            if done.is_some() {
+                self.clear_child();
+            }
+            self.unblock();
+            if let Some(code) = done {
+                return code;
+            }
+            if !killed && Instant::now() >= deadline {
+                let _ = kill(child, Signal::SIGKILL);
+                killed = true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    /// `terminate_and_reap` is the path a parent death or a failed wait takes
+    /// on macOS and a failed wait takes on Linux, none of which a black-box
+    /// test can provoke. One test, because `CHILD_PID` is process-global.
+    // Both children are reaped by `terminate_and_reap`'s own waitpid.
+    #[allow(clippy::zombie_processes)]
+    #[test]
+    fn terminate_and_reap_ends_a_child_and_forwards_until_it_is_reaped() {
+        let relay = Relay::arm_before_fork();
+        relay.unblock();
+
+        // A child that obeys SIGTERM.
+        let obeys = Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let pid = Pid::from_raw(obeys.id() as i32);
+        relay.set_child(pid);
+        assert_eq!(relay.terminate_and_reap(pid), 128 + libc::SIGTERM);
+        assert_eq!(CHILD_PID.load(Ordering::SeqCst), 0, "cleared once reaped");
+
+        // A child that ignores it: SIGKILLed after the grace, and the relay
+        // still points at it the whole time it is alive.
+        // It says "ready" only once the trap is set, so the SIGTERM cannot
+        // land first.
+        let mut ignores = Command::new("sh")
+            .args(["-c", "trap '' TERM; echo ready; exec sleep 30"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn sh");
+        let pid = Pid::from_raw(ignores.id() as i32);
+        let mut line = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(ignores.stdout.take().expect("stdout")),
+            &mut line,
+        )
+        .expect("read ready");
+        assert_eq!(line.trim(), "ready");
+        relay.set_child(pid);
+        let watcher = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            CHILD_PID.load(Ordering::SeqCst)
+        });
+        let t0 = Instant::now();
+        assert_eq!(relay.terminate_and_reap(pid), 128 + libc::SIGKILL);
+        assert!(
+            t0.elapsed() >= Duration::from_millis(4500),
+            "{:?}",
+            t0.elapsed()
+        );
+        assert_eq!(
+            watcher.join().unwrap(),
+            pid.as_raw(),
+            "still forwarding mid-grace"
+        );
+        assert_eq!(CHILD_PID.load(Ordering::SeqCst), 0);
+
+        relay.restore_in_child();
     }
 }

@@ -98,6 +98,21 @@ pub fn exec_with_pdeathsig(parent_pid: u32, program: &str, args: &[String]) -> i
     127
 }
 
+/// The fork child's exit code when it cannot arm its parent-death signal, or
+/// finds the reaper already gone, before exec. 125, as `env` and `timeout` use
+/// for "the wrapper failed, the command never ran", so it reads apart from
+/// Claude's own 1 and the failed exec's 127.
+pub const CHILD_SETUP_FAILED: i32 = 125;
+
+/// Between fork and exec: say why on stderr, then `_exit`. `write(2)` and
+/// `_exit` only, both async-signal-safe; no allocation, no formatting.
+fn child_setup_failed(msg: &[u8]) -> ! {
+    unsafe {
+        libc::write(2, msg.as_ptr().cast(), msg.len());
+        libc::_exit(CHILD_SETUP_FAILED)
+    }
+}
+
 pub fn run(opts: ReaperOpts) -> i32 {
     // 1. Set PDEATHSIG. Use libc directly — nix's prctl wrapper is awkward.
     let prctl_result = unsafe {
@@ -170,8 +185,11 @@ pub fn run(opts: ReaperOpts) -> i32 {
                     0,
                 )
             } == 0;
-            if !armed || getppid() != reaper_pid {
-                unsafe { libc::_exit(1) };
+            if !armed {
+                child_setup_failed(b"tandem-reaper: child prctl(PR_SET_PDEATHSIG) failed\n");
+            }
+            if getppid() != reaper_pid {
+                child_setup_failed(b"tandem-reaper: reaper died before the child exec'd\n");
             }
             relay.restore_in_child();
             let _ = execvp(&program, &argv);
@@ -185,10 +203,19 @@ pub fn run(opts: ReaperOpts) -> i32 {
 
             // Wait for the child to exit WITHOUT reaping it, then stop
             // forwarding before its pid is freed. A relayed signal interrupts
-            // either wait with EINTR.
-            while let Err(nix::errno::Errno::EINTR) =
-                waitid(Id::Pid(child), WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT)
-            {}
+            // either wait with EINTR. Only a successful waitid proves the
+            // child exited: on any other error it may still be running, so
+            // end it with forwarding still on rather than block blind.
+            loop {
+                match waitid(Id::Pid(child), WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT) {
+                    Ok(_) => break,
+                    Err(nix::errno::Errno::EINTR) => continue,
+                    Err(e) => {
+                        eprintln!("tandem-reaper: waitid failed: {} — ending the child", e);
+                        return relay.terminate_and_reap(child);
+                    }
+                }
+            }
             relay.clear_child();
             loop {
                 match waitpid(child, None) {

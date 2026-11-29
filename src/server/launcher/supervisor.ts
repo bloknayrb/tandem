@@ -805,9 +805,9 @@ const RESTART_BACKOFFS_MS = [1_000, 5_000, 30_000];
 
 /** How long after a delivery kill (#1867/#1868) the status keeps reading
  * "restarting" while it waits for the exit that schedules the restart. Matches
- * `stopInternal`'s SIGTERM grace. Bounded so a reaper that never exits (the
- * unverified macOS case `spawnOnce` notes) cannot hold the pill on
- * "Restarting Claude…" forever with no button (#2180). */
+ * `stopInternal`'s SIGTERM grace. Bounded so a stuck or SIGKILLed reaper, or
+ * a failed wait on its exit, cannot hold the pill on "Restarting Claude…"
+ * forever with no button (#2180). */
 const DELIVERY_KILL_EXIT_GRACE_MS = 6_000;
 /** Circuit breaker: if Claude crashes this many times within
  * CIRCUIT_BREAKER_WINDOW_MS, the supervisor gives up and surfaces via status.

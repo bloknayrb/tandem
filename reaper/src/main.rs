@@ -21,10 +21,17 @@
 //!
 //! Platform primitives:
 //!   Windows: Job Object + JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-//!   Linux:   prctl(PR_SET_PDEATHSIG, SIGTERM) + saved-ppid race check
+//!   Linux:   prctl(PR_SET_PDEATHSIG, SIGTERM) + saved-ppid race check on the
+//!            reaper; the fork child arms its own PR_SET_PDEATHSIG(SIGKILL)
+//!            before exec, so a SIGKILLed reaper takes Claude with it
 //!   macOS:   kqueue(EVFILT_PROC, NOTE_EXIT) on parent pid + getppid race check
+//!   Unix (both): the relay (`relay.rs`, #1994) forwards SIGTERM/SIGINT/SIGHUP
+//!            to Claude, and the first one arms a one-shot SIGALRM that
+//!            SIGKILLs Claude after the 5 s grace; a repeat never re-arms it
 //!
 //! Exit code = child's exit code, or 128 + signum if child died from a signal.
+//! On Linux, 125 means the fork child could not arm its parent-death signal or
+//! found the reaper gone, and never exec'd (`linux::CHILD_SETUP_FAILED`).
 
 use std::process::ExitCode;
 
