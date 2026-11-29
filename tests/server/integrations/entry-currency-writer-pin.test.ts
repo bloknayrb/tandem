@@ -61,8 +61,9 @@ describe("the evaluator reads every writer shape as current (#1610)", () => {
       nodeBinary: node,
     });
     const exp = currentEntryExpectation();
-    // The expectation agrees with the writer: no bridge pair, no bridge verdict.
-    if (pair === null) expect(exp.claudeCodeBridgeWritable).toBe(false);
+    // The expectation agrees with the writer, both ways: the seam reaches the
+    // verdict, so a bridge pair is a bridge verdict and no pair is not.
+    expect(exp.claudeCodeBridgeWritable).toBe(pair !== null);
     expect(tandemEntryCurrency("claude-code", entries.tandem, exp)).toEqual({ kind: "current" });
     // The bridge is current whatever the verdict says.
     expect(

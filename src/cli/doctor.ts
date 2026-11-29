@@ -1670,7 +1670,7 @@ async function checkUserMcpConfig(
             "then restart any Claude Code terminal that was open.",
         );
       } else if (shape.kind === "npx-bridge") {
-        await currency.reportClaudeCodeNpxEntry(rows, servers.tandem);
+        await currency.reportClaudeCodeNpxEntry(rows, servers.tandem, oversize);
       } else if (isMovedPortHttpEntry(servers.tandem, mcpPort)) {
         // The user's own edit for a moved `TANDEM_MCP_PORT`, which the port
         // check above prescribes. It works. Setup would write the DEFAULT port
@@ -1700,6 +1700,7 @@ async function checkUserMcpConfig(
       reportEntryCommand(r, servers.tandem, "tandem", "~/.claude.json", {
         cliAvailable,
         sweepLeavesAlone: true,
+        ...currency.oversizeCommandFixes(oversize, "~/.claude.json"),
       });
     }
   }
@@ -1718,8 +1719,9 @@ async function checkUserMcpConfig(
     );
     reportEntryCommand(r, servers["tandem-channel"], "tandem-channel", "~/.claude.json", {
       cliAvailable,
+      ...currency.oversizeCommandFixes(oversize, "~/.claude.json"),
     });
-    currency.reportChannelEntryCurrency(rows, "claude-code", servers["tandem-channel"]);
+    currency.reportChannelEntryCurrency(rows, "claude-code", servers["tandem-channel"], oversize);
   }
 }
 
@@ -2045,24 +2047,20 @@ async function checkDesktopMcpConfig(
   // well, and screening only the resolved path left four corpus spellings
   // unguarded on a Linux runner — which is where CI's only `check` job runs.
   //
-  // **Screen the input that actually feeds the derivation, not every input
-  // that might.** A first pass refused on `homeOverride ?? homedir()` OR
-  // `%APPDATA%` unconditionally, which is wrong in the direction that costs a
-  // user a real answer: under enterprise redirection `%USERPROFILE%` is on a
-  // share while `%APPDATA%` stays local, so `desktopPath` is an ordinary local
-  // file — and doctor would have printed "on a network path Tandem will not
-  // read", which is false, and dropped the only check that reports whether
-  // tandem is registered with Claude Desktop.
+  // **Screen the input that actually feeds the derivation, not every input that might.** A first
+  // pass refused on `homeOverride ?? homedir()` OR `%APPDATA%` unconditionally, which is wrong in
+  // the direction that costs a user a real answer: under enterprise redirection `%USERPROFILE%` is
+  // on a share while `%APPDATA%` stays local, so `desktopPath` is an ordinary local file — and
+  // doctor would have printed "on a network path Tandem will not read", which is false, and dropped
+  // the only check that reports whether tandem is registered with Claude Desktop.
   //
-  // Which input that is depends on the branch the resolver took, so the
-  // resolver returns it (`screenInput`) rather than doctor recomputing it.
-  // An earlier revision did recompute it here, and reproduced only one of the
-  // resolver's two caller-supplied inputs: `appDataOverride` BEATS
-  // `homeOverride` while `%APPDATA%` LOSES to it, and the mirror implemented
-  // the losing precedence for both. Harmless at this call site, which passes no
-  // `appDataOverride` — and precisely the kind of correspondence that is
-  // correct on the day it is written and wrong after someone edits the module
-  // it mirrors.
+  // Which input that is depends on the branch the resolver took, so the resolver returns it
+  // (`screenInput`) rather than doctor recomputing it. An earlier revision did recompute it here,
+  // and reproduced only one of the resolver's two caller-supplied inputs: `appDataOverride` BEATS
+  // `homeOverride` while `%APPDATA%` LOSES to it, and the mirror implemented the losing precedence
+  // for both. Harmless at this call site, which passes no `appDataOverride` — and precisely the
+  // kind of correspondence that is correct on the day it is written and wrong after someone edits
+  // the module it mirrors.
   const read = homeIsUnsafe(screenInput)
     ? ({ kind: "unsafe-path" } as const)
     : readClaudeConfig(desktopPath);
@@ -2140,12 +2138,14 @@ async function checkDesktopMcpConfig(
     return;
   }
   r.pass("tandem registered in the Claude Desktop config");
-
+  // Tandem's writers refuse a config this large unread (#1801), as for ~/.claude.json.
+  const oversize = fileSizeOrZero(desktopPath) > MAX_CLIENT_CONFIG_BYTES;
   reportEntryCommand(r, tandem, "tandem", "Claude Desktop config", {
     suffix: DESKTOP_RESTART_NOTE,
     cliAvailable,
+    ...currency.oversizeCommandFixes(oversize, "the Claude Desktop config"),
   });
-  await currency.reportDesktopEntriesCurrency(rows, read.value, DESKTOP_RESTART_NOTE);
+  await currency.reportDesktopEntriesCurrency(rows, read.value, DESKTOP_RESTART_NOTE, oversize);
 }
 
 // ── Check: Node toolchain reachability ─────────────────────────────

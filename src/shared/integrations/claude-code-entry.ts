@@ -64,8 +64,13 @@ export function hasOnlyTandemEnvKeys(env: unknown): boolean {
   return Object.keys(env).every((key) => STDIO_ENTRY_ENV_KEY_SET.has(key));
 }
 
-/** POSIX-rooted or a drive-letter path; anything else (a bare name, UNC) is not. */
+/**
+ * POSIX-rooted or a drive-letter path; a bare name is not, and neither is a
+ * leading pair of separators in any mix of `/` and `\` (UNC, `//server/share`
+ * included), the same set `rejectUnsafeWindowsPrefix` refuses.
+ */
 export function isAbsolutePath(p: string): boolean {
+  if (/^[\\/]{2}/.test(p)) return false;
   return p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p);
 }
 

@@ -712,9 +712,8 @@ export function resolveClaudeCodeNode(): string | null {
 let claudeCodeBridgeForTests: ClaudeCodeBridge | null | undefined;
 
 /**
- * Test seam: fix what {@link resolveClaudeCodeBridge} returns (`undefined`
- * restores the real resolution). Refuses outside vitest, so no production path
- * can pin it.
+ * Test seam: fix what {@link resolveClaudeCodeBridge} and {@link claudeCodeBridgeVerdict}
+ * answer (`undefined` restores the real resolution). Refuses outside vitest.
  */
 export function _setClaudeCodeBridgeForTests(value: ClaudeCodeBridge | null | undefined): void {
   if (process.env.VITEST !== "true") throw new Error("test seam");
@@ -773,7 +772,8 @@ export type ClaudeCodeBridgeVerdict =
  */
 export function claudeCodeBridgeVerdict(): ClaudeCodeBridgeVerdict {
   if (isAppTranslocatedPath(STDIO_BRIDGE_DIST)) return "translocated";
-  if (durableBridgeScript() === null) return "not-installed";
+  if (claudeCodeBridgeForTests === undefined && durableBridgeScript() === null)
+    return "not-installed";
   if (resolveClaudeCodeBridge() !== null) return "bridge";
   return peekSystemNode() === undefined ? "unprobed" : "no-node";
 }

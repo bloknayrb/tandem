@@ -4235,4 +4235,38 @@ describe("entry currency (#1610)", () => {
     const text = JSON.stringify(rows);
     for (const leak of [home, "SENTINEL", "0.0.1", BASE]) expect(text).not.toContain(leak);
   });
+
+  // PR #2615 cloud review 1: every Tandem writer refuses a client config over
+  // MAX_CLIENT_CONFIG_BYTES, so no row may send the user to a setup that refuses it.
+  it.each([
+    ["user-mcp-config", () => claudeCodeConfigPath({ homeOverride: home })],
+    ["desktop-mcp-config", () => claudeDesktopConfigPath({ homeOverride: home })],
+  ])("prescribes no setup for an npx entry in an oversize config (%s)", async (check, path) => {
+    mkdirSync(dirname(path()), { recursive: true });
+    writeFileSync(
+      path(),
+      JSON.stringify({
+        mcpServers: { tandem: oldNpx },
+        projects: "x".repeat(16 * 1024 * 1024),
+      }),
+    );
+
+    const report = await runDoctor({
+      homeOverride: home,
+      entryExpectation: expectation({
+        claudeCodeBridgeWritable: true,
+        desktopStdio: "node-bridge",
+      }),
+    });
+
+    const rows = report.results.filter((x) => x.check === check);
+    const stale = rows.find((x) => x.data !== undefined && "fields" in x.data);
+    expect(stale?.status).toBe("warn");
+    expect(stale?.fix).toContain("over 16 MiB");
+    expect(stale?.fix).not.toContain("may also switch it");
+    // The fixes only: the absent-channel pass names `setup --with-channel-shim` as an opt-in.
+    const text = rows.map((x) => x.fix ?? "").join("\n");
+    expect(text).not.toContain("setup --apply");
+    expect(text).not.toContain("integration wizard");
+  });
 });

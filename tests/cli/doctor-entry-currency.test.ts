@@ -53,6 +53,7 @@ describe("the remedy is built only for a stale entry (#1610 review 1)", () => {
       c,
       { mcpServers: { tandem, "tandem-channel": channel } },
       "",
+      false,
     );
     expect(c.warns).toEqual([]);
     expect(c.setupStep).not.toHaveBeenCalled();
@@ -60,7 +61,7 @@ describe("the remedy is built only for a stale entry (#1610 review 1)", () => {
 
   it("Claude Code: the channel entry", () => {
     const c = ctx();
-    reportChannelEntryCurrency(c, "claude-code", channel);
+    reportChannelEntryCurrency(c, "claude-code", channel, false);
     expect(c.warns).toEqual([]);
     expect(c.setupStep).not.toHaveBeenCalled();
   });
@@ -70,7 +71,7 @@ describe("the remedy is built only for a stale entry (#1610 review 1)", () => {
       ...ctx(),
       entryExpectation: async () => ({ ...exp, claudeCodeBridgeWritable: false }),
     };
-    await reportClaudeCodeNpxEntry(c, npx("tandem-editor@1.2.3"));
+    await reportClaudeCodeNpxEntry(c, npx("tandem-editor@1.2.3"), false);
     expect(c.setupStep).not.toHaveBeenCalled();
   });
 
@@ -80,8 +81,22 @@ describe("the remedy is built only for a stale entry (#1610 review 1)", () => {
       c,
       { mcpServers: { tandem: npx("tandem-editor@0.0.1") } },
       "",
+      false,
     );
     expect(c.warns).toHaveLength(1);
     expect(c.setupStep).toHaveBeenCalledTimes(1);
+  });
+
+  // PR #2615 cloud review 1: setup refuses an oversize config, so it is never named.
+  it("an oversize config gets the oversize remedy, not the setup step", async () => {
+    const c = ctx();
+    await reportDesktopEntriesCurrency(
+      c,
+      { mcpServers: { tandem: npx("tandem-editor@0.0.1") } },
+      "",
+      true,
+    );
+    expect(c.warns).toHaveLength(1);
+    expect(c.setupStep).not.toHaveBeenCalled();
   });
 });

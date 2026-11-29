@@ -11,6 +11,7 @@
 
 import { DEFAULT_MCP_PORT } from "../shared/constants.js";
 import { classifyClaudeCodeTandemEntry } from "../shared/integrations/claude-code-entry.js";
+import { MAX_CLIENT_CONFIG_BYTES } from "../shared/integrations/contract.js";
 import {
   channelEntryCurrency,
   type EntryClient,
@@ -94,6 +95,33 @@ function staleEntryRemedy(setupStep: string, sweepMaySwitch: boolean): string {
   );
 }
 
+/**
+ * The remedy for an entry in a config over `MAX_CLIENT_CONFIG_BYTES`: every
+ * Tandem writer (setup, the wizard, the startup switch and repairs) refuses
+ * that file unread (#1801), so prescribing one would send the user to a
+ * command that changes nothing (PR #2615 review).
+ */
+export function oversizeRemedy(label: string): string {
+  return (
+    `Tandem's setup and its startup switch and repairs leave ${label} untouched while it is ` +
+    `over ${MAX_CLIENT_CONFIG_BYTES / (1024 * 1024)} MiB, so none of them will replace this ` +
+    "entry. Edit it by hand, or once the file is smaller, re-run doctor."
+  );
+}
+
+/**
+ * `reportEntryCommand`'s overrides for an oversize config, spread into its
+ * remedy: empty otherwise, so the default setup remedies stand.
+ */
+export function oversizeCommandFixes(
+  oversize: boolean,
+  label: string,
+): { bareCommandFix?: string; stalePathFix?: string } {
+  if (!oversize) return {};
+  const fix = oversizeRemedy(label);
+  return { bareCommandFix: fix, stalePathFix: fix };
+}
+
 /** Warn for a stale entry; `fix` is built only then. Returns whether it warned. */
 function reportStaleEntry(
   r: CurrencyRecorder,
@@ -121,6 +149,7 @@ function reportStaleEntry(
 export async function reportClaudeCodeNpxEntry(
   ctx: CurrencyContext,
   entry: unknown,
+  oversize: boolean,
 ): Promise<void> {
   const exp = await ctx.entryExpectation();
   const reported =
@@ -129,7 +158,10 @@ export async function reportClaudeCodeNpxEntry(
       ctx.r,
       { client: "claude-code", entry: "tandem", label: CLAUDE_CODE_LABEL },
       tandemEntryCurrency("claude-code", entry, exp),
-      () => `${staleEntryRemedy(ctx.setupStep(), false)} ${RESTART_OPEN_TERMINALS}`,
+      () =>
+        oversize
+          ? oversizeRemedy(CLAUDE_CODE_LABEL)
+          : `${staleEntryRemedy(ctx.setupStep(), false)} ${RESTART_OPEN_TERMINALS}`,
       "tandem in ~/.claude.json is an npx entry; this build writes its bridge for Claude Code",
     );
   if (!reported) {
@@ -148,17 +180,18 @@ export function reportChannelEntryCurrency(
   ctx: CurrencyContext,
   client: EntryClient,
   entry: unknown,
+  oversize: boolean,
   restartNote = RESTART_OPEN_TERMINALS,
 ): void {
+  const label = client === "claude-code" ? CLAUDE_CODE_LABEL : DESKTOP_LABEL;
   reportStaleEntry(
     ctx.r,
-    {
-      client,
-      entry: "tandem-channel",
-      label: client === "claude-code" ? CLAUDE_CODE_LABEL : DESKTOP_LABEL,
-    },
+    { client, entry: "tandem-channel", label },
     channelEntryCurrency(entry),
-    () => `${staleEntryRemedy(ctx.setupStep(), false)} ${restartNote}`,
+    () =>
+      oversize
+        ? oversizeRemedy(label)
+        : `${staleEntryRemedy(ctx.setupStep(), false)} ${restartNote}`,
   );
 }
 
@@ -173,6 +206,7 @@ export async function reportDesktopEntriesCurrency(
   ctx: CurrencyContext,
   config: unknown,
   restartNote: string,
+  oversize: boolean,
 ): Promise<void> {
   const servers = (config as { mcpServers?: Record<string, unknown> }).mcpServers ?? {};
   const entry = servers.tandem;
@@ -187,10 +221,14 @@ export async function reportDesktopEntriesCurrency(
       ctx.r,
       { client: "claude-desktop", entry: "tandem", label: DESKTOP_LABEL },
       currency,
-      () => `${staleEntryRemedy(ctx.setupStep(), sweepMaySwitch)} ${restartNote}`,
+      () =>
+        oversize
+          ? oversizeRemedy(DESKTOP_LABEL)
+          : `${staleEntryRemedy(ctx.setupStep(), sweepMaySwitch)} ${restartNote}`,
     );
   }
   if (servers["tandem-channel"] !== undefined) {
-    reportChannelEntryCurrency(ctx, "claude-desktop", servers["tandem-channel"], restartNote);
+    const channel = servers["tandem-channel"];
+    reportChannelEntryCurrency(ctx, "claude-desktop", channel, oversize, restartNote);
   }
 }
