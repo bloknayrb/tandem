@@ -387,8 +387,7 @@ function countImgTags(nodes: ChildNode[]): number {
 /** Every `image` element in a produced fragment, at any depth. */
 function countImageElements(node: Y.XmlFragment | Y.XmlElement): number {
   let n = 0;
-  for (let i = 0; i < node.length; i++) {
-    const child = node.get(i);
+  for (const child of node.toArray()) {
     if (child instanceof Y.XmlElement) {
       if (child.nodeName === "image") n++;
       n += countImageElements(child);

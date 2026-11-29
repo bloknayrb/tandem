@@ -66,7 +66,7 @@
     "src/server/annotations/sync.ts|Async function 'loadAndMerge'": 20,
     "src/server/annotations/sync.ts|Function 'mergeMap'": 17,
     "src/server/annotations/write-arbiter.ts|Arrow function": 32,
-    "src/server/annotations/write-arbiter.ts|Function 'mergePatch'": 19,
+    "src/server/annotations/arbiter-merge.ts|Function 'mergePatch'": 19,
     "src/server/documents/open.ts|Async function 'maybeRestoreSession'": 25,
     "src/server/documents/open.ts|Async function 'openResolved'": 54,
     "src/server/documents/reload-family.ts|Async function 'resolveExternalConflict'": 33,
