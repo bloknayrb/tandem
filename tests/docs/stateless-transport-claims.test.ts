@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { claudeMdFiles } from "./claude-md-files.js";
 
 /**
  * Guards ADR-012's refuted stateless-transport claim (#1332, evidence #1253).
@@ -74,7 +75,8 @@ function filesUnder(dir: string, ext: string): string[] {
  */
 function scannedFiles(): string[] {
   return [
-    "CLAUDE.md",
+    // Every CLAUDE.md, so a claim moved into a colocated file is still scanned.
+    ...claudeMdFiles(),
     "AGENTS.md",
     ...filesUnder("docs", ".md"),
     ...["src", "tests"].flatMap((dir) => filesUnder(dir, ".ts")),

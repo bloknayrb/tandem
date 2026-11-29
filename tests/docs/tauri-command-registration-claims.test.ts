@@ -40,18 +40,9 @@ const CLIENT_SRC = join(REPO_ROOT, "src", "client");
  * against these keys exactly, so an entry that gains a caller must be removed
  * here too — the list can only describe the present, never the past.
  */
-const COWORK_DARK_NO_CALLER =
-  "Cowork setup ships dark (ADR-055, COWORK_ENABLED) and nothing calls this " +
-  "command; whether to delete it — along with its capability grant, its " +
-  "cowork-dark-gate row and, for the workspace writers, the #433 hardening — " +
-  "is a separate, Tier A decision for Bryan, not a side effect of this check.";
-const UNINVOKED_ALLOWLIST: Record<string, string> = {
-  cowork_scan_workspaces: COWORK_DARK_NO_CALLER,
-  cowork_get_meta: COWORK_DARK_NO_CALLER,
-  cowork_apply_token: COWORK_DARK_NO_CALLER,
-  cowork_install_into_workspace: COWORK_DARK_NO_CALLER,
-  cowork_uninstall_from_workspace: COWORK_DARK_NO_CALLER,
-};
+// Empty since 2026-11-27: the five Cowork commands this check found with no
+// caller were deleted (ADR-055's amendment of that date).
+const UNINVOKED_ALLOWLIST: Record<string, string> = {};
 
 /** Drop `//` and block comments, so a name merely discussed in prose is not read as a call. */
 function stripComments(src: string): string {
@@ -193,11 +184,10 @@ describe("Tauri command registration, which only source-scanning can pin", () =>
 
   it("registers every command the crate defines, invoked from the client or not", () => {
     // The other direction, and the one the client-driven check above cannot
-    // reach. Five of the Cowork commands are invoked from nowhere at all — no
-    // `invoke()` in `src/client`, no other caller (see UNINVOKED_ALLOWLIST
-    // below) — so dropping any of them from `generate_handler!` during a
-    // module move compiles clean and passes every suite in the repo, including
-    // the parity check above. That is precisely the edit Unit 11 makes over and
+    // reach. A registered command with no client caller (none today; see
+    // UNINVOKED_ALLOWLIST and the reverse check below) could be dropped from
+    // `generate_handler!` during a module move, compile clean and pass every
+    // other suite in the repo, including the parity check above. That is precisely the edit Unit 11 makes over and
     // over: 11d alone re-qualified eleven entries in one commit.
     //
     // Definitions are derived from disk, not from `lib.rs`, because after the
