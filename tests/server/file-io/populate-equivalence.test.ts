@@ -185,8 +185,8 @@ const DEPENDENCY_EDGES: Record<string, string> = {
 const LINE_ENDINGS: Record<string, string> = {
   crlf: "# a\r\n\r\npara\r\n- x\r\n- y\r\n",
   "lone cr": "# a\r\rpara\r",
-  bom: "﻿# a\n\npara\n",
-  "bom + crlf": "﻿para one\r\npara two\r\n",
+  bom: "\uFEFF# a\n\npara\n",
+  "bom + crlf": "\uFEFFpara one\r\npara two\r\n",
 };
 
 /** Edge strings for the txt arm, where heading prefixes and empty lines live. */
@@ -481,6 +481,32 @@ describe("durable oracles (#2610): new code is byte-identical to the pre-#2610 c
     const run = (normalize: (els: Y.XmlElement[]) => void) => {
       const doc = freshDoc();
       withInternal(doc, () => normalize(buildEmbedShape(doc, blocks)));
+      return Y.encodeStateAsUpdate(doc);
+    };
+    const legacy = run((els) => {
+      for (const el of els) legacyNormalizeElement(el);
+    });
+    expect(run(normalizeHardBreaks)).toEqual(legacy);
+  });
+
+  it("normalizeHardBreaks: a Y.XmlHook child is skipped, as the index loop skipped it", () => {
+    const run = (normalize: (els: Y.XmlElement[]) => void) => {
+      const doc = freshDoc();
+      withInternal(doc, () => {
+        const quote = new Y.XmlElement("blockquote");
+        const para = new Y.XmlElement("paragraph");
+        doc.getXmlFragment("default").insert(0, [quote]);
+        const hook = () => new Y.XmlHook("widget") as unknown as Y.XmlElement;
+        quote.insert(0, [hook(), para, hook()]);
+        const [a, b] = [new Y.XmlText(), new Y.XmlText()];
+        para.insert(0, [a, hook(), b, hook()]);
+        for (const t of [a, b]) {
+          t.insert(0, "x");
+          t.insertEmbed(1, new Y.XmlElement("hardBreak"));
+          t.insert(2, "y");
+        }
+        normalize([quote]);
+      });
       return Y.encodeStateAsUpdate(doc);
     };
     const legacy = run((els) => {

@@ -32,29 +32,43 @@ export function normalizeHardBreaks(elements: Iterable<Y.XmlElement>): void {
 type DeltaOp = { insert: string | object; attributes?: Record<string, unknown> };
 type Piece = { kind: "text"; segments: DeltaOp[] } | { kind: "break" };
 type Child = Y.XmlElement | Y.XmlText;
+/** Every child type a Y.XmlElement can hold: a `Y.XmlHook` is a `Y.Map`. */
+type AnyChild = Child | Y.XmlHook;
+
+/**
+ * The child held by `item`, or by the first undeleted item after it. Read from the
+ * item, not from `nextSibling`: only `Y.XmlElement`/`Y.XmlText` define that getter,
+ * so a `Y.XmlHook` child would answer `undefined` and end the walk in a throw.
+ */
+function liveChildFrom(item: Y.Item | null): AnyChild | null {
+  let it = item;
+  while (it !== null && it.deleted) it = it.right;
+  return it === null ? null : ((it.content as Y.ContentType).type as AnyChild);
+}
 
 /**
  * Recurse into container children (blockquote/listItem/tableCell/...) and rewrite
  * hardBreak embeds found in any direct Y.XmlText child, in place.
  *
- * Walks siblings (`firstChild`/`nextSibling`) and inserts with `insertAfter`,
- * never by index (#2610). `Y.XmlElement` keeps no search marker, so `get(i)` and
- * `insert(i, …)` each walk the child list from its start: the old index loop was
- * Θ(n²) in a container with n children (a long list, a long blockquote) and in a
- * paragraph with n hard breaks. `insertAfter(prev, …)` is the same operation as
- * `insert(i, …)` — that walk stops at the (i−1)th undeleted item and inserts
- * after it, which is `prev` — so the Y.Doc update is byte-identical, pinned by
+ * Walks the child items (`_start`/`right`, skipping deleted ones) and inserts with
+ * `insertAfter`, never by index (#2610). `Y.XmlElement` keeps no search marker, so
+ * `get(i)` and `insert(i, …)` each walk the child list from its start: the old index
+ * loop was Θ(n²) in a container with n children (a long list, a long blockquote) and
+ * in a paragraph with n hard breaks. `insertAfter(prev, …)` is the same operation as
+ * `insert(i, …)` — that walk stops at the (i−1)th undeleted item and inserts after
+ * it, which is `prev` — so the Y.Doc update is byte-identical, pinned by
  * `tests/server/file-io/populate-equivalence.test.ts`. `prev` is never a deleted
- * item: it is either a child the walk kept or a node this pass just inserted.
+ * item: it is either a child the walk kept or a node this pass just inserted. A
+ * child that is neither element nor text (a `Y.XmlHook`) is skipped, as before.
  */
 function normalizeElement(element: Y.XmlElement): void {
   let i = 0;
-  let prev: Child | null = null;
-  let child = element.firstChild as Child | null;
+  let prev: AnyChild | null = null;
+  let child = liveChildFrom(element._start);
   while (child !== null) {
-    // Read before mutating; `nextSibling` follows `Item.next`, skipping deleted items.
-    const next = child.nextSibling as Child | null;
-    let last: Child = child;
+    // Read before mutating: the pieces go in after `prev`, ahead of this item.
+    const next = liveChildFrom(child._item?.right ?? null);
+    let last: AnyChild = child;
     if (child instanceof Y.XmlText) {
       const delta = child.toDelta() as DeltaOp[];
       if (delta.some((op) => isHardBreakElement(op.insert))) {
@@ -75,26 +89,28 @@ function normalizeElement(element: Y.XmlElement): void {
 function replaceWithPieces(
   element: Y.XmlElement,
   index: number,
-  prev: Child | null,
+  prev: AnyChild | null,
   pieces: Piece[],
-): Child {
+): AnyChild {
   // An O(index) walk, but `index` is small: only textblocks hold Y.XmlText children.
   element.delete(index, 1);
-  let last = prev;
+  // The casts below only satisfy the declared type: Yjs takes any child type as an
+  // `insertAfter` reference (it reads `ref._item`), a `Y.XmlHook` included.
+  let last: AnyChild | null = prev;
   for (const piece of pieces) {
     if (piece.kind === "break") {
       const hardBreak = new Y.XmlElement("hardBreak");
-      element.insertAfter(last, [hardBreak]);
+      element.insertAfter(last as Child | null, [hardBreak]);
       last = hardBreak;
     } else {
       const text = new Y.XmlText();
-      element.insertAfter(last, [text]); // ATTACH before populating (ordering gotcha)
+      element.insertAfter(last as Child | null, [text]); // ATTACH before populating (ordering gotcha)
       insertDeltaSegments(text, piece.segments);
       last = text;
     }
   }
   // `splitDeltaOnHardBreak` always yields at least one piece.
-  return last as Child;
+  return last as AnyChild;
 }
 
 /**

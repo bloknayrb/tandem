@@ -163,8 +163,7 @@ function collectElementFlat(element: Y.XmlElement, acc: FlatAcc): void {
   // `null` covers both "inline text came first" (mixed content, unrebuildable)
   // and "nothing yet".
   let priorBlockName: string | null = null;
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
+  for (const child of element.toArray()) {
     if (child instanceof Y.XmlText) {
       for (const op of child.toDelta()) {
         if (typeof op.insert === "string") {
@@ -212,8 +211,7 @@ export function collectXmlTexts(
   const results: Array<{ xmlText: Y.XmlText; offsetFromStart: number }> = [];
   let accumulated = 0;
   let hasPriorContent = false;
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
+  for (const child of element.toArray()) {
     if (child instanceof Y.XmlText) {
       results.push({ xmlText: child, offsetFromStart: accumulated });
       accumulated += child.length;
@@ -256,10 +254,11 @@ export function extractTextWithBreaks(doc: Y.Doc): { text: string; breaks: FlatB
   let emitted = 0;
   let priorBlockName: string | null = null;
 
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  // `toArray()`, not `get(i)` per index: an XML type keeps no search marker, so
+  // each `get(i)` walks from the start and the loop was Θ(n²) (#2610).
+  for (const node of fragment.toArray()) {
     if (!(node instanceof Y.XmlElement)) continue;
-    // Counted separately from `i`: a non-element child must not consume a
+    // Counted separately from the child index: a non-element child must not consume a
     // separator, or every offset after it shifts. This mirrors the old
     // `lines.push(...)` + `join` exactly — `lines` only ever held elements.
     if (emitted > 0) {
@@ -322,8 +321,7 @@ export function flatDocLength(doc: Y.Doc): number {
   const fragment = doc.getXmlFragment("default");
   let len = 0;
   let emitted = 0;
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const node of fragment.toArray()) {
     if (!(node instanceof Y.XmlElement)) continue;
     if (emitted > 0) len += FLAT_SEPARATOR.length;
     len += getHeadingPrefixLength(node) + getElementTextLength(node);
@@ -406,8 +404,7 @@ export function collectBlocks(doc: Y.Doc): BlockInfo[] {
   let cursor = 0;
   let emitted = 0;
 
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const [i, node] of fragment.toArray().entries()) {
     if (!(node instanceof Y.XmlElement)) continue;
     if (emitted > 0) cursor += FLAT_SEPARATOR.length;
 
@@ -474,8 +471,7 @@ function collectBlocksIn(
   let hasPriorContent = false;
   let itemOrdinal = 0;
 
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
+  for (const [i, child] of element.toArray().entries()) {
     if (child instanceof Y.XmlText) {
       cursor += child.length;
       hasPriorContent = true;
@@ -562,8 +558,7 @@ export function verifyAndResolveRange(
  * Returns null if no XmlText child exists.
  */
 export function findXmlText(element: Y.XmlElement): Y.XmlText | null {
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
+  for (const child of element.toArray()) {
     if (child instanceof Y.XmlText) {
       return child;
     }
@@ -648,12 +643,11 @@ type ChildSpan = {
 function directChildSpans(element: Y.XmlElement): ChildSpan[] {
   const spans: ChildSpan[] = [];
   let acc = 0;
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
+  for (const [i, child] of element.toArray().entries()) {
     if (child instanceof Y.XmlText) {
       spans.push({ index: i, kind: "text", start: acc, len: child.length, child });
       acc += child.length;
-    } else if (isHardBreakElement(child)) {
+    } else if (child instanceof Y.XmlElement && isHardBreakElement(child)) {
       spans.push({ index: i, kind: "break", start: acc, len: 1, child });
       acc += 1;
     } else if (child instanceof Y.XmlElement) {
@@ -928,8 +922,7 @@ export function mergeInlineTail(target: Y.XmlElement, source: Y.XmlElement): voi
     mergeXmlTextDelta(targetLast, sourceFirst, targetLast.length);
     startIdx = 1;
   }
-  for (let i = startIdx; i < source.length; i++) {
-    const child = source.get(i);
+  for (const child of source.toArray().slice(startIdx)) {
     if (child instanceof Y.XmlText) {
       appendClonedXmlText(target, child);
     } else if (child instanceof Y.XmlElement) {
