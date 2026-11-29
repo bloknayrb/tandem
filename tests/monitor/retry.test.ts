@@ -128,6 +128,10 @@ describe("retry counter semantics", () => {
     expect(stdoutCalls.find((s) => /tandem_checkInbox/.test(s))).toBeUndefined();
     expect(attempts).toBeGreaterThanOrEqual(8);
     expect(exitSpy).not.toHaveBeenCalled();
+    // Silent on stdout, but the server is still told it could not connect.
+    const reports = errorReportBodies(stub);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.error).toBe("MONITOR_CONNECT_FAILED");
   });
 
   it("retries on a 503 from /api/events (non-ok response, not a thrown error)", async () => {

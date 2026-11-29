@@ -1097,22 +1097,32 @@ describe("POST /api/launcher/start — autostart deferral (#1236)", () => {
       release = r;
     });
     const deps = deferredDeps();
+    let firstInside!: () => void;
+    const firstEntered = new Promise<void>((r) => {
+      firstInside = r;
+    });
     const realStart = deps.startSupervisor;
     let entered = 0;
     deps.startSupervisor = async () => {
       // Only the first start is held, so a missing gate fails on the
       // assertions below rather than by timing out.
-      if (++entered === 1) await held;
+      if (++entered === 1) {
+        firstInside();
+        await held;
+      }
       await realStart();
     };
     const { app } = makeApp(deps);
     const first = postStart(app);
-    // Let the first handler reach startSupervisor and hold there.
-    await new Promise((r) => setTimeout(r, 50));
-    const second = await postStart(app);
-    expect(second.status).toBe(429);
-    expect((second.body as { code: string }).code).toBe("LAUNCHER_IN_PROGRESS");
-    release();
+    // Wait until the first handler is inside startSupervisor, not a fixed time.
+    await firstEntered;
+    try {
+      const second = await postStart(app);
+      expect(second.status).toBe(429);
+      expect((second.body as { code: string }).code).toBe("LAUNCHER_IN_PROGRESS");
+    } finally {
+      release();
+    }
     expect((await first).status).toBe(200);
     expect(deps.calls()).toBe(1);
   });

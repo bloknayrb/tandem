@@ -369,7 +369,7 @@ describe("monitor: awareness POSTs", () => {
   });
 });
 
-describe("monitor: retry exhaustion -> MONITOR_CONNECT_FAILED + stdout notice", () => {
+describe("monitor: retry exhaustion after a live stream -> stdout notice", () => {
   let stub: ReturnType<typeof createFetchStub>;
   let stdoutSpy: ReturnType<typeof vi.spyOn>;
   let exitSpy: ReturnType<typeof vi.spyOn>;
