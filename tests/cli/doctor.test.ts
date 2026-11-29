@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANNOTATION_SCAN_MAX_FILES } from "../../src/cli/annotation-store-scan.js";
+import { ANNOTATION_RECOVERY_DOC_URL } from "../../src/cli/doctor-annotation-store.js";
 import { probeProcessIdentity } from "../../src/server/annotations/process-identity.js";
 import { INTEGRATIONS_SCHEMA_VERSION } from "../../src/shared/integrations/contract.js";
 
@@ -425,6 +426,130 @@ describe("runDoctor", () => {
     expect(partial?.data?.partialCopies).toBe(1);
   });
 
+  describe("names each set-aside annotation file (#1980)", () => {
+    const H = "a".repeat(64);
+    const GONE = "b".repeat(64);
+
+    function seedArchives(): string {
+      const annDir = join(dataDir, "annotations");
+      mkdirSync(annDir, { recursive: true });
+      writeFileSync(join(annDir, `${H}.json`), "{}");
+      writeFileSync(join(annDir, `${H}.json.future`), "{}");
+      writeFileSync(join(annDir, `${H}.json.corrupt.1758300000000`), "{}");
+      writeFileSync(join(annDir, `${GONE}.json.partial.0123abcd`), "{}");
+      return annDir;
+    }
+
+    /** Selected by status + message, never a data key (see the quarantine test above). */
+    function archiveWarns(results: Awaited<ReturnType<typeof runDoctor>>["results"]) {
+      const pick = (needle: string) =>
+        results.find(
+          (r) =>
+            r.check === "annotation-store" && r.status === "warn" && r.message.includes(needle),
+        );
+      return {
+        future: pick("parked as .future"),
+        corrupt: pick("quarantined annotation file"),
+        partial: pick(".partial copy"),
+      };
+    }
+
+    it("lists full paths beside the live file when the CLI asks", async () => {
+      const annDir = seedArchives();
+      const { future, corrupt, partial } = archiveWarns(
+        (await runDoctor({ listArchivePaths: true })).results,
+      );
+
+      const futureLine = future?.details?.find((l) => l.includes(`${H}.json.future`));
+      expect(futureLine).toContain(join(annDir, `${H}.json.future`));
+      expect(futureLine).toContain(`belongs to ${join(annDir, `${H}.json`)} (present)`);
+      expect(corrupt?.details?.[0]).toContain(join(annDir, `${H}.json.corrupt.1758300000000`));
+      expect(partial?.details?.[0]).toContain(`${join(annDir, `${GONE}.json`)} (not present)`);
+      expect(future?.data?.archives).toEqual([
+        {
+          path: join(annDir, `${H}.json.future`),
+          livePath: join(annDir, `${H}.json`),
+          liveExists: true,
+        },
+      ]);
+
+      for (const w of [future, corrupt, partial]) {
+        expect(w?.fix).toContain(ANNOTATION_RECOVERY_DOC_URL);
+        expect(w?.fix).toContain("private");
+        const text = [w?.fix ?? "", ...(w?.details ?? [])].join("\n").replaceAll(annDir, "<dir>");
+        expect(text).not.toMatch(/rename .* over/i);
+        expect(text).not.toMatch(/reap|7 ?d/i);
+      }
+      // The quarantine fix links the guarded steps instead of an inline merge
+      // recipe that skipped the tombstone and keyIdentity rules.
+      expect(corrupt?.fix).not.toMatch(/copy the records/i);
+      // The partial warn used to carry no manual route at all.
+      expect(partial?.fix).toMatch(/copy/i);
+    });
+
+    it("fails closed: without the flag, no file name, details or archives key", async () => {
+      // `tandem_diagnostics` and `/api/diagnostics` call runDoctor this way.
+      seedArchives();
+      const report = await runDoctor();
+      const { future, corrupt, partial } = archiveWarns(report.results);
+      for (const w of [future, corrupt, partial]) {
+        expect(w?.fix).toContain("tandem doctor");
+        expect(w?.fix).toContain(ANNOTATION_RECOVERY_DOC_URL);
+      }
+      const wire = JSON.stringify(report);
+      for (const name of ['.json.future"', ".corrupt.1758300000000", ".partial.0123abcd"]) {
+        expect(wire).not.toContain(name);
+      }
+      expect(wire).not.toContain(`${GONE}`);
+      expect(report.results.some((r) => "details" in r)).toBe(false);
+      expect(report.results.some((r) => r.data && "archives" in r.data)).toBe(false);
+    });
+
+    it("says none is listed when no archive has a name Tandem writes", async () => {
+      const annDir = join(dataDir, "annotations");
+      mkdirSync(annDir, { recursive: true });
+      writeFileSync(join(annDir, "notes.json.future"), "{}");
+      const { future } = archiveWarns((await runDoctor({ listArchivePaths: true })).results);
+      expect(future?.fix).toContain("none is listed");
+      expect(future?.fix).not.toMatch(/listed with this warning/);
+      expect(future?.details).toEqual([
+        `1 more file(s) of an unrecognised name in ${annDir}, not listed`,
+      ]);
+    });
+
+    it("words the off-CLI pointer as the user's step, with a desktop route", async () => {
+      seedArchives();
+      const { future } = archiveWarns((await runDoctor()).results);
+      // An agent reading tandem_diagnostics must not be invited to run doctor
+      // itself, and a desktop-only user has no `tandem` command.
+      expect(future?.fix).toContain("the user runs `tandem doctor` in their own terminal");
+      expect(future?.fix).toContain("file manager");
+      expect(future?.fix).not.toMatch(/Run `tandem doctor` in your own terminal/);
+    });
+
+    it("prints each path on an indented line under Fix: in the terminal", async () => {
+      const annDir = seedArchives();
+      const chunks: string[] = [];
+      vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+        chunks.push(String(chunk));
+        return true;
+      });
+      await runDoctorCli({ json: false });
+      vi.mocked(process.stdout.write).mockRestore();
+
+      const lines = chunks.join("").split("\n");
+      const at = lines.findIndex((l) => l.includes(join(annDir, `${H}.json.future`)));
+      expect(at).toBeGreaterThan(0);
+      expect(lines[at]).toMatch(/^ {11}\S/);
+      expect(
+        lines
+          .slice(0, at)
+          .reverse()
+          .find((l) => l.trim() !== "" && !l.startsWith("           ")),
+      ).toContain("Fix:");
+    });
+  });
+
   it("reports a zeroed data block when the store dir does not exist", async () => {
     // dataDir exists but has no annotations/ subdir.
     const report = await runDoctor();
@@ -432,6 +557,8 @@ describe("runDoctor", () => {
     const withData = storeResults.find((r) => r.data && "docCount" in r.data);
     expect(withData?.data?.docCount).toBe(0);
     expect(withData?.data?.exists).toBe(false);
+    // The extracted scan report tells the caller to stop here: no lock line.
+    expect(storeResults.some((r) => r.message.startsWith("Annotation store lock"))).toBe(false);
   });
 
   // The lock writer has shipped two formats: a bare integer PID and a JSON

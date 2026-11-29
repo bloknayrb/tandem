@@ -408,3 +408,34 @@ describe("formatDiagnostics — client log", () => {
     expect(text).not.toContain(esc);
   });
 });
+
+describe("formatDiagnostics — details stay out of the public body (#1980)", () => {
+  it("never renders a result's details lines", () => {
+    // A guard, not a regression test: it passes on the code before #1980 by
+    // construction. It keeps a later "render everything" change from putting
+    // set-aside annotation file names into a prefilled public issue.
+    const text = formatDiagnostics(
+      makePayload({
+        report: {
+          ok: true,
+          crashed: false,
+          failures: 0,
+          warnings: 1,
+          summary: "1 warning(s)",
+          error: null,
+          results: [
+            {
+              check: "annotation-store",
+              status: "warn",
+              message: "1 annotation file(s) parked as .future",
+              fix: "Run `tandem doctor` in your own terminal.",
+              details: ["/x/abc.json.future — belongs to /x/abc.json (present)"],
+            },
+          ],
+        },
+      }),
+    );
+    expect(text).toContain("parked as .future");
+    expect(text).not.toContain("abc.json.future");
+  });
+});
