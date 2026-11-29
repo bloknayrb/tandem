@@ -1,7 +1,12 @@
 /**
  * Does a detected install hold an entry a re-apply would bring up to date
  * (#1610)? The ONE rule for the server's `staleEntryClients` (the "Review
- * setup" toast) and the wizard card's status line, so the two never disagree.
+ * setup" toast) and the wizard card's status line. Both also read the same
+ * gate: `/api/integrations/existing` leaves the currency out until the boot
+ * sweep has settled, as first-run-needed names nothing until then. What can
+ * still differ is deliberate: the server leaves out a client saved as
+ * `apply: "skip"`, and the card shows its stale line only while ticked
+ * (`cardReadsStale`), so neither promises an update Apply would not make.
  *
  * - Only a VALID entry counts: an invalid one is what the wizard pre-sets to
  *   `apply: "skip"`, so naming it would offer a rewrite that never happens.

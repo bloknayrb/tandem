@@ -34,7 +34,14 @@ import type {
   IntegrationsFile,
 } from "../../shared/integrations/contract.js";
 import { INTEGRATIONS_SCHEMA_VERSION } from "../../shared/integrations/contract.js";
+import {
+  matchRecord,
+  normalizeConfigPath,
+  recordConfigPath,
+} from "../../shared/integrations/record-match.js";
 import { isReapplyStale } from "../../shared/integrations/stale-entry.js";
+
+export { matchRecord, normalizeConfigPath };
 
 /** The wizard card — re-declared here so this module needs no Svelte. */
 export interface MergePicked {
@@ -58,6 +65,11 @@ export function tandemEntryValidationFailed(install: ExistingMcpInstall): boolea
  * date (#1610): the same rule as the server's "Review setup" toast. */
 export const tandemEntryIsStale = isReapplyStale;
 
+/** The card promises the update only where Apply makes it: on a ticked card. */
+export function cardReadsStale(install: ExistingMcpInstall, selected: boolean): boolean {
+  return selected && isReapplyStale(install);
+}
+
 /** A Tandem entry on disk that the wizard would leave in place. */
 export function hasValidTandemEntry(install: ExistingMcpInstall): boolean {
   return install.tandemEntry !== undefined && !tandemEntryValidationFailed(install);
@@ -70,34 +82,6 @@ export function refsOf(records: readonly IntegrationConfig[]): Set<string> {
       .map((r) => r.tokenSecretRef)
       .filter((ref): ref is string => typeof ref === "string" && ref.length > 0),
   );
-}
-
-export function normalizeConfigPath(p: string): string {
-  return p.replace(/\\/g, "/").toLowerCase();
-}
-
-function recordConfigPath(record: IntegrationConfig): string | undefined {
-  return "configPath" in record && typeof record.configPath === "string"
-    ? record.configPath
-    : undefined;
-}
-
-/** The saved record a detected install stands for, if any. */
-export function matchRecord(
-  install: ExistingMcpInstall,
-  records: readonly IntegrationConfig[],
-  installs: readonly ExistingMcpInstall[],
-): IntegrationConfig | undefined {
-  const kind = install.target.kind;
-  const sameKind = records.filter((r) => r.kind === kind);
-  const key = normalizeConfigPath(install.target.configPath);
-  const exact = sameKind.find((r) => {
-    const p = recordConfigPath(r);
-    return p !== undefined && normalizeConfigPath(p) === key;
-  });
-  if (exact) return exact;
-  const installsOfKind = installs.filter((i) => i.target.kind === kind);
-  return sameKind.length === 1 && installsOfKind.length === 1 ? sameKind[0] : undefined;
 }
 
 /** A card built from a saved record: everything rides along except the

@@ -948,6 +948,47 @@ describe("integrations API routes", () => {
       });
     });
 
+    // Second cloud review, item 1: a client the user turned off in the wizard
+    // (its saved record is apply:"skip") is not named — Apply would not touch it.
+    it("names nothing for a client whose saved record is apply:skip", async () => {
+      const record = (apply: "skip" | "create", configPath: string) => ({
+        kind: "claude-desktop" as const,
+        id: "cd-1",
+        label: "Claude Desktop",
+        configPath,
+        transport: "stdio" as const,
+        apply,
+      });
+      const configPath = desktopNpx().target.configPath;
+      const write = (r: ReturnType<typeof record>) =>
+        deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [r] });
+      await write(record("skip", configPath));
+      expect((await firstRun([desktopNpx()])).staleEntryClients).toEqual([]);
+      // Matched the way the wizard matches: by kind and path, case folded.
+      await write(record("skip", configPath.toUpperCase()));
+      expect((await firstRun([desktopNpx()])).staleEntryClients).toEqual([]);
+      await write(record("create", configPath));
+      expect((await firstRun([desktopNpx()])).staleEntryClients).toEqual(["claude-desktop"]);
+    });
+
+    // Item 6: the wizard's cards and the toast read the same gate.
+    it(`leaves the currency fields out of ${API_INTEGRATIONS_EXISTING} until the sweep settles`, async () => {
+      const existing = async () =>
+        (
+          await request(
+            makeApp({ ...deps, readExisting: async () => [desktopNpx()] }),
+            "GET",
+            API_INTEGRATIONS_EXISTING,
+          )
+        ).body.installs[0];
+      _resetBootSweepForTests();
+      const before = await existing();
+      expect(before.tandemCurrency).toBeUndefined();
+      expect(before.tandemValidation).toEqual({ status: "valid" });
+      markBootSweepSettled();
+      expect((await existing()).tandemCurrency).toEqual(STALE_PIN);
+    });
+
     it("rebuilds the currency fields as literal enums for a LAN caller", async () => {
       const hostile = {
         ...desktopNpx(),

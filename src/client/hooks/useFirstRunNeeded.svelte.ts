@@ -81,6 +81,10 @@ export function createFirstRunNeeded(): FirstRunNeededState {
   let gen = 0;
   let rechecks = 0;
   let recheckTimer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
+  /** Finished `fetchOnce` answers: a re-check that started before a newer one
+   * finished is dropped, so an older list never overwrites a newer one. */
+  let fetchesDone = 0;
 
   async function fetchOnce(): Promise<boolean> {
     const captured = ++gen;
@@ -113,10 +117,15 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       }
       const body = (await res.json()) as Partial<FirstRunNeededResponse>;
       if (captured !== gen) return false;
+      fetchesDone += 1;
+      const prevLaunch = launchId;
+      const prevVersion = serverVersion;
       needed = body.needed === true;
       walkthrough = body.walkthrough === true;
       launchId = typeof body.launchId === "string" ? body.launchId : null;
       serverVersion = typeof body.serverVersion === "string" ? body.serverVersion : null;
+      // A new server (restart or update) runs its own sweep: a fresh budget.
+      if (launchId !== prevLaunch || serverVersion !== prevVersion) rechecks = 0;
       confirmationNonce =
         typeof body.confirmationNonce === "string" ? body.confirmationNonce : null;
       staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
@@ -148,12 +157,12 @@ export function createFirstRunNeeded(): FirstRunNeededState {
    * wizard reopen), so the re-checks span the full delay list. */
   function scheduleRecheck(): void {
     const delay = STALE_ENTRY_RECHECK_DELAYS_MS[rechecks];
-    if (recheckTimer !== null || delay === undefined) return;
+    if (disposed || recheckTimer !== null || delay === undefined) return;
     rechecks += 1;
     recheckTimer = setTimeout(() => {
       recheckTimer = null;
       // Checked again here: the wizard may have become needed meanwhile.
-      if (needed !== true) void recheckStale();
+      if (!disposed && needed !== true) void recheckStale();
     }, delay);
   }
 
@@ -164,10 +173,14 @@ export function createFirstRunNeeded(): FirstRunNeededState {
    * launch latches) and the version and nonce. It changes only the stale list.
    */
   async function recheckStale(): Promise<void> {
+    const startedAfter = fetchesDone;
     try {
       const res = await fetch(`${API_BASE}${API_INTEGRATIONS_FIRST_RUN}`);
       if (!res.ok) return scheduleRecheck();
       const body = (await res.json()) as Partial<FirstRunNeededResponse>;
+      // A newer fetch finished meanwhile: its answer stands (and its own
+      // pending answer, if any, scheduled what comes next).
+      if (fetchesDone !== startedAfter) return;
       // A different server version is a restart: the next real fetch reads it.
       if (needed === true || body.serverVersion !== serverVersion) return;
       staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
@@ -203,6 +216,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     },
     refetch: fetchOnce,
     dispose() {
+      disposed = true;
       if (recheckTimer !== null) clearTimeout(recheckTimer);
       recheckTimer = null;
     },

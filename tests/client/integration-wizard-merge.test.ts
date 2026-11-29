@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSaveFile,
+  cardReadsStale,
   isSomethingSetUp,
   type MergePicked,
   matchRecord,
@@ -393,6 +394,13 @@ describe("a valid entry an older Tandem wrote (#1610)", () => {
     expect(
       tandemEntryIsStale({ ...channelStale, channelValidation: { status: "invalid-args" } }),
     ).toBe(false);
+  });
+
+  // Second cloud review, item 1: the card promises an update only when Apply
+  // will make it — when the card is ticked.
+  it("shows the stale copy only on a selected card", () => {
+    expect(cardReadsStale(staleInstall, true)).toBe(true);
+    expect(cardReadsStale(staleInstall, false)).toBe(false);
   });
 
   it("is preselected and applied, never skipped", () => {

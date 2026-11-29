@@ -495,8 +495,8 @@ or Claude Code when one of them holds such an entry, and its button opens the se
 **Apply** replaces it. The notice waits until Tandem has finished its own start-up repair of these
 entries, does not appear while the wizard is open, and is not shown again for that version once
 you have opened the wizard. It counts only entries the wizard would rewrite: an entry you edited
-by hand, and an `npx` entry for Tandem in `~/.claude.json` (which Tandem never writes), are left to
-`tandem doctor`.
+by hand, an `npx` entry for Tandem in `~/.claude.json` (which Tandem never writes), and an app you
+turned off in the wizard are left to `tandem doctor`.
 
 **If Tandem is running from `~/Downloads` on macOS, fix that first.** A quarantined `.app`
 launched from outside `/Applications` runs under App Translocation — a randomized read-only

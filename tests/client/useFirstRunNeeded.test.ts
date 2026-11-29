@@ -566,6 +566,101 @@ describe("createFirstRunNeeded", () => {
       expect(Math.max(...STALE_ENTRY_RECHECK_DELAYS_MS)).toBe(40_000);
     });
 
+    // Second cloud review, item 2.
+    it("drops a re-check answer that lands after a newer fetch has finished", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let releaseRecheck: ((r: unknown) => void) | undefined;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) {
+            return mkResponse({
+              needed: false,
+              serverVersion: "1.0.0",
+              staleEntryCheckPending: true,
+            });
+          }
+          if (call === 2) {
+            return new Promise((r) => {
+              releaseRecheck = r;
+            });
+          }
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryClients: ["claude-desktop"],
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
+        expect(call).toBe(2); // the re-check is out
+        await state.refetch(); // a newer fetch finishes with the real list
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+        releaseRecheck?.(
+          mkResponse({ needed: false, serverVersion: "1.0.0", staleEntryCheckPending: true }),
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        flushSync();
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Item 3.
+    it("schedules nothing after dispose, even from a fetch still in flight", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let release: ((r: unknown) => void) | undefined;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return new Promise((r) => {
+            release = r;
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        state.dispose();
+        release?.(
+          mkResponse({ needed: false, serverVersion: "1.0.0", staleEntryCheckPending: true }),
+        );
+        await vi.runAllTimersAsync();
+        expect(call).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Item 4.
+    it("starts a fresh re-check budget when the server restarts", async () => {
+      vi.useFakeTimers();
+      try {
+        let launch = "launch-1";
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            launchId: launch,
+            staleEntryCheckPending: true,
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.runAllTimersAsync(); // the first server uses up the budget
+        const afterFirst = call;
+        expect(afterFirst).toBe(1 + STALE_ENTRY_RECHECK_DELAYS_MS.length);
+        launch = "launch-2"; // the sidecar restarted
+        await state.refetch();
+        await vi.runAllTimersAsync();
+        expect(call).toBe(afterFirst + 1 + STALE_ENTRY_RECHECK_DELAYS_MS.length);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("does not re-ask while the wizard is needed (it would be shown instead)", async () => {
       vi.useFakeTimers();
       try {

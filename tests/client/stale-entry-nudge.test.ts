@@ -84,7 +84,7 @@ describe("createStaleEntryNudge", () => {
     const push = vi.fn();
     const openWizard = vi.fn();
     const store = storage();
-    const nudge = createStaleEntryNudge({ push, openWizard, storage: store });
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, openWizard, store);
     nudge.update({ ...base, clients: ["claude-desktop", "claude-code"] });
     expect(push).toHaveBeenCalledTimes(1);
     const [n, action] = push.mock.calls[0];
@@ -107,17 +107,13 @@ describe("createStaleEntryNudge", () => {
 
   it("respects a version already nudged in an earlier page load", () => {
     const push = vi.fn();
-    createStaleEntryNudge({ push, openWizard: vi.fn(), storage: storage("1.0.0") }).update(base);
+    createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), storage("1.0.0")).update(base);
     expect(push).not.toHaveBeenCalled();
   });
 
   it("remembers in memory when storage throws, so it is not re-shown at once", () => {
     const push = vi.fn();
-    const nudge = createStaleEntryNudge({
-      push,
-      openWizard: vi.fn(),
-      storage: storage(null, true),
-    });
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), storage(null, true));
     nudge.update(base);
     nudge.update(base);
     expect(push).toHaveBeenCalledTimes(1);
@@ -126,7 +122,7 @@ describe("createStaleEntryNudge", () => {
   it("a wizard open marks the version, and its close then pushes nothing (B3)", () => {
     const push = vi.fn();
     const store = storage();
-    const nudge = createStaleEntryNudge({ push, openWizard: vi.fn(), storage: store });
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), store);
     nudge.update({ ...base, wizardShowing: true });
     expect(store.value).toBe("1.0.0");
     nudge.update({ ...base, wizardShowing: false });
@@ -135,15 +131,46 @@ describe("createStaleEntryNudge", () => {
 
   it("takes another tab's nudge for this version, so this tab does not toast too", () => {
     const push = vi.fn();
-    const nudge = createStaleEntryNudge({ push, openWizard: vi.fn(), storage: storage() });
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), storage());
     nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "1.0.0" } as StorageEvent);
     nudge.update(base);
     expect(push).not.toHaveBeenCalled();
     // An unrelated key changes nothing.
-    const other = createStaleEntryNudge({ push, openWizard: vi.fn(), storage: storage() });
+    const other = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), storage());
     other.onStorage({ key: "something-else", newValue: "1.0.0" } as StorageEvent);
     other.update(base);
     expect(push).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Second cloud review, item 5: the toast stays (`stay: true`), so it is taken
+// down once the user opens the wizard, or another tab has handled the version.
+describe("the shown toast is dismissed", () => {
+  const mem = () => {
+    let v: string | null = null;
+    return { getItem: () => v, setItem: (_k: string, x: string) => void (v = x) };
+  };
+
+  it("when the wizard opens", () => {
+    const push = vi.fn();
+    const dismiss = vi.fn();
+    const nudge = createStaleEntryNudge({ push, dismiss }, vi.fn(), mem());
+    nudge.update(base);
+    const id = push.mock.calls[0][0].id;
+    nudge.update({ ...base, wizardShowing: true });
+    expect(dismiss).toHaveBeenCalledWith(id);
+    // Once.
+    nudge.update({ ...base, wizardShowing: true });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("when another tab marks the version", () => {
+    const push = vi.fn();
+    const dismiss = vi.fn();
+    const nudge = createStaleEntryNudge({ push, dismiss }, vi.fn(), mem());
+    nudge.update(base);
+    nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "1.0.0" });
+    expect(dismiss).toHaveBeenCalledWith(push.mock.calls[0][0].id);
   });
 });
 

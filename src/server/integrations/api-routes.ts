@@ -127,9 +127,10 @@ import {
 import { type Keychain, KeychainUnavailableError } from "./keychain.js";
 import { type IntegrationConfig, IntegrationsFileSchema } from "./schema.js";
 import {
-  bootSweepSettled,
+  currencyWhenSettled,
   staleEntryClients as listStaleEntryClients,
   scrubCurrency,
+  staleEntryCheckState,
 } from "./stale-entry-nudge.js";
 import { IntegrationsFutureSchemaError, type IntegrationsStore } from "./storage.js";
 import type { WalkthroughVia } from "./walkthrough.js";
@@ -650,7 +651,7 @@ function makeGetExistingHandler(deps: IntegrationsRoutesDeps): Handler {
   return async (req: Request, res: Response) => {
     try {
       const installs = await deps.readExisting();
-      res.json({ installs: scrubExistingInstalls(req, installs) });
+      res.json({ installs: scrubExistingInstalls(req, currencyWhenSettled(installs)) });
     } catch (err) {
       sendInternal(res, err, "Failed to read existing integration entries");
     }
@@ -770,11 +771,10 @@ function makeFirstRunHandler(deps: IntegrationsRoutesDeps): Handler {
       // every `page.goto()`. The integration-wizard.spec.ts test does NOT
       // set this var (it explicitly exercises the manual-reopen affordance).
       const forceDisable = process.env[TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV] === "1";
-      const gate = getApplyGate();
       const base = {
         serverVersion: deps.serverVersion,
         launchId: LAUNCH_ID,
-        confirmationNonce: gate.nonce,
+        confirmationNonce: getApplyGate().nonce,
       };
       if (forceDisable) {
         res.json({ needed: false, walkthrough: false, ...base, staleEntryClients: [] });
@@ -786,12 +786,12 @@ function makeFirstRunHandler(deps: IntegrationsRoutesDeps): Handler {
       // localStorage dismissal.
       const walkthrough = deps.walkthrough?.isPending() ?? false;
       let needed = walkthrough;
-      const staleEntryCheckPending = !bootSweepSettled();
+      const staleEntryCheckPending = staleEntryCheckState() === "pending";
       let staleEntryClients: ReturnType<typeof listStaleEntryClients> = [];
       if (!needed) {
         const [file, installs] = await Promise.all([deps.store.read(), deps.readExisting()]);
         needed = file.integrations.length === 0 && !hasExistingTandemEntry(installs);
-        if (!staleEntryCheckPending && !needed) staleEntryClients = listStaleEntryClients(installs);
+        if (!needed) staleEntryClients = listStaleEntryClients(installs, file.integrations);
       }
       res.json({ needed, walkthrough, ...base, staleEntryClients, staleEntryCheckPending });
     } catch (err) {

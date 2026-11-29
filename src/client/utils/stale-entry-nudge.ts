@@ -56,16 +56,29 @@ interface NudgeStorage {
   setItem(key: string, value: string): void;
 }
 
-export interface StaleEntryNudgeDeps {
+/** The slice of App's notifications store the nudge uses. */
+export interface NudgeNotifications {
   push: (n: TandemNotification, action: ToastAction) => void;
-  openWizard: () => void;
-  /** Defaults to `localStorage`; every access is guarded, since it can throw. */
-  storage?: NudgeStorage;
+  dismiss: (id: string) => void;
 }
 
-export function createStaleEntryNudge(deps: StaleEntryNudgeDeps) {
+/**
+ * @param storageOverride Defaults to `localStorage`; every access is guarded, since it can throw.
+ */
+export function createStaleEntryNudge(
+  notifications: NudgeNotifications,
+  openWizard: () => void,
+  storageOverride?: NudgeStorage,
+) {
+  /** The toast this page is showing (it stays until acted on), to take down
+   * once the wizard opens or another tab has handled the version. */
+  let shownId: string | null = null;
+  const takeDown = (): void => {
+    if (shownId !== null) notifications.dismiss(shownId);
+    shownId = null;
+  };
   const storage = (): NudgeStorage | undefined =>
-    deps.storage ?? (typeof localStorage === "undefined" ? undefined : localStorage);
+    storageOverride ?? (typeof localStorage === "undefined" ? undefined : localStorage);
   // In memory as well, so a storage-disabled browser is not nudged again at once.
   let nudgedForVersion: string | null = null;
   try {
@@ -86,22 +99,26 @@ export function createStaleEntryNudge(deps: StaleEntryNudgeDeps) {
   return {
     /** Another tab nudged (or opened the wizard) for a version: not here too. */
     onStorage(ev: Pick<StorageEvent, "key" | "newValue">): void {
-      if (ev.key === STALE_ENTRY_NUDGED_KEY) nudgedForVersion = ev.newValue;
+      if (ev.key !== STALE_ENTRY_NUDGED_KEY) return;
+      nudgedForVersion = ev.newValue;
+      takeDown();
     },
     update(input: Omit<StaleEntryNudgeInput, "nudgedForVersion">): void {
+      if (input.wizardShowing) takeDown();
       const plan = planStaleEntryNudge({ ...input, nudgedForVersion });
       if (plan.push) {
         const names = input.clients.map((c) => CLIENT_NAMES[c]).join(" and ");
-        deps.push(
+        shownId = generateNotificationId();
+        notifications.push(
           {
-            id: generateNotificationId(),
+            id: shownId,
             timestamp: Date.now(),
             type: "integration-stale",
             severity: "info",
             message: `Tandem's setup for ${names} was written by an older version. Review setup to bring it up to date; an entry you edited by hand is left alone.`,
             dedupKey: "integration-stale",
           },
-          { label: "Review setup", onClick: deps.openWizard, stay: true },
+          { label: "Review setup", onClick: openWizard, stay: true },
         );
       }
       if (plan.mark && input.serverVersion !== null) mark(input.serverVersion);
