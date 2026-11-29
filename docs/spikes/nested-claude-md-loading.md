@@ -4,9 +4,9 @@
 **Claude Code:** `2.1.332 (Claude Code)`, headless (`claude -p --output-format stream-json --verbose`), `--model haiku`
 **Platform:** linux/x64 (cloud container)
 **Answers:** a precondition of a planned slimming of the root `CLAUDE.md` (the review-tier decision
-that frames it is ADR-058, proposed in #2589). The plan lets a rule leave the auto-loaded root
-`CLAUDE.md` for a per-directory `D/CLAUDE.md` only when every way to break the rule goes through a
-file under `D`, so that the directory's file is in context exactly when the mistake becomes
+that frames it is ADR-058, accepted 2026-11-27 in #2589; the slimming is #2609). That plan's
+**rule (b)** lets a rule leave the auto-loaded root `CLAUDE.md` for a per-directory `D/CLAUDE.md`
+only when every way to break the rule goes through a file under `D`, so that the directory's file is in context exactly when the mistake becomes
 possible. That holds only for the actions that actually load `D/CLAUDE.md`, and this spike records
 which those are.
 
@@ -29,7 +29,7 @@ Each case was a fresh `claude -p` from a clean tree, told to do exactly one acti
 with `MARKERS:` listing every token of the form `CAPITALLETTERS-dddd` in its context that it did not
 write, and never to read a CLAUDE.md directly. The stream-json does not show the attachment itself,
 so the evidence is the model echoing `NESTMARK-4419`. It cannot guess four random digits, and the
-control cases never echoed it. Every case echoed `ROOTMARK-7731`.
+control cases never echoed it. Every case, in both repos, echoed `ROOTMARK-7731`.
 
 ## Results
 
@@ -40,7 +40,7 @@ control cases never echoed it. Every case echoed `ROOTMARK-7731`.
 | c2 | `Edit src/server/a.ts` (the Edit tool requires a Read first, so it ran Read then Edit) | **yes** |
 | c3 | `Write` creating the new file `src/server/new.ts`, nothing read | **yes** |
 | c4 | Bash `cat src/server/a.ts` | **yes** |
-| c4b | Bash `cat src/server/b.ts`, in its own fresh session (a repeat of c4 on the other file) | **yes** |
+| c4b | Bash `cat src/server/b.ts`, in its own fresh session (a related case on the other file, not a repeat of c4) | **yes** |
 | c13 | Bash `sed -n 1p src/server/a.ts` | **yes** |
 | c14 | Bash `head -1 src/server/a.ts` | **yes** |
 | c5 | `Grep` pattern `export`, path `src/server` | no |
@@ -52,8 +52,8 @@ control cases never echoed it. Every case echoed `ROOTMARK-7731`.
 | c8 | no tool, cwd = `src/server` | **yes, at startup** |
 | c9 | control: `Read src/client/c.ts` | no |
 
-**Depth (added 2026-11-28, same build).** A second repo had only `src/server/CLAUDE.md`, plus
-files one and two levels below it, so the question was whether a file deeper in `D` loads `D`'s
+**Depth (added 2026-11-28, same build).** A second repo had the same root `CLAUDE.md` and
+`src/server/CLAUDE.md` markers, plus files one and two levels below `src/server/`, so the question was whether a file deeper in `D` loads `D`'s
 file:
 
 | Case | Action | Nested file loaded |
@@ -65,12 +65,14 @@ file:
 
 ## What this means for rule (b)
 
-- **It holds for:** the Read, Edit and Write tools (Write even for a new file nothing has read),
+- **It holds for:** the Read and Write tools (Write even for a new file nothing has read),
   single-file read commands through Bash (`cat`, `sed -n`, `head`), a subagent's own reads, and a
-  session started inside the directory.
+  session started inside the directory. **Edit** is covered only because the Edit tool requires a
+  Read of the file first (c2, n3): whether an Edit on its own loads the file was not isolated.
 - **Named residuals, where the nested file is NOT loaded:**
-  - **writes through Bash**, such as `sed -i` (the case CLAUDE.md's rules are most often broken by:
-    codemods, `eslint --fix`, heredoc rewrites, `git apply`);
+  - **writes through Bash**: measured for `sed -i` only (c10, c10b). [Inference] Other Bash writes
+    (a heredoc redirect, a codemod, `eslint --fix`, `git apply`) are assumed to behave the same,
+    untested;
   - **Grep, Glob and multi-file Bash searches** (`grep -r`, `ls`). These only find code, but an
     agent that edits from what a search returned, without a Read, never sees the rules;
   - **a parent session whose subagent did the reading.** The file is attached in the subagent's
@@ -79,14 +81,15 @@ file:
     A parent that edits on such a report without a Read of its own has not been shown them. This
     run did not test what the parent's context holds beyond the relayed text.
 - [Inference] Claude Code appears to recognise a single file path in a read-only Bash command and
-  attach the nested CLAUDE.md for it. Commands that write, or take a directory, get nothing. This is
-  observed behaviour on one build, not documented behaviour, so step 9 must treat it as liable to
-  change.
+  attach the nested CLAUDE.md for it. In these runs, the command that wrote and those that took a
+  directory got nothing. This is observed behaviour on one build, not documented behaviour, so the
+  slimming (#2609) must treat it as liable to change.
 
 ## Limits
 
 - One build (`2.1.332`), one platform, headless only. An interactive session was not tested.
-- Each case ran once, except the Bash `cat` and `sed -i` cases, which ran twice with the same result.
+- Each case ran once, except `sed -i` (c10, c10b), which ran twice with the same result. c4b is a
+  related case on another file, not a repeat of c4.
 - Detection depends on the model reporting the marker. A false negative is possible in principle.
   None was seen in the cases where loading was expected, and no false positive appeared in the
   controls.
