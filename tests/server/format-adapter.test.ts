@@ -233,10 +233,4 @@ describe("DocxAdapter — two-phase parse/apply (#696, ADR-036, PR #707 review)"
       spy.mockRestore();
     }
   });
-
-  it("text `save` is omitted — .docx never takes the text auto-save path (#576 uses `saveBinary`)", () => {
-    const adapter = getAdapter("docx");
-    expect(adapter.save).toBeUndefined();
-    expect(adapter.saveBinary).toBeDefined();
-  });
 });

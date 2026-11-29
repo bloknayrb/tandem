@@ -122,8 +122,9 @@ describe("annotation range edge cases for client resolution", () => {
     const textLen = 11; // "End of text"
     const fromRel = flatOffsetToRelPos(doc, off(7), 0);
     const toRel = flatOffsetToRelPos(doc, off(textLen), -1);
-    expect(fromRel).not.toBeNull();
-    expect(toRel).not.toBeNull();
+
+    expect(relPosToFlatOffset(doc, fromRel!)).toBe(7);
+    expect(relPosToFlatOffset(doc, toRel!)).toBe(textLen);
   });
 
   it("annotation spanning entire paragraph", () => {
