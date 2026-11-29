@@ -185,7 +185,7 @@ describe("highlight removal retry", () => {
       },
     });
 
-    await expect(remove(["h1"], "yellow")).resolves.toEqual([]);
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({});
     expect(server.getMap(Y_MAP_ANNOTATIONS).has("h1")).toBe(false);
     expect(syncs).toBe(2);
   });
@@ -206,9 +206,63 @@ describe("highlight removal retry", () => {
       absentSettleMs: 5,
     });
 
-    await expect(remove(["h1"], "yellow")).resolves.toEqual(["h1"]);
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "kept" });
     expect(error).toHaveBeenCalled();
     expect(onFailure, "the user is told, not only the console").toHaveBeenCalledTimes(1);
+  });
+
+  it("absent twice after a sync the provider confirmed counts as removed, without telling the user", async () => {
+    const documentId = "hl-absent-synced";
+    const server = setupDoc(documentId, "Hello world");
+    const browser = new Y.Doc();
+    const sMap = server.getMap(Y_MAP_ANNOTATIONS);
+    withMcp(server, () => sMap.set("h1", highlight("h1")));
+    push(server, browser);
+    // Removed elsewhere; the delete is slower to reach this window than both settle waits.
+    withMcp(server, () => sMap.delete("h1"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onFailure = vi.fn();
+    const remove = highlightRemover({
+      documentId,
+      ydoc: browser,
+      waitForSync: async () => true,
+      onFailure,
+      absentSettleMs: 5,
+    });
+
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({});
+    expect(error).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it("a request the server never answers times out as a failure the user is told about", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        (_url: string, init: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+          ),
+      );
+      const browser = new Y.Doc();
+      withBrowser(browser, () => browser.getMap(Y_MAP_ANNOTATIONS).set("h1", highlight("h1")));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const onFailure = vi.fn();
+      const remove = highlightRemover({
+        documentId: "hl-hung",
+        ydoc: browser,
+        waitForSync: async () => true,
+        onFailure,
+      });
+
+      const result = remove(["h1"], "yellow");
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(result).resolves.toEqual({ h1: "kept" });
+      expect(onFailure).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an absent record whose delete arrives here while it waits counts as removed, without an error", async () => {
@@ -234,7 +288,7 @@ describe("highlight removal retry", () => {
     });
     setTimeout(() => push(server, browser), 2);
 
-    await expect(remove(["h1"], "yellow")).resolves.toEqual([]);
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({});
     expect(error).not.toHaveBeenCalled();
     expect(onFailure).not.toHaveBeenCalled();
     expect(syncs, "no retry: the delete was seen").toBe(1);
@@ -259,7 +313,7 @@ describe("highlight removal retry", () => {
       },
     });
 
-    await expect(remove(["h1", "h2"])).resolves.toEqual([]);
+    await expect(remove(["h1", "h2"])).resolves.toEqual({});
     expect(server.getMap(Y_MAP_ANNOTATIONS).size).toBe(0);
     expect(syncs).toBe(1);
   });
@@ -279,7 +333,7 @@ describe("highlight removal retry", () => {
       onFailure,
     });
 
-    await expect(remove(["h1"], "yellow")).resolves.toEqual(["h1"]);
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "kept" });
     expect(onFailure).toHaveBeenCalledTimes(1);
   });
 });

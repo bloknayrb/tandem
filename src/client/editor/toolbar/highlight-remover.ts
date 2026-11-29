@@ -5,7 +5,7 @@ import type { HighlightColor, TandemNotification } from "../../../shared/types";
 import { generateNotificationId } from "../../../shared/utils";
 import type { OpenTab } from "../../types";
 import { API_BASE } from "../../utils/fileUpload";
-import type { RemoveHighlights } from "./highlight-toggle";
+import type { Decline, RemoveHighlights } from "./highlight-toggle";
 
 /**
  * The highlight toggle-off and eraser's remover (#2553). The browser never
@@ -32,24 +32,27 @@ const SYNC_WAIT_MS = 5000;
  */
 const ABSENT_SETTLE_MS = 1000;
 
+/** How long one removal request may take before it counts as failed (and the user is told). */
+const REQUEST_TIMEOUT_MS = 10_000;
+
 /**
- * Resolves once the server has acknowledged every update this window has sent
- * (or after `timeoutMs`). A removal request travels over HTTP and the record it
+ * Resolves `true` once the server has acknowledged every update this window has
+ * sent, `false` after `timeoutMs`. A removal request travels over HTTP and the record it
  * names over the WebSocket, and nothing orders the two, so a toggle-off sent
  * before its highlight's add has landed would find nothing to remove.
  */
-function waitForSync(provider: SyncState, timeoutMs = SYNC_WAIT_MS): Promise<void> {
-  if (provider.unsyncedChanges === 0) return Promise.resolve();
+function waitForSync(provider: SyncState, timeoutMs = SYNC_WAIT_MS): Promise<boolean> {
+  if (provider.unsyncedChanges === 0) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const done = () => {
+    const done = (synced: boolean) => {
       clearTimeout(timer);
       provider.off("unsyncedChanges", onChange);
-      resolve();
+      resolve(synced);
     };
     const onChange = ({ number }: { number: number }) => {
-      if (number === 0) done();
+      if (number === 0) done(true);
     };
-    const timer = setTimeout(done, timeoutMs);
+    const timer = setTimeout(() => done(false), timeoutMs);
     provider.on("unsyncedChanges", onChange);
   });
 }
@@ -75,7 +78,8 @@ function waitForKeyGone(ydoc: Y.Doc, id: string, timeoutMs: number): Promise<boo
 interface HighlightRemovalTarget {
   documentId: string;
   ydoc: Y.Doc;
-  waitForSync: () => Promise<void>;
+  /** Resolves `true` when every update this window sent is known to have reached the server. */
+  waitForSync: () => Promise<boolean | void>;
   /** Called once per request in which some highlight could not be removed (not a quiet decline). */
   onFailure?: () => void;
   /** Overrides {@link ABSENT_SETTLE_MS}; for the unit spec. */
@@ -89,11 +93,15 @@ async function postHighlightRemoval(
   documentId: string,
   expectColor: HighlightColor | undefined,
 ): Promise<HighlightRemoval> {
+  // A hung server must not hold the highlight in flight forever, with no notice.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS);
   try {
     const resp = await fetch(`${API_BASE}${API_REMOVE_ANNOTATION}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ annotationId, documentId, highlightToggle: true, expectColor }),
+      signal: abort.signal,
     });
     const body = (await resp.json().catch(() => ({}))) as {
       data?: { removed?: boolean; reason?: HighlightRemoval };
@@ -106,6 +114,8 @@ async function postHighlightRemoval(
   } catch (e) {
     console.error("[Tandem] Highlight removal failed:", e);
     return "failed";
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -113,22 +123,27 @@ async function postHighlightRemoval(
  * One id, after the batch's first sync wait. `absent` is a delete that already
  * happened when the record leaves this window within the settle wait; while
  * this window still holds it, wait for sync and ask once more (this window's
- * add may not have landed). Still absent and still held after that: reported.
+ * add may not have landed). Absent again after a sync the provider confirmed:
+ * the server lacks it, so it is removed and sync will clear the local copy.
+ * Absent again without that confirmation: reported.
  */
 async function removeOneHighlight(
   target: HighlightRemovalTarget,
   id: string,
   expectColor: HighlightColor | undefined,
-): Promise<"removed" | "kept" | "failed"> {
+): Promise<"removed" | Decline | "failed"> {
   const settleMs = target.absentSettleMs ?? ABSENT_SETTLE_MS;
+  let synced: boolean | void = false;
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt > 0) await target.waitForSync();
+    if (attempt > 0) synced = await target.waitForSync();
     const outcome = await postHighlightRemoval(id, target.documentId, expectColor);
     if (outcome === "removed") return "removed";
     if (outcome === "failed") return "failed";
+    if (outcome === "changed") return "changed";
     if (outcome !== "absent") return "kept";
     if (await waitForKeyGone(target.ydoc, id, settleMs)) return "removed";
   }
+  if (synced === true) return "removed";
   console.error(`[Tandem] Highlight ${id} is in this window but not on the server; not removed`);
   return "failed";
 }
@@ -137,7 +152,7 @@ async function removeOneHighlight(
  * The remover bound to one tab: the same document id, Y.Doc and provider, so
  * a tab switch mid-click cannot aim a removal at another document. Waits for
  * sync once per request, then asks for every id at once. Resolves to the ids
- * the server did NOT remove.
+ * the server did NOT remove, with why.
  */
 export function highlightRemover(target: HighlightRemovalTarget): RemoveHighlights {
   return async (ids, expectColor) => {
@@ -146,7 +161,12 @@ export function highlightRemover(target: HighlightRemovalTarget): RemoveHighligh
       ids.map((id) => removeOneHighlight(target, id, expectColor)),
     );
     if (outcomes.includes("failed")) target.onFailure?.();
-    return ids.filter((_, i) => outcomes[i] !== "removed");
+    const declined: Record<string, Decline> = {};
+    ids.forEach((id, i) => {
+      const outcome = outcomes[i];
+      if (outcome !== "removed") declined[id] = outcome === "changed" ? "changed" : "kept";
+    });
+    return declined;
   };
 }
 

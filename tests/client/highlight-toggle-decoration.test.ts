@@ -15,7 +15,7 @@ import {
 import { getAnnotationsMap, makeAnnotation, makeEmptyDoc } from "../helpers/ydoc-factory";
 
 const RANGE = { from: 5, to: 15 };
-const noopRemove: RemoveHighlights = async () => [];
+const noopRemove: RemoveHighlights = async () => ({});
 
 function seed(id: string, color: "green" | "blue") {
   const doc = makeEmptyDoc();
@@ -68,7 +68,7 @@ describe("toggleHighlight — recolor in place", () => {
     const doc = seed("ann_to_remove", "blue");
     const events: string[] = [];
     getAnnotationsMap(doc).observe((evt) => events.push([...evt.keysChanged].join(",")));
-    const remove = vi.fn<RemoveHighlights>(async () => []);
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
 
     const result = toggleHighlight(doc, RANGE, "blue", remove);
 

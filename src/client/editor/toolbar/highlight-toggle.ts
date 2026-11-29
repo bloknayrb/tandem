@@ -6,22 +6,52 @@ import type { Annotation, HighlightColor } from "../../../shared/types";
 import { generateAnnotationId } from "../../../shared/utils";
 
 /**
+ * Why a removal was declined: `changed` when the server's copy no longer
+ * matched (edited or recolored in another window); `kept` for anything else
+ * (absent while this window still holds it, no document, a failed request).
+ */
+export type Decline = "changed" | "kept";
+
+/**
  * Asks the server to remove highlights (`POST /api/remove-annotation` with
  * `highlightToggle: true`; `highlight-remover.ts`). `expectColor` is the color
  * the toggle matched, so the server keeps a record recolored in another window;
- * the eraser omits it. Resolves to the ids the server did NOT remove.
+ * the eraser omits it. Resolves to the ids the server did NOT remove, each with
+ * why; an id absent from the result was removed.
  */
-export type RemoveHighlights = (ids: string[], expectColor?: HighlightColor) => Promise<string[]>;
+export type RemoveHighlights = (
+  ids: string[],
+  expectColor?: HighlightColor,
+) => Promise<Record<string, Decline>>;
+
+/** After the server reports a removal, the longest a key waits for the delete to arrive here. */
+const DELETE_ARRIVAL_BACKSTOP_MS = 10_000;
 
 /**
  * Removals in flight, per doc. Not reactive: only the matching loops read it.
  *
- * - `inFlight`: keys whose removal was requested. Without it, a re-click inside
- *   one round trip would match the still-present record again and toggle it
- *   off a second time instead of adding the highlight the user asked for.
- * - `readded`: an in-flight key -> the highlight a same-color re-click added
- *   over it. If that removal is then declined, the re-add duplicates the
- *   record that stayed, so it is removed too (through the same route).
+ * Without it, a re-click inside one round trip would match the still-present
+ * record again and toggle it off a second time instead of doing what the user
+ * asked for. The state machine, per key (`requestRemoval`):
+ *
+ *   idle --click / eraser--> REQUESTED   (the key's Y item at that moment is kept)
+ *   REQUESTED --remove() names it, or rejects--> idle      (declined: reconcile below)
+ *   REQUESTED --the key leaves this map------------> idle  (removed)
+ *   REQUESTED --remove() omits it------------------> idle  if the request-time item is
+ *                                                    already deleted, else ARRIVING
+ *   ARRIVING  --the request-time item is deleted---> idle  (removed; observed, which also
+ *                                                    covers a delete and a server re-create
+ *                                                    of the same key in one update)
+ *   ARRIVING  --DELETE_ARRIVAL_BACKSTOP_MS---------> idle  (backstop)
+ *
+ * Settling never fires on the HTTP 200 alone: it can arrive before the
+ * WebSocket carries the delete here. `readded` maps a REQUESTED/ARRIVING key to
+ * the highlight a re-click (any color) added over it while it was in flight. A
+ * `kept` decline then leaves one highlight in the user's latest color: the
+ * stayed record is recolored to the re-add's color if they differ, and the
+ * re-add is removed through the same route (`reconcileReadd`). A `changed`
+ * decline reconciles nothing: this window's copy of the stayed record may be
+ * stale, so comparing against it could delete the user's re-add wrongly.
  */
 interface Removals {
   inFlight: Set<string>;
@@ -39,13 +69,7 @@ function removalsFor(ydoc: Y.Doc): Removals {
   return state;
 }
 
-/**
- * Request the removal and hold `ids` in flight until each is settled: by its
- * delete reaching this replica (observed, so a key the server re-creates
- * before the next click is not stuck in flight), or by the server declining
- * it. Never by the HTTP 200, which can arrive before the WebSocket carries
- * the delete here.
- */
+/** Request the removal of `ids` and hold them in flight until settled (see `Removals`). */
 function requestRemoval(
   ydoc: Y.Doc,
   ids: string[],
@@ -54,47 +78,90 @@ function requestRemoval(
 ): void {
   const map = ydoc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
   const state = removalsFor(ydoc);
+  // The Y item each key holds now; a delete of it (even with a re-create of
+  // the key in the same update) is the removal arriving.
+  const items = new Map(ids.map((id) => [id, map._map.get(id)]));
+  const arriving = new Set<string>();
   const pending = new Set(ids);
   for (const id of ids) state.inFlight.add(id);
-  const settle = (id: string, removed: boolean) => {
+  const settle = (id: string, outcome: Decline | "removed") => {
     if (!pending.delete(id)) return;
     state.inFlight.delete(id);
     const readded = state.readded.get(id);
     state.readded.delete(id);
     if (pending.size === 0) map.unobserve(onChange);
-    if (!removed && readded !== undefined) dropDuplicate(ydoc, id, readded, remove);
+    if (outcome === "kept" && readded !== undefined) reconcileReadd(ydoc, id, readded, remove);
   };
+  const arrived = (id: string) => !map.has(id) || (items.get(id)?.deleted ?? true);
   const onChange = (event: Y.YMapEvent<Annotation>) => {
-    for (const key of event.keysChanged) if (!map.has(key)) settle(key, true);
+    for (const key of event.keysChanged) {
+      if (pending.has(key) && (!map.has(key) || (arriving.has(key) && arrived(key)))) {
+        settle(key, "removed");
+      }
+    }
   };
   map.observe(onChange);
   remove(ids, expectColor).then(
-    (kept) => {
+    (declined) => {
       for (const id of ids) {
-        if (kept.includes(id)) settle(id, false);
-        else if (!map.has(id)) settle(id, true);
-        // Otherwise removed on the server, and the observer settles it on arrival.
+        const reason = declined[id];
+        if (reason !== undefined) settle(id, reason);
+        else if (arrived(id)) settle(id, "removed");
+        else arriving.add(id);
+      }
+      if (arriving.size > 0) {
+        setTimeout(() => {
+          for (const id of arriving) settle(id, "removed");
+        }, DELETE_ARRIVAL_BACKSTOP_MS);
       }
     },
     () => {
-      for (const id of ids) settle(id, false);
+      for (const id of ids) settle(id, "kept");
     },
   );
 }
 
+/** `key`'s record, sanitized and stamped with its key (identity is the key). */
+function readRecord(map: Y.Map<Annotation>, key: string): Annotation | undefined {
+  const raw = map.get(key);
+  if (raw === undefined) return undefined;
+  return atMapKey(
+    key,
+    sanitizeAnnotation(raw, () => {}),
+  );
+}
+
+/** Every record that passes the toggle's guards on `range`, minus the color. */
+function candidates(map: Y.Map<Annotation>, range: { from: number; to: number }): Annotation[] {
+  const out: Annotation[] = [];
+  map.forEach((_value, key) => {
+    const ann = readRecord(map, key);
+    if (ann && isToggleCandidate(ann, range)) out.push(ann);
+  });
+  return out;
+}
+
 /**
- * `kept`'s removal was declined. Remove `readded` (added by a same-color
- * re-click while that removal was in flight) only when it duplicates the record
- * that stayed: both still toggle candidates on the same range and color.
+ * `kept`'s removal was declined (not `changed`), and `readded` was added over
+ * it by a re-click while it was in flight. When both are still toggle
+ * candidates on one range, end with one highlight in the re-add's color (the
+ * user's latest): recolor the stayed record if the colors differ, then remove
+ * the re-add. Removing the re-add rather than the stayed record reuses the
+ * same-color path, and asks again for nothing the server has just declined.
  */
-function dropDuplicate(ydoc: Y.Doc, kept: string, readded: string, remove: RemoveHighlights): void {
+function reconcileReadd(
+  ydoc: Y.Doc,
+  kept: string,
+  readded: string,
+  remove: RemoveHighlights,
+): void {
   const map = ydoc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
-  const stayed = map.get(kept);
-  const added = map.get(readded);
+  const stayed = readRecord(map, kept);
+  const added = readRecord(map, readded);
   if (!stayed || !added || removalsFor(ydoc).inFlight.has(readded)) return;
   if (!isToggleCandidate(stayed, added.range) || !isToggleCandidate(added, added.range)) return;
-  if (stayed.type !== "highlight" || added.type !== "highlight") return;
-  if (stayed.color !== added.color) return;
+  if (!added.color) return;
+  if (stayed.color !== added.color) recolorHighlight(ydoc, kept, added.range, added.color);
   requestRemoval(ydoc, [readded], remove, added.color);
 }
 
@@ -184,8 +251,8 @@ function recolorHighlight(
  * If status or content guard fails, fall through to add — preserving reviewed /
  * user-edited state is intentional (user shouldn't lose accepted highlights on
  * an accidental re-click). A record whose removal is in flight is not a candidate:
- * a same-color re-click while it is in flight adds, and that re-add is removed
- * again if the server then declines the first removal (see `Removals`).
+ * a re-click of any color while it is in flight adds, and if the server then
+ * declines that removal the range is reconciled to one highlight (`Removals`).
  *
  * The shipped client never deletes from `Y_MAP_ANNOTATIONS` (#2553): a browser
  * delete that loses to a concurrent server write leaves no trace the server's
@@ -206,14 +273,13 @@ export function toggleHighlight(
   const state = removalsFor(ydoc);
   let over: string | undefined;
 
-  for (const [key, ann] of map.entries()) {
-    if (!isToggleCandidate(ann, range)) continue;
-    if (state.inFlight.has(key)) {
-      if (ann.type === "highlight" && ann.color === color) over = key;
+  for (const ann of candidates(map, range)) {
+    if (state.inFlight.has(ann.id)) {
+      over = ann.id;
       continue;
     }
-    if (ann.color !== color) return recolorHighlight(ydoc, key, range, color);
-    requestRemoval(ydoc, [key], remove, color);
+    if (ann.color !== color) return recolorHighlight(ydoc, ann.id, range, color);
+    requestRemoval(ydoc, [ann.id], remove, color);
     return "removed";
   }
   const added = addHighlight(ydoc, range, color);
@@ -239,9 +305,9 @@ export function clearHighlight(
 ): "removed" | "noop" {
   const map = ydoc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
   const { inFlight } = removalsFor(ydoc);
-  const keys = [...map.entries()]
-    .filter(([key, ann]) => !inFlight.has(key) && isToggleCandidate(ann, range))
-    .map(([key]) => key);
+  const keys = candidates(map, range)
+    .map((ann) => ann.id)
+    .filter((key) => !inFlight.has(key));
   if (keys.length === 0) return "noop";
   requestRemoval(ydoc, keys, remove);
   return "removed";

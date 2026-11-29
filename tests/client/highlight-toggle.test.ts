@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
   clearHighlight,
+  type Decline,
   type RemoveHighlights,
   toggleHighlight as toggleWith,
 } from "../../src/client/editor/toolbar/highlight-toggle";
@@ -11,7 +12,7 @@ const RANGE = { from: 0, to: 10 };
 const OTHER_RANGE = { from: 20, to: 30 };
 
 /** A remover that removes nothing: the server's delete is not this unit's concern. */
-const noopRemove: RemoveHighlights = async () => [];
+const noopRemove: RemoveHighlights = async () => ({});
 const toggleHighlight = (doc: Y.Doc, range: typeof RANGE, color: "yellow" | "blue" | "pink") =>
   toggleWith(doc, range, color, noopRemove);
 
@@ -57,7 +58,7 @@ describe("toggleHighlight", () => {
     expect(getAnnotationsMap(doc).size).toBe(1);
 
     // #2553: the browser never deletes; it asks the server, naming the color it matched.
-    const remove = vi.fn<RemoveHighlights>(async () => []);
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
     const result = toggleWith(doc, RANGE, "yellow", remove);
     expect(result).toBe("removed");
     expect(remove).toHaveBeenCalledWith(["ann_existing"], "yellow");
@@ -191,7 +192,9 @@ describe("toggleHighlight", () => {
   it("a removal the server declined makes the record a candidate again", async () => {
     const doc = makeEmptyDoc();
     getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
-    const remove = vi.fn<RemoveHighlights>(async (ids) => ids);
+    const remove = vi.fn<RemoveHighlights>(async (ids) =>
+      Object.fromEntries(ids.map((id) => [id, "kept" as const])),
+    );
 
     expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
     await Promise.resolve();
@@ -205,7 +208,7 @@ describe("toggleHighlight", () => {
     const map = getAnnotationsMap(doc);
     const record = userHighlight("ann_existing");
     map.set("ann_existing", record);
-    const remove = vi.fn<RemoveHighlights>(async () => []);
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
 
     expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
     // The server deletes, then re-creates the key (loadAndMerge's insert,
@@ -220,14 +223,14 @@ describe("toggleHighlight", () => {
   it("a declined removal also removes the same-color highlight re-added while it was in flight", async () => {
     const doc = makeEmptyDoc();
     getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
-    let decline: (kept: string[]) => void = () => {};
-    const remove = vi.fn<RemoveHighlights>(async () => []);
+    let decline: (declined: Record<string, Decline>) => void = () => {};
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
     remove.mockImplementationOnce(() => new Promise((r) => (decline = r)));
 
     expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
     expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
     const readded = [...getAnnotationsMap(doc).keys()].find((k) => k !== "ann_existing");
-    decline(["ann_existing"]);
+    decline({ ann_existing: "kept" });
     await flush();
 
     expect(remove).toHaveBeenCalledTimes(2);
@@ -238,7 +241,7 @@ describe("toggleHighlight", () => {
     const doc = makeEmptyDoc();
     const map = getAnnotationsMap(doc);
     map.set("ann_existing", userHighlight("ann_existing"));
-    const remove = vi.fn<RemoveHighlights>(async () => []);
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
 
     expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
     expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
@@ -247,6 +250,110 @@ describe("toggleHighlight", () => {
 
     expect(remove).toHaveBeenCalledTimes(1);
     expect(map.size).toBe(1);
+  });
+
+  describe("a delete and a server re-create of the key arriving in one update", () => {
+    /** A server replica of `browser`, and a way to deliver its changes in one update. */
+    function serverOf(browser: Y.Doc) {
+      const server = new Y.Doc();
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(browser));
+      const deliver = () =>
+        Y.applyUpdate(browser, Y.encodeStateAsUpdate(server, Y.encodeStateVector(browser)));
+      return { sMap: getAnnotationsMap(server), deliver };
+    }
+
+    it("after the server's answer: the key is released, and a same-color click toggles off", async () => {
+      const doc = makeEmptyDoc();
+      const record = userHighlight("ann_existing");
+      getAnnotationsMap(doc).set("ann_existing", record);
+      const { sMap, deliver } = serverOf(doc);
+      const remove = vi.fn<RemoveHighlights>(async () => ({}));
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      await flush();
+      sMap.delete("ann_existing");
+      sMap.set("ann_existing", record);
+      deliver();
+
+      expect(toggleWith(doc, RANGE, "yellow", remove), "not a duplicate add").toBe("removed");
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect(getAnnotationsMap(doc).size).toBe(1);
+    });
+
+    it("before the server's answer: released when the answer arrives", async () => {
+      const doc = makeEmptyDoc();
+      const record = userHighlight("ann_existing");
+      getAnnotationsMap(doc).set("ann_existing", record);
+      const { sMap, deliver } = serverOf(doc);
+      let answer: (declined: Record<string, Decline>) => void = () => {};
+      const remove = vi.fn<RemoveHighlights>(async () => ({}));
+      remove.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      sMap.delete("ann_existing");
+      sMap.set("ann_existing", record);
+      deliver();
+      answer({});
+      await flush();
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      expect(remove).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("a removal the server reports but whose delete never arrives is released by the backstop", async () => {
+    vi.useFakeTimers();
+    try {
+      const doc = makeEmptyDoc();
+      getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
+      const remove = vi.fn<RemoveHighlights>(async () => ({}));
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      await flush();
+      expect(toggleWith(doc, RANGE, "yellow", remove), "still in flight").toBe("added");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(clearHighlight(doc, RANGE, remove)).toBe("removed");
+      expect(remove.mock.lastCall?.[0], "the backstop released it").toContain("ann_existing");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a declined removal with a different-color re-add ends with one highlight in the latest color", async () => {
+    const doc = makeEmptyDoc();
+    const map = getAnnotationsMap(doc);
+    map.set("ann_existing", userHighlight("ann_existing", "yellow"));
+    let decline: (declined: Record<string, Decline>) => void = () => {};
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
+    remove.mockImplementationOnce(() => new Promise((r) => (decline = r)));
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    expect(toggleWith(doc, RANGE, "blue", remove), "in flight: not recolored").toBe("added");
+    const readded = [...map.keys()].find((k) => k !== "ann_existing");
+    decline({ ann_existing: "kept" });
+    await flush();
+
+    const stayed = map.get("ann_existing") as ReturnType<typeof makeAnnotation>;
+    expect(stayed.color, "the stayed record carries the latest color").toBe("blue");
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(remove).toHaveBeenLastCalledWith([readded], "blue");
+  });
+
+  it("a 'changed' decline drops no re-add: this window's copy of the record may be stale", async () => {
+    const doc = makeEmptyDoc();
+    const map = getAnnotationsMap(doc);
+    map.set("ann_existing", userHighlight("ann_existing"));
+    let decline: (declined: Record<string, Decline>) => void = () => {};
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
+    remove.mockImplementationOnce(() => new Promise((r) => (decline = r)));
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
+    decline({ ann_existing: "changed" });
+    await flush();
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(map.size).toBe(2);
   });
 
   it("a recolor writes the record under its map key, never a stale stored id", () => {
@@ -282,7 +389,7 @@ describe("clearHighlight", () => {
         status: "pending",
       }),
     );
-    const remove = vi.fn<RemoveHighlights>(async () => []);
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
 
     expect(clearHighlight(doc, RANGE, remove)).toBe("removed");
     expect(remove).toHaveBeenCalledWith(["a", "b"], undefined);
@@ -291,7 +398,7 @@ describe("clearHighlight", () => {
 
   it("a miss is a noop and asks for nothing", () => {
     const doc = makeEmptyDoc();
-    const remove = vi.fn<RemoveHighlights>(async () => []);
+    const remove = vi.fn<RemoveHighlights>(async () => ({}));
     expect(clearHighlight(doc, RANGE, remove)).toBe("noop");
     expect(remove).not.toHaveBeenCalled();
   });
