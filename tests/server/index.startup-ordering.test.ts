@@ -4,7 +4,7 @@ import { fileURLToPath } from "url";
 import { describe, expect, it } from "vitest";
 
 /**
- * CLAUDE.md critical rule: "Startup document opens must precede server bind."
+ * src/server/CLAUDE.md rule: "Startup document opens must precede server bind."
  *
  * The runtime alternative — importing `index.ts` and observing
  * `vi.fn().mock.invocationCallOrder` — would require stubbing ~20 transitive

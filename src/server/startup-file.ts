@@ -9,7 +9,7 @@ import { openFromDisk } from "./documents/open.js";
  * `openFromDisk` runs synchronously before HTTP bind so the doc is in
  * `openDocuments` by the time browser clients connect — required to keep stale
  * tabs from CRDT-merging an `openDocuments` list that lacks the new doc (see
- * CLAUDE.md "Startup document opens must precede server bind").
+ * src/server/CLAUDE.md, "Startup document opens must precede server bind").
  *
  * Returns `true` when a doc was successfully opened, `false` otherwise (env
  * var unset OR open failed). Callers use the return value to decide whether
