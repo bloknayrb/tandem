@@ -54,20 +54,22 @@ export function isHardBreakElement(node: unknown): boolean {
  *
  * `for (let i = 0; i < el.length; i++) el.get(i)` is the idiom everywhere in
  * this codebase, and on a container with many children it is QUADRATIC. Yjs
- * gives `AbstractType._searchMarker` a value only for `YArray`
- * (`types/YArray.js`); every other type leaves it null, so `typeListGet` has no
- * marker to jump from and rescans `_start` → `right` on every single call. A
+ * gives `AbstractType._searchMarker` a value only for `YArray` and `YText`
+ * (and so `YXmlText`, which extends it); `YXmlFragment` and `YXmlElement` leave
+ * it null, so `typeListGet` has no marker to jump from and rescans
+ * `_start` → `right` on every single call. A
  * markdown list is exactly the structure that puts thousands of children under
  * one parent, which is the shape the list-editing tools exist for. Measured on
  * `resolveToTextblock` at the last item of a list: 5.6 ms → 1.2 ms at 1000
  * items, 431 ms → 4.9 ms at 10 000 (the 5.2x cost for 2x the input is the
  * quadratic signature).
  *
- * `toArray()` walks the child list once. It calls `warnPrematureAccess` on a
- * DETACHED type, though — the same console-warn storm that #1664's first draft
- * produced — so fall back to the index loop when the element has no doc. Every
- * caller here runs on an attached document; the fallback exists so this stays
- * correct if one ever does not.
+ * `toArray()` walks the child list once. On a DETACHED type it calls
+ * `warnPrematureAccess` once (the #1664 console-warn storm came from a loop of
+ * such reads); the index loop below warns more, on every `length` and `get`,
+ * and both read `_start`, which a detached element leaves empty. Every caller
+ * here runs on an attached document; the fallback only keeps the old shape for
+ * one that does not.
  */
 function childrenOf(element: Y.XmlElement): Array<Y.XmlElement | Y.XmlText> {
   if (element.doc) return element.toArray() as Array<Y.XmlElement | Y.XmlText>;

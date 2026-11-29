@@ -13,9 +13,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
+  arbiterDeletedKeysForTesting,
+  DELETED_KEYS_RETAINED,
+} from "../../src/server/annotations/arbiter-deleted-keys.js";
+import { mergePatch } from "../../src/server/annotations/arbiter-merge.js";
+import {
   arbiterHistoryForTesting,
+  copyArbiterHistory,
   makeAnnotationWriteArbiter,
-  mergePatch,
 } from "../../src/server/annotations/write-arbiter.js";
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import {
@@ -95,6 +100,15 @@ function exchange(p: Pair): void {
 }
 
 const get = (m: Y.Map<unknown>) => m.get("a1") as Rec | undefined;
+
+/**
+ * The re-create case's outcome on master before #2553's history compaction, by
+ * `serverWins`: the compaction must not change anything inside its window.
+ */
+const RECREATE_OUTCOME: Record<string, Rec> = {
+  true: { ...claudeSuggestion(), status: "dismissed", rev: 6 },
+  false: { ...claudeSuggestion(), status: "dismissed", rev: 1 },
+};
 
 beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -745,5 +759,105 @@ describe("write arbiter — attribution across nested and later transactions", (
     b.destroy();
     oldDoc.destroy();
     newDoc.destroy();
+  });
+});
+
+/**
+ * #2553: per-key history for deleted keys is compacted past a window of
+ * {@link DELETED_KEYS_RETAINED} recently deleted keys, to the one entry
+ * delete-wins needs.
+ */
+describe("write arbiter — history of deleted keys", () => {
+  /** Create and delete `n` other keys on the server, each a full history. */
+  function churn(p: Pair, n: number): void {
+    for (let i = 0; i < n; i++) {
+      withMcp(p.server, () => p.sMap.set(`churn-${i}`, claudeSuggestion({ id: `churn-${i}` })));
+      withMcp(p.server, () => p.sMap.delete(`churn-${i}`));
+    }
+  }
+
+  it("keeps only the deletion entry for a key deleted more than the window ago", () => {
+    const p = makePair(true);
+    withMcp(p.server, () => p.sMap.set("a1", { ...get(p.sMap), rev: 2 }));
+    withMcp(p.server, () => p.sMap.delete("a1"));
+    expect(arbiterHistoryForTesting(p.server, "a1").length).toBeGreaterThan(1);
+
+    churn(p, DELETED_KEYS_RETAINED);
+
+    const hist = arbiterHistoryForTesting(p.server, "a1");
+    expect(hist).toHaveLength(1);
+    expect(hist[0]).toMatchObject({ deleted: true, writer: MCP_ORIGIN });
+    expect(arbiterDeletedKeysForTesting(p.server)).toHaveLength(DELETED_KEYS_RETAINED);
+    expect(arbiterDeletedKeysForTesting(p.server)).not.toContain("a1");
+    p.detach();
+  });
+
+  it("keeps a key whose head was re-created out of the window, with its history whole", () => {
+    const p = makePair(true);
+    withMcp(p.server, () => p.sMap.delete("a1"));
+    withMcp(p.server, () => p.sMap.set("a1", claudeSuggestion({ rev: 3 })));
+    churn(p, DELETED_KEYS_RETAINED + 1);
+
+    expect(arbiterDeletedKeysForTesting(p.server)).not.toContain("a1");
+    expect(arbiterHistoryForTesting(p.server, "a1").length).toBeGreaterThan(1);
+    p.detach();
+  });
+
+  it.each([
+    [true, "server clientID higher"],
+    [false, "browser clientID higher"],
+  ])("a delete still wins after compaction (%s: %s)", (serverWins) => {
+    const p = makePair(serverWins);
+    withBrowser(p.browser, () => p.bMap.set("a1", { ...get(p.bMap), status: "dismissed" }));
+    withMcp(p.server, () => p.sMap.delete("a1"));
+    churn(p, DELETED_KEYS_RETAINED + 1);
+    expect(arbiterHistoryForTesting(p.server, "a1")).toHaveLength(1);
+
+    exchange(p);
+
+    expect(p.sMap.has("a1")).toBe(false);
+    expect(p.bMap.has("a1")).toBe(false);
+    p.detach();
+  });
+
+  it.each([
+    [true, "server clientID higher"],
+    [false, "browser clientID higher"],
+  ])(
+    "inside the window, a server delete then re-create merges a stale browser edit as before (%s: %s)",
+    (serverWins) => {
+      const p = makePair(serverWins);
+      withBrowser(p.browser, () => p.bMap.set("a1", { ...get(p.bMap), status: "dismissed" }));
+      withMcp(p.server, () => p.sMap.delete("a1"));
+      withMcp(p.server, () =>
+        p.sMap.set("a1", claudeSuggestion({ content: "re-created", rev: 5 })),
+      );
+      exchange(p);
+
+      expect(get(p.sMap)).toEqual(RECREATE_OUTCOME[String(serverWins)]);
+      expect(get(p.bMap)).toEqual(get(p.sMap));
+      p.detach();
+    },
+  );
+
+  it("carries the window across the doc swap, minus a key the destination re-created", () => {
+    const from = new Y.Doc();
+    const detachFrom = makeAnnotationWriteArbiter({ docName: "swap-a", doc: from });
+    const fMap = from.getMap(Y_MAP_ANNOTATIONS);
+    for (const k of ["k1", "k2", "k3"]) {
+      withMcp(from, () => fMap.set(k, claudeSuggestion({ id: k })));
+      withMcp(from, () => fMap.delete(k));
+    }
+    expect(arbiterDeletedKeysForTesting(from)).toEqual(["k1", "k2", "k3"]);
+
+    const to = new Y.Doc();
+    Y.applyUpdate(to, Y.encodeStateAsUpdate(from));
+    withMcp(to, () => to.getMap(Y_MAP_ANNOTATIONS).set("k2", claudeSuggestion({ id: "k2" })));
+    copyArbiterHistory(from, to);
+
+    expect(arbiterDeletedKeysForTesting(to)).toEqual(["k1", "k3"]);
+    detachFrom();
+    from.destroy();
+    to.destroy();
   });
 });

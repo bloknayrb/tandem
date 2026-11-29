@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
@@ -11,6 +13,7 @@ import {
   getOrCreateDocument,
   logOversizedFrame,
   MAX_SYNC_PAYLOAD_BYTES,
+  releaseUnservedDocument,
   removeDocument,
 } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../src/shared/constants.js";
@@ -42,6 +45,51 @@ describe("Y.Doc lifecycle (provider)", () => {
     const doc2 = getOrCreateDocument("test-provider-recycle");
     expect(doc2).not.toBe(doc1);
     expect(doc2).toBeInstanceOf(Y.Doc);
+  });
+});
+
+/**
+ * #1982's refusal cleanup. No Hocuspocus is started here, so no room holds a
+ * document; the room-held arm (leave the entry, the caller empties it) needs a
+ * connected client to reach and rests on `hocuspocusInstance.documents`, the
+ * same public map `afterUnloadDocument`'s bookkeeping reads.
+ */
+describe("releaseUnservedDocument (#1982)", () => {
+  it("drops and destroys a document no room holds", () => {
+    const doc = getOrCreateDocument("test-release-unserved");
+    const destroyed = vi.fn();
+    doc.on("destroy", destroyed);
+    expect(releaseUnservedDocument("test-release-unserved")).toBe(true);
+    expect(getDocument("test-release-unserved")).toBeUndefined();
+    expect(destroyed).toHaveBeenCalledTimes(1);
+    expect(getOrCreateDocument("test-release-unserved")).not.toBe(doc);
+    removeDocument("test-release-unserved");
+  });
+
+  // #2621 review asked whether a refusal can drop the document a room is about
+  // to serve: our map takes the room's Y.Doc in `onLoadDocument`, so the
+  // question is whether Hocuspocus lists it in `documents` before or after
+  // that hook. Read from the installed bundle: before (`loadDocument` sets the
+  // map, then awaits `onLoadDocument`). So whenever our map holds a room's
+  // document, `documents.has` already answers true and the entry is kept. If
+  // an upgrade reorders this, `releaseUnservedDocument` must also consult
+  // `loadingDocuments`.
+  it("relies on Hocuspocus listing a room's document before onLoadDocument runs", () => {
+    const require = createRequire(import.meta.url);
+    const bundle = readFileSync(require.resolve("@hocuspocus/server"), "utf8");
+    const load = bundle.slice(bundle.indexOf("async loadDocument("));
+    const body = load.slice(0, load.indexOf("afterLoadDocument"));
+    const set = body.indexOf("this.documents.set(documentName, document)");
+    const hook = body.search(/this\.hooks\(['"]onLoadDocument['"]/);
+    expect(set).toBeGreaterThan(0);
+    expect(hook).toBeGreaterThan(set);
+  });
+
+  it("never drops CTRL_ROOM, and reports an unknown name as not dropped", () => {
+    const ctrl = getOrCreateDocument(CTRL_ROOM);
+    expect(releaseUnservedDocument(CTRL_ROOM)).toBe(false);
+    expect(getDocument(CTRL_ROOM)).toBe(ctrl);
+    expect(releaseUnservedDocument("test-release-never-created")).toBe(false);
   });
 });
 

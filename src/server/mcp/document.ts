@@ -1247,7 +1247,7 @@ export function registerDocumentTools(server: McpServer): void {
   );
 
   // 1 MB inline cap — mdParser.parse is synchronous and blocks the event loop;
-  // the 50 MB file cap is far too loose for an inline MCP argument.
+  // the 16 MB file cap is far too loose for an inline MCP argument.
   const MAX_APPEND_CONTENT_BYTES = 1_000_000;
 
   server.tool(
