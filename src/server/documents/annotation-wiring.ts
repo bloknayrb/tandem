@@ -13,7 +13,7 @@ import type { Annotation } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { recoverRenamedEnvelope } from "../annotations/rename-recovery.js";
-import { annotationFileExists, createStore } from "../annotations/store.js";
+import { createStore } from "../annotations/store.js";
 import { loadAndMerge, persistSnapshot } from "../annotations/sync.js";
 import { getFileSyncContext, setFileSyncContext } from "../events/queue.js";
 import { collectAnnotations, refreshAllRanges } from "../mcp/annotations.js";
@@ -143,19 +143,21 @@ export async function wireAnnotationStore(
   try {
     const hash = docHash(filePath);
 
-    // Rename recovery (#313): on a genuine first open, if NO envelope exists at
-    // this document's path-hash, the file may have been renamed (new path -> new
-    // hash), orphaning its annotations. Try to re-associate an orphaned envelope
-    // by exact content match. Runs BEFORE loadAndMerge so the re-keyed envelope
-    // is the one loadAndMerge picks up. Gating on "no existing envelope"
-    // guarantees recovery never steals from a live envelope.
+    // Rename recovery (#313): on a genuine first open, if no envelope with rows
+    // exists at this document's path-hash, the file may have been renamed (new
+    // path -> new hash), orphaning its annotations. Try to re-associate an
+    // orphaned envelope by exact content match. Runs BEFORE loadAndMerge so the
+    // re-keyed envelope is the one loadAndMerge picks up. Recovery gates itself
+    // on the target holding no file or a row-less one (the boot sweep's trim
+    // of a deleted tutorial seed or Word comment, #2009, whose tombstones it
+    // keeps), so it never steals from a live envelope.
     //
     // Only enabled for the normal-open path: recovery is a FIRST-OPEN-only
     // heuristic, and a force-reload is a reload of an already-open document
     // that has its own envelope (kept since #1813 — clearAndReload no longer
     // unlinks it), so an orphan match there would be a stale one.
     // upload:// recovery is deferred (see rename-recovery.ts header).
-    if (opts?.allowRecovery && !(await annotationFileExists(hash))) {
+    if (opts?.allowRecovery) {
       await recoverRenamedEnvelope(doc, hash, filePath);
     }
 

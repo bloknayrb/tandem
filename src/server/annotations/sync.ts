@@ -73,7 +73,7 @@ import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { forgetDoc, logLegacyMigration, relaySanitizationEvent } from "./migration-log.js";
-import { pickWinner } from "./pick-winner.js";
+import { pickWinner, tombstoneDeletesRow } from "./pick-winner.js";
 import { privateStamp, quarantineReplies } from "./reply-privacy.js";
 import {
   type AnnotationDocV1,
@@ -720,7 +720,7 @@ export async function loadAndMerge(
     for (const stone of effectiveTombstones) {
       const ymapAnn = normalizeAnnotation(annMap.get(stone.id), docHash);
       if (!ymapAnn) continue;
-      if (stone.rev > ymapAnn.rev) {
+      if (tombstoneDeletesRow(stone.rev, ymapAnn.rev)) {
         annMap.delete(stone.id);
       }
       // else: resurrection — leave the Y.Map entry alone.
@@ -744,7 +744,7 @@ export async function loadAndMerge(
     for (const stone of effectiveTombstones) {
       tombstoneIds.add(stone.id);
       const fileAnn = fileAnns.get(stone.id);
-      if (fileAnn && stone.rev > fileAnn.rev) winningTombstoneIds.add(stone.id);
+      if (fileAnn && tombstoneDeletesRow(stone.rev, fileAnn.rev)) winningTombstoneIds.add(stone.id);
     }
 
     const annResult = mergeMap(annMap, fileAnns, (raw) => normalizeAnnotation(raw, docHash), {
@@ -830,8 +830,8 @@ export function mergeEnvelopeForward(
     if (assignment.moved) needsWrite = true;
     const winningTombstoneIds = new Set<string>();
     for (const [id, ann] of fileAnns) {
-      const stoneRev = effectiveRev.get(id);
-      if (stoneRev !== undefined && stoneRev > ann.rev) winningTombstoneIds.add(id);
+      const rev = effectiveRev.get(id);
+      if (rev !== undefined && tombstoneDeletesRow(rev, ann.rev)) winningTombstoneIds.add(id);
     }
     const annResult = mergeMap(annMap, fileAnns, (raw) => normalizeAnnotation(raw, docHash), {
       shouldSkipInsert: (id) => winningTombstoneIds.has(id),

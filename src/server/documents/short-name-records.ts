@@ -11,7 +11,10 @@
  *   file are moved independently, and each only when the new key has no record
  *   of that kind. A record that cannot move (the place is taken, or the move
  *   failed) is left exactly as it is and ages out under the existing cleanups.
- *   Nothing is merged, converted or backed up. If the old name cannot be
+ *   Nothing is merged, converted or backed up, with one exception: the boot
+ *   sweep's trimmed envelope (`isSweepTrimmed`, #2009), which is kept for good
+ *   and would otherwise hold the key forever, counts as empty, and its
+ *   tombstones are merged into the moved envelope (`mergeIntoTrimmed`). If the old name cannot be
  *   removed after the new one exists, both are kept: no record is ever only
  *   under a name the open will not read.
  * - **Found by key only.** The old key is computed from `legacyPath`: the
@@ -41,12 +44,17 @@ import path from "node:path";
 import type * as Y from "yjs";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { docHash } from "../annotations/doc-hash.js";
+import { isSweepTrimmed } from "../annotations/orphan-sweep.js";
+import { unionTombstones } from "../annotations/rename-recovery.js";
 import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
 import {
+  type EnvelopeMoveResult,
   envelopeFilePresent,
   envelopePath,
   isStoreLockHeld,
   moveEnvelopeFile,
+  removeOldName,
+  writeEnvelopeUnreported,
 } from "../annotations/store.js";
 import { getTombstones } from "../annotations/sync.js";
 import { getFileSyncContext } from "../events/queue.js";
@@ -102,7 +110,7 @@ export async function moveShortNameRecords(
       return { session: alone === "moved", envelope: false };
     }
     // Independent: a failure moving one kind neither undoes nor blocks the other.
-    const envelope = await moveEnvelopeFile(oldHash, docHash(resolved));
+    const envelope = await moveEnvelope(oldHash, docHash(resolved));
     const session = await moveSessionFile(legacyPath, resolved);
     if (envelope === "moved" || session === "moved") {
       console.error(
@@ -117,6 +125,48 @@ export async function moveShortNameRecords(
     console.error("[Tandem] Moving records saved under a short path failed:", err);
     return nothing;
   }
+}
+
+/** `moveEnvelopeFile`, except that the sweep's trimmed file is no obstacle. */
+async function moveEnvelope(fromHash: string, toHash: string): Promise<EnvelopeMoveResult> {
+  const moved = await moveEnvelopeFile(fromHash, toHash);
+  return moved === "occupied" ? mergeIntoTrimmed(fromHash, toHash) : moved;
+}
+
+/** The file under `hash`, parsed completely, or `null` (absent, unreadable, partial). */
+async function readWhole(hash: string) {
+  const parsed = parseAnnotationDoc(await fs.readFile(envelopePath(hash), "utf-8"));
+  return parsed.ok && !isPartialParse(parsed) ? parsed.doc : null;
+}
+
+/**
+ * When the new key holds the boot sweep's trimmed file (#2009): write the old
+ * envelope over it with both files' tombstones (one per id, the higher rev),
+ * then remove the old name, as `moveEnvelopeFile` does. The rows are written
+ * as they are; the load that follows drops a row a tombstone beats
+ * (`tombstoneDeletesRow`), through the same routing as any other load. Any
+ * other occupant, or an old envelope that does not parse completely, answers
+ * `occupied` and is left as it is. The inner key and path still name the
+ * short spelling until `rewriteMovedEnvelope` rewrites them.
+ */
+async function mergeIntoTrimmed(fromHash: string, toHash: string): Promise<EnvelopeMoveResult> {
+  try {
+    const target = await readWhole(toHash);
+    if (target === null || !isSweepTrimmed(target)) return "occupied";
+    const source = await readWhole(fromHash);
+    if (source === null) return "occupied";
+    const tombstones = unionTombstones(source.tombstones, target.tombstones);
+    await writeEnvelopeUnreported({ ...source, docHash: toHash, tombstones });
+  } catch (err) {
+    // No old envelope (`moveEnvelopeFile` answers `occupied` before it looks),
+    // or the trim vanished meanwhile: nothing moved either way.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    console.error("[Tandem] Merging records saved under a short path failed:", err);
+    return "failed";
+  }
+  // Both names hold the records if this fails: the open reads the new one.
+  await removeOldName(envelopePath(fromHash));
+  return "moved";
 }
 
 /**

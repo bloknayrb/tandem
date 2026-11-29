@@ -572,28 +572,10 @@ export function envelopePath(docHash: string): string {
 }
 
 /**
- * Does an on-disk envelope exist for this docHash? Used by the rename-recovery
- * gate (#313): recovery only runs when NO path-hash envelope exists, so it can
- * never steal annotations from a live document. Feature-off and read errors
- * report `false` (treat as absent — recovery's own read-only guard handles the
- * write side).
- */
-export async function annotationFileExists(docHash: string): Promise<boolean> {
-  if (isFeatureDisabled()) return false;
-  try {
-    await fs.access(filePathFor(docHash));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Is there an envelope file under this key? A plain existence test for a
  * caller deciding whether a key holds annotation records at all (#2400).
- * Unlike {@link annotationFileExists} it does not answer "no" with the
- * feature off, and an error other than "not there" answers `true`: the caller
- * must then assume records exist.
+ * It does not answer "no" with the feature off, and an error other than
+ * "not there" answers `true`: the caller must then assume records exist.
  */
 export async function envelopeFilePresent(docHash: string): Promise<boolean> {
   try {
@@ -633,8 +615,8 @@ export async function moveEnvelopeFile(
   if (fromHash === toHash) return "absent";
   const from = filePathFor(fromHash);
   const to = filePathFor(toHash);
-  // Not `annotationFileExists`: that one answers "absent" for a read error
-  // and when the feature is off, and "absent" here would mean "safe to move".
+  // A read error must not read as "absent", which here would mean "safe to
+  // move", and the feature-off switch does not change what is on disk.
   const present = async (file: string): Promise<boolean> => {
     try {
       await fs.access(file);
@@ -750,6 +732,20 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
   if (typeof timer.unref === "function") timer.unref();
 
   pending.set(docHash, { timer, snapshotFn });
+}
+
+/**
+ * Write a whole envelope now, through the same serialized, atomic, owner-only
+ * write as every store write, but outside the per-document failure accounting:
+ * a failure throws to the caller, pushes no "Failed to save annotations"
+ * notification and does not count toward disabling the document's writes. For
+ * the boot sweep's trim (#2009), which no user action asked for and whose
+ * failure leaves the original file intact. Throws in read-only mode and with
+ * the feature off, where an ordinary write would be dropped.
+ */
+export async function writeEnvelopeUnreported(doc: AnnotationDocV1): Promise<void> {
+  if (isFeatureDisabled() || readOnly) throw new Error("annotation store is not writable");
+  await queueDiskWrite(doc.docHash, doc);
 }
 
 async function flushOne(docHash: string): Promise<void> {

@@ -272,6 +272,11 @@ const MetaSchema = z
     // on (`thread-answers-trust.ts`). Server-only: it is not in the Y.Doc, so
     // no client can set it. Absent, a load strips both fields from every row.
     threadAnswersTrusted: z.literal(true).optional().catch(undefined),
+    // Additive (#2009). `true` marks the boot sweep's cut-down file: written
+    // only by `classifyStaleEnvelope` (`orphan-sweep.ts`), never by
+    // `snapshot()`, so the first durable write of an opened document drops it.
+    // Only a marked file is vacant to rename recovery and the short-name move.
+    sweepTrimmed: z.literal(true).optional().catch(undefined),
   })
   .passthrough();
 
