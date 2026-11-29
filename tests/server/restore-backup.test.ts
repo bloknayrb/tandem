@@ -297,7 +297,7 @@ describe("restoreDocumentFromBackup", () => {
     // of them and only one was pinned.** Replacing the `recordSelfWrite` call
     // in `restoreDocumentFromBackup` with `void 0;` passed 109 tests across
     // five suites — the arrival counter below was asserted and the delivery
-    // fingerprint was not, so half of a pair CLAUDE.md calls load-bearing had
+    // fingerprint was not, so half of a pair src/server/CLAUDE.md calls load-bearing had
     // no gate at all.
     //
     // The layers are not redundant and the second is the one that fails

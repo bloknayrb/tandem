@@ -205,8 +205,10 @@ describe("the one call, and nothing else decides it", () => {
 
   it("no other kind of source file under src/ names the variable or the harness argument", () => {
     const others = srcOtherFiles();
+    // .svelte components, and the colocated CLAUDE.md instruction files
+    // (ADR-058's placement rule). Both are read below, so neither may name it.
     expect(
-      others.every((f) => f.endsWith(".svelte")),
+      others.every((f) => f.endsWith(".svelte") || f.endsWith("/CLAUDE.md")),
       others.join(", "),
     ).toBe(true);
     for (const f of others) {

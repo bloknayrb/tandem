@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { WAKE_URL_PRODUCERS } from "../../src/server/mcp/wake-url.js";
+import { claudeMdFiles } from "../docs/claude-md-files.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -520,7 +521,13 @@ describe("docs match the wiring", () => {
   const cliDoc = readFileSync(path.join(ROOT, "docs/cli.md"), "utf-8");
 
   it("CLAUDE.md no longer says the harness is unrun, and names the CI job", () => {
-    expect(claudeMd).not.toMatch(/acceptance harness is not run by CI/i);
+    // The negative half scans every CLAUDE.md, so the stale claim cannot return
+    // in a colocated file (ADR-058, amended 2026-11-28).
+    for (const rel of claudeMdFiles()) {
+      expect(readFileSync(path.join(ROOT, rel), "utf-8"), rel).not.toMatch(
+        /acceptance harness is not run by CI/i,
+      );
+    }
     expect(claudeMd).toMatch(/acceptance harness[^.]*`check` job/i);
   });
 
