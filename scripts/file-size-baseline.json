@@ -22,7 +22,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/App.svelte": {
-      "lines": 4695,
+      "lines": 4691,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/actions/builtin.svelte.ts": {
@@ -62,7 +62,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/editor/toolbar/Toolbar.svelte": {
-      "lines": 2199,
+      "lines": 2198,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/hooks/useAiReadiness.svelte.ts": {
@@ -127,10 +127,6 @@
     },
     "src/server/annotations/sync.ts": {
       "lines": 881,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
-    "src/server/annotations/write-arbiter.ts": {
-      "lines": 837,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/open.ts": {

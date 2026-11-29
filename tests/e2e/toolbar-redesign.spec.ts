@@ -1017,6 +1017,9 @@ test("highlight same range twice removes highlight (toggle off)", async ({ page 
 // The recolor logic is fully covered by the unit test in
 // `tests/client/highlight-toggle.test.ts`:
 //   "same range + different color — recolors, returns 'recolored', exactly 1 annotation with new color"
+// (in place, same key, since #2553), and the recolor and toggle-off racing a server write by
+// `tests/server/highlight-toggle-lost-delete.test.ts`. The eraser has no E2E either; its unit
+// coverage is the `clearHighlight` block of `tests/client/highlight-toggle.test.ts`.
 
 test("highlights on different ranges produce two separate annotations", async ({ page }) => {
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });

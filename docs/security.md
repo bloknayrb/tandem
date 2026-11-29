@@ -612,6 +612,16 @@ importer set to exactly two modules. It also drives
 *mechanism* does not refuse a note, which stays green if the route is rewired to
 the guarded member, i.e. through this exact regression in a new location.
 
+Since #2553 the same route has a second browser caller: the highlight toggle-off
+and eraser send `highlightToggle: true`. That flag only **narrows** what the
+route deletes — the server re-checks, after `sanitizeAnnotation`, that the record
+is still a pending, empty user highlight (of the expected color) and otherwise
+keeps it — and still calls the unguarded `removeAnnotationRecord`, never the
+guarded member. A flagged request on a note keeps the note; the same id
+unflagged (Archive) removes it; `annotation-remove-seam.test.ts` pins both. No
+gate was added or removed: the route stays among the six that rely on the
+path-wide loopback invariant.
+
 **The transferable lesson: a read filter and a write guard are different
 controls, and "they can't see it" does not imply "they can't touch it."** ADR-027
 is phrased as a confidentiality rule, which is why three write paths were
