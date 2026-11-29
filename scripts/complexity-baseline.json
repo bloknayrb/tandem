@@ -3,7 +3,6 @@
   "max": 15,
   "functions": {
     "src/cli/annotation-store-scan.ts|Async function 'scanAnnotationStore'": 25,
-    "src/cli/doctor.ts|Async function 'checkAnnotationStore'": 25,
     "src/cli/doctor.ts|Async function 'checkUserMcpConfig'": 24,
     "src/cli/doctor.ts|Async function 'runDoctor'": 18,
     "src/cli/doctor.ts|Function 'evaluateNpmStaleness'": 31,

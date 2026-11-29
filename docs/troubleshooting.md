@@ -615,7 +615,73 @@ To reset all session state cleanly:
 
 To reset only chat history without losing per-document state, delete just `__tandem_ctrl__.json`.
 
-Durable annotations live in a separate `annotations/` directory alongside `sessions/`. Corrupted annotation files are quarantined automatically (renamed to `<name>.json.corrupt.<timestamp>`) instead of being deleted, so you can recover them by hand if needed. Nothing reads them back or deletes them; `tandem doctor` lists the directory and how to recover a quarantined (`.corrupt.*`) or parked (`.future`) file by hand.
+Durable annotations live in a separate `annotations/` directory alongside `sessions/`. Corrupted annotation files are quarantined automatically (renamed to `<name>.json.corrupt.<timestamp>`) instead of being deleted, so you can recover them by hand if needed. Nothing reads them back or deletes them. `tandem doctor`, run in your own terminal, lists each set-aside file by its full path next to the live file it belongs to; [Recovering annotations Tandem set aside](#recovering-annotations-tandem-set-aside) explains how to recover one by hand.
+
+## Recovering annotations Tandem set aside
+
+When Tandem cannot safely load a document's annotation file, it moves the file aside instead of deleting it. These files sit in the `annotations/` folder next to `sessions/` (per-OS paths in [Reset session state](#reset-session-state)), beside the live `<hash>.json` they belong to:
+
+| Name | What it is |
+|---|---|
+| `<hash>.json.corrupt.<ts>` | Quarantined: the file could not be parsed, failed the schema, or had no row this build could read. It may not be valid JSON. |
+| `<hash>.json.future` | Parked: written by a newer Tandem than the one that opened it. |
+| `<hash>.json.future.<ts>-<hex>` | An earlier park, archived when the same document was parked again. |
+| `<hash>.json.partial.<hex>` | A full copy of the file, kept when some of its rows could not be read. The readable rows loaded; the rest exist only here. |
+
+None of these files in `annotations/` is ever deleted, by Tandem or by its cleanup at startup. That is different from the `.corrupt.*` **session** files in `sessions/`, which are removed after 30 days ([A document will not open](#a-document-will-not-open--a-tab-did-not-come-back)). Nothing in Tandem reads them back yet; a recovery command is planned after 1.0. Until then the route is by hand, below.
+
+**These files may hold your private notes.** Open them yourself, and do not ask an AI assistant to read them or to do these steps for you.
+
+### Find the files
+
+Run `tandem doctor` in your own terminal. Each warning about set-aside annotation files lists every file by its full path, the live `<hash>.json` it belongs to, and whether that live file is `present` or `not present`. Doctor reads only the folder listing; it never opens these files. `tandem_diagnostics` and Copy Diagnostics give only the counts.
+
+If you use the desktop app and also have the npm install, point doctor at the desktop app's folder: `TANDEM_APP_DATA_DIR=<desktop app folder> tandem doctor` (in PowerShell, set `$env:TANDEM_APP_DATA_DIR` first). Without the npm install, open the `annotations/` folder in your file manager: a set-aside file belongs to the live file whose name is its own name cut just after the first `.json`, so `abc….json.future` belongs to `abc….json`.
+
+The `<hash>` is not the document's name. To see which document a file belongs to, open it in a text editor and read `meta.filePath`. Open that document in Tandem first: if it has moved or been renamed since, its annotations now live under a different `<hash>.json`, and copying a file to the old name does nothing. Recover into the live file of the document's current path instead.
+
+### Before you change anything
+
+1. **Quit Tandem entirely**: the desktop app (use Quit from the tray or menu, not just closing the window), any `tandem` process, and any Tandem server Claude Code started. If you turned on start at login, do not log out and back in until you are done. While Tandem runs it writes each open document's annotations from memory, and that silently undoes a hand edit.
+2. Run `tandem doctor` again and check it reports **Annotation store lock: not held**. If the lock is held by a live process, something is still running.
+3. **Back up** the live `<hash>.json` (if there is one) and the set-aside file by copying both to a folder **outside** `annotations/`.
+
+### Restore or merge
+
+**Never rename or copy a set-aside file over a live `<hash>.json` that exists.** After a park or quarantine, Tandem may have written a new `<hash>.json` holding annotations made since, and overwriting it loses them.
+
+**If doctor says the live file is `not present`:**
+
+- `.future` or `.partial`: first update Tandem to a version at least as new as the one that wrote the file. Then copy (do not move) the set-aside file to `<hash>.json` in the same folder.
+- `.corrupt`: copy it to `<hash>.json` only once it is valid JSON (see the check below). If it was quarantined because this build could not read it, it needs a newer Tandem too.
+
+Then give the restored file the current time as its modified time. At startup Tandem deletes any `<hash>.json` not modified in the last 30 days, and most ways of copying (Finder, Explorer, `mv`, `cp -p`) keep the old time, so a restored file can vanish on the next start. On macOS or Linux run `touch <file>`; in PowerShell run `(Get-Item <file>).LastWriteTime = Get-Date`; or open the file in a text editor and save it.
+
+**If the live file is `present`,** copy the rows you want into it by hand:
+
+- **`.future`: do not merge into a live file written by an older Tandem.** Rows in the newer format make the whole file unreadable to the older build, which then quarantines it. Update Tandem first, open the document and make one edit so the live file is rewritten in the new format, quit again, and only then merge. Or wait for the recovery command planned after 1.0.
+- **`.partial`**: it is a full copy, so most of its rows are already in the live file, possibly in a newer state. Take only the rows the live file does not have, and only on a Tandem new enough to read them.
+- **`.corrupt`**: take only rows you recognise as missing.
+- If the set-aside file's `meta` has no `keyIdentity` field, do not merge from it by hand: it predates the format where each row's `id` is its key. Restore it only into a `not present` slot, or wait for the recovery command.
+
+When you merge:
+
+- Copy each object into the live file's `annotations` array exactly as it is. Never invent or change a field, and never change `type`, `audience` or `author`: those decide what is private, and a note changed into a comment becomes visible to Claude. Never edit `rev` or anything under `meta`.
+- Skip any `id` already in the live file's `annotations`.
+- Skip any `id` in the live file's `tombstones`: you deleted that annotation after the set-aside file was written, and whether Tandem brings it back depends on revision numbers. Tombstones are dropped after 30 days, so an `id` missing from `tombstones` does not prove you never deleted it. **Merge only rows you recognise as missing**, or you may bring back annotations and notes you deleted.
+- Copy a reply into `replies` only if its parent annotation is in the live file (after your merge) and its `id` is not already there. Remove any `answers`, `replyTo` and `settles` fields from each reply you copy.
+
+### Check and restart
+
+Check the edited file is still valid JSON before starting Tandem. With Node installed:
+
+```
+node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" <file>
+```
+
+It prints nothing when the file is valid. If it prints an error, fix the file or put your backup back. Then start Tandem and open the document. An annotation whose text has changed since it was set aside may come back `degraded`, anchored to the wrong place or to a single point.
+
+**On an older Tandem the same thing happens again.** A restored `.future` file is parked again the next time the document opens (your restored file is renamed to `<hash>.json.future.<ts>-<hex>`, so nothing is lost, but it does not load); merged `.partial` rows are dropped again; and a `.corrupt` file that failed because this build could not read it is quarantined again. Recover on a Tandem at least as new as the one that wrote the file.
 
 ## A document will not open / a tab did not come back
 

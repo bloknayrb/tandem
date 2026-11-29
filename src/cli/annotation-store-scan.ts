@@ -35,6 +35,7 @@
 
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { ENVELOPE_FILENAME_RE } from "../server/annotations/doc-hash.js";
 import { isPartialParse, parseAnnotationDoc } from "../server/annotations/schema.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 
@@ -60,6 +61,42 @@ export const ANNOTATION_SCAN_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 
 /** Files sampled into the result for the operator to go look at. */
 export const ANNOTATION_SCAN_MAX_SAMPLE_NAMES = 5;
+
+/**
+ * Most archive files of each kind listed by name. An output-size bound only:
+ * listing them costs no I/O beyond the one `readdir`, and the counts stay exact.
+ */
+export const ANNOTATION_SCAN_MAX_ARCHIVE_PATHS = 50;
+
+/**
+ * One parked, quarantined or partial archive, paired with the live
+ * `<hash>.json` it belongs to. Worked out from the directory listing alone:
+ * no archive is ever opened or stat'd (#1609's bound, ADR-027's notes).
+ */
+export interface ArchiveEntry {
+  name: string;
+  liveName: string;
+  /** Whether `liveName` is in the same listing. */
+  liveExists: boolean;
+}
+
+/** The archives of one kind that doctor may print. */
+export interface ArchiveKindListing {
+  /** Sorted by `liveName`, then `name`; at most {@link ANNOTATION_SCAN_MAX_ARCHIVE_PATHS}. */
+  entries: ArchiveEntry[];
+  /**
+   * Names counted for this kind that do not have the exact shape Tandem
+   * writes, or that carry control or bidi characters. Counted, never printed:
+   * a name Tandem did not write is untrusted text as far as a terminal goes.
+   */
+  unrecognised: number;
+}
+
+export interface ArchiveListing {
+  quarantined: ArchiveKindListing;
+  parkedFuture: ArchiveKindListing;
+  partialCopies: ArchiveKindListing;
+}
 
 /**
  * Why one file could not be used.
@@ -141,6 +178,8 @@ export interface AnnotationStoreCounts {
   schemaVersion: number | null;
   /** Most recently modified active file. */
   newest: { name: string; mtimeMs: number } | null;
+  /** The archives behind the three filename counts, by name (#1980). */
+  archives: ArchiveListing;
 }
 
 /**
@@ -174,6 +213,57 @@ export function resolveScanLimits(limits: ScanLimits = {}): Required<ScanLimits>
 /** Active store files: `<hash>.json`. Quarantined and parked names do not end in `.json`. */
 function isActiveFile(name: string): boolean {
   return name.endsWith(".json") && !name.includes(".corrupt.");
+}
+
+/** `<hash>.json.corrupt.<ms>`: a file the loader could not parse, renamed aside. */
+function isQuarantinedName(name: string): boolean {
+  return name.includes(".corrupt.");
+}
+
+/** `<hash>.json.future`, and the `.future.<ms>-<hex>` archive of an earlier park. */
+function isParkedFutureName(name: string): boolean {
+  return /\.json\.future(\.|$)/.test(name);
+}
+
+/** `<hash>.json.partial.<hex>`: a full copy kept when some rows could not be read. */
+function isPartialCopyName(name: string): boolean {
+  return name.includes(".json.partial.");
+}
+
+/**
+ * The exact archive shapes `src/server/annotations/store.ts` writes, on the
+ * same `<hash>` as the envelope filenames the store owns. Built from
+ * {@link ENVELOPE_FILENAME_RE} so the two cannot drift.
+ */
+const ARCHIVE_NAME_RE = new RegExp(
+  `${ENVELOPE_FILENAME_RE.source.replace(/\$$/, "")}` +
+    "(?:\\.corrupt\\.\\d+|\\.future(?:\\.\\d+-[a-f0-9]{8})?|\\.partial\\.[a-f0-9]{8})$",
+);
+
+/** C0, DEL, C1 and the bidi marks, embeddings, overrides and isolates. */
+const UNPRINTABLE_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
+/** The live `<hash>.json` an archive name belongs to: everything through its first `.json`. */
+function archiveLiveName(name: string): string {
+  return name.slice(0, name.indexOf(".json.") + ".json".length);
+}
+
+function listArchiveKind(entries: string[], present: Set<string>): ArchiveKindListing {
+  const listing: ArchiveKindListing = { entries: [], unrecognised: 0 };
+  for (const name of entries) {
+    if (!ARCHIVE_NAME_RE.test(name) || UNPRINTABLE_RE.test(name)) {
+      listing.unrecognised++;
+      continue;
+    }
+    const liveName = archiveLiveName(name);
+    listing.entries.push({ name, liveName, liveExists: present.has(liveName) });
+  }
+  // Pairs group together: every archive of one document sits beside the others.
+  listing.entries.sort(
+    (a, b) => a.liveName.localeCompare(b.liveName) || a.name.localeCompare(b.name),
+  );
+  listing.entries.splice(ANNOTATION_SCAN_MAX_ARCHIVE_PATHS);
+  return listing;
 }
 
 function errMsg(err: unknown): string {
@@ -230,6 +320,11 @@ export async function scanAnnotationStore(
   }
 
   const active = entries.filter(isActiveFile);
+  // One predicate per kind feeds both its count and its listing, so the two cannot disagree.
+  const quarantined = entries.filter(isQuarantinedName);
+  const parkedFuture = entries.filter(isParkedFutureName);
+  const partialCopies = entries.filter(isPartialCopyName);
+  const present = new Set(entries);
   const counts: AnnotationStoreCounts = {
     docCount: active.length,
     examined: 0,
@@ -237,14 +332,19 @@ export async function scanAnnotationStore(
     unreadableActive: 0,
     futureActive: 0,
     oversize: 0,
-    quarantined: entries.filter((f) => f.includes(".corrupt.")).length,
-    parkedFuture: entries.filter((f) => /\.json\.future(\.|$)/.test(f)).length,
+    quarantined: quarantined.length,
+    parkedFuture: parkedFuture.length,
     partialActive: 0,
-    partialCopies: entries.filter((f) => f.includes(".json.partial.")).length,
+    partialCopies: partialCopies.length,
     unreadableSample: [],
     vanished: 0,
     schemaVersion: null,
     newest: null,
+    archives: {
+      quarantined: listArchiveKind(quarantined, present),
+      parkedFuture: listArchiveKind(parkedFuture, present),
+      partialCopies: listArchiveKind(partialCopies, present),
+    },
   };
 
   let limit: ScanLimit | null = null;

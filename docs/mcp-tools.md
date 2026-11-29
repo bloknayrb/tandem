@@ -1336,6 +1336,7 @@ Everything from `osRelease` down is **optional and best-effort** (`collectHostIn
 - The five source-checkout-only checks (`node-modules`, `dev-repo`, `npm-staleness`, `mcp-json`, `orphaned-vite`) are filtered out and `ok`/`failures`/`warnings`/`summary` recomputed — they read `process.cwd()`, which is arbitrary for a desktop or npm-global install. (`tandem doctor` on the CLI keeps them; there the cwd is meaningful.)
 - The report embeds absolute paths and PIDs in per-check `data` bags — surfaced only over the loopback-gated MCP transport, the same posture that makes `GET /api/diagnostics` loopback-only.
 - Use this instead of asking the user to run `tandem doctor` when an MCP call fails unexpectedly.
+- Set-aside annotation files (`.corrupt`, `.future`, `.partial`) are reported as counts only: their file names are not listed to MCP or the diagnostics route, because they may hold the user's private notes. `tandem doctor`, run by the user in their own terminal, lists each one (#1980).
 
 ---
 

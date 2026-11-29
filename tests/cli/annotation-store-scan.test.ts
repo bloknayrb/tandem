@@ -5,6 +5,7 @@ import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UnreadableFile } from "../../src/cli/annotation-store-scan.js";
 import {
+  ANNOTATION_SCAN_MAX_ARCHIVE_PATHS,
   ANNOTATION_SCAN_MAX_FILE_BYTES,
   ANNOTATION_SCAN_MAX_FILES,
   ANNOTATION_SCAN_MAX_SAMPLE_NAMES,
@@ -172,6 +173,10 @@ describe("scanAnnotationStore — verdicts", () => {
       parkedFuture: 1,
       unreadableActive: 0,
     });
+    // Names only (#1980, ADR-027: these may hold private notes): no archive is
+    // ever stat'd or opened, even now that each one is listed.
+    const touched = [..._statSpy.mock.calls, ..._readFileSpy.mock.calls].map((c) => String(c[0]));
+    expect(touched.filter((p) => /\.(corrupt|future)/.test(p))).toEqual([]);
   });
 
   it("counts #1791 archives: every .future park, and partial loads plus their copies", async () => {
@@ -431,6 +436,7 @@ describe("scanAnnotationStore — bounds", () => {
   });
 
   it("keeps the exported caps at their reviewed values", () => {
+    expect(ANNOTATION_SCAN_MAX_ARCHIVE_PATHS).toBe(50);
     // Separate from the wiring test on purpose: one pins that the constant is
     // used, the other pins what it is. A single test conflating them passes
     // when either half is wrong.
@@ -455,5 +461,68 @@ describe("scanAnnotationStore — bounds", () => {
     expect(await scanAnnotationStore(dir, { maxFileBytes: size - 1 })).toMatchObject({
       oversize: 1,
     });
+  });
+});
+
+describe("scanAnnotationStore — archive listing (#1980)", () => {
+  // Real store names: the listing prints only the exact shapes Tandem writes.
+  const A = "a".repeat(64);
+  const GONE = "b".repeat(64);
+
+  function archives(result: Awaited<ReturnType<typeof scanAnnotationStore>>) {
+    if (result.kind !== "scanned") throw new Error(`not scanned: ${result.kind}`);
+    return result;
+  }
+
+  it("pairs each archive with its live file from the listing alone", async () => {
+    writeDoc(`${A}.json`, VALID_DOC);
+    // Garbage bodies: the pairing must not depend on reading any of them.
+    writeDoc(`${A}.json.corrupt.1700000000000`, "garbage");
+    writeDoc(`${A}.json.future.1700000000000-deadbeef`, "garbage");
+    writeDoc(`${A}.json.future`, "garbage");
+    writeDoc(`${GONE}.json.partial.0123abcd`, "garbage");
+
+    const result = archives(await scanAnnotationStore(dir));
+    expect(result.archives.quarantined.entries).toEqual([
+      { name: `${A}.json.corrupt.1700000000000`, liveName: `${A}.json`, liveExists: true },
+    ]);
+    expect(result.archives.parkedFuture.entries.map((e) => e.name)).toEqual([
+      `${A}.json.future`,
+      `${A}.json.future.1700000000000-deadbeef`,
+    ]);
+    expect(result.archives.partialCopies.entries).toEqual([
+      { name: `${GONE}.json.partial.0123abcd`, liveName: `${GONE}.json`, liveExists: false },
+    ]);
+    expect(result.archives.quarantined.entries).toHaveLength(result.quarantined);
+    expect(result.archives.parkedFuture.entries).toHaveLength(result.parkedFuture);
+    expect(result.archives.partialCopies.entries).toHaveLength(result.partialCopies);
+  });
+
+  it("lists at most the cap per kind while the count stays exact", async () => {
+    for (let i = 0; i <= ANNOTATION_SCAN_MAX_ARCHIVE_PATHS; i++) {
+      writeDoc(`${A}.json.corrupt.${1700000000000 + i}`, "garbage");
+    }
+    const result = archives(await scanAnnotationStore(dir));
+    expect(result.quarantined).toBe(ANNOTATION_SCAN_MAX_ARCHIVE_PATHS + 1);
+    expect(result.archives.quarantined.entries).toHaveLength(ANNOTATION_SCAN_MAX_ARCHIVE_PATHS);
+    expect(result.archives.quarantined.unrecognised).toBe(0);
+  });
+
+  it("counts but never lists a name Tandem did not write", async () => {
+    // Off-shape hash, a control character, and a bidi override: each still
+    // counts (the warn must fire), none reaches a terminal.
+    writeDoc("notes.json.future", "garbage");
+    writeDoc(`upload_x\u001b[2J.json.future`, "garbage");
+    writeDoc(`upload_x\u202e.json.partial.0123abcd`, "garbage");
+    writeDoc(`upload_abc.json.future`, "garbage");
+
+    const result = archives(await scanAnnotationStore(dir));
+    expect(result.parkedFuture).toBe(3);
+    expect(result.archives.parkedFuture.entries.map((e) => e.name)).toEqual([
+      "upload_abc.json.future",
+    ]);
+    expect(result.archives.parkedFuture.unrecognised).toBe(2);
+    expect(result.partialCopies).toBe(1);
+    expect(result.archives.partialCopies).toEqual({ entries: [], unrecognised: 1 });
   });
 });
