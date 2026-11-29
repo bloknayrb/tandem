@@ -1094,10 +1094,11 @@ describe("applyChangesCore — write guards", () => {
   );
 
   /**
-   * A whole-second instant 60 s in the past. Whole seconds survive utimes→stat
-   * exactly on NTFS, APFS, ext4 and HFS+ (1 s granularity), so the boundary
-   * pinned below is a fixed number, not a race against Date.now(). FAT's 2 s
-   * granularity would not hold it; tmpdir is never FAT on a supported host.
+   * A whole-second instant 60 s in the past. A whole second survives utimes→stat
+   * exactly on any filesystem whose granularity is 1 s or finer (NTFS 100 ns,
+   * APFS and ext4 1 ns, HFS+ 1 s), so the boundary pinned below is a fixed
+   * number, not a race against Date.now(). FAT's 2 s granularity would not hold
+   * it; tmpdir is never FAT on a supported host.
    */
   const wholeSecondBaseline = () => Math.floor(Date.now() / 1000) * 1000 - 60_000;
 
@@ -1127,6 +1128,20 @@ describe("applyChangesCore — write guards", () => {
       // threw (or one with no tolerance) would satisfy the FILE_MODIFIED test.
       const base = wholeSecondBaseline();
       await setSavedAndMtime(base, base + 1000);
+
+      await expect(applyChangesCore(DOC_ID)).resolves.toMatchObject({ applied: 1 });
+    },
+    REAL_APPLY_TIMEOUT_MS,
+  );
+
+  it(
+    "does not refuse when the file's mtime is OLDER than our last write",
+    async () => {
+      // The guard is one-sided: only a write after ours is someone else's. An
+      // mtime 60 s before our baseline (a copy that kept its mtime, a clock
+      // step) must apply; a guard on the absolute drift would refuse it.
+      const base = wholeSecondBaseline();
+      await setSavedAndMtime(base, base - 60_000);
 
       await expect(applyChangesCore(DOC_ID)).resolves.toMatchObject({ applied: 1 });
     },

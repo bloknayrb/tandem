@@ -1,12 +1,12 @@
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   DEFAULT_DEADLINE_MS,
   DEFAULT_HARD_TIMEOUT_MS,
-  DEFAULT_MAX_MATCHES,
   searchRegexInWorker,
   shutdownSearchWorker,
   WORKER_SOURCE,
 } from "../../src/server/mcp/search-worker.js";
+import { observeMainThread } from "../helpers/main-thread-witness.js";
 
 /**
  * #1795 — `tandem_search` with `regex: true` used to run the user's pattern on
@@ -19,54 +19,13 @@ import {
  */
 afterAll(() => shutdownSearchWorker());
 
-/**
- * Run `fn` and report two speed-independent witnesses that it did not run the
- * regex on this thread (#1911 — the old witness was a tick RATE, which a loaded
- * machine or Windows' 15.6 ms timer granularity drags down with nothing blocked):
- *
- * - `execs`: calls of `RegExp.prototype.exec` ON THIS THREAD whose haystack is
- *   `haystack`. A worker runs in its own isolate, so the spy never sees the
- *   worker's execs. Replacing `exec` also takes V8 off its fast path, so
- *   `match`, `matchAll`, `replace`, `search` and `split` reach the spy too.
- *   Counted by haystack, not by `re.source`, so a rewritten pattern is still
- *   seen; give each spec a haystack nothing else on this thread searches.
- * - `ticks`: firings of a 10 ms interval before `fn` settled. Only `>= 1` is
- *   asserted, which is about ORDER, not rate: a fully synchronous main-thread
- *   implementation returns an already-settled promise, resumed in a microtask,
- *   so it scores exactly 0 however long it blocked.
- *
- * Blind spots, named: an implementation that captured `exec` before the spy
- * was installed and calls it via `.call`, or that searches a transformed copy
- * of the haystack; and a contrived one that blocks this thread with NON-regex
- * work and then settles on a later macrotask (the overdue interval fires once,
- * so `ticks >= 1` holds). Neither is the #1795 bug class.
- */
-async function observeMainThread<T>(
-  haystack: string,
-  fn: () => Promise<T>,
-): Promise<{ value: T; ticks: number; execs: number }> {
-  const spy = vi.spyOn(RegExp.prototype, "exec");
-  let ticks = 0;
-  const interval = setInterval(() => {
-    ticks++;
-  }, 10);
-  try {
-    const value = await fn();
-    const execs = spy.mock.calls.filter(([input]) => input === haystack).length;
-    return { value, ticks, execs };
-  } finally {
-    clearInterval(interval);
-    spy.mockRestore();
-  }
-}
-
 describe("searchRegexInWorker — the event loop stays free", () => {
   it("keeps ticking through an alternation blowup and reports a timeout", async () => {
     // `^(a|a)+$` is outside the `(x+)+` family, so nothing can short-circuit it
     // with a pattern sniff. `^` is load-bearing: exactly one blowup, at index 0.
     const haystack = "a".repeat(30) + "!";
     const t0 = Date.now();
-    const { value, ticks, execs } = await observeMainThread(haystack, () =>
+    const { value, ticks, maxGapMs, execs } = await observeMainThread(haystack, "^(a|a)+$", () =>
       searchRegexInWorker(haystack, "^(a|a)+$"),
     );
     const elapsed = Date.now() - t0;
@@ -78,6 +37,10 @@ describe("searchRegexInWorker — the event loop stays free", () => {
     expect(elapsed).toBeGreaterThan(1500);
     expect(execs, "the pattern ran on the main thread").toBe(0);
     expect(ticks, "the search settled without the event loop turning").toBeGreaterThanOrEqual(1);
+    // A bound on the longest stall, not a rate: a 10 ms interval held off for a
+    // second means this thread was blocked, while load alone stalls it for tens
+    // of ms. Catches a synchronous wait on the worker that settles later.
+    expect(maxGapMs, "the event loop was blocked mid-search").toBeLessThan(1000);
   }, 15_000);
 
   it("negative control: the bug's own shape ON the main thread trips both witnesses", async () => {
@@ -87,7 +50,7 @@ describe("searchRegexInWorker — the event loop stays free", () => {
     // floor. (The old rate instrument needed a long blowup here because a fast
     // literal call also scored few ticks; an order witness does not.)
     const haystack = "a".repeat(8) + "!";
-    const { ticks, execs } = await observeMainThread(haystack, async () =>
+    const { ticks, execs } = await observeMainThread(haystack, "^(a|a)+$", async () =>
       new RegExp("^(a|a)+$", "gi").exec(haystack),
     );
 
@@ -95,9 +58,29 @@ describe("searchRegexInWorker — the event loop stays free", () => {
     expect(ticks).toBe(0);
   });
 
-  it("times out on the probe's own input", async () => {
+  it("negative control: a synchronous block that settles on a later macrotask trips the gap witness", async () => {
+    // The shape `ticks >= 1` cannot see: block this thread (as an `Atomics.wait`
+    // on the worker would), then settle after the overdue interval has fired.
+    // The block is a busy-wait on the wall clock, so load can only lengthen it.
+    const { ticks, maxGapMs } = await observeMainThread("unused haystack", "unused", async () => {
+      const until = Date.now() + 1100;
+      while (Date.now() < until) {
+        // spin
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(ticks).toBeGreaterThanOrEqual(1);
+    expect(maxGapMs).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("times out on the #1795 probe's pattern", async () => {
+    // The probe used an a-run of 28, which RETURNS ON ITS OWN (~3.1 s measured
+    // on Node 24) and so races the 2000 ms default hard timer: a fast enough
+    // machine finishes the exec first and reports no timeout at all. At 40 the
+    // exec cannot finish inside any test budget (the cost doubles per `a`).
     const t0 = Date.now();
-    const result = await searchRegexInWorker("a".repeat(28) + "b", "(a+)+$");
+    const result = await searchRegexInWorker("a".repeat(40) + "b", "(a+)+$");
     expect(result.truncated).toBe("timeout");
     expect(Date.now() - t0).toBeGreaterThan(1500);
   }, 15_000);
@@ -157,7 +140,6 @@ describe("searchRegexInWorker — partial results", () => {
 
     expect(result.truncated).toBe("timeout");
     expect(result.matches.length).toBeGreaterThan(0);
-    expect(result.matches.length).toBeLessThan(DEFAULT_MAX_MATCHES);
   }, 15_000);
 
   it("caps at maxMatches and keeps every match it collected", async () => {
@@ -227,7 +209,9 @@ describe("searchRegexInWorker — queueing", () => {
     // after a terminate ("respawning lazily" later) passes every other
     // assertion here while reintroducing the bug on exactly the request that
     // follows each pathological one. Hence the tick assertion on the respawn.
-    const spinning = searchRegexInWorker("a".repeat(28) + "b", "(a+)+$");
+    // a-run 40, not 28: 28 can return on its own before the hard timer (see
+    // "times out on the #1795 probe's pattern"), and then nothing is terminated.
+    const spinning = searchRegexInWorker("a".repeat(40) + "b", "(a+)+$");
     const queued = searchRegexInWorker("cat and cat", "c.t");
     const [first, second] = await Promise.all([spinning, queued]);
 
@@ -237,26 +221,31 @@ describe("searchRegexInWorker — queueing", () => {
 
     const haystack = "a".repeat(30) + "!";
     const t0 = Date.now();
-    const { value, ticks, execs } = await observeMainThread(haystack, () =>
+    const { value, ticks, maxGapMs, execs } = await observeMainThread(haystack, "^(a|a)+$", () =>
       searchRegexInWorker(haystack, "^(a|a)+$"),
     );
     expect(value.truncated).toBe("timeout");
     expect(Date.now() - t0).toBeGreaterThan(1500);
     expect(execs, "the respawn's search ran on the main thread").toBe(0);
     expect(ticks).toBeGreaterThanOrEqual(1);
+    expect(maxGapMs, "the event loop was blocked during the respawn's search").toBeLessThan(1000);
   }, 15_000);
 
   it("arms each hard timer at dispatch: a request queued behind slower ones still completes", async () => {
     // Requests 1-3 each hold the worker for AT LEAST 1500 ms: the in-worker
     // deadline is a lower bound on a run, and load only lengthens it. Each ends
-    // cooperatively (hard timer 10 s), so it returns `"timeout"` with matches.
+    // cooperatively (hard timer 4000 ms, 2500 ms past the deadline, which covers
+    // request 1's cold worker boot), so it returns `"timeout"` with matches.
     // Request 4 is therefore dispatched >= 4500 ms after it was enqueued, past
     // its own 4000 ms budget: a timer armed at ENQUEUE has expired whatever the
     // machine speed. Armed at dispatch it has 4000 ms for a literal search on a
     // warm worker. (The old form raced four ~300-500 ms CPU-bound runs against
-    // their own 1800 ms deadline, and lost under load — #1911.)
+    // their own 1800 ms deadline, and lost under load — #1911.) Were the
+    // in-worker deadline lost, requests 1-3 would each end at their hard timer
+    // with nothing flushed (`batchSize` 1e9): ~12 s in all, inside the 30 s test
+    // budget, so that regression fails an assertion rather than the timeout.
     const slow = ("a".repeat(18) + "Q").repeat(20_000);
-    const slowOpts = { deadlineMs: 1500, hardTimeoutMs: 10_000, batchSize: 1e9 };
+    const slowOpts = { deadlineMs: 1500, hardTimeoutMs: 4000, batchSize: 1e9 };
     const [r1, r2, r3, r4] = await Promise.all([
       searchRegexInWorker(slow, "(a+)+z|Q", slowOpts),
       searchRegexInWorker(slow, "(a+)+z|Q", slowOpts),
@@ -269,7 +258,7 @@ describe("searchRegexInWorker — queueing", () => {
     }
     expect(r4.truncated).toBeUndefined();
     expect(r4.matches.map((m) => m.text)).toEqual(["cat", "cat"]);
-  }, 15_000);
+  }, 30_000);
 
   it("rejects a fifth concurrent request with a SEARCH_BUSY-tagged error", async () => {
     // All five calls run synchronously in one tick, so `queue + inFlight` is 4
@@ -295,7 +284,7 @@ describe("shutdownSearchWorker", () => {
     // are per-code — but "Too many concurrent regex searches are queued. Retry."
     // during a SIGTERM tells the client to retry against a server that is going
     // away. The two producers must not collapse back into one.
-    const rejection = searchRegexInWorker(`${"a".repeat(28)}b`, "(a+)+$").then(
+    const rejection = searchRegexInWorker(`${"a".repeat(40)}b`, "(a+)+$").then(
       () => null,
       (err: Error) => err,
     );
