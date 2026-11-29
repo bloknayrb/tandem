@@ -26,8 +26,9 @@
 //!            before exec, so a SIGKILLed reaper takes Claude with it
 //!   macOS:   kqueue(EVFILT_PROC, NOTE_EXIT) on parent pid + getppid race check
 //!   Unix (both): the relay (`relay.rs`, #1994) forwards SIGTERM/SIGINT/SIGHUP
-//!            to Claude, and the first one arms a one-shot SIGALRM that
-//!            SIGKILLs Claude after the 5 s grace; a repeat never re-arms it
+//!            to Claude; the first SIGTERM or SIGHUP arms a one-shot SIGALRM
+//!            that SIGKILLs Claude after the 5 s grace (a repeat never re-arms
+//!            it), while SIGINT is forwarded without escalating
 //!
 //! Exit code = child's exit code, or 128 + signum if child died from a signal.
 //! On Linux, 125 means the fork child could not arm its parent-death signal or

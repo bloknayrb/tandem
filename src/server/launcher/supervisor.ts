@@ -1254,24 +1254,24 @@ const NO_CONVERSATION_AT_START =
  *     a kill of ours is Claude's own exit, which the kill merely raced (a
  *     doomed exit 1 landing as the user clicks Restart), and falls through.
  *   - any other non-zero exit: keep ONCE, so a one-off death resumes the same
- *     conversation; clear when an earlier resume of the same session id
- *     already died that way (`priorUncommandedDeaths >= 1`). No exit code
- *     says the conversation is missing, so none clears on its own: Linux and
- *     macOS relay Claude's signal death as `128 + signum` (143, 137, 134…;
- *     `reaper/src/linux.rs`, `macos.rs`), and a fault kill follows such a
- *     death rather than causing one; Windows relays a kill as 1 and a native
- *     crash as its NTSTATUS truncated to a byte (0xC0000005 → 5, 0xC0000409 →
- *     9, 0xC00000FD → 253, 0xC0000094 → 148); 1 is also a JS crash and the
- *     reaper's own setup failures, and 127 its failed exec of a command
- *     resolved moments earlier (a missing CLI, not a missing conversation).
- *     A doomed resume whose message this build no longer matches, or whose
- *     output did not end within `EXIT_STREAM_DRAIN_MS` of its exit, lands
- *     here too. Keeping it
- *     unconditionally loops forever on a session that kills Claude every
- *     time it loads (a V8 abort on a huge transcript, 134) or fails to load
- *     for a reason the message does not name: each death lands inside the
- *     confirm window, so the backoff never resets and the breaker's window
- *     never fills.
+ *     conversation; clear when an earlier resume of the same session id already
+ *     died that way (`priorUncommandedDeaths >= 1`). No exit code says the
+ *     conversation is missing, so none clears on its own: Linux and macOS relay
+ *     Claude's signal death as `128 + signum` (143, 137, 134…;
+ *     `reaper/src/linux.rs`, `macos.rs`), and a fault kill follows such a death
+ *     rather than causing one; Windows relays a kill as 1 and a native crash as
+ *     its NTSTATUS truncated to a byte (0xC0000005 → 5, 0xC0000409 → 9,
+ *     0xC00000FD → 253, 0xC0000094 → 148); 1 is also a JS crash and the
+ *     reaper's own setup failures, 125 its Linux fork child's
+ *     (`CHILD_SETUP_FAILED`: no parent-death signal, or the reaper gone before
+ *     exec), and 127 its failed exec of a command resolved moments earlier (a
+ *     missing CLI, not a missing conversation). A doomed resume whose message
+ *     this build no longer matches, or whose output did not end within
+ *     `EXIT_STREAM_DRAIN_MS` of its exit, lands here too. Keeping it
+ *     unconditionally loops forever on a session that kills Claude every time
+ *     it loads (a V8 abort on a huge transcript, 134) or fails to load for a
+ *     reason the message does not name: each death lands inside the confirm
+ *     window, so the backoff never resets and the breaker's window never fills.
  */
 export function shouldClearSession(opts: {
   resuming: boolean;

@@ -12,8 +12,8 @@
 //!    doesn't match the expected parent, parent already died (reparented to
 //!    launchd, pid 1).
 //! 4. Arm the relay (`relay.rs`, as on Linux, #1994): SIGTERM/SIGINT/SIGHUP
-//!    to the reaper are forwarded to Claude, and the first arms a one-shot
-//!    SIGALRM that SIGKILLs Claude after the grace period. Without it the
+//!    to the reaper are forwarded to Claude, and the first SIGTERM or SIGHUP
+//!    arms a one-shot SIGALRM that SIGKILLs Claude after the grace period. Without it the
 //!    supervisor's SIGTERM killed the reaper and left Claude running. The
 //!    signals stay blocked from before fork until the child's kevent is
 //!    registered, so none is lost or forwarded to pid 0.
@@ -120,16 +120,27 @@ pub fn run(opts: ReaperOpts) -> i32 {
         // etc.). We cannot reliably watch the child, so the parent-only
         // watch could leave Claude as a zombie when it later exits. Kill it
         // proactively rather than block indefinitely.
+        //
+        // The relayed signals are still blocked here, so no handler can
+        // forward to the pid once it is reaped.
         return match waitpid(child_pid, Some(WaitPidFlag::WNOHANG)) {
             Ok(WaitStatus::Exited(_, code)) => code,
             Ok(WaitStatus::Signaled(_, sig, _)) => 128 + (sig as i32),
-            _ => {
+            // ECHILD and the like: nothing of ours left to wait for, and the
+            // pid may already be reused, so it must not be signalled.
+            Err(e) => {
+                eprintln!("tandem-reaper: waitpid on child failed: {}", e);
+                1
+            }
+            Ok(_) => {
                 eprintln!(
                     "tandem-reaper: cannot watch child via kqueue — killing it to avoid zombie"
                 );
                 let _ = kill(child_pid, Signal::SIGKILL);
-                let _ = reap(child_pid);
-                1
+                // The child may have exited on its own just before the kill
+                // (ESRCH that was not yet waitable), so report what the reap
+                // finds, never a guessed 1.
+                exit_code(reap(child_pid))
             }
         };
     }
@@ -172,11 +183,7 @@ pub fn run(opts: ReaperOpts) -> i32 {
         // still unreaped, so its pid is not yet free: stop forwarding, then
         // collect the status.
         relay.clear_child();
-        match reap(child_pid) {
-            Ok(WaitStatus::Exited(_, code)) => code,
-            Ok(WaitStatus::Signaled(_, sig, _)) => 128 + (sig as i32),
-            _ => 1,
-        }
+        exit_code(reap(child_pid))
     } else {
         relay.terminate_and_reap(child_pid)
     }
@@ -190,5 +197,16 @@ fn reap(child: Pid) -> nix::Result<WaitStatus> {
             Err(nix::errno::Errno::EINTR) => continue,
             other => return other,
         }
+    }
+}
+
+/// The exit code the reaper reports for a reaped child: its own code, or
+/// `128 + signum` for a signal death. Anything else (an error, a status no
+/// blocking wait returns) is 1.
+fn exit_code(status: nix::Result<WaitStatus>) -> i32 {
+    match status {
+        Ok(WaitStatus::Exited(_, code)) => code,
+        Ok(WaitStatus::Signaled(_, sig, _)) => 128 + (sig as i32),
+        _ => 1,
     }
 }

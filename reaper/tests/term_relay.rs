@@ -141,7 +141,7 @@ impl Run {
                 break text.trim().parse::<i32>().expect("a pid in the marker");
             }
             if Instant::now() >= deadline {
-                let _ = reaper.kill();
+                abandon(&mut reaper, &marker, &dir);
                 panic!("the stand-in never started");
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -175,6 +175,39 @@ impl Run {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+}
+
+/// The marker missed its deadline, so no `Run` exists and its `Drop` will
+/// not run. SIGKILL whatever the reaper started (macOS has no parent-death
+/// signal, so killing only the reaper would orphan a slow stand-in), then the
+/// reaper, then remove the dir. The children are killed while the reaper is
+/// alive and has not reaped them, so their pids cannot have been reused.
+fn abandon(reaper: &mut Child, marker: &Path, dir: &Path) {
+    let mut pids: Vec<i32> = Command::new("pgrep")
+        .args(["-P", &reaper.id().to_string()])
+        .output()
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .split_whitespace()
+                .filter_map(|p| p.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    // A marker written just after the deadline names the same pid; read it
+    // too in case `pgrep` is missing.
+    if let Ok(text) = std::fs::read_to_string(marker) {
+        if let Ok(pid) = text.trim().parse::<i32>() {
+            pids.push(pid);
+        }
+    }
+    for pid in pids {
+        if pid > 0 && pid_alive(pid) {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    }
+    let _ = reaper.kill();
+    let _ = reaper.wait();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 impl Drop for Run {
@@ -244,6 +277,52 @@ fn a_repeated_sigterm_does_not_postpone_the_sigkill() {
     assert!(
         elapsed < Duration::from_millis(7500),
         "the SIGKILL must come ~5 s after the FIRST SIGTERM, took {elapsed:?}"
+    );
+    assert!(run.child_dies_within(Duration::from_secs(2)));
+}
+
+/// SIGHUP (the terminal is gone) escalates like SIGTERM.
+#[test]
+fn a_child_that_ignores_sighup_is_sigkilled_after_the_grace() {
+    let mut run = Run::start("hup", "trap '' HUP;");
+    let t0 = Instant::now();
+    signal(run.reaper_pid(), libc::SIGHUP);
+    let status = run.wait_reaper(Duration::from_secs(12));
+    let elapsed = t0.elapsed();
+    assert_eq!(
+        status.code(),
+        Some(128 + libc::SIGKILL),
+        "status: {status:?}"
+    );
+    assert!(
+        elapsed >= Duration::from_millis(4500) && elapsed <= Duration::from_secs(9),
+        "the SIGKILL must follow the 5 s grace, took {elapsed:?}"
+    );
+    assert!(run.child_dies_within(Duration::from_secs(2)));
+}
+
+/// SIGINT is forwarded but never escalates: Claude reads it as "interrupt the
+/// turn", and a Ctrl+C in a foreground terminal must not get it SIGKILLed 5 s
+/// later. A SIGTERM afterwards still ends it.
+#[test]
+fn sigint_is_forwarded_without_escalating() {
+    let mut run = Run::start("int", "trap '' INT;");
+    signal(run.reaper_pid(), libc::SIGINT);
+    std::thread::sleep(Duration::from_millis(6500));
+    assert!(
+        run.reaper.try_wait().expect("try_wait").is_none(),
+        "the reaper must not exit after a SIGINT its child ignored"
+    );
+    assert!(
+        pid_alive(run.child),
+        "a SIGINT must never arm the SIGKILL escalation"
+    );
+    signal(run.reaper_pid(), libc::SIGTERM);
+    let status = run.wait_reaper(Duration::from_secs(8));
+    assert_eq!(
+        status.code(),
+        Some(128 + libc::SIGTERM),
+        "status: {status:?}"
     );
     assert!(run.child_dies_within(Duration::from_secs(2)));
 }

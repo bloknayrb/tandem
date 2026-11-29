@@ -3,11 +3,20 @@
 //! execs the desktop sidecar in place, and a TERM mask left blocked there
 //! would keep the sidecar from ever shutting down.
 //!
-//! SIGTERM, SIGINT and SIGHUP are forwarded to the child, and the first one
-//! arms a single SIGALRM that SIGKILLs the child `GRACE_PERIOD_SECS` (5 s)
-//! later. The supervisor SIGKILLs the reaper itself 6 s after its SIGTERM, and
-//! on macOS a SIGKILLed reaper orphans the child, so the escalation is armed
-//! once: a repeated SIGTERM must not push it past those 6 s.
+//! SIGTERM, SIGINT and SIGHUP are forwarded to the child. The first SIGTERM
+//! or SIGHUP arms a single SIGALRM that SIGKILLs the child `GRACE_PERIOD_SECS`
+//! (5 s) later. The supervisor SIGKILLs the reaper itself 6 s after its
+//! SIGTERM, and on macOS a SIGKILLed reaper orphans the child, so the
+//! escalation is armed once: a repeated SIGTERM must not push it past those
+//! 6 s. SIGHUP escalates too: it means the controlling terminal is gone, and
+//! a Claude that outlives its session must still end.
+//!
+//! SIGINT is forwarded but never escalates. The supervisor never sends it; it
+//! reaches the reaper only as a Ctrl+C to a foreground terminal's process
+//! group, which delivers it to Claude directly as well, and Claude reads
+//! SIGINT as "interrupt the turn", not "exit". Arming the alarm for it would
+//! SIGKILL a Claude that chose to keep running, with no flush. A SIGTERM after
+//! it still arms the escalation as usual.
 //!
 //! The three signals are blocked from before `fork` until the parent has
 //! stored the child's pid. A handler installed after fork leaves a window
@@ -40,7 +49,9 @@ extern "C" fn forward_term(sig: i32) {
         if let Ok(s) = Signal::try_from(sig) {
             let _ = kill(Pid::from_raw(pid), s);
         }
-        if !ESCALATION_ARMED.swap(true, Ordering::SeqCst) {
+        // SIGINT never escalates (see the module doc). The check runs before
+        // the swap, so a SIGINT cannot use up the one-shot arm.
+        if sig != libc::SIGINT && !ESCALATION_ARMED.swap(true, Ordering::SeqCst) {
             alarm::set(GRACE_PERIOD_SECS);
         }
     }
@@ -153,10 +164,12 @@ impl Relay {
     /// Forwarding stays on throughout, so a supervisor SIGTERM landing
     /// meanwhile is never dropped. Each non-blocking `waitpid` runs under
     /// `block`, and `clear_child` runs before the block lifts, so no handler can
-    /// `kill` the pid once the reap has freed it.
+    /// `kill` the pid once the reap has freed it. The first SIGTERM is sent only
+    /// after a probe finds the child still unreaped, so a child already gone
+    /// (`ECHILD`) is never signalled.
     pub fn terminate_and_reap(&self, child: Pid) -> i32 {
-        let _ = kill(child, Signal::SIGTERM);
         let deadline = Instant::now() + Duration::from_secs(GRACE_PERIOD_SECS as u64);
+        let mut termed = false;
         let mut killed = false;
         loop {
             self.block();
@@ -164,20 +177,27 @@ impl Relay {
                 Ok(WaitStatus::Exited(_, code)) => Some(code),
                 Ok(WaitStatus::Signaled(_, sig, _)) => Some(128 + (sig as i32)),
                 Ok(_) | Err(Errno::EINTR) => None,
-                // ECHILD and the like: there is nothing left to wait for.
+                // ECHILD and the like: there is nothing left to wait for, and
+                // the pid may already be freed (an inherited SIG_IGN SIGCHLD
+                // auto-reaps), so it must not be signalled.
                 Err(_) => Some(1),
             };
-            if done.is_some() {
-                self.clear_child();
-            }
-            self.unblock();
             if let Some(code) = done {
+                self.clear_child();
+                self.unblock();
                 return code;
             }
-            if !killed && Instant::now() >= deadline {
+            // The probe just found the child unreaped, and only this process
+            // can reap it, so its pid cannot be reused while the block holds:
+            // signal it only here, never before a probe.
+            if !termed {
+                let _ = kill(child, Signal::SIGTERM);
+                termed = true;
+            } else if !killed && Instant::now() >= deadline {
                 let _ = kill(child, Signal::SIGKILL);
                 killed = true;
             }
+            self.unblock();
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -242,6 +262,18 @@ mod tests {
             pid.as_raw(),
             "still forwarding mid-grace"
         );
+        assert_eq!(CHILD_PID.load(Ordering::SeqCst), 0);
+
+        // A child already reaped (as an inherited SIG_IGN SIGCHLD would):
+        // ECHILD on the first probe, so it returns at once, clears the relay
+        // and never signals the possibly reused pid.
+        let mut gone = Command::new("true").spawn().expect("spawn true");
+        gone.wait().expect("wait true");
+        let pid = Pid::from_raw(gone.id() as i32);
+        relay.set_child(pid);
+        let t0 = Instant::now();
+        assert_eq!(relay.terminate_and_reap(pid), 1);
+        assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
         assert_eq!(CHILD_PID.load(Ordering::SeqCst), 0);
 
         relay.restore_in_child();

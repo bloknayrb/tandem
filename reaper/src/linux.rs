@@ -9,8 +9,8 @@
 //!    must exit immediately. Check `getppid() == expected_parent_pid` — the
 //!    naive `getppid() == 1` check is wrong under systemd subreapers.
 //! 3. Arm the relay (`relay.rs`): block SIGTERM/SIGINT/SIGHUP, install the
-//!    handlers that forward them to the child and arm a one-shot SIGALRM for
-//!    the grace-period SIGKILL escalation (#1994).
+//!    handlers that forward them to the child and, for SIGTERM or SIGHUP,
+//!    arm a one-shot SIGALRM for the grace-period SIGKILL escalation (#1994).
 //! 4. fork() — parent half supervises, child half arms its own
 //!    PR_SET_PDEATHSIG(SIGKILL) and execs Claude.
 //! 5. waitpid() on child. Exit with child's exit code (or 128 + signum).
@@ -204,12 +204,20 @@ pub fn run(opts: ReaperOpts) -> i32 {
             // Wait for the child to exit WITHOUT reaping it, then stop
             // forwarding before its pid is freed. A relayed signal interrupts
             // either wait with EINTR. Only a successful waitid proves the
-            // child exited: on any other error it may still be running, so
-            // end it with forwarding still on rather than block blind.
+            // child exited. ECHILD says it is no longer ours to wait for (an
+            // inherited SIG_IGN SIGCHLD auto-reaps it), so its pid may already
+            // be reused: stop forwarding and signal nothing. On any other
+            // error it is still unreaped and may be running, so end it with
+            // forwarding still on rather than block blind.
             loop {
                 match waitid(Id::Pid(child), WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT) {
                     Ok(_) => break,
                     Err(nix::errno::Errno::EINTR) => continue,
+                    Err(nix::errno::Errno::ECHILD) => {
+                        relay.clear_child();
+                        eprintln!("tandem-reaper: waitid: no such child (already reaped)");
+                        return 1;
+                    }
                     Err(e) => {
                         eprintln!("tandem-reaper: waitid failed: {} — ending the child", e);
                         return relay.terminate_and_reap(child);
