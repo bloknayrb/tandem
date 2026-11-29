@@ -56,6 +56,13 @@ import {
   MAX_CLIENT_CONFIG_BYTES,
 } from "../shared/integrations/contract.js";
 import { detectClaudeCli, isBareNameLaunchable } from "../shared/integrations/detect-claude-cli.js";
+import {
+  channelEntryCurrency,
+  type EntryClient,
+  type EntryCurrency,
+  type EntryExpectation,
+  tandemEntryCurrency,
+} from "../shared/integrations/entry-currency.js";
 import { isBundledSidecarNode } from "../shared/integrations/node-binary-name.js";
 import { isOnPath, resolveManyOnPath } from "../shared/integrations/path-lookup.js";
 import { formatGraceEndDate } from "../shared/license-copy.js";
@@ -1253,6 +1260,107 @@ function setupStep(cliAvailable: boolean): string {
     : `open ${WIZARD_LOCATION} and run the integration wizard`;
 }
 
+/** What this build would write (#1610), or null when that is unknown. */
+type EntryExpectationSource = () => Promise<EntryExpectation | null>;
+
+/**
+ * Report an entry Tandem wrote in a shape this build would write differently
+ * (#1610), and say whether it did. Current and not-ours stay silent: the rows
+ * beside this one already describe those entries. `data` and the text carry
+ * enums only — never a value from the entry (it holds the token and the user's
+ * paths, and this reaches the Copy Diagnostics clipboard).
+ */
+function reportStaleEntry(
+  r: Recorder,
+  where: { client: EntryClient; entry: "tandem" | "tandem-channel"; label: string },
+  currency: EntryCurrency,
+  fix: string,
+  message?: string,
+): boolean {
+  if (currency.kind !== "stale") return false;
+  r.warn(
+    message ??
+      `${where.entry} in ${where.label} is an entry an older Tandem wrote (stale: ${currency.fields.join(", ")})`,
+    fix,
+    { client: where.client, entry: where.entry, fields: [...currency.fields] },
+  );
+  return true;
+}
+
+/** The shared sentence of every stale-entry remedy. */
+function staleEntryRemedy(cliAvailable: boolean): string {
+  return (
+    `It still works. To replace it with the current entry: ${setupStep(cliAvailable)}. ` +
+    "Tandem does not rewrite it on its own."
+  );
+}
+
+const RESTART_OPEN_TERMINALS = "Then restart any Claude Code terminal that was open.";
+
+/**
+ * Claude Code's `npx` bridge entry (#1610, review H2): this build writes the
+ * bridge or direct HTTP for Claude Code, never npx — a warn, not the pass it
+ * was. An npx entry carrying env Tandem did not write stays the old pass.
+ */
+async function reportClaudeCodeNpxEntry(
+  r: Recorder,
+  entry: unknown,
+  cliAvailable: CliAvailability,
+  entryExpectation: EntryExpectationSource,
+): Promise<void> {
+  const exp = await entryExpectation();
+  const reported =
+    exp !== null &&
+    reportStaleEntry(
+      r,
+      { client: "claude-code", entry: "tandem", label: "~/.claude.json" },
+      tandemEntryCurrency("claude-code", entry, exp),
+      `${staleEntryRemedy(cliAvailable())} ${RESTART_OPEN_TERMINALS}`,
+      "tandem in ~/.claude.json is an npx entry; this build writes the bridge or direct HTTP " +
+        "for Claude Code",
+    );
+  if (!reported) {
+    passWithNote(
+      r,
+      "tandem registered in ~/.claude.json (through Tandem's bridge, started by npx)",
+      RESTART_TERMINALS_NOTE,
+    );
+  }
+}
+
+/**
+ * The Claude Desktop entries' currency (#1610). The expectation is loaded only
+ * for the two shapes whose answer depends on it, so a config holding the
+ * current bridge never imports `apply.js`.
+ */
+async function reportDesktopEntryCurrency(
+  r: Recorder,
+  servers: Record<string, unknown>,
+  cliAvailable: CliAvailability,
+  entryExpectation: EntryExpectationSource,
+): Promise<void> {
+  const fix = withSuffix(staleEntryRemedy(cliAvailable()), DESKTOP_RESTART_NOTE);
+  const shape = classifyClaudeCodeTandemEntry(servers.tandem, TANDEM_WRITTEN_MCP_BASE).kind;
+  const exp = shape === "npx-bridge" || shape === "tandem-http" ? await entryExpectation() : null;
+  const label = "the Claude Desktop config";
+  if (exp !== null) {
+    reportStaleEntry(
+      r,
+      { client: "claude-desktop", entry: "tandem", label },
+      tandemEntryCurrency("claude-desktop", servers.tandem, exp),
+      fix,
+    );
+  }
+  if (servers["tandem-channel"] !== undefined) {
+    reportStaleEntry(
+      r,
+      { client: "claude-desktop", entry: "tandem-channel", label },
+      channelEntryCurrency(servers["tandem-channel"]),
+      fix,
+    );
+  }
+}
+
 /** An HTTP entry on loopback at `mcpPort`, when that is not the default port. */
 function isMovedPortHttpEntry(entry: unknown, mcpPort: number): boolean {
   if (mcpPort === DEFAULT_MCP_PORT) return false;
@@ -1527,6 +1635,7 @@ async function checkUserMcpConfig(
   cliAvailable: CliAvailability,
   mcpPort: number,
   bridgeVerdict: () => Promise<ClaudeCodeBridgeVerdict | null>,
+  entryExpectation: EntryExpectationSource,
 ): Promise<void> {
   const home = process.env.HOME || process.env.USERPROFILE || "";
   // Claude Code reads global MCP servers from ~/.claude.json (under
@@ -1673,11 +1782,7 @@ async function checkUserMcpConfig(
             "then restart any Claude Code terminal that was open.",
         );
       } else if (shape.kind === "npx-bridge") {
-        passWithNote(
-          r,
-          "tandem registered in ~/.claude.json (through Tandem's bridge, started by npx)",
-          RESTART_TERMINALS_NOTE,
-        );
+        await reportClaudeCodeNpxEntry(r, servers.tandem, cliAvailable, entryExpectation);
       } else if (isMovedPortHttpEntry(servers.tandem, mcpPort)) {
         // The user's own edit for a moved `TANDEM_MCP_PORT`, which the port
         // check above prescribes. It works. Setup would write the DEFAULT port
@@ -1726,6 +1831,13 @@ async function checkUserMcpConfig(
     reportEntryCommand(r, servers["tandem-channel"], "tandem-channel", "~/.claude.json", {
       cliAvailable,
     });
+    // Never stale today (`channelEntryCurrency`); here so a future shape change reports.
+    reportStaleEntry(
+      r,
+      { client: "claude-code", entry: "tandem-channel", label: "~/.claude.json" },
+      channelEntryCurrency(servers["tandem-channel"]),
+      `${staleEntryRemedy(cliAvailable())} ${RESTART_OPEN_TERMINALS}`,
+    );
   }
 }
 
@@ -2032,11 +2144,12 @@ export function evaluateAppTranslocation(execPath: string): EvalOutcome | null {
   };
 }
 
-function checkDesktopMcpConfig(
+async function checkDesktopMcpConfig(
   r: Recorder,
   cliAvailable: CliAvailability,
+  entryExpectation: EntryExpectationSource,
   homeOverride?: string,
-): void {
+): Promise<void> {
   const { screenInput, path: desktopPath } = claudeDesktopConfigTarget({ homeOverride });
 
   // (#1417), same reason as `checkUserMcpConfig`. Warned rather than silent —
@@ -2130,7 +2243,8 @@ function checkDesktopMcpConfig(
     return;
   }
 
-  const tandem = (read.value as { mcpServers?: Record<string, unknown> }).mcpServers?.tandem;
+  const servers = (read.value as { mcpServers?: Record<string, unknown> }).mcpServers ?? {};
+  const tandem = servers.tandem;
   if (!tandem) {
     // The restart note belongs here as much as on the entry branches below, and
     // this is the branch a *fresh* desktop install actually lands on — no
@@ -2150,6 +2264,8 @@ function checkDesktopMcpConfig(
     suffix: DESKTOP_RESTART_NOTE,
     cliAvailable,
   });
+  // After the command row, so an entry that cannot start is named first.
+  await reportDesktopEntryCurrency(r, servers, cliAvailable, entryExpectation);
 }
 
 // ── Check: Node toolchain reachability ─────────────────────────────
@@ -4075,6 +4191,27 @@ export interface RunDoctorOptions {
    * `tandem_diagnostics`, so it reports what the last boot's probe left.
    */
   claudeCodeBridgeVerdict?: () => Promise<ClaudeCodeBridgeVerdict | null>;
+  /**
+   * What this build would write, for the entry-currency rows (#1610). Test
+   * seam, the same shape as {@link claudeCodeBridgeVerdict}: production imports
+   * `currentEntryExpectation` from `integrations/apply.ts` lazily, and asks only
+   * for an entry whose answer depends on it. It never probes.
+   */
+  entryExpectation?: EntryExpectationSource;
+}
+
+/** {@link RunDoctorOptions.entryExpectation}, or the lazy production source. */
+function entryExpectationSource(opts: RunDoctorOptions): EntryExpectationSource {
+  return (
+    opts.entryExpectation ??
+    (async () => {
+      try {
+        return (await import("../server/integrations/apply.js")).currentEntryExpectation();
+      } catch {
+        return null;
+      }
+    })
+  );
 }
 
 /**
@@ -4141,11 +4278,12 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   const bridgeVerdict =
     opts.claudeCodeBridgeVerdict ??
     (async () => (await import("../server/integrations/apply.js")).claudeCodeBridgeVerdict());
+  const entryExpectation = entryExpectationSource(opts);
   await r.check("user-mcp-config", () =>
-    checkUserMcpConfig(r, cliAvailable, mcpPort, bridgeVerdict),
+    checkUserMcpConfig(r, cliAvailable, mcpPort, bridgeVerdict, entryExpectation),
   );
   await r.check("desktop-mcp-config", () =>
-    checkDesktopMcpConfig(r, cliAvailable, opts.homeOverride),
+    checkDesktopMcpConfig(r, cliAvailable, entryExpectation, opts.homeOverride),
   );
   await r.check("node-toolchain", () => checkNodeToolchain(r));
   await r.check("claude-cli", () => checkClaudeCli(r));

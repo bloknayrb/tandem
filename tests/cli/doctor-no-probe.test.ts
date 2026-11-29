@@ -239,6 +239,38 @@ describe.skipIf(process.platform === "win32")("the diagnostics path never probes
     expect(nodeBinary.peekSystemNode()).toBeUndefined();
   });
 
+  it("the entry-currency expectation (#1610), loaded for a Desktop npx entry, probes nothing", async () => {
+    mocks.runningNode = "node";
+    const desktopConfig = join(home, ".config", "claude", "claude_desktop_config.json");
+    mkdirSync(join(desktopConfig, ".."), { recursive: true });
+    writeFileSync(
+      desktopConfig,
+      JSON.stringify({
+        mcpServers: {
+          tandem: {
+            command: "npx",
+            args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"],
+            env: { TANDEM_URL: "http://127.0.0.1:3479" },
+          },
+        },
+      }),
+    );
+    try {
+      const report = await runDoctorAsReleased();
+      // The lazy `apply.js` import really ran: the row needs its expectation.
+      const row = report.results.find((x) => x.data !== undefined && "fields" in x.data);
+      expect(row?.data, JSON.stringify(report.results.map((x) => x.message))).toMatchObject({
+        client: "claude-desktop",
+        entry: "tandem",
+      });
+      expect(spawnProblems()).toEqual([]);
+      expect(probed()).toEqual([]);
+      expect(nodeBinary.peekSystemNode()).toBeUndefined();
+    } finally {
+      rmSync(join(home, ".config"), { recursive: true, force: true });
+    }
+  });
+
   it("positive control: the writers' warm-up DOES run the probe, and the verdict then reads it", async () => {
     mocks.runningNode = "node";
     await apply.warmClaudeCodeBridge();

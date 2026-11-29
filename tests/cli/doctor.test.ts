@@ -65,6 +65,7 @@ import {
   claudeCodeConfigPath,
   claudeDesktopConfigPath,
 } from "../../src/shared/integrations/client-config-paths.js";
+import type { EntryExpectation } from "../../src/shared/integrations/entry-currency.js";
 import { allocPort } from "../helpers/alloc-port.js";
 import { timeoutMs } from "../helpers/timing.js";
 
@@ -3919,13 +3920,16 @@ describe("Claude Code's bridge entry (#2358 PR 2b)", () => {
     expect(warn?.fix).toContain("discards your edits");
   });
 
-  it("passes Tandem's own npx bridge shape", async () => {
+  it("warns on Tandem's own npx bridge shape, which this build never writes here (#1610 H2)", async () => {
     writeTandem({ command: "npx", args: ["-y", "tandem-editor@0.30.0", "mcp-stdio"] });
 
     const results = await userMcp();
 
-    const npx = results.find((x) => x.message.includes("started by npx"));
-    expect(npx?.message).toContain("until you restart it");
+    const npx = results.find((x) => x.message.includes("is an npx entry"));
+    expect(npx?.status).toBe("warn");
+    expect(npx?.data).toEqual({ client: "claude-code", entry: "tandem", fields: ["transport"] });
+    expect(npx?.fix).toContain("restart any Claude Code terminal");
+    expect(results.some((x) => x.message.includes("started by npx"))).toBe(false);
     expect(results.some((x) => x.message.includes("not an entry Tandem wrote"))).toBe(false);
   });
 });
@@ -4023,5 +4027,154 @@ describe("a moved TANDEM_MCP_PORT (#2358 PR 2b round-2 review)", () => {
     expect(
       results.some((x) => x.status === "pass" && x.message.includes("through Tandem's bridge")),
     ).toBe(false);
+  });
+});
+
+// #1610: an entry an older Tandem wrote, in a shape this build would write
+// differently, is named — by client, entry and field, never by value.
+describe("entry currency (#1610)", () => {
+  let home: string;
+  const BASE = "http://127.0.0.1:3479";
+  const TOKEN = "SENTINELtok".padEnd(40, "q");
+  const expectation =
+    (over: Partial<EntryExpectation> = {}) =>
+    async () => ({
+      mcpBase: BASE,
+      claudeCodeBridgeWritable: false,
+      desktopStdio: "npx" as const,
+      npxSpecVersion: "1.2.3",
+      ...over,
+    });
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "tandem-doctor-currency-"));
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const writeDesktop = (servers: Record<string, unknown>) => {
+    const configPath = claudeDesktopConfigPath({ homeOverride: home });
+    mkdirSync(dirname(configPath), { recursive: true });
+    writeFileSync(configPath, JSON.stringify({ mcpServers: servers }));
+  };
+  const writeClaudeCode = (servers: Record<string, unknown>) =>
+    writeFileSync(
+      claudeCodeConfigPath({ homeOverride: home }),
+      JSON.stringify({ mcpServers: servers }),
+    );
+  const currencyRows = async (over: Partial<EntryExpectation> = {}) =>
+    (await runDoctor({ homeOverride: home, entryExpectation: expectation(over) })).results.filter(
+      (x) => x.data !== undefined && "fields" in x.data,
+    );
+  const oldNpx = {
+    command: "npx",
+    args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"],
+    env: { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN },
+  };
+
+  it("names an old npx pin in the Claude Desktop config", async () => {
+    writeDesktop({ tandem: oldNpx });
+
+    const rows = await currencyRows();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      check: "desktop-mcp-config",
+      status: "warn",
+      data: { client: "claude-desktop", entry: "tandem", fields: ["npx-version"] },
+    });
+    expect(rows[0]?.fix).toContain("Restart Claude Desktop");
+  });
+
+  it("names the transport when this build writes the node bridge", async () => {
+    writeDesktop({ tandem: oldNpx });
+
+    const rows = await currencyRows({ desktopStdio: "node-bridge" });
+
+    expect(rows.map((x) => x.data)).toEqual([
+      { client: "claude-desktop", entry: "tandem", fields: ["transport"] },
+    ]);
+  });
+
+  it("names a Claude Code npx entry's transport in user-mcp-config", async () => {
+    writeClaudeCode({
+      tandem: { command: "npx", args: ["-y", "tandem-editor@1.2.3", "mcp-stdio"] },
+    });
+
+    const rows = await currencyRows();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      check: "user-mcp-config",
+      status: "warn",
+      data: { client: "claude-code", entry: "tandem", fields: ["transport"] },
+    });
+  });
+
+  it("keeps the old pass for an npx entry carrying env Tandem never wrote (review B1)", async () => {
+    writeClaudeCode({
+      tandem: {
+        command: "npx",
+        args: ["-y", "tandem-editor", "mcp-stdio"],
+        env: { TANDEM_URL: "http://127.0.0.1:4000" },
+      },
+    });
+
+    const report = await runDoctor({ homeOverride: home, entryExpectation: expectation() });
+
+    expect(report.results.filter((x) => x.data && "fields" in x.data)).toEqual([]);
+  });
+
+  it("stays silent for the current bridge entries, and never loads the expectation for them", async () => {
+    const node = join(home, "bin", "node");
+    const env = { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN };
+    writeDesktop({
+      tandem: { command: node, args: [join(home, "dist", "stdio-bridge", "index.js")], env },
+      "tandem-channel": { command: node, args: [join(home, "dist", "channel", "index.js")], env },
+    });
+    writeClaudeCode({
+      tandem: { command: node, args: [join(home, "dist", "stdio-bridge", "index.js")], env },
+    });
+    let asked = 0;
+
+    const report = await runDoctor({
+      homeOverride: home,
+      entryExpectation: async () => {
+        asked++;
+        return null;
+      },
+    });
+
+    expect(report.results.filter((x) => x.data && "fields" in x.data)).toEqual([]);
+    expect(asked).toBe(0);
+  });
+
+  it("stays silent when the expectation is unknown", async () => {
+    writeDesktop({ tandem: oldNpx });
+
+    const report = await runDoctor({ homeOverride: home, entryExpectation: async () => null });
+
+    expect(report.results.filter((x) => x.data && "fields" in x.data)).toEqual([]);
+  });
+
+  it("puts no path, token or pinned version in a currency row (review I2, L3)", async () => {
+    writeDesktop({ tandem: oldNpx });
+    writeClaudeCode({
+      tandem: {
+        command: "npx",
+        args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"],
+        env: { TANDEM_AUTH_TOKEN: TOKEN },
+      },
+    });
+
+    const rows = await currencyRows();
+
+    expect(rows).toHaveLength(2);
+    const text = JSON.stringify(rows);
+    for (const leak of [home, "SENTINEL", "0.0.1", BASE]) expect(text).not.toContain(leak);
   });
 });

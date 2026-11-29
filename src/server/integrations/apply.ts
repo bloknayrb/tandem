@@ -77,6 +77,7 @@ import {
   MAX_CLIENT_CONFIG_BYTES,
   targetPushSupport,
 } from "../../shared/integrations/contract.js";
+import type { EntryExpectation } from "../../shared/integrations/entry-currency.js";
 import {
   isBundledSidecarNode,
   isValidNodeBinary,
@@ -84,6 +85,7 @@ import {
 import {
   buildNpxStdioArgs,
   isCanonicalNpxStdioArgs,
+  UNKNOWN_CLI_VERSION,
 } from "../../shared/integrations/npx-entry-spec.js";
 import { isFile } from "../../shared/integrations/path-lookup.js";
 import type { SkillRefreshError } from "../../shared/launcher/contract.js";
@@ -279,7 +281,7 @@ export function resolveCliVersion(): string {
     }
   }
   console.error("[Tandem] Could not resolve CLI version for npx pin; using unpinned fallback");
-  return "0.0.0-unknown";
+  return UNKNOWN_CLI_VERSION;
 }
 
 // Pinning the npx spec to an exact version forces `npm exec` to fetch/run the
@@ -572,7 +574,7 @@ function buildStdioTandemEntry(
 ): McpEntry {
   const nodeBinary = opts.nodeBinary ?? resolveNodeBinary();
   const bridge = opts.stdioBridgePath ?? STDIO_BRIDGE_DIST;
-  if (nodeBinary !== BARE_NODE && existsSync(bridge)) {
+  if (stdioTierFor(nodeBinary, bridge) === "node-bridge") {
     // ONE arg, not `[bridge, "mcp-stdio"]`. It mirrors the `tandem-channel`
     // shape and so lands in `validateTandemEntry`'s existing Node-shaped
     // branch, which needs no loosening — and the wizard re-reads its own
@@ -590,6 +592,29 @@ function buildStdioTandemEntry(
       : `The bundled stdio bridge is missing (looked at "${bridge}").`,
   );
   return { command: "npx", args: buildNpxStdioArgs(`tandem-editor@${CLI_VERSION}`), env };
+}
+
+/**
+ * Which stdio shape {@link buildStdioTandemEntry} writes for Claude Desktop.
+ * One predicate for the writer and {@link currentEntryExpectation}, so what the
+ * doctor calls current is what the writer emits (#1610).
+ */
+export function stdioTierFor(nodeBinary: string, bridge: string): "node-bridge" | "npx" {
+  return nodeBinary !== BARE_NODE && existsSync(bridge) ? "node-bridge" : "npx";
+}
+
+/**
+ * What this build would write, for `entry-currency.ts`'s evaluator (#1610).
+ * Never probes: the verdict reads the last probe's cache (Bryan, 2026-11-06),
+ * `resolveNodeBinary` reads `process.execPath`, and the tier is one `existsSync`.
+ */
+export function currentEntryExpectation(): EntryExpectation {
+  return {
+    mcpBase: MCP_URL,
+    claudeCodeBridgeWritable: claudeCodeBridgeVerdict() === "bridge",
+    desktopStdio: stdioTierFor(resolveNodeBinary(), STDIO_BRIDGE_DIST),
+    npxSpecVersion: CLI_VERSION,
+  };
 }
 
 // `STDIO_ENTRY_ENV_KEYS` lives in `shared/integrations/claude-code-entry.ts`

@@ -64,7 +64,8 @@ export function hasOnlyTandemEnvKeys(env: unknown): boolean {
   return Object.keys(env).every((key) => STDIO_ENTRY_ENV_KEY_SET.has(key));
 }
 
-function isAbsolutePath(p: string): boolean {
+/** POSIX-rooted or a drive-letter path; anything else (a bare name, UNC) is not. */
+export function isAbsolutePath(p: string): boolean {
   return p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p);
 }
 

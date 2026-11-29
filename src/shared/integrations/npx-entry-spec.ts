@@ -83,3 +83,18 @@ export function isCanonicalNpxStdioArgs(args: unknown): boolean {
     args[2] === NPX_TAIL
   );
 }
+
+/** What `apply.ts#resolveCliVersion` answers when it cannot find a version.
+ *  A spec pinned to it states no expectation about which version is current. */
+export const UNKNOWN_CLI_VERSION = "0.0.0-unknown";
+
+/**
+ * The version an npx stdio tuple pins: the version string, `""` for the bare
+ * `tandem-editor`, or null when `args` is not the canonical tuple.
+ */
+export function npxStdioSpecVersion(args: unknown): string | null {
+  if (!isCanonicalNpxStdioArgs(args)) return null;
+  const spec = (args as string[])[1] as string;
+  const at = spec.indexOf("@");
+  return at === -1 ? "" : spec.slice(at + 1);
+}
