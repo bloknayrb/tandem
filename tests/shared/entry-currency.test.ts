@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   channelEntryCurrency,
-  type EntryClient,
   type EntryCurrency,
   type EntryExpectation,
   tandemEntryCurrency,
@@ -39,6 +38,8 @@ const bridge = (command = NODE, script = BRIDGE, env: unknown = { TANDEM_URL: BA
   args: [script],
   env,
 });
+/** Claude Desktop's npx entry as Tandem writes it: always with its own URL. */
+const npxD = (spec: string) => npx(spec, { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN });
 const http = (url = `${BASE}/mcp`) => ({
   type: "http",
   url,
@@ -52,15 +53,15 @@ const NOT_OURS: EntryCurrency = { kind: "not-ours" };
 
 describe("tandemEntryCurrency — Claude Desktop", () => {
   it.each<[string, unknown, Partial<EntryExpectation>, EntryCurrency]>([
-    ["an npx pin older than this build", npx(`tandem-editor@${OLD_PIN}`), {}, STALE_PIN],
-    ["an unpinned npx spec (the writer pins now)", npx("tandem-editor"), {}, STALE_PIN],
-    ["the npx pin this build writes", npx("tandem-editor@1.2.3"), {}, CURRENT],
+    ["an npx pin older than this build", npxD(`tandem-editor@${OLD_PIN}`), {}, STALE_PIN],
+    ["an unpinned npx spec (the writer pins now)", npxD("tandem-editor"), {}, STALE_PIN],
+    ["the npx pin this build writes", npxD("tandem-editor@1.2.3"), {}, CURRENT],
     // H1: forward only — a checkout older than the install never suggests a downgrade.
-    ["an npx pin NEWER than this build", npx("tandem-editor@9.0.0"), {}, CURRENT],
-    ["an older prerelease pin", npx("tandem-editor@1.2.3-rc.1"), {}, STALE_PIN],
+    ["an npx pin NEWER than this build", npxD("tandem-editor@9.0.0"), {}, CURRENT],
+    ["an older prerelease pin", npxD("tandem-editor@1.2.3-rc.1"), {}, STALE_PIN],
     [
       "any npx entry when this build writes the node bridge",
-      npx("tandem-editor@1.2.3"),
+      npxD("tandem-editor@1.2.3"),
       { desktopStdio: "node-bridge" },
       STALE_TRANSPORT,
     ],
@@ -80,7 +81,7 @@ describe("tandemEntryCurrency — Claude Desktop", () => {
   it("states no npx-version expectation when this build's version is unknown", () => {
     for (const v of ["0.0.0-unknown", "not-a-version"]) {
       expect(
-        tandemEntryCurrency("claude-desktop", npx("tandem-editor"), exp({ npxSpecVersion: v })),
+        tandemEntryCurrency("claude-desktop", npxD("tandem-editor"), exp({ npxSpecVersion: v })),
       ).toEqual(CURRENT);
     }
   });
@@ -88,12 +89,16 @@ describe("tandemEntryCurrency — Claude Desktop", () => {
 
 describe("tandemEntryCurrency — Claude Code", () => {
   it.each<[string, unknown, Partial<EntryExpectation>, EntryCurrency]>([
+    // Cloud review 7: stale only where this build would write the bridge.
+    // Where it would write direct HTTP instead, replacing a working npx bridge
+    // would lose session attribution, so the entry stays current.
     [
-      "an npx entry (this build never writes npx here)",
+      "an npx entry when the bridge is writable",
       npx("tandem-editor@1.2.3"),
-      {},
+      { claudeCodeBridgeWritable: true },
       STALE_TRANSPORT,
     ],
+    ["an npx entry when the bridge is not writable", npx("tandem-editor@1.2.3"), {}, CURRENT],
     [
       "direct HTTP when the bridge is writable",
       http(),
@@ -109,16 +114,32 @@ describe("tandemEntryCurrency — Claude Code", () => {
 });
 
 describe("the npx arm mirrors the boot sweep's env gates (review B1)", () => {
-  const clients: EntryClient[] = ["claude-code", "claude-desktop"];
-  it.each(clients)("%s: only Tandem's env keys and its own URL are Tandem's", (client) => {
-    const old = `tandem-editor@${OLD_PIN}`;
-    const stale = (e: unknown) => tandemEntryCurrency(client, e, exp()).kind;
-    expect(stale(npx(old, { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN }))).toBe("stale");
-    expect(stale(npx(old, { TANDEM_AUTH_TOKEN: TOKEN }))).toBe("stale");
-    expect(stale(npx(old))).toBe("stale");
-    expect(stale(npx(old, { TANDEM_URL: BASE, NODE_OPTIONS: "--x" }))).toBe("not-ours");
-    expect(stale(npx(old, { TANDEM_URL: "http://127.0.0.1:4000" }))).toBe("not-ours");
-    expect(stale(npx(old, { TANDEM_URL: "http://localhost:3479" }))).toBe("not-ours");
+  const old = `tandem-editor@${OLD_PIN}`;
+  const foreign = [
+    { TANDEM_URL: BASE, NODE_OPTIONS: "--x" },
+    { TANDEM_URL: "http://127.0.0.1:4000" },
+    { TANDEM_URL: "http://localhost:3479" },
+  ];
+
+  it("claude-code: only Tandem's env keys, and its own URL or none (no Tandem writer sets one here)", () => {
+    const kind = (e: unknown) =>
+      tandemEntryCurrency("claude-code", e, exp({ claudeCodeBridgeWritable: true })).kind;
+    expect(kind(npx(old, { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN }))).toBe("stale");
+    expect(kind(npx(old, { TANDEM_AUTH_TOKEN: TOKEN }))).toBe("stale");
+    expect(kind(npx(old))).toBe("stale");
+    for (const env of foreign) expect(kind(npx(old, env))).toBe("not-ours");
+  });
+
+  // Review finding 3: GATE 3 exactly. The desktop writer always sets its own
+  // URL, so an entry without one is not Tandem's.
+  it("claude-desktop: only Tandem's env keys, and exactly its own URL", () => {
+    const kind = (e: unknown) => tandemEntryCurrency("claude-desktop", e, exp()).kind;
+    expect(kind(npx(old, { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN }))).toBe("stale");
+    expect(kind(npx(old, { TANDEM_URL: BASE }))).toBe("stale");
+    expect(kind(npx(old, { TANDEM_AUTH_TOKEN: TOKEN }))).toBe("not-ours");
+    expect(kind(npx(old, {}))).toBe("not-ours");
+    expect(kind(npx(old))).toBe("not-ours");
+    for (const env of foreign) expect(kind(npx(old, env))).toBe("not-ours");
   });
 });
 

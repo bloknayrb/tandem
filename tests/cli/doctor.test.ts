@@ -3920,17 +3920,45 @@ describe("Claude Code's bridge entry (#2358 PR 2b)", () => {
     expect(warn?.fix).toContain("discards your edits");
   });
 
-  it("warns on Tandem's own npx bridge shape, which this build never writes here (#1610 H2)", async () => {
+  it("warns on an npx entry where this build writes its bridge instead (#1610 H2)", async () => {
     writeTandem({ command: "npx", args: ["-y", "tandem-editor@0.30.0", "mcp-stdio"] });
 
-    const results = await userMcp();
+    const results = await userMcp({
+      entryExpectation: async () => ({
+        mcpBase: "http://127.0.0.1:3479",
+        claudeCodeBridgeWritable: true,
+        desktopStdio: "node-bridge",
+        npxSpecVersion: "1.2.3",
+      }),
+    });
 
     const npx = results.find((x) => x.message.includes("is an npx entry"));
     expect(npx?.status).toBe("warn");
     expect(npx?.data).toEqual({ client: "claude-code", entry: "tandem", fields: ["transport"] });
     expect(npx?.fix).toContain("restart any Claude Code terminal");
+    // Review finding 4: Tandem never wrote npx here, so the row claims no provenance.
+    expect(npx?.message).not.toContain("older Tandem");
     expect(results.some((x) => x.message.includes("started by npx"))).toBe(false);
     expect(results.some((x) => x.message.includes("not an entry Tandem wrote"))).toBe(false);
+  });
+
+  // Cloud review 7: where this build would write direct HTTP for Claude Code,
+  // replacing the npx bridge would lose session attribution, so it stays a pass.
+  it("keeps the pass for an npx entry when this build cannot write its bridge (#1610)", async () => {
+    writeTandem({ command: "npx", args: ["-y", "tandem-editor@0.30.0", "mcp-stdio"] });
+
+    const results = await userMcp({
+      entryExpectation: async () => ({
+        mcpBase: "http://127.0.0.1:3479",
+        claudeCodeBridgeWritable: false,
+        desktopStdio: "npx",
+        npxSpecVersion: "1.2.3",
+      }),
+    });
+
+    expect(results.some((x) => x.message.includes("is an npx entry"))).toBe(false);
+    const pass = results.find((x) => x.message.includes("started by npx"));
+    expect(pass?.status).toBe("pass");
   });
 });
 
@@ -4105,7 +4133,7 @@ describe("entry currency (#1610)", () => {
       tandem: { command: "npx", args: ["-y", "tandem-editor@1.2.3", "mcp-stdio"] },
     });
 
-    const rows = await currencyRows();
+    const rows = await currencyRows({ claudeCodeBridgeWritable: true });
 
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -4153,6 +4181,36 @@ describe("entry currency (#1610)", () => {
     expect(asked).toBe(0);
   });
 
+  // Review finding 2: the bare-npx command row already says the client must
+  // find npx on its PATH, so the currency row never claims the entry works.
+  it("never claims a Desktop entry still works", async () => {
+    for (const tandem of [oldNpx, { type: "http", url: `${BASE}/mcp` }]) {
+      writeDesktop({ tandem });
+      for (const row of await currencyRows({ desktopStdio: "node-bridge" })) {
+        expect(row.fix).not.toContain("still works");
+      }
+    }
+  });
+
+  // Review finding 5: the boot sweep converges a Desktop npx entry when this
+  // build can write its own Node and bridge, so that remedy must not say
+  // nothing rewrites it; the npx-version and direct-HTTP remedies may.
+  it("says the next start may switch a Desktop npx entry, and only that one", async () => {
+    writeDesktop({ tandem: oldNpx });
+    const [transport] = await currencyRows({ desktopStdio: "node-bridge" });
+    expect(transport?.fix).toContain("next Tandem start may also switch it");
+    expect(transport?.fix).not.toContain("does not rewrite it");
+
+    const [pin] = await currencyRows();
+    expect(pin?.data).toMatchObject({ fields: ["npx-version"] });
+    expect(pin?.fix).toContain("does not rewrite it on its own");
+
+    writeDesktop({ tandem: { type: "http", url: `${BASE}/mcp` } });
+    const [http] = await currencyRows();
+    expect(http?.data).toMatchObject({ fields: ["transport"] });
+    expect(http?.fix).toContain("does not rewrite it on its own");
+  });
+
   it("stays silent when the expectation is unknown", async () => {
     writeDesktop({ tandem: oldNpx });
 
@@ -4171,7 +4229,7 @@ describe("entry currency (#1610)", () => {
       },
     });
 
-    const rows = await currencyRows();
+    const rows = await currencyRows({ claudeCodeBridgeWritable: true });
 
     expect(rows).toHaveLength(2);
     const text = JSON.stringify(rows);

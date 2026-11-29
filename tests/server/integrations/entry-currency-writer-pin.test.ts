@@ -5,9 +5,9 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   _setClaudeCodeBridgeForTests,
   buildMcpEntries,
-  currentEntryExpectation,
-  stdioTierFor,
 } from "../../../src/server/integrations/apply.js";
+import { currentEntryExpectation } from "../../../src/server/integrations/entry-expectation.js";
+import { stdioTierFor } from "../../../src/server/integrations/stdio-entry-facts.js";
 import {
   channelEntryCurrency,
   tandemEntryCurrency,

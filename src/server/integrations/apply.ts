@@ -77,7 +77,6 @@ import {
   MAX_CLIENT_CONFIG_BYTES,
   targetPushSupport,
 } from "../../shared/integrations/contract.js";
-import type { EntryExpectation } from "../../shared/integrations/entry-currency.js";
 import {
   isBundledSidecarNode,
   isValidNodeBinary,
@@ -85,7 +84,6 @@ import {
 import {
   buildNpxStdioArgs,
   isCanonicalNpxStdioArgs,
-  UNKNOWN_CLI_VERSION,
 } from "../../shared/integrations/npx-entry-spec.js";
 import { isFile } from "../../shared/integrations/path-lookup.js";
 import type { SkillRefreshError } from "../../shared/launcher/contract.js";
@@ -127,6 +125,7 @@ import {
   screenedRealPath,
   stableManagerPath,
 } from "./node-binary.js";
+import { CLI_VERSION, resolveCliVersion, stdioTierFor } from "./stdio-entry-facts.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -258,37 +257,6 @@ export function resolveStdioBridgeDist(
 const STDIO_BRIDGE_DIST = resolveStdioBridgeDist();
 
 const MCP_URL = `http://127.0.0.1:${DEFAULT_MCP_PORT}`;
-
-// Injected by tsup at build time. apply.ts is bundled into BOTH `dist/cli`
-// (carries `__TANDEM_VERSION__`) and `dist/server` (carries `__APP_VERSION__`),
-// and neither define exists in both bundles. esbuild leaves a *bare* reference
-// to an absent define as a free global → runtime ReferenceError (no build
-// error), so each MUST be `typeof`-guarded — mirroring `APP_VERSION` in
-// `src/server/mcp/server.ts`. The disk fallback only runs in tsx dev / vitest,
-// where `__dirname` (src/server/integrations) resolves the repo-root
-// package.json via the same two candidates server.ts uses.
-declare const __TANDEM_VERSION__: string;
-declare const __APP_VERSION__: string;
-export function resolveCliVersion(): string {
-  if (typeof __TANDEM_VERSION__ !== "undefined") return __TANDEM_VERSION__;
-  if (typeof __APP_VERSION__ !== "undefined") return __APP_VERSION__;
-  for (const rel of ["../../package.json", "../../../package.json"]) {
-    try {
-      const pkg = JSON.parse(readFileSync(resolve(__dirname, rel), "utf8")) as { version: string };
-      if (pkg.version) return pkg.version;
-    } catch {
-      // try next candidate
-    }
-  }
-  console.error("[Tandem] Could not resolve CLI version for npx pin; using unpinned fallback");
-  return UNKNOWN_CLI_VERSION;
-}
-
-// Pinning the npx spec to an exact version forces `npm exec` to fetch/run the
-// correct published `tandem-editor` instead of reusing whatever (possibly
-// stale, pre-`mcp-stdio`) global copy is installed — the root cause of the
-// "Server disconnected"/"Could not attach" failure. See the plan/ADR notes.
-const CLI_VERSION = resolveCliVersion();
 
 /**
  * `homeOverride`, else the development/test stand-in home (only when the build
@@ -592,29 +560,6 @@ function buildStdioTandemEntry(
       : `The bundled stdio bridge is missing (looked at "${bridge}").`,
   );
   return { command: "npx", args: buildNpxStdioArgs(`tandem-editor@${CLI_VERSION}`), env };
-}
-
-/**
- * Which stdio shape {@link buildStdioTandemEntry} writes for Claude Desktop.
- * One predicate for the writer and {@link currentEntryExpectation}, so what the
- * doctor calls current is what the writer emits (#1610).
- */
-export function stdioTierFor(nodeBinary: string, bridge: string): "node-bridge" | "npx" {
-  return nodeBinary !== BARE_NODE && existsSync(bridge) ? "node-bridge" : "npx";
-}
-
-/**
- * What this build would write, for `entry-currency.ts`'s evaluator (#1610).
- * Never probes: the verdict reads the last probe's cache (Bryan, 2026-11-06),
- * `resolveNodeBinary` reads `process.execPath`, and the tier is one `existsSync`.
- */
-export function currentEntryExpectation(): EntryExpectation {
-  return {
-    mcpBase: MCP_URL,
-    claudeCodeBridgeWritable: claudeCodeBridgeVerdict() === "bridge",
-    desktopStdio: stdioTierFor(resolveNodeBinary(), STDIO_BRIDGE_DIST),
-    npxSpecVersion: CLI_VERSION,
-  };
 }
 
 // `STDIO_ENTRY_ENV_KEYS` lives in `shared/integrations/claude-code-entry.ts`
@@ -3775,7 +3720,7 @@ export function shouldRegisterChannelShim(
 }
 
 /** Re-exported for `tandem setup` orchestration in `src/cli/setup.ts`. */
-export { CHANNEL_DIST, PACKAGE_ROOT, STDIO_BRIDGE_DIST };
+export { CHANNEL_DIST, MCP_URL, PACKAGE_ROOT, resolveCliVersion, STDIO_BRIDGE_DIST };
 
 /**
  * Does this config already carry a `tandem-channel` entry?

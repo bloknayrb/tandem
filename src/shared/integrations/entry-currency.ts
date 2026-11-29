@@ -6,7 +6,8 @@
  * upgrade: the boot sweep repairs dead paths and migrates one exact shape, and
  * nothing else rewrites a config on its own. This answers, for `tandem doctor`
  * (and so `tandem_diagnostics` and Copy Diagnostics), whether an entry is
- * - `current`: what this build would write, or a shape it prefers anyway;
+ * - `current`: what this build would write, or a shape it would not replace
+ *   (it prefers it, or what it would write instead is worse);
  * - `stale`: a shape Tandem wrote that this build would write differently,
  *   naming WHICH part (`transport`, `npx-version`);
  * - `not-ours`: anything else — a hand-edit, a moved port, a foreign entry.
@@ -25,8 +26,8 @@
  *
  * Dependency-free and string-only like its sibling leaves: no filesystem, no
  * build-time define. What "this build would write" is passed in as an
- * {@link EntryExpectation}, which `apply.ts#currentEntryExpectation` builds from
- * the writer's own predicates. `tests/server/integrations/entry-currency-writer-pin.test.ts`
+ * {@link EntryExpectation}, which `entry-expectation.ts#currentEntryExpectation`
+ * builds from the writer's own predicates. `tests/server/integrations/entry-currency-writer-pin.test.ts`
  * is the tracked criterion that the two agree: every shape `buildMcpEntries`
  * emits must read `current` here, so a new writer shape fails it until this
  * module learns the shape.
@@ -53,13 +54,13 @@ export type EntryCurrency =
   | { kind: "stale"; fields: StaleEntryField[] }
   | { kind: "not-ours" };
 
-/** What this build writes — see `apply.ts#currentEntryExpectation`. */
+/** What this build writes — see `server/integrations/entry-expectation.ts`. */
 export interface EntryExpectation {
   /** The MCP base URL Tandem writes (`http://127.0.0.1:<default port>`), without `/mcp`. */
   mcpBase: string;
   /** Would this process write Claude Code's bridge entry (`claudeCodeBridgeVerdict() === "bridge"`)? */
   claudeCodeBridgeWritable: boolean;
-  /** Which stdio shape the writer emits for Claude Desktop (`apply.ts#stdioTierFor`). */
+  /** Which stdio shape the writer emits for Claude Desktop (`stdio-entry-facts.ts#stdioTierFor`). */
   desktopStdio: "node-bridge" | "npx";
   /** The version the writer pins in an npx spec. */
   npxSpecVersion: string;
@@ -100,13 +101,36 @@ function evaluateTandemEntry(
       ? stale("transport")
       : current();
   }
-  // npx-bridge — the boot sweep's convergence gates (`apply.ts`, GATE 2 and 3):
-  // only Tandem's env keys, and its own URL. Anything else is someone's edit.
-  const env = (entry as Record<string, unknown>).env;
-  if (!hasOnlyTandemEnvKeys(env) || !isOwnUrlOrAbsent(env, exp.mcpBase)) return notOurs();
-  // This build never writes npx for Claude Code.
-  if (client === "claude-code" || exp.desktopStdio === "node-bridge") return stale("transport");
-  const pin = npxStdioSpecVersion((entry as Record<string, unknown>).args);
+  return npxEntryCurrency(client, entry as Record<string, unknown>, exp);
+}
+
+/** The `npx-bridge` arm of {@link evaluateTandemEntry}. */
+function npxEntryCurrency(
+  client: EntryClient,
+  entry: Record<string, unknown>,
+  exp: EntryExpectation,
+): EntryCurrency {
+  // Only Tandem's env keys (the boot sweep's GATE 2), else it is someone's edit.
+  const env = entry.env;
+  if (!hasOnlyTandemEnvKeys(env)) return notOurs();
+  if (client === "claude-code") {
+    // Tandem never wrote npx here (`apply.ts`'s GATE 1): this is a plugin
+    // hand-copy or a `claude mcp add`, so a URL may be absent. It runs Tandem's
+    // bridge through npx, so it is stale only where this build would write the
+    // bridge; replacing it with direct HTTP would lose session attribution.
+    if (!isOwnUrlOrAbsent(env, exp.mcpBase)) return notOurs();
+    return exp.claudeCodeBridgeWritable ? stale("transport") : current();
+  }
+  // Claude Desktop: the sweep's GATE 3 exactly. Tandem's desktop writer always
+  // sets its own URL, so a missing one is not an entry it wrote.
+  if (
+    env === undefined ||
+    (env as Record<string, unknown>)[STDIO_ENTRY_ENV_KEYS.url] !== exp.mcpBase
+  ) {
+    return notOurs();
+  }
+  if (exp.desktopStdio === "node-bridge") return stale("transport");
+  const pin = npxStdioSpecVersion(entry.args);
   return isBehindPin(pin, exp.npxSpecVersion) ? stale("npx-version") : current();
 }
 

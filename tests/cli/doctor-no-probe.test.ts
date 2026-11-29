@@ -1,7 +1,8 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claudeDesktopConfigPath } from "../../src/shared/integrations/client-config-paths.js";
 
 /**
  * #2358 PR 2b, Bryan's decision 2 (2026-11-06): `tandem_diagnostics` never
@@ -241,8 +242,9 @@ describe.skipIf(process.platform === "win32")("the diagnostics path never probes
 
   it("the entry-currency expectation (#1610), loaded for a Desktop npx entry, probes nothing", async () => {
     mocks.runningNode = "node";
-    const desktopConfig = join(home, ".config", "claude", "claude_desktop_config.json");
-    mkdirSync(join(desktopConfig, ".."), { recursive: true });
+    // The platform's own path, so the case runs on macOS too (review finding 6).
+    const desktopConfig = claudeDesktopConfigPath({ homeOverride: home });
+    mkdirSync(dirname(desktopConfig), { recursive: true });
     writeFileSync(
       desktopConfig,
       JSON.stringify({
@@ -267,7 +269,7 @@ describe.skipIf(process.platform === "win32")("the diagnostics path never probes
       expect(probed()).toEqual([]);
       expect(nodeBinary.peekSystemNode()).toBeUndefined();
     } finally {
-      rmSync(join(home, ".config"), { recursive: true, force: true });
+      rmSync(desktopConfig, { force: true });
     }
   });
 
