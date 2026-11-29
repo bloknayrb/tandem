@@ -160,12 +160,19 @@ jobs:
       # #1988: the reaper's `--exec-with-pdeathsig` mode is the desktop shell's
       # Linux sidecar trampoline, and `reaper/tests/exec_pdeathsig.rs` is its
       # only proof (thread-death delivery, the parent re-check, no PATH search);
-      # those tests are `cfg(target_os = "linux")`. #1994:
-      # `reaper/tests/term_relay.rs` is `cfg(unix)` and proves the launcher
-      # reaper relays a SIGTERM to Claude; the macos leg is the macOS relay's
-      # only automated proof. Windows compiles both files to nothing. This job
-      # is advisory; `tests/scripts/reaper-test-wiring.test.ts` inside `check`
-      # pins this step and both legs (ADR-051).
+      # those tests are `cfg(target_os = "linux")`.
+      # #1994: `reaper/tests/term_relay.rs` is `cfg(unix)` and proves the
+      # launcher reaper relays a SIGTERM to Claude; the macos leg is the macOS
+      # relay's only automated proof. Windows compiles both files to nothing.
+      # #1869: `reaper/tests/stdio_contract.rs` is not cfg-gated and runs on all
+      # three legs; the windows-latest one tests that the reaper's stdin, stdout
+      # and stderr reach Claude (Windows passes them by std-handle duplication,
+      # not inheritance). It refuses a run in which fewer scenarios than its
+      # platform owes read bytes back from the child.
+      # `cargo test` runs the debug build of the same source; the release binary
+      # built above is not the one tested. This job is advisory;
+      # `tests/scripts/reaper-test-wiring.test.ts` inside `check` pins this
+      # step, its three legs and these tests (ADR-051).
       - name: Test reaper
         run: cargo test --manifest-path reaper/Cargo.toml
 
