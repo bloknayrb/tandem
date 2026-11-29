@@ -78,36 +78,44 @@ export function populateYDoc(doc: Y.Doc, text: string): void {
 
   if (text === "") return;
 
-  const lines = text.split("\n");
-  for (const line of lines) {
-    if (line === "") {
-      const empty = new Y.XmlElement("paragraph");
-      empty.insert(0, [new Y.XmlText("")]);
-      fragment.insert(fragment.length, [empty]);
-      continue;
-    }
+  // One batch insert, never one per line (#2610). `Y.XmlFragment` keeps no
+  // search marker, so `typeListInsertGenerics` walks the list from its start on
+  // every indexed insert: per-line `insert(fragment.length, …)` made an L-line
+  // file cost Θ(L²) (100k lines: 71 s). The batch integrates the same items, in
+  // the same order, with the same origins and clocks as the per-line loop did,
+  // so the Y.Doc update is byte-identical — the same shape `insertBlocks` in
+  // `file-io/mdast-ydoc.ts` uses. Index 0 is right because the fragment was just
+  // emptied; pinned by `tests/server/file-io/populate-equivalence.test.ts`.
+  fragment.insert(0, text.split("\n").map(lineToBlock));
+}
 
-    let element: Y.XmlElement;
-
-    if (line.startsWith("### ")) {
-      element = new Y.XmlElement("heading");
-      element.setAttribute("level", 3 as any);
-      element.insert(0, [new Y.XmlText(line.slice(4))]);
-    } else if (line.startsWith("## ")) {
-      element = new Y.XmlElement("heading");
-      element.setAttribute("level", 2 as any);
-      element.insert(0, [new Y.XmlText(line.slice(3))]);
-    } else if (line.startsWith("# ")) {
-      element = new Y.XmlElement("heading");
-      element.setAttribute("level", 1 as any);
-      element.insert(0, [new Y.XmlText(line.slice(2))]);
-    } else {
-      element = new Y.XmlElement("paragraph");
-      element.insert(0, [new Y.XmlText(line)]);
-    }
-
-    fragment.insert(fragment.length, [element]);
+function lineToBlock(line: string): Y.XmlElement {
+  if (line === "") {
+    const empty = new Y.XmlElement("paragraph");
+    empty.insert(0, [new Y.XmlText("")]);
+    return empty;
   }
+
+  let element: Y.XmlElement;
+
+  if (line.startsWith("### ")) {
+    element = new Y.XmlElement("heading");
+    element.setAttribute("level", 3 as any);
+    element.insert(0, [new Y.XmlText(line.slice(4))]);
+  } else if (line.startsWith("## ")) {
+    element = new Y.XmlElement("heading");
+    element.setAttribute("level", 2 as any);
+    element.insert(0, [new Y.XmlText(line.slice(3))]);
+  } else if (line.startsWith("# ")) {
+    element = new Y.XmlElement("heading");
+    element.setAttribute("level", 1 as any);
+    element.insert(0, [new Y.XmlText(line.slice(2))]);
+  } else {
+    element = new Y.XmlElement("paragraph");
+    element.insert(0, [new Y.XmlText(line)]);
+  }
+
+  return element;
 }
 
 /**

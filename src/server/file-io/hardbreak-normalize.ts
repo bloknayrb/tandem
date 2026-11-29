@@ -31,51 +31,70 @@ export function normalizeHardBreaks(elements: Iterable<Y.XmlElement>): void {
 
 type DeltaOp = { insert: string | object; attributes?: Record<string, unknown> };
 type Piece = { kind: "text"; segments: DeltaOp[] } | { kind: "break" };
+type Child = Y.XmlElement | Y.XmlText;
 
 /**
  * Recurse into container children (blockquote/listItem/tableCell/...) and rewrite
- * hardBreak embeds found in any direct Y.XmlText child. Mutates in place with an
- * explicit index because the child list changes as we split.
+ * hardBreak embeds found in any direct Y.XmlText child, in place.
+ *
+ * Walks siblings (`firstChild`/`nextSibling`) and inserts with `insertAfter`,
+ * never by index (#2610). `Y.XmlElement` keeps no search marker, so `get(i)` and
+ * `insert(i, …)` each walk the child list from its start: the old index loop was
+ * Θ(n²) in a container with n children (a long list, a long blockquote) and in a
+ * paragraph with n hard breaks. `insertAfter(prev, …)` is the same operation as
+ * `insert(i, …)` — that walk stops at the (i−1)th undeleted item and inserts
+ * after it, which is `prev` — so the Y.Doc update is byte-identical, pinned by
+ * `tests/server/file-io/populate-equivalence.test.ts`. `prev` is never a deleted
+ * item: it is either a child the walk kept or a node this pass just inserted.
  */
 function normalizeElement(element: Y.XmlElement): void {
   let i = 0;
-  while (i < element.length) {
-    const child = element.get(i);
-
-    if (child instanceof Y.XmlElement) {
-      normalizeElement(child); // containers AND textblocks; codeBlock has no breaks
-      i += 1;
-      continue;
-    }
-
-    if (!(child instanceof Y.XmlText)) {
-      i += 1;
-      continue;
-    }
-
-    const delta = child.toDelta() as DeltaOp[];
-    if (!delta.some((op) => isHardBreakElement(op.insert))) {
-      i += 1;
-      continue;
-    }
-
-    const pieces = splitDeltaOnHardBreak(delta);
-    element.delete(i, 1); // drop the original XmlText
-
-    let insertAt = i;
-    for (const piece of pieces) {
-      if (piece.kind === "break") {
-        element.insert(insertAt, [new Y.XmlElement("hardBreak")]);
-      } else {
-        const text = new Y.XmlText();
-        element.insert(insertAt, [text]); // ATTACH before populating (ordering gotcha)
-        insertDeltaSegments(text, piece.segments);
+  let prev: Child | null = null;
+  let child = element.firstChild as Child | null;
+  while (child !== null) {
+    // Read before mutating; `nextSibling` follows `Item.next`, skipping deleted items.
+    const next = child.nextSibling as Child | null;
+    let last: Child = child;
+    if (child instanceof Y.XmlText) {
+      const delta = child.toDelta() as DeltaOp[];
+      if (delta.some((op) => isHardBreakElement(op.insert))) {
+        const pieces = splitDeltaOnHardBreak(delta);
+        last = replaceWithPieces(element, i, prev, pieces);
+        i += pieces.length - 1;
       }
-      insertAt += 1;
+    } else if (child instanceof Y.XmlElement) {
+      normalizeElement(child); // containers AND textblocks; codeBlock has no breaks
     }
-
-    i = insertAt; // resume after the rewritten run
+    prev = last;
+    i += 1;
+    child = next;
   }
+}
+
+/** Replace the Y.XmlText at `index` (right after `prev`) with `pieces`; returns the last one. */
+function replaceWithPieces(
+  element: Y.XmlElement,
+  index: number,
+  prev: Child | null,
+  pieces: Piece[],
+): Child {
+  // An O(index) walk, but `index` is small: only textblocks hold Y.XmlText children.
+  element.delete(index, 1);
+  let last = prev;
+  for (const piece of pieces) {
+    if (piece.kind === "break") {
+      const hardBreak = new Y.XmlElement("hardBreak");
+      element.insertAfter(last, [hardBreak]);
+      last = hardBreak;
+    } else {
+      const text = new Y.XmlText();
+      element.insertAfter(last, [text]); // ATTACH before populating (ordering gotcha)
+      insertDeltaSegments(text, piece.segments);
+      last = text;
+    }
+  }
+  // `splitDeltaOnHardBreak` always yields at least one piece.
+  return last as Child;
 }
 
 /**
