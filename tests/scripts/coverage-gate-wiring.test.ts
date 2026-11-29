@@ -82,6 +82,9 @@ const GATED = [
 
 describe("coverage policy — the gated set", () => {
   it("gates exactly the modules Units 5, 7, 8 and 10 produced", () => {
+    // The ordered equality catches a duplicate in the policy only while GATED
+    // has none itself, so that is checked too.
+    expect(new Set(GATED).size).toBe(GATED.length);
     expect(policy.modules.map((m) => m.path)).toEqual(GATED);
   });
 
