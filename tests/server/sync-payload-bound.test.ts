@@ -30,6 +30,11 @@ const VARINT_GROWTH = 1.06;
 
 function paragraphsDoc(textBytes: number, lineLength: number): Y.Doc {
   const doc = new Y.Doc();
+  // Every item's origin IDs carry the client id as a varint, so a random id
+  // under 2^28 (about 1 run in 16) encodes 4 bytes instead of 5 and shrinks
+  // this shape's ratio from ~3.09 to ~2.94, under the floor below. The largest
+  // id is also the conservative case for the upper bound.
+  doc.clientID = 2 ** 32 - 1;
   const line = "x".repeat(lineLength);
   withInternal(doc, () => {
     const fragment = doc.getXmlFragment("default");
