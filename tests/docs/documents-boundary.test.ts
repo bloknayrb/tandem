@@ -519,6 +519,11 @@ const FAN_OUT = [
   // spelling's. It touches the session and annotation-envelope stores through
   // one move function each, and nothing else.
   "server/documents/short-name-records.ts -> server/annotations/doc-hash.ts (value) x1",
+  // #2009: the boot sweep's trimmed file under the long key is no obstacle to
+  // the move. `isSweepTrimmed` recognises it, and `unionTombstones` (rename
+  // recovery's own merge of two files' tombstones) carries its records over.
+  "server/documents/short-name-records.ts -> server/annotations/orphan-sweep.ts (value) x1",
+  "server/documents/short-name-records.ts -> server/annotations/rename-recovery.ts (value) x1",
   // The four below serve one check: was the moved annotation file fully loaded
   // into the document, so that rewriting it cannot drop anything.
   "server/documents/short-name-records.ts -> server/annotations/schema.ts (value) x1",
