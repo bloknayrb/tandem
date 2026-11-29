@@ -63,6 +63,7 @@ import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
 import { readPendingConflict } from "./conflict.js";
+import { readDocxSidecarBytes } from "./docx-sidecar-read.js";
 import {
   captureAtSwap,
   type KeepActor,
@@ -76,7 +77,11 @@ import {
 import { clearAndReload } from "./populate.js";
 import { broadcastOpenDocs, getOpenDocs } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
-import { assertFileWithinSizeLimit, assertRestoreFits } from "./sync-state-cap.js";
+import {
+  assertDiskVersionFits,
+  assertRestoreFits,
+  readSnapshotWithinSizeLimit,
+} from "./sync-state-cap.js";
 import {
   acquireReloadGuard,
   isReloadInProgress,
@@ -226,95 +231,6 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
  *  is format-agnostic (raw bytes), so a .docx snapshot restores byte-identical. */
 const RESTORE_FORMATS = new Set(["md", "txt", "docx"]);
 
-/**
- * Read the `{name}.backup.docx` sidecar, refusing anything that is not a plain
- * regular file Tandem could have written.
- *
- * Open the sidecar WITHOUT following symlinks, and read from that handle. The
- * check and the read are then the same syscall, which is what makes this safe
- * rather than merely checked. A plain `fs.readFile` here — the shape the
- * snapshot branch can use, because snapshots live in a directory only Tandem
- * writes — re-opens the vulnerability this block exists to close.
- *
- * `access` — what this used to do — follows links, so a link planted here read
- * as a present backup, `copyFile` read THROUGH it, and the size check compared
- * the link's target against the file it had just written from that same
- * target: identical by construction, so it verified. The user's document was
- * silently replaced by an attacker-chosen file and the tool reported
- * "Restored ... from backup."
- *
- * An `lstat`-then-`copyFile` pair fixes the steady state and leaves the race: a
- * link planted between the two is still followed. Opening with O_NOFOLLOW
- * closes that, because there is no window between deciding and reading.
- *
- * **A symlink is not the only thing that can sit at that path, and refusing
- * only symlinks is not enough.** The sidecar name is beside the user's
- * document, so the same local process that can plant a link there can plant a
- * FIFO — and `open(O_RDONLY)` on a FIFO *blocks until a writer appears*, which
- * is not an error and never returns. Each such call parks one libuv threadpool
- * thread; four park the whole pool and every other file operation in the
- * process stops. So the open carries **O_NONBLOCK** (a no-op for regular
- * files, and what makes a FIFO open return immediately instead of hanging) and
- * the handle is **fstat**ed for `isFile()` before a byte is read. That check
- * covers a directory (which would otherwise surface as a bare unmapped EISDIR
- * from the read) and every device node in one predicate.
- *
- * `fstat` on the OPEN HANDLE, never a second `stat` of the path: the handle is
- * the thing about to be read, so there is no window for a swap between the
- * verdict and the read. The sibling LIST path (`docxSidecarEntry` in
- * `mcp/docx-apply.ts`) can use a plain `lstat` because it only decides whether
- * to *name* the file.
- */
-// Safe FS sink (CodeQL js/path-injection): `backupPath` is never caller-named.
-// It is either the open document's own registry path with a fixed
-// `.backup.docx` suffix (`docxSidecarBackupPath`) or `docBackupSnapshotPath`'s
-// join of the app-data root, the path hash and a `path.basename()`-sanitized
-// snapshot name — CodeQL traces the document path back to `tandem_open` and
-// reports the read here as the same class as the accepted #1654 register entry.
-async function readDocxSidecarBytes(backupPath: string): Promise<Buffer> {
-  const refusal = (clause: string, code: string) =>
-    Object.assign(
-      new Error(`${path.basename(backupPath)} ${clause} Refusing to restore through it.`),
-      { code },
-    );
-  const symlinkRefusal = () =>
-    refusal("is a symbolic link, not a backup Tandem wrote.", "BACKUP_SYMLINK");
-  // O_NOFOLLOW is POSIX-only; on Windows the constant is undefined and `open`
-  // has no equivalent flag, so there the leaf check falls back to `lstat` below
-  // and the race remains. Creating a symlink on Windows needs a privilege that
-  // is not granted by default, which is the reason this is an acceptable
-  // asymmetry rather than a silent gap — but it IS an asymmetry, so it is
-  // written down.
-  const noFollow = fs.constants.O_NOFOLLOW ?? 0;
-  // O_NONBLOCK is what keeps a planted FIFO from parking this call — and the
-  // libuv thread running it — forever. It is defined on POSIX only and has no
-  // effect on a regular file, so it costs nothing on the healthy path.
-  const nonBlock = fs.constants.O_NONBLOCK ?? 0;
-  let handle: Awaited<ReturnType<typeof fs.open>>;
-  try {
-    handle = await fs.open(backupPath, fs.constants.O_RDONLY | noFollow | nonBlock);
-  } catch (err) {
-    // O_NOFOLLOW turns "it is a symlink" into ELOOP at open time. That is the
-    // refusal, not an error — report it as one the caller can act on rather
-    // than as a Tandem fault.
-    if ((err as NodeJS.ErrnoException).code === "ELOOP") throw symlinkRefusal();
-    throw err;
-  }
-  try {
-    if (noFollow === 0 && (await fs.lstat(backupPath)).isSymbolicLink()) throw symlinkRefusal();
-    if (!(await handle.stat()).isFile()) {
-      throw refusal(
-        "is not a regular file — Tandem's sidecar is a plain file, and a FIFO or " +
-          "directory at that path is not one it wrote.",
-        "BACKUP_NOT_A_FILE",
-      );
-    }
-    return await handle.readFile();
-  } finally {
-    await handle.close();
-  }
-}
-
 export interface RestoreBackupResult {
   message: string;
   /** Absolute path of the snapshot file the content was restored from. */
@@ -424,12 +340,10 @@ export async function restoreDocumentFromBackup(
   }
   let content: string | Buffer;
   try {
-    await assertFileWithinSizeLimit(snapshotPath, existing.filePath); // #1982: before the read
-    if (useSidecar) {
-      content = await readDocxSidecarBytes(snapshotPath);
-    } else {
-      content = isDocx ? await fs.readFile(snapshotPath) : await fs.readFile(snapshotPath, "utf-8");
-    }
+    // #1982: each refuses a backup over MAX_FILE_SIZE before reading it.
+    content = useSidecar
+      ? await readDocxSidecarBytes(snapshotPath, existing.filePath)
+      : await readSnapshotWithinSizeLimit(snapshotPath, existing.filePath, isDocx);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       throw Object.assign(
@@ -450,6 +364,9 @@ export async function restoreDocumentFromBackup(
   // included. Edits typed during the awaits below are read again at the
   // reload's swap.
   const restoreDoc = getOrCreateDocument(id);
+  // #1310 / #1982: refuse a backup that cannot be loaded BEFORE anything is
+  // kept or written (#2621 review), so a refusal leaves no backup behind.
+  await assertRestoreFits(restoreDoc, existing, content);
   const editsBefore = keepEdits ? unsavedEditsOf(id, restoreDoc, existing) : null;
   const incoming = typeof content === "string" ? content : undefined;
   // The snapshot being restored is protected from both kinds' prunes: it is
@@ -501,20 +418,18 @@ export async function restoreDocumentFromBackup(
       { actor },
     );
   }
+  // #1310: validate again just BEFORE the write, never in the reload below.
+  // The ordering is the whole point: the reload runs after `atomicWriteBuffer`
+  // has committed these bytes, so a refusal there would leave them on disk under
+  // the pre-restore Y.Doc with the `savedAtVersion` baseline never updated, the
+  // split that makes the autosave external-modification guard misfire (old
+  // snapshots can predate the gate). The backups' awaits may have grown the
+  // document; a refusal here names the backup already kept.
+  await assertRestoreFits(getOrCreateDocument(id), existing, content).catch((err: unknown) => {
+    throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", keptBefore, { actor });
+  });
   let fileWritten = false;
   try {
-    // #1310: validate BEFORE the write, not during the reload below.
-    //
-    // The ordering is the whole point. `reloadFromDisk` is where `adapter.parse` — and therefore the
-    // size gate — would otherwise run, and that is AFTER `atomicWriteBuffer` has already committed
-    // these bytes to disk. A refusal at that point would leave the rejected archive on disk, the
-    // Y.Doc still holding pre-restore content, and the `savedAtVersion` baseline below never updated
-    // — the exact split this function's own comments describe as making the autosave
-    // external-modification guard misfire. Snapshots can predate this gate, so restoring an old
-    // hostile file reaches that ordering by an ordinary route, not a contrived one.
-    // #1982 adds the file and sync-state limits to the same pre-write check.
-    await assertRestoreFits(restoreDoc, existing, content);
-
     // Inner try/finally wrapping exactly the suppress/write/record triple
     // (#1749). On POSIX this write is a tmp+rename that replaces the inode, so
     // without the re-arm the restore would kill this document's own watcher; and
@@ -556,12 +471,12 @@ export async function restoreDocumentFromBackup(
     // watcher reload can still start during the awaits since that check. A
     // silent skip here would report success while the Y.Doc still holds
     // pre-restore content — surface it as the same coded error instead.
-    const reloaded = await reloadFromDisk(
-      id,
-      existing.filePath,
-      existing.format,
-      swap ? { atSwap: swap.capture } : undefined,
-    );
+    // `stateChecked`: the check above stands for this reload, which must not
+    // refuse now that the file is written (#2621 review).
+    const reloaded = await reloadFromDisk(id, existing.filePath, existing.format, {
+      atSwap: swap?.capture,
+      stateChecked: true,
+    });
     if (!reloaded) {
       throw Object.assign(
         new Error(
@@ -843,9 +758,13 @@ export async function resolveExternalConflict(
   // clutter in Version history, accepted rather than a second disk read.
   const editsBefore = keepEdits ? unsavedEditsOf(safeId, doc, existing) : null;
   // Refuses with BACKUP_FAILED before anything changes.
+  // The disk version is checked against the limits BEFORE the keep, so a
+  // refusal leaves no backup behind (#2621 review); the reload checks again.
   const keptBefore =
     editsBefore !== null
-      ? await keepUnsavedEdits(existing.filePath, editsBefore, undefined, undefined, "user")
+      ? await assertDiskVersionFits(doc, resolvedFilePath, existing.format).then(() =>
+          keepUnsavedEdits(existing.filePath, editsBefore, undefined, undefined, "user"),
+        )
       : undefined;
   if (keptBefore) {
     if (getOpenDocs().get(safeId) !== existing) {

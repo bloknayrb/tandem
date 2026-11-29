@@ -136,9 +136,12 @@ export type RouteBodyKind =
  *   browser sends whole files as JSON, base64 for binary formats, and
  *   `MAX_FILE_SIZE` is 16 MB; `openFromUpload` still enforces that. Kept at
  *   70 MB when the file limit fell from 50 MB (#1982): text arrives as a JSON
- *   string, and escaping can expand it 2x (newlines, quotes) to 6x (control
- *   characters), so a smaller parser would refuse legitimate text uploads with
- *   `PAYLOAD_TOO_LARGE` instead of `FILE_TOO_LARGE`.
+ *   string, and escaping expands it, so a smaller parser would refuse ordinary
+ *   text uploads with `PAYLOAD_TOO_LARGE` instead of `FILE_TOO_LARGE`. 70 MB
+ *   covers a 16 MB file at up to ~4.3x: base64 (1.33x) and the 2x of newlines
+ *   and quotes, but not the 6x of a file made mostly of control characters
+ *   (`\u00XX`, up to 96 MB). Such a file over ~11.6 MB gets the 413
+ *   `PAYLOAD_TOO_LARGE`; the limit is not raised for it.
  * - `reload` (8 MB): the source-view commit. The handler caps markdown at
  *   1,000,000 UTF-8 bytes, and JSON escaping can expand that up to 6x.
  * - `scratchpad`: the route's own `scratchpadJsonBody` (1 MiB, own 413/400).

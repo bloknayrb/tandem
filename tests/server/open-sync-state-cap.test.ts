@@ -43,17 +43,25 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 
 vi.mock(import("../../src/server/notifications.js"), () => ({ pushNotification: vi.fn() }));
 
-import { readPendingConflict } from "../../src/server/documents/conflict.js";
+import { flagExternalConflict, readPendingConflict } from "../../src/server/documents/conflict.js";
+import { markDirty } from "../../src/server/documents/dirty.js";
 import { openFromDisk, openFromUpload, openScratchpad } from "../../src/server/documents/open.js";
 import { admitFileContent } from "../../src/server/documents/open-state-cap.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
-import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
+import {
+  resolveExternalConflict,
+  restoreDocumentFromBackup,
+} from "../../src/server/documents/reload-family.js";
 import { syncStateBytes } from "../../src/server/documents/sync-state-cap.js";
 import { isReloadInProgress, reloadFromDisk } from "../../src/server/documents/watcher.js";
 import { getFileSyncContext } from "../../src/server/events/file-sync-registry.js";
-import { docBackupSnapshotPath } from "../../src/server/file-io/doc-backup.js";
+import {
+  docBackupSnapshotPath,
+  docBackupsRoot,
+  listDocBackups,
+} from "../../src/server/file-io/doc-backup.js";
 import { getAdapter } from "../../src/server/file-io/index.js";
-import { watchFile } from "../../src/server/file-watcher.js";
+import { recordSelfWrite, watchFile } from "../../src/server/file-watcher.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { pushNotification } from "../../src/server/notifications.js";
@@ -65,7 +73,7 @@ import {
   MAX_DOCUMENT_STATE_BYTES,
 } from "../../src/server/yjs/provider.js";
 import { MAX_FILE_SIZE } from "../../src/shared/constants.js";
-import { withInternal } from "../../src/shared/origins.js";
+import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 
 /** Passes the block-count fast-fail (4,001 lines) but encodes at ~40 B a line. */
@@ -219,18 +227,54 @@ describe("a restored session over the limit", () => {
     expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
   });
 
-  it("refuses the open when dirty, and keeps the session file", async () => {
+  // #2621 review: refusing here locked a small file out until the 30-day GC,
+  // with advice ("split it") that could not help. The edits are kept instead.
+  it("when dirty, keeps the edits as an unsaved backup and opens the file from disk", async () => {
     const filePath = await writeFile("dirty-session.txt", "small");
     const big = docWith(SHORT_LINES);
     await saveSession(filePath, "txt", big, { dirty: true });
     big.destroy();
 
-    await expect(openFromDisk(filePath)).rejects.toMatchObject({
-      code: "FILE_TOO_LARGE",
-      message: expect.stringMatching(/unsaved edits are still in Tandem's saved session/),
-    });
-    expect(getOpenDocs().size).toBe(0);
-    expect(await sessionExists(filePath)).toBe(true);
+    const opened = await openFromDisk(filePath);
+    expect(opened.kind).toBe("fresh");
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+    const backups = await listDocBackups(filePath, resolveAppDataDir());
+    expect(backups.map((b) => b.kind)).toEqual(["unsaved"]);
+    const kept = docBackupSnapshotPath(filePath, resolveAppDataDir(), backups[0].name) as string;
+    expect((await fs.readFile(kept, "utf-8")).trimEnd()).toBe(SHORT_LINES.trimEnd());
+    expect(notifyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "unsaved-edits-kept",
+        documentId: opened.documentId,
+        backupName: backups[0].name,
+      }),
+    );
+  });
+
+  it("when dirty and the edits cannot be kept, refuses naming the session, and keeps it", async () => {
+    const filePath = await writeFile("dirty-unkept.txt", "small");
+    const big = docWith(SHORT_LINES);
+    await saveSession(filePath, "txt", big, { dirty: true });
+    big.destroy();
+    // A file where the backup folder belongs: every backup write fails.
+    const root = docBackupsRoot(resolveAppDataDir());
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.mkdir(path.dirname(root), { recursive: true });
+    await fs.writeFile(root, "");
+    try {
+      const refusal = openFromDisk(filePath);
+      await expect(refusal).rejects.toMatchObject({
+        code: "FILE_TOO_LARGE",
+        message: expect.stringMatching(/saved session .* editing history/),
+      });
+      await expect(refusal).rejects.toSatisfy(
+        (err: Error) => !/Split it into smaller files/.test(err.message),
+      );
+      expect(getOpenDocs().size).toBe(0);
+      expect(await sessionExists(filePath)).toBe(true);
+    } finally {
+      await fs.rm(root, { force: true });
+    }
   });
 });
 
@@ -258,28 +302,29 @@ describe("admitFileContent re-reads a clean over-limit restore into a fresh Y.Do
     expect(extractText(admitted.doc)).toBe("from disk");
   });
 
-  it("refuses instead when the over-limit restore carries a conflict prompt", async () => {
+  it("keeps an over-limit restore carrying a conflict prompt as a backup, then falls back", async () => {
     const filePath = await writeFile("fallback-conflict.txt", "from disk");
     const id = "fallback-conflict";
-    await expect(
-      admitFileContent({
-        doc: getOrCreateDocument(id),
-        id,
-        resolved: filePath,
-        fileName: "fallback-conflict.txt",
-        format: "txt",
-        restoreInto: async (doc) => {
-          withInternal(doc, () =>
-            getAdapter("txt").apply(doc, { format: "other", content: SHORT_LINES, issues: [] }),
-          );
-          return {
-            restored: true,
-            unsavedRestore: { diskChanged: false, sessionMtime: 0 },
-          };
-        },
-      }),
-    ).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
-    expect(getDocument(id)).toBeUndefined();
+    const admitted = await admitFileContent({
+      doc: getOrCreateDocument(id),
+      id,
+      resolved: filePath,
+      fileName: "fallback-conflict.txt",
+      format: "txt",
+      restoreInto: async (doc) => {
+        withInternal(doc, () =>
+          getAdapter("txt").apply(doc, { format: "other", content: SHORT_LINES, issues: [] }),
+        );
+        return {
+          restored: true,
+          unsavedRestore: { diskChanged: false, sessionMtime: 0 },
+        };
+      },
+    });
+    expect(admitted.restore.restored).toBe(false);
+    expect(extractText(admitted.doc)).toBe("from disk");
+    const backups = await listDocBackups(filePath, resolveAppDataDir());
+    expect(backups.map((b) => b.kind)).toEqual(["unsaved"]);
   });
 });
 
@@ -392,5 +437,102 @@ describe("reloads that would grow an open document past the limit are refused", 
       reason: "file-size",
     });
     expect(await fs.readFile(filePath, "utf-8")).toBe("small");
+  });
+});
+
+/**
+ * #2621 review: a refusal must come before anything the action writes first.
+ * Each action below keeps the document's unsaved edits (ADR-057) and, for a
+ * restore, snapshots the file on disk; a size refusal after those used to
+ * leave an `-unsaved` backup (recorded unseen for Claude) for a discard that
+ * never happened.
+ */
+describe("a refused reload keeps and snapshots nothing", () => {
+  async function dirtyOpen(name: string): Promise<{ filePath: string; id: string }> {
+    const filePath = await writeFile(name, "small");
+    const opened = await openFromDisk(filePath);
+    const doc = getOrCreateDocument(opened.documentId);
+    withBrowser(doc, () =>
+      getAdapter("txt").apply(doc, { format: "other", content: "edited", issues: [] }),
+    );
+    markDirty(opened.documentId);
+    return { filePath, id: opened.documentId };
+  }
+
+  const backupNames = async (filePath: string) =>
+    (await listDocBackups(filePath, resolveAppDataDir())).map((b) => b.name);
+
+  it("a restore keeping unsaved edits", async () => {
+    const { filePath, id } = await dirtyOpen("refused-restore.txt");
+    const name = "refused-restore-20260101-100000-cccccccc.txt";
+    const snapshotPath = docBackupSnapshotPath(filePath, resolveAppDataDir(), name) as string;
+    await fs.mkdir(path.dirname(snapshotPath), { recursive: true });
+    await fs.writeFile(snapshotPath, SHORT_LINES);
+
+    await expect(
+      restoreDocumentFromBackup(id, name, { keepUnsavedEdits: true }),
+    ).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
+    expect(await backupNames(filePath)).toEqual([name]);
+    expect(await fs.readFile(filePath, "utf-8")).toBe("small");
+  });
+
+  it("tandem_open force keeping unsaved edits", async () => {
+    const { filePath, id } = await dirtyOpen("refused-force.txt");
+    await fs.writeFile(filePath, SHORT_LINES);
+    const holder = {};
+
+    await expect(
+      openFromDisk(filePath, { force: true, keepUnsavedEdits: holder }),
+    ).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
+    expect(await backupNames(filePath)).toEqual([]);
+    expect(extractText(getOrCreateDocument(id))).toBe("edited");
+  });
+
+  it("the conflict banner's Reload", async () => {
+    const { filePath, id } = await dirtyOpen("refused-conflict.txt");
+    await fs.writeFile(filePath, SHORT_LINES);
+    const doc = getOrCreateDocument(id);
+    flagExternalConflict(id, doc, filePath, {
+      kind: "external-edit",
+      diskChanged: true,
+      detectedAt: Date.now(),
+    });
+
+    await expect(resolveExternalConflict(id, "reload")).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+    });
+    expect(await backupNames(filePath)).toEqual([]);
+    expect(extractText(doc)).toBe("edited");
+    expect(readPendingConflict(doc)).toBeDefined();
+  });
+});
+
+/**
+ * #2621 review: a restore checks before its write; its reload then must not
+ * refuse, or the backup's bytes sit on disk under the old content (#1310's
+ * split). Edits typed between the check and the reload are what could tip it.
+ */
+describe("a restore's reload does not refuse after the file is written", () => {
+  it("restores even when the document grew between the pre-write check and the reload", async () => {
+    const half = "x\n".repeat(1400);
+    const backup = "y\n".repeat(1000);
+    const filePath = await writeFile("grew.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const doc = getOrCreateDocument(opened.documentId);
+    const name = "grew-20260101-100000-dddddddd.txt";
+    const snapshotPath = docBackupSnapshotPath(filePath, resolveAppDataDir(), name) as string;
+    await fs.mkdir(path.dirname(snapshotPath), { recursive: true });
+    await fs.writeFile(snapshotPath, backup);
+    // Runs after the write and before the reload: the user types a lot.
+    vi.mocked(recordSelfWrite).mockImplementationOnce(() => {
+      withBrowser(doc, () =>
+        getAdapter("txt").apply(doc, { format: "other", content: half, issues: [] }),
+      );
+    });
+
+    await restoreDocumentFromBackup(opened.documentId, name);
+    // The file and the document agree: both hold the backup.
+    expect(await fs.readFile(filePath, "utf-8")).toBe(backup);
+    expect(extractText(doc)).toBe(extractText(docWith(backup)));
   });
 });

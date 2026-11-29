@@ -11,20 +11,28 @@
  * provider map, which `releaseRefused` empties and drops.
  */
 
+import path from "path";
 import type * as Y from "yjs";
-import { Y_MAP_AUTHORSHIP } from "../../shared/constants.js";
+import { keepsUnsavedEditsOnDiscard, Y_MAP_AUTHORSHIP } from "../../shared/constants.js";
 import { withFileSync } from "../../shared/origins.js";
-import { type LoadedSession, loadSessionWithPath, narrowConflict } from "../session/manager.js";
+import { generateNotificationId } from "../../shared/utils.js";
+import { getAdapter } from "../file-io/index.js";
+import { pushNotification } from "../notifications.js";
+import {
+  decodeSessionToScratchDoc,
+  type LoadedSession,
+  loadSessionWithPath,
+  narrowConflict,
+} from "../session/manager.js";
 import {
   getDocument,
   getOrCreateDocument,
   MAX_DOCUMENT_STATE_BYTES,
   releaseUnservedDocument,
 } from "../yjs/provider.js";
+import { type KeptBackup, keepUnsavedEdits } from "./keep-unsaved.js";
 import { evictPartialDocState, loadContentIntoDoc } from "./populate.js";
 import { documentTooLargeError, isTooLargeError, syncStateBytes } from "./sync-state-cap.js";
-
-const KEPT_SESSION = "Its unsaved edits are still in Tandem's saved session for this file.";
 
 /**
  * Evict partial Y.Doc state PLUS the fifth per-document map (#1800).
@@ -140,8 +148,10 @@ function isCleanRestore(restore: AdmittedRestore): boolean {
  * The fallback populates a fresh Y.Doc: one already holding the session's
  * structs would keep them as tombstones. A room-held document cannot be
  * replaced, so it is emptied in place and measured with its residue, which can
- * only make the check stricter. A dirty session, or one carrying a conflict, is
- * refused and its session file is never deleted.
+ * only make the check stricter. A dirty session, or one carrying a conflict,
+ * falls back the same way once its edits are kept as a backup
+ * (`keepSessionEdits`); when they cannot be, the open is refused and the
+ * session file is never deleted.
  */
 export async function admitFileContent<R extends AdmittedRestore>(
   input: AdmitFileInput<R>,
@@ -152,7 +162,8 @@ export async function admitFileContent<R extends AdmittedRestore>(
     let restore = await input.restoreInto(doc);
     if (!restore.restored) await loadContentIntoDoc(doc, format, resolved, id);
     let bytes = syncStateBytes(doc);
-    if (bytes > MAX_DOCUMENT_STATE_BYTES && isCleanRestore(restore)) {
+    const over = bytes > MAX_DOCUMENT_STATE_BYTES && restore.restored;
+    if (over && (isCleanRestore(restore) || (await keepSessionEdits(input, doc)))) {
       console.error(
         "[Tandem] Session for %s is over the sync-state limit; re-reading the file",
         fileName,
@@ -165,8 +176,7 @@ export async function admitFileContent<R extends AdmittedRestore>(
       bytes = syncStateBytes(doc);
     }
     if (bytes > MAX_DOCUMENT_STATE_BYTES) {
-      const extra = restore.restored ? KEPT_SESSION : undefined;
-      throw documentTooLargeError(fileName, bytes, "open", { extra });
+      throw documentTooLargeError(fileName, bytes, restore.restored ? "session" : "open");
     }
     return { doc, restore };
   } catch (err) {
@@ -186,21 +196,26 @@ function holdsUnsavedWork(session: LoadedSession["session"]): boolean {
 
 /**
  * `loadSessionWithPath`, refusing a session whose state is over the limit
- * before it is applied. A clean one is skipped (the file opens instead); one
- * holding unsaved work refuses the open and stays on disk. An over-limit
+ * before it is applied. A clean one is skipped (the file opens instead); so is
+ * one holding unsaved work once those edits are kept as a backup, and when they
+ * cannot be, the open is refused and the session stays on disk. An over-limit
  * fallback is dropped. A `ydocState` that is not a string is left to the
  * restore's own corrupt-session recovery.
  */
 export async function loadSessionWithinStateCap(
   resolved: string,
   fileName: string,
+  id: string,
 ): Promise<LoadedSession | null> {
   const loaded = await loadSessionWithPath(resolved);
   if (!loaded) return null;
   const bytes = sessionStateBytes(loaded.session);
   if (bytes > MAX_DOCUMENT_STATE_BYTES) {
-    if (holdsUnsavedWork(loaded.session)) {
-      throw documentTooLargeError(fileName, bytes, "open", { extra: KEPT_SESSION });
+    if (
+      holdsUnsavedWork(loaded.session) &&
+      !(await keepDecodedSessionEdits({ id, resolved, format: loaded.session.format }, loaded))
+    ) {
+      throw documentTooLargeError(fileName, bytes, "session");
     }
     console.error(
       "[Tandem] Session for %s is over the sync-state limit; re-reading the file",
@@ -212,4 +227,87 @@ export async function loadSessionWithinStateCap(
     return { session: loaded.session, path: loaded.path };
   }
   return loaded;
+}
+
+interface KeepTarget {
+  id: string;
+  resolved: string;
+  format: string;
+}
+
+/**
+ * Keep the unsaved edits of a session over the limit as an ADR-057 `unsaved`
+ * backup, so the file opens as saved on disk instead (#2621 review). Without
+ * this, a dirty session whose editing history grew over the limit refused
+ * every open of its file, however small, until the 30-day GC removed it. What
+ * is kept is the text the session holds, serialized as the next autosave would
+ * write it; what is dropped is the history that put it over the limit.
+ *
+ * Kept as the user's own (`actor: "user"`), never recorded as unseen: the
+ * kept-edits banner says Claude discarded them, and nothing Claude did here
+ * did. The notice says what happened instead, and its View opens the Version
+ * history, where the edits are one Restore away (a restore of the text alone
+ * fits, since the history is what was over).
+ *
+ * Returns false when they cannot be kept: a format Tandem does not save, edits
+ * that will not serialize, or a failed or capped backup write. The caller then
+ * refuses the open, and the session file stays where it is.
+ */
+async function keepSessionEdits(target: KeepTarget, doc: Y.Doc): Promise<boolean> {
+  const adapter = getAdapter(target.format);
+  if (!keepsUnsavedEditsOnDiscard({ format: target.format, source: "file" }) || !adapter.save) {
+    return false;
+  }
+  try {
+    const kept = await keepUnsavedEdits(
+      target.resolved,
+      adapter.save(doc),
+      undefined,
+      undefined,
+      "user",
+    );
+    if (kept) notifySessionEditsKept(target, kept);
+    return true;
+  } catch (err) {
+    console.error(
+      "[Tandem] Could not keep the over-limit session's edits for %s:",
+      path.basename(target.resolved),
+      err,
+    );
+    return false;
+  }
+}
+
+/** `keepSessionEdits` for a session not yet applied: decoded into a scratch doc. */
+async function keepDecodedSessionEdits(
+  target: KeepTarget,
+  loaded: LoadedSession,
+): Promise<boolean> {
+  let scratch: Y.Doc;
+  try {
+    scratch = decodeSessionToScratchDoc(loaded.session);
+  } catch {
+    return false; // A corrupt session: refuse, and leave it for the user.
+  }
+  try {
+    return await keepSessionEdits(target, scratch);
+  } finally {
+    scratch.destroy();
+  }
+}
+
+function notifySessionEditsKept(target: KeepTarget, kept: KeptBackup): void {
+  const name = path.basename(target.resolved);
+  pushNotification({
+    id: generateNotificationId(),
+    type: "unsaved-edits-kept",
+    severity: "warning",
+    message:
+      `${name} opened as saved on disk. Its unsaved edits were too large to restore with ` +
+      "their editing history, so they were kept as a backup, which you can restore.",
+    documentId: target.id,
+    backupName: kept.name,
+    dedupKey: `unsaved-edits-kept:${target.id}:${kept.name}`,
+    timestamp: Date.now(),
+  });
 }

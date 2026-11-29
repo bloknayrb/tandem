@@ -789,7 +789,7 @@ export function registerApplyTools(server: McpServer): void {
           }
           if (e.code === "UNSUPPORTED_FORMAT") return noClaim(mcpError("FORMAT_ERROR", e.message));
           if (e.code === "READ_ONLY") return noClaim(mcpError("READ_ONLY", e.message));
-          // BACKUP_FAILED and FILE_TOO_LARGE (#1982) refuse before anything is written.
+          // BACKUP_FAILED and FILE_TOO_LARGE (#1982) refuse before the file is written.
           const passThrough = RESTORE_PASS_THROUGH.find((code) => code === e.code);
           if (passThrough) return mcpError(passThrough, e.message);
           throw err;

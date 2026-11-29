@@ -150,7 +150,7 @@ import {
 } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
-import { assertPreparedFits, fileTooLargeError } from "./sync-state-cap.js";
+import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
 
 /**
@@ -475,26 +475,27 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     if (!explicitReadOnly) readOnly = derivedReadOnly;
     const forceReload = options?.force === true;
     if (forceReload) {
-      // Force-reload stays inline — distinct lifecycle from normal open.
-      // Read the buffer here so the fs.readFile sink sits at the call site
-      // where `resolved` was just produced by resolveAndValidatePath —
-      // CodeQL traces the sanitizer cross-line within a function but not
-      // across function boundaries.
+      // Force-reload stays inline. The fs.readFile sink sits here, where
+      // `resolveAndValidatePath` produced `resolved`: CodeQL traces the
+      // sanitizer within a function, not across function boundaries.
       const doc = getDocument(existingId) ?? getOrCreateDocument(existingId);
       const keepHolder = options?.keepUnsavedEdits;
-      // ADR-057: read the unsaved edits before the disk read's await, and keep
-      // them before anything irreversible — a failed backup throws here, with
-      // the document untouched.
+      // ADR-057: read the edits before the disk read's await, keep them before
+      // anything irreversible (a failed backup throws, the document untouched),
+      // and check the limits BEFORE the keep so a refusal leaves no backup.
       const editsBefore = keepHolder ? unsavedEditsOf(existingId, doc, existing) : null;
       const reloadBuffer =
         format === "docx" ? await fs.readFile(resolved) : await fs.readFile(resolved, "utf-8");
       const incoming = typeof reloadBuffer === "string" ? reloadBuffer : undefined;
       const keptBefore =
-        editsBefore !== null ? await keepUnsavedEdits(resolved, editsBefore, incoming) : undefined;
-      // The disk read and the backup awaited I/O, long enough for the tab to be
-      // closed (`POST /api/close` is not queued). Reloading now would bring a
-      // closed document back half set up (no dirty observer, no store), so
-      // refuse, naming any backup already kept (ADR-057).
+        editsBefore !== null
+          ? await assertSourceFits(doc, format, reloadBuffer, path.basename(resolved)).then(() =>
+              keepUnsavedEdits(resolved, editsBefore, incoming),
+            )
+          : undefined;
+      // The awaits above can outlast the tab (`POST /api/close` is not queued):
+      // a reload now would bring it back half set up (no dirty observer, no
+      // store), so refuse, naming any backup already kept (ADR-057).
       if (keepHolder && getOpenDocs().get(existingId) !== existing) {
         throw reportKeptBackupOnFailure(
           Object.assign(new Error("The document was closed while it was being reloaded."), {
@@ -506,8 +507,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
           keptBefore,
         );
       }
-      // Edits typed during the awaits between that capture and the swap are
-      // read inside the swap's own transaction and kept after it.
+      // Edits typed after that capture are read in the swap's transaction and kept after it.
       const swap = keepHolder ? captureAtSwap(existingId, existing) : undefined;
       // From here a failure may come after the edits were discarded, so a
       // kept backup is reported whatever the outcome.
@@ -1393,7 +1393,7 @@ async function maybeRestoreSession(
   readOnly: boolean,
   id: string,
 ): Promise<RestoreResult> {
-  const loaded: LoadedSession | null = await loadSessionWithinStateCap(resolved, fileName);
+  const loaded: LoadedSession | null = await loadSessionWithinStateCap(resolved, fileName, id);
   // `sessionModelIsStale` stays FIRST: a stale-model session returns before
   // `restoreYDoc` and never reaches the catch below — which is also why the
   // catch is not wrapped around it.

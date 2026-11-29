@@ -63,15 +63,24 @@ export function fileTooLargeError(fileName?: string): TooLargeError {
 }
 
 /**
- * Refuse a reload's source (the document's file, or a backup of it) by its
- * size on disk, before it is read. The message names `documentPath`'s base name.
+ * Read a backup from Tandem's own backup folder, refused by its size before the
+ * read. Not for the `.docx` sidecar beside the document: that one is read by
+ * `readDocxSidecarBytes`, which never follows a link and sizes the open handle.
  */
-export async function assertFileWithinSizeLimit(
-  sourcePath: string,
+// Safe FS sink (CodeQL js/path-injection): `snapshotPath` is never caller-named.
+// It is `docBackupSnapshotPath`'s join of the app-data root, a hash of the open
+// document's path and a `path.basename()`-sanitised snapshot name, so it sits
+// in the owner-only app-data folder. The document path it hashes was screened
+// (UNC and device prefixes refused before any filesystem call) by the open
+// path's `resolveAndValidatePath` when the document was opened.
+export async function readSnapshotWithinSizeLimit(
+  snapshotPath: string,
   documentPath: string,
-): Promise<void> {
-  const { size } = await fs.stat(sourcePath);
+  binary: boolean,
+): Promise<string | Buffer> {
+  const { size } = await fs.stat(snapshotPath);
   if (size > MAX_FILE_SIZE) throw fileTooLargeError(path.basename(documentPath));
+  return binary ? fs.readFile(snapshotPath) : fs.readFile(snapshotPath, "utf-8");
 }
 
 interface TooLargeDetail {
@@ -82,15 +91,31 @@ interface TooLargeDetail {
   extra?: string;
 }
 
+/**
+ * `session`: an open refused because the saved session holding the file's
+ * unsaved edits is over the limit, and those edits could not be kept as a
+ * backup (`open-state-cap.ts`). The file itself may be small, so the message
+ * names the session and its editing history, never the file's shape.
+ */
 export function documentTooLargeError(
   fileName: string,
   stateBytes: number,
-  action: "open" | "reload",
+  action: "open" | "reload" | "session",
   detail: TooLargeDetail = {},
 ): TooLargeError {
   const size = `${detail.atLeast ? "at least " : ""}${toMb(stateBytes)} MB`;
   const limit = `${toMb(MAX_DOCUMENT_STATE_BYTES)} MB`;
   const reason = detail.atLeast ? "block-count" : "sync-state";
+  if (action === "session") {
+    return tooLarge(
+      `${fileName} was not opened: Tandem's saved session for it holds unsaved edits whose ` +
+        `editing history takes ${size} to keep in sync, over Tandem's ${limit} limit, and ` +
+        "those edits could not be kept as a backup. The session file is still there, so " +
+        "nothing is lost. Free space in Tandem's backup folder and open it again, or remove " +
+        "the session file (see Tandem's data locations, sessions/) to open the file as saved.",
+      reason,
+    );
+  }
   const parts =
     action === "open"
       ? [
@@ -153,7 +178,7 @@ function measureApplied(scratch: Y.Doc, prepared: Prepared, fileName: string): n
  */
 function predictReloadStateBytes(doc: Y.Doc, prepared: Prepared, fileName: string): number {
   const scratch = new Y.Doc({ gc: doc.gc });
-  Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc));
+  withInternal(scratch, () => Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc)));
   // After the apply: Yjs re-rolls the id of a doc that receives its own
   // client's structs as a remote update.
   scratch.clientID = doc.clientID;
@@ -176,20 +201,57 @@ export function assertReloadFits(doc: Y.Doc, prepared: Prepared, fileName: strin
 }
 
 /**
- * The pre-write checks for a restore, which writes the file BEFORE its reload
- * runs: refusing only in the reload would leave the backup's bytes on disk
- * under the previous content, the split #1310 fixed for `.docx`. That fix's
- * decompressed-size gate runs first (#1310's call site 3), then the file limit
- * and the sync-state limit (#1982). The reload checks again; the document can
- * grow between the two.
+ * Refuse `source` (raw file content) when swapping it into `doc` would put the
+ * state over the limit. Run BEFORE anything an action writes first: the
+ * unsaved-edits backup and disk snapshot of ADR-057, or a restore's file write.
+ * A refusal there leaves nothing behind, where the same refusal at the swap
+ * would follow a backup nobody is told about (#2621 review). The swap's own
+ * check stays as the backstop: the document can grow during those awaits.
+ */
+export async function assertSourceFits(
+  doc: Y.Doc,
+  format: string,
+  source: string | Buffer,
+  fileName: string,
+): Promise<void> {
+  // #1310's call site 3 for a restore: the decompressed-size gate before the parse.
+  if (format === "docx") await assertDocxWithinSizeLimits(source as Buffer);
+  assertReloadFits(doc, await getAdapter(format).parse(source), fileName);
+}
+
+/**
+ * `assertSourceFits` for the version on disk, which the action has not read
+ * yet (the conflict banner's Reload). `filePath` is an open document's own
+ * registry path, screened for UNC when it was opened.
+ */
+export async function assertDiskVersionFits(
+  doc: Y.Doc,
+  filePath: string,
+  format: string,
+): Promise<void> {
+  const fileName = path.basename(filePath);
+  const { size } = await fs.stat(filePath);
+  if (size > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
+  const source =
+    format === "docx" ? await fs.readFile(filePath) : await fs.readFile(filePath, "utf-8");
+  await assertSourceFits(doc, format, source, fileName);
+}
+
+/**
+ * The checks for a restore, which writes the file BEFORE its reload runs:
+ * refusing only in the reload would leave the backup's bytes on disk under the
+ * previous content, the split #1310 fixed for `.docx`. The file limit, then
+ * (in `assertSourceFits`) that fix's decompressed-size gate and the sync-state
+ * limit (#1982). The restore runs this before it keeps anything and again just
+ * before its write; its reload then trusts it (`reloadFromDisk`'s
+ * `stateChecked`), so nothing refuses once the file is written.
  */
 export async function assertRestoreFits(
   doc: Y.Doc,
   target: { filePath: string; format: string },
   content: string | Buffer,
 ): Promise<void> {
-  if (target.format === "docx") await assertDocxWithinSizeLimits(content as Buffer);
   const fileName = path.basename(target.filePath);
   if (Buffer.byteLength(content) > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
-  assertReloadFits(doc, await getAdapter(target.format).parse(content), fileName);
+  await assertSourceFits(doc, target.format, content, fileName);
 }

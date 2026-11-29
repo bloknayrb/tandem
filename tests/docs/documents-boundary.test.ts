@@ -486,10 +486,17 @@ const FAN_OUT = [
   // pre-check and the refusal cleanup (it took `evictPartialDocStateAndAuthorship`
   // out of `open.ts`, hence its constants/origins rows).
   "server/documents/block-count.ts -> server/file-io/index.ts (type) x1",
+  // #2621 review: the `.docx` sidecar read moved out of reload-family (its
+  // size check reads the limit), and an over-limit session's edits are kept as
+  // a backup (the adapter serializes them, a notice says where they went).
+  "server/documents/docx-sidecar-read.ts -> shared/constants.ts (value) x1",
+  "server/documents/open-state-cap.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/open-state-cap.ts -> server/notifications.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/session/manager.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/constants.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/origins.ts (value) x1",
+  "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/yjs/provider.ts (value) x1",

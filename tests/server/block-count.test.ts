@@ -4,6 +4,9 @@
  * whose state fits. Each case runs through the real adapter and compares.
  */
 
+import fs from "node:fs";
+import path from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import {
@@ -69,6 +72,27 @@ const MARKDOWN_CASES: Record<string, string> = {
   loneCr: "a\r\rb\r\r",
   empty: "",
   blankOnly: "\n\n\n",
+  // #2621 review: shapes a container hides that a line-by-line scan can miss.
+  listFenceClosedAtCol0: "- ```\ncode\n```\n".concat("- x\n".repeat(10)),
+  quotedCloserInFence: "```\n> ```\n".concat("- x\n".repeat(10), "```\n"),
+  lazyTable: "> a | b\n-|-\n".concat("|1|2|\n".repeat(10)),
+  indentedFenceInItem: "- a\n\n  ```\n  code\n```\n".concat("- x\n".repeat(10)),
+  listFenceBlankCol0: "- ```\nx\n```\n\n".concat("- a\n".repeat(10)),
+  listHtmlComment: "- <!--\n  - a\n  - b\n  - c\n  -->\n",
+  quoteHtmlComment: "> <!--\n> - a\n>\n- b\n",
+  instructionOpener: "<?>\n- a\n- b\n?>\n",
+  tableThenBreak: "| a |\n| - |\n- - -\n| 1 |\n| 2 |\n",
+  tableThenQuote: "| a |\n| - |\n> q\n| 1 |\n| 2 |\n",
+  tableThenComment: "| a |\n| - |\n<!-- c -->\n| 1 |\n| 2 |\n",
+  tableInItemLazy: "- x\n\n  a | b\n-|-\n|1|2|\n|1|2|\n",
+  itemFenceThenCol0Comment: "- ```\n<!--\n\n- a\n- a\n-->\n",
+  orderedLazyFence: "text\n2. ```\n- a\n",
+  definitionsOnly: "[a]: http://x\n\n".repeat(10),
+  commentsOnly: "<!-- c -->\n\n".repeat(10),
+  divsOnly: "<div>\n\n".repeat(10),
+  frontMatterOnly: "---\na: 1\n---\n",
+  footnotesOnly: "[^a]: x\n\n".repeat(10),
+  commentBangEnd: "<!--\n--!>\n- a\n- b\n-->\n",
 };
 
 describe("minimumMarkdownBlocks never exceeds the elements the adapter builds", () => {
@@ -117,5 +141,68 @@ describe("MIN_STATE_BYTES_PER_BLOCK", () => {
     const perBlock = Y.encodeStateAsUpdate(doc).byteLength / 500;
     expect(perBlock).toBeGreaterThanOrEqual(MIN_STATE_BYTES_PER_BLOCK);
     doc.destroy();
+  });
+});
+
+/**
+ * #2621 review / CodeQL: the scan runs on every non-blank line of every `.md`
+ * open and reload, synchronously, before the populate. A regex with two
+ * adjacent quantified runs over overlapping characters backtracks
+ * quadratically on a long run of those characters that does not end in a
+ * match (80,000 spaces after `>` took 7.2 s through the old fence opener).
+ */
+describe("the scan is linear in the line length", () => {
+  const N = 100_000;
+  const runs = [" ", "\t", ">", " \t>", "> ", "-", "- ", "|", "| -", "`", "~", "#", "1", "<!--"];
+  const heads = ["", "- ", "1. ", "> ", "```", "| a |\n| - |\n", "<!--\n", "a | b\n"];
+  const lines: string[] = [];
+  for (const head of heads) {
+    for (const run of runs) {
+      const body = run.repeat(Math.ceil(N / run.length)).slice(0, N);
+      lines.push(`${head}${body}x`, `${head}-${body}- x`, `${head}${body}`);
+    }
+  }
+
+  it("every regex literal in block-count.ts finishes a 100k-character adversarial run fast", () => {
+    const source = fs.readFileSync(
+      path.join(import.meta.dirname, "../../src/server/documents/block-count.ts"),
+      "utf8",
+    );
+    const file = ts.createSourceFile("block-count.ts", source, ts.ScriptTarget.Latest, true);
+    const regexes: RegExp[] = [];
+    const visit = (node: ts.Node): void => {
+      if (node.kind === ts.SyntaxKind.RegularExpressionLiteral) {
+        const text = node.getText(file);
+        const end = text.lastIndexOf("/");
+        regexes.push(new RegExp(text.slice(1, end), text.slice(end + 1).replace("g", "")));
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+    expect(regexes.length).toBeGreaterThan(0);
+    for (const re of regexes) {
+      for (const line of lines) {
+        const start = performance.now();
+        re.test(line);
+        const ms = performance.now() - start;
+        if (ms > 50)
+          expect.fail(`${re} took ${ms.toFixed(0)} ms on ${JSON.stringify(line.slice(0, 20))}…`);
+      }
+    }
+  });
+
+  it("minimumMarkdownBlocks finishes each adversarial line fast", () => {
+    for (const line of lines) {
+      const start = performance.now();
+      minimumMarkdownBlocks(line);
+      const ms = performance.now() - start;
+      if (ms > 50) expect.fail(`took ${ms.toFixed(0)} ms on ${JSON.stringify(line.slice(0, 20))}…`);
+    }
+  });
+
+  it("the review's pathological line: '>' then 80,000 spaces then 'x'", () => {
+    const start = performance.now();
+    expect(minimumMarkdownBlocks(`>${" ".repeat(80_000)}x`)).toBe(1);
+    expect(performance.now() - start).toBeLessThan(50);
   });
 });

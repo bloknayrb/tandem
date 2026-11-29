@@ -77,6 +77,11 @@ export function removeDocument(name: string): boolean {
  * (`onLoadDocument` does not run again). The caller empties such a document
  * instead; as it is not in `openDocs`, `shouldKeepDocument` answers false and
  * `afterUnloadDocument` removes it once the last client leaves.
+ *
+ * `documents.has` is enough because Hocuspocus 2.15.3's `loadDocument` lists a
+ * room's document in `documents` BEFORE it awaits `onLoadDocument`, the only
+ * place our map takes that document: there is no window in which our map holds
+ * a room's Y.Doc that `documents` does not (pinned in `provider.test.ts`).
  */
 export function releaseUnservedDocument(name: string): boolean {
   if (name === CTRL_ROOM || hocuspocusInstance?.documents.has(name)) return false;
