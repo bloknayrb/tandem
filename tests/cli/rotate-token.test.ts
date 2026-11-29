@@ -7,6 +7,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { format, inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearPreviousToken,
@@ -495,10 +496,21 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
   /** Every sink a CLI line can reach. Nothing is passed through. */
   function captureAllOutput(): void {
     output = [];
+    // `String(a)` would flatten an object to "[object Object]" and let a token
+    // inside it through, so each line is recorded the way console renders it
+    // (`util.format`) AND with every argument fully expanded: no depth limit,
+    // and an Error's message, stack, own enumerable props and `cause` chain.
+    const full = { depth: Infinity, breakLength: Infinity, maxStringLength: Infinity };
+    const expand = (a: unknown, seen: Set<unknown>): string => {
+      if (typeof a === "string") return a;
+      if (!(a instanceof Error) || seen.has(a)) return inspect(a, full);
+      seen.add(a);
+      const own = Object.entries(a).map(([k, v]) => `${k}=${expand(v, seen)}`);
+      const cause = "cause" in a ? [expand(a.cause, seen)] : [];
+      return [a.message, a.stack ?? "", inspect(a, full), ...own, ...cause].join("\n");
+    };
     const record = (...args: unknown[]) => {
-      output.push(
-        args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack}` : String(a))).join(" "),
-      );
+      output.push(format(...args), ...args.map((a) => expand(a, new Set())));
     };
     for (const m of ["error", "log", "warn", "info", "debug", "trace"] as const) {
       vi.spyOn(console, m).mockImplementation(record);
@@ -548,24 +560,35 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
     /** Fingerprints the path must print, so the "no token" check is not
      *  satisfied by a path that printed nothing at all. */
     prints: Array<"old" | "new">;
+    /** Text only this branch prints. The "Rotating auth token..." banner
+     *  prints on every path, so without these a scenario that silently took
+     *  another branch would still pass. */
+    marks: string[];
   };
 
   const scenarios: Scenario[] = [
-    { name: "success, grace window active", prints: ["old", "new"] },
+    {
+      name: "success, grace window active",
+      prints: ["old", "new"],
+      marks: ["Old token remains valid for 60 seconds"],
+    },
     {
       name: "server unreachable (offline rotation)",
       setup: () => fetchMock.mockRejectedValue(new Error("ECONNREFUSED")),
       prints: ["old", "new"],
+      marks: ["server is not reachable", "Server was not running"],
     },
     {
       name: "server rejected with 403 (loopback-only)",
       setup: () => fetchMock.mockResolvedValue({ ok: false, status: 403 }),
       prints: [],
+      marks: ["status: 403", "loopback-only", "No token was rotated"],
     },
     {
       name: "server rejected with another status (409)",
       setup: () => fetchMock.mockResolvedValue({ ok: false, status: 409 }),
       prints: [],
+      marks: ["status: 409", "No token was rotated"],
     },
     {
       name: "server rejected AND the restore failed",
@@ -575,12 +598,14 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
       },
       exits: true,
       prints: ["old"],
+      marks: ["could not be restored", "status: 403"],
     },
     {
       name: "zero config files updated",
       setup: () =>
         _applyConfigSpy.mockResolvedValue({ updated: 0, errors: [], staleTokenTargets: [] }),
       prints: ["old", "new"],
+      marks: ["no config file was updated"],
     },
     {
       name: "config errors reported",
@@ -591,6 +616,7 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
           staleTokenTargets: [],
         }),
       prints: ["old", "new"],
+      marks: ["could not update config — Claude Desktop: EACCES"],
     },
     {
       name: "a preserved shim still holds the old token",
@@ -601,11 +627,13 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
           staleTokenTargets: [{ label: "Claude Desktop", kind: "claude-desktop" }],
         }),
       prints: ["old", "new"],
+      marks: ["--target=claude-desktop --without-channel-shim"],
     },
     {
       name: "applyConfigWithToken throws",
       setup: () => _applyConfigSpy.mockRejectedValue(new Error("disk full")),
       prints: ["old", "new"],
+      marks: ["failed to update MCP configs: disk full"],
     },
     {
       name: "TANDEM_AUTH_TOKEN set in the environment (refused)",
@@ -614,6 +642,7 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
       },
       exits: true,
       prints: [],
+      marks: ["TANDEM_AUTH_TOKEN is set in the environment"],
     },
     {
       name: "CLAUDE_PLUGIN_OPTION_AUTH_TOKEN set in the environment (refused)",
@@ -622,12 +651,14 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
       },
       exits: true,
       prints: [],
+      marks: ["CLAUDE_PLUGIN_OPTION_AUTH_TOKEN is set in the environment"],
     },
     {
       name: "no token file",
       setup: () => _readTokenSpy.mockResolvedValue(null),
       exits: true,
       prints: [],
+      marks: ["no token file found"],
     },
   ];
 
@@ -644,7 +675,9 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
       // The new token is whatever the first write put on disk.
       const newToken = _writeFileSpy.mock.calls[0]?.[1] as string | undefined;
       const text = output.join("\n");
-      expect(text.length, "the path printed something").toBeGreaterThan(0);
+      for (const mark of s.marks) {
+        expect(text, "the scenario took the branch it names").toContain(mark);
+      }
       for (const [label, token] of [
         ["old", oldToken],
         ["new", newToken],

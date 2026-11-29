@@ -289,6 +289,24 @@ describe("backups are exclusive-create: a planted file or symlink is never writt
     expect(await wb.create()).toBe(wb.target);
   });
 
+  // The commit renames the `.part` onto its final name. A symlink planted at
+  // that final name must be REPLACED by the rename, never followed: a commit
+  // that copied or wrote through the final path would put the backup's bytes
+  // (bearer tokens) into whatever the link points at. POSIX-only, as above.
+  it.skipIf(!POSIX_ONLY)(
+    "commitReservedBackup replaces a symlink planted at the final name instead of following it",
+    async () => {
+      const reserved = await reserveBackup(dir, "claude-json-");
+      const victim = path.join(tmpDir, "victim");
+      fs.writeFileSync(victim, "VICTIM");
+      fs.symlinkSync(victim, reserved.finalPath);
+      await commitReservedBackup(reserved, Buffer.from("NEW BACKUP BYTES"));
+      expect(fs.readFileSync(victim, "utf8")).toBe("VICTIM");
+      expect(fs.lstatSync(reserved.finalPath).isSymbolicLink()).toBe(false);
+      expect(fs.readFileSync(reserved.finalPath, "utf8")).toBe("NEW BACKUP BYTES");
+    },
+  );
+
   for (const which of ["writeBackup", "reserveBackup"] as const) {
     it(`${which} refuses a file already at its path and leaves it untouched`, async () => {
       const { target, create } = targets()[which];
