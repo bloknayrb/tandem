@@ -351,4 +351,53 @@ describe("recoverRenamedEnvelope — sticky private on a raw live reply (#2594)"
       });
     },
   );
+  // #2626 review: the live value is untrusted. A `null` must not throw mid-loop
+  // (which skipped the remaining replies and the tombstone seeding), and a
+  // non-numeric `rev` must not produce a NaN stamp that fails the next load.
+  it("survives a null live reply and still injects the rest", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, {
+        replies: [
+          replyRecord({ id: "rep_1", text: "first", rev: 4 }),
+          replyRecord({ id: "rep_2", text: "second", rev: 1 }),
+        ],
+      }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () => doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", null));
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    const map = doc.getMap(Y_MAP_ANNOTATION_REPLIES);
+    expect(map.get("rep_1")).toMatchObject({ text: "first", rev: 4 });
+    expect(map.get("rep_2")).toMatchObject({ text: "second" });
+  });
+
+  it("stamps a finite rev when the live copy's rev is not a number", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, { replies: [replyRecord({ text: "file", rev: 4 })] }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", {
+        ...replyRecord({ text: "live" }),
+        private: "true",
+        rev: "abc",
+      }),
+    );
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+      text: "file",
+      private: true,
+      rev: 5,
+    });
+  });
 });

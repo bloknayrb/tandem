@@ -2092,6 +2092,32 @@ describe("replies merge — sticky private", () => {
     },
   );
 
+  // #2626 review: a private live copy that fails the schema for a reason other
+  // than `private` (here a non-numeric timestamp) must not be released by the
+  // file copy that replaces it.
+  it("a private live copy that fails the schema keeps the survivor private", async () => {
+    await seedEnvelope({
+      annotations: [{ ...REC_X }],
+      replies: [replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "file" })],
+    });
+    const ydoc = liveWithReply({
+      ...replyRecord({ id: "r1", annotationId: "X", rev: 2, text: "live", private: true }),
+      timestamp: "x" as unknown as number,
+    });
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    const queued = vi.spyOn(store, "queueWrite");
+
+    const cleanup = await loadAndMerge(syncCtx(ydoc, store));
+
+    expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).get("r1")).toMatchObject({
+      text: "file",
+      private: true,
+      rev: 8,
+    });
+    expect(queued).toHaveBeenCalled();
+    cleanup("close");
+  });
+
   it("both copies already private: no rewrite and no rev bump", async () => {
     const reply = replyRecord({ id: "r1", annotationId: "X", rev: 3, private: true });
     await seedEnvelope({ annotations: [{ ...REC_X }], replies: [{ ...reply }] });

@@ -268,15 +268,23 @@ export async function recoverRenamedEnvelope(
       for (const reply of rekeyed.replies) {
         // `private` is sticky (as in every reply merge): a live copy already
         // withheld from Claude stays withheld. The live copy is a raw
-        // `map.get`, so it is read fail-closed (#2594). The `!== undefined`
-        // guard narrows `live` for the `rev` read below.
-        const live = repMap.get(reply.id) as { private?: unknown; rev?: number } | undefined;
+        // `map.get`, so it is read fail-closed (#2594), and nothing about it
+        // is trusted: it may be `null` or any non-object, and its `rev` may
+        // be non-numeric (a NaN stamp would fail the schema on the next load
+        // and hand the reply to the non-private file copy).
+        const live: unknown = repMap.get(reply.id);
+        const liveObj =
+          typeof live === "object" && live !== null
+            ? (live as { private?: unknown; rev?: unknown })
+            : undefined;
+        const liveRev =
+          typeof liveObj?.rev === "number" && Number.isFinite(liveObj.rev) ? liveObj.rev : 0;
         repMap.set(
           reply.id,
-          live !== undefined &&
-            isPrivateReplyMarker(live.private) &&
+          liveObj !== undefined &&
+            isPrivateReplyMarker(liveObj.private) &&
             !isPrivateReplyMarker(reply.private)
-            ? { ...reply, private: true, rev: Math.max(reply.rev, live.rev ?? 0) + 1 }
+            ? { ...reply, private: true, rev: Math.max(reply.rev, liveRev) + 1 }
             : reply,
         );
       }

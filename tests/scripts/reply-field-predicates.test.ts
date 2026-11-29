@@ -30,7 +30,7 @@
 import { parse as parseSvelte } from "svelte/compiler";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { isSourceFile } from "../helpers/source-extensions.js";
+import { hasExtension, isSourceFile } from "../helpers/source-extensions.js";
 import { SRC_FILES } from "../helpers/src-tree.js";
 
 /** Each field, and the one predicate a read of it may be an argument to. */
@@ -127,16 +127,51 @@ function hitAt(source: string, file: string): (offset: number) => Hit {
   };
 }
 
-/** Is `field` read as an argument to its own predicate (`callee` is the call's name)? */
-const isOwnPredicate = (field: string, callee: string | undefined) =>
-  callee !== undefined && PREDICATE_FOR.get(field) === callee;
+/**
+ * Predicate provenance (#2626 review): a call counts as the predicate only when
+ * its name is the real one — declared in `sanitize.ts`, or imported from it
+ * under its own name. A same-named local helper that does `=== true` would
+ * otherwise launder a read, so any other declaration of either name is itself
+ * a hit, and so is an import of either name from anywhere else.
+ */
+const SANITIZE_FILE = "src/shared/sanitize.ts";
+const SANITIZE_SPECIFIER = /(^|\/)shared\/sanitize(\.js)?$/;
+const PREDICATE_NAMES = new Set(PREDICATE_FOR.values());
+
+/** Is `field` read as an argument to its own, trusted predicate? */
+const isOwnPredicate = (field: string, callee: string | undefined, trusted: Set<string>) =>
+  callee !== undefined && PREDICATE_FOR.get(field) === callee && trusted.has(callee);
 
 /** Reads of the fields in a TypeScript source, minus predicate arguments and writes. */
 function scanTs(source: string, file = "fixture.ts"): Hit[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const kind = hasExtension(file, [".tsx"]) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const hits: Hit[] = [];
   const at = hitAt(source, file);
   const hit = (node: ts.Node) => hits.push(at(node.getStart(sf)));
+  const trusted = new Set<string>(file === SANITIZE_FILE ? PREDICATE_NAMES : []);
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const spec of bindings.elements) {
+      const imported = (spec.propertyName ?? spec.name).text;
+      if (!PREDICATE_NAMES.has(imported)) continue;
+      if (SANITIZE_SPECIFIER.test(stmt.moduleSpecifier.text) && spec.name.text === imported)
+        trusted.add(imported);
+      else hit(spec);
+    }
+  }
+  const declaresPredicateName = (node: ts.Node): boolean => {
+    const name =
+      ts.isFunctionDeclaration(node) ||
+      ts.isVariableDeclaration(node) ||
+      ts.isParameter(node) ||
+      ts.isClassDeclaration(node)
+        ? node.name
+        : undefined;
+    return name !== undefined && ts.isIdentifier(name) && PREDICATE_NAMES.has(name.text);
+  };
   const fieldName = (node: ts.Node): string | undefined => {
     if (ts.isPropertyAccessExpression(node)) return node.name.text;
     if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
@@ -162,7 +197,7 @@ function scanTs(source: string, file = "fixture.ts"): Hit[] {
     if (
       ts.isCallExpression(p) &&
       ts.isIdentifier(p.expression) &&
-      isOwnPredicate(field, p.expression.text) &&
+      isOwnPredicate(field, p.expression.text, trusted) &&
       p.arguments.includes(n as ts.Expression)
     )
       return true;
@@ -176,6 +211,7 @@ function scanTs(source: string, file = "fixture.ts"): Hit[] {
     return false;
   };
   const visit = (node: ts.Node): void => {
+    if (file !== SANITIZE_FILE && declaresPredicateName(node)) hit(node);
     const name = fieldName(node);
     if (name !== undefined && PREDICATE_FOR.has(name) && !allowed(node, name)) hit(node);
     if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
@@ -220,11 +256,44 @@ function scanSvelte(source: string, file = "fixture.svelte"): Hit[] {
     "TSSatisfiesExpression",
     "ParenthesizedExpression",
   ]);
+  // Provenance pre-pass: which predicate names are the real imports.
+  const trusted = new Set<string>();
+  const preSeen = new Set<object>();
+  const pre = (n: EsNode): void => {
+    if (preSeen.has(n)) return;
+    preSeen.add(n);
+    if (n.type === "ImportDeclaration") {
+      const from = (n.source as EsNode).value;
+      for (const spec of n.specifiers as EsNode[]) {
+        if (spec.type !== "ImportSpecifier") continue;
+        const imported = (spec.imported as EsNode).name as string;
+        const local = (spec.local as EsNode).name as string;
+        if (!PREDICATE_NAMES.has(imported)) continue;
+        if (typeof from === "string" && SANITIZE_SPECIFIER.test(from) && local === imported)
+          trusted.add(imported);
+        else hit(spec);
+      }
+    }
+    for (const [k, v] of Object.entries(n)) {
+      if (k === "parent" || k === "metadata") continue;
+      if (Array.isArray(v)) {
+        for (const c of v) if (isNode(c)) pre(c);
+      } else if (isNode(v)) pre(v);
+    }
+  };
+  pre(ast);
   const seen = new Set<object>();
   const ancestors: EsNode[] = [];
   const walk = (n: EsNode): void => {
     if (seen.has(n)) return;
     seen.add(n);
+    if (
+      (n.type === "FunctionDeclaration" || n.type === "VariableDeclarator") &&
+      isNode(n.id) &&
+      n.id.type === "Identifier" &&
+      PREDICATE_NAMES.has(n.id.name as string)
+    )
+      hit(n);
     const field = memberField(n);
     if (field !== undefined && PREDICATE_FOR.has(field)) {
       let i = ancestors.length - 1;
@@ -234,7 +303,7 @@ function scanSvelte(source: string, file = "fixture.svelte"): Hit[] {
       const callee = p?.type === "CallExpression" ? (p.callee as EsNode) : undefined;
       const isPredicateArg =
         callee?.type === "Identifier" &&
-        isOwnPredicate(field, callee.name as string) &&
+        isOwnPredicate(field, callee.name as string, trusted) &&
         (p.arguments as EsNode[]).includes(child);
       const isWrite = p?.type === "AssignmentExpression" && p.operator === "=" && p.left === child;
       if (!isPredicateArg && !isWrite) hit(n);
@@ -272,7 +341,7 @@ const SCANNED = [...SRC_FILES].filter(([file]) => isSourceFile(file));
 
 function scanSrc(): Hit[] {
   return SCANNED.flatMap(([file, source]) =>
-    file.endsWith(".svelte") ? scanSvelte(source, file) : scanTs(source, file),
+    hasExtension(file, [".svelte"]) ? scanSvelte(source, file) : scanTs(source, file),
   );
 }
 
@@ -310,6 +379,8 @@ describe("reply-field predicates fail closed (#2594)", () => {
   });
 
   describe("positive control: the matcher sees every read shape", () => {
+    const IMPORT =
+      'import { isHeldInSoloMarker, isPrivateReplyMarker } from "../shared/sanitize.js";\n';
     const TS_BAD: Record<string, string> = {
       "strict true": "if (r.private === true) x();",
       "strict not-true": "if (r.private !== true) x();",
@@ -332,8 +403,16 @@ describe("reply-field predicates fail closed (#2594)", () => {
       "destructured shorthand": "const { heldInSolo } = r;",
       "in operator": 'if ("private" in r) x();',
       "filter callback": "rs.filter((r) => !r.private);",
-      "wrapped before the predicate": "isPrivateReplyMarker(String(r.private));",
-      "the other field's predicate": "isHeldInSoloMarker(r.private);",
+      "wrapped before the predicate": `${IMPORT}isPrivateReplyMarker(String(r.private));`,
+      "the other field's predicate": `${IMPORT}isHeldInSoloMarker(r.private);`,
+      "predicate called without its import": "isPrivateReplyMarker(r.private);",
+      "a same-named local helper":
+        "const isPrivateReplyMarker = (v: unknown) => v === true; isPrivateReplyMarker(r.private);",
+      "a same-named local function":
+        "function isHeldInSoloMarker(v: unknown) { return v === true; }",
+      "imported from elsewhere": 'import { isPrivateReplyMarker } from "./mine.js";',
+      "imported under an alias":
+        'import { isPrivateReplyMarker as p } from "../shared/sanitize.js";',
       "after a URL in a string": 'const u = "http://x"; if (r.private) x();',
     };
     for (const [name, code] of Object.entries(TS_BAD)) {
@@ -343,9 +422,9 @@ describe("reply-field predicates fail closed (#2594)", () => {
     }
 
     const TS_GOOD: Record<string, string> = {
-      "predicate argument": "if (isPrivateReplyMarker(r.private)) x();",
-      "predicate through a cast": "isPrivateReplyMarker((r as { private?: unknown }).private);",
-      "predicate, optional chain": "isHeldInSoloMarker(r?.heldInSolo);",
+      "predicate argument": `${IMPORT}if (isPrivateReplyMarker(r.private)) x();`,
+      "predicate through a cast": `${IMPORT}isPrivateReplyMarker((r as { private?: unknown }).private);`,
+      "predicate, optional chain": `${IMPORT}isHeldInSoloMarker(r?.heldInSolo);`,
       "object literal write": "const v = { ...r, private: true, heldInSolo: true };",
       "assignment write": "r.private = true;",
       "class modifier": "class A { private x = 1; }",
@@ -353,6 +432,12 @@ describe("reply-field predicates fail closed (#2594)", () => {
       comment: "// r.private === true\n/* if (r.heldInSolo) */",
       "string literal": 'const s = "r.private === true";',
     };
+    it("TS: a read inside JSX in a .tsx file", () => {
+      expect(scanTs("const el = <b>{r.private && 1}</b>;", "fixture.tsx").length).toBeGreaterThan(
+        0,
+      );
+    });
+
     for (const [name, code] of Object.entries(TS_GOOD)) {
       it(`TS: not a read — ${name}`, () => {
         expect(scanTs(code), code).toEqual([]);
@@ -366,6 +451,9 @@ describe("reply-field predicates fail closed (#2594)", () => {
       "attribute expression": '<b hidden={r["private"]}></b>',
       "template optional chain": "{#if r?.heldInSolo}<b></b>{/if}",
       "script destructuring": '<script lang="ts">\nconst { private: p } = r;\n</script>',
+      "template predicate without its import": "{#if isHeldInSoloMarker(r.heldInSolo)}<b></b>{/if}",
+      "script local helper":
+        '<script lang="ts">\nconst isPrivateReplyMarker = (v: unknown) => v === true;\n</script>',
     };
     for (const [name, code] of Object.entries(SVELTE_BAD)) {
       it(`Svelte: ${name}`, () => {
@@ -373,10 +461,10 @@ describe("reply-field predicates fail closed (#2594)", () => {
       });
     }
 
+    const SVELTE_IMPORT = `<script lang="ts">\n${IMPORT}</script>\n`;
     const SVELTE_GOOD: Record<string, string> = {
-      "predicate in template": "{#if isHeldInSoloMarker(r.heldInSolo)}<b></b>{/if}",
-      "predicate in script":
-        '<script lang="ts">\nconst v = isPrivateReplyMarker(r.private);\n</script>',
+      "predicate in template": `${SVELTE_IMPORT}{#if isHeldInSoloMarker(r.heldInSolo)}<b></b>{/if}`,
+      "predicate in script": `<script lang="ts">\n${IMPORT}const v = isPrivateReplyMarker(r.private);\n</script>`,
       "html comment": "<!-- {#if r.private} -->",
       "plain text": "<p>r.private === true</p>",
     };

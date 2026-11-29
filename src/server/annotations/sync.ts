@@ -580,7 +580,21 @@ function mergeMap<T extends { rev: number; editedAt?: number }>(
     }
     const ymapRec = normalize(ymapRaw);
     if (!ymapRec) {
-      ymap.set(id, fileRec);
+      // The live copy failed the schema, so the file copy replaces it. A live
+      // copy that was private keeps the survivor private, whatever else about
+      // it was malformed (#2594 review): otherwise a private reply with, say, a
+      // non-numeric `timestamp` would be released by its own corruption.
+      const livePrivate =
+        opts.stickyPrivate === true &&
+        typeof ymapRaw === "object" &&
+        ymapRaw !== null &&
+        isPrivate(ymapRaw);
+      if (livePrivate && !isPrivate(fileRec)) {
+        ymap.set(id, { ...fileRec, private: true, rev: fileRec.rev + 1 });
+        needsWrite = true;
+      } else {
+        ymap.set(id, fileRec);
+      }
       fileWon.add(id);
       continue;
     }
