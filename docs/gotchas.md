@@ -12,7 +12,10 @@ aliases: [Gotchas, Silent-failure catalogue]
 > Mechanism and evidence for the rules listed under **Gotchas** in
 > [CLAUDE.md](../CLAUDE.md#gotchas). Each rule stays inline there because violating it
 > fails silently; the *why* lives here so it is one link away rather than ambient
-> context in every session.
+> context in every session. Some rules now live in the colocated files instead, because
+> only one directory can break them ([ADR-058](decisions.md#adr-058-checks-over-prose-review-tiered-by-risk)):
+> [src/server/CLAUDE.md](../src/server/CLAUDE.md), [src/client/CLAUDE.md](../src/client/CLAUDE.md)
+> and [tests/CLAUDE.md](../tests/CLAUDE.md).
 >
 > Narrative lessons with issue archaeology live in
 > [lessons-learned.md](lessons-learned.md); this file is the operational detail behind

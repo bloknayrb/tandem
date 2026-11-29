@@ -587,8 +587,10 @@ describe("the documents/ boundary is an inventory", () => {
     // control at least does not vouch for anything.
     //
     // `.css` is listed as non-code rather than swept: it cannot hold an
-    // import edge, which is the only thing this file inventories.
-    const NON_CODE = [".css"];
+    // import edge, which is the only thing this file inventories. `.md` is
+    // the colocated CLAUDE.md files (ADR-058, amended 2026-11-28): prose, no
+    // import edge either.
+    const NON_CODE = [".css", ".md"];
     // A RAW walk, deliberately not `sourceFiles()` — that one is already
     // filtered by the very predicate under test, so deriving the control
     // from it would make it agree with the filter by construction.
