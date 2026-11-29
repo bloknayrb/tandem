@@ -23,7 +23,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  * `check`. This one pins that the job runs `cargo test` on the reaper crate, on
  * an ubuntu leg and a windows leg, with nothing that would let it report
  * success without running, and that the stdio proof is a non-gated,
- * `harness = false` target that refuses a short run. Steps are found by their `run` value, never by their `name`, and the
+ * `harness = false` target that refuses a run in which fewer scenarios proved
+ * delivery than its platform owes. Steps are found by their `run` value, never by their `name`, and the
  * workflow is parsed rather than substring-matched, so a commented-out step
  * does not exist.
  */
@@ -97,12 +98,34 @@ describe("the reaper's tests run in CI (#1988, ADR-051)", () => {
     expect(source).not.toMatch(/^\s*#!\[cfg\(/m);
   });
 
+  it("the stdio contract test's main is not cfg-gated and cannot return early on a cfg (#1869)", () => {
+    const source = readFileSync(path.join(ROOT, "reaper/tests/stdio_contract.rs"), "utf-8");
+    // One `main`, so a gated copy cannot sit beside an ungated stub.
+    expect(source.match(/^\s*(?:pub\s+)?fn\s+main\s*\(/gm)?.length, "exactly one fn main").toBe(1);
+    // The attribute lines (and comments) directly above it carry no cfg.
+    const lines = source.split("\n");
+    const at = lines.findIndex((l) => /^\s*(?:pub\s+)?fn\s+main\s*\(/.test(l));
+    for (let i = at - 1; i >= 0; i--) {
+      const l = lines[i].trim();
+      if (!(l.startsWith("#[") || l.startsWith("//") || l.startsWith("]"))) break;
+      expect(l, "an attribute above fn main").not.toMatch(/^#\[\s*cfg(?:_attr)?\s*\(/);
+    }
+    // Its body (up to the first column-0 `}`) consults no cfg!.
+    const body = source.slice(source.indexOf(lines[at])).match(/^[^\n]*\n([\s\S]*?)^\}/m);
+    expect(body, "fn main's body").not.toBeNull();
+    expect(body?.[1]).not.toMatch(/\bcfg!\s*\(/);
+  });
+
   it("the stdio contract test runs every scenario and refuses a short run (#1869)", () => {
     const source = readFileSync(path.join(ROOT, "reaper/tests/stdio_contract.rs"), "utf-8");
     expect(source).toContain(
       "const EXPECTED_SCENARIOS: usize = if cfg!(windows) { 8 } else { 4 };",
     );
-    expect(source).toMatch(/assert_eq!\(\s*executed, EXPECTED_SCENARIOS/);
+    expect(source).toMatch(/assert_eq!\(\s*proven, EXPECTED_SCENARIOS/);
+    // Counted only when the scenario read bytes back from the child, so the
+    // count is not the loop's iteration count by construction.
+    expect(source).toContain("type Scenario = fn(&Spawner) -> usize;");
+    expect(source).toMatch(/if scenario\(&spawner\) > 0 \{\s*proven \+= 1;/);
     const table = source.match(/const SCENARIOS: \[\(&str, Scenario\); 4\] = \[([\s\S]*?)\n\];/);
     expect(table, "the SCENARIOS run table").not.toBeNull();
     for (const name of [

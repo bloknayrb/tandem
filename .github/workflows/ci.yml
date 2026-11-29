@@ -163,10 +163,12 @@ jobs:
       # The tests are `cfg(target_os = "linux")`, so the other legs compile
       # them to nothing.
       # #1869: `reaper/tests/stdio_contract.rs` is not cfg-gated and runs on all
-      # three legs; the windows-latest one is the proof that the reaper's stdin,
-      # stdout and stderr reach Claude (Windows passes them by std-handle
-      # duplication, not inheritance). It refuses a run with fewer scenarios than
-      # its platform owes. This job is advisory; `tests/scripts/reaper-test-wiring.test.ts`
+      # three legs; the windows-latest one tests that the reaper's stdin, stdout
+      # and stderr reach Claude (Windows passes them by std-handle duplication,
+      # not inheritance). `cargo test` runs the debug build of the same source;
+      # the release binary built above is not the one tested. It refuses a run
+      # in which fewer scenarios than its platform owes read bytes back from
+      # the child. This job is advisory; `tests/scripts/reaper-test-wiring.test.ts`
       # inside `check` pins this step, its windows leg and that test (ADR-051).
       - name: Test reaper
         run: cargo test --manifest-path reaper/Cargo.toml

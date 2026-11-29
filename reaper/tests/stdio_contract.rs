@@ -7,15 +7,28 @@
 //! calls `CreateProcessW` with `bInheritHandles = FALSE` and no
 //! `STARTF_USESTDHANDLES`, and the OS duplicates the reaper's three standard
 //! handles into a console-subsystem child (see `reaper/src/windows.rs`). This
-//! test is the proof that runs on windows-latest; on Linux and macOS it
-//! exercises fork + execvp inheritance.
+//! test is the check of that delivery that runs on windows-latest; on Linux
+//! and macOS it exercises fork + execvp inheritance. It does not check that
+//! no OTHER handle reaches the child; on Windows that rests on
+//! `bInheritHandles = FALSE` by construction.
 //!
-//! It runs the built reaper with THIS binary as the child. `harness = false`
+//! It runs the reaper `cargo test` builds (`CARGO_BIN_EXE_tandem-reaper`, the
+//! debug build of the same source) with THIS binary as the child. The release
+//! profile that ships (`opt-level = "z"`, LTO, `panic = "abort"`) is not run. `harness = false`
 //! (Cargo.toml) keeps libtest's own output off the child's stdout, so what the
 //! child writes is exactly what it was asked to. Deliberately not cfg-gated:
-//! every `reaper-build` leg compiles and runs it, and `main` refuses a run
-//! that executed fewer scenarios than its platform owes
+//! every `reaper-build` leg compiles and runs it, and `main` refuses a run in
+//! which fewer scenarios than its platform owes PROVED delivery: each scenario
+//! returns the bytes it read back from the child through the reaper, and only
+//! a non-zero count is counted, so a scenario that returned early without
+//! talking to the child is a short run, not a pass
 //! (`tests/scripts/reaper-test-wiring.test.ts` pins the count).
+//!
+//! `harness = false` also means libtest's arguments are not parsed for us, so
+//! `main` handles the two that matter: `--list` exits 0 without running, and a
+//! name filter (`cargo test <filter>`, passed to every test binary) that
+//! matches no scenario exits 0 without running. A filter that matches runs the
+//! whole suite, so the count guard still holds.
 
 use std::io::{BufRead, Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -40,7 +53,9 @@ const EXPECTED_SCENARIOS: usize = if cfg!(windows) { 8 } else { 4 };
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-type Scenario = fn(&Spawner);
+/// A scenario returns how many bytes it read back from the child through the
+/// reaper's stdout: its proof that it exchanged bytes with the child.
+type Scenario = fn(&Spawner) -> usize;
 
 const SCENARIOS: [(&str, Scenario); 4] = [
     (
@@ -65,19 +80,59 @@ fn main() {
     if std::env::var(CHILD_ENV).as_deref() == Ok("1") {
         child_mode();
     }
-    let mut executed = 0;
+    if !selected(std::env::args().skip(1)) {
+        return;
+    }
+    let mut proven = 0;
     for spawner in spawners() {
         for (name, scenario) in SCENARIOS {
             eprintln!("stdio_contract: {} / {name}", spawner.label);
-            scenario(&spawner);
-            executed += 1;
+            if scenario(&spawner) > 0 {
+                proven += 1;
+            }
         }
     }
     assert_eq!(
-        executed, EXPECTED_SCENARIOS,
-        "stdio_contract ran {executed} scenarios, this platform owes {EXPECTED_SCENARIOS}"
+        proven, EXPECTED_SCENARIOS,
+        "stdio_contract proved {proven} scenarios, this platform owes {EXPECTED_SCENARIOS}"
     );
-    println!("stdio_contract: {executed} scenarios passed");
+    println!("stdio_contract: {proven} scenarios passed");
+}
+
+/// Whether libtest-style arguments ask for this suite to run. No arguments
+/// (CI's plain `cargo test`) runs it. `--list` prints the scenario names and
+/// declines. A name filter declines unless it is a substring of a scenario
+/// name or of this target's name. Flags are skipped, with the value of the
+/// libtest flags that take one as a separate argument.
+fn selected(args: impl Iterator<Item = String>) -> bool {
+    const VALUED: [&str; 6] = [
+        "--test-threads",
+        "--logfile",
+        "--color",
+        "--format",
+        "--skip",
+        "-Z",
+    ];
+    let mut filters = Vec::new();
+    let mut args = args;
+    while let Some(arg) = args.next() {
+        if arg == "--list" {
+            for (name, _) in SCENARIOS {
+                println!("{name}: test");
+            }
+            return false;
+        }
+        if VALUED.contains(&arg.as_str()) {
+            args.next();
+        } else if !arg.starts_with('-') {
+            filters.push(arg);
+        }
+    }
+    filters.is_empty()
+        || filters.iter().any(|f| {
+            "stdio_contract".contains(f.as_str())
+                || SCENARIOS.iter().any(|(name, _)| name.contains(f.as_str()))
+        })
 }
 
 // ---------------------------------------------------------------- the child
@@ -190,15 +245,25 @@ impl Spawner {
     }
 }
 
+/// One read from a pumped pipe: bytes, an empty chunk for EOF, or the error
+/// that ended the read (never mistaken for EOF).
+type Chunk = Result<Vec<u8>, String>;
+
 /// Reads `source` on its own thread, so neither pipe can fill and stall the
-/// other. An empty chunk means EOF.
-fn pump(mut source: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+/// other. An empty chunk means EOF; a read error is sent as `Err` and the
+/// reader fails the test on it.
+fn pump(mut source: impl Read + Send + 'static) -> Receiver<Chunk> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut buf = vec![0u8; 64 * 1024];
         loop {
-            let n = source.read(&mut buf).unwrap_or(0);
-            if tx.send(buf[..n].to_vec()).is_err() || n == 0 {
+            let chunk = match source.read(&mut buf) {
+                Ok(n) => Ok(buf[..n].to_vec()),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => Err(e.to_string()),
+            };
+            let last = !matches!(&chunk, Ok(c) if !c.is_empty());
+            if tx.send(chunk).is_err() || last {
                 return;
             }
         }
@@ -209,10 +274,10 @@ fn pump(mut source: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
 struct Reaper {
     child: Child,
     stdin: Option<ChildStdin>,
-    out: Receiver<Vec<u8>>,
+    out: Receiver<Chunk>,
     out_buf: Vec<u8>,
     out_closed: bool,
-    err: Receiver<Vec<u8>>,
+    err: Receiver<Chunk>,
     err_buf: Vec<u8>,
 }
 
@@ -236,8 +301,9 @@ impl Reaper {
             );
             let left = deadline.saturating_duration_since(Instant::now());
             match self.out.recv_timeout(left) {
-                Ok(chunk) if chunk.is_empty() => self.out_closed = true,
-                Ok(chunk) => self.out_buf.extend_from_slice(&chunk),
+                Ok(Ok(chunk)) if chunk.is_empty() => self.out_closed = true,
+                Ok(Ok(chunk)) => self.out_buf.extend_from_slice(&chunk),
+                Ok(Err(e)) => panic!("reading the reaper's stdout failed: {e}"),
                 Err(_) => panic!(
                     "timed out with {} of {n} stdout bytes: {:?}",
                     self.out_buf.len(),
@@ -254,8 +320,9 @@ impl Reaper {
         while !self.out_closed {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.out.recv_timeout(left) {
-                Ok(chunk) if chunk.is_empty() => self.out_closed = true,
-                Ok(chunk) => self.out_buf.extend_from_slice(&chunk),
+                Ok(Ok(chunk)) if chunk.is_empty() => self.out_closed = true,
+                Ok(Ok(chunk)) => self.out_buf.extend_from_slice(&chunk),
+                Ok(Err(e)) => panic!("reading the reaper's stdout failed: {e}"),
                 Err(_) => panic!("stdout never closed"),
             }
         }
@@ -277,8 +344,9 @@ impl Reaper {
             }
             let left = deadline.saturating_duration_since(Instant::now());
             match self.err.recv_timeout(left) {
-                Ok(chunk) if chunk.is_empty() => panic!("stderr closed before a child line"),
-                Ok(chunk) => self.err_buf.extend_from_slice(&chunk),
+                Ok(Ok(chunk)) if chunk.is_empty() => panic!("stderr closed before a child line"),
+                Ok(Ok(chunk)) => self.err_buf.extend_from_slice(&chunk),
+                Ok(Err(e)) => panic!("reading the reaper's stderr failed: {e}"),
                 Err(_) => panic!(
                     "timed out waiting for a child stderr line: {:?}",
                     String::from_utf8_lossy(&self.err_buf)
@@ -287,13 +355,13 @@ impl Reaper {
         }
     }
 
-    fn echo(&mut self, line: &str) {
+    /// Round-trips one line; returns the stdout bytes read back.
+    fn echo(&mut self, line: &str) -> usize {
         self.write(line.as_bytes());
-        assert_eq!(
-            String::from_utf8(self.read_stdout(line.len())).unwrap(),
-            line
-        );
+        let back = self.read_stdout(line.len());
+        assert_eq!(String::from_utf8(back.clone()).unwrap(), line);
         assert_eq!(self.next_child_stderr_line(), format!("E:{line}"));
+        back.len()
     }
 
     fn wait_exit_code(&mut self) -> i32 {
@@ -318,38 +386,38 @@ impl Drop for Reaper {
 
 // --------------------------------------------------------------- scenarios
 
-fn stdin_bytes_reach_the_child_and_stdout_returns_byte_exact(spawner: &Spawner) {
+fn stdin_bytes_reach_the_child_and_stdout_returns_byte_exact(spawner: &Spawner) -> usize {
     let mut reaper = spawner.spawn();
-    reaper.echo("{\"type\":\"user\",\"message\":\"h\u{e9}llo \u{2713}\"}\n");
+    reaper.echo("{\"type\":\"user\",\"message\":\"h\u{e9}llo \u{2713}\"}\n")
 }
 
 /// The wake case: the supervisor writes a turn long after the bootstrap one.
-fn a_later_write_after_an_idle_gap_still_reaches_the_child(spawner: &Spawner) {
+fn a_later_write_after_an_idle_gap_still_reaches_the_child(spawner: &Spawner) -> usize {
     let mut reaper = spawner.spawn();
     reaper.echo("{\"turn\":1}\n");
     thread::sleep(Duration::from_millis(1500));
-    reaper.echo("{\"turn\":2}\n");
+    // Only the post-gap bytes count: they are what this scenario proves.
+    reaper.echo("{\"turn\":2}\n")
 }
 
 /// Larger than any pipe buffer, so a reaper that blocked or short-copied the
 /// pipe would truncate or hang it.
-fn a_large_payload_round_trips_without_truncation(spawner: &Spawner) {
+fn a_large_payload_round_trips_without_truncation(spawner: &Spawner) -> usize {
     let mut reaper = spawner.spawn();
     reaper.write(format!("BIG {BIG_LEN}\n").as_bytes());
-    assert!(
-        reaper.read_stdout(BIG_LEN) == pattern(BIG_LEN),
-        "the large payload was corrupted"
-    );
+    let back = reaper.read_stdout(BIG_LEN);
+    assert!(back == pattern(BIG_LEN), "the large payload was corrupted");
     assert_eq!(reaper.next_child_stderr_line(), "E:BIG\n");
+    back.len()
 }
 
-fn closing_stdin_delivers_eof_and_the_exit_code_is_relayed(spawner: &Spawner) {
+fn closing_stdin_delivers_eof_and_the_exit_code_is_relayed(spawner: &Spawner) -> usize {
     let mut reaper = spawner.spawn();
     reaper.echo("{\"last\":true}\n");
     drop(reaper.stdin.take());
-    assert_eq!(
-        String::from_utf8(reaper.read_stdout_to_end()).unwrap(),
-        "EOF\n"
-    );
+    let tail = reaper.read_stdout_to_end();
+    assert_eq!(String::from_utf8(tail.clone()).unwrap(), "EOF\n");
     assert_eq!(reaper.wait_exit_code(), EOF_EXIT);
+    // The child's EOF marker is the proof that the close reached it.
+    tail.len()
 }
