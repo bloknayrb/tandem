@@ -116,8 +116,7 @@ function runsOf(el: Y.XmlElement): Run[] {
   // If a future path produced adjacent same-mark XmlText siblings with NO separating
   // element, this would silently erase the boundary — add a per-XmlText sentinel then.
   const runs: Run[] = [];
-  for (let i = 0; i < el.length; i++) {
-    const child = el.get(i);
+  for (const child of el.toArray()) {
     if (!(child instanceof Y.XmlText)) continue;
     for (const op of child.toDelta() as Array<{
       insert?: unknown;
@@ -137,8 +136,7 @@ function runsOf(el: Y.XmlElement): Run[] {
 function walk(el: Y.XmlElement, parentPath: string[], out: NodeSnapshot[]): void {
   const path = [...parentPath, el.nodeName ?? "?"];
   out.push({ path, attrs: structuralAttrs(el), runs: runsOf(el) });
-  for (let i = 0; i < el.length; i++) {
-    const child = el.get(i);
+  for (const child of el.toArray()) {
     if (child instanceof Y.XmlElement) walk(child, path, out);
   }
 }
@@ -153,8 +151,7 @@ function collectFootnoteRefs(doc: Y.Doc): Array<{ id: string; text: string }> {
   const out: Array<{ id: string; text: string }> = [];
   const fragment = doc.getXmlFragment("default");
   const visit = (el: Y.XmlElement): void => {
-    for (let i = 0; i < el.length; i++) {
-      const child = el.get(i);
+    for (const child of el.toArray()) {
       if (child instanceof Y.XmlText) {
         for (const op of child.toDelta() as Array<{
           insert?: unknown;
@@ -170,8 +167,7 @@ function collectFootnoteRefs(doc: Y.Doc): Array<{ id: string; text: string }> {
       }
     }
   };
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const node of fragment.toArray()) {
     if (node instanceof Y.XmlElement) visit(node);
   }
   return out;
@@ -180,8 +176,7 @@ function collectFootnoteRefs(doc: Y.Doc): Array<{ id: string; text: string }> {
 export function captureModel(doc: Y.Doc): Capture {
   const fragment = doc.getXmlFragment("default");
   const tree: NodeSnapshot[] = [];
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const node of fragment.toArray()) {
     if (node instanceof Y.XmlElement) walk(node, [], tree);
   }
 
