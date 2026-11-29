@@ -224,6 +224,10 @@ export async function assertSourceFits(
  * yet (the conflict banner's Reload). `filePath` is an open document's own
  * registry path, screened for UNC when it was opened.
  */
+// Safe FS sink (CodeQL js/path-injection): `filePath` is never caller-named here.
+// It is the open document's registry path (`resolveExternalConflict`'s
+// `resolvedFilePath`, the same value master's reload reads), so the stat and read
+// are the class of the accepted #1654 register entry, not a new destination.
 export async function assertDiskVersionFits(
   doc: Y.Doc,
   filePath: string,

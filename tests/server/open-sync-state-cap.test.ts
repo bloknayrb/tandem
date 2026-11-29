@@ -43,6 +43,11 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 
 vi.mock(import("../../src/server/notifications.js"), () => ({ pushNotification: vi.fn() }));
 
+vi.mock(import("../../src/server/file-io/doc-backup.js"), async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/server/file-io/doc-backup.js")>();
+  return { ...original, snapshotBeforeFirstWrite: vi.fn(original.snapshotBeforeFirstWrite) };
+});
+
 import { flagExternalConflict, readPendingConflict } from "../../src/server/documents/conflict.js";
 import { markDirty } from "../../src/server/documents/dirty.js";
 import { openFromDisk, openFromUpload, openScratchpad } from "../../src/server/documents/open.js";
@@ -59,6 +64,7 @@ import {
   docBackupSnapshotPath,
   docBackupsRoot,
   listDocBackups,
+  snapshotBeforeFirstWrite,
 } from "../../src/server/file-io/doc-backup.js";
 import { getAdapter } from "../../src/server/file-io/index.js";
 import { recordSelfWrite, watchFile } from "../../src/server/file-watcher.js";
@@ -504,6 +510,44 @@ describe("a refused reload keeps and snapshots nothing", () => {
     expect(await backupNames(filePath)).toEqual([]);
     expect(extractText(doc)).toBe("edited");
     expect(readPendingConflict(doc)).toBeDefined();
+  });
+});
+
+/**
+ * The restore's second check, just before the write: the backups' awaits are
+ * long enough for edits to arrive, and a document they push over the limit is
+ * refused with the file untouched and the kept backup named in the error.
+ */
+describe("a restore re-checks just before its write", () => {
+  it("refuses when the document grew past the limit during the backups, naming the kept edits", async () => {
+    const filePath = await writeFile("grew-before-write.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const doc = getOrCreateDocument(opened.documentId);
+    withBrowser(doc, () =>
+      getAdapter("txt").apply(doc, { format: "other", content: "edited", issues: [] }),
+    );
+    markDirty(opened.documentId);
+    const backup = "y\n".repeat(1000);
+    const name = "grew-before-write-20260101-100000-eeeeeeee.txt";
+    const snapshotPath = docBackupSnapshotPath(filePath, resolveAppDataDir(), name) as string;
+    await fs.mkdir(path.dirname(snapshotPath), { recursive: true });
+    await fs.writeFile(snapshotPath, backup);
+    // Runs between the two checks, after the edits were kept: the user types a lot.
+    vi.mocked(snapshotBeforeFirstWrite).mockImplementationOnce(async () => {
+      withBrowser(doc, () =>
+        getAdapter("txt").apply(doc, { format: "other", content: "x\n".repeat(1400), issues: [] }),
+      );
+      return { kind: "skipped" } as never;
+    });
+
+    const err = await restoreDocumentFromBackup(opened.documentId, name, {
+      keepUnsavedEdits: true,
+      actor: "user",
+    }).catch((e: unknown) => e as Error & { code?: string; keptBackupNote?: string });
+
+    expect(err).toMatchObject({ code: "FILE_TOO_LARGE" });
+    expect((err as { keptBackupNote?: string }).keptBackupNote).toMatch(/Version history/);
+    expect(await fs.readFile(filePath, "utf-8")).toBe("small");
   });
 });
 
