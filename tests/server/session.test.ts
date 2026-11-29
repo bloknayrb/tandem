@@ -491,7 +491,7 @@ describe("Session persistence", () => {
   });
 
   describe("ctrl session restore clears stale document metadata", () => {
-    it("preserves chat but clears openDocuments and activeDocumentId", async () => {
+    it("a saved ctrl session round-trips its chat through restoreCtrlDoc", async () => {
       // Build a ctrl doc with both chat history and stale document metadata
       const ctrlDoc = new Y.Doc();
       const chat = ctrlDoc.getMap(Y_MAP_CHAT);
@@ -525,6 +525,42 @@ describe("Session persistence", () => {
       expect(restoredChat.get("msg1")).toBeTruthy();
       expect(restoredChat.get("msg2")).toBeTruthy();
       expect((restoredChat.get("msg1") as any).text).toBe("hello");
+    });
+
+    it("restoreCtrlSession keeps chat, returns the previous active doc and clears the stale doc list", async () => {
+      // The real boot path, not a hand-written imitation of its clear: a
+      // restart has no document open, so a restored list would point every
+      // reconnecting tab at documents that do not exist.
+      const { restoreCtrlSession } = await import("../../src/server/mcp/document-service.js");
+      const { getOrCreateDocument, removeDocument } = await import(
+        "../../src/server/yjs/provider.js"
+      );
+      const { CTRL_ROOM } = await import("../../src/shared/constants.js");
+      const saved = new Y.Doc();
+      saved.getMap(Y_MAP_CHAT).set("msg1", {
+        id: "msg1",
+        author: "user",
+        text: "hello",
+        timestamp: Date.now(),
+      });
+      const savedMeta = saved.getMap(Y_MAP_DOCUMENT_META);
+      savedMeta.set("openDocuments", [{ id: "stale-doc-1", filePath: "/old/p.md" }]);
+      savedMeta.set("activeDocumentId", "stale-doc-1");
+      savedMeta.set(Y_MAP_ACTIVE_DOCUMENT_EPOCH, 7);
+      await saveCtrlSession(saved);
+
+      removeDocument(CTRL_ROOM);
+      try {
+        expect(await restoreCtrlSession()).toBe("stale-doc-1");
+        const ctrl = getOrCreateDocument(CTRL_ROOM);
+        expect((ctrl.getMap(Y_MAP_CHAT).get("msg1") as { text: string }).text).toBe("hello");
+        const meta = ctrl.getMap(Y_MAP_DOCUMENT_META);
+        expect(meta.has("openDocuments")).toBe(false);
+        expect(meta.has("activeDocumentId")).toBe(false);
+        expect(meta.has(Y_MAP_ACTIVE_DOCUMENT_EPOCH)).toBe(false);
+      } finally {
+        removeDocument(CTRL_ROOM);
+      }
     });
 
     it("drops a chat row's `delivered` stamp on restore and keeps `read` (#2064)", async () => {
