@@ -1093,12 +1093,29 @@ describe("applyChangesCore — write guards", () => {
     REAL_APPLY_TIMEOUT_MS,
   );
 
+  /**
+   * A whole-second instant 60 s in the past. A whole second survives utimes→stat
+   * exactly on any filesystem whose granularity is 1 s or finer (NTFS 100 ns,
+   * APFS and ext4 1 ns, HFS+ 1 s), so the boundary pinned below is a fixed
+   * number, not a race against Date.now(). FAT's 2 s granularity would not hold
+   * it; tmpdir is never FAT on a supported host.
+   */
+  const wholeSecondBaseline = () => Math.floor(Date.now() / 1000) * 1000 - 60_000;
+
+  /** Record our last write at `savedAt` and stamp the file's mtime at `mtime`. */
+  async function setSavedAndMtime(savedAt: number, mtime: number): Promise<void> {
+    getOrCreateDocument(DOC_ID).getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_SAVED_AT_VERSION, savedAt);
+    await fsp.utimes(docPath, new Date(mtime), new Date(mtime));
+  }
+
+  // These two pin the guard's 1000 ms tolerance to [1000, 2000): an mtime
+  // exactly 1000 ms after our last write is accepted, 2000 ms after is refused.
+  // The old pair (a 60 s drift, and a negative drift) left `+ 1000` → `+ 0`,
+  // `>` → `>=` and `+ 1000` → `+ 5000` all green (#1911).
   it("refuses when the file was modified outside Tandem since our last write", async () => {
     const before = await onDisk();
-    getOrCreateDocument(DOC_ID)
-      .getMap(Y_MAP_DOCUMENT_META)
-      .set(Y_MAP_SAVED_AT_VERSION, Date.now() - 60_000);
-    await fsp.utimes(docPath, new Date(), new Date());
+    const base = wholeSecondBaseline();
+    await setSavedAndMtime(base, base + 2000);
 
     await expect(applyChangesCore(DOC_ID)).rejects.toMatchObject({ code: "FILE_MODIFIED" });
     expect(await onDisk()).toEqual(before);
@@ -1107,11 +1124,24 @@ describe("applyChangesCore — write guards", () => {
   it(
     "does not refuse on mtime drift within the tolerance",
     async () => {
-      // Positive control for the guard above: without this, a guard that always
-      // threw would satisfy the FILE_MODIFIED test.
-      getOrCreateDocument(DOC_ID)
-        .getMap(Y_MAP_DOCUMENT_META)
-        .set(Y_MAP_SAVED_AT_VERSION, Date.now());
+      // Positive control on the inclusive edge: without it, a guard that always
+      // threw (or one with no tolerance) would satisfy the FILE_MODIFIED test.
+      const base = wholeSecondBaseline();
+      await setSavedAndMtime(base, base + 1000);
+
+      await expect(applyChangesCore(DOC_ID)).resolves.toMatchObject({ applied: 1 });
+    },
+    REAL_APPLY_TIMEOUT_MS,
+  );
+
+  it(
+    "does not refuse when the file's mtime is OLDER than our last write",
+    async () => {
+      // The guard is one-sided: only a write after ours is someone else's. An
+      // mtime 60 s before our baseline (a copy that kept its mtime, a clock
+      // step) must apply; a guard on the absolute drift would refuse it.
+      const base = wholeSecondBaseline();
+      await setSavedAndMtime(base, base - 60_000);
 
       await expect(applyChangesCore(DOC_ID)).resolves.toMatchObject({ applied: 1 });
     },
