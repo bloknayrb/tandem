@@ -17,7 +17,7 @@ trust entry. The location matters. Earlier the same day, a probe found that a th
 `CLAUDE.md` holding a marker word never loaded in a copy under the session scratchpad
 (`/tmp/claude-0/…`). That held whether or not the folder was trusted and whether or not it had a
 `.git`. The same copy moved under `/home/user` loaded at once. That probe is written up in the
-context-audit baseline report that #2592 adds.
+[context-audit baseline report](../reviews/2026-11-27-context-audit-2481-baseline.md) (#2592).
 
 ```
 CLAUDE.md             "ROOTMARK-7731: root instructions file."
