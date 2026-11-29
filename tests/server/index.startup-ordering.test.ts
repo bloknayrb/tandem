@@ -15,6 +15,14 @@ import { describe, expect, it } from "vitest";
  * Instead these specs assert the invariant directly against the source.
  */
 describe("index.ts startup ordering invariant", () => {
+  it("opens the file TANDEM_OPEN_FILE names at startup", async () => {
+    // The ordering specs below check WHEN each startup open runs, whatever its
+    // argument; this one checks the env-named file is what the call opens.
+    const indexPath = path.resolve(fileURLToPath(import.meta.url), "../../../src/server/index.ts");
+    const src = await readFile(indexPath, "utf8");
+    expect(src).toMatch(/\bawait\s+maybeOpenStartupFile\(\s*process\.env\.TANDEM_OPEN_FILE\s*\)/);
+  });
+
   /**
    * An earlier spec pinned ONE call site (`maybeOpenStartupFile`) by its
    * literal text. Every other startup document open — session restore, the

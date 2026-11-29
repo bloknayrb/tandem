@@ -159,6 +159,9 @@ describe("tandem_editAnnotation", () => {
     const parsed = parseResult(result as any);
     expect(parsed.error).toBe(true);
     expect(parsed.code).toBe("INVALID_ARGUMENT");
+    // Which guard refused: other INVALID_ARGUMENT paths (heading overlap, an
+    // unresolvable range) say nothing of ADR-027. The rest of the wording is free.
+    expect(parsed.message).toMatch(/ADR-027/);
 
     const after = map.get(id) as Annotation;
     expect(after.content).toBe("private note");
@@ -183,6 +186,9 @@ describe("tandem_editAnnotation", () => {
     const parsed = parseResult(result as any);
     expect(parsed.error).toBe(true);
     expect(parsed.code).toBe("INVALID_ARGUMENT");
+    // Which guard refused: other INVALID_ARGUMENT paths (heading overlap, an
+    // unresolvable range) say nothing of ADR-027. The rest of the wording is free.
+    expect(parsed.message).toMatch(/ADR-027/);
 
     const after = map.get(id) as Annotation;
     expect(after.content).toBe("private note");
