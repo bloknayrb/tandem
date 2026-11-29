@@ -91,6 +91,9 @@ describe("markdownToSlice", () => {
     expect(markNames.has("italic")).toBe(true);
     expect(markNames.has("code")).toBe(true);
     expect(markNames.has("strike")).toBe(true);
+    // The parser behind the conversion is bound to the schema it was given,
+    // not a look-alike that also happens to define these marks.
+    expect(createMarkdownParser(schema).schema).toBe(schema);
   });
 
   it("converts links with href", () => {
@@ -461,18 +464,5 @@ describe("slice open-ness (paste integration)", () => {
       expect(p.textContent).not.toContain("1");
       expect(p.textContent).not.toContain("2");
     }
-  });
-});
-
-describe("createMarkdownParser", () => {
-  it("binds to the provided schema", () => {
-    const parser = createMarkdownParser(schema);
-    expect(parser.schema).toBe(schema);
-    const doc = parser.parse("**x**");
-    let sawBold = false;
-    doc.descendants((node) => {
-      if (node.marks.some((m) => m.type.name === "bold")) sawBold = true;
-    });
-    expect(sawBold).toBe(true);
   });
 });

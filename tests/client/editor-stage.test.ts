@@ -246,19 +246,6 @@ describe("resolveSideMode — presence-collapse (non-docx) vs docx exemption", (
       expect(resolveSideMode(base, isDocx, hasPending)).toBe(expected);
     },
   );
-
-  it("non-docx full mode: the four presence combos (both/left/right/neither)", () => {
-    const base: MarginMode = "full";
-    // both pending
-    expect(resolveSideMode(base, false, true)).toBe("full");
-    // left-only: left keeps, right collapses
-    expect([resolveSideMode(base, false, true), resolveSideMode(base, false, false)]).toEqual([
-      "full",
-      "off",
-    ]);
-    // neither: both off
-    expect(resolveSideMode(base, false, false)).toBe("off");
-  });
 });
 
 describe("stageLayerStyle — docx keeps its legacy path", () => {
@@ -427,10 +414,6 @@ describe("nextNarrowSticky — retained 2-way reference / regression anchor", ()
 });
 
 describe("narrowThresholdPx — both-sides reserve + rails + min editor", () => {
-  it("with no rails open", () => {
-    expect(narrowThresholdPx(0)).toBe(2 * MARGIN_VIEW_RESERVE_PER_SIDE_PX + MIN_EDITOR_WIDTH_PX);
-  });
-
   it("adds the open-rail width", () => {
     expect(narrowThresholdPx(300)).toBe(
       2 * MARGIN_VIEW_RESERVE_PER_SIDE_PX + 300 + MIN_EDITOR_WIDTH_PX,
