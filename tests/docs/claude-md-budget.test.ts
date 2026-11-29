@@ -33,7 +33,12 @@ interface Budget {
 }
 
 const BUDGETS: Record<string, Budget> = {
-  "CLAUDE.md": { ceiling: 11225, measured: 11225 },
+  "CLAUDE.md": {
+    ceiling: 11239,
+    measured: 11225,
+    reason:
+      "The indeterminate-mode sentence names the two other places pushEvent withholds chat (a local model's answering period, a refused licence); a review of #2609 found 'always forwarded' overstated the push path.",
+  },
   "src/client/CLAUDE.md": { ceiling: 240, measured: 240 },
   "src/server/CLAUDE.md": { ceiling: 1540, measured: 1540 },
   "tests/CLAUDE.md": { ceiling: 215, measured: 215 },

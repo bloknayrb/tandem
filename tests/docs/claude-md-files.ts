@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -42,7 +43,10 @@ export function claudeMdFiles(opts: { rootOnly?: boolean; trackedOnly?: boolean 
       (p) =>
         (p === "CLAUDE.md" || p.endsWith("/CLAUDE.md")) &&
         !p.startsWith(".claude/worktrees/") &&
-        !p.split("/").includes("node_modules"),
+        !p.split("/").includes("node_modules") &&
+        // A file deleted from the working tree but not yet `git rm`'d is still
+        // in the index; it loads into no session, so it is not counted.
+        existsSync(join(REPO_ROOT, p)),
     )
     .sort();
   if (!files.includes("CLAUDE.md")) {
