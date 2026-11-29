@@ -529,7 +529,7 @@ function mergeMap<T extends { rev: number; editedAt?: number }>(
       // copy that was private keeps the survivor private, whatever else about
       // it was malformed (#2594 review): otherwise a private reply with, say, a
       // non-numeric `timestamp` would be released by its own corruption.
-      const stamp = privateStamp(opts.stickyPrivate, fileRec, [ymapRaw], fileRec.rev);
+      const stamp = privateStamp(opts.stickyPrivate, fileRec, [ymapRaw]);
       ymap.set(id, stamp ?? fileRec);
       if (stamp) needsWrite = true;
       fileWon.add(id);
@@ -537,8 +537,7 @@ function mergeMap<T extends { rev: number; editedAt?: number }>(
     }
     const winner = pickWinner(fileRec, ymapRec);
     const survivor = winner === "file" ? fileRec : ymapRec;
-    const maxRev = Math.max(fileRec.rev, ymapRec.rev);
-    const stamp = privateStamp(opts.stickyPrivate, survivor, [fileRec, ymapRec], maxRev);
+    const stamp = privateStamp(opts.stickyPrivate, survivor, [fileRec, ymapRec]);
     if (stamp) {
       ymap.set(id, stamp);
       needsWrite = true;

@@ -49,6 +49,7 @@ import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { pickWinner } from "./pick-winner.js";
 import {
   type AnnotationDocV1,
+  finiteRev,
   isPartialParse,
   KEY_IDENTITY_FORMAT,
   parseAnnotationDoc,
@@ -79,10 +80,24 @@ function stickyPrivateOverLive<R extends { private?: boolean; rev: number }>(
   live: unknown,
 ): R {
   if (typeof live !== "object" || live === null) return reply;
-  const liveRec = live as { private?: unknown; rev?: unknown };
+  const liveRec = live as { private?: unknown };
   if (!isPrivateReplyMarker(liveRec.private) || isPrivateReplyMarker(reply.private)) return reply;
-  const liveRev = typeof liveRec.rev === "number" && Number.isFinite(liveRec.rev) ? liveRec.rev : 0;
-  return { ...reply, private: true, rev: Math.max(reply.rev, liveRev) + 1 };
+  return { ...reply, private: true, rev: Math.max(reply.rev, finiteRev(live)) + 1 };
+}
+
+/**
+ * Does a live record (a raw Y.Map value) beat the recovered file copy under
+ * `pickWinner`? A missing or non-object live value never wins; a non-finite
+ * `rev` counts as 0.
+ */
+function liveCopyWins(fileRec: { rev: number; editedAt?: number }, live: unknown): boolean {
+  if (typeof live !== "object" || live === null) return false;
+  const editedAt = (live as { editedAt?: unknown }).editedAt;
+  const liveStamp = {
+    rev: finiteRev(live),
+    editedAt: typeof editedAt === "number" ? editedAt : undefined,
+  };
+  return pickWinner(fileRec, liveStamp) !== "file";
 }
 
 /**
@@ -273,18 +288,17 @@ export async function recoverRenamedEnvelope(
     // it over the envelope's row.
     withInternal(doc, () => {
       for (const ann of rekeyed.annotations) {
-        const live = annMap.get(ann.id) as { rev?: unknown; editedAt?: unknown } | undefined;
-        if (live && typeof live === "object") {
-          const liveStamp = {
-            rev: typeof live.rev === "number" ? live.rev : 0,
-            editedAt: typeof live.editedAt === "number" ? live.editedAt : undefined,
-          };
-          if (pickWinner(ann, liveStamp) !== "file") continue;
-        }
+        if (liveCopyWins(ann, annMap.get(ann.id))) continue;
         annMap.set(ann.id, ann);
       }
+      // Replies follow the same rule (#2626 review: a bare set here wrote an
+      // older envelope copy over a newer live edit). A live reply that wins is
+      // left for `loadAndMerge`, whose sticky-private merge stamps it private
+      // if the recovered copy was.
       for (const reply of rekeyed.replies) {
-        repMap.set(reply.id, stickyPrivateOverLive(reply, repMap.get(reply.id)));
+        const live = repMap.get(reply.id);
+        if (liveCopyWins(reply, live)) continue;
+        repMap.set(reply.id, stickyPrivateOverLive(reply, live));
       }
     });
 

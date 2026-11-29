@@ -11,7 +11,7 @@
  */
 import type * as Y from "yjs";
 import { isPrivateReplyMarker } from "../../shared/sanitize.js";
-import { type AnnotationReplyRecordV1, nextRev } from "./schema.js";
+import { type AnnotationReplyRecordV1, finiteRev, nextRev } from "./schema.js";
 
 // Fail-closed (#2594). A copy may be a raw live value (the merge's `!ymapRec`
 // branch passes one), so anything that is not an object is not private.
@@ -24,16 +24,17 @@ const isPrivate = (rec: unknown): boolean =>
  * Sticky `private` for the reply merge (`sticky` is `mergeMap`'s
  * `stickyPrivate`): when the survivor is not private but any of `copies` is
  * (raw or normalised, so a copy may be any value), the survivor written private
- * with `rev = baseRev + 1`; otherwise `null`.
+ * one past the highest finite `rev` among it and the copies, so the stamp
+ * out-ranks every copy it was merged from; otherwise `null`.
  */
 export function privateStamp<T extends { rev: number }>(
   sticky: boolean | undefined,
   survivor: T,
   copies: readonly unknown[],
-  baseRev: number,
 ): (T & { private: true }) | null {
   if (!sticky || isPrivate(survivor) || !copies.some(isPrivate)) return null;
-  return { ...survivor, private: true, rev: baseRev + 1 };
+  const rev = Math.max(finiteRev(survivor), ...copies.map(finiteRev)) + 1;
+  return { ...survivor, private: true, rev };
 }
 
 /**

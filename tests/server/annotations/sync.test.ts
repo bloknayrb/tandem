@@ -2095,6 +2095,25 @@ describe("replies merge — sticky private", () => {
   // #2626 review: a private live copy that fails the schema for a reason other
   // than `private` (here a non-numeric timestamp) must not be released by the
   // file copy that replaces it.
+  it("the stamp out-ranks a schema-failing private live copy's rev", async () => {
+    await seedEnvelope({
+      annotations: [{ ...REC_X }],
+      replies: [replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "file" })],
+    });
+    const ydoc = liveWithReply({
+      ...replyRecord({ id: "r1", annotationId: "X", rev: 20, text: "live", private: true }),
+      timestamp: "x" as unknown as number,
+    });
+
+    const cleanup = await loadAndMerge(syncCtx(ydoc, createStore(HASH_A, { filePath: FILE_A })));
+
+    expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).get("r1")).toMatchObject({
+      private: true,
+      rev: 21,
+    });
+    cleanup("close");
+  });
+
   it("a private live copy that fails the schema keeps the survivor private", async () => {
     await seedEnvelope({
       annotations: [{ ...REC_X }],
@@ -2134,6 +2153,16 @@ describe("replies merge — sticky private", () => {
 });
 
 describe("quarantineReplies", () => {
+  it("stamps a finite rev over a live reply whose rev is not a number (#2626 review)", () => {
+    const ydoc = new Y.Doc();
+    const repMap = ydoc.getMap(Y_MAP_ANNOTATION_REPLIES);
+    withInternal(ydoc, () =>
+      repMap.set("u1", { ...replyRecord({ id: "u1", annotationId: "X" }), rev: "5" }),
+    );
+    quarantineReplies([], repMap, new Set(["X"]));
+    expect(repMap.get("u1")).toMatchObject({ private: true, rev: 1 });
+  });
+
   it("returns the input unchanged when no id is ambiguous", () => {
     const ydoc = new Y.Doc();
     const fileReplies = [replyRecord({ id: "r1", annotationId: "X" })];

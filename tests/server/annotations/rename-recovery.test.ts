@@ -354,6 +354,28 @@ describe("recoverRenamedEnvelope — sticky private on a raw live reply (#2594)"
   // #2626 review: the live value is untrusted. A `null` must not throw mid-loop
   // (which skipped the remaining replies and the tombstone seeding), and a
   // non-numeric `rev` must not produce a NaN stamp that fails the next load.
+  // #2626 review: replies follow the annotation loop's `pickWinner` rule, so a
+  // newer live edit is not overwritten by the older envelope copy.
+  it("keeps a live reply that wins on rev", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, { replies: [replyRecord({ text: "old", rev: 4 })] }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", replyRecord({ text: "edited", rev: 9 })),
+    );
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+      text: "edited",
+      rev: 9,
+    });
+  });
+
   it("survives a null live reply and still injects the rest", async () => {
     const body = "The quick brown fox jumps over the lazy dog.";
     const oldPath = path.join(env.tmpRoot, "old-name.md");

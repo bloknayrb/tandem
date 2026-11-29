@@ -6,7 +6,9 @@ import {
   AnnotationRecordSchemaV1,
   type AnnotationRecordV1,
   AnnotationReplyRecordSchemaV1,
+  finiteRev,
   migrateToV1,
+  nextRev,
   parseAnnotationDoc,
   SCHEMA_VERSION,
   TombstoneRecordSchemaV1,
@@ -1120,5 +1122,20 @@ describe("parseAnnotationDoc — row-level tolerance (#1791)", () => {
     if (!result.ok) throw new Error(`expected ok, got ${result.error}`);
     expect(result.doc.annotations).toHaveLength(1);
     expect(result.skipped.annotations).toBe(1);
+  });
+});
+
+describe("nextRev / finiteRev (#2626 review)", () => {
+  // Callers pass raw Y.Map values, so a non-finite or non-numeric rev counts as
+  // 0: `"5" + 1` would concatenate to "51", and NaN fails the schema forever.
+  it("reads only a finite numeric rev", () => {
+    expect(nextRev()).toBe(1);
+    expect(nextRev({ rev: 4 })).toBe(5);
+    for (const rev of ["5", "abc", Number.NaN, Number.POSITIVE_INFINITY, null, undefined]) {
+      expect(nextRev({ rev: rev as unknown as number })).toBe(1);
+    }
+    expect(finiteRev(null)).toBe(0);
+    expect(finiteRev("x")).toBe(0);
+    expect(finiteRev({ rev: 7 })).toBe(7);
   });
 });

@@ -56,9 +56,20 @@ export const IMPORT_AUTHOR_MAX = 128;
  * Used at every server-side creation and mutation site so the `?? 0` fallback
  * and increment live in exactly one place — the invariant is part of the
  * schema module's domain, not the call sites'.
+ *
+ * Several callers pass a raw Y.Map value (a reply is never sanitized), so the
+ * stored `rev` is read through {@link finiteRev}: a string `"5"` would
+ * otherwise concatenate to `"51"` and a non-number give `NaN`, a stamp the
+ * schema then rejects on every later load (#2626 review).
  */
 export function nextRev(prev?: { rev?: number }): number {
-  return (prev?.rev ?? 0) + 1;
+  return finiteRev(prev) + 1;
+}
+
+/** A record's `rev` when it is a finite number, else `0`; `rec` may be any value. */
+export function finiteRev(rec: unknown): number {
+  const rev = typeof rec === "object" && rec !== null ? (rec as { rev?: unknown }).rev : undefined;
+  return typeof rev === "number" && Number.isFinite(rev) ? rev : 0;
 }
 
 // ---------------------------------------------------------------------------
