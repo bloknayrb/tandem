@@ -56,7 +56,7 @@ Each of these breaks something when violated, usually without a type error:
 | Network posture, CORS, auth, privacy | [docs/security.md](docs/security.md) |
 | Why a hook just fired | [.claude/hooks/README.md](.claude/hooks/README.md) |
 | "Why is it like this?" — 99 numbered lessons | [docs/lessons-learned.md](docs/lessons-learned.md) |
-| Architectural decisions, ADR-001–057 | [docs/decisions.md](docs/decisions.md) |
+| Architectural decisions, ADR-001–058 | [docs/decisions.md](docs/decisions.md) |
 | What shipped / what's left to v1.0 | [CHANGELOG.md](CHANGELOG.md), [docs/roadmap.md](docs/roadmap.md) |
 | Cutting a release | [.claude/skills/release/SKILL.md](.claude/skills/release/SKILL.md) |
 | Chaining dependent PRs | [docs/stacked-prs.md](docs/stacked-prs.md) — `gh stack`; hand-chaining `--base` silently closes children |
@@ -64,13 +64,29 @@ Each of these breaks something when violated, usually without a type error:
 
 ## Development Workflow
 
-For every feature or fix: draft a plan (`/plan`), **spawn adversarial agents to review the plan
+**Review is tiered by risk (ADR-058).** A change is **Tier B** only if every path it touches is on
+the allowlist in `.claude/review-tiers.json` (working-record docs, README/CONTRIBUTING/CHANGELOG,
+client CSS, test files the session creates): implement, `/simplify`, verify, QA, PR, with no plan
+review, and do not enter plan mode for it. **Everything else is Tier A**, and Tier A is the flow
+below. Editing any `CLAUDE.md`, a skill, an agent, a hook, CI, `scripts/` or a check is always Tier A.
+Both tiers keep the merge gate and the #1602 rule. `nudge-plan-review.sh` warns on a Tier A edit made
+with no plan; it never blocks, and a Bash write never reaches it.
+
+For every Tier A feature or fix: draft a plan (`/plan`), **spawn adversarial agents to review the plan
 from multiple angles before writing any code**, implement, run `/simplify`, then verify (`npm run typecheck` +
 `npm test`; add `npm run test:e2e` for client/integration changes), do whatever manual testing
 is possible (browser automation via `claude-in-chrome`, MCP probing), and prompt Bryan for
 anything needing human interaction before continuing. Then
 `/commit-commands:commit-push-pr`. After `/pr-review-toolkit:review-pr` surfaces findings,
 repeat the same loop on the fixes.
+
+**A fix removes its bug's class, not just the instance.** The PR names the check (test, script,
+lint, hook) that now fails on any recurrence of the class, or says why none can be written. Every PR
+body carries the template's line, `**Bug class**:` then `made impossible by <check>`, `not
+mechanisable because <reason>`, or `N/A — not a fix`; `gh pr create --body` never reads
+`.github/pull_request_template.md`, so the template alone does not reach an agent. A new
+`docs/gotchas.md` or `docs/lessons-learned.md` entry ends with `Enforced by: <check>` or
+`Prose-only: <reason>` (pinned for lessons after §99 by `tests/docs/issue-pr-templates.test.ts`).
 
 **Before merging a same-repo, non-bot PR, wait for the cloud Claude review (#1831).** Run the
 gate **from `origin/master`, never from the PR's checkout** (a PR that edits it would judge
@@ -313,7 +329,9 @@ push paths (self-armed wake, plugin monitor, opt-in channel shim, supervisor std
 
 ## Tandem-Specific Skills
 
+- `.claude/skills/batch-issues/SKILL.md` -- Work several small, decided issues in one session: group by area, ask every decision up front, fix with commit-only subagents, one PR per group through the normal gates
 - `.claude/skills/changelog/SKILL.md` -- Generate a Keep a Changelog entry from git log since last tag
+- `.claude/skills/context-audit/SKILL.md` -- Measure what a fresh session reads, and what that costs, while it fixes a real closed bug in a history-free copy (run before and after changing instruction files)
 - `.claude/skills/dev-server/SKILL.md` -- Start dev environment (server + client) and verify MCP connection
 - `.claude/skills/e2e/SKILL.md` -- Run Playwright E2E tests safely (warns about dev server conflicts)
 - `.claude/skills/e2e-debug/SKILL.md` -- Debug Playwright E2E test failures (port conflicts, server startup, post-mortem)
@@ -321,7 +339,7 @@ push paths (self-armed wake, plugin monitor, opt-in channel shim, supervisor std
 - `.claude/skills/screenshots/SKILL.md` -- Capture README screenshots via Playwright + MCP
 - `.claude/skills/ui-inspector/SKILL.md` -- Resolve a `@ui_<ULID>` reference from the desktop element picker into its source location, metadata and locators (screenshots are off — see the skill)
 
-Those seven are the complete set. `skills/tandem/SKILL.md` (no leading dot) is a different thing entirely: the skill **shipped to users** in the npm package and installed into `~/.claude/skills/tandem/` by `tandem setup --apply`. It is behavioural instruction loaded into real user sessions, so treat a stale rule there as a product bug, and bump its frontmatter `version` when you change it. **Two different comparisons read that stamp and they differ by one character, so "refreshes when the bundle is newer" is only half true.** `refreshExistingSkillIfStale` (server startup, HTTP mode only) bails at `onDiskVersion >= BUNDLED_SKILL_VERSION` — strictly-newer-bundle only, which is why a content-only edit at an unchanged `version` reaches nobody. `installSkill` (`tandem setup --apply`, wizard) bails only at `>`, so it rewrites on *equal* and on any read error — that equality case is the repair path for a hand-mangled `SKILL.md`. Since #1790 neither one overwrites a strictly newer on-disk skill.
+Those nine are the complete set. `skills/tandem/SKILL.md` (no leading dot) is a different thing entirely: the skill **shipped to users** in the npm package and installed into `~/.claude/skills/tandem/` by `tandem setup --apply`. It is behavioural instruction loaded into real user sessions, so treat a stale rule there as a product bug, and bump its frontmatter `version` when you change it. **Two different comparisons read that stamp and they differ by one character, so "refreshes when the bundle is newer" is only half true.** `refreshExistingSkillIfStale` (server startup, HTTP mode only) bails at `onDiskVersion >= BUNDLED_SKILL_VERSION` — strictly-newer-bundle only, which is why a content-only edit at an unchanged `version` reaches nobody. `installSkill` (`tandem setup --apply`, wizard) bails only at `>`, so it rewrites on *equal* and on any read error — that equality case is the repair path for a hand-mangled `SKILL.md`. Since #1790 neither one overwrites a strictly newer on-disk skill.
 
 <!-- autoskills:end -->
 
