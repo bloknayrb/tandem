@@ -27,6 +27,8 @@ import {
   loadAndMerge,
   resetForTesting as resetSyncForTesting,
 } from "../../../src/server/annotations/sync.js";
+import { wireAnnotationStore } from "../../../src/server/documents/annotation-wiring.js";
+import { clearFileSyncContext } from "../../../src/server/events/queue.js";
 import { extractText } from "../../../src/server/mcp/document-model.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../../src/shared/constants.js";
 import { withInternal } from "../../../src/shared/origins.js";
@@ -126,8 +128,8 @@ describe("recoverRenamedEnvelope", () => {
   });
 
   it("does NOT unlink the old envelope when the store feature is disabled (TANDEM_ANNOTATION_STORE=off)", async () => {
-    // Feature-off makes queueWrite/flush inert no-ops AND annotationFileExists
-    // short-circuit to false (so recovery is entered). Without a feature-flag
+    // Feature-off makes queueWrite/flush inert no-ops, and the open still
+    // enters recovery. Without a feature-flag
     // guard, recovery would inject + unlink the old envelope with no durable
     // re-keyed copy — silent data loss. Recovery must bail before mutating.
     const body = "Content present in an orphaned envelope, store turned off.";
@@ -319,5 +321,113 @@ describe("recoverRenamedEnvelope — key identity (#2524)", () => {
     const map = doc.getMap(Y_MAP_ANNOTATIONS);
     expect(map.get("A")).toMatchObject({ content: "A file", rev: 4 });
     expect(map.get("B")).toMatchObject({ content: "B file" });
+  });
+});
+
+describe("recoverRenamedEnvelope — a row-less trimmed file (#2009)", () => {
+  // The boot sweep cuts a stale envelope down to its deterministic tombstones
+  // and keeps it, even when its document was deleted from disk.
+  const STONE = { id: "tutorial-comment-1", rev: 2, deletedAt: 1_700_000_000_000 };
+
+  function trimmedEnvelope(filePath: string, text: string): AnnotationDocV1 {
+    return buildEnvelope(filePath, text, { annotations: [], tombstones: [STONE] });
+  }
+
+  it("recovers a document renamed onto a path that holds only a trimmed file", async () => {
+    const body = "Q's body, renamed onto P after P's own document was deleted.";
+    const pathP = path.join(env.tmpRoot, "p.md");
+    const pathQ = path.join(env.tmpRoot, "q.md"); // gone: renamed to P
+    await writeEnvelope(trimmedEnvelope(pathP, "P's old body, long deleted."));
+    await writeEnvelope(
+      buildEnvelope(pathQ, body, { annotations: [annRecord({ id: "ann_q", rev: 1 })] }),
+    );
+    await fs.writeFile(pathP, body, "utf-8");
+
+    const doc = makeDoc(body);
+    const id = "doc-p";
+    try {
+      expect((await wireAnnotationStore(id, doc, pathP, { allowRecovery: true })).wired).toBe(true);
+      expect(doc.getMap(Y_MAP_ANNOTATIONS).has("ann_q"), "Q's annotation followed it").toBe(true);
+    } finally {
+      clearFileSyncContext(id);
+    }
+    const persisted = await readEnvelope(docHash(pathP));
+    expect(persisted?.annotations.map((a) => a.id)).toEqual(["ann_q"]);
+    // P's deletion record is kept beside Q's rows.
+    expect(persisted?.tombstones).toEqual([STONE]);
+    expect(await readEnvelope(docHash(pathQ))).toBeNull();
+  });
+
+  it("drops a recovered row the target's tombstone beats, and keeps one that beats it", async () => {
+    const body = "A body whose rows meet the target's tombstones.";
+    const pathP = path.join(env.tmpRoot, "p2.md");
+    const pathQ = path.join(env.tmpRoot, "q2.md");
+    await writeEnvelope(
+      buildEnvelope(pathP, "old", {
+        annotations: [],
+        tombstones: [STONE, { id: "tutorial-comment-2", rev: 2, deletedAt: 1 }],
+      }),
+    );
+    await writeEnvelope(
+      buildEnvelope(pathQ, body, {
+        annotations: [
+          annRecord({ id: "tutorial-comment-1", rev: 1 }), // loses to rev 2
+          annRecord({ id: "tutorial-comment-2", rev: 2 }), // ties: alive
+          annRecord({ id: "ann_q", rev: 0 }),
+        ],
+      }),
+    );
+
+    const doc = makeDoc(body);
+    expect(await recoverRenamedEnvelope(doc, docHash(pathP), pathP)).toBe(true);
+    const annMap = doc.getMap(Y_MAP_ANNOTATIONS);
+    expect([...annMap.keys()].sort()).toEqual(["ann_q", "tutorial-comment-2"]);
+    const persisted = await readEnvelope(docHash(pathP));
+    expect(persisted?.annotations.map((a) => a.id).sort()).toEqual(["ann_q", "tutorial-comment-2"]);
+    expect(persisted?.tombstones.map((t) => t.id).sort()).toEqual([
+      "tutorial-comment-1",
+      "tutorial-comment-2",
+    ]);
+  });
+
+  it("never recovers over a target that holds rows", async () => {
+    const body = "A body matched by an orphan, at a path with live rows.";
+    const pathP = path.join(env.tmpRoot, "p3.md");
+    const pathQ = path.join(env.tmpRoot, "q3.md");
+    const live = buildEnvelope(pathP, "old", { annotations: [annRecord({ id: "ann_p" })] });
+    await writeEnvelope(live);
+    await writeEnvelope(buildEnvelope(pathQ, body));
+
+    expect(await recoverRenamedEnvelope(makeDoc(body), docHash(pathP), pathP)).toBe(false);
+    expect(await readEnvelope(docHash(pathP))).toEqual(live);
+    expect(await readEnvelope(docHash(pathQ))).not.toBeNull();
+  });
+
+  it("a row-less candidate never makes a candidate with rows ambiguous", async () => {
+    const body = "Two orphans share this body: one trimmed, one with rows.";
+    const trimmedOld = path.join(env.tmpRoot, "deleted-copy.md");
+    const realOld = path.join(env.tmpRoot, "renamed-away.md");
+    await writeEnvelope(trimmedEnvelope(trimmedOld, body));
+    await writeEnvelope(
+      buildEnvelope(realOld, body, { annotations: [annRecord({ id: "ann_real", rev: 1 })] }),
+    );
+
+    const newPath = path.join(env.tmpRoot, "renamed-here.md");
+    const doc = makeDoc(body);
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+    expect(doc.getMap(Y_MAP_ANNOTATIONS).has("ann_real")).toBe(true);
+    expect(await readEnvelope(docHash(realOld))).toBeNull();
+    // The trimmed file is left where it is.
+    expect(await readEnvelope(docHash(trimmedOld))).not.toBeNull();
+  });
+
+  it("still recovers a lone row-less candidate, carrying its tombstones", async () => {
+    const body = "Only a trimmed orphan matches this body.";
+    const oldPath = path.join(env.tmpRoot, "trimmed-gone.md");
+    await writeEnvelope(trimmedEnvelope(oldPath, body));
+
+    const newPath = path.join(env.tmpRoot, "trimmed-here.md");
+    expect(await recoverRenamedEnvelope(makeDoc(body), docHash(newPath), newPath)).toBe(true);
+    expect((await readEnvelope(docHash(newPath)))?.tombstones).toEqual([STONE]);
   });
 });

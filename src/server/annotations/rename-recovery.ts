@@ -9,7 +9,9 @@
  *
  * ## The signal: byte-identical content + a vanished old path
  *
- * On open, when no path-hash envelope exists for the current document, we scan
+ * On open, when no path-hash envelope with rows exists for the current
+ * document (none at all, or only a row-less file of tombstones, which the boot
+ * sweep leaves behind for a deleted tutorial seed or Word comment, #2009), we scan
  * every envelope in the annotations dir for one whose stored `meta.contentHash`
  * EXACTLY equals the current document's `contentHash(extractText(doc))` AND
  * whose `meta.filePath` no longer exists on disk. The vanished old path is the
@@ -19,7 +21,13 @@
  * ## Safety rails (a naïve version causes silent data loss)
  *
  *   - **Unique 1:1 match only.** If two orphaned envelopes share the content
- *     hash, we can't tell which one belongs to this document — bail.
+ *     hash, we can't tell which one belongs to this document — bail. A
+ *     row-less candidate (tombstones only) is considered only when no
+ *     candidate has rows, so a trimmed file never blocks a real one.
+ *   - **Never over rows.** The target key must hold no file, or a row-less
+ *     one. Its tombstones are kept: they are unioned with the source's, and
+ *     a recovered row one of them beats (`tombstoneDeletesRow`, as the merge
+ *     decides) is dropped, as `loadAndMerge` would drop it.
  *   - **Skip empty/whitespace bodies.** Every brand-new file collides on the
  *     empty-content hash, so the empty hash carries no rename signal.
  *   - **Exact content match.** Flat-offset re-anchoring (done downstream by
@@ -52,6 +60,7 @@ import {
   KEY_IDENTITY_FORMAT,
   parseAnnotationDoc,
   SCHEMA_VERSION,
+  type TombstoneRecordV1,
 } from "./schema.js";
 import {
   createStore,
@@ -61,6 +70,7 @@ import {
   preservePartialEnvelope,
 } from "./store.js";
 import { quarantineReplies, recordTombstone } from "./sync.js";
+import { tombstoneDeletesRow } from "./tombstone-precedence.js";
 
 // Envelope filename shape is hoisted to ./doc-hash.ts as ENVELOPE_FILENAME_RE
 // so rename-recovery + session-cleanup share one source of truth (any drift
@@ -69,8 +79,9 @@ import { quarantineReplies, recordTombstone } from "./sync.js";
 /**
  * Attempt to recover an orphaned annotation envelope for a renamed document.
  *
- * Called from `wireAnnotationStore` ONLY when no envelope exists at the
- * document's current path-hash (so it never steals from a live envelope). On a
+ * Called from `wireAnnotationStore` on a normal open; it returns `false` at
+ * once unless the document's current path-hash holds no envelope or a
+ * row-less one (so it never steals from a live envelope). On a
  * unique exact-content match against an orphaned envelope (old path gone), the
  * envelope is re-keyed to `currentHash` on disk and its annotations + replies
  * are injected into the Y.Doc via `withInternal` (open-time population);
@@ -93,11 +104,14 @@ export async function recoverRenamedEnvelope(
     // Read-only mode OR the feature kill-switch (`TANDEM_ANNOTATION_STORE=off`):
     // queueWrite is a no-op and flush won't persist the re-keyed envelope.
     // Injecting + unlinking the old file would then lose data. The feature-off
-    // case is the dangerous one — `annotationFileExists` short-circuits to
-    // false when disabled, so recovery is entered, the inert flush "succeeds"
-    // silently, and the old envelope would be unlinked with no durable copy.
-    // Bail before mutating anything.
-    if (isStoreReadOnly() || isStoreFeatureDisabled()) return false;
+    // case is the dangerous one — the inert flush "succeeds" silently, and the
+    // old envelope would be unlinked with no durable copy.
+    // Bail before mutating anything. Likewise never steal over a live
+    // envelope: only an absent or row-less target.
+    const dir = getAnnotationsDir();
+    const currentFile = `${currentHash}.json`;
+    const targetStones = await writableTargetTombstones(path.join(dir, currentFile));
+    if (targetStones === null) return false;
 
     const text = extractText(doc);
     // Empty/whitespace bodies carry no rename signal — every new file collides
@@ -105,7 +119,6 @@ export async function recoverRenamedEnvelope(
     if (text.trim().length === 0) return false;
     const wantHash = contentHash(text);
 
-    const dir = getAnnotationsDir();
     let files: string[];
     try {
       files = await fs.readdir(dir);
@@ -113,8 +126,6 @@ export async function recoverRenamedEnvelope(
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw err;
     }
-
-    const currentFile = `${currentHash}.json`;
 
     // Collect candidate envelopes: content-hash match + old path vanished.
     // Track the source FILENAME alongside the parsed doc — the filename is the
@@ -203,10 +214,11 @@ export async function recoverRenamedEnvelope(
     }
 
     // Re-key only on a unique 1:1 match. Ambiguity → bail (don't guess).
-    if (candidates.length !== 1) return false;
-
-    const source = candidates[0].doc;
-    const sourceFile = candidates[0].file;
+    const picked = pickSource(candidates);
+    if (!picked) return false;
+    const source = picked.doc;
+    const sourceFile = picked.file;
+    const tombstones = unionTombstones(source.tombstones, targetStones);
 
     // Route the found envelope's rows onto target keys BEFORE anything is
     // flushed (`legacy-envelope.ts`): an old-format envelope can hold a record
@@ -218,7 +230,8 @@ export async function recoverRenamedEnvelope(
     const routed = withInternal(doc, () => {
       const assignment = assignEnvelopeRows(source, annMap, getAliasLedger(doc), currentHash);
       const replies = quarantineReplies(source.replies, repMap, assignment.quarantineIds);
-      return { annotations: [...assignment.rows.values()], replies: replies.fileReplies };
+      const annotations = dropBeatenRows([...assignment.rows.values()], tombstones);
+      return { annotations, replies: replies.fileReplies };
     });
 
     // Rewrite the ENTIRE envelope under the new docHash via the store's
@@ -238,6 +251,7 @@ export async function recoverRenamedEnvelope(
         keyIdentity: KEY_IDENTITY_FORMAT,
       },
       annotations: routed.annotations,
+      tombstones,
       replies: routed.replies,
     };
 
@@ -338,4 +352,70 @@ export async function recoverRenamedEnvelope(
     );
     return false;
   }
+}
+
+/** No annotation rows and no reply rows: a file of tombstones at most. */
+function isRowless(doc: AnnotationDocV1): boolean {
+  return doc.annotations.length === 0 && doc.replies.length === 0;
+}
+
+/**
+ * The tombstones of the envelope at the recovery target, when recovery may
+ * write over it: `[]` when there is no file, its tombstones when it is a
+ * row-less file (the boot sweep's trim, #2009). `null` when the store cannot
+ * write (read-only, or the feature off), or the file holds rows, or cannot be
+ * read or fully parsed: recovery then leaves it alone, as it always left an
+ * existing envelope.
+ */
+async function writableTargetTombstones(file: string): Promise<TombstoneRecordV1[] | null> {
+  if (isStoreReadOnly() || isStoreFeatureDisabled()) return null;
+  let raw: string;
+  try {
+    raw = await fs.readFile(file, "utf-8");
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
+  }
+  // Cheap filter before the parse, on the store's compact serialization: an
+  // envelope with rows never contains both empty arrays.
+  if (!raw.includes('"annotations":[]') || !raw.includes('"replies":[]')) return null;
+  const parsed = parseAnnotationDoc(raw);
+  if (!parsed.ok || isPartialParse(parsed) || !isRowless(parsed.doc)) return null;
+  return parsed.doc.tombstones;
+}
+
+/**
+ * The one candidate to recover from, or `null` when ambiguous or none. A
+ * row-less candidate (a trimmed file, #2009) carries only tombstones, so it
+ * counts only when no candidate has rows: beside a real envelope it would
+ * otherwise make the match ambiguous and lose that envelope's annotations.
+ */
+function pickSource<T extends { doc: AnnotationDocV1 }>(candidates: readonly T[]): T | null {
+  const withRows = candidates.filter((c) => !isRowless(c.doc));
+  const pool = withRows.length > 0 ? withRows : candidates;
+  return pool.length === 1 ? pool[0] : null;
+}
+
+/** Drop the rows a tombstone at the same key beats, as `loadAndMerge` would. */
+function dropBeatenRows<R extends { id: string; rev: number }>(
+  rows: readonly R[],
+  tombstones: readonly TombstoneRecordV1[],
+): R[] {
+  const stoneRev = new Map(tombstones.map((t) => [t.id, t.rev]));
+  return rows.filter((row) => {
+    const rev = stoneRev.get(row.id);
+    return rev === undefined || !tombstoneDeletesRow(rev, row.rev);
+  });
+}
+
+/** Both sets, one record per id, the higher rev winning (as the merge's seed). */
+function unionTombstones(
+  a: readonly TombstoneRecordV1[],
+  b: readonly TombstoneRecordV1[],
+): TombstoneRecordV1[] {
+  const byId = new Map<string, TombstoneRecordV1>();
+  for (const stone of [...a, ...b]) {
+    const existing = byId.get(stone.id);
+    if (!existing || stone.rev > existing.rev) byId.set(stone.id, stone);
+  }
+  return [...byId.values()];
 }

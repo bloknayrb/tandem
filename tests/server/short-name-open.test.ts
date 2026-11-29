@@ -719,8 +719,11 @@ describe("records saved under the short spelling are moved, per kind, only into 
 
   const hasComment = (id: string) => liveAnnotations(id).has("ann_comment");
 
-  /** How many times one open's load reads the document's envelope. */
-  const LOAD_READS = 1;
+  /**
+   * How many times one open's load reads the document's envelope: rename
+   * recovery's check that the key holds no rows (#2009), then the load.
+   */
+  const LOAD_READS = 2;
 
   // --- 1 and 2: the move, through both entry points -------------------------
 

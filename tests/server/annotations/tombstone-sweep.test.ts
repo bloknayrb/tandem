@@ -14,9 +14,13 @@ vi.mock(import("../../../src/server/notifications.js"), async (importOriginal) =
   return { ...actual, pushNotification: vi.fn() };
 });
 
+import * as Y from "yjs";
+import { appendAliasLedger, getAliasLedger } from "../../../src/server/annotations/alias-ledger.js";
 import { docHash } from "../../../src/server/annotations/doc-hash.js";
+import { assignEnvelopeRows } from "../../../src/server/annotations/legacy-envelope.js";
 import {
   type AnnotationDocV1,
+  type AnnotationRecordV1,
   isPartialParse,
   KEY_IDENTITY_FORMAT,
   parseAnnotationDoc,
@@ -29,14 +33,16 @@ import {
   releaseStoreLock,
   resetForTesting as resetStoreForTesting,
 } from "../../../src/server/annotations/store.js";
+import { tombstoneDeletesRow } from "../../../src/server/annotations/tombstone-precedence.js";
 import { importAnnotationId, importReplyId } from "../../../src/server/file-io/docx-comments.js";
+import { pushNotification } from "../../../src/server/notifications.js";
 import {
   classifyStaleEnvelope,
   cleanupOrphanedAnnotationFiles,
   cleanupStaleTombstones,
   isDeterministicAnnotationId,
 } from "../../../src/server/session/manager.js";
-import { SESSION_MAX_AGE } from "../../../src/shared/constants.js";
+import { SESSION_MAX_AGE, Y_MAP_ANNOTATIONS } from "../../../src/shared/constants.js";
 import { generateAnnotationId, generateReplyId } from "../../../src/shared/utils.js";
 import { annRecord, FILE_B, HASH_B, replyRecord } from "../../helpers/annotation-fixtures.js";
 import { useTmpAnnotationsEnvWithFlag } from "../../helpers/annotation-store-env.js";
@@ -367,11 +373,86 @@ describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive th
     expect((await readEnvelope(HASH))?.tombstones).toEqual([IMPORT_STONE]);
   });
 
-  it("unlinks an old-format envelope with rows, whose row ids are not its keys", async () => {
-    await writeStale(JSON.stringify(envelopeWithTombstones(HASH, FILE, [TUTORIAL_STONE])));
-    // envelopeWithTombstones carries `ann_alive` and no keyIdentity marker.
-    const raw = await fs.readFile(target(), "utf-8");
-    expect(classifyStaleEnvelope(`${HASH}.json`, raw)).toBe("unlink");
+  it("trims an old-format envelope (every released build wrote one) whose rows all lose to the tombstone", async () => {
+    // The upgrade case: welcome.md's file from v0.32.0 or earlier, no
+    // `keyIdentity`, three seeds kept untouched and the fourth deleted (its
+    // tombstone one rev above them). Unlinking it brought the seed back.
+    const seeds = ["tutorial-highlight-1", "tutorial-comment-2", "tutorial-suggestion-1"];
+    await writeStale(
+      JSON.stringify({
+        ...envelopeWithTombstones(HASH, FILE, [TUTORIAL_STONE]),
+        annotations: seeds.map((id) => annRecord({ id, rev: 1 })),
+      }),
+    );
+    expect((await cleanupOrphanedAnnotationFiles()).trimmed).toBe(1);
+    const trimmed = await readEnvelope(HASH);
+    expect(trimmed?.tombstones).toEqual([TUTORIAL_STONE]);
+    expect(trimmed?.annotations).toEqual([]);
+    expect(trimmed?.meta.keyIdentity).toBeUndefined();
+  });
+
+  describe("old format: a row routed onto the tombstoned key by legacy routing", () => {
+    // In an old-format envelope a record's body can sit under another id. The
+    // merge's routing (`assignEnvelopeRows`) puts such a row back on its key,
+    // here through an alias-ledger entry; the sweep cannot see the ledger, so
+    // ANY row at a rev the tombstone does not beat counts against it.
+    const ALIAS_ROW = annRecord({ id: "ann_stale", rev: 2, timestamp: 1_700_000_000_123 });
+
+    function routedKeys(row: AnnotationRecordV1): string[] {
+      const ydoc = new Y.Doc();
+      appendAliasLedger(ydoc, [
+        {
+          key: TUTORIAL_STONE.id,
+          storedId: row.id,
+          timestamp: row.timestamp,
+          textSnapshot: undefined,
+          commentId: undefined,
+          type: "comment",
+        },
+      ]);
+      const doc = { ...envelopeWithTombstones(HASH, FILE, [TUTORIAL_STONE]), annotations: [row] };
+      return [
+        ...assignEnvelopeRows(
+          doc,
+          ydoc.getMap(Y_MAP_ANNOTATIONS),
+          getAliasLedger(ydoc),
+          HASH,
+        ).rows.keys(),
+      ];
+    }
+
+    function classify(row: AnnotationRecordV1): ReturnType<typeof classifyStaleEnvelope> {
+      const raw = JSON.stringify({
+        ...envelopeWithTombstones(HASH, FILE, [TUTORIAL_STONE]),
+        annotations: [row],
+      });
+      return classifyStaleEnvelope(`${HASH}.json`, raw);
+    }
+
+    it("supersedes the tombstone at an equal or higher rev: unlinked", () => {
+      expect(routedKeys(ALIAS_ROW), "the merge would place it on the tombstoned key").toEqual([
+        TUTORIAL_STONE.id,
+      ]);
+      expect(tombstoneDeletesRow(TUTORIAL_STONE.rev, ALIAS_ROW.rev)).toBe(false);
+      expect(classify(ALIAS_ROW)).toBe("unlink");
+    });
+
+    it("loses to the tombstone at a lower rev: the tombstone is kept", () => {
+      const row = { ...ALIAS_ROW, rev: 1 };
+      expect(routedKeys(row)).toEqual([TUTORIAL_STONE.id]);
+      const action = classify(row);
+      if (typeof action === "string") throw new Error(`expected a trim, got ${action}`);
+      expect(action.trim.tombstones).toEqual([TUTORIAL_STONE]);
+    });
+
+    it("a marked envelope reads the row by its own id only", () => {
+      const raw = JSON.stringify({
+        ...envelopeWithTombstones(HASH, FILE, [TUTORIAL_STONE]),
+        meta: { filePath: FILE, lastUpdated: NOW, keyIdentity: KEY_IDENTITY_FORMAT },
+        annotations: [ALIAS_ROW],
+      });
+      expect(classifyStaleEnvelope(`${HASH}.json`, raw)).not.toBe("unlink");
+    });
   });
 
   it("unlinks a stale envelope holding only random-id tombstones", async () => {
@@ -461,9 +542,17 @@ describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive th
       JSON.stringify({
         ...envelopeWithTombstones(HASH, FILE, [TUTORIAL_STONE]),
         meta: { filePath: FILE, lastUpdated: NOW, keyIdentity: KEY_IDENTITY_FORMAT },
-        annotations: [{ ...annRecord({ id: "tutorial-comment-1", rev: 9 }), type: "suggestion" }],
+        // One readable row that loses to the tombstone (alone it would be
+        // trimmed) beside one this build cannot read. A file whose only row
+        // is unreadable is rejected outright and never reaches this branch.
+        annotations: [
+          annRecord({ id: "ann_readable", rev: 0 }),
+          { ...annRecord({ id: "tutorial-comment-1", rev: 9 }), type: "suggestion" },
+        ],
       }),
     );
+    const parsed = parseAnnotationDoc(await fs.readFile(target(), "utf-8"));
+    expect(parsed.ok && parsed.skipped.annotations, "a partial parse, one row skipped").toBe(1);
 
     const result = await cleanupOrphanedAnnotationFiles();
     errorSpy.mockRestore();
@@ -483,14 +572,23 @@ describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive th
       .spyOn(fs, "rename")
       .mockRejectedValue(Object.assign(new Error("i/o"), { code: "EIO" }));
 
+    vi.mocked(pushNotification).mockClear();
+
     try {
-      const result = await cleanupOrphanedAnnotationFiles();
-      expect(result.failed).toBe(1);
-      expect(result.trimmed).toBe(0);
+      // Three boots in a row, as many as disable a document's writes.
+      for (let boot = 0; boot < 3; boot++) {
+        const result = await cleanupOrphanedAnnotationFiles();
+        expect(result.failed).toBe(1);
+        expect(result.trimmed).toBe(0);
+      }
     } finally {
       rename.mockRestore();
       errorSpy.mockRestore();
     }
     expect(await fs.readFile(target(), "utf-8")).toBe(bytes);
+    // A trim nobody asked for is not reported as a failed save, and does not
+    // count against the document's own writes when it is next opened.
+    expect(pushNotification).not.toHaveBeenCalled();
+    expect(createStore(HASH, { filePath: FILE }).isDisabled(HASH)).toBe(false);
   });
 });

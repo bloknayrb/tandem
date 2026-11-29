@@ -36,6 +36,7 @@ import {
   isStoreLockHeld,
   isStoreReadOnly,
   removeOldName,
+  writeEnvelopeUnreported,
 } from "../annotations/store.js";
 import { stripThreadFields } from "../annotations/thread-answers-trust.js";
 import { tombstoneDeletesRow } from "../annotations/tombstone-precedence.js";
@@ -1482,10 +1483,10 @@ export async function clearAllSessions(): Promise<number> {
  *
  * Gates: in read-only mode (another instance holds `store.lock`) the sweep
  * touches nothing, like compaction, the temp reaper and the backup sweep. A
- * rewrite also needs `isStoreLockHeld()`: with the store feature off `flush`
- * would "succeed" without writing, and after `acquireStoreLock` threw nothing
- * shows that no peer is writing, so a trimmable file is kept rather than
- * rewritten or unlinked. The unlink of an
+ * rewrite also needs `isStoreLockHeld()`: with the store feature off nothing
+ * may be written, and after `acquireStoreLock` threw nothing shows that no
+ * peer is writing, so a trimmable file is kept rather than rewritten or
+ * unlinked. The unlink of an
  * unprotected file keeps its old gate (not read-only), because deleting it is
  * what every earlier build did.
  *
@@ -1498,7 +1499,9 @@ export async function clearAllSessions(): Promise<number> {
  * design: `short-name-open.test.ts` pins that it names no stored path; the
  * rewrite's content carries `meta.filePath`, which that pin would flag if its
  * fixture were stale and trimmable, but the path must stay for rename
- * recovery), and a kept file at a path blocks rename recovery onto that path.
+ * recovery). A kept file does not block rename recovery onto its path:
+ * recovery treats a row-less file as vacant, keeps its tombstones beside the
+ * recovered rows, and never lets one outrank a candidate with rows.
  *
  * Every write is awaited before this resolves: `index.ts` awaits the sweep
  * before restore reads the envelopes (#334).
@@ -1554,11 +1557,9 @@ export type StaleEnvelopeAction = "unlink" | "keep" | { trim: AnnotationDocV1; b
  *      row may be a replayed seed overriding a tombstone, which this build
  *      cannot see. Skipped replies alone do not matter: the trimmed file drops
  *      every reply, as deletion would, so no `.partial.` copy is kept (#1791).
- *   5. An old-format envelope (no `meta.keyIdentity`) with rows: unlink. Its
- *      row ids need not be their keys, so whether a tombstone is overridden
- *      cannot be read off the ids.
- *   6. No deterministic tombstone in force: unlink.
- *   7. The trimmed bytes equal the file: keep. Otherwise trim.
+ *   5. No deterministic tombstone in force (`deterministicTombstonesToKeep`,
+ *      which reads an old-format envelope conservatively): unlink.
+ *   6. The trimmed bytes equal the file: keep. Otherwise trim.
  */
 export function classifyStaleEnvelope(file: string, raw: string): StaleEnvelopeAction {
   if (file.startsWith("upload_")) return "unlink";
@@ -1570,7 +1571,6 @@ export function classifyStaleEnvelope(file: string, raw: string): StaleEnvelopeA
   const parsed = parseAnnotationDoc(raw);
   if (!parsed.ok || parsed.skipped.annotations > 0) return "unlink";
   const doc = parsed.doc;
-  if (doc.meta.keyIdentity !== KEY_IDENTITY_FORMAT && doc.annotations.length > 0) return "unlink";
   const kept = deterministicTombstonesToKeep(doc);
   if (kept.length === 0) return "unlink";
 
@@ -1592,17 +1592,38 @@ export function classifyStaleEnvelope(file: string, raw: string): StaleEnvelopeA
 
 /**
  * The tombstones of deterministic ids (`isDeterministicAnnotationId`) still in
- * force: no row with the same id at a rev the tombstone does not beat. Settings
- * > Replay tutorial re-mints a seed above its tombstone and the ledger keeps the
- * tombstone, so keeping it alone would delete the replayed seed for good.
+ * force: no row that the merge could place on the tombstone's key at a rev the
+ * tombstone does not beat (`tombstoneDeletesRow`). Settings > Replay tutorial
+ * re-mints a seed above its tombstone and the ledger keeps the tombstone, so
+ * keeping it alone would delete the replayed seed for good.
+ *
+ * Which rows can reach a key depends on the format:
+ *
+ *   - **Marked** (`meta.keyIdentity`): every row id is its key, so only rows
+ *     with the tombstone's id.
+ *   - **Old format** (every released build up to v0.32.0 wrote this): the
+ *     merge routes rows through `assignEnvelopeRows` (`legacy-envelope.ts`),
+ *     which can place a row's body on another record's key. That routing reads
+ *     the live Y.Map after session restore and the in-memory alias ledger, and
+ *     neither exists at boot, so it cannot be replayed here. What it never
+ *     does is change a row's `rev`, or place a row anywhere but a live key, an
+ *     alias-ledger key, the row's own id or a fresh `ann_rk_` key. So any row
+ *     might land on the tombstone's key, and the bound taken is the one over
+ *     every routing: the tombstone is in force only if EVERY row's rev loses
+ *     to it. The usual upgrade passes (seeds kept untouched beside one
+ *     deleted seed, whose tombstone is one rev above them); otherwise this
+ *     errs, as deletion did, toward dropping a tombstone some row might
+ *     supersede.
  */
 export function deterministicTombstonesToKeep(doc: AnnotationDocV1): TombstoneRecordV1[] {
   const rowRev = new Map<string, number>();
   for (const row of doc.annotations)
     rowRev.set(row.id, Math.max(rowRev.get(row.id) ?? -1, row.rev));
+  const anyRowRev = rowRev.size > 0 ? Math.max(...rowRev.values()) : undefined;
+  const marked = doc.meta.keyIdentity === KEY_IDENTITY_FORMAT;
   return doc.tombstones.filter((stone) => {
     if (!isDeterministicAnnotationId(stone.id)) return false;
-    const rev = rowRev.get(stone.id);
+    const rev = marked ? rowRev.get(stone.id) : anyRowRev;
     return rev === undefined || tombstoneDeletesRow(stone.rev, rev);
   });
 }
@@ -1618,7 +1639,7 @@ async function sweepOneEnvelope(dir: string, file: string, now: number): Promise
       return "cleaned";
     }
     if (action === "keep" || !isStoreLockHeld()) return "kept";
-    return await trimEnvelope(filePath, file, action);
+    return await trimEnvelope(file, action);
   } catch (err) {
     // ENOENT is benign — another tandem instance racing the same GC got
     // there first. Anything else (permissions, locks, I/O) points at a
@@ -1634,22 +1655,19 @@ async function sweepOneEnvelope(dir: string, file: string, now: number): Promise
 }
 
 /**
- * Rewrite through the store (atomic temp + rename, owner-only mode), never a
- * raw write, and never unlink as a fallback: a failed rename leaves the
- * original intact. The read-back proves the write landed, because a store
- * write that is dropped (a doc disabled by earlier failures) still flushes.
+ * Rewrite through the store's writer (atomic temp + rename, owner-only mode),
+ * never a raw write, and never unlink as a fallback: a failed rename leaves the
+ * original intact. Unreported: a failed trim is logged here, not pushed to the
+ * user as a failed save, and does not count toward disabling the document's
+ * annotation writes when it is next opened.
  */
 async function trimEnvelope(
-  filePath: string,
   file: string,
   action: { trim: AnnotationDocV1; bytes: string },
 ): Promise<SweepResult> {
   try {
-    const store = createStore(action.trim.docHash, { filePath: action.trim.meta.filePath });
-    store.queueWrite(() => action.trim);
-    await store.flush();
-    if ((await fs.readFile(filePath, "utf-8")) === action.bytes) return "trimmed";
-    console.error(`[Tandem] cleanupOrphanedAnnotationFiles: rewrite of ${file} did not land`);
+    await writeEnvelopeUnreported(action.trim);
+    return "trimmed";
   } catch (err) {
     console.error(`[Tandem] cleanupOrphanedAnnotationFiles: failed to trim ${file}:`, err);
   }
