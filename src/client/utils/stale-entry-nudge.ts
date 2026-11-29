@@ -32,17 +32,18 @@ export interface StaleEntryNudgeInput {
 }
 
 /**
- * `push`: show the toast. `mark`: record the version as handled. Any open
- * wizard marks it (review B3): it lists the same entries, so a toast after the
- * user closed it would only repeat what they just declined.
+ * `push`: show the toast. `mark`: record the version as handled. A wizard the
+ * user opens once stale clients are named marks it (review B3): it lists the
+ * same entries, so a toast after they closed it would repeat what they just
+ * declined. Nothing else spends the version: not the walkthrough's wizard
+ * (`suppressed`; Keep rewrites nothing), and not a wizard opened before any
+ * client was named (the server names none while its check is pending).
  */
 export function planStaleEntryNudge(i: StaleEntryNudgeInput): { push: boolean; mark: boolean } {
-  if (i.serverVersion === null || i.nudgedForVersion === i.serverVersion) {
-    return { push: false, mark: false };
-  }
-  if (i.wizardShowing) return { push: false, mark: true };
-  const push = !i.suppressed && i.clients.length > 0;
-  return { push, mark: push };
+  const none = { push: false, mark: false };
+  if (i.serverVersion === null || i.nudgedForVersion === i.serverVersion) return none;
+  if (i.suppressed || i.clients.length === 0) return none;
+  return i.wizardShowing ? { push: false, mark: true } : { push: true, mark: true };
 }
 
 const CLIENT_NAMES: Record<EntryClient, string> = {

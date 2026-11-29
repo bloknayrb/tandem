@@ -42,14 +42,23 @@ describe("planStaleEntryNudge", () => {
     expect(plan({ suppressed: true })).toEqual({ push: false, mark: false });
   });
 
-  it("marks the version on ANY wizard open, so closing it does not nudge (B3)", () => {
+  it("marks the version on a wizard open once clients are named, so closing it does not nudge (B3)", () => {
     // Open (auto or manual) with the list unchanged: the user has seen the
     // wizard, which shows the same entries.
     expect(plan({ wizardShowing: true })).toEqual({ push: false, mark: true });
     // Then the wizard closes, the list unchanged: already marked, no push.
     expect(plan({ nudgedForVersion: "1.0.0" })).toEqual({ push: false, mark: false });
-    // An open wizard with nothing stale marks too: re-applying has nothing to say.
-    expect(plan({ wizardShowing: true, clients: [] })).toEqual({ push: false, mark: true });
+  });
+
+  // Cloud review of 73a82e23, item 2: B3 means "opened the wizard after being
+  // told about stale clients" — nothing else spends the version.
+  it("does not spend the version on a wizard open with nothing named yet", () => {
+    // The server names nothing while its check is pending (or nothing is stale).
+    expect(plan({ wizardShowing: true, clients: [] })).toEqual({ push: false, mark: false });
+  });
+
+  it("does not spend the version on the walkthrough's wizard (Keep rewrites nothing)", () => {
+    expect(plan({ wizardShowing: true, suppressed: true })).toEqual({ push: false, mark: false });
   });
 });
 
@@ -142,5 +151,10 @@ describe("App wiring", () => {
   it("forwards storage events to the nudge, so a second tab does not toast again", () => {
     const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf-8");
     expect(app).toContain("staleEntryNudge.onStorage(ev)");
+  });
+
+  it("clears the hook's re-check timer when App is destroyed", () => {
+    const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf-8");
+    expect(app).toContain("onDestroy(() => firstRun.dispose());");
   });
 });

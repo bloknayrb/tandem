@@ -455,6 +455,117 @@ describe("createFirstRunNeeded", () => {
       }
     });
 
+    // Cloud review of 73a82e23, item 1: a background re-check is not a refetch.
+    it("a failed background re-check leaves the launch, version and nonce alone", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) {
+            return mkResponse({
+              needed: false,
+              serverVersion: "1.0.0",
+              launchId: "launch-1",
+              confirmationNonce: "nonce-1",
+              staleEntryCheckPending: true,
+            });
+          }
+          return mkResponse({}, false, 500);
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
+        flushSync();
+        expect(call).toBe(2);
+        expect(state.launchId).toBe("launch-1");
+        expect(state.serverVersion).toBe("1.0.0");
+        expect(state.confirmationNonce).toBe("nonce-1");
+        expect(state.needed).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a background re-check updates only the stale list, never the launch or nonce", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return mkResponse(
+            call === 1
+              ? {
+                  needed: false,
+                  serverVersion: "1.0.0",
+                  launchId: "launch-1",
+                  confirmationNonce: "nonce-1",
+                  staleEntryCheckPending: true,
+                }
+              : {
+                  needed: false,
+                  serverVersion: "1.0.0",
+                  launchId: "launch-2",
+                  confirmationNonce: "nonce-2",
+                  staleEntryClients: ["claude-desktop"],
+                },
+          );
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
+        flushSync();
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+        expect(state.launchId).toBe("launch-1");
+        expect(state.confirmationNonce).toBe("nonce-1");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a background re-check does not supersede a user refetch in flight", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let releaseRefetch: ((r: unknown) => void) | undefined;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) {
+            return mkResponse({
+              needed: false,
+              serverVersion: "1.0.0",
+              staleEntryCheckPending: true,
+            });
+          }
+          if (call === 2) {
+            return new Promise((r) => {
+              releaseRefetch = r;
+            });
+          }
+          return mkResponse({ needed: false, serverVersion: "1.0.0", staleEntryClients: [] });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        const refetch = state.refetch();
+        // The re-check fires and settles while the refetch is still out.
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
+        expect(call).toBe(3);
+        releaseRefetch?.(mkResponse({ needed: false, serverVersion: "1.0.0" }));
+        expect(await refetch).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Item 3: a contended Windows sweep can outlast 75 s; keep asking at a
+    // capped interval, up to about five minutes in all.
+    it("keeps re-asking at a capped interval for up to about five minutes", () => {
+      const total = STALE_ENTRY_RECHECK_DELAYS_MS.reduce((a, b) => a + b, 0);
+      expect(total).toBeGreaterThanOrEqual(240_000);
+      expect(total).toBeLessThanOrEqual(300_000);
+      expect(Math.max(...STALE_ENTRY_RECHECK_DELAYS_MS)).toBe(40_000);
+    });
+
     it("does not re-ask while the wizard is needed (it would be shown instead)", async () => {
       vi.useFakeTimers();
       try {

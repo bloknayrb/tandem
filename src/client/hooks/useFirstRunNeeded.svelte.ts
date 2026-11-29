@@ -16,11 +16,17 @@ const ENTRY_CLIENTS: readonly EntryClient[] = ["claude-code", "claude-desktop"];
 
 /**
  * When the server says its stale-entry check is still pending (#1610: the boot
- * sweep has not settled), ask again after each of these. About 75 s in all,
- * past the minute a contended Windows sweep can take; after that the nudge
+ * sweep has not settled), ask again after each of these: backing off to a
+ * 40 s interval, about 4.5 minutes in all, because a Windows sweep over
+ * several contended configs can run well past a minute. After that the nudge
  * waits for a later fetch or launch.
  */
-export const STALE_ENTRY_RECHECK_DELAYS_MS: readonly number[] = [5_000, 10_000, 20_000, 40_000];
+export const STALE_ENTRY_RECHECK_DELAYS_MS: readonly number[] = [
+  5_000,
+  10_000,
+  20_000,
+  ...Array<number>(6).fill(40_000),
+];
 
 /** The client literals the server named, each once, in its order. */
 function parseStaleEntryClients(raw: unknown): EntryClient[] {
@@ -147,8 +153,28 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     recheckTimer = setTimeout(() => {
       recheckTimer = null;
       // Checked again here: the wizard may have become needed meanwhile.
-      if (needed !== true) void fetchOnce();
+      if (needed !== true) void recheckStale();
     }, delay);
+  }
+
+  /**
+   * A background re-ask for the stale list alone. Not `fetchOnce`: it must not
+   * bump `gen` (an in-flight `refetch()` would then answer false), and a failure
+   * must not take the failure branch, which nulls `launchId` (un-dismissing the
+   * launch latches) and the version and nonce. It changes only the stale list.
+   */
+  async function recheckStale(): Promise<void> {
+    try {
+      const res = await fetch(`${API_BASE}${API_INTEGRATIONS_FIRST_RUN}`);
+      if (!res.ok) return scheduleRecheck();
+      const body = (await res.json()) as Partial<FirstRunNeededResponse>;
+      // A different server version is a restart: the next real fetch reads it.
+      if (needed === true || body.serverVersion !== serverVersion) return;
+      staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
+      if (body.staleEntryCheckPending === true) scheduleRecheck();
+    } catch {
+      scheduleRecheck();
+    }
   }
 
   void fetchOnce();
