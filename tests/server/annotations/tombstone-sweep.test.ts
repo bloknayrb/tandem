@@ -38,6 +38,8 @@ import {
   releaseStoreLock,
   resetForTesting as resetStoreForTesting,
 } from "../../../src/server/annotations/store.js";
+import { wireAnnotationStore } from "../../../src/server/documents/annotation-wiring.js";
+import { clearFileSyncContext } from "../../../src/server/events/queue.js";
 import { importAnnotationId, importReplyId } from "../../../src/server/file-io/docx-comments.js";
 import { pushNotification } from "../../../src/server/notifications.js";
 import {
@@ -45,9 +47,11 @@ import {
   isDeterministicAnnotationId,
 } from "../../../src/server/session/manager.js";
 import { SESSION_MAX_AGE, Y_MAP_ANNOTATIONS } from "../../../src/shared/constants.js";
+import { withMcp } from "../../../src/shared/origins.js";
 import { generateAnnotationId, generateReplyId } from "../../../src/shared/utils.js";
 import { annRecord, FILE_B, HASH_B, replyRecord } from "../../helpers/annotation-fixtures.js";
 import { useTmpAnnotationsEnvWithFlag } from "../../helpers/annotation-store-env.js";
+import { makeDoc } from "../../helpers/ydoc-factory.js";
 
 const env = useTmpAnnotationsEnvWithFlag("tandem-tombstone-sweep-");
 
@@ -307,9 +311,14 @@ describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive th
     expect(JSON.parse(raw)).toEqual({
       schemaVersion: SCHEMA_VERSION,
       docHash: HASH,
-      // Only the four keys a cut-down file can vouch for: the trust marker
-      // vouched for reply rows that are gone.
-      meta: { filePath: FILE, lastUpdated: NOW, keyIdentity: KEY_IDENTITY_FORMAT },
+      // Only the keys a cut-down file can vouch for, and the sweep's own
+      // mark: the trust marker vouched for reply rows that are gone.
+      meta: {
+        filePath: FILE,
+        lastUpdated: NOW,
+        keyIdentity: KEY_IDENTITY_FORMAT,
+        sweepTrimmed: true,
+      },
       annotations: [],
       tombstones: [TUTORIAL_STONE, IMPORT_STONE],
       replies: [],
@@ -342,6 +351,36 @@ describe("cleanupOrphanedAnnotationFiles — deterministic tombstones outlive th
     });
     expect(await fs.readFile(target(), "utf-8")).toBe(bytes);
     expect((await fs.stat(target())).mtimeMs).toBe(before);
+  });
+
+  it("a trimmed file that is opened and then edited stops counting as trimmed", async () => {
+    await writeStale(
+      JSON.stringify({
+        ...envelopeWithTombstones(HASH, FILE, [TUTORIAL_STONE]),
+        meta: { filePath: FILE, lastUpdated: NOW, keyIdentity: KEY_IDENTITY_FORMAT },
+      }),
+    );
+    expect((await cleanupOrphanedAnnotationFiles()).trimmed).toBe(1);
+    expect((await readEnvelope(HASH))?.meta.sweepTrimmed).toBe(true);
+
+    const doc = makeDoc("The swept document, opened again.");
+    const id = "doc-swept";
+    try {
+      expect((await wireAnnotationStore(id, doc, FILE)).wired).toBe(true);
+      withMcp(doc, () => {
+        doc.getMap(Y_MAP_ANNOTATIONS).set("ann_new", annRecord({ id: "ann_new", rev: 1 }));
+      });
+      withMcp(doc, () => {
+        doc.getMap(Y_MAP_ANNOTATIONS).delete("ann_new");
+      });
+      await createStore(HASH, { filePath: FILE }).flush();
+    } finally {
+      clearFileSyncContext(id);
+    }
+    const written = await readEnvelope(HASH);
+    expect(written?.annotations).toEqual([]);
+    expect(written?.tombstones.map((t) => t.id).sort()).toEqual(["ann_new", "tutorial-comment-1"]);
+    expect(written?.meta).not.toHaveProperty("sweepTrimmed");
   });
 
   it("drops a tombstone whose seed was brought back at an equal or higher rev", async () => {

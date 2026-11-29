@@ -21,9 +21,10 @@
  * ## Safety rails (a naïve version causes silent data loss)
  *
  *   - **Unique 1:1 match only.** If two orphaned envelopes share the content
- *     hash, we can't tell which one belongs to this document — bail. A
- *     row-less candidate (tombstones only) is considered only when no
- *     candidate has rows, so a trimmed file never blocks a real one.
+ *     hash, we can't tell which one belongs to this document — bail. The
+ *     sweep's trimmed file (`isSweepTrimmed`) is considered only when no other
+ *     candidate matches, so it never blocks a real one; any other candidate,
+ *     row-less or not, still makes the match ambiguous.
  *   - **Never over a live envelope.** The target key must hold no file, or
  *     the sweep's trimmed one. Its tombstones are kept: they are unioned with the source's, and
  *     a recovered row one of them beats (`tombstoneDeletesRow`, as the merge
@@ -110,8 +111,9 @@ export async function recoverRenamedEnvelope(
     // envelope: only an absent or sweep-trimmed target.
     const dir = getAnnotationsDir();
     const currentFile = `${currentHash}.json`;
+    const store = createStore(currentHash, { filePath: currentFilePath });
     const targetStones = await writableTargetTombstones(path.join(dir, currentFile));
-    if (targetStones === null) return false;
+    if (targetStones === null || store.isDisabled(currentHash)) return false;
 
     const text = extractText(doc);
     // Empty/whitespace bodies carry no rename signal — every new file collides
@@ -230,21 +232,32 @@ export async function recoverRenamedEnvelope(
     const routed = withInternal(doc, () => {
       const assignment = assignEnvelopeRows(source, annMap, getAliasLedger(doc), currentHash);
       const replies = quarantineReplies(source.replies, repMap, assignment.quarantineIds);
-      const annotations = dropBeatenRows([...assignment.rows.values()], tombstones);
-      return { annotations, replies: replies.fileReplies };
+      const rows = [...assignment.rows.values()];
+      const annotations = dropBeatenRows(rows, tombstones);
+      // A reply whose parent row a tombstone beat goes with it, or it would be
+      // persisted and injected with no parent.
+      const kept = new Set(annotations.map((a) => a.id));
+      const beaten = new Set(rows.map((a) => a.id).filter((rowId) => !kept.has(rowId)));
+      return {
+        annotations,
+        replies: replies.fileReplies.filter((r) => !beaten.has(r.annotationId)),
+      };
     });
 
     // Rewrite the ENTIRE envelope under the new docHash via the store's
     // queueWrite/flush (never a raw fs.rename that could race a pending
     // debounce on either hash). lastUpdated/contentHash are refreshed; the
     // snapshot observer will re-stamp contentHash on the next live write too.
-    // Its rows are now keyed by target key, so it carries the marker.
+    // Its rows are now keyed by target key, so it carries the marker. It is a
+    // live document's file now, never the sweep's trim: `sweepTrimmed` is
+    // dropped, as `snapshot()` drops it.
+    const { sweepTrimmed: _trimmed, ...sourceMeta } = source.meta;
     const rekeyed: AnnotationDocV1 = {
       ...source,
       schemaVersion: SCHEMA_VERSION,
       docHash: currentHash,
       meta: {
-        ...source.meta,
+        ...sourceMeta,
         filePath: currentFilePath,
         lastUpdated: Date.now(),
         contentHash: wantHash,
@@ -255,7 +268,11 @@ export async function recoverRenamedEnvelope(
       replies: routed.replies,
     };
 
-    const store = createStore(currentHash, { filePath: currentFilePath });
+    // A hash whose writes are disabled (`failureState.disabled`, after repeated
+    // failures) drops the write silently and the flush resolves, so the old
+    // file would be unlinked with no copy on disk. Checked again here, in the
+    // same tick as `queueWrite`: the awaits above could have crossed it.
+    if (store.isDisabled(currentHash)) return false;
     store.queueWrite(() => rekeyed);
     await store.flush();
 
@@ -354,11 +371,6 @@ export async function recoverRenamedEnvelope(
   }
 }
 
-/** No annotation rows and no reply rows: a file of tombstones at most. */
-function isRowless(doc: AnnotationDocV1): boolean {
-  return doc.annotations.length === 0 && doc.replies.length === 0;
-}
-
 /**
  * The tombstones of the envelope at the recovery target, when recovery may
  * write over it: `[]` when there is no file, its tombstones when it is the
@@ -411,14 +423,16 @@ async function readUnlessAnnotationRows(file: string): Promise<string | null> {
 }
 
 /**
- * The one candidate to recover from, or `null` when ambiguous or none. A
- * row-less candidate (a trimmed file, #2009) carries only tombstones, so it
- * counts only when no candidate has rows: beside a real envelope it would
- * otherwise make the match ambiguous and lose that envelope's annotations.
+ * The one candidate to recover from, or `null` when ambiguous or none. The
+ * sweep's trimmed file (`isSweepTrimmed`, #2009) carries only tombstones, so it
+ * counts only when no other candidate matches: beside a real envelope it would
+ * otherwise make the match ambiguous and lose that envelope's annotations. Any
+ * other row-less candidate is a live document's (its user deleted every
+ * annotation) and still makes the match ambiguous.
  */
 function pickSource<T extends { doc: AnnotationDocV1 }>(candidates: readonly T[]): T | null {
-  const withRows = candidates.filter((c) => !isRowless(c.doc));
-  const pool = withRows.length > 0 ? withRows : candidates;
+  const real = candidates.filter((c) => !isSweepTrimmed(c.doc));
+  const pool = real.length > 0 ? real : candidates;
   return pool.length === 1 ? pool[0] : null;
 }
 

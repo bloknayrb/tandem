@@ -66,9 +66,9 @@ import {
  * fixture were stale and trimmable, but the path must stay for rename
  * recovery). A kept file does not block rename recovery onto its path, nor
  * the move of records saved under a Windows short spelling's key (#2400):
- * both treat it as vacant (`isSweepTrimmed`) and keep its tombstones beside
- * the rows they bring, and recovery never lets one outrank a candidate with
- * rows.
+ * both treat it as vacant (`isSweepTrimmed`, keyed on the `meta.sweepTrimmed`
+ * mark only the trim writes) and keep its tombstones beside the rows they
+ * bring, and recovery never lets one outrank another candidate.
  *
  * Every write is awaited before this resolves: `index.ts` awaits the sweep
  * before restore reads the envelopes (#334).
@@ -113,20 +113,18 @@ interface SweepCounts {
 type SweepResult = keyof SweepCounts | "skipped";
 
 /**
- * Is this the file the sweep's trim leaves (#2009): no annotation or reply
- * rows, and at least one tombstone, every one of a deterministic id? Only such
- * a file is vacant to rename recovery and to the short-name move, which merge
- * its tombstones into what they bring. Any other existing envelope blocks both,
- * as it always did: a live document whose user deleted every annotation holds
- * random-id tombstones, and an envelope compaction emptied holds none.
- *
- * A live document whose only records are deletions of tutorial seeds or
- * imported Word comments matches too, and cannot be told apart from a trim by
- * its bytes. The cost there is the same as for a trim: a renamed copy of that
- * text whose old path vanished brings its annotations in.
+ * Is this the file the sweep's trim leaves (#2009): marked `meta.sweepTrimmed`
+ * (which only the trim writes, and `snapshot()` never carries forward), no
+ * annotation or reply rows, and at least one tombstone, every one of a
+ * deterministic id? Only such a file is vacant to rename recovery and to the
+ * short-name move, which merge its tombstones into what they bring. Any other
+ * existing envelope blocks both, as it always did. The marker is what tells a
+ * trim from a live document whose only records are deletions of tutorial seeds
+ * or imported Word comments: the two have the same rows and tombstones.
  */
 export function isSweepTrimmed(doc: AnnotationDocV1): boolean {
   return (
+    doc.meta.sweepTrimmed === true &&
     doc.annotations.length === 0 &&
     doc.replies.length === 0 &&
     doc.tombstones.length > 0 &&
@@ -171,10 +169,12 @@ export function classifyStaleEnvelope(file: string, raw: string): StaleEnvelopeA
   // Only what a row-less file can vouch for. `threadAnswersTrusted` vouched for
   // reply rows that are gone; `contentHash` lets rename recovery carry the
   // tombstones to a moved document. `docHash` is the filename: the storage key.
+  // `sweepTrimmed` is the trim's own mark (`isSweepTrimmed`); it is part of the
+  // bytes, so an already-trimmed file compares equal below.
   const trim: AnnotationDocV1 = {
     schemaVersion: SCHEMA_VERSION,
     docHash: file.slice(0, -".json".length),
-    meta: { filePath, lastUpdated, contentHash, keyIdentity },
+    meta: { filePath, lastUpdated, contentHash, keyIdentity, sweepTrimmed: true },
     annotations: [],
     tombstones: kept,
     replies: [],
@@ -210,9 +210,13 @@ export function classifyStaleEnvelope(file: string, raw: string): StaleEnvelopeA
  */
 export function deterministicTombstonesToKeep(doc: AnnotationDocV1): TombstoneRecordV1[] {
   const rowRev = new Map<string, number>();
-  for (const row of doc.annotations)
+  // A loop, not `Math.max(...)`: spreading every row as an argument throws a
+  // RangeError on a very large envelope.
+  let anyRowRev: number | undefined;
+  for (const row of doc.annotations) {
     rowRev.set(row.id, Math.max(rowRev.get(row.id) ?? -1, row.rev));
-  const anyRowRev = rowRev.size > 0 ? Math.max(...rowRev.values()) : undefined;
+    anyRowRev = Math.max(anyRowRev ?? -1, row.rev);
+  }
   const marked = doc.meta.keyIdentity === KEY_IDENTITY_FORMAT;
   return doc.tombstones.filter((stone) => {
     if (!isDeterministicAnnotationId(stone.id)) return false;

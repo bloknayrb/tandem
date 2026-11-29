@@ -73,6 +73,11 @@ function buildEnvelope(
   };
 }
 
+/** The meta of the boot sweep's trimmed file: it carries the sweep's mark. */
+function trimmedMeta(filePath: string, text: string): AnnotationDocV1["meta"] {
+  return { filePath, lastUpdated: Date.now(), contentHash: contentHash(text), sweepTrimmed: true };
+}
+
 beforeEach(() => {
   resetStoreForTesting();
   resetSyncForTesting();
@@ -330,7 +335,11 @@ describe("recoverRenamedEnvelope — a row-less trimmed file (#2009)", () => {
   const STONE = { id: "tutorial-comment-1", rev: 2, deletedAt: 1_700_000_000_000 };
 
   function trimmedEnvelope(filePath: string, text: string): AnnotationDocV1 {
-    return buildEnvelope(filePath, text, { annotations: [], tombstones: [STONE] });
+    return buildEnvelope(filePath, text, {
+      meta: trimmedMeta(filePath, text),
+      annotations: [],
+      tombstones: [STONE],
+    });
   }
 
   it("recovers a document renamed onto a path that holds only a trimmed file", async () => {
@@ -364,6 +373,7 @@ describe("recoverRenamedEnvelope — a row-less trimmed file (#2009)", () => {
     const pathQ = path.join(env.tmpRoot, "q2.md");
     await writeEnvelope(
       buildEnvelope(pathP, "old", {
+        meta: trimmedMeta(pathP, "old"),
         annotations: [],
         tombstones: [STONE, { id: "tutorial-comment-2", rev: 2, deletedAt: 1 }],
       }),
@@ -478,5 +488,145 @@ describe("recoverRenamedEnvelope — only a sweep-trimmed target counts as vacan
     ]);
     expect(await recoverRenamedEnvelope(makeDoc(body), docHash(pathB), pathB)).toBe(false);
     expect(await readEnvelope(docHash(pathA))).not.toBeNull();
+  });
+});
+
+describe("recoverRenamedEnvelope — review 6101401480 (#2009)", () => {
+  const IMPORT_ID = "import-0123456789ab";
+
+  it("a live .docx whose user deleted every imported comment is not vacant: an orphan copy's rows stay out", async () => {
+    // report.docx: the user imported it and deleted all its Word comments, so
+    // its live envelope is row-less with only `import-<hash>` tombstones and no
+    // sweep marker. A copy of the same text at a path now deleted from disk
+    // still has an envelope with rows, one of them the same imported comment
+    // at a rev the tombstone does not beat.
+    const body = "The text of report.docx and of its deleted copy.";
+    const pathR = path.join(env.tmpRoot, "report.docx");
+    const pathCopy = path.join(env.tmpRoot, "report-copy.docx"); // gone
+    await fs.writeFile(pathR, body, "utf-8");
+    const live = buildEnvelope(pathR, body, {
+      annotations: [],
+      tombstones: [{ id: IMPORT_ID, rev: 2, deletedAt: Date.now() }],
+    });
+    await writeEnvelope(live);
+    await writeEnvelope(
+      buildEnvelope(pathCopy, body, {
+        annotations: [annRecord({ id: IMPORT_ID, rev: 3 }), annRecord({ id: "ann_c", rev: 1 })],
+      }),
+    );
+
+    const doc = makeDoc(body);
+    const id = "doc-report";
+    try {
+      expect((await wireAnnotationStore(id, doc, pathR, { allowRecovery: true })).wired).toBe(true);
+      const map = doc.getMap(Y_MAP_ANNOTATIONS);
+      expect(map.has(IMPORT_ID), "the deleted Word comment stays deleted").toBe(false);
+      expect(map.has("ann_c")).toBe(false);
+    } finally {
+      clearFileSyncContext(id);
+    }
+    expect(await readEnvelope(docHash(pathR))).toEqual(live);
+    expect(await readEnvelope(docHash(pathCopy))).not.toBeNull();
+  });
+
+  it("a row-less candidate that is not the sweep's trim keeps the match ambiguous (a.md/b.md/c.md)", async () => {
+    // a.md was copied to b.md. The user deleted every annotation in b.md, then
+    // deleted a.md and renamed b.md to c.md. Both envelopes match c.md's text
+    // and both old paths are gone: recovery cannot tell which is c.md's.
+    const body = "Text shared by a.md and its copy b.md, now c.md.";
+    const pathA = path.join(env.tmpRoot, "abc-a.md");
+    const pathB = path.join(env.tmpRoot, "abc-b.md");
+    const pathC = path.join(env.tmpRoot, "abc-c.md");
+    await writeEnvelope(
+      buildEnvelope(pathA, body, { annotations: [annRecord({ id: "ann_a", rev: 1 })] }),
+    );
+    await writeEnvelope(
+      buildEnvelope(pathB, body, {
+        annotations: [],
+        tombstones: [{ id: "ann_b", rev: 2, deletedAt: Date.now() }],
+      }),
+    );
+
+    const doc = makeDoc(body);
+    expect(await recoverRenamedEnvelope(doc, docHash(pathC), pathC)).toBe(false);
+    expect(doc.getMap(Y_MAP_ANNOTATIONS).size).toBe(0);
+    expect(await readEnvelope(docHash(pathC))).toBeNull();
+    expect(await readEnvelope(docHash(pathA))).not.toBeNull();
+    expect(await readEnvelope(docHash(pathB))).not.toBeNull();
+  });
+
+  it("bails, leaving the old envelope, when writes for the current hash are disabled", async () => {
+    const body = "An orphan matched while this document's writes are disabled.";
+    const oldPath = path.join(env.tmpRoot, "was-here.md");
+    await writeEnvelope(buildEnvelope(oldPath, body));
+    const newPath = path.join(env.tmpRoot, "now-here.md");
+    const newHash = docHash(newPath);
+
+    // Three consecutive failed writes disable the hash until restart.
+    const store = createStore(newHash, { filePath: newPath });
+    const writeSpy = vi
+      .spyOn(fs, "writeFile")
+      .mockRejectedValue(Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }));
+    try {
+      for (let i = 0; i < 3; i++) {
+        store.queueWrite(() => buildEnvelope(newPath, body, { docHash: newHash }));
+        await expect(store.flush()).rejects.toThrow();
+      }
+    } finally {
+      writeSpy.mockRestore();
+    }
+    expect(store.isDisabled(newHash)).toBe(true);
+
+    const doc = makeDoc(body);
+    expect(await recoverRenamedEnvelope(doc, newHash, newPath)).toBe(false);
+    expect(await readEnvelope(docHash(oldPath)), "the only copy is kept").not.toBeNull();
+    expect(await readEnvelope(newHash)).toBeNull();
+    expect(doc.getMap(Y_MAP_ANNOTATIONS).size).toBe(0);
+  });
+
+  it("drops the replies of a row a tombstone beats", async () => {
+    const body = "A body whose seed row loses to the target's tombstone.";
+    const pathP = path.join(env.tmpRoot, "rp.md");
+    const pathQ = path.join(env.tmpRoot, "rq.md");
+    await writeEnvelope(
+      buildEnvelope(pathP, "old", {
+        meta: trimmedMeta(pathP, "old"),
+        annotations: [],
+        tombstones: [{ id: "tutorial-comment-1", rev: 2, deletedAt: 1 }],
+      }),
+    );
+    await writeEnvelope(
+      buildEnvelope(pathQ, body, {
+        annotations: [
+          annRecord({ id: "tutorial-comment-1", rev: 1 }),
+          annRecord({ id: "ann_q", rev: 1 }),
+        ],
+        replies: [
+          replyRecord({ id: "rep_seed", annotationId: "tutorial-comment-1" }),
+          replyRecord({ id: "rep_q", annotationId: "ann_q" }),
+        ],
+      }),
+    );
+
+    const doc = makeDoc(body);
+    expect(await recoverRenamedEnvelope(doc, docHash(pathP), pathP)).toBe(true);
+    expect([...doc.getMap(Y_MAP_ANNOTATION_REPLIES).keys()]).toEqual(["rep_q"]);
+    const persisted = await readEnvelope(docHash(pathP));
+    expect(persisted?.replies.map((r) => r.id)).toEqual(["rep_q"]);
+  });
+
+  it("the recovered envelope does not carry the sweep marker", async () => {
+    const body = "A lone trimmed orphan, recovered onto a live document.";
+    const oldPath = path.join(env.tmpRoot, "marked-gone.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, {
+        meta: trimmedMeta(oldPath, body),
+        annotations: [],
+        tombstones: [{ id: "tutorial-comment-1", rev: 2, deletedAt: 1 }],
+      }),
+    );
+    const newPath = path.join(env.tmpRoot, "marked-here.md");
+    expect(await recoverRenamedEnvelope(makeDoc(body), docHash(newPath), newPath)).toBe(true);
+    expect((await readEnvelope(docHash(newPath)))?.meta).not.toHaveProperty("sweepTrimmed");
   });
 });

@@ -833,6 +833,7 @@ describe("records saved under the short spelling are moved, per kind, only into 
     await storeSession(fx.aliasPath, OLD_TEXT);
     await storeEnvelope(fx.aliasPath, { annotations: [comment, seed] });
     await storeEnvelope(fx.longPath, {
+      meta: { filePath: fx.longPath, lastUpdated: T0, sweepTrimmed: true },
       annotations: [],
       tombstones: [{ id: "tutorial-comment-1", rev: 2, deletedAt: T0 }],
     });
