@@ -931,8 +931,10 @@ describe("MCP tool integration — annotation tools", () => {
     // `type` argument, before the handler can read a note.
     expect(result.isError).toBe(true);
     const text = (result.content as Array<{ type: string; text?: string }>)[0]?.text ?? "";
+    // Loose on the code and the argument's name, never Zod's or the SDK's
+    // wording, which can change shape (one line or many) on an upgrade.
     expect(text).toContain("-32602");
-    expect(text).toMatch(/Input validation error.*\btype\b/);
+    expect(text).toMatch(/\btype\b/);
   });
 
   it("tandem_getAnnotations surfaces imported Word comments by default (#482)", async () => {

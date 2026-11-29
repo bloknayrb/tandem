@@ -1712,8 +1712,6 @@ describe("corrupt ydocState quarantine (#1800)", () => {
 
   it("loadSession with unparseable JSON returns null and quarantines instead of unlinking", async () => {
     const { resolved } = await writeDocFile("unparsable.md", DISK_TEXT);
-    // No test asserts the old unlink today (session-restore.test.ts only
-    // checks the listing does not throw) — stated, not hunted.
     await fs.writeFile(path.join(SESSION_DIR, `${sessionKey(resolved)}.json`), "{", "utf-8");
 
     expect(await loadSession(resolved)).toBeNull();
