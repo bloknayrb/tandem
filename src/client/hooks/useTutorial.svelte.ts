@@ -266,7 +266,7 @@ export function createTutorial(
   //   that accept is pressed from inside the editor, so focus alone would let
   //   it tick this item too.
   // The `$state` write is deferred through a coalescing tick: never write
-  // `$state` synchronously from a Tiptap event handler (CLAUDE.md).
+  // `$state` synchronously from a Tiptap event handler (src/client/CLAUDE.md).
   const markEdited = createCoalescingTick(() => {
     if (tutorialActive && !edited) edited = true;
   });

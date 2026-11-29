@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { claudeMdFiles } from "./claude-md-files.js";
 
 /**
  * Guards the two documentation claims about `assertLoopbackForMutation` that
@@ -119,7 +120,9 @@ const CORPUS_TIMEOUT_MS = 90_000;
  * manual sweep turned up was a header comment in `tests/server/`.
  */
 function scannedFiles(): string[] {
-  const docs = ["CLAUDE.md", "docs/security.md", "docs/decisions.md", "docs/roadmap.md"];
+  // Every CLAUDE.md, not just the root: a claim moved into a colocated file
+  // (ADR-058, amended 2026-11-28) must not leave this negative scan.
+  const docs = [...claudeMdFiles(), "docs/security.md", "docs/decisions.md", "docs/roadmap.md"];
   const code = ["src", "tests"].flatMap((dir) =>
     readdirSync(join(REPO_ROOT, dir), { recursive: true, encoding: "utf-8" })
       .filter((p) => p.endsWith(".ts"))
