@@ -1238,9 +1238,9 @@ const NO_CONVERSATION_AT_START =
  * Exported for unit testing. Never, unless the spawn was a resume (`resuming`)
  * that exited non-zero before running long enough to count as resumed
  * (`resumeConfirmed`). Then, by exit shape:
- *   - `code === null` (the reaper itself died by a signal: macOS's reaper on
- *     a Restart, `stopInternal`'s SIGKILL escalation, every `kill()` on
- *     Windows, where Node's `TerminateProcess` reports `code = null`): keep.
+ *   - `code === null` (the reaper itself died by a signal: `stopInternal`'s
+ *     SIGKILL escalation, every `kill()` on Windows, where Node's
+ *     `TerminateProcess` reports `code = null`): keep.
  *   - Claude said it has no such conversation (`noConversationFound`, see
  *     `saysNoConversation`): clear at once, whatever the code. That is the
  *     doomed `--resume` this gate exists for, and the message is the CLI's
@@ -1307,9 +1307,10 @@ export function shouldClearSession(opts: {
 /**
  * Did this exit come from an intentional kill of ours? The supervisor sends
  * the reaper SIGTERM only, which it forwards and escalates to SIGKILL after
- * its grace (`reaper/src/linux.rs`), so our kill relays as 143 or 137 and
- * nothing else on Linux and macOS. (A `null` code — the reaper itself killed,
- * as every kill on Windows is — never reaches here: it is kept outright.)
+ * its grace (`reaper/src/relay.rs`, used by `linux.rs` and `macos.rs`, #1994),
+ * so our kill relays as 143 or 137 and nothing else on Linux and macOS. (A
+ * `null` code — the reaper itself killed, as every kill on Windows is — never
+ * reaches here: it is kept outright.)
  * `commandKill` records the kill whenever the reaper has not yet exited, even
  * if Claude already had, so the code is what proves our kill ended it.
  */
@@ -3616,12 +3617,11 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // AFTER that first write, so a seam placed there leaves the first write's
     // error to reach uncaughtException.
     //
-    // macOS caveat (unverified — no hardware here): reaper/src/macos.rs has no
-    // SIGTERM handler and no PDEATHSIG equivalent, so killing the reaper can
-    // orphan Claude and the ladder spawns a second one beside it. Windows (job
-    // object + KILL_ON_JOB_CLOSE) and Linux (PR_SET_PDEATHSIG, and the reaper
-    // execvps in place so `spawned` IS Claude) are safe. stopInternal has the
-    // same hole once per deliberate stop; this fix makes it error-triggered.
+    // This kill is a SIGTERM to the reaper, which relays it to Claude and
+    // SIGKILLs Claude after 5 s, inside `SIGTERM_GRACE_MS` (`reaper/src/relay.rs`,
+    // #1994; Windows: the job object). On macOS that is proven only by CI's
+    // `reaper/tests/term_relay.rs`, not on hardware, and a SIGKILLed reaper
+    // (`stopInternal`'s escalation, `kill -9`) still orphans Claude there.
     //
     // `killedForDelivery` marks that THIS spawn was ended for refusing turns.
     // A boolean, counted once in the exit handler, because one broken child

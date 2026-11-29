@@ -11,12 +11,22 @@
 //! 3. CRITICAL race fix: after registration, re-check getppid() — if it
 //!    doesn't match the expected parent, parent already died (reparented to
 //!    launchd, pid 1).
-//! 4. fork() — child execs Claude; parent half blocks on kevent.
-//! 5. When kevent returns (parent died), SIGTERM Claude, sleep up to 5s,
+//! 4. Arm the relay (`relay.rs`, as on Linux, #1994): SIGTERM/SIGINT/SIGHUP
+//!    to the reaper are forwarded to Claude, and the first arms a one-shot
+//!    SIGALRM that SIGKILLs Claude after the grace period. Without it the
+//!    supervisor's SIGTERM killed the reaper and left Claude running. The
+//!    signals stay blocked from before fork until the child's kevent is
+//!    registered, so none is lost or forwarded to pid 0.
+//! 5. fork() — child execs Claude; parent half blocks on kevent.
+//! 6. When kevent returns (parent died), SIGTERM Claude, sleep up to 5s,
 //!    SIGKILL if still alive. Exit with child's exit code (or 128+signum if
 //!    child died from a signal during normal operation).
+//!
+//! Residual: there is no parent-death signal, so a SIGKILLed reaper (the
+//! supervisor's 6 s escalation, `kill -9`) still orphans Claude.
 
 use crate::common::{ReaperOpts, GRACE_PERIOD_SECS};
+use crate::relay::Relay;
 use nix::sys::event::{EventFilter, EventFlag, FilterFlag, KEvent, Kqueue};
 use nix::sys::signal::{kill, Signal};
 use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
@@ -76,13 +86,18 @@ pub fn run(opts: ReaperOpts) -> i32 {
         }
     }
 
+    let relay = Relay::arm_before_fork();
     let child_pid = match unsafe { fork() } {
         Ok(ForkResult::Child) => {
+            relay.restore_in_child();
             let _ = execvp(&program, &argv);
             eprintln!("tandem-reaper: execvp({}) failed", opts.child_program);
-            std::process::exit(127);
+            unsafe { libc::_exit(127) };
         }
-        Ok(ForkResult::Parent { child }) => child,
+        Ok(ForkResult::Parent { child }) => {
+            relay.set_child(child);
+            child
+        }
         Err(e) => {
             eprintln!("tandem-reaper: fork failed: {}", e);
             return 1;
@@ -101,28 +116,27 @@ pub fn run(opts: ReaperOpts) -> i32 {
     if let Err(e) = kq.kevent(&[child_kev], &mut [], None) {
         eprintln!("tandem-reaper: kevent register on child failed: {}", e);
         // Child likely exited between fork() and EV_ADD (ESRCH). Drain it.
-        if let Ok(WaitStatus::Exited(_, code)) =
-            waitpid(child_pid, Some(WaitPidFlag::WNOHANG))
-        {
-            return code;
-        }
-        if let Ok(WaitStatus::Signaled(_, sig, _)) =
-            waitpid(child_pid, Some(WaitPidFlag::WNOHANG))
-        {
-            return 128 + (sig as i32);
-        }
-        // Child still alive AND kevent failed for a non-ESRCH reason (EACCES
+        // Still alive means kevent failed for a non-ESRCH reason (EACCES
         // under a tightened sandbox, EBADF if the kqueue fd was clobbered,
         // etc.). We cannot reliably watch the child, so the parent-only
         // watch could leave Claude as a zombie when it later exits. Kill it
         // proactively rather than block indefinitely.
-        eprintln!(
-            "tandem-reaper: cannot watch child via kqueue — killing it to avoid zombie"
-        );
-        let _ = kill(child_pid, Signal::SIGKILL);
-        let _ = waitpid(child_pid, None);
-        return 1;
+        return match waitpid(child_pid, Some(WaitPidFlag::WNOHANG)) {
+            Ok(WaitStatus::Exited(_, code)) => code,
+            Ok(WaitStatus::Signaled(_, sig, _)) => 128 + (sig as i32),
+            _ => {
+                eprintln!(
+                    "tandem-reaper: cannot watch child via kqueue — killing it to avoid zombie"
+                );
+                let _ = kill(child_pid, Signal::SIGKILL);
+                let _ = reap(child_pid);
+                1
+            }
+        };
     }
+    // Both watches are in place: from here a relayed signal is forwarded, and
+    // the child's death wakes the kevent wait below.
+    relay.unblock();
 
     // 5. Block until one of the two kevents fires.
     let mut events = [KEvent::new(
@@ -148,6 +162,8 @@ pub fn run(opts: ReaperOpts) -> i32 {
 
     // Which exited? ident == parent_pid means parent died → kill child.
     let woke_for_parent = events[0].ident() as u32 == opts.parent_pid;
+    // Stop forwarding before anything reaps the child and frees its pid.
+    relay.clear_child();
 
     if woke_for_parent {
         // SIGTERM, wait up to grace period, SIGKILL.
@@ -158,7 +174,7 @@ pub fn run(opts: ReaperOpts) -> i32 {
                 Ok(WaitStatus::StillAlive) => {
                     if Instant::now() >= deadline {
                         let _ = kill(child_pid, Signal::SIGKILL);
-                        let _ = waitpid(child_pid, None);
+                        let _ = reap(child_pid);
                         return 128 + (Signal::SIGTERM as i32);
                     }
                     thread::sleep(Duration::from_millis(100));
@@ -171,11 +187,22 @@ pub fn run(opts: ReaperOpts) -> i32 {
             }
         }
     } else {
-        // Child died on its own — collect status.
-        match waitpid(child_pid, None) {
+        // Child died (on its own, or of a relayed signal) — collect status.
+        match reap(child_pid) {
             Ok(WaitStatus::Exited(_, code)) => code,
             Ok(WaitStatus::Signaled(_, sig, _)) => 128 + (sig as i32),
             _ => 1,
+        }
+    }
+}
+
+/// A blocking `waitpid` that retries `EINTR`: a relayed signal's handler can
+/// interrupt it.
+fn reap(child: Pid) -> nix::Result<WaitStatus> {
+    loop {
+        match waitpid(child, None) {
+            Err(nix::errno::Errno::EINTR) => continue,
+            other => return other,
         }
     }
 }

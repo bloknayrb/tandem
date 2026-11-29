@@ -1,0 +1,242 @@
+//! The launcher reaper's signal relay (#1994). These run the real binary
+//! against a stand-in for Claude.
+//!
+//! The supervisor stops Claude by SIGTERMing the reaper (Restart, stop, Off,
+//! idle stop, the stdin-gone and receipt kills) and SIGKILLs the reaper itself
+//! after 6 s. So the reaper must relay the SIGTERM to Claude and, if Claude
+//! ignores it, SIGKILL Claude after its 5 s grace — once, however many
+//! SIGTERMs arrive. Before #1994 the macOS reaper installed no handler: a
+//! SIGTERM killed it and left Claude running, reparented to launchd.
+//!
+//! `cfg(unix)`, not `target_os = "linux"`: the macOS leg of CI's
+//! `reaper-build` job is this relay's only automated proof on macOS, and a
+//! linux-only gate would let that leg report green having run nothing.
+//! `tests/scripts/reaper-test-wiring.test.ts` pins the gate.
+
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+const REAPER: &str = env!("CARGO_BIN_EXE_tandem-reaper");
+
+fn sh_bin() -> &'static str {
+    ["/bin/sh", "/usr/bin/sh"]
+        .into_iter()
+        .find(|p| Path::new(p).exists())
+        .expect("a sh binary")
+}
+
+fn wait_exit(child: &mut Child, within: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            return Some(status);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    None
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "tandem-reaper-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+/// Alive and not a zombie. An orphaned child whose new parent never reaps it
+/// (a container's pid 1, say) stays a zombie, which `kill(pid, 0)` still finds.
+fn pid_alive(pid: i32) -> bool {
+    let found = unsafe { libc::kill(pid, 0) } == 0
+        || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    if !found {
+        return false;
+    }
+    let stat = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    !stat.starts_with('Z')
+}
+
+fn signal(pid: u32, sig: i32) {
+    assert_eq!(
+        unsafe { libc::kill(pid as i32, sig) },
+        0,
+        "kill({pid}, {sig})"
+    );
+}
+
+/// A running reaper and the stand-in it started. Dropping it SIGKILLs both,
+/// so a failing run never leaks a `sleep 30` onto a CI runner. The stand-in is
+/// killed only while it has not been seen dead, so a reused pid is never hit.
+struct Run {
+    reaper: Child,
+    child: i32,
+    child_seen_dead: bool,
+    dir: PathBuf,
+}
+
+impl Run {
+    /// Starts the reaper on `sh -c "<prefix> echo $$ > marker; exec sleep 30"`
+    /// and waits for the marker, which holds the pid that becomes `sleep`.
+    fn start(tag: &str, prefix: &str) -> Run {
+        let dir = temp_dir(tag);
+        let marker = dir.join("pid");
+        // Write then rename, so the marker is never read half-written.
+        let script = format!(
+            "{prefix} echo $$ > '{m}.tmp' && mv '{m}.tmp' '{m}'; exec sleep 30",
+            m = marker.display()
+        );
+        let mut reaper = Command::new(REAPER)
+            .args([&std::process::id().to_string(), sh_bin(), "-c", &script])
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("spawn the reaper");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let child = loop {
+            if let Ok(text) = std::fs::read_to_string(&marker) {
+                break text.trim().parse::<i32>().expect("a pid in the marker");
+            }
+            if Instant::now() >= deadline {
+                let _ = reaper.kill();
+                panic!("the stand-in never started");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        Run {
+            reaper,
+            child,
+            child_seen_dead: false,
+            dir,
+        }
+    }
+
+    fn reaper_pid(&self) -> u32 {
+        self.reaper.id()
+    }
+
+    fn wait_reaper(&mut self, within: Duration) -> ExitStatus {
+        wait_exit(&mut self.reaper, within).expect("the reaper must exit")
+    }
+
+    fn child_dies_within(&mut self, within: Duration) -> bool {
+        let deadline = Instant::now() + within;
+        loop {
+            if !pid_alive(self.child) {
+                self.child_seen_dead = true;
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        let _ = self.reaper.kill();
+        let _ = self.reaper.wait();
+        if !self.child_seen_dead && pid_alive(self.child) {
+            unsafe { libc::kill(self.child, libc::SIGKILL) };
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn sigterm_to_the_reaper_ends_its_child() {
+    let mut run = Run::start("term", "");
+    signal(run.reaper_pid(), libc::SIGTERM);
+    let status = run.wait_reaper(Duration::from_secs(8));
+    assert_eq!(
+        status.code(),
+        Some(128 + libc::SIGTERM),
+        "the reaper must relay the SIGTERM and exit with its child's status, not die of it: {status:?}"
+    );
+    assert!(
+        run.child_dies_within(Duration::from_secs(2)),
+        "the child must not outlive the reaper"
+    );
+}
+
+#[test]
+fn a_child_that_ignores_sigterm_is_sigkilled_after_the_grace() {
+    let mut run = Run::start("ignore", "trap '' TERM;");
+    let t0 = Instant::now();
+    signal(run.reaper_pid(), libc::SIGTERM);
+    let status = run.wait_reaper(Duration::from_secs(12));
+    let elapsed = t0.elapsed();
+    assert_eq!(
+        status.code(),
+        Some(128 + libc::SIGKILL),
+        "status: {status:?}"
+    );
+    assert!(
+        elapsed >= Duration::from_millis(4500) && elapsed <= Duration::from_secs(9),
+        "the SIGKILL must follow the 5 s grace, took {elapsed:?}"
+    );
+    assert!(run.child_dies_within(Duration::from_secs(2)));
+}
+
+/// The supervisor can SIGTERM the reaper more than once (`onStdinGone` fires
+/// repeatedly) and SIGKILLs the reaper 6 s after its first SIGTERM. A second
+/// SIGTERM that re-armed the 5 s alarm would push the child's SIGKILL past
+/// that, and the reaper would die with the child still running.
+#[test]
+fn a_repeated_sigterm_does_not_postpone_the_sigkill() {
+    let mut run = Run::start("repeat", "trap '' TERM;");
+    let t0 = Instant::now();
+    signal(run.reaper_pid(), libc::SIGTERM);
+    std::thread::sleep(Duration::from_secs(4));
+    signal(run.reaper_pid(), libc::SIGTERM);
+    let status = run.wait_reaper(Duration::from_secs(12));
+    let elapsed = t0.elapsed();
+    assert_eq!(
+        status.code(),
+        Some(128 + libc::SIGKILL),
+        "status: {status:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(7500),
+        "the SIGKILL must come ~5 s after the FIRST SIGTERM, took {elapsed:?}"
+    );
+    assert!(run.child_dies_within(Duration::from_secs(2)));
+}
+
+#[test]
+fn the_childs_exit_code_is_relayed() {
+    let status = Command::new(REAPER)
+        .args([&std::process::id().to_string(), sh_bin(), "-c", "exit 7"])
+        .stdin(Stdio::null())
+        .status()
+        .expect("run the reaper");
+    assert_eq!(status.code(), Some(7));
+}
+
+/// Linux only: macOS has no parent-death signal, so a SIGKILLed reaper there
+/// still orphans its child (the known residual). On Linux the child arms
+/// `PR_SET_PDEATHSIG(SIGKILL)` before exec; the reaper's own PDEATHSIG is not
+/// inherited across fork.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_sigkilled_reaper_takes_its_child_with_it() {
+    let mut run = Run::start("sigkill", "");
+    signal(run.reaper_pid(), libc::SIGKILL);
+    run.wait_reaper(Duration::from_secs(2));
+    assert!(
+        run.child_dies_within(Duration::from_secs(2)),
+        "the child must die with a SIGKILLed reaper"
+    );
+}

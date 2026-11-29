@@ -39,6 +39,9 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod relay;
+
 /// The exec-in-place mode's flag. See the module docs.
 const EXEC_WITH_PDEATHSIG: &str = "--exec-with-pdeathsig";
 /// Exits 0 where `EXEC_WITH_PDEATHSIG` is supported.
