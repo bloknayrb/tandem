@@ -72,6 +72,13 @@ describe("isThreadAnswer (#2360)", () => {
     expect(isThreadAnswer(reply("a"), PARENTS.get("legacy-card"))).toBe(false);
     // A private reply is the user's own (#1000); it is never Claude's answer.
     expect(isThreadAnswer(reply("a", { private: true }), PARENTS.get("user-card"))).toBe(false);
+    // #2594: fail closed on a non-boolean `private` (a reply is never sanitized).
+    for (const v of ["true", 1, null]) {
+      expect(
+        isThreadAnswer(reply("a", { private: v as unknown as boolean }), PARENTS.get("user-card")),
+      ).toBe(false);
+    }
+    expect(isThreadAnswer(reply("a", { private: false }), PARENTS.get("user-card"))).toBe(true);
   });
 });
 

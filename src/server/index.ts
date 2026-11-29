@@ -12,6 +12,7 @@ import {
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
 } from "../shared/constants.js";
 import { docHash } from "./annotations/doc-hash.js";
+import { cleanupOrphanedAnnotationFiles, logOrphanSweep } from "./annotations/orphan-sweep.js";
 import {
   acquireStoreLock,
   ensureAnnotationsDirPrivate,
@@ -92,7 +93,6 @@ import {
 } from "./platform.js";
 import { captureFatal, captureWarning, initSidecarCrashReporting } from "./sentry.js";
 import {
-  cleanupOrphanedAnnotationFiles,
   cleanupSessions,
   cleanupStaleTombstones,
   ensureSessionDirPrivate,
@@ -437,7 +437,7 @@ async function shutdown(signal: string) {
   // The flush window is POSIX-ONLY, and this comment used to claim it
   // unconditionally (#1823 item 4). On Unix the reaper installs SIGTERM/SIGINT
   // handlers that relay to Claude and escalate after `GRACE_PERIOD_SECS`
-  // (`reaper/src/linux.rs`, `reaper/src/macos.rs`), so the SIGTERM really does
+  // (`reaper/src/relay.rs`, armed by `linux.rs` and `macos.rs`), so the SIGTERM really does
   // buy a flush. On Windows there are no POSIX signals: `kill("SIGTERM")` is
   // `TerminateProcess`, `reaper/src/windows.rs` installs no signal handler at
   // all, and the reaper's death closes the job handle so KILL_ON_JOB_CLOSE
@@ -721,16 +721,11 @@ async function main() {
   }
 
   // Must await before restoreOpenDocuments: the GC unlinks stale envelopes,
-  // and wireAnnotationStore reads them. A fire-and-forget chain raced the
-  // read and silently emptied annotations (#334). #318 tracks the full policy.
+  // or rewrites them down to their deletion records (#2009), and
+  // wireAnnotationStore reads them. A fire-and-forget chain raced the read and
+  // silently emptied annotations (#334).
   try {
-    const { cleaned, raced, failed } = await cleanupOrphanedAnnotationFiles();
-    if (cleaned > 0) console.error(`[Tandem] Cleaned up ${cleaned} orphaned annotation file(s)`);
-    if (raced > 0) console.error(`[Tandem] ${raced} orphaned annotation file(s) cleaned by peer`);
-    if (failed > 0)
-      console.error(
-        `[Tandem] Failed to clean up ${failed} orphaned annotation file(s) — see above`,
-      );
+    logOrphanSweep(await cleanupOrphanedAnnotationFiles());
   } catch (err) {
     console.error("[Tandem] Failed to clean up orphaned annotation files:", err);
   }
