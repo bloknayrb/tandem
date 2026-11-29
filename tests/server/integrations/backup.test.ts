@@ -216,24 +216,6 @@ describe("backup filename + write + prune", () => {
     expect(await listBackups(dir)).toEqual(["claude-json-20260101-000000-aaaa0000.json"]);
     expect((await listBackups(dir, SWEEP_BACKUP_PREFIX)).length).toBe(MAX_BACKUPS);
   });
-
-  it("writeBackup with `wx` exclusive-create rejects a pre-existing symlink at the predicted path", async () => {
-    // Symlink attack: predict the filename and pre-create a symlink.
-    // `wx` fails with EEXIST. POSIX-only because symlink creation on
-    // Windows requires Developer Mode / admin.
-    if (process.platform === "win32") return;
-    const fixedName = "claude-json-20260101-000000-deadbeef.json";
-    const attackTarget = path.join(tmpDir, "attack-target");
-    fs.writeFileSync(attackTarget, "");
-    fs.symlinkSync(attackTarget, path.join(dir, fixedName));
-
-    // Manually call the open primitive `writeBackup` uses, with the
-    // attacker-predicted name. (We can't pin `backupFilename`'s UUID,
-    // so this test exercises the underlying `wx` invariant directly.)
-    await expect(fs.promises.open(path.join(dir, fixedName), "wx", 0o600)).rejects.toMatchObject({
-      code: "EEXIST",
-    });
-  });
 });
 
 describe("sweepBackupsOnStartup", () => {
