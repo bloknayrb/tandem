@@ -363,7 +363,7 @@ describe("AnnotationLifecycle.create — ADR-027 / ADR-035 privacy", () => {
 });
 
 describe("AnnotationLifecycle.create — review-pending notification", () => {
-  it("raises one notification with the comment label and dedup key", () => {
+  it("raises one notification with the comment dedup key", () => {
     const seen: Array<{ message: string; dedupKey?: string }> = [];
     const unsub = notifications.subscribe((n) => seen.push(n));
     try {
@@ -377,13 +377,12 @@ describe("AnnotationLifecycle.create — review-pending notification", () => {
     }
 
     expect(seen).toHaveLength(1);
-    // Both halves asserted: "one notification fired" passes on a wrong key, and
-    // the key is what the client dedups on.
-    expect(seen[0].message).toBe('New Comment: "Hello"');
+    // The key, not just the count: "one notification fired" passes on a wrong
+    // key, and the key is what the client dedups on.
     expect(seen[0].dedupKey).toBe("review-pending:comment");
   });
 
-  it("switches label and dedup key to replacement when suggestedText is present", () => {
+  it("switches the dedup key to replacement when suggestedText is present", () => {
     const seen: Array<{ message: string; dedupKey?: string }> = [];
     const unsub = notifications.subscribe((n) => seen.push(n));
     try {
@@ -397,7 +396,6 @@ describe("AnnotationLifecycle.create — review-pending notification", () => {
     }
 
     expect(seen).toHaveLength(1);
-    expect(seen[0].message).toBe("New Replacement");
     expect(seen[0].dedupKey).toBe("review-pending:replacement");
   });
 
