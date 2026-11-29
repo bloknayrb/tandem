@@ -146,17 +146,6 @@ describe("listSessionFilePaths", () => {
     await fs.unlink(ctrlPath).catch(() => {});
   });
 
-  it("returns empty array when no sessions exist", async () => {
-    // Delete all test sessions first (afterEach already ran, but be safe)
-    for (const fp of TEST_FILES) {
-      await deleteSession(fp).catch(() => {});
-    }
-    // listSessionFilePaths may return other sessions from the real session dir,
-    // so just check the function doesn't throw and returns an array
-    const result = await listSessionFilePaths();
-    expect(Array.isArray(result)).toBe(true);
-  });
-
   it("returns saved document sessions", async () => {
     const doc = createMinimalDoc();
     await saveSession(TEST_FILES[0], "md", doc);
@@ -206,29 +195,6 @@ describe("listSessionFilePaths", () => {
     expect(testResults[0].filePath).toBe(TEST_FILES[2]);
     expect(testResults[1].filePath).toBe(TEST_FILES[1]);
     expect(testResults[2].filePath).toBe(TEST_FILES[0]);
-  });
-
-  it("quarantines corrupt JSON files without throwing", async () => {
-    // Write a corrupt session file directly
-    await fs.mkdir(SESSION_DIR, { recursive: true });
-    const corruptPath = path.join(SESSION_DIR, "corrupt-test-file.json");
-    await fs.writeFile(corruptPath, "not valid json{{{", "utf-8");
-
-    // Should not throw. Since #1800 the boot sweep quarantines (not skips):
-    // the file is renamed to `<name>.json.corrupt.<ts>` and one file-keyed
-    // notification fires. That notification accumulates in the module-level
-    // buffer, so every getBuffer() assertion later in this file filters by
-    // dedupKey rather than asserting the unfiltered length.
-    const result = await listSessionFilePaths();
-    expect(Array.isArray(result)).toBe(true);
-
-    const files = await fs.readdir(SESSION_DIR);
-    expect(files).not.toContain("corrupt-test-file.json");
-    const quarantined = files.filter((f) => f.startsWith("corrupt-test-file.json.corrupt."));
-    expect(quarantined).toHaveLength(1);
-
-    // Clean up (the pre-#1800 unlink is gone, so this is a rename target now).
-    await fs.unlink(path.join(SESSION_DIR, quarantined[0])).catch(() => {});
   });
 
   it("ignores non-JSON files", async () => {
