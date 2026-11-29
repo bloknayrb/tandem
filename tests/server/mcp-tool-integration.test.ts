@@ -69,6 +69,7 @@ import { MCP_ORIGIN, withInternal } from "../../src/shared/origins.js";
 import { selectionFingerprint } from "../../src/shared/selection-fingerprint.js";
 import { SNAPSHOT_CAP } from "../../src/shared/snapshot.js";
 import type { Annotation, ChatMessage } from "../../src/shared/types.js";
+import { observeMainThread } from "../helpers/main-thread-witness.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch, registerTestCallerRecord } from "../helpers/ownership-caller.js";
 import { off, range } from "../helpers/positions.js";
@@ -1433,26 +1434,33 @@ describe("MCP tool integration — navigation tools", () => {
    * handler is green on every module-level assertion above.
    */
   it("tandem_search with regex: true leaves the event loop free", async () => {
-    setupDoc("mcp-nav-redos", `${"a".repeat(30)}!`);
+    const haystack = `${"a".repeat(30)}!`;
+    setupDoc("mcp-nav-redos", haystack);
 
-    let ticks = 0;
-    const interval = setInterval(() => {
-      ticks++;
-    }, 10);
+    // Speed-independent witnesses (#1911): the old `ticks > 10` was a tick RATE,
+    // which load or Windows' timer granularity drags down with nothing blocked.
     const t0 = Date.now();
-    const result = await client.callTool({
-      name: "tandem_search",
-      arguments: { query: "^(a|a)+$", regex: true },
-    });
+    const {
+      value: result,
+      ticks,
+      maxGapMs,
+      execs,
+    } = await observeMainThread(haystack, "^(a|a)+$", () =>
+      client.callTool({
+        name: "tandem_search",
+        arguments: { query: "^(a|a)+$", regex: true },
+      }),
+    );
     const elapsed = Date.now() - t0;
-    clearInterval(interval);
 
     const parsed = parseResult(result);
     expect(parsed.error).toBe(false);
     expect(parsed.data.truncated).toBe(true);
     expect(parsed.data.reason).toBe("timeout");
     expect(elapsed).toBeGreaterThan(1500);
-    expect(ticks).toBeGreaterThan(10);
+    expect(execs, "the pattern ran on the main thread").toBe(0);
+    expect(ticks, "the search settled without the event loop turning").toBeGreaterThanOrEqual(1);
+    expect(maxGapMs, "the event loop was blocked mid-search").toBeLessThan(1000);
 
     // The advice rides as an ADDITIONAL text block, so the envelope block that
     // every helper reads at content[0] is untouched and `structuredContent`
