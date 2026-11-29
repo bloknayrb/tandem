@@ -46,8 +46,11 @@ import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash, ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { pickWinner } from "./pick-winner.js";
+import { privateStamp } from "./reply-privacy.js";
 import {
   type AnnotationDocV1,
+  type AnnotationReplyRecordV1,
+  finiteRev,
   isPartialParse,
   KEY_IDENTITY_FORMAT,
   parseAnnotationDoc,
@@ -60,11 +63,51 @@ import {
   isStoreReadOnly,
   preservePartialEnvelope,
 } from "./store.js";
-import { quarantineReplies, recordTombstone } from "./sync.js";
+import { normalizeReply, quarantineReplies, recordTombstone } from "./sync.js";
 
 // Envelope filename shape is hoisted to ./doc-hash.ts as ENVELOPE_FILENAME_RE
 // so rename-recovery + session-cleanup share one source of truth (any drift
 // would silently widen the trust surface).
+
+/**
+ * What rename recovery writes for one recovered reply, or `null` to leave the
+ * live copy as it is. The live copy is a raw `map.get` and nothing about it is
+ * trusted (#2594, #2626 reviews):
+ *
+ * - It wins only if it survives `normalizeReply` (the same read every snapshot
+ *   and merge makes, which fills a missing `rev` with 0) AND beats the
+ *   recovered copy under `pickWinner`, the annotation loop's rule (a bare set
+ *   wrote an older envelope copy over a newer live edit). A live copy that
+ *   `normalizeReply` rejects would be dropped by the next snapshot, so the
+ *   recovered copy replaces it.
+ * - `private` is sticky either way, applied HERE rather than left to the next
+ *   `loadAndMerge`, whose fast path (an unreadable file reads as empty) skips
+ *   the merge: a winning live copy is stamped private if the recovered one is,
+ *   and a recovered copy is stamped if the live one is.
+ */
+function recoveredReplyToWrite(
+  reply: AnnotationReplyRecordV1,
+  live: unknown,
+): AnnotationReplyRecordV1 | null {
+  const valid = live === undefined ? null : normalizeReply(live);
+  if (valid && liveCopyWins(reply, valid)) return privateStamp(true, valid, [reply]);
+  return privateStamp(true, reply, [live]) ?? reply;
+}
+
+/**
+ * Does a live record (a raw Y.Map value) beat the recovered file copy under
+ * `pickWinner`? A missing or non-object live value never wins; a non-finite
+ * `rev` counts as 0.
+ */
+function liveCopyWins(fileRec: { rev: number; editedAt?: number }, live: unknown): boolean {
+  if (typeof live !== "object" || live === null) return false;
+  const editedAt = (live as { editedAt?: unknown }).editedAt;
+  const liveStamp = {
+    rev: finiteRev(live),
+    editedAt: typeof editedAt === "number" ? editedAt : undefined,
+  };
+  return pickWinner(fileRec, liveStamp) !== "file";
+}
 
 /**
  * Attempt to recover an orphaned annotation envelope for a renamed document.
@@ -254,26 +297,14 @@ export async function recoverRenamedEnvelope(
     // it over the envelope's row.
     withInternal(doc, () => {
       for (const ann of rekeyed.annotations) {
-        const live = annMap.get(ann.id) as { rev?: unknown; editedAt?: unknown } | undefined;
-        if (live && typeof live === "object") {
-          const liveStamp = {
-            rev: typeof live.rev === "number" ? live.rev : 0,
-            editedAt: typeof live.editedAt === "number" ? live.editedAt : undefined,
-          };
-          if (pickWinner(ann, liveStamp) !== "file") continue;
-        }
+        if (liveCopyWins(ann, annMap.get(ann.id))) continue;
         annMap.set(ann.id, ann);
       }
+      // Replies follow the same rule, with `private` sticky in both directions
+      // (`recoveredReplyToWrite`).
       for (const reply of rekeyed.replies) {
-        // `private` is sticky (as in every reply merge): a live copy already
-        // withheld from Claude stays withheld.
-        const live = repMap.get(reply.id) as { private?: unknown; rev?: number } | undefined;
-        repMap.set(
-          reply.id,
-          live?.private === true && reply.private !== true
-            ? { ...reply, private: true, rev: Math.max(reply.rev, live.rev ?? 0) + 1 }
-            : reply,
-        );
+        const write = recoveredReplyToWrite(reply, repMap.get(reply.id));
+        if (write) repMap.set(reply.id, write);
       }
     });
 

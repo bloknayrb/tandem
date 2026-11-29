@@ -26,6 +26,36 @@ export type RawAnnotation = Omit<Annotation, "type"> & { type: string };
  * normalises it and never releases anything.
  */
 export function isHeldInSoloMarker(value: unknown): boolean {
+  return isSetMarker(value);
+}
+
+/**
+ * Is a stored reply `private` value private? (#1000, ADR-027; #2594)
+ *
+ * The same fail-closed shape as {@link isHeldInSoloMarker}, for the same
+ * reason: a reply is never sanitized (no `sanitizeReply`; observers hand it
+ * over as a bare `map.get`), so a `private` stored as `"true"`, `1` or `null`
+ * reaches its readers as is, and `=== true` reads it as public. Only `false`
+ * and absent are public. Shared with the client, so both sides spell it once;
+ * the reply schema (`annotations/schema.ts`) normalises through it too.
+ *
+ * **The inventory of readers is a test, not this comment:**
+ * `tests/scripts/reply-field-predicates.test.ts` finds every read of
+ * `private` and `heldInSolo` in `src/` and requires it to be an argument to
+ * its field's predicate or a counted allowlist row with its reason, so a new
+ * reader of any shape (truthiness, a comparison, an alias, a destructured key,
+ * a Svelte template) turns `check` red.
+ *
+ * The same unsanitized shape on non-privacy reply fields (`inProgress`,
+ * `superseded`, `threadAnswered`) leaves an item unanswered rather than
+ * disclosing one; #2625 tracks it.
+ */
+export function isPrivateReplyMarker(value: unknown): boolean {
+  return isSetMarker(value);
+}
+
+/** The shared fail-closed body: only literal `false` and absent are unset. */
+function isSetMarker(value: unknown): boolean {
   return value !== false && value !== undefined;
 }
 

@@ -6,7 +6,9 @@ import {
   AnnotationRecordSchemaV1,
   type AnnotationRecordV1,
   AnnotationReplyRecordSchemaV1,
+  finiteRev,
   migrateToV1,
+  nextRev,
   parseAnnotationDoc,
   SCHEMA_VERSION,
   TombstoneRecordSchemaV1,
@@ -620,6 +622,44 @@ describe("AnnotationReplyRecordSchemaV1 — heldInSolo marker (#2481)", () => {
   });
 });
 
+describe("AnnotationReplyRecordSchemaV1 — private (#2594)", () => {
+  const privReply = {
+    id: "rep_priv",
+    annotationId: "ann_1_abc",
+    author: "user" as const,
+    text: "a reply typed on a note",
+    timestamp: 1_700_000_000_100,
+    rev: 0,
+  };
+
+  // A non-boolean `private` used to fail the row: `normalizeReply` rejected the
+  // live copy and the merge overwrote it with the file copy, privacy and all.
+  it.each([
+    ['the string "true"', "true"],
+    ['the string "false"', "false"],
+    ["1", 1],
+    ["0", 0],
+    ["null", null],
+  ])("keeps a reply whose private is %s and normalises it to true", (_l, value) => {
+    const row = { ...privReply, private: value };
+    const parsed = AnnotationReplyRecordSchemaV1.safeParse(row);
+    expect(parsed.success).toBe(true);
+    expect((parsed.data as Record<string, unknown>).private).toBe(true);
+    const doc = parseAnnotationDoc({ ...validDoc, replies: [row] });
+    if (!doc.ok) throw new Error(`expected ok, got ${doc.error}`);
+    expect(doc.doc.replies).toHaveLength(1);
+    expect(doc.skipped.replies ?? 0).toBe(0);
+  });
+
+  it("keeps `false` and leaves an absent private absent", () => {
+    const kept = AnnotationReplyRecordSchemaV1.safeParse({ ...privReply, private: false });
+    expect(kept.success && kept.data.private).toBe(false);
+    const absent = AnnotationReplyRecordSchemaV1.safeParse(privReply);
+    expect(absent.success).toBe(true);
+    expect(absent.data).not.toHaveProperty("private");
+  });
+});
+
 describe("AnnotationReplyRecordSchemaV1 — agentIdentity (#1123 M3)", () => {
   const baseReply = {
     id: "rep_ai",
@@ -1082,5 +1122,23 @@ describe("parseAnnotationDoc — row-level tolerance (#1791)", () => {
     if (!result.ok) throw new Error(`expected ok, got ${result.error}`);
     expect(result.doc.annotations).toHaveLength(1);
     expect(result.skipped.annotations).toBe(1);
+  });
+});
+
+describe("nextRev / finiteRev (#2626 review)", () => {
+  // Callers pass raw Y.Map values, so a non-finite or non-numeric rev counts as
+  // 0: `"5" + 1` would concatenate to "51", and NaN fails the schema forever.
+  it("reads only a finite numeric rev", () => {
+    expect(nextRev()).toBe(1);
+    expect(nextRev({ rev: 4 })).toBe(5);
+    for (const rev of ["5", "abc", Number.NaN, Number.POSITIVE_INFINITY, null, undefined]) {
+      expect(nextRev({ rev: rev as unknown as number })).toBe(1);
+    }
+    expect(finiteRev(null)).toBe(0);
+    expect(finiteRev("x")).toBe(0);
+    expect(finiteRev({ rev: 7 })).toBe(7);
+    // Only what the schema accepts: a fractional, negative or unsafe rev would
+    // make a `rev + 1` stamp the schema rejects (#2626 third review).
+    for (const rev of [20.5, -1, 1e300]) expect(finiteRev({ rev })).toBe(0);
   });
 });
