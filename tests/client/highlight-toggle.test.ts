@@ -177,18 +177,6 @@ describe("toggleHighlight", () => {
     expect(getAnnotationsMap(doc).size).toBe(2);
   });
 
-  it("a re-click while the removal is in flight adds, rather than removing twice", () => {
-    const doc = makeEmptyDoc();
-    getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
-    // The server has not answered and the delete has not synced back.
-    const remove = vi.fn<RemoveHighlights>(() => new Promise(() => {}));
-
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
-    expect(remove).toHaveBeenCalledTimes(1);
-    expect(getAnnotationsMap(doc).size).toBe(2);
-  });
-
   it("a removal the server declined makes the record a candidate again", async () => {
     const doc = makeEmptyDoc();
     getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
@@ -220,84 +208,140 @@ describe("toggleHighlight", () => {
     expect(remove).toHaveBeenCalledTimes(2);
   });
 
-  it("a declined removal also removes the same-color highlight re-added while it was in flight", async () => {
-    const doc = makeEmptyDoc();
-    getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
-    let decline: (declined: Record<string, Decline>) => void = () => {};
-    const remove = vi.fn<RemoveHighlights>(async () => ({}));
-    remove.mockImplementationOnce(() => new Promise((r) => (decline = r)));
-
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
-    const readded = [...getAnnotationsMap(doc).keys()].find((k) => k !== "ann_existing");
-    decline({ ann_existing: "kept" });
-    await flush();
-
-    expect(remove).toHaveBeenCalledTimes(2);
-    expect(remove).toHaveBeenLastCalledWith([readded], "yellow");
-  });
-
-  it("a removal that succeeds keeps the highlight re-added while it was in flight", async () => {
-    const doc = makeEmptyDoc();
-    const map = getAnnotationsMap(doc);
-    map.set("ann_existing", userHighlight("ann_existing"));
-    const remove = vi.fn<RemoveHighlights>(async () => ({}));
-
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
-    map.delete("ann_existing");
-    await flush();
-
-    expect(remove).toHaveBeenCalledTimes(1);
-    expect(map.size).toBe(1);
-  });
-
-  describe("a delete and a server re-create of the key arriving in one update", () => {
-    /** A server replica of `browser`, and a way to deliver its changes in one update. */
-    function serverOf(browser: Y.Doc) {
-      const server = new Y.Doc();
-      Y.applyUpdate(server, Y.encodeStateAsUpdate(browser));
-      const deliver = () =>
-        Y.applyUpdate(browser, Y.encodeStateAsUpdate(server, Y.encodeStateVector(browser)));
-      return { sMap: getAnnotationsMap(server), deliver };
+  describe("a click on a record whose removal is in flight does nothing for it", () => {
+    /** A remover whose answer the test gives by hand. */
+    function heldRemover() {
+      let answer: (declined: Record<string, Decline>) => void = () => {};
+      let fail: (e: Error) => void = () => {};
+      const remove = vi.fn<RemoveHighlights>(async () => ({}));
+      remove.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            answer = resolve;
+            fail = reject;
+          }),
+      );
+      return {
+        remove,
+        answer: (d: Record<string, Decline>) => answer(d),
+        fail: () => fail(new Error("x")),
+      };
     }
 
-    it("after the server's answer: the key is released, and a same-color click toggles off", async () => {
+    it("a same-color re-click neither adds nor removes a second time", () => {
       const doc = makeEmptyDoc();
-      const record = userHighlight("ann_existing");
-      getAnnotationsMap(doc).set("ann_existing", record);
-      const { sMap, deliver } = serverOf(doc);
-      const remove = vi.fn<RemoveHighlights>(async () => ({}));
+      getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
+      const { remove } = heldRemover();
 
       expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
-      await flush();
-      sMap.delete("ann_existing");
-      sMap.set("ann_existing", record);
-      deliver();
-
-      expect(toggleWith(doc, RANGE, "yellow", remove), "not a duplicate add").toBe("removed");
-      expect(remove).toHaveBeenCalledTimes(2);
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("noop");
+      expect(remove).toHaveBeenCalledTimes(1);
       expect(getAnnotationsMap(doc).size).toBe(1);
     });
 
-    it("before the server's answer: released when the answer arrives", async () => {
+    it("a different-color click neither adds nor recolors", () => {
+      const doc = makeEmptyDoc();
+      const map = getAnnotationsMap(doc);
+      map.set("ann_existing", userHighlight("ann_existing"));
+      const { remove } = heldRemover();
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      expect(toggleWith(doc, RANGE, "blue", remove)).toBe("noop");
+      expect(map.size).toBe(1);
+      expect((map.get("ann_existing") as ReturnType<typeof makeAnnotation>).color).toBe("yellow");
+    });
+
+    it("the eraser asks for nothing", () => {
+      const doc = makeEmptyDoc();
+      getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
+      const { remove } = heldRemover();
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      expect(clearHighlight(doc, RANGE, remove)).toBe("noop");
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("a replacing set on the key does not release it, even after the server reports the removal", async () => {
       const doc = makeEmptyDoc();
       const record = userHighlight("ann_existing");
       getAnnotationsMap(doc).set("ann_existing", record);
       const { sMap, deliver } = serverOf(doc);
-      let answer: (declined: Record<string, Decline>) => void = () => {};
-      const remove = vi.fn<RemoveHighlights>(async () => ({}));
-      remove.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+      const { remove, answer } = heldRemover();
 
       expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
-      sMap.delete("ann_existing");
-      sMap.set("ann_existing", record);
+      // A server re-anchor persists the record (a replacing `set`), which marks
+      // the request-time Y item deleted while the key is still present.
+      sMap.set("ann_existing", { ...record, rev: (record.rev ?? 0) + 1 });
       deliver();
       answer({});
       await flush();
 
+      expect(toggleWith(doc, RANGE, "yellow", remove), "still in flight").toBe("noop");
+      expect(remove).toHaveBeenCalledTimes(1);
+      // The delete arrives: the key is released and the range is free.
+      sMap.delete("ann_existing");
+      deliver();
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
+    });
+
+    it("an unknown outcome releases the key and touches nothing", async () => {
+      const doc = makeEmptyDoc();
+      const map = getAnnotationsMap(doc);
+      map.set("ann_existing", userHighlight("ann_existing"));
+      const { remove, answer } = heldRemover();
+
       expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("noop");
+      answer({ ann_existing: "unknown" });
+      await flush();
+
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(map.size).toBe(1);
+      expect(toggleWith(doc, RANGE, "yellow", remove), "released").toBe("removed");
       expect(remove).toHaveBeenCalledTimes(2);
+    });
+
+    it("a remover that rejects releases the key and touches nothing", async () => {
+      const doc = makeEmptyDoc();
+      const map = getAnnotationsMap(doc);
+      map.set("ann_existing", userHighlight("ann_existing"));
+      const { remove, fail } = heldRemover();
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      expect(toggleWith(doc, RANGE, "blue", remove)).toBe("noop");
+      fail();
+      await flush();
+
+      expect(map.size).toBe(1);
+      expect(toggleWith(doc, RANGE, "yellow", remove), "released").toBe("removed");
+    });
+
+    it("a 'changed' decline releases the key and touches nothing", async () => {
+      const doc = makeEmptyDoc();
+      const map = getAnnotationsMap(doc);
+      map.set("ann_existing", userHighlight("ann_existing"));
+      const { remove, answer } = heldRemover();
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      answer({ ann_existing: "changed" });
+      await flush();
+
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(map.size).toBe(1);
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    });
+
+    it("the key is released when its delete arrives before the server's answer", async () => {
+      const doc = makeEmptyDoc();
+      const map = getAnnotationsMap(doc);
+      const record = userHighlight("ann_existing");
+      map.set("ann_existing", record);
+      const { remove } = heldRemover();
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      map.delete("ann_existing");
+      map.set("ann_existing", record);
+      expect(toggleWith(doc, RANGE, "yellow", remove), "released by the delete").toBe("removed");
     });
   });
 
@@ -310,50 +354,13 @@ describe("toggleHighlight", () => {
 
       expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
       await flush();
-      expect(toggleWith(doc, RANGE, "yellow", remove), "still in flight").toBe("added");
+      expect(toggleWith(doc, RANGE, "yellow", remove), "still in flight").toBe("noop");
       await vi.advanceTimersByTimeAsync(10_000);
       expect(clearHighlight(doc, RANGE, remove)).toBe("removed");
       expect(remove.mock.lastCall?.[0], "the backstop released it").toContain("ann_existing");
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("a declined removal with a different-color re-add ends with one highlight in the latest color", async () => {
-    const doc = makeEmptyDoc();
-    const map = getAnnotationsMap(doc);
-    map.set("ann_existing", userHighlight("ann_existing", "yellow"));
-    let decline: (declined: Record<string, Decline>) => void = () => {};
-    const remove = vi.fn<RemoveHighlights>(async () => ({}));
-    remove.mockImplementationOnce(() => new Promise((r) => (decline = r)));
-
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
-    expect(toggleWith(doc, RANGE, "blue", remove), "in flight: not recolored").toBe("added");
-    const readded = [...map.keys()].find((k) => k !== "ann_existing");
-    decline({ ann_existing: "kept" });
-    await flush();
-
-    const stayed = map.get("ann_existing") as ReturnType<typeof makeAnnotation>;
-    expect(stayed.color, "the stayed record carries the latest color").toBe("blue");
-    expect(remove).toHaveBeenCalledTimes(2);
-    expect(remove).toHaveBeenLastCalledWith([readded], "blue");
-  });
-
-  it("a 'changed' decline drops no re-add: this window's copy of the record may be stale", async () => {
-    const doc = makeEmptyDoc();
-    const map = getAnnotationsMap(doc);
-    map.set("ann_existing", userHighlight("ann_existing"));
-    let decline: (declined: Record<string, Decline>) => void = () => {};
-    const remove = vi.fn<RemoveHighlights>(async () => ({}));
-    remove.mockImplementationOnce(() => new Promise((r) => (decline = r)));
-
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
-    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
-    decline({ ann_existing: "changed" });
-    await flush();
-
-    expect(remove).toHaveBeenCalledTimes(1);
-    expect(map.size).toBe(2);
   });
 
   it("a recolor writes the record under its map key, never a stale stored id", () => {
@@ -366,6 +373,15 @@ describe("toggleHighlight", () => {
     expect(ann.color).toBe("blue");
   });
 });
+
+/** A server replica of `browser`, and a way to deliver its changes in one update. */
+function serverOf(browser: Y.Doc) {
+  const server = new Y.Doc();
+  Y.applyUpdate(server, Y.encodeStateAsUpdate(browser));
+  const deliver = () =>
+    Y.applyUpdate(browser, Y.encodeStateAsUpdate(server, Y.encodeStateVector(browser)));
+  return { sMap: getAnnotationsMap(server), deliver };
+}
 
 /** Let resolved remover promises run their settlement. */
 async function flush(): Promise<void> {

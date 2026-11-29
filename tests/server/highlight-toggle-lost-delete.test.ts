@@ -19,12 +19,16 @@
 import type { Request, Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import { highlightRemover } from "../../src/client/editor/toolbar/highlight-remover.js";
+import {
+  highlightRemover,
+  highlightRemoverForTab,
+} from "../../src/client/editor/toolbar/highlight-remover.js";
 import { toggleHighlight } from "../../src/client/editor/toolbar/highlight-toggle.js";
 import { makeAnnotationWriteArbiter } from "../../src/server/annotations/write-arbiter.js";
 import { handleRemoveAnnotation } from "../../src/server/mcp/routes/remove-annotation.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
 import { withBrowser, withInternal, withMcp } from "../../src/shared/origins.js";
+import type { TandemNotification } from "../../src/shared/types.js";
 import { clearOpenDocs, setupDoc } from "../helpers/doc-service.js";
 
 type Rec = Record<string, unknown>;
@@ -209,6 +213,7 @@ describe("highlight removal retry", () => {
     await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "kept" });
     expect(error).toHaveBeenCalled();
     expect(onFailure, "the user is told, not only the console").toHaveBeenCalledTimes(1);
+    expect(onFailure).toHaveBeenCalledWith("still-present");
   });
 
   it("absent twice after a sync the provider confirmed counts as removed, without telling the user", async () => {
@@ -258,8 +263,10 @@ describe("highlight removal retry", () => {
 
       const result = remove(["h1"], "yellow");
       await vi.advanceTimersByTimeAsync(10_000);
-      await expect(result).resolves.toEqual({ h1: "kept" });
+      // Unknown, not "kept": the server may have removed it before the abort.
+      await expect(result).resolves.toEqual({ h1: "unknown" });
       expect(onFailure).toHaveBeenCalledTimes(1);
+      expect(onFailure).toHaveBeenCalledWith("unknown");
     } finally {
       vi.useRealTimers();
     }
@@ -333,10 +340,83 @@ describe("highlight removal retry", () => {
       onFailure,
     });
 
-    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "kept" });
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "unknown" });
     expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(onFailure).toHaveBeenCalledWith("unknown");
+  });
+
+  it("a non-2xx answer is an unknown outcome", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 500, json: async () => ({}) }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onFailure = vi.fn();
+    const remove = removerFor(onFailure);
+
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "unknown" });
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith("unknown");
+  });
+
+  it.each([["no-document"], ["something-new"]])(
+    "a definite decline (%s) that leaves the record present tells the user",
+    async (reason) => {
+      stubAnswer({ data: { removed: false, reason } });
+      const onFailure = vi.fn();
+      const remove = removerFor(onFailure);
+
+      await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "kept" });
+      expect(onFailure).toHaveBeenCalledExactlyOnceWith("still-present");
+    },
+  );
+
+  it("a 'changed' decline is quiet", async () => {
+    stubAnswer({ data: { removed: false, reason: "changed" } });
+    const onFailure = vi.fn();
+    const remove = removerFor(onFailure);
+
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "changed" });
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it("the unknown-outcome notice does not claim the highlight is still there", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("connection refused");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const browser = new Y.Doc();
+    withBrowser(browser, () => browser.getMap(Y_MAP_ANNOTATIONS).set("h1", highlight("h1")));
+    const notify = vi.fn<(n: TandemNotification) => void>();
+    const provider = { unsyncedChanges: 0, on: () => {}, off: () => {} };
+    const remove = highlightRemoverForTab(
+      { id: "hl-notice", ydoc: browser, provider } as unknown as Parameters<
+        typeof highlightRemoverForTab
+      >[0],
+      notify,
+    );
+
+    await remove?.(["h1"], "yellow");
+    expect(notify).toHaveBeenCalledTimes(1);
+    const message = notify.mock.calls[0][0].message;
+    expect(message).toMatch(/may not have been removed/);
+    expect(message).not.toMatch(/still in the document/);
   });
 });
+
+/** Every `fetch` answers 200 with `body`. */
+function stubAnswer(body: unknown): void {
+  vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, json: async () => body }));
+}
+
+/** A remover over a browser doc holding `h1`, with no server behind it. */
+function removerFor(onFailure: (kind: "still-present" | "unknown") => void) {
+  const browser = new Y.Doc();
+  withBrowser(browser, () => browser.getMap(Y_MAP_ANNOTATIONS).set("h1", highlight("h1")));
+  return highlightRemover({
+    documentId: "hl-answer",
+    ydoc: browser,
+    waitForSync: async () => true,
+    onFailure,
+    absentSettleMs: 5,
+  });
+}
 
 function highlight(id: string): Rec {
   return {
