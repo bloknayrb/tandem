@@ -78,6 +78,54 @@ import { quarantineReplies, recordTombstone } from "./sync.js";
 // would silently widen the trust surface).
 
 /**
+ * Whether a candidate envelope's recorded path is a usable rename source: a
+ * local absolute path, other than the current one, that no longer exists.
+ * `oldPath` is untrusted envelope JSON, so every screen runs before the one
+ * filesystem call.
+ */
+async function isVanishedRenameSource(
+  oldPath: string | undefined,
+  currentFilePath: string,
+): Promise<boolean> {
+  if (!oldPath || oldPath === currentFilePath) return false;
+  // Exclude upload://… envelopes from rename-source candidacy: their
+  // `oldPath` (e.g. `upload://<id>/<name>`) is never reachable via
+  // `fs.access`, so the "vanished" probe below would always succeed and
+  // a content-matching local doc could be silently re-keyed onto the
+  // upload's envelope — then `fs.unlink` the upload's recovery. The
+  // legitimate upload would lose its annotations.
+  if (isUploadPath(oldPath)) return false;
+  // Only accept absolute paths — relative paths from untrusted JSON could
+  // resolve to unexpected locations. path.isAbsolute rejects them early.
+  if (!path.isAbsolute(oldPath)) return false;
+  // Reject UNC/device-namespace prefixes to prevent NTLM hash leakage via
+  // Windows authentication challenges — on the RAW string and again after
+  // resolving. Checking only the resolved form (which is what this did) is
+  // a platform-dependent guard: on Windows `resolve` preserves a leading
+  // `\\`, but on POSIX it treats `\\server\share\x` as a RELATIVE name and
+  // prepends cwd, erasing the prefix. It was safe here only by accident —
+  // the `path.isAbsolute` check above happens to reject backslash-UNC on
+  // POSIX — and an accident that nothing documents is not a guard.
+  if (rejectUnsafeWindowsPrefix(oldPath) !== null) return false;
+  // Normalize via path.resolve so the downstream fs.access receives a
+  // fully-resolved path; re-check to catch a `..` traversal onto a share.
+  const resolvedOldPath = path.resolve(oldPath);
+  if (rejectUnsafeWindowsPrefix(resolvedOldPath) !== null) return false;
+
+  // The rename signal: the old path must no longer exist. If it still
+  // exists, this is a copy — do NOT steal its annotations.
+  // Safety: path is validated above (isAbsolute + resolve + no-UNC).
+  let oldStillExists: boolean;
+  try {
+    await fs.access(resolvedOldPath);
+    oldStillExists = true;
+  } catch {
+    oldStillExists = false;
+  }
+  return !oldStillExists;
+}
+
+/**
  * Attempt to recover an orphaned annotation envelope for a renamed document.
  *
  * Called from `wireAnnotationStore` on a normal open; it returns `false` at
@@ -160,43 +208,7 @@ export async function recoverRenamedEnvelope(
       const stored = parsed.doc.meta.contentHash;
       if (typeof stored !== "string" || stored !== wantHash) continue;
 
-      const oldPath = parsed.doc.meta.filePath;
-      if (!oldPath || oldPath === currentFilePath) continue;
-      // Exclude upload://… envelopes from rename-source candidacy: their
-      // `oldPath` (e.g. `upload://<id>/<name>`) is never reachable via
-      // `fs.access`, so the "vanished" probe below would always succeed and
-      // a content-matching local doc could be silently re-keyed onto the
-      // upload's envelope — then `fs.unlink` the upload's recovery. The
-      // legitimate upload would lose its annotations.
-      if (isUploadPath(oldPath)) continue;
-      // Only accept absolute paths — relative paths from untrusted JSON could
-      // resolve to unexpected locations. path.isAbsolute rejects them early.
-      if (!path.isAbsolute(oldPath)) continue;
-      // Reject UNC/device-namespace prefixes to prevent NTLM hash leakage via
-      // Windows authentication challenges — on the RAW string and again after
-      // resolving. Checking only the resolved form (which is what this did) is
-      // a platform-dependent guard: on Windows `resolve` preserves a leading
-      // `\\`, but on POSIX it treats `\\server\share\x` as a RELATIVE name and
-      // prepends cwd, erasing the prefix. It was safe here only by accident —
-      // the `path.isAbsolute` check above happens to reject backslash-UNC on
-      // POSIX — and an accident that nothing documents is not a guard.
-      if (rejectUnsafeWindowsPrefix(oldPath) !== null) continue;
-      // Normalize via path.resolve so the downstream fs.access receives a
-      // fully-resolved path; re-check to catch a `..` traversal onto a share.
-      const resolvedOldPath = path.resolve(oldPath);
-      if (rejectUnsafeWindowsPrefix(resolvedOldPath) !== null) continue;
-
-      // The rename signal: the old path must no longer exist. If it still
-      // exists, this is a copy — do NOT steal its annotations.
-      // Safety: path is validated above (isAbsolute + resolve + no-UNC).
-      let oldStillExists: boolean;
-      try {
-        await fs.access(resolvedOldPath);
-        oldStillExists = true;
-      } catch {
-        oldStillExists = false;
-      }
-      if (oldStillExists) continue;
+      if (!(await isVanishedRenameSource(parsed.doc.meta.filePath, currentFilePath))) continue;
 
       // #1791(a): a partially-tolerated envelope is not a safe base for a
       // full-envelope clobber. Recovery re-keys `parsed.doc` under the NEW
