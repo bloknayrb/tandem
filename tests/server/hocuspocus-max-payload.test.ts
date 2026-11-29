@@ -9,14 +9,14 @@
  * Two behavioural specs, and no assertion on the constant's arithmetic: a number
  * pinned against its own derivation guards nothing these two do not.
  *
- * MEMORY — spec (b) sends one frame of MAX_SYNC_PAYLOAD_BYTES + 1 (~66 MiB) and
+ * MEMORY — spec (b) sends one frame of MAX_SYNC_PAYLOAD_BYTES + 1 (~64 MiB) and
  * the buffer is transiently allocated on the client side, so the worker peaks
  * around 130 MB while it runs. Both frame specs carry a 60s timeout for the
  * same reason.
  *
  * TEARDOWN ORDER IS LOAD-BEARING. `startHocuspocus` writes a module singleton
  * and exports no stop helper: terminate every ws client FIRST, then
- * `await instance.destroy()`. An un-terminated ~66 MB socket keeps `destroy()`
+ * `await instance.destroy()`. An un-terminated ~64 MB socket keeps `destroy()`
  * from settling and hangs the worker.
  */
 

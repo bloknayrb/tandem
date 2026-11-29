@@ -5,7 +5,7 @@ import { toPmPos } from "../../shared/positions/types";
 import type { HighlightColor, TandemNotification } from "../../shared/types";
 import FormattingToolbar from "../editor/toolbar/FormattingToolbar.svelte";
 import HighlightColorPicker from "../editor/toolbar/HighlightColorPicker.svelte";
-import { toggleHighlight } from "../editor/toolbar/highlight-toggle";
+import { type RemoveHighlights, toggleHighlight } from "../editor/toolbar/highlight-toggle";
 import { pmPosToFlatOffset } from "../positions";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import "../editor/toolbar/toolbar-chrome.css";
@@ -16,6 +16,8 @@ import DisplayMenu from "./DisplayMenu.svelte";
 interface Props {
   editor: TiptapEditor | null;
   ydoc: Y.Doc | null;
+  /** Asks the server to remove highlights (#2553), bound to the same tab as `ydoc`. */
+  removeHighlights?: RemoveHighlights | null;
   // Decoration display state (1.13). Drives the trailing Decorations split
   // button (eye = master mute/restore, caret = per-type options incl.
   // authorship). The four per-type prefs reflect the user's *preference*;
@@ -62,6 +64,7 @@ interface Props {
 const {
   editor,
   ydoc,
+  removeHighlights = null,
   showAuthorship = true,
   showComments = true,
   showHighlights = true,
@@ -106,7 +109,7 @@ const canHighlight = $derived.by(() => {
 });
 
 function handleHighlight(color: HighlightColor) {
-  if (!editor || !ydoc || editor.isDestroyed) return;
+  if (!editor || !ydoc || !removeHighlights || editor.isDestroyed) return;
   const { state } = editor;
   const { from, to } = state.selection;
   if (from === to) return;
@@ -119,7 +122,7 @@ function handleHighlight(color: HighlightColor) {
     );
     return;
   }
-  toggleHighlight(ydoc, { from: flatFrom, to: flatTo }, color);
+  toggleHighlight(ydoc, { from: flatFrom, to: flatTo }, color, removeHighlights);
 }
 </script>
 
