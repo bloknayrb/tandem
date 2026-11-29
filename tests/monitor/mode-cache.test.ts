@@ -176,8 +176,11 @@ describe("startup cache warm", () => {
     // Yield once to let the startup warm-up fetch resolve.
     await vi.advanceTimersByTimeAsync(1);
 
-    const modeCalls = stub.calls.filter((c) => c.url.includes("/api/mode"));
-    expect(modeCalls.length).toBeGreaterThanOrEqual(1);
+    // Exactly one warm-up fetch, and it lands before the first SSE connect.
+    const urls = stub.calls.map((c) => c.url);
+    const firstEvents = urls.findIndex((u) => u.includes("/api/events"));
+    expect(firstEvents).toBeGreaterThan(-1);
+    expect(urls.slice(0, firstEvents).filter((u) => u.includes("/api/mode"))).toHaveLength(1);
 
     // The consumer retries forever now (#1804), so there is nothing to await.
     await vi.advanceTimersByTimeAsync(5 * 30_000 + 5_000);

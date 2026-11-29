@@ -95,12 +95,17 @@ describe("retry counter semantics", () => {
   });
 
   // Contract narrowed deliberately: the stdout notice is conditional on having
-  // connected at least once. Here the server was never reachable, so there is
-  // nothing to report — the line says a connection was lost, and none was ever
-  // made. (The original justification also leaned on the host
-  // arming this monitor in every session; #1354 replaced `when: "always"` with
-  // `on-skill-invoke`, so that half no longer holds — see the note in
-  // `src/monitor/run.ts` for why the contract survives without it.)
+  // connected at least once. Tandem was never running, so say nothing on
+  // stdout — stdout is what the model reads, and the line claims events
+  // stopped flowing when none ever did.
+  //
+  // The original argument was population-based (the host armed this monitor in
+  // EVERY session, so a never-connected run was usually unrelated work) and
+  // #1354 inverted that premise: arming now follows a Tandem skill dispatch.
+  // The contract is unchanged, on grounds that never depended on population —
+  // nothing was lost, any `tandem_*` call reports the real problem far better,
+  // and a monitor that exits is never respawned (spike F9), so this line would
+  // outlive its own truth. See the long note in `src/monitor/run.ts`.
   // `tests/monitor/index.test.ts` covers the connected-then-dropped case,
   // where the notice DOES fire.
   it("stays silent on stdout when it never connected, and keeps retrying", async () => {

@@ -7,15 +7,14 @@
  * suites. This file focuses on the contract that must survive when
  * the SSE consumer moves to src/shared/sse-consumer.ts:
  *   - per-event stdout delivery (newlines collapsed, formatEventContent)
- *   - eventId order: stdout.write must precede onEventId
- *   - solo-mode suppression of non-chat events
  *   - awareness POSTs flow through the shared awareness machinery
- *   - retry exhaustion writes MONITOR_CONNECT_FAILED + emits the stdout
- *     "monitor disconnected" notice
+ *   - retry exhaustion after a live stream emits the stdout notice
+ *
+ * The eventId-order fence, solo suppression and the never-connected report
+ * live in sse-parsing, solo-filter and retry respectively.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHANNEL_MAX_RETRIES } from "../../src/shared/constants.js";
 import {
   ControllableStream,
   createFetchStub,
@@ -202,79 +201,6 @@ describe("monitor: per-event stdout delivery", () => {
     expect(matched!.slice(0, -1).includes("\n")).toBe(false);
     expect(writes.join("")).not.toContain("line2");
   });
-
-  it("eventId advances ONLY after stdout.write completes (order regression fence)", async () => {
-    stdoutSpy.mockImplementationOnce(() => {
-      throw new Error("EPIPE");
-    });
-    const { connectAndStream } = await import("../../src/monitor/index.js");
-    const onEventId = vi.fn();
-    const promise = connectAndStream(undefined, onEventId);
-
-    stream.push(
-      sseFrame(
-        {
-          id: "evt_will_fail",
-          type: "chat:message",
-          timestamp: 1,
-          payload: { messageId: "m1", text: "hi", replyTo: null, anchor: null },
-        },
-        "evt_will_fail",
-      ),
-    );
-    await expect(promise).rejects.toThrow("EPIPE");
-    expect(onEventId).not.toHaveBeenCalledWith("evt_will_fail");
-  });
-});
-
-describe("monitor: solo-mode suppression", () => {
-  let stub: ReturnType<typeof createFetchStub>;
-  let stream: ControllableStream;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(async () => {
-    installMonitorFakeTimers();
-    stub = createFetchStub();
-    stub.install();
-    stream = new ControllableStream();
-    stub.on("/api/events", () => sseResponse(stream));
-    stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "solo" }), { status: 200 }));
-    stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const mod = await import("../../src/monitor/index.js");
-    mod._resetMonitorStateForTests();
-  });
-
-  afterEach(() => {
-    stub.restore();
-    vi.useRealTimers();
-    stdoutSpy.mockRestore();
-  });
-
-  it("suppresses non-chat events when mode is solo", async () => {
-    const { connectAndStream, getCachedMode } = await import("../../src/monitor/index.js");
-    const onEventId = vi.fn();
-    const promise = connectAndStream(undefined, onEventId);
-    await getCachedMode(); // pre-warm cache so getModeSync sees 'solo'
-
-    stream.push(
-      sseFrame(
-        {
-          id: "evt_open",
-          type: "document:opened",
-          timestamp: 1,
-          payload: { fileName: "x.md", format: "md" },
-        },
-        "evt_open",
-      ),
-    );
-    stream.end();
-    await promise.catch(() => {});
-
-    expect(stdoutSpy).not.toHaveBeenCalled();
-    // Suppressed events still advance eventId so reconnect doesn't re-deliver
-    expect(onEventId).toHaveBeenCalledWith("evt_open");
-  });
 });
 
 describe("monitor: mode is stale-preserving across /api/mode failure", () => {
@@ -447,19 +373,14 @@ describe("monitor: retry exhaustion -> MONITOR_CONNECT_FAILED + stdout notice", 
   let stub: ReturnType<typeof createFetchStub>;
   let stdoutSpy: ReturnType<typeof vi.spyOn>;
   let exitSpy: ReturnType<typeof vi.spyOn>;
-  let errorReports: Array<{ error: string; message: string }>;
 
   beforeEach(async () => {
     installMonitorFakeTimers();
     stub = createFetchStub();
     stub.install();
-    errorReports = [];
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "tandem" }), { status: 200 }));
     stub.on("/api/channel-awareness", () => new Response("", { status: 200 }));
-    stub.on("/api/channel-error", (_url, init) => {
-      errorReports.push(JSON.parse(String(init?.body ?? "{}")));
-      return new Response("", { status: 200 });
-    });
+    stub.on("/api/channel-error", () => new Response("", { status: 200 }));
     stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
       throw new Error("process.exit called");
@@ -473,42 +394,6 @@ describe("monitor: retry exhaustion -> MONITOR_CONNECT_FAILED + stdout notice", 
     vi.useRealTimers();
     stdoutSpy.mockRestore();
     exitSpy.mockRestore();
-  });
-
-  // Tandem was never running, so say nothing on stdout — stdout is what the
-  // model reads, and the line claims events stopped flowing when none ever did.
-  //
-  // The original argument was population-based (the host armed this monitor in
-  // EVERY session, so a never-connected run was usually unrelated work) and
-  // #1354 inverted that premise: arming now follows a Tandem skill dispatch.
-  // The contract is unchanged, on grounds that never depended on population —
-  // nothing was lost, any `tandem_*` call reports the real problem far better,
-  // and a monitor that exits is never respawned (spike F9), so this line would
-  // outlive its own truth. See the long note in `src/monitor/run.ts`.
-  it("reports MONITOR_CONNECT_FAILED but stays SILENT when it never connected", async () => {
-    let attempts = 0;
-    stub.on("/api/events", () => {
-      attempts++;
-      throw new Error("refused");
-    });
-
-    const { main } = await import("../../src/monitor/index.js");
-    void main().catch(() => {});
-    await vi.advanceTimersByTimeAsync(200_000);
-    await vi.advanceTimersByTimeAsync(0);
-
-    // Captured before asserting: the loop never settles now.
-    const observed = attempts;
-    const stdoutWrites = stdoutSpy.mock.calls.map((c: unknown[]) => String(c[0])).join("\n");
-    expect(observed).toBeGreaterThanOrEqual(CHANNEL_MAX_RETRIES);
-    expect(errorReports.length).toBeGreaterThanOrEqual(1);
-    expect(errorReports[0]!.error).toBe("MONITOR_CONNECT_FAILED");
-    expect(exitSpy).not.toHaveBeenCalled();
-
-    // Matched on the current notice's phrases: the retired "disconnected"
-    // wording would go vacuous and leave the guard pinned by nothing.
-    expect(stdoutWrites).not.toMatch(/retrying in the background/);
-    expect(stdoutWrites).not.toMatch(/tandem_checkInbox/);
   });
 
   // The case the notice exists for, and the guard against "fixed" becoming
