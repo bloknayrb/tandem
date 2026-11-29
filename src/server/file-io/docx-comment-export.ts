@@ -68,7 +68,7 @@
 
 import type * as Y from "yjs";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
-import { atMapKey, sanitizeAnnotation } from "../../shared/sanitize.js";
+import { atMapKey, isPrivateReplyMarker, sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { Annotation, AnnotationReply } from "../../shared/types.js";
 import { extractText } from "../mcp/document-model.js";
 import {
@@ -313,7 +313,9 @@ function exportableReplies(
     // user-authored private reply (note-authored, or a private reply on an
     // imported comment) never exports, and an `author:"import"` reply lacking
     // the corroborating `importAuthor` is treated as untrusted (fail closed).
-    if (reply.private === true && !isImportReply(reply)) return;
+    // `private` is read through the fail-closed predicate (#2594): `=== true`
+    // would write a reply stored with `private: "true"` into the user's file.
+    if (isPrivateReplyMarker(reply.private) && !isImportReply(reply)) return;
     // #2360: an in-progress Claude reply ("I'm on it") is bookkeeping, not an
     // answer. Written into the user's file it is noise, and with no answer
     // after it, it would stand as Claude's last word. Only a lit build writes

@@ -2066,6 +2066,97 @@ describe("replies merge — sticky private", () => {
     cleanup("close");
   });
 
+  // #2594: the live copy is a raw Y.Map value, so a forged `private: "true"`
+  // reaches the merge as is. It used to fail `normalizeReply`, and the
+  // `!ymapRec` branch overwrote it with the file copy, which is not private.
+  it.each(["true", 1, null])(
+    "a live copy whose private is %j keeps the reply private when the file copy is not",
+    async (value) => {
+      await seedEnvelope({
+        annotations: [{ ...REC_X }],
+        replies: [replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "file" })],
+      });
+      const ydoc = liveWithReply({
+        ...replyRecord({ id: "r1", annotationId: "X", rev: 2, text: "live" }),
+        private: value as unknown as boolean,
+      });
+
+      const cleanup = await loadAndMerge(syncCtx(ydoc, createStore(HASH_A, { filePath: FILE_A })));
+
+      expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).get("r1")).toMatchObject({
+        text: "file",
+        private: true,
+        rev: 8,
+      });
+      cleanup("close");
+    },
+  );
+
+  // #2626 review: a private live copy that fails the schema for a reason other
+  // than `private` (here a non-numeric timestamp) must not be released by the
+  // file copy that replaces it.
+  it("the stamp out-ranks a schema-failing private live copy's rev", async () => {
+    await seedEnvelope({
+      annotations: [{ ...REC_X }],
+      replies: [replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "file" })],
+    });
+    const ydoc = liveWithReply({
+      ...replyRecord({ id: "r1", annotationId: "X", rev: 20, text: "live", private: true }),
+      timestamp: "x" as unknown as number,
+    });
+
+    const cleanup = await loadAndMerge(syncCtx(ydoc, createStore(HASH_A, { filePath: FILE_A })));
+
+    expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).get("r1")).toMatchObject({
+      private: true,
+      rev: 21,
+    });
+    cleanup("close");
+  });
+
+  it("a fractional live rev is not carried into the stamp (#2626 third review)", async () => {
+    await seedEnvelope({
+      annotations: [{ ...REC_X }],
+      replies: [replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "file" })],
+    });
+    const ydoc = liveWithReply({
+      ...replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "live", private: true }),
+      rev: 20.5,
+    });
+
+    const cleanup = await loadAndMerge(syncCtx(ydoc, createStore(HASH_A, { filePath: FILE_A })));
+
+    expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).get("r1")).toMatchObject({
+      text: "file",
+      private: true,
+      rev: 8,
+    });
+    cleanup("close");
+  });
+
+  it("a private live copy that fails the schema keeps the survivor private", async () => {
+    await seedEnvelope({
+      annotations: [{ ...REC_X }],
+      replies: [replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "file" })],
+    });
+    const ydoc = liveWithReply({
+      ...replyRecord({ id: "r1", annotationId: "X", rev: 2, text: "live", private: true }),
+      timestamp: "x" as unknown as number,
+    });
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    const queued = vi.spyOn(store, "queueWrite");
+
+    const cleanup = await loadAndMerge(syncCtx(ydoc, store));
+
+    expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).get("r1")).toMatchObject({
+      text: "file",
+      private: true,
+      rev: 8,
+    });
+    expect(queued).toHaveBeenCalled();
+    cleanup("close");
+  });
+
   it("both copies already private: no rewrite and no rev bump", async () => {
     const reply = replyRecord({ id: "r1", annotationId: "X", rev: 3, private: true });
     await seedEnvelope({ annotations: [{ ...REC_X }], replies: [{ ...reply }] });
@@ -2082,6 +2173,16 @@ describe("replies merge — sticky private", () => {
 });
 
 describe("quarantineReplies", () => {
+  it("stamps a finite rev over a live reply whose rev is not a number (#2626 review)", () => {
+    const ydoc = new Y.Doc();
+    const repMap = ydoc.getMap(Y_MAP_ANNOTATION_REPLIES);
+    withInternal(ydoc, () =>
+      repMap.set("u1", { ...replyRecord({ id: "u1", annotationId: "X" }), rev: "5" }),
+    );
+    quarantineReplies([], repMap, new Set(["X"]));
+    expect(repMap.get("u1")).toMatchObject({ private: true, rev: 1 });
+  });
+
   it("returns the input unchanged when no id is ambiguous", () => {
     const ydoc = new Y.Doc();
     const fileReplies = [replyRecord({ id: "r1", annotationId: "X" })];

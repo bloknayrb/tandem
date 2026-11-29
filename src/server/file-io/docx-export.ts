@@ -372,8 +372,7 @@ function emitInlineRuns(runs: InlineRun[], emit: EmitCtx, out: ParagraphChild[])
 function inlineChildren(el: Y.XmlElement, emit: EmitCtx): ParagraphChild[] {
   const out: ParagraphChild[] = [];
   let hasPrior = false;
-  for (let i = 0; i < el.length; i++) {
-    const c = el.get(i);
+  for (const c of el.toArray()) {
     if (c instanceof Y.XmlText) {
       emitInlineRuns(flattenXmlText(c), emit, out);
       hasPrior = true;
@@ -488,8 +487,7 @@ function blockToDocx(el: Y.XmlElement, ctx: BlockCtx, emit: EmitCtx): Array<Para
       const out: Array<Paragraph | Table> = [];
       const childCtx = { ...ctx, blockquoteDepth: ctx.blockquoteDepth + 1, topLevel: false };
       let hasPrior = false;
-      for (let i = 0; i < el.length; i++) {
-        const c = el.get(i);
+      for (const c of el.toArray()) {
         if (c instanceof Y.XmlText) {
           // Direct text inside a blockquote isn't exported (pre-existing);
           // advance the cursor past it.
@@ -508,8 +506,7 @@ function blockToDocx(el: Y.XmlElement, ctx: BlockCtx, emit: EmitCtx): Array<Para
       const kind: "bullet" | "number" = name === "orderedList" ? "number" : "bullet";
       const out: Array<Paragraph | Table> = [];
       let hasPriorItem = false;
-      for (let i = 0; i < el.length; i++) {
-        const item = el.get(i);
+      for (const item of el.toArray()) {
         if (item instanceof Y.XmlText) {
           emit.pos += item.length;
           hasPriorItem = true;
@@ -638,8 +635,7 @@ function readSpanAttr(cell: Y.XmlElement, attr: "colspan" | "rowspan"): number |
 function tableToDocx(tableEl: Y.XmlElement, emit: EmitCtx): Table {
   const rows: TableRow[] = [];
   let hasPriorRow = false;
-  for (let i = 0; i < tableEl.length; i++) {
-    const row = tableEl.get(i);
+  for (const row of tableEl.toArray()) {
     if (row instanceof Y.XmlText) {
       emit.pos += row.length;
       hasPriorRow = true;
@@ -705,8 +701,7 @@ function tableToDocx(tableEl: Y.XmlElement, emit: EmitCtx): Table {
  */
 function readXmlTextChild(el: Y.XmlElement): string {
   let out = "";
-  for (let i = 0; i < el.length; i++) {
-    const c = el.get(i);
+  for (const c of el.toArray()) {
     if (c instanceof Y.XmlText) out += xmlTextPlain(c);
   }
   return out;
@@ -740,13 +735,11 @@ export function detectExportFidelityIssues(doc: Y.Doc): string[] {
         warnings.add("an image without embedded data (exported as a text placeholder)");
       }
     }
-    for (let i = 0; i < el.length; i++) {
-      const c = el.get(i);
+    for (const c of el.toArray()) {
       if (c instanceof Y.XmlElement) walk(c);
     }
   };
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const node of fragment.toArray()) {
     if (node instanceof Y.XmlElement) walk(node);
   }
   return [...warnings];
@@ -815,8 +808,7 @@ export async function exportYDocToDocx(doc: Y.Doc): Promise<Buffer> {
   const children: Array<Paragraph | Table> = [];
   const ctx = emptyCtx();
   let first = true;
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const node of fragment.toArray()) {
     if (!(node instanceof Y.XmlElement)) continue;
     if (!first) emit.pos += 1; // top-level \n separator (extractText join)
     first = false;

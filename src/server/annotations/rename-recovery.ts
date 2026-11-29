@@ -9,7 +9,9 @@
  *
  * ## The signal: byte-identical content + a vanished old path
  *
- * On open, when no path-hash envelope exists for the current document, we scan
+ * On open, when no envelope exists for the current document's path hash, or
+ * only the file the boot sweep cuts down to the tombstones of deleted tutorial
+ * seeds or Word comments (`isSweepTrimmed`, #2009), we scan
  * every envelope in the annotations dir for one whose stored `meta.contentHash`
  * EXACTLY equals the current document's `contentHash(extractText(doc))` AND
  * whose `meta.filePath` no longer exists on disk. The vanished old path is the
@@ -19,7 +21,14 @@
  * ## Safety rails (a naïve version causes silent data loss)
  *
  *   - **Unique 1:1 match only.** If two orphaned envelopes share the content
- *     hash, we can't tell which one belongs to this document — bail.
+ *     hash, we can't tell which one belongs to this document — bail. The
+ *     sweep's trimmed file (`isSweepTrimmed`) is considered only when no other
+ *     candidate matches, so it never blocks a real one; any other candidate,
+ *     row-less or not, still makes the match ambiguous.
+ *   - **Never over a live envelope.** The target key must hold no file, or
+ *     the sweep's trimmed one. Its tombstones are kept: they are unioned with the source's, and
+ *     a recovered row one of them beats (`tombstoneDeletesRow`, as the merge
+ *     decides) is dropped, as `loadAndMerge` would drop it.
  *   - **Skip empty/whitespace bodies.** Every brand-new file collides on the
  *     empty-content hash, so the empty hash carries no rename signal.
  *   - **Exact content match.** Flat-offset re-anchoring (done downstream by
@@ -45,13 +54,18 @@ import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash, ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
-import { pickWinner } from "./pick-winner.js";
+import { isSweepTrimmed } from "./orphan-sweep.js";
+import { pickWinner, tombstoneDeletesRow } from "./pick-winner.js";
+import { privateStamp } from "./reply-privacy.js";
 import {
   type AnnotationDocV1,
+  type AnnotationReplyRecordV1,
+  finiteRev,
   isPartialParse,
   KEY_IDENTITY_FORMAT,
   parseAnnotationDoc,
   SCHEMA_VERSION,
+  type TombstoneRecordV1,
 } from "./schema.js";
 import {
   createStore,
@@ -60,17 +74,106 @@ import {
   isStoreReadOnly,
   preservePartialEnvelope,
 } from "./store.js";
-import { quarantineReplies, recordTombstone } from "./sync.js";
+import { normalizeReply, quarantineReplies, recordTombstone } from "./sync.js";
 
 // Envelope filename shape is hoisted to ./doc-hash.ts as ENVELOPE_FILENAME_RE
 // so rename-recovery + session-cleanup share one source of truth (any drift
 // would silently widen the trust surface).
 
 /**
+ * Whether a candidate envelope's recorded path is a usable rename source: a
+ * local absolute path, other than the current one, that no longer exists.
+ * `oldPath` is untrusted envelope JSON, so every screen runs before the one
+ * filesystem call.
+ */
+async function isVanishedRenameSource(
+  oldPath: string | undefined,
+  currentFilePath: string,
+): Promise<boolean> {
+  if (!oldPath || oldPath === currentFilePath) return false;
+  // Exclude upload://… envelopes from rename-source candidacy: their
+  // `oldPath` (e.g. `upload://<id>/<name>`) is never reachable via
+  // `fs.access`, so the "vanished" probe below would always succeed and
+  // a content-matching local doc could be silently re-keyed onto the
+  // upload's envelope — then `fs.unlink` the upload's recovery. The
+  // legitimate upload would lose its annotations.
+  if (isUploadPath(oldPath)) return false;
+  // Only accept absolute paths — relative paths from untrusted JSON could
+  // resolve to unexpected locations. path.isAbsolute rejects them early.
+  if (!path.isAbsolute(oldPath)) return false;
+  // Reject UNC/device-namespace prefixes to prevent NTLM hash leakage via
+  // Windows authentication challenges — on the RAW string and again after
+  // resolving. Checking only the resolved form (which is what this did) is
+  // a platform-dependent guard: on Windows `resolve` preserves a leading
+  // `\\`, but on POSIX it treats `\\server\share\x` as a RELATIVE name and
+  // prepends cwd, erasing the prefix. It was safe here only by accident —
+  // the `path.isAbsolute` check above happens to reject backslash-UNC on
+  // POSIX — and an accident that nothing documents is not a guard.
+  if (rejectUnsafeWindowsPrefix(oldPath) !== null) return false;
+  // Normalize via path.resolve so the downstream fs.access receives a
+  // fully-resolved path; re-check to catch a `..` traversal onto a share.
+  const resolvedOldPath = path.resolve(oldPath);
+  if (rejectUnsafeWindowsPrefix(resolvedOldPath) !== null) return false;
+
+  // The rename signal: the old path must no longer exist. If it still
+  // exists, this is a copy — do NOT steal its annotations.
+  // Safety: path is validated above (isAbsolute + resolve + no-UNC).
+  let oldStillExists: boolean;
+  try {
+    await fs.access(resolvedOldPath);
+    oldStillExists = true;
+  } catch {
+    oldStillExists = false;
+  }
+  return !oldStillExists;
+}
+
+/**
+ * What rename recovery writes for one recovered reply, or `null` to leave the
+ * live copy as it is. The live copy is a raw `map.get` and nothing about it is
+ * trusted (#2594, #2626 reviews):
+ *
+ * - It wins only if it survives `normalizeReply` (the same read every snapshot
+ *   and merge makes, which fills a missing `rev` with 0) AND beats the
+ *   recovered copy under `pickWinner`, the annotation loop's rule (a bare set
+ *   wrote an older envelope copy over a newer live edit). A live copy that
+ *   `normalizeReply` rejects would be dropped by the next snapshot, so the
+ *   recovered copy replaces it.
+ * - `private` is sticky either way, applied HERE rather than left to the next
+ *   `loadAndMerge`, whose fast path (an unreadable file reads as empty) skips
+ *   the merge: a winning live copy is stamped private if the recovered one is,
+ *   and a recovered copy is stamped if the live one is.
+ */
+function recoveredReplyToWrite(
+  reply: AnnotationReplyRecordV1,
+  live: unknown,
+): AnnotationReplyRecordV1 | null {
+  const valid = live === undefined ? null : normalizeReply(live);
+  if (valid && liveCopyWins(reply, valid)) return privateStamp(true, valid, [reply]);
+  return privateStamp(true, reply, [live]) ?? reply;
+}
+
+/**
+ * Does a live record (a raw Y.Map value) beat the recovered file copy under
+ * `pickWinner`? A missing or non-object live value never wins; a non-finite
+ * `rev` counts as 0.
+ */
+function liveCopyWins(fileRec: { rev: number; editedAt?: number }, live: unknown): boolean {
+  if (typeof live !== "object" || live === null) return false;
+  const editedAt = (live as { editedAt?: unknown }).editedAt;
+  const liveStamp = {
+    rev: finiteRev(live),
+    editedAt: typeof editedAt === "number" ? editedAt : undefined,
+  };
+  return pickWinner(fileRec, liveStamp) !== "file";
+}
+
+/**
  * Attempt to recover an orphaned annotation envelope for a renamed document.
  *
- * Called from `wireAnnotationStore` ONLY when no envelope exists at the
- * document's current path-hash (so it never steals from a live envelope). On a
+ * Called from `wireAnnotationStore` on a normal open; it returns `false` at
+ * once unless the document's current path-hash holds no envelope or the
+ * sweep's trimmed one (so it never steals into a live envelope). On a
  * unique exact-content match against an orphaned envelope (old path gone), the
  * envelope is re-keyed to `currentHash` on disk and its annotations + replies
  * are injected into the Y.Doc via `withInternal` (open-time population);
@@ -93,11 +196,15 @@ export async function recoverRenamedEnvelope(
     // Read-only mode OR the feature kill-switch (`TANDEM_ANNOTATION_STORE=off`):
     // queueWrite is a no-op and flush won't persist the re-keyed envelope.
     // Injecting + unlinking the old file would then lose data. The feature-off
-    // case is the dangerous one — `annotationFileExists` short-circuits to
-    // false when disabled, so recovery is entered, the inert flush "succeeds"
-    // silently, and the old envelope would be unlinked with no durable copy.
-    // Bail before mutating anything.
-    if (isStoreReadOnly() || isStoreFeatureDisabled()) return false;
+    // case is the dangerous one — the inert flush "succeeds" silently, and the
+    // old envelope would be unlinked with no durable copy.
+    // Bail before mutating anything. Likewise never steal into a live
+    // envelope: only an absent or sweep-trimmed target.
+    const dir = getAnnotationsDir();
+    const currentFile = `${currentHash}.json`;
+    const store = createStore(currentHash, { filePath: currentFilePath });
+    const targetStones = await writableTargetTombstones(path.join(dir, currentFile));
+    if (targetStones === null || store.isDisabled(currentHash)) return false;
 
     const text = extractText(doc);
     // Empty/whitespace bodies carry no rename signal — every new file collides
@@ -105,7 +212,6 @@ export async function recoverRenamedEnvelope(
     if (text.trim().length === 0) return false;
     const wantHash = contentHash(text);
 
-    const dir = getAnnotationsDir();
     let files: string[];
     try {
       files = await fs.readdir(dir);
@@ -113,8 +219,6 @@ export async function recoverRenamedEnvelope(
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw err;
     }
-
-    const currentFile = `${currentHash}.json`;
 
     // Collect candidate envelopes: content-hash match + old path vanished.
     // Track the source FILENAME alongside the parsed doc — the filename is the
@@ -147,43 +251,7 @@ export async function recoverRenamedEnvelope(
       const stored = parsed.doc.meta.contentHash;
       if (typeof stored !== "string" || stored !== wantHash) continue;
 
-      const oldPath = parsed.doc.meta.filePath;
-      if (!oldPath || oldPath === currentFilePath) continue;
-      // Exclude upload://… envelopes from rename-source candidacy: their
-      // `oldPath` (e.g. `upload://<id>/<name>`) is never reachable via
-      // `fs.access`, so the "vanished" probe below would always succeed and
-      // a content-matching local doc could be silently re-keyed onto the
-      // upload's envelope — then `fs.unlink` the upload's recovery. The
-      // legitimate upload would lose its annotations.
-      if (isUploadPath(oldPath)) continue;
-      // Only accept absolute paths — relative paths from untrusted JSON could
-      // resolve to unexpected locations. path.isAbsolute rejects them early.
-      if (!path.isAbsolute(oldPath)) continue;
-      // Reject UNC/device-namespace prefixes to prevent NTLM hash leakage via
-      // Windows authentication challenges — on the RAW string and again after
-      // resolving. Checking only the resolved form (which is what this did) is
-      // a platform-dependent guard: on Windows `resolve` preserves a leading
-      // `\\`, but on POSIX it treats `\\server\share\x` as a RELATIVE name and
-      // prepends cwd, erasing the prefix. It was safe here only by accident —
-      // the `path.isAbsolute` check above happens to reject backslash-UNC on
-      // POSIX — and an accident that nothing documents is not a guard.
-      if (rejectUnsafeWindowsPrefix(oldPath) !== null) continue;
-      // Normalize via path.resolve so the downstream fs.access receives a
-      // fully-resolved path; re-check to catch a `..` traversal onto a share.
-      const resolvedOldPath = path.resolve(oldPath);
-      if (rejectUnsafeWindowsPrefix(resolvedOldPath) !== null) continue;
-
-      // The rename signal: the old path must no longer exist. If it still
-      // exists, this is a copy — do NOT steal its annotations.
-      // Safety: path is validated above (isAbsolute + resolve + no-UNC).
-      let oldStillExists: boolean;
-      try {
-        await fs.access(resolvedOldPath);
-        oldStillExists = true;
-      } catch {
-        oldStillExists = false;
-      }
-      if (oldStillExists) continue;
+      if (!(await isVanishedRenameSource(parsed.doc.meta.filePath, currentFilePath))) continue;
 
       // #1791(a): a partially-tolerated envelope is not a safe base for a
       // full-envelope clobber. Recovery re-keys `parsed.doc` under the NEW
@@ -203,10 +271,11 @@ export async function recoverRenamedEnvelope(
     }
 
     // Re-key only on a unique 1:1 match. Ambiguity → bail (don't guess).
-    if (candidates.length !== 1) return false;
-
-    const source = candidates[0].doc;
-    const sourceFile = candidates[0].file;
+    const picked = pickSource(candidates);
+    if (!picked) return false;
+    const source = picked.doc;
+    const sourceFile = picked.file;
+    const tombstones = unionTombstones(source.tombstones, targetStones);
 
     // Route the found envelope's rows onto target keys BEFORE anything is
     // flushed (`legacy-envelope.ts`): an old-format envelope can hold a record
@@ -218,30 +287,47 @@ export async function recoverRenamedEnvelope(
     const routed = withInternal(doc, () => {
       const assignment = assignEnvelopeRows(source, annMap, getAliasLedger(doc), currentHash);
       const replies = quarantineReplies(source.replies, repMap, assignment.quarantineIds);
-      return { annotations: [...assignment.rows.values()], replies: replies.fileReplies };
+      const rows = [...assignment.rows.values()];
+      const annotations = dropBeatenRows(rows, tombstones);
+      // A reply whose parent row a tombstone beat goes with it, or it would be
+      // persisted and injected with no parent.
+      const kept = new Set(annotations.map((a) => a.id));
+      const beaten = new Set(rows.map((a) => a.id).filter((rowId) => !kept.has(rowId)));
+      return {
+        annotations,
+        replies: replies.fileReplies.filter((r) => !beaten.has(r.annotationId)),
+      };
     });
 
     // Rewrite the ENTIRE envelope under the new docHash via the store's
     // queueWrite/flush (never a raw fs.rename that could race a pending
     // debounce on either hash). lastUpdated/contentHash are refreshed; the
     // snapshot observer will re-stamp contentHash on the next live write too.
-    // Its rows are now keyed by target key, so it carries the marker.
+    // Its rows are now keyed by target key, so it carries the marker. It is a
+    // live document's file now, never the sweep's trim: `sweepTrimmed` is
+    // dropped, as `snapshot()` drops it.
+    const { sweepTrimmed: _trimmed, ...sourceMeta } = source.meta;
     const rekeyed: AnnotationDocV1 = {
       ...source,
       schemaVersion: SCHEMA_VERSION,
       docHash: currentHash,
       meta: {
-        ...source.meta,
+        ...sourceMeta,
         filePath: currentFilePath,
         lastUpdated: Date.now(),
         contentHash: wantHash,
         keyIdentity: KEY_IDENTITY_FORMAT,
       },
       annotations: routed.annotations,
+      tombstones,
       replies: routed.replies,
     };
 
-    const store = createStore(currentHash, { filePath: currentFilePath });
+    // A hash whose writes are disabled (`failureState.disabled`, after repeated
+    // failures) drops the write silently and the flush resolves, so the old
+    // file would be unlinked with no copy on disk. Checked again here, in the
+    // same tick as `queueWrite`: the awaits above could have crossed it.
+    if (store.isDisabled(currentHash)) return false;
     store.queueWrite(() => rekeyed);
     await store.flush();
 
@@ -254,26 +340,14 @@ export async function recoverRenamedEnvelope(
     // it over the envelope's row.
     withInternal(doc, () => {
       for (const ann of rekeyed.annotations) {
-        const live = annMap.get(ann.id) as { rev?: unknown; editedAt?: unknown } | undefined;
-        if (live && typeof live === "object") {
-          const liveStamp = {
-            rev: typeof live.rev === "number" ? live.rev : 0,
-            editedAt: typeof live.editedAt === "number" ? live.editedAt : undefined,
-          };
-          if (pickWinner(ann, liveStamp) !== "file") continue;
-        }
+        if (liveCopyWins(ann, annMap.get(ann.id))) continue;
         annMap.set(ann.id, ann);
       }
+      // Replies follow the same rule, with `private` sticky in both directions
+      // (`recoveredReplyToWrite`).
       for (const reply of rekeyed.replies) {
-        // `private` is sticky (as in every reply merge): a live copy already
-        // withheld from Claude stays withheld.
-        const live = repMap.get(reply.id) as { private?: unknown; rev?: number } | undefined;
-        repMap.set(
-          reply.id,
-          live?.private === true && reply.private !== true
-            ? { ...reply, private: true, rev: Math.max(reply.rev, live.rev ?? 0) + 1 }
-            : reply,
-        );
+        const write = recoveredReplyToWrite(reply, repMap.get(reply.id));
+        if (write) repMap.set(reply.id, write);
       }
     });
 
@@ -338,4 +412,94 @@ export async function recoverRenamedEnvelope(
     );
     return false;
   }
+}
+
+/**
+ * The tombstones of the envelope at the recovery target, when recovery may
+ * write over it: `[]` when there is no file, its tombstones when it is the
+ * boot sweep's trimmed file (`isSweepTrimmed`, #2009). `null` when the store
+ * cannot write (read-only, or the feature off), or the file is any other
+ * envelope (rows, random-id tombstones, or none at all), or cannot be read or
+ * fully parsed: recovery then leaves it alone, as it always left an existing
+ * envelope.
+ */
+async function writableTargetTombstones(file: string): Promise<TombstoneRecordV1[] | null> {
+  if (isStoreReadOnly() || isStoreFeatureDisabled()) return null;
+  let raw: string | null;
+  try {
+    raw = await readUnlessAnnotationRows(file);
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
+  }
+  // Cheap filter before the parse, on the store's compact serialization: an
+  // envelope with rows never contains both empty arrays.
+  if (raw === null || !raw.includes('"annotations":[]') || !raw.includes('"replies":[]'))
+    return null;
+  const parsed = parseAnnotationDoc(raw);
+  if (!parsed.ok || isPartialParse(parsed) || !isSweepTrimmed(parsed.doc)) return null;
+  return parsed.doc.tombstones;
+}
+
+/** How much of the target is read before deciding whether to read it all. */
+const TARGET_HEAD_BYTES = 4096;
+
+/**
+ * The target file's text, or `null` when its first bytes already show an
+ * annotation row (the store writes `annotations` right after the small
+ * `meta`). So an ordinary open, whose envelope holds rows, reads a few KiB
+ * here rather than the whole file a second time; a file that fits in the head
+ * is read once. Throws as `fs` does (ENOENT for no file).
+ */
+async function readUnlessAnnotationRows(file: string): Promise<string | null> {
+  const handle = await fs.open(file, "r");
+  try {
+    const { size } = await handle.stat();
+    const head = Buffer.alloc(Math.min(size, TARGET_HEAD_BYTES));
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    const text = head.subarray(0, bytesRead).toString("utf-8");
+    if (text.includes('"annotations":[{')) return null;
+    if (bytesRead >= size) return text;
+  } finally {
+    await handle.close();
+  }
+  return fs.readFile(file, "utf-8");
+}
+
+/**
+ * The one candidate to recover from, or `null` when ambiguous or none. The
+ * sweep's trimmed file (`isSweepTrimmed`, #2009) carries only tombstones, so it
+ * counts only when no other candidate matches: beside a real envelope it would
+ * otherwise make the match ambiguous and lose that envelope's annotations. Any
+ * other row-less candidate is a live document's (its user deleted every
+ * annotation) and still makes the match ambiguous.
+ */
+function pickSource<T extends { doc: AnnotationDocV1 }>(candidates: readonly T[]): T | null {
+  const real = candidates.filter((c) => !isSweepTrimmed(c.doc));
+  const pool = real.length > 0 ? real : candidates;
+  return pool.length === 1 ? pool[0] : null;
+}
+
+/** Drop the rows a tombstone at the same key beats, as `loadAndMerge` would. */
+function dropBeatenRows<R extends { id: string; rev: number }>(
+  rows: readonly R[],
+  tombstones: readonly TombstoneRecordV1[],
+): R[] {
+  const stoneRev = new Map(tombstones.map((t) => [t.id, t.rev]));
+  return rows.filter((row) => {
+    const rev = stoneRev.get(row.id);
+    return rev === undefined || !tombstoneDeletesRow(rev, row.rev);
+  });
+}
+
+/** Both sets, one record per id, the higher rev winning (as the merge's seed). */
+export function unionTombstones(
+  a: readonly TombstoneRecordV1[],
+  b: readonly TombstoneRecordV1[],
+): TombstoneRecordV1[] {
+  const byId = new Map<string, TombstoneRecordV1>();
+  for (const stone of [...a, ...b]) {
+    const existing = byId.get(stone.id);
+    if (!existing || stone.rev > existing.rev) byId.set(stone.id, stone);
+  }
+  return [...byId.values()];
 }
