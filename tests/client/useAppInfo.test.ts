@@ -1,13 +1,9 @@
 /**
- * Tests for useAppInfo helpers.
+ * Tests for useAppInfo's fetchAppInfo(signal): the fetch, the resp.ok guard,
+ * the JSON parse, signal propagation, and the module-level cache.
  *
- * The hook itself relies on React (useEffect/useState) which isn't available
- * in the Node test environment, so we test the extracted pure helpers:
- *   - fetchAppInfo(signal) — fetch + resp.ok guard + JSON parse
- *   - _resetAppInfoCache() — cache management
- *
- * The module-level cache means state leaks between tests unless we reset it;
- * _resetAppInfoCache() handles that.
+ * The cache leaks between tests unless it is reset; _resetAppInfoCache() in
+ * beforeEach does that, and the cache-behaviour block below checks it works.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { _resetAppInfoCache, fetchAppInfo } from "../../src/client/hooks/useAppInfo.js";
@@ -65,19 +61,27 @@ describe("fetchAppInfo", () => {
     await expect(fetchAppInfo(signal)).rejects.toThrow("403");
   });
 
-  it.each([
-    { why: "a network error", error: new TypeError("Failed to fetch"), aborted: false },
-    {
-      // fetch implementations throw DOMException with name 'AbortError' for aborted signals
-      why: "an already-aborted signal (AbortError)",
-      error: Object.assign(new Error("The operation was aborted"), { name: "AbortError" }),
-      aborted: true,
-    },
-  ])("throws when fetch itself throws: $why", async ({ error, aborted }) => {
-    vi.stubGlobal("fetch", makeFetchStub(0, null, { throws: error }));
+  it("throws when fetch itself throws (network error)", async () => {
+    vi.stubGlobal("fetch", makeFetchStub(0, null, { throws: new TypeError("Failed to fetch") }));
+    await expect(fetchAppInfo(new AbortController().signal)).rejects.toThrow("Failed to fetch");
+  });
+
+  it("passes its signal to fetch, so an already-aborted signal rejects", async () => {
+    // The stub honours the signal it is given, as a real fetch does: it rejects
+    // only when that signal is aborted. If fetchAppInfo stopped passing
+    // `{ signal }`, the stub would see none and resolve, and this would fail.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.signal?.aborted) {
+          throw Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+        }
+        return { ok: true, status: 200, statusText: "OK", json: async () => MOCK_INFO } as Response;
+      }),
+    );
     const controller = new AbortController();
-    if (aborted) controller.abort();
-    await expect(fetchAppInfo(controller.signal)).rejects.toThrow(error.message);
+    controller.abort();
+    await expect(fetchAppInfo(controller.signal)).rejects.toThrow("aborted");
   });
 
   it("fetches from the correct URL (API_BASE + /info)", async () => {
