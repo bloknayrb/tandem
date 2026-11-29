@@ -74,13 +74,13 @@ import { contentHash } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { forgetDoc, logLegacyMigration, relaySanitizationEvent } from "./migration-log.js";
 import { pickWinner } from "./pick-winner.js";
+import { privateStamp, quarantineReplies } from "./reply-privacy.js";
 import {
   type AnnotationDocV1,
   type AnnotationRecordV1,
   AnnotationReplyRecordSchemaV1,
   type AnnotationReplyRecordV1,
   KEY_IDENTITY_FORMAT,
-  nextRev,
   SCHEMA_VERSION,
   type TombstoneRecordV1,
 } from "./schema.js";
@@ -167,7 +167,7 @@ function normalizeAnnotation(raw: unknown, docHash?: string): AnnotationRecordV1
   } as unknown as AnnotationRecordV1;
 }
 
-function normalizeReply(raw: unknown): AnnotationReplyRecordV1 | null {
+export function normalizeReply(raw: unknown): AnnotationReplyRecordV1 | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown> & Partial<AnnotationReplyRecordV1>;
   const withRev = typeof obj.rev === "number" ? obj : { ...obj, rev: 0 };
@@ -465,50 +465,7 @@ export function migrateTombstoneLedger(fromHash: string, toHash: string): void {
 // ---------------------------------------------------------------------------
 
 export { pickWinner } from "./pick-winner.js";
-
-const isPrivate = (rec: unknown): boolean => (rec as { private?: unknown }).private === true;
-
-/**
- * Stamp `private` (with a bumped `rev`) on every USER reply filed under one of
- * `ids`, in both the file's copies and the live map. An id lands here when the
- * legacy-envelope pass found its thread ambiguous: an older client posted that
- * id from another record's card, so a note-thread reply may sit under a
- * comment. Fails closed. Returns the stamped file replies and whether anything
- * was stamped (the caller is inside `withFileSync`, which durable sync skips,
- * so a stamp must force a write).
- */
-export function quarantineReplies(
-  fileReplies: readonly AnnotationReplyRecordV1[],
-  repMap: Y.Map<unknown>,
-  ids: ReadonlySet<string>,
-): { fileReplies: AnnotationReplyRecordV1[]; changed: boolean; stampedLiveKeys: string[] } {
-  const stampedLiveKeys: string[] = [];
-  if (ids.size === 0) return { fileReplies: [...fileReplies], changed: false, stampedLiveKeys };
-  const ambiguous = (r: { author?: unknown; annotationId?: unknown; private?: unknown }) =>
-    r.author === "user" &&
-    r.private !== true &&
-    typeof r.annotationId === "string" &&
-    ids.has(r.annotationId);
-  let changed = false;
-  const stamped = fileReplies.map((r) => {
-    if (!ambiguous(r)) return r;
-    changed = true;
-    return { ...r, private: true, rev: nextRev(r) };
-  });
-  repMap.forEach((value, key) => {
-    const r = value as {
-      author?: unknown;
-      annotationId?: unknown;
-      private?: unknown;
-      rev?: number;
-    };
-    if (!r || typeof r !== "object" || !ambiguous(r)) return;
-    repMap.set(key, { ...r, private: true, rev: nextRev(r) });
-    stampedLiveKeys.push(key);
-    changed = true;
-  });
-  return { fileReplies: stamped, changed, stampedLiveKeys };
-}
+export { quarantineReplies } from "./reply-privacy.js";
 
 /**
  * Merge the file's replies into the live map: stamp the ambiguous ones private
@@ -568,14 +525,21 @@ function mergeMap<T extends { rev: number; editedAt?: number }>(
     }
     const ymapRec = normalize(ymapRaw);
     if (!ymapRec) {
-      ymap.set(id, fileRec);
+      // The live copy failed the schema, so the file copy replaces it. A live
+      // copy that was private keeps the survivor private, whatever else about
+      // it was malformed (#2594 review): otherwise a private reply with, say, a
+      // non-numeric `timestamp` would be released by its own corruption.
+      const stamp = privateStamp(opts.stickyPrivate, fileRec, [ymapRaw]);
+      ymap.set(id, stamp ?? fileRec);
+      if (stamp) needsWrite = true;
       fileWon.add(id);
       continue;
     }
     const winner = pickWinner(fileRec, ymapRec);
     const survivor = winner === "file" ? fileRec : ymapRec;
-    if (opts.stickyPrivate && !isPrivate(survivor) && (isPrivate(fileRec) || isPrivate(ymapRec))) {
-      ymap.set(id, { ...survivor, private: true, rev: Math.max(fileRec.rev, ymapRec.rev) + 1 });
+    const stamp = privateStamp(opts.stickyPrivate, survivor, [fileRec, ymapRec]);
+    if (stamp) {
+      ymap.set(id, stamp);
       needsWrite = true;
       if (winner === "file") fileWon.add(id);
       continue;

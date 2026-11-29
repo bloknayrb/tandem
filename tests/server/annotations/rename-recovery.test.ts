@@ -321,3 +321,177 @@ describe("recoverRenamedEnvelope — key identity (#2524)", () => {
     expect(map.get("B")).toMatchObject({ content: "B file" });
   });
 });
+
+describe("recoverRenamedEnvelope — sticky private on a raw live reply (#2594)", () => {
+  // The live reply is a bare `map.get`, never sanitized, so a forged non-boolean
+  // `private` must still count as private when the recovered copy is not.
+  it.each(["true", 1, null])(
+    "keeps a reply private when the live copy's private is %j",
+    async (value) => {
+      const body = "The quick brown fox jumps over the lazy dog.";
+      const oldPath = path.join(env.tmpRoot, "old-name.md");
+      await writeEnvelope(
+        buildEnvelope(oldPath, body, { replies: [replyRecord({ text: "file", rev: 4 })] }),
+      );
+      const doc = makeDoc(body);
+      withInternal(doc, () =>
+        doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", {
+          ...replyRecord({ text: "live", rev: 1 }),
+          private: value,
+        }),
+      );
+
+      const newPath = path.join(env.tmpRoot, "new-name.md");
+      expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+      expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+        text: "file",
+        private: true,
+        rev: 5,
+      });
+    },
+  );
+
+  // #2626 review: replies follow the annotation loop's `pickWinner` rule, so a
+  // newer live edit is not overwritten by the older envelope copy.
+  it("keeps a live reply that wins on rev", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, { replies: [replyRecord({ text: "old", rev: 4 })] }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", replyRecord({ text: "edited", rev: 9 })),
+    );
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+      text: "edited",
+      rev: 9,
+    });
+  });
+
+  // #2626 third review: sticky private is applied by recovery itself, not left
+  // to the next loadAndMerge (whose fast path skips the merge on an unreadable
+  // file), and a live copy that fails the schema never "wins".
+  it("stamps a winning live reply private when the recovered copy is", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, {
+        replies: [replyRecord({ text: "old", rev: 4, private: true })],
+      }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", replyRecord({ text: "edited", rev: 9 })),
+    );
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+      text: "edited",
+      private: true,
+      rev: 10,
+    });
+  });
+
+  it("writes the recovered reply over a higher-rev live copy that fails the schema", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, { replies: [replyRecord({ text: "file", rev: 4 })] }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", {
+        ...replyRecord({ text: "corrupt", rev: 9 }),
+        timestamp: "x",
+      }),
+    );
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+      text: "file",
+      rev: 4,
+    });
+  });
+
+  // #2626 fourth review: the live copy is judged by `normalizeReply`, the read
+  // every snapshot makes, which fills a missing `rev` with 0; the strict schema
+  // alone would wrongly let the older envelope text overwrite this newer edit.
+  it("keeps a newer live reply that has no rev", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, {
+        replies: [replyRecord({ text: "old", rev: 0, editedAt: 100 })],
+      }),
+    );
+    const doc = makeDoc(body);
+    const { rev: _rev, ...noRev } = replyRecord({ text: "edited", editedAt: 200 });
+    withInternal(doc, () => doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", noRev));
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({ text: "edited" });
+  });
+
+  // The live value is untrusted. `null` pins the non-object path (master's
+  // `live?.private` tolerated it; an intermediate version of #2626 threw on it,
+  // which skipped the remaining replies and the tombstone seeding). A
+  // non-numeric `rev` must not produce a NaN stamp that fails the next load.
+  it("survives a null live reply and still injects the rest", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, {
+        replies: [
+          replyRecord({ id: "rep_1", text: "first", rev: 4 }),
+          replyRecord({ id: "rep_2", text: "second", rev: 1 }),
+        ],
+      }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () => doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", null));
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    const map = doc.getMap(Y_MAP_ANNOTATION_REPLIES);
+    expect(map.get("rep_1")).toMatchObject({ text: "first", rev: 4 });
+    expect(map.get("rep_2")).toMatchObject({ text: "second" });
+  });
+
+  it("stamps a finite rev when the live copy's rev is not a number", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, { replies: [replyRecord({ text: "file", rev: 4 })] }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", {
+        ...replyRecord({ text: "live" }),
+        private: "true",
+        rev: "abc",
+      }),
+    );
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+      text: "file",
+      private: true,
+      rev: 5,
+    });
+  });
+});
