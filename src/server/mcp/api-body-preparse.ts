@@ -134,7 +134,11 @@ export type RouteBodyKind =
  *
  * - `upload` (70 MB, the `largeBody` passed in): `/api/upload` only. The
  *   browser sends whole files as JSON, base64 for binary formats, and
- *   `MAX_FILE_SIZE` is 50 MB; `openFromUpload` still enforces that.
+ *   `MAX_FILE_SIZE` is 16 MB; `openFromUpload` still enforces that. Kept at
+ *   70 MB when the file limit fell from 50 MB (#1982): text arrives as a JSON
+ *   string, and escaping can expand it 2x (newlines, quotes) to 6x (control
+ *   characters), so a smaller parser would refuse legitimate text uploads with
+ *   `PAYLOAD_TOO_LARGE` instead of `FILE_TOO_LARGE`.
  * - `reload` (8 MB): the source-view commit. The handler caps markdown at
  *   1,000,000 UTF-8 bytes, and JSON escaping can expand that up to 6x.
  * - `scratchpad`: the route's own `scratchpadJsonBody` (1 MiB, own 413/400).

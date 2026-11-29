@@ -1,0 +1,396 @@
+/**
+ * Every open and reload path refuses a document whose whole Yjs state would not
+ * fit in one inbound sync frame (#1982).
+ *
+ * `MAX_FILE_SIZE` is mocked down to 16 KiB, so `MAX_SYNC_PAYLOAD_BYTES` is
+ * 64 KiB and `MAX_DOCUMENT_STATE_BYTES` 60 KiB: both are derived from it, which
+ * is what lets a few kilobytes of short lines stand in for a 16 MB file of them.
+ * Each refused shape is under `MAX_FILE_SIZE`, so a refusal can only come from
+ * the state checks, never from the stat gate.
+ */
+
+import fsSync from "fs";
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+
+vi.mock(import("../../src/shared/constants"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/shared/constants")>()),
+  MAX_FILE_SIZE: 16 * 1024,
+}));
+
+vi.mock(import("../../src/server/platform"), async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/server/platform")>();
+  const osMod = await import("os");
+  const pathMod = await import("path");
+  const cryptoMod = await import("crypto");
+  const appDataDir = pathMod.join(
+    osMod.tmpdir(),
+    `tandem-test-state-cap-${cryptoMod.randomUUID()}`,
+  );
+  process.env.TANDEM_APP_DATA_DIR = appDataDir;
+  return { ...original, SESSION_DIR: pathMod.join(appDataDir, "sessions") };
+});
+
+vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/server/file-watcher")>()),
+  watchFile: vi.fn(),
+  suppressNextChange: vi.fn(),
+  recordSelfWrite: vi.fn(),
+}));
+
+vi.mock(import("../../src/server/notifications.js"), () => ({ pushNotification: vi.fn() }));
+
+import { readPendingConflict } from "../../src/server/documents/conflict.js";
+import { openFromDisk, openFromUpload, openScratchpad } from "../../src/server/documents/open.js";
+import { admitFileContent } from "../../src/server/documents/open-state-cap.js";
+import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
+import { restoreDocumentFromBackup } from "../../src/server/documents/reload-family.js";
+import { syncStateBytes } from "../../src/server/documents/sync-state-cap.js";
+import { isReloadInProgress, reloadFromDisk } from "../../src/server/documents/watcher.js";
+import { getFileSyncContext } from "../../src/server/events/file-sync-registry.js";
+import { docBackupSnapshotPath } from "../../src/server/file-io/doc-backup.js";
+import { getAdapter } from "../../src/server/file-io/index.js";
+import { watchFile } from "../../src/server/file-watcher.js";
+import { extractText } from "../../src/server/mcp/document-model.js";
+import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { pushNotification } from "../../src/server/notifications.js";
+import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
+import { saveSession, sessionKey } from "../../src/server/session/manager.js";
+import {
+  getDocument,
+  getOrCreateDocument,
+  MAX_DOCUMENT_STATE_BYTES,
+} from "../../src/server/yjs/provider.js";
+import { MAX_FILE_SIZE } from "../../src/shared/constants.js";
+import { withInternal } from "../../src/shared/origins.js";
+import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
+
+/** Passes the block-count fast-fail (4,001 lines) but encodes at ~40 B a line. */
+const SHORT_LINES = "x\n".repeat(4000);
+/** 12,000 empty lines: refused before parsing, by the block count alone. */
+const EMPTY_LINES = "\n".repeat(12_000);
+const watchFileMock = vi.mocked(watchFile);
+const notifyMock = vi.mocked(pushNotification);
+
+let tmpDir: string;
+
+beforeEach(async () => {
+  for (const id of [...getOpenDocs().keys()]) removeDoc(id);
+  setActiveDocId(null);
+  vi.clearAllMocks();
+  tmpDir = fsSync.realpathSync.native(await fs.mkdtemp(path.join(os.tmpdir(), "tandem-cap-")));
+});
+
+afterEach(async () => {
+  await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+});
+
+afterAll(async () => {
+  await teardownFileAppDataDir();
+});
+
+async function writeFile(name: string, content: string): Promise<string> {
+  const filePath = path.join(tmpDir, name);
+  await fs.writeFile(filePath, content);
+  return filePath;
+}
+
+async function sessionExists(filePath: string): Promise<boolean> {
+  return fs
+    .access(path.join(SESSION_DIR, `${sessionKey(filePath)}.json`))
+    .then(() => true)
+    .catch(() => false);
+}
+
+function docWith(text: string): Y.Doc {
+  const doc = new Y.Doc();
+  const adapter = getAdapter("txt");
+  withInternal(doc, () => adapter.apply(doc, { format: "other", content: text, issues: [] }));
+  return doc;
+}
+
+function expectNothingAdmitted(openCountBefore: number, activeBefore: string | null): void {
+  expect(getOpenDocs().size).toBe(openCountBefore);
+  expect(getActiveDocId()).toBe(activeBefore);
+  expect(watchFileMock).not.toHaveBeenCalled();
+}
+
+describe("the test's own premise", () => {
+  it("runs with the mocked limits and shapes that straddle them", () => {
+    expect(MAX_FILE_SIZE).toBe(16 * 1024);
+    expect(MAX_DOCUMENT_STATE_BYTES).toBe(60 * 1024);
+    const doc = docWith(SHORT_LINES);
+    expect(syncStateBytes(doc)).toBeGreaterThan(MAX_DOCUMENT_STATE_BYTES);
+    doc.destroy();
+  });
+});
+
+describe("open refuses a document whose sync state is over the limit", () => {
+  it("refuses a short-line .txt under MAX_FILE_SIZE and leaves nothing behind", async () => {
+    const filePath = await writeFile("short-lines.txt", SHORT_LINES);
+    expect((await fs.stat(filePath)).size).toBeLessThan(MAX_FILE_SIZE);
+
+    await expect(openFromDisk(filePath)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      reason: "sync-state",
+      message: expect.stringMatching(/too large to open/),
+    });
+    expectNothingAdmitted(0, null);
+    expect(await sessionExists(filePath)).toBe(false);
+  });
+
+  it("leaves no Y.Doc, file-sync context or session for the refused id", async () => {
+    const filePath = await writeFile("leak.txt", SHORT_LINES);
+    const { docIdFromPath } = await import("../../src/server/mcp/document-model.js");
+    const id = docIdFromPath(filePath);
+    await expect(openFromDisk(filePath)).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
+    expect(getDocument(id)).toBeUndefined();
+    expect(getFileSyncContext(id)).toBeUndefined();
+  });
+
+  it("refuses many empty lines before parsing them (block-count fast-fail)", async () => {
+    const filePath = await writeFile("empty-lines.txt", EMPTY_LINES);
+    await expect(openFromDisk(filePath)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      reason: "block-count",
+    });
+    expectNothingAdmitted(0, null);
+  });
+
+  it("refuses a markdown list of one-character items before parsing it", async () => {
+    const filePath = await writeFile("list.md", "- x\n".repeat(3000));
+    await expect(openFromDisk(filePath)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      reason: "block-count",
+    });
+  });
+
+  it("still opens an ordinary file of the same size", async () => {
+    const filePath = await writeFile("long-lines.txt", `${"y".repeat(3999)}\n`.repeat(3));
+    const opened = await openFromDisk(filePath);
+    expect(opened.kind).toBe("fresh");
+    expect(getOpenDocs().has(opened.documentId)).toBe(true);
+  });
+
+  it("keeps the active document when a refused open would have replaced it", async () => {
+    const ok = await openFromDisk(await writeFile("ok.txt", "hello"));
+    const filePath = await writeFile("short-lines-2.txt", SHORT_LINES);
+    await expect(openFromDisk(filePath)).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
+    expect(getActiveDocId()).toBe(ok.documentId);
+    expect(getOpenDocs().size).toBe(1);
+  });
+});
+
+describe("upload and scratchpad refuse too", () => {
+  it("refuses an upload whose state is over the limit", async () => {
+    await expect(openFromUpload("x.txt", SHORT_LINES)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+    });
+    expect(getOpenDocs().size).toBe(0);
+  });
+
+  it("refuses an upload of empty lines before parsing it", async () => {
+    await expect(openFromUpload("x.txt", EMPTY_LINES)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      reason: "block-count",
+    });
+  });
+
+  it("refuses a scratchpad whose seed is over the limit", async () => {
+    await expect(openScratchpad("x\n\n".repeat(3000))).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+    });
+    expect(getOpenDocs().size).toBe(0);
+  });
+});
+
+describe("a restored session over the limit", () => {
+  it("is skipped when clean: the file opens from disk", async () => {
+    const filePath = await writeFile("clean-session.txt", "small");
+    const big = docWith(SHORT_LINES);
+    await saveSession(filePath, "txt", big);
+    big.destroy();
+
+    const opened = await openFromDisk(filePath);
+    expect(opened.kind).toBe("fresh");
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+  });
+
+  it("refuses the open when dirty, and keeps the session file", async () => {
+    const filePath = await writeFile("dirty-session.txt", "small");
+    const big = docWith(SHORT_LINES);
+    await saveSession(filePath, "txt", big, { dirty: true });
+    big.destroy();
+
+    await expect(openFromDisk(filePath)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      message: expect.stringMatching(/unsaved edits are still in Tandem's saved session/),
+    });
+    expect(getOpenDocs().size).toBe(0);
+    expect(await sessionExists(filePath)).toBe(true);
+  });
+});
+
+describe("admitFileContent re-reads a clean over-limit restore into a fresh Y.Doc", () => {
+  it("falls back to the file on a new Y.Doc instance", async () => {
+    const filePath = await writeFile("fallback.txt", "from disk");
+    const id = "fallback-direct";
+    const first = getOrCreateDocument(id);
+    const admitted = await admitFileContent({
+      doc: first,
+      id,
+      resolved: filePath,
+      fileName: "fallback.txt",
+      format: "txt",
+      restoreInto: async (doc) => {
+        withInternal(doc, () =>
+          getAdapter("txt").apply(doc, { format: "other", content: SHORT_LINES, issues: [] }),
+        );
+        return { restored: true, sessionDirty: false };
+      },
+    });
+    expect(admitted.restore.restored).toBe(false);
+    expect(admitted.doc).not.toBe(first);
+    expect(getDocument(id)).toBe(admitted.doc);
+    expect(extractText(admitted.doc)).toBe("from disk");
+  });
+
+  it("refuses instead when the over-limit restore carries a conflict prompt", async () => {
+    const filePath = await writeFile("fallback-conflict.txt", "from disk");
+    const id = "fallback-conflict";
+    await expect(
+      admitFileContent({
+        doc: getOrCreateDocument(id),
+        id,
+        resolved: filePath,
+        fileName: "fallback-conflict.txt",
+        format: "txt",
+        restoreInto: async (doc) => {
+          withInternal(doc, () =>
+            getAdapter("txt").apply(doc, { format: "other", content: SHORT_LINES, issues: [] }),
+          );
+          return {
+            restored: true,
+            unsavedRestore: { diskChanged: false, sessionMtime: 0 },
+          };
+        },
+      }),
+    ).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
+    expect(getDocument(id)).toBeUndefined();
+  });
+});
+
+describe("reloads that would grow an open document past the limit are refused", () => {
+  it("tandem_open force: refused before the swap, document and store untouched", async () => {
+    const filePath = await writeFile("force.txt", "small");
+    const opened = await openFromDisk(filePath);
+    await fs.writeFile(filePath, SHORT_LINES);
+
+    await expect(openFromDisk(filePath, { force: true })).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      message: expect.stringMatching(/too large to load/),
+    });
+    const doc = getOrCreateDocument(opened.documentId);
+    expect(extractText(doc)).toBe("small");
+    expect(getOpenDocs().has(opened.documentId)).toBe(true);
+    // Pins the check ahead of clearAndReload's store teardown.
+    expect(getFileSyncContext(opened.documentId)).toBeDefined();
+  });
+
+  it("reloadFromDisk: refused, content unchanged, guard released", async () => {
+    const filePath = await writeFile("watch.txt", "small");
+    const opened = await openFromDisk(filePath);
+    await fs.writeFile(filePath, SHORT_LINES);
+
+    await expect(reloadFromDisk(opened.documentId, filePath, "txt")).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+    });
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+    expect(isReloadInProgress(opened.documentId)).toBe(false);
+  });
+
+  it("reloadFromDisk: a file over MAX_FILE_SIZE is refused by its size before it is read", async () => {
+    const filePath = await writeFile("grown.txt", "small");
+    const opened = await openFromDisk(filePath);
+    await fs.truncate(filePath, MAX_FILE_SIZE + 1);
+    const readSpy = vi.spyOn(fs, "readFile");
+
+    await expect(reloadFromDisk(opened.documentId, filePath, "txt")).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      reason: "file-size",
+    });
+    expect(readSpy.mock.calls.some(([p]) => p === path.resolve(filePath))).toBe(false);
+    readSpy.mockRestore();
+  });
+
+  it("counts the history a reload leaves behind, not just the new content", async () => {
+    // Each half fits on its own; the second reload's tombstones push it over.
+    const half = "x\n".repeat(1400);
+    const filePath = await writeFile("history.txt", half);
+    const opened = await openFromDisk(filePath);
+    const before = extractText(getOrCreateDocument(opened.documentId));
+    const fresh = docWith(half.replaceAll("x", "y"));
+    expect(syncStateBytes(fresh)).toBeLessThan(MAX_DOCUMENT_STATE_BYTES);
+    fresh.destroy();
+
+    await fs.writeFile(filePath, half.replaceAll("x", "y"));
+    await expect(reloadFromDisk(opened.documentId, filePath, "txt")).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      message: expect.stringMatching(/editing history/),
+    });
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe(before);
+  });
+
+  it("the watcher pushes a dedicated notice and raises no conflict on a clean document", async () => {
+    const filePath = await writeFile("watched.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, SHORT_LINES);
+
+    await onChange();
+    const doc = getOrCreateDocument(opened.documentId);
+    expect(readPendingConflict(doc)).toBeUndefined();
+    expect(extractText(doc)).toBe("small");
+    expect(notifyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentId: opened.documentId,
+        message: expect.stringMatching(/too large to load/),
+      }),
+    );
+  });
+
+  it("restoreDocumentFromBackup refuses an oversized backup before writing it", async () => {
+    const filePath = await writeFile("restore.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const name = "restore-20260101-100000-aaaaaaaa.txt";
+    const snapshotPath = docBackupSnapshotPath(filePath, resolveAppDataDir(), name);
+    expect(snapshotPath).not.toBeNull();
+    await fs.mkdir(path.dirname(snapshotPath as string), { recursive: true });
+    await fs.writeFile(snapshotPath as string, SHORT_LINES);
+
+    await expect(restoreDocumentFromBackup(opened.documentId, name)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+    });
+    expect(await fs.readFile(filePath, "utf-8")).toBe("small");
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+  });
+
+  it("restoreDocumentFromBackup refuses a backup over MAX_FILE_SIZE by its size", async () => {
+    const filePath = await writeFile("restore-big.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const name = "restore-big-20260101-100000-bbbbbbbb.txt";
+    const snapshotPath = docBackupSnapshotPath(filePath, resolveAppDataDir(), name) as string;
+    await fs.mkdir(path.dirname(snapshotPath), { recursive: true });
+    await fs.writeFile(snapshotPath, "");
+    await fs.truncate(snapshotPath, MAX_FILE_SIZE + 1);
+
+    await expect(restoreDocumentFromBackup(opened.documentId, name)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      reason: "file-size",
+    });
+    expect(await fs.readFile(filePath, "utf-8")).toBe("small");
+  });
+});

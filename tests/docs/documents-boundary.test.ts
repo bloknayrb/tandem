@@ -428,12 +428,12 @@ const FAN_OUT = [
   "server/documents/autosave.ts -> server/mcp/document-service.ts (value) x1",
   "server/documents/autosave.ts -> server/notifications.ts (value) x1",
   "server/documents/autosave.ts -> server/session/manager.ts (value) x1",
-  // The reload family, moved here by Unit 7c. Eight of these eleven are new
+  // The reload family, moved here by Unit 7c. Eight of these eleven were new
   // edges OUT of documents/ that did not exist before, because the code that
   // makes them used to live in mcp/ — they are the accounting cost of turning
-  // six inbound rows into four, and every one is one-directional.
+  // six inbound rows into four, and every one is one-directional. (Ten rows
+  // since #1982 moved the `.docx` size-gate edge to `sync-state-cap.ts`.)
   "server/documents/reload-family.ts -> server/file-io/doc-backup.ts (value) x1",
-  "server/documents/reload-family.ts -> server/file-io/docx-size-gate.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/index.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/line-endings.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-watcher.ts (value) x1",
@@ -478,6 +478,23 @@ const FAN_OUT = [
   "server/documents/open.ts -> shared/paths.ts (value) x1",
   "server/documents/open.ts -> shared/types.ts (type) x1",
   "server/documents/open.ts -> shared/windows-path-safety.ts (value) x1",
+  // #1982: the sync-state limit. `sync-state-cap.ts` measures and refuses
+  // (populate, the watcher reload and the restore pre-write check import it), and
+  // it took over the restore's `.docx` size-gate call from reload-family, whose
+  // row it replaces. `block-count.ts` is its pure pre-parse lower bound.
+  // `open-state-cap.ts` is the open paths' half: the admission, the session
+  // pre-check and the refusal cleanup (it took `evictPartialDocStateAndAuthorship`
+  // out of `open.ts`, hence its constants/origins rows).
+  "server/documents/block-count.ts -> server/file-io/index.ts (type) x1",
+  "server/documents/open-state-cap.ts -> server/session/manager.ts (value) x1",
+  "server/documents/open-state-cap.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/open-state-cap.ts -> shared/constants.ts (value) x1",
+  "server/documents/open-state-cap.ts -> shared/origins.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> shared/constants.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> shared/origins.ts (value) x1",
   "server/documents/watcher.ts -> server/events/queue.ts (value) x1",
   "server/documents/watcher.ts -> server/file-io/index.ts (value) x1",
   "server/documents/watcher.ts -> server/file-watcher.ts (value) x1",

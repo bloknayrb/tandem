@@ -11,6 +11,7 @@ import {
   getOrCreateDocument,
   logOversizedFrame,
   MAX_SYNC_PAYLOAD_BYTES,
+  releaseUnservedDocument,
   removeDocument,
 } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../src/shared/constants.js";
@@ -42,6 +43,32 @@ describe("Y.Doc lifecycle (provider)", () => {
     const doc2 = getOrCreateDocument("test-provider-recycle");
     expect(doc2).not.toBe(doc1);
     expect(doc2).toBeInstanceOf(Y.Doc);
+  });
+});
+
+/**
+ * #1982's refusal cleanup. No Hocuspocus is started here, so no room holds a
+ * document; the room-held arm (leave the entry, the caller empties it) needs a
+ * connected client to reach and rests on `hocuspocusInstance.documents`, the
+ * same public map `afterUnloadDocument`'s bookkeeping reads.
+ */
+describe("releaseUnservedDocument (#1982)", () => {
+  it("drops and destroys a document no room holds", () => {
+    const doc = getOrCreateDocument("test-release-unserved");
+    const destroyed = vi.fn();
+    doc.on("destroy", destroyed);
+    expect(releaseUnservedDocument("test-release-unserved")).toBe(true);
+    expect(getDocument("test-release-unserved")).toBeUndefined();
+    expect(destroyed).toHaveBeenCalledTimes(1);
+    expect(getOrCreateDocument("test-release-unserved")).not.toBe(doc);
+    removeDocument("test-release-unserved");
+  });
+
+  it("never drops CTRL_ROOM, and reports an unknown name as not dropped", () => {
+    const ctrl = getOrCreateDocument(CTRL_ROOM);
+    expect(releaseUnservedDocument(CTRL_ROOM)).toBe(false);
+    expect(getDocument(CTRL_ROOM)).toBe(ctrl);
+    expect(releaseUnservedDocument("test-release-never-created")).toBe(false);
   });
 });
 

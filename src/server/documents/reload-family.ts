@@ -53,7 +53,6 @@ import {
   snapshotBeforeFirstWrite,
   snapshotKind,
 } from "../file-io/doc-backup.js";
-import { assertDocxWithinSizeLimits } from "../file-io/docx-size-gate.js";
 import { atomicWrite, atomicWriteBuffer } from "../file-io/index.js";
 import { restoreBom } from "../file-io/line-endings.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
@@ -77,6 +76,7 @@ import {
 import { clearAndReload } from "./populate.js";
 import { broadcastOpenDocs, getOpenDocs } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
+import { assertFileWithinSizeLimit, assertRestoreFits } from "./sync-state-cap.js";
 import {
   acquireReloadGuard,
   isReloadInProgress,
@@ -424,6 +424,7 @@ export async function restoreDocumentFromBackup(
   }
   let content: string | Buffer;
   try {
+    await assertFileWithinSizeLimit(snapshotPath, existing.filePath); // #1982: before the read
     if (useSidecar) {
       content = await readDocxSidecarBytes(snapshotPath);
     } else {
@@ -511,9 +512,8 @@ export async function restoreDocumentFromBackup(
     // — the exact split this function's own comments describe as making the autosave
     // external-modification guard misfire. Snapshots can predate this gate, so restoring an old
     // hostile file reaches that ordering by an ordinary route, not a contrived one.
-    if (isDocx) {
-      await assertDocxWithinSizeLimits(content as Buffer);
-    }
+    // #1982 adds the file and sync-state limits to the same pre-write check.
+    await assertRestoreFits(restoreDoc, existing, content);
 
     // Inner try/finally wrapping exactly the suppress/write/record triple
     // (#1749). On POSIX this write is a tmp+rename that replaces the inode, so

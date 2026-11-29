@@ -303,7 +303,7 @@ export const DOCX_INLINE_MARKS = [
 // setting is now the true default; `fontByExtension` is a sparse
 // user-overrides map.
 
-export const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+export const MAX_FILE_SIZE = 16 * 1024 * 1024; // 16 MB (#1982; yjs/provider.ts derives the sync caps)
 export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 /**
  * Revision of the document model a persisted session was written under (#1448).

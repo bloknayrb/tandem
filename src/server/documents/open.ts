@@ -106,7 +106,6 @@ import { anchoredRange, relPosToFlatOffset, storedRangeStillMatches } from "../p
 import {
   decodeSessionToScratchDoc,
   type LoadedSession,
-  loadSessionWithPath,
   narrowConflict,
   peekSessionReadOnly,
   quarantineSession,
@@ -135,11 +134,13 @@ import {
   unsavedEditsOf,
 } from "./keep-unsaved.js";
 import {
-  clearAndReload,
-  evictPartialDocState,
-  loadContentIntoDoc,
-  populateDocFromContent,
-} from "./populate.js";
+  admitFileContent,
+  admitPopulated,
+  evictBestEffort,
+  evictPartialDocStateAndAuthorship,
+  loadSessionWithinStateCap,
+} from "./open-state-cap.js";
+import { clearAndReload, populateDocFromContent } from "./populate.js";
 import {
   activateDocument,
   getOpenDocs,
@@ -149,6 +150,7 @@ import {
 } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
+import { assertPreparedFits, fileTooLargeError } from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
 
 /**
@@ -606,7 +608,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   // Normal open
   // No open document holds this file, so the target is the path's own id.
   const id = existingId;
-  const doc = getOrCreateDocument(id);
+  const firstDoc = getOrCreateDocument(id);
   // Records stored under the short spelling's key (#2400) are moved to this
   // document's key first, each kind only if this key has none of that kind.
   // After it the open is an ordinary open of the long spelling.
@@ -627,11 +629,17 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     }
     movedEnvelope = moved.envelope;
   }
-  const restore = await maybeRestoreSession(resolved, doc, fileName, format, readOnly, id);
+  // Restored or loaded, then admitted only if its state fits one sync frame
+  // (#1982); a clean over-limit session falls back to the file on a new Y.Doc.
+  const { doc, restore } = await admitFileContent({
+    doc: firstDoc,
+    id,
+    resolved,
+    fileName,
+    format,
+    restoreInto: (d) => maybeRestoreSession(resolved, d, fileName, format, readOnly, id),
+  });
   const restoredFromSession = restore.restored;
-  if (!restoredFromSession) {
-    await loadContentIntoDoc(doc, format, resolved, id);
-  }
   await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
 
@@ -770,9 +778,7 @@ export async function openFromUpload(
 
   const contentSize =
     content instanceof Buffer ? content.length : Buffer.byteLength(content as string);
-  if (contentSize > MAX_FILE_SIZE) {
-    throw Object.assign(new Error("File exceeds 50MB limit."), { code: "FILE_TOO_LARGE" });
-  }
+  if (contentSize > MAX_FILE_SIZE) throw fileTooLargeError();
 
   const format = detectFormat(fileName);
   const readOnly = true;
@@ -782,10 +788,12 @@ export async function openFromUpload(
   const doc = getOrCreateDocument(id);
   // Display name is the uploaded filename, not the synthetic upload path, so
   // notifications don't leak the internal path shape to the user.
-  await populateDocFromContent(doc, format, content, id, {
-    displayName: fileName,
-    dedupSource: syntheticPath,
-  });
+  await admitPopulated(doc, id, fileName, () =>
+    populateDocFromContent(doc, format, content, id, {
+      displayName: fileName,
+      dedupSource: syntheticPath,
+    }),
+  );
 
   await openDocumentWhenReady(
     { id, filePath: syntheticPath, format, readOnly, source: "upload" },
@@ -838,8 +846,11 @@ export async function openScratchpad(content?: string): Promise<FreshOpen> {
   // invariant (#609). Seeded content is not authorship-stamped — scratchpads are
   // ephemeral (no durable store), so the decorative overlay carries no value.
   const adapter = getAdapter(format);
-  const prepared = await adapter.parse(content ?? "");
-  withInternal(doc, () => adapter.apply(doc, prepared));
+  await admitPopulated(doc, id, fileName, async () => {
+    const prepared = await adapter.parse(content ?? "");
+    assertPreparedFits(prepared, fileName, "open");
+    withInternal(doc, () => adapter.apply(doc, prepared));
+  });
 
   await openDocumentWhenReady(
     { id, filePath: syntheticPath, format, readOnly, source: "upload" },
@@ -1002,9 +1013,7 @@ async function resolveAndValidatePath(filePath: string): Promise<ResolvedPath> {
   assertSupportedExtension(ext);
 
   const stat = await fs.stat(resolved);
-  if (stat.size > MAX_FILE_SIZE) {
-    throw Object.assign(new Error("File exceeds 50MB limit."), { code: "FILE_TOO_LARGE" });
-  }
+  if (stat.size > MAX_FILE_SIZE) throw fileTooLargeError();
 
   const format = detectFormat(resolved);
   // A format with no path back to disk opens read-only (#1798). `.html` is the
@@ -1102,54 +1111,6 @@ interface RestoreResult {
     sessionMtime: number;
     conflict?: ExternalConflictState;
   };
-}
-
-/**
- * Evict partial Y.Doc state PLUS the fifth per-document map (#1800).
- *
- * `evictPartialDocState` clears four maps (annotations, replies, awareness,
- * user-awareness) and the fragment — and NOT `Y_MAP_AUTHORSHIP`, which is
- * cleared by NOTHING under `documents/` or `file-io` (the adapters clear
- * only the fragment). Measured: after a len-1 throw and the evict,
- * authorship ghosts survive while every other family reads 0 — turning the
- * open into a success carrying authorship ranges anchored into a dead
- * lineage. So the recovery clears authorship itself, under `withFileSync`
- * matching the eviction two lines earlier (a bare `map.delete` is invisible
- * to both `audit:origins` and the PostToolUse hook, per Critical Rule 2).
- *
- * Do NOT widen the shared `clearDocMaps`: `clearAndReload` and
- * `populateDocFromContent` also call it and their re-import semantics for
- * authorship are a separate decision.
- *
- * No test can discriminate this helper from `withInternal(clearDocMaps)` —
- * both origins skip both observer families — so the helper choice is a
- * review-enforced decision, stated here, not a pinned one. The
- * durable-envelope tests catch "no clear at all"; nothing finer.
- *
- * Used at THREE sites: the corrupt-restore recovery block, the
- * empty-fragment fall-through, and the fallback-clone failure catch (where
- * `restoreYDoc` succeeded and the authorship map is fully populated from the
- * session, so every entry is a ghost over disk-loaded text — a worse
- * instance than the throwing one).
- */
-function evictPartialDocStateAndAuthorship(doc: Y.Doc, id: string): void {
-  evictPartialDocState(doc, id);
-  withFileSync(doc, () => {
-    const authorship = doc.getMap(Y_MAP_AUTHORSHIP);
-    authorship.forEach((_, k) => authorship.delete(k));
-  });
-}
-
-/**
- * Best-effort eviction for the fallback-failure tails below: already falling
- * back to disk, so a throwing evict leaves nothing left to protect.
- */
-function evictBestEffort(doc: Y.Doc, id: string): void {
-  try {
-    evictPartialDocStateAndAuthorship(doc, id);
-  } catch {
-    // Already falling back to disk; nothing left to protect.
-  }
 }
 
 /**
@@ -1432,7 +1393,7 @@ async function maybeRestoreSession(
   readOnly: boolean,
   id: string,
 ): Promise<RestoreResult> {
-  const loaded: LoadedSession | null = await loadSessionWithPath(resolved);
+  const loaded: LoadedSession | null = await loadSessionWithinStateCap(resolved, fileName);
   // `sessionModelIsStale` stays FIRST: a stale-model session returns before
   // `restoreYDoc` and never reaches the catch below — which is also why the
   // catch is not wrapped around it.
