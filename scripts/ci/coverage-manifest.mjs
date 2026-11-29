@@ -115,13 +115,14 @@ export const OMITTED_FAMILIES = [
  * is not a difference in signal.
  *
  * `tests/scripts/coverage-manifest-wiring.test.ts` asserts this list is exactly
- * the set of files calling `expectWithinMs`, so a fourth site cannot be added
+ * the set of files calling `expectWithinMs`, so a new site cannot be added
  * and silently go unmentioned here.
  */
 export const SUSPENDED_TIMING_SITES = [
   "tests/server/docx-size-gate.test.ts",
   "tests/cli/mcp-stdio.test.ts",
   "tests/server/platform.test.ts",
+  "tests/server/file-io/populate-scale.test.ts",
 ];
 
 /**

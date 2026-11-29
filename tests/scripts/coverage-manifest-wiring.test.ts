@@ -202,8 +202,8 @@ describe("the coverage baseline measures what it claims", () => {
     // `expectWithinMs`'s "suspended" warning fires once per module instance,
     // and that is once per FILE only because Vitest's default `isolate: true`
     // gives each test file a fresh module registry. Turn isolation off as a
-    // perf tuning and the three suspended sites share one module: the first
-    // prints, the other two suspend their bounds in silence -- which is the
+    // perf tuning and the suspended sites share one module: the first
+    // prints, the others suspend their bounds in silence -- which is the
     // condition the warning exists to make visible.
     expect(vitestConfig, "isolation disabled -- see tests/helpers/timing.ts").not.toMatch(
       /isolate:\s*false/,
@@ -211,8 +211,9 @@ describe("the coverage baseline measures what it claims", () => {
   });
 
   it("sets TANDEM_COVERAGE in exactly one place", () => {
-    // `expectWithinMs` disables three wall-clock assertions when this is set,
-    // and nothing about that suspension is visible in ordinary test output. So
+    // `expectWithinMs` disables every wall-clock assertion in
+    // SUSPENDED_TIMING_SITES when this is set, and nothing about that
+    // suspension is visible in ordinary test output. So
     // the blast radius of the variable IS the safety argument: if it leaked
     // into `npm test`, the pre-push hook or CI `check`, those bounds would stop
     // asserting with nothing anywhere saying so -- the same "riding on luck"
@@ -249,7 +250,7 @@ describe("the coverage baseline measures what it claims", () => {
     // `expectWithinMs` no-ops under TANDEM_COVERAGE=1 because a wall-clock upper
     // bound measures the profiler during an instrumented run. That is a real
     // reduction in what the coverage run verifies, so the artifact has to name
-    // the sites -- and this asserts the named set IS the actual set, so a fourth
+    // the sites -- and this asserts the named set IS the actual set, so a new
     // call site cannot appear and go unmentioned.
     // Two files match this grep without being suspended sites, and both are
     // excluded by DERIVING their paths rather than writing them as literals --
