@@ -66,7 +66,7 @@ truth-table rows, and checked that six fail against the old `=== true`.
 ## 5. Verdict
 
 - **Slimming as built saves about 2.3k tokens of startup per session** (−2.8%). The root fell
-  from about 12.6k to 11.1k words: the reviews kept the route lists, the integration gates, the
+  from 12,613 to 11,156 words (the budget test's whitespace count, master on 2026-11-28; the baseline's 12,012 was `wc -w` on master a day earlier): the reviews kept the route lists, the integration gates, the
   Windows-gated rule and the core notes rule in the root, and the open-findings bullet (about 2k
   words) stays by decision. The essay's 600-word figure stays out of reach while those stay
   inline, as the plan predicted.

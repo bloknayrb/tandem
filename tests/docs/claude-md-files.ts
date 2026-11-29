@@ -16,11 +16,14 @@ import { join } from "node:path";
  * ignored in some checkout.
  *
  * `rootOnly: true` answers just the root file, for a positive assertion about a
- * passage that by decision stays in the root.
+ * passage that by decision stays in the root. `trackedOnly: true` drops the
+ * untracked half: a negative scan wants a new, unstaged file included, but a
+ * budget must not fail a developer's pre-push over a stray scratch CLAUDE.md
+ * that is not part of the change (models-dev-allowance-wiring's rule).
  */
 export const REPO_ROOT = join(import.meta.dirname, "..", "..");
 
-export function claudeMdFiles(opts: { rootOnly?: boolean } = {}): string[] {
+export function claudeMdFiles(opts: { rootOnly?: boolean; trackedOnly?: boolean } = {}): string[] {
   if (opts.rootOnly) return ["CLAUDE.md"];
   const list = (args: string[]): string[] =>
     execFileSync("git", ["ls-files", "-z", ...args, "--", "CLAUDE.md", "**/CLAUDE.md"], {
@@ -29,7 +32,10 @@ export function claudeMdFiles(opts: { rootOnly?: boolean } = {}): string[] {
     })
       .split("\0")
       .filter(Boolean);
-  const all = new Set([...list([]), ...list(["--others", "--exclude-standard"])]);
+  const all = new Set([
+    ...list([]),
+    ...(opts.trackedOnly ? [] : list(["--others", "--exclude-standard"])),
+  ]);
   const files = [...all]
     .map((p) => p.replace(/\\/g, "/"))
     .filter(

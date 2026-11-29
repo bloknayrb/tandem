@@ -22,8 +22,6 @@ Tandem is a TypeScript/Vite document editor with a Node server, CLI, monitor, an
 
 These are not style preferences. Violating one produces code that type-checks, passes tests, and is wrong at runtime — read [`CLAUDE.md` → Critical Rules](CLAUDE.md) before touching the areas they cover.
 
-Rules that only one directory can break live in a colocated file that Claude Code loads on its own but other agents do not, so read the one for the directory you are changing: [src/server/CLAUDE.md](src/server/CLAUDE.md), [src/client/CLAUDE.md](src/client/CLAUDE.md), [tests/CLAUDE.md](tests/CLAUDE.md).
-
 - **Origin-tag every Y.Doc write.** Raw `doc.transact(...)` is forbidden in `src/`. Use one of the six helpers in `src/shared/origins.ts`; the helper you pick is a semantic contract that decides which observers and event consumers react. The editing-time hook and `npm run audit:origins` are warn-only; the gate is `tests/scripts/audit-origins.test.ts`, which fails CI's required `check` job on any untagged or unverified transaction in `src/` (a bare `map.set(...)` outside any transaction is invisible to all three). See [ADR-031](docs/decisions.md).
 - **Y.Map key strings come from `src/shared/constants.ts`**, never string literals.
 - **stdout is reserved** for the MCP wire in stdio mode. `console.log/warn/info` are redirected to stderr; a dependency that writes to stdout corrupts the protocol.
@@ -33,6 +31,8 @@ Rules that only one directory can break live in a colocated file that Claude Cod
 - **`data-testid` values are a contract, not labels.** E2E selectors are kebab-case and may be added but never removed or renamed. The set is snapshotted out of `src/client/` by `tests/design-system-impl/testid-coverage.test.ts`; renaming one without regenerating that snapshot fails CI. The human-readable list in [docs/design-system-impl/testid-manifest.md](docs/design-system-impl/testid-manifest.md) is a convenience copy that no test reads.
 - **CORS denies by absence, never by `null`.** Emit `Access-Control-Allow-Origin` only for an allowlisted origin. `null` looks like a refusal but is a *grant* — it is the origin serialization of opaque contexts, so a sandboxed iframe on any page matches it (#1291). See [docs/security.md](docs/security.md).
 - **A new AI surface must join the licence refusal; an editor write never does (#1521).** Keyless Tandem is a fully editable editor with no AI, so the licence is one decision, `aiRefusal()` (`src/server/license/ai-refusal.ts`), checked where the AI gets in: the `/mcp` handshake, Claude's chat writes, push/wake, the launcher's spawn and the local-model loop — never per tool or per `/api` route. A new `subscribe(cb, "external")` consumer or `appendClaudeChatMessage` caller is a new AI surface; `tests/docs/ai-surface-inventory-claims.test.ts` and `tests/server/license-gate-api-coverage.test.ts` fail on one they do not know. See [`CLAUDE.md` → Licensing gate](CLAUDE.md).
+
+Rules that only one directory can break live in a colocated file that Claude Code loads on its own but other agents do not, so read the one for the directory you are changing: [src/server/CLAUDE.md](src/server/CLAUDE.md), [src/client/CLAUDE.md](src/client/CLAUDE.md), [tests/CLAUDE.md](tests/CLAUDE.md).
 
 ## Coding Style & Naming Conventions
 

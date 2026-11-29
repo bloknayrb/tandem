@@ -34,18 +34,18 @@ interface Budget {
 
 const BUDGETS: Record<string, Budget> = {
   "CLAUDE.md": {
-    ceiling: 11156,
+    ceiling: 11163,
     measured: 11130,
     reason:
-      "Step 10 audit of #2481 (2026-11-28, docs/reviews/2026-11-28-context-audit-2481-after.md): the session asked for this rule here. The indeterminate mode was spread over three files.",
+      "Step 10 audit of #2481 (2026-11-28, docs/reviews/2026-11-28-context-audit-2481-after.md): the session asked for this rule here. The indeterminate mode was spread over three files (the push half names chat:message, which is always forwarded, per #2609's review).",
   },
   "src/client/CLAUDE.md": { ceiling: 240, measured: 240 },
   "src/server/CLAUDE.md": { ceiling: 1540, measured: 1540 },
   "tests/CLAUDE.md": {
-    ceiling: 212,
+    ceiling: 215,
     measured: 168,
     reason:
-      "Step 10 audit of #2481 (2026-11-28, docs/reviews/2026-11-28-context-audit-2481-after.md): the session asked for this rule here. The pull-surface harness was named only in one test header.",
+      "Step 10 audit of #2481 (2026-11-28, docs/reviews/2026-11-28-context-audit-2481-after.md): the session asked for this rule here. The pull-surface harness was named only in one test header; it has its own heading.",
   },
 };
 
@@ -54,7 +54,7 @@ function words(rel: string): number {
 }
 
 describe("CLAUDE.md word budget", () => {
-  const files = claudeMdFiles();
+  const files = claudeMdFiles({ trackedOnly: true });
 
   it("lists the root and the three colocated files (positive control)", () => {
     for (const rel of [
