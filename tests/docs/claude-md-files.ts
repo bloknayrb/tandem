@@ -51,7 +51,9 @@ export function claudeMdFiles(opts: { rootOnly?: boolean; trackedOnly?: boolean 
     .sort();
   if (!files.includes("CLAUDE.md")) {
     throw new Error(
-      "claudeMdFiles(): the root CLAUDE.md is not in the set; is this a git checkout?",
+      all.has("CLAUDE.md")
+        ? "claudeMdFiles(): the root CLAUDE.md is tracked but missing from the working tree; restore it or `git rm` it"
+        : "claudeMdFiles(): the root CLAUDE.md is not in the set; is this a git checkout?",
     );
   }
   return files;
