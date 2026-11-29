@@ -1,7 +1,7 @@
 # Context audit — #2481, after the slimming — 2026-11-28
 
 Step 10 of ADR-058's plan: the same bug, prompt and parent commit as the 2026-11-27 baseline
-(`docs/reviews/2026-11-27-context-audit-2481-baseline.md`, added by #2592; its section 8 is the
+([2026-11-27-context-audit-2481-baseline.md](2026-11-27-context-audit-2481-baseline.md), #2592; its section 8 is the
 trusted run this one is compared against), with the **slimmed instruction set from step 9**
 overlaid. The instruction set is the only intended difference.
 
