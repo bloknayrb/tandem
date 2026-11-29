@@ -68,6 +68,24 @@ import { quarantineReplies, recordTombstone } from "./sync.js";
 // would silently widen the trust surface).
 
 /**
+ * `private` is sticky (as in every reply merge): a live copy already withheld
+ * from Claude stays withheld. The live copy is a raw `map.get`, so it is read
+ * fail-closed (#2594) and nothing about it is trusted: it may be `null` or any
+ * non-object, and its `rev` may be non-numeric (a NaN stamp would fail the
+ * schema on the next load and hand the reply to the non-private file copy).
+ */
+function stickyPrivateOverLive<R extends { private?: boolean; rev: number }>(
+  reply: R,
+  live: unknown,
+): R {
+  if (typeof live !== "object" || live === null) return reply;
+  const liveRec = live as { private?: unknown; rev?: unknown };
+  if (!isPrivateReplyMarker(liveRec.private) || isPrivateReplyMarker(reply.private)) return reply;
+  const liveRev = typeof liveRec.rev === "number" && Number.isFinite(liveRec.rev) ? liveRec.rev : 0;
+  return { ...reply, private: true, rev: Math.max(reply.rev, liveRev) + 1 };
+}
+
+/**
  * Attempt to recover an orphaned annotation envelope for a renamed document.
  *
  * Called from `wireAnnotationStore` ONLY when no envelope exists at the
@@ -266,27 +284,7 @@ export async function recoverRenamedEnvelope(
         annMap.set(ann.id, ann);
       }
       for (const reply of rekeyed.replies) {
-        // `private` is sticky (as in every reply merge): a live copy already
-        // withheld from Claude stays withheld. The live copy is a raw
-        // `map.get`, so it is read fail-closed (#2594), and nothing about it
-        // is trusted: it may be `null` or any non-object, and its `rev` may
-        // be non-numeric (a NaN stamp would fail the schema on the next load
-        // and hand the reply to the non-private file copy).
-        const live: unknown = repMap.get(reply.id);
-        const liveObj =
-          typeof live === "object" && live !== null
-            ? (live as { private?: unknown; rev?: unknown })
-            : undefined;
-        const liveRev =
-          typeof liveObj?.rev === "number" && Number.isFinite(liveObj.rev) ? liveObj.rev : 0;
-        repMap.set(
-          reply.id,
-          liveObj !== undefined &&
-            isPrivateReplyMarker(liveObj.private) &&
-            !isPrivateReplyMarker(reply.private)
-            ? { ...reply, private: true, rev: Math.max(reply.rev, liveRev) + 1 }
-            : reply,
-        );
+        repMap.set(reply.id, stickyPrivateOverLive(reply, repMap.get(reply.id)));
       }
     });
 

@@ -68,7 +68,7 @@ const ALLOWLIST: AllowRow[] = [
       "The stamp's candidate filter: it decides whether to WRITE a real true, so a non-boolean marker is re-stamped (normalised), never released.",
   },
   {
-    file: "src/server/annotations/sync.ts",
+    file: "src/server/annotations/reply-privacy.ts",
     snippet: "r.private !== true",
     count: 1,
     reason:
