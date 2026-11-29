@@ -19,8 +19,8 @@ Common first-launch and runtime issues, with diagnostic steps.
 - Node.js ≥ 22.12.0 installed, and whether it has the latest Node security fix (a warning only: below 22.23.4, 24.22.1 or 26.12.1 on those lines; this matters for the npm install, since the desktop app ships its own Node)
 - macOS: whether Tandem is running from a translocated copy (an app opened straight from Downloads), which would make the configs it writes point at a temporary path
 - A project `.mcp.json`, if you have one, is valid and has a `tandem` entry (a `tandem-channel` entry is optional, because the channel shim is opt-in)
-- `~/.claude.json` MCP registration (when present)
-- Claude Desktop's own config file, and whether the entry Tandem wrote there has gone stale
+- `~/.claude.json` MCP registration (when present), and whether its entry is a shape this version would write differently
+- Claude Desktop's own config file, whether the entry Tandem wrote there has gone stale, and whether it is a shape an older Tandem wrote
 - The Node toolchain the MCP connection depends on
 - **Claude Code is installed *and startable*** — on Windows these are different questions, and an `npm install -g` install passes the first while failing the second (see [below](#tandem-cant-start-claude-on-windows-but-claude-works-in-a-terminal))
 - Whether the Tandem plugin is installed alongside a config entry (the tools would appear twice)
@@ -481,7 +481,14 @@ you installed Tandem:
 Then **restart Claude Desktop** — it does not reload MCP config while running, so until you
 do, a repaired entry changes nothing you can observe. Your previous config is backed up
 first. `tandem doctor` reports the state of this entry, including whether it has gone stale,
-and phrases its own remedy for whichever of the two installs you have.
+and phrases its own remedy for whichever of the two installs you have. It also says when the
+entry is one an older Tandem wrote in a shape this version would write differently, and names
+what differs: the `transport` (an `npx` entry where this version writes its own Node and
+bridge, or a direct-HTTP entry), or the `npx-version` (an `npx` entry pinned to an older
+release, or not pinned at all). It only reports this. Run the wizard or `tandem setup --apply`
+to replace the entry; for an `npx` entry where this version can write its own Node and bridge,
+the next Tandem start may also switch it on its own. An entry you edited by hand is not reported
+this way.
 
 **If Tandem is running from `~/Downloads` on macOS, fix that first.** A quarantined `.app`
 launched from outside `/Applications` runs under App Translocation — a randomized read-only
