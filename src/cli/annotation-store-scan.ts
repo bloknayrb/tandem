@@ -240,15 +240,25 @@ const ARCHIVE_NAME_RE = new RegExp(
     "(?:\\.corrupt\\.\\d+|\\.future(?:\\.\\d+-[a-f0-9]{8})?|\\.partial\\.[a-f0-9]{8})$",
 );
 
-/** C0, DEL, C1 and the bidi marks, embeddings, overrides and isolates. */
-const UNPRINTABLE_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+/**
+ * C0, DEL, C1, the bidi marks, embeddings, overrides and isolates, the line
+ * and paragraph separators, the zero-width space/joiners, the BOM, and the
+ * tag characters: anything that moves, hides or reorders text in a terminal.
+ */
+const UNPRINTABLE_RE =
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/u;
 
 /** The live `<hash>.json` an archive name belongs to: everything through its first `.json`. */
 function archiveLiveName(name: string): string {
   return name.slice(0, name.indexOf(".json.") + ".json".length);
 }
 
-function listArchiveKind(entries: string[], present: Set<string>): ArchiveKindListing {
+/**
+ * Sort one kind's archive names into the ones doctor may print and a count of
+ * the rest. Pure over the listing; exported so the name screen is tested on
+ * names no filesystem can hold (NTFS refuses C0 characters).
+ */
+export function listArchiveKind(entries: string[], present: Set<string>): ArchiveKindListing {
   const listing: ArchiveKindListing = { entries: [], unrecognised: 0 };
   for (const name of entries) {
     if (!ARCHIVE_NAME_RE.test(name) || UNPRINTABLE_RE.test(name)) {

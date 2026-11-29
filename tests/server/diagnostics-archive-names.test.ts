@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { formatDiagnostics } from "../../src/client/utils/diagnostics.js";
 import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { makeDiagnosticsHandler } from "../../src/server/mcp/routes/diagnostics.js";
 import { allocPort } from "../helpers/alloc-port.js";
+import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
 
@@ -28,22 +29,20 @@ const ARCHIVE_NAMES = [
 ];
 
 let dataDir: string;
-let prevEnv: string | undefined;
 let annDir: string;
 
 beforeEach(() => {
   dataDir = mkdtempSync(join(tmpdir(), "tandem-diag-archives-"));
-  prevEnv = process.env.TANDEM_APP_DATA_DIR;
   process.env.TANDEM_APP_DATA_DIR = dataDir;
   annDir = join(dataDir, "annotations");
   mkdirSync(annDir, { recursive: true });
   for (const name of ARCHIVE_NAMES) writeFileSync(join(annDir, name), "{}");
 });
 
-afterEach(() => {
-  // Restored, never deleted: vitest's root `test.env` always sets it.
-  process.env.TANDEM_APP_DATA_DIR = prevEnv;
-  rmSync(dataDir, { recursive: true, force: true });
+afterEach(async () => {
+  // Quiesces the store, removes the per-test dir and restores the worker's
+  // isolated dir — never deletes the variable (CLAUDE.md, Testing & E2E).
+  await teardownFileAppDataDir();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });

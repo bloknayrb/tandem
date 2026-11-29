@@ -10,6 +10,7 @@ import {
   ANNOTATION_SCAN_MAX_FILES,
   ANNOTATION_SCAN_MAX_SAMPLE_NAMES,
   ANNOTATION_SCAN_MAX_TOTAL_BYTES,
+  listArchiveKind,
   resolveScanLimits,
   scanAnnotationStore,
 } from "../../src/cli/annotation-store-scan.js";
@@ -509,10 +510,12 @@ describe("scanAnnotationStore — archive listing (#1980)", () => {
   });
 
   it("counts but never lists a name Tandem did not write", async () => {
-    // Off-shape hash, a control character, and a bidi override: each still
-    // counts (the warn must fire), none reaches a terminal.
+    // Off-shape hash, a zero-width space and a bidi override: each still
+    // counts (the warn must fire), none reaches a terminal. Every name here is
+    // one NTFS accepts; C0 characters, which it refuses, are covered by the
+    // pure test below so this one runs on the vitest-windows job too.
     writeDoc("notes.json.future", "garbage");
-    writeDoc(`upload_x\u001b[2J.json.future`, "garbage");
+    writeDoc(`upload_x\u200b.json.future`, "garbage");
     writeDoc(`upload_x\u202e.json.partial.0123abcd`, "garbage");
     writeDoc(`upload_abc.json.future`, "garbage");
 
@@ -524,5 +527,42 @@ describe("scanAnnotationStore — archive listing (#1980)", () => {
     expect(result.archives.parkedFuture.unrecognised).toBe(2);
     expect(result.partialCopies).toBe(1);
     expect(result.archives.partialCopies).toEqual({ entries: [], unrecognised: 1 });
+  });
+});
+
+describe("listArchiveKind — the name screen (#1980)", () => {
+  // Pure over a listing, so it covers names no Windows filesystem can hold.
+  const A = "a".repeat(64);
+
+  it.each([
+    ["an ESC sequence", "upload_x\u001b[2J"],
+    ["DEL", "upload_x\u007f"],
+    ["a C1 control", "upload_x\u009b"],
+    ["a line separator", "upload_x\u2028"],
+    ["a paragraph separator", "upload_x\u2029"],
+    ["a zero-width space", "upload_x\u200b"],
+    ["a zero-width joiner", "upload_x\u200d"],
+    ["a byte-order mark", "upload_x\ufeff"],
+    ["a tag character", "upload_x\u{e0041}"],
+    ["a right-to-left override", "upload_x\u202e"],
+    ["an isolate", "upload_x\u2066"],
+  ])("counts but never lists a name holding %s", (_label, stem) => {
+    const name = `${stem}.json.future`;
+    expect(listArchiveKind([name], new Set([`${stem}.json`]))).toEqual({
+      entries: [],
+      unrecognised: 1,
+    });
+  });
+
+  it("lists a plain upload id and a hash name", () => {
+    const names = ["upload_scratchpad.json.future", `${A}.json.corrupt.1700000000000`];
+    expect(listArchiveKind(names, new Set([`${A}.json`])).entries).toEqual([
+      { name: `${A}.json.corrupt.1700000000000`, liveName: `${A}.json`, liveExists: true },
+      {
+        name: "upload_scratchpad.json.future",
+        liveName: "upload_scratchpad.json",
+        liveExists: false,
+      },
+    ]);
   });
 });

@@ -634,7 +634,7 @@ None of these files in `annotations/` is ever deleted, by Tandem or by its clean
 
 ### Find the files
 
-Run `tandem doctor` in your own terminal. Each warning about set-aside annotation files lists every file by its full path, the live `<hash>.json` it belongs to, and whether that live file is `present` or `not present`. Doctor reads only the folder listing; it never opens these files. `tandem_diagnostics` and Copy Diagnostics give only the counts.
+Run `tandem doctor` in your own terminal. Each warning about set-aside annotation files lists the files by full path, each beside the live `<hash>.json` it belongs to and whether that live file is `present` or `not present`. The list is capped at 50 files of each kind (the counts stay exact; open the folder for the rest), and a file whose name is not of the shape Tandem writes, or holds control or invisible characters, is counted but never printed. Doctor reads only the folder listing; it never opens these files. `tandem_diagnostics` and Copy Diagnostics give only the counts.
 
 If you use the desktop app and also have the npm install, point doctor at the desktop app's folder: `TANDEM_APP_DATA_DIR=<desktop app folder> tandem doctor` (in PowerShell, set `$env:TANDEM_APP_DATA_DIR` first). Without the npm install, open the `annotations/` folder in your file manager: a set-aside file belongs to the live file whose name is its own name cut just after the first `.json`, so `abc….json.future` belongs to `abc….json`.
 
@@ -643,7 +643,7 @@ The `<hash>` is not the document's name. To see which document a file belongs to
 ### Before you change anything
 
 1. **Quit Tandem entirely**: the desktop app (use Quit from the tray or menu, not just closing the window), any `tandem` process, and any Tandem server Claude Code started. If you turned on start at login, do not log out and back in until you are done. While Tandem runs it writes each open document's annotations from memory, and that silently undoes a hand edit.
-2. Run `tandem doctor` again and check it reports **Annotation store lock: not held**. If the lock is held by a live process, something is still running.
+2. With the npm install, run `tandem doctor` again and check it reports **Annotation store lock: not held**. A lock that *points to dead PID* is fine too: a crash left it behind, and nothing is running. Only **held by live PID** means something is still running. Without the npm install, check in Activity Monitor (macOS), Task Manager (Windows) or your process list (Linux) that no Tandem process is left.
 3. **Back up** the live `<hash>.json` (if there is one) and the set-aside file by copying both to a folder **outside** `annotations/`.
 
 ### Restore or merge
@@ -659,7 +659,7 @@ Then give the restored file the current time as its modified time. At startup Ta
 
 **If the live file is `present`,** copy the rows you want into it by hand:
 
-- **`.future`: do not merge into a live file written by an older Tandem.** Rows in the newer format make the whole file unreadable to the older build, which then quarantines it. Update Tandem first, open the document and make one edit so the live file is rewritten in the new format, quit again, and only then merge. Or wait for the recovery command planned after 1.0.
+- **`.future`: do not merge into a live file written by an older Tandem.** That file is labelled with the older format, so when a newer Tandem opens it, it upgrades every row from the older format, rejects the rows that are already in the newer one, and quarantines the whole file. (An older Tandem would instead drop those rows on load.) Update Tandem first, open the document and make one edit so the live file is rewritten in the new format, quit again, and only then merge. Or wait for the recovery command planned after 1.0.
 - **`.partial`**: it is a full copy, so most of its rows are already in the live file, possibly in a newer state. Take only the rows the live file does not have, and only on a Tandem new enough to read them.
 - **`.corrupt`**: take only rows you recognise as missing.
 - If the set-aside file's `meta` has no `keyIdentity` field, do not merge from it by hand: it predates the format where each row's `id` is its key. Restore it only into a `not present` slot, or wait for the recovery command.
@@ -681,7 +681,7 @@ node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" <file>
 
 It prints nothing when the file is valid. If it prints an error, fix the file or put your backup back. Then start Tandem and open the document. An annotation whose text has changed since it was set aside may come back `degraded`, anchored to the wrong place or to a single point.
 
-**On an older Tandem the same thing happens again.** A restored `.future` file is parked again the next time the document opens (your restored file is renamed to `<hash>.json.future.<ts>-<hex>`, so nothing is lost, but it does not load); merged `.partial` rows are dropped again; and a `.corrupt` file that failed because this build could not read it is quarantined again. Recover on a Tandem at least as new as the one that wrote the file.
+**On an older Tandem the same thing happens again.** A restored `.future` file is parked again the next time the document opens: the `.future` file already there is archived as `<hash>.json.future.<ts>-<hex>` and your restored `<hash>.json` becomes the new `<hash>.json.future`, so nothing is lost, but it does not load; merged `.partial` rows are dropped again; and a `.corrupt` file that failed because this build could not read it is quarantined again. Recover on a Tandem at least as new as the one that wrote the file.
 
 ## A document will not open / a tab did not come back
 
@@ -728,7 +728,7 @@ When [filing an issue](https://github.com/bloknayrb/tandem/issues), attach a dia
 
 - **In the app:** **Settings → About → Copy Diagnostics** puts a plain-text report on the clipboard — version, the result of every health check (ports, `/health`, SSE, annotation store), and the machine facts a bug report otherwise costs a round trip to collect: platform, architecture, OS release and version, CPU model and core count, total memory, Node version, and in the browser distribution a short browser descriptor. The endpoint behind it only answers loopback callers.
 - **Report a bug**, also in Settings, opens a GitHub issue with that block already filled into the body. It gathers the report only once your pointer or keyboard focus rests on the link briefly — collecting it is not an inert read — and the link still works, unfilled, if gathering fails.
-- **From a terminal:** `tandem doctor` prints the same checks (plus the five source-checkout-only ones the button omits); `tandem doctor --json` emits a machine-readable report.
+- **From a terminal:** `tandem doctor` prints the same checks (plus the five source-checkout-only ones the button omits); `tandem doctor --json` emits a machine-readable report. Its output is **not** redacted: it keeps full paths, and it lists any [set-aside annotation files](#recovering-annotations-tandem-set-aside) by name. For an issue, attach Copy Diagnostics instead, or read the doctor output and remove what you do not want public first.
 
 > **Privacy note:** the report deliberately omits your machine name, username, home directory path, network interfaces, locale and timezone. Paths that do survive are collapsed — your home directory becomes `~` and Tandem's data directory `<app-data>` — including paths embedded in raw filesystem error messages. Process IDs and port numbers remain. It never contains auth tokens or document content. The `tandem_diagnostics` MCP tool is the exception and is *not* path-collapsed: it serves an agent that may need to act on the real path, and it does not feed an issue form.
 

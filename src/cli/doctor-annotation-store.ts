@@ -6,7 +6,8 @@
  * **Archive file names are listed only when the caller asks (#1980).** The
  * parked, quarantined and partial archives may hold the user's private notes
  * (ADR-027), so their names go to `tandem doctor` in the user's own terminal
- * and nowhere else. The switch is `listArchivePaths`, which only `runDoctorCli`
+ * and stay off the MCP and HTTP surfaces. The switch is `listArchivePaths`,
+ * which only `runDoctorCli`
  * sets: `tandem_diagnostics` and `/api/diagnostics` call `runDoctor` without
  * it, so they fail closed — no `details`, no `data.archives`, no archive name
  * in a message or fix — rather than relying on a filter to strip them later.
@@ -65,7 +66,13 @@ function archiveDetailLines(dir: string, kind: ArchiveKindListing, total: number
   return lines;
 }
 
-/** What one archive warn carries: listed in the CLI, a pointer to the CLI everywhere else. */
+/**
+ * What one archive warn carries: listed in the CLI, a pointer elsewhere. The
+ * pointer is read by the user (Copy Diagnostics) and by an agent
+ * (`tandem_diagnostics`) alike, so it is worded as the user's step: an agent
+ * with a shell that ran `tandem doctor` itself would read the names this gate
+ * keeps from it. Desktop-only users have no `tandem` command, hence the folder.
+ */
 function archiveReport(
   dir: string,
   kind: ArchiveKindListing,
@@ -76,12 +83,17 @@ function archiveReport(
     return {
       data: {},
       where:
-        "Run `tandem doctor` in your own terminal to list each file and the live file it belongs to " +
-        "(archive file names are not listed to MCP or the diagnostics route).",
+        "Archive file names are not listed to MCP or the diagnostics route. To see each file " +
+        "and the live file it belongs to, the user runs `tandem doctor` in their own terminal " +
+        `(npm install), or opens ${dir} in a file manager (desktop app); an AI assistant should ` +
+        "not run it for them.",
     };
   }
   return {
-    where: "Each file and the live file it belongs to are listed below.",
+    where:
+      kind.entries.length > 0
+        ? "The files Tandem can name are listed with this warning, each beside the live file it belongs to."
+        : `None of them has a name of the shape Tandem writes, so none is listed; open ${dir} to see them.`,
     details: archiveDetailLines(dir, kind, total),
     data: {
       archives: kind.entries.map((e) => ({
@@ -133,7 +145,7 @@ function reportSetAsideFiles(
     const a = archiveReport(dir, scan.archives.quarantined, scan.quarantined, listArchivePaths);
     r.warn(
       `${scan.quarantined} quarantined annotation file(s) in ${dir}`,
-      `Kept indefinitely: nothing deletes them, so delete one only after inspecting it. Files are in ${dir} as <hash>.json.corrupt.<ts>. Tandem never reads them back. To recover by hand: quit Tandem, back up the live <hash>.json to a folder outside annotations/, then open the quarantined file in a text editor. It may be malformed or truncated, so look for the annotation records (normally under "annotations") and copy the records you recognise as missing into <hash>.json, or re-create them in the editor. ${a.where} ${HOW_TO}`,
+      `Kept indefinitely: nothing deletes them, so delete one only after inspecting it. Files are in ${dir} as <hash>.json.corrupt.<ts>. Tandem never reads them back. Recover from one only by following the recovery steps (link at the end): copying rows across without them can bring back annotations you deleted or turn a private note into a comment Claude can read. ${a.where} ${HOW_TO}`,
       { corruptCount: scan.quarantined, dir, ...a.data },
       a.details,
     );

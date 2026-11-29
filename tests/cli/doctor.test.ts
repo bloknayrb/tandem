@@ -480,6 +480,9 @@ describe("runDoctor", () => {
         expect(text).not.toMatch(/rename .* over/i);
         expect(text).not.toMatch(/reap|7 ?d/i);
       }
+      // The quarantine fix links the guarded steps instead of an inline merge
+      // recipe that skipped the tombstone and keyIdentity rules.
+      expect(corrupt?.fix).not.toMatch(/copy the records/i);
       // The partial warn used to carry no manual route at all.
       expect(partial?.fix).toMatch(/copy/i);
     });
@@ -500,6 +503,28 @@ describe("runDoctor", () => {
       expect(wire).not.toContain(`${GONE}`);
       expect(report.results.some((r) => "details" in r)).toBe(false);
       expect(report.results.some((r) => r.data && "archives" in r.data)).toBe(false);
+    });
+
+    it("says none is listed when no archive has a name Tandem writes", async () => {
+      const annDir = join(dataDir, "annotations");
+      mkdirSync(annDir, { recursive: true });
+      writeFileSync(join(annDir, "notes.json.future"), "{}");
+      const { future } = archiveWarns((await runDoctor({ listArchivePaths: true })).results);
+      expect(future?.fix).toContain("none is listed");
+      expect(future?.fix).not.toMatch(/listed with this warning/);
+      expect(future?.details).toEqual([
+        `1 more file(s) of an unrecognised name in ${annDir}, not listed`,
+      ]);
+    });
+
+    it("words the off-CLI pointer as the user's step, with a desktop route", async () => {
+      seedArchives();
+      const { future } = archiveWarns((await runDoctor()).results);
+      // An agent reading tandem_diagnostics must not be invited to run doctor
+      // itself, and a desktop-only user has no `tandem` command.
+      expect(future?.fix).toContain("the user runs `tandem doctor` in their own terminal");
+      expect(future?.fix).toContain("file manager");
+      expect(future?.fix).not.toMatch(/Run `tandem doctor` in your own terminal/);
     });
 
     it("prints each path on an indented line under Fix: in the terminal", async () => {
