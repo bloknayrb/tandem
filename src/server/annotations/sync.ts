@@ -167,7 +167,7 @@ function normalizeAnnotation(raw: unknown, docHash?: string): AnnotationRecordV1
   } as unknown as AnnotationRecordV1;
 }
 
-function normalizeReply(raw: unknown): AnnotationReplyRecordV1 | null {
+export function normalizeReply(raw: unknown): AnnotationReplyRecordV1 | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown> & Partial<AnnotationReplyRecordV1>;
   const withRev = typeof obj.rev === "number" ? obj : { ...obj, rev: 0 };

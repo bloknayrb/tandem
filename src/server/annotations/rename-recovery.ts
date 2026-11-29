@@ -49,7 +49,6 @@ import { pickWinner } from "./pick-winner.js";
 import { privateStamp } from "./reply-privacy.js";
 import {
   type AnnotationDocV1,
-  AnnotationReplyRecordSchemaV1,
   type AnnotationReplyRecordV1,
   finiteRev,
   isPartialParse,
@@ -64,7 +63,7 @@ import {
   isStoreReadOnly,
   preservePartialEnvelope,
 } from "./store.js";
-import { quarantineReplies, recordTombstone } from "./sync.js";
+import { normalizeReply, quarantineReplies, recordTombstone } from "./sync.js";
 
 // Envelope filename shape is hoisted to ./doc-hash.ts as ENVELOPE_FILENAME_RE
 // so rename-recovery + session-cleanup share one source of truth (any drift
@@ -75,10 +74,12 @@ import { quarantineReplies, recordTombstone } from "./sync.js";
  * live copy as it is. The live copy is a raw `map.get` and nothing about it is
  * trusted (#2594, #2626 reviews):
  *
- * - It wins only if it passes the reply schema AND beats the recovered copy
- *   under `pickWinner`, the annotation loop's rule (a bare set wrote an older
- *   envelope copy over a newer live edit). A live copy that fails the schema
- *   would be dropped by the next snapshot, so the recovered copy replaces it.
+ * - It wins only if it survives `normalizeReply` (the same read every snapshot
+ *   and merge makes, which fills a missing `rev` with 0) AND beats the
+ *   recovered copy under `pickWinner`, the annotation loop's rule (a bare set
+ *   wrote an older envelope copy over a newer live edit). A live copy that
+ *   `normalizeReply` rejects would be dropped by the next snapshot, so the
+ *   recovered copy replaces it.
  * - `private` is sticky either way, applied HERE rather than left to the next
  *   `loadAndMerge`, whose fast path (an unreadable file reads as empty) skips
  *   the merge: a winning live copy is stamped private if the recovered one is,
@@ -88,10 +89,8 @@ function recoveredReplyToWrite(
   reply: AnnotationReplyRecordV1,
   live: unknown,
 ): AnnotationReplyRecordV1 | null {
-  const valid = AnnotationReplyRecordSchemaV1.safeParse(live);
-  if (valid.success && liveCopyWins(reply, valid.data)) {
-    return privateStamp(true, valid.data as AnnotationReplyRecordV1, [reply]);
-  }
+  const valid = live === undefined ? null : normalizeReply(live);
+  if (valid && liveCopyWins(reply, valid)) return privateStamp(true, valid, [reply]);
   return privateStamp(true, reply, [live]) ?? reply;
 }
 

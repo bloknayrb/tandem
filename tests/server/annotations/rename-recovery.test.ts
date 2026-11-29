@@ -351,9 +351,7 @@ describe("recoverRenamedEnvelope — sticky private on a raw live reply (#2594)"
       });
     },
   );
-  // #2626 review: the live value is untrusted. A `null` must not throw mid-loop
-  // (which skipped the remaining replies and the tombstone seeding), and a
-  // non-numeric `rev` must not produce a NaN stamp that fails the next load.
+
   // #2626 review: replies follow the annotation loop's `pickWinner` rule, so a
   // newer live edit is not overwritten by the older envelope copy.
   it("keeps a live reply that wins on rev", async () => {
@@ -425,6 +423,31 @@ describe("recoverRenamedEnvelope — sticky private on a raw live reply (#2594)"
     });
   });
 
+  // #2626 fourth review: the live copy is judged by `normalizeReply`, the read
+  // every snapshot makes, which fills a missing `rev` with 0; the strict schema
+  // alone would wrongly let the older envelope text overwrite this newer edit.
+  it("keeps a newer live reply that has no rev", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, {
+        replies: [replyRecord({ text: "old", rev: 0, editedAt: 100 })],
+      }),
+    );
+    const doc = makeDoc(body);
+    const { rev: _rev, ...noRev } = replyRecord({ text: "edited", editedAt: 200 });
+    withInternal(doc, () => doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", noRev));
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({ text: "edited" });
+  });
+
+  // The live value is untrusted. `null` pins the non-object path (master's
+  // `live?.private` tolerated it; an intermediate version of #2626 threw on it,
+  // which skipped the remaining replies and the tombstone seeding). A
+  // non-numeric `rev` must not produce a NaN stamp that fails the next load.
   it("survives a null live reply and still injects the rest", async () => {
     const body = "The quick brown fox jumps over the lazy dog.";
     const oldPath = path.join(env.tmpRoot, "old-name.md");
