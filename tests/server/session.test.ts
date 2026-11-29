@@ -520,22 +520,11 @@ describe("Session persistence", () => {
       expect(savedState).not.toBeNull();
       restoreCtrlDoc(restored, savedState!);
 
-      // Simulate the clear that restoreCtrlSession() now does
-      const restoredMeta = restored.getMap(Y_MAP_DOCUMENT_META);
-      restoredMeta.delete("openDocuments");
-      restoredMeta.delete("activeDocumentId");
-      restoredMeta.delete(Y_MAP_ACTIVE_DOCUMENT_EPOCH);
-
       // Chat should survive
       const restoredChat = restored.getMap(Y_MAP_CHAT);
       expect(restoredChat.get("msg1")).toBeTruthy();
       expect(restoredChat.get("msg2")).toBeTruthy();
       expect((restoredChat.get("msg1") as any).text).toBe("hello");
-
-      // Document metadata should be cleared
-      expect(restoredMeta.get("openDocuments")).toBeUndefined();
-      expect(restoredMeta.get("activeDocumentId")).toBeUndefined();
-      expect(restoredMeta.get(Y_MAP_ACTIVE_DOCUMENT_EPOCH)).toBeUndefined();
     });
 
     it("drops a chat row's `delivered` stamp on restore and keeps `read` (#2064)", async () => {
