@@ -382,7 +382,7 @@ describe("AnnotationLifecycle.create — review-pending notification", () => {
     expect(seen[0].dedupKey).toBe("review-pending:comment");
   });
 
-  it("switches the dedup key to replacement when suggestedText is present", () => {
+  it("labels a suggestion a replacement, in its dedup key and its message", () => {
     const seen: Array<{ message: string; dedupKey?: string }> = [];
     const unsub = notifications.subscribe((n) => seen.push(n));
     try {
@@ -397,6 +397,8 @@ describe("AnnotationLifecycle.create — review-pending notification", () => {
 
     expect(seen).toHaveLength(1);
     expect(seen[0].dedupKey).toBe("review-pending:replacement");
+    // The label is what the user reads; its prefix is behaviour, the rest is copy.
+    expect(seen[0].message).toMatch(/^New Replacement\b/);
   });
 
   it("truncates the snippet at 60 characters and marks it with an ellipsis", () => {
