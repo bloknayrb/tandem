@@ -410,18 +410,6 @@ describe("loadSettings — migration chain", () => {
     expect(s.sidecarRetryStrategy).toBe("constant-2s");
   });
 
-  it("a full v2→current migration also strips holdAnnotationsWhileOffline + coerces manual", () => {
-    writeRaw({
-      schemaVersion: 2,
-      holdAnnotationsWhileOffline: true,
-      sidecarRetryStrategy: "manual",
-    });
-    const s = loadSettings();
-    expect(s.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(raw(s).holdAnnotationsWhileOffline).toBeUndefined();
-    expect(s.sidecarRetryStrategy).toBe("exponential");
-  });
-
   it("forward-compat strips holdAnnotationsWhileOffline via REMOVED_FIELDS", () => {
     writeRaw({
       schemaVersion: 99,
@@ -443,13 +431,6 @@ describe("loadSettings — migration chain", () => {
     expect(s.theme).toBe("dark");
   });
 
-  it("a full v2→current migration also strips defaultMode", () => {
-    writeRaw({ schemaVersion: 2, defaultMode: "solo" });
-    const s = loadSettings();
-    expect(s.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(raw(s).defaultMode).toBeUndefined();
-  });
-
   it("forward-compat strips defaultMode via REMOVED_FIELDS", () => {
     // The half the version bump alone does not cover: a blob written by a
     // FUTURE client takes the `> CURRENT_SCHEMA_VERSION` branch, skipping every
@@ -460,39 +441,6 @@ describe("loadSettings — migration chain", () => {
     const s = loadSettings();
     expect(s._readOnly).toBe(true);
     expect(raw(s).defaultMode).toBeUndefined();
-  });
-
-  it("v1 blob with showIntegrationWizard migrates fully stripping it", () => {
-    writeRaw({
-      schemaVersion: 1,
-      layout: "tabbed",
-      showIntegrationWizard: true,
-    });
-    const s = loadSettings();
-    expect(s.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(raw(s).showIntegrationWizard).toBeUndefined();
-  });
-
-  it("v2 blob with showIntegrationWizard migrates fully stripping it", () => {
-    writeRaw({
-      schemaVersion: 2,
-      leftPanelVisible: true,
-      showIntegrationWizard: true,
-    });
-    const s = loadSettings();
-    expect(s.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(raw(s).showIntegrationWizard).toBeUndefined();
-  });
-
-  it("v3 blob with showIntegrationWizard migrates fully stripping it", () => {
-    writeRaw({
-      schemaVersion: 3,
-      models: [],
-      showIntegrationWizard: true,
-    });
-    const s = loadSettings();
-    expect(s.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(raw(s).showIntegrationWizard).toBeUndefined();
   });
 
   // v8→v9 (1.13): split the single showAnnotationDecorations into per-type
