@@ -6,7 +6,7 @@
  * via `.mockResolvedValue` / `.mockRejectedValue`.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { format, inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -484,10 +484,39 @@ describe("rotateToken CLI", () => {
  */
 describe("rotateToken never logs a token, on any path (#2631)", () => {
   const fp = (t: string) => createHash("sha256").update(t, "utf8").digest("hex").slice(0, 8);
-  const randomToken = () =>
-    Buffer.from(Array.from({ length: 32 }, () => Math.floor(Math.random() * 256))).toString(
-      "base64url",
-    );
+  /** The shape `generateToken` makes: 32 random bytes, base64url. */
+  const randomToken = () => randomBytes(32).toString("base64url");
+  /**
+   * Every spelling of a token the leak check looks for: the token itself, the
+   * hex and standard base64 of its text, and the hex and standard base64 of
+   * the bytes it encodes. A line printing `Buffer.from(token).toString("hex")`
+   * is as much a leak as one printing the token.
+   */
+  const leakForms = (token: string): string[] => {
+    const text = Buffer.from(token, "utf8");
+    const bytes = Buffer.from(token, "base64url");
+    return [
+      token,
+      text.toString("hex"),
+      text.toString("base64"),
+      bytes.toString("hex"),
+      bytes.toString("base64"),
+    ];
+  };
+
+  // `String(a)` would flatten an object to "[object Object]" and let a token
+  // inside it through, so each line is recorded the way console renders it
+  // (`util.format`) AND with every argument fully expanded: no depth limit,
+  // and an Error's message, stack, own enumerable props and `cause` chain.
+  const full = { depth: Infinity, breakLength: Infinity, maxStringLength: Infinity };
+  const expand = (a: unknown, seen: Set<unknown> = new Set()): string => {
+    if (typeof a === "string") return a;
+    if (!(a instanceof Error) || seen.has(a)) return inspect(a, full);
+    seen.add(a);
+    const own = Object.entries(a).map(([k, v]) => `${k}=${expand(v, seen)}`);
+    const cause = "cause" in a ? [expand(a.cause, seen)] : [];
+    return [a.message, a.stack ?? "", inspect(a, full), ...own, ...cause].join("\n");
+  };
 
   let output: string[];
   let oldToken: string;
@@ -496,30 +525,41 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
   /** Every sink a CLI line can reach. Nothing is passed through. */
   function captureAllOutput(): void {
     output = [];
-    // `String(a)` would flatten an object to "[object Object]" and let a token
-    // inside it through, so each line is recorded the way console renders it
-    // (`util.format`) AND with every argument fully expanded: no depth limit,
-    // and an Error's message, stack, own enumerable props and `cause` chain.
-    const full = { depth: Infinity, breakLength: Infinity, maxStringLength: Infinity };
-    const expand = (a: unknown, seen: Set<unknown>): string => {
-      if (typeof a === "string") return a;
-      if (!(a instanceof Error) || seen.has(a)) return inspect(a, full);
-      seen.add(a);
-      const own = Object.entries(a).map(([k, v]) => `${k}=${expand(v, seen)}`);
-      const cause = "cause" in a ? [expand(a.cause, seen)] : [];
-      return [a.message, a.stack ?? "", inspect(a, full), ...own, ...cause].join("\n");
-    };
     const record = (...args: unknown[]) => {
-      output.push(format(...args), ...args.map((a) => expand(a, new Set())));
+      output.push(format(...args), ...args.map((a) => expand(a)));
     };
-    for (const m of ["error", "log", "warn", "info", "debug", "trace"] as const) {
+    // Every console method that prints its arguments. `dir` and friends write
+    // to the console's stream directly, past the `write` spies below, so each
+    // is spied by name. (`assert` records its arguments whether or not the
+    // assertion holds: over-recording can only make the check stricter.)
+    const methods = [
+      "error",
+      "log",
+      "warn",
+      "info",
+      "debug",
+      "trace",
+      "dir",
+      "dirxml",
+      "table",
+      "group",
+      "groupCollapsed",
+      "timeLog",
+      "assert",
+    ] as const;
+    for (const m of methods) {
       vi.spyOn(console, m).mockImplementation(record);
     }
     for (const stream of [process.stderr, process.stdout]) {
-      vi.spyOn(stream, "write").mockImplementation(((chunk: unknown) => {
+      vi.spyOn(stream, "write").mockImplementation(((chunk: unknown, ...rest: unknown[]) => {
         record(
           typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8"),
         );
+        // `write(chunk, cb)` / `write(chunk, encoding, cb)`: call the callback
+        // as a real stream would, so callback-style or promisified writes in
+        // the code under test complete instead of hanging the test.
+        const cb = rest.find((r) => typeof r === "function") as (() => void) | undefined;
+        if (cb) queueMicrotask(cb);
         return true;
       }) as typeof process.stderr.write);
     }
@@ -557,6 +597,9 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
     setup?: () => void;
     /** The path ends in `process.exit(1)`. */
     exits?: boolean;
+    /** The path ends with `rotateToken` rejecting (an error the CLI's top
+     *  level prints), so the rejection is leak-checked as output too. */
+    rejects?: boolean;
     /** Fingerprints the path must print, so the "no token" check is not
      *  satisfied by a path that printed nothing at all. */
     prints: Array<"old" | "new">;
@@ -654,6 +697,20 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
       marks: ["CLAUDE_PLUGIN_OPTION_AUTH_TOKEN is set in the environment"],
     },
     {
+      name: "the first atomic write fails (writeFile)",
+      setup: () => _writeFileSpy.mockRejectedValueOnce(new Error("ENOSPC: no space left")),
+      rejects: true,
+      prints: [],
+      marks: ["ENOSPC: no space left"],
+    },
+    {
+      name: "the first atomic write fails (rename)",
+      setup: () => _renameSpy.mockRejectedValueOnce(new Error("EXDEV: cross-device rename")),
+      rejects: true,
+      prints: [],
+      marks: ["EXDEV: cross-device rename"],
+    },
+    {
       name: "no token file",
       setup: () => _readTokenSpy.mockResolvedValue(null),
       exits: true,
@@ -666,15 +723,22 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
     it(`prints no token: ${s.name}`, async () => {
       s.setup?.();
       const { rotateToken } = await import("../../src/cli/rotate-token.js");
+      let thrown = "";
       if (s.exits) {
         await expect(rotateToken()).rejects.toThrow("process.exit called");
+      } else if (s.rejects) {
+        const err = await rotateToken().then(
+          () => expect.unreachable("rotateToken should have rejected"),
+          (e: unknown) => e,
+        );
+        thrown = expand(err);
       } else {
         await rotateToken();
       }
 
       // The new token is whatever the first write put on disk.
       const newToken = _writeFileSpy.mock.calls[0]?.[1] as string | undefined;
-      const text = output.join("\n");
+      const text = [...output, thrown].join("\n");
       for (const mark of s.marks) {
         expect(text, "the scenario took the branch it names").toContain(mark);
       }
@@ -684,11 +748,13 @@ describe("rotateToken never logs a token, on any path (#2631)", () => {
       ] as const) {
         if (token === undefined) continue;
         expect(token.length).toBeGreaterThanOrEqual(32);
-        // Any 12-character run of a token, not only the whole of it: a
-        // truncated echo (`token.slice(0, 16)`) is a leak too.
-        for (let i = 0; i + 12 <= token.length; i++) {
-          const run = token.slice(i, i + 12);
-          expect(text.includes(run), `${label} token fragment "${run}" in output`).toBe(false);
+        // Any 12-character run of any spelling of a token, not only the whole
+        // of it: a truncated echo (`token.slice(0, 16)`) is a leak too.
+        for (const form of leakForms(token)) {
+          for (let i = 0; i + 12 <= form.length; i++) {
+            const run = form.slice(i, i + 12);
+            expect(text.includes(run), `${label} token fragment "${run}" in output`).toBe(false);
+          }
         }
       }
 
