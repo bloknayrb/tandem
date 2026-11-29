@@ -521,6 +521,7 @@ describe("IntegrationWizardModal — push-mode copy (#1389, #1390)", () => {
     // focused on is announced by nothing.
     const status = q(container, "integration-wizard-plugin-copy-status");
     expect(status?.getAttribute("role")).toBe("status");
+    expect(status?.textContent?.trim()).toBe("Copied");
   });
 
   it("empties the status between copies, so a repeat click is announced too", async () => {

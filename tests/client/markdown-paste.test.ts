@@ -2,11 +2,7 @@ import { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
-import {
-  createMarkdownParser,
-  looksLikeMarkdown,
-  markdownToSlice,
-} from "../../src/client/editor/utils/markdown-paste";
+import { looksLikeMarkdown, markdownToSlice } from "../../src/client/editor/utils/markdown-paste";
 
 // Build an editor whose schema IS the production editor's schema — the exact same
 // `buildSchemaExtensions()` Editor.svelte uses — so the parser is exercised
@@ -84,16 +80,21 @@ describe("markdownToSlice", () => {
   it("converts bold, italic, code, and strike marks", () => {
     const doc = parseToDoc("**bold** and *italic* and `code` and ~~strike~~");
     const markNames = new Set<string>();
+    const schemas = new Set<unknown>();
     doc.descendants((node) => {
-      for (const m of node.marks) markNames.add(m.type.name);
+      schemas.add(node.type.schema);
+      for (const m of node.marks) {
+        markNames.add(m.type.name);
+        schemas.add(m.type.schema);
+      }
     });
     expect(markNames.has("bold")).toBe(true);
     expect(markNames.has("italic")).toBe(true);
     expect(markNames.has("code")).toBe(true);
     expect(markNames.has("strike")).toBe(true);
-    // The parser behind the conversion is bound to the schema it was given,
-    // not a look-alike that also happens to define these marks.
-    expect(createMarkdownParser(schema).schema).toBe(schema);
+    // Every node and mark the conversion produced belongs to the schema it was
+    // given, not a look-alike that happens to define the same names.
+    expect([...schemas]).toEqual([schema]);
   });
 
   it("converts links with href", () => {
