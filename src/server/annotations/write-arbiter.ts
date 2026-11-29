@@ -67,9 +67,12 @@
  *   Every browser writer reads the record before writing it and returns when it
  *   is absent, so no browser re-creates a key it has seen deleted, and a remote
  *   `set` landing on a key the server already deleted can only be one that was
- *   written without seeing the delete. Nothing enforces that at runtime;
- *   `tests/server/annotation-write-arbiter-client-writers.test.ts` pins it over
- *   `src/client`.
+ *   written without seeing the delete. And the shipped client never deletes
+ *   from this map at all (#2553): the highlight toggle-off and eraser ask
+ *   `POST /api/remove-annotation`, so every delete is a server write. Nothing
+ *   enforces either at runtime;
+ *   `tests/server/annotation-write-arbiter-client-writers.test.ts` pins both
+ *   over `src/client`.
  * - `rev` is not merged; the repair writes one past the highest of the two.
  *
  * ## The repair's origin
@@ -101,19 +104,37 @@
  *
  * ## What this does not cover
  *
- * - A remote DELETE that lost to a server `set` (only the browser's highlight
- *   toggle deletes directly) leaves no trace in the transaction to detect: Yjs
- *   records nothing when it applies a delete of an already-deleted item.
- * - A conflict whose base has fallen out of the per-key history (a peer more
- *   than {@link HISTORY_PER_KEY} writes behind) is left as Yjs resolved it,
- *   with a warning.
+ * - A remote DELETE that lost to a server `set` leaves no trace in the
+ *   transaction to detect: Yjs records nothing when it applies a delete of an
+ *   already-deleted item. The shipped client sends none (above); a peer that
+ *   did would lose its delete silently.
+ * - **Accepted residual (Bryan, 2026-11-28, #2553): a peer far behind.** A
+ *   write whose base is more than {@link HISTORY_PER_KEY} writes old on that one
+ *   key, within one server lifetime and one Y.Doc, has no base to merge against
+ *   and is left as Yjs resolved it. The out-of-history case always warns
+ *   (`concurrent write whose base is out of history`); it is never silent. The
+ *   same class covers a key deleted more than {@link DELETED_KEYS_RETAINED}
+ *   deletes ago, then re-created by the server (the envelope merge inserting a
+ *   record the doc lacks, `loadAndMerge`; rename recovery), racing a write made
+ *   before that delete: its pre-delete history is compacted away, so it warns
+ *   too, while delete-wins still holds because the deletion entry is kept. Void
+ *   if the history depth or the window shrinks, or the warning is dropped.
  * - A transaction with origin `null` (session restore, the Hocuspocus doc swap)
  *   is never arbitrated: no browser could have written concurrently with it.
- * - Between the remote update and the repair, peers can briefly hold the Yjs
- *   winner, and observers of the remote transaction see it: a resurrected user
- *   comment derives an `annotation:created` before it is deleted again.
- * - `Y_MAP_ANNOTATION_REPLIES` is not arbitrated; replies are written through
- *   server routes, not by browsers directly.
+ * - **Accepted (#2553): the observer flicker.** Between a remote update and its
+ *   repair (the same `afterTransaction`, no I/O between), observers of that
+ *   remote transaction see the Yjs winner: a resurrected user comment derives
+ *   an `annotation:created` before it is deleted again. `tandem_checkInbox`
+ *   never shows it once the repair has landed.
+ * - `Y_MAP_ANNOTATION_REPLIES` is not arbitrated, because no two legitimate
+ *   writers of it can race (#2553): no browser writes it (every reply goes
+ *   through `POST /api/annotation-reply` or the MCP seam); every server writer
+ *   is a local transaction on the one authoritative doc in one process, so it
+ *   always sees the previous head; the swap merge is one-way and the envelope
+ *   merge is ordered by `rev`; and while ownership is on, any client-origin
+ *   change is undone (`events/observers/reply-client-undo.ts`). A browser
+ *   writer would have to join this arbiter AND that undo;
+ *   `tests/server/annotation-write-arbiter-client-writers.test.ts` fails first.
  */
 
 import * as Y from "yjs";
@@ -139,8 +160,53 @@ import { queueSnapshot } from "./sync.js";
 /** How many recent heads per key are kept to find a conflict's base. */
 export const HISTORY_PER_KEY = 16;
 
+/**
+ * How many recently deleted keys keep their whole history (#2553). Past this
+ * window a deleted key keeps only the entry for its deletion, which is all
+ * delete-wins needs, so a document that churns through annotations does not
+ * hold up to {@link HISTORY_PER_KEY} records for every key it ever deleted.
+ */
+export const DELETED_KEYS_RETAINED = 256;
+
 /** Per-key head history, by document; survives a re-attach and is carried across a doc swap. */
 const historyByDoc = new WeakMap<Y.Doc, Map<string, HeadEntry[]>>();
+
+/** Keys whose head is a deletion, least recently deleted first, by document. */
+const deletedKeysByDoc = new WeakMap<Y.Doc, Map<string, true>>();
+
+function headsOf(doc: Y.Doc): Map<string, Y.Item> {
+  // biome-ignore lint/suspicious/noExplicitAny: `_map` is Yjs's key -> head-item index; the typings do not expose it on Y.Map.
+  return (doc.getMap(Y_MAP_ANNOTATIONS) as any)._map as Map<string, Y.Item>;
+}
+
+/**
+ * Past the window, cut the oldest deleted keys' history down to the entry for
+ * their CURRENT head's deletion (history is not head-last: a transaction's lost
+ * remote write is recorded after the head that beat it). Kept, never evicted:
+ * with no entry at all, a stale remote `set` on the key would read as
+ * sequential and resurrect it silently. A key whose head has no deletion entry
+ * is dropped from the window without compaction.
+ */
+function compactDeletedKeys(
+  hist: Map<string, HeadEntry[]>,
+  deleted: Map<string, true>,
+  heads: Map<string, Y.Item>,
+): void {
+  while (deleted.size > DELETED_KEYS_RETAINED) {
+    const oldest = deleted.keys().next().value as string;
+    deleted.delete(oldest);
+    const head = heads.get(oldest);
+    if (!head?.deleted) continue;
+    const headId = lastIdString(head);
+    const entries = hist.get(oldest) ?? [];
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].id === headId && entries[i].deleted) {
+        hist.set(oldest, [entries[i]]);
+        break;
+      }
+    }
+  }
+}
 
 /**
  * Who wrote an item. `remote` is any Hocuspocus client update (re-applied as a
@@ -211,6 +277,25 @@ export function copyArbiterHistory(from: Y.Doc, to: Y.Doc): void {
     dst.set(key, merged.slice(-HISTORY_PER_KEY));
   }
   historyByDoc.set(to, dst);
+
+  // Rebuilt from the destination's heads, oldest deletion first: a key the
+  // destination has since re-created is no longer a deleted key.
+  const heads = headsOf(to);
+  const deleted = new Map<string, true>();
+  for (const key of [
+    ...(deletedKeysByDoc.get(from)?.keys() ?? []),
+    ...(deletedKeysByDoc.get(to)?.keys() ?? []),
+  ]) {
+    deleted.delete(key);
+    if (heads.get(key)?.deleted) deleted.set(key, true);
+  }
+  compactDeletedKeys(dst, deleted, heads);
+  deletedKeysByDoc.set(to, deleted);
+}
+
+/** The keys in the recently-deleted window, least recent first. For the unit spec. */
+export function arbiterDeletedKeysForTesting(doc: Y.Doc): string[] {
+  return [...(deletedKeysByDoc.get(doc)?.keys() ?? [])];
 }
 
 /** The recorded history for one key, oldest first. For the unit spec. */
@@ -230,7 +315,9 @@ const DECISION = ["status", "resolvedBy", "acceptedReplyId", "priorSuggestedText
 // `author` and `color` belong here, not on their own: promotion changes the
 // author (`import` -> `user`) and strips the color in the same write as the
 // type and audience, so merged apart they could pair a comment with a note's
-// color. Nothing writes either in place otherwise.
+// color. The only other in-place write of either is the highlight recolor
+// (#2553), which changes `color` alone, so it wins over a concurrent re-anchor
+// as a governing change and keeps the re-anchor's range.
 const IDENTITY = ["type", "audience", "promotedFrom", "author", "color"] as const;
 const CONTENT = ["content", "suggestedText", "editedAt"] as const;
 const ANCHOR = [
@@ -379,8 +466,7 @@ export function makeAnnotationWriteArbiter({
   doc: Y.Doc;
 }): () => void {
   const map = doc.getMap(Y_MAP_ANNOTATIONS);
-  // biome-ignore lint/suspicious/noExplicitAny: `_map` is Yjs's key -> head-item index; the typings do not expose it on Y.Map.
-  const heads = (map as any)._map as Map<string, Y.Item>;
+  const heads = headsOf(doc);
   // Kept per Y.Doc, not per attach: the reload paths re-run `attachObservers`
   // on the SAME doc right after remapping every record, and a fresh history
   // would have lost both the remap's origin and the base a browser write made
@@ -391,6 +477,18 @@ export function makeAnnotationWriteArbiter({
     historyByDoc.set(doc, history);
   }
   const hist = history;
+  let deletedKeys = deletedKeysByDoc.get(doc);
+  if (!deletedKeys) {
+    deletedKeys = new Map<string, true>();
+    deletedKeysByDoc.set(doc, deletedKeys);
+  }
+  const deleted = deletedKeys;
+
+  /** Move a key to the newest end of the deleted window, or out of it once re-created. */
+  const noteHead = (key: string) => {
+    deleted.delete(key);
+    if (heads.get(key)?.deleted) deleted.set(key, true);
+  };
 
   const push = (key: string, entry: HeadEntry) => {
     const entries = hist.get(key) ?? [];
@@ -803,7 +901,11 @@ export function makeAnnotationWriteArbiter({
       : txn.origin == null
         ? "unknown"
         : "remote";
-    for (const key of keys) recordTxn(key, txn, added.get(key) ?? [], writer);
+    for (const key of keys) {
+      recordTxn(key, txn, added.get(key) ?? [], writer);
+      noteHead(key);
+    }
+    compactDeletedKeys(hist, deleted, heads);
 
     if (repairs.length > 0) queued = { txn, repairs };
   };

@@ -1,9 +1,31 @@
-import { describe, expect, it } from "vitest";
-import { toggleHighlight } from "../../src/client/editor/toolbar/highlight-toggle";
+import { describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import {
+  clearHighlight,
+  type RemoveHighlights,
+  toggleHighlight as toggleWith,
+} from "../../src/client/editor/toolbar/highlight-toggle";
 import { getAnnotationsMap, makeAnnotation, makeEmptyDoc } from "../helpers/ydoc-factory";
 
 const RANGE = { from: 0, to: 10 };
 const OTHER_RANGE = { from: 20, to: 30 };
+
+/** A remover that removes nothing: the server's delete is not this unit's concern. */
+const noopRemove: RemoveHighlights = async () => [];
+const toggleHighlight = (doc: Y.Doc, range: typeof RANGE, color: "yellow" | "blue" | "pink") =>
+  toggleWith(doc, range, color, noopRemove);
+
+function userHighlight(id: string, color: "yellow" | "blue" = "yellow") {
+  return makeAnnotation({
+    id,
+    author: "user",
+    type: "highlight",
+    range: RANGE as ReturnType<typeof makeAnnotation>["range"],
+    color,
+    content: "",
+    status: "pending",
+  });
+}
 
 describe("toggleHighlight", () => {
   it("empty map — inserts a new annotation, returns 'added'", () => {
@@ -34,9 +56,12 @@ describe("toggleHighlight", () => {
     getAnnotationsMap(doc).set("ann_existing", existing);
     expect(getAnnotationsMap(doc).size).toBe(1);
 
-    const result = toggleHighlight(doc, RANGE, "yellow");
+    // #2553: the browser never deletes; it asks the server, naming the color it matched.
+    const remove = vi.fn<RemoveHighlights>(async () => []);
+    const result = toggleWith(doc, RANGE, "yellow", remove);
     expect(result).toBe("removed");
-    expect(getAnnotationsMap(doc).size).toBe(0);
+    expect(remove).toHaveBeenCalledWith(["ann_existing"], "yellow");
+    expect(getAnnotationsMap(doc).size, "the local map is untouched").toBe(1);
   });
 
   it("same range + different color — recolors, returns 'recolored', exactly 1 annotation with new color", () => {
@@ -55,9 +80,11 @@ describe("toggleHighlight", () => {
     const result = toggleHighlight(doc, RANGE, "blue");
     expect(result).toBe("recolored");
     expect(getAnnotationsMap(doc).size).toBe(1);
-    const ann = [...getAnnotationsMap(doc).values()][0] as ReturnType<typeof makeAnnotation>;
+    // #2553: recolored in place — same key, so the server's arbiter can order it.
+    const ann = getAnnotationsMap(doc).get("ann_existing") as ReturnType<typeof makeAnnotation>;
     expect(ann.color).toBe("blue");
-    expect(ann.id).not.toBe("ann_existing");
+    expect(ann.id).toBe("ann_existing");
+    expect(ann.rev).toBe((existing.rev ?? 0) + 1);
   });
 
   it("different ranges — both kept, returns 'added'", () => {
@@ -147,5 +174,61 @@ describe("toggleHighlight", () => {
     const result = toggleHighlight(doc, RANGE, "yellow");
     expect(result).toBe("added");
     expect(getAnnotationsMap(doc).size).toBe(2);
+  });
+
+  it("a re-click while the removal is in flight adds, rather than removing twice", () => {
+    const doc = makeEmptyDoc();
+    getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
+    // The server has not answered and the delete has not synced back.
+    const remove = vi.fn<RemoveHighlights>(() => new Promise(() => {}));
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(getAnnotationsMap(doc).size).toBe(2);
+  });
+
+  it("a removal the server declined makes the record a candidate again", async () => {
+    const doc = makeEmptyDoc();
+    getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
+    const remove = vi.fn<RemoveHighlights>(async (ids) => ids);
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("clearHighlight", () => {
+  it("asks for every matching key, without a color, and leaves the map to the server", () => {
+    const doc = makeEmptyDoc();
+    getAnnotationsMap(doc).set("a", userHighlight("a", "yellow"));
+    getAnnotationsMap(doc).set("b", userHighlight("b", "blue"));
+    getAnnotationsMap(doc).set(
+      "c",
+      makeAnnotation({
+        id: "c",
+        author: "user",
+        type: "highlight",
+        range: RANGE as ReturnType<typeof makeAnnotation>["range"],
+        color: "yellow",
+        content: "kept: edited",
+        status: "pending",
+      }),
+    );
+    const remove = vi.fn<RemoveHighlights>(async () => []);
+
+    expect(clearHighlight(doc, RANGE, remove)).toBe("removed");
+    expect(remove).toHaveBeenCalledWith(["a", "b"], undefined);
+    expect(getAnnotationsMap(doc).size).toBe(3);
+  });
+
+  it("a miss is a noop and asks for nothing", () => {
+    const doc = makeEmptyDoc();
+    const remove = vi.fn<RemoveHighlights>(async () => []);
+    expect(clearHighlight(doc, RANGE, remove)).toBe("noop");
+    expect(remove).not.toHaveBeenCalled();
   });
 });

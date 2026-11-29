@@ -166,10 +166,12 @@ import {
 import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "./panel-layout";
 import {
+  highlightRemover,
   editAnnotation as marginEditAnnotation,
   removeAnnotation as marginRemoveAnnotation,
   replyToAnnotation as marginReplyToAnnotation,
   sendNoteToClaude as marginSendNoteToClaude,
+  waitForSync,
 } from "./panels/annotation-actions";
 import { setCardSendRaise } from "./panels/card-send-raise";
 import { motionOff } from "./panels/cardMotion";
@@ -2483,6 +2485,19 @@ $effect(() => {
 
 const activeTab = $derived(yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId));
 
+// #2553: the highlight toggle-off and eraser ask the server to delete. Derived
+// from the same tab as the `ydoc` the toolbars receive, so the id, the doc and
+// the provider the request waits on can never belong to different tabs.
+const activeHighlightRemover = $derived.by(() => {
+  const tab = activeTab;
+  if (!tab) return null;
+  return highlightRemover({
+    documentId: tab.id,
+    ydoc: tab.ydoc,
+    waitForSync: () => waitForSync(tab.provider),
+  });
+});
+
 // #1055: per-tab vertical scroll memory. The `.editor-scroll` container is
 // always-mounted across tab switches (only its inner content remounts via the
 // `{#key activeTab.id}` block), so we remember each document's scrollTop keyed
@@ -3166,6 +3181,7 @@ function dismissModelPicker() {
     <Toolbar
       {editor}
       ydoc={activeTab?.ydoc ?? null}
+      removeHighlights={activeHighlightRemover}
       selectionToolbar={settingsState.settings.selectionToolbar}
       suppressSelectionToolbar={slashCommandMenuOpen || findBarOpen || paletteOpen}
       requestCommentFocus={commentFocusTrigger}
@@ -3191,6 +3207,7 @@ function dismissModelPicker() {
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
+        removeHighlights={activeHighlightRemover}
         showAuthorship={settingsState.settings.showAuthorship}
         showComments={settingsState.settings.showComments}
         showHighlights={settingsState.settings.showHighlights}

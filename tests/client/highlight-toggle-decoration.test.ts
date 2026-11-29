@@ -1,62 +1,62 @@
 /**
- * Covers the atomicity concern for the "recolor" path in toggleHighlight.
+ * The recolor path of toggleHighlight, as the decoration layer sees it.
  *
- * The recolor scenario wraps delete + set in a single ydoc.transact() call so
- * the Y.Map observer sees one event rather than two separate add/delete events.
- * This test verifies the Y.Map ends up with exactly one entry and no phantom
- * second annotation after a recolor operation.
+ * Since #2553 a recolor changes the record IN PLACE (same key, new color,
+ * `rev` bumped) instead of deleting it and writing a new id: a browser delete
+ * that loses to a concurrent server write is invisible to the server's write
+ * arbiter, while an in-place `set` is ordered by it. The decoration rebuilds on
+ * every annotations-map observer fire, so one event on the same key repaints.
  */
-import { describe, expect, it } from "vitest";
-import { toggleHighlight } from "../../src/client/editor/toolbar/highlight-toggle";
+import { describe, expect, it, vi } from "vitest";
+import {
+  type RemoveHighlights,
+  toggleHighlight,
+} from "../../src/client/editor/toolbar/highlight-toggle";
 import { getAnnotationsMap, makeAnnotation, makeEmptyDoc } from "../helpers/ydoc-factory";
 
 const RANGE = { from: 5, to: 15 };
+const noopRemove: RemoveHighlights = async () => [];
 
-describe("toggleHighlight — transaction atomicity (recolor)", () => {
-  it("recolor leaves exactly one annotation, old entry gone, new entry has new color", () => {
-    const doc = makeEmptyDoc();
-    const existing = makeAnnotation({
-      id: "ann_recolor_test",
+function seed(id: string, color: "green" | "blue") {
+  const doc = makeEmptyDoc();
+  getAnnotationsMap(doc).set(
+    id,
+    makeAnnotation({
+      id,
       author: "user",
       type: "highlight",
       range: RANGE as ReturnType<typeof makeAnnotation>["range"],
-      color: "green",
+      color,
       content: "",
       status: "pending",
-    });
-    getAnnotationsMap(doc).set("ann_recolor_test", existing);
+    }),
+  );
+  return doc;
+}
 
-    // Track observer events to confirm a single transaction fires one event.
+describe("toggleHighlight — recolor in place", () => {
+  it("keeps the key, writes the new color, and fires one observer event naming only that key", () => {
+    const doc = seed("ann_recolor_test", "green");
     const events: string[] = [];
     getAnnotationsMap(doc).observe((evt) => {
-      events.push(`keys:${[...evt.keysChanged].sort().join(",")}`);
+      events.push([...evt.keysChanged].sort().join(","));
     });
 
-    const result = toggleHighlight(doc, RANGE, "pink");
+    const result = toggleHighlight(doc, RANGE, "pink", noopRemove);
 
     expect(result).toBe("recolored");
-    // Exactly one annotation remains.
-    expect(getAnnotationsMap(doc).size).toBe(1);
-
-    const entries = [...getAnnotationsMap(doc).entries()];
-    const [newKey, newAnn] = entries[0];
-    // Old key is gone.
-    expect(newKey).not.toBe("ann_recolor_test");
-    // New annotation has the requested color.
-    expect((newAnn as ReturnType<typeof makeAnnotation>).color).toBe("pink");
-    expect((newAnn as ReturnType<typeof makeAnnotation>).author).toBe("user");
-    expect((newAnn as ReturnType<typeof makeAnnotation>).status).toBe("pending");
-
-    // The transact() wrapper fires the observer once with both changed keys.
-    expect(events).toHaveLength(1);
-    // Both old and new key appear in the single event's keysChanged set.
-    expect(events[0]).toContain("ann_recolor_test");
+    expect([...getAnnotationsMap(doc).keys()]).toEqual(["ann_recolor_test"]);
+    const ann = getAnnotationsMap(doc).get("ann_recolor_test") as ReturnType<typeof makeAnnotation>;
+    expect(ann.color).toBe("pink");
+    expect(ann.author).toBe("user");
+    expect(ann.status).toBe("pending");
+    expect(events).toEqual(["ann_recolor_test"]);
   });
 
-  it("add path does not wrap in a transaction but still results in exactly one new annotation", () => {
+  it("add path results in exactly one new annotation", () => {
     const doc = makeEmptyDoc();
 
-    const result = toggleHighlight(doc, RANGE, "yellow");
+    const result = toggleHighlight(doc, RANGE, "yellow", noopRemove);
 
     expect(result).toBe("added");
     expect(getAnnotationsMap(doc).size).toBe(1);
@@ -64,22 +64,16 @@ describe("toggleHighlight — transaction atomicity (recolor)", () => {
     expect(ann.color).toBe("yellow");
   });
 
-  it("remove path leaves map empty", () => {
-    const doc = makeEmptyDoc();
-    const existing = makeAnnotation({
-      id: "ann_to_remove",
-      author: "user",
-      type: "highlight",
-      range: RANGE as ReturnType<typeof makeAnnotation>["range"],
-      color: "blue",
-      content: "",
-      status: "pending",
-    });
-    getAnnotationsMap(doc).set("ann_to_remove", existing);
+  it("remove path writes nothing locally; the server's delete repaints when it syncs back", () => {
+    const doc = seed("ann_to_remove", "blue");
+    const events: string[] = [];
+    getAnnotationsMap(doc).observe((evt) => events.push([...evt.keysChanged].join(",")));
+    const remove = vi.fn<RemoveHighlights>(async () => []);
 
-    const result = toggleHighlight(doc, RANGE, "blue");
+    const result = toggleHighlight(doc, RANGE, "blue", remove);
 
     expect(result).toBe("removed");
-    expect(getAnnotationsMap(doc).size).toBe(0);
+    expect(remove).toHaveBeenCalledWith(["ann_to_remove"], "blue");
+    expect(events).toEqual([]);
   });
 });

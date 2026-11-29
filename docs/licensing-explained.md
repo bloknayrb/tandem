@@ -471,7 +471,8 @@ lost", which is what its latch does.
 
 **Row 3 is the browser, and correcting that removed work rather than adding it.** Every one of the
 seven routes Surface B gated is called from `src/client/` and nowhere else — `annotation-reply` and
-`remove-annotation` from `panels/annotation-actions.ts`, `apply-changes` from
+`remove-annotation` from `panels/annotation-actions.ts` (Archive, and since #2553 the highlight
+toggle-off and eraser through the same file's `highlightRemover`), `apply-changes` from
 `ApplyChangesButton.svelte`, `scratchpad` from `actions/builtin.svelte.ts`, `backups/restore` from `utils/backups.ts` (the Version history),
 `document/reload` from `editor/SourceView.svelte`, `external-conflict/resolve` from
 `ExternalConflictBanner.svelte`; and `POST /api/open` with `force: true` from

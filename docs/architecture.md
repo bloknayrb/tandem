@@ -248,6 +248,8 @@ actions deliberately do not cross it.
 2. Browser -- deliberately outside the lifecycle
    POST /api/annotation-reply  -> addUserReply -> writeReply
    POST /api/remove-annotation -> removeAnnotationRecord
+       (Archive; and the highlight toggle-off / eraser with highlightToggle: true,
+       which re-checks the toggle's match on the server first, #2553)
        Same underlying mechanisms the lifecycle uses, reached directly, because
        a user replying in their own note thread must not hit Claude's guard.
 
@@ -1288,7 +1290,7 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `editor/toolbar/FormattingToolbar.svelte` -- The mark/block control set, shared by the formatting bar (`bar` variant, with Undo/Redo) and the selection popup (`popup` variant, without)
 - `editor/toolbar/ToolbarButton.svelte` -- Shared button primitive used by the formatting controls, the highlight picker and the find bar
 - `editor/toolbar/selection-toolbar.ts` -- Positioning logic for the floating selection popup (`computeSelectionToolbarPosition`, `attachSelectionToolbarListener`)
-- `editor/toolbar/highlight-toggle.ts` -- Toggle-highlight logic: creates a new highlight or removes an existing one if the range already has that color
+- `editor/toolbar/highlight-toggle.ts` -- Toggle-highlight logic: creates a new highlight, recolors a matching one in place, or asks the server (`POST /api/remove-annotation`, `highlightToggle: true`) to remove one that already has that color; the browser never deletes from the annotations map (#2553)
 - `actions/clickOutside.svelte.ts` -- Svelte action: fires a handler when a mousedown occurs outside the attached element; used by FormattingToolbar heading dropdown and link input popover
 - `SidePanel` -- Annotation filtering (type/author/status; the "Imported" author chip matches only `.docx` comment imports, which ship dark), bulk accept/dismiss (with confirmation, respects active filters), 3-second undo window on accept/dismiss (`scheduleRemoval`'s 3000 ms timer in `src/client/panels/useAnnotationReview.svelte.ts`), inline annotation editing (pencil button on pending annotations). Moving between annotations from the keyboard is the Alt+] / Alt+[ command pair; there is no separate review mode
 - `panels/FilterBar.svelte` -- Filter controls row: type/author/status chip groups (ChipGroup.svelte, A15) + Clear button (extracted from SidePanel)
