@@ -371,6 +371,30 @@ describe("a valid entry an older Tandem wrote (#1610)", () => {
     expect(tandemEntryIsStale(ccInstall())).toBe(false);
   });
 
+  it("never reads stale for a Claude Code npx entry, as the server never names it (H2)", () => {
+    const npxCc = ccInstall("/home/u/.claude.json", {
+      tandemEntry: { command: "npx", args: ["-y", "tandem-editor", "mcp-stdio"] },
+      tandemValidation: { status: "valid" },
+      tandemCurrency: { kind: "stale", fields: ["transport"] },
+    });
+    expect(tandemEntryIsStale(npxCc)).toBe(false);
+  });
+
+  it("reads stale for a stale, valid channel entry too, matching the toast", () => {
+    const channelStale = ccInstall("/home/u/.claude.json", {
+      tandemEntry: { type: "http", url: "http://127.0.0.1:3479/mcp" },
+      tandemValidation: { status: "valid" },
+      tandemCurrency: { kind: "current" },
+      channelEntry: { command: "/usr/bin/node", args: ["/x/dist/channel/index.js"] },
+      channelValidation: { status: "valid" },
+      channelCurrency: { kind: "stale", fields: ["transport"] },
+    });
+    expect(tandemEntryIsStale(channelStale)).toBe(true);
+    expect(
+      tandemEntryIsStale({ ...channelStale, channelValidation: { status: "invalid-args" } }),
+    ).toBe(false);
+  });
+
   it("is preselected and applied, never skipped", () => {
     expect(preselects(staleInstall, undefined, true)).toBe(true);
     const card: MergePicked = { id: "cc-new", config: ccRecord({ id: "cc-new" }) };

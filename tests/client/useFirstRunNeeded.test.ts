@@ -379,6 +379,82 @@ describe("createFirstRunNeeded", () => {
       }
     });
 
+    it("keeps ONE re-check schedule however many fetches report pending (review)", async () => {
+      vi.useFakeTimers();
+      try {
+        const at: number[] = [];
+        globalThis.fetch = (async () => {
+          at.push(Date.now());
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryCheckPending: true,
+          });
+        }) as unknown as typeof fetch;
+        const start = Date.now();
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        // A second fetch (App's connect re-check) also answers pending.
+        await state.refetch();
+        await vi.runAllTimersAsync();
+        const total = STALE_ENTRY_RECHECK_DELAYS_MS.reduce((a, b) => a + b, 0);
+        // Mount + connect + one schedule of re-checks, the last at the full span.
+        expect(at.length).toBe(2 + STALE_ENTRY_RECHECK_DELAYS_MS.length);
+        expect(at[at.length - 1] - start).toBe(total);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("skips a scheduled re-check if the wizard became needed meanwhile", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let neededNow = false;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return mkResponse({
+            needed: neededNow,
+            serverVersion: "1.0.0",
+            staleEntryCheckPending: true,
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        // A refetch (e.g. a wizard reopen) now says needed; its own pending
+        // answer schedules nothing, and the timer already armed must not fire a fetch.
+        neededNow = true;
+        await state.refetch();
+        expect(call).toBe(2);
+        await vi.runAllTimersAsync();
+        expect(call).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("dispose clears a scheduled re-check", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryCheckPending: true,
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        state.dispose();
+        await vi.runAllTimersAsync();
+        expect(call).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("does not re-ask while the wizard is needed (it would be shown instead)", async () => {
       vi.useFakeTimers();
       try {

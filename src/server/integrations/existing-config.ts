@@ -231,14 +231,21 @@ export async function readExistingTandemEntries(
   opts: DetectOptions & { expectation?: EntryExpectation } = {},
 ): Promise<ExistingMcpInstall[]> {
   const targets = detectTargets(opts);
-  // Once per call: it never probes (see `currentEntryExpectation`).
-  const exp = opts.expectation ?? currentEntryExpectation();
+  // Once per call: it never probes (see `currentEntryExpectation`). The currency
+  // fields only ever add (#1610): if what this build writes cannot be worked
+  // out they are left absent, never turned into a failed read.
+  let exp: EntryExpectation | null = opts.expectation ?? null;
+  try {
+    exp ??= currentEntryExpectation();
+  } catch {
+    exp = null;
+  }
   return Promise.all(targets.map((t) => readOneTarget(t, exp)));
 }
 
 async function readOneTarget(
   target: DetectedTarget,
-  exp: EntryExpectation,
+  exp: EntryExpectation | null,
 ): Promise<ExistingMcpInstall> {
   // Size cap BEFORE the read (#1823 item 5). This runs request-driven from
   // `GET /api/integrations/existing` and parses SYNCHRONOUSLY, so a
@@ -307,7 +314,8 @@ async function readOneTarget(
     status: "ok",
     tandemEntry,
     tandemValidation: tandemEntry ? validateTandemEntry(tandemEntry) : undefined,
-    tandemCurrency: tandemEntry ? tandemEntryCurrency(target.kind, mcp.tandem, exp) : undefined,
+    tandemCurrency:
+      tandemEntry && exp ? tandemEntryCurrency(target.kind, mcp.tandem, exp) : undefined,
     channelEntry,
     channelValidation: channelEntry ? validateChannelEntry(channelEntry) : undefined,
     channelCurrency: channelEntry ? channelEntryCurrency(mcp["tandem-channel"]) : undefined,

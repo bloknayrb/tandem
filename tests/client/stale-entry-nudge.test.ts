@@ -4,6 +4,8 @@
  * version offers the wizard. App is never mounted in tests, so the decision is
  * the pure `planStaleEntryNudge`, and the effect's body is `createStaleEntryNudge`.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -120,5 +122,25 @@ describe("createStaleEntryNudge", () => {
     expect(store.value).toBe("1.0.0");
     nudge.update({ ...base, wizardShowing: false });
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("takes another tab's nudge for this version, so this tab does not toast too", () => {
+    const push = vi.fn();
+    const nudge = createStaleEntryNudge({ push, openWizard: vi.fn(), storage: storage() });
+    nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "1.0.0" } as StorageEvent);
+    nudge.update(base);
+    expect(push).not.toHaveBeenCalled();
+    // An unrelated key changes nothing.
+    const other = createStaleEntryNudge({ push, openWizard: vi.fn(), storage: storage() });
+    other.onStorage({ key: "something-else", newValue: "1.0.0" } as StorageEvent);
+    other.update(base);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("App wiring", () => {
+  it("forwards storage events to the nudge, so a second tab does not toast again", () => {
+    const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf-8");
+    expect(app).toContain("staleEntryNudge.onStorage(ev)");
   });
 });

@@ -54,6 +54,8 @@ export interface FirstRunNeededState {
    *  on non-OK / network error / malformed JSON (or a superseded run). Callers
    *  that don't need the outcome may ignore it. */
   refetch(): Promise<boolean>;
+  /** Cancel a pending stale-entry re-check (#1610). */
+  dispose(): void;
 }
 
 /**
@@ -72,6 +74,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
   let staleEntryClients = $state<readonly EntryClient[]>([]);
   let gen = 0;
   let rechecks = 0;
+  let recheckTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function fetchOnce(): Promise<boolean> {
     const captured = ++gen;
@@ -135,11 +138,17 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     }
   }
 
+  /** One schedule however many fetches answer pending (mount, connect, a
+   * wizard reopen), so the re-checks span the full delay list. */
   function scheduleRecheck(): void {
     const delay = STALE_ENTRY_RECHECK_DELAYS_MS[rechecks];
-    if (delay === undefined) return;
+    if (recheckTimer !== null || delay === undefined) return;
     rechecks += 1;
-    setTimeout(() => void fetchOnce(), delay);
+    recheckTimer = setTimeout(() => {
+      recheckTimer = null;
+      // Checked again here: the wizard may have become needed meanwhile.
+      if (needed !== true) void fetchOnce();
+    }, delay);
   }
 
   void fetchOnce();
@@ -167,5 +176,9 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       return staleEntryClients;
     },
     refetch: fetchOnce,
+    dispose() {
+      if (recheckTimer !== null) clearTimeout(recheckTimer);
+      recheckTimer = null;
+    },
   };
 }

@@ -83,6 +83,10 @@ export function createStaleEntryNudge(deps: StaleEntryNudgeDeps) {
   }
 
   return {
+    /** Another tab nudged (or opened the wizard) for a version: not here too. */
+    onStorage(ev: Pick<StorageEvent, "key" | "newValue">): void {
+      if (ev.key === STALE_ENTRY_NUDGED_KEY) nudgedForVersion = ev.newValue;
+    },
     update(input: Omit<StaleEntryNudgeInput, "nudgedForVersion">): void {
       const plan = planStaleEntryNudge({ ...input, nudgedForVersion });
       if (plan.push) {

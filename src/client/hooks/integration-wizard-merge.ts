@@ -34,6 +34,7 @@ import type {
   IntegrationsFile,
 } from "../../shared/integrations/contract.js";
 import { INTEGRATIONS_SCHEMA_VERSION } from "../../shared/integrations/contract.js";
+import { isReapplyStale } from "../../shared/integrations/stale-entry.js";
 
 /** The wizard card — re-declared here so this module needs no Svelte. */
 export interface MergePicked {
@@ -53,11 +54,9 @@ export function tandemEntryValidationFailed(install: ExistingMcpInstall): boolea
   return install.tandemValidation !== undefined && install.tandemValidation.status !== "valid";
 }
 
-/** A valid entry an older Tandem wrote (#1610): applying rewrites it in the
- * shape this build writes. Invalid ones stay `tandemEntryValidationFailed`'s. */
-export function tandemEntryIsStale(install: ExistingMcpInstall): boolean {
-  return install.tandemCurrency?.kind === "stale" && hasValidTandemEntry(install);
-}
+/** The install holds an entry an older Tandem wrote that Apply brings up to
+ * date (#1610): the same rule as the server's "Review setup" toast. */
+export const tandemEntryIsStale = isReapplyStale;
 
 /** A Tandem entry on disk that the wizard would leave in place. */
 export function hasValidTandemEntry(install: ExistingMcpInstall): boolean {

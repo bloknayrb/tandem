@@ -1171,8 +1171,7 @@ $effect(() => {
   if (shouldShowWizard) settingsModalOpen = false;
 });
 
-// #1610: one "Review setup" toast per server version for an entry an older
-// Tandem wrote. The decision is `planStaleEntryNudge`'s; the push runs untracked.
+// #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
 const staleEntryNudge = createStaleEntryNudge({ push: notifications.push, openWizard: connectAi });
 $effect(() => {
   const { staleEntryClients: clients, serverVersion, walkthrough } = firstRun;
@@ -1280,6 +1279,7 @@ $effect(() => {
     }
     wizardClosedLatch.onStorage(ev);
     claudeCodeOfferDismissed.onStorage(ev);
+    staleEntryNudge.onStorage(ev);
   };
   window.addEventListener("storage", onStorage);
   return () => window.removeEventListener("storage", onStorage);

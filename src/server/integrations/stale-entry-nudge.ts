@@ -16,6 +16,7 @@
  */
 
 import type { EntryCurrency, StaleEntryField } from "../../shared/integrations/entry-currency.js";
+import { isReapplyStale } from "../../shared/integrations/stale-entry.js";
 import type { DetectedTarget } from "./apply.js";
 import type { ExistingMcpInstall } from "./existing-config.js";
 
@@ -51,28 +52,11 @@ export async function runBootSweep(readOnly: boolean): Promise<void> {
   }
 }
 
-const isStale = (c: EntryCurrency | undefined): boolean => c?.kind === "stale";
-
-/**
- * The distinct clients holding an entry a re-apply would bring up to date.
- * Only a VALID entry counts: an invalid one is what the wizard pre-sets to
- * `apply: "skip"`, so the nudge would offer a rewrite that never happens.
- * A Claude Code npx entry never counts (#1610 review H2): Tandem never wrote
- * npx for Claude Code, so replacing it is adopting a foreign entry, which only
- * `tandem doctor` reports.
- */
+/** The distinct clients holding an entry a re-apply would bring up to date. */
 export function staleEntryClients(
   installs: readonly ExistingMcpInstall[],
 ): DetectedTarget["kind"][] {
-  const kinds = new Set<DetectedTarget["kind"]>();
-  for (const i of installs) {
-    const foreignNpx = i.target.kind === "claude-code" && i.tandemEntry?.command === "npx";
-    const tandem =
-      !foreignNpx && isStale(i.tandemCurrency) && i.tandemValidation?.status === "valid";
-    const channel = isStale(i.channelCurrency) && i.channelValidation?.status === "valid";
-    if (tandem || channel) kinds.add(i.target.kind);
-  }
-  return [...kinds];
+  return [...new Set(installs.filter(isReapplyStale).map((i) => i.target.kind))];
 }
 
 const STALE_FIELDS: readonly StaleEntryField[] = ["transport", "npx-version"];
