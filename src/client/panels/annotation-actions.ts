@@ -3,7 +3,7 @@ import { API_ANNOTATION_REPLY, API_REMOVE_ANNOTATION } from "../../shared/api-pa
 import { Y_MAP_ANNOTATIONS } from "../../shared/constants";
 import { withBrowser } from "../../shared/origins";
 import { sanitizeAnnotation } from "../../shared/sanitize";
-import type { Annotation, AnnotationType, HighlightColor, TandemMode } from "../../shared/types";
+import type { Annotation, AnnotationType, TandemMode } from "../../shared/types";
 import { API_BASE } from "../utils/fileUpload";
 import { raiseCardSend } from "./card-send-raise";
 
@@ -165,112 +165,6 @@ export async function removeAnnotation(
     console.error("[Tandem] Remove annotation failed:", e);
     return false;
   }
-}
-
-/** The slice of a Hocuspocus provider that reports its unacknowledged updates. */
-export interface SyncState {
-  unsyncedChanges: number;
-  on(event: "unsyncedChanges", fn: (data: { number: number }) => void): unknown;
-  off(event: "unsyncedChanges", fn: (data: { number: number }) => void): unknown;
-}
-
-/** How long a highlight removal waits for this window's updates before asking anyway. */
-const SYNC_WAIT_MS = 5000;
-
-/**
- * Resolves once the server has acknowledged every update this window has sent
- * (or after `timeoutMs`). A removal request travels over HTTP and the record it
- * names over the WebSocket, and nothing orders the two, so a toggle-off sent
- * before its highlight's add has landed would find nothing to remove.
- */
-export function waitForSync(provider: SyncState, timeoutMs = SYNC_WAIT_MS): Promise<void> {
-  if (provider.unsyncedChanges === 0) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      provider.off("unsyncedChanges", onChange);
-      resolve();
-    };
-    const onChange = ({ number }: { number: number }) => {
-      if (number === 0) done();
-    };
-    const timer = setTimeout(done, timeoutMs);
-    provider.on("unsyncedChanges", onChange);
-  });
-}
-
-export interface HighlightRemovalTarget {
-  documentId: string;
-  ydoc: Y.Doc;
-  waitForSync: () => Promise<void>;
-}
-
-type HighlightRemoval = "removed" | "absent" | "changed" | "no-document" | "failed";
-
-async function postHighlightRemoval(
-  annotationId: string,
-  documentId: string,
-  expectColor: HighlightColor | undefined,
-): Promise<HighlightRemoval> {
-  try {
-    const resp = await fetch(`${API_BASE}${API_REMOVE_ANNOTATION}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ annotationId, documentId, highlightToggle: true, expectColor }),
-    });
-    const body = (await resp.json().catch(() => ({}))) as {
-      data?: { removed?: boolean; reason?: HighlightRemoval };
-    };
-    if (!resp.ok) {
-      console.error("[Tandem] Highlight removal failed:", body);
-      return "failed";
-    }
-    return body.data?.removed ? "removed" : (body.data?.reason ?? "failed");
-  } catch (e) {
-    console.error("[Tandem] Highlight removal failed:", e);
-    return "failed";
-  }
-}
-
-/**
- * One id: wait for this window's updates to land, ask, and on `absent` while
- * this window still holds the record, wait and ask once more. `absent` with the
- * record gone here too is a delete that already happened.
- */
-async function removeOneHighlight(
-  target: HighlightRemovalTarget,
-  id: string,
-  expectColor: HighlightColor | undefined,
-): Promise<boolean> {
-  const heldHere = () => target.ydoc.getMap(Y_MAP_ANNOTATIONS).has(id);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await target.waitForSync();
-    const outcome = await postHighlightRemoval(id, target.documentId, expectColor);
-    if (outcome === "removed") return true;
-    if (outcome !== "absent") return false;
-    if (!heldHere()) return true;
-  }
-  console.error(`[Tandem] Highlight ${id} is in this window but not on the server; not removed`);
-  return false;
-}
-
-/**
- * The highlight toggle-off and eraser's remover (#2553), bound to one tab: the
- * same document id, Y.Doc and provider, so a tab switch mid-click cannot aim a
- * removal at another document. Typed structurally as `highlight-toggle.ts`'s
- * `RemoveHighlights` rather than importing it: this module's import list is
- * source-pinned (`annotation-actions-card-send.test.ts`).
- */
-export function highlightRemover(
-  target: HighlightRemovalTarget,
-): (ids: string[], expectColor?: HighlightColor) => Promise<string[]> {
-  return async (ids, expectColor) => {
-    const kept: string[] = [];
-    for (const id of ids) {
-      if (!(await removeOneHighlight(target, id, expectColor))) kept.push(id);
-    }
-    return kept;
-  };
 }
 
 export async function replyToAnnotation(

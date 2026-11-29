@@ -19,8 +19,8 @@
 import type { Request, Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import { highlightRemover } from "../../src/client/editor/toolbar/highlight-remover.js";
 import { toggleHighlight } from "../../src/client/editor/toolbar/highlight-toggle.js";
-import { highlightRemover } from "../../src/client/panels/annotation-actions.js";
 import { makeAnnotationWriteArbiter } from "../../src/server/annotations/write-arbiter.js";
 import { handleRemoveAnnotation } from "../../src/server/mcp/routes/remove-annotation.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
@@ -73,6 +73,7 @@ function makePair(serverWins: boolean) {
   const remove = highlightRemover({
     documentId,
     ydoc: browser,
+    absentSettleMs: 5,
     // Stands in for the provider: the browser's pending updates reach the server.
     waitForSync: async () => {
       syncs++;
@@ -176,6 +177,7 @@ describe("highlight removal retry", () => {
     const remove = highlightRemover({
       documentId,
       ydoc: browser,
+      absentSettleMs: 5,
       // The first wait resolves before the add lands (a provider that had not yet
       // counted it); the second delivers it.
       waitForSync: async () => {
@@ -195,9 +197,103 @@ describe("highlight removal retry", () => {
     const bMap = browser.getMap(Y_MAP_ANNOTATIONS);
     withBrowser(browser, () => bMap.set("h1", { id: "h1", type: "highlight" }));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const remove = highlightRemover({ documentId, ydoc: browser, waitForSync: async () => {} });
+    const onFailure = vi.fn();
+    const remove = highlightRemover({
+      documentId,
+      ydoc: browser,
+      waitForSync: async () => {},
+      onFailure,
+      absentSettleMs: 5,
+    });
 
     await expect(remove(["h1"], "yellow")).resolves.toEqual(["h1"]);
     expect(error).toHaveBeenCalled();
+    expect(onFailure, "the user is told, not only the console").toHaveBeenCalledTimes(1);
+  });
+
+  it("an absent record whose delete arrives here while it waits counts as removed, without an error", async () => {
+    const documentId = "hl-absent-elsewhere";
+    const server = setupDoc(documentId, "Hello world");
+    const browser = new Y.Doc();
+    const sMap = server.getMap(Y_MAP_ANNOTATIONS);
+    withMcp(server, () => sMap.set("h1", highlight("h1")));
+    push(server, browser);
+    // Claude removes it; the delete has reached the server but not this window.
+    withMcp(server, () => sMap.delete("h1"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onFailure = vi.fn();
+    let syncs = 0;
+    const remove = highlightRemover({
+      documentId,
+      ydoc: browser,
+      waitForSync: async () => {
+        syncs++;
+      },
+      onFailure,
+      absentSettleMs: 1000,
+    });
+    setTimeout(() => push(server, browser), 2);
+
+    await expect(remove(["h1"], "yellow")).resolves.toEqual([]);
+    expect(error).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(syncs, "no retry: the delete was seen").toBe(1);
+  });
+
+  it("the eraser waits for sync once per request, not once per highlight", async () => {
+    const documentId = "hl-eraser-batch";
+    const server = setupDoc(documentId, "Hello world");
+    const browser = new Y.Doc();
+    const bMap = browser.getMap(Y_MAP_ANNOTATIONS);
+    withBrowser(browser, () => {
+      bMap.set("h1", highlight("h1"));
+      bMap.set("h2", highlight("h2"));
+    });
+    let syncs = 0;
+    const remove = highlightRemover({
+      documentId,
+      ydoc: browser,
+      waitForSync: async () => {
+        syncs++;
+        push(browser, server);
+      },
+    });
+
+    await expect(remove(["h1", "h2"])).resolves.toEqual([]);
+    expect(server.getMap(Y_MAP_ANNOTATIONS).size).toBe(0);
+    expect(syncs).toBe(1);
+  });
+
+  it("a request that fails tells the user", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("connection refused");
+    });
+    const browser = new Y.Doc();
+    withBrowser(browser, () => browser.getMap(Y_MAP_ANNOTATIONS).set("h1", highlight("h1")));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onFailure = vi.fn();
+    const remove = highlightRemover({
+      documentId: "hl-fail",
+      ydoc: browser,
+      waitForSync: async () => {},
+      onFailure,
+    });
+
+    await expect(remove(["h1"], "yellow")).resolves.toEqual(["h1"]);
+    expect(onFailure).toHaveBeenCalledTimes(1);
   });
 });
+
+function highlight(id: string): Rec {
+  return {
+    id,
+    author: "user",
+    type: "highlight",
+    audience: "private",
+    range: RANGE,
+    content: "",
+    status: "pending",
+    timestamp: 1,
+    color: "yellow",
+  };
+}

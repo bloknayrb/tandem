@@ -199,7 +199,71 @@ describe("toggleHighlight", () => {
     expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
     expect(remove).toHaveBeenCalledTimes(2);
   });
+
+  it("a key released by its delete stays released when the server re-creates it before the next click", async () => {
+    const doc = makeEmptyDoc();
+    const map = getAnnotationsMap(doc);
+    const record = userHighlight("ann_existing");
+    map.set("ann_existing", record);
+    const remove = vi.fn<RemoveHighlights>(async () => []);
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    // The server deletes, then re-creates the key (loadAndMerge's insert,
+    // rename recovery) before the user clicks again.
+    map.delete("ann_existing");
+    map.set("ann_existing", record);
+    await flush();
+    expect(toggleWith(doc, RANGE, "yellow", remove), "not stuck in flight").toBe("removed");
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("a declined removal also removes the same-color highlight re-added while it was in flight", async () => {
+    const doc = makeEmptyDoc();
+    getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
+    let decline: (kept: string[]) => void = () => {};
+    const remove = vi.fn<RemoveHighlights>(async () => []);
+    remove.mockImplementationOnce(() => new Promise((r) => (decline = r)));
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
+    const readded = [...getAnnotationsMap(doc).keys()].find((k) => k !== "ann_existing");
+    decline(["ann_existing"]);
+    await flush();
+
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(remove).toHaveBeenLastCalledWith([readded], "yellow");
+  });
+
+  it("a removal that succeeds keeps the highlight re-added while it was in flight", async () => {
+    const doc = makeEmptyDoc();
+    const map = getAnnotationsMap(doc);
+    map.set("ann_existing", userHighlight("ann_existing"));
+    const remove = vi.fn<RemoveHighlights>(async () => []);
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("added");
+    map.delete("ann_existing");
+    await flush();
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(map.size).toBe(1);
+  });
+
+  it("a recolor writes the record under its map key, never a stale stored id", () => {
+    const doc = makeEmptyDoc();
+    getAnnotationsMap(doc).set("ann_key", userHighlight("ann_stale_id"));
+
+    expect(toggleHighlight(doc, RANGE, "blue")).toBe("recolored");
+    const ann = getAnnotationsMap(doc).get("ann_key") as ReturnType<typeof makeAnnotation>;
+    expect(ann.id).toBe("ann_key");
+    expect(ann.color).toBe("blue");
+  });
 });
+
+/** Let resolved remover promises run their settlement. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
 
 describe("clearHighlight", () => {
   it("asks for every matching key, without a color, and leaves the map to the server", () => {

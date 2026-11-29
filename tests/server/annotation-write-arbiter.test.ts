@@ -14,11 +14,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
   arbiterDeletedKeysForTesting,
+  DELETED_KEYS_RETAINED,
+} from "../../src/server/annotations/arbiter-deleted-keys.js";
+import { mergePatch } from "../../src/server/annotations/arbiter-merge.js";
+import {
   arbiterHistoryForTesting,
   copyArbiterHistory,
-  DELETED_KEYS_RETAINED,
   makeAnnotationWriteArbiter,
-  mergePatch,
 } from "../../src/server/annotations/write-arbiter.js";
 import { createHocuspocusLifecycle } from "../../src/server/bootstrap/hocuspocus-lifecycle.js";
 import {

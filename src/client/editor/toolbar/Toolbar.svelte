@@ -53,10 +53,7 @@ import "./toolbar-chrome.css";
 interface Props {
   editor: TiptapEditor | null;
   ydoc: Y.Doc | null;
-  /**
-   * Asks the server to remove highlights (#2553), bound to the same tab as
-   * `ydoc`. Null disables the highlight swatches' writes, like a null `ydoc`.
-   */
+  /** Asks the server to remove highlights (#2553), same tab as `ydoc`; null = no-op, as `ydoc`. */
   removeHighlights?: RemoveHighlights | null;
   selectionToolbar?: boolean;
   suppressSelectionToolbar?: boolean;
@@ -920,11 +917,9 @@ function captureSelectionRange() {
 
 function handleHighlight(color: HighlightColor) {
   if (!editor || !ydoc || !removeHighlights) return;
-
   const range = capturedRange ?? editor.state.selection;
   const { from, to } = range;
   if (from === to) return;
-
   const flatFrom = pmPosToFlatOffset(editor.state.doc, toPmPos(from));
   const flatTo = pmPosToFlatOffset(editor.state.doc, toPmPos(to));
 
@@ -953,11 +948,9 @@ function handleHighlight(color: HighlightColor) {
 // silently no-op). Same collapse-after so the cleared range is visible.
 function handleClearHighlight() {
   if (!editor || !ydoc || !removeHighlights) return;
-
   const range = capturedRange ?? editor.state.selection;
   const { from, to } = range;
   if (from === to) return;
-
   const flatFrom = pmPosToFlatOffset(editor.state.doc, toPmPos(from));
   const flatTo = pmPosToFlatOffset(editor.state.doc, toPmPos(to));
 
