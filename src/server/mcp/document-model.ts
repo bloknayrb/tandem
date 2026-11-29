@@ -336,7 +336,6 @@ export function flatDocLength(doc: Y.Doc): number {
  */
 export function flatOffsetWithinList(container: Y.XmlElement, index: number): number {
   let offset = 0;
-  // `toArray()`, not `get(i)`: an XML type keeps no search marker (#2610).
   for (const [i, child] of container.toArray().slice(0, index).entries()) {
     if (!(child instanceof Y.XmlElement)) continue;
     if (i > 0) offset += FLAT_SEPARATOR.length;
@@ -359,10 +358,8 @@ export function flatSpanOfChildren(
   if (count <= 0) return null;
   const from = containerStart + flatOffsetWithinList(container, start);
   let span = 0;
-  for (const [i, child] of container
-    .toArray()
-    .slice(start, start + count)
-    .entries()) {
+  const children = container.toArray().slice(start, start + count);
+  for (const [i, child] of children.entries()) {
     if (!(child instanceof Y.XmlElement)) continue;
     if (i > 0) span += FLAT_SEPARATOR.length;
     span += getElementTextLength(child);
