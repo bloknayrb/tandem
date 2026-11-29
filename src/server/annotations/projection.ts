@@ -69,7 +69,12 @@ import type {
   AnnotationEditedPayload,
   AnnotationReplyPayload,
 } from "../../shared/events/types.js";
-import { type OnLossy, type RawAnnotation, sanitizeAnnotation } from "../../shared/sanitize.js";
+import {
+  isPrivateReplyMarker,
+  type OnLossy,
+  type RawAnnotation,
+  sanitizeAnnotation,
+} from "../../shared/sanitize.js";
 import type { Annotation, AnnotationReply } from "../../shared/types.js";
 
 /**
@@ -316,7 +321,7 @@ export function isClaudeFacing(ann: Pick<Annotation, "type" | "audience">): bool
  * normal non-private case, so it must stay visible.
  */
 export function replyPrivacyAllows(reply: Pick<AnnotationReply, "private">): boolean {
-  return reply.private === false || reply.private === undefined;
+  return !isPrivateReplyMarker(reply.private);
 }
 
 /**

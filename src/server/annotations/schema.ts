@@ -15,7 +15,7 @@
 
 import { z } from "zod";
 import { THREAD_ANSWER_KEY_MAX, THREAD_ANSWERS_MAX } from "../../shared/constants.js";
-import { isHeldInSoloMarker } from "../../shared/sanitize.js";
+import { isHeldInSoloMarker, isPrivateReplyMarker } from "../../shared/sanitize.js";
 import {
   AgentIdentitySchema,
   AnnotationStatusSchema,
@@ -56,9 +56,24 @@ export const IMPORT_AUTHOR_MAX = 128;
  * Used at every server-side creation and mutation site so the `?? 0` fallback
  * and increment live in exactly one place — the invariant is part of the
  * schema module's domain, not the call sites'.
+ *
+ * Several callers pass a raw Y.Map value (a reply is never sanitized), so the
+ * stored `rev` is read through {@link finiteRev}: a string `"5"` would
+ * otherwise concatenate to `"51"` and a non-number give `NaN`, a stamp the
+ * schema then rejects on every later load (#2626 review).
  */
 export function nextRev(prev?: { rev?: number }): number {
-  return (prev?.rev ?? 0) + 1;
+  return finiteRev(prev) + 1;
+}
+
+/**
+ * A record's `rev` when it is one the schema accepts (a non-negative safe
+ * integer), else `0`; `rec` may be any value. A merely finite `20.5` would make
+ * a `rev + 1` stamp the schema rejects, dropping the record from every write.
+ */
+export function finiteRev(rec: unknown): number {
+  const rev = typeof rec === "object" && rec !== null ? (rec as { rev?: unknown }).rev : undefined;
+  return typeof rev === "number" && Number.isSafeInteger(rev) && rev >= 0 ? rev : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,7 +194,12 @@ export const AnnotationReplyRecordSchemaV1 = z
     rev: z.number().int().nonnegative(),
     // #1000: user-private (note-authored or imported Word) reply — never sent
     // to Claude. Optional; absent ⇒ surfaces normally on comment parents.
-    private: z.boolean().optional(),
+    //
+    // #2594: a non-boolean is normalised to `true` (fail closed), as
+    // `heldInSolo` is below. A bare `z.boolean()` failed the whole row, so a
+    // live reply stored with `private: "true"` failed `normalizeReply` and the
+    // merge's `!ymapRec` branch overwrote it with the file copy, privacy and all.
+    private: z.preprocess((v) => isPrivateReplyMarker(v), z.boolean()).optional(),
     // #1000: original Word reviewer name for `author: "import"` replies.
     importAuthor: z.string().max(IMPORT_AUTHOR_MAX).optional(),
     // WS-A2: Solo-hold marker (badge + fail-closed-restart tiebreaker). Already
