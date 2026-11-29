@@ -90,6 +90,7 @@ import {
   settleThreadFieldsAtLoad,
   threadFieldsTrusted,
 } from "./thread-answers-trust.js";
+import { tombstoneDeletesRow } from "./tombstone-precedence.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -756,7 +757,7 @@ export async function loadAndMerge(
     for (const stone of effectiveTombstones) {
       const ymapAnn = normalizeAnnotation(annMap.get(stone.id), docHash);
       if (!ymapAnn) continue;
-      if (stone.rev > ymapAnn.rev) {
+      if (tombstoneDeletesRow(stone.rev, ymapAnn.rev)) {
         annMap.delete(stone.id);
       }
       // else: resurrection — leave the Y.Map entry alone.
@@ -780,7 +781,7 @@ export async function loadAndMerge(
     for (const stone of effectiveTombstones) {
       tombstoneIds.add(stone.id);
       const fileAnn = fileAnns.get(stone.id);
-      if (fileAnn && stone.rev > fileAnn.rev) winningTombstoneIds.add(stone.id);
+      if (fileAnn && tombstoneDeletesRow(stone.rev, fileAnn.rev)) winningTombstoneIds.add(stone.id);
     }
 
     const annResult = mergeMap(annMap, fileAnns, (raw) => normalizeAnnotation(raw, docHash), {

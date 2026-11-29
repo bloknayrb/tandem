@@ -659,9 +659,11 @@ export const TUTORIAL_ANNOTATION_PREFIX = "tutorial-";
  * Prefix of the deterministic ids minted for imported Word comments and their
  * replies (`import-<hash>` / `import-reply-<hash>`, `file-io/docx-comments.ts`).
  * The id is a content hash, so re-importing the same file re-creates the same
- * id — which is why `cleanupStaleTombstones` never compacts a tombstone with
- * this prefix or `TUTORIAL_ANNOTATION_PREFIX` (#2009): the tombstone is the only
- * memory that the user deliberately deleted it.
+ * id — which is why neither boot GC pass drops a tombstone with this prefix or
+ * `TUTORIAL_ANNOTATION_PREFIX` (#2009): `cleanupStaleTombstones` never compacts
+ * one, and `cleanupOrphanedAnnotationFiles` trims a stale envelope down to them
+ * instead of unlinking it. The tombstone is the only memory that the user
+ * deliberately deleted it.
  */
 export const IMPORT_ANNOTATION_ID_PREFIX = "import-";
 /** Persists "user skipped the Cowork onboarding step" across sessions. */

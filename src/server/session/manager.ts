@@ -22,14 +22,23 @@ import type { ChatMessage, ExternalConflictState, SessionData } from "../../shar
 import { generateNotificationId } from "../../shared/utils.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash, ENVELOPE_FILENAME_RE } from "../annotations/doc-hash.js";
-import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
+import {
+  type AnnotationDocV1,
+  isPartialParse,
+  KEY_IDENTITY_FORMAT,
+  parseAnnotationDoc,
+  SCHEMA_VERSION,
+  type TombstoneRecordV1,
+} from "../annotations/schema.js";
 import {
   createStore,
   getAnnotationsDir,
+  isStoreLockHeld,
   isStoreReadOnly,
   removeOldName,
 } from "../annotations/store.js";
 import { stripThreadFields } from "../annotations/thread-answers-trust.js";
+import { tombstoneDeletesRow } from "../annotations/tombstone-precedence.js";
 import { clientWritesUndoneGrant } from "../chat-client-writes.js";
 import { noteChatRowsDeleted } from "../chat-row-deletions.js";
 import { reconcileStreamSidecars } from "../chat-stream-staleness.js";
@@ -1455,68 +1464,196 @@ export async function clearAllSessions(): Promise<number> {
 }
 
 /**
- * Delete orphaned per-document annotation files older than `SESSION_MAX_AGE`.
+ * The boot-time age-out of per-document annotation files (#318, #2009).
  *
- * Phase 1 of the durable-annotations plan ships this as a best-effort startup
- * hint — issue #318 tracks the full policy (e.g., cross-referencing against
- * active session files, retention tiers). For now we only GC files whose
- * names match `<64-hex>.json` or `upload_<id>.json`, leaving `.corrupt.*`,
- * `.future`, and the `store.lock` file alone.
+ * Only `<64-hex>.json` and `upload_<id>.json` are considered; `.corrupt.*`,
+ * `.future`, `.partial.*` and `store.lock` have their own lifecycles. A file
+ * whose mtime is within `SESSION_MAX_AGE` (the 30-day cutoff `cleanupSessions`
+ * uses) is skipped. A stale one is classified by `classifyStaleEnvelope`:
  *
- * Matches the 30-day cutoff used by `cleanupSessions` (same constant).
+ *   - **unlinked**, as it always was, unless it holds a deterministic-id
+ *     tombstone still in force;
+ *   - **trimmed** to those tombstones otherwise (#2009). The tutorial injector
+ *     and the Word import re-mint the same ids, so the tombstone is the only
+ *     memory that the user deleted the item; unlinking the whole file brought
+ *     the tutorial seeds back every 30 untouched days;
+ *   - **kept** when it is already that trimmed file (no write every 30 days),
+ *     or when this process cannot rewrite it.
+ *
+ * Gates: in read-only mode (another instance holds `store.lock`) the sweep
+ * touches nothing, like compaction, the temp reaper and the backup sweep. A
+ * rewrite also needs `isStoreLockHeld()`: with the store feature off `flush`
+ * would "succeed" without writing, and after `acquireStoreLock` threw nothing
+ * shows that no peer is writing, so a trimmable file is kept rather than
+ * rewritten or unlinked. The unlink of an
+ * unprotected file keeps its old gate (not read-only), because deleting it is
+ * what every earlier build did.
+ *
+ * Growth bound: a trimmed file is never unlinked while its tombstones are in
+ * force, so one small file stays per document path (never per upload) where
+ * the user deleted a tutorial seed or a hash-form imported Word comment and
+ * never brought it back — at most four tombstones for `welcome.md`, one per
+ * distinct deleted comment or reply for an imported document. A document
+ * deleted from disk keeps its file (the sweep never stats `meta.filePath`, by
+ * design: `short-name-open.test.ts` pins that it names no stored path; the
+ * rewrite's content carries `meta.filePath`, which that pin would flag if its
+ * fixture were stale and trimmable, but the path must stay for rename
+ * recovery), and a kept file at a path blocks rename recovery onto that path.
+ *
+ * Every write is awaited before this resolves: `index.ts` awaits the sweep
+ * before restore reads the envelopes (#334).
  */
-export async function cleanupOrphanedAnnotationFiles(): Promise<{
-  cleaned: number;
-  raced: number;
-  failed: number;
-}> {
+export async function cleanupOrphanedAnnotationFiles(): Promise<SweepCounts> {
+  const counts: SweepCounts = { cleaned: 0, trimmed: 0, kept: 0, raced: 0, failed: 0 };
+  if (isStoreReadOnly()) return counts;
   const dir = getAnnotationsDir();
   let files: string[];
   try {
     files = await fs.readdir(dir);
   } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT")
-      return { cleaned: 0, raced: 0, failed: 0 };
-    console.error("[Tandem] Failed to read annotations directory:", err);
-    return { cleaned: 0, raced: 0, failed: 0 };
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error("[Tandem] Failed to read annotations directory:", err);
+    return counts;
   }
 
-  // Only consider files that match the known per-doc envelope filename shape.
-  // Quarantined (`.corrupt.<ts>`), parked (`.future`), and the lockfile are
-  // skipped — they carry their own lifecycles.
-
-  // Fan out stat + unlink so this isn't O(N) serial syscalls on startup.
+  // Fan out so this isn't O(N) serial syscalls on startup. Distinct files have
+  // distinct hashes, so the rewrites never share a store write queue.
   const now = Date.now();
-  type Result = "cleaned" | "raced" | "skipped" | "failed";
   const results = await Promise.all(
     files
       .filter((file) => ENVELOPE_FILENAME_RE.test(file))
-      .map(async (file): Promise<Result> => {
-        const filePath = path.join(dir, file);
-        try {
-          const stat = await fs.stat(filePath);
-          if (now - stat.mtimeMs <= SESSION_MAX_AGE) return "skipped";
-          await fs.unlink(filePath);
-          return "cleaned";
-        } catch (err) {
-          // ENOENT is benign — another tandem instance racing the same GC got
-          // there first. Anything else (permissions, locks, I/O) points at a
-          // real problem the operator needs to see with a code to triage on.
-          const code = (err as NodeJS.ErrnoException)?.code;
-          if (code === "ENOENT") return "raced"; // peer cleaned it first
-          console.error(
-            `[Tandem] cleanupOrphanedAnnotationFiles: failed to process ${file} (${code ?? "unknown"}):`,
-            err,
-          );
-          return "failed";
-        }
-      }),
+      .map((file) => sweepOneEnvelope(dir, file, now)),
   );
-  return {
-    cleaned: results.filter((r) => r === "cleaned").length,
-    raced: results.filter((r) => r === "raced").length,
-    failed: results.filter((r) => r === "failed").length,
+  for (const result of results) if (result !== "skipped") counts[result]++;
+  return counts;
+}
+
+interface SweepCounts {
+  cleaned: number;
+  trimmed: number;
+  kept: number;
+  raced: number;
+  failed: number;
+}
+
+type SweepResult = keyof SweepCounts | "skipped";
+
+/** What the boot sweep does with one stale envelope. */
+export type StaleEnvelopeAction = "unlink" | "keep" | { trim: AnnotationDocV1; bytes: string };
+
+/**
+ * Classify one stale envelope from its name and bytes. Pure; the order is the
+ * contract (#2009):
+ *
+ *   1. `upload_*`: unlink. Upload and scratchpad ids are random, uploads are
+ *      not restored, and a kept upload tombstone could never be read again.
+ *   2. Neither id prefix anywhere in the text: unlink without parsing (so the
+ *      corrupt fixtures elsewhere add no log noise).
+ *   3. Unparseable or a future schema: unlink, as before.
+ *   4. A partial parse that skipped an ANNOTATION row: unlink, as before. That
+ *      row may be a replayed seed overriding a tombstone, which this build
+ *      cannot see. Skipped replies alone do not matter: the trimmed file drops
+ *      every reply, as deletion would, so no `.partial.` copy is kept (#1791).
+ *   5. An old-format envelope (no `meta.keyIdentity`) with rows: unlink. Its
+ *      row ids need not be their keys, so whether a tombstone is overridden
+ *      cannot be read off the ids.
+ *   6. No deterministic tombstone in force: unlink.
+ *   7. The trimmed bytes equal the file: keep. Otherwise trim.
+ */
+export function classifyStaleEnvelope(file: string, raw: string): StaleEnvelopeAction {
+  if (file.startsWith("upload_")) return "unlink";
+  if (
+    !raw.includes(`"${TUTORIAL_ANNOTATION_PREFIX}`) &&
+    !raw.includes(`"${IMPORT_ANNOTATION_ID_PREFIX}`)
+  )
+    return "unlink";
+  const parsed = parseAnnotationDoc(raw);
+  if (!parsed.ok || parsed.skipped.annotations > 0) return "unlink";
+  const doc = parsed.doc;
+  if (doc.meta.keyIdentity !== KEY_IDENTITY_FORMAT && doc.annotations.length > 0) return "unlink";
+  const kept = deterministicTombstonesToKeep(doc);
+  if (kept.length === 0) return "unlink";
+
+  const { filePath, lastUpdated, contentHash, keyIdentity } = doc.meta;
+  // Only what a row-less file can vouch for. `threadAnswersTrusted` vouched for
+  // reply rows that are gone; `contentHash` lets rename recovery carry the
+  // tombstones to a moved document. `docHash` is the filename: the storage key.
+  const trim: AnnotationDocV1 = {
+    schemaVersion: SCHEMA_VERSION,
+    docHash: file.slice(0, -".json".length),
+    meta: { filePath, lastUpdated, contentHash, keyIdentity },
+    annotations: [],
+    tombstones: kept,
+    replies: [],
   };
+  const bytes = JSON.stringify(trim);
+  return bytes === raw ? "keep" : { trim, bytes };
+}
+
+/**
+ * The tombstones of deterministic ids (`isDeterministicAnnotationId`) still in
+ * force: no row with the same id at a rev the tombstone does not beat. Settings
+ * > Replay tutorial re-mints a seed above its tombstone and the ledger keeps the
+ * tombstone, so keeping it alone would delete the replayed seed for good.
+ */
+export function deterministicTombstonesToKeep(doc: AnnotationDocV1): TombstoneRecordV1[] {
+  const rowRev = new Map<string, number>();
+  for (const row of doc.annotations)
+    rowRev.set(row.id, Math.max(rowRev.get(row.id) ?? -1, row.rev));
+  return doc.tombstones.filter((stone) => {
+    if (!isDeterministicAnnotationId(stone.id)) return false;
+    const rev = rowRev.get(stone.id);
+    return rev === undefined || tombstoneDeletesRow(stone.rev, rev);
+  });
+}
+
+async function sweepOneEnvelope(dir: string, file: string, now: number): Promise<SweepResult> {
+  const filePath = path.join(dir, file);
+  try {
+    const stat = await fs.stat(filePath);
+    if (now - stat.mtimeMs <= SESSION_MAX_AGE) return "skipped";
+    const action = classifyStaleEnvelope(file, await fs.readFile(filePath, "utf-8"));
+    if (action === "unlink") {
+      await fs.unlink(filePath);
+      return "cleaned";
+    }
+    if (action === "keep" || !isStoreLockHeld()) return "kept";
+    return await trimEnvelope(filePath, file, action);
+  } catch (err) {
+    // ENOENT is benign — another tandem instance racing the same GC got
+    // there first. Anything else (permissions, locks, I/O) points at a
+    // real problem the operator needs to see with a code to triage on.
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT") return "raced";
+    console.error(
+      `[Tandem] cleanupOrphanedAnnotationFiles: failed to process ${file} (${code ?? "unknown"}):`,
+      err,
+    );
+    return "failed";
+  }
+}
+
+/**
+ * Rewrite through the store (atomic temp + rename, owner-only mode), never a
+ * raw write, and never unlink as a fallback: a failed rename leaves the
+ * original intact. The read-back proves the write landed, because a store
+ * write that is dropped (a doc disabled by earlier failures) still flushes.
+ */
+async function trimEnvelope(
+  filePath: string,
+  file: string,
+  action: { trim: AnnotationDocV1; bytes: string },
+): Promise<SweepResult> {
+  try {
+    const store = createStore(action.trim.docHash, { filePath: action.trim.meta.filePath });
+    store.queueWrite(() => action.trim);
+    await store.flush();
+    if ((await fs.readFile(filePath, "utf-8")) === action.bytes) return "trimmed";
+    console.error(`[Tandem] cleanupOrphanedAnnotationFiles: rewrite of ${file} did not land`);
+  } catch (err) {
+    console.error(`[Tandem] cleanupOrphanedAnnotationFiles: failed to trim ${file}:`, err);
+  }
+  return "failed";
 }
 
 /**
@@ -1565,10 +1702,9 @@ export function isDeterministicAnnotationId(id: string): boolean {
  *     comment. Growth stays bounded: at most four tutorial ids, all in
  *     `welcome.md`'s envelope, and import ids bounded by the distinct Word
  *     comments ever deleted in that document; `recordTombstone` keys by id, so
- *     a re-delete replaces rather than appends. This exemption only holds while
- *     the envelope itself survives — `cleanupOrphanedAnnotationFiles` still
- *     unlinks a whole envelope untouched for `SESSION_MAX_AGE`, tombstones
- *     included (the remaining half of #2009).
+ *     a re-delete replaces rather than appends. The orphan sweep, which runs
+ *     first, honours the same predicate: it trims an envelope untouched for
+ *     `SESSION_MAX_AGE` down to these tombstones rather than unlinking it.
  *   - The rewrite is routed through the store's `queueWrite`/`flush` (atomic
  *     write + debounce coalescing), never a raw `fs.writeFile`.
  *   - No-op in read-only mode.

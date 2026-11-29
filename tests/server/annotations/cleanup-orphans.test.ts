@@ -6,6 +6,9 @@
  * The race-safety guarantee is enforced at the call site (see #334) and is
  * covered by `tests/server/boot-order.test.ts`. This file locks down the
  * envelope-filter regex, mtime cutoff, and the `Promise.all` catch branches.
+ * Its `"{}"` fixtures carry no deterministic id, so the #2009 prefilter sends
+ * them straight to the unlink; the trim path is covered by
+ * `tombstone-sweep.test.ts`.
  */
 
 import * as fs from "node:fs/promises";

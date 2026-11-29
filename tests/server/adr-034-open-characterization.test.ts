@@ -69,9 +69,11 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { removeAnnotationRecord } from "../../src/server/annotations/lifecycle.js";
 import {
+  acquireStoreLock,
   closeStore,
   createStore,
   envelopePath,
+  releaseStoreLock,
   resetForTesting as storeReset,
 } from "../../src/server/annotations/store.js";
 import { getTombstones } from "../../src/server/annotations/sync.js";
@@ -93,7 +95,11 @@ import {
   resetForTesting as notificationsReset,
 } from "../../src/server/notifications.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
-import { cleanupStaleTombstones, saveSession } from "../../src/server/session/manager.js";
+import {
+  cleanupOrphanedAnnotationFiles,
+  cleanupStaleTombstones,
+  saveSession,
+} from "../../src/server/session/manager.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CHARS_PER_PAGE,
@@ -401,7 +407,7 @@ describe("tutorial seeds across a reopen (#1696)", () => {
 
     // Age the tombstone past SESSION_MAX_AGE. The envelope is rewritten now,
     // so its mtime is fresh and the orphan sweep would leave it alone — this
-    // pins the compaction half only (see tombstone-sweep.test.ts for the rest).
+    // pins the compaction half; the next case ages the whole envelope.
     const file = envelopePath(docHash(resolved));
     const env = JSON.parse(await fs.readFile(file, "utf8")) as {
       tombstones: { id: string; deletedAt: number }[];
@@ -418,6 +424,47 @@ describe("tutorial seeds across a reopen (#1696)", () => {
     const second = await openFromDisk(filePath);
     const reopened = getOrCreateDocument(second.documentId).getMap(Y_MAP_ANNOTATIONS);
     expect(reopened.has("tutorial-comment-1"), "the compacted seed is not re-injected").toBe(false);
+  });
+
+  it("a deleted seed stays deleted after the whole envelope ages past the horizon (#2009)", async () => {
+    const { filePath, resolved } = await copyWelcome();
+    const first = await openFromDisk(filePath);
+    const doc = getOrCreateDocument(first.documentId);
+    expect(removeAnnotationRecord(doc, "tutorial-comment-1", "browser").kind).toBe("ok");
+    await closeStore(docHash(resolved));
+    expect((await closeDocumentById(first.documentId)).success).toBe(true);
+
+    // Nobody writes welcome.md's envelope for SESSION_MAX_AGE: the tombstone
+    // and the file's mtime both age past the horizon.
+    const file = envelopePath(docHash(resolved));
+    const env = JSON.parse(await fs.readFile(file, "utf8")) as {
+      tombstones: { id: string; deletedAt: number }[];
+    };
+    const stale = Date.now() - SESSION_MAX_AGE - 60_000;
+    const stone = env.tombstones.find((t) => t.id === "tutorial-comment-1");
+    expect(stone, "the delete left a durable tombstone").toBeDefined();
+    stone!.deletedAt = stale;
+    await fs.writeFile(file, JSON.stringify(env), "utf8");
+    await fs.utimes(file, new Date(stale), new Date(stale));
+    storeReset();
+
+    // Both boot GC passes, in index.ts order, as the lock-holder.
+    expect(await acquireStoreLock()).toBe("locked");
+    try {
+      await cleanupOrphanedAnnotationFiles();
+      await cleanupStaleTombstones(new Set());
+    } finally {
+      await releaseStoreLock();
+    }
+    await fs.rm(SESSION_DIR, { recursive: true, force: true });
+
+    const second = await openFromDisk(filePath);
+    const reopened = getOrCreateDocument(second.documentId).getMap(Y_MAP_ANNOTATIONS);
+    expect(reopened.has("tutorial-comment-1"), "the aged-out seed is not re-injected").toBe(false);
+    // The other seeds' rows aged out with the envelope and are injected again.
+    for (const { id } of TUTORIAL_ANNOTATIONS.filter((d) => d.id !== "tutorial-comment-1")) {
+      expect(reopened.has(id), `reopen re-injects ${id}`).toBe(true);
+    }
   });
 
   /** Open a fresh welcome.md copy and delete every seed. */

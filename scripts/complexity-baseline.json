@@ -101,7 +101,7 @@
     "src/server/file-io/plaintext-flatten.ts|Function 'flattenPlaintextBreaks'": 16,
     "src/server/file-io/short-names.ts|Function 'expandShortNames'": 22,
     "src/server/file-io/spike-docx-export.ts|Function 'blockToDocx'": 28,
-    "src/server/index.ts|Async function 'main'": 70,
+    "src/server/index.ts|Async function 'main'": 67,
     "src/server/integrations/api-routes.ts|Async arrow function": 40,
     "src/server/integrations/api-routes.ts|Function 'validateApplyBody'": 19,
     "src/server/integrations/apply.ts|Async function 'applyConfig'": 25,
