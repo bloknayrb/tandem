@@ -937,8 +937,8 @@ export async function deleteRunFile(file: string): Promise<void> {
  * itself is refused first (a link, not a directory, not the current user's);
  * then only names matching the strict pattern, directly in it, never through
  * a link, never recursively. The age gate, not the lock, is what makes this
- * safe against an instance starting at the same moment (CLAUDE.md, reaper
- * rule). Returns how many it deleted; never throws.
+ * safe against an instance starting at the same moment (src/server/CLAUDE.md,
+ * reaper rule). Returns how many it deleted; never throws.
  */
 export async function sweepRunFiles(
   dir: string,
