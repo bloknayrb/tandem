@@ -345,17 +345,72 @@ describe("toggleHighlight", () => {
     });
   });
 
+  it("a removal whose delete arrives in time reports nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const doc = makeEmptyDoc();
+      const map = getAnnotationsMap(doc);
+      map.set("ann_existing", userHighlight("ann_existing"));
+      const reportUnconfirmed = vi.fn();
+      const remove = Object.assign(
+        vi.fn<RemoveHighlights>(async () => ({})),
+        { reportUnconfirmed },
+      );
+
+      expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+      await flush();
+      map.delete("ann_existing");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(reportUnconfirmed).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("any in-flight candidate on the range makes the toggle a no-op, even with a duplicate", () => {
+    const doc = makeEmptyDoc();
+    const map = getAnnotationsMap(doc);
+    map.set("a", userHighlight("a"));
+    map.set("b", userHighlight("b"));
+    const remove = vi.fn<RemoveHighlights>(() => new Promise(() => {}));
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    expect(toggleWith(doc, RANGE, "yellow", remove), "the duplicate is not removed").toBe("noop");
+    expect(toggleWith(doc, RANGE, "blue", remove), "nor recolored").toBe("noop");
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(map.size).toBe(2);
+  });
+
+  it("the eraser acts on the candidates not in flight, never on the in-flight one", () => {
+    const doc = makeEmptyDoc();
+    const map = getAnnotationsMap(doc);
+    map.set("a", userHighlight("a"));
+    map.set("b", userHighlight("b", "blue"));
+    const remove = vi.fn<RemoveHighlights>(() => new Promise(() => {}));
+
+    expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
+    const inFlight = remove.mock.calls[0][0][0];
+    expect(clearHighlight(doc, RANGE, remove)).toBe("removed");
+    expect(remove.mock.lastCall?.[0]).toEqual([inFlight === "a" ? "b" : "a"]);
+  });
+
   it("a removal the server reports but whose delete never arrives is released by the backstop", async () => {
     vi.useFakeTimers();
     try {
       const doc = makeEmptyDoc();
       getAnnotationsMap(doc).set("ann_existing", userHighlight("ann_existing"));
-      const remove = vi.fn<RemoveHighlights>(async () => ({}));
+      const reportUnconfirmed = vi.fn();
+      const remove = Object.assign(
+        vi.fn<RemoveHighlights>(async () => ({})),
+        { reportUnconfirmed },
+      );
 
       expect(toggleWith(doc, RANGE, "yellow", remove)).toBe("removed");
       await flush();
       expect(toggleWith(doc, RANGE, "yellow", remove), "still in flight").toBe("noop");
+      expect(reportUnconfirmed).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(10_000);
+      expect(reportUnconfirmed, "the user is told it may not be gone").toHaveBeenCalledTimes(1);
       expect(clearHighlight(doc, RANGE, remove)).toBe("removed");
       expect(remove.mock.lastCall?.[0], "the backstop released it").toContain("ann_existing");
     } finally {

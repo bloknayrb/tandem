@@ -19,12 +19,14 @@ export type Decline = "changed" | "kept" | "unknown";
  * `highlightToggle: true`; `highlight-remover.ts`). `expectColor` is the color
  * the toggle matched, so the server keeps a record recolored in another window;
  * the eraser omits it. Resolves to the ids the server did NOT remove, each with
- * why; an id absent from the result was removed.
+ * why; an id absent from the result was removed. `reportUnconfirmed` tells the
+ * user a reported removal never reached this window (the toggle's backstop),
+ * through the remover's unknown-outcome notice.
  */
-export type RemoveHighlights = (
+export type RemoveHighlights = ((
   ids: string[],
   expectColor?: HighlightColor,
-) => Promise<Record<string, Decline>>;
+) => Promise<Record<string, Decline>>) & { reportUnconfirmed?: () => void };
 
 /** After the server reports a removal, the longest a key waits for the delete to arrive here. */
 const DELETE_ARRIVAL_BACKSTOP_MS = 10_000;
@@ -32,7 +34,9 @@ const DELETE_ARRIVAL_BACKSTOP_MS = 10_000;
 /**
  * Keys whose removal is in flight, per doc. Not reactive: only the matching
  * loops read it. A toolbar click (toggle or eraser) does nothing for a key in
- * this set: no add, no recolor, no second removal (#2553).
+ * this set: no add, no recolor, no second removal (#2553). If any toggle
+ * candidate on the range is in the set, the whole toggle click is a no-op; the
+ * eraser still acts on the candidates that are not.
  *
  * A key leaves the set only when:
  *   - this window's map no longer has it (seen by an observer, or checked when
@@ -44,6 +48,7 @@ const DELETE_ARRIVAL_BACKSTOP_MS = 10_000;
  *     nothing is reconciled;
  *   - the server reported it removed but the delete has not reached this
  *     window within DELETE_ARRIVAL_BACKSTOP_MS, so a key is never held forever.
+ *     That release is an unknown outcome, so the user is told (`reportUnconfirmed`).
  */
 const inFlightByDoc = new WeakMap<Y.Doc, Set<string>>();
 
@@ -85,6 +90,7 @@ function requestRemoval(
       if (pending.size > 0) {
         backstop = setTimeout(() => {
           for (const id of [...pending]) release(id);
+          remove.reportUnconfirmed?.();
         }, DELETE_ARRIVAL_BACKSTOP_MS);
       }
     },
@@ -198,8 +204,8 @@ function recolorHighlight(
  *
  * If status or content guard fails, fall through to add — preserving reviewed /
  * user-edited state is intentional (user shouldn't lose accepted highlights on
- * an accidental re-click). A record whose removal is in flight is skipped, and
- * when it was the only reason not to add, the click does nothing (`inFlightByDoc`).
+ * an accidental re-click). If any candidate's removal is in flight, the click
+ * does nothing at all (`inFlightByDoc`).
  *
  * The shipped client never deletes from `Y_MAP_ANNOTATIONS` (#2553): a browser
  * delete that loses to a concurrent server write leaves no trace the server's
@@ -209,7 +215,7 @@ function recolorHighlight(
  *   "added"     — no match found, new annotation inserted
  *   "removed"   — same-color match; its removal was requested from the server
  *   "recolored" — different-color match recolored in place
- *   "noop"      — the only match's removal is in flight; nothing was done
+ *   "noop"      — a match's removal is in flight; nothing was done
  */
 export function toggleHighlight(
   ydoc: Y.Doc,
@@ -219,18 +225,14 @@ export function toggleHighlight(
 ): "added" | "removed" | "recolored" | "noop" {
   const map = ydoc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
   const inFlight = inFlightFor(ydoc);
-  let skipped = false;
+  const matches = candidates(map, range);
+  if (matches.some((ann) => inFlight.has(ann.id))) return "noop";
 
-  for (const ann of candidates(map, range)) {
-    if (inFlight.has(ann.id)) {
-      skipped = true;
-      continue;
-    }
+  for (const ann of matches) {
     if (ann.color !== color) return recolorHighlight(ydoc, ann.id, range, color);
     requestRemoval(ydoc, [ann.id], remove, color);
     return "removed";
   }
-  if (skipped) return "noop";
   addHighlight(ydoc, range, color);
   return "added";
 }

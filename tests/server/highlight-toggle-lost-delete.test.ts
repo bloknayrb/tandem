@@ -400,19 +400,75 @@ describe("highlight removal retry", () => {
   });
 });
 
+describe("highlight removal answers this window cannot trust", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("'changed' after an unconfirmed sync is unknown: it may be this window's own recolor", async () => {
+    stubAnswer({ data: { removed: false, reason: "changed" } });
+    const onFailure = vi.fn();
+    const remove = removerFor(onFailure, async () => false);
+
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "unknown" });
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith("unknown");
+  });
+
+  it.each([
+    ["an empty body", {}],
+    ["no data", { error: "x" }],
+    ["removed false with no reason", { data: { removed: false } }],
+    ["an empty reason", { data: { removed: false, reason: "" } }],
+    ["a non-string reason", { data: { removed: false, reason: 7 } }],
+  ])("a 2xx with %s is unknown, not kept", async (_label, body) => {
+    stubAnswer(body);
+    const onFailure = vi.fn();
+    const remove = removerFor(onFailure);
+
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "unknown" });
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith("unknown");
+  });
+
+  it("a 2xx whose body does not parse is unknown", async () => {
+    vi.stubGlobal("fetch", async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("bad json");
+      },
+    }));
+    const onFailure = vi.fn();
+    const remove = removerFor(onFailure);
+
+    await expect(remove(["h1"], "yellow")).resolves.toEqual({ h1: "unknown" });
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith("unknown");
+  });
+
+  it("the toggle's backstop release reports through the unknown-outcome notice", () => {
+    const onFailure = vi.fn();
+    const remove = removerFor(onFailure);
+
+    remove.reportUnconfirmed?.();
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith("unknown");
+  });
+});
+
 /** Every `fetch` answers 200 with `body`. */
 function stubAnswer(body: unknown): void {
   vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, json: async () => body }));
 }
 
 /** A remover over a browser doc holding `h1`, with no server behind it. */
-function removerFor(onFailure: (kind: "still-present" | "unknown") => void) {
+function removerFor(
+  onFailure: (kind: "still-present" | "unknown") => void,
+  waitForSync: () => Promise<boolean> = async () => true,
+) {
   const browser = new Y.Doc();
   withBrowser(browser, () => browser.getMap(Y_MAP_ANNOTATIONS).set("h1", highlight("h1")));
   return highlightRemover({
     documentId: "hl-answer",
     ydoc: browser,
-    waitForSync: async () => true,
+    waitForSync,
     onFailure,
     absentSettleMs: 5,
   });

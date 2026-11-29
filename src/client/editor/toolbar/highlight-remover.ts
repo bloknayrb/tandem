@@ -94,8 +94,10 @@ export type RemovalFailure = "still-present" | "unknown";
 
 /**
  * The server's answer. `unknown`: none (a timeout, a network error, a non-2xx).
- * `kept`: a 200 declining for any reason but `absent` or `changed` (`no-document`,
- * or one this client does not know), which leaves the record present.
+ * `kept`: a 200 declining with a non-empty reason other than `absent` or
+ * `changed` (`no-document`, or one this client does not know), which leaves
+ * the record present. A 2xx with no readable `data.removed` / `data.reason`
+ * is `unknown`, not `kept`.
  */
 type HighlightRemoval = "removed" | "absent" | "changed" | "kept" | "unknown";
 
@@ -115,16 +117,14 @@ async function postHighlightRemoval(
       body: JSON.stringify({ annotationId, documentId, highlightToggle: true, expectColor }),
       signal: abort.signal,
     });
-    const body = (await resp.json().catch(() => ({}))) as {
-      data?: { removed?: boolean; reason?: unknown };
-    };
+    const body = (await resp.json().catch(() => undefined)) as
+      | { data?: { removed?: unknown; reason?: unknown } }
+      | undefined;
     if (!resp.ok) {
       console.error("[Tandem] Highlight removal failed:", body);
       return "unknown";
     }
-    if (body.data?.removed) return "removed";
-    const reason = body.data?.reason;
-    return reason === "absent" || reason === "changed" ? reason : "kept";
+    return readAnswer(body?.data);
   } catch (e) {
     console.error("[Tandem] Highlight removal failed:", e);
     return "unknown";
@@ -133,24 +133,39 @@ async function postHighlightRemoval(
   }
 }
 
+/** A 2xx body's `data`, read: anything this client cannot read is `unknown`. */
+function readAnswer(data: { removed?: unknown; reason?: unknown } | undefined): HighlightRemoval {
+  if (data?.removed === true) return "removed";
+  const reason = data?.reason;
+  if (data?.removed !== false || typeof reason !== "string" || reason === "") {
+    console.error("[Tandem] Highlight removal answer unreadable:", data);
+    return "unknown";
+  }
+  return reason === "absent" || reason === "changed" ? reason : "kept";
+}
+
 /**
- * One id, after the batch's first sync wait. `absent` is a delete that already
+ * One id, after the batch's first sync wait (`firstSync`). `absent` is a delete that already
  * happened when the record leaves this window within the settle wait; while
  * this window still holds it, wait for sync and ask once more (this window's
  * add may not have landed). Absent again after a sync the provider confirmed:
  * the server lacks it, so it is removed and sync will clear the local copy.
  * Absent again without that confirmation: `kept` (still here), and reported.
+ * `changed` after a sync the provider did not confirm is `unknown`: the
+ * mismatch may be this window's own recolor, not yet on the server.
  */
 async function removeOneHighlight(
   target: HighlightRemovalTarget,
   id: string,
   expectColor: HighlightColor | undefined,
+  firstSync: boolean | void,
 ): Promise<"removed" | Decline> {
   const settleMs = target.absentSettleMs ?? ABSENT_SETTLE_MS;
-  let synced: boolean | void = false;
+  let synced = firstSync;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) synced = await target.waitForSync();
     const outcome = await postHighlightRemoval(id, target.documentId, expectColor);
+    if (outcome === "changed" && synced !== true) return "unknown";
     if (outcome !== "absent") return outcome;
     if (await waitForKeyGone(target.ydoc, id, settleMs)) return "removed";
   }
@@ -163,14 +178,14 @@ async function removeOneHighlight(
  * The remover bound to one tab: the same document id, Y.Doc and provider, so
  * a tab switch mid-click cannot aim a removal at another document. Waits for
  * sync once per request, then asks for every id at once. Resolves to the ids
- * the server did NOT remove, with why. A `changed` decline is quiet: the user
- * sees the record changed elsewhere.
+ * the server did NOT remove, with why. A `changed` decline after a confirmed
+ * sync is quiet: the user sees the record changed elsewhere.
  */
 export function highlightRemover(target: HighlightRemovalTarget): RemoveHighlights {
-  return async (ids, expectColor) => {
-    await target.waitForSync();
+  const removeHighlights: RemoveHighlights = async (ids, expectColor) => {
+    const firstSync = await target.waitForSync();
     const outcomes = await Promise.all(
-      ids.map((id) => removeOneHighlight(target, id, expectColor)),
+      ids.map((id) => removeOneHighlight(target, id, expectColor, firstSync)),
     );
     if (outcomes.includes("kept")) target.onFailure?.("still-present");
     if (outcomes.includes("unknown")) target.onFailure?.("unknown");
@@ -181,6 +196,8 @@ export function highlightRemover(target: HighlightRemovalTarget): RemoveHighligh
     });
     return declined;
   };
+  removeHighlights.reportUnconfirmed = () => target.onFailure?.("unknown");
+  return removeHighlights;
 }
 
 /**
