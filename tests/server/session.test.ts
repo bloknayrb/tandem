@@ -4,9 +4,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as Y from "yjs";
 import {
   Y_MAP_ACTIVE_DOCUMENT_EPOCH,
+  Y_MAP_ACTIVE_DOCUMENT_ID,
   Y_MAP_ANNOTATIONS,
   Y_MAP_CHAT,
   Y_MAP_DOCUMENT_META,
+  Y_MAP_OPEN_DOCUMENTS,
 } from "../../src/shared/constants.js";
 
 // Isolate session tests in a unique temp directory to avoid races with other test files
@@ -492,24 +494,10 @@ describe("Session persistence", () => {
 
   describe("ctrl session restore clears stale document metadata", () => {
     it("a saved ctrl session round-trips its chat through restoreCtrlDoc", async () => {
-      // Build a ctrl doc with both chat history and stale document metadata
       const ctrlDoc = new Y.Doc();
       const chat = ctrlDoc.getMap(Y_MAP_CHAT);
       chat.set("msg1", { id: "msg1", author: "user", text: "hello", timestamp: Date.now() });
       chat.set("msg2", { id: "msg2", author: "claude", text: "hi back", timestamp: Date.now() });
-
-      const meta = ctrlDoc.getMap(Y_MAP_DOCUMENT_META);
-      meta.set("openDocuments", [
-        {
-          id: "stale-doc-1",
-          filePath: "/old/path1.md",
-          fileName: "path1.md",
-          format: "md",
-          readOnly: false,
-        },
-      ]);
-      meta.set("activeDocumentId", "stale-doc-1");
-      meta.set(Y_MAP_ACTIVE_DOCUMENT_EPOCH, 7);
 
       // Save it
       await saveCtrlSession(ctrlDoc);
@@ -544,8 +532,8 @@ describe("Session persistence", () => {
         timestamp: Date.now(),
       });
       const savedMeta = saved.getMap(Y_MAP_DOCUMENT_META);
-      savedMeta.set("openDocuments", [{ id: "stale-doc-1", filePath: "/old/p.md" }]);
-      savedMeta.set("activeDocumentId", "stale-doc-1");
+      savedMeta.set(Y_MAP_OPEN_DOCUMENTS, [{ id: "stale-doc-1", filePath: "/old/p.md" }]);
+      savedMeta.set(Y_MAP_ACTIVE_DOCUMENT_ID, "stale-doc-1");
       savedMeta.set(Y_MAP_ACTIVE_DOCUMENT_EPOCH, 7);
       await saveCtrlSession(saved);
 
@@ -555,8 +543,8 @@ describe("Session persistence", () => {
         const ctrl = getOrCreateDocument(CTRL_ROOM);
         expect((ctrl.getMap(Y_MAP_CHAT).get("msg1") as { text: string }).text).toBe("hello");
         const meta = ctrl.getMap(Y_MAP_DOCUMENT_META);
-        expect(meta.has("openDocuments")).toBe(false);
-        expect(meta.has("activeDocumentId")).toBe(false);
+        expect(meta.has(Y_MAP_OPEN_DOCUMENTS)).toBe(false);
+        expect(meta.has(Y_MAP_ACTIVE_DOCUMENT_ID)).toBe(false);
         expect(meta.has(Y_MAP_ACTIVE_DOCUMENT_EPOCH)).toBe(false);
       } finally {
         removeDocument(CTRL_ROOM);
