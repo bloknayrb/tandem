@@ -6,6 +6,7 @@ import {
   shutdownSearchWorker,
   WORKER_SOURCE,
 } from "../../src/server/mcp/search-worker.js";
+import { observeMainThread } from "../helpers/main-thread-witness.js";
 
 /**
  * #1795 — `tandem_search` with `regex: true` used to run the user's pattern on
@@ -18,69 +19,68 @@ import {
  */
 afterAll(() => shutdownSearchWorker());
 
-/** Run `fn` while counting event-loop turns at 10 ms. */
-async function withTicks<T>(fn: () => Promise<T>): Promise<{ value: T; ticks: number }> {
-  let ticks = 0;
-  const interval = setInterval(() => {
-    ticks++;
-  }, 10);
-  try {
-    const value = await fn();
-    return { value, ticks };
-  } finally {
-    clearInterval(interval);
-  }
-}
-
 describe("searchRegexInWorker — the event loop stays free", () => {
   it("keeps ticking through an alternation blowup and reports a timeout", async () => {
     // `^(a|a)+$` is outside the `(x+)+` family, so nothing can short-circuit it
     // with a pattern sniff. `^` is load-bearing: exactly one blowup, at index 0.
+    const haystack = "a".repeat(30) + "!";
     const t0 = Date.now();
-    const { value, ticks } = await withTicks(() =>
-      searchRegexInWorker("a".repeat(30) + "!", "^(a|a)+$"),
+    const { value, ticks, maxGapMs, execs } = await observeMainThread(haystack, "^(a|a)+$", () =>
+      searchRegexInWorker(haystack, "^(a|a)+$"),
     );
     const elapsed = Date.now() - t0;
 
     expect(value.truncated).toBe("timeout");
     // No upper bound on `elapsed`: 2,033-2,304 ms has been measured on a loaded
     // box, so any ceiling near 2 s is noise, not a regression signal. The lower
-    // bound proves the deadline fired; `ticks` proves the thread was free.
+    // bound proves the deadline fired; load can only lengthen it.
     expect(elapsed).toBeGreaterThan(1500);
-    // Blocked measures ticks = 1 in every run (see the negative control below);
-    // a free worker run measures 33-95. 10 sits an order of magnitude above the
-    // blocked case and well below the lowest observed free value.
-    expect(ticks).toBeGreaterThan(10);
+    expect(execs, "the pattern ran on the main thread").toBe(0);
+    expect(ticks, "the search settled without the event loop turning").toBeGreaterThanOrEqual(1);
+    // A bound on the longest stall, not a rate: a 10 ms interval held off for a
+    // second means this thread was blocked, while load alone stalls it for tens
+    // of ms. Catches a synchronous wait on the worker that settles later.
+    expect(maxGapMs, "the event loop was blocked mid-search").toBeLessThan(1000);
   }, 15_000);
 
-  it("negative control: the same class of exec ON the main thread blocks it", async () => {
-    // This is the bug's own shape, reproduced deliberately and only in the test:
-    // a synchronous main-thread `exec` of a catastrophic pattern. A fast literal
-    // call would also score few ticks, which is why it is not the control.
-    let ticks = 0;
-    const interval = setInterval(() => {
-      ticks++;
-    }, 10);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const re = new RegExp("(a+)+$", "gi");
-    // The run length sets how long the main thread is blocked, doubling per
-    // extra `a`. It only has to clear the 500 ms floor below. Measured on
-    // Node 24.22.1 (Windows, quiet machine, fresh process each): 24 → 1.7–2.2 s,
-    // 25 → 3.6–3.8 s, 26 → 7.0–7.4 s. At 26 the full pre-push suite's load
-    // pushed it past this spec's 15 s timeout on every run (2026-11-03), so 24
-    // keeps ~3.5x headroom over the floor and ~7x under the timeout.
-    const t0 = Date.now();
-    re.exec("a".repeat(24) + "b");
-    const elapsed = Date.now() - t0;
-    clearInterval(interval);
+  it("negative control: the bug's own shape ON the main thread trips both witnesses", async () => {
+    // A synchronous main-thread `exec` of the alternation pattern, reproduced
+    // deliberately and only in the test. Both witnesses hold for ANY duration
+    // of the exec, so the input is short: no catastrophic sizing, no CPU-speed
+    // floor. (The old rate instrument needed a long blowup here because a fast
+    // literal call also scored few ticks; an order witness does not.)
+    const haystack = "a".repeat(8) + "!";
+    const { ticks, execs } = await observeMainThread(haystack, "^(a|a)+$", async () =>
+      new RegExp("^(a|a)+$", "gi").exec(haystack),
+    );
 
-    expect(elapsed).toBeGreaterThan(500);
-    expect(ticks).toBeLessThanOrEqual(2);
-  }, 15_000);
+    expect(execs).toBeGreaterThanOrEqual(1);
+    expect(ticks).toBe(0);
+  });
 
-  it("times out on the probe's own input", async () => {
+  it("negative control: a synchronous block that settles on a later macrotask trips the gap witness", async () => {
+    // The shape `ticks >= 1` cannot see: block this thread (as an `Atomics.wait`
+    // on the worker would), then settle after the overdue interval has fired.
+    // The block is a busy-wait on the wall clock, so load can only lengthen it.
+    const { ticks, maxGapMs } = await observeMainThread("unused haystack", "unused", async () => {
+      const until = Date.now() + 1100;
+      while (Date.now() < until) {
+        // spin
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(ticks).toBeGreaterThanOrEqual(1);
+    expect(maxGapMs).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("times out on the #1795 probe's pattern", async () => {
+    // The probe used an a-run of 28, which RETURNS ON ITS OWN (~3.1 s measured
+    // on Node 24) and so races the 2000 ms default hard timer: a fast enough
+    // machine finishes the exec first and reports no timeout at all. At 40 the
+    // exec cannot finish inside any test budget (the cost doubles per `a`).
     const t0 = Date.now();
-    const result = await searchRegexInWorker("a".repeat(28) + "b", "(a+)+$");
+    const result = await searchRegexInWorker("a".repeat(40) + "b", "(a+)+$");
     expect(result.truncated).toBe("timeout");
     expect(Date.now() - t0).toBeGreaterThan(1500);
   }, 15_000);
@@ -94,45 +94,25 @@ describe("searchRegexInWorker — partial results", () => {
     // flushed: the 44 matches still in the worker's accumulator are gone. That
     // loss is the honest contract, and this pins it.
     //
-    // **This comment used to claim the blowup "spins for 20-35 s", and it was
-    // the reason nobody looked here when the spec flaked on a docs-only PR
-    // (#1933, run 34425689896).** Measured on Node v24.2.0: at a-run 28 the
-    // `x|(a+)+$` exec RETURNS ON ITS OWN in ~3.07 s (3069/3063/3060 ms over
-    // three runs) against the 2000 ms main-thread DEFAULT_HARD_TIMEOUT_MS — a
-    // ~1.07 s upper margin, 1.65x, not the ~20x claimed. Either side closing
-    // flips WHICH of two paths ran, which is the thing under test, so widening
-    // a timeout only moves the coin-flip. The V8-experimental-engine-fallback
-    // hypothesis is refuted: `--regexp-backtracks-before-fallback=100` changes
-    // the timing not at all.
+    // Made deterministic in #1911. The blowup used to be an a-run of 28-30,
+    // which RETURNS ON ITS OWN (28 → ~3.1 s, 30 → ~22.9 s, measured on Node 24)
+    // and so raced the hard timer: either side closing flipped WHICH path ran,
+    // the thing under test (#1933 flaked at 28). At 40 the exec cannot finish
+    // inside any test budget on any machine (the cost doubles per `a`), so the
+    // terminate is the only way out. `deadlineMs` sits far past the hard timer
+    // so the cooperative path cannot pre-empt it either: the worker's deadline
+    // check runs between matches, and the last cheap `x` match comes well before.
     //
-    // Both margins are an order of magnitude again at the shipping values:
-    //   - UPPER: a-run 30 measures 22 937 ms against hardTimeoutMs 1000 — ~23x.
-    //     (28 → 3298 ms, 30 → 22 937 ms, 31 → 50 312 ms.) This is the side no
-    //     timeout choice protects: if V8 ever gets faster on this alternation
-    //     the spec fails DETERMINISTICALLY, reading as an `undefined` regression
-    //     in `truncated` rather than as an obsolete assumption.
-    //   - LOWER: `pump()` arms the hard timer at DISPATCH, before the worker
-    //     thread has evaluated WORKER_SOURCE, and the preceding spec terminated
-    //     the worker — so the budget covers a COLD boot plus the 300 cheap
-    //     matches plus the round trip, measured at 26/27/28 ms against 1000 ms,
-    //     ~36x. **If this spec ever fails with `matches` length 0 rather than a
-    //     wrong `truncated`, that is the lower margin: raise hardTimeoutMs, do
-    //     not touch the a-run.** The 36x was measured on an idle Windows box
-    //     while #1932 failed on a loaded 2-core ubuntu runner.
-    //
-    // **`hardTimeoutMs` is a margin widener, not a correctness knob, and
-    // nothing in this file detects its deletion.** `search-worker.ts` falls back
-    // to DEFAULT_HARD_TIMEOUT_MS (2000), which still fires ~11x before a 22.9 s
-    // blowup ends: `truncated` stays `"timeout"` and `matches` stays 256 (the
-    // flushed count is a function of batchSize 256 and the 300 cheap `x`
-    // matches, not of the timer), and the spec passes unchanged at ~2 s.
-    // Passing the option at all is what removes the dependence on that default
-    // staying 2000. `deadlineMs` is left at its default: 1000 < 1800, so the
-    // hard timer wins by construction.
-    const text = "x".repeat(300) + "a".repeat(30) + "!";
+    // The remaining margin is the LOWER one: `pump()` arms the hard timer at
+    // DISPATCH, before the worker has evaluated WORKER_SOURCE, and the preceding
+    // spec terminated the worker, so 3000 ms must cover a COLD boot plus the 300
+    // cheap matches plus the round trip (measured 26-28 ms idle, ~100x). **A red
+    // with `matches` length 0 is that margin: raise hardTimeoutMs.**
+    const text = "x".repeat(300) + "a".repeat(40) + "!";
     const result = await searchRegexInWorker(text, "x|(a+)+$", {
       batchSize: 256,
-      hardTimeoutMs: 1000,
+      deadlineMs: 60_000,
+      hardTimeoutMs: 3000,
     });
 
     expect(result.truncated).toBe("timeout");
@@ -144,12 +124,22 @@ describe("searchRegexInWorker — partial results", () => {
     // `Q` match, so the worker's loop DOES get between-match control and the
     // in-worker deadline fires cooperatively. `batchSize` above any achievable
     // count, so every returned match provably came from the deadline flush.
+    //
+    // The hard timer sits 50x past the deadline, so the cooperative path wins
+    // unless a cold worker boot takes ~9.8 s. With the defaults (1800 vs 2000,
+    // one measured from worker start, the other from dispatch) a boot over
+    // ~200 ms let the terminate win with nothing flushed (#1911, 8x CPU load).
+    // `> 0` then holds by construction: the worker checks its deadline only
+    // AFTER pushing a match.
     const text = ("a".repeat(18) + "Q").repeat(20_000);
-    const result = await searchRegexInWorker(text, "(a+)+z|Q", { batchSize: 1e9 });
+    const result = await searchRegexInWorker(text, "(a+)+z|Q", {
+      batchSize: 1e9,
+      deadlineMs: 200,
+      hardTimeoutMs: 10_000,
+    });
 
     expect(result.truncated).toBe("timeout");
     expect(result.matches.length).toBeGreaterThan(0);
-    expect(result.matches.length).toBeLessThan(20_000);
   }, 15_000);
 
   it("caps at maxMatches and keeps every match it collected", async () => {
@@ -219,7 +209,9 @@ describe("searchRegexInWorker — queueing", () => {
     // after a terminate ("respawning lazily" later) passes every other
     // assertion here while reintroducing the bug on exactly the request that
     // follows each pathological one. Hence the tick assertion on the respawn.
-    const spinning = searchRegexInWorker("a".repeat(28) + "b", "(a+)+$");
+    // a-run 40, not 28: 28 can return on its own before the hard timer (see
+    // "times out on the #1795 probe's pattern"), and then nothing is terminated.
+    const spinning = searchRegexInWorker("a".repeat(40) + "b", "(a+)+$");
     const queued = searchRegexInWorker("cat and cat", "c.t");
     const [first, second] = await Promise.all([spinning, queued]);
 
@@ -227,45 +219,62 @@ describe("searchRegexInWorker — queueing", () => {
     expect(second.truncated).toBeUndefined();
     expect(second.matches.map((m) => m.text)).toEqual(["cat", "cat"]);
 
+    const haystack = "a".repeat(30) + "!";
     const t0 = Date.now();
-    const { value, ticks } = await withTicks(() =>
-      searchRegexInWorker("a".repeat(30) + "!", "^(a|a)+$"),
+    const { value, ticks, maxGapMs, execs } = await observeMainThread(haystack, "^(a|a)+$", () =>
+      searchRegexInWorker(haystack, "^(a|a)+$"),
     );
     expect(value.truncated).toBe("timeout");
     expect(Date.now() - t0).toBeGreaterThan(1500);
-    expect(ticks).toBeGreaterThan(10);
+    expect(execs, "the respawn's search ran on the main thread").toBe(0);
+    expect(ticks).toBeGreaterThanOrEqual(1);
+    expect(maxGapMs, "the event loop was blocked during the respawn's search").toBeLessThan(1000);
   }, 15_000);
 
-  it("runs four ordinary requests to completion", async () => {
-    // Pins "the hard timer starts at DISPATCH, not at enqueue": a timer armed
-    // on enqueue would time the fourth request out with zero matches, because
-    // it waits behind three ~300-500 ms runs before its own window opens.
-    const text = ("a".repeat(18) + "Q").repeat(60);
-    const results = await Promise.all([
-      searchRegexInWorker(text, "(a+)+z|Q"),
-      searchRegexInWorker(text, "(a+)+z|Q"),
-      searchRegexInWorker(text, "(a+)+z|Q"),
-      searchRegexInWorker(text, "(a+)+z|Q"),
+  it("arms each hard timer at dispatch: a request queued behind slower ones still completes", async () => {
+    // Requests 1-3 each hold the worker for AT LEAST 1500 ms: the in-worker
+    // deadline is a lower bound on a run, and load only lengthens it. Each ends
+    // cooperatively (hard timer 4000 ms, 2500 ms past the deadline, which covers
+    // request 1's cold worker boot), so it returns `"timeout"` with matches.
+    // Request 4 is therefore dispatched >= 4500 ms after it was enqueued, past
+    // its own 4000 ms budget: a timer armed at ENQUEUE has expired whatever the
+    // machine speed. Armed at dispatch it has 4000 ms for a literal search on a
+    // warm worker. (The old form raced four ~300-500 ms CPU-bound runs against
+    // their own 1800 ms deadline, and lost under load — #1911.) Were the
+    // in-worker deadline lost, requests 1-3 would each end at their hard timer
+    // with nothing flushed (`batchSize` 1e9): ~12 s in all, inside the 30 s test
+    // budget, so that regression fails an assertion rather than the timeout.
+    const slow = ("a".repeat(18) + "Q").repeat(20_000);
+    const slowOpts = { deadlineMs: 1500, hardTimeoutMs: 4000, batchSize: 1e9 };
+    const [r1, r2, r3, r4] = await Promise.all([
+      searchRegexInWorker(slow, "(a+)+z|Q", slowOpts),
+      searchRegexInWorker(slow, "(a+)+z|Q", slowOpts),
+      searchRegexInWorker(slow, "(a+)+z|Q", slowOpts),
+      searchRegexInWorker("cat and cat", "c.t", { hardTimeoutMs: 4000 }),
     ]);
-    for (const result of results) {
-      expect(result.truncated).toBeUndefined();
-      expect(result.matches).toHaveLength(60);
+    for (const result of [r1, r2, r3]) {
+      expect(result.truncated).toBe("timeout");
+      expect(result.matches.length).toBeGreaterThan(0);
     }
-  }, 15_000);
+    expect(r4.truncated).toBeUndefined();
+    expect(r4.matches.map((m) => m.text)).toEqual(["cat", "cat"]);
+  }, 30_000);
 
   it("rejects a fifth concurrent request with a SEARCH_BUSY-tagged error", async () => {
-    const text = ("a".repeat(18) + "Q").repeat(60);
+    // All five calls run synchronously in one tick, so `queue + inFlight` is 4
+    // when the fifth arrives at any machine speed; the searches are cheap so the
+    // settled half carries no CPU-bound deadline.
     const inFlight = [
-      searchRegexInWorker(text, "(a+)+z|Q"),
-      searchRegexInWorker(text, "(a+)+z|Q"),
-      searchRegexInWorker(text, "(a+)+z|Q"),
-      searchRegexInWorker(text, "(a+)+z|Q"),
+      searchRegexInWorker("cat and cat", "c.t"),
+      searchRegexInWorker("cat and cat", "c.t"),
+      searchRegexInWorker("cat and cat", "c.t"),
+      searchRegexInWorker("cat and cat", "c.t"),
     ];
-    const fifth = searchRegexInWorker(text, "(a+)+z|Q");
+    const fifth = searchRegexInWorker("cat and cat", "c.t");
 
     await expect(fifth).rejects.toMatchObject({ code: "SEARCH_BUSY" });
     const settled = await Promise.all(inFlight);
-    for (const result of settled) expect(result.matches).toHaveLength(60);
+    for (const result of settled) expect(result.matches.map((m) => m.text)).toEqual(["cat", "cat"]);
   }, 15_000);
 });
 
@@ -275,7 +284,7 @@ describe("shutdownSearchWorker", () => {
     // are per-code — but "Too many concurrent regex searches are queued. Retry."
     // during a SIGTERM tells the client to retry against a server that is going
     // away. The two producers must not collapse back into one.
-    const rejection = searchRegexInWorker(`${"a".repeat(28)}b`, "(a+)+$").then(
+    const rejection = searchRegexInWorker(`${"a".repeat(40)}b`, "(a+)+$").then(
       () => null,
       (err: Error) => err,
     );

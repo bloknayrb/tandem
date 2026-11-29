@@ -12,7 +12,7 @@ import { expect } from "vitest";
  * degrades to decompress-everything, a probe that stops being bounded -- cannot
  * distinguish that regression from the instrumentation once both are in play.
  *
- * The three sites that use this all followed the same reasoning in their own
+ * The sites that use this all follow the same reasoning in their own
  * comments: time is the only available *proxy* for the property they care
  * about. A proxy that is known-invalid under a given run should say so, not
  * quietly ride on whether the machine was fast enough that day. Before this
@@ -26,7 +26,7 @@ import { expect } from "vitest";
  * hook and the CI `check` job, every one of these is enforced exactly as
  * before. `scripts/ci/coverage-manifest.mjs` lists the suspended sites in the
  * published artifact, and `tests/scripts/coverage-manifest-wiring.test.ts`
- * fails if that list drifts from the call sites here -- so a fourth site cannot
+ * fails if that list drifts from the call sites here -- so a new site cannot
  * be added and silently go unmentioned.
  *
  * Lower bounds do not need this and must not use it: instrumentation can only
@@ -45,8 +45,8 @@ export function expectWithinMs(elapsedMs: number, budgetMs: number, proxyFor: st
     // asserting, with nothing visible to say it stopped. `TANDEM_COVERAGE` is
     // set only by `test:coverage` today -- pinned by
     // `tests/scripts/coverage-manifest-wiring.test.ts` -- but a stray export in
-    // a shell profile or a copy-pasted CI `env:` would silently disarm all
-    // three bounds, and this line is what makes that visible instead.
+    // a shell profile or a copy-pasted CI `env:` would silently disarm every
+    // one of these bounds, and this line is what makes that visible instead.
     if (!announcedSuspension) {
       announcedSuspension = true;
       console.warn(

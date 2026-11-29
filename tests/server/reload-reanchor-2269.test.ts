@@ -49,6 +49,7 @@ vi.mock(import("../../src/server/integrations/acl-win.js"), async (importOrigina
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import {
   acquireStoreLock,
+  createStore,
   envelopePath,
   getAnnotationsDir,
   quiesceForTesting,
@@ -165,28 +166,21 @@ function kindOf(doc: Y.Doc, id: string): string {
 }
 
 /**
- * How long a poll waits for a debounced durable write: POLL_TRIES × 25 ms.
- * One second was not enough under full-suite load on Windows (#2347). A poll
- * returns as soon as it sees the write, so a passing spec pays nothing for the
- * width; only a missing write waits the full 4 s, inside the 15 s testTimeout.
+ * Run the durable store's pending write for this file NOW and wait for it to
+ * land, then read the envelope back once. Not a wall-clock poll (#1911): on a
+ * loaded Windows runner the store's tmp+rename onto the envelope failed with
+ * EPERM while the old 25 ms `readFile` poll was reading it, and a failed write
+ * is never retried, so no window was long enough. Nothing touches the file
+ * while `flush()` writes it.
+ * `flush()` runs a debounced write at once, waits for one already in flight,
+ * and rethrows a failed write, so a failure reads as itself, not `undefined`.
  */
-const POLL_TRIES = 160;
-
-/** Let the durable store's debounce fire. */
-async function settleEnvelope(filePath: string): Promise<void> {
-  const target = envelopePath(docHash(filePath));
-  for (let i = 0; i < POLL_TRIES; i++) {
-    await new Promise((r) => setTimeout(r, 25));
-    if (
-      await fs
-        .stat(target)
-        .then(() => true)
-        .catch(() => false)
-    ) {
-      return;
-    }
-  }
-  throw new Error(`envelope never written at ${target}`);
+async function flushEnvelope(filePath: string): Promise<{
+  annotations: Array<Record<string, unknown>>;
+}> {
+  const hash = docHash(filePath);
+  await createStore(hash, { filePath }).flush();
+  return JSON.parse(await fs.readFile(envelopePath(hash), "utf-8"));
 }
 
 interface Opened {
@@ -422,22 +416,14 @@ describe("the remap lands with the content — no window, no loss", () => {
   it("the remapped ranges reach the durable envelope (force-open)", async () => {
     const { filePath, doc } = await openFile(OLD);
     seedBrowser(doc, "browser", "stays put");
-    await settleEnvelope(filePath);
+    await flushEnvelope(filePath);
 
     await fs.writeFile(filePath, NEW, "utf-8");
     await openFromDisk(filePath, { force: true });
     const expected = annMap(doc).get("browser")?.range;
 
-    // The merge queued the write; wait for the debounce, then read it back.
-    let onDisk: { range: unknown } | undefined;
-    for (let i = 0; i < POLL_TRIES && !onDisk; i++) {
-      await new Promise((r) => setTimeout(r, 25));
-      const env = JSON.parse(await fs.readFile(envelopePath(docHash(filePath)), "utf-8")) as {
-        annotations: Array<{ id: string; range: unknown }>;
-      };
-      const rec = env.annotations.find((a) => a.id === "browser");
-      if (JSON.stringify(rec?.range) === JSON.stringify(expected)) onDisk = rec;
-    }
+    // The merge queued the write; run it, then read it back.
+    const onDisk = (await flushEnvelope(filePath)).annotations.find((a) => a.id === "browser");
     expect(onDisk?.range).toEqual(expected);
   });
 });
@@ -462,12 +448,11 @@ describe.each(Object.keys(ENVELOPE_WIN_PATHS))(
     it("the winning copy keeps its own fields, lands on its text with a live anchor, and is persisted there", async () => {
       const { filePath, id, doc } = await openFile(OLD);
       seedMcp(doc, "mcp", "target sentence");
-      await settleEnvelope(filePath);
+      await flushEnvelope(filePath);
       const preReloadRange = annMap(doc).get("mcp")?.range;
       if (!preReloadRange) throw new Error("mcp not seeded");
-      // `settleEnvelope` returns once the file exists, which can be before a
-      // second write lands. Let a running one land and cancel a still-debounced
-      // one, or its rename replaces the hand edit below.
+      // Belt and braces: let any write still running land and cancel any still
+      // debounced, or its rename replaces the hand edit below.
       await quiesceForTesting();
       // Another writer bumped the durable copy past the map's (same old
       // coordinates, newer rev), so the post-reload merge takes the FILE copy.
@@ -503,15 +488,7 @@ describe.each(Object.keys(ENVELOPE_WIN_PATHS))(
       // The hook reported a write, so the merge queued the durable snapshot:
       // the remapped range reaches the envelope rather than the stale one.
       const expected = after?.range;
-      let onDisk: Record<string, unknown> | undefined;
-      for (let i = 0; i < POLL_TRIES && !onDisk; i++) {
-        await new Promise((r) => setTimeout(r, 25));
-        const latest = JSON.parse(await fs.readFile(envPath, "utf-8")) as {
-          annotations: Array<Record<string, unknown>>;
-        };
-        const found = latest.annotations.find((a) => a.id === "mcp");
-        if (JSON.stringify(found?.range) === JSON.stringify(expected)) onDisk = found;
-      }
+      const onDisk = (await flushEnvelope(filePath)).annotations.find((a) => a.id === "mcp");
       expect(onDisk?.range).toEqual(expected);
       expect(onDisk?.content).toBe("edited on disk");
     });
