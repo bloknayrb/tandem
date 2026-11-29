@@ -620,6 +620,44 @@ describe("AnnotationReplyRecordSchemaV1 — heldInSolo marker (#2481)", () => {
   });
 });
 
+describe("AnnotationReplyRecordSchemaV1 — private (#2594)", () => {
+  const privReply = {
+    id: "rep_priv",
+    annotationId: "ann_1_abc",
+    author: "user" as const,
+    text: "a reply typed on a note",
+    timestamp: 1_700_000_000_100,
+    rev: 0,
+  };
+
+  // A non-boolean `private` used to fail the row: `normalizeReply` rejected the
+  // live copy and the merge overwrote it with the file copy, privacy and all.
+  it.each([
+    ['the string "true"', "true"],
+    ['the string "false"', "false"],
+    ["1", 1],
+    ["0", 0],
+    ["null", null],
+  ])("keeps a reply whose private is %s and normalises it to true", (_l, value) => {
+    const row = { ...privReply, private: value };
+    const parsed = AnnotationReplyRecordSchemaV1.safeParse(row);
+    expect(parsed.success).toBe(true);
+    expect((parsed.data as Record<string, unknown>).private).toBe(true);
+    const doc = parseAnnotationDoc({ ...validDoc, replies: [row] });
+    if (!doc.ok) throw new Error(`expected ok, got ${doc.error}`);
+    expect(doc.doc.replies).toHaveLength(1);
+    expect(doc.skipped.replies ?? 0).toBe(0);
+  });
+
+  it("keeps `false` and leaves an absent private absent", () => {
+    const kept = AnnotationReplyRecordSchemaV1.safeParse({ ...privReply, private: false });
+    expect(kept.success && kept.data.private).toBe(false);
+    const absent = AnnotationReplyRecordSchemaV1.safeParse(privReply);
+    expect(absent.success).toBe(true);
+    expect(absent.data).not.toHaveProperty("private");
+  });
+});
+
 describe("AnnotationReplyRecordSchemaV1 — agentIdentity (#1123 M3)", () => {
   const baseReply = {
     id: "rep_ai",

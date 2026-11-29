@@ -15,7 +15,7 @@
 
 import { z } from "zod";
 import { THREAD_ANSWER_KEY_MAX, THREAD_ANSWERS_MAX } from "../../shared/constants.js";
-import { isHeldInSoloMarker } from "../../shared/sanitize.js";
+import { isHeldInSoloMarker, isPrivateReplyMarker } from "../../shared/sanitize.js";
 import {
   AgentIdentitySchema,
   AnnotationStatusSchema,
@@ -179,7 +179,12 @@ export const AnnotationReplyRecordSchemaV1 = z
     rev: z.number().int().nonnegative(),
     // #1000: user-private (note-authored or imported Word) reply — never sent
     // to Claude. Optional; absent ⇒ surfaces normally on comment parents.
-    private: z.boolean().optional(),
+    //
+    // #2594: a non-boolean is normalised to `true` (fail closed), as
+    // `heldInSolo` is below. A bare `z.boolean()` failed the whole row, so a
+    // live reply stored with `private: "true"` failed `normalizeReply` and the
+    // merge's `!ymapRec` branch overwrote it with the file copy, privacy and all.
+    private: z.preprocess((v) => isPrivateReplyMarker(v), z.boolean()).optional(),
     // #1000: original Word reviewer name for `author: "import"` replies.
     importAuthor: z.string().max(IMPORT_AUTHOR_MAX).optional(),
     // WS-A2: Solo-hold marker (badge + fail-closed-restart tiebreaker). Already

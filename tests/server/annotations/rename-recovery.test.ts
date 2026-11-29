@@ -321,3 +321,34 @@ describe("recoverRenamedEnvelope — key identity (#2524)", () => {
     expect(map.get("B")).toMatchObject({ content: "B file" });
   });
 });
+
+describe("recoverRenamedEnvelope — sticky private on a raw live reply (#2594)", () => {
+  // The live reply is a bare `map.get`, never sanitized, so a forged non-boolean
+  // `private` must still count as private when the recovered copy is not.
+  it.each(["true", 1, null])(
+    "keeps a reply private when the live copy's private is %j",
+    async (value) => {
+      const body = "The quick brown fox jumps over the lazy dog.";
+      const oldPath = path.join(env.tmpRoot, "old-name.md");
+      await writeEnvelope(
+        buildEnvelope(oldPath, body, { replies: [replyRecord({ text: "file", rev: 4 })] }),
+      );
+      const doc = makeDoc(body);
+      withInternal(doc, () =>
+        doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", {
+          ...replyRecord({ text: "live", rev: 1 }),
+          private: value,
+        }),
+      );
+
+      const newPath = path.join(env.tmpRoot, "new-name.md");
+      expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+      expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+        text: "file",
+        private: true,
+        rev: 5,
+      });
+    },
+  );
+});

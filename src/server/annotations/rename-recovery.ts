@@ -40,6 +40,7 @@ import type * as Y from "yjs";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
 import { isUploadPath } from "../../shared/paths.js";
+import { isPrivateReplyMarker } from "../../shared/sanitize.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
@@ -266,11 +267,15 @@ export async function recoverRenamedEnvelope(
       }
       for (const reply of rekeyed.replies) {
         // `private` is sticky (as in every reply merge): a live copy already
-        // withheld from Claude stays withheld.
+        // withheld from Claude stays withheld. The live copy is a raw
+        // `map.get`, so it is read fail-closed (#2594). The `!== undefined`
+        // guard narrows `live` for the `rev` read below.
         const live = repMap.get(reply.id) as { private?: unknown; rev?: number } | undefined;
         repMap.set(
           reply.id,
-          live?.private === true && reply.private !== true
+          live !== undefined &&
+            isPrivateReplyMarker(live.private) &&
+            !isPrivateReplyMarker(reply.private)
             ? { ...reply, private: true, rev: Math.max(reply.rev, live.rev ?? 0) + 1 }
             : reply,
         );

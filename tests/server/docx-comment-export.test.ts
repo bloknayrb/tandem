@@ -403,6 +403,23 @@ describe("exportYDocToDocx — ADR-027 privacy gate", () => {
     expect(all).not.toContain("USER-PRIVATE-REPLY");
   });
 
+  // #2594: a reply is never sanitized, so `private` can arrive as a non-boolean;
+  // `=== true` would have written these into the user's file.
+  it.each(["true", 1, null])("never emits a user reply whose private is %j", async (value) => {
+    const d = docFromHtml("<p>Hello brave world</p>");
+    const id = addAnnotation(d, 6, 11, { content: "Root comment" });
+    addReply(d, {
+      annotationId: id,
+      text: "FORGED-PRIVATE-REPLY",
+      author: "user",
+      private: value as unknown as boolean,
+    });
+
+    const all = await allXmlText(await unzip(await exportYDocToDocx(d)));
+    expect(all).toContain("Root comment");
+    expect(all).not.toContain("FORGED-PRIVATE-REPLY");
+  });
+
   it("round-trips an imported (author:import) reply back to the file", async () => {
     // Imported Word reply threads came FROM the file and go back to it, even
     // though they're private (Claude-invisible). They flatten into the body.

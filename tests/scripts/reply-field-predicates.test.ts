@@ -1,0 +1,401 @@
+/**
+ * Every read of a reply's `private` or `heldInSolo` field in `src/` goes
+ * through its fail-closed predicate, or is a counted allowlist row (#2594).
+ *
+ * Replies are never sanitized: there is no `sanitizeReply`, observers hand a
+ * reply over as a bare `map.get`, and a session restore writes the replies map
+ * unvalidated. So a reader spelled `=== true`, `!== true` or plain truthiness
+ * fails OPEN on a value stored as `"true"`, `1` or `null`, and a private reply
+ * reaches Claude or the user's file. That happened twice (#2460
+ * `replyPrivacyAllows`, #2481 `heldInSolo`) before this check existed.
+ *
+ * The check is an inventory, not a ban on particular comparisons: it finds
+ * EVERY read of either field, whatever shape it takes —
+ * `.x`, `?.x`, `["x"]`, a destructured `{ x }` / `{ x: alias }` key, and
+ * `"x" in obj` — in `.ts` files (TypeScript's parser) and in `.svelte` files,
+ * script and template alike (Svelte's parser, so HTML comments and strings are
+ * never mistaken for code). A read is allowed only as a direct argument to its
+ * own field's predicate (`private` → `isPrivateReplyMarker`, `heldInSolo` →
+ * `isHeldInSoloMarker`, both in `src/shared/sanitize.ts`). `.tsx`, `.mts` and
+ * `.cts` files go through the TypeScript scanner too (`isSourceFile`).
+ * Anything else must be an ALLOWLIST row naming its file, a snippet of its
+ * line, the exact number of matching reads and why it is safe. A new reader of
+ * any shape turns this test red and forces that review.
+ *
+ * Writes are not reads: an assignment target (`x.private = …`) and an object
+ * literal key (`{ private: true }`) are not matched. What it cannot see: a
+ * field read through a computed key held in a variable (`r[key]`), or a whole
+ * reply passed to code outside `src/`.
+ */
+import { parse as parseSvelte } from "svelte/compiler";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+import { isSourceFile } from "../helpers/source-extensions.js";
+import { SRC_FILES } from "../helpers/src-tree.js";
+
+/** Each field, and the one predicate a read of it may be an argument to. */
+const PREDICATE_FOR: ReadonlyMap<string, string> = new Map([
+  ["private", "isPrivateReplyMarker"],
+  ["heldInSolo", "isHeldInSoloMarker"],
+]);
+
+interface Hit {
+  file: string;
+  line: number;
+  text: string;
+}
+
+interface AllowRow {
+  file: string;
+  snippet: string;
+  count: number;
+  reason: string;
+}
+
+const ALLOWLIST: AllowRow[] = [
+  {
+    file: "src/shared/sanitize.ts",
+    snippet: "ann.heldInSolo === false",
+    count: 1,
+    reason:
+      "Inside sanitizeAnnotation's normaliser: the one branch that keeps a literal false; every other value goes through isHeldInSoloMarker on the next line.",
+  },
+  {
+    file: "src/server/annotations/held-in-solo.ts",
+    snippet: "raw.heldInSolo === true",
+    count: 1,
+    reason:
+      "The stamp's candidate filter: it decides whether to WRITE a real true, so a non-boolean marker is re-stamped (normalised), never released.",
+  },
+  {
+    file: "src/server/annotations/sync.ts",
+    snippet: "r.private !== true",
+    count: 1,
+    reason:
+      "quarantineReplies' candidate filter: it decides whether to WRITE a real true, so a non-boolean is re-stamped (normalised), never released.",
+  },
+  {
+    file: "src/server/annotations/projection.ts",
+    snippet: "typeof reply.private",
+    count: 1,
+    reason:
+      "Refusal telemetry after replyPrivacyAllows has already refused the reply: it records the value's type, decides nothing.",
+  },
+  {
+    file: "src/server/mcp/routes/mode-release.ts",
+    snippet: "heldInSolo: _dropped",
+    count: 1,
+    reason: "The release sweep destructures the marker away to delete it; the value is discarded.",
+  },
+  {
+    file: "src/client/panels/annotation-actions.ts",
+    snippet: "heldInSolo: _staleHeld",
+    count: 1,
+    reason: "Destructures a stale marker away before a rewrite; the value is discarded.",
+  },
+  {
+    file: "src/client/panels/AnnotationCardHeader.svelte",
+    snippet: "annotation.heldInSolo",
+    count: 1,
+    reason:
+      "Badge on an ANNOTATION, which sanitizeAnnotation has normalised to a real boolean; it draws a badge and gates nothing.",
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Matchers
+// ---------------------------------------------------------------------------
+
+/** Builds a Hit from a source offset; line starts are computed once per file. */
+function hitAt(source: string, file: string): (offset: number) => Hit {
+  const lines = source.split("\n");
+  const starts: number[] = [];
+  let at = 0;
+  for (const l of lines) {
+    starts.push(at);
+    at += l.length + 1;
+  }
+  return (offset) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return { file, line: lo + 1, text: lines[lo].trim() };
+  };
+}
+
+/** Is `field` read as an argument to its own predicate (`callee` is the call's name)? */
+const isOwnPredicate = (field: string, callee: string | undefined) =>
+  callee !== undefined && PREDICATE_FOR.get(field) === callee;
+
+/** Reads of the fields in a TypeScript source, minus predicate arguments and writes. */
+function scanTs(source: string, file = "fixture.ts"): Hit[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const hits: Hit[] = [];
+  const at = hitAt(source, file);
+  const hit = (node: ts.Node) => hits.push(at(node.getStart(sf)));
+  const fieldName = (node: ts.Node): string | undefined => {
+    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
+      return node.argumentExpression.text;
+    return undefined;
+  };
+  // Climb through wrappers that do not change the value.
+  const outer = (node: ts.Node): ts.Node => {
+    let n = node;
+    while (
+      ts.isParenthesizedExpression(n.parent) ||
+      ts.isAsExpression(n.parent) ||
+      ts.isNonNullExpression(n.parent) ||
+      ts.isSatisfiesExpression(n.parent) ||
+      ts.isTypeAssertionExpression(n.parent)
+    )
+      n = n.parent;
+    return n;
+  };
+  const allowed = (node: ts.Node, field: string): boolean => {
+    const n = outer(node);
+    const p = n.parent;
+    if (
+      ts.isCallExpression(p) &&
+      ts.isIdentifier(p.expression) &&
+      isOwnPredicate(field, p.expression.text) &&
+      p.arguments.includes(n as ts.Expression)
+    )
+      return true;
+    // A write: the access is the target of a plain assignment.
+    if (
+      ts.isBinaryExpression(p) &&
+      p.left === n &&
+      p.operatorToken.kind === ts.SyntaxKind.EqualsToken
+    )
+      return true;
+    return false;
+  };
+  const visit = (node: ts.Node): void => {
+    const name = fieldName(node);
+    if (name !== undefined && PREDICATE_FOR.has(name) && !allowed(node, name)) hit(node);
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const key = node.propertyName ?? node.name;
+      if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && PREDICATE_FOR.has(key.text))
+        hit(node);
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.InKeyword &&
+      ts.isStringLiteralLike(node.left) &&
+      PREDICATE_FOR.has(node.left.text)
+    )
+      hit(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
+
+type EsNode = { type: string; start?: number; [k: string]: unknown };
+const isNode = (v: unknown): v is EsNode =>
+  typeof v === "object" && v !== null && typeof (v as { type?: unknown }).type === "string";
+
+/** Reads of the fields in a Svelte component: instance/module scripts and the template. */
+function scanSvelte(source: string, file = "fixture.svelte"): Hit[] {
+  const ast = parseSvelte(source, { modern: true }) as unknown as EsNode;
+  const hits: Hit[] = [];
+  const at = hitAt(source, file);
+  const hit = (node: EsNode) => hits.push(at(node.start ?? 0));
+  const memberField = (n: EsNode): string | undefined => {
+    if (n.type !== "MemberExpression") return undefined;
+    const prop = n.property as EsNode;
+    if (!n.computed && prop.type === "Identifier") return prop.name as string;
+    if (n.computed && prop.type === "Literal" && typeof prop.value === "string") return prop.value;
+    return undefined;
+  };
+  const WRAPPERS = new Set([
+    "ChainExpression",
+    "TSAsExpression",
+    "TSNonNullExpression",
+    "TSSatisfiesExpression",
+    "ParenthesizedExpression",
+  ]);
+  const seen = new Set<object>();
+  const ancestors: EsNode[] = [];
+  const walk = (n: EsNode): void => {
+    if (seen.has(n)) return;
+    seen.add(n);
+    const field = memberField(n);
+    if (field !== undefined && PREDICATE_FOR.has(field)) {
+      let i = ancestors.length - 1;
+      let child: EsNode = n;
+      while (i >= 0 && WRAPPERS.has(ancestors[i].type)) child = ancestors[i--];
+      const p = ancestors[i];
+      const callee = p?.type === "CallExpression" ? (p.callee as EsNode) : undefined;
+      const isPredicateArg =
+        callee?.type === "Identifier" &&
+        isOwnPredicate(field, callee.name as string) &&
+        (p.arguments as EsNode[]).includes(child);
+      const isWrite = p?.type === "AssignmentExpression" && p.operator === "=" && p.left === child;
+      if (!isPredicateArg && !isWrite) hit(n);
+    }
+    if (n.type === "Property" && ancestors.at(-1)?.type === "ObjectPattern") {
+      const key = n.key as EsNode;
+      const k =
+        key.type === "Identifier" ? key.name : key.type === "Literal" ? key.value : undefined;
+      if (typeof k === "string" && PREDICATE_FOR.has(k)) hit(n);
+    }
+    if (n.type === "BinaryExpression" && n.operator === "in") {
+      const left = n.left as EsNode;
+      if (
+        left.type === "Literal" &&
+        typeof left.value === "string" &&
+        PREDICATE_FOR.has(left.value)
+      )
+        hit(n);
+    }
+    ancestors.push(n);
+    for (const [k, v] of Object.entries(n)) {
+      if (k === "parent" || k === "metadata") continue;
+      if (Array.isArray(v)) {
+        for (const c of v) if (isNode(c)) walk(c);
+      } else if (isNode(v)) walk(v);
+    }
+    ancestors.pop();
+  };
+  walk(ast);
+  return hits;
+}
+
+/** The scanned corpus: every source file under `src/` (shared tree, read once per worker). */
+const SCANNED = [...SRC_FILES].filter(([file]) => isSourceFile(file));
+
+function scanSrc(): Hit[] {
+  return SCANNED.flatMap(([file, source]) =>
+    file.endsWith(".svelte") ? scanSvelte(source, file) : scanTs(source, file),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe("reply-field predicates fail closed (#2594)", () => {
+  const hits = scanSrc();
+
+  it("every read of `private` / `heldInSolo` in src/ is a predicate argument or an allowlist row", () => {
+    const unlisted = hits.filter(
+      (h) => !ALLOWLIST.some((row) => row.file === h.file && h.text.includes(row.snippet)),
+    );
+    expect(
+      unlisted.map((h) => `${h.file}:${h.line}  ${h.text}`),
+      "Read `private` through isPrivateReplyMarker and `heldInSolo` through isHeldInSoloMarker (src/shared/sanitize.ts). " +
+        "A reply is never sanitized, so `=== true`, `!== true` or truthiness fails OPEN on a stored " +
+        '"true", 1 or null. If the read is genuinely safe, add an ALLOWLIST row with its reason.',
+    ).toEqual([]);
+  });
+
+  it("each allowlist row matches exactly its recorded number of reads", () => {
+    const drift = ALLOWLIST.flatMap((row) => {
+      const n = hits.filter((h) => h.file === row.file && h.text.includes(row.snippet)).length;
+      return n === row.count
+        ? []
+        : [`${row.file} "${row.snippet}": expected ${row.count}, found ${n}`];
+    });
+    expect(drift).toEqual([]);
+  });
+
+  it("every allowlist row carries a reason", () => {
+    expect(ALLOWLIST.filter((r) => r.reason.trim().length < 20)).toEqual([]);
+  });
+
+  describe("positive control: the matcher sees every read shape", () => {
+    const TS_BAD: Record<string, string> = {
+      "strict true": "if (r.private === true) x();",
+      "strict not-true": "if (r.private !== true) x();",
+      "reversed operand": "if (true === r.heldInSolo) x();",
+      "loose equality": "if (r.private == true) x();",
+      negation: "const v = !r.private;",
+      "double negation": "const v = !!r.heldInSolo;",
+      "truthy if": "if (r.private) x();",
+      "logical and": "const v = a && r.private;",
+      ternary: "const v = r.heldInSolo ? 1 : 2;",
+      "Boolean()": "const v = Boolean(r.private);",
+      "nullish default": "const v = r.private ?? false;",
+      switch: "switch (r.private) { case true: x(); }",
+      "Object.is": "Object.is(r.private, true);",
+      "optional chain": "if (r?.private === true) x();",
+      "bracket access": 'if (r["private"] === true) x();',
+      alias: "const p = r.private; if (p === true) x();",
+      "as-cast": "if ((r as { private?: unknown }).private === true) x();",
+      "destructured alias": "const { private: p } = r;",
+      "destructured shorthand": "const { heldInSolo } = r;",
+      "in operator": 'if ("private" in r) x();',
+      "filter callback": "rs.filter((r) => !r.private);",
+      "wrapped before the predicate": "isPrivateReplyMarker(String(r.private));",
+      "the other field's predicate": "isHeldInSoloMarker(r.private);",
+      "after a URL in a string": 'const u = "http://x"; if (r.private) x();',
+    };
+    for (const [name, code] of Object.entries(TS_BAD)) {
+      it(`TS: ${name}`, () => {
+        expect(scanTs(code).length, code).toBeGreaterThan(0);
+      });
+    }
+
+    const TS_GOOD: Record<string, string> = {
+      "predicate argument": "if (isPrivateReplyMarker(r.private)) x();",
+      "predicate through a cast": "isPrivateReplyMarker((r as { private?: unknown }).private);",
+      "predicate, optional chain": "isHeldInSoloMarker(r?.heldInSolo);",
+      "object literal write": "const v = { ...r, private: true, heldInSolo: true };",
+      "assignment write": "r.private = true;",
+      "class modifier": "class A { private x = 1; }",
+      "type member": "interface R { private?: boolean; heldInSolo?: boolean }",
+      comment: "// r.private === true\n/* if (r.heldInSolo) */",
+      "string literal": 'const s = "r.private === true";',
+    };
+    for (const [name, code] of Object.entries(TS_GOOD)) {
+      it(`TS: not a read — ${name}`, () => {
+        expect(scanTs(code), code).toEqual([]);
+      });
+    }
+
+    const SVELTE_BAD: Record<string, string> = {
+      "script comparison": '<script lang="ts">\nconst v = r.private === true;\n</script>',
+      "template if": "{#if reply.private}<b></b>{/if}",
+      "class directive": "<b class:x={r.heldInSolo}></b>",
+      "attribute expression": '<b hidden={r["private"]}></b>',
+      "template optional chain": "{#if r?.heldInSolo}<b></b>{/if}",
+      "script destructuring": '<script lang="ts">\nconst { private: p } = r;\n</script>',
+    };
+    for (const [name, code] of Object.entries(SVELTE_BAD)) {
+      it(`Svelte: ${name}`, () => {
+        expect(scanSvelte(code).length, code).toBeGreaterThan(0);
+      });
+    }
+
+    const SVELTE_GOOD: Record<string, string> = {
+      "predicate in template": "{#if isHeldInSoloMarker(r.heldInSolo)}<b></b>{/if}",
+      "predicate in script":
+        '<script lang="ts">\nconst v = isPrivateReplyMarker(r.private);\n</script>',
+      "html comment": "<!-- {#if r.private} -->",
+      "plain text": "<p>r.private === true</p>",
+    };
+    for (const [name, code] of Object.entries(SVELTE_GOOD)) {
+      it(`Svelte: not a read — ${name}`, () => {
+        expect(scanSvelte(code), code).toEqual([]);
+      });
+    }
+
+    it("reports the line of the read", () => {
+      expect(scanTs("const a = 1;\n\nif (r.private) x();")).toEqual([
+        { file: "fixture.ts", line: 3, text: "if (r.private) x();" },
+      ]);
+      expect(scanSvelte("<p>a</p>\n{#if r.heldInSolo}<b></b>{/if}")[0]?.line).toBe(2);
+    });
+  });
+
+  it("scans a non-trivial corpus (guards against a broken file walk)", () => {
+    expect(SCANNED.length).toBeGreaterThan(300);
+    expect(hits.some((h) => h.file.endsWith(".svelte"))).toBe(true);
+  });
+});

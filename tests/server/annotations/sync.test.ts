@@ -2066,6 +2066,32 @@ describe("replies merge — sticky private", () => {
     cleanup("close");
   });
 
+  // #2594: the live copy is a raw Y.Map value, so a forged `private: "true"`
+  // reaches the merge as is. It used to fail `normalizeReply`, and the
+  // `!ymapRec` branch overwrote it with the file copy, which is not private.
+  it.each(["true", 1, null])(
+    "a live copy whose private is %j keeps the reply private when the file copy is not",
+    async (value) => {
+      await seedEnvelope({
+        annotations: [{ ...REC_X }],
+        replies: [replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "file" })],
+      });
+      const ydoc = liveWithReply({
+        ...replyRecord({ id: "r1", annotationId: "X", rev: 2, text: "live" }),
+        private: value as unknown as boolean,
+      });
+
+      const cleanup = await loadAndMerge(syncCtx(ydoc, createStore(HASH_A, { filePath: FILE_A })));
+
+      expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).get("r1")).toMatchObject({
+        text: "file",
+        private: true,
+        rev: 8,
+      });
+      cleanup("close");
+    },
+  );
+
   it("both copies already private: no rewrite and no rev bump", async () => {
     const reply = replyRecord({ id: "r1", annotationId: "X", rev: 3, private: true });
     await seedEnvelope({ annotations: [{ ...REC_X }], replies: [{ ...reply }] });

@@ -66,7 +66,12 @@
 import * as Y from "yjs";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { shouldSkipDurableSync, withFileSync } from "../../shared/origins.js";
-import { atMapKey, type RawAnnotation, sanitizeAnnotation } from "../../shared/sanitize.js";
+import {
+  atMapKey,
+  isPrivateReplyMarker,
+  type RawAnnotation,
+  sanitizeAnnotation,
+} from "../../shared/sanitize.js";
 import { AnnotationTypeSchema } from "../../shared/types.js";
 import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
@@ -466,7 +471,12 @@ export function migrateTombstoneLedger(fromHash: string, toHash: string): void {
 
 export { pickWinner } from "./pick-winner.js";
 
-const isPrivate = (rec: unknown): boolean => (rec as { private?: unknown }).private === true;
+// Fail-closed (#2594). Both operands are schema-normalised before the sticky
+// test reads them, so this is belt and braces; the schema's preprocess is what
+// keeps a live `private: "true"` from failing `normalizeReply` and being
+// overwritten by the file copy.
+const isPrivate = (rec: unknown): boolean =>
+  isPrivateReplyMarker((rec as { private?: unknown }).private);
 
 /**
  * Stamp `private` (with a bumped `rev`) on every USER reply filed under one of
@@ -484,6 +494,8 @@ export function quarantineReplies(
 ): { fileReplies: AnnotationReplyRecordV1[]; changed: boolean; stampedLiveKeys: string[] } {
   const stampedLiveKeys: string[] = [];
   if (ids.size === 0) return { fileReplies: [...fileReplies], changed: false, stampedLiveKeys };
+  // `!== true` on purpose (#2594): this decides whether to WRITE a real `true`,
+  // so a non-boolean is re-stamped (normalised), never released.
   const ambiguous = (r: { author?: unknown; annotationId?: unknown; private?: unknown }) =>
     r.author === "user" &&
     r.private !== true &&

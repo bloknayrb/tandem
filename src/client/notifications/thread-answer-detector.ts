@@ -1,3 +1,4 @@
+import { isPrivateReplyMarker } from "../../shared/sanitize";
 import type { AgentIdentity, AnnotationReply } from "../../shared/types";
 
 /**
@@ -58,7 +59,7 @@ export function isThreadAnswer(
 ): boolean {
   return (
     reply.author === "claude" &&
-    reply.private !== true &&
+    !isPrivateReplyMarker(reply.private) &&
     parent?.author === "user" &&
     parent.type === "comment" &&
     parent.audience === "outbound"
