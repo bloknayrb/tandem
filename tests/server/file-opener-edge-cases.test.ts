@@ -9,7 +9,9 @@ import { supportedExtensions } from "../../src/server/file-io/docx-flag.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { handleOpen } from "../../src/server/mcp/routes/open.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
-import { Y_MAP_DOCUMENT_META } from "../../src/shared/constants.js";
+import { MAX_FILE_SIZE, Y_MAP_DOCUMENT_META } from "../../src/shared/constants.js";
+
+const LIMIT_MESSAGE = `File exceeds the ${MAX_FILE_SIZE / (1024 * 1024)} MB limit.`;
 
 let tmpDir: string;
 
@@ -22,10 +24,10 @@ beforeEach(async () => {
 });
 
 describe("openFromDisk — file size limit", () => {
-  it("rejects files exceeding 50MB", async () => {
+  it("rejects files exceeding MAX_FILE_SIZE", async () => {
     const bigFile = path.join(tmpDir, "big.md");
     const handle = await fs.open(bigFile, "w");
-    await handle.truncate(50 * 1024 * 1024 + 1);
+    await handle.truncate(MAX_FILE_SIZE + 1);
     await handle.close();
 
     try {
@@ -33,13 +35,13 @@ describe("openFromDisk — file size limit", () => {
       expect.unreachable("should have thrown");
     } catch (err: unknown) {
       const e = err as NodeJS.ErrnoException;
-      expect(e.message).toContain("50MB");
+      expect(e.message).toBe(LIMIT_MESSAGE);
       expect(e.code).toBe("FILE_TOO_LARGE");
     }
   });
 
   it("accepts files at exactly the limit", async () => {
-    // Create a file under 50MB (the actual boundary)
+    // Create a file under MAX_FILE_SIZE (the actual boundary)
     const smallFile = path.join(tmpDir, "small.md");
     await fs.writeFile(smallFile, "# Hello\nSmall content");
 
@@ -169,15 +171,15 @@ describe("openFromDisk — result structure", () => {
 });
 
 describe("openFromUpload — content size limit", () => {
-  it("rejects content exceeding 50MB", async () => {
-    const bigContent = "x".repeat(50 * 1024 * 1024 + 1);
+  it("rejects content exceeding MAX_FILE_SIZE", async () => {
+    const bigContent = "x".repeat(MAX_FILE_SIZE + 1);
 
     try {
       await openFromUpload("big.md", bigContent);
       expect.unreachable("should have thrown");
     } catch (err: unknown) {
       const e = err as NodeJS.ErrnoException;
-      expect(e.message).toContain("50MB");
+      expect(e.message).toBe(LIMIT_MESSAGE);
       expect(e.code).toBe("FILE_TOO_LARGE");
     }
   });
