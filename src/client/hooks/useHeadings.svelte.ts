@@ -21,7 +21,7 @@ export interface CreateHeadingsOpts {
  * both OutlinePanel and PeekStrip as a prop.
  *
  * Deliberately subscribes to `update` only (never widens to `transaction`) —
- * see CLAUDE.md's note on `state_unsafe_mutation`: the `headings = ...`
+ * see src/client/CLAUDE.md's note on `state_unsafe_mutation`: the `headings = ...`
  * write below happens synchronously inside the Tiptap event handler, and
  * `transaction` fires on every cursor move (no doc change), which would
  * multiply this write for no reason `update` doesn't already cover.
