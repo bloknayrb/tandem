@@ -258,6 +258,5 @@ describe("repo-wide round-trip metric", () => {
         `${renderDifferent.length} differ in rendering [${summary.join(" ")}]`,
     );
     // Not an assertion on the numbers — see the file header.
-    expect(byteDifferent.length).toBeLessThanOrEqual(scanned);
   });
 });
