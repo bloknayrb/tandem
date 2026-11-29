@@ -284,6 +284,11 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // no Claude config file is reachable from either — so this is a census
   // update, not a widening of the accepted scope in docs/security.md.
   "src/server/annotations/store.ts": 7,
+  // #2009: rename recovery's bounded READ of its target envelope's head, an
+  // `fs.open(file, "r")`. The idiom list counts every `fs.open`
+  // conservatively; this one writes nothing, and never a Claude config, so the
+  // accepted #1599 scope is unchanged.
+  "src/server/annotations/rename-recovery.ts": 1,
   "src/server/auth/token-store.ts": 3,
   // 4 since ADR-057 PR 2: `kept-unseen.json` (which kept edits the user has
   // not been shown), a temp `writeFile` plus a `rename`, in the per-path

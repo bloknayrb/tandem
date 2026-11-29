@@ -9,9 +9,9 @@
  *
  * ## The signal: byte-identical content + a vanished old path
  *
- * On open, when no path-hash envelope with rows exists for the current
- * document (none at all, or only a row-less file of tombstones, which the boot
- * sweep leaves behind for a deleted tutorial seed or Word comment, #2009), we scan
+ * On open, when no envelope exists for the current document's path hash, or
+ * only the file the boot sweep cuts down to the tombstones of deleted tutorial
+ * seeds or Word comments (`isSweepTrimmed`, #2009), we scan
  * every envelope in the annotations dir for one whose stored `meta.contentHash`
  * EXACTLY equals the current document's `contentHash(extractText(doc))` AND
  * whose `meta.filePath` no longer exists on disk. The vanished old path is the
@@ -24,8 +24,8 @@
  *     hash, we can't tell which one belongs to this document — bail. A
  *     row-less candidate (tombstones only) is considered only when no
  *     candidate has rows, so a trimmed file never blocks a real one.
- *   - **Never over rows.** The target key must hold no file, or a row-less
- *     one. Its tombstones are kept: they are unioned with the source's, and
+ *   - **Never over a live envelope.** The target key must hold no file, or
+ *     the sweep's trimmed one. Its tombstones are kept: they are unioned with the source's, and
  *     a recovered row one of them beats (`tombstoneDeletesRow`, as the merge
  *     decides) is dropped, as `loadAndMerge` would drop it.
  *   - **Skip empty/whitespace bodies.** Every brand-new file collides on the
@@ -53,6 +53,7 @@ import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash, ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
+import { isSweepTrimmed } from "./orphan-sweep.js";
 import { pickWinner, tombstoneDeletesRow } from "./pick-winner.js";
 import {
   type AnnotationDocV1,
@@ -79,8 +80,8 @@ import { quarantineReplies, recordTombstone } from "./sync.js";
  * Attempt to recover an orphaned annotation envelope for a renamed document.
  *
  * Called from `wireAnnotationStore` on a normal open; it returns `false` at
- * once unless the document's current path-hash holds no envelope or a
- * row-less one (so it never steals from a live envelope). On a
+ * once unless the document's current path-hash holds no envelope or the
+ * sweep's trimmed one (so it never steals into a live envelope). On a
  * unique exact-content match against an orphaned envelope (old path gone), the
  * envelope is re-keyed to `currentHash` on disk and its annotations + replies
  * are injected into the Y.Doc via `withInternal` (open-time population);
@@ -105,8 +106,8 @@ export async function recoverRenamedEnvelope(
     // Injecting + unlinking the old file would then lose data. The feature-off
     // case is the dangerous one — the inert flush "succeeds" silently, and the
     // old envelope would be unlinked with no durable copy.
-    // Bail before mutating anything. Likewise never steal over a live
-    // envelope: only an absent or row-less target.
+    // Bail before mutating anything. Likewise never steal into a live
+    // envelope: only an absent or sweep-trimmed target.
     const dir = getAnnotationsDir();
     const currentFile = `${currentHash}.json`;
     const targetStones = await writableTargetTombstones(path.join(dir, currentFile));
@@ -360,26 +361,53 @@ function isRowless(doc: AnnotationDocV1): boolean {
 
 /**
  * The tombstones of the envelope at the recovery target, when recovery may
- * write over it: `[]` when there is no file, its tombstones when it is a
- * row-less file (the boot sweep's trim, #2009). `null` when the store cannot
- * write (read-only, or the feature off), or the file holds rows, or cannot be
- * read or fully parsed: recovery then leaves it alone, as it always left an
- * existing envelope.
+ * write over it: `[]` when there is no file, its tombstones when it is the
+ * boot sweep's trimmed file (`isSweepTrimmed`, #2009). `null` when the store
+ * cannot write (read-only, or the feature off), or the file is any other
+ * envelope (rows, random-id tombstones, or none at all), or cannot be read or
+ * fully parsed: recovery then leaves it alone, as it always left an existing
+ * envelope.
  */
 async function writableTargetTombstones(file: string): Promise<TombstoneRecordV1[] | null> {
   if (isStoreReadOnly() || isStoreFeatureDisabled()) return null;
-  let raw: string;
+  let raw: string | null;
   try {
-    raw = await fs.readFile(file, "utf-8");
+    raw = await readUnlessAnnotationRows(file);
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
   }
   // Cheap filter before the parse, on the store's compact serialization: an
   // envelope with rows never contains both empty arrays.
-  if (!raw.includes('"annotations":[]') || !raw.includes('"replies":[]')) return null;
+  if (raw === null || !raw.includes('"annotations":[]') || !raw.includes('"replies":[]'))
+    return null;
   const parsed = parseAnnotationDoc(raw);
-  if (!parsed.ok || isPartialParse(parsed) || !isRowless(parsed.doc)) return null;
+  if (!parsed.ok || isPartialParse(parsed) || !isSweepTrimmed(parsed.doc)) return null;
   return parsed.doc.tombstones;
+}
+
+/** How much of the target is read before deciding whether to read it all. */
+const TARGET_HEAD_BYTES = 4096;
+
+/**
+ * The target file's text, or `null` when its first bytes already show an
+ * annotation row (the store writes `annotations` right after the small
+ * `meta`). So an ordinary open, whose envelope holds rows, reads a few KiB
+ * here rather than the whole file a second time; a file that fits in the head
+ * is read once. Throws as `fs` does (ENOENT for no file).
+ */
+async function readUnlessAnnotationRows(file: string): Promise<string | null> {
+  const handle = await fs.open(file, "r");
+  try {
+    const { size } = await handle.stat();
+    const head = Buffer.alloc(Math.min(size, TARGET_HEAD_BYTES));
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    const text = head.subarray(0, bytesRead).toString("utf-8");
+    if (text.includes('"annotations":[{')) return null;
+    if (bytesRead >= size) return text;
+  } finally {
+    await handle.close();
+  }
+  return fs.readFile(file, "utf-8");
 }
 
 /**
@@ -407,7 +435,7 @@ function dropBeatenRows<R extends { id: string; rev: number }>(
 }
 
 /** Both sets, one record per id, the higher rev winning (as the merge's seed). */
-function unionTombstones(
+export function unionTombstones(
   a: readonly TombstoneRecordV1[],
   b: readonly TombstoneRecordV1[],
 ): TombstoneRecordV1[] {

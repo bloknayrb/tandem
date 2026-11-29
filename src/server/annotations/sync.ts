@@ -866,8 +866,8 @@ export function mergeEnvelopeForward(
     if (assignment.moved) needsWrite = true;
     const winningTombstoneIds = new Set<string>();
     for (const [id, ann] of fileAnns) {
-      const stoneRev = effectiveRev.get(id);
-      if (stoneRev !== undefined && stoneRev > ann.rev) winningTombstoneIds.add(id);
+      const rev = effectiveRev.get(id);
+      if (rev !== undefined && tombstoneDeletesRow(rev, ann.rev)) winningTombstoneIds.add(id);
     }
     const annResult = mergeMap(annMap, fileAnns, (raw) => normalizeAnnotation(raw, docHash), {
       shouldSkipInsert: (id) => winningTombstoneIds.has(id),

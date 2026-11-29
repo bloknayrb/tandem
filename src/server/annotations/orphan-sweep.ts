@@ -64,9 +64,11 @@ import {
  * design: `short-name-open.test.ts` pins that it names no stored path; the
  * rewrite's content carries `meta.filePath`, which that pin would flag if its
  * fixture were stale and trimmable, but the path must stay for rename
- * recovery). A kept file does not block rename recovery onto its path:
- * recovery treats a row-less file as vacant, keeps its tombstones beside the
- * recovered rows, and never lets one outrank a candidate with rows.
+ * recovery). A kept file does not block rename recovery onto its path, nor
+ * the move of records saved under a Windows short spelling's key (#2400):
+ * both treat it as vacant (`isSweepTrimmed`) and keep its tombstones beside
+ * the rows they bring, and recovery never lets one outrank a candidate with
+ * rows.
  *
  * Every write is awaited before this resolves: `index.ts` awaits the sweep
  * before restore reads the envelopes (#334).
@@ -84,17 +86,21 @@ export async function cleanupOrphanedAnnotationFiles(): Promise<SweepCounts> {
     return counts;
   }
 
-  // Fan out so this isn't O(N) serial syscalls on startup. Distinct files have
-  // distinct hashes, so the rewrites never share a store write queue.
+  // Fan out in bounded batches: not O(N) serial syscalls on startup, and not
+  // every stale file read at once either (EMFILE, a memory spike). Distinct
+  // files have distinct hashes, so the rewrites never share a write queue.
   const now = Date.now();
-  const results = await Promise.all(
-    files
-      .filter((file) => ENVELOPE_FILENAME_RE.test(file))
-      .map((file) => sweepOneEnvelope(dir, file, now)),
-  );
-  for (const result of results) if (result !== "skipped") counts[result]++;
+  const envelopes = files.filter((file) => ENVELOPE_FILENAME_RE.test(file));
+  for (let i = 0; i < envelopes.length; i += SWEEP_BATCH) {
+    const batch = envelopes.slice(i, i + SWEEP_BATCH);
+    const results = await Promise.all(batch.map((file) => sweepOneEnvelope(dir, file, now)));
+    for (const result of results) if (result !== "skipped") counts[result]++;
+  }
   return counts;
 }
+
+/** How many envelopes the sweep works on at once. */
+const SWEEP_BATCH = 32;
 
 interface SweepCounts {
   cleaned: number;
@@ -105,6 +111,28 @@ interface SweepCounts {
 }
 
 type SweepResult = keyof SweepCounts | "skipped";
+
+/**
+ * Is this the file the sweep's trim leaves (#2009): no annotation or reply
+ * rows, and at least one tombstone, every one of a deterministic id? Only such
+ * a file is vacant to rename recovery and to the short-name move, which merge
+ * its tombstones into what they bring. Any other existing envelope blocks both,
+ * as it always did: a live document whose user deleted every annotation holds
+ * random-id tombstones, and an envelope compaction emptied holds none.
+ *
+ * A live document whose only records are deletions of tutorial seeds or
+ * imported Word comments matches too, and cannot be told apart from a trim by
+ * its bytes. The cost there is the same as for a trim: a renamed copy of that
+ * text whose old path vanished brings its annotations in.
+ */
+export function isSweepTrimmed(doc: AnnotationDocV1): boolean {
+  return (
+    doc.annotations.length === 0 &&
+    doc.replies.length === 0 &&
+    doc.tombstones.length > 0 &&
+    doc.tombstones.every((stone) => isDeterministicAnnotationId(stone.id))
+  );
+}
 
 /** What the boot sweep does with one stale envelope. */
 export type StaleEnvelopeAction = "unlink" | "keep" | { trim: AnnotationDocV1; bytes: string };

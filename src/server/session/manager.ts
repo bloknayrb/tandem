@@ -30,7 +30,6 @@ import {
   removeOldName,
 } from "../annotations/store.js";
 import { stripThreadFields } from "../annotations/thread-answers-trust.js";
-
 import { clientWritesUndoneGrant } from "../chat-client-writes.js";
 import { noteChatRowsDeleted } from "../chat-row-deletions.js";
 import { reconcileStreamSidecars } from "../chat-stream-staleness.js";

@@ -431,3 +431,52 @@ describe("recoverRenamedEnvelope — a row-less trimmed file (#2009)", () => {
     expect((await readEnvelope(docHash(newPath)))?.tombstones).toEqual([STONE]);
   });
 });
+
+describe("recoverRenamedEnvelope — only a sweep-trimmed target counts as vacant (#2009)", () => {
+  // a.md and b.md hold identical text. The user annotated a.md, deleted every
+  // annotation in b.md, then deleted a.md from disk. b.md's envelope is
+  // row-less, but it is a live document's, not the boot sweep's trim: b.md
+  // must not receive a.md's annotations, and a.md's file must stay.
+  const body = "Identical text in a.md and b.md.";
+
+  async function setUp(bStones: AnnotationDocV1["tombstones"]) {
+    const pathA = path.join(env.tmpRoot, "a.md"); // deleted from disk
+    const pathB = path.join(env.tmpRoot, "b.md");
+    await fs.writeFile(pathB, body, "utf-8");
+    await writeEnvelope(
+      buildEnvelope(pathA, body, { annotations: [annRecord({ id: "ann_a", rev: 1 })] }),
+    );
+    const b = buildEnvelope(pathB, body, { annotations: [], tombstones: bStones });
+    await writeEnvelope(b);
+    return { pathA, pathB, b };
+  }
+
+  it("a live document whose user deleted every annotation does not take another file's", async () => {
+    const { pathA, pathB, b } = await setUp([{ id: "ann_x", rev: 2, deletedAt: 1 }]);
+    const doc = makeDoc(body);
+    const id = "doc-b";
+    try {
+      expect((await wireAnnotationStore(id, doc, pathB, { allowRecovery: true })).wired).toBe(true);
+      expect(doc.getMap(Y_MAP_ANNOTATIONS).has("ann_a")).toBe(false);
+    } finally {
+      clearFileSyncContext(id);
+    }
+    expect((await readEnvelope(docHash(pathB)))?.annotations).toEqual(b.annotations);
+    expect(await readEnvelope(docHash(pathA))).not.toBeNull();
+  });
+
+  it("an empty envelope (compaction left no tombstones) is not vacant either", async () => {
+    const { pathA, pathB } = await setUp([]);
+    expect(await recoverRenamedEnvelope(makeDoc(body), docHash(pathB), pathB)).toBe(false);
+    expect(await readEnvelope(docHash(pathA))).not.toBeNull();
+  });
+
+  it("a row-less file mixing a deterministic and a random tombstone is not vacant", async () => {
+    const { pathA, pathB } = await setUp([
+      { id: "tutorial-comment-1", rev: 2, deletedAt: 1 },
+      { id: "ann_x", rev: 2, deletedAt: 1 },
+    ]);
+    expect(await recoverRenamedEnvelope(makeDoc(body), docHash(pathB), pathB)).toBe(false);
+    expect(await readEnvelope(docHash(pathA))).not.toBeNull();
+  });
+});
