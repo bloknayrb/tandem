@@ -1455,71 +1455,6 @@ export async function clearAllSessions(): Promise<number> {
 }
 
 /**
- * Delete orphaned per-document annotation files older than `SESSION_MAX_AGE`.
- *
- * Phase 1 of the durable-annotations plan ships this as a best-effort startup
- * hint — issue #318 tracks the full policy (e.g., cross-referencing against
- * active session files, retention tiers). For now we only GC files whose
- * names match `<64-hex>.json` or `upload_<id>.json`, leaving `.corrupt.*`,
- * `.future`, and the `store.lock` file alone.
- *
- * Matches the 30-day cutoff used by `cleanupSessions` (same constant).
- */
-export async function cleanupOrphanedAnnotationFiles(): Promise<{
-  cleaned: number;
-  raced: number;
-  failed: number;
-}> {
-  const dir = getAnnotationsDir();
-  let files: string[];
-  try {
-    files = await fs.readdir(dir);
-  } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT")
-      return { cleaned: 0, raced: 0, failed: 0 };
-    console.error("[Tandem] Failed to read annotations directory:", err);
-    return { cleaned: 0, raced: 0, failed: 0 };
-  }
-
-  // Only consider files that match the known per-doc envelope filename shape.
-  // Quarantined (`.corrupt.<ts>`), parked (`.future`), and the lockfile are
-  // skipped — they carry their own lifecycles.
-
-  // Fan out stat + unlink so this isn't O(N) serial syscalls on startup.
-  const now = Date.now();
-  type Result = "cleaned" | "raced" | "skipped" | "failed";
-  const results = await Promise.all(
-    files
-      .filter((file) => ENVELOPE_FILENAME_RE.test(file))
-      .map(async (file): Promise<Result> => {
-        const filePath = path.join(dir, file);
-        try {
-          const stat = await fs.stat(filePath);
-          if (now - stat.mtimeMs <= SESSION_MAX_AGE) return "skipped";
-          await fs.unlink(filePath);
-          return "cleaned";
-        } catch (err) {
-          // ENOENT is benign — another tandem instance racing the same GC got
-          // there first. Anything else (permissions, locks, I/O) points at a
-          // real problem the operator needs to see with a code to triage on.
-          const code = (err as NodeJS.ErrnoException)?.code;
-          if (code === "ENOENT") return "raced"; // peer cleaned it first
-          console.error(
-            `[Tandem] cleanupOrphanedAnnotationFiles: failed to process ${file} (${code ?? "unknown"}):`,
-            err,
-          );
-          return "failed";
-        }
-      }),
-  );
-  return {
-    cleaned: results.filter((r) => r === "cleaned").length,
-    raced: results.filter((r) => r === "raced").length,
-    failed: results.filter((r) => r === "failed").length,
-  };
-}
-
-/**
  * Whether an annotation or reply id is minted deterministically, so that the
  * producer re-creates the SAME id on its next run (#2009): the onboarding
  * tutorial's seeds (`tutorial-*`, re-injected on every open of
@@ -1565,10 +1500,9 @@ export function isDeterministicAnnotationId(id: string): boolean {
  *     comment. Growth stays bounded: at most four tutorial ids, all in
  *     `welcome.md`'s envelope, and import ids bounded by the distinct Word
  *     comments ever deleted in that document; `recordTombstone` keys by id, so
- *     a re-delete replaces rather than appends. This exemption only holds while
- *     the envelope itself survives — `cleanupOrphanedAnnotationFiles` still
- *     unlinks a whole envelope untouched for `SESSION_MAX_AGE`, tombstones
- *     included (the remaining half of #2009).
+ *     a re-delete replaces rather than appends. The orphan sweep, which runs
+ *     first, honours the same predicate: it trims an envelope untouched for
+ *     `SESSION_MAX_AGE` down to these tombstones rather than unlinking it.
  *   - The rewrite is routed through the store's `queueWrite`/`flush` (atomic
  *     write + debounce coalescing), never a raw `fs.writeFile`.
  *   - No-op in read-only mode.
