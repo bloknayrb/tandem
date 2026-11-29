@@ -122,7 +122,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/store.ts": {
-      "lines": 1068,
+      "lines": 1064,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/sync.ts": {
@@ -174,7 +174,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/index.ts": {
-      "lines": 1291,
+      "lines": 1286,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/api-routes.ts": {
@@ -238,7 +238,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/session/manager.ts": {
-      "lines": 1703,
+      "lines": 1638,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/sessions/ownership.ts": {

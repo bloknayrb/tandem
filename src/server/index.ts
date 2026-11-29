@@ -12,6 +12,7 @@ import {
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
 } from "../shared/constants.js";
 import { docHash } from "./annotations/doc-hash.js";
+import { cleanupOrphanedAnnotationFiles, logOrphanSweep } from "./annotations/orphan-sweep.js";
 import {
   acquireStoreLock,
   ensureAnnotationsDirPrivate,
@@ -92,7 +93,6 @@ import {
 } from "./platform.js";
 import { captureFatal, captureWarning, initSidecarCrashReporting } from "./sentry.js";
 import {
-  cleanupOrphanedAnnotationFiles,
   cleanupSessions,
   cleanupStaleTombstones,
   ensureSessionDirPrivate,
@@ -473,17 +473,6 @@ if (isTauriSidecar()) {
   installSidecarPipeGuard([process.stdout, process.stderr], () => {
     void shutdown("shell pipe closed (EPIPE)");
   });
-}
-
-/** Report the boot-time orphan sweep's counts (kept files are not news). */
-function logOrphanSweep(counts: Awaited<ReturnType<typeof cleanupOrphanedAnnotationFiles>>): void {
-  const { cleaned, trimmed, raced, failed } = counts;
-  if (cleaned > 0) console.error(`[Tandem] Cleaned up ${cleaned} orphaned annotation file(s)`);
-  if (trimmed > 0)
-    console.error(`[Tandem] Trimmed ${trimmed} stale annotation file(s) to their deletion records`);
-  if (raced > 0) console.error(`[Tandem] ${raced} orphaned annotation file(s) cleaned by peer`);
-  if (failed > 0)
-    console.error(`[Tandem] Failed to clean up ${failed} orphaned annotation file(s) — see above`);
 }
 
 async function main() {

@@ -14,7 +14,7 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanupOrphanedAnnotationFiles } from "../../../src/server/session/manager.js";
+import { cleanupOrphanedAnnotationFiles } from "../../../src/server/annotations/orphan-sweep.js";
 import { SESSION_MAX_AGE } from "../../../src/shared/constants.js";
 import { HASH_A, HASH_B } from "../../helpers/annotation-fixtures.js";
 import { useTmpAnnotationsEnv } from "../../helpers/annotation-store-env.js";

@@ -53,7 +53,7 @@ import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash, ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
-import { pickWinner } from "./pick-winner.js";
+import { pickWinner, tombstoneDeletesRow } from "./pick-winner.js";
 import {
   type AnnotationDocV1,
   isPartialParse,
@@ -70,7 +70,6 @@ import {
   preservePartialEnvelope,
 } from "./store.js";
 import { quarantineReplies, recordTombstone } from "./sync.js";
-import { tombstoneDeletesRow } from "./tombstone-precedence.js";
 
 // Envelope filename shape is hoisted to ./doc-hash.ts as ENVELOPE_FILENAME_RE
 // so rename-recovery + session-cleanup share one source of truth (any drift

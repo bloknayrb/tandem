@@ -73,7 +73,7 @@ import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { forgetDoc, logLegacyMigration, relaySanitizationEvent } from "./migration-log.js";
-import { pickWinner } from "./pick-winner.js";
+import { pickWinner, tombstoneDeletesRow } from "./pick-winner.js";
 import {
   type AnnotationDocV1,
   type AnnotationRecordV1,
@@ -90,7 +90,6 @@ import {
   settleThreadFieldsAtLoad,
   threadFieldsTrusted,
 } from "./thread-answers-trust.js";
-import { tombstoneDeletesRow } from "./tombstone-precedence.js";
 
 // ---------------------------------------------------------------------------
 // Types

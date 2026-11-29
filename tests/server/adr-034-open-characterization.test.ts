@@ -68,6 +68,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import { removeAnnotationRecord } from "../../src/server/annotations/lifecycle.js";
+import { cleanupOrphanedAnnotationFiles } from "../../src/server/annotations/orphan-sweep.js";
 import {
   acquireStoreLock,
   closeStore,
@@ -95,11 +96,7 @@ import {
   resetForTesting as notificationsReset,
 } from "../../src/server/notifications.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
-import {
-  cleanupOrphanedAnnotationFiles,
-  cleanupStaleTombstones,
-  saveSession,
-} from "../../src/server/session/manager.js";
+import { cleanupStaleTombstones, saveSession } from "../../src/server/session/manager.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import {
   CHARS_PER_PAGE,

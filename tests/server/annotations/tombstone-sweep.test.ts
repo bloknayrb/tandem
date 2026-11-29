@@ -19,6 +19,11 @@ import { appendAliasLedger, getAliasLedger } from "../../../src/server/annotatio
 import { docHash } from "../../../src/server/annotations/doc-hash.js";
 import { assignEnvelopeRows } from "../../../src/server/annotations/legacy-envelope.js";
 import {
+  classifyStaleEnvelope,
+  cleanupOrphanedAnnotationFiles,
+} from "../../../src/server/annotations/orphan-sweep.js";
+import { tombstoneDeletesRow } from "../../../src/server/annotations/pick-winner.js";
+import {
   type AnnotationDocV1,
   type AnnotationRecordV1,
   isPartialParse,
@@ -33,12 +38,9 @@ import {
   releaseStoreLock,
   resetForTesting as resetStoreForTesting,
 } from "../../../src/server/annotations/store.js";
-import { tombstoneDeletesRow } from "../../../src/server/annotations/tombstone-precedence.js";
 import { importAnnotationId, importReplyId } from "../../../src/server/file-io/docx-comments.js";
 import { pushNotification } from "../../../src/server/notifications.js";
 import {
-  classifyStaleEnvelope,
-  cleanupOrphanedAnnotationFiles,
   cleanupStaleTombstones,
   isDeterministicAnnotationId,
 } from "../../../src/server/session/manager.js";

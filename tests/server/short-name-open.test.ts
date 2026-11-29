@@ -46,6 +46,7 @@ vi.mock(import("../../src/server/documents/annotation-wiring.js"), async (import
 });
 
 import { docHash } from "../../src/server/annotations/doc-hash.js";
+import { cleanupOrphanedAnnotationFiles } from "../../src/server/annotations/orphan-sweep.js";
 import { isClaudeFacing } from "../../src/server/annotations/projection.js";
 import { parseAnnotationDoc } from "../../src/server/annotations/schema.js";
 import {
@@ -89,7 +90,6 @@ import {
 } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform";
 import {
-  cleanupOrphanedAnnotationFiles,
   cleanupSessions,
   deleteSession,
   legacySessionKey,
