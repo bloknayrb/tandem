@@ -588,8 +588,8 @@ describe("shouldClearSession — resume-confirmation gate (issue #1169)", () => 
   });
 
   it("does NOT clear on signal kill (code = null) while resuming and unconfirmed", () => {
-    // The reaper itself died by a signal (macOS Restart, SIGKILL escalation,
-    // any Windows kill). Kept whoever sent it, and however often.
+    // The reaper itself died by a signal (SIGKILL escalation, any Windows
+    // kill). Kept whoever sent it, and however often.
     expect(shouldClearSession({ ...base, code: null })).toBe(false);
     expect(shouldClearSession({ ...base, code: null, priorUncommandedDeaths: 5 })).toBe(false);
   });
