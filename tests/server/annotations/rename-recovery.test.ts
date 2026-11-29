@@ -376,6 +376,55 @@ describe("recoverRenamedEnvelope — sticky private on a raw live reply (#2594)"
     });
   });
 
+  // #2626 third review: sticky private is applied by recovery itself, not left
+  // to the next loadAndMerge (whose fast path skips the merge on an unreadable
+  // file), and a live copy that fails the schema never "wins".
+  it("stamps a winning live reply private when the recovered copy is", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, {
+        replies: [replyRecord({ text: "old", rev: 4, private: true })],
+      }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", replyRecord({ text: "edited", rev: 9 })),
+    );
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+      text: "edited",
+      private: true,
+      rev: 10,
+    });
+  });
+
+  it("writes the recovered reply over a higher-rev live copy that fails the schema", async () => {
+    const body = "The quick brown fox jumps over the lazy dog.";
+    const oldPath = path.join(env.tmpRoot, "old-name.md");
+    await writeEnvelope(
+      buildEnvelope(oldPath, body, { replies: [replyRecord({ text: "file", rev: 4 })] }),
+    );
+    const doc = makeDoc(body);
+    withInternal(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATION_REPLIES).set("rep_1", {
+        ...replyRecord({ text: "corrupt", rev: 9 }),
+        timestamp: "x",
+      }),
+    );
+
+    const newPath = path.join(env.tmpRoot, "new-name.md");
+    expect(await recoverRenamedEnvelope(doc, docHash(newPath), newPath)).toBe(true);
+
+    expect(doc.getMap(Y_MAP_ANNOTATION_REPLIES).get("rep_1")).toMatchObject({
+      text: "file",
+      rev: 4,
+    });
+  });
+
   it("survives a null live reply and still injects the rest", async () => {
     const body = "The quick brown fox jumps over the lazy dog.";
     const oldPath = path.join(env.tmpRoot, "old-name.md");

@@ -2114,6 +2114,26 @@ describe("replies merge — sticky private", () => {
     cleanup("close");
   });
 
+  it("a fractional live rev is not carried into the stamp (#2626 third review)", async () => {
+    await seedEnvelope({
+      annotations: [{ ...REC_X }],
+      replies: [replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "file" })],
+    });
+    const ydoc = liveWithReply({
+      ...replyRecord({ id: "r1", annotationId: "X", rev: 7, text: "live", private: true }),
+      rev: 20.5,
+    });
+
+    const cleanup = await loadAndMerge(syncCtx(ydoc, createStore(HASH_A, { filePath: FILE_A })));
+
+    expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).get("r1")).toMatchObject({
+      text: "file",
+      private: true,
+      rev: 8,
+    });
+    cleanup("close");
+  });
+
   it("a private live copy that fails the schema keeps the survivor private", async () => {
     await seedEnvelope({
       annotations: [{ ...REC_X }],

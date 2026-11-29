@@ -40,15 +40,17 @@ import type * as Y from "yjs";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
 import { isUploadPath } from "../../shared/paths.js";
-import { isPrivateReplyMarker } from "../../shared/sanitize.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { extractText } from "../mcp/document-model.js";
 import { getAliasLedger } from "./alias-ledger.js";
 import { contentHash, ENVELOPE_FILENAME_RE } from "./doc-hash.js";
 import { assignEnvelopeRows } from "./legacy-envelope.js";
 import { pickWinner } from "./pick-winner.js";
+import { privateStamp } from "./reply-privacy.js";
 import {
   type AnnotationDocV1,
+  AnnotationReplyRecordSchemaV1,
+  type AnnotationReplyRecordV1,
   finiteRev,
   isPartialParse,
   KEY_IDENTITY_FORMAT,
@@ -69,20 +71,28 @@ import { quarantineReplies, recordTombstone } from "./sync.js";
 // would silently widen the trust surface).
 
 /**
- * `private` is sticky (as in every reply merge): a live copy already withheld
- * from Claude stays withheld. The live copy is a raw `map.get`, so it is read
- * fail-closed (#2594) and nothing about it is trusted: it may be `null` or any
- * non-object, and its `rev` may be non-numeric (a NaN stamp would fail the
- * schema on the next load and hand the reply to the non-private file copy).
+ * What rename recovery writes for one recovered reply, or `null` to leave the
+ * live copy as it is. The live copy is a raw `map.get` and nothing about it is
+ * trusted (#2594, #2626 reviews):
+ *
+ * - It wins only if it passes the reply schema AND beats the recovered copy
+ *   under `pickWinner`, the annotation loop's rule (a bare set wrote an older
+ *   envelope copy over a newer live edit). A live copy that fails the schema
+ *   would be dropped by the next snapshot, so the recovered copy replaces it.
+ * - `private` is sticky either way, applied HERE rather than left to the next
+ *   `loadAndMerge`, whose fast path (an unreadable file reads as empty) skips
+ *   the merge: a winning live copy is stamped private if the recovered one is,
+ *   and a recovered copy is stamped if the live one is.
  */
-function stickyPrivateOverLive<R extends { private?: boolean; rev: number }>(
-  reply: R,
+function recoveredReplyToWrite(
+  reply: AnnotationReplyRecordV1,
   live: unknown,
-): R {
-  if (typeof live !== "object" || live === null) return reply;
-  const liveRec = live as { private?: unknown };
-  if (!isPrivateReplyMarker(liveRec.private) || isPrivateReplyMarker(reply.private)) return reply;
-  return { ...reply, private: true, rev: Math.max(reply.rev, finiteRev(live)) + 1 };
+): AnnotationReplyRecordV1 | null {
+  const valid = AnnotationReplyRecordSchemaV1.safeParse(live);
+  if (valid.success && liveCopyWins(reply, valid.data)) {
+    return privateStamp(true, valid.data as AnnotationReplyRecordV1, [reply]);
+  }
+  return privateStamp(true, reply, [live]) ?? reply;
 }
 
 /**
@@ -291,14 +301,11 @@ export async function recoverRenamedEnvelope(
         if (liveCopyWins(ann, annMap.get(ann.id))) continue;
         annMap.set(ann.id, ann);
       }
-      // Replies follow the same rule (#2626 review: a bare set here wrote an
-      // older envelope copy over a newer live edit). A live reply that wins is
-      // left for `loadAndMerge`, whose sticky-private merge stamps it private
-      // if the recovered copy was.
+      // Replies follow the same rule, with `private` sticky in both directions
+      // (`recoveredReplyToWrite`).
       for (const reply of rekeyed.replies) {
-        const live = repMap.get(reply.id);
-        if (liveCopyWins(reply, live)) continue;
-        repMap.set(reply.id, stickyPrivateOverLive(reply, live));
+        const write = recoveredReplyToWrite(reply, repMap.get(reply.id));
+        if (write) repMap.set(reply.id, write);
       }
     });
 

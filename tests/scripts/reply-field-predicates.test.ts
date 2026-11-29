@@ -210,10 +210,36 @@ function scanTs(source: string, file = "fixture.ts"): Hit[] {
       return true;
     return false;
   };
+  // Is this object literal the target of a destructuring assignment
+  // (`({ private: p } = r)`, nested, or a `for (… of …)` head)?
+  const isAssignmentPattern = (obj: ts.Node): boolean => {
+    let n = obj;
+    while (
+      ts.isObjectLiteralExpression(n.parent) ||
+      ts.isArrayLiteralExpression(n.parent) ||
+      ts.isPropertyAssignment(n.parent) ||
+      ts.isShorthandPropertyAssignment(n.parent) ||
+      ts.isSpreadAssignment(n.parent) ||
+      ts.isSpreadElement(n.parent) ||
+      ts.isParenthesizedExpression(n.parent)
+    )
+      n = n.parent;
+    const p = n.parent;
+    if (ts.isBinaryExpression(p))
+      return p.left === n && p.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+    return (ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === n;
+  };
   const visit = (node: ts.Node): void => {
     if (file !== SANITIZE_FILE && misusesPredicateName(node)) hit(node);
     const name = fieldName(node);
     if (name !== undefined && PREDICATE_FOR.has(name) && !allowed(node, name)) hit(node);
+    if (
+      (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+      (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name)) &&
+      PREDICATE_FOR.has(node.name.text) &&
+      isAssignmentPattern(node.parent)
+    )
+      hit(node);
     if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
       const key = node.propertyName ?? node.name;
       if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && PREDICATE_FOR.has(key.text))
@@ -421,6 +447,10 @@ describe("reply-field predicates fail closed (#2594)", () => {
       "parameter shadowing the predicate": `${IMPORT}function f(isPrivateReplyMarker: (v: unknown) => boolean) { return isPrivateReplyMarker(r.private); }`,
       "predicate passed as a value": `${IMPORT}const g = isPrivateReplyMarker;`,
       "template-literal key": "if (r[`private`] === true) x();",
+      "assignment destructuring": "let p; ({ private: p } = r);",
+      "assignment destructuring, shorthand": "let heldInSolo; ({ heldInSolo } = r);",
+      "assignment destructuring, nested": "let p; ({ a: { private: p } } = r);",
+      "for-of destructuring": "let p; for ({ private: p } of rs) x(p);",
       "after a URL in a string": 'const u = "http://x"; if (r.private) x();',
     };
     for (const [name, code] of Object.entries(TS_BAD)) {
@@ -434,6 +464,7 @@ describe("reply-field predicates fail closed (#2594)", () => {
       "predicate through a cast": `${IMPORT}isPrivateReplyMarker((r as { private?: unknown }).private);`,
       "predicate, optional chain": `${IMPORT}isHeldInSoloMarker(r?.heldInSolo);`,
       "object literal write": "const v = { ...r, private: true, heldInSolo: true };",
+      "object literal assigned": "let v; v = { private: true };",
       "assignment write": "r.private = true;",
       "class modifier": "class A { private x = 1; }",
       "type member": "interface R { private?: boolean; heldInSolo?: boolean }",
@@ -464,6 +495,8 @@ describe("reply-field predicates fail closed (#2594)", () => {
       "script destructured predicate name":
         '<script lang="ts">\nconst { isHeldInSoloMarker } = mod;\n</script>',
       "template-literal key": "{#if r[`private`]}<b></b>{/if}",
+      "script assignment destructuring":
+        '<script lang="ts">\nlet p;\n({ private: p } = r);\n</script>',
       "script local helper":
         '<script lang="ts">\nconst isPrivateReplyMarker = (v: unknown) => v === true;\n</script>',
     };

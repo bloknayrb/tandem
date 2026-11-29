@@ -1137,5 +1137,8 @@ describe("nextRev / finiteRev (#2626 review)", () => {
     expect(finiteRev(null)).toBe(0);
     expect(finiteRev("x")).toBe(0);
     expect(finiteRev({ rev: 7 })).toBe(7);
+    // Only what the schema accepts: a fractional, negative or unsafe rev would
+    // make a `rev + 1` stamp the schema rejects (#2626 third review).
+    for (const rev of [20.5, -1, 1e300]) expect(finiteRev({ rev })).toBe(0);
   });
 });

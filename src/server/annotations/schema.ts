@@ -66,10 +66,14 @@ export function nextRev(prev?: { rev?: number }): number {
   return finiteRev(prev) + 1;
 }
 
-/** A record's `rev` when it is a finite number, else `0`; `rec` may be any value. */
+/**
+ * A record's `rev` when it is one the schema accepts (a non-negative safe
+ * integer), else `0`; `rec` may be any value. A merely finite `20.5` would make
+ * a `rev + 1` stamp the schema rejects, dropping the record from every write.
+ */
 export function finiteRev(rec: unknown): number {
   const rev = typeof rec === "object" && rec !== null ? (rec as { rev?: unknown }).rev : undefined;
-  return typeof rev === "number" && Number.isFinite(rev) ? rev : 0;
+  return typeof rev === "number" && Number.isSafeInteger(rev) && rev >= 0 ? rev : 0;
 }
 
 // ---------------------------------------------------------------------------
