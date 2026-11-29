@@ -10,6 +10,7 @@
  * it would freeze reactivity (see SettingsModal's getter-freezing gotcha).
  */
 import type { ExistingMcpInstall } from "../../shared/integrations/contract.js";
+import { tandemEntryIsStale } from "../hooks/integration-wizard-merge.js";
 import { isSelectable, tandemEntryValidationFailed } from "../hooks/useIntegrationWizard.svelte.js";
 import { renderValidationReason, sanitizeReason } from "./integration-target-card-reason.js";
 
@@ -86,6 +87,9 @@ const statusLine = $derived.by((): StatusLine => {
         install.tandemEntry,
       );
       return { text, family: "warning", diagnostic };
+    }
+    if (tandemEntryIsStale(install)) {
+      return { text: "Set up by an older Tandem — we'll bring it up to date", family: "warning" };
     }
     return { text: "Already connected — we'll refresh it", family: "success" };
   }

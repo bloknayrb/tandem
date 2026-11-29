@@ -39,6 +39,10 @@ import {
   emptyIntegrationsFile,
   INTEGRATIONS_SCHEMA_VERSION,
 } from "../../../src/server/integrations/schema.js";
+import {
+  _resetBootSweepForTests,
+  markBootSweepSettled,
+} from "../../../src/server/integrations/stale-entry-nudge.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
 import {
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
@@ -834,6 +838,144 @@ describe("integrations API routes", () => {
       const app = makeApp(deps);
       const res = await request(app, "GET", API_INTEGRATIONS_FIRST_RUN);
       expect(res.body).toMatchObject({ needed: false });
+    });
+  });
+
+  // #1610 PR 2: which clients hold an entry an older Tandem wrote, for the
+  // client's one-time "Review setup" nudge. Enum-only, and only once this
+  // process's boot sweep has settled (it may be migrating the very entry).
+  describe("staleEntryClients (#1610)", () => {
+    const STALE_PIN = { kind: "stale", fields: ["npx-version"] } as const;
+    const desktopNpx = (over: Partial<ExistingMcpInstall> = {}): ExistingMcpInstall => ({
+      target: {
+        kind: "claude-desktop",
+        label: "Claude Desktop",
+        configPath: "/home/alice/.config/Claude/claude_desktop_config.json",
+      },
+      status: "ok",
+      tandemEntry: { command: "npx", args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"] },
+      tandemValidation: { status: "valid" },
+      tandemCurrency: { kind: "stale", fields: ["npx-version"] },
+      ...over,
+    });
+    const firstRun = async (
+      installs: ExistingMcpInstall[],
+      extra: Partial<IntegrationsRoutesDeps> = {},
+    ) =>
+      (
+        await request(
+          makeApp({ ...deps, readExisting: async () => installs, ...extra }),
+          "GET",
+          API_INTEGRATIONS_FIRST_RUN,
+        )
+      ).body;
+
+    beforeEach(() => {
+      _resetApplyGateForTests();
+      markBootSweepSettled();
+    });
+    afterEach(() => _resetBootSweepForTests());
+
+    it("names a client whose valid entry is stale, once the sweep has settled", async () => {
+      const body = await firstRun([desktopNpx()]);
+      expect(body).toMatchObject({ needed: false, staleEntryClients: ["claude-desktop"] });
+      expect(body.staleEntryCheckPending).toBe(false);
+    });
+
+    it("says the check is pending, and names nothing, before the sweep settles", async () => {
+      _resetBootSweepForTests();
+      const body = await firstRun([desktopNpx()]);
+      expect(body.staleEntryClients).toEqual([]);
+      expect(body.staleEntryCheckPending).toBe(true);
+    });
+
+    it("names nothing for a stale entry the wizard would skip (invalid)", async () => {
+      const body = await firstRun([
+        desktopNpx({ tandemValidation: { status: "invalid-url", reason: "x" } }),
+      ]);
+      expect(body.staleEntryClients).toEqual([]);
+    });
+
+    it("names nothing for a current or not-ours entry", async () => {
+      const body = await firstRun([
+        desktopNpx({ tandemCurrency: { kind: "current" } }),
+        desktopNpx({ tandemCurrency: { kind: "not-ours" } }),
+      ]);
+      expect(body.staleEntryClients).toEqual([]);
+    });
+
+    it("counts a stale, valid channel entry too, and each client once", async () => {
+      const body = await firstRun([
+        desktopNpx(),
+        desktopNpx({
+          tandemCurrency: { kind: "current" },
+          channelEntry: { command: "/usr/bin/node", args: ["/x/dist/channel/index.js"] },
+          channelValidation: { status: "valid" },
+          channelCurrency: { kind: "stale", fields: ["transport"] },
+        }),
+      ]);
+      expect(body.staleEntryClients).toEqual(["claude-desktop"]);
+    });
+
+    it("names Claude Code for a stale direct-HTTP entry, but never for its npx entry (H2)", async () => {
+      const cc = (tandemEntry: ExistingMcpInstall["tandemEntry"]): ExistingMcpInstall => ({
+        target: {
+          kind: "claude-code",
+          label: "Claude Code",
+          configPath: "/home/alice/.claude.json",
+        },
+        status: "ok",
+        tandemEntry,
+        tandemValidation: { status: "valid" },
+        tandemCurrency: { kind: "stale", fields: ["transport"] },
+      });
+      expect(
+        (await firstRun([cc({ type: "http", url: "http://127.0.0.1:3479/mcp" })]))
+          .staleEntryClients,
+      ).toEqual(["claude-code"]);
+      // Tandem never wrote npx for Claude Code: adopting that entry is not a re-apply.
+      expect(
+        (await firstRun([cc({ command: "npx", args: ["-y", "tandem-editor", "mcp-stdio"] })]))
+          .staleEntryClients,
+      ).toEqual([]);
+    });
+
+    it("names nothing while the walkthrough is owed, or under the E2E kill switch", async () => {
+      const walkthrough = { isPending: () => true, markConfirmed: async () => {} };
+      expect((await firstRun([desktopNpx()], { walkthrough })).staleEntryClients).toEqual([]);
+      await withEnvOverride(TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV, "1", async () => {
+        expect((await firstRun([desktopNpx()])).staleEntryClients).toEqual([]);
+      });
+    });
+
+    it("rebuilds the currency fields as literal enums for a LAN caller", async () => {
+      const hostile = {
+        ...desktopNpx(),
+        tandemCurrency: {
+          kind: "stale",
+          fields: ["npx-version", "/home/alice/x"],
+          extra: "/home/alice",
+        },
+        channelCurrency: { kind: "/home/alice" },
+      } as unknown as ExistingMcpInstall;
+      const lan = await request(
+        makeAppWithRemoteAddress({ ...deps, readExisting: async () => [hostile] }, "192.168.1.50"),
+        "GET",
+        API_INTEGRATIONS_EXISTING,
+      );
+      expect(lan.body.installs[0].tandemCurrency).toEqual(STALE_PIN);
+      expect(lan.body.installs[0].channelCurrency).toEqual({ kind: "not-ours" });
+      expect(JSON.stringify(lan.body)).not.toContain("alice");
+      // A loopback caller gets the reader's own (already enum-only) value.
+      const local = await request(
+        makeAppWithRemoteAddress(
+          { ...deps, readExisting: async () => [desktopNpx()] },
+          "127.0.0.1",
+        ),
+        "GET",
+        API_INTEGRATIONS_EXISTING,
+      );
+      expect(local.body.installs[0].tandemCurrency).toEqual(STALE_PIN);
     });
   });
 

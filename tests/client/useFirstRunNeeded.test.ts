@@ -2,7 +2,10 @@
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createFirstRunNeeded } from "../../src/client/hooks/useFirstRunNeeded.svelte.js";
+import {
+  createFirstRunNeeded,
+  STALE_ENTRY_RECHECK_DELAYS_MS,
+} from "../../src/client/hooks/useFirstRunNeeded.svelte.js";
 import { API_BASE } from "../../src/client/utils/fileUpload.js";
 import { API_INTEGRATIONS_FIRST_RUN } from "../../src/shared/integrations/contract.js";
 
@@ -271,5 +274,125 @@ describe("createFirstRunNeeded", () => {
     flushSync();
     expect(state.confirmationNonce).toBe("nonce-B");
     expect(state.needed).toBe(false);
+  });
+
+  // #1610 PR 2: the "Review setup" nudge's input.
+  describe("staleEntryClients (#1610)", () => {
+    const settle = async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      flushSync();
+    };
+
+    it("keeps only the two client literals, each once", async () => {
+      globalThis.fetch = fetchStubReturning(
+        mkResponse({
+          needed: false,
+          serverVersion: "1.0.0",
+          staleEntryClients: ["claude-desktop", "/home/alice", 7, "claude-code", "claude-desktop"],
+        }),
+      );
+      const state = createFirstRunNeeded();
+      await settle();
+      expect(state.staleEntryClients).toEqual(["claude-desktop", "claude-code"]);
+    });
+
+    it("is empty from an older server and after a failed refetch", async () => {
+      let call = 0;
+      globalThis.fetch = (async () => {
+        call += 1;
+        if (call === 1) {
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryClients: ["claude-code"],
+          });
+        }
+        return mkResponse({}, false, 500);
+      }) as unknown as typeof fetch;
+      const state = createFirstRunNeeded();
+      await settle();
+      expect(state.staleEntryClients).toEqual(["claude-code"]);
+      await state.refetch();
+      flushSync();
+      expect(state.staleEntryClients).toEqual([]);
+
+      globalThis.fetch = fetchStubReturning(mkResponse({ needed: false, serverVersion: "1.0.0" }));
+      const older = createFirstRunNeeded();
+      await settle();
+      expect(older.staleEntryClients).toEqual([]);
+    });
+
+    it("re-asks while the server's check is pending, so a fetch before the sweep still nudges (B2)", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return mkResponse(
+            call === 1
+              ? {
+                  needed: false,
+                  serverVersion: "1.0.0",
+                  staleEntryClients: [],
+                  staleEntryCheckPending: true,
+                }
+              : {
+                  needed: false,
+                  serverVersion: "1.0.0",
+                  staleEntryClients: ["claude-desktop"],
+                  staleEntryCheckPending: false,
+                },
+          );
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(state.staleEntryClients).toEqual([]);
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
+        flushSync();
+        expect(call).toBe(2);
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+        // Settled: no further re-asks.
+        await vi.runAllTimersAsync();
+        expect(call).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stops re-asking after a bounded number of tries", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryCheckPending: true,
+          });
+        }) as unknown as typeof fetch;
+        createFirstRunNeeded();
+        await vi.runAllTimersAsync();
+        expect(call).toBe(1 + STALE_ENTRY_RECHECK_DELAYS_MS.length);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not re-ask while the wizard is needed (it would be shown instead)", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return mkResponse({ needed: true, serverVersion: "1.0.0", staleEntryCheckPending: true });
+        }) as unknown as typeof fetch;
+        createFirstRunNeeded();
+        await vi.runAllTimersAsync();
+        expect(call).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

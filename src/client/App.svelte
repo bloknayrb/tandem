@@ -213,6 +213,7 @@ import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-fi
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
+import { createStaleEntryNudge } from "./utils/stale-entry-nudge";
 import { wireStartupRejection } from "./utils/startup-rejection";
 import { listenTauriEvent } from "./utils/tauri-event";
 import { resolveWizardAutoOpen } from "./utils/wizard-auto-open";
@@ -490,38 +491,26 @@ if (isTauriRuntime()) {
 // wizard opens on demand. Replaces the old run_setup() tray round-trip removed
 // in #477 PR 3c-ii-c.
 if (isTauriRuntime()) {
-  let unlisten: (() => void) | null = null;
-  let cancelled = false;
-  import("@tauri-apps/api/event")
-    .then(({ listen }) =>
-      listen("open-integration-wizard", () => {
-        window.dispatchEvent(new CustomEvent("tandem:open-integration-wizard"));
-      }),
-    )
-    .then((un) => {
-      if (cancelled) un();
-      else unlisten = un;
-    })
-    .catch((err) => {
-      console.warn("[App] Failed to wire open-integration-wizard listener:", err);
-      // The tray "Setup AI Assistant" item is now the primary replacement for
-      // the removed run_setup() round-trip; if its listener can't wire, clicking
-      // it would be a silent no-op (Rust emits the event, nothing receives it).
-      // Surface a recoverable warning instead of swallowing it to console.
-      notifications.push({
-        id: `open-wizard-listener-failed-${Date.now()}`,
-        type: "launcher",
-        severity: "warning",
-        message:
-          "Couldn't enable the Setup shortcut. Open Settings → Reopen wizard to configure integrations.",
-        dedupKey: "open-wizard-listener-failed",
-        timestamp: Date.now(),
-      });
-    });
-  onDestroy(() => {
-    cancelled = true;
-    unlisten?.();
-  });
+  onDestroy(
+    listenTauriEvent({
+      loadEvent: () => import("@tauri-apps/api/event"),
+      event: "open-integration-wizard",
+      onEvent: () => connectAi(),
+      // The tray item is the primary replacement for the removed run_setup()
+      // round-trip: if its listener can't wire, clicking it would be a silent
+      // no-op (Rust emits, nothing receives), so surface a recoverable warning.
+      onWireFailed: () =>
+        notifications.push({
+          id: `open-wizard-listener-failed-${Date.now()}`,
+          type: "launcher",
+          severity: "warning",
+          message:
+            "Couldn't enable the Setup shortcut. Open Settings → Reopen wizard to configure integrations.",
+          dedupKey: "open-wizard-listener-failed",
+          timestamp: Date.now(),
+        }),
+    }),
+  );
 }
 
 // Surface OS file-association open failures (Tauri-only) as a warning toast.
@@ -1180,6 +1169,16 @@ const shouldShowWizard = $derived(manuallyReopened || isAutoOpenFirstRun);
 // it is a no-op on the already-safe manuallyReopened path.
 $effect(() => {
   if (shouldShowWizard) settingsModalOpen = false;
+});
+
+// #1610: one "Review setup" toast per server version for an entry an older
+// Tandem wrote. The decision is `planStaleEntryNudge`'s; the push runs untracked.
+const staleEntryNudge = createStaleEntryNudge({ push: notifications.push, openWizard: connectAi });
+$effect(() => {
+  const { staleEntryClients: clients, serverVersion, walkthrough } = firstRun;
+  const suppressed = walkthrough || wizardClosedLatch.active || modelPickerOpen;
+  const input = { clients, serverVersion, wizardShowing: shouldShowWizard, suppressed };
+  untrack(() => staleEntryNudge.update(input));
 });
 
 function closeIntegrationWizard(reason: WizardCloseReason = "other"): void {

@@ -53,6 +53,12 @@ export function tandemEntryValidationFailed(install: ExistingMcpInstall): boolea
   return install.tandemValidation !== undefined && install.tandemValidation.status !== "valid";
 }
 
+/** A valid entry an older Tandem wrote (#1610): applying rewrites it in the
+ * shape this build writes. Invalid ones stay `tandemEntryValidationFailed`'s. */
+export function tandemEntryIsStale(install: ExistingMcpInstall): boolean {
+  return install.tandemCurrency?.kind === "stale" && hasValidTandemEntry(install);
+}
+
 /** A Tandem entry on disk that the wizard would leave in place. */
 export function hasValidTandemEntry(install: ExistingMcpInstall): boolean {
   return install.tandemEntry !== undefined && !tandemEntryValidationFailed(install);

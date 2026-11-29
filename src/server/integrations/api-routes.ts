@@ -6,9 +6,9 @@
  *                                                  detected in `~/.claude.json` etc.
  *   GET    /api/integrations                     — read the persisted `integrations.json`.
  *   POST   /api/integrations                     — write a new integrations file (Zod-validated).
- *   GET    /api/integrations/first-run-needed    — `{ needed, walkthrough, serverVersion, confirmationNonce }`.
- *                                                  Wizard auto-opens when `needed === true`.
- *                                                  Nonce is consumed by apply.
+ *   GET    /api/integrations/first-run-needed    — `{ needed, walkthrough, serverVersion, confirmationNonce,
+ *                                                  staleEntryClients (#1610) }`. Wizard auto-opens
+ *                                                  when `needed === true`. Nonce is consumed by apply.
  *   POST   /api/integrations/walkthrough-confirm — the v1.0 walkthrough's Keep (#2198):
  *                                                  the marker only. Origin + loopback
  *                                                  gates + a JSON body; no nonce.
@@ -126,6 +126,11 @@ import {
 } from "./install-claude-cli.js";
 import { type Keychain, KeychainUnavailableError } from "./keychain.js";
 import { type IntegrationConfig, IntegrationsFileSchema } from "./schema.js";
+import {
+  bootSweepSettled,
+  staleEntryClients as listStaleEntryClients,
+  scrubCurrency,
+} from "./stale-entry-nudge.js";
 import { IntegrationsFutureSchemaError, type IntegrationsStore } from "./storage.js";
 import type { WalkthroughVia } from "./walkthrough.js";
 
@@ -542,6 +547,8 @@ function scrubExistingInstalls(req: PeerRequest, installs: ExistingMcpInstall[])
     ...(install.channelValidation === undefined
       ? {}
       : { channelValidation: scrubValidation(install.channelValidation) }),
+    ...(install.tandemCurrency && { tandemCurrency: scrubCurrency(install.tandemCurrency) }),
+    ...(install.channelCurrency && { channelCurrency: scrubCurrency(install.channelCurrency) }),
     ...(install.errorMessage === undefined
       ? {}
       : { errorMessage: "Could not read the configuration file." }),
@@ -743,16 +750,15 @@ function makePostIntegrationsHandler(deps: IntegrationsRoutesDeps): Handler {
 /**
  * GET /api/integrations/first-run-needed
  *
- * Server-authoritative "do we need to auto-open the wizard?" check.
- * Returns `{ needed, serverVersion, confirmationNonce }`. Client uses
- * `needed` as a hard gate (localStorage dismissal is advisory — a stomped
- * localStorage value can never prevent the wizard from re-prompting when
- * the server says it's needed).
+ * Server-authoritative "do we need to auto-open the wizard?" check. Client uses `needed`
+ * as a hard gate (localStorage dismissal is advisory — a stomped localStorage value can
+ * never prevent the wizard from re-prompting when the server says it's needed).
+ * `staleEntryClients` feeds #1610's one-time "Review setup" nudge, once the boot sweep
+ * has settled (`staleEntryCheckPending` until then: the sweep may migrate those entries).
  *
- * Nonce in the response binds the next apply call to the most recent
- * persist or first-run-needed response. (A subsequent
- * `POST /api/integrations` rotates the nonce, so persist → persist →
- * apply uses the second persist's nonce.) The wizard caches the value
+ * Nonce in the response binds the next apply call to the most recent persist or
+ * first-run-needed response. (A subsequent `POST /api/integrations` rotates the nonce, so
+ * persist → persist → apply uses the second persist's nonce.) The wizard caches the value
  * and passes it in `POST /api/integrations/apply.confirmationNonce`.
  */
 function makeFirstRunHandler(deps: IntegrationsRoutesDeps): Handler {
@@ -765,14 +771,13 @@ function makeFirstRunHandler(deps: IntegrationsRoutesDeps): Handler {
       // set this var (it explicitly exercises the manual-reopen affordance).
       const forceDisable = process.env[TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV] === "1";
       const gate = getApplyGate();
+      const base = {
+        serverVersion: deps.serverVersion,
+        launchId: LAUNCH_ID,
+        confirmationNonce: gate.nonce,
+      };
       if (forceDisable) {
-        res.json({
-          needed: false,
-          walkthrough: false,
-          serverVersion: deps.serverVersion,
-          launchId: LAUNCH_ID,
-          confirmationNonce: gate.nonce,
-        });
+        res.json({ needed: false, walkthrough: false, ...base, staleEntryClients: [] });
         return;
       }
       // The v1.0 walkthrough (#2198) opens the wizard for everyone, setup or
@@ -781,25 +786,20 @@ function makeFirstRunHandler(deps: IntegrationsRoutesDeps): Handler {
       // localStorage dismissal.
       const walkthrough = deps.walkthrough?.isPending() ?? false;
       let needed = walkthrough;
+      const staleEntryCheckPending = !bootSweepSettled();
+      let staleEntryClients: ReturnType<typeof listStaleEntryClients> = [];
       if (!needed) {
         const [file, installs] = await Promise.all([deps.store.read(), deps.readExisting()]);
         needed = file.integrations.length === 0 && !hasExistingTandemEntry(installs);
+        if (!staleEntryCheckPending && !needed) staleEntryClients = listStaleEntryClients(installs);
       }
-      res.json({
-        needed,
-        walkthrough,
-        serverVersion: deps.serverVersion,
-        launchId: LAUNCH_ID,
-        confirmationNonce: gate.nonce,
-      });
+      res.json({ needed, walkthrough, ...base, staleEntryClients, staleEntryCheckPending });
     } catch (err) {
-      // Intentional: a 500 here lets the client default to "wizard not
-      // needed" (see useFirstRunNeeded.svelte.ts's catch branch). The
-      // safer fail-mode is to NOT auto-open the wizard over the user's
-      // editor session when something on the server side is wedged.
-      // Manual reopen via Settings remains available. Don't "fix" this
-      // path by surfacing a structured `{ needed: false }` body — the
-      // client already gets that behaviour from any non-OK response.
+      // Intentional: a 500 here lets the client default to "wizard not needed" (see
+      // useFirstRunNeeded.svelte.ts's catch branch). The safer fail-mode is to NOT auto-open
+      // the wizard over the user's editor session when something on the server side is
+      // wedged. Manual reopen via Settings remains available. Don't "fix" this path by
+      // surfacing a structured `{ needed: false }` body — any non-OK response does that.
       sendInternal(res, err, "Failed to compute first-run-needed");
     }
   };

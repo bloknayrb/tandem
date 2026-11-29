@@ -7,9 +7,26 @@
  * overwriting state after the hook is torn down or re-fetched.
  */
 
-import type { FirstRunNeededResponse } from "../../shared/integrations/contract";
+import type { DetectedTarget, FirstRunNeededResponse } from "../../shared/integrations/contract";
 import { API_INTEGRATIONS_FIRST_RUN } from "../../shared/integrations/contract";
 import { API_BASE } from "../utils/fileUpload";
+
+type EntryClient = DetectedTarget["kind"];
+const ENTRY_CLIENTS: readonly EntryClient[] = ["claude-code", "claude-desktop"];
+
+/**
+ * When the server says its stale-entry check is still pending (#1610: the boot
+ * sweep has not settled), ask again after each of these. About 75 s in all,
+ * past the minute a contended Windows sweep can take; after that the nudge
+ * waits for a later fetch or launch.
+ */
+export const STALE_ENTRY_RECHECK_DELAYS_MS: readonly number[] = [5_000, 10_000, 20_000, 40_000];
+
+/** The client literals the server named, each once, in its order. */
+function parseStaleEntryClients(raw: unknown): EntryClient[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((c): c is EntryClient => ENTRY_CLIENTS.includes(c)))];
+}
 
 export interface FirstRunNeededState {
   /** `true` when the server says the wizard should auto-open. `null` while loading. */
@@ -24,6 +41,10 @@ export interface FirstRunNeededState {
   readonly serverVersion: string | null;
   /** Per-session nonce — apply endpoint requires this in its body. */
   readonly confirmationNonce: string | null;
+  /** Clients holding a valid Tandem entry an older version wrote (#1610), for
+   * the one-time "Review setup" nudge. Empty on every failure, and from an
+   * older server. */
+  readonly staleEntryClients: readonly EntryClient[];
   /** True once the initial fetch has settled (success OR network error). */
   readonly settled: boolean;
   /** Re-fetch — used before transitioning the wizard to visible to catch
@@ -48,7 +69,9 @@ export function createFirstRunNeeded(): FirstRunNeededState {
   let serverVersion = $state<string | null>(null);
   let confirmationNonce = $state<string | null>(null);
   let settled = $state(false);
+  let staleEntryClients = $state<readonly EntryClient[]>([]);
   let gen = 0;
+  let rechecks = 0;
 
   async function fetchOnce(): Promise<boolean> {
     const captured = ++gen;
@@ -69,6 +92,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         needed = false;
         walkthrough = false;
         launchId = null;
+        staleEntryClients = [];
         // Reset serverVersion + nonce: "set only when the latest fetch
         // succeeded" is a clearer invariant than "kept from prior success"
         // — downstream consumers (App.svelte's `closeIntegrationWizard`)
@@ -86,7 +110,11 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       serverVersion = typeof body.serverVersion === "string" ? body.serverVersion : null;
       confirmationNonce =
         typeof body.confirmationNonce === "string" ? body.confirmationNonce : null;
+      staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
       settled = true;
+      // Never while `needed`: the wizard opens instead, and a failed re-ask
+      // would reset `needed` under it (see App's connect re-check).
+      if (body.staleEntryCheckPending === true && !needed) scheduleRecheck();
       return true;
     } catch {
       // Intentional: server-unreachable / malformed-JSON → wizard does
@@ -99,11 +127,19 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       needed = false;
       walkthrough = false;
       launchId = null;
+      staleEntryClients = [];
       serverVersion = null;
       confirmationNonce = null;
       settled = true;
       return false;
     }
+  }
+
+  function scheduleRecheck(): void {
+    const delay = STALE_ENTRY_RECHECK_DELAYS_MS[rechecks];
+    if (delay === undefined) return;
+    rechecks += 1;
+    setTimeout(() => void fetchOnce(), delay);
   }
 
   void fetchOnce();
@@ -126,6 +162,9 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     },
     get settled() {
       return settled;
+    },
+    get staleEntryClients() {
+      return staleEntryClients;
     },
     refetch: fetchOnce,
   };

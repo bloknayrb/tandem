@@ -1,0 +1,124 @@
+/**
+ * #1610 PR 2 — the one-time "Review setup" nudge: when the server says a
+ * client holds a Tandem entry an older version wrote, one toast per server
+ * version offers the wizard. App is never mounted in tests, so the decision is
+ * the pure `planStaleEntryNudge`, and the effect's body is `createStaleEntryNudge`.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  createStaleEntryNudge,
+  planStaleEntryNudge,
+  STALE_ENTRY_NUDGED_KEY,
+  type StaleEntryNudgeInput,
+} from "../../src/client/utils/stale-entry-nudge";
+
+const base: Omit<StaleEntryNudgeInput, "nudgedForVersion"> = {
+  clients: ["claude-desktop"],
+  serverVersion: "1.0.0",
+  wizardShowing: false,
+  suppressed: false,
+};
+const plan = (over: Partial<StaleEntryNudgeInput> = {}) =>
+  planStaleEntryNudge({ ...base, nudgedForVersion: null, ...over });
+
+describe("planStaleEntryNudge", () => {
+  it("pushes once for a version, then not again", () => {
+    expect(plan()).toEqual({ push: true, mark: true });
+    expect(plan({ nudgedForVersion: "1.0.0" })).toEqual({ push: false, mark: false });
+    // A new server version nudges again.
+    expect(plan({ nudgedForVersion: "0.9.0" })).toEqual({ push: true, mark: true });
+  });
+
+  it("does not push with nothing stale, or before the server version is known", () => {
+    expect(plan({ clients: [] })).toEqual({ push: false, mark: false });
+    expect(plan({ serverVersion: null })).toEqual({ push: false, mark: false });
+  });
+
+  it("holds while the walkthrough, a closed-this-launch wizard or the model window suppress it (M1)", () => {
+    // Held, not spent: it may still show later in this version.
+    expect(plan({ suppressed: true })).toEqual({ push: false, mark: false });
+  });
+
+  it("marks the version on ANY wizard open, so closing it does not nudge (B3)", () => {
+    // Open (auto or manual) with the list unchanged: the user has seen the
+    // wizard, which shows the same entries.
+    expect(plan({ wizardShowing: true })).toEqual({ push: false, mark: true });
+    // Then the wizard closes, the list unchanged: already marked, no push.
+    expect(plan({ nudgedForVersion: "1.0.0" })).toEqual({ push: false, mark: false });
+    // An open wizard with nothing stale marks too: re-applying has nothing to say.
+    expect(plan({ wizardShowing: true, clients: [] })).toEqual({ push: false, mark: true });
+  });
+});
+
+describe("createStaleEntryNudge", () => {
+  function storage(initial: string | null = null, throws = false) {
+    let value = initial;
+    return {
+      getItem: vi.fn((k: string) => {
+        if (throws) throw new Error("SecurityError");
+        return k === STALE_ENTRY_NUDGED_KEY ? value : null;
+      }),
+      setItem: vi.fn((k: string, v: string) => {
+        if (throws) throw new Error("SecurityError");
+        if (k === STALE_ENTRY_NUDGED_KEY) value = v;
+      }),
+      get value() {
+        return value;
+      },
+    };
+  }
+
+  it("pushes one info toast naming the clients, whose action opens the wizard", () => {
+    const push = vi.fn();
+    const openWizard = vi.fn();
+    const store = storage();
+    const nudge = createStaleEntryNudge({ push, openWizard, storage: store });
+    nudge.update({ ...base, clients: ["claude-desktop", "claude-code"] });
+    expect(push).toHaveBeenCalledTimes(1);
+    const [n, action] = push.mock.calls[0];
+    expect(n).toMatchObject({
+      type: "integration-stale",
+      severity: "info",
+      dedupKey: "integration-stale",
+    });
+    expect(typeof n.id).toBe("string");
+    expect(typeof n.timestamp).toBe("number");
+    expect(n.message).toContain("Claude Desktop and Claude Code");
+    expect(action).toMatchObject({ label: "Review setup", stay: true });
+    action.onClick();
+    expect(openWizard).toHaveBeenCalledTimes(1);
+    expect(store.value).toBe("1.0.0");
+    // The same version again: nothing.
+    nudge.update(base);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("respects a version already nudged in an earlier page load", () => {
+    const push = vi.fn();
+    createStaleEntryNudge({ push, openWizard: vi.fn(), storage: storage("1.0.0") }).update(base);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("remembers in memory when storage throws, so it is not re-shown at once", () => {
+    const push = vi.fn();
+    const nudge = createStaleEntryNudge({
+      push,
+      openWizard: vi.fn(),
+      storage: storage(null, true),
+    });
+    nudge.update(base);
+    nudge.update(base);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("a wizard open marks the version, and its close then pushes nothing (B3)", () => {
+    const push = vi.fn();
+    const store = storage();
+    const nudge = createStaleEntryNudge({ push, openWizard: vi.fn(), storage: store });
+    nudge.update({ ...base, wizardShowing: true });
+    expect(store.value).toBe("1.0.0");
+    nudge.update({ ...base, wizardShowing: false });
+    expect(push).not.toHaveBeenCalled();
+  });
+});

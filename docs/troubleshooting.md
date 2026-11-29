@@ -490,6 +490,14 @@ to replace the entry; for an `npx` entry where this version can write its own No
 the next Tandem start may also switch it on its own. An entry you edited by hand is not reported
 this way.
 
+The editor says so too, once per Tandem version: a **Review setup** notice names Claude Desktop
+or Claude Code when one of them holds such an entry, and its button opens the setup wizard, where
+**Apply** replaces it. The notice waits until Tandem has finished its own start-up repair of these
+entries, does not appear while the wizard is open, and is not shown again for that version once
+you have opened the wizard. It counts only entries the wizard would rewrite: an entry you edited
+by hand, and an `npx` entry for Tandem in `~/.claude.json` (which Tandem never writes), are left to
+`tandem doctor`.
+
 **If Tandem is running from `~/Downloads` on macOS, fix that first.** A quarantined `.app`
 launched from outside `/Applications` runs under App Translocation — a randomized read-only
 mount that is gone on the next launch — so Tandem refuses to record a path from it and falls
