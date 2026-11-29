@@ -13,6 +13,7 @@
 // `AnnotationCardActions.svelte` (whose if/else-if branch priority means, e.g., an
 // import-authored note renders Accept/Reject — not Send to Claude).
 
+import { isPrivateReplyMarker } from "../../shared/sanitize";
 import { isSnapshotTruncated } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 
@@ -67,16 +68,14 @@ export const canResolve = (a: AnnotationGate): boolean =>
  * The reply half of {@link canAcceptReplySuggestion}: a Claude-authored,
  * non-private reply carrying a replacement proposal (#2360).
  *
- * `private` is matched against the two values that mean "not private" rather
- * than `!== true`, the spelling `projection.ts`'s reply narrow warns against: a
+ * `private` is read through the shared fail-closed predicate rather than
+ * `!== true`, the spelling `projection.ts`'s reply narrow warns against: a
  * stored `"true"` or `1` arrives over a Y.Map any connected client can write.
  */
 export const isAcceptableReplyRewrite = (
   r: Pick<AnnotationReply, "author" | "private" | "suggestedText">,
 ): boolean =>
-  r.author === "claude" &&
-  (r.private === undefined || r.private === false) &&
-  typeof r.suggestedText === "string";
+  r.author === "claude" && !isPrivateReplyMarker(r.private) && typeof r.suggestedText === "string";
 
 /**
  * May the user accept the rewrite this REPLY proposes over its parent's range
