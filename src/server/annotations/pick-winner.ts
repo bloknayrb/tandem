@@ -1,5 +1,5 @@
 /**
- * The durable-annotation merge rule, in a module of its own (no imports) so the
+ * The durable-annotation merge rules, in a module of its own (no imports) so the
  * envelope assignment pass (`legacy-envelope.ts`) can ask whether a file row
  * would replace a live record without importing `sync.ts`. Re-exported there.
  */
@@ -35,4 +35,15 @@ export function pickWinner(
     return "file";
   }
   return "ymap";
+}
+
+/**
+ * Whether a tombstone at `stoneRev` deletes a record at `rowRev`. Strictly
+ * greater: on a tie the record is alive, which is how a re-minted record (a
+ * replayed tutorial seed) survives an older delete. `loadAndMerge` applies it,
+ * and the boot sweep (`orphan-sweep.ts`) and rename recovery ask the same
+ * question (#2009), so none of them can disagree on a tie.
+ */
+export function tombstoneDeletesRow(stoneRev: number, rowRev: number): boolean {
+  return stoneRev > rowRev;
 }
