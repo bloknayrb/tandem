@@ -5,7 +5,8 @@ import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions
 import { makeEditorProps } from "../../src/client/editor/editor-props";
 
 /**
- * A5 (spellcheck) — editor-level checks.
+ * A5 (spellcheck) — editor-level checks. Despite the file's name, nothing here
+ * tests smart typography (A4) any more: its only coverage is the e2e spec below.
  *
  * Editor.svelte passes a `makeEditorProps` factory to `editor.setOptions`
  * (spellcheck, no rebuild needed). Driving a reactive settings-backed
