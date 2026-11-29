@@ -62,6 +62,7 @@ test-results/
 .claude/skills/*
 !.claude/skills/batch-issues/
 !.claude/skills/changelog/
+!.claude/skills/context-audit/
 !.claude/skills/dev-server/
 !.claude/skills/e2e/
 !.claude/skills/e2e-debug/
