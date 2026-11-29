@@ -34,7 +34,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 }));
 
 import { docHash } from "../../src/server/annotations/doc-hash.js";
-import { envelopePath, resetForTesting } from "../../src/server/annotations/store.js";
+import { createStore, envelopePath, resetForTesting } from "../../src/server/annotations/store.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { clearAndReload } from "../../src/server/documents/populate.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
@@ -102,21 +102,20 @@ function seed(doc: Y.Doc, snapshot: string, type: AnnotationType, author: "user"
   return id;
 }
 
-/** Let the store's 100ms debounce fire, then prove the envelope really exists. */
+/**
+ * Run the store's pending write now and wait for it to land, then prove the
+ * envelope really exists. Not a wall-clock poll (#1911): on Windows a poll that
+ * touches the envelope can make the store's tmp+rename fail with EPERM, and a
+ * failed write is never retried. `flush()` rethrows a failed write.
+ */
 async function settleEnvelope(filePath: string): Promise<string> {
-  const target = envelopePath(docHash(filePath));
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 25));
-    if (
-      await fs
-        .stat(target)
-        .then(() => true)
-        .catch(() => false)
-    ) {
-      return target;
-    }
-  }
-  throw new Error(`envelope never written at ${target} — is TANDEM_ANNOTATION_STORE off?`);
+  const hash = docHash(filePath);
+  await createStore(hash, { filePath }).flush();
+  const target = envelopePath(hash);
+  await fs.stat(target).catch(() => {
+    throw new Error(`envelope never written at ${target} — is TANDEM_ANNOTATION_STORE off?`);
+  });
+  return target;
 }
 
 async function openDoc(content = CONTENT) {
