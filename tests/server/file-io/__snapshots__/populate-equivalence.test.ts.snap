@@ -1,0 +1,1231 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`populate goldens (#2610) > docx adapter (structure only: apply stamps timestamped maps) > e2e/reviewer-comments.docx 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "7f17fd4ece47e36567d8b2f27f512fa326a3b1a3aea73621b02a65292e22e995",
+  "structure": "a014f23c564818ba33c28ff9588b0a32b75c15adee7d8a65f5c21f5e4b5d8032",
+  "textLength": 26,
+  "textSha": "538b24e6dd3fb4b2ef1eb790a8768fdc84a103b4e03f5dc3c17bd9e54022e144",
+}
+`;
+
+exports[`populate goldens (#2610) > docx adapter (structure only: apply stamps timestamped maps) > e2e/single-paragraph.docx 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "2ed138c3d3443ac05f344fd29009e3e190f1a43a76bfab054c77dec328e5968e",
+  "structure": "b9a0f3c2b79ac8c2886f5a179a52850b1ec9b4352a5682af8ef1d969483bc74f",
+  "textLength": 23,
+  "textSha": "bbddcb8e68cc25de560de6860d1ce1d0782d2cc34959e29de2e5555898edc1b2",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: astral before email 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "f695e1e32f99f79c0d937cabd07ee1e67f29cbd85e24b323060883961e91395e",
+  "structure": "f6ac3a6cb5a5e267e2f7a1e6faf67c63cde940ef2f1f18d4de6bc939e6f5f2f3",
+  "textLength": 8,
+  "textSha": "18dc54d16d5e79f161c8c81cd3ba29fc833a4670f8ef45901a86a76693763cdf",
+  "update": "6356cb98f8a9155d367afba234f4c8ee6efec155fd9d77f04e1fc4137369f24f",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: astral before url 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "0ee55f0151d1ff0818ea980995dd0a739a74e765b974276f93793204009bd6cf",
+  "structure": "cbaa8bf6cccbf48f70bc0a9abaf75354f127f34ad8b736d919c3c8d2d7f707cd",
+  "textLength": 25,
+  "textSha": "594cc6eb280a18d0deebe0ef466d04c728a183c4f8cc01d5afac23e9172d88e2",
+  "update": "4bc39013d021b06be7ca3012f20b9e73c3eab7a0615ab99388f83b2620909063",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: blockquote 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "3a2cfcb758f45bddc4c712a1fe16bfbdfe0959b06d74cac989972544221239e7",
+  "structure": "3f865e34eb2d3abf2a50e8a39ce6d8ab5e00684a6cfda4865ac01d0fbb28a0bc",
+  "textLength": 10,
+  "textSha": "a89242f7f5ffb67d1473fc86cade90d09fd5cfa6713a51d7b05e5dc4b669718f",
+  "update": "b57623a34e80cf2cb4e12fe95a63d3fcd976a15816569ce48607b62e3103467b",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: close paren then text 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "e2bb05c7449c47351889a4452ef0595cd0955d8fb41c22d7a7941445477a5b43",
+  "structure": "6a332f4dee9a064221e5974959a29eb87bcd382d43ca5e8b41ee935902177e45",
+  "textLength": 20,
+  "textSha": "4fb4f4044afc5f34742da3e207c0864a86b7470d2f5923c5a6fd5034c84bcec6",
+  "update": "f7ed2568c884a1dd0a4c98a0fc06257bd5db283763bb5133377beb90275731a8",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: email after url 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "231ab834642e62ee1595978fcc7b1f4ac97f5460bfb6028a5d43c150cd7fa4f2",
+  "structure": "0b89644ade5f1a5ca49c34fec9cf7e983e1e7054c4da53316687d363a67b7055",
+  "textLength": 27,
+  "textSha": "89a2e58755f6acbed1e104862c5f72aa7411fbe794c483f0fba5d9ee83af2b1a",
+  "update": "970e72da29ca265fffd56545fd13c374f73348c0bd083c95a5fc9c16d79db831",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: email trailing comma 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "2d307681e4af7a7559c00b7bc16f296e2719c7cba7966b11a18078b52129c137",
+  "structure": "26163736efd7dda814029c69bfd1e8424cb0a742ff3927fa0cf7239cbf85e184",
+  "textLength": 15,
+  "textSha": "5dd09a1dc79f08929280574f911ad9a101b4d1781a857de339de9956d7408479",
+  "update": "46deca3b9f4f5be420995b9fb2ff043da074aba5ddb46e50979ce1dfbfb8b66b",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: email trailing dot 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "541a4f0760e8b75ced194aa31c594886b4f2dec10867f0dd5807700784b059bd",
+  "structure": "318f6b12ea4d67d2ade55ab07a750ef9150b67a753aff5a2bbe88d14b0d4ad71",
+  "textLength": 12,
+  "textSha": "76dbcc053a9fd3d97509d98ed028e16fce71883db2de273c17df5122b3130675",
+  "update": "65765c5047912555cfc690b01fdc728fd8b59249101a92220f14b152f0ff9fb2",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: emphasis 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "4a6b27f808749c91e961ddf017afa363db609815223f42a68bb35a54e68f7a88",
+  "structure": "b0a0e319891fa640f5b72419ae7a26702235e39981bda6b8798093d09db4e04b",
+  "textLength": 21,
+  "textSha": "657f2acb111d87c548f80a28f90c110f2d219251f18590b94e6c6dca86172c22",
+  "update": "2f28483d7c724cb7b45621b71eb9f1cac3bc09c367e3eac8b058a69b74e45c9b",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: heading 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "c74cca833912c4250f27c5ceabed093cb17acafae5120a048c9c3cc426eed9c2",
+  "structure": "f584b9809dd7651d3b3ba5bd46c52f07ad75849adb40e355df3f741796492d0b",
+  "textLength": 22,
+  "textSha": "88f462889f22e494dac994ffb9ad43cd27f6496754110fb95b168e56d57ff22a",
+  "update": "2ae2d5574e925fd24b30da9c550b5285c3bffc242cb9424b46d66f1fbea8efbc",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: inside link reference 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "152dc450a7ae3a4f625d8ab9473d1460903f7917a2287bdfc29a9e4da69f2497",
+  "structure": "c24ddd1b4afcde33759db1dfd76e2c8690896493af6c8bcd33beeb6b302e0323",
+  "textLength": 37,
+  "textSha": "d7979faeb7b4d0ee7bbb229f06b671e5307743a620680544edd7498466ee07ee",
+  "update": "944b19761576157c789e212fdd335891c06df41634eff6f5a2a4adedc69bed7b",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: inside link text 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "04405734cc6e789e50bcff51e257d36686dc2994f1f952b2e186f5846cf1d805",
+  "structure": "6ef3c401e1f7fab8387bfd11bdabf490f9166c5c0f05190e80296edcdb9b8583",
+  "textLength": 9,
+  "textSha": "782946aa401e57cc5d51cc3107f6f0b7df180eaa5b9b2f0e37203e79c4ad04b7",
+  "update": "59f87d96c09e3d894d4c3594a0ec0308d00ac8b5d1c4a75c09cd65519f349c4c",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: list item 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "46f933a2cd73a2664ee8f61323141c762aba55640719680ba0b1c91e78f3c436",
+  "structure": "5859f048a2e9fadab553d2fcd2c0ea45a2363ed97f3886a85324f08e9d65f65e",
+  "textLength": 18,
+  "textSha": "b5f723f215372a006f8a673b12c4c1691d5b33c8fb06952b7e1de8d985eb665e",
+  "update": "a5bd9bf81c52888b5c685ee898217ccd82d35c321078f0cdfe030a4c5e0ca409",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: parenthesised 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "e2bb05c7449c47351889a4452ef0595cd0955d8fb41c22d7a7941445477a5b43",
+  "structure": "8d841da05b761d2650181faf8be8db0c776e2b121340502650d80682bc533441",
+  "textLength": 20,
+  "textSha": "d45bd8dfaed6d63f4862c66aa3fa4d17400bf7f4a302cf1f33600f5075cfef66",
+  "update": "ea7d591dedfc21e7baa3cbf096c03a4a361d989a9ec2f28b8afaf3d3e0919f22",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: table cell 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "0f81012ec2a557d902ce7cd5543be5fc667110d3b0f0f2befe8ee2e17b0dff22",
+  "structure": "383108cabb51e1f2ce05bba8a9ea8c2e4a0394289ec4da5715e042b6b9be369e",
+  "textLength": 12,
+  "textSha": "7c7c6025b252bc3177259992dd47fab6a7761fb93afa1829d5282997b5ca9cc2",
+  "update": "d502ebe9e9fcf7cf48f4e4f6f359381abdac29ec3db2f09ffbf122db332ea531",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: trailing dot 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "ba2aabe2860563a717ec6dd7e0be83ce97d58b88e31a8531186462e148052dad",
+  "structure": "c1e0cbc66ca0d04a4b64287ddd8b48168413b18f782906aa5e689de8c2f115d5",
+  "textLength": 14,
+  "textSha": "9eaeea995152085499e2adbaf6371a8ffcd0f7b10414ddedebc8852ac8384ea7",
+  "update": "b7604038b84015af1eee40ed15c1eff92423be6a6854c6c08e64e601e2287c9f",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > autolink: two in a row 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "4a6b27f808749c91e961ddf017afa363db609815223f42a68bb35a54e68f7a88",
+  "structure": "3f664dc21158fd760f8874e671b52a38dd2aabcf4eb40f66d6722e661ae0cf7d",
+  "textLength": 21,
+  "textSha": "673f342ee98351cf994a5992ed42e1f7a46a70d11f2244da4809fa3db4c03f1c",
+  "update": "46ea6753f2b1dc8d6ccd1d794341a65262b2c626b157b3911bd359446eca69d7",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > blockquote 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "68d1df137fa07b24f47f55f825eb4be06335d9295cb2a51f6bca56fafa669f8a",
+  "structure": "f42a92c1e708b545b3dc23b67668d49a038762f9e44fb349911399b745a4fc39",
+  "textLength": 18889,
+  "textSha": "e4fb1793ec3e84e4c63f8f3e3ba9877cd55ac807e8a69d4920c1039ed65fe62e",
+  "update": "90726820011e52df78167bfb546628008d35b8342fe949f484a31f0a38acb82d",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > bom + crlf 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "1668e2f3cb4db36d26a301688d4403c903bfcfea951476a517a513155ce85e42",
+  "structure": "1b71582e6c413f43ca62d7c8b484d70bbabf57f98720e545cbd8cb1912623a68",
+  "textLength": 17,
+  "textSha": "d175d29092c57cbd856422851afd532efe4828fbe8cc6c585ee2a2e9ed5d7d46",
+  "update": "f1a5aa790da836226e06ad676dcd929fbfe4005fa7bcbc1cb2c11c81769f1b86",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > bom 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "e4464e7fb46bd9e491c71196b51b340ed0580981831e6be0207aca4e93c9faad",
+  "structure": "374c968b76a24904298a7cbcc4de303e2e09498cea4859608d112d495e5979ce",
+  "textLength": 8,
+  "textSha": "a794aaae6db24119609bbe8c8e4ad4d2a1ee39c0e5148de6492d7b6ddfa83a0f",
+  "update": "439b401ae1efb2e89cc1a36c59e54528f07595e614df6365ef6eab9654d33a49",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/heading-collapse.md 1`] = `
+{
+  "blockCount": 9,
+  "blocksSha": "5e2681ae821e4f455aa1a19a293053382f44bd4926beb654dab939816cdc345e",
+  "structure": "fd961d098c6eff9577035f940b1a4035a6b2a507678c0ae2cae56df1d605d59d",
+  "textLength": 222,
+  "textSha": "5e3f69df57a21be09a6be2572e3bf1937a364c2306adfc82601d7938acf0d102",
+  "update": "ce4e4b08da4734e40723fa254e9e9cfbe045827486208e92f9f3bb29c8e22b2e",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/link-crosshost.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "dce0ebd66493206192c6d1cb7d61b127ae46620991f9dc13f2eec879f7e23f93",
+  "structure": "815403aa23e1f05eb140b6558714e32dea0a65ec1bbab1027b39764d15afdba9",
+  "textLength": 73,
+  "textSha": "4c918b950b35e1d3e9d8f8783f090d2853e54b2b53208a5e26ab0f6693117739",
+  "update": "8edfdb5bcfb6da10688225319cd222d8e6c970c76871885a1660b34908702adc",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/link-source.md 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "cd2731b042ec8d238d4ac42d4d9f7498846a316fba7b38ccd656e128def24bdd",
+  "structure": "411eb53a18c9561bc8d52230a20087723f9a8da5e2cbf8b3a780f8e67f07e15f",
+  "textLength": 109,
+  "textSha": "928f43938586f067fac3abab8e642e42decbf9d2758951a7830689e524ca9be4",
+  "update": "879fdd7297311c4788c08fc3e134c62498394504f659b77eef8ed05e51db5d64",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/link-source-nested.md 1`] = `
+{
+  "blockCount": 3,
+  "blocksSha": "d603d65a0bee2707a22f8a4aedfa4b36ac559bb57e5af23cdabedafe17a42e16",
+  "structure": "65ea037d81afeb216403955eb8f3af92619523fea15dd8cffb3d05b689c9f36f",
+  "textLength": 110,
+  "textSha": "7285a0df1359ff38566ae50c6e2145ea623bbb3351af7533ac9eacb5449100e7",
+  "update": "70147b477253190b72a11ae82c75aea8790264b73300d78f5618336a7e80a324",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/link-target.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "347dcf226dc0692aee1c209b4a1d1946ca9232900016b9698689abe0ed87d8a9",
+  "structure": "53fa94a44ce046943ca72898405a215a5fd9c64afe15f9c0f178775cb43d666d",
+  "textLength": 75,
+  "textSha": "f272a43328236f1a7fc9e774b899b9bd85463c94967c9793ec1becfbc112fa6a",
+  "update": "eca80d6d4053b020e91a10a1195110bd0e9cb1dc88d2a564ad66080ce350e1e8",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/link-unopenable.md 1`] = `
+{
+  "blockCount": 3,
+  "blocksSha": "1a71bb6760f4275826473244de76448bc14d122bbefcf348f2ec40bc10896ba5",
+  "structure": "b51301024cf63245e3aa8cd6e5ea56f3eee77763b41a0ec40b771783f433ca8d",
+  "textLength": 269,
+  "textSha": "7632d6d4e3aad9127ac28f3af3753aa1c1c8742597e883fced6f1ac1b53e34e8",
+  "update": "392882d3e1fc569a8aadaa2da6ba176f257308b30cc230b7365527fbcd6787c5",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/link-xss.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "a3eb140b3432347dcfee3b103190216695e549f6ec79d40db1a7691405d3efb2",
+  "structure": "d0940866fe8a869606abd1329e212df2bbccabe3a1d7b555d64838e55e494729",
+  "textLength": 56,
+  "textSha": "6ee13c0f9a237de1d109aaff5aafefb7fa5ae5b836c11630549cf72489337e90",
+  "update": "d5d54a8001644a6fb71b25d6dddd7252d8ce977ce964a8cb1c19642a4d270b6c",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/sample.md 1`] = `
+{
+  "blockCount": 6,
+  "blocksSha": "d07d79a67e229c789a8662b7744a876b6a3566a33d0e2b1455037a9476ffa119",
+  "structure": "2d02e082be26666cc22aaf79d4ca991b62f75d83d90f506a584499f0fd23e232",
+  "textLength": 235,
+  "textSha": "26649474f681f8cfa0ef964aea9b7bbfbde9a81efe33d2054bb899ed23bbc245",
+  "update": "86f8f8a98e467afb38d669c2ed618509b21d800af45e9c2e4fc0d367507d8bcc",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/sample2.md 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "9adb1ad92a2c9dddd5e5473ade25743b9605009835e34ae8b36ecb782ea9419a",
+  "structure": "455b5912b6e332e8647fcaf48d3c26d681ffd0c3d892d91e48d9f9ff65e0221c",
+  "textLength": 124,
+  "textSha": "13334674f096872ffd248dd4a30708124c7d99063a1a1b9ce813d3e907b3f3dd",
+  "update": "60c9ee03f3d84f11dc6351c1a7846005543a4970d0990edf7a6c941052cfe961",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus e2e/tall.md 1`] = `
+{
+  "blockCount": 83,
+  "blocksSha": "980a7ec0ce983380df1171081b2be21991e2bd307dca3250b8835c8562c4258c",
+  "structure": "b7ecad3a12f39b50e8376a51c1477f24c3cac882835ed97c48fa0a242bbfd7e7",
+  "textLength": 6327,
+  "textSha": "caec721a16cffcda956ff7b8f17f227c4a24c8e86f3f1e8d0c11e2a8174edeb5",
+  "update": "605f4bb4d0845e0ee78362afdfdacdb9d602663e74bd1624163ca990ec666341",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus fixtures/markdown-fidelity.md 1`] = `
+{
+  "blockCount": 29,
+  "blocksSha": "14d57ebf4cd140d93cc996ff035a30cc4bda77b80ca3950dfa8f0f597bdfaa09",
+  "structure": "d0a7a4f6b4aad379894a510016574067239dcacee207a6eed9e6e59c260c6784",
+  "textLength": 1321,
+  "textSha": "90625a527c0dda0997e05e90e318f3b19ce6e8d1c0deb9ca3e439b282292bdfb",
+  "update": "bf0d68602cf5ffabf374cdff9a03696c820f4726d1985085ca7b27bfff2956e2",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus fixtures/welcome-snapshot.md 1`] = `
+{
+  "blockCount": 22,
+  "blocksSha": "350f58eff600137d06b0d6cb14923b8d2941cd905f4c2433272e039d20f4997a",
+  "structure": "03e384894c9f902aa206b54cbbbdcd68d080a32e564cd571ba4a9b4edb853a6c",
+  "textLength": 4215,
+  "textSha": "52b638d6f56082d3e4fd87fef41fdad9575b5c3f77cb9c4a78f9584ab572b941",
+  "update": "173abd7a5c351262a78ae6213e67a25de803a5f17f19998933d696dacab43b59",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/escaped-tilde.md 1`] = `
+{
+  "blockCount": 6,
+  "blocksSha": "347c79a5d6ef7d4c015129c322b13f0dc184d15ff680770e0673671b47fbc54b",
+  "structure": "071872321ed65191f55d7b85ab62d8c91c95ebe5f992fb1855d8390e8315b8d7",
+  "textLength": 338,
+  "textSha": "cf4650127808094403a9460887cfecb6f73dfe3d39599803af705a604f22a364",
+  "update": "8fac8e0d47877d5509610cebb09a621038b6779790bfc50c8e58c0097b9b30e9",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/frontmatter.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "e8a8f770db2b8b2c0bdd0ef905cfff5006b3be5f2332fb80bd4e656e714bfc9a",
+  "structure": "82509b8944aada2b996a62ea4b841139a5cb67d9d90afd65839a448403385988",
+  "textLength": 205,
+  "textSha": "919a7ae023afd732eaf20916414701c80966fd62aa8cc141e0200aa9584fe94b",
+  "update": "5690d4ca9c3eb66bfac84320a6cb304ce2ae7e16975d13d5a80a4d3fd97d369d",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/hardbreak-marks.md 1`] = `
+{
+  "blockCount": 5,
+  "blocksSha": "cb25426a12077087671912d7fcb29b194f1a5569ff5e0e44ff18952255740c42",
+  "structure": "fce06eba5aa0d57417931f0b41a415aee3df2f51b27b30d2d01c26cedf501e85",
+  "textLength": 327,
+  "textSha": "2c79106fbaf4179ded60cb8c2d7bf8a0191a3516d2d5b2f73661d9d2926f82f1",
+  "update": "23884f1b578eef08fc8231ab77d75152b39466cc411c7cb522a0b684a8ac4faf",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/inline-code-fence.md 1`] = `
+{
+  "blockCount": 5,
+  "blocksSha": "f5433e89e4afba6b14ad518892fe36b52d4c9c902ce77952623d1ed4d7c39e4e",
+  "structure": "4f7cdcdba72b1d4134e8505389fb89256f262648c0ac196c8f1d356546034507",
+  "textLength": 587,
+  "textSha": "fd3d27c9345f35c138b8e184cd844d124279de64995677d9530d7856d372dec4",
+  "update": "a2b829d9c2a3160c357d52fa68e78285e66db3d028ce6df93c72c112e73a21ab",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/loose-list.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "e4c0432aa0a52ae891eca552f0febe070291718aa423e5ad7d5cb7d3e51e8230",
+  "structure": "d960da3abfe3e1feb8fa1be4adf9c992c8e73abf0fc762ca40844cd62828e21d",
+  "textLength": 160,
+  "textSha": "e060aa1fa96696c5ca2e49fed90376f643d6f916f62e96d63cce092ed653c109",
+  "update": "76ce049be2405b4c318ed00f066be3fb342616c09181578878897b9bbcfb3db4",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/nested-marks.md 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "9ca8a175e16989b42bafd62d023d4255e06576e367cd31c5449b3e97a7195297",
+  "structure": "3b584ec0a98bd431128d067f683f1432b9c2b85da62d8cd7a4329b2e6a85867e",
+  "textLength": 450,
+  "textSha": "739d38ef23632005ac6f74c90a35536ece7115bc76aa87534ecdd908341feadc",
+  "update": "d0f26ee7949168f2b4811f874836bed83778844078f7f3297d2c8c6e6c448f12",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/raw-blocks.md 1`] = `
+{
+  "blockCount": 5,
+  "blocksSha": "9044c62427b072dc0e73cb07aaafb6d4fb41856c9ee3654b88432892684f7fac",
+  "structure": "7e8b0c728d127a6ff7e30ed0a69701947c5c41c2ca4999ebeaee83ddc27dcfc3",
+  "textLength": 290,
+  "textSha": "a7c83c9e3761c92d2b96c319d77071fb4c674d23f2d01b73b2f6f3f9e72efbd4",
+  "update": "76b45e5b15792b505540ea8237257e376eb3ff91b8a999643fc6ffba3bb8c0a9",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/soft-wrap.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "ebc4046d40a55dcf874deefa1dac168a62963da7c7ab75550518c6c16b156adc",
+  "structure": "dc529cf379a3398736ea8c1a588c5213e1310d9ab1d8024cef7c4aea062d98b0",
+  "textLength": 321,
+  "textSha": "a41ff4d01122a7aec5ba0c9ab4e7bf3311add41c03b332423aa9d5040b8c35b2",
+  "update": "bc7c489447ac25e9698ac699f3a1d22c8857632ecb9c20071920ee2f2ce33f02",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/table-aligned.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "e61a790b022bc00e9402e2a3a00de6f4cdd0df0c4f8782f3b45ab058bc0dfe5b",
+  "structure": "9c943d036c5a53099b663c2913ddf5ce0007ef2162f494681548a12e5527d90d",
+  "textLength": 87,
+  "textSha": "8c8710924a8aef3230041241ebf2294bdb1ccb4c3620aad9531c9b8f6fb7ce94",
+  "update": "9e45c4563b63f5af2a7ceb133e7eeb637128681406150c3846d1fa1561b33dd1",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/table-compact.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "5735549c59498e5940b20077ea8a89d692e03a8b6bde927dc5b54c95ea78905a",
+  "structure": "08ec1b2c34d506792e2ee7f189e875cac8cf312a07bc20772a34357b05dd07ca",
+  "textLength": 198,
+  "textSha": "01b32a470a8562f3e14582a9feba7868eaf57737fd0d2aeae4cb387bae0f5773",
+  "update": "d1dcb167554d6bf3b86da591dab5fd3e2cc3516aa78e889b9b61ad9ce35a040b",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus roundtrip/tight-list.md 1`] = `
+{
+  "blockCount": 3,
+  "blocksSha": "faa2c3c66ee16a6b6a7aee868f18009a1e3793dcbdc0989923737e89eb525220",
+  "structure": "5680946edb749566f000f0f32cb6d2239629bdd904ad691f5578a59bc7d814fe",
+  "textLength": 207,
+  "textSha": "b0dbfdb2b9e4ab25b77cd64c5ea052acc2cecbf3fda5e9675544b0a4730875f4",
+  "update": "a70d07d12dca3edd31faa57310aae7f5774ec783b1e3f42813bdc2d5f6f7cc8f",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus sample/demo-script.md 1`] = `
+{
+  "blockCount": 12,
+  "blocksSha": "2f3af0a8b5c14471b0496516ab4fc56421145b5cf2654a94b31cb12b71985c3e",
+  "structure": "243af7ddb0fab10e8b10f4d9c42a5a724c66d46b6a1b7ba69b62a97f5d69826c",
+  "textLength": 1387,
+  "textSha": "6f1dc114bc8ff3978cb519721c9bee845768fa3f52171b7ae88b91d99f3cc95b",
+  "update": "d81b223d6d3c83e398db972814bc16958cc939b2cd75bab49b75ba68ef6b4847",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus sample/table-test.md 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "85af00a62fba15f3a9caf8e69fd1b75e6f01c06d639882b0ac5e636d6f0409c8",
+  "structure": "f8099e8084f9c2e1b98c2b33ba5afd513a2899591f00fcd9415e2976109debb5",
+  "textLength": 179,
+  "textSha": "c6a44c43692919b7dacb096bb1596df766bc7a35a2a24df76472d9781f3faffc",
+  "update": "966d16aff2e6f99bbd017e1bda7f7eebe03920843119b33a61001fe142f17991",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > corpus sample/welcome.md 1`] = `
+{
+  "blockCount": 22,
+  "blocksSha": "350f58eff600137d06b0d6cb14923b8d2941cd905f4c2433272e039d20f4997a",
+  "structure": "03e384894c9f902aa206b54cbbbdcd68d080a32e564cd571ba4a9b4edb853a6c",
+  "textLength": 4215,
+  "textSha": "52b638d6f56082d3e4fd87fef41fdad9575b5c3f77cb9c4a78f9584ab572b941",
+  "update": "173abd7a5c351262a78ae6213e67a25de803a5f17f19998933d696dacab43b59",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > crlf 1`] = `
+{
+  "blockCount": 3,
+  "blocksSha": "f2dfc3e14aaeaf7c04bfdab35a2e5eed39eb5ad0f40e04105923f9e0e5057e57",
+  "structure": "8c565f2981aed0a4cb051874b0a4a9ce589fe34379f0a2ea236cca1011d4548f",
+  "textLength": 12,
+  "textSha": "086fe2334004015ce472ee933ff7b956903bd8d6efeeae00810b533752d970f6",
+  "update": "55cbe30eb557636e87914fce229bd5413f085e623b48bd10112115d121c1b63c",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > headings and paragraphs 1`] = `
+{
+  "blockCount": 4000,
+  "blocksSha": "0466c7740cf658253a1e7210fe4f7ae6081b474088b37ea4f6b582163f6a38b3",
+  "structure": "a6142c617de64db5a4c5d90b9e589c7e026c318f403c46a7017ae1d9491b44f8",
+  "textLength": 35778,
+  "textSha": "521741add67ead9a0febbb78b48395c0ba2a3af0a12ee462ba8a8a74c426e210",
+  "update": "245f2d6cca61ad175969c722ba079b7b54217c0ac8a61a4e1a3810861e204204",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list of bold + hard break 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "1bb910185ecd91f534b4771127597d380117dd34e807d2acf9dc765228ce2c19",
+  "structure": "84004c8df4ba048ef25a8a5025d504838714858462a4d43d1257c78f80f887c9",
+  "textLength": 21779,
+  "textSha": "ca69a080c60403613626c3646a38b57174378e035da032d5665f3d8ce1722e3d",
+  "update": "5a492e1e61d2f19e6a3daf443055b7499b0b86c3efacb67c7074b1d03f2d3399",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: blank between items 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "66a33b09517000eb2cd48f804f3c587b1177dbac24f780d8a597e6f8c3123ce9",
+  "structure": "a503495547f71858e1efb3d8c633cd6a289013fe7fcb256ca5e3d069d574238f",
+  "textLength": 5,
+  "textSha": "ea7fb08b7a2dc4619ffb7c7bb38d95a2047935fa165d71b12efd3852a2e6d0cc",
+  "update": "9798c96a2d4a3aaffb54dc134c9b75f52c0e3137bf76775042c5585d16c12d2c",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: blank only inside multi-paragraph item 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "35ad406325e964710b770aa8af8a1af8d0e6dd1a68a7bf3ede1c94232547bfdd",
+  "structure": "9654486d1cb1d9c50c239046a0df3c4b96b3d70fba4978d71af55c249eb2ad5b",
+  "textLength": 8,
+  "textSha": "9472ff228e90a8a025298676e63d5b9747f42e5f71ba96edff2d4243063c97ae",
+  "update": "8eb47d8214c208e26f1d5823945f63963eeeac38263dc2b5ad51c72cc8bd12cd",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: empty items 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "6a90f23fdc10a3b627323f73cc5a199766c73cc946d5992892566b6dcea43411",
+  "structure": "f5dc4661e7ce0e58638bcd5f2a5b559c02299e7bbb11c884970ea1cbb72bea1b",
+  "textLength": 1,
+  "textSha": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+  "update": "5802333fcbfcdd12ddcd43da1a9d96c2bd21105890e29ff4735f7748ad31a020",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: followed by other-type list 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "28568b6af718f1e293ec10aae965d08873109866334f565050c5a57a933e18dc",
+  "structure": "63e2051ca5766b0ad951a46b8199404e1421b1534bd072bbaadcdd956c9ddf8c",
+  "textLength": 7,
+  "textSha": "f729ae0cbcc8241ebb6918af712a88d5ca2c13f7fbe08f809aa297bfdf99fbe4",
+  "update": "7d4bdf622a48c5a66a2de26d6582fcddaf7bc03e017532d489ed5171b3c52201",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: inside blockquote with blank > lines 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "5085788b5bc4a33b0071b66583b2ae53b78036ecb00ac60548d1a8751cefd45e",
+  "structure": "d2d80b8e4fc22fa5a6b37172bb4a0f76fb46520351490513266cfd28d5e4f6f9",
+  "textLength": 5,
+  "textSha": "ea7fb08b7a2dc4619ffb7c7bb38d95a2047935fa165d71b12efd3852a2e6d0cc",
+  "update": "6030dcba047605185bea78fb1486aa405da97e392407a743f9318059a3f709a4",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: lazy continuation 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "35ad406325e964710b770aa8af8a1af8d0e6dd1a68a7bf3ede1c94232547bfdd",
+  "structure": "12c429de447257717f6b1f575d583e72ee3b2cdb14227e1022198413401b1f24",
+  "textLength": 8,
+  "textSha": "5556d34708a1cc3adc78eebb04cc8f27487f2e023f0cf7d3d094ff8fb3debbc6",
+  "update": "4c84233a1a0efdf02cf310f8f3959a563752e8c813ae369a8cef975b1ff9def9",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: nested with blank lines 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "4fe85f44cc3cb56110fa36b8d33b17c55dfdf7dcd32d4eb676dc49362ece4346",
+  "structure": "1801f0e1a7e55b6fd84d9e726a7853c0aa09c862ae90d7aeae01401e561b3a8b",
+  "textLength": 9,
+  "textSha": "2aefc7e7e4154b423e65a3b86d3ec5afedfd61a6caa65db12bdebf6c0fab7de1",
+  "update": "47248e919b8d0b854158616ec24e7538e0136d054e1516a1791c94bae847c1cb",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: ordered starting at 7 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "142b568088a6d465df0dfd97d3699e0188a2db6f6ac42a17bb80863a34c9710c",
+  "structure": "2f46d63e2effae3a72c8357493545b8bd29231d228615b9103a5c9512d55481f",
+  "textLength": 3,
+  "textSha": "7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78",
+  "update": "f72a98f0dc24fdb1c7bcba603130240230cf5762dbcda1aa9d734a0743898a39",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: then blank then paragraph 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "18a779203707d75c94e8d9423285f6107dbddc0d79f9f658a64fcc7ea5f10c05",
+  "structure": "fa1df0938ddbb0c289f5043a3b9f01388f09e59a58c71478e270d0e7154efa73",
+  "textLength": 8,
+  "textSha": "b18ab67c33370af51ba4c4443c73b71a3d2cd68a7e730c0648384a1541f07e5e",
+  "update": "d9fe5da99aeff34678d80a1b21c1a930018b5d2d429ec00282d603a7e5d0019d",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: three levels, blank innermost 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "96830dceea01ab0761fd2bfed161fbae22aac66c656a4c66b97705cb290cd1d5",
+  "structure": "3609e920d2b284e2bc61fc4f4eea681d368d6a2139a8d94cba8b50f6cd33fdc1",
+  "textLength": 7,
+  "textSha": "f729ae0cbcc8241ebb6918af712a88d5ca2c13f7fbe08f809aa297bfdf99fbe4",
+  "update": "c0e379e0d2426827c83612f95f63b1b44ed891f13f749f988188293c50af18e8",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > list: whitespace-only blank line 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "20c500a738d003603fa366fd58e294be2981c5a5031575d5dd54e487ac1a026d",
+  "structure": "2c8c768aac51470836bcf2536f5e103b52ffe8c3efa40054359a9cb672e55203",
+  "textLength": 3,
+  "textSha": "7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78",
+  "update": "14db3bbb1e5b83721c708d6bd981fbd326d3a4371848203567d7c98267bb0929",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > lone cr 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "e4464e7fb46bd9e491c71196b51b340ed0580981831e6be0207aca4e93c9faad",
+  "structure": "374c968b76a24904298a7cbcc4de303e2e09498cea4859608d112d495e5979ce",
+  "textLength": 8,
+  "textSha": "a794aaae6db24119609bbe8c8e4ad4d2a1ee39c0e5148de6492d7b6ddfa83a0f",
+  "update": "c57100c884e022868e675f30777d361222a947de51c333357e77e0123ca43c68",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > nested list in blockquote 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "72c4f1627dec9afa3befee84644855d922f7b51291c549c17913d51189e1a3b8",
+  "structure": "e2db4cf7fb03c9cb5b28829a2086cf109ad9aa3b9b52d010d7e455e83091bc79",
+  "textLength": 11779,
+  "textSha": "1ebe1befea5b5236a9b50f402e819d334ef7de8bea553cb862b72bb747221282",
+  "update": "96082a1e99b83b2dee98a4d63ead6e5fb9c17f6cf6b2a83b286a32b825276dc8",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > one paragraph, 500 hard breaks 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "9b81d1a3284f34e75ef4ea79cd1e22e852572acf4a8a613ae6440c207b24ddb8",
+  "structure": "b96ff52aff1b4b5c6f05a197ce564da1509fd5edd6179f69539ac0d6d2d5bf3a",
+  "textLength": 4393,
+  "textSha": "3fa708128aa53015964e9f8506f42fee18568c2d8d87146773131c33c8611f60",
+  "update": "3d558cc2870c067109e4c8fb87a7ab3539f05e77bffffd1740b5674b6ae0721a",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > paragraphs with a hard break 1`] = `
+{
+  "blockCount": 2000,
+  "blocksSha": "708869cdb1c85f928adb314472470eb919548689d611a251ff20ae154ecb7f72",
+  "structure": "9cb0f2145c860fbfd9dc9ce73d015f8e9fecbbfb96876d619bbfab2a90d53f6e",
+  "textLength": 21779,
+  "textSha": "bb617eda16f4804ca14e3c7ab48cebd16ce24997e56c7c34a60e34c1d07cc604",
+  "update": "da1b7828079772679d58fb6a60b22870a5f59b21a65762a95091448a64fbd97c",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > reload over existing content 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "1bb910185ecd91f534b4771127597d380117dd34e807d2acf9dc765228ce2c19",
+  "structure": "84004c8df4ba048ef25a8a5025d504838714858462a4d43d1257c78f80f887c9",
+  "textLength": 21779,
+  "textSha": "ca69a080c60403613626c3646a38b57174378e035da032d5665f3d8ce1722e3d",
+  "update": "675c96a5d9aea41f3da2e201d30d9d0f110b6716da8b71ea8936e458dbf30d42",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > table 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "e39f525fd83ce6d9a2c6b0785d1e7d675b38e7b77347d7035d529f7ce6081b47",
+  "structure": "22da170dcf275b7e5fc748a2facbb2078bff0e89a46887173efb6e4370cd8adc",
+  "textLength": 3783,
+  "textSha": "017e125ca784f0a8400c3f4507cc64ea589eb6cff2404377918debec25ceadf7",
+  "update": "830118ec30d09b9f4b35232aa381480edacb9dfac17f1477ed292ae05b333461",
+}
+`;
+
+exports[`populate goldens (#2610) > md adapter > tight list 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "4a9869322cc661f39998976a5f2379d9a852ff269e925bdc14fb060b0985e513",
+  "structure": "8bd1df62f73883aa1e8976cd14c573b5d8e95ae829d8b22566479b7bc0a21d7e",
+  "textLength": 18889,
+  "textSha": "4c4e14bfc86437f1cb59b30f308a7362d7d3ade9a4b74971de88a318a06ea1e9",
+  "update": "51da845507c0cc3366901706bd57ee7c5e6ff01557ea2f04a48b851ff473a4f6",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > bom + crlf 1`] = `
+{
+  "blockCount": 3,
+  "blocksSha": "e05edc5757989e7aef2f1b9ee5116b6e78c81b2da8c566f46655b91080508fa1",
+  "structure": "c0851a464c5ffff20a25483a08b29612b7d55e82ca4afc7474b7acf9221e8ec8",
+  "textLength": 18,
+  "textSha": "12d07fab107c63af01fd85c961caad0de6286a832e1e03b097c7035a58fb84da",
+  "update": "7bedb82aa213995f2e76657ef63706d20e9a4ee399fb10d5bab95877696e9cca",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > bom 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "081ace0b3c3313fc943337ec68d3c12d4f9af5dc5b7bdd8d5a852187ca5b7ae8",
+  "structure": "48a87b8e35de5908735a84cae31ae596dfdda97a6e808f88a6d36241fd7ba6a8",
+  "textLength": 10,
+  "textSha": "c05e9ce0cb301a5771476384798189aac6ff3b5527030b2799b7eca1438e02b0",
+  "update": "93a4ce6c490487364f2ad8f4bf7735f80d68b0680fc99ec9bed8dbec36deaf8f",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > bulk mixed lines 1`] = `
+{
+  "blockCount": 2001,
+  "blocksSha": "a4eb61da2866af12efbc8f82bc9d1e8970a16a16538c4c7f2b8873e9ee37939c",
+  "structure": "7459180903076404aea83db0c467067e825aa8a1c790b4ae57923b6ef2c9fb18",
+  "textLength": 15056,
+  "textSha": "5d9531b219cb9ad1dd93209835a433d044fe19c9d4ad2912e915454d52a77d79",
+  "update": "a6591327b74159fbf61c494cedc82989e7c1db5a925a0b3b1fba1f46bb4db926",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/heading-collapse.md 1`] = `
+{
+  "blockCount": 18,
+  "blocksSha": "933ff03661b7ee974e14086898a576c612c9c2f346089d79909dfe08582913a1",
+  "structure": "25d1ec907f49273a0a592667d5e07fa0b630a623ba3bd3a2a998ba6a18be6646",
+  "textLength": 231,
+  "textSha": "b0b9002fcf982abf33fd3a55d1ae046d0d1b48870166d902478f5777306d82d8",
+  "update": "abee0a73546998ada11d84f9a3b98102a38f865f178f2e11ee4bc479fca031fa",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/link-crosshost.md 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "f4bc0ee17871e2f91ba7ba01c56fee0c322b38c505c7324a53c0cf2beb44b9c8",
+  "structure": "1db7ea2b9ea65f00cb5c0fad35aeb9c4078e373a940a047e6f25a2061f750c74",
+  "textLength": 94,
+  "textSha": "3a00984dd9657f736a4ea650daf7a9a533026c5de84c7d6f5f25ac97211ffd7a",
+  "update": "569f035695683b317d00942fbe0503e832dd7a0c78ce2dfa50ba639e0322209f",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/link-source.md 1`] = `
+{
+  "blockCount": 8,
+  "blocksSha": "bf0897776ac89943c45562dd25c0cf4e51cc1a04c95e44a642d40ade6ac51aa7",
+  "structure": "4169ba0e5947972f1cb5629bb1140de768b503a12c78237ebce04f9285aac26d",
+  "textLength": 131,
+  "textSha": "51d402ad269cacf179ae5fdc0fd29b8953d10438ff3e12e606e03662267636c0",
+  "update": "4f54b968c6e9a46ce5af835e5d40247df9f8a191c92f00f31e70716eb1d80331",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/link-source-nested.md 1`] = `
+{
+  "blockCount": 6,
+  "blocksSha": "59d1f187719a158cede8a35bc0133f2e7a81962be8a74e35c81e5496fd09f386",
+  "structure": "42f0872143c92e9fbbbdcb1ae4f608f38b4646e94e436e46910807165588ee51",
+  "textLength": 138,
+  "textSha": "540e78a8150296971e53552eaeca8bf3c130dd6ac9273bc5d06c2d9321e5b43b",
+  "update": "f56aa48e5ca0293a3f7285f863f2ffe1c695cc383874095d44608817c37a3865",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/link-target.md 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "a88987a9b64d5478fded687925f82c1b4976befeb8f00439a886601e73e6e0a2",
+  "structure": "3357dd8faf3940e6b44a1e0965323e6161ee297214739df81cf78574bd758a54",
+  "textLength": 77,
+  "textSha": "676c556f16214aa29a665e552095edbb7f4f68534467faee4fd79fb0f7c9d93c",
+  "update": "3d6ea409fe4b2d554ef730d185663381516c71f3f94a6e287c2f4c43f545f177",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/link-unopenable.md 1`] = `
+{
+  "blockCount": 8,
+  "blocksSha": "c9e3b539ca6a4ac70e3207765bc603016a55874377e134a715aa7fe98b996f59",
+  "structure": "e596094157eab066492e60fa5cf683ada676277db35493355d78cc5b095b0f3c",
+  "textLength": 297,
+  "textSha": "042bb6e7cd47eb37a96a4ed5fc8b617bd2212191a30c52575183bd05c888014c",
+  "update": "504b506014f190bf453b1768ee4ef848c8fd08f2cb8a45c1ed55036ecd9f2732",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/link-xss.md 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "c48c331f0aa0bb899a7e2f8ebf349973d36f2e8be34ab62c9093fb8430d8ceae",
+  "structure": "5da441db554fc59fc178d2253cffbf680af284b7188ac0e57fd787f7e012bb3e",
+  "textLength": 81,
+  "textSha": "dde91f72dcec213bebaf87351c2d4af1107d046f2a8dab3dfc598d9f514737e9",
+  "update": "84beb7cd18fc5c1c39cb8ceac7ab877677cb4d08523aeccc7e16d05adb991e91",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/sample.md 1`] = `
+{
+  "blockCount": 12,
+  "blocksSha": "94a45a02236586b8c9662aac0628d9ae134d5d5275289e092cfeee02ef911e9a",
+  "structure": "b65b69f128a6b4cbd90ad667a93e409b819ae6ecc13a16f3d924e311a50b6f45",
+  "textLength": 241,
+  "textSha": "dd39d6d254b51576ad4b0d932562ae6b99b6de6fba5d8318c122598ce4eaa2aa",
+  "update": "7977e732f89a6fb63fa81ba6b228a7fbdfb2167e0cc49fb39d70df52776fc3d3",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/sample2.md 1`] = `
+{
+  "blockCount": 8,
+  "blocksSha": "a9929ac9c304a5300d9b48cce404837e9e4845896b80e734e16d2b17fa4b63e3",
+  "structure": "181e7b726708f3411d955d78533b294f4d0b3e6a573397a2e324bee92d689de3",
+  "textLength": 128,
+  "textSha": "5ec608b4af1828def8b45d1a9f7f7a0f4d9d8bc41da3a4e38e7ce65fa2e946ed",
+  "update": "411642039b0c3353e51029bfcb90cab6f0db1f8c9790f312c4398dfc8af95491",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus e2e/tall.md 1`] = `
+{
+  "blockCount": 168,
+  "blocksSha": "643c8f849c98f083ee41d6fd22053d1875ba18725ef35f9e999cdfa3eb1018a3",
+  "structure": "3564a38f6c7c08b8a6939edc206de1610c436b145d9807a3429831d8a308bbcf",
+  "textLength": 6412,
+  "textSha": "704bd95261e1df30b2565852ea73ffa81ca0d8fc9f82606b289b1266c82b37c9",
+  "update": "a6fb091f97c9f972c44bdad7760aec694f3101843e2d1e59d9e2a7b0d0e9ffac",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus fixtures/markdown-fidelity.md 1`] = `
+{
+  "blockCount": 76,
+  "blocksSha": "07310f1764535aae27303db06bf3f00dcdfc38c6de392907dee12b5292cbecb7",
+  "structure": "455a83a4a1370eb7e6eb455eb292fdbec776a8e45a27541a3e914539c30a42c4",
+  "textLength": 1608,
+  "textSha": "498f77f580fd28a088316741515e84a0f4841f58f1c12c0b0e8861384e7f4e30",
+  "update": "0b0fc3618d6098fd7ebe0c68dbcfa0374d07ad665a39da92b3e860d5182f9fdc",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus fixtures/welcome-snapshot.md 1`] = `
+{
+  "blockCount": 53,
+  "blocksSha": "da5c3e4a948bbef4ae6bb35541d5e896782747b0fca3198c21f06d09c36c0e15",
+  "structure": "954c3edafaae2e18a50bcd3ab17fe7198fb65653d91e8768fad15bb25f725180",
+  "textLength": 4406,
+  "textSha": "aa058e425bcb65781c724f5ddce4064746ee0b31cfb4c2f8014849c133da424a",
+  "update": "d7f595b1314df1ea4ba9808bb790ccd8ac5c81a4213a1e7293b47022e2e9c609",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/escaped-tilde.md 1`] = `
+{
+  "blockCount": 12,
+  "blocksSha": "ea1175e6c0c3f233b73113b0f3f55fb35212b794dc32e94a9f3ad9c83662bae2",
+  "structure": "6ddfdf97ac8087051ea40f27bff030427253a3ac91582b7477a172baf5f3fee2",
+  "textLength": 360,
+  "textSha": "8953ce1ad392e8e914574dd59ac491c6398f05090ba7759dea713dc2453aaf92",
+  "update": "e9d0e95e3128ad559ab870370bdd683c4da700fb8e0c10cb29ebb07862f8abd2",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/frontmatter.md 1`] = `
+{
+  "blockCount": 9,
+  "blocksSha": "a52fcc7f016321045bdcbbeee224f35598f9a8afee9eaf59583ab6b73d29214b",
+  "structure": "33240b8b9e59fa70c46f2e6509ca29a07c8ab1504ff1af3513af8c851c0d4850",
+  "textLength": 207,
+  "textSha": "c6ee5e0568a05948e4881df294fe4207e67fdb9c899f74f23d788d03fa188c38",
+  "update": "31d969e385360ff77e5d531847e039e3a3edf14ae88e686c461e9ff9191e8380",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/hardbreak-marks.md 1`] = `
+{
+  "blockCount": 14,
+  "blocksSha": "43f5b15e330db5bec35f8ed81cad044fa0add278fc78b0f19fcd87b6381ac094",
+  "structure": "3865bb0ffcef3ecfa3e9c4b0fcc4be073fff18f479e72238d7e14dba0e1a8b19",
+  "textLength": 352,
+  "textSha": "645a100204b387ca330b8e537ba45c28d48ddbeef00ba59797e9b03481a067d0",
+  "update": "143b101ce1e87c1d4c8a97d09978a1871b4d67030a0fa5cf04088922119695c3",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/inline-code-fence.md 1`] = `
+{
+  "blockCount": 14,
+  "blocksSha": "ab16c053a864828686cde1ce6a556efebd7460ad63b8b5867387a6f54b3c2f09",
+  "structure": "0bbe7bd17a8bbab1aba9628a3529250645e3cbca065890de0ddafff454f2a1dd",
+  "textLength": 603,
+  "textSha": "007ec9c2bb617cbb4276ef9eb3d4a6e110bfe2083325dfc80fc3291e340fe752",
+  "update": "4fa10887ec9aec0da098aa2042f295cdb4d906ca184a64e4cf55000cad8b8fc0",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/loose-list.md 1`] = `
+{
+  "blockCount": 9,
+  "blocksSha": "f4a0abf6449c454ad28f2c8e4f17fc84db923ae57dd279f1561ffebc3fe966d8",
+  "structure": "d4384f824ec3ae6269b525c6f056bad593d36973fe746cf898bd559d342c7599",
+  "textLength": 170,
+  "textSha": "70287062e14083007745c485f8bdabd2cdfc4964e0600b5fe32ed54764365946",
+  "update": "cb5853678007be5a8f8aecd68cbf437fb89a04beeca1a1171f2bd821f3680a3f",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/nested-marks.md 1`] = `
+{
+  "blockCount": 12,
+  "blocksSha": "d53a19d87b5fd7c95a59cfcb3660233e495642be14795103458dee8881906db3",
+  "structure": "af999255c416cc9bf9eccef785ce3f23e451f50c56e35ef1f991534496255bea",
+  "textLength": 561,
+  "textSha": "28212bb720def1ecd4de7d4ef07aab57d6730aa7cfc16f5a8dbc8112af256140",
+  "update": "b53f739e53453d19ba7cb0c92a7fe3a933280f864854bf548cfafecbd540c676",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/raw-blocks.md 1`] = `
+{
+  "blockCount": 13,
+  "blocksSha": "bee198a5a3bd3e7cb8b1862d14b92bd36cf6802de7dea417ebda5a01c4cd7a0a",
+  "structure": "8dcf1a98c5a29211caed7b370e9f45b91a91d2c9c028e86ff8271c208eb73e1b",
+  "textLength": 295,
+  "textSha": "7b9b223e823c58a07287e075de6ab6ab8232e9822021cec4cf2c19c8d01a3749",
+  "update": "64e4a63d63ff7f8efbe7f2fccfc21c6c8862573d69a407b5eb698785b90da83b",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/soft-wrap.md 1`] = `
+{
+  "blockCount": 7,
+  "blocksSha": "071e5885a8fa7d7d46605dc8f15876741d39200422e95cfb5f70420547d5237e",
+  "structure": "dab582dd46e901d0a62ea579f4e59d27815907be1ae23cccfed418adf2df918b",
+  "textLength": 323,
+  "textSha": "5a40e4b89927da5ce9006c1728a05b620d7b6562454be5d05db657937b59deaa",
+  "update": "09a7559c49bd86ec133ccec9af7acd9369aa2db7db2ce3d5b0e655ce8db07de5",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/table-aligned.md 1`] = `
+{
+  "blockCount": 6,
+  "blocksSha": "817542e50d9520fe5dd7581c295f76b723203f10f9ce75d5c2db055664465135",
+  "structure": "ae5650c2b09a32cd828b7137f486419379f27780f9a04395a19c55c919fc2bd6",
+  "textLength": 123,
+  "textSha": "5312c8f4a531279f5adfb71c885cbcee9b787c8971931628aa35139b4bf2751b",
+  "update": "35ddf7a0b94d8cd050b17c9af37e1014f211a4e53742b60159001e1a8b6902b1",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/table-compact.md 1`] = `
+{
+  "blockCount": 8,
+  "blocksSha": "0fda160ef51834e6f628a07f3cc2d50acd862ea13d0921310af3af59b1977cc3",
+  "structure": "814179269bc5181268cfb487b64e4b2f07260fb97d07cf8315dd9c202abb5996",
+  "textLength": 228,
+  "textSha": "337d24867dc8d7e5a765c4981fba8394130e1c27bdb09f38ba01564f9363a8ff",
+  "update": "a7115475f09f10710b1ece0b055941ee60700402de56c13e9e61eb3b6d96e25f",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/tight-list.md 1`] = `
+{
+  "blockCount": 11,
+  "blocksSha": "4ea4dc8c595d3ef6e63ac285d9c79e6d09083f88049bda5e6d9bbebea88d1302",
+  "structure": "b0013cecea4303f5caa7e4aa2d64ea969bba9d581a3fd9f06fc1a39ef3cc652f",
+  "textLength": 226,
+  "textSha": "23f4c84542e1b6d60d2cf17d1ec114c50da015fbc5c312551f880ac99b1fb86a",
+  "update": "9de81b4d957340ad69ebb94e8aae0ca8b7cd11e720fcbbc82f01270cb9a51dd3",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus sample/demo-script.md 1`] = `
+{
+  "blockCount": 24,
+  "blocksSha": "c70db18bce2f3bb02a6776d810f0adebab516b6d911885439135a5492f581dc9",
+  "structure": "e166ec4441c2ba7df9d7df9dfc4ffcf8a67756c3af833525f5fd7e960c7d61a7",
+  "textLength": 1399,
+  "textSha": "d611b11fc9d9c8d538542a6907929e41977b275b0c04f3cb44dead59706a337e",
+  "update": "66c97fcdfcf25db45bdec4138b511c9844077db1368e1d90370612b2dd6c65d0",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus sample/table-test.md 1`] = `
+{
+  "blockCount": 9,
+  "blocksSha": "030d1e1271f016b612630e1aa52a206e2b24a6290435a8203d6afe260643a183",
+  "structure": "dc0b3e67c3e3bd7427d756014b118c75d437fb7d34e547b8431afaab84d41c6f",
+  "textLength": 467,
+  "textSha": "b4fa4e94f35e5729c1b454aeb562b460a01d889a215e78f2badda2c85245b200",
+  "update": "5c3793af24c7156609afae494afbff732a2cbcb8f4073f91e067b10f21debe60",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > corpus sample/welcome.md 1`] = `
+{
+  "blockCount": 53,
+  "blocksSha": "da5c3e4a948bbef4ae6bb35541d5e896782747b0fca3198c21f06d09c36c0e15",
+  "structure": "954c3edafaae2e18a50bcd3ab17fe7198fb65653d91e8768fad15bb25f725180",
+  "textLength": 4406,
+  "textSha": "aa058e425bcb65781c724f5ddce4064746ee0b31cfb4c2f8014849c133da424a",
+  "update": "d7f595b1314df1ea4ba9808bb790ccd8ac5c81a4213a1e7293b47022e2e9c609",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > crlf 1`] = `
+{
+  "blockCount": 6,
+  "blocksSha": "d6da2516463d93da0a446225bc1c7e371f384fd35b14e11ff28f92fd8b9d9d92",
+  "structure": "1b27a801b45d3ea0537d6653cfdbf073578ed116e3d96755ba43b259e43778d9",
+  "textLength": 18,
+  "textSha": "653a7c8d55c7cae08edc990c6d516644212e02c96657c5cbd0489b52ac16f1f0",
+  "update": "9993860f9edebcef321fced42e8b590a89c80d9ab0974d624d807c47a26ada54",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "" 1`] = `
+{
+  "blockCount": 0,
+  "blocksSha": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "structure": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "textLength": 0,
+  "textSha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "update": "04c8aaff8a3201e163542cc155b18259bed3bdf4c77580ec5b0539c41a1958d2",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "# " 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "c390d9cd2bfac2eed9b73c7b5ce3085ea6678dbcfa051cfff7a4947c62b06882",
+  "structure": "8654b08e77bc453305478751392fbc4dfd26b9a4a1791f81013e3f241f90059a",
+  "textLength": 2,
+  "textSha": "84a5e715899e1c4b9138530513ebf39462d21e0ef56de8b9658c32619a6158d9",
+  "update": "3f9b9c9e799d92392e1f5da5ed28df49b87c9e28ee3e5e13d000d6906d60c524",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "# a\\n\\n## b\\n### c\\n" 1`] = `
+{
+  "blockCount": 5,
+  "blocksSha": "7bfd8c2ae9fff7d9afe24afd6d642b3f89147229cd3389e3ecae043a1469ef97",
+  "structure": "5e5109a661f0f5da2bc33842b67260eb8e887e95f17261048034342e9ff56e73",
+  "textLength": 16,
+  "textSha": "cd02114a6d1d83fbc57ebfb12967447abd912770a82252a7bfbface0671e48a2",
+  "update": "c70f8bd064a909f57510f66b886d5f1175d2001201694f35007e678e249d6348",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "#" 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "6d2ebcdb71fd5d701d4b3ec0ad41b743bf5156ef71bba7ebf9390a416e1733f9",
+  "structure": "53ca3524b505ae56228f0b2b0991f3f0e8036b0730188482abf483f21c874de6",
+  "textLength": 1,
+  "textSha": "334359b90efed75da5f0ada1d5e6b256f4a6bd0aee7eb39c0f90182a021ffc8b",
+  "update": "c70eab2fec9d79bbf2fd0e318caf6c1e5f81f994fc5ca3bf242f9b961821170a",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "## " 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "e2a1f79c835b01b588641e979121187ddd37263178ed78e23ae69f5b01348329",
+  "structure": "2bf60a1ea0d743fb351e1ff2b7367ddc394266df0a73254a427c970361b0d11d",
+  "textLength": 3,
+  "textSha": "3237711d256dc53534edcd8993037f6f79938f16374bb87d001cf601019897eb",
+  "update": "08b9d16eafc17daaec2d816673675ef5ea203b63f6f20f5827ebb4016d93b122",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "### x" 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "e7047a5f8409be4afef6ab3b787cdd03999453e9309b724a59543e821e0a3323",
+  "structure": "5bc51cf280a9e5da23b34367be0efb59eb1e77914e11ea3d1a0ad9434c1315eb",
+  "textLength": 5,
+  "textSha": "97ea0482a14f0ca59c67a381afd719219fc0781d0df4bb6142addd3e4a806959",
+  "update": "026df03cdf6eb93c5042f953825abb3d9ecf5c4c2e899c43d9c1889091e79e16",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "#### x" 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "f2fd0911adda5eff31d2c4f157530b490e3c120977456d601d694b53eace2c80",
+  "structure": "49fe37e30504af3950bd3a7cb347d12423037ac6546b4eaef64a27e14080c461",
+  "textLength": 6,
+  "textSha": "4ce7157dbdd8ab87792c9d9dcfa1e393b582a8ce9f13d9e1aed81763a0184544",
+  "update": "9267c80d2fe9c9f131b680f7bac899cb6f60c51dafa2928d58dd0d002dad8f4a",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "#x" 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "7705fddd4f5ad0170e7989df3724ff2e577d0253484ce3cc72d0c142f00d77ab",
+  "structure": "99d816ed2a1f7a87cc9e8cbcb3488407480b6727b9399beb3b0f8534c337d7b5",
+  "textLength": 2,
+  "textSha": "acfa92747bb3b6fcdd0e61da682d2fc4fa45c96f5315faeebfd94fa2697e5a9d",
+  "update": "9c9ea905d0ce8c3f245e4e89c2734c4394de3c48fc30e8ebc9286adca623234d",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "\\n" 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "a8a9e8ca5eeaadb5613efd84866f6f919d88f377268f115b9fb2126ea876a354",
+  "structure": "a088e8fa503ccdcd7664e2490a413134e8ba324313b9e7b40a6a51c01ccd2547",
+  "textLength": 1,
+  "textSha": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+  "update": "e44e63487715a6c88766c7d95b9e5917959cce27abc066fcba8907febf4b0211",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "\\n\\n" 1`] = `
+{
+  "blockCount": 3,
+  "blocksSha": "ec25ed0a15cbf1d0bccd5352e564317f92e0f71ab61e56f017e49481afb6abf4",
+  "structure": "5d6f961bac27e294a49bb2fc779b9fee225758d3a9362d66853223c9fa841f4a",
+  "textLength": 2,
+  "textSha": "75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+  "update": "86f9cb70e365a9a4dadd1ec232605f8c0e9c490986dc40a55e9b80bffe554438",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "a" 1`] = `
+{
+  "blockCount": 1,
+  "blocksSha": "6d2ebcdb71fd5d701d4b3ec0ad41b743bf5156ef71bba7ebf9390a416e1733f9",
+  "structure": "929c48d41e4b2784ee2b3230b485a76ef93619c65d91bc1c450154986d319679",
+  "textLength": 1,
+  "textSha": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+  "update": "df6b324ad56e533e8407cea99290a359e30124d990db4bface0c1655039f344b",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > edge "a\\n" 1`] = `
+{
+  "blockCount": 2,
+  "blocksSha": "75ca7e1a39a9348ee847c710a93a34ebc16b6a35151fa6eea867b7fadb8ae50b",
+  "structure": "29d4ec064e16c3ad0c7fefe8d6d11da7be8bd4fa8deb90beb9dd3ecd4f66f909",
+  "textLength": 2,
+  "textSha": "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7",
+  "update": "206fb513b9891693157d371222160f871e6626fca8891d6bfae5f9db64106c06",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > lone cr 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "081ace0b3c3313fc943337ec68d3c12d4f9af5dc5b7bdd8d5a852187ca5b7ae8",
+  "structure": "48a87b8e35de5908735a84cae31ae596dfdda97a6e808f88a6d36241fd7ba6a8",
+  "textLength": 10,
+  "textSha": "c05e9ce0cb301a5771476384798189aac6ff3b5527030b2799b7eca1438e02b0",
+  "update": "8caeb5291408720bb388e4ae96b63b0fe9ad79438c84bd9ae782cac66359e75d",
+}
+`;
+
+exports[`populate goldens (#2610) > txt adapter > reload over existing content 1`] = `
+{
+  "blockCount": 4,
+  "blocksSha": "c11a9e9c450998b150b94a98e22d3a780c554ad0b02d2a68a2416d52f842beff",
+  "structure": "0bd5c382e094b1c3d84fe54e08a7d3e7dceaa66bd5d3a57530818c4f0d886649",
+  "textLength": 12,
+  "textSha": "89e013b1168e69b13f2b8da6bd4fedc8b3270a5eeb959cf3299faa6d258b1153",
+  "update": "0fcd73114f36d80b21d900ae217cc94b8c5987311fc4262fd9bd74dad98142c0",
+}
+`;
