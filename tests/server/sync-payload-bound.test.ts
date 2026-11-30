@@ -25,11 +25,20 @@ import { withInternal } from "../../src/shared/origins.js";
 
 const MiB = 1024 * 1024;
 const WS_DEFAULT_MAX_PAYLOAD = 100 * MiB;
-/** 3.086x at 2 MB became 3.23x at 16 MiB: +4.7%. */
+/**
+ * Re-measured with the pinned 5-byte client id: 3.089x at 2 MiB, 3.144x at 16 MiB
+ * (+1.8%). The earlier 3.086x / 3.23x pair came from random ids and overstated
+ * the growth; 1.06 keeps margin over either.
+ */
 const VARINT_GROWTH = 1.06;
 
 function paragraphsDoc(textBytes: number, lineLength: number): Y.Doc {
   const doc = new Y.Doc();
+  // Every item's origin IDs carry the client id as a varint, so a random id
+  // under 2^28 (about 1 run in 16) encodes 4 bytes instead of 5 and shrinks
+  // this shape's ratio from ~3.09 to ~2.94, under the floor below. The largest
+  // id is also the conservative case for the upper bound.
+  doc.clientID = 2 ** 32 - 1;
   const line = "x".repeat(lineLength);
   withInternal(doc, () => {
     const fragment = doc.getXmlFragment("default");

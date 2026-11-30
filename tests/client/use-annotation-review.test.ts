@@ -22,18 +22,6 @@ function getReviewTargets(annotations: Annotation[]): Annotation[] {
 }
 
 describe("isReviewTarget", () => {
-  it("returns true for claude-authored annotations", () => {
-    expect(isReviewTarget(makeAnnotation({ author: "claude" }))).toBe(true);
-  });
-
-  it("returns true for import-authored annotations (.docx Word comments)", () => {
-    expect(isReviewTarget(makeAnnotation({ author: "import" }))).toBe(true);
-  });
-
-  it("returns false for user-authored annotations (private notes)", () => {
-    expect(isReviewTarget(makeAnnotation({ author: "user" }))).toBe(false);
-  });
-
   // Future-proofing: every value in Annotation["author"] must have a clear result.
   it.each([
     { author: "claude" as const, expected: true },
