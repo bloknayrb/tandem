@@ -18,9 +18,8 @@ const base = (over: Partial<ExistingMcpInstall>): ExistingMcpInstall => ({
 
 const noop = () => {};
 
-function renderCard(install: ExistingMcpInstall): HTMLElement {
-  return render(IntegrationTargetCard, { props: { install, selected: false, onToggle: noop } })
-    .container;
+function renderCard(install: ExistingMcpInstall, selected = false): HTMLElement {
+  return render(IntegrationTargetCard, { props: { install, selected, onToggle: noop } }).container;
 }
 
 function statusText(container: HTMLElement): string {
@@ -205,6 +204,7 @@ describe("IntegrationTargetCard status line (#1422)", () => {
           reason: "tandem-channel command must be Node-shaped; got '/usr/bin/python'",
         },
       }),
+      true,
     );
 
     expect(statusText(container)).toBe("Already connected — we'll refresh it");
@@ -217,10 +217,25 @@ describe("IntegrationTargetCard status line (#1422)", () => {
         tandemEntry: { type: "http", url: "http://127.0.0.1:3479/mcp" },
         tandemValidation: { status: "valid" },
       }),
+      true,
     );
 
     expect(statusText(container)).toBe("Already connected — we'll refresh it");
     expect(statusHasDiagnosticClass(container)).toBe(false);
+  });
+
+  // #1610 sixth cloud review, item 2: Apply rewrites only ticked cards, so an
+  // unticked one promises nothing.
+  it("an unticked card with a valid entry says it is left as it is", () => {
+    const container = renderCard(
+      base({
+        tandemEntry: { type: "http", url: "http://127.0.0.1:3479/mcp" },
+        tandemValidation: { status: "valid" },
+      }),
+    );
+
+    expect(statusText(container)).toBe("Already connected — left as it is");
+    expect(statusText(container)).not.toContain("refresh");
   });
 
   it("regression: still shows the missing-file copy when there is no entry", () => {

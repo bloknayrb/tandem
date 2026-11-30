@@ -93,14 +93,18 @@ describe("createStaleEntryNudge", () => {
     const push = vi.fn();
     const openWizard = vi.fn();
     const store = storage();
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, openWizard, { storage: store });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      openWizard,
+      { storage: store },
+    );
     nudge.update({ ...base, clients: ["claude-desktop", "claude-code"] });
     expect(push).toHaveBeenCalledTimes(1);
     const [n, action] = push.mock.calls[0];
     expect(n).toMatchObject({
       type: "integration-stale",
       severity: "info",
-      dedupKey: "integration-stale",
+      dedupKey: "integration-stale:1.0.0",
     });
     expect(typeof n.id).toBe("string");
     expect(typeof n.timestamp).toBe("number");
@@ -116,7 +120,7 @@ describe("createStaleEntryNudge", () => {
 
   it("respects a version already nudged in an earlier page load", () => {
     const push = vi.fn();
-    createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), {
+    createStaleEntryNudge({ push, dismiss: vi.fn(), dismissActivity: vi.fn() }, vi.fn(), {
       storage: storage("1.0.0"),
     }).update(base);
     expect(push).not.toHaveBeenCalled();
@@ -124,9 +128,13 @@ describe("createStaleEntryNudge", () => {
 
   it("remembers in memory when storage throws, so it is not re-shown at once", () => {
     const push = vi.fn();
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), {
-      storage: storage(null, true),
-    });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      {
+        storage: storage(null, true),
+      },
+    );
     nudge.update(base);
     nudge.update(base);
     expect(push).toHaveBeenCalledTimes(1);
@@ -135,7 +143,11 @@ describe("createStaleEntryNudge", () => {
   it("a wizard open marks the version, and its close then pushes nothing (B3)", () => {
     const push = vi.fn();
     const store = storage();
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), { storage: store });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      { storage: store },
+    );
     nudge.update({ ...base, wizardShowing: true });
     expect(store.value).toBe("1.0.0");
     nudge.update({ ...base, wizardShowing: false });
@@ -144,16 +156,24 @@ describe("createStaleEntryNudge", () => {
 
   it("takes another tab's nudge for this version, so this tab does not toast too", () => {
     const push = vi.fn();
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), {
-      storage: storage(),
-    });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      {
+        storage: storage(),
+      },
+    );
     nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "1.0.0" } as StorageEvent);
     nudge.update(base);
     expect(push).not.toHaveBeenCalled();
     // An unrelated key changes nothing.
-    const other = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), {
-      storage: storage(),
-    });
+    const other = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      {
+        storage: storage(),
+      },
+    );
     other.onStorage({ key: "something-else", newValue: "1.0.0" } as StorageEvent);
     other.update(base);
     expect(push).toHaveBeenCalledTimes(1);
@@ -171,7 +191,9 @@ describe("the shown toast is dismissed", () => {
   it("when the wizard opens", () => {
     const push = vi.fn();
     const dismiss = vi.fn();
-    const nudge = createStaleEntryNudge({ push, dismiss }, vi.fn(), { storage: mem() });
+    const nudge = createStaleEntryNudge({ push, dismiss, dismissActivity: vi.fn() }, vi.fn(), {
+      storage: mem(),
+    });
     nudge.update(base);
     const id = push.mock.calls[0][0].id;
     nudge.update({ ...base, wizardShowing: true });
@@ -184,7 +206,9 @@ describe("the shown toast is dismissed", () => {
   it("when another tab marks the version", () => {
     const push = vi.fn();
     const dismiss = vi.fn();
-    const nudge = createStaleEntryNudge({ push, dismiss }, vi.fn(), { storage: mem() });
+    const nudge = createStaleEntryNudge({ push, dismiss, dismissActivity: vi.fn() }, vi.fn(), {
+      storage: mem(),
+    });
     nudge.update(base);
     nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "1.0.0" });
     expect(dismiss).toHaveBeenCalledWith(push.mock.calls[0][0].id);
@@ -211,10 +235,14 @@ describe("third review", () => {
     const push = vi.fn();
     const refetch = vi.fn();
     const store = mem();
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), {
-      storage: store,
-      refetch,
-    });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      {
+        storage: store,
+        refetch,
+      },
+    );
     nudge.update({ ...named, clients: [], wizardShowing: true }); // opened while pending
     nudge.update({ ...named, wizardShowing: true }); // a re-check names Claude Desktop
     expect(store.getItem()).toBeNull(); // not marked: the cards had no currency
@@ -228,10 +256,14 @@ describe("third review", () => {
   it("round 5: opened early, list arrives, close without Apply: the toast shows once", () => {
     const push = vi.fn();
     const refetch = vi.fn();
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), {
-      storage: mem(),
-      refetch,
-    });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      {
+        storage: mem(),
+        refetch,
+      },
+    );
     nudge.update({ ...named, clients: [], wizardShowing: true });
     nudge.update({ ...named, wizardShowing: true });
     nudge.update({ ...named, wizardShowing: false });
@@ -244,7 +276,11 @@ describe("third review", () => {
   it("a wizard opened after clients were named spends it", () => {
     const push = vi.fn();
     const store = mem();
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), { storage: store });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      { storage: store },
+    );
     nudge.update({ ...named, wizardShowing: true });
     expect(store.getItem()).toBe("1.0.0");
     nudge.update(named);
@@ -254,7 +290,9 @@ describe("third review", () => {
   // Item 2: Apply rewrites every ticked card, so the toast promises nothing about them.
   it("does not promise that a hand-edited entry is left alone", () => {
     const push = vi.fn();
-    createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), { storage: mem() }).update(named);
+    createStaleEntryNudge({ push, dismiss: vi.fn(), dismissActivity: vi.fn() }, vi.fn(), {
+      storage: mem(),
+    }).update(named);
     const message: string = push.mock.calls[0][0].message;
     expect(message).not.toMatch(/left alone/);
     expect(message).toMatch(/edited by hand aren't named/);
@@ -264,7 +302,11 @@ describe("third review", () => {
   it("re-reads the mark before pushing", () => {
     const push = vi.fn();
     const store = mem();
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), { storage: store });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      { storage: store },
+    );
     store.set("1.0.0");
     nudge.update(named);
     expect(push).not.toHaveBeenCalled();
@@ -275,7 +317,11 @@ describe("third review", () => {
   it("keeps the version it loaded as handled when another tab writes an older one", () => {
     const push = vi.fn();
     const store = mem("1.0.0"); // nudged in an earlier session
-    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), { storage: store });
+    const nudge = createStaleEntryNudge(
+      { push, dismiss: vi.fn(), dismissActivity: vi.fn() },
+      vi.fn(),
+      { storage: store },
+    );
     store.set("0.9.0"); // a stale tab, still on a 0.9.0 answer, marks its version
     nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "0.9.0" });
     nudge.update(named);
@@ -288,13 +334,55 @@ describe("third review", () => {
     const push = vi.fn();
     const dismiss = vi.fn();
     const store = mem();
-    const nudge = createStaleEntryNudge({ push, dismiss }, vi.fn(), { storage: store });
+    const nudge = createStaleEntryNudge({ push, dismiss, dismissActivity: vi.fn() }, vi.fn(), {
+      storage: store,
+    });
     nudge.update(named);
     store.set("0.9.0");
     nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "0.9.0" });
     expect(dismiss).not.toHaveBeenCalled();
     nudge.update(named);
     expect(push).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Sixth review item 4: the tray row outlives the toast; once a fresh fetch
+// says nothing is stale for that version, it goes too.
+describe("the tray row", () => {
+  it("is dismissed when a later fetch names nothing for its version", () => {
+    const push = vi.fn();
+    const dismissActivity = vi.fn();
+    let v: string | null = null;
+    const storage = { getItem: () => v, setItem: (_k: string, x: string) => void (v = x) };
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn(), dismissActivity }, vi.fn(), {
+      storage,
+    });
+    nudge.update(base); // pushed at gen 0
+    const id = push.mock.calls[0][0].id;
+    expect(push.mock.calls[0][0].dedupKey).toBe("integration-stale:1.0.0");
+    nudge.update({ ...base, clients: [] }); // same fetch generation: not fresh
+    expect(dismissActivity).not.toHaveBeenCalled();
+    nudge.update({ ...base, clients: [], gen: 1 }); // a fresh fetch: nothing stale
+    expect(dismissActivity).toHaveBeenCalledWith(id);
+  });
+
+  it("is dismissed after the toast led to the wizard and an Apply", () => {
+    const push = vi.fn();
+    const dismissActivity = vi.fn();
+    let v: string | null = null;
+    const storage = { getItem: () => v, setItem: (_k: string, x: string) => void (v = x) };
+    const refetch = vi.fn();
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn(), dismissActivity }, vi.fn(), {
+      storage,
+      refetch,
+    });
+    nudge.update(base);
+    const id = push.mock.calls[0][0].id;
+    nudge.update({ ...base, wizardShowing: true }); // Review setup: the toast goes
+    nudge.update(base); // (Apply) closed: first-run state is re-read
+    expect(refetch).toHaveBeenCalledTimes(1);
+    nudge.update({ ...base, clients: [], gen: 1 }); // the next fetch: nothing stale
+    expect(dismissActivity).toHaveBeenCalledWith(id);
   });
 });
 

@@ -206,7 +206,10 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       if (body.serverVersion !== serverVersion || body.launchId !== (launchId ?? undefined)) {
         // Unless a fetch is already out: it reads the new server itself, and a
         // second one would supersede it (its caller would read `false`).
+        // That fetch may fail (it may have gone to the old server): arm one
+        // more re-check so the poll is not stranded.
         if (inFlight === 0) void fetchOnce();
+        else scheduleRecheck();
         return;
       }
       staleEntryClients = parseStaleEntryClients(body.staleEntryClients);

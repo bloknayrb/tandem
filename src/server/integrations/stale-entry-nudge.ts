@@ -117,11 +117,12 @@ export function currencyWhenSettled(
  * The first-run route's answer outside the walkthrough: is the wizard `needed`
  * (nothing saved and no Tandem entry on disk), and the "Review setup" list.
  * The check is read once, BEFORE the configs; while it is not `ready` the list
- * is empty. With something saved, no client config is read until it is ready,
- * so a pending re-check costs one small `integrations.json` read. With nothing
- * saved the configs are read (whether the wizard is `needed` depends on them),
- * but `pending` is not reported: the first-run wizard covers that user, so no
- * re-check loop runs against a large `~/.claude.json`.
+ * is empty, and `pending` is reported whenever the wizard is not `needed` (a
+ * `needed` wizard opens instead). With something saved, no client config is
+ * read until the check is ready, so such a re-check costs one small
+ * `integrations.json` read. With nothing saved, each re-check parses the client
+ * configs again (whether the wizard is `needed` depends on them): a cost
+ * bounded by the client's re-check schedule, at most nine per launch.
  */
 export async function readSetupState(
   readSaved: () => Promise<{ integrations: IntegrationConfig[] }>,
@@ -140,7 +141,7 @@ export async function readSetupState(
   return {
     needed,
     staleEntryClients: clients,
-    staleEntryCheckPending: saved && check === "pending",
+    staleEntryCheckPending: !needed && check === "pending",
   };
 }
 

@@ -1045,14 +1045,22 @@ describe("integrations API routes", () => {
       expect(readExisting).not.toHaveBeenCalled();
     });
 
-    // Fifth review item 3: with nothing saved the first-run wizard covers it,
-    // so no "pending" is reported and no re-check loop parses the configs.
-    it("does not report pending when nothing is saved", async () => {
+    // Sixth cloud review, item 1 (reverting the fifth's item 3): a user with
+    // nothing saved but a Tandem entry on disk (an older Tandem's setup) is not
+    // `needed`, so the first-run wizard does not cover them: they get re-checks.
+    it("reports pending to a user with nothing saved but an entry on disk", async () => {
       _resetBootSweepForTests();
       await deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
       const body = await firstRun([desktopNpx()]);
-      expect(body).toMatchObject({ needed: false, staleEntryCheckPending: false });
+      expect(body).toMatchObject({ needed: false, staleEntryCheckPending: true });
       expect(body.staleEntryClients).toEqual([]);
+    });
+
+    it("does not report pending while the wizard is needed (it opens instead)", async () => {
+      _resetBootSweepForTests();
+      await deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
+      const body = await firstRun([]);
+      expect(body).toMatchObject({ needed: true, staleEntryCheckPending: false });
     });
 
     // Item 7: one saved record is claimed by one install, as the wizard does.

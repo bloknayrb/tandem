@@ -76,6 +76,7 @@ interface NudgeStorage {
 export interface NudgeNotifications {
   push: (n: TandemNotification, action: ToastAction) => void;
   dismiss: (id: string) => void;
+  dismissActivity: (id: string) => void;
 }
 
 /**
@@ -96,6 +97,11 @@ export function createStaleEntryNudge(
    * once the wizard opens or another tab has handled the version. */
   let shownId: string | null = null;
   let shownFor: string | null = null;
+  /** The fetch generation it was pushed at: a later fetch naming nothing for
+   * its version takes its tray row down too (sixth review). */
+  let shownAtGen = 0;
+  /** The tray row's id: it outlives the toast (taken down at a wizard open). */
+  let rowId: string | null = null;
   const takeDown = (): void => {
     if (shownId !== null) notifications.dismiss(shownId);
     shownId = null;
@@ -129,6 +135,30 @@ export function createStaleEntryNudge(
     }
   }
 
+  /** The wizard's open and close edges. Every close re-reads first-run state,
+   * so the list (and the tray row) follows what an Apply did; a wizard that did
+   * not open with clients named also waits for that read before deciding. */
+  function trackWizard(input: NudgeUpdateInput): void {
+    if (input.wizardShowing && !wasShowing) openedAfterNamed = input.clients.length > 0;
+    if (!input.wizardShowing && wasShowing) {
+      if (!openedAfterNamed) freshAfter = input.gen;
+      void opts.refetch?.();
+    }
+    wasShowing = input.wizardShowing;
+    if (freshAfter !== null && input.gen > freshAfter) freshAfter = null;
+    if (input.wizardShowing) takeDown();
+  }
+
+  /** A later full fetch naming nothing for the pushed version: the tray row
+   * (and the toast, if still up) go. */
+  function retireRow(input: NudgeUpdateInput): void {
+    const fresh = input.gen > shownAtGen && shownFor === input.serverVersion;
+    if (rowId === null || !fresh || input.clients.length > 0) return;
+    notifications.dismissActivity(rowId);
+    rowId = null;
+    takeDown();
+  }
+
   return {
     /** Another tab nudged (or opened the wizard) for a version: not here too. */
     onStorage(ev: Pick<StorageEvent, "key" | "newValue">): void {
@@ -137,14 +167,8 @@ export function createStaleEntryNudge(
       if (ev.newValue === shownFor) takeDown();
     },
     update(input: NudgeUpdateInput): void {
-      if (input.wizardShowing && !wasShowing) openedAfterNamed = input.clients.length > 0;
-      if (!input.wizardShowing && wasShowing && !openedAfterNamed) {
-        freshAfter = input.gen;
-        void opts.refetch?.();
-      }
-      wasShowing = input.wizardShowing;
-      if (freshAfter !== null && input.gen > freshAfter) freshAfter = null;
-      if (input.wizardShowing) takeDown();
+      trackWizard(input);
+      retireRow(input);
       readStored();
       const v = input.serverVersion;
       const nudgedForVersion = v !== null && handled.has(v) ? v : null;
@@ -158,6 +182,8 @@ export function createStaleEntryNudge(
         const names = input.clients.map((c) => CLIENT_NAMES[c]).join(" and ");
         shownId = generateNotificationId();
         shownFor = input.serverVersion;
+        shownAtGen = input.gen;
+        rowId = shownId;
         notifications.push(
           {
             id: shownId,
@@ -165,7 +191,9 @@ export function createStaleEntryNudge(
             type: "integration-stale",
             severity: "info",
             message: `Tandem's setup for ${names} was written by an older version. Review setup to bring it up to date. Apps whose entries you edited by hand aren't named here.`,
-            dedupKey: "integration-stale",
+            // Per version, so the tray row's id is this push's (not a
+            // coalesced older row's) and can be taken down by it.
+            dedupKey: `integration-stale:${input.serverVersion}`,
           },
           { label: "Review setup", onClick: openWizard, stay: true },
         );

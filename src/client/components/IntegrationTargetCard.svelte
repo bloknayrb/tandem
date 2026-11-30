@@ -91,7 +91,10 @@ const statusLine = $derived.by((): StatusLine => {
     if (cardReadsStale(install, selected)) {
       return { text: "Set up by an older Tandem — we'll bring it up to date", family: "warning" };
     }
-    return { text: "Already connected — we'll refresh it", family: "success" };
+    // Apply rewrites only a ticked card: an unticked one promises nothing.
+    return selected
+      ? { text: "Already connected — we'll refresh it", family: "success" }
+      : { text: "Already connected — left as it is", family: null };
   }
   if (install.status === "missing") {
     return { text: "Ready to connect (settings file will be created)", family: null };

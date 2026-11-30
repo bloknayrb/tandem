@@ -728,6 +728,43 @@ describe("createFirstRunNeeded", () => {
       }
     });
 
+    // Sixth review item 3: when the hand-over is left to a fetch in flight, one
+    // more re-check is armed, so a failed fetch does not strand the poll.
+    it("keeps polling when the in-flight fetch it left the new server to fails", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let releaseRefetch: ((r: unknown) => void) | undefined;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 2) {
+            return new Promise((r) => {
+              releaseRefetch = r;
+            });
+          }
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            launchId: call === 1 ? "launch-1" : "launch-2",
+            staleEntryCheckPending: call < 4,
+            staleEntryClients: call >= 4 ? ["claude-desktop"] : [],
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        const refetch = state.refetch(); // call 2, out to the dying server
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // re-check: call 3
+        releaseRefetch?.(mkResponse({}, false, 502)); // the refetch fails
+        await refetch;
+        await vi.runAllTimersAsync();
+        flushSync();
+        expect(call).toBeGreaterThanOrEqual(4); // polling went on
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     // Item 7: a failed fetch then a success from the SAME server is not a restart.
     it("does not reset the budget when a fetch recovers from a failure", async () => {
       vi.useFakeTimers();
