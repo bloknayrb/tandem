@@ -85,6 +85,8 @@ export function createFirstRunNeeded(): FirstRunNeededState {
   /** Finished `fetchOnce` answers: a re-check that started before a newer one
    * finished is dropped, so an older list never overwrites a newer one. */
   let fetchesDone = 0;
+  /** The server (`launchId|serverVersion`) the re-check budget belongs to. */
+  let budgetServer: string | null = null;
 
   async function fetchOnce(): Promise<boolean> {
     const captured = ++gen;
@@ -118,14 +120,16 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       const body = (await res.json()) as Partial<FirstRunNeededResponse>;
       if (captured !== gen) return false;
       fetchesDone += 1;
-      const prevLaunch = launchId;
-      const prevVersion = serverVersion;
       needed = body.needed === true;
       walkthrough = body.walkthrough === true;
       launchId = typeof body.launchId === "string" ? body.launchId : null;
       serverVersion = typeof body.serverVersion === "string" ? body.serverVersion : null;
       // A new server (restart or update) runs its own sweep: a fresh budget.
-      if (launchId !== prevLaunch || serverVersion !== prevVersion) rechecks = 0;
+      // Keyed on the last ANSWERED server, which the failure branch never
+      // clears, so a recovery from a failed fetch is not a new server.
+      const server = `${launchId}|${serverVersion}`;
+      if (server !== budgetServer) rechecks = 0;
+      budgetServer = server;
       confirmationNonce =
         typeof body.confirmationNonce === "string" ? body.confirmationNonce : null;
       staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
@@ -181,8 +185,12 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       // A newer fetch finished meanwhile: its answer stands (and its own
       // pending answer, if any, scheduled what comes next).
       if (fetchesDone !== startedAfter) return;
-      // A different server version is a restart: the next real fetch reads it.
-      if (needed === true || body.serverVersion !== serverVersion) return;
+      if (needed === true) return;
+      // Another server (a restart, same version or not): read it in full, which
+      // also starts its own budget.
+      if (body.serverVersion !== serverVersion || body.launchId !== (launchId ?? undefined)) {
+        return void fetchOnce();
+      }
       staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
       if (body.staleEntryCheckPending === true) scheduleRecheck();
     } catch {

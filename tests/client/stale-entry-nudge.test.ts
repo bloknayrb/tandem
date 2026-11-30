@@ -15,14 +15,14 @@ import {
   type StaleEntryNudgeInput,
 } from "../../src/client/utils/stale-entry-nudge";
 
-const base: Omit<StaleEntryNudgeInput, "nudgedForVersion"> = {
+const base: Omit<StaleEntryNudgeInput, "nudgedForVersion" | "openedAfterNamed"> = {
   clients: ["claude-desktop"],
   serverVersion: "1.0.0",
   wizardShowing: false,
   suppressed: false,
 };
 const plan = (over: Partial<StaleEntryNudgeInput> = {}) =>
-  planStaleEntryNudge({ ...base, nudgedForVersion: null, ...over });
+  planStaleEntryNudge({ ...base, nudgedForVersion: null, openedAfterNamed: true, ...over });
 
 describe("planStaleEntryNudge", () => {
   it("pushes once for a version, then not again", () => {
@@ -46,6 +46,11 @@ describe("planStaleEntryNudge", () => {
     // Open (auto or manual) with the list unchanged: the user has seen the
     // wizard, which shows the same entries.
     expect(plan({ wizardShowing: true })).toEqual({ push: false, mark: true });
+    // A wizard that was already open when the list arrived spends nothing.
+    expect(plan({ wizardShowing: true, openedAfterNamed: false })).toEqual({
+      push: false,
+      mark: false,
+    });
     // Then the wizard closes, the list unchanged: already marked, no push.
     expect(plan({ nudgedForVersion: "1.0.0" })).toEqual({ push: false, mark: false });
   });
@@ -171,6 +176,75 @@ describe("the shown toast is dismissed", () => {
     nudge.update(base);
     nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "1.0.0" });
     expect(dismiss).toHaveBeenCalledWith(push.mock.calls[0][0].id);
+  });
+});
+
+// Third cloud review.
+describe("third review", () => {
+  const mem = (initial: string | null = null) => {
+    let v = initial;
+    return {
+      getItem: () => v,
+      setItem: (_k: string, x: string) => void (v = x),
+      set: (x: string) => void (v = x),
+    };
+  };
+  const named = { ...base, clients: ["claude-desktop" as const] };
+
+  // Item 1: only a wizard opened AFTER clients were named spends the version.
+  it("a wizard opened before any client was named does not spend the version", () => {
+    const push = vi.fn();
+    const store = mem();
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), store);
+    nudge.update({ ...named, clients: [], wizardShowing: true }); // opened while pending
+    nudge.update({ ...named, wizardShowing: true }); // the list arrives, wizard still open
+    expect(store.getItem()).toBeNull();
+    nudge.update({ ...named, wizardShowing: false }); // closed: now the user is told
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("a wizard opened after clients were named spends it", () => {
+    const push = vi.fn();
+    const store = mem();
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), store);
+    nudge.update({ ...named, wizardShowing: true });
+    expect(store.getItem()).toBe("1.0.0");
+    nudge.update(named);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  // Item 2: Apply rewrites every ticked card, so the toast promises nothing about them.
+  it("does not promise that a hand-edited entry is left alone", () => {
+    const push = vi.fn();
+    createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), mem()).update(named);
+    const message: string = push.mock.calls[0][0].message;
+    expect(message).not.toMatch(/left alone/);
+    expect(message).toMatch(/edited by hand aren't named/);
+  });
+
+  // Item 4: another tab marked the version before its storage event arrived.
+  it("re-reads the mark before pushing", () => {
+    const push = vi.fn();
+    const store = mem();
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), store);
+    store.set("1.0.0");
+    nudge.update(named);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  // Item 5: a write naming another version neither takes this toast down nor
+  // makes this tab show it again.
+  it("ignores another tab's write for a different version", () => {
+    const push = vi.fn();
+    const dismiss = vi.fn();
+    const store = mem();
+    const nudge = createStaleEntryNudge({ push, dismiss }, vi.fn(), store);
+    nudge.update(named);
+    store.set("0.9.0");
+    nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "0.9.0" });
+    expect(dismiss).not.toHaveBeenCalled();
+    nudge.update(named);
+    expect(push).toHaveBeenCalledTimes(1);
   });
 });
 

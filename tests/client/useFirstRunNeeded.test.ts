@@ -505,7 +505,7 @@ describe("createFirstRunNeeded", () => {
               : {
                   needed: false,
                   serverVersion: "1.0.0",
-                  launchId: "launch-2",
+                  launchId: "launch-1", // same server: a new launch is a restart, read in full
                   confirmationNonce: "nonce-2",
                   staleEntryClients: ["claude-desktop"],
                 },
@@ -656,6 +656,67 @@ describe("createFirstRunNeeded", () => {
         await state.refetch();
         await vi.runAllTimersAsync();
         expect(call).toBe(afterFirst + 1 + STALE_ENTRY_RECHECK_DELAYS_MS.length);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Third cloud review, item 3: a same-version restart (new launch id) seen by
+    // a re-check is read by a full fetch, which starts a fresh budget.
+    it("reads a same-version server restart seen by a re-check in full", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            launchId: call === 1 ? "launch-1" : "launch-2",
+            confirmationNonce: `nonce-${call}`,
+            staleEntryCheckPending: true,
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
+        flushSync();
+        expect(call).toBe(3); // mount, re-check, then the full fetch it led to
+        expect(state.launchId).toBe("launch-2");
+        expect(state.confirmationNonce).toBe("nonce-3");
+        // The new server's schedule starts again from the first delay.
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
+        expect(call).toBe(4);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Item 7: a failed fetch then a success from the SAME server is not a restart.
+    it("does not reset the budget when a fetch recovers from a failure", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let fail = false;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (fail) return mkResponse({}, false, 500);
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            launchId: "launch-1",
+            staleEntryCheckPending: true,
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.runAllTimersAsync(); // the budget is used up
+        const used = call;
+        fail = true;
+        await state.refetch();
+        fail = false;
+        await state.refetch();
+        await vi.runAllTimersAsync();
+        expect(call).toBe(used + 2); // the two refetches, no new schedule
       } finally {
         vi.useRealTimers();
       }
