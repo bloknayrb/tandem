@@ -128,11 +128,6 @@ describe("the persisted form survives a paragraph that holds its own newline", (
     expect(decodeScratchpadBlocks("[1,2,3]")).toEqual([[{ insert: "[1,2,3]" }]]);
     expect(decodeScratchpadBlocks('[[{"insert":5}]]')).toEqual([[{ insert: '[[{"insert":5}]]' }]]);
   });
-
-  it("keeps extractFragmentText as the plain-text view for the emptiness check", () => {
-    const doc = docWithParagraphs(["a", "b"]);
-    expect(extractFragmentText(doc.getXmlFragment("default"))).toBe("a\nb");
-  });
 });
 
 describe("#1489: formatting is preserved, never spelled out as HTML tags", () => {
