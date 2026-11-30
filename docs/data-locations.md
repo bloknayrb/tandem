@@ -105,7 +105,8 @@ backup is a byte copy). They are private to your account (on Windows, within the
   app-data folder lives. It never changes a file's permissions directly, so a file
   written by an older version keeps its old mode until Tandem next rewrites it; until then the
   `0700` folder is what keeps it private. Quarantined files (`*.corrupt.*`, `*.partial.*`,
-  `*.future`) are never rewritten, so the folder is all that protects them.
+  `*.future`) are never rewritten, so the folder is all that protects them; to recover one by
+  hand, see [Recovering annotations Tandem set aside](troubleshooting.md#recovering-annotations-tandem-set-aside).
 - **Windows:** the same folders get an access list for you that their files and subfolders
   inherit. On the one Windows 11 PC we measured it grants only you; on GitHub's Windows Server 2025
   test machines, entries the parent folder already had stayed, and other PCs have not been measured. It is best effort: if setting it fails, Tandem logs that and keeps

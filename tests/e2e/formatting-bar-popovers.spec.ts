@@ -193,7 +193,8 @@ test("highlight color picker in the persistent bar is visible and clickable", as
   // trigger's own mousedown. Either way the apply-a-color flow is out of reach
   // in headless CI. That limitation is orthogonal to #1302: this bug is about
   // the popover's geometry, and the assertions above test exactly that. The
-  // recolor behaviour itself is covered by tests/client/highlight-toggle.test.ts.
+  // recolor behaviour itself is covered by tests/client/highlight-toggle.test.ts,
+  // and its race with a server write by tests/server/highlight-toggle-lost-delete.test.ts.
 });
 
 test("link editor in the persistent bar is not clipped by the format track", async ({ page }) => {
