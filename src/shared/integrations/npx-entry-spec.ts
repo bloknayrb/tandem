@@ -14,8 +14,8 @@
  * not tsup** — so this module must not read `__TANDEM_VERSION__`/`__APP_VERSION__`
  * (esbuild leaves an absent define as a free global, and under Vite neither
  * define exists, so it would throw `ReferenceError` at runtime — the hazard
- * documented at `apply.ts`'s `resolveCliVersion`) and must not touch `node:fs`.
- * `apply.ts` keeps `resolveCliVersion()` and passes the spec in.
+ * documented at `stdio-entry-facts.ts`'s `resolveCliVersion`) and must not touch `node:fs`.
+ * `stdio-entry-facts.ts` keeps `resolveCliVersion()`; `apply.ts` passes the spec in.
  *
  * Extraction prevents TEXTUAL drift, not semantic drift. The three-way test in
  * `tests/shared/npx-entry-spec.test.ts` is what pins the semantics: the tuple
@@ -82,4 +82,19 @@ export function isCanonicalNpxStdioArgs(args: unknown): boolean {
     TANDEM_EDITOR_SPEC_RE.test(args[1]) &&
     args[2] === NPX_TAIL
   );
+}
+
+/** What `stdio-entry-facts.ts#resolveCliVersion` answers when it cannot find a version.
+ *  A spec pinned to it states no expectation about which version is current. */
+export const UNKNOWN_CLI_VERSION = "0.0.0-unknown";
+
+/**
+ * The version an npx stdio tuple pins: the version string, `""` for the bare
+ * `tandem-editor`, or null when `args` is not the canonical tuple.
+ */
+export function npxStdioSpecVersion(args: unknown): string | null {
+  if (!isCanonicalNpxStdioArgs(args)) return null;
+  const spec = (args as string[])[1] as string;
+  const at = spec.indexOf("@");
+  return at === -1 ? "" : spec.slice(at + 1);
 }

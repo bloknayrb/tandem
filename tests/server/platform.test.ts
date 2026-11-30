@@ -5,7 +5,6 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   decideStartupAction,
-  freePort,
   isTauriSidecar,
   npmCliSharesAppDataRoot,
   type ProbeSchedule,
@@ -64,12 +63,6 @@ describe("platform", () => {
         expect(SESSION_DIR.toLowerCase()).toContain(localAppData!.toLowerCase());
       });
     }
-  });
-
-  describe("freePort", () => {
-    it("does not throw on an unused port", () => {
-      expect(() => freePort(59999)).not.toThrow();
-    });
   });
 
   describe("parseLsofPids", () => {

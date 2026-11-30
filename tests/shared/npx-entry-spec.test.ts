@@ -5,6 +5,7 @@ import { validateTandemEntry } from "../../src/server/integrations/existing-conf
 import {
   buildNpxStdioArgs,
   isCanonicalNpxStdioArgs,
+  npxStdioSpecVersion,
 } from "../../src/shared/integrations/npx-entry-spec.js";
 
 /**
@@ -99,5 +100,16 @@ describe("STDIO_ENTRY_ENV_KEYS", () => {
     }).tandem;
 
     expect(Object.keys(entry.env ?? {}).sort()).toEqual(Object.values(STDIO_ENTRY_ENV_KEYS).sort());
+  });
+});
+
+describe("npxStdioSpecVersion (#1610)", () => {
+  it("reads the pinned version, '' for the bare spec, null for anything not canonical", () => {
+    expect(npxStdioSpecVersion(buildNpxStdioArgs("tandem-editor@1.2.3"))).toBe("1.2.3");
+    expect(npxStdioSpecVersion(buildNpxStdioArgs("tandem-editor@1.2.3-rc.1"))).toBe("1.2.3-rc.1");
+    expect(npxStdioSpecVersion(buildNpxStdioArgs("tandem-editor"))).toBe("");
+    expect(npxStdioSpecVersion(buildNpxStdioArgs("tandem-editor@latest"))).toBeNull();
+    expect(npxStdioSpecVersion(["-y", "tandem-editor@1.2.3", "channel"])).toBeNull();
+    expect(npxStdioSpecVersion("tandem-editor@1.2.3")).toBeNull();
   });
 });

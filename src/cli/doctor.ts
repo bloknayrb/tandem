@@ -62,6 +62,7 @@ import { formatGraceEndDate } from "../shared/license-copy.js";
 import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
+import * as currency from "./doctor-entry-currency.js";
 import { nodeVersionError } from "./node-version.js";
 
 // Moved to `src/shared/claude-config-read.ts` (#2358 PR 3a) so the launcher can
@@ -1243,11 +1244,6 @@ function passWithNote(r: Recorder, label: string, note: string): void {
   r.pass(`${label}. ${note}`);
 }
 
-/** Said wherever the entry is one Tandem wrote: Claude Code reads it at terminal start. */
-const RESTART_TERMINALS_NOTE =
-  "Claude Code reads this entry when a terminal starts, so a terminal opened before it last " +
-  "changed keeps the old one until you restart it.";
-
 /** The setup step for this install, as a clause. Never a filesystem path. */
 function setupStep(cliAvailable: boolean): string {
   return cliAvailable
@@ -1334,7 +1330,7 @@ function reportBridgeEntry(
     passWithNote(
       r,
       "tandem registered in ~/.claude.json (through Tandem's bridge, on the Node bundled with the desktop app)",
-      `${RESTART_TERMINALS_NOTE}${update} Tandem moves the entry onto a Node 22.12 or newer it ` +
+      `${currency.RESTART_TERMINALS_NOTE}${update} Tandem moves the entry onto a Node 22.12 or newer it ` +
         `finds on its own PATH${process.platform === "win32" ? WINDOWS_ROOTS_CLAUSE : ""}. ` +
         desktopPathNote(),
     );
@@ -1343,7 +1339,7 @@ function reportBridgeEntry(
   passWithNote(
     r,
     "tandem registered in ~/.claude.json (through Tandem's bridge)",
-    RESTART_TERMINALS_NOTE,
+    currency.RESTART_TERMINALS_NOTE,
   );
 }
 
@@ -1529,6 +1525,7 @@ async function checkUserMcpConfig(
   cliAvailable: CliAvailability,
   mcpPort: number,
   bridgeVerdict: () => Promise<ClaudeCodeBridgeVerdict | null>,
+  rows: currency.CurrencyContext,
 ): Promise<void> {
   const home = process.env.HOME || process.env.USERPROFILE || "";
   // Claude Code reads global MCP servers from ~/.claude.json (under
@@ -1675,11 +1672,7 @@ async function checkUserMcpConfig(
             "then restart any Claude Code terminal that was open.",
         );
       } else if (shape.kind === "npx-bridge") {
-        passWithNote(
-          r,
-          "tandem registered in ~/.claude.json (through Tandem's bridge, started by npx)",
-          RESTART_TERMINALS_NOTE,
-        );
+        await currency.reportClaudeCodeNpxEntry(rows, servers.tandem, oversize);
       } else if (isMovedPortHttpEntry(servers.tandem, mcpPort)) {
         // The user's own edit for a moved `TANDEM_MCP_PORT`, which the port
         // check above prescribes. It works. Setup would write the DEFAULT port
@@ -1709,6 +1702,7 @@ async function checkUserMcpConfig(
       reportEntryCommand(r, servers.tandem, "tandem", "~/.claude.json", {
         cliAvailable,
         sweepLeavesAlone: true,
+        ...currency.oversizeCommandFixes(oversize, "~/.claude.json"),
       });
     }
   }
@@ -1727,7 +1721,9 @@ async function checkUserMcpConfig(
     );
     reportEntryCommand(r, servers["tandem-channel"], "tandem-channel", "~/.claude.json", {
       cliAvailable,
+      ...currency.oversizeCommandFixes(oversize, "~/.claude.json"),
     });
+    currency.reportChannelEntryCurrency(rows, "claude-code", servers["tandem-channel"], oversize);
   }
 }
 
@@ -2034,11 +2030,12 @@ export function evaluateAppTranslocation(execPath: string): EvalOutcome | null {
   };
 }
 
-function checkDesktopMcpConfig(
+async function checkDesktopMcpConfig(
   r: Recorder,
   cliAvailable: CliAvailability,
+  rows: currency.CurrencyContext,
   homeOverride?: string,
-): void {
+): Promise<void> {
   const { screenInput, path: desktopPath } = claudeDesktopConfigTarget({ homeOverride });
 
   // (#1417), same reason as `checkUserMcpConfig`. Warned rather than silent —
@@ -2052,24 +2049,20 @@ function checkDesktopMcpConfig(
   // well, and screening only the resolved path left four corpus spellings
   // unguarded on a Linux runner — which is where CI's only `check` job runs.
   //
-  // **Screen the input that actually feeds the derivation, not every input
-  // that might.** A first pass refused on `homeOverride ?? homedir()` OR
-  // `%APPDATA%` unconditionally, which is wrong in the direction that costs a
-  // user a real answer: under enterprise redirection `%USERPROFILE%` is on a
-  // share while `%APPDATA%` stays local, so `desktopPath` is an ordinary local
-  // file — and doctor would have printed "on a network path Tandem will not
-  // read", which is false, and dropped the only check that reports whether
-  // tandem is registered with Claude Desktop.
+  // **Screen the input that actually feeds the derivation, not every input that might.** A first
+  // pass refused on `homeOverride ?? homedir()` OR `%APPDATA%` unconditionally, which is wrong in
+  // the direction that costs a user a real answer: under enterprise redirection `%USERPROFILE%` is
+  // on a share while `%APPDATA%` stays local, so `desktopPath` is an ordinary local file — and
+  // doctor would have printed "on a network path Tandem will not read", which is false, and dropped
+  // the only check that reports whether tandem is registered with Claude Desktop.
   //
-  // Which input that is depends on the branch the resolver took, so the
-  // resolver returns it (`screenInput`) rather than doctor recomputing it.
-  // An earlier revision did recompute it here, and reproduced only one of the
-  // resolver's two caller-supplied inputs: `appDataOverride` BEATS
-  // `homeOverride` while `%APPDATA%` LOSES to it, and the mirror implemented
-  // the losing precedence for both. Harmless at this call site, which passes no
-  // `appDataOverride` — and precisely the kind of correspondence that is
-  // correct on the day it is written and wrong after someone edits the module
-  // it mirrors.
+  // Which input that is depends on the branch the resolver took, so the resolver returns it
+  // (`screenInput`) rather than doctor recomputing it. An earlier revision did recompute it here,
+  // and reproduced only one of the resolver's two caller-supplied inputs: `appDataOverride` BEATS
+  // `homeOverride` while `%APPDATA%` LOSES to it, and the mirror implemented the losing precedence
+  // for both. Harmless at this call site, which passes no `appDataOverride` — and precisely the
+  // kind of correspondence that is correct on the day it is written and wrong after someone edits
+  // the module it mirrors.
   const read = homeIsUnsafe(screenInput)
     ? ({ kind: "unsafe-path" } as const)
     : readClaudeConfig(desktopPath);
@@ -2147,11 +2140,14 @@ function checkDesktopMcpConfig(
     return;
   }
   r.pass("tandem registered in the Claude Desktop config");
-
+  // Tandem's writers refuse a config this large unread (#1801), as for ~/.claude.json.
+  const oversize = fileSizeOrZero(desktopPath) > MAX_CLIENT_CONFIG_BYTES;
   reportEntryCommand(r, tandem, "tandem", "Claude Desktop config", {
     suffix: DESKTOP_RESTART_NOTE,
     cliAvailable,
+    ...currency.oversizeCommandFixes(oversize, "the Claude Desktop config"),
   });
+  await currency.reportDesktopEntriesCurrency(rows, read.value, DESKTOP_RESTART_NOTE, oversize);
 }
 
 // ── Check: Node toolchain reachability ─────────────────────────────
@@ -3933,6 +3929,8 @@ export interface RunDoctorOptions {
    * `tandem_diagnostics`, so it reports what the last boot's probe left.
    */
   claudeCodeBridgeVerdict?: () => Promise<ClaudeCodeBridgeVerdict | null>;
+  /** Test seam for the entry-currency rows (#1610); see `doctor-entry-currency.ts`. */
+  entryExpectation?: currency.EntryExpectationSource;
   /**
    * List each annotation archive by name (#1980). Off by default so that
    * `tandem_diagnostics` and `/api/diagnostics` fail closed; only
@@ -4005,11 +4003,12 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   const bridgeVerdict =
     opts.claudeCodeBridgeVerdict ??
     (async () => (await import("../server/integrations/apply.js")).claudeCodeBridgeVerdict());
+  const rows = currency.context(r, () => setupStep(cliAvailable()), opts.entryExpectation);
   await r.check("user-mcp-config", () =>
-    checkUserMcpConfig(r, cliAvailable, mcpPort, bridgeVerdict),
+    checkUserMcpConfig(r, cliAvailable, mcpPort, bridgeVerdict, rows),
   );
   await r.check("desktop-mcp-config", () =>
-    checkDesktopMcpConfig(r, cliAvailable, opts.homeOverride),
+    checkDesktopMcpConfig(r, cliAvailable, rows, opts.homeOverride),
   );
   await r.check("node-toolchain", () => checkNodeToolchain(r));
   await r.check("claude-cli", () => checkClaudeCli(r));

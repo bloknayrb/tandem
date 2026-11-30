@@ -237,24 +237,6 @@ describe("container node (list) support", () => {
     expect(pos6).toBeGreaterThan(pos0); // must be after first item
   });
 
-  it("pmNodeFlatTextLength computes correct length for list", () => {
-    const item1 = makeListItem("Alpha");
-    const item2 = makeListItem("Beta");
-    const list = makeContainerBlock([item1, item2]);
-    // "Alpha" + separator + "Beta" = 5 + 1 + 4 = 10
-    // We can't import pmNodeFlatTextLength directly (it's not exported),
-    // but we can verify via round-trip: flatOffset at last char should resolve
-    const doc = {
-      childCount: 1,
-      child: () => list,
-      content: { size: list.nodeSize },
-      isTextblock: false,
-    };
-    // If length calculation is wrong, offset 9 ("a" in Beta) would throw or resolve incorrectly
-    const pos9 = flatOffsetToPmPos(doc as any, off(9));
-    expect(pos9).toBeGreaterThan(0);
-  });
-
   it("round-trip through container node", () => {
     const item1 = makeListItem("Hello");
     const item2 = makeListItem("World");

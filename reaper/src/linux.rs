@@ -192,6 +192,8 @@ pub fn run(opts: ReaperOpts) -> i32 {
                 child_setup_failed(b"tandem-reaper: reaper died before the child exec'd\n");
             }
             relay.restore_in_child();
+            // fds 0/1/2 are inherited across fork + execvp unchanged (stdio
+            // contract, `reaper/tests/stdio_contract.rs`, #1869).
             let _ = execvp(&program, &argv);
             // execvp only returns on failure.
             eprintln!("tandem-reaper: execvp({}) failed", opts.child_program);

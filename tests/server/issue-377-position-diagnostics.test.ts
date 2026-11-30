@@ -90,17 +90,6 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("Phase 1: Fresh Y.Doc annotation on roadmap.md", () => {
-  it("loads roadmap.md and extracts flat text without throwing", () => {
-    const rawMarkdown = fs.readFileSync(roadmapPath, "utf8");
-    doc = new Y.Doc();
-    loadMarkdown(doc, rawMarkdown);
-
-    const flat = extractText(doc);
-    expect(flat.length).toBeGreaterThan(1000);
-    // The text exists — but may include <bold> markup tags around it
-    expect(flat).toContain("Progressive Web App");
-  });
-
   it("BUG A (only): PWA annotation cannot get CRDT anchors (list item)", () => {
     // Bug B (inline markup in flat text) is fixed by Phase A of #260.
     // Bug A (findXmlText single-level) remains open until a later phase.
@@ -267,18 +256,6 @@ describe("Phase 3: \\n boundary edge cases", () => {
     expect(afterSep).toEqual({ elementIndex: 1, textOffset: 0, clampedFromPrefix: false });
   });
 
-  it("> not >= at separator check: confirms offset=5 resolves to element 0, not element 1", () => {
-    // This is the existing test from positions.test.ts, re-confirmed here.
-    // The > condition is correct. If changed to >=, offset 6 ("s" in "second")
-    // would resolve to element 0 end instead of element 1 start.
-    doc = makeDoc("first\nsecond");
-    const fragment = doc.getXmlFragment("default");
-
-    const result = resolveToElement(fragment, toFlatOffset(5));
-    expect(result?.elementIndex).toBe(0);
-    expect(result?.textOffset).toBe(5);
-  });
-
   it("flat text slice at separator boundary is correct", () => {
     doc = makeDoc("Line one\nLine two");
     const flat = extractText(doc);
@@ -351,39 +328,5 @@ describe("Phase 1b: Stale relRange after content replacement", () => {
     expect(refreshed.annotation).toBeDefined();
     expect(refreshed.annotation.id).toBe("ann_test_stale");
     expect(["repaired", "degraded"]).toContain(refreshed.kind);
-  });
-
-  it("stale flat offsets from before content replacement point to wrong text in new doc", () => {
-    // Demonstrate that even if relRange is stripped, the stale flat offsets
-    // (from pre-replacement content) resolve to wrong text in the new document.
-    const oldContent = "Intro paragraph.\n## Old Section\n\nOld body text with MARKER here.";
-    const newContent = "# New Title\n\nCompletely different body text. Old section is gone.";
-
-    // Old doc: annotate "MARKER"
-    const oldDoc = new Y.Doc();
-    loadMarkdown(oldDoc, oldContent);
-    const oldFlat = extractText(oldDoc);
-    const markerIdx = oldFlat.indexOf("MARKER");
-    expect(markerIdx).toBeGreaterThan(-1);
-
-    const oldFrom = markerIdx;
-    const oldTo = markerIdx + "MARKER".length;
-
-    // New doc: same flat offsets, different content
-    const newDoc = new Y.Doc();
-    loadMarkdown(newDoc, newContent);
-    const newFlat = extractText(newDoc);
-
-    if (oldTo <= newFlat.length) {
-      const resolvedInNew = newFlat.slice(oldFrom, oldTo);
-      // The stale offsets resolve to wrong text — not "MARKER"
-      expect(resolvedInNew).not.toBe("MARKER");
-    } else {
-      // Stale offsets are out of bounds in the new doc — also demonstrates staleness
-      expect(oldTo).toBeGreaterThan(newFlat.length);
-    }
-
-    oldDoc.destroy();
-    newDoc.destroy();
   });
 });

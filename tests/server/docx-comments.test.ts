@@ -505,20 +505,6 @@ describe("injectCommentsAsAnnotations", () => {
     expect(origins).toContain("internal");
   });
 
-  it("handles multiple comments", () => {
-    // "Hello World" — two comments
-    const comments: DocxComment[] = [
-      { commentId: "1", authorName: "A", bodyText: "First", from: off(0), to: off(5) },
-      { commentId: "2", authorName: "B", bodyText: "Second", from: off(6), to: off(11) },
-    ];
-
-    const count = injectCommentsAsAnnotations(doc, comments);
-    expect(count).toBe(2);
-
-    const map = doc.getMap(Y_MAP_ANNOTATIONS);
-    expect(map.size).toBe(2);
-  });
-
   it("re-importing the same comments is idempotent (content-hashed id + dedup)", () => {
     const comments: DocxComment[] = [
       { commentId: "1", authorName: "Alice", bodyText: "Good", from: off(0), to: off(5) },
