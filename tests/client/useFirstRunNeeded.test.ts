@@ -458,6 +458,73 @@ describe("createFirstRunNeeded", () => {
     // Cloud review of 73a82e23, item 1: a background re-check is not a refetch.
     // Eleventh review item 2: a failed re-check reschedules only a check still
     // owed. Here a full fetch settled the check before the armed re-check ran.
+    // Twelfth review item 1: a re-check from the same server restores the
+    // version a failed full fetch nulled, so the nudge can act on its list.
+    it("restores the version when a re-check follows a failed full fetch", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) {
+            return mkResponse({
+              needed: false,
+              serverVersion: "1.0.0",
+              staleEntryCheckPending: true,
+            });
+          }
+          if (call === 2) return mkResponse({}, false, 500);
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryClients: ["claude-desktop"],
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        await state.refetch(); // fails: version nulled
+        expect(state.serverVersion).toBeNull();
+        await vi.runAllTimersAsync();
+        flushSync();
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+        expect(state.serverVersion).toBe("1.0.0");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Twelfth review item 2: an older full-fetch answer dropped by applyList
+    // schedules nothing.
+    it("does not schedule from an older full-fetch answer that was dropped", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let releaseRefetch: ((r: unknown) => void) | undefined;
+        const pending = { needed: false, serverVersion: "1.0.0", staleEntryCheckPending: true };
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) return mkResponse(pending);
+          if (call === 2) return new Promise((r) => (releaseRefetch = r));
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryClients: ["claude-desktop"],
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        const refetch = state.refetch(); // call 2, held
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // re-check: call 3
+        releaseRefetch?.(mkResponse(pending)); // older, still pending: dropped
+        await refetch;
+        await vi.runAllTimersAsync();
+        expect(call).toBe(3);
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("does not reschedule a failed re-check once the check has settled", async () => {
       vi.useFakeTimers();
       try {

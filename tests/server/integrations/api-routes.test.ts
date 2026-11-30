@@ -904,7 +904,7 @@ describe("integrations API routes", () => {
 
     it("says the check is pending, and names nothing, before the sweep settles", async () => {
       _resetBootSweepForTests();
-      // Something saved: with nothing saved, pending is not reported (fifth review).
+      // Pending is reported whenever the wizard is not needed, saved or not.
       await deps.store.write({
         schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
         integrations: [
@@ -919,6 +919,13 @@ describe("integrations API routes", () => {
       });
       const body = await firstRun([desktopNpx()]);
       expect(body.staleEntryClients).toEqual([]);
+      expect(body.staleEntryCheckPending).toBe(true);
+    });
+
+    it("reports pending with nothing saved when an entry is on disk", async () => {
+      _resetBootSweepForTests();
+      const body = await firstRun([desktopNpx()]);
+      expect(body).toMatchObject({ needed: false, staleEntryClients: [] });
       expect(body.staleEntryCheckPending).toBe(true);
     });
 

@@ -102,6 +102,14 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     staleEntryCheckPending = body?.staleEntryCheckPending === true;
   }
 
+  /** After an applied full-fetch answer, schedule a re-check if one is owed.
+   * Never while `needed`: the wizard opens instead, and a failed re-ask would
+   * reset `needed` under it (see App's connect re-check). An older answer that
+   * `applyList` dropped schedules nothing (twelfth review). */
+  function scheduleIfOwed(seq: number): void {
+    if (seq === listSeq && staleEntryCheckPending && !needed) scheduleRecheck();
+  }
+
   /** A failed full fetch clears the list; if a re-check was owed, it is
    * rescheduled, as the re-check in flight is now older and will be dropped. */
   function clearListAfterFailure(seq: number): void {
@@ -158,9 +166,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         typeof body.confirmationNonce === "string" ? body.confirmationNonce : null;
       applyList(seq, body);
       settled = true;
-      // Never while `needed`: the wizard opens instead, and a failed re-ask
-      // would reset `needed` under it (see App's connect re-check).
-      if (body.staleEntryCheckPending === true && !needed) scheduleRecheck();
+      scheduleIfOwed(seq);
       return true;
     } catch {
       // Intentional: server-unreachable / malformed-JSON → wizard does
@@ -198,7 +204,8 @@ export function createFirstRunNeeded(): FirstRunNeededState {
    * A background re-ask for the stale list alone. Not `fetchOnce`: it must not
    * bump `gen` (an in-flight `refetch()` would then answer false), and a failure
    * must not take the failure branch, which nulls `launchId` (un-dismissing the
-   * launch latches) and the version and nonce. It changes only the stale list.
+   * launch latches) and the version and nonce. It changes only the stale list,
+   * plus the same server's version when a failed fetch had nulled it.
    */
   async function recheckStale(): Promise<void> {
     const seq = ++requestSeq;
@@ -219,6 +226,9 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       // (which nulls the fields) is not mistaken for a restart.
       const server = `${typeof body.launchId === "string" ? body.launchId : null}|${typeof body.serverVersion === "string" ? body.serverVersion : null}`;
       if (server !== budgetServer) return;
+      // The same server: restore its version, which a failed full fetch nulls,
+      // so the nudge can act on this list (twelfth review).
+      serverVersion = typeof body.serverVersion === "string" ? body.serverVersion : null;
       applyList(seq, body);
       if (body.staleEntryCheckPending === true) scheduleRecheck();
     } catch {
