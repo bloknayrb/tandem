@@ -129,16 +129,17 @@ beforeEach(async () => {
 
 afterEach(async () => {
   writeControl.fail.clear();
-  // Every queued write, including one queued before a restart(), lands before
-  // the temp dir is removed (an unawaited write made the rm fail ENOTEMPTY).
   await __flushLocalModelAnnouncedForTests();
-  await __resetChatAnswererForTests();
+  __resetChatAnswererForTests();
   __resetLocalModelSettingsForTests();
   __resetModelRegistryForTests();
   clearStartupNotices();
   resetNotifications();
   vi.restoreAllMocks();
-  await fs.promises.rm(dir, { recursive: true, force: true });
+  // A write the module queued but no test awaited (a `void record(...)`, or a
+  // switch queued before a mid-test restart) can land while the dir is being
+  // removed: rm then fails ENOTEMPTY. `maxRetries` retries exactly that.
+  await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
 });
 
 describe("chat-answerer.json — the default is Claude (R1.1, R1.2)", () => {

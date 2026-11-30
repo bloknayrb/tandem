@@ -703,7 +703,6 @@ export function __resetLocalModelAnnouncedForTests(base?: string): void {
   firstLit = null;
   markerMissing = false;
   markerQueued = false;
-  // The write chains are KEPT: a write queued before the reset still lands
-  // after it, and the flush seam must be able to wait for it, or a test's
-  // teardown removes the temp dir under it (ENOTEMPTY). Neither chain rejects.
+  markerWrite = Promise.resolve();
+  writeQueue = Promise.resolve();
 }

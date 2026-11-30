@@ -168,7 +168,7 @@ afterEach(async () => {
   __resetModelRegistryForTests();
   clearStartupNotices();
   resetNotifications();
-  await fs.promises.rm(dir, { recursive: true, force: true });
+  await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
 });
 
 describe("R7.1: a failed record write fails the user's own switch to the local model for real", () => {

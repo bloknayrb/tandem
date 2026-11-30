@@ -856,15 +856,15 @@ export async function setChatAnswerer(
   return result;
 }
 
-/** Test seam: point the module at a temp dir (or reset it) and forget all state but the
- *  announced record and the disk queue; resolves once every write queued so far has landed. */
-export function __resetChatAnswererForTests(base?: string): Promise<void> {
+/** Test seam: point the module at a temp dir (or reset it) and forget all
+ *  state, listeners included. Does not reset the announced record. */
+export function __resetChatAnswererForTests(base?: string): void {
   basePath = base ?? null;
   primed = false;
   effective = "claude";
   seq = 0;
+  diskQueue = Promise.resolve();
   claudeIsOwn = false;
   removedByTandem = false;
   listeners.clear();
-  return diskQueue;
 }
