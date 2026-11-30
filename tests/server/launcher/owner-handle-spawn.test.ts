@@ -1159,6 +1159,13 @@ describe("the remaining R4.4 exit paths", () => {
     // Nor under the working directory: `reaperPath` falls back to
     // `<cwd>/reaper/target/release/`, which a developer's build fills.
     vi.spyOn(process, "cwd").mockReturnValue(recordDir);
+    // Nor at the other fallbacks (beside node, Tauri's binaries/), which an
+    // npm-install layout can fill — the `hideReaper()` shape from
+    // supervisor-turn-delivery.test.ts; afterEach's restoreAllMocks undoes it.
+    const realExistsSync = fs.existsSync;
+    vi.spyOn(fs, "existsSync").mockImplementation((p) =>
+      path.basename(String(p)).startsWith("tandem-reaper") ? false : realExistsSync(p),
+    );
     const sup = makeSupervisor();
     // The reaper's own refusal, so an unrelated throw does not pass.
     await expect(sup.startFresh(spawnDir)).rejects.toThrow(REAPER_NOT_FOUND_MARKER);
