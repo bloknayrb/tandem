@@ -3,6 +3,7 @@ import { tokenMayGoTo } from "../../src/cli/mcp-stdio.js";
 import {
   bearerTokenOf,
   classifyClaudeCodeTandemEntry,
+  isAbsolutePath,
 } from "../../src/shared/integrations/claude-code-entry.js";
 
 /**
@@ -96,5 +97,23 @@ describe("tokenMayGoTo — the bridge sends its token to this computer only", ()
     expect(tokenMayGoTo("http://127.0.0.1:3479", { TANDEM_MCP_PORT: "4000" })).toBe(true);
     expect(tokenMayGoTo("http://127.0.0.1:4001", { TANDEM_MCP_PORT: "4000" })).toBe(false);
     expect(tokenMayGoTo("http://127.0.0.1:4000", { TANDEM_MCP_PORT: "nope" })).toBe(false);
+  });
+});
+
+// PR #2615 cloud review 4: `//server/share` is UNC, not POSIX-rooted.
+describe("isAbsolutePath", () => {
+  it.each([
+    ["/usr/bin/node", true],
+    ["C:\\Program Files\\nodejs\\node.exe", true],
+    ["c:/nodejs/node.exe", true],
+    ["node", false],
+    ["C:node.exe", false],
+    ["//server/share/node", false],
+    ["\\\\server\\share\\node.exe", false],
+    ["/\\server\\share\\node.exe", false],
+    ["\\/server/share/node", false],
+    ["\\\\?\\C:\\node.exe", false],
+  ])("%s → %s", (p, ok) => {
+    expect(isAbsolutePath(p)).toBe(ok);
   });
 });

@@ -29,3 +29,10 @@ windows = { version = "0.59", features = [
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.29", features = ["process", "signal", "event"] }
 libc = "0.2"
+
+# #1869: the stdio contract proof. `harness = false` so the test binary can
+# also act as the reaper's byte-exact child (libtest would print to its stdout).
+[[test]]
+name = "stdio_contract"
+path = "tests/stdio_contract.rs"
+harness = false

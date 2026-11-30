@@ -38,7 +38,7 @@ If the Tandem plugin is installed and `--apply` writes a Claude Code entry, it w
 
 ### `tandem doctor`
 
-Diagnoses setup issues: Node version (and whether it has the latest Node security fix) and toolchain, macOS App Translocation, MCP registration in `.mcp.json` / `~/.claude.json` / the Claude Desktop config, the Claude CLI and the Tandem plugin, a stale global install, ports, the licence state (silent on a build that ships licensing dark), `/health`, the SSE event stream, and annotation-store and `integrations.json` health. Exits `1` when any check fails. `--json` emits a single machine-readable report on stdout instead of the human-readable list.
+Diagnoses setup issues: Node version (and whether it has the latest Node security fix) and toolchain, macOS App Translocation, MCP registration in `.mcp.json` / `~/.claude.json` / the Claude Desktop config (including whether an entry is a shape an older Tandem wrote, and which part this version would write differently: `transport` or `npx-version`), the Claude CLI and the Tandem plugin, a stale global install, ports, the licence state (silent on a build that ships licensing dark), `/health`, the SSE event stream, and annotation-store and `integrations.json` health. Exits `1` when any check fails. `--json` emits a single machine-readable report on stdout instead of the human-readable list.
 
 The Node security check (`node-security`) only warns. It names the latest Node security release and the first fixed version on each line (22.23.4, 24.22.1, 26.12.1), so a Node that meets the 22.12.0 floor can still get a warning. The desktop app ships its own Node, so this matters for the npm install.
 

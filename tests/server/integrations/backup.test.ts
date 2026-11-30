@@ -21,6 +21,21 @@ import {
 
 const POSIX_ONLY = process.platform !== "win32";
 
+/**
+ * Pins `randomUUID` so a test can predict the name `writeBackup` /
+ * `reserveBackup` will create and plant something there first (#2631). Unset,
+ * it passes through to the real `randomUUID`.
+ */
+const uuidPin = vi.hoisted(() => ({ value: undefined as string | undefined }));
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return {
+    ...actual,
+    randomUUID: () =>
+      (uuidPin.value ?? actual.randomUUID()) as ReturnType<typeof actual.randomUUID>,
+  };
+});
+
 describe("shouldBackup — content-based predicate", () => {
   const DEFAULT_NEW = { type: "http", url: "http://127.0.0.1:3479/mcp" };
 
@@ -216,24 +231,117 @@ describe("backup filename + write + prune", () => {
     expect(await listBackups(dir)).toEqual(["claude-json-20260101-000000-aaaa0000.json"]);
     expect((await listBackups(dir, SWEEP_BACKUP_PREFIX)).length).toBe(MAX_BACKUPS);
   });
+});
 
-  it("writeBackup with `wx` exclusive-create rejects a pre-existing symlink at the predicted path", async () => {
-    // Symlink attack: predict the filename and pre-create a symlink.
-    // `wx` fails with EEXIST. POSIX-only because symlink creation on
-    // Windows requires Developer Mode / admin.
-    if (process.platform === "win32") return;
-    const fixedName = "claude-json-20260101-000000-deadbeef.json";
-    const attackTarget = path.join(tmpDir, "attack-target");
-    fs.writeFileSync(attackTarget, "");
-    fs.symlinkSync(attackTarget, path.join(dir, fixedName));
+/**
+ * Every backup this module creates is exclusive-create (`wx`): a file already
+ * at the chosen name is refused, never overwritten, and a symlink planted
+ * there is not written through (#2631). Changing either `open` to `"w"` left
+ * every test green, because the old test here called `fs.promises.open`
+ * itself instead of the functions. These drive `writeBackup` and
+ * `reserveBackup` at a name pinned through `randomUUID` and the clock.
+ *
+ * On a collision both functions throw (EEXIST) rather than retry under another
+ * name: the caller's contract is "a throw means do not touch the destination"
+ * (see `writeBackup`'s doc comment and `applyConfig`), so a refusal fails safe.
+ */
+describe("backups are exclusive-create: a planted file or symlink is never written (#2631)", () => {
+  let tmpDir: string;
+  let dir: string;
+  const NOW = new Date("2026-06-15T13:45:09");
+  const PIN = "deadbeef-0000-4000-8000-000000000000";
 
-    // Manually call the open primitive `writeBackup` uses, with the
-    // attacker-predicted name. (We can't pin `backupFilename`'s UUID,
-    // so this test exercises the underlying `wx` invariant directly.)
-    await expect(fs.promises.open(path.join(dir, fixedName), "wx", 0o600)).rejects.toMatchObject({
-      code: "EEXIST",
-    });
+  beforeEach(async () => {
+    tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "tandem-backup-excl-"));
+    dir = backupDir(tmpDir);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    uuidPin.value = PIN;
   });
+
+  afterEach(async () => {
+    uuidPin.value = undefined;
+    vi.useRealTimers();
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  /** The paths each creator will open, given the pinned clock and UUID. */
+  const targets = () => {
+    const name = backupFilename(NOW);
+    return {
+      writeBackup: {
+        target: path.join(dir, name),
+        create: () => writeBackup(dir, Buffer.from("NEW BACKUP BYTES")),
+      },
+      reserveBackup: {
+        target: path.join(dir, `${name}.part`),
+        create: async () => {
+          const reserved = await reserveBackup(dir, "claude-json-");
+          await commitReservedBackup(reserved, Buffer.from("NEW BACKUP BYTES"));
+        },
+      },
+    };
+  };
+
+  it("the pin really predicts the name (guards the tests below against passing vacuously)", async () => {
+    const { writeBackup: wb } = targets();
+    expect(await wb.create()).toBe(wb.target);
+  });
+
+  // The commit renames the `.part` onto its final name. A symlink planted at
+  // that final name must be REPLACED by the rename, never followed: a commit
+  // that copied or wrote through the final path would put the backup's bytes
+  // (bearer tokens) into whatever the link points at. POSIX-only, as above.
+  it.skipIf(!POSIX_ONLY)(
+    "commitReservedBackup replaces a symlink planted at the final name instead of following it",
+    async () => {
+      const reserved = await reserveBackup(dir, "claude-json-");
+      const victim = path.join(tmpDir, "victim");
+      fs.writeFileSync(victim, "VICTIM");
+      fs.symlinkSync(victim, reserved.finalPath);
+      await commitReservedBackup(reserved, Buffer.from("NEW BACKUP BYTES"));
+      expect(fs.readFileSync(victim, "utf8")).toBe("VICTIM");
+      expect(fs.lstatSync(reserved.finalPath).isSymbolicLink()).toBe(false);
+      expect(fs.readFileSync(reserved.finalPath, "utf8")).toBe("NEW BACKUP BYTES");
+    },
+  );
+
+  for (const which of ["writeBackup", "reserveBackup"] as const) {
+    it(`${which} refuses a file already at its path and leaves it untouched`, async () => {
+      const { target, create } = targets()[which];
+      fs.writeFileSync(target, "PRE-EXISTING");
+      await expect(create()).rejects.toMatchObject({ code: "EEXIST" });
+      expect(fs.readFileSync(target, "utf8")).toBe("PRE-EXISTING");
+    });
+
+    // Creating a symlink on Windows needs Developer Mode or admin, and `wx`
+    // there still creates through a DANGLING symlink (#2144, the module doc
+    // comment), so both symlink cases are POSIX-only.
+    it.skipIf(!POSIX_ONLY)(
+      `${which} does not write through a symlink planted at its path`,
+      async () => {
+        const { target, create } = targets()[which];
+        const victim = path.join(tmpDir, "victim");
+        fs.writeFileSync(victim, "VICTIM");
+        fs.symlinkSync(victim, target);
+        await expect(create()).rejects.toMatchObject({ code: "EEXIST" });
+        expect(fs.readFileSync(victim, "utf8")).toBe("VICTIM");
+        expect(fs.lstatSync(target).isSymbolicLink()).toBe(true);
+      },
+    );
+
+    it.skipIf(!POSIX_ONLY)(
+      `${which} does not create a file through a dangling symlink at its path`,
+      async () => {
+        const { target, create } = targets()[which];
+        const victim = path.join(tmpDir, "victim-not-yet");
+        fs.symlinkSync(victim, target);
+        await expect(create()).rejects.toMatchObject({ code: "EEXIST" });
+        expect(fs.existsSync(victim)).toBe(false);
+      },
+    );
+  }
 });
 
 describe("sweepBackupsOnStartup", () => {
