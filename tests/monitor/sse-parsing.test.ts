@@ -71,8 +71,17 @@ describe("SSE parsing error isolation", () => {
     stream.end();
     await promise.catch(() => {});
 
+    // The real SyntaxError text for this payload, not a word the fixed prefix
+    // ("SSE JSON parse failed") already carries.
+    let syntaxMessage = "";
+    try {
+      JSON.parse("{not json");
+    } catch (err) {
+      syntaxMessage = (err as Error).message;
+    }
+    expect(syntaxMessage).not.toBe("");
     const msgs = errSpy.mock.calls.map((c) => c.join(" "));
-    expect(msgs.some((m) => m.includes("JSON") || m.includes("parse"))).toBe(true);
+    expect(msgs.some((m) => m.includes(syntaxMessage))).toBe(true);
     errSpy.mockRestore();
   });
 

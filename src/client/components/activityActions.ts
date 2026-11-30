@@ -1,13 +1,16 @@
 import type { ActivityItem } from "../hooks/useNotifications.svelte";
 
 /** A resolved, actionable affordance for an activity row. */
-export interface ActivityAction {
-  /** What App's `onAction` does: re-run the failed save, or open the Version history. */
-  kind: "retry-save" | "view-backups";
-  label: string;
-  /** The document the action targets (the failed save's doc, or the one whose edits were kept). */
-  documentId: string;
-}
+export type ActivityAction =
+  | {
+      /** What App's `onAction` does: re-run the failed save, or open the Version history. */
+      kind: "retry-save" | "view-backups";
+      label: string;
+      /** The document the action targets (the failed save's doc, or the one whose edits were kept). */
+      documentId: string;
+    }
+  /** #1610: the "Review setup" toast's action, kept on its tray row. */
+  | { kind: "review-setup"; label: string };
 
 /**
  * Maps an activity item to its row action, or null if it has none. Pure (no
@@ -26,5 +29,6 @@ export function resolveActivityAction(item: ActivityItem): ActivityAction | null
   if (item.type === "unsaved-edits-kept" && item.documentId) {
     return { kind: "view-backups", label: "View", documentId: item.documentId };
   }
+  if (item.type === "integration-stale") return { kind: "review-setup", label: "Review setup" };
   return null;
 }

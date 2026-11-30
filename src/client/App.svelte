@@ -213,6 +213,7 @@ import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-fi
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
+import { createStaleEntryNudge } from "./utils/stale-entry-nudge";
 import { wireStartupRejection } from "./utils/startup-rejection";
 import { listenTauriEvent } from "./utils/tauri-event";
 import { resolveWizardAutoOpen } from "./utils/wizard-auto-open";
@@ -490,38 +491,26 @@ if (isTauriRuntime()) {
 // wizard opens on demand. Replaces the old run_setup() tray round-trip removed
 // in #477 PR 3c-ii-c.
 if (isTauriRuntime()) {
-  let unlisten: (() => void) | null = null;
-  let cancelled = false;
-  import("@tauri-apps/api/event")
-    .then(({ listen }) =>
-      listen("open-integration-wizard", () => {
-        window.dispatchEvent(new CustomEvent("tandem:open-integration-wizard"));
-      }),
-    )
-    .then((un) => {
-      if (cancelled) un();
-      else unlisten = un;
-    })
-    .catch((err) => {
-      console.warn("[App] Failed to wire open-integration-wizard listener:", err);
-      // The tray "Setup AI Assistant" item is now the primary replacement for
-      // the removed run_setup() round-trip; if its listener can't wire, clicking
-      // it would be a silent no-op (Rust emits the event, nothing receives it).
-      // Surface a recoverable warning instead of swallowing it to console.
-      notifications.push({
-        id: `open-wizard-listener-failed-${Date.now()}`,
-        type: "launcher",
-        severity: "warning",
-        message:
-          "Couldn't enable the Setup shortcut. Open Settings → Reopen wizard to configure integrations.",
-        dedupKey: "open-wizard-listener-failed",
-        timestamp: Date.now(),
-      });
-    });
-  onDestroy(() => {
-    cancelled = true;
-    unlisten?.();
-  });
+  onDestroy(
+    listenTauriEvent({
+      loadEvent: () => import("@tauri-apps/api/event"),
+      event: "open-integration-wizard",
+      onEvent: () => connectAi(),
+      // The tray item is the primary replacement for the removed run_setup()
+      // round-trip: if its listener can't wire, clicking it would be a silent
+      // no-op (Rust emits, nothing receives), so surface a recoverable warning.
+      onWireFailed: () =>
+        notifications.push({
+          id: `open-wizard-listener-failed-${Date.now()}`,
+          type: "launcher",
+          severity: "warning",
+          message:
+            "Couldn't enable the Setup shortcut. Open Settings → Reopen wizard to configure integrations.",
+          dedupKey: "open-wizard-listener-failed",
+          timestamp: Date.now(),
+        }),
+    }),
+  );
 }
 
 // Surface OS file-association open failures (Tauri-only) as a warning toast.
@@ -555,7 +544,6 @@ if (isTauriRuntime()) {
 let settingsModalOpen = $state(false);
 
 const firstRun = createFirstRunNeeded();
-
 // #2358 PR 5e: stale chat drives the stall banner beside the delivery round
 // (ownership design §10.2; Bryan, 2026-11-24, "Yes, wire it (Recommended)").
 // The clock ticks only while a published message reads stale, so a dark build
@@ -1180,6 +1168,16 @@ const shouldShowWizard = $derived(manuallyReopened || isAutoOpenFirstRun);
 // it is a no-op on the already-safe manuallyReopened path.
 $effect(() => {
   if (shouldShowWizard) settingsModalOpen = false;
+});
+
+// #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
+const staleEntryNudge = createStaleEntryNudge(notifications, connectAi);
+onDestroy(() => firstRun.dispose());
+$effect(() => {
+  const { staleEntryClients: clients, staleEntryCheckPending: pending, serverVersion } = firstRun;
+  const suppressed = firstRun.walkthrough || modelPickerOpen;
+  const input = { clients, pending, serverVersion, wizardShowing: shouldShowWizard, suppressed };
+  untrack(() => staleEntryNudge.update(input));
 });
 
 function closeIntegrationWizard(reason: WizardCloseReason = "other"): void {
@@ -3615,10 +3613,8 @@ function dismissModelPicker() {
       onAction={(item) => {
         const action = resolveActivityAction(item);
         if (!action) return;
-        if (action.kind === "view-backups") {
-          openVersionHistory(action.documentId);
-          return;
-        }
+        if (action.kind === "view-backups") return openVersionHistory(action.documentId);
+        if (action.kind === "review-setup") return connectAi();
         // The failed doc may have been closed since the error fired; triggerSave
         // would silently skip a closed doc, so tell the user to reopen instead.
         if (yjsSync.tabs.some((t) => t.id === action.documentId)) {
