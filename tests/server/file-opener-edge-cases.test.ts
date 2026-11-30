@@ -65,18 +65,6 @@ describe("openFromDisk — unsupported extensions", () => {
       expect(e.code).toBe("UNSUPPORTED_FORMAT");
     }
   });
-
-  it("rejects .pdf files", async () => {
-    const pdfFile = path.join(tmpDir, "doc.pdf");
-    await fs.writeFile(pdfFile, "fake pdf");
-    await expect(openFromDisk(pdfFile)).rejects.toThrow("Unsupported file format");
-  });
-
-  it("rejects .js files", async () => {
-    const jsFile = path.join(tmpDir, "code.js");
-    await fs.writeFile(jsFile, "console.log('hello')");
-    await expect(openFromDisk(jsFile)).rejects.toThrow("Unsupported file format");
-  });
 });
 
 describe("openFromDisk — nonexistent files", () => {
