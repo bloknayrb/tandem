@@ -135,11 +135,13 @@ afterEach(async () => {
   __resetModelRegistryForTests();
   clearStartupNotices();
   resetNotifications();
-  vi.restoreAllMocks();
   // A write the module queued but no test awaited (a `void record(...)`, or a
   // switch queued before a mid-test restart) can land while the dir is being
-  // removed: rm then fails ENOTEMPTY. `maxRetries` retries exactly that.
+  // removed: rm then fails ENOTEMPTY, which `maxRetries` retries. It covers
+  // only a write that overlaps the rm; one landing after it is not caught.
+  // Mocks are restored after the rm, so a late write's error stays muted.
   await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+  vi.restoreAllMocks();
 });
 
 describe("chat-answerer.json — the default is Claude (R1.1, R1.2)", () => {
