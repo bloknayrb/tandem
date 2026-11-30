@@ -108,6 +108,18 @@ function scrubBreadcrumb(breadcrumb: SentryBrowser.Breadcrumb): SentryBrowser.Br
   return breadcrumb;
 }
 
+type Integrations = SentryBrowser.BrowserOptions["integrations"];
+type Integration = Extract<NonNullable<Integrations>, unknown[]>[number];
+
+/**
+ * The plugin's integration list (an array or a function of the defaults, per
+ * the SDK's option type) with `ScopeToRust` removed. Exported for its test.
+ */
+export function withoutScopeToRust(plugin: Integrations, defaults: Integration[]): Integration[] {
+  const list = typeof plugin === "function" ? plugin(defaults) : (plugin ?? defaults);
+  return list.filter((i) => i.name !== "ScopeToRust");
+}
+
 /**
  * Initialise client-side crash reporting. Safe to call unconditionally and
  * exactly once (from `main.ts`): it self-gates on the Tauri WebView and on the
@@ -145,6 +157,11 @@ export async function initCrashReporting(): Promise<void> {
       dataCollection: SENTRY_DATA_COLLECTION_OFF satisfies Required<
         NonNullable<SentryBrowser.BrowserOptions["dataCollection"]>
       >,
+      // The plugin's list minus `ScopeToRust` (added in plugin 0.9): it copies
+      // the browser scope's user, tags, extra and contexts straight to the Rust
+      // hub over IPC, past `scrubEvent`, where they would ride on Rust and
+      // native-crash events. Nothing sets scope today; this keeps it so.
+      integrations: (defaults) => withoutScopeToRust(defaultOptions.integrations, defaults),
       // By reference, not inline — see `scrubEvent` / `scrubBreadcrumb`.
       beforeSend: scrubEvent,
       beforeBreadcrumb: scrubBreadcrumb,

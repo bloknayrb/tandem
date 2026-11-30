@@ -32,7 +32,7 @@ How to reach each surface in the kit: titlebar / format bar / editor / rails / s
 
 ## 1.3 — Editor body + left outline rail
 
-- H1/H2 render in the serif display face with tightened tracking
+- H1/H2 render in the editor font chosen in Settings (Sans by default), with tightened tracking
 - Authorship coloring on paragraphs (blue=user, orange=Claude) when the toggle is on
 - Outline rail: "Outline" header label, H1/H2 items, annotation counts, **active-heading tick**
 - Active tick **tracks scroll** (doesn't freeze on the first heading); last heading can pin to top (there's trailing scroll room)
