@@ -192,7 +192,7 @@ export type NodeVerdict =
   | { kind: "measured"; ratio: number; required: number }
   | { kind: "covered"; by: string }
   | { kind: "waived"; reason: string }
-  | { kind: "behind-modal"; modal: string }
+  | { kind: "behind-modal"; modal: string; ratio: number; required: number }
   | { kind: "failure"; message: string };
 
 /**
@@ -204,11 +204,12 @@ export type NodeVerdict =
  * excuses a node that measured and failed, because then the waiver would be
  * the gate.
  *
- * `behind-modal` follows the same rule: it is reachable only for a node the
- * arithmetic cannot describe. A node under an open modal that still measures
- * is measured, and fails if it measures low. When it applies it decides the
- * node whatever its reasons are, because the page under an `aria-modal` is
- * out of the modal surface's scope; see `ModalScope` in accessibility.spec.ts.
+ * `behind-modal` is a measured pass with a label. The sampler sets aside only
+ * the reasons that name the modal layer (the scrim, or a part of the dialog
+ * painted over the node), so how the scrim tints the page is out of the modal
+ * surface's scope; any other reason still fails closed, and the node's own
+ * colours are graded as they are unobscured, so one that measures low fails.
+ * See `ModalScope` in accessibility.spec.ts.
  */
 export function assessIncompleteNode(
   key: string,
@@ -227,7 +228,6 @@ export function assessIncompleteNode(
     };
     const unexpected = sample.unresolvable.filter((r) => !covers(r));
     if (waiver && unexpected.length === 0) return { kind: "waived", reason: waiver.reason };
-    if (sample.behindModal) return { kind: "behind-modal", modal: sample.behindModal };
     return {
       kind: "failure",
       message: `${where} cannot be measured from computed style (${unexpected.join("; ")})${waiver ? " — reasons its waiver does not cover" : ""}. Measure it another way or add a keyed waiver with its reason.`,
@@ -244,6 +244,8 @@ export function assessIncompleteNode(
       message: `${where} measures ${Math.floor(raw * 100) / 100}:1, needs ${required}:1 (text ${rgb(text)} on ${rgb(ground)}).`,
     };
   }
+  if (sample.behindModal)
+    return { kind: "behind-modal", modal: sample.behindModal, ratio, required };
   return { kind: "measured", ratio, required };
 }
 
@@ -278,7 +280,7 @@ export function describeVerdict(v: NodeVerdict): string {
     case "waived":
       return `waived — ${v.reason}`;
     case "behind-modal":
-      return `out of scope — behind the open ${v.modal}`;
+      return `${v.ratio}:1 ≥ ${v.required}:1 unobscured, behind the open ${v.modal}`;
     case "failure":
       return v.message;
   }

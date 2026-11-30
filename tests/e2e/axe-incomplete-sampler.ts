@@ -142,6 +142,8 @@ export async function sampleIncompleteNodes(
           behindModal: null as string | null,
           descriptor: String(target.at(-1) ?? ""),
           rects: [] as Box[],
+          /** The cover candidate is part of the modal layer (see `modalNotes`). */
+          coverInModal: false,
           /** Ancestor-or-self hops (0 = the node) that carry a mask image. */
           maskHops: [] as number[],
         };
@@ -235,6 +237,11 @@ export async function sampleIncompleteNodes(
 
         // Every line box, at its centre and just inside its corners.
         const notes = new Set<string>();
+        // The notes that name only the modal layer. On a node behind the modal
+        // they are what the rule exists to set aside, so they are dropped from
+        // its reasons and its own colours are measured; every other note stays.
+        const modalNotes = new Set<string>();
+        const inModalLayer = (s: Element) => s === scrim || !!dialog?.contains(s);
         let hits = 0;
         let covered = 0;
         let underModal = 0;
@@ -259,16 +266,23 @@ export async function sampleIncompleteNodes(
             const above = stack.slice(0, at).filter(paintsHere);
             // Painting entries only: a transparent dialog wrapper over the
             // node puts no pixel on it, so it must not count as the layer.
-            if (outsideModal && above.some((s) => s === scrim || dialog?.contains(s))) {
+            if (outsideModal && above.some(inModalLayer)) {
               underModal++;
             }
             const cover = above.find((s) => opaque(s, el));
             if (cover) {
               covered++;
-              result.coveredBy ??= describe(cover);
+              if (result.coveredBy === null) {
+                result.coveredBy = describe(cover);
+                result.coverInModal = inModalLayer(cover);
+              }
               continue;
             }
-            for (const s of above) notes.add(`painted over by ${describe(s)}`);
+            for (const s of above) {
+              const note = `painted over by ${describe(s)}`;
+              notes.add(note);
+              if (inModalLayer(s)) modalNotes.add(note);
+            }
             // Each ancestor fill the arithmetic counts must really be under
             // the glyphs HERE. A child positioned outside its dark parent, or a
             // rounded corner, leaves the parent's fill out of the stack.
@@ -290,14 +304,20 @@ export async function sampleIncompleteNodes(
         // Covered must hold at every point that hit; anything less is a partial
         // cover the arithmetic cannot describe.
         if (result.coveredBy && covered !== hits) {
-          notes.add(`partly covered by ${result.coveredBy}`);
+          const note = `partly covered by ${result.coveredBy}`;
+          notes.add(note);
+          if (result.coverInModal) modalNotes.add(note);
           result.coveredBy = null;
         }
-        if (!result.coveredBy) unresolvable.push(...notes);
         // Set last, so no early return above can leave a node the probe never
         // looked at marked as behind the modal.
         if (outsideModal && dialog && hits > 0 && underModal === hits) {
           result.behindModal = describe(dialog);
+        }
+        if (!result.coveredBy) {
+          unresolvable.push(
+            ...[...notes].filter((n) => !(result.behindModal && modalNotes.has(n))),
+          );
         }
         return result;
       });
@@ -314,18 +334,22 @@ export async function sampleIncompleteNodes(
   // after one change, with transitions and animations off; identical bytes
   // answer yes, anything else leaves the node unresolvable.
   const out: IncompleteNodeSample[] = [];
-  for (const { rects, maskHops, ...sample } of sampled) {
+  for (const { rects, maskHops, coverInModal, ...sample } of sampled) {
     if (sample.coveredBy) {
       const result = await pixelsUnchanged(page, rects, sample.target, "hide", []);
       if (result === "unchanged") {
         out.push(sample);
         continue;
       }
-      sample.unresolvable.push(
-        result === "changed"
-          ? `partly visible under ${sample.coveredBy}`
-          : "could not hide it to prove it covered (it holds focus, or did not hide)",
-      );
+      // A partial cover by the modal layer is, on a node behind the modal,
+      // the thing the rule sets aside.
+      if (!(result === "changed" && coverInModal && sample.behindModal)) {
+        sample.unresolvable.push(
+          result === "changed"
+            ? `partly visible under ${sample.coveredBy}`
+            : "could not hide it to prove it covered (it holds focus, or did not hide)",
+        );
+      }
       sample.coveredBy = null;
     } else if (maskHops.length > 0) {
       const result = await pixelsUnchanged(page, rects, sample.target, "unmask", maskHops);

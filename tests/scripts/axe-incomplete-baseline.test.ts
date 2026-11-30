@@ -228,27 +228,37 @@ describe("assessIncompleteNode", () => {
     expect(v.kind === "failure" && v.message).not.toContain("painted over by");
   });
 
-  it("puts an unmeasurable node behind an open modal out of scope, whatever its reasons", () => {
-    const v = assessIncompleteNode(
-      "light / s",
-      sample({
-        behindModal: '<div[data-testid="m"]>',
-        unresolvable: ["painted over by <div.scrim>", "partly covered by <aside.side>"],
-      }),
-      undefined,
-    );
-    expect(v).toEqual({ kind: "behind-modal", modal: '<div[data-testid="m"]>' });
+  // The sampler hands over a node behind the modal with the reasons that name
+  // the modal layer already set aside, so these samples are what it produces.
+  it("passes a node behind an open modal on its own unobscured colours, labelled", () => {
+    expect(
+      assessIncompleteNode(
+        "light / s",
+        sample({ behindModal: '<div[data-testid="m"]>' }),
+        undefined,
+      ),
+    ).toMatchObject({ kind: "behind-modal", modal: '<div[data-testid="m"]>', required: 3 });
   });
 
-  it("never lets behind-modal excuse a node that measured and failed", () => {
-    // The same invariant as a waiver's: a node behind a modal that the
-    // arithmetic CAN describe is measured, and fails when it measures low.
+  it("fails a node behind an open modal that measures low on its own colours", () => {
     const v = assessIncompleteNode(
       "light / s",
       sample({ behindModal: '<div[data-testid="m"]>', fg: [200, 200, 200, 1] }),
       undefined,
     );
     expect(v.kind).toBe("failure");
+  });
+
+  it("fails a node behind an open modal that has a reason other than the modal layer", () => {
+    // A text-shadow on a page control is a question about the control, not
+    // about the scrim, so being behind the modal does not answer it.
+    const v = assessIncompleteNode(
+      "light / s",
+      sample({ behindModal: '<div[data-testid="m"]>', unresolvable: ["text-shadow on the node"] }),
+      undefined,
+    );
+    expect(v.kind).toBe("failure");
+    expect(v.kind === "failure" && v.message).toContain("text-shadow on the node");
   });
 
   it("keeps covered ahead of behind-modal", () => {
@@ -281,9 +291,9 @@ describe("describeVerdict", () => {
     expect(describeVerdict({ kind: "measured", ratio: 3.36, required: 3 })).toBe("3.36:1 ≥ 3:1");
     expect(describeVerdict({ kind: "covered", by: "<div.p>" })).toBe("covered by <div.p>");
     expect(describeVerdict({ kind: "waived", reason: "r" })).toBe("waived — r");
-    expect(describeVerdict({ kind: "behind-modal", modal: "<div.m>" })).toBe(
-      "out of scope — behind the open <div.m>",
-    );
+    expect(
+      describeVerdict({ kind: "behind-modal", modal: "<div.m>", ratio: 4.6, required: 4.5 }),
+    ).toBe("4.6:1 ≥ 4.5:1 unobscured, behind the open <div.m>");
     expect(describeVerdict({ kind: "failure", message: "m" })).toBe("m");
   });
 });

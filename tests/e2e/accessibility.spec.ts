@@ -230,24 +230,24 @@ async function selectFirstParagraph(page: Page) {
  * A node computed style cannot measure fails unless one of two things decides
  * it.
  *
- * 1. **The page behind an open `aria-modal` is out of the modal surface's
- *    scope** (`Surface.modal`). A modal surface's subject is the dialog. The
- *    page beneath is inert while it is open (aria-modal plus the focus trap),
- *    and it is painted over by a translucent scrim, so its contrast as seen
- *    through the scrim is not a question anyone reads the page to answer. The
- *    same controls are scanned unobscured on "app chrome" and the other
- *    surfaces. A node gets the `behind-modal` verdict only when ALL hold: the
- *    surface declares its scrim; exactly one `aria-modal` dialog is on screen
- *    and the node is outside it; at every sampled point of the node's text the
- *    scrim or a painting element inside the dialog is above it; and the node
- *    could not be measured anyway. A node partly outside that layer (a toast
- *    stacked above the scrim, say) still fails closed, and so does one that
- *    measures low. When the rule applies it decides the node whatever its
- *    other reasons are. A surface that declares a modal and puts no node
- *    behind it in a theme fails that theme's run, so the declaration cannot
- *    outlive a scrim selector that stopped matching. Caveat: content that only
- *    ever appears behind a modal (a toast raised while one is open) is not
- *    "measured elsewhere"; the toast's own surface is "chat pickup row".
+ * 1. **How the scrim tints the page behind an open `aria-modal` is out of
+ *    the modal surface's scope** (`Surface.modal`). A modal surface's subject
+ *    is the dialog. The page beneath is inert while it is open (aria-modal
+ *    plus the focus trap), and its contrast as seen through a translucent
+ *    scrim is not a question anyone reads the page to answer. A node is
+ *    behind the modal only when ALL hold: the surface declares its scrim;
+ *    exactly one `aria-modal` dialog is on screen and the node is outside it;
+ *    and at every sampled point of the node's text the scrim or a painting
+ *    element inside the dialog is above it. For such a node the sampler sets
+ *    aside ONLY the reasons that name that layer ("painted over by" the scrim
+ *    or a dialog part, a partial cover by a dialog part). Every other reason
+ *    still fails closed, and the node's own colours are measured as they are
+ *    unobscured, so a page control that fades below what it owes fails here
+ *    too. Its verdict is `behind-modal`, a measured pass with a label. A node
+ *    partly outside that layer (a toast stacked above the scrim, say) keeps
+ *    every reason and fails closed. A surface that declares a modal and puts
+ *    no node behind it in a theme fails that theme's run, so the declaration
+ *    cannot outlive a scrim selector that stopped matching.
  *
  *    History: until axe 4.14.1 the only such nodes were the annotation rail's
  *    ⇅ and ▾ glyphs, excused by a descriptor-keyed waiver. 4.14.1 (2026-11-30,
@@ -260,10 +260,10 @@ async function selectFirstParagraph(page: Page) {
  * 2. **A keyed waiver** (`Surface.incompleteWaivers`), for any other
  *    unmeasurable node. None is in use today; it is kept as the escape hatch
  *    for an unmeasurable node that is not behind an `aria-modal`, so such a
- *    node gets a reviewed, reason-matched exemption rather than a wider rule. A waiver excuses only an
- *    unmeasurable node whose every reason matches `expect`, never one that
- *    measured and failed; one that excuses nothing in a theme fails that
- *    theme's run.
+ *    node gets a reviewed, reason-matched exemption rather than a wider rule.
+ *    A waiver excuses only an unmeasurable node whose every reason matches
+ *    `expect`, never one that measured and failed; one that excuses nothing
+ *    in a theme fails that theme's run.
  */
 type ModalScope = {
   /** CSS selector of the modal's scrim, the element painted over the page. */
