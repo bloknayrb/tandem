@@ -303,7 +303,7 @@ describe("Claude chosen: the local model runs nothing and posts nothing (R2.1)",
       expect(claudeRows()).toEqual([]);
     } finally {
       __resetChatAnswererForTests();
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     }
   });
 });
