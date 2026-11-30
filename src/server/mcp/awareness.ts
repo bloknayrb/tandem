@@ -3,6 +3,7 @@ import * as Y from "yjs";
 import { z } from "zod";
 import {
   CTRL_ROOM,
+  Y_MAP_ANNOTATION_REPLIES,
   Y_MAP_ANNOTATIONS,
   Y_MAP_CHAT,
   Y_MAP_CHAT_STREAM,
@@ -10,6 +11,7 @@ import {
 import { crossBasename } from "../../shared/cross-basename.js";
 import { CHAT_ACK_RULE } from "../../shared/launcher/contract.js";
 import { withInternal, withMcp } from "../../shared/origins.js";
+import { atMapKey } from "../../shared/sanitize.js";
 import { selectionFingerprint } from "../../shared/selection-fingerprint.js";
 import type {
   AgentIdentity,
@@ -20,14 +22,27 @@ import type {
 } from "../../shared/types.js";
 import { generateMessageId } from "../../shared/utils.js";
 import type { ReconciledDoc } from "../annotations/key-identity.js";
-import { isClaudeFacing } from "../annotations/projection.js";
+import { isClaudeFacing, narrowForChannel } from "../annotations/projection.js";
+import { nextRev } from "../annotations/schema.js";
 import { isStoreReadOnly } from "../annotations/store.js";
+import { queueSnapshot } from "../annotations/sync.js";
+import {
+  boundThreadAnswers,
+  commentEntryKey,
+  finiteOrNull,
+  isFinalClaudeThreadReply,
+  replyEntryKey,
+  settledKeysByThread,
+  settledThreadKeys,
+  visibleThreadEntries,
+} from "../annotations/thread-handled.js";
 import { clearStreamStaleness, noteStreamSidecar } from "../chat-stream-staleness.js";
 import {
   closeMessageDeliveryRound,
   recordInboxPoll,
   resolveDeliveryRound,
 } from "../events/delivery-state.js";
+import { getFileSyncContextForDoc } from "../events/file-sync-registry.js";
 import { getAnnotationEditedChannelKey, wasEmittedViaChannelInDocument } from "../events/queue.js";
 import { type AiRefusal, aiRefusal } from "../license/ai-refusal.js";
 import {
@@ -45,7 +60,7 @@ import {
   selectionMayBeHanded,
   wasOwedAtSwitch,
 } from "../models/local-period.js";
-import { inboxOwnership } from "../sessions/ownership.js";
+import { inboxOwnership, logLimited } from "../sessions/ownership.js";
 import {
   inboxExcludedAllNote,
   inboxExcludedNamedNote,
@@ -63,6 +78,7 @@ import {
   type DeliveryRegistry,
   decodeCursor,
   deliveryRegistry,
+  documentItemKey,
   encodeCursor,
   type ReaderCursor,
   type RegistryEntry,
@@ -71,7 +87,12 @@ import {
   seenBy,
 } from "./inbox-cursor.js";
 import { describeIssues, printableId } from "./inbox-log-format.js";
-import { chatRowsOwedToFreshReader, isDocumentWaiting } from "./inbox-selection.js";
+import {
+  chatRowsOwedToFreshReader,
+  type DocumentWaitingInput,
+  isDocumentWaiting,
+  oldestDocumentWaitingAt,
+} from "./inbox-selection.js";
 import {
   checkInboxLocalPeriodShape,
   checkInboxOutputShape,
@@ -139,9 +160,30 @@ const replySurfacedIds = new Set<string>();
  */
 export const CHAT_ACK_DIRECTIVE = `The user sees nothing in chat until you reply. ${CHAT_ACK_RULE} If several arrived together, reply to the latest. Skip any you have already answered`;
 
+/**
+ * Follows `CHAT_ACK_DIRECTIVE` in the summary of a scoped poll (ownership on,
+ * the flip): a reply naming a message another session answers is refused, and
+ * the refusal carries what to do instead.
+ */
+export const CHAT_REFUSED_DIRECTIVE =
+  "If a reply is refused because another session answers that message, do not send it again; do what the refusal says";
+
+/**
+ * `tandem_checkInbox`'s description. Two texts, chosen once per registration
+ * by the same flag that decides its `ownership` output field: the second is
+ * the lit server's (#2358 ADR-054's flip amendment; the flip-blocker row on
+ * this description), where a poll reads only what is the caller's to answer.
+ * The first is master's from before ownership, byte for byte, for a build or
+ * test run with ownership off.
+ */
+export const CHECK_INBOX_DESCRIPTION =
+  "Return what the user did that you have not yet acknowledged — comments, chat, replies and accept/dismiss decisions on your annotations — plus the collaboration `mode` and `activity`. Pass back the `cursor` your previous poll returned (`\"start\"` on your first): each item repeats on every poll until you pass a cursor from a response that held it, so a lost response loses nothing, and once a poll of yours has read a document, another session's polls never hide its items from you (\"start\" skips what another session acknowledged). Chat is marked read when you acknowledge it, and a chat message you answered with tandem_reply `replyTo` is not repeated. Never invent or edit a cursor. Without one, each item is returned once, shared by every caller that omits it. Omit `documentId` to cover every open document: each item carries its `documentId`, so pass that id when acting on it: the id-keyed tools (tandem_resolveAnnotation, tandem_editAnnotation, tandem_removeAnnotation, tandem_annotationReply) find the item's document themselves, but the range-keyed ones (tandem_comment, tandem_edit) target the active document when called without one. A malformed stored record is left out, counted in `summary` and retried. `activity` describes only the active document (`activity.documentId`); `chatMessages` spans every document. Works with no document open. This is the authoritative delivery path: a push cannot be confirmed to have reached you, so nothing here is suppressed on its strength; `alreadyPushed: true` describes the server's side only. Never returns user notes or other private records. In solo mode the user's comments and replies are held until the mode returns to tandem. `activity.selectedText` is the most recent non-empty selection, not necessarily the current one (it is not cleared when focus leaves the editor), and `activity.selectionAt` is when the user made it. If the text at that selection has changed since (e.g. you edited a document no editor is showing), both are null.";
+export const CHECK_INBOX_DESCRIPTION_OWNED =
+  "Return what the user did that you have not yet acknowledged — comments, chat, replies and accept/dismiss decisions on your annotations — plus the collaboration `mode` and `activity`. You are handed only what is yours to answer: the open documents you hold or may take now (`ownership.holding`; `ownership.notYours` lists those another session answers) and your chat. `holding` is the truth; `ownership.changed` only explains past changes to it, may be incomplete, and changes nothing you may do. Pass back the `cursor` your previous poll returned (`\"start\"` on your first): each item repeats until you pass a cursor from a response that held it, so a lost response loses nothing, except an accept/dismiss notice whose document has left you. When a document changes hands, its items are handed again, unmarked, to whoever answers it now. Chat is marked read when you acknowledge it; one answered by your final tandem_reply `replyTo` is not repeated; a reply to chat not yours is refused. Never invent or edit a cursor. Without one, each item is returned once, shared by every caller that omits it. Omit `documentId` to cover all of that. Pass an item's `documentId` when acting on it: the id-keyed tools (tandem_resolveAnnotation, tandem_editAnnotation, tandem_removeAnnotation, tandem_annotationReply) find the item's document themselves, but the range-keyed ones (tandem_comment, tandem_edit) target the active document when called without one. A malformed stored record is left out, counted in `summary` and retried. `activity` describes only the active document (`activity.documentId`). Works with no document open. Authoritative: nothing is suppressed because it was pushed; `alreadyPushed: true` describes the server's side only. Never returns user notes or private records. Solo mode holds user comments and replies. `activity.selectedText` is the latest non-empty selection, not necessarily the current one, made at `activity.selectionAt`; both are null if that text has changed since.";
+
 /** Ledger key. See `surfacedIds` for why the document scope is required. */
 function ledgerKey(documentId: string, itemId: string): string {
-  return `${documentId}:${itemId}`;
+  return documentItemKey(documentId, itemId);
 }
 
 /**
@@ -483,6 +525,114 @@ class SettledNoticeLedger implements InboxLedger {
 }
 
 /**
+ * The thread entries on one document that a final Claude reply's `answers`
+ * covers (#2360 PR B, the handled filter; `docs/plans/2360-thread-replies.md`
+ * §3 and §5): a user comment at its CURRENT version (`c:<editedAt>`), and a
+ * user reply (`r:<replyId>`), each listed by a final Claude reply on its own
+ * thread (`settledKeysByThread`). No clock is compared: an edit makes a new
+ * comment key, so it is no longer handled, and a new user reply has its own
+ * key; an in-progress acknowledgement, the local model's reply and a row
+ * written before #2360 settle nothing (`isFinalClaudeThreadReply`).
+ *
+ * Keyed as the inbox's ledgers are (`ledgerKey`), so the collectors' ledgers
+ * and the waiting rule read one answer. It is recomputed from persisted rows
+ * on every read and nothing in the registry depends on it: an entry the
+ * filter skips is retired as any unhanded entry is (`carryHeld`, the
+ * handover), so a handled mark that is later lost re-owes its item rather
+ * than leaving it read as delivered (a deliberate departure from the plan's
+ * "marked acknowledged", ADR-054's #2360 PR B amendment). It applies no gate of its
+ * own: it only ever withholds, and every record it names is still judged by
+ * the collectors' gates (author, type, audience, Solo, ADR-027) before
+ * anything is handed, so a record no collector would hand (a note, a private
+ * comment, Claude's own record, whose ledger key carries its status) gains
+ * nothing by being named here. The one exception is a key collision: a record
+ * whose bare key is a current Claude record's notice key (ids are
+ * client-written) is never handled, so no notice is hidden by it.
+ */
+interface HandledThreadKeys {
+  /** User comments handled at their current version: ledger key → that version, normalized as its key is (`finiteOrNull(editedAt) ?? 0`). */
+  readonly comments: ReadonlyMap<string, number>;
+  /** User replies handled, by ledger key. */
+  readonly replies: ReadonlySet<string>;
+}
+
+const NOTHING_HANDLED: HandledThreadKeys = Object.freeze({
+  comments: new Map<string, number>(),
+  replies: new Set<string>(),
+});
+
+/** {@link HandledThreadKeys} over records already read. Reads the replies map; writes nothing. */
+function handledThreadKeysAmong(
+  documentId: string,
+  annotations: readonly Annotation[],
+  ydoc: Y.Doc,
+): HandledThreadKeys {
+  const rows = [...ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).values()];
+  const settled = settledKeysByThread(rows);
+  if (settled.size === 0) return NOTHING_HANDLED;
+  const noticeKeys = new Set<string>();
+  for (const ann of annotations) {
+    if (ann.author === "claude") noticeKeys.add(inboxLedgerKey(documentId, ann));
+  }
+  const comments = new Map<string, number>();
+  for (const ann of annotations) {
+    if (!settled.get(ann.id)?.has(commentEntryKey(ann.editedAt))) continue;
+    const key = ledgerKey(documentId, ann.id);
+    if (!noticeKeys.has(key)) comments.set(key, finiteOrNull(ann.editedAt) ?? 0);
+  }
+  const replies = new Set<string>();
+  for (const row of rows) {
+    if (typeof row !== "object" || row === null) continue;
+    const reply = row as Partial<AnnotationReply>;
+    if (typeof reply.id !== "string" || typeof reply.annotationId !== "string") continue;
+    if (settled.get(reply.annotationId)?.has(replyEntryKey(reply.id))) {
+      replies.add(ledgerKey(documentId, reply.id));
+    }
+  }
+  return { comments, replies };
+}
+
+/**
+ * The handled filter on the comment ledger (#2360 PR B; flag on only, the
+ * scoped poll wraps it): a handled user comment reads as already surfaced at
+ * its current version, so the collector excludes it — no hand-out, no stamp,
+ * no drop logged (exclusion, ownership design §6.2). `handled` is read at
+ * call time: the pass fills it once it has read the document's records.
+ */
+class HandledThreadLedger implements InboxLedger {
+  constructor(
+    private readonly inner: InboxLedger,
+    private readonly handled: () => HandledThreadKeys,
+  ) {}
+  get(key: string): number | undefined {
+    const own = this.inner.get(key);
+    const version = this.handled().comments.get(key);
+    if (version === undefined) return own;
+    return own === undefined || version > own ? version : own;
+  }
+  set(key: string, value: number): void {
+    this.inner.set(key, value);
+  }
+  has(key: string): boolean {
+    return this.get(key) !== undefined;
+  }
+}
+
+/** The handled filter on the reply ledger: a handled user reply reads as already surfaced. */
+class HandledReplyLedger implements ReplyLedger {
+  constructor(
+    private readonly inner: ReplyLedger,
+    private readonly handled: () => HandledThreadKeys,
+  ) {}
+  has(key: string): boolean {
+    return this.handled().replies.has(key) || this.inner.has(key);
+  }
+  add(key: string): unknown {
+    return this.inner.add(key);
+  }
+}
+
+/**
  * The inbox half of an ownership handover (#2358, ADR-054; ownership design
  * §6.3's rule): the document's ownership just left a record, so every user
  * comment and user thread reply any poll was handed there stops counting as
@@ -495,7 +645,12 @@ class SettledNoticeLedger implements InboxLedger {
  *
  * Accept and dismiss notices about Claude's own annotations keep their
  * entries and cursor-less keys ({@link currentNoticeKeys}); when in doubt a
- * key is forgotten, which costs one duplicate. The mark the ownership module
+ * key is forgotten, which costs one duplicate. A handled thread entry
+ * (#2360 PR B) is retired like any other: the handled filter, which reads
+ * persisted `answers` on every pass, keeps it from being handed out while it
+ * stays handled, and if its mark is ever lost (a load sweep strips an
+ * untrusted `answers`) the item is owed again rather than read as delivered
+ * for good. The mark the ownership module
  * writes right after this makes every kept notice settled (the notice rule,
  * {@link settleNotices}), so a kept cursor-less key with no live entry is
  * registered here first.
@@ -565,8 +720,9 @@ export function handOverDocumentInbox(documentId: string): void {
 /**
  * This server run's start, as the waiting rule's `writtenSince` (#2358, the
  * restart row; Bryan's pick "Written since boot"): set when this module loads,
- * which is at boot. Read only by the two waiting reads below, which only the
- * ownership module's seams ask (flag on).
+ * which is at boot. Read only by the two waiting reads below and by the chat
+ * side's `message` member (#2358 PR 5d), which only the ownership module's
+ * seams ask (flag on).
  */
 let waitingWrittenSince = Date.now();
 
@@ -614,26 +770,89 @@ const DOCUMENT_WAITING_FAILED =
  */
 export function documentWaiting(documentId: string): boolean {
   try {
-    const doc = getCurrentDoc(documentId);
-    const ydoc = getDocument(documentId);
-    if (!doc || !ydoc) return false;
-    const store = new YDocStore(ydoc, doc.filePath, doc.id);
-    const reconciled = store.reconciled();
-    return isDocumentWaiting({
-      documentId,
-      annotations: structuredClone(store.listAnnotations()),
-      repliesOf: (annotation) => structuredClone(channelVisibleReplies(reconciled, annotation)),
-      mode: readModeState(),
-      handedAtOrAbove: (kind, id, editedAt) =>
-        deliveryRegistry
-          .versionsOf(kind, ledgerKey(documentId, id))
-          .some((entry) => entry.acked && entry.editedAt >= editedAt),
-      isLocalModelRecord,
-      writtenSince: waitingWrittenSince,
-    });
+    const input = documentWaitingInput(documentId);
+    return input !== null && isDocumentWaiting(input);
   } catch {
     console.error(DOCUMENT_WAITING_FAILED);
     return false;
+  }
+}
+
+/** The waiting rule's inputs for an open document, or null when it is not open. May throw. */
+function documentWaitingInput(documentId: string): DocumentWaitingInput | null {
+  const doc = getCurrentDoc(documentId);
+  const ydoc = getDocument(documentId);
+  if (!doc || !ydoc) return null;
+  const store = new YDocStore(ydoc, doc.filePath, doc.id);
+  const reconciled = store.reconciled();
+  const annotations = store.listAnnotations();
+  return {
+    documentId,
+    annotations: structuredClone(annotations),
+    repliesOf: (annotation) => structuredClone(channelVisibleReplies(reconciled, annotation)),
+    mode: readModeState(),
+    handedAtOrAbove: (kind, id, editedAt) =>
+      deliveryRegistry
+        .versionsOf(kind, ledgerKey(documentId, id))
+        .some((entry) => entry.acked && entry.editedAt >= editedAt),
+    // #2360 PR B, the handled filter: ownership on only, read through the
+    // same flag a poll's `scoped` comes from, so the two cannot disagree and a
+    // dark build counts exactly what it did.
+    ...(inboxOwnership.threadHandledFilter()
+      ? { isHandled: handledReader(documentId, annotations, ydoc) }
+      : {}),
+    isLocalModelRecord,
+    writtenSince: waitingWrittenSince,
+  };
+}
+
+/**
+ * The waiting rule's `isHandled` for one document (#2360 PR B): the collectors'
+ * answer ({@link handledThreadKeysAmong}), computed once on first ask, so the
+ * rule and a scoped poll agree on what is handled. (The poll applies it on
+ * `scope.scoped`, this on `inboxOwnership.threadHandledFilter()`: one flag
+ * read, the ownership module's.)
+ */
+function handledReader(
+  documentId: string,
+  annotations: readonly Annotation[],
+  ydoc: Y.Doc,
+): NonNullable<DocumentWaitingInput["isHandled"]> {
+  let handled: HandledThreadKeys | undefined;
+  return (kind, id, version) => {
+    handled ??= handledThreadKeysAmong(documentId, annotations, ydoc);
+    const key = ledgerKey(documentId, id);
+    return kind === "r"
+      ? handled.replies.has(key)
+      : handled.comments.get(key) === (finiteOrNull(version) ?? 0);
+  };
+}
+
+/** Fixed text: nothing from the error, no record and no document. */
+const OLDEST_WAITING_FAILED =
+  "[Tandem] a document's oldest waiting item could not be computed; it is read as nothing waiting.";
+
+/**
+ * When the oldest item {@link documentWaiting} counts on `documentId` was last
+ * written, or null when it counts none (#2358 PR 5a-3; ownership design
+ * §10.2's stale flag and hints). The same inputs and rule
+ * (`oldestDocumentWaitingAt`) and the same reads. Not quite write-free:
+ * `store.reconciled()` runs the key-identity repair (`reconcileAnnotationKeys`,
+ * a `withInternal` write) when the document holds an aliased key, as every
+ * Claude-facing read of the document does; idempotent, so it writes at most
+ * once per alias however often a publish or the tick asks. Reached
+ * only through the ownership module's seam (`setOldestWaitingProbe`), which
+ * only a flag-on publish asks. Total: a throw answers null with one fixed
+ * line, rate-limited here (`logLimited`), since every publish and every tick
+ * asks it once per published document.
+ */
+export function oldestDocumentWaiting(documentId: string): number | null {
+  try {
+    const input = documentWaitingInput(documentId);
+    return input === null ? null : oldestDocumentWaitingAt(input);
+  } catch {
+    logLimited("oldest-waiting-computed", OLDEST_WAITING_FAILED);
+    return null;
   }
 }
 
@@ -1662,11 +1881,6 @@ function carryHeld(
   return held;
 }
 
-/** A finite number, or null. `Number.isFinite`, not `typeof`: NaN is a number. */
-function finiteOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
 /**
  * The span `[from, to)` of `text` a selection record names, or null unless it
  * is a non-empty span lying wholly inside `text`. Narrowed BEFORE hashing so
@@ -1925,15 +2139,29 @@ function collectInboxDocuments(
     // then 0) and never for a document that never changed hands.
     const settlement: NoticeSettlement = { versions: new Map(), ended: [] };
     const through = scope.settledThrough(id);
-    const ledgers: DocumentLedgers =
+    const noticeLedgers: DocumentLedgers =
       through > 0
         ? { ...baseLedgers, surfaced: new SettledNoticeLedger(baseLedgers.surfaced, settlement) }
         : baseLedgers;
+    // The handled filter (#2360 PR B; ownership on only): a thread entry a
+    // final Claude reply answered is excluded, read once the pass has the
+    // document's records.
+    let handled: HandledThreadKeys = NOTHING_HANDLED;
+    const readHandled = () => handled;
+    const ledgers: DocumentLedgers = scope.scoped
+      ? {
+          ...noticeLedgers,
+          surfaced: new HandledThreadLedger(noticeLedgers.surfaced, readHandled),
+          replySurfaced: new HandledReplyLedger(noticeLedgers.replySurfaced, readHandled),
+        }
+      : noticeLedgers;
     const onAnnotations =
-      through > 0
+      through > 0 || scope.scoped
         ? (all: Annotation[]) => {
             const ydoc = getDocument(id);
-            if (ydoc) settleNotices(id, through, all, ydoc, settlement);
+            if (!ydoc) return;
+            if (scope.scoped) handled = handledThreadKeysAmong(id, all, ydoc);
+            if (through > 0) settleNotices(id, through, all, ydoc, settlement);
           }
         : undefined;
     let inbox: ReturnType<typeof collectDocumentInbox>;
@@ -2538,10 +2766,19 @@ export const ownershipChatSide = Object.freeze({
     const msg = value as Partial<ChatMessage>;
     if (msg.author !== "user") return undefined;
     const documentId = chatDocumentOf(msg);
+    const timestamp =
+      typeof msg.timestamp === "number" && Number.isFinite(msg.timestamp)
+        ? msg.timestamp
+        : undefined;
     return {
       ...(documentId !== undefined ? { documentId } : {}),
       documentOpen: documentId !== undefined && getOpenDocs().has(documentId),
       localPeriod: isLocalPeriodChat(key),
+      // #2358 PR 5d: the published pickup and stall clock. Only a flag-on
+      // ownership decision calls this member.
+      ...(timestamp !== undefined
+        ? { timestamp, writtenThisRun: timestamp >= waitingWrittenSince }
+        : {}),
     };
   },
   /**
@@ -2865,6 +3102,14 @@ function acknowledgeCursor(reader: ReaderCursor, poll: PollScope): void {
     }
     deliveryRegistry.acknowledge(scope, viewOf(reader, scope));
   }
+  // #2360's second step (the plan's §3), ownership on: this caller's accepted
+  // final thread replies gain what this acknowledgement confirmed and the
+  // registry had handed out before each reply. After the documents'
+  // acknowledgement above, in the same step, so a poll that fails later
+  // cannot lose it.
+  if (poll.scoped) {
+    poll.settleThreadReplies((writes) => settleThreadReplyRows(writes, reader, poll));
+  }
   if (reader.handOut !== undefined) {
     const confirmed = deliveryRegistry.confirmHandOut(reader.handOut);
     // Ownership on (the posts PR, R3.4 step 2, R3.8): the confirmed hand-out's
@@ -2900,6 +3145,122 @@ function acknowledgeCursor(reader: ReaderCursor, poll: PollScope): void {
     if (!msg.read) keys.push(key);
   });
   stampUserChat(keys, "read");
+}
+
+/**
+ * The second step of #2360's `answers` (`docs/plans/2360-thread-replies.md`
+ * §3). For each accepted final thread reply of this caller (`writes`) on a
+ * document the caller HOLDS in this poll's snapshot: append to the reply's
+ * `answers` every entry of its thread that is visible now (the read path's
+ * gates, `visibleThreadEntries`), not already listed by a final Claude reply
+ * on the thread, and whose registry entry is live, acknowledged, seen by this
+ * cursor (`seenBy`: this acknowledgement confirmed it), was registered above
+ * the caller's hold mark (`holdSinceSeq`; PR B: a fresh cursor reads what
+ * ANY reader acknowledged as seen, so an entry another reader acknowledged
+ * while the document was unowned would otherwise pass) and was handed out at
+ * or below the reply's `seqAtAccept` (so an entry that arrived after the reply
+ * is never listed). Bounded like the write (`boundThreadAnswers`).
+ *
+ * A fresh cursor (null mark) acknowledges nothing and appends nothing. One
+ * `withInternal` write per document (Critical Rule 2: server bookkeeping on a
+ * server-only field; it derives no event), each changed row with a new `rev`,
+ * then a queued snapshot (`internal` is skipped by durable sync).
+ *
+ * Returns the reply ids no later poll can add to, for the ownership module to
+ * forget (review: otherwise every poll re-walks every remembered reply): one
+ * on a document the caller no longer holds or that is closed (a handover or a
+ * close retires the entries it could list), one whose row is gone or no longer
+ * a final Claude reply, and one this cursor has now seen past (`mark` at or
+ * above its `seqAtAccept`, with no held seq at or below it), since every entry
+ * it could list is then confirmed or never will be by this reader.
+ */
+function settleThreadReplyRows(
+  writes: Parameters<Parameters<PollScope["settleThreadReplies"]>[0]>[0],
+  reader: ReaderCursor,
+  poll: PollScope,
+): string[] {
+  const done: string[] = [];
+  const byDocument = new Map<string, (typeof writes)[number][]>();
+  for (const write of writes) {
+    const list = byDocument.get(write.documentId);
+    if (list) list.push(write);
+    else byDocument.set(write.documentId, [write]);
+  }
+  const mode = readModeState();
+  for (const [documentId, documentWrites] of byDocument) {
+    const doc = getCurrentDoc(documentId);
+    const ydoc = getDocument(documentId);
+    if (!doc || !ydoc || poll.scopeOf(documentId) !== "holds") {
+      for (const write of documentWrites) done.push(write.replyId);
+      continue;
+    }
+    const view = viewOf(reader, documentId);
+    if (view.mark === null) continue;
+    const mark = view.mark;
+    const seenPast = (write: { seqAtAccept: number }) =>
+      mark >= write.seqAtAccept && ![...view.held].some((seq) => seq <= write.seqAtAccept);
+    const reconciled = new YDocStore(ydoc, doc.filePath, doc.id).reconciled();
+    const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    const replies = ydoc.getMap(Y_MAP_ANNOTATION_REPLIES);
+    const updates = new Map<string, AnnotationReply>();
+    /** Keys this pass already added, per thread, so two replies never list one key. */
+    const addedOn = new Map<string, Set<string>>();
+    for (const write of documentWrites) {
+      const row = updates.get(write.replyId) ?? replies.get(write.replyId);
+      if (
+        !isFinalClaudeThreadReply(row) ||
+        (row as AnnotationReply).annotationId !== write.annotationId
+      ) {
+        done.push(write.replyId);
+        continue;
+      }
+      if (seenPast(write)) done.push(write.replyId);
+      const current = row as AnnotationReply;
+      const narrowed = narrowForChannel(annotations.get(write.annotationId));
+      if (narrowed === null) continue;
+      const parent = atMapKey(write.annotationId, narrowed);
+      const settled = settledThreadKeys(replies.values(), write.annotationId);
+      const added = addedOn.get(write.annotationId) ?? new Set<string>();
+      const fresh: string[] = [];
+      const since = write.holdSinceSeq;
+      // Not held now (a re-entrant change since the snapshot): list nothing.
+      if (since === undefined) continue;
+      for (const entry of visibleThreadEntries(
+        parent,
+        channelVisibleReplies(reconciled, parent),
+        mode,
+      )) {
+        if (settled.has(entry.key) || added.has(entry.key)) continue;
+        const confirmed = deliveryRegistry
+          .versionsOf(entry.kind, ledgerKey(documentId, entry.id))
+          .some(
+            (e) =>
+              e.acked &&
+              e.editedAt >= entry.version &&
+              e.seq > since &&
+              e.seq <= write.seqAtAccept &&
+              seenBy(view, e),
+          );
+        if (confirmed) fresh.push(entry.key);
+      }
+      if (fresh.length === 0) continue;
+      const listed = current.answers ?? [];
+      const answers = boundThreadAnswers([...listed, ...fresh]);
+      if (answers.length === listed.length) continue;
+      for (const key of answers.slice(listed.length)) added.add(key);
+      addedOn.set(write.annotationId, added);
+      // `nextRev(current)`: a real bump, so the appended row beats the file's
+      // older copy at the next merge (`pickWinner`); `nextRev()` is `rev: 1`.
+      updates.set(write.replyId, { ...current, answers, rev: nextRev(current) });
+    }
+    if (updates.size === 0) continue;
+    withInternal(ydoc, () => {
+      for (const [key, value] of updates) replies.set(key, value);
+    });
+    const ctx = getFileSyncContextForDoc(ydoc);
+    if (ctx) queueSnapshot(ctx);
+  }
+  return done;
 }
 
 /**
@@ -3125,14 +3486,15 @@ export function registerAwarenessTools(server: McpServer): void {
   server.registerTool(
     "tandem_checkInbox",
     {
-      description:
-        "Return what the user did that you have not yet acknowledged — comments, chat, replies and accept/dismiss decisions on your annotations — plus the collaboration `mode` and `activity`. Pass back the `cursor` your previous poll returned (`\"start\"` on your first): each item repeats on every poll until you pass a cursor from a response that held it, so a lost response loses nothing, and once a poll of yours has read a document, another session's polls never hide its items from you (\"start\" skips what another session acknowledged). Chat is marked read when you acknowledge it, and a chat message you answered with tandem_reply `replyTo` is not repeated. Never invent or edit a cursor. Without one, each item is returned once, shared by every caller that omits it. Omit `documentId` to cover every open document: each item carries its `documentId`, so pass that id when acting on it: the id-keyed tools (tandem_resolveAnnotation, tandem_editAnnotation, tandem_removeAnnotation, tandem_annotationReply) find the item's document themselves, but the range-keyed ones (tandem_comment, tandem_edit) target the active document when called without one. A malformed stored record is left out, counted in `summary` and retried. `activity` describes only the active document (`activity.documentId`); `chatMessages` spans every document. Works with no document open. This is the authoritative delivery path: a push cannot be confirmed to have reached you, so nothing here is suppressed on its strength; `alreadyPushed: true` describes the server's side only. Never returns user notes or other private records. In solo mode the user's comments and replies are held until the mode returns to tandem. `activity.selectedText` is the most recent non-empty selection, not necessarily the current one (it is not cleared when focus leaves the editor), and `activity.selectionAt` is when the user made it. If the text at that selection has changed since (e.g. you edited a document no editor is showing), both are null.",
+      description: ownershipField ? CHECK_INBOX_DESCRIPTION_OWNED : CHECK_INBOX_DESCRIPTION,
       inputSchema: {
         documentId: z
           .string()
           .optional()
           .describe(
-            "Limit comments, replies and accept/dismiss responses to one document. Omit it to poll every open document — the usual call",
+            ownershipField
+              ? "Limit comments, replies and accept/dismiss responses to one document. Omit it to poll every open document that is yours to answer — the usual call"
+              : "Limit comments, replies and accept/dismiss responses to one document. Omit it to poll every open document — the usual call",
           ),
         cursor: z
           .string()
@@ -3290,6 +3652,9 @@ export function registerAwarenessTools(server: McpServer): void {
               `${chatMessages.length} new chat message${chatMessages.length > 1 ? "s" : ""}`,
             );
             parts.push(CHAT_ACK_DIRECTIVE);
+            // With ownership on a reply can be refused (another session answers
+            // that message), so the directive says what to do then (the flip).
+            if (ownershipField && scope.scoped) parts.push(CHAT_REFUSED_DIRECTIVE);
             // #1123 A2, R2.4: chat owed to Claude when a local period began,
             // handed after it, is marked old — the set, never time, decides.
             if (chat.owedAtSwitch.length > 0) {
@@ -3371,7 +3736,9 @@ export function registerAwarenessTools(server: McpServer): void {
           // so notes and private records never appear there.
           if (decoded && !decoded.recognised) {
             actions +=
-              " The cursor was not recognised (Tandem restarted, or it was altered), so this poll returns everything not yet acknowledged.";
+              ownershipField && scope.scoped
+                ? " The cursor was not recognised (Tandem restarted, or it was altered), so this poll returns everything yours to answer not yet acknowledged."
+                : " The cursor was not recognised (Tandem restarted, or it was altered), so this poll returns everything not yet acknowledged.";
           }
           // Leads, so a model reading only the summary knows why the document
           // buckets are empty. Not counted in `hasNew`: it is a state, not an ask.
@@ -3651,7 +4018,11 @@ export function registerAwarenessTools(server: McpServer): void {
       documentId: z
         .string()
         .optional()
-        .describe("Document context for this reply (defaults to active document)"),
+        .describe(
+          ownershipField
+            ? "Document context for this reply. Omit it when replying to a message (`replyTo`): the reply takes that message's document, and a different one is refused. A post without it takes the active document only if you hold it"
+            : "Document context for this reply (defaults to active document)",
+        ),
     },
     withErrorBoundary("tandem_reply", async ({ text, replyTo, inProgress, documentId }, caller) => {
       // Ownership (the chat owners PR, R5; the posts PR, R1; ownership design

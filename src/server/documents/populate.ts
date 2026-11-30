@@ -38,6 +38,7 @@ import { markClean } from "./dirty.js";
 import { endReadOnlyFileEpisode } from "./read-only-file.js";
 import type { OpenDoc } from "./registry.js";
 import { applyRemap, captureRemapInput, type ReloadRemap } from "./reload-remap.js";
+import { assertPreparedFits, assertReloadFits } from "./sync-state-cap.js";
 
 /**
  * Context passed to populateDocFromContent for user-facing diagnostics —
@@ -219,6 +220,8 @@ export async function populateDocFromContent(
   ctx: PopulateContext,
 ): Promise<void> {
   const prepared = await prepareContent(format, source);
+  // #1982: refuse a shape too dense to sync before building it.
+  assertPreparedFits(prepared, ctx.displayName, "open");
 
   try {
     withInternal(doc, () => applyPreparedContent(doc, prepared, ctx));
@@ -405,11 +408,28 @@ export async function clearAndReload(
     markCleanAfter?: boolean;
     readOnly?: boolean;
     conflictGuard?: { raw: unknown };
+    /**
+     * Called synchronously inside the swap transaction, before the old
+     * content is cleared: `tandem_open force` reads the unsaved edits typed
+     * during this function's own awaits here (ADR-057, `keep-unsaved.ts`).
+     * Must not write to the document.
+     */
+    atSwap?: (doc: Y.Doc) => void;
   },
 ): Promise<ReloadRemap | undefined> {
   console.error("[Tandem] clearAndReload: reloading %s from disk", id);
 
-  // 0. Flush the pending durable-annotation write FIRST, then detach the
+  // 0. Pre-parse OUTSIDE the transaction (async I/O / docx parsing). Reuses
+  //    prepareContent so the docx pre-parse and comment-extract notification
+  //    UX match populateDocFromContent exactly. Ahead of step 1 (#1982), so
+  //    the teardown below is followed by no await at all before the swap.
+  const ctx: PopulateContext = {
+    displayName: path.basename(resolved),
+    dedupSource: resolved,
+  };
+  const prepared = await prepareContent(format, source);
+
+  // 1. Flush the pending durable-annotation write FIRST, then detach the
   //    observer, then cancel anything the flush's own await let through. The
   //    on-disk envelope is deliberately NOT unlinked (#1813, decision C): the
   //    caller re-wires the store immediately (`wireAnnotationStore` ->
@@ -430,9 +450,9 @@ export async function clearAndReload(
   //    attached, so a mutation landing inside that await arms a fresh
   //    DEBOUNCE_MS timer; `clearFileSyncContext` unobserves but never touches
   //    `pending`, and the only canceller used to be the `store.clear()` #1813
-  //    removed. That timer would fire after the content swap below — and
-  //    `prepareContent` is async parsing, so >100 ms is ordinary — and snapshot
-  //    the map mid-reload, before the re-wire's merge has decided anything.
+  //    removed. That timer would fire after the content swap below and
+  //    snapshot the map mid-reload, before the re-wire's merge has decided
+  //    anything.
   //
   //    Failures here must not abort the reload — annotations are additive
   //    durability and we still want the content reload to land.
@@ -444,17 +464,14 @@ export async function clearAndReload(
       console.error("[Tandem] clearAndReload: store.flush failed for %s:", id, err);
     }
   }
+  // #1982: refuse a reload whose post-swap state would not fit one sync frame.
+  // After the flush's await, so the clone it measures is the live document as
+  // the swap will find it; before the teardown, so a refusal leaves the store
+  // attached and the document exactly as it was. Nothing awaits from here to
+  // the swap.
+  assertReloadFits(doc, prepared, ctx.displayName);
   clearFileSyncContext(id);
   syncCtx?.store.cancelPendingWrite();
-
-  // 1. Pre-parse OUTSIDE the transaction (async I/O / docx parsing). Reuses
-  //    prepareContent so the docx pre-parse and comment-extract notification
-  //    UX match populateDocFromContent exactly.
-  const ctx: PopulateContext = {
-    displayName: path.basename(resolved),
-    dedupSource: resolved,
-  };
-  const prepared = await prepareContent(format, source);
 
   // 2. Single transaction: clear awareness + capture annotation ranges +
   //    repopulate + remap annotations + rewrite metadata.
@@ -473,6 +490,7 @@ export async function clearAndReload(
       } catch (err) {
         console.error("[Tandem] clearAndReload: annotation capture failed for %s:", id, err);
       }
+      opts?.atSwap?.(doc);
       // #2070: a parked local-model turn that captured the old generation sees
       // the replacement through this, since the Y.Doc instance is unchanged.
       bumpContentGeneration(doc);

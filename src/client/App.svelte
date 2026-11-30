@@ -2,7 +2,12 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
 import { API_SCRATCHPAD } from "../shared/api-paths";
-import { BYO_MODELS_ENABLED, COWORK_ENABLED, Y_MAP_ANNOTATIONS } from "../shared/constants";
+import {
+  BYO_MODELS_ENABLED,
+  COWORK_ENABLED,
+  canCompareWithDisk,
+  Y_MAP_ANNOTATIONS,
+} from "../shared/constants";
 import { isUploadPath } from "../shared/paths";
 import { isHeldInSoloMarker } from "../shared/sanitize";
 import {
@@ -35,6 +40,7 @@ import ActivityTray from "./components/ActivityTray.svelte";
 import AiOffNotice from "./components/AiOffNotice.svelte";
 import { resolveActivityAction } from "./components/activityActions.js";
 import CommandPalette from "./components/CommandPalette.svelte";
+import CompareModal from "./components/CompareModal.svelte";
 import ConnectionBanner from "./components/ConnectionBanner.svelte";
 import CoworkAdminDeclinedModal from "./components/CoworkAdminDeclinedModal.svelte";
 import EmptyState from "./components/EmptyState.svelte";
@@ -44,6 +50,7 @@ import FileOpenDialog from "./components/FileOpenDialog.svelte";
 import FirstRunModelPickerModal from "./components/FirstRunModelPickerModal.svelte";
 import HelpModal from "./components/HelpModal.svelte";
 import IntegrationWizardModal from "./components/IntegrationWizardModal.svelte";
+import KeptEditsBanner from "./components/KeptEditsBanner.svelte";
 import LicenseBanner from "./components/LicenseBanner.svelte";
 import OnboardingTutorial from "./components/OnboardingTutorial.svelte";
 import PanelSlot from "./components/PanelSlot.svelte";
@@ -53,6 +60,7 @@ import ReviewOnlyBanner from "./components/ReviewOnlyBanner.svelte";
 import SettingsModal, { SETTINGS_TAB_IDS } from "./components/SettingsModal.svelte";
 import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
+import VersionHistoryModal from "./components/VersionHistoryModal.svelte";
 import WakeStallBanner from "./components/WakeStallBanner.svelte";
 import { isTauriRuntime } from "./cowork/cowork-helpers";
 import Editor from "./editor/Editor.svelte";
@@ -62,7 +70,9 @@ import { getFindState } from "./editor/extensions/find-replace.js";
 import FindReplaceBar from "./editor/find-replace/FindReplaceBar.svelte";
 import ScrollPill from "./editor/ScrollPill.svelte";
 import SourceView from "./editor/SourceView.svelte";
+import { highlightRemoverForTab } from "./editor/toolbar/highlight-remover";
 import Toolbar from "./editor/toolbar/Toolbar.svelte";
+import { bumpBackupsRevision } from "./hooks/backupsRevision.svelte";
 import { createAccentHue } from "./hooks/useAccentHue.svelte";
 import {
   AI_CTA,
@@ -154,6 +164,7 @@ import {
   startCommentReveal,
   toCommentAnswerItem,
 } from "./notifications/comment-attention";
+import { chatStaleWaitMs, composerLine, takeBackNames, takeBackText } from "./ownership/owner-view";
 import { loadPanelWidth, PANEL_MAX_WIDTH, PANEL_MIN_WIDTH } from "./panel-layout";
 import {
   editAnnotation as marginEditAnnotation,
@@ -194,6 +205,7 @@ import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isRenamable } from "./types.js";
 import { MCP_BASE_URL } from "./utils/backend-ports";
 import { openFileForRuntime } from "./utils/browse-file";
+import { confirmDialog } from "./utils/confirm";
 import { createLaunchLatch } from "./utils/launch-latch.svelte";
 import { planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
@@ -201,9 +213,15 @@ import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-fi
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
+import { createStaleEntryNudge } from "./utils/stale-entry-nudge";
 import { wireStartupRejection } from "./utils/startup-rejection";
 import { listenTauriEvent } from "./utils/tauri-event";
 import { resolveWizardAutoOpen } from "./utils/wizard-auto-open";
+import {
+  readWizardDismissed,
+  WIZARD_CLOSED_LAUNCH_KEY,
+  WIZARD_DISMISSED_KEY,
+} from "./utils/wizard-dismissal";
 
 // `getRetryStrategy` is read lazily inside yjsSync (only after bootstrap), so it
 // safely closes over `settingsState`, which is initialized further down.
@@ -322,10 +340,42 @@ createWebViewZoom();
 
 const openDocs = $derived(yjsSync.tabs.map((t) => ({ id: t.id, fileName: t.fileName })));
 
+// #2358 PR 5b: the composer's "who answers" line (ownership design §10.2),
+// from the active document's published owner fields, or from the summary with
+// no tab. Null while ownership is off: a dark server publishes neither.
+const ownerComposerLine = $derived(
+  composerLine(
+    yjsSync.activeTabId === null ? undefined : yjsSync.ownerFields.get(yjsSync.activeTabId),
+    yjsSync.ownershipSummary,
+    yjsSync.chatOwners,
+  ),
+);
+const ownerTakeBackText = $derived(
+  takeBackText(
+    takeBackNames(
+      yjsSync.tabs.map((t) => ({ fileName: t.fileName, fields: yjsSync.ownerFields.get(t.id) })),
+    ),
+  ),
+);
+
 // #1123 part B, R1.2: the switch's own notices are a trigger to re-read who
 // answers chat. Called from the stream's message handler (an event handler).
+// ADR-057 PR 2: a notice that a document's backups changed, or the stream
+// reopening after a drop (whose missed notices are not replayed), makes the
+// kept-edits banner re-read them. After the R1.2 call, so a throw here can
+// never skip it.
 const notifications = createNotifications({
-  onStreamNotice: (n) => noteNotifyNotice(n.dedupKey),
+  onStreamNotice: (n) => {
+    noteNotifyNotice(n.dedupKey);
+    // Only the active tab's banner is mounted, and a tab switch re-reads anyway.
+    if (
+      n.documentId === yjsSync.activeTabId &&
+      (n.type === "unsaved-edits-kept" || n.dedupKey?.startsWith("restore-backup:"))
+    ) {
+      bumpBackupsRevision();
+    }
+  },
+  onStreamOpen: bumpBackupsRevision,
 });
 // R3: the first local model's toast goes where every client toast goes, with
 // its "Use it for chat" action; the store withdraws it once chat is local.
@@ -441,38 +491,26 @@ if (isTauriRuntime()) {
 // wizard opens on demand. Replaces the old run_setup() tray round-trip removed
 // in #477 PR 3c-ii-c.
 if (isTauriRuntime()) {
-  let unlisten: (() => void) | null = null;
-  let cancelled = false;
-  import("@tauri-apps/api/event")
-    .then(({ listen }) =>
-      listen("open-integration-wizard", () => {
-        window.dispatchEvent(new CustomEvent("tandem:open-integration-wizard"));
-      }),
-    )
-    .then((un) => {
-      if (cancelled) un();
-      else unlisten = un;
-    })
-    .catch((err) => {
-      console.warn("[App] Failed to wire open-integration-wizard listener:", err);
-      // The tray "Setup AI Assistant" item is now the primary replacement for
-      // the removed run_setup() round-trip; if its listener can't wire, clicking
-      // it would be a silent no-op (Rust emits the event, nothing receives it).
-      // Surface a recoverable warning instead of swallowing it to console.
-      notifications.push({
-        id: `open-wizard-listener-failed-${Date.now()}`,
-        type: "launcher",
-        severity: "warning",
-        message:
-          "Couldn't enable the Setup shortcut. Open Settings → Reopen wizard to configure integrations.",
-        dedupKey: "open-wizard-listener-failed",
-        timestamp: Date.now(),
-      });
-    });
-  onDestroy(() => {
-    cancelled = true;
-    unlisten?.();
-  });
+  onDestroy(
+    listenTauriEvent({
+      loadEvent: () => import("@tauri-apps/api/event"),
+      event: "open-integration-wizard",
+      onEvent: () => connectAi(),
+      // The tray item is the primary replacement for the removed run_setup()
+      // round-trip: if its listener can't wire, clicking it would be a silent
+      // no-op (Rust emits, nothing receives), so surface a recoverable warning.
+      onWireFailed: () =>
+        notifications.push({
+          id: `open-wizard-listener-failed-${Date.now()}`,
+          type: "launcher",
+          severity: "warning",
+          message:
+            "Couldn't enable the Setup shortcut. Open Settings → Reopen wizard to configure integrations.",
+          dedupKey: "open-wizard-listener-failed",
+          timestamp: Date.now(),
+        }),
+    }),
+  );
 }
 
 // Surface OS file-association open failures (Tauri-only) as a warning toast.
@@ -506,6 +544,24 @@ if (isTauriRuntime()) {
 let settingsModalOpen = $state(false);
 
 const firstRun = createFirstRunNeeded();
+// #2358 PR 5e: stale chat drives the stall banner beside the delivery round
+// (ownership design §10.2; Bryan, 2026-11-24, "Yes, wire it (Recommended)").
+// The clock ticks only while a published message reads stale, so a dark build
+// (no facts) never arms it; `Math.max` with `Date.now()` keeps a stopped tick
+// from under-counting when the facts change.
+let chatStaleNow = $state(Date.now());
+const chatStaleClockNeeded = $derived(chatStaleWaitMs(yjsSync.chatOwners, 0) !== null);
+$effect(() => {
+  if (!chatStaleClockNeeded) return;
+  chatStaleNow = Date.now();
+  const timer = setInterval(() => {
+    chatStaleNow = Date.now();
+  }, 30_000);
+  return () => clearInterval(timer);
+});
+const chatStaleMs = $derived(
+  chatStaleWaitMs(yjsSync.chatOwners, Math.max(chatStaleNow, Date.now())),
+);
 
 // AI-readiness (#1018/#1022): keys on launcher status, not the doc-sync "Synced"
 // dot. Gate on the monotonic `firstRun.settled` (set true once, never reset) so
@@ -516,6 +572,7 @@ const aiReadiness = createAiReadiness({
   soloMode: () => modeState.tandemMode === "solo",
   aiNotice: () => licenseStore.ui.aiNotice,
   refreshLicence: () => licenseStore.refresh(),
+  chatStaleMs: () => chatStaleMs,
 });
 
 // #1282 working-folder drift. Fed the SAME derivation the relaunch action uses,
@@ -860,6 +917,18 @@ const tandemClaudeControl = $derived<"start" | "turn-off" | null>(
       : null,
 );
 
+// #2358 PR 5b: the palette's "Start Tandem's Claude" says what it takes back
+// (design §10.2; Bryan, 2026-11-24, "Yes, all Starts (Recommended)"). The
+// palette's commands are static, so the entry stays listed while Tandem's
+// Claude runs; the sentence shows only while a Start would start it. Empty
+// while ownership is off (no sentence), so the palette renders as before.
+const NO_PALETTE_DETAILS: ReadonlyMap<string, string> = new Map();
+const paletteDetails = $derived<ReadonlyMap<string, string>>(
+  ownerTakeBackText !== null && !aiReadiness.launcherRunning
+    ? new Map([["launcher-start", ownerTakeBackText]])
+    : NO_PALETTE_DETAILS,
+);
+
 /** The "hasn't said hello" note's action (#2197): restart a Claude that is
  *  still running, otherwise the stopped launcher's own remedy. */
 const greetingAction = $derived<GreetingAction | null>(
@@ -1044,11 +1113,7 @@ $effect(() => {
   };
 });
 
-const WIZARD_DISMISSED_KEY = "tandem:wizard-dismissed";
-/** The auto-opened wizard was closed during this server launch (#2198): not
- * again until the next one (`createLaunchLatch`). */
-const WIZARD_CLOSED_LAUNCH_KEY = "tandem:wizard-closed-for-launch";
-let dismissedForVersion = $state<string | null>(readDismissed());
+let dismissedForVersion = $state<string | null>(readWizardDismissed());
 const wizardClosedLatch = createLaunchLatch(WIZARD_CLOSED_LAUNCH_KEY, () => firstRun.launchId);
 let manuallyReopened = $state(false);
 /** #1123: the first-run local-model window is shown in this page. Written in
@@ -1058,14 +1123,6 @@ let modelPickerShown = $state(false);
 /** The window's one mount condition, also read by the tutorial gate and by
  * every entry point that refuses to open over it (RW-2). */
 const modelPickerOpen = $derived(BYO_MODELS_ENABLED && modelPickerShown);
-
-function readDismissed(): string | null {
-  try {
-    return localStorage.getItem(WIZARD_DISMISSED_KEY);
-  } catch {
-    return null;
-  }
-}
 
 /** Dismiss the first-run rule for this server version — in memory even when
  * localStorage throws, so a storage-disabled browser is not re-prompted at
@@ -1111,6 +1168,16 @@ const shouldShowWizard = $derived(manuallyReopened || isAutoOpenFirstRun);
 // it is a no-op on the already-safe manuallyReopened path.
 $effect(() => {
   if (shouldShowWizard) settingsModalOpen = false;
+});
+
+// #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
+const staleEntryNudge = createStaleEntryNudge(notifications, connectAi);
+onDestroy(() => firstRun.dispose());
+$effect(() => {
+  const { staleEntryClients: clients, staleEntryCheckPending: pending, serverVersion } = firstRun;
+  const suppressed = firstRun.walkthrough || modelPickerOpen;
+  const input = { clients, pending, serverVersion, wizardShowing: shouldShowWizard, suppressed };
+  untrack(() => staleEntryNudge.update(input));
 });
 
 function closeIntegrationWizard(reason: WizardCloseReason = "other"): void {
@@ -1341,6 +1408,12 @@ function openModelsSettings() {
   openSettingsModalWithAck();
 }
 
+/** Settings → Claude Code (#2358 PR 5b): the composer line's "No AI will answer" pointer. */
+function openClaudeCodeSettings() {
+  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.claudeCode;
+  openSettingsModalWithAck();
+}
+
 /** Settings → License (#1521): the AI-off notice, the pill CTA and EmptyState. */
 function openLicenseSettings() {
   if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.license;
@@ -1410,6 +1483,7 @@ const actionExecutor = mountActionExecutor({
   afterLauncherAction: refreshAiReadinessAfterLauncherAction,
   aiNotice: () => licenseStore.ui.aiNotice,
   openSettings: openSettingsModalWithAck,
+  openVersionHistory,
   toggleSoloMode: () =>
     modeState.setTandemMode(modeState.tandemMode === "solo" ? "tandem" : "solo"),
   openFindBar: () => {
@@ -1440,9 +1514,9 @@ const actionExecutor = mountActionExecutor({
       findBarOpen = true;
     }
   },
-  closeActiveTab: () => {
+  closeActiveTab: async () => {
     const id = yjsSync.activeTabId;
-    if (id) documentWorkspace.closeTabAndRecord(id);
+    if (id) await documentWorkspace.closeTabAndRecord(id);
   },
   openFileDialog: () => requestOpenFile(),
   toggleLeftPanel: () => toggleLeftPanel(),
@@ -1615,6 +1689,78 @@ $effect(() => {
 // pending badge live in `layoutModel` (ADR-037, Unit 10b).
 
 let showHelp = $state(false);
+
+// --- Version history (ADR-057 PR 2) -----------------------------------------
+// The document it was opened for, fixed while it is open: Claude switching the
+// active tab must not retarget a restore. Null when closed.
+let versionHistoryDocId = $state<string | null>(null);
+const versionHistoryOpen = $derived(versionHistoryDocId !== null);
+const versionHistoryTab = $derived(yjsSync.tabs.find((t) => t.id === versionHistoryDocId));
+const versionHistoryFileName = $derived(versionHistoryTab?.fileName ?? "");
+const versionHistoryCanCompare = $derived(
+  versionHistoryTab !== undefined && canCompareWithDisk(versionHistoryTab),
+);
+
+/**
+ * Open the Version history for `documentId`. The one entry point for the
+ * palette, the kept-edits banner and the activity tray's "View".
+ */
+function openVersionHistory(documentId: string): void {
+  // Not over another exclusive surface (the guards those surfaces keep for the
+  // palette apply here too).
+  if (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen) return;
+  if (modelPickerOpen || compareOpen) return;
+  if (!yjsSync.tabs.some((t) => t.id === documentId)) {
+    notifications.push({
+      id: `version-history-closed-${documentId}`,
+      type: "general-error",
+      severity: "warning",
+      message: "Reopen the document to see its version history.",
+      dedupKey: `version-history-closed:${documentId}`,
+      timestamp: Date.now(),
+    });
+    return;
+  }
+  // A restore from source view would be undone by the stale draft's next
+  // commit (see the conflict banner's mount comment below). Source view is the
+  // active tab's state, so it only matters for the active document.
+  if (documentId === yjsSync.activeTabId && documentWorkspace.inSourceView) {
+    notifications.push({
+      id: "version-history-source-view",
+      type: "general-error",
+      severity: "info",
+      message: "Leave source view to use Version history.",
+      dedupKey: "version-history-source-view",
+      timestamp: Date.now(),
+    });
+    return;
+  }
+  versionHistoryDocId = documentId;
+}
+
+// The document's tab went away (closed by the user or by Claude): close too.
+$effect(() => {
+  const id = versionHistoryDocId;
+  if (id !== null && !yjsSync.tabs.some((t) => t.id === id)) versionHistoryDocId = null;
+});
+
+// --- Compare with the file on disk (ADR-057 PR 4) ----------------------------
+// Opened from the "changed on disk" banner. Read-only, so no source-view guard.
+let compareDocId = $state<string | null>(null);
+const compareOpen = $derived(compareDocId !== null);
+const compareFileName = $derived(yjsSync.tabs.find((t) => t.id === compareDocId)?.fileName ?? "");
+
+function openCompare(documentId: string): void {
+  if (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen) return;
+  if (modelPickerOpen || versionHistoryOpen) return;
+  if (!yjsSync.tabs.some((t) => t.id === documentId)) return;
+  compareDocId = documentId;
+}
+
+$effect(() => {
+  const id = compareDocId;
+  if (id !== null && !yjsSync.tabs.some((t) => t.id === id)) compareDocId = null;
+});
 let editor = $state<TiptapEditor | null>(null);
 let marginLayerEl = $state<HTMLDivElement | null>(null);
 let slashCommandMenuOpen = $state(false);
@@ -2058,6 +2204,10 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     }
     // #1123 (RW-2, RW-8): its own guard line, so the pin above stays exact.
     if (!untrack(() => paletteOpen) && modelPickerOpen) return;
+    // ADR-057 PR 2: nor over the Version history. Its own line, same reason.
+    if (!untrack(() => paletteOpen) && versionHistoryOpen) return;
+    // ADR-057 PR 4: nor over the compare view. Same reason.
+    if (!untrack(() => paletteOpen) && compareOpen) return;
     paletteOpen = !untrack(() => paletteOpen);
   },
   "new-scratchpad": (e) => {
@@ -2072,7 +2222,7 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     if (shouldIgnoreShortcut(e)) return;
     e.preventDefault();
     const id = yjsSync.activeTabId;
-    if (id) documentWorkspace.closeTabAndRecord(id);
+    if (id) void documentWorkspace.closeTabAndRecord(id);
   },
   "open-file": (e) => {
     if (shouldIgnoreShortcut(e)) return;
@@ -2185,6 +2335,10 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     // #1123 (RW-2): nor behind the first-run local-model window's scrim. Its
     // own line, so the exact pin on the set above stays as it is.
     if (modelPickerOpen) return;
+    // ADR-057 PR 2: nor behind the Version history. Its own line, same reason.
+    if (versionHistoryOpen) return;
+    // ADR-057 PR 4: nor behind the compare view.
+    if (compareOpen) return;
     if (!hasSelection) {
       notifications.push({
         id: `comment-shortcut-no-selection-${Date.now()}`,
@@ -2424,7 +2578,9 @@ const documentWorkspace = createDocumentWorkspace({
   triggerSave,
   triggerSaveAs,
   pushNotification: (notification, action) => notifications.push(notification, action),
-  confirm: (message) => window.confirm(message),
+  // Never `window.confirm`: the desktop app's dialog plugin makes it return a
+  // Promise, which reads as an instant OK (utils/confirm.ts).
+  confirm: confirmDialog,
   closeEditorOverlays: () => {
     findBarOpen = false;
     slashCommandMenuOpen = false;
@@ -3002,6 +3158,7 @@ function dismissModelPicker() {
     <Toolbar
       {editor}
       ydoc={activeTab?.ydoc ?? null}
+      removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
       selectionToolbar={settingsState.settings.selectionToolbar}
       suppressSelectionToolbar={slashCommandMenuOpen || findBarOpen || paletteOpen}
       requestCommentFocus={commentFocusTrigger}
@@ -3027,6 +3184,7 @@ function dismissModelPicker() {
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
+        removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
         showAuthorship={settingsState.settings.showAuthorship}
         showComments={settingsState.settings.showComments}
         showHighlights={settingsState.settings.showHighlights}
@@ -3248,6 +3406,13 @@ function dismissModelPicker() {
             localPickup={localPickupInputs}
             localPeriod={localPeriodNow}
             noticeAnnouncement={chatNoticeAnnouncement}
+            ownerLine={ownerComposerLine}
+            ownerLineTakeBack={ownerTakeBackText}
+            onOwnerLineRemedy={(remedy) =>
+              remedy === "start" ? startClaude() : openClaudeCodeSettings()}
+            pickupClock={yjsSync.chatOwners}
+            messageOwners={yjsSync.chatOwners}
+            ownershipSummary={yjsSync.ownershipSummary}
           />
           <PanelSlot
             kind="side"
@@ -3311,6 +3476,7 @@ function dismissModelPicker() {
       onConnectAi={connectAi}
       onRestartClaude={restartClaude}
       onStartClaude={startClaude}
+      startTakeBack={ownerTakeBackText}
       onOpenLicenseSettings={openLicenseSettings}
       aiNotice={aiReadiness.aiNotice}
       soloMode={modeState.tandemMode === "solo"}
@@ -3359,6 +3525,37 @@ function dismissModelPicker() {
       effectiveShortcutLabels={effectiveShortcutLabels}
     />
 
+    <CompareModal
+      documentId={compareDocId}
+      fileName={compareFileName}
+      onClose={() => (compareDocId = null)}
+    />
+
+    <!-- The server's own "Restored … from backup" notice (same dedupKey)
+         coalesces with this toast in the tray. -->
+    <VersionHistoryModal
+      documentId={versionHistoryDocId}
+      fileName={versionHistoryFileName}
+      canCompare={versionHistoryCanCompare}
+      onClose={() => (versionHistoryDocId = null)}
+      onRestored={(editsKept) => {
+        // The server's notice also re-reads the banner, but not while the
+        // stream is down; a second read is coalesced by the banner's sequence.
+        bumpBackupsRevision();
+        const docId = versionHistoryDocId;
+        notifications.push({
+          id: generateNotificationId(),
+          type: "file-reloaded",
+          severity: "info",
+          message: editsKept
+            ? "Restored. Your unsaved edits were kept as a backup in Version history."
+            : "Restored.",
+          ...(docId ? { documentId: docId, dedupKey: `restore-backup:${docId}` } : {}),
+          timestamp: Date.now(),
+        });
+      }}
+    />
+
     {#if shouldShowWizard}
       <IntegrationWizardModal
         open={true}
@@ -3397,6 +3594,7 @@ function dismissModelPicker() {
       {editor}
       annotations={visibleAnnotations}
       onFocusAnnotation={(id) => railContent.setActiveAnnotationId(id)}
+      actionDetails={paletteDetails}
     />
 
     <ToastContainer
@@ -3415,6 +3613,8 @@ function dismissModelPicker() {
       onAction={(item) => {
         const action = resolveActivityAction(item);
         if (!action) return;
+        if (action.kind === "view-backups") return openVersionHistory(action.documentId);
+        if (action.kind === "review-setup") return connectAi();
         // The failed doc may have been closed since the error fired; triggerSave
         // would silently skip a closed doc, so tell the user to reopen instead.
         if (yjsSync.tabs.some((t) => t.id === action.documentId)) {
@@ -3481,6 +3681,9 @@ function dismissModelPicker() {
     renameTrigger={renameTabTrigger}
     closedTabTop={closedTabStack.top}
     onReopenClosed={documentWorkspace.reopenClosedTab}
+    ownerFields={yjsSync.ownerFields}
+    ownershipSummary={yjsSync.ownershipSummary}
+    onStartTandemClaude={startClaude}
   />
 {/snippet}
 
@@ -3603,6 +3806,9 @@ function dismissModelPicker() {
           documentId={activeTab.id}
           fileName={activeTab.fileName}
           format={activeTab.format}
+          source={activeTab.source}
+          readOnly={isReadOnly}
+          onCompare={openCompare}
         />
       {/key}
     {/if}
@@ -3616,6 +3822,18 @@ function dismissModelPicker() {
           ydoc={activeTab.ydoc}
           documentId={activeTab.id}
           fileName={activeTab.fileName}
+        />
+      {/key}
+    {/if}
+    <!-- ADR-057 PR 2: Claude kept this document's unsaved edits. Per-tab remount
+         like the banners above. Shown in source view too: its Version history
+         button leads to a restore, which `openVersionHistory` refuses there. -->
+    {#if activeTab}
+      {#key activeTab.id}
+        <KeptEditsBanner
+          documentId={activeTab.id}
+          fileName={activeTab.fileName}
+          onOpenHistory={openVersionHistory}
         />
       {/key}
     {/if}

@@ -213,6 +213,21 @@ export interface AnnotationReply {
    * Critical Rule 6's interior term. `addUserReply` deliberately cannot set it.
    */
   suggestedText?: string;
+  /**
+   * #2360 (written only with `OWNERSHIP_ENABLED` on): on a FINAL Claude reply, the
+   * thread entries it answers — `c:<editedAt>` for the user's comment at that
+   * version, `r:<replyId>` for a user reply. Server-only: computed in the reply
+   * seam from what was visible to, handed to and acknowledged by the replying
+   * owner, and appended by that owner's next acknowledging poll. A client's
+   * change to the replies map is undone, and rows loaded from disk are stripped
+   * unless the envelope is trusted. Never sent to Claude, never exported.
+   */
+  answers?: string[];
+  /**
+   * #2360 (ownership on only): an "I'm on it" Claude reply. It settles nothing, sets no
+   * answerer and is not written into a `.docx`. Server-only, like `answers`.
+   */
+  inProgress?: boolean;
 }
 
 // --- Annotation types ---
@@ -518,6 +533,12 @@ export interface SessionData {
    * sessions written before this field existed — treated as clean.
    */
   dirty?: boolean;
+  /**
+   * #2360: written only by a build with ownership on, whose
+   * replies-map undo keeps client writes out. Absent, `restoreYDoc` strips the
+   * restored reply rows' server-only `answers` / `inProgress`.
+   */
+  threadFieldsTrusted?: true;
   /**
    * The external-conflict flag pending when the session was written (#1238),
    * carried across the restart so the choice is not silently laundered away.
@@ -852,7 +873,7 @@ export interface ChatMessage {
   localRun?: LocalRunState;
   /**
    * Set only server-side (`withMcp`), on a real Claude **final** reply that
-   * `tandem_reply` wrote (#2358, the posts PR, R3.4; ships dark behind the
+   * `tandem_reply` wrote (#2358, the posts PR, R3.4; behind the
    * ownership flag): the earlier user messages of the same batch that this
    * reply also answers, within its sender's scope. With the flag on, a user
    * message is handled when a final reply names it in `replyTo` or lists it
@@ -892,9 +913,12 @@ export interface TandemNotification {
     | "read-only-file"
     | "launcher"
     | "documents-not-reopened"
-    // Client-originated from the licence status poll (#2231): the grace-period
-    // notice. Never sent over the notify stream, and never shown to Claude.
-    | "license";
+    // A Claude action discarded unsaved edits after keeping them (ADR-057; `backupName`).
+    | "unsaved-edits-kept"
+    // Client-originated, never on the notify stream nor shown to Claude: the licence
+    // grace-period notice (#2231) and the one-time "Review setup" nudge (#1610).
+    | "license"
+    | "integration-stale";
   /** Also selects the notice's lifetime, and therefore its tense. Only `info`
    *  expires (`ACTIVITY_INFO_TTL_MS`); `warning` and `error` persist in the
    *  activity tray, which is a LOG. A present-tense observation at those two
@@ -911,4 +935,6 @@ export interface TandemNotification {
   timestamp: number;
   toolName?: string;
   errorCode?: string;
+  /** `unsaved-edits-kept` only: the backup snapshot holding the discarded edits. */
+  backupName?: string;
 }

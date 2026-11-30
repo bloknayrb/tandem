@@ -61,12 +61,8 @@ import { isOnPath, resolveManyOnPath } from "../shared/integrations/path-lookup.
 import { formatGraceEndDate } from "../shared/license-copy.js";
 import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
-import {
-  ANNOTATION_SCAN_MAX_FILE_BYTES,
-  ANNOTATION_SCAN_MAX_FILES,
-  ANNOTATION_SCAN_MAX_TOTAL_BYTES,
-  scanAnnotationStore,
-} from "./annotation-store-scan.js";
+import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
+import * as currency from "./doctor-entry-currency.js";
 import { nodeVersionError } from "./node-version.js";
 
 // Moved to `src/shared/claude-config-read.ts` (#2358 PR 3a) so the launcher can
@@ -120,6 +116,11 @@ export interface DoctorResult {
   message: string;
   fix?: string;
   data?: Record<string, unknown>;
+  /**
+   * Files the fix refers to, one per line. Set only for `tandem doctor` in a
+   * terminal (`listArchivePaths`); never rendered by Copy Diagnostics.
+   */
+  details?: string[];
 }
 
 export interface DoctorReport {
@@ -179,10 +180,12 @@ class Recorder {
     msg: string,
     fix?: string,
     fields?: Record<string, unknown>,
+    details?: string[],
   ): void {
     const entry: DoctorResult = { check: this.currentCheck, status, message: msg };
     if (fix) entry.fix = fix;
     if (fields) entry.data = fields;
+    if (details?.length) entry.details = details;
     this.results.push(entry);
   }
 
@@ -190,9 +193,9 @@ class Recorder {
     this.record("pass", msg, fix, fields);
   }
 
-  warn(msg: string, fix?: string, fields?: Record<string, unknown>): void {
+  warn(msg: string, fix?: string, fields?: Record<string, unknown>, details?: string[]): void {
     this.warnings++;
-    this.record("warn", msg, fix, fields);
+    this.record("warn", msg, fix, fields, details);
   }
 
   fail(msg: string, fix?: string, fields?: Record<string, unknown>): void {
@@ -1241,11 +1244,6 @@ function passWithNote(r: Recorder, label: string, note: string): void {
   r.pass(`${label}. ${note}`);
 }
 
-/** Said wherever the entry is one Tandem wrote: Claude Code reads it at terminal start. */
-const RESTART_TERMINALS_NOTE =
-  "Claude Code reads this entry when a terminal starts, so a terminal opened before it last " +
-  "changed keeps the old one until you restart it.";
-
 /** The setup step for this install, as a clause. Never a filesystem path. */
 function setupStep(cliAvailable: boolean): string {
   return cliAvailable
@@ -1332,7 +1330,7 @@ function reportBridgeEntry(
     passWithNote(
       r,
       "tandem registered in ~/.claude.json (through Tandem's bridge, on the Node bundled with the desktop app)",
-      `${RESTART_TERMINALS_NOTE}${update} Tandem moves the entry onto a Node 22.12 or newer it ` +
+      `${currency.RESTART_TERMINALS_NOTE}${update} Tandem moves the entry onto a Node 22.12 or newer it ` +
         `finds on its own PATH${process.platform === "win32" ? WINDOWS_ROOTS_CLAUSE : ""}. ` +
         desktopPathNote(),
     );
@@ -1341,19 +1339,35 @@ function reportBridgeEntry(
   passWithNote(
     r,
     "tandem registered in ~/.claude.json (through Tandem's bridge)",
-    RESTART_TERMINALS_NOTE,
+    currency.RESTART_TERMINALS_NOTE,
   );
 }
+
+/**
+ * What a direct-HTTP entry costs while it stays one, with ownership on. Ends
+ * every arm's fix in {@link reportDirectHttpEntry}, so each remedy says why it
+ * matters.
+ */
+export const DIRECT_HTTP_OWNERSHIP_COST =
+  "While this entry is direct HTTP, Tandem can't tell that a terminal's Tandem toolsets are one session: a terminal " +
+  "that also has the Tandem plugin counts as two sessions, so writing through one toolset to a " +
+  "document it opened through the other is refused, and replies sent through the optional " +
+  "channel shim are refused. Each refusal says what to do.";
 
 /**
  * The direct-HTTP entry Tandem used to write. Whether the next start switches
  * it depends on whether this install can write the bridge at all, so the fix
  * never offers a step that would write the same entry again.
  *
- * The cost is stated for a release where ownership is still dark: the server
- * cannot tell which Claude Code session is calling, which today means Tandem's
- * own Claude cannot be confirmed connected without the plugin, and its earlier
- * connection can be mistaken for another AI.
+ * The cost is stated for a release with multi-session ownership on (every
+ * release since its flip, ADR-054; ownership design §3.1, §9.3, §14 items 3
+ * and 8): the entry sends no Claude Code session id, so the server cannot tell
+ * which terminal is calling. A terminal that also has the plugin is two
+ * sessions to it, and a write through one toolset to a document opened
+ * through the other is refused; the opt-in channel shim's replies are refused.
+ * Tandem's own Claude no longer depends on this entry (the launcher's own run
+ * config names its bridge), so the dark-era cost (its own Claude unconfirmed,
+ * its earlier connection read as another AI) is not stated.
  */
 async function reportDirectHttpEntry(
   r: Recorder,
@@ -1375,7 +1389,8 @@ async function reportDirectHttpEntry(
         "an npx run, or a desktop app whose own copy of the bridge could not be made), so it " +
         "never switches the entry. The entry still works. An installed Tandem " +
         "(`npm install -g tandem-editor`, or the desktop app installed normally) switches it " +
-        "when it starts; then restart any Claude Code terminal that was open.",
+        "when it starts; then restart any Claude Code terminal that was open. " +
+        DIRECT_HTTP_OWNERSHIP_COST,
     );
     return;
   }
@@ -1384,7 +1399,7 @@ async function reportDirectHttpEntry(
       message,
       "Tandem is running from macOS's quarantine copy, which moves on every launch, so it keeps " +
         "this entry. Move Tandem to Applications, open it from there, and it switches the entry " +
-        "when it starts.",
+        `when it starts. ${DIRECT_HTTP_OWNERSHIP_COST}`,
     );
     return;
   }
@@ -1398,7 +1413,7 @@ async function reportDirectHttpEntry(
         "anywhere but Program Files or your user folder (or through a folder named in 8.3 short " +
         "form, such as C:\\PROGRA~1). Install Node 22.12 or newer where " +
         "Tandem's PATH can see it (for an npm install, on the PATH of the shell you start " +
-        `Tandem from), then restart Tandem. ${desktopPathAside()}`,
+        `Tandem from), then restart Tandem. ${desktopPathAside()} ${DIRECT_HTTP_OWNERSHIP_COST}`,
     );
     return;
   }
@@ -1419,7 +1434,8 @@ async function reportDirectHttpEntry(
         `with. ${desktopPathAside()} Restart Tandem, or ${setupStep(cliAvailable())}, which looks ` +
         "too. If the entry is " +
         "still direct HTTP afterwards, Tandem's log says why, on a line containing " +
-        "\"Claude Code's 'tandem' entry stays direct HTTP\".",
+        "\"Claude Code's 'tandem' entry stays direct HTTP\". " +
+        DIRECT_HTTP_OWNERSHIP_COST,
     );
     return;
   }
@@ -1427,9 +1443,7 @@ async function reportDirectHttpEntry(
   r.warn(
     message,
     `Restart Tandem (it switches this entry when it starts), or ${setupStep(cliAvailable())}; ` +
-      "then restart any Claude Code terminal that was open. Until it switches, Tandem can't " +
-      "confirm its own Claude is connected unless the Tandem plugin is installed, and may " +
-      "decline to start it while that Claude's earlier connection lingers.",
+      `then restart any Claude Code terminal that was open. ${DIRECT_HTTP_OWNERSHIP_COST}`,
   );
 }
 
@@ -1511,6 +1525,7 @@ async function checkUserMcpConfig(
   cliAvailable: CliAvailability,
   mcpPort: number,
   bridgeVerdict: () => Promise<ClaudeCodeBridgeVerdict | null>,
+  rows: currency.CurrencyContext,
 ): Promise<void> {
   const home = process.env.HOME || process.env.USERPROFILE || "";
   // Claude Code reads global MCP servers from ~/.claude.json (under
@@ -1657,11 +1672,7 @@ async function checkUserMcpConfig(
             "then restart any Claude Code terminal that was open.",
         );
       } else if (shape.kind === "npx-bridge") {
-        passWithNote(
-          r,
-          "tandem registered in ~/.claude.json (through Tandem's bridge, started by npx)",
-          RESTART_TERMINALS_NOTE,
-        );
+        await currency.reportClaudeCodeNpxEntry(rows, servers.tandem, oversize);
       } else if (isMovedPortHttpEntry(servers.tandem, mcpPort)) {
         // The user's own edit for a moved `TANDEM_MCP_PORT`, which the port
         // check above prescribes. It works. Setup would write the DEFAULT port
@@ -1691,6 +1702,7 @@ async function checkUserMcpConfig(
       reportEntryCommand(r, servers.tandem, "tandem", "~/.claude.json", {
         cliAvailable,
         sweepLeavesAlone: true,
+        ...currency.oversizeCommandFixes(oversize, "~/.claude.json"),
       });
     }
   }
@@ -1709,7 +1721,9 @@ async function checkUserMcpConfig(
     );
     reportEntryCommand(r, servers["tandem-channel"], "tandem-channel", "~/.claude.json", {
       cliAvailable,
+      ...currency.oversizeCommandFixes(oversize, "~/.claude.json"),
     });
+    currency.reportChannelEntryCurrency(rows, "claude-code", servers["tandem-channel"], oversize);
   }
 }
 
@@ -2016,11 +2030,12 @@ export function evaluateAppTranslocation(execPath: string): EvalOutcome | null {
   };
 }
 
-function checkDesktopMcpConfig(
+async function checkDesktopMcpConfig(
   r: Recorder,
   cliAvailable: CliAvailability,
+  rows: currency.CurrencyContext,
   homeOverride?: string,
-): void {
+): Promise<void> {
   const { screenInput, path: desktopPath } = claudeDesktopConfigTarget({ homeOverride });
 
   // (#1417), same reason as `checkUserMcpConfig`. Warned rather than silent —
@@ -2034,24 +2049,20 @@ function checkDesktopMcpConfig(
   // well, and screening only the resolved path left four corpus spellings
   // unguarded on a Linux runner — which is where CI's only `check` job runs.
   //
-  // **Screen the input that actually feeds the derivation, not every input
-  // that might.** A first pass refused on `homeOverride ?? homedir()` OR
-  // `%APPDATA%` unconditionally, which is wrong in the direction that costs a
-  // user a real answer: under enterprise redirection `%USERPROFILE%` is on a
-  // share while `%APPDATA%` stays local, so `desktopPath` is an ordinary local
-  // file — and doctor would have printed "on a network path Tandem will not
-  // read", which is false, and dropped the only check that reports whether
-  // tandem is registered with Claude Desktop.
+  // **Screen the input that actually feeds the derivation, not every input that might.** A first
+  // pass refused on `homeOverride ?? homedir()` OR `%APPDATA%` unconditionally, which is wrong in
+  // the direction that costs a user a real answer: under enterprise redirection `%USERPROFILE%` is
+  // on a share while `%APPDATA%` stays local, so `desktopPath` is an ordinary local file — and
+  // doctor would have printed "on a network path Tandem will not read", which is false, and dropped
+  // the only check that reports whether tandem is registered with Claude Desktop.
   //
-  // Which input that is depends on the branch the resolver took, so the
-  // resolver returns it (`screenInput`) rather than doctor recomputing it.
-  // An earlier revision did recompute it here, and reproduced only one of the
-  // resolver's two caller-supplied inputs: `appDataOverride` BEATS
-  // `homeOverride` while `%APPDATA%` LOSES to it, and the mirror implemented
-  // the losing precedence for both. Harmless at this call site, which passes no
-  // `appDataOverride` — and precisely the kind of correspondence that is
-  // correct on the day it is written and wrong after someone edits the module
-  // it mirrors.
+  // Which input that is depends on the branch the resolver took, so the resolver returns it
+  // (`screenInput`) rather than doctor recomputing it. An earlier revision did recompute it here,
+  // and reproduced only one of the resolver's two caller-supplied inputs: `appDataOverride` BEATS
+  // `homeOverride` while `%APPDATA%` LOSES to it, and the mirror implemented the losing precedence
+  // for both. Harmless at this call site, which passes no `appDataOverride` — and precisely the
+  // kind of correspondence that is correct on the day it is written and wrong after someone edits
+  // the module it mirrors.
   const read = homeIsUnsafe(screenInput)
     ? ({ kind: "unsafe-path" } as const)
     : readClaudeConfig(desktopPath);
@@ -2129,11 +2140,14 @@ function checkDesktopMcpConfig(
     return;
   }
   r.pass("tandem registered in the Claude Desktop config");
-
+  // Tandem's writers refuse a config this large unread (#1801), as for ~/.claude.json.
+  const oversize = fileSizeOrZero(desktopPath) > MAX_CLIENT_CONFIG_BYTES;
   reportEntryCommand(r, tandem, "tandem", "Claude Desktop config", {
     suffix: DESKTOP_RESTART_NOTE,
     cliAvailable,
+    ...currency.oversizeCommandFixes(oversize, "the Claude Desktop config"),
   });
+  await currency.reportDesktopEntriesCurrency(rows, read.value, DESKTOP_RESTART_NOTE, oversize);
 }
 
 // ── Check: Node toolchain reachability ─────────────────────────────
@@ -3516,18 +3530,6 @@ function isPidLive(pid: number): boolean {
   }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** The fix both app-data path refusals emit. */
-const UNSAFE_APP_DATA_FIX =
-  "Tandem refuses network and extended-length paths because reading one can leak a " +
-  "Windows credential hash. Point TANDEM_APP_DATA_DIR (or your local app-data location) " +
-  "at a local drive.";
-
 /**
  * Resolve the app-data dir, screening the raw inputs BEFORE deriving a path or
  * touching the filesystem — reading a UNC path can leak a Windows credential
@@ -3566,144 +3568,12 @@ function resolveSafeAppDataDir(r: Recorder, label: string): string | null {
  * `annotation-store-scan.ts` for why a bounded full scan is not a regression on
  * the request-led work this unit is also asked to cap.
  */
-async function checkAnnotationStore(r: Recorder): Promise<void> {
+async function checkAnnotationStore(r: Recorder, listArchivePaths: boolean): Promise<void> {
   const base = resolveSafeAppDataDir(r, "Annotation store location");
   if (base === null) return;
 
   const dir = join(base, "annotations");
-  const scan = await scanAnnotationStore(dir);
-
-  if (scan.kind === "unsafe-path") {
-    r.fail(
-      `Annotation store dir is a network or extended-length path; refusing to read it: ${scan.reason}`,
-      UNSAFE_APP_DATA_FIX,
-      { dir, unsafePath: true },
-    );
-    return;
-  }
-
-  if (scan.kind === "absent") {
-    r.pass(`Annotation store dir not yet created (${dir}) — first open will create it`, undefined, {
-      dir,
-      docCount: 0,
-      totalBytes: 0,
-      corruptCount: 0,
-      exists: false,
-    });
-    return;
-  }
-
-  if (scan.kind === "unreadable-dir") {
-    r.fail(`Annotation store dir unreadable: ${scan.error}`, `Check permissions on ${dir}`);
-    return;
-  }
-
-  const summary = `Annotation store: ${scan.docCount} doc(s), ${formatBytes(scan.totalBytes)} total`;
-  const summaryData = {
-    dir,
-    docCount: scan.docCount,
-    examined: scan.examined,
-    totalBytes: scan.totalBytes,
-    corruptCount: scan.quarantined,
-    unreadableActive: scan.unreadableActive,
-    // The only honest account of `examined < docCount` on a complete scan.
-    // Benign, so it does not warn — but leaving it out of the data bag is what
-    // made the vanished file untraceable in the first place.
-    vanished: scan.vanished,
-    scan: scan.scan,
-  };
-  // The headline itself carries the verdict. A `warn` line elsewhere in the
-  // report does not undo a `pass` an operator reads as the summary — and an
-  // INCOMPLETE scan degrades it too, because `docCount` is then a number the
-  // check did not validate. Passing on a partial scan is the same lie as the
-  // filename-only corrupt count, one level up.
-  if (scan.unreadableActive > 0) {
-    r.warn(
-      `${summary} — ${scan.unreadableActive} of ${scan.examined} examined file(s) could not be read or did not validate`,
-      "Those annotations will not load. Inspect the named files; Tandem quarantines a file it fails to parse at startup.",
-      { ...summaryData, unreadableSample: scan.unreadableSample },
-    );
-  } else if (scan.scan === "incomplete") {
-    r.warn(`${summary} — only ${scan.examined} of them examined`, undefined, summaryData);
-  } else {
-    r.pass(summary, undefined, summaryData);
-  }
-
-  if (scan.scan === "incomplete") {
-    const cap =
-      scan.limit === "files"
-        ? `${ANNOTATION_SCAN_MAX_FILES} file(s)`
-        : `${formatBytes(ANNOTATION_SCAN_MAX_TOTAL_BYTES)} read in total`;
-    r.warn(
-      `Annotation store scan stopped after ${scan.examined} of ${scan.docCount} file(s) at the ${scan.limit} limit — this report covers only what was examined`,
-      `The scan is bounded at ${cap} so a diagnostics request cannot stall the server.`,
-      { scan: "incomplete", limit: scan.limit, examined: scan.examined, docCount: scan.docCount },
-    );
-  }
-
-  if (scan.oversize > 0) {
-    r.warn(
-      `${scan.oversize} annotation file(s) exceed ${formatBytes(ANNOTATION_SCAN_MAX_FILE_BYTES)} and were not validated`,
-      "An annotation file this large is unusual; check the document it belongs to.",
-      { oversize: scan.oversize },
-    );
-  }
-
-  if (scan.futureActive > 0) {
-    r.warn(
-      `${scan.futureActive} active annotation file(s) carry a newer schema than this build understands`,
-      "Update Tandem. Until then those annotations are left on disk untouched rather than loaded.",
-      { futureActive: scan.futureActive },
-    );
-  }
-
-  // #1791(a): a partial load keeps the readable rows and parks the rest in a
-  // `.partial.<hex>` copy. The active count goes to zero at the next write, so
-  // the copies are the durable evidence and either one is enough to warn.
-  if (scan.partialActive > 0 || scan.partialCopies > 0) {
-    r.warn(
-      `${scan.partialActive} annotation file(s) hold rows this build cannot read; ${scan.partialCopies} .partial copy(ies) in ${dir}`,
-      "Written by a newer Tandem. The readable annotations load; the rest are dropped from the active file on its next write and survive only in the .partial.<hex> copy beside it. Update Tandem before editing those documents.",
-      { partialActive: scan.partialActive, partialCopies: scan.partialCopies, dir },
-    );
-  }
-
-  if (scan.newest) {
-    const ageMs = Date.now() - scan.newest.mtimeMs;
-    const ageStr =
-      ageMs < 60_000 ? `${Math.floor(ageMs / 1000)}s` : `${Math.floor(ageMs / 60_000)}m`;
-    r.pass(`Most recent annotation write: ${scan.newest.name} (${ageStr} ago)`, undefined, {
-      name: scan.newest.name,
-      mtimeMs: scan.newest.mtimeMs,
-      ageMs,
-    });
-  }
-
-  if (scan.schemaVersion !== null) {
-    r.pass(`Annotation schema version: ${scan.schemaVersion}`, undefined, {
-      schemaVersion: scan.schemaVersion,
-    });
-  }
-
-  if (scan.quarantined > 0) {
-    r.warn(
-      `${scan.quarantined} quarantined annotation file(s) in ${dir}`,
-      `Kept indefinitely: nothing deletes them, and they may hold private notes, so delete only after inspecting. Files are in ${dir} as <hash>.json.corrupt.<ts>. Tandem never reads them back. To recover by hand: quit Tandem, back up the live <hash>.json, then open the quarantined file in a text editor. It may be malformed or truncated, so look for the annotation records (normally under "annotations") and copy what you need into <hash>.json, or re-create them in the editor. See #1980.`,
-      { corruptCount: scan.quarantined, dir },
-    );
-  }
-
-  // `<hash>.json.future` files were parked by a NEWER Tandem than the one
-  // running now. The previous check matched neither `.json` nor `.corrupt.`,
-  // so a downgraded install saw no evidence its annotations had stopped
-  // loading.
-  if (scan.parkedFuture > 0) {
-    r.warn(
-      `${scan.parkedFuture} annotation file(s) parked as .future in ${dir}`,
-      `Written by a newer Tandem and renamed aside in ${dir} to <hash>.json.future (older parks are archived as <hash>.json.future.<ts>-<hex>), so this build does not load them; it reads <hash>.json. They are never deleted. Recover by hand: quit Tandem, then COPY the .future file under a new name and inspect it. Do not overwrite <hash>.json, because it is usually rewritten with current annotations after a park. Back up <hash>.json, and after updating Tandem merge any rows you want from the copy into it, keeping only rows that build accepts. See #1980.`,
-      { parkedFuture: scan.parkedFuture, dir },
-    );
-  }
+  if (!(await reportAnnotationStoreScan(r, dir, listArchivePaths))) return;
 
   // Lock status
   const lockPath = join(dir, "store.lock");
@@ -4059,6 +3929,14 @@ export interface RunDoctorOptions {
    * `tandem_diagnostics`, so it reports what the last boot's probe left.
    */
   claudeCodeBridgeVerdict?: () => Promise<ClaudeCodeBridgeVerdict | null>;
+  /** Test seam for the entry-currency rows (#1610); see `doctor-entry-currency.ts`. */
+  entryExpectation?: currency.EntryExpectationSource;
+  /**
+   * List each annotation archive by name (#1980). Off by default so that
+   * `tandem_diagnostics` and `/api/diagnostics` fail closed; only
+   * `runDoctorCli` sets it. The files may hold private notes (ADR-027).
+   */
+  listArchivePaths?: boolean;
 }
 
 /**
@@ -4125,16 +4003,17 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   const bridgeVerdict =
     opts.claudeCodeBridgeVerdict ??
     (async () => (await import("../server/integrations/apply.js")).claudeCodeBridgeVerdict());
+  const rows = currency.context(r, () => setupStep(cliAvailable()), opts.entryExpectation);
   await r.check("user-mcp-config", () =>
-    checkUserMcpConfig(r, cliAvailable, mcpPort, bridgeVerdict),
+    checkUserMcpConfig(r, cliAvailable, mcpPort, bridgeVerdict, rows),
   );
   await r.check("desktop-mcp-config", () =>
-    checkDesktopMcpConfig(r, cliAvailable, opts.homeOverride),
+    checkDesktopMcpConfig(r, cliAvailable, rows, opts.homeOverride),
   );
   await r.check("node-toolchain", () => checkNodeToolchain(r));
   await r.check("claude-cli", () => checkClaudeCli(r));
   await r.check("tandem-plugin", () => checkTandemPlugin(r));
-  await r.check("annotation-store", () => checkAnnotationStore(r));
+  await r.check("annotation-store", () => checkAnnotationStore(r, opts.listArchivePaths ?? false));
   await r.check("integrations-file", () => checkIntegrationsFile(r));
   await r.check("stale-global", () => checkStaleGlobal(r));
 
@@ -4252,7 +4131,7 @@ export async function runDoctorCli(opts: RunDoctorCliOptions = {}): Promise<numb
 
   let report: DoctorReport;
   try {
-    report = await runDoctor(resolveDoctorPortsFromEnv());
+    report = await runDoctor({ ...resolveDoctorPortsFromEnv(), listArchivePaths: true });
   } catch (err) {
     const message = errMsg(err);
     if (json) {
@@ -4293,6 +4172,7 @@ export async function runDoctorCli(opts: RunDoctorCliOptions = {}): Promise<numb
     out(`  ${colorTag(res.status)} ${res.message}`);
     if (res.status !== "pass" && res.fix) {
       out(`         Fix: ${res.fix}`);
+      for (const line of res.details ?? []) out(`           ${line}`);
     }
   }
 

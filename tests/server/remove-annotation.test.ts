@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Request, Response } from "express";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { docHash } from "../../src/server/annotations/doc-hash.js";
 import {
   addUserReply,
@@ -15,7 +16,13 @@ import {
   registerAnnotationObserver,
   resetForTesting,
 } from "../../src/server/annotations/sync.js";
+import { handleRemoveAnnotation } from "../../src/server/mcp/routes/remove-annotation.js";
+import {
+  getBuffer as getNotificationBuffer,
+  resetForTesting as resetNotificationsForTesting,
+} from "../../src/server/notifications.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
+import { withMcp } from "../../src/shared/origins.js";
 import { useTmpAnnotationsEnvWithFlag } from "../helpers/annotation-store-env.js";
 import { clearOpenDocs, setupDoc } from "../helpers/doc-service.js";
 import { unanchored } from "../helpers/positions.js";
@@ -80,7 +87,14 @@ describe("removeAnnotationRecord", () => {
     const id = createAnnotation(map, ydoc, "comment", unanchored(0, 5), "noted");
 
     addUserReply(ydoc, id, "reply 1", noRelay);
-    createAnnotationLifecycle(ydoc).reply(id, "reply 2", { kind: "none" }, noRelay);
+    createAnnotationLifecycle(ydoc).reply(
+      id,
+      "reply 2",
+      { kind: "none" },
+      "own",
+      { kind: "untracked" },
+      noRelay,
+    );
 
     const repliesMap = ydoc.getMap(Y_MAP_ANNOTATION_REPLIES);
     expect(repliesMap.size).toBe(2);
@@ -118,5 +132,143 @@ describe("removeAnnotationRecord", () => {
       remainingAnnotationId = (v as { annotationId: string }).annotationId;
     });
     expect(remainingAnnotationId).toBe(id2);
+  });
+});
+
+/**
+ * #2553: the highlight toggle-off and eraser no longer delete in the browser;
+ * they call this route with `highlightToggle: true`. Under the flag the server
+ * re-checks the toggle's match guards on its own replica, and a record that is
+ * already gone or has changed is a quiet 200 — never a "Remove failed" toast,
+ * because a double click or a concurrent delete is not a failure the user made.
+ */
+describe("handleRemoveAnnotation with highlightToggle (#2553)", () => {
+  function mockRes(): Response & { _status: number; _json: unknown } {
+    const res = {
+      _status: 200,
+      _json: undefined as unknown,
+      status(code: number) {
+        this._status = code;
+        return this;
+      },
+      json(body: unknown) {
+        this._json = body;
+        return this;
+      },
+    };
+    return res as unknown as Response & { _status: number; _json: unknown };
+  }
+  const reqWith = (body: unknown) => ({ body }) as unknown as Request;
+
+  function userHighlight(extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: "h1",
+      author: "user",
+      type: "highlight",
+      audience: "private",
+      range: { from: 0, to: 5 },
+      content: "",
+      status: "pending",
+      timestamp: 1,
+      color: "yellow",
+      ...extra,
+    };
+  }
+
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    resetNotificationsForTesting();
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  function call(body: Record<string, unknown>) {
+    const res = mockRes();
+    handleRemoveAnnotation(reqWith(body), res);
+    return res;
+  }
+
+  it("removes a matching user highlight, sweeps its replies, and toasts nothing", () => {
+    const ydoc = setupDoc("hl-ok", "Hello world");
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    withMcp(ydoc, () => map.set("h1", userHighlight()));
+    addUserReply(ydoc, "h1", "to myself", noRelay);
+
+    const res = call({
+      annotationId: "h1",
+      documentId: "hl-ok",
+      highlightToggle: true,
+      expectColor: "yellow",
+    });
+
+    expect(res._status).toBe(200);
+    expect(res._json).toEqual({ data: { removed: true, annotationId: "h1" } });
+    expect(map.has("h1")).toBe(false);
+    expect(ydoc.getMap(Y_MAP_ANNOTATION_REPLIES).size).toBe(0);
+    expect(getNotificationBuffer()).toEqual([]);
+  });
+
+  it("an absent record is a quiet 200, not a 404 with a toast", () => {
+    setupDoc("hl-absent", "Hello world");
+    const res = call({ annotationId: "gone", documentId: "hl-absent", highlightToggle: true });
+
+    expect(res._status).toBe(200);
+    expect(res._json).toEqual({
+      data: { removed: false, annotationId: "gone", reason: "absent" },
+    });
+    expect(getNotificationBuffer()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("gone"));
+  });
+
+  it("a document that is not open is a quiet 200 under the flag", () => {
+    const res = call({ annotationId: "h1", documentId: "hl-nodoc", highlightToggle: true });
+    expect(res._status).toBe(200);
+    expect((res._json as { data: { reason: string } }).data.reason).toBe("no-document");
+    expect(getNotificationBuffer()).toEqual([]);
+  });
+
+  it.each([
+    ["edited content", { content: "x" }, undefined],
+    ["accepted status", { status: "accepted" }, undefined],
+    ["a Claude comment", { author: "claude", type: "comment", audience: "outbound" }, undefined],
+    ["another color than the toggle saw", {}, "blue"],
+  ])("keeps the record when it no longer matches the toggle: %s", (_label, extra, expectColor) => {
+    const ydoc = setupDoc("hl-changed", "Hello world");
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    withMcp(ydoc, () => map.set("h1", userHighlight(extra)));
+
+    const res = call({
+      annotationId: "h1",
+      documentId: "hl-changed",
+      highlightToggle: true,
+      ...(expectColor ? { expectColor } : {}),
+    });
+
+    expect(res._status).toBe(200);
+    expect(res._json).toEqual({ data: { removed: false, annotationId: "h1", reason: "changed" } });
+    expect(map.has("h1")).toBe(true);
+    expect(getNotificationBuffer()).toEqual([]);
+  });
+
+  it.each([
+    ["a non-boolean flag", { highlightToggle: "yes" }],
+    ["a flag without a documentId", { highlightToggle: true, documentId: undefined }],
+    ["a non-string expectColor", { highlightToggle: true, expectColor: 3 }],
+  ])("refuses %s with a 400", (_label, extra) => {
+    const ydoc = setupDoc("hl-bad", "Hello world");
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    withMcp(ydoc, () => map.set("h1", userHighlight()));
+
+    const res = call({ annotationId: "h1", documentId: "hl-bad", ...extra });
+
+    expect(res._status).toBe(400);
+    expect(map.has("h1")).toBe(true);
+  });
+
+  it("without the flag an unknown id still 404s and toasts (the Archive contract)", () => {
+    setupDoc("hl-archive", "Hello world");
+    const res = call({ annotationId: "nope", documentId: "hl-archive" });
+    expect(res._status).toBe(404);
+    expect(getNotificationBuffer().map((n) => n.dedupKey)).toEqual(["remove-error:nope"]);
   });
 });

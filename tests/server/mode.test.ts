@@ -3,7 +3,7 @@ import { hideFromAI, readLiveMode, readModeState } from "../../src/server/mode.j
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_MODE, Y_MAP_USER_AWARENESS } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";
-import { isHeldInSoloMarker } from "../../src/shared/sanitize.js";
+import { isHeldInSoloMarker, isPrivateReplyMarker } from "../../src/shared/sanitize.js";
 
 // WS-A2 Phase 1: `src/server/mode.ts` is the server-authoritative source for
 // "what mode are we in, and should the AI see this record?" — the single seam
@@ -109,12 +109,16 @@ describe("hideFromAI truth table", () => {
   });
 });
 
-describe("isHeldInSoloMarker (#2481)", () => {
+// #2481 (`heldInSolo`) and #2594 (reply `private`): both fail closed.
+describe.each([
+  ["isHeldInSoloMarker", isHeldInSoloMarker],
+  ["isPrivateReplyMarker", isPrivateReplyMarker],
+])("%s", (_name, isMarked) => {
   it("is false only for literally `false` or absent", () => {
-    expect(isHeldInSoloMarker(undefined)).toBe(false);
-    expect(isHeldInSoloMarker(false)).toBe(false);
+    expect(isMarked(undefined)).toBe(false);
+    expect(isMarked(false)).toBe(false);
     for (const v of [true, "true", "false", "", 0, 1, null, {}, []]) {
-      expect(isHeldInSoloMarker(v)).toBe(true);
+      expect(isMarked(v)).toBe(true);
     }
   });
 });

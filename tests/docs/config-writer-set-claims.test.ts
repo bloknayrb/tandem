@@ -232,10 +232,12 @@ const CONFIG_API_REFERENCES = [
   "src/cli/rotate-token.ts",
   "src/cli/setup.ts",
   "src/cli/uninstall-scrub.ts",
-  "src/server/index.ts",
   "src/server/integrations/api-routes.ts",
   "src/server/integrations/apply.ts",
   "src/server/integrations/existing-config.ts",
+  // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
+  // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
+  "src/server/integrations/stale-entry-nudge.ts",
   "src/shared/integrations/client-config-paths.ts",
 ] as const;
 
@@ -284,8 +286,17 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // no Claude config file is reachable from either — so this is a census
   // update, not a widening of the accepted scope in docs/security.md.
   "src/server/annotations/store.ts": 7,
+  // #2009: rename recovery's bounded READ of its target envelope's head, an
+  // `fs.open(file, "r")`. The idiom list counts every `fs.open`
+  // conservatively; this one writes nothing, and never a Claude config, so the
+  // accepted #1599 scope is unchanged.
+  "src/server/annotations/rename-recovery.ts": 1,
   "src/server/auth/token-store.ts": 3,
-  "src/server/file-io/doc-backup.ts": 2,
+  // 4 since ADR-057 PR 2: `kept-unseen.json` (which kept edits the user has
+  // not been shown), a temp `writeFile` plus a `rename`, in the per-path
+  // doc-backups folder. Tandem's OWN app-data root, never a Claude config
+  // file, so the accepted #1599 scope is unchanged.
+  "src/server/file-io/doc-backup.ts": 4,
   "src/server/file-io/index.ts": 3,
   // #2266: `hardenPrivateDir`'s `O_RDONLY | O_DIRECTORY | O_NOFOLLOW` open of
   // an app-data store DIRECTORY, so it can `fchmod` the descriptor. The idiom
@@ -318,6 +329,11 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/license/grace.ts": 2,
   "src/server/license/license-state.ts": 2,
   "src/server/mcp/annotations.ts": 1,
+  // ADR-057 PR 4: the compare view's bounded READ, an `fs.open` with
+  // O_RDONLY | O_NONBLOCK so the size comes from the opened handle. The idiom
+  // list counts every `fs.open` conservatively; this one writes nothing, and
+  // never a Claude config, so the accepted #1599 scope is unchanged.
+  "src/server/mcp/routes/compare.ts": 1,
   "src/server/mcp/convert.ts": 1,
   "src/server/mcp/document-service.ts": 4,
   "src/server/mcp/document.ts": 1,
@@ -325,9 +341,11 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // `fs.open` + `atomicWriteBuffer`) is gone; the sidecar now restores through
   // `restoreDocumentFromBackup`, which is where the O_NOFOLLOW open moved to.
   "src/server/mcp/docx-apply.ts": 2,
-  // 2 writes (the docx buffer arm and the text arm of one restore triple) plus
-  // the O_NOFOLLOW sidecar READ the idiom list counts conservatively (#1768).
-  "src/server/documents/reload-family.ts": 3,
+  // 2 writes: the docx buffer arm and the text arm of one restore triple.
+  "src/server/documents/reload-family.ts": 2,
+  // Not a writer: the O_NOFOLLOW sidecar READ the idiom list counts
+  // conservatively (#1768), moved out of reload-family.ts (#2621 review).
+  "src/server/documents/docx-sidecar-read.ts": 1,
   // #2404: `local-model-announced.json` (what the user last set in Tandem's own
   // window, or was told, about local-model commenting and the answering model)
   // and `local-model-baseline.json` (the once-only marker of the first start

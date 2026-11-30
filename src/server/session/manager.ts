@@ -11,7 +11,10 @@ import {
   Y_MAP_CHAT_DOCUMENT_NAMES,
   Y_MAP_CHAT_STREAM,
   Y_MAP_DOCUMENT_META,
+  Y_MAP_OWNERSHIP_CHAT,
+  Y_MAP_OWNERSHIP_SUMMARY,
   Y_MAP_READ_ONLY,
+  Y_MAP_USER_AWARENESS,
 } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
 import { isUploadPath } from "../../shared/paths.js";
@@ -26,6 +29,8 @@ import {
   isStoreReadOnly,
   removeOldName,
 } from "../annotations/store.js";
+import { stripThreadFields } from "../annotations/thread-answers-trust.js";
+import { clientWritesUndoneGrant } from "../chat-client-writes.js";
 import { noteChatRowsDeleted } from "../chat-row-deletions.js";
 import { reconcileStreamSidecars } from "../chat-stream-staleness.js";
 import { dropMessageDeliveryRounds } from "../events/delivery-state.js";
@@ -222,6 +227,8 @@ export async function saveSession(
     // Conditional spread, not `readOnly`, so a writable document's record stays
     // byte-identical to the shape it had before this field existed.
     ...(readOnly ? { readOnly: true } : {}),
+    // #2360 (ownership on): only a lit build marks the file; see `restoreYDoc`.
+    ...(clientWritesUndoneGrant() ? { threadFieldsTrusted: true as const } : {}),
   };
 
   await atomicWrite(sessionPathFor(filePath), JSON.stringify(data), SESSION_FILE_WRITE);
@@ -537,6 +544,13 @@ export function narrowConflict(value: unknown): ExternalConflictState | undefine
 export function restoreYDoc(doc: Y.Doc, session: SessionData): void {
   const state = Buffer.from(session.ydocState, "base64");
   Y.applyUpdate(doc, new Uint8Array(state));
+  // #2360 PR A review: the session half of the load sweep. A reply row's
+  // `answers` / `inProgress` restored from a file no lit build marked are
+  // stripped here, so the envelope's marker cannot vouch for them later. Dark
+  // no legitimate row carries them: a file holding none opens no transaction.
+  if (!(clientWritesUndoneGrant() && session.threadFieldsTrusted === true)) {
+    stripThreadFields(doc);
+  }
 }
 
 /**
@@ -555,6 +569,12 @@ export function decodeSessionToScratchDoc(session: SessionData): Y.Doc {
   const scratch = new Y.Doc();
   const state = Buffer.from(session.ydocState, "base64");
   Y.applyUpdate(scratch, new Uint8Array(state));
+  // #2360 (#2574 review): the fallback clone copies these rows into the live
+  // doc, so it takes `restoreYDoc`'s rule: an unmarked (or, dark, any) file's
+  // `answers` / `inProgress` are stripped before they can be cloned in.
+  if (!(clientWritesUndoneGrant() && session.threadFieldsTrusted === true)) {
+    stripThreadFields(scratch);
+  }
   return scratch;
 }
 
@@ -958,6 +978,7 @@ async function persistCtrlSnapshot(doc: Y.Doc): Promise<void> {
   // Defense in depth: durable metadata is restricted to basename-only names
   // for documents referenced by retained chat messages.
   withInternal(doc, () => pruneCtrlDocumentNames(doc));
+  dropPublishedOwnership(doc);
 
   const state = Y.encodeStateAsUpdate(doc);
   const ydocState = Buffer.from(state).toString("base64");
@@ -971,6 +992,11 @@ async function persistCtrlSnapshot(doc: Y.Doc): Promise<void> {
     ydocState,
     lastAccessed: Date.now(),
     ...(localPeriod ? { localPeriod } : {}),
+    // #2360 (ownership on): the chat side of the load sweep. Only a lit build
+    // marks the file, and only a lit build's CTRL doc undoes client writes, so
+    // a marked file's `settles` / `superseded` were written by the server.
+    // Dark, absent: the file is byte-identical to before.
+    ...(clientWritesUndoneGrant() ? { chatSettlesTrusted: true } : {}),
   };
   const sessionPath = path.join(SESSION_DIR, `${CTRL_SESSION_KEY}.json`);
   await atomicWrite(sessionPath, JSON.stringify(data), SESSION_FILE_WRITE);
@@ -1044,6 +1070,7 @@ export async function clearCtrlChatDurably(doc: Y.Doc): Promise<number> {
 /** Load the CTRL_ROOM session if it exists */
 export async function loadCtrlSession(): Promise<string | null> {
   const sessionPath = path.join(SESSION_DIR, `${CTRL_SESSION_KEY}.json`);
+  ctrlChatSettlesTrustedOnDisk = false;
   try {
     const content = await fs.readFile(sessionPath, "utf-8");
     const data = JSON.parse(content);
@@ -1051,6 +1078,8 @@ export async function loadCtrlSession(): Promise<string | null> {
     // the rows, so a restored row is never classed afresh. Ignored with the
     // flag off (a dark build rewrites the file without it, R2.5).
     loadLocalPeriodRecord(data?.localPeriod);
+    // #2360: read before the caller restores the rows (`restoreCtrlDoc`).
+    ctrlChatSettlesTrustedOnDisk = data?.chatSettlesTrusted === true;
     return data.ydocState ?? null;
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException).code;
@@ -1082,8 +1111,76 @@ export async function loadCtrlSession(): Promise<string | null> {
 export function restoreCtrlDoc(doc: Y.Doc, base64State: string): void {
   const state = Buffer.from(base64State, "base64");
   Y.applyUpdate(doc, new Uint8Array(state));
+  // #2360 PR A review: FIRST after the apply, so a throw in a later step can
+  // never leave forged `settles` / `superseded` in place for the next lit
+  // persist to mark trusted.
+  stripUntrustedChatSettles(doc);
   foldChatStream(doc);
   clearChatDelivered(doc);
+  dropPublishedOwnership(doc);
+}
+
+/**
+ * Whether the CTRL session file last read (`loadCtrlSession`) was marked
+ * `chatSettlesTrusted` (#2360). Reset by every read; false when no file.
+ */
+let ctrlChatSettlesTrustedOnDisk = false;
+
+/**
+ * The chat half of #2360's load sweep (`docs/plans/2360-thread-replies.md` §3,
+ * "Chat has the same gap"). `settles` and `superseded` are server-only and
+ * written only with ownership on, but the CTRL chat undo is flag-gated too, so
+ * while dark a client could save a Claude row carrying them into the session,
+ * and it would count at the first lit boot. So on restore both are stripped
+ * from every row, unless ownership is on AND the file was marked by a lit
+ * build. Dark, no legitimate row carries them: a file holding none opens no
+ * transaction and changes nothing. (`replyTo` cannot be stripped, being
+ * legitimate data dark; it is a flip-blocker row.)
+ */
+function stripUntrustedChatSettles(doc: Y.Doc): void {
+  if (clientWritesUndoneGrant() && ctrlChatSettlesTrustedOnDisk) return;
+  const chatMap = doc.getMap(Y_MAP_CHAT);
+  const stale: string[] = [];
+  chatMap.forEach((value, key) => {
+    if (typeof value !== "object" || value === null) return;
+    if (Object.hasOwn(value, "settles") || Object.hasOwn(value, "superseded")) stale.push(key);
+  });
+  if (stale.length === 0) return;
+  withInternal(doc, () => {
+    for (const key of stale) {
+      const {
+        settles: _settles,
+        superseded: _superseded,
+        ...rest
+      } = chatMap.get(key) as ChatMessage;
+      chatMap.set(key, rest);
+    }
+  });
+}
+
+/** Forget the last CTRL file's trust mark (tests). */
+export function resetCtrlChatSettlesTrustForTests(): void {
+  ctrlChatSettlesTrustedOnDisk = false;
+}
+
+/**
+ * Keep the server's published ownership state out of durable CTRL state
+ * (#2358 PR 5d): the composer summary (`Y_MAP_OWNERSHIP_SUMMARY`, PR 5a-3)
+ * and the per-message facts (`Y_MAP_OWNERSHIP_CHAT`) describe this process's
+ * sessions and clocks, which a restart forgets. Saved, a later run would show
+ * them until its first publish, and a dark run (which never publishes) would
+ * show them for good: the editor reads no flag of its own. Run on the
+ * snapshot clone before encoding and on a restored doc (for a snapshot a
+ * lit build already wrote). Neither key is ever present on a dark build's
+ * own snapshot, so there it opens no transaction and changes no byte.
+ */
+function dropPublishedOwnership(doc: Y.Doc): void {
+  const awareness = doc.getMap(Y_MAP_USER_AWARENESS);
+  if (!awareness.has(Y_MAP_OWNERSHIP_SUMMARY) && !awareness.has(Y_MAP_OWNERSHIP_CHAT)) return;
+  withInternal(doc, () => {
+    awareness.delete(Y_MAP_OWNERSHIP_SUMMARY);
+    awareness.delete(Y_MAP_OWNERSHIP_CHAT);
+  });
 }
 
 /**
@@ -1358,71 +1455,6 @@ export async function clearAllSessions(): Promise<number> {
 }
 
 /**
- * Delete orphaned per-document annotation files older than `SESSION_MAX_AGE`.
- *
- * Phase 1 of the durable-annotations plan ships this as a best-effort startup
- * hint — issue #318 tracks the full policy (e.g., cross-referencing against
- * active session files, retention tiers). For now we only GC files whose
- * names match `<64-hex>.json` or `upload_<id>.json`, leaving `.corrupt.*`,
- * `.future`, and the `store.lock` file alone.
- *
- * Matches the 30-day cutoff used by `cleanupSessions` (same constant).
- */
-export async function cleanupOrphanedAnnotationFiles(): Promise<{
-  cleaned: number;
-  raced: number;
-  failed: number;
-}> {
-  const dir = getAnnotationsDir();
-  let files: string[];
-  try {
-    files = await fs.readdir(dir);
-  } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT")
-      return { cleaned: 0, raced: 0, failed: 0 };
-    console.error("[Tandem] Failed to read annotations directory:", err);
-    return { cleaned: 0, raced: 0, failed: 0 };
-  }
-
-  // Only consider files that match the known per-doc envelope filename shape.
-  // Quarantined (`.corrupt.<ts>`), parked (`.future`), and the lockfile are
-  // skipped — they carry their own lifecycles.
-
-  // Fan out stat + unlink so this isn't O(N) serial syscalls on startup.
-  const now = Date.now();
-  type Result = "cleaned" | "raced" | "skipped" | "failed";
-  const results = await Promise.all(
-    files
-      .filter((file) => ENVELOPE_FILENAME_RE.test(file))
-      .map(async (file): Promise<Result> => {
-        const filePath = path.join(dir, file);
-        try {
-          const stat = await fs.stat(filePath);
-          if (now - stat.mtimeMs <= SESSION_MAX_AGE) return "skipped";
-          await fs.unlink(filePath);
-          return "cleaned";
-        } catch (err) {
-          // ENOENT is benign — another tandem instance racing the same GC got
-          // there first. Anything else (permissions, locks, I/O) points at a
-          // real problem the operator needs to see with a code to triage on.
-          const code = (err as NodeJS.ErrnoException)?.code;
-          if (code === "ENOENT") return "raced"; // peer cleaned it first
-          console.error(
-            `[Tandem] cleanupOrphanedAnnotationFiles: failed to process ${file} (${code ?? "unknown"}):`,
-            err,
-          );
-          return "failed";
-        }
-      }),
-  );
-  return {
-    cleaned: results.filter((r) => r === "cleaned").length,
-    raced: results.filter((r) => r === "raced").length,
-    failed: results.filter((r) => r === "failed").length,
-  };
-}
-
-/**
  * Whether an annotation or reply id is minted deterministically, so that the
  * producer re-creates the SAME id on its next run (#2009): the onboarding
  * tutorial's seeds (`tutorial-*`, re-injected on every open of
@@ -1468,10 +1500,9 @@ export function isDeterministicAnnotationId(id: string): boolean {
  *     comment. Growth stays bounded: at most four tutorial ids, all in
  *     `welcome.md`'s envelope, and import ids bounded by the distinct Word
  *     comments ever deleted in that document; `recordTombstone` keys by id, so
- *     a re-delete replaces rather than appends. This exemption only holds while
- *     the envelope itself survives — `cleanupOrphanedAnnotationFiles` still
- *     unlinks a whole envelope untouched for `SESSION_MAX_AGE`, tombstones
- *     included (the remaining half of #2009).
+ *     a re-delete replaces rather than appends. The orphan sweep, which runs
+ *     first, honours the same predicate: it trims an envelope untouched for
+ *     `SESSION_MAX_AGE` down to these tombstones rather than unlinking it.
  *   - The rewrite is routed through the store's `queueWrite`/`flush` (atomic
  *     write + debounce coalescing), never a raw `fs.writeFile`.
  *   - No-op in read-only mode.

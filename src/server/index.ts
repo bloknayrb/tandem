@@ -12,6 +12,7 @@ import {
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
 } from "../shared/constants.js";
 import { docHash } from "./annotations/doc-hash.js";
+import { cleanupOrphanedAnnotationFiles, logOrphanSweep } from "./annotations/orphan-sweep.js";
 import {
   acquireStoreLock,
   ensureAnnotationsDirPrivate,
@@ -46,6 +47,7 @@ import { installLogRedaction } from "./log-redact.js";
 import {
   documentWaiting,
   handOverDocumentInbox,
+  oldestDocumentWaiting,
   onTandemReply,
   ownershipChatSide,
 } from "./mcp/awareness.js";
@@ -74,6 +76,11 @@ import {
 import { readModeState } from "./mode.js";
 import { pushNotification } from "./notifications.js";
 import {
+  requestOwnershipChatPublish,
+  requestOwnershipPublish,
+  startOwnershipPublishing,
+} from "./ownership-publish.js";
+import {
   decideStartupAction,
   freePort,
   isTauriSidecar,
@@ -86,7 +93,6 @@ import {
 } from "./platform.js";
 import { captureFatal, captureWarning, initSidecarCrashReporting } from "./sentry.js";
 import {
-  cleanupOrphanedAnnotationFiles,
   cleanupSessions,
   cleanupStaleTombstones,
   ensureSessionDirPrivate,
@@ -102,10 +108,14 @@ import {
   noteTandemRunStart,
   replayModeKnownAfterSupervisorStart,
   setDeliveryRoundOpener,
+  setLauncherFactsSource,
+  setOldestWaitingProbe,
   setOpenDocumentIdsSource,
+  setOwnershipChatPublishSink,
   setOwnershipChatSide,
   setOwnershipFrameSink,
   setOwnershipInboxHandover,
+  setOwnershipPublishSink,
   setOwnershipSeqSource,
   setOwnershipTransportMode,
   setOwnSpawnSource,
@@ -263,6 +273,13 @@ async function startLauncherSupervisor(): Promise<void> {
     // work it left unowned. `noteFailedBind` defers itself, so nothing runs
     // inside the supervisor's emit.
     sup.tandemPresence?.().onFailedBind(noteFailedBind);
+    // The published state's launcher facts (#2358 PR 5a-3; ownership design
+    // §10.2): the badge's hints and stale flag and the composer summary read
+    // them, and each change asks a republish. Flag off the facts are null and
+    // no change is ever told.
+    setLauncherFactsSource(() => launcherSupervisor?.tandemPresence?.().launcherFacts() ?? null);
+    sup.tandemPresence?.().onFactsChanged(requestOwnershipPublish);
+    requestOwnershipPublish();
     setOwnSpawnSource(
       () => sup.ownSpawn?.() ?? null,
       (id) => sup.isOwnChildSession?.(id) === true,
@@ -420,7 +437,7 @@ async function shutdown(signal: string) {
   // The flush window is POSIX-ONLY, and this comment used to claim it
   // unconditionally (#1823 item 4). On Unix the reaper installs SIGTERM/SIGINT
   // handlers that relay to Claude and escalate after `GRACE_PERIOD_SECS`
-  // (`reaper/src/linux.rs`, `reaper/src/macos.rs`), so the SIGTERM really does
+  // (`reaper/src/relay.rs`, armed by `linux.rs` and `macos.rs`), so the SIGTERM really does
   // buy a flush. On Windows there are no POSIX signals: `kill("SIGTERM")` is
   // `TerminateProcess`, `reaper/src/windows.rs` installs no signal handler at
   // all, and the reaper's death closes the job handle so KILL_ON_JOB_CLOSE
@@ -704,16 +721,11 @@ async function main() {
   }
 
   // Must await before restoreOpenDocuments: the GC unlinks stale envelopes,
-  // and wireAnnotationStore reads them. A fire-and-forget chain raced the
-  // read and silently emptied annotations (#334). #318 tracks the full policy.
+  // or rewrites them down to their deletion records (#2009), and
+  // wireAnnotationStore reads them. A fire-and-forget chain raced the read and
+  // silently emptied annotations (#334).
   try {
-    const { cleaned, raced, failed } = await cleanupOrphanedAnnotationFiles();
-    if (cleaned > 0) console.error(`[Tandem] Cleaned up ${cleaned} orphaned annotation file(s)`);
-    if (raced > 0) console.error(`[Tandem] ${raced} orphaned annotation file(s) cleaned by peer`);
-    if (failed > 0)
-      console.error(
-        `[Tandem] Failed to clean up ${failed} orphaned annotation file(s) — see above`,
-      );
+    logOrphanSweep(await cleanupOrphanedAnnotationFiles());
   } catch (err) {
     console.error("[Tandem] Failed to clean up orphaned annotation files:", err);
   }
@@ -745,6 +757,15 @@ async function main() {
   // gap is currently unobservable — which is exactly why it would survive a
   // future restore path that produced an upload-sourced doc.
   installTandemLifecycle();
+
+  // The posts PR (R4.5): whether a client connection's changes to the chat
+  // map are undone, which is the ownership flag, read through this seam so
+  // the CTRL chat observer never imports it. **Before the boot restore**
+  // (#2360): `restoreCtrlSession`'s chat `settles` / `superseded` strip and
+  // `restoreOpenDocuments`' envelope trust (`thread-answers-trust.ts`) both
+  // read it, and unwired it answers false, so a lit boot would strip every
+  // restored row's server-written fields and never trust a restored document.
+  setChatClientWritesUndone(undoClientChatWrites);
 
   // Must complete before Hocuspocus starts to prevent browsers seeing stale openDocuments
   const previousActiveDocId = await restoreCtrlSession().catch((err) => {
@@ -939,10 +960,7 @@ async function main() {
   // decision calls the first, and the listener returns at the flag.
   setOwnershipChatSide(ownershipChatSide);
   setChatRowsDeletedListener(forgetChatMessageOwners);
-  // The posts PR (R4.5): whether a client connection's changes to the chat
-  // map are undone, which is the ownership flag, read through this seam so
-  // the CTRL chat observer never imports it.
-  setChatClientWritesUndone(undoClientChatWrites);
+  // (`setChatClientWritesUndone` is wired above, before the boot restore.)
   // The delivery-rounds PR (design §6.7): whether delivery rounds are keyed by
   // document and by message, which is the ownership flag, and whether a
   // document is open (a forward on one that is not keys no document round,
@@ -957,6 +975,20 @@ async function main() {
   // reopened document, through this seam. Only a flag-on ownership change,
   // run start or reopen calls it, and it opens nothing while not keyed.
   setDeliveryRoundOpener(openRoundsForOwedWork);
+  // The published state (#2358 PR 5a-3; ownership design §10.2, §10.3): the
+  // oldest waiting item behind the badge's stale flag and hints (the waiting
+  // probe's rule), step 4's republish, and the guard and the stale tick.
+  // After the restores, so the first republish sees the restored tabs. Flag
+  // off the probe is never asked, the sink never called, and
+  // `startOwnershipPublishing` attaches nothing and arms no timer.
+  setOldestWaitingProbe(oldestDocumentWaiting);
+  setOwnershipPublishSink(requestOwnershipPublish);
+  // #2358 PR 5d: a change of a message's owner (or its loss, its carried-over
+  // status, a chat handover) asks the chat republish: each unanswered
+  // message's facts, the summary's chat, and the documents whose chat waiting
+  // changed. Flag off the sink is never called.
+  setOwnershipChatPublishSink(requestOwnershipChatPublish);
+  startOwnershipPublishing();
 
   if (transportMode === "http") {
     // Ownership (#2358, ADR-054): this process serves HTTP, so a tool call that
@@ -964,6 +996,8 @@ async function main() {
     // A literal per branch, never the env string: `TANDEM_TRANSPORT=sse` takes
     // the stdio branch below. A no-op while ownership is off.
     setOwnershipTransportMode("http");
+    // The composer summary is written only in HTTP mode (#2358 PR 5a-3).
+    requestOwnershipPublish();
     // Refresh only a standalone skill that Tandem setup already installed.
     // This is intentionally outside every launcher branch: hand-started
     // Claude sessions are the population that needs the current instructions,
@@ -1163,15 +1197,15 @@ async function main() {
     // so up to about a minute ahead of the launcher if every try loses. Since
     // the window fix those steps run BEFORE the authoritative read, outside
     // the window the re-check guards; the sweep logs that window per try.
-    if (!isStoreReadOnly()) {
-      await import("./integrations/apply.js")
-        .then(({ refreshAllMcpEntryBinaries }) => refreshAllMcpEntryBinaries())
-        .catch((err) =>
-          console.error(
-            `[Tandem] Channel entry refresh failed (non-fatal): ${err instanceof Error ? err.message : err}`,
-          ),
-        );
-    }
+    // `runBootSweep` skips a read-only store; the review-setup nudge waits on it (#1610).
+    const failed = (what: string) => (err: unknown) =>
+      console.error(
+        `[Tandem] ${what} failed (non-fatal): ${err instanceof Error ? err.message : err}`,
+      );
+    await import("./integrations/stale-entry-nudge.js").then(
+      ({ runBootSweep }) => runBootSweep(isStoreReadOnly()).catch(failed("Channel entry refresh")),
+      failed("Boot sweep module load"),
+    );
 
     // Auto-launcher: spawn Claude Code as a managed child via tandem-reaper.
     // HTTP mode only. Gated by integrations.json having a claude-code entry

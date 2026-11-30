@@ -28,9 +28,9 @@ import { readTree, SRC_FILES, stripComments } from "../helpers/src-tree.js";
  *
  * And the test side of shipping dark: which test files turn the flag on or off
  * for themselves is a pinned set (a file stubbing it `""` opts out of the
- * flag-on job, silently shrinking it), nothing mocks the flag module, and only
- * the anchor keys a test on the flag — while never stubbing it, so the anchor
- * proves the job's variable reached the workers.
+ * flag-on run — `check`, since the flip — silently shrinking it), nothing
+ * mocks the flag module, and only the anchor keys a test on the flag — while
+ * never stubbing it, so the anchor proves the run really was flag-on.
  */
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -67,6 +67,9 @@ describe("ownership flag module seam", () => {
       "src/server/mcp/owned-op.ts",
       "src/server/mcp/routes/ownership.ts",
       "src/server/mcp/server.ts",
+      // PR 5a-3: the published state's guard, republish and stale tick attach
+      // nothing, arm no timer and write no key while the flag is off.
+      "src/server/ownership-publish.ts",
       "src/server/sessions/caller.ts",
       "src/server/sessions/log-id.ts",
       "src/server/sessions/ownership.ts",
@@ -179,6 +182,8 @@ describe("tests and the flag", () => {
     // PR 4b: the /api/channel-reply permit, flag on with a dark row.
     "tests/server/ownership-channel-reply.test.ts",
     "tests/server/ownership-chat-client-undo.test.ts",
+    // PR 5d: the published chat state flag on, with a dark row.
+    "tests/server/ownership-chat-published.test.ts",
     "tests/server/ownership-chat.test.ts",
     "tests/server/ownership-claim-at-outcome.test.ts",
     "tests/server/ownership-claims-table.test.ts",
@@ -200,11 +205,21 @@ describe("tests and the flag", () => {
     "tests/server/ownership-owner-handle-bind.test.ts",
     "tests/server/ownership-posts.test.ts",
     "tests/server/ownership-presence.test.ts",
+    // PR 5a-3: the published state flag on, with a dark row that turns it off.
+    "tests/server/ownership-published-state.test.ts",
+    // PR 5a-3 review: the waiting triggers flag on, with a dark row.
+    "tests/server/ownership-published-waiting-triggers.test.ts",
     // PR 4a: the push stream's narrowing and the ownership-changed nudge.
     "tests/server/ownership-push-narrowing.test.ts",
     "tests/server/ownership-records.test.ts",
     "tests/server/ownership-reowe-rounds.test.ts",
     "tests/server/ownership-take-back.test.ts",
+    // #2360 PR B: the handled filter, flag on with dark rows.
+    "tests/server/ownership-thread-handled.test.ts",
+    // #2360 PR A: thread replies and their `answers`, flag on with dark rows.
+    "tests/server/ownership-thread-replies.test.ts",
+    // PR 5c: the owner labels on the two read tools, flag on with dark rows.
+    "tests/server/ownership-tool-labels.test.ts",
     "tests/server/ownership-tool-modes.test.ts",
     "tests/server/ownership-wait-bound.test.ts",
     "tests/server/ownership-waiting-chat.test.ts",
@@ -218,8 +233,8 @@ describe("tests and the flag", () => {
   });
 
   it("the files that turn the flag OFF for themselves are a reviewed set", () => {
-    // A file stubbing "" runs that test flag-off even in the ownership-flag-on
-    // job: it pins dark behaviour, and the series lists each one (design §12).
+    // A file stubbing "" runs that test flag-off even in a flag-on run
+    // (`check`, since the flip): it pins dark behaviour, and the series lists each one (design §12).
     // Every one of these also stubs "1": none opts a whole file out.
     // PR 1c's four: each runs the same rows flag-off and flag-on (the
     // precedence pin, the tool-mode table, the `/api` differential), or pins
@@ -260,6 +275,8 @@ describe("tests and the flag", () => {
       // PR 4b: the /api/channel-reply permit, flag on, with a dark row.
       "tests/server/ownership-channel-reply.test.ts",
       "tests/server/ownership-chat-client-undo.test.ts",
+      // PR 5d: the published chat state, with a dark row that turns it off.
+      "tests/server/ownership-chat-published.test.ts",
       "tests/server/ownership-chat.test.ts",
       // PR 5a: the routes booted flag off, compared with an unknown path.
       "tests/server/ownership-control-route.test.ts",
@@ -280,6 +297,10 @@ describe("tests and the flag", () => {
       "tests/server/ownership-notice-rule.test.ts",
       "tests/server/ownership-posts.test.ts",
       "tests/server/ownership-presence.test.ts",
+      // PR 5a-3: the published state flag on, with a dark row that turns it off.
+      "tests/server/ownership-published-state.test.ts",
+      // PR 5a-3 review: the waiting triggers flag on, with a dark row.
+      "tests/server/ownership-published-waiting-triggers.test.ts",
       // PR 4a's one: the push stream's narrowing and the ownership-changed
       // nudge flag on, with dark rows (every stream gets every event byte for
       // byte; a lapse nudges nothing).
@@ -289,6 +310,14 @@ describe("tests and the flag", () => {
       // dark row run with every seam wired.
       "tests/server/ownership-reowe-rounds.test.ts",
       "tests/server/ownership-take-back.test.ts",
+      // #2360 PR B: the handled filter flag on, with dark rows (a forged
+      // `answers` row hides nothing and the reply payload is master's).
+      "tests/server/ownership-thread-handled.test.ts",
+      // #2360 PR A: Claude's thread replies flag on, with dark rows (master's
+      // NOT_OWNED and schema) and the local model's reply both ways.
+      "tests/server/ownership-thread-replies.test.ts",
+      // PR 5c: the owner labels, with dark rows that build their server flag off.
+      "tests/server/ownership-tool-labels.test.ts",
       "tests/server/ownership-tool-modes.test.ts",
       "tests/server/ownership-wait-bound.test.ts",
       "tests/server/ownership-waiting-chat.test.ts",
@@ -323,6 +352,8 @@ describe("tests and the flag", () => {
       // PR 4b: the /api/channel-reply permit.
       "tests/server/ownership-channel-reply.test.ts",
       "tests/server/ownership-chat-client-undo.test.ts",
+      // PR 5d: the published chat state.
+      "tests/server/ownership-chat-published.test.ts",
       "tests/server/ownership-chat.test.ts",
       "tests/server/ownership-claim-at-outcome.test.ts",
       "tests/server/ownership-claims-table.test.ts",
@@ -343,6 +374,10 @@ describe("tests and the flag", () => {
       "tests/server/ownership-notice-rule.test.ts",
       "tests/server/ownership-posts.test.ts",
       "tests/server/ownership-presence.test.ts",
+      // PR 5a-3: the published state flag on, with a dark row that turns it off.
+      "tests/server/ownership-published-state.test.ts",
+      // PR 5a-3 review: the waiting triggers flag on, with a dark row.
+      "tests/server/ownership-published-waiting-triggers.test.ts",
       // PR 4a: the push stream's narrowing and the ownership-changed nudge.
       "tests/server/ownership-push-narrowing.test.ts",
       "tests/server/ownership-records.test.ts",
@@ -350,6 +385,10 @@ describe("tests and the flag", () => {
       // dark row run with every seam wired.
       "tests/server/ownership-reowe-rounds.test.ts",
       "tests/server/ownership-take-back.test.ts",
+      "tests/server/ownership-thread-handled.test.ts",
+      "tests/server/ownership-thread-replies.test.ts",
+      // PR 5c: the owner labels, with dark rows that build their server flag off.
+      "tests/server/ownership-tool-labels.test.ts",
       "tests/server/ownership-tool-modes.test.ts",
       "tests/server/ownership-wait-bound.test.ts",
       "tests/server/ownership-waiting-chat.test.ts",
@@ -363,7 +402,7 @@ describe("tests and the flag", () => {
 
   it("no test writes the variable except through vi.stubEnv", () => {
     // An assignment, a bracket access, or a `delete` (which turns the flag off
-    // for the rest of the file in the flag-on job, past every stubEnv pin).
+    // for the rest of the file in a flag-on run, past every stubEnv pin).
     expect(
       filesMatching(
         /process\.env\.TANDEM_OWNERSHIP\s*=(?!=)|process\.env\[\s*["'`]TANDEM_OWNERSHIP|\bdelete\s+process\.env\.TANDEM_OWNERSHIP\b/,

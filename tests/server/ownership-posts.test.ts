@@ -29,6 +29,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { z } from "zod";
+import { setChatClientWritesUndone } from "../../src/server/chat-client-writes.js";
 import { setChatRowsDeletedListener } from "../../src/server/chat-row-deletions.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { unwatchFile } from "../../src/server/file-watcher.js";
@@ -80,15 +81,23 @@ import {
   setTransportView,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
+  undoClientChatWrites,
 } from "../../src/server/sessions/ownership.js";
 import { getOrCreateDocument, removeDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_CHAT } from "../../src/shared/constants.js";
 import { withInternal, withMcp } from "../../src/shared/origins.js";
 import type { ChatMessage } from "../../src/shared/types.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
+import {
+  expectDeliveryRoundsLive,
+  useKeyedDeliveryRounds,
+} from "../helpers/delivery-round-seam.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
 import { makeRes } from "../helpers/route-recorder.js";
+
+// The delivery-round seam as index.ts wires it: flag on, polls run keyed rounds.
+useKeyedDeliveryRounds();
 
 /** Set to make the next `resolveDeliveryRound` throw: a throw after the chat commit. Since the
  * delivery-rounds PR the round's close is the poll's last step, after the
@@ -213,6 +222,7 @@ async function as(owner: string | undefined, tool: string, args: Record<string, 
 
 async function pollAs(owner: string, args: Record<string, unknown> = {}): Promise<Inbox> {
   callingAs = owner;
+  expectDeliveryRoundsLive();
   const result = await client.callTool({ name: "tandem_checkInbox", arguments: args });
   expect(parseResult(result).error, JSON.stringify(result)).toBe(false);
   return inboxSchema.parse((result as { structuredContent: unknown }).structuredContent);
@@ -331,6 +341,10 @@ function wireSeams(): void {
   setOwnershipInboxHandover(handOverDocumentInbox);
   setOwnershipChatSide(ownershipChatSide);
   setChatRowsDeletedListener(forgetChatMessageOwners);
+  // #2360 PR A: the CTRL session's `chatSettlesTrusted` mark is written, and
+  // honoured at restore, only where this seam answers "ownership on", as
+  // `index.ts` wires it.
+  setChatClientWritesUndone(undoClientChatWrites);
 }
 
 async function startTools(): Promise<void> {
@@ -420,6 +434,7 @@ afterEach(async () => {
   setChatCommitFaultForTests(undefined);
   setChatOwnershipFaultForTests(undefined);
   setChatRowsDeletedListener(undefined);
+  setChatClientWritesUndone(undefined);
   for (const [id, doc] of [...getOpenDocs()]) {
     unwatchFile(doc.filePath);
     removeDoc(id);

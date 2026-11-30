@@ -35,6 +35,7 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import * as Y from "yjs";
 import { z } from "zod";
 import { addUserReply } from "../../src/server/annotations/lifecycle.js";
+import { setChatClientWritesUndone } from "../../src/server/chat-client-writes.js";
 import { setChatRowsDeletedListener } from "../../src/server/chat-row-deletions.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { unwatchFile } from "../../src/server/file-watcher.js";
@@ -42,6 +43,7 @@ import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import {
   documentWaiting,
   handOverDocumentInbox,
+  oldestDocumentWaiting,
   ownershipChatSide,
   registerAwarenessTools,
   resetInbox,
@@ -55,6 +57,7 @@ import { CHAT_SCOPE, deliveryRegistry } from "../../src/server/mcp/inbox-cursor.
 import {
   type DocumentWaitingInput,
   isDocumentWaiting,
+  oldestDocumentWaitingAt,
 } from "../../src/server/mcp/inbox-selection.js";
 import {
   checkInboxOutputShape,
@@ -83,6 +86,7 @@ import {
   setWaitingProbe,
   TANDEM_OWNER_ID,
   type TransportViewEntry,
+  undoClientChatWrites,
 } from "../../src/server/sessions/ownership.js";
 import { getDocument, getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
@@ -94,9 +98,16 @@ import {
 } from "../../src/shared/constants.js";
 import { withBrowser, withInternal } from "../../src/shared/origins.js";
 import { setCtrlMode } from "../helpers/ctrl-mode.js";
+import {
+  expectDeliveryRoundsLive,
+  useKeyedDeliveryRounds,
+} from "../helpers/delivery-round-seam.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { asTestCaller } from "../helpers/ownership-caller.js";
 import { makeRes } from "../helpers/route-recorder.js";
+
+// The delivery-round seam as index.ts wires it: flag on, polls run keyed rounds.
+useKeyedDeliveryRounds();
 
 const A = "claude:waiting-a";
 const TANDEM = TANDEM_OWNER_ID;
@@ -158,6 +169,7 @@ async function as(owner: string, tool: string, args: Record<string, unknown> = {
 
 async function pollAs(owner: string, args: Record<string, unknown> = {}): Promise<Inbox> {
   callingAs = owner;
+  expectDeliveryRoundsLive();
   const result = await client.callTool({ name: "tandem_checkInbox", arguments: args });
   expect(parseResult(result).error, JSON.stringify(result)).toBe(false);
   return inboxSchema.parse((result as { structuredContent: unknown }).structuredContent);
@@ -1139,6 +1151,9 @@ describe("the agreement table: waiting answers as a fresh poll of Tandem's Claud
         .flatMap((spy, i) => spy.mock.calls.slice(before[i]))
         .filter((call) => !String(call[0]).startsWith("[ANNOTATION-STORE] legacy migration:"));
       expect(during, "documentWaiting logged").toEqual([]);
+      // #2358 PR 5a-3: the oldest-waiting sibling answers a time exactly when
+      // waiting is true, world by world.
+      expect(oldestDocumentWaiting(w.d.id) !== null, "the oldest waiting time").toBe(waiting);
       const inbox = await reader(TANDEM).poll(w.d.id);
       const pollHands = handed(inbox).includes(w.candidate);
       // One candidate: nothing else answerable is handed.
@@ -1190,6 +1205,66 @@ describe("the agreement table: waiting answers as a fresh poll of Tandem's Claud
     const item = structured.userActions.find((a) => a.id === w.candidate);
     expect(item, "the candidate is in userActions").toBeDefined();
     expect("agentIdentity" in (item as object), "the undeclared key is not sent").toBe(false);
+  });
+});
+
+describe("the agreement table's handled worlds (#2360 PR B): waiting and a fresh poll agree on the handled filter", () => {
+  // The ownership predicate as `index.ts` wires it, so the waiting rule's
+  // gate (the fail-closed grant) and the poll's (a scoped poll) read the same.
+  beforeEach(() => setChatClientWritesUndone(undoClientChatWrites));
+  afterEach(() => setChatClientWritesUndone(undefined));
+
+  /**
+   * Tandem's Claude, holding D, is handed a user comment, acknowledges it and
+   * answers it in its thread (`inProgress` when asked); then the registry is
+   * emptied (as a restart empties it), so only the handled filter can keep
+   * the comment from waiting.
+   */
+  async function answeredWorld(inProgress = false): Promise<{ w: RowWorld; comment: string }> {
+    const w = await rowWorld();
+    const comment = userComment(w.d.ydoc, `${prefix}-c`);
+    await w.readers.r0.poll(w.d.id);
+    await w.readers.r0.poll(w.d.id);
+    const replied = await as(TANDEM, "tandem_annotationReply", {
+      annotationId: comment,
+      text: "answered here",
+      documentId: w.d.id,
+      ...(inProgress ? { inProgress: true } : {}),
+    });
+    expect(replied.error, JSON.stringify(replied)).toBe(false);
+    resetInbox();
+    return { w, comment };
+  }
+
+  /** Waiting, and a fresh poll of Tandem's Claude, for D: the two must agree. */
+  async function judge(w: RowWorld, expected: string[]): Promise<void> {
+    const waiting = documentWaiting(w.d.id);
+    expect(oldestDocumentWaiting(w.d.id) !== null, "the oldest waiting time").toBe(waiting);
+    const inbox = await reader(TANDEM).poll(w.d.id);
+    expect(handed(inbox), "the fresh poll").toEqual(expected);
+    expect(waiting, "waiting iff the fresh poll hands something").toBe(expected.length > 0);
+  }
+
+  it("handled: not waiting, and the fresh poll hands nothing", async () => {
+    const { w } = await answeredWorld();
+    await judge(w, []);
+  });
+
+  it("handled, then edited by the user: waiting, and the fresh poll hands the comment", async () => {
+    const { w, comment } = await answeredWorld();
+    patchRecord(w.d.ydoc, comment, { editedAt: clock++, content: "changed my mind" });
+    await judge(w, [comment]);
+  });
+
+  it("handled, then a new user reply: waiting, and the fresh poll hands only the reply", async () => {
+    const { w, comment } = await answeredWorld();
+    const reply = userReply(w.d.ydoc, comment);
+    await judge(w, [reply]);
+  });
+
+  it("an inProgress reply only: waiting, and the fresh poll hands the comment", async () => {
+    const { w, comment } = await answeredWorld(true);
+    await judge(w, [comment]);
   });
 });
 
@@ -1416,6 +1491,26 @@ describe("isDocumentWaiting, the module alone", () => {
       isLocalModelRecord: () => false,
       ...over,
     } as DocumentWaitingInput);
+
+  it("#2358 PR 5a-3: the oldest waiting time is the earliest write of a counted item, edits included", () => {
+    const anns = [
+      userCommentRecord("late", { timestamp: 500 }),
+      userCommentRecord("edited", { timestamp: 100, editedAt: 900 }),
+      userCommentRecord("settled", { timestamp: 50, status: "accepted" }),
+    ] as never;
+    expect(oldestDocumentWaitingAt(input({ annotations: anns }))).toBe(500);
+    const withReply = input({
+      annotations: [userCommentRecord("p", { timestamp: 800 })] as never,
+      repliesOf: () =>
+        deepFreeze([{ id: "r", annotationId: "p", author: "user", text: "t", timestamp: 300 }]),
+    });
+    expect(oldestDocumentWaitingAt(withReply)).toBe(300);
+    expect(oldestDocumentWaitingAt(input({ annotations: anns, mode: "solo" }))).toBeNull();
+    expect(
+      oldestDocumentWaitingAt(input({ annotations: anns, handedAtOrAbove: () => true })),
+    ).toBeNull();
+    expect(oldestDocumentWaitingAt(input({}))).toBeNull();
+  });
 
   it("answers over deep-frozen inputs (a mutation would throw)", () => {
     const anns = [userCommentRecord("c1")] as never;

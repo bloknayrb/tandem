@@ -377,7 +377,7 @@ async function resolveRevisionParts(
  * It exists because this is the ONE place in the docx read path whose read
  * COUNT is attacker-controlled: every other read targets a fixed literal path.
  * Without the cap, an archive naming 20,000 `word/headerN.xml` entries — well
- * under the 50 MB input limit when each is highly compressible — would have us
+ * under the 16 MB input limit when each is highly compressible — would have us
  * inflate all of them. Parts beyond the cap are COUNTED (over-warn) but not
  * read, so the guard can never hide a loss. Reads are sequential for the same
  * reason: peak memory stays one part, not their sum.

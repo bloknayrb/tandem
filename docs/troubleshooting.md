@@ -19,8 +19,8 @@ Common first-launch and runtime issues, with diagnostic steps.
 - Node.js ≥ 22.12.0 installed, and whether it has the latest Node security fix (a warning only: below 22.23.4, 24.22.1 or 26.12.1 on those lines; this matters for the npm install, since the desktop app ships its own Node)
 - macOS: whether Tandem is running from a translocated copy (an app opened straight from Downloads), which would make the configs it writes point at a temporary path
 - A project `.mcp.json`, if you have one, is valid and has a `tandem` entry (a `tandem-channel` entry is optional, because the channel shim is opt-in)
-- `~/.claude.json` MCP registration (when present)
-- Claude Desktop's own config file, and whether the entry Tandem wrote there has gone stale
+- `~/.claude.json` MCP registration (when present), and whether its entry is a shape this version would write differently
+- Claude Desktop's own config file, whether the entry Tandem wrote there has gone stale, and whether it is a shape an older Tandem wrote
 - The Node toolchain the MCP connection depends on
 - **Claude Code is installed *and startable*** — on Windows these are different questions, and an `npm install -g` install passes the first while failing the second (see [below](#tandem-cant-start-claude-on-windows-but-claude-works-in-a-terminal))
 - Whether the Tandem plugin is installed alongside a config entry (the tools would appear twice)
@@ -77,6 +77,7 @@ If you restart the server while Claude Code is open, run `/mcp` inside Claude Co
 2. **Stale URL or port.** If you've set `TANDEM_MCP_PORT` (or an old install used a different port), `~/.claude.json`'s `tandem` entry points at the wrong place: `mcpServers.tandem.url` in a direct HTTP entry, or `mcpServers.tandem.env.TANDEM_URL` in the bridge entry Tandem has written since v0.31.0. Re-run the in-app integration wizard or `tandem setup --apply`.
 3. **Stale [auth token](glossary.md#auth-token).** A rotated token with an old `Authorization` header in a non-Claude client config rejects every call (Claude configs are updated automatically by `tandem rotate-token`).
 4. **Orphaned entry from an old install.** You uninstalled (or reinstalled differently) and the old `mcpServers.tandem` entry survived. Re-run the wizard, or remove the entry — see [data-locations.md](data-locations.md) for every place Tandem writes config and the `tandem --uninstall-scrub` command that cleans them (with only the desktop app installed, run it as `npx tandem-editor --uninstall-scrub`).
+5. **The session was open across a Tandem update, and only `tandem_checkInbox` or `tandem_status` fails**, with an error that the result does not match the tool's output schema. Your client checks results against the tool list it read when it connected, and the update added a field (the multi-session ownership release added `ownership` and `owner`). Restart the session, or reconnect: `/mcp` in Claude Code, or restart Claude Desktop. Nothing on Tandem's side needs fixing.
 
 `tandem doctor` (or **Settings → About → Copy Diagnostics**) distinguishes 1 from 2–4: if the health checks pass but tool calls still fail, the problem is on the config side.
 
@@ -480,7 +481,24 @@ you installed Tandem:
 Then **restart Claude Desktop** — it does not reload MCP config while running, so until you
 do, a repaired entry changes nothing you can observe. Your previous config is backed up
 first. `tandem doctor` reports the state of this entry, including whether it has gone stale,
-and phrases its own remedy for whichever of the two installs you have.
+and phrases its own remedy for whichever of the two installs you have. It also says when the
+entry is one an older Tandem wrote in a shape this version would write differently, and names
+what differs: the `transport` (an `npx` entry where this version writes its own Node and
+bridge, or a direct-HTTP entry), or the `npx-version` (an `npx` entry pinned to an older
+release, or not pinned at all). It only reports this. Run the wizard or `tandem setup --apply`
+to replace the entry; for an `npx` entry where this version can write its own Node and bridge,
+the next Tandem start may also switch it on its own. An entry you edited by hand is not reported
+this way.
+
+The editor says so too, once per Tandem version: a **Review setup** notice names Claude Desktop
+or Claude Code when one of them holds such an entry, and its button opens the setup wizard, where
+**Apply** replaces it. The notice waits until Tandem has finished its own start-up repair of these
+entries, and does not appear in a window where you have already opened the wizard (the next start
+of Tandem checks again). Once shown, it is not shown again for that version. It names only apps whose entry is one Tandem
+wrote: an app whose entry you edited by hand, an `npx` entry for Tandem in `~/.claude.json` (which
+Tandem never writes), and an app you turned off in the wizard are not named, and `tandem doctor`
+still reports them. **Apply** rewrites every app left ticked in the wizard, so untick one whose
+entry you want kept as it is.
 
 **If Tandem is running from `~/Downloads` on macOS, fix that first.** A quarantined `.app`
 launched from outside `/Applications` runs under App Translocation — a randomized read-only
@@ -614,30 +632,101 @@ To reset all session state cleanly:
 
 To reset only chat history without losing per-document state, delete just `__tandem_ctrl__.json`.
 
-Durable annotations live in a separate `annotations/` directory alongside `sessions/`. Corrupted annotation files are quarantined automatically (renamed to `<name>.json.corrupt.<timestamp>`) instead of being deleted, so you can recover them by hand if needed. Nothing reads them back or deletes them; `tandem doctor` lists the directory and how to recover a quarantined (`.corrupt.*`) or parked (`.future`) file by hand.
+Durable annotations live in a separate `annotations/` directory alongside `sessions/`. Corrupted annotation files are quarantined automatically (renamed to `<name>.json.corrupt.<timestamp>`) instead of being deleted, so you can recover them by hand if needed. Nothing reads them back or deletes them. `tandem doctor`, run in your own terminal, lists each set-aside file by its full path next to the live file it belongs to; [Recovering annotations Tandem set aside](#recovering-annotations-tandem-set-aside) explains how to recover one by hand.
+
+## Recovering annotations Tandem set aside
+
+When Tandem cannot safely load a document's annotation file, it moves the file aside instead of deleting it. These files sit in the `annotations/` folder next to `sessions/` (per-OS paths in [Reset session state](#reset-session-state)), beside the live `<hash>.json` they belong to:
+
+| Name | What it is |
+|---|---|
+| `<hash>.json.corrupt.<ts>` | Quarantined: the file could not be parsed, failed the schema, or had no row this build could read. It may not be valid JSON. |
+| `<hash>.json.future` | Parked: written by a newer Tandem than the one that opened it. |
+| `<hash>.json.future.<ts>-<hex>` | An earlier park, archived when the same document was parked again. |
+| `<hash>.json.partial.<hex>` | A full copy of the file, kept when some of its rows could not be read. The readable rows loaded; the rest exist only here. |
+
+None of these files in `annotations/` is ever deleted, by Tandem or by its cleanup at startup. That is different from the `.corrupt.*` **session** files in `sessions/`, which are removed after 30 days ([A document will not open](#a-document-will-not-open--a-tab-did-not-come-back)). Nothing in Tandem reads them back yet; a recovery command is planned after 1.0. Until then the route is by hand, below.
+
+**These files may hold your private notes.** Open them yourself, and do not ask an AI assistant to read them or to do these steps for you.
+
+### Find the files
+
+Run `tandem doctor` in your own terminal. Each warning about set-aside annotation files lists the files by full path, each beside the live `<hash>.json` it belongs to and whether that live file is `present` or `not present`. The list is capped at 50 files of each kind (the counts stay exact; open the folder for the rest), and a file whose name is not of the shape Tandem writes, or holds control or invisible characters, is counted but never printed. Doctor reads only the folder listing; it never opens these files. `tandem_diagnostics` and Copy Diagnostics give only the counts.
+
+If you use the desktop app and also have the npm install, point doctor at the desktop app's folder: `TANDEM_APP_DATA_DIR=<desktop app folder> tandem doctor` (in PowerShell, set `$env:TANDEM_APP_DATA_DIR` first). Without the npm install, open the `annotations/` folder in your file manager: a set-aside file belongs to the live file whose name is its own name cut just after the first `.json`, so `abc….json.future` belongs to `abc….json`.
+
+The `<hash>` is not the document's name. To see which document a file belongs to, open it in a text editor and read `meta.filePath`. Open that document in Tandem first: if it has moved or been renamed since, its annotations now live under a different `<hash>.json`, and copying a file to the old name does nothing. Recover into the live file of the document's current path instead.
+
+### Before you change anything
+
+1. **Quit Tandem entirely**: the desktop app (use Quit from the tray or menu, not just closing the window), any `tandem` process, and any Tandem server Claude Code started. If you turned on start at login, do not log out and back in until you are done. While Tandem runs it writes each open document's annotations from memory, and that silently undoes a hand edit.
+2. With the npm install, run `tandem doctor` again and check it reports **Annotation store lock: not held**. A lock that *points to dead PID* is fine too: a crash left it behind, and nothing is running. Only **held by live PID** means something is still running. Without the npm install, check in Activity Monitor (macOS), Task Manager (Windows) or your process list (Linux) that no Tandem process is left.
+3. **Back up** the live `<hash>.json` (if there is one) and the set-aside file by copying both to a folder **outside** `annotations/`.
+
+### Restore or merge
+
+**Never rename or copy a set-aside file over a live `<hash>.json` that exists.** After a park or quarantine, Tandem may have written a new `<hash>.json` holding annotations made since, and overwriting it loses them.
+
+**If doctor says the live file is `not present`:**
+
+- `.future` or `.partial`: first update Tandem to a version at least as new as the one that wrote the file. Then copy (do not move) the set-aside file to `<hash>.json` in the same folder.
+- `.corrupt`: copy it to `<hash>.json` only once it is valid JSON (see the check below). If it was quarantined because this build could not read it, it needs a newer Tandem too.
+
+Then give the restored file the current time as its modified time. At startup Tandem deletes any `<hash>.json` not modified in the last 30 days, and most ways of copying (Finder, Explorer, `mv`, `cp -p`) keep the old time, so a restored file can vanish on the next start. On macOS or Linux run `touch <file>`; in PowerShell run `(Get-Item <file>).LastWriteTime = Get-Date`; or open the file in a text editor and save it.
+
+**If the live file is `present`,** copy the rows you want into it by hand:
+
+- **`.future`: do not merge into a live file written by an older Tandem.** That file is labelled with the older format, so when a newer Tandem opens it, it upgrades every row from the older format, rejects the rows that are already in the newer one, and quarantines the whole file. (An older Tandem would instead drop those rows on load.) Update Tandem first, open the document and make one edit so the live file is rewritten in the new format, quit again, and only then merge. Or wait for the recovery command planned after 1.0.
+- **`.partial`**: it is a full copy, so most of its rows are already in the live file, possibly in a newer state. Take only the rows the live file does not have, and only on a Tandem new enough to read them.
+- **`.corrupt`**: take only rows you recognise as missing.
+- If the set-aside file's `meta` has no `keyIdentity` field, do not merge from it by hand: it predates the format where each row's `id` is its key. Restore it only into a `not present` slot, or wait for the recovery command.
+
+When you merge:
+
+- Copy each object into the live file's `annotations` array exactly as it is. Never invent or change a field, and never change `type`, `audience` or `author`: those decide what is private, and a note changed into a comment becomes visible to Claude. Never edit `rev` or anything under `meta`.
+- Skip any `id` already in the live file's `annotations`.
+- Skip any `id` in the live file's `tombstones`: you deleted that annotation after the set-aside file was written, and whether Tandem brings it back depends on revision numbers. Tombstones are dropped after 30 days, so an `id` missing from `tombstones` does not prove you never deleted it. **Merge only rows you recognise as missing**, or you may bring back annotations and notes you deleted.
+- Copy a reply into `replies` only if its parent annotation is in the live file (after your merge) and its `id` is not already there. Remove any `answers`, `replyTo` and `settles` fields from each reply you copy.
+
+### Check and restart
+
+Check the edited file is still valid JSON before starting Tandem. With Node installed:
+
+```
+node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" <file>
+```
+
+It prints nothing when the file is valid. If it prints an error, fix the file or put your backup back. Then start Tandem and open the document. An annotation whose text has changed since it was set aside may come back `degraded`, anchored to the wrong place or to a single point.
+
+**On an older Tandem the same thing happens again.** A restored `.future` file is parked again the next time the document opens: the `.future` file already there is archived as `<hash>.json.future.<ts>-<hex>` and your restored `<hash>.json` becomes the new `<hash>.json.future`, so nothing is lost, but it does not load; merged `.partial` rows are dropped again; and a `.corrupt` file that failed because this build could not read it is quarantined again. Recover on a Tandem at least as new as the one that wrote the file.
 
 ## A document will not open / a tab did not come back
 
 If a saved session file is corrupt, Tandem quarantines it instead of failing the open: the file is renamed to `<name>.json.corrupt.<timestamp>` in the sessions directory (per-OS paths above) and the document opens from disk (or from the surviving pre-upgrade session record when one exists). A warning toast appears only when the app was already running — tabs restored during startup have nothing connected yet to receive it, so a tab that comes back with disk content and no toast was most likely a quarantined session. The `.corrupt.<timestamp>` files are reclaimed automatically after 30 days; delete one sooner only if you are sure you do not need to inspect it.
 
+**"… is too large to open: it would take … MB to keep in sync"** means the file is under the 16 MB file limit but its content would be too large for the editor to keep in sync (#1982). Files made of a very large number of short lines, list items or table cells take far more room than their size on disk. Split the file into smaller ones. **"The new version of … is too large to load"** means the file changed on disk (or you restored a backup, or reloaded) to something too large; the document keeps showing the previous version, and your next save is refused while the file on disk is newer. If the message says most of it is the document's editing history, close the tab and open the file again. A small file whose **unsaved session** has grown too large with editing history opens as saved on disk, and its unsaved edits are kept as a backup you can restore from Version history (#2621). **"… was not opened: Tandem's saved session for it holds unsaved edits …"** means that backup could not be written (usually a full or unwritable backup folder); the session is left in place, so free space and open the file again, or remove its session file (see [data locations](data-locations.md#app-data-directory), `sessions/`) to open the file as saved.
+
 ## Recovering a previous version of a document
 
-Before Tandem's **first** write to a `.md` or `.txt` file in a server run, it copies the file's current on-disk bytes to a backup folder. If a save ever mangles your file, or you just want yesterday's version back, there are three ways to restore:
+Before Tandem's **first** write to a `.md` or `.txt` file in a server run, it copies the file's current on-disk bytes to a backup folder. It also keeps your **unsaved edits** there when Claude reloads a document from disk, restores a backup over it, or closes it while it holds edits that hadn't been saved yet. The "file changed on disk" banner adds both sides: **Keep my edits** keeps the version on disk before your next save overwrites it, and **Reload from file** keeps your unsaved edits before it discards them. The editor tells you when that happens. If a save ever mangles your file, you want yesterday's version back, or you want those unsaved edits back, there are three ways to restore:
 
-- **In the app:** open the command palette (Ctrl+Shift+P) and run "Restore a backup of this document…" — it lists the available snapshots and restores the most recent one. The document reloads in place; annotations are preserved.
-- **Ask Claude:** the `tandem_restoreBackup` MCP tool lists a document's snapshots (call it without `backup`) and restores any of them by name — including older snapshots the palette action doesn't reach.
+- **In the app:** open the command palette (Ctrl+Shift+P) and run "Version history: restore a backup…". It lists every backup of the document, newest first, labelled "Your unsaved edits" or "File on disk", and restores the one you pick; **Compare** on a row shows what is different between that backup and your document first. The document reloads in place; annotations are preserved. Any unsaved edits the document has are kept as a backup first, and the version on disk is copied before it is overwritten, so a restore made here can itself be undone from the same list. If the edits can't be kept (the backup folder is full or not writable), nothing is restored and the row offers **Restore anyway**, which discards them. When Claude has kept your edits, a banner above the document says so until you dismiss it; its **Version history** button opens the same list.
+- **Ask Claude:** the `tandem_restoreBackup` MCP tool lists a document's snapshots (call it without `backup`) and restores any of them by name. Each one is labelled `disk` (the file as it was on disk) or `unsaved` (edits Claude's action discarded). When Claude's action keeps your edits, it tells Claude the backup's name, so you can simply ask for them back.
 - **By hand:** with any file manager, no Tandem needed — see below.
 
 Backups live in `{APP_DATA_DIR}/doc-backups/` (sibling of `sessions/` — same per-OS table as above). Each document gets a subfolder named by a hash of its path, containing:
 
-- up to 3 timestamped copies, e.g. `thesis-20260609-141500-ab12cd34.md` (newest wins), and
-- a `source.txt` recording the original file's full path.
+- up to 3 timestamped copies of the file on disk, e.g. `thesis-20260609-141500-ab12cd34.md` (newest wins), plus one more while Tandem runs: the copy taken before its first write that run (and, during a restore, the copy being restored is never removed either),
+- up to 3 copies of unsaved edits, named the same way with `-unsaved` before the extension, e.g. `thesis-20260609-142200-9f8e7d6c-unsaved.md`, and
+- a `source.txt` recording the original file's full path, and
+- once Claude has kept your edits, a `kept-unseen.json` listing the kept edits you have not been shown yet (what the "your edits were kept" banner reads). Deleting it only hides the banner; the edits stay in Version history.
 
 To restore by hand: find the right subfolder (check `source.txt`, or sort by date and look at the filenames), then copy the snapshot over your document. Quit Tandem first — or close the document's tab — so the restored bytes aren't overwritten by an autosave of the old in-memory content. (The in-product paths above handle this for you: they reload the open document from the restored bytes, so no quit is needed.)
 
 Notes:
 
-- Backups are taken once per document per server run, and skipped when nothing changed since the newest backup — so the folder stays small.
+- Backups of the file on disk are taken once per document per server run (and before every restore Claude makes), and skipped when nothing changed since the newest backup — so the folder stays small.
+- If Tandem can't keep a backup of unsaved edits — the backup folder is full or can't be written — Claude's reload, restore or close is refused and nothing changes. Save the document first, then try again.
 - Snapshots older than 30 days are cleaned up automatically at startup, and the whole folder is capped at 500 MB (backups pause with a notification if it fills).
 
 ## Reading server logs
@@ -658,7 +747,7 @@ When [filing an issue](https://github.com/bloknayrb/tandem/issues), attach a dia
 
 - **In the app:** **Settings → About → Copy Diagnostics** puts a plain-text report on the clipboard — version, the result of every health check (ports, `/health`, SSE, annotation store), and the machine facts a bug report otherwise costs a round trip to collect: platform, architecture, OS release and version, CPU model and core count, total memory, Node version, and in the browser distribution a short browser descriptor. The endpoint behind it only answers loopback callers.
 - **Report a bug**, also in Settings, opens a GitHub issue with that block already filled into the body. It gathers the report only once your pointer or keyboard focus rests on the link briefly — collecting it is not an inert read — and the link still works, unfilled, if gathering fails.
-- **From a terminal:** `tandem doctor` prints the same checks (plus the five source-checkout-only ones the button omits); `tandem doctor --json` emits a machine-readable report.
+- **From a terminal:** `tandem doctor` prints the same checks (plus the five source-checkout-only ones the button omits); `tandem doctor --json` emits a machine-readable report. Its output is **not** redacted: it keeps full paths, and it lists any [set-aside annotation files](#recovering-annotations-tandem-set-aside) by name. For an issue, attach Copy Diagnostics instead, or read the doctor output and remove what you do not want public first.
 
 > **Privacy note:** the report deliberately omits your machine name, username, home directory path, network interfaces, locale and timezone. Paths that do survive are collapsed — your home directory becomes `~` and Tandem's data directory `<app-data>` — including paths embedded in raw filesystem error messages. Process IDs and port numbers remain. It never contains auth tokens or document content. The `tandem_diagnostics` MCP tool is the exception and is *not* path-collapsed: it serves an agent that may need to act on the real path, and it does not feed an issue form.
 

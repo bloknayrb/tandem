@@ -46,6 +46,7 @@ vi.mock(import("../../src/server/documents/annotation-wiring.js"), async (import
 });
 
 import { docHash } from "../../src/server/annotations/doc-hash.js";
+import { cleanupOrphanedAnnotationFiles } from "../../src/server/annotations/orphan-sweep.js";
 import { isClaudeFacing } from "../../src/server/annotations/projection.js";
 import { parseAnnotationDoc } from "../../src/server/annotations/schema.js";
 import {
@@ -89,7 +90,6 @@ import {
 } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform";
 import {
-  cleanupOrphanedAnnotationFiles,
   cleanupSessions,
   deleteSession,
   legacySessionKey,
@@ -719,7 +719,11 @@ describe("records saved under the short spelling are moved, per kind, only into 
 
   const hasComment = (id: string) => liveAnnotations(id).has("ann_comment");
 
-  /** How many times one open's load reads the document's envelope. */
+  /**
+   * How many times one open's load reads the document's envelope with
+   * `readFile`. Rename recovery's check of the key (#2009) reads only the
+   * head of a file that holds rows, through a file handle.
+   */
   const LOAD_READS = 1;
 
   // --- 1 and 2: the move, through both entry points -------------------------
@@ -819,6 +823,46 @@ describe("records saved under the short spelling are moved, per kind, only into 
     await expectUntouched(oldEnvelope(), frozen);
     expect((await readEnvelope(fx.longPath)).annotations.map((a) => a.id)).toEqual(["ann_new"]);
     expect(link.mock.calls.map((c) => c[0])).toEqual([oldSession()]);
+  });
+
+  it("the boot sweep's trimmed file under the new key (#2009) is no obstacle: the envelope moves in and keeps its tombstones", async () => {
+    // The long key's stale envelope was cut down to the record that a tutorial
+    // seed was deleted, and kept. The user's annotations live under the short
+    // key and must still reach the document.
+    const seed = annRecord({ id: "tutorial-comment-1", author: "user", rev: 1 });
+    await storeSession(fx.aliasPath, OLD_TEXT);
+    await storeEnvelope(fx.aliasPath, { annotations: [comment, seed] });
+    await storeEnvelope(fx.longPath, {
+      meta: { filePath: fx.longPath, lastUpdated: T0, sweepTrimmed: true },
+      annotations: [],
+      tombstones: [{ id: "tutorial-comment-1", rev: 2, deletedAt: T0 }],
+    });
+
+    const opened = await openFromDisk(fx.aliasPath);
+    expect(hasComment(opened.documentId)).toBe(true);
+    // The trim's tombstone beats the older row (`tombstoneDeletesRow`).
+    expect(liveAnnotations(opened.documentId).has("tutorial-comment-1")).toBe(false);
+    expect(stateOf(opened).tombstones).toEqual(["tutorial-comment-1"]);
+    expect(await exists(oldEnvelope())).toBe(false);
+    await quiesceForTesting();
+    const envelope = await readEnvelope(fx.longPath);
+    expect(envelope.annotations.map((a) => a.id)).toEqual(["ann_comment"]);
+    expect(envelope.tombstones.map((t) => [t.id, t.rev])).toEqual([["tutorial-comment-1", 2]]);
+    expect(envelope.meta.filePath).toBe(fx.longPath);
+  });
+
+  it("a row-less envelope under the new key that is not the sweep's trim still occupies it", async () => {
+    await storeOldPair();
+    await storeEnvelope(fx.longPath, {
+      annotations: [],
+      tombstones: [{ id: "ann_gone", rev: 2, deletedAt: T0 }],
+    });
+    const frozen = await freeze(oldEnvelope());
+
+    const opened = await openFromDisk(fx.aliasPath);
+    expect(hasComment(opened.documentId)).toBe(false);
+    await quiesceForTesting();
+    await expectUntouched(oldEnvelope(), frozen);
   });
 
   // --- 3b: pre-#1750 session names ------------------------------------------

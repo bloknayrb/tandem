@@ -130,9 +130,32 @@ export class DeliveryRegistry {
   readonly #handOuts = new Map<number, readonly number[]>();
   /** The same, keyed by the seq list, so an identical hand-out reuses its token. */
   readonly #handOutTokens = new Map<string, number>();
+  /**
+   * Told the scope of every entry whose acknowledgement changed (#2358 PR
+   * 5a-3 review): acknowledged, unacknowledged, or retired while
+   * acknowledged, the three changes that move what `documentWaiting` reads
+   * (`handedAtOrAbove`). Unset (the default, and always while ownership is
+   * off) nothing is told; set only by `ownership-publish.ts`'s
+   * `startOwnershipPublishing`, flag on. Called synchronously, so it must be
+   * cheap and must not throw (its caller is the inbox's commit).
+   */
+  #ackListener: ((scope: string) => void) | undefined;
 
   constructor() {
     this.reset();
+  }
+
+  /** Set or clear the acknowledgement listener (see `#ackListener`). */
+  setAckListener(listener: ((scope: string) => void) | undefined): void {
+    this.#ackListener = listener;
+  }
+
+  #ackChanged(scope: string): void {
+    try {
+      this.#ackListener?.(scope);
+    } catch {
+      // A listener's fault never reaches the inbox; it only delays a republish.
+    }
   }
 
   /** Changes on every reset; a cursor from another epoch reads as fresh. */
@@ -328,6 +351,7 @@ export class DeliveryRegistry {
     remove(this.#byBase, baseId(entry.kind, entry.base), entry);
     remove(this.#byScope, entry.scope, entry);
     this.#unacked.get(entry.scope)?.delete(entry);
+    if (entry.acked) this.#ackChanged(entry.scope);
   }
 
   /**
@@ -364,6 +388,7 @@ export class DeliveryRegistry {
     }
     if (kept.length > 0) this.#byScope.set(scope, kept);
     else this.#byScope.delete(scope);
+    if (dropped.some((entry) => entry.acked)) this.#ackChanged(scope);
     return dropped.length;
   }
 
@@ -407,11 +432,14 @@ export class DeliveryRegistry {
       this.#unacked.set(entry.scope, unacked);
     }
     unacked.add(entry);
+    this.#ackChanged(entry.scope);
   }
 
   markAcked(entry: RegistryEntry): void {
+    const was = entry.acked;
     entry.acked = true;
     this.#unacked.get(entry.scope)?.delete(entry);
+    if (!was) this.#ackChanged(entry.scope);
   }
 }
 
@@ -439,6 +467,38 @@ function remove<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 
 /** The process-wide registry `tandem_checkInbox` uses. */
 export const deliveryRegistry = new DeliveryRegistry();
+
+/**
+ * The registry base of a document item: a user comment's or a user reply's
+ * ledger key (`awareness.ts`' `ledgerKey` delegates here, so the format has
+ * one spelling).
+ */
+export function documentItemKey(documentId: string, itemId: string): string {
+  return `${documentId}:${itemId}`;
+}
+
+/**
+ * Whether the registry holds a live ACKNOWLEDGED entry of `kind` for item
+ * `id` on `documentId` at version `version` or above, registered above
+ * `aboveSeq` (#2360, condition (b) of the plan's §3): the read
+ * `documentWaiting`'s `handedAtOrAbove` makes, narrowed to entries newer than
+ * the caller's hold mark (its ownership entry's `holdSinceSeq`, passed in), so an
+ * entry some other reader acknowledged before the caller's hold began never
+ * counts as the caller's (PR B, closing PR A's known gap). Asked only about user
+ * comments (`"a"`, version `editedAt`) and user replies (`"r"`, version 0),
+ * whose registry base is the bare item key.
+ */
+export function acknowledgedAtOrAbove(
+  kind: "a" | "r",
+  documentId: string,
+  id: string,
+  version: number,
+  aboveSeq: number,
+): boolean {
+  return deliveryRegistry
+    .versionsOf(kind, documentItemKey(documentId, id))
+    .some((entry) => entry.acked && entry.editedAt >= version && entry.seq > aboveSeq);
+}
 
 // ── The cursor ───────────────────────────────────────────────────────────────
 

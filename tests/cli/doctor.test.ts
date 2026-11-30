@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANNOTATION_SCAN_MAX_FILES } from "../../src/cli/annotation-store-scan.js";
+import { ANNOTATION_RECOVERY_DOC_URL } from "../../src/cli/doctor-annotation-store.js";
 import { probeProcessIdentity } from "../../src/server/annotations/process-identity.js";
 import { INTEGRATIONS_SCHEMA_VERSION } from "../../src/shared/integrations/contract.js";
 
@@ -32,6 +33,7 @@ const SCAN_CAP_TIMEOUT_MS = timeoutMs(90_000, 300_000);
 
 import {
   CWD_DEPENDENT_CHECKS,
+  DIRECT_HTTP_OWNERSHIP_COST,
   describeHealthSession,
   detectEnabledTandemPluginKey,
   evaluateAbsentChannelEntry,
@@ -64,6 +66,7 @@ import {
   claudeCodeConfigPath,
   claudeDesktopConfigPath,
 } from "../../src/shared/integrations/client-config-paths.js";
+import type { EntryExpectation } from "../../src/shared/integrations/entry-currency.js";
 import { allocPort } from "../helpers/alloc-port.js";
 import { timeoutMs } from "../helpers/timing.js";
 
@@ -424,6 +427,130 @@ describe("runDoctor", () => {
     expect(partial?.data?.partialCopies).toBe(1);
   });
 
+  describe("names each set-aside annotation file (#1980)", () => {
+    const H = "a".repeat(64);
+    const GONE = "b".repeat(64);
+
+    function seedArchives(): string {
+      const annDir = join(dataDir, "annotations");
+      mkdirSync(annDir, { recursive: true });
+      writeFileSync(join(annDir, `${H}.json`), "{}");
+      writeFileSync(join(annDir, `${H}.json.future`), "{}");
+      writeFileSync(join(annDir, `${H}.json.corrupt.1758300000000`), "{}");
+      writeFileSync(join(annDir, `${GONE}.json.partial.0123abcd`), "{}");
+      return annDir;
+    }
+
+    /** Selected by status + message, never a data key (see the quarantine test above). */
+    function archiveWarns(results: Awaited<ReturnType<typeof runDoctor>>["results"]) {
+      const pick = (needle: string) =>
+        results.find(
+          (r) =>
+            r.check === "annotation-store" && r.status === "warn" && r.message.includes(needle),
+        );
+      return {
+        future: pick("parked as .future"),
+        corrupt: pick("quarantined annotation file"),
+        partial: pick(".partial copy"),
+      };
+    }
+
+    it("lists full paths beside the live file when the CLI asks", async () => {
+      const annDir = seedArchives();
+      const { future, corrupt, partial } = archiveWarns(
+        (await runDoctor({ listArchivePaths: true })).results,
+      );
+
+      const futureLine = future?.details?.find((l) => l.includes(`${H}.json.future`));
+      expect(futureLine).toContain(join(annDir, `${H}.json.future`));
+      expect(futureLine).toContain(`belongs to ${join(annDir, `${H}.json`)} (present)`);
+      expect(corrupt?.details?.[0]).toContain(join(annDir, `${H}.json.corrupt.1758300000000`));
+      expect(partial?.details?.[0]).toContain(`${join(annDir, `${GONE}.json`)} (not present)`);
+      expect(future?.data?.archives).toEqual([
+        {
+          path: join(annDir, `${H}.json.future`),
+          livePath: join(annDir, `${H}.json`),
+          liveExists: true,
+        },
+      ]);
+
+      for (const w of [future, corrupt, partial]) {
+        expect(w?.fix).toContain(ANNOTATION_RECOVERY_DOC_URL);
+        expect(w?.fix).toContain("private");
+        const text = [w?.fix ?? "", ...(w?.details ?? [])].join("\n").replaceAll(annDir, "<dir>");
+        expect(text).not.toMatch(/rename .* over/i);
+        expect(text).not.toMatch(/reap|7 ?d/i);
+      }
+      // The quarantine fix links the guarded steps instead of an inline merge
+      // recipe that skipped the tombstone and keyIdentity rules.
+      expect(corrupt?.fix).not.toMatch(/copy the records/i);
+      // The partial warn used to carry no manual route at all.
+      expect(partial?.fix).toMatch(/copy/i);
+    });
+
+    it("fails closed: without the flag, no file name, details or archives key", async () => {
+      // `tandem_diagnostics` and `/api/diagnostics` call runDoctor this way.
+      seedArchives();
+      const report = await runDoctor();
+      const { future, corrupt, partial } = archiveWarns(report.results);
+      for (const w of [future, corrupt, partial]) {
+        expect(w?.fix).toContain("tandem doctor");
+        expect(w?.fix).toContain(ANNOTATION_RECOVERY_DOC_URL);
+      }
+      const wire = JSON.stringify(report);
+      for (const name of ['.json.future"', ".corrupt.1758300000000", ".partial.0123abcd"]) {
+        expect(wire).not.toContain(name);
+      }
+      expect(wire).not.toContain(`${GONE}`);
+      expect(report.results.some((r) => "details" in r)).toBe(false);
+      expect(report.results.some((r) => r.data && "archives" in r.data)).toBe(false);
+    });
+
+    it("says none is listed when no archive has a name Tandem writes", async () => {
+      const annDir = join(dataDir, "annotations");
+      mkdirSync(annDir, { recursive: true });
+      writeFileSync(join(annDir, "notes.json.future"), "{}");
+      const { future } = archiveWarns((await runDoctor({ listArchivePaths: true })).results);
+      expect(future?.fix).toContain("none is listed");
+      expect(future?.fix).not.toMatch(/listed with this warning/);
+      expect(future?.details).toEqual([
+        `1 more file(s) of an unrecognised name in ${annDir}, not listed`,
+      ]);
+    });
+
+    it("words the off-CLI pointer as the user's step, with a desktop route", async () => {
+      seedArchives();
+      const { future } = archiveWarns((await runDoctor()).results);
+      // An agent reading tandem_diagnostics must not be invited to run doctor
+      // itself, and a desktop-only user has no `tandem` command.
+      expect(future?.fix).toContain("the user runs `tandem doctor` in their own terminal");
+      expect(future?.fix).toContain("file manager");
+      expect(future?.fix).not.toMatch(/Run `tandem doctor` in your own terminal/);
+    });
+
+    it("prints each path on an indented line under Fix: in the terminal", async () => {
+      const annDir = seedArchives();
+      const chunks: string[] = [];
+      vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+        chunks.push(String(chunk));
+        return true;
+      });
+      await runDoctorCli({ json: false });
+      vi.mocked(process.stdout.write).mockRestore();
+
+      const lines = chunks.join("").split("\n");
+      const at = lines.findIndex((l) => l.includes(join(annDir, `${H}.json.future`)));
+      expect(at).toBeGreaterThan(0);
+      expect(lines[at]).toMatch(/^ {11}\S/);
+      expect(
+        lines
+          .slice(0, at)
+          .reverse()
+          .find((l) => l.trim() !== "" && !l.startsWith("           ")),
+      ).toContain("Fix:");
+    });
+  });
+
   it("reports a zeroed data block when the store dir does not exist", async () => {
     // dataDir exists but has no annotations/ subdir.
     const report = await runDoctor();
@@ -431,6 +558,8 @@ describe("runDoctor", () => {
     const withData = storeResults.find((r) => r.data && "docCount" in r.data);
     expect(withData?.data?.docCount).toBe(0);
     expect(withData?.data?.exists).toBe(false);
+    // The extracted scan report tells the caller to stop here: no lock line.
+    expect(storeResults.some((r) => r.message.startsWith("Annotation store lock"))).toBe(false);
   });
 
   // The lock writer has shipped two formats: a bare integer PID and a JSON
@@ -3857,6 +3986,12 @@ describe("Claude Code's bridge entry (#2358 PR 2b)", () => {
       expect(warn?.message).toContain("older direct-HTTP entry");
       expect(warn?.fix).toContain(want);
       if (verdict !== "bridge") expect(warn?.fix).not.toMatch(/setup --apply/);
+      // With ownership on (every release since the flip, ADR-054): each arm
+      // ends with what the entry costs while it stays direct HTTP, and none
+      // states the dark-era cost (Tandem's own Claude unconfirmed), which the
+      // launcher's own run config made false.
+      expect(warn?.fix?.endsWith(DIRECT_HTTP_OWNERSHIP_COST)).toBe(true);
+      expect(warn?.fix).not.toMatch(/confirm its own Claude|earlier connection lingers/);
     },
   );
 
@@ -3875,6 +4010,7 @@ describe("Claude Code's bridge entry (#2358 PR 2b)", () => {
       expect(warn?.message).toContain("older direct-HTTP entry");
       expect(warn?.fix).toContain("An npm install of Tandem switches this entry");
       expect(warn?.fix).not.toContain("Restart Tandem (it switches this entry when it starts)");
+      expect(warn?.fix?.endsWith(DIRECT_HTTP_OWNERSHIP_COST)).toBe(true);
     },
   );
 
@@ -3911,14 +4047,45 @@ describe("Claude Code's bridge entry (#2358 PR 2b)", () => {
     expect(warn?.fix).toContain("discards your edits");
   });
 
-  it("passes Tandem's own npx bridge shape", async () => {
+  it("warns on an npx entry where this build writes its bridge instead (#1610 H2)", async () => {
     writeTandem({ command: "npx", args: ["-y", "tandem-editor@0.30.0", "mcp-stdio"] });
 
-    const results = await userMcp();
+    const results = await userMcp({
+      entryExpectation: async () => ({
+        mcpBase: "http://127.0.0.1:3479",
+        claudeCodeBridgeWritable: true,
+        desktopStdio: "node-bridge",
+        npxSpecVersion: "1.2.3",
+      }),
+    });
 
-    const npx = results.find((x) => x.message.includes("started by npx"));
-    expect(npx?.message).toContain("until you restart it");
+    const npx = results.find((x) => x.message.includes("is an npx entry"));
+    expect(npx?.status).toBe("warn");
+    expect(npx?.data).toEqual({ client: "claude-code", entry: "tandem", fields: ["transport"] });
+    expect(npx?.fix).toContain("restart any Claude Code terminal");
+    // Review finding 4: Tandem never wrote npx here, so the row claims no provenance.
+    expect(npx?.message).not.toContain("older Tandem");
+    expect(results.some((x) => x.message.includes("started by npx"))).toBe(false);
     expect(results.some((x) => x.message.includes("not an entry Tandem wrote"))).toBe(false);
+  });
+
+  // Cloud review 7: where this build would write direct HTTP for Claude Code,
+  // replacing the npx bridge would lose session attribution, so it stays a pass.
+  it("keeps the pass for an npx entry when this build cannot write its bridge (#1610)", async () => {
+    writeTandem({ command: "npx", args: ["-y", "tandem-editor@0.30.0", "mcp-stdio"] });
+
+    const results = await userMcp({
+      entryExpectation: async () => ({
+        mcpBase: "http://127.0.0.1:3479",
+        claudeCodeBridgeWritable: false,
+        desktopStdio: "npx",
+        npxSpecVersion: "1.2.3",
+      }),
+    });
+
+    expect(results.some((x) => x.message.includes("is an npx entry"))).toBe(false);
+    const pass = results.find((x) => x.message.includes("started by npx"));
+    expect(pass?.status).toBe("pass");
   });
 });
 
@@ -4015,5 +4182,218 @@ describe("a moved TANDEM_MCP_PORT (#2358 PR 2b round-2 review)", () => {
     expect(
       results.some((x) => x.status === "pass" && x.message.includes("through Tandem's bridge")),
     ).toBe(false);
+  });
+});
+
+// #1610: an entry an older Tandem wrote, in a shape this build would write
+// differently, is named — by client, entry and field, never by value.
+describe("entry currency (#1610)", () => {
+  let home: string;
+  const BASE = "http://127.0.0.1:3479";
+  const TOKEN = "SENTINELtok".padEnd(40, "q");
+  const expectation =
+    (over: Partial<EntryExpectation> = {}) =>
+    async () => ({
+      mcpBase: BASE,
+      claudeCodeBridgeWritable: false,
+      desktopStdio: "npx" as const,
+      npxSpecVersion: "1.2.3",
+      ...over,
+    });
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "tandem-doctor-currency-"));
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const writeDesktop = (servers: Record<string, unknown>) => {
+    const configPath = claudeDesktopConfigPath({ homeOverride: home });
+    mkdirSync(dirname(configPath), { recursive: true });
+    writeFileSync(configPath, JSON.stringify({ mcpServers: servers }));
+  };
+  const writeClaudeCode = (servers: Record<string, unknown>) =>
+    writeFileSync(
+      claudeCodeConfigPath({ homeOverride: home }),
+      JSON.stringify({ mcpServers: servers }),
+    );
+  const currencyRows = async (over: Partial<EntryExpectation> = {}) =>
+    (await runDoctor({ homeOverride: home, entryExpectation: expectation(over) })).results.filter(
+      (x) => x.data !== undefined && "fields" in x.data,
+    );
+  const oldNpx = {
+    command: "npx",
+    args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"],
+    env: { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN },
+  };
+
+  it("names an old npx pin in the Claude Desktop config", async () => {
+    writeDesktop({ tandem: oldNpx });
+
+    const rows = await currencyRows();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      check: "desktop-mcp-config",
+      status: "warn",
+      data: { client: "claude-desktop", entry: "tandem", fields: ["npx-version"] },
+    });
+    expect(rows[0]?.fix).toContain("Restart Claude Desktop");
+  });
+
+  it("names the transport when this build writes the node bridge", async () => {
+    writeDesktop({ tandem: oldNpx });
+
+    const rows = await currencyRows({ desktopStdio: "node-bridge" });
+
+    expect(rows.map((x) => x.data)).toEqual([
+      { client: "claude-desktop", entry: "tandem", fields: ["transport"] },
+    ]);
+  });
+
+  it("names a Claude Code npx entry's transport in user-mcp-config", async () => {
+    writeClaudeCode({
+      tandem: { command: "npx", args: ["-y", "tandem-editor@1.2.3", "mcp-stdio"] },
+    });
+
+    const rows = await currencyRows({ claudeCodeBridgeWritable: true });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      check: "user-mcp-config",
+      status: "warn",
+      data: { client: "claude-code", entry: "tandem", fields: ["transport"] },
+    });
+  });
+
+  it("keeps the old pass for an npx entry carrying env Tandem never wrote (review B1)", async () => {
+    writeClaudeCode({
+      tandem: {
+        command: "npx",
+        args: ["-y", "tandem-editor", "mcp-stdio"],
+        env: { TANDEM_URL: "http://127.0.0.1:4000" },
+      },
+    });
+
+    const report = await runDoctor({ homeOverride: home, entryExpectation: expectation() });
+
+    expect(report.results.filter((x) => x.data && "fields" in x.data)).toEqual([]);
+  });
+
+  it("stays silent for the current bridge entries, and never loads the expectation for them", async () => {
+    const node = join(home, "bin", "node");
+    const env = { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN };
+    writeDesktop({
+      tandem: { command: node, args: [join(home, "dist", "stdio-bridge", "index.js")], env },
+      "tandem-channel": { command: node, args: [join(home, "dist", "channel", "index.js")], env },
+    });
+    writeClaudeCode({
+      tandem: { command: node, args: [join(home, "dist", "stdio-bridge", "index.js")], env },
+    });
+    let asked = 0;
+
+    const report = await runDoctor({
+      homeOverride: home,
+      entryExpectation: async () => {
+        asked++;
+        return null;
+      },
+    });
+
+    expect(report.results.filter((x) => x.data && "fields" in x.data)).toEqual([]);
+    expect(asked).toBe(0);
+  });
+
+  // Review finding 2: the bare-npx command row already says the client must
+  // find npx on its PATH, so the currency row never claims the entry works.
+  it("never claims a Desktop entry still works", async () => {
+    for (const tandem of [oldNpx, { type: "http", url: `${BASE}/mcp` }]) {
+      writeDesktop({ tandem });
+      for (const row of await currencyRows({ desktopStdio: "node-bridge" })) {
+        expect(row.fix).not.toContain("still works");
+      }
+    }
+  });
+
+  // Review finding 5: the boot sweep converges a Desktop npx entry when this
+  // build can write its own Node and bridge, so that remedy must not say
+  // nothing rewrites it; the npx-version and direct-HTTP remedies may.
+  it("says the next start may switch a Desktop npx entry, and only that one", async () => {
+    writeDesktop({ tandem: oldNpx });
+    const [transport] = await currencyRows({ desktopStdio: "node-bridge" });
+    expect(transport?.fix).toContain("next Tandem start may also switch it");
+    expect(transport?.fix).not.toContain("does not rewrite it");
+
+    const [pin] = await currencyRows();
+    expect(pin?.data).toMatchObject({ fields: ["npx-version"] });
+    expect(pin?.fix).toContain("does not rewrite it on its own");
+
+    writeDesktop({ tandem: { type: "http", url: `${BASE}/mcp` } });
+    const [http] = await currencyRows();
+    expect(http?.data).toMatchObject({ fields: ["transport"] });
+    expect(http?.fix).toContain("does not rewrite it on its own");
+  });
+
+  it("stays silent when the expectation is unknown", async () => {
+    writeDesktop({ tandem: oldNpx });
+
+    const report = await runDoctor({ homeOverride: home, entryExpectation: async () => null });
+
+    expect(report.results.filter((x) => x.data && "fields" in x.data)).toEqual([]);
+  });
+
+  it("puts no path, token or pinned version in a currency row (review I2, L3)", async () => {
+    writeDesktop({ tandem: oldNpx });
+    writeClaudeCode({
+      tandem: {
+        command: "npx",
+        args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"],
+        env: { TANDEM_AUTH_TOKEN: TOKEN },
+      },
+    });
+
+    const rows = await currencyRows({ claudeCodeBridgeWritable: true });
+
+    expect(rows).toHaveLength(2);
+    const text = JSON.stringify(rows);
+    for (const leak of [home, "SENTINEL", "0.0.1", BASE]) expect(text).not.toContain(leak);
+  });
+
+  // PR #2615 cloud review 1: every Tandem writer refuses a client config over
+  // MAX_CLIENT_CONFIG_BYTES, so no row may send the user to a setup that refuses it.
+  it.each([
+    ["user-mcp-config", () => claudeCodeConfigPath({ homeOverride: home })],
+    ["desktop-mcp-config", () => claudeDesktopConfigPath({ homeOverride: home })],
+  ])("prescribes no setup for an npx entry in an oversize config (%s)", async (check, path) => {
+    mkdirSync(dirname(path()), { recursive: true });
+    writeFileSync(
+      path(),
+      JSON.stringify({
+        mcpServers: { tandem: oldNpx },
+        projects: "x".repeat(16 * 1024 * 1024),
+      }),
+    );
+
+    const report = await runDoctor({
+      homeOverride: home,
+      entryExpectation: expectation({
+        claudeCodeBridgeWritable: true,
+        desktopStdio: "node-bridge",
+      }),
+    });
+
+    const rows = report.results.filter((x) => x.check === check);
+    const stale = rows.find((x) => x.data !== undefined && "fields" in x.data);
+    expect(stale?.status).toBe("warn");
+    expect(stale?.fix).toContain("over 16 MiB");
+    expect(stale?.fix).not.toContain("may also switch it");
+    // The fixes only: the absent-channel pass names `setup --with-channel-shim` as an opt-in.
+    const text = rows.map((x) => x.fix ?? "").join("\n");
+    expect(text).not.toContain("setup --apply");
+    expect(text).not.toContain("integration wizard");
   });
 });

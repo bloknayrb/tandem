@@ -24,7 +24,9 @@
 
 import fs from "fs/promises";
 import path from "path";
+import type * as Y from "yjs";
 import {
+  MAX_FILE_SIZE,
   mayHoldUnsavedWork,
   Y_MAP_AWARENESS,
   Y_MAP_DOCUMENT_META,
@@ -46,6 +48,7 @@ import { writeImportLossReport } from "./populate.js";
 import { revokeOverwriteApproval } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
 import { applyRemap, captureRemapInput } from "./reload-remap.js";
+import { assertReloadFits, fileTooLargeError, isTooLargeError } from "./sync-state-cap.js";
 
 /** Per-document concurrent-reload guard -- see the module header. */
 const reloadInProgress = new Set<string>();
@@ -109,6 +112,25 @@ export async function reloadFromDisk(
   id: string,
   filePath: string,
   format: string,
+  opts?: {
+    /**
+     * Called synchronously inside the swap transaction, before the old
+     * content is replaced: a restore (Claude's or the Version history's) and
+     * the conflict banner's Reload read the unsaved edits typed during their
+     * own awaits here (ADR-057, `keep-unsaved.ts`). Must not write
+     * to the document. The watcher's own auto-reload never passes it.
+     */
+    atSwap?: (doc: Y.Doc) => void;
+    /**
+     * The caller measured this content against the live document before it
+     * wrote the file this reload reads: a restore (#2621 review). Refusing
+     * here would come after that write, leaving the backup's bytes on disk
+     * under the previous content (#1310's split), so the state check is
+     * skipped. Edits typed between that check and this swap land in the
+     * headroom `MAX_DOCUMENT_STATE_BYTES` keeps under the frame cap.
+     */
+    stateChecked?: boolean;
+  },
 ): Promise<boolean> {
   if (!acquireReloadGuard(id)) {
     console.error("[FileWatcher] reload already in progress for %s, skipping", id);
@@ -136,18 +158,26 @@ export async function reloadFromDisk(
     // interleaved write and lets a save overwrite it.
     const resolvedPath = path.resolve(filePath);
     const diskStat = await fs.stat(resolvedPath).catch(() => null);
+    // #1982: a file over MAX_FILE_SIZE is refused before it is read. (A
+    // failed stat falls through to the read, which reports it.)
+    if ((diskStat?.size ?? 0) > MAX_FILE_SIZE) throw fileTooLargeError(path.basename(filePath));
     const fileContent =
       format === "docx"
         ? await fs.readFile(resolvedPath)
         : await fs.readFile(resolvedPath, "utf-8");
     const reloadAdapter = getAdapter(format);
     const reloadPrepared = await reloadAdapter.parse(fileContent);
+    // #1982: refuse before the swap when the post-swap state would not fit one
+    // sync frame. No await from here to the swap, so the clone it measures is
+    // the document the swap lands on; the `finally` releases the guard.
+    if (opts?.stateChecked !== true) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
 
     // 2. Single transaction: capture annotation ranges, clear awareness,
     //    repopulate content, remap annotations. `withReload`: channel skips,
     //    durable-sync persists, the tombstone observer records — file-watcher
     //    reload semantics.
     withReload(doc, () => {
+      opts?.atSwap?.(doc);
       // While the OLD fragment is still live — after the swap its relRanges
       // resolve to nothing. Its own catch, like the apply below: an annotation
       // the capture cannot read must not block the content from landing.
@@ -335,18 +365,33 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         });
       } catch (err) {
         console.error("[FileWatcher] reloadFromDisk failed for %s:", filePath, err);
-        pushNotification({
-          id: generateNotificationId(),
-          type: "general-error",
-          severity: "warning",
-          message: `Failed to reload ${path.basename(filePath)} from disk`,
-          documentId: id,
-          dedupKey: `reload-error:${id}`,
-          timestamp: Date.now(),
-        });
+        notifyReloadFailed(id, filePath, err);
       }
     });
   } catch (err) {
     console.error("[FileWatcher] wireFileWatcher failed for %s:", filePath, err);
   }
+}
+
+/**
+ * Tell the user a watcher reload failed. A reload refused for size (#1982)
+ * gets its own notice and NO conflict flag: only a clean document reaches the
+ * reload, and a flag would offer Keep (overwriting the new file) and claim
+ * unsaved edits it does not have. The save guard holds the disk meanwhile —
+ * the refused reload never moved the saved baseline, so the file's newer mtime
+ * skips every save until the user reloads or reopens.
+ */
+function notifyReloadFailed(id: string, filePath: string, err: unknown): void {
+  const tooLarge = isTooLargeError(err);
+  pushNotification({
+    id: generateNotificationId(),
+    type: "general-error",
+    severity: "warning",
+    message: tooLarge
+      ? `${path.basename(filePath)} changed on disk. ${err.message}`
+      : `Failed to reload ${path.basename(filePath)} from disk`,
+    documentId: id,
+    dedupKey: tooLarge ? `reload-too-large:${id}` : `reload-error:${id}`,
+    timestamp: Date.now(),
+  });
 }

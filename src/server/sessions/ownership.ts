@@ -3,12 +3,11 @@
  * (#2358, ADR-054; ownership design v5 §2–§4,
  * docs/spikes/multi-session-ownership/README.md).
  *
- * **Ships dark.** Every exported function that production code calls returns at
- * once while `ownershipEnabled()` is false, so a release build never creates a
- * record, an entry or a timer. (The wiring seams — `setTransportView`,
+ * **Flag-gated** (on since the flip). Every exported function that production code
+ * calls returns at once while `ownershipEnabled()` is false, so a build with
+ * ownership off never creates a record, an entry or a timer. (The wiring seams — `setTransportView`,
  * `setOwnershipSeqSource` and their kin — only store a function, which
- * nothing calls while dark.) The `ownership-flag-on` CI job runs everything
- * flag-on.
+ * nothing calls while ownership is off.)
  *
  * **What is here.** PR 1a: records, labels, display kinds, attachment and lapse
  * (ownership design §3.4), the ownership map, `setDocOwner`, the default
@@ -45,7 +44,10 @@
  * ({@link greetingTransportBound}). PR 5a: the user's Release and Assign of a
  * document ({@link controlDocumentOwner}). PR 5a-2: of a chat message
  * ({@link controlMessageOwner}), with the message's loss record, and a
- * document's control moving the messages its close gave an owner.
+ * document's control moving the messages its close gave an owner. PR 5a-3:
+ * the published state's readers ({@link publishedOwnerFields},
+ * {@link ownershipSummary}) and step 4's publish sink; the registry and
+ * `ownership-publish.ts` write what they answer.
  * **Nothing here answers a tool call**: the MCP tool
  * wrapper (`mcp/owned-op.ts`) asks these functions and builds the refusal, so
  * `/api`, autosave and the reload family never meet a check (ownership design §3.1).
@@ -67,6 +69,16 @@
 
 import { randomInt } from "node:crypto";
 import { crossBasename } from "../../shared/cross-basename.js";
+import {
+  type NotPresentReason,
+  OWNERSHIP_STALE_AFTER_MS,
+  type OwnershipSummary,
+  type PublishedChatHeldBy,
+  type PublishedChatMessageOwner,
+  type PublishedChatOwners,
+  type PublishedChatReleaseTo,
+  type PublishedOwnerFields,
+} from "../../shared/ownership-published.js";
 import { CLAUDE_DESKTOP_CLIENT_NAME, claudeIdKey } from "../mcp/transport-registry.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import { runOutsideMcpContext } from "./context.js";
@@ -331,6 +343,18 @@ export interface OwnershipEntry {
   readonly since: number;
   /** The inbox registry's counter when the entry was made (`setOwnershipSeqSource`). */
   readonly sinceSeq: number;
+  /**
+   * The hold mark (#2360 PR B): the registry's counter when this record's
+   * CURRENT hold of the document began. Unlike `sinceSeq` it survives a
+   * rewrite that leaves the holder the same record (a change of kind: a
+   * `tandem_open` or a Release falling back to `default`; an Assign to the
+   * current holder is a no-op that never reaches `setDocOwner`), since
+   * nothing was handed to anyone else meanwhile; a change
+   * of holder (which runs a handover) starts it again at `sinceSeq`. Read only by a thread reply's `answers` (`owned-op.ts`'
+   * `callerHoldMark` and the poll's second step): an entry registered at or
+   * below it may have been handed to another reader.
+   */
+  readonly holdSinceSeq: number;
 }
 
 /**
@@ -518,6 +542,91 @@ const chatAnswerer = new Map<string, string>();
 const replierByRow = new Map<string, string>();
 
 /**
+ * One accepted final thread reply (#2360, the second step of
+ * `docs/plans/2360-thread-replies.md` §3): its row, where it is, and the
+ * delivery registry's counter when it was accepted (`seqSource`). A later
+ * acknowledging poll by the same record appends to its `answers` the thread
+ * entries that poll confirms and the registry had handed out at or below
+ * `seqAtAccept` (`awareness.ts`, `settleThreadReplyRows`).
+ */
+export interface ThreadReplyWrite {
+  readonly replyId: string;
+  readonly documentId: string;
+  readonly annotationId: string;
+  readonly seqAtAccept: number;
+}
+
+/**
+ * A remembered final thread reply as a poll's second step is handed it
+ * (#2360 PR B): with the caller's hold mark on its document now
+ * (`OwnershipEntry.holdSinceSeq`), or undefined when the caller does not hold it.
+ * The step lists only entries registered above the mark, as the first step
+ * does (`owned-op.ts`' `callerHoldMark`): an entry another reader
+ * acknowledged before the hold began (a claim of an unowned document is no
+ * handover, so it retires nothing) was never handed to this record, though a
+ * cursor's mark reads it as seen.
+ */
+export interface ThreadReplyWriteAtPoll extends ThreadReplyWrite {
+  readonly holdSinceSeq: number | undefined;
+}
+
+/** How many accepted final thread replies one record remembers (the oldest go first). */
+export const MAX_THREAD_REPLY_WRITES = 256;
+
+/**
+ * Each record's accepted final thread replies (#2360), oldest first, at most
+ * {@link MAX_THREAD_REPLY_WRITES}. **Server memory only**: lost at restart,
+ * which fails safe (the second step does not run and the entry is owed
+ * again). Dropped with the record (`deleteRecord`), so a record created again
+ * under the same owner id inherits none. Empty while ownership is off.
+ */
+const threadRepliesByRecord = new Map<string, ThreadReplyWrite[]>();
+
+/**
+ * Each unanswered user chat message's pickup and stall clock (#2358 PR 5d;
+ * ownership design §6.5: "counts from the message's last change of owner
+ * (its arrival, if it never had one)"), keyed by chat key. `since` is the
+ * clock's start; `holder` the last holder the clock saw since it started
+ * (ownership design §7.1's table, as {@link messageControl} reads it: an
+ * owner id), or null when it has seen nobody hold the message since then.
+ *
+ * **Observed, not stamped at each writer.** A message's holder is derived
+ * (its per-message owner, its document's holder, Tandem's Claude by
+ * presence), and every change of any of those asks a republish (step 4, the
+ * presence and grace hooks, {@link requestChatPublish}). The republish reads
+ * the holder ({@link chatPublishState}) and restarts the clock where a
+ * holder is there and differs from the last one the clock saw (a first
+ * claim, or a move from one holder to another), so one definition covers
+ * every path that changes a holder. A change to nobody restarts nothing on
+ * its own and keeps the last holder, so holder, nobody, the same holder
+ * restarts nothing: a user's reopen of a closed document reads its message
+ * with nobody holding the document before the open's default rule gives it
+ * back to the same holder, and two restarts there would show a stalled
+ * message as fresh. A real handover to nobody (a Release, an Assign, a
+ * lapse) restarts through {@link reOweChat}. A message first seen starts at
+ * its own timestamp. A
+ * chat handover ({@link reOweChat}: ownership design §6.5 steps 1 and 2)
+ * restarts the clock at once whatever the holder becomes, and leaves
+ * `holder` undefined so the next look adopts the new holder without a second
+ * restart: a handover to the same holder (the self re-owe at a run start,
+ * 3b-2b4b) is a new hand-out too, and §6.5 asks that a handover never show an
+ * old message as instantly stalled.
+ *
+ * Server memory only, lost at restart (every message then starts at its own
+ * timestamp). Pruned at each look to the unanswered messages, so bounded by
+ * chat rows. Empty while ownership is off: every writer is reached only flag
+ * on.
+ */
+const messageClock = new Map<string, { since: number; holder: string | null | undefined }>();
+/**
+ * The chat waiting time each open document's published entry was last built
+ * with ({@link publishedOwnerFields}), so a change of chat alone republishes
+ * only the entries whose chat changed ({@link chatDocumentsToRefresh}). Only
+ * documents with chat waiting have an entry. Empty while ownership is off.
+ */
+const chatWaitingPublished = new Map<string, number>();
+
+/**
  * A lapsed record whose re-owe failed (R0.7 of the posts PR): how many retries
  * it has had, and the pending retry's timer. Kept apart from the grace, so a
  * retry is never armed through `armGrace` (which runs the detached cap, which
@@ -546,6 +655,17 @@ export interface ChatMessageFacts {
   readonly documentOpen: boolean;
   /** #1123 A2's local-period chat: no owner, never claimable (Ruling 9). */
   readonly localPeriod: boolean;
+  /**
+   * The row's own timestamp (its arrival), when it carries one (#2358 PR 5d:
+   * the pickup and stall clock of a message that never changed owner).
+   */
+  readonly timestamp?: number;
+  /**
+   * The row was written in this server run (the waiting rule's restart row,
+   * Bryan's "Written since boot"; #2358 PR 5d). Absent reads as false: a row
+   * not known to be this run's never raises a published flag.
+   */
+  readonly writtenThisRun?: boolean;
 }
 
 /**
@@ -620,6 +740,10 @@ let startOrWakeSink: (
 ) => void = () => {};
 let requestWakeSink: () => void = () => {};
 let ownershipFrameSink: () => void = () => {};
+let publishSink: (documentIds?: readonly string[]) => void = () => {};
+let chatPublishSink: () => void = () => {};
+let launcherFactsSource: () => LauncherFacts | null | undefined = () => undefined;
+let oldestWaitingProbe: (documentId: string) => number | null = () => null;
 let roundOpener:
   | ((owed: { documents: readonly string[]; messages: readonly string[] }) => void)
   | undefined;
@@ -1051,6 +1175,10 @@ export function noteTransportRegistered(
   if (!record) return;
   record.clientName = info.clientName;
   rejudge(record);
+  // A new session can change the summary's `otherAiAttached` and who could
+  // claim an unowned document (#2358 PR 5a-3). Once per `initialize`, never
+  // per request.
+  requestPublish();
 }
 
 /**
@@ -1083,7 +1211,22 @@ function rejudge(record: OwnerRecord): void {
 export function noteRecordPoll(ownerId: string | undefined): void {
   if (!ownershipEnabled() || ownerId === undefined) return;
   const record = records.get(ownerId);
-  if (record) record.lastPollAt = Date.now();
+  if (!record) return;
+  record.lastPollAt = Date.now();
+  // A check-in republishes at once (#2358 PR 5a-3; Bryan, 2026-11-24:
+  // "Republish on check-in"), so a "not-checking-in" flag clears without
+  // waiting for the tick. After the poll time is recorded, before the handler
+  // runs: the republish is a microtask later, so it reads this time, and a
+  // claim the poll then makes asks its own through step 4. Only the
+  // documents this record holds are recomputed (Bryan, 2026-11-24:
+  // "Recompute own docs (Recommended)"): `lastPollAt` is read by nothing
+  // published but its own holder's stale flag. None held, nothing asked here.
+  // The documents the poll acknowledges items on are asked separately, by the
+  // delivery registry's acknowledgement listener (`ownership-publish.ts`'s
+  // `onAckChanged`), since an acknowledgement moves their waiting whoever
+  // holds them. Coalesced, written only where something changed.
+  const held = heldDocumentIds(ownerId);
+  if (held.length > 0) requestPublish(held);
 }
 
 /** The record for `ownerId`, or undefined. */
@@ -1258,9 +1401,16 @@ function recompute(record: OwnerRecord): void {
   if (isBuiltin(record)) return;
   const { registered, attached } = readAttachment();
   if (attached.has(record.ownerId)) {
+    // A record leaving its grace (#2358 PR 5a-3): a holder stops reading as
+    // "disconnected", and any record counts again for the summary's
+    // `otherAiAttached` (Bryan, 2026-11-24: "Republish on check-in", which
+    // also asked this for a record holding nothing). Only on that change,
+    // never for an attached record's every request.
+    const wasDetached = record.graceTimer !== undefined || record.lapsed === true;
     clearGrace(record);
     clearReOweRetry(record.ownerId);
     record.lapsed = undefined;
+    if (wasDetached) requestPublish();
     return;
   }
   if (record.lapsed && !recordHoldsState(record)) {
@@ -1291,7 +1441,11 @@ function deleteRecord(record: OwnerRecord): void {
   for (const [rowKey, ownerId] of [...replierByRow]) {
     if (ownerId === record.ownerId) replierByRow.delete(rowKey);
   }
+  threadRepliesByRecord.delete(record.ownerId);
   releaseMessageOwners(record.ownerId, () => true);
+  // #2358 PR 5d: chat that followed a document this record held now reads
+  // unowned, so its published facts change.
+  requestChatPublish();
 }
 
 /** Forget a record's pending re-owe retry and its count. */
@@ -1396,6 +1550,11 @@ function reOweChat(keys: readonly string[]): boolean {
   try {
     chatFaultForTests?.("re-owe");
     chatSide.reOwe(keys);
+    // #2358 PR 5d: a handover restarts the message's pickup and stall clock
+    // (ownership design §6.5), whoever holds it next.
+    const now = Date.now();
+    for (const key of keys) messageClock.set(key, { since: now, holder: undefined });
+    requestChatPublish();
     return true;
   } catch {
     logLimited("chat-reowe-failed", CHAT_REOWE_FAILED);
@@ -1419,6 +1578,8 @@ function reOweChat(keys: readonly string[]): boolean {
  * Claude is not. Returns whether it was forwarded.
  */
 function messageOwnerChanged(change?: { key: string; caller?: string; byUser?: true }): boolean {
+  // #2358 PR 5d: the published facts and the clock read the new owner.
+  requestChatPublish();
   const admit = (): boolean =>
     change !== undefined &&
     change.caller !== TANDEM_OWNER_ID &&
@@ -1498,6 +1659,7 @@ export function forgetChatMessageOwners(keys: Iterable<string>): void {
       chatAnswerer.delete(key);
       carriedOver.delete(key);
       replierByRow.delete(key);
+      messageClock.delete(key);
     }
   });
 }
@@ -1540,6 +1702,9 @@ export function keyedDeliveryRounds(): boolean {
 }
 
 function armGrace(record: OwnerRecord): void {
+  // Whether a grace is starting, not being re-armed by a detached record's
+  // later request (`recompute` re-arms on each one).
+  const starting = record.graceTimer === undefined;
   clearGrace(record);
   record.graceArmedAt = Date.now();
   // Armed outside any MCP request context: the event that detached this record
@@ -1552,6 +1717,13 @@ function armGrace(record: OwnerRecord): void {
   timer.unref?.();
   record.graceTimer = timer;
   enforceDetachedCap();
+  // A record entering its grace (#2358 PR 5a-3): a holder reads as
+  // "disconnected", and any record stops counting for the summary's
+  // `otherAiAttached` (Bryan, 2026-11-24: "Republish on check-in"). Once per
+  // grace, not per re-arm. Asked even when the cap above lapsed and deleted
+  // this record: it counted for `otherAiAttached` until now, and a record
+  // holding nothing moves no document, so nothing else would ask.
+  if (starting) requestPublish();
 }
 
 function onGraceExpired(ownerId: string, timer: ReturnType<typeof setTimeout>): void {
@@ -1576,9 +1748,18 @@ function enforceDetachedCap(): void {
   // landed in the registry before its own re-judge ran) is not detached: its
   // grace ends here instead of counting against the cap.
   const { attached } = readAttachment();
+  let graceEnded = false;
   for (const r of records.values()) {
-    if (r.graceTimer !== undefined && attached.has(r.ownerId)) clearGrace(r);
+    if (r.graceTimer !== undefined && attached.has(r.ownerId)) {
+      clearGrace(r);
+      graceEnded = true;
+    }
   }
+  // A record leaving its grace here (#2358 PR 5a-3) asks the republish
+  // `recompute` would have asked: its own re-judge then finds no grace and
+  // asks nothing, so its "disconnected" and `otherAiAttached` would wait for
+  // the tick.
+  if (graceEnded) requestPublish();
   const inGrace = [...records.values()].filter((r) => r.graceTimer !== undefined);
   if (inGrace.length <= MAX_DETACHED_RECORDS) return;
   // Records that hold nothing go first: lapsing one early costs nothing, so
@@ -1749,12 +1930,18 @@ export function setDocOwner(
     if (next === null) {
       ownerByDoc.delete(documentId);
     } else {
+      // The hold mark carries over exactly when step 1 runs no handover for
+      // this change (the same owner id before and after), so it moves with the
+      // registry: entries are retired only at a handover.
+      const prior = ownerByDoc.get(documentId);
+      const holdSinceSeq = prior?.ownerId === next.ownerId ? prior.holdSinceSeq : seq;
       if (next.ownerId === TANDEM_OWNER_ID) ensureRecord(TANDEM_OWNER_ID, "tandem");
       ownerByDoc.set(documentId, {
         ownerId: next.ownerId,
         kind: next.kind,
         since: Date.now(),
         sinceSeq: seq,
+        holdSinceSeq,
       });
     }
     if (leavesRecord) handOver(documentId);
@@ -1767,8 +1954,13 @@ export function setDocOwner(
     if (previousId !== next?.ownerId) {
       queueChangeNotices(documentId, previousId, next?.ownerId, cause);
     }
-    // Step 4, publishing (PR 5): no body yet.
+    // Step 4, publishing (#2358 PR 5a-3; ownership design §4.3): the owner
+    // fields republished through the registry (`index.ts` wires the sink to
+    // `requestOwnershipPublish`, coalesced to one republish after the
+    // current synchronous run, so a change inside a registry composite never
+    // publishes a half-made tab list). Its own catch: the change stands.
     compositeObserver?.("publish", documentId);
+    requestPublish();
     // Step 5 (ownership design §4.4). For Tandem's Claude it asks
     // `waitingAtDocumentChange`: the waiting probe, then the chat that
     // follows this document (3b-2b1b-chat-step5). After the re-owe above, so
@@ -2035,14 +2227,18 @@ function frameOwedAtDocumentChange(
  * that chat's standing names the new holder, or the document's claim. Each
  * half in its own catch, read as false with one fixed, rate-limited line.
  */
-function workWaitingOnDocument(documentId: string, ownerId: string | undefined): boolean {
+function workWaitingOnDocument(
+  documentId: string,
+  ownerId: string | undefined,
+  owed?: readonly string[],
+): boolean {
   try {
     if (waitingProbe(documentId, ownerId ?? "")) return true;
   } catch {
     logLimited("frame-waiting", FRAME_WAITING_FAILED);
   }
   try {
-    for (const key of chatSide.owedToFreshReader()) {
+    for (const key of owed ?? chatSide.owedToFreshReader()) {
       if (carriedOver.has(key)) continue;
       const facts = chatSide.message(key);
       if (facts === undefined || facts.documentId !== documentId) continue;
@@ -2195,6 +2391,9 @@ export function applyUserOpenDefaultToDocuments(documentIds: Iterable<string>): 
  */
 export function noteTandemPresence(present: boolean): void {
   if (!ownershipEnabled()) return;
+  // The composer summary's `tandemPresent` (#2358 PR 5a-3) changes here, even
+  // when no document moves.
+  requestPublish();
   total("noteTandemPresence", undefined, () => {
     if (present) {
       for (const documentId of [...openDocumentIds()]) {
@@ -2391,12 +2590,23 @@ let modeKnownAsked = false;
  * the two do not both forward a change from a Solo the room saw (a window
  * that toggled before its CTRL_ROOM sync writes only `tandem`, then posts the
  * release, so both forward; the supervisor's pass joins or repeats the ask).
- * At most once per server run. Flag
- * off: nothing, and nothing recorded. Total, since it runs inside a
+ * At most once per server run. The same first Tandem reading also sends the
+ * `ownership` frame when work waits for another session or for nobody
+ * ({@link otherOwnersWorkWaiting}), the restart question's other-owner half.
+ * Flag off: nothing, and nothing recorded. Total, since it runs inside a
  * `CTRL_ROOM` transaction's observer.
  */
 export function noteModeObserved(state: "solo" | "tandem" | "indeterminate"): void {
   if (!ownershipEnabled()) return;
+  // The mode feeds every document's waiting (`documentWaiting` counts
+  // nothing unless it reads Tandem), so a change of it asks the full
+  // republish (#2358 PR 5a-3 review): a Solo→Tandem change publishes the
+  // hints the Solo hold kept back at once, and the reverse clears them,
+  // without waiting for the tick. Rare, so the full cost is accepted. Before
+  // the latch, which governs only the start-or-wake forward. At install
+  // (boot, before the sink is wired, or a swap) it asks too; coalesced, and
+  // written only where something changed.
+  requestPublish();
   if (modeKnownAsked) return;
   if (state === "indeterminate") {
     modeUnknownSeen = true;
@@ -2413,6 +2623,60 @@ export function noteModeObserved(state: "solo" | "tandem" | "indeterminate"): vo
   } catch {
     logLimited("forward-failed", FORWARD_FAILED);
   }
+  // The other-owner half (#2358, the flip-blocker row "The restart question's
+  // other-owner half"): a comment made while the mode was unknown was dropped
+  // by `pushEvent`'s Solo gate for every session, so sessions other than
+  // Tandem's Claude are told too, by step 5's frame and only when work waits
+  // for one of them. Its own catches; `total` for anything else.
+  total("modeKnownFrame", undefined, () => {
+    const waiting = otherOwnersWorkWaiting();
+    if (waiting === undefined) return;
+    sendOwnershipFrame();
+    // Rounds open wherever a wake was sent for the work (`openOwedRounds`'
+    // contract), so /health and the stall banner see a session that never
+    // polls after it.
+    openOwedRounds(waiting.documents, waiting.keys);
+  });
+}
+
+/**
+ * Whether work waits for a session other than Tandem's Claude, or for nobody
+ * (#2358, the restart question's other-owner half), read when the mode first
+ * reads Tandem after reading unknown: an open document Tandem's Claude does not
+ * hold (another record holds it, or nobody does) with work waiting on it, by
+ * step 5's check ({@link workWaitingOnDocument}: the waiting probe after every
+ * privacy gate, then the chat that follows it), or a user chat message a fresh
+ * reader would be handed that is now another record's or claimable
+ * ({@link frameOwedForMessages}, the release's check). Unscoped as the frame
+ * is (ownership design §9.4): it says whether to wake, not whom. Answers the
+ * documents with work waiting and, when the chat half frames, the owed chat,
+ * for the delivery rounds the frame opens; undefined when nothing waits. The
+ * owed chat is read once for every document. The open documents and the chat
+ * side are each read in their own catch: nothing, one fixed line.
+ */
+function otherOwnersWorkWaiting(): { documents: string[]; keys: readonly string[] } | undefined {
+  let documents: string[] = [];
+  try {
+    documents = [...openDocumentIds()];
+  } catch {
+    logLimited("frame-waiting", FRAME_WAITING_FAILED);
+  }
+  // Read once: each document's check walks the same owed chat.
+  let owed: readonly string[] = [];
+  try {
+    owed = chatSide.owedToFreshReader();
+  } catch {
+    logLimited("frame-waiting", FRAME_WAITING_FAILED);
+  }
+  const waitingDocuments: string[] = [];
+  for (const documentId of documents) {
+    const holder = readEntry(documentId)?.ownerId;
+    if (holder === TANDEM_OWNER_ID) continue;
+    if (workWaitingOnDocument(documentId, holder, owed)) waitingDocuments.push(documentId);
+  }
+  const keys = owed.length > 0 && frameOwedForMessages(owed) ? owed : [];
+  if (waitingDocuments.length === 0 && keys.length === 0) return undefined;
+  return { documents: waitingDocuments, keys };
 }
 
 /**
@@ -2547,7 +2811,9 @@ export function onDocumentClosed(documentId: string, filePath?: string): void {
  * "close": the holder at the close if its record exists and has not lapsed;
  * if the document was unowned, Tandem's Claude while present; otherwise
  * nobody (a lapsed holder's messages are then owned as closed-document
- * messages are, so none is left with a record nothing will arm or delete).
+ * messages are, so none is left with a record nothing will arm or delete;
+ * they are re-owed, and their new standing is told once the document is
+ * untracked: {@link forwardClosedChatAfterUntrack}).
  * An existing per-message owner is never overwritten. Never throws.
  */
 function assignClosedDocumentChat(documentId: string, heldBy: string | undefined): void {
@@ -2565,12 +2831,16 @@ function assignClosedDocumentChat(documentId: string, heldBy: string | undefined
       // record is gone: the chat that followed the document leaves that
       // record here, and the deferred move never runs once the entry is gone,
       // so this is the message's change of owner away from a record (R6.1).
-      // Re-owe it, or a message the holder had read would be owed to nobody.
+      // Re-owe it, or a message the holder had read would be owed to nobody,
+      // and tell its new standing once the document is untracked.
       if (heldBy !== undefined) {
         const keys = chatSide
           .messagesOn(documentId)
           .filter((key) => !ownerByMessage.has(key) && !carriedOver.has(key));
-        if (keys.length > 0) chatSide.reOwe(keys);
+        // Through `reOweChat`, as every other handover: it also restarts each
+        // message's pickup and stall clock (ownership design §6.5) and asks
+        // a chat republish. A failed re-owe tells nothing.
+        if (keys.length > 0 && reOweChat(keys)) forwardClosedChatAfterUntrack(keys);
       }
       return;
     }
@@ -2581,6 +2851,39 @@ function assignClosedDocumentChat(documentId: string, heldBy: string | undefined
   } catch {
     logLimited("chat-close-failed", CHAT_CLOSE_FAILED);
   }
+}
+
+/**
+ * The wake for chat a lapsed holder's close re-owed with no owner (#2358, the
+ * flip-blocker row "A lapsed holder whose deferred move has not run leaves a
+ * closed document's chat with no owner"). Once the document is closed such a
+ * message stands as a closed document's does (ownership design §7.1): Tandem's
+ * Claude's while it is present, otherwise claimable per message. That is a
+ * change of owner away from a record, so it is told as the release loop tells
+ * one ({@link releaseMessageOwners}): each key through the message forward as
+ * a departure (`messageOwnerChanged`, whose admit asks that no other session
+ * is connected and that the message waits for Tandem's Claude), the
+ * `ownership` frame once when a released message is now another record's or
+ * claimable ({@link frameOwedForMessages}), and the delivery rounds of what
+ * either woke someone for. Deferred to a microtask: the close calls
+ * {@link onDocumentClosed} immediately before the registry untracks the
+ * document, with no await between, and until then the message still reads as
+ * following an open document nobody holds. Outside any MCP request context, in
+ * its own `total`, so the close stands whatever this does.
+ */
+function forwardClosedChatAfterUntrack(keys: readonly string[]): void {
+  runOutsideMcpContext(() =>
+    queueMicrotask(() => {
+      total("closedChatForward", undefined, () => {
+        if (!ownershipEnabled()) return;
+        let forwarded = false;
+        for (const key of keys) if (messageOwnerChanged({ key })) forwarded = true;
+        const framed = frameOwedForMessages(keys);
+        if (framed) sendOwnershipFrame();
+        if (forwarded || framed) openOwedRounds([], keys);
+      });
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2964,16 +3267,25 @@ type MessageStanding =
   | { readonly kind: "with-document"; readonly documentId: string }
   | { readonly kind: "per-message" };
 
-function messageStanding(key: string, facts: ChatMessageFacts): MessageStanding {
+function messageStanding(
+  key: string,
+  facts: ChatMessageFacts,
+  afterRelease?: { readonly lost: string | undefined },
+): MessageStanding {
   if (facts.localPeriod) return { kind: "none" };
-  const own = ownerByMessage.get(key);
+  // `afterRelease` (#2358 PR 5e): the standing a Release would leave, read
+  // without the per-message owner and with the loss `applyMessageControl`
+  // then leaves (`lost`: the owner it records the loss against, or undefined
+  // for the stale backstop, which records none and so clears any), so the
+  // published destination is the route's.
+  const own = afterRelease === undefined ? ownerByMessage.get(key) : undefined;
   if (own && records.has(own.ownerId)) {
     return { kind: "owned", ownerId: own.ownerId, perMessage: true };
   }
   // A message's loss record (#2358 PR 5a-2; ownership design §10.2): where the
   // table would give the message back to the record it was released or
   // reassigned from, it is claimable per message by anyone else instead.
-  const lost = lossByMessage.get(key)?.ownerId;
+  const lost = afterRelease === undefined ? lossByMessage.get(key)?.ownerId : afterRelease.lost;
   if (facts.documentId !== undefined && facts.documentOpen) {
     const entry = readEntry(facts.documentId);
     if (entry) {
@@ -3195,6 +3507,18 @@ export interface InboxPollScope {
     settle: (rows: readonly string[], owns: (key: string) => boolean) => readonly string[],
   ): void;
   /**
+   * The second step of #2360's `answers` (the plan's §3), called by a cursor
+   * poll right after it applied its acknowledgement: `settle` is given this
+   * caller's own accepted final thread replies (copies, each with the
+   * caller's hold mark on its document now: {@link ThreadReplyWriteAtPoll}),
+   * appends to each what the poll confirmed, and returns the reply ids no later poll can add to,
+   * which are forgotten. Nothing for a caller with no record, and while
+   * ownership is off. Never throws.
+   */
+  settleThreadReplies(
+    settle: (writes: readonly ThreadReplyWriteAtPoll[]) => readonly string[],
+  ): void;
+  /**
    * The notice rule (ownership design §6.3 step 2, as the notice-rule PR's
    * brief rules): the document's handover mark, read live, or 0 when no
    * handover has run on it this server run. A notice whose registry entry is
@@ -3263,6 +3587,7 @@ const UNSCOPED: InboxPollScope = Object.freeze({
   commitChat: () => {},
   dropChatOwners: () => {},
   settleHandOut: () => {},
+  settleThreadReplies: () => {},
   settledThrough: () => 0,
   changes: () => [],
   drainChanges: () => ({ notices: [] }),
@@ -3451,6 +3776,28 @@ function pollScope(callerId: string | undefined, openIds: Iterable<string>, now:
         for (const key of settle(rows, (key) => ownsMessage(key, callerId))) {
           setChatAnswerer(key, callerId);
         }
+      });
+    },
+    settleThreadReplies: (settle) => {
+      if (callerId === undefined || !records.has(callerId)) return;
+      const writes = threadRepliesByRecord.get(callerId);
+      if (writes === undefined || writes.length === 0) return;
+      total("settleThreadReplies", undefined, () => {
+        const done = new Set(
+          settle(
+            writes.map((w) => {
+              const entry = ownerByDoc.get(w.documentId);
+              return {
+                ...w,
+                holdSinceSeq: entry?.ownerId === callerId ? entry.holdSinceSeq : undefined,
+              };
+            }),
+          ),
+        );
+        if (done.size === 0) return;
+        const kept = writes.filter((w) => !done.has(w.replyId));
+        if (kept.length > 0) threadRepliesByRecord.set(callerId, kept);
+        else threadRepliesByRecord.delete(callerId);
       });
     },
     settledThrough: (documentId) => handoverSeq.get(documentId) ?? 0,
@@ -3968,6 +4315,15 @@ export const inboxOwnership = Object.freeze({
   chatRule(): "settles" | "sweep" {
     return ownershipEnabled() ? "settles" : "sweep";
   },
+  /**
+   * Whether the comment threads' handled filter applies (#2360 PR B): the
+   * waiting rule's half, for the one reader with no poll scope to ask. The
+   * same flag read a poll's `scoped` comes from (`begin`), so the poll and
+   * the waiting rule agree in every harness, wired or not.
+   */
+  threadHandledFilter(): boolean {
+    return ownershipEnabled();
+  },
 });
 
 /**
@@ -4066,6 +4422,46 @@ export function heldDocumentIds(ownerId: string): string[] {
   for (const [documentId, entry] of ownerByDoc)
     if (entry.ownerId === ownerId) held.push(documentId);
   return held;
+}
+
+/**
+ * A document's holder as the read tools label it (#2358 PR 5c; ownership
+ * design §5.7): the published `owner` (label, display kind, kind) plus `you`,
+ * which says whether the holder is the calling record.
+ */
+export interface ToolOwnerLabel extends HolderView {
+  readonly kind: OwnershipKind;
+  readonly you: boolean;
+}
+
+/**
+ * The owner label `tandem_getAnnotations`, `tandem_listDocuments` and
+ * `tandem_switchDocument` carry for `documentId` (#2358 PR 5c; ownership
+ * design §5.7), or undefined while ownership is off, so a dark tool output
+ * gains no key. Null when nobody holds
+ * the document (an entry whose record is gone reads as unowned, `readEntry`'s
+ * rule, as the published fields do). `you` is the holder's owner id compared
+ * with the caller's, never a guess from the label; a caller with no owner id
+ * is never `you`. Never an owner id, handle or session id (ownership design
+ * §10.3). A reader: it writes nothing, and never throws (a failure reads as
+ * unowned, as `publishedOwnerFields` does).
+ */
+export function toolOwnerLabel(
+  documentId: string,
+  callerId: string | undefined,
+): ToolOwnerLabel | null | undefined {
+  if (!ownershipEnabled()) return undefined;
+  return total("toolOwnerLabel", null as ToolOwnerLabel | null, () => {
+    const entry = readEntry(documentId);
+    if (entry === undefined) return null;
+    const record = records.get(entry.ownerId) as OwnerRecord;
+    return {
+      label: record.label,
+      displayKind: displayKindOf(record),
+      kind: entry.kind,
+      you: callerId !== undefined && entry.ownerId === callerId,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -4329,6 +4725,8 @@ function moveCloseDerivedChat(moved: { keys: string[]; changing: string[] }): vo
     ownerByMessage.delete(key);
     lossByMessage.delete(key);
   }
+  // #2358 PR 5d: each now follows its document (its published `heldBy`).
+  if (moved.keys.length > 0) requestChatPublish();
   wakeForMovedMessages(moved.changing);
 }
 
@@ -4421,16 +4819,12 @@ export function controlMessageOwner(
   if (facts.localPeriod) return "not-controllable";
   if (handledKeysOrNone().has(key)) return "answered";
   if (carriedOver.has(key)) return controlCarriedOver(key, action, ownerLabel);
-  const standing = messageStanding(key, facts);
-  const followsDocument =
-    facts.documentId !== undefined &&
-    facts.documentOpen &&
-    (standing.kind === "with-document" || (standing.kind === "owned" && !standing.perMessage));
-  if (followsDocument) return "follows-document";
-  const holder = standing.kind === "owned" ? standing.ownerId : undefined;
+  const control = messageControl(key, facts);
+  if (control.heldBy === "document") return "follows-document";
+  const holder = control.holder;
   if (action === "release") {
-    if (standing.kind === "owned" && standing.perMessage) {
-      applyMessageControl(key, undefined, { ownerId: standing.ownerId, cause: "released" });
+    if (control.perMessageOwner !== undefined) {
+      applyMessageControl(key, undefined, { ownerId: control.perMessageOwner, cause: "released" });
       return "changed";
     }
     // A per-message owner whose record is gone (the stale backstop, as a
@@ -4453,6 +4847,100 @@ export function controlMessageOwner(
     holder === undefined ? undefined : { ownerId: holder, cause: "assigned" },
   );
   return "changed";
+}
+
+/**
+ * How the user's controls see one unanswered, non-local-period user message
+ * (#2358 PR 5d; ownership design §7.1, §10.2): the one reading
+ * {@link controlMessageOwner} decides from and {@link chatPublishState}
+ * publishes, so the pickup row's Assign and Release (PR 5e) cannot be offered
+ * where the route would refuse them, or hidden where it would act.
+ *
+ * - `heldBy`: `message` (its own per-message owner), `document` (it follows
+ *   its open document: held by the document's holder or claimable with it;
+ *   the route answers `follows-document`), `presence` (doc-less or on a
+ *   closed document, Tandem's Claude's while present), `none` (claimable on
+ *   its own, or carried over from before a restart).
+ * - `holder`: the owner id that holds it now, if any.
+ * - `perMessageOwner`: its per-message owner, if any: Release applies.
+ *
+ * A carried-over message has no owner and is handed to nobody (the posts
+ * PR's R0.1), so it reads `none` whatever §7.1's table would say. Pure.
+ */
+function messageControl(
+  key: string,
+  facts: ChatMessageFacts,
+): {
+  heldBy: PublishedChatHeldBy;
+  holder?: string;
+  perMessageOwner?: string;
+  releaseTo?: PublishedChatReleaseTo;
+} {
+  if (carriedOver.has(key)) return { heldBy: "none" };
+  const standing = messageStanding(key, facts);
+  const followsDocument =
+    facts.documentId !== undefined &&
+    facts.documentOpen &&
+    (standing.kind === "with-document" || (standing.kind === "owned" && !standing.perMessage));
+  if (standing.kind !== "owned") return { heldBy: followsDocument ? "document" : "none" };
+  if (standing.perMessage) {
+    return {
+      heldBy: "message",
+      holder: standing.ownerId,
+      perMessageOwner: standing.ownerId,
+      releaseTo: releaseDestination(messageStanding(key, facts, { lost: standing.ownerId })),
+    };
+  }
+  return { heldBy: followsDocument ? "document" : "presence", holder: standing.ownerId };
+}
+
+/**
+ * Where a Release leaves a message (#2358 PR 5e; Bryan, 2026-11-24, "Yes, say
+ * where (Recommended)"), from the standing {@link messageStanding} reads with
+ * the per-message owner dropped and its loss recorded: Tandem's Claude
+ * holding it (by presence or by its document), another session's document it
+ * then follows, or nobody. Pure.
+ */
+function releaseDestination(after: MessageStanding): PublishedChatReleaseTo {
+  if (after.kind !== "owned") return "unassigned";
+  return after.ownerId === TANDEM_OWNER_ID ? "tandem-claude" : "document";
+}
+
+/**
+ * Whether Tandem's Claude, present, may take the message under `key` (#2358,
+ * the stale-chat Start flip-blocker row; ownership design §7.1, §10.2): what
+ * the poll's `chatScopeOf` would answer a present Tandem's Claude (it owns
+ * the message, or may take or claim it), read through the same
+ * {@link messageStanding} and {@link lostMessage}. The composer's Start that
+ * reads it is offered while Tandem's Claude is not running, and a Start is
+ * what makes it present; the answer does not depend on presence, because
+ * presence changes only whether a message with no per-message owner and no
+ * open document reads as Tandem's Claude's (`owned`) or as claimable per
+ * message, and both answer `!lostMessage` for Tandem's Claude here. So it is
+ * false for a message whose loss names Tandem's Claude (the user Released it
+ * from Tandem's Claude, or Assigned it away from it to a session that still
+ * holds it; a lapse of that session ends the loss, and so gives it back),
+ * for one another record holds per message or by its open document, for a
+ * carried-over message (no poll hands it to anyone) and for local-period
+ * chat. A message that follows an open document nobody holds answers from
+ * the message alone: the poll's document half (its snapshot's `may-claim`:
+ * an idle queue, no loss of the document) is transient and nothing
+ * republishes when it changes, and a Start's presence gives such a document
+ * to Tandem's Claude by the default rule ({@link noteTandemPresence}), which
+ * ends any loss of it. Pure.
+ */
+function tandemMayTakeMessage(key: string, facts: ChatMessageFacts): boolean {
+  if (carriedOver.has(key)) return false;
+  const standing = messageStanding(key, facts);
+  switch (standing.kind) {
+    case "none":
+      return false;
+    case "owned":
+      return standing.ownerId === TANDEM_OWNER_ID;
+    case "with-document":
+    case "per-message":
+      return !lostMessage(key, TANDEM_OWNER_ID);
+  }
 }
 
 /**
@@ -4513,6 +5001,9 @@ function applyMessageControl(
   else ownerByMessage.set(key, { ownerId: next, origin: "assign" });
   if (loss === undefined) lossByMessage.delete(key);
   else lossByMessage.set(key, loss);
+  // #2358 PR 5d: the published facts read the new owner (and the end of a
+  // carried-over status).
+  requestChatPublish();
   wakeForMovedMessages([key]);
 }
 
@@ -4785,12 +5276,509 @@ export function recordAnswerer(
   if (!answererByItem.has(key)) answererByItem.set(key, callerId);
 }
 
+/**
+ * Remember that `callerId` wrote the accepted final thread reply `replyId`
+ * (#2360; `owned-op.ts`' `noteFinalThreadReply`), with the registry's counter
+ * now. Only with ownership on and for a caller with a record; past
+ * {@link MAX_THREAD_REPLY_WRITES} the oldest is forgotten (its second step then
+ * does not run, which fails safe). Never throws.
+ */
+export function recordThreadReplyWriter(
+  callerId: string,
+  documentId: string,
+  annotationId: string,
+  replyId: string,
+): void {
+  if (!ownershipEnabled() || !records.has(callerId)) return;
+  total("recordThreadReplyWriter", undefined, () => {
+    const writes = threadRepliesByRecord.get(callerId) ?? [];
+    writes.push({ replyId, documentId, annotationId, seqAtAccept: seqSource() });
+    if (writes.length > MAX_THREAD_REPLY_WRITES) {
+      writes.splice(0, writes.length - MAX_THREAD_REPLY_WRITES);
+    }
+    threadRepliesByRecord.set(callerId, writes);
+  });
+}
+
+/** A record's remembered final thread replies, as copies (tests). */
+export function threadReplyWritesForTests(callerId: string): ThreadReplyWrite[] {
+  return (threadRepliesByRecord.get(callerId) ?? []).map((w) => ({ ...w }));
+}
+
 /** Forget a removed annotation's answerers. */
 export function forgetThreadAnswerers(documentId: string, annotationId: string): void {
   const prefix = answererKey(documentId, annotationId, "");
   for (const key of [...answererByItem.keys()]) {
     if (key.startsWith(prefix)) answererByItem.delete(key);
   }
+}
+
+// ---------------------------------------------------------------------------
+// The published state (#2358 PR 5a-3; ownership design §10.2, §10.3): the
+// owner fields on each `Y_MAP_OPEN_DOCUMENTS` entry and the `CTRL_ROOM`
+// composer summary. Computed here; written by the registry and by
+// `ownership-publish.ts`, which call these readers. This module still never
+// imports the registry or writes a Y.Doc.
+
+/**
+ * The launcher's facts the published state reads (the supervisor's
+ * `tandemPresence().launcherFacts()`, wired in `index.ts`). Each is a fact
+ * about Tandem's Claude, never about a record.
+ */
+export interface LauncherFacts {
+  /** A child process is alive. */
+  readonly running: boolean;
+  /** A start is pending: a queued start pass, a spawn under way or a scheduled restart. */
+  readonly startPending: boolean;
+  /** The live standby is Off. */
+  readonly off: boolean;
+  /** The last plan found no launchable Claude Code integration. */
+  readonly notSetUp: boolean;
+  /** An error with no restart underway, or a tripped breaker (ownership design §8.1). */
+  readonly stayingDown: boolean;
+  /** The latest run failed to bind (ownership design §8.7). */
+  readonly bindFailed: boolean;
+  /** Start can help (ownership design §10.2, "Where Start can help"). */
+  readonly startable: boolean;
+}
+
+/**
+ * Step 4's publish (#2358 PR 5a-3). `src/server/index.ts` wires it to
+ * `requestOwnershipPublish` (`ownership-publish.ts`). Only stored; called by
+ * a flag-on change of owner, a record's grace starting or ending, presence,
+ * a new session, a mode change, and a holder's check-in. With `documentIds`
+ * (a check-in only, from this module) it asks for those documents' entries
+ * alone; without, the full republish.
+ */
+export function setOwnershipPublishSink(sink: (documentIds?: readonly string[]) => void): void {
+  publishSink = sink;
+}
+
+/** The launcher's facts (#2358 PR 5a-3). Unwired, or null: no launcher. */
+export function setLauncherFactsSource(source: () => LauncherFacts | null | undefined): void {
+  launcherFactsSource = source;
+}
+
+/**
+ * When the document's oldest waiting item was written, or null when nothing
+ * waits (#2358 PR 5a-3): `documentWaiting`'s rule (`oldestDocumentWaitingAt`
+ * in `mcp/awareness.ts`), wired in `index.ts` beside the waiting probe.
+ */
+export function setOldestWaitingProbe(probe: (documentId: string) => number | null): void {
+  oldestWaitingProbe = probe;
+}
+
+/** Fixed text: no id, no record, nothing from the error. */
+const PUBLISH_FAILED =
+  "[ownership] the owner fields could not be republished; the next change or tick republishes them.";
+
+function requestPublish(documentIds?: readonly string[]): void {
+  chatStateMemo = undefined;
+  try {
+    if (documentIds === undefined) publishSink();
+    else publishSink(documentIds);
+  } catch {
+    logLimited("publish-failed", PUBLISH_FAILED);
+  }
+}
+
+/**
+ * The chat republish (#2358 PR 5d). `src/server/index.ts` wires it to
+ * `requestOwnershipChatPublish` (`ownership-publish.ts`): the per-message
+ * facts, the summary and the entries of the documents whose chat waiting
+ * changed. Only stored; called by a flag-on change of a message's owner, its
+ * loss or its carried-over status, a chat handover and a deleted record.
+ */
+export function setOwnershipChatPublishSink(sink: () => void): void {
+  chatPublishSink = sink;
+}
+
+/** Ask the chat republish. Flag off it does nothing. Never throws. */
+function requestChatPublish(): void {
+  if (!ownershipEnabled()) return;
+  chatStateMemo = undefined;
+  try {
+    chatPublishSink();
+  } catch {
+    logLimited("publish-failed", PUBLISH_FAILED);
+  }
+}
+
+/** Fixed text: no id, no record, nothing from the error. */
+const FACTS_FAILED =
+  "[ownership] the launcher's facts could not be read; the published state reads no launcher.";
+
+function readLauncherFacts(): LauncherFacts | undefined {
+  try {
+    return launcherFactsSource() ?? undefined;
+  } catch {
+    logLimited("facts-failed", FACTS_FAILED);
+    return undefined;
+  }
+}
+
+/** Fixed text: no id, no record, nothing from the error. */
+const OLDEST_WAITING_FAILED =
+  "[ownership] a document's oldest waiting item could not be read; it is read as nothing waiting.";
+
+function oldestWaiting(documentId: string): number | null {
+  try {
+    const at = oldestWaitingProbe(documentId);
+    return typeof at === "number" && Number.isFinite(at) ? at : null;
+  } catch {
+    logLimited("oldest-waiting-failed", OLDEST_WAITING_FAILED);
+    return null;
+  }
+}
+
+/**
+ * Whether some record that can take a document now ({@link canTakeNow}) may
+ * claim `documentId`, which nobody holds: its standing allows a claim (a
+ * record, no blocking loss, and for Tandem's Claude present). The queue's
+ * busy state is not read, so a running write does not flicker the hint.
+ */
+function attachedRecordCouldClaim(documentId: string): boolean {
+  for (const record of records.values()) {
+    if (!canTakeNow(record)) continue;
+    const standing = standingOf(documentId, record.ownerId, undefined);
+    if (standing.ok && !standing.holds && standing.claim !== null) return true;
+  }
+  return false;
+}
+
+/**
+ * The owner fields of one open document's published entry (#2358 PR 5a-3;
+ * ownership design §10.2), or undefined while ownership is off, so a dark
+ * entry gains no key. A reader: it makes no Y.Doc write (the waiting probe can
+ * log, as `documentWaiting` can; since #2358 PR 5d it ticks the message
+ * clocks through the chat look and records the chat waiting time it built
+ * the entry with, both server memory). Never throws: a failure reads as
+ * unowned with no flag or hint.
+ *
+ * - `owner`: the holder's label, display kind and kind (an entry whose record
+ *   is gone reads as unowned, `readEntry`'s rule); null when unowned.
+ * - `stale`: `disconnected` while the holder is in its grace (or has lapsed
+ *   with the document still on it); otherwise `not-checking-in` when the
+ *   oldest waiting item is more than {@link OWNERSHIP_STALE_AFTER_MS} old and
+ *   the holder has not polled since it was written, except for Tandem's
+ *   Claude while a start is pending (ownership design §10.2: "Suppressed
+ *   while a start is pending"; a pending start of Tandem's Claude helps no
+ *   other holder, so it suppresses nothing else).
+ * - `hint`: `unowned-waiting` for an unowned document with an item waiting,
+ *   at once when no record that can take a document could claim it, after
+ *   {@link OWNERSHIP_STALE_AFTER_MS} otherwise; `start-to-answer` for a
+ *   document Tandem's Claude holds with an item waiting while its process is
+ *   not running and no start is pending (never without a launcher).
+ * - `waitingSince`: the oldest waiting item's time, only while a hint shows.
+ *
+ * "Waiting" is the oldest waiting comment or thread reply (the waiting
+ * rule's) or, since #2358 PR 5d, the oldest user chat message that follows
+ * the document and is owed to a fresh reader (ownership design §8.5's chat
+ * half), timed by its pickup and stall clock (its last change of owner), so a
+ * handover does not show it as long waiting at once.
+ */
+export function publishedOwnerFields(
+  documentId: string,
+  now: number = Date.now(),
+): PublishedOwnerFields | undefined {
+  if (!ownershipEnabled()) return undefined;
+  const none: PublishedOwnerFields = { owner: null, stale: null, hint: null, waitingSince: null };
+  return total("publishedOwnerFields", none, () => {
+    const entry = readEntry(documentId);
+    // #2358 PR 5d: chat that follows the document and waits (ownership
+    // design §8.5: owed to a fresh reader) counts from its clock.
+    const chatAt = chatPublishState(now).waitingByDocument.get(documentId);
+    if (chatAt === undefined) chatWaitingPublished.delete(documentId);
+    else chatWaitingPublished.set(documentId, chatAt);
+    const itemAt = oldestWaiting(documentId);
+    const waitingAt =
+      itemAt === null ? (chatAt ?? null) : chatAt === undefined ? itemAt : Math.min(itemAt, chatAt);
+    const waitedLong = waitingAt !== null && now - waitingAt > OWNERSHIP_STALE_AFTER_MS;
+    if (entry === undefined) {
+      const hinted = waitingAt !== null && (waitedLong || !attachedRecordCouldClaim(documentId));
+      return hinted ? { ...none, hint: "unowned-waiting", waitingSince: waitingAt } : none;
+    }
+    const record = records.get(entry.ownerId) as OwnerRecord;
+    const isTandem = record.recordKind === "tandem";
+    const facts = isTandem ? readLauncherFacts() : undefined;
+    let stale: PublishedOwnerFields["stale"] = null;
+    if (record.graceTimer !== undefined || record.lapsed === true) {
+      stale = "disconnected";
+    } else if (
+      waitedLong &&
+      (record.lastPollAt === undefined || record.lastPollAt < (waitingAt as number)) &&
+      !(isTandem && facts?.startPending === true)
+    ) {
+      stale = "not-checking-in";
+    }
+    const startToAnswer =
+      isTandem &&
+      waitingAt !== null &&
+      facts !== undefined &&
+      !facts.running &&
+      !facts.startPending;
+    return {
+      owner: { label: record.label, displayKind: displayKindOf(record), kind: entry.kind },
+      stale,
+      hint: startToAnswer ? "start-to-answer" : null,
+      waitingSince: startToAnswer ? waitingAt : null,
+    };
+  });
+}
+
+/**
+ * The composer summary (#2358 PR 5a-3; ownership design §10.2), or undefined
+ * when none is written: ownership off, stdio mode, or no launcher (its facts
+ * unwired or null). `notPresentReason` takes the first that holds of `off`,
+ * `not-set-up`, `staying-down`, `bind-failed`, `not-started` (Bryan's pick
+ * "Add 'not set up'", 2026-11-23, with that order). `otherAiAttached`: some
+ * record other than Tandem's Claude that can take a document now
+ * ({@link canTakeNow}: attached and not lapsed). A reader; never throws.
+ */
+export function ownershipSummary(): OwnershipSummary | undefined {
+  if (!ownershipEnabled() || transportMode !== "http") return undefined;
+  return total("ownershipSummary", undefined as OwnershipSummary | undefined, () => {
+    const facts = readLauncherFacts();
+    if (facts === undefined) return undefined;
+    const present = isTandemPresent();
+    let reason: NotPresentReason | null = null;
+    if (!present) {
+      if (facts.off) reason = "off";
+      else if (facts.notSetUp) reason = "not-set-up";
+      else if (facts.stayingDown) reason = "staying-down";
+      else if (facts.bindFailed) reason = "bind-failed";
+      else reason = "not-started";
+    }
+    let otherAiAttached = false;
+    for (const record of records.values()) {
+      if (record.recordKind !== "tandem" && canTakeNow(record)) {
+        otherAiAttached = true;
+        break;
+      }
+    }
+    const chat = chatPublishState(Date.now());
+    return {
+      tandemPresent: present,
+      tandemRunning: facts.running,
+      tandemStartable: facts.startable,
+      notPresentReason: reason,
+      otherAiAttached,
+      chatWaiting: chat.chatWaiting,
+      chatStale: chat.chatStale,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The published chat state (#2358 PR 5d; ownership design §6.5, §10.2).
+
+/** One look at chat: what is published from it, built once per synchronous run. */
+interface ChatPublishState {
+  /** Every unanswered, non-local-period user message's facts, by chat key. */
+  readonly owners: PublishedChatOwners;
+  /**
+   * For each open document, the clock of the oldest user message that
+   * follows it and is owed to a fresh reader (ownership design §8.5).
+   */
+  readonly waitingByDocument: ReadonlyMap<string, number>;
+  /** The summary's "chat waiting" ({@link OwnershipSummary.chatWaiting}). */
+  readonly chatWaiting: boolean;
+  /** The summary's "chat stale" ({@link OwnershipSummary.chatStale}). */
+  readonly chatStale: boolean;
+}
+
+const NO_CHAT_STATE: ChatPublishState = Object.freeze({
+  owners: Object.freeze({}),
+  waitingByDocument: new Map<string, number>(),
+  chatWaiting: false,
+  chatStale: false,
+});
+
+/**
+ * The look of the current synchronous run. A republish reads it once per
+ * document entry and again for the summary and the facts, so it is built
+ * once and dropped one microtask later, at once when anything asks a
+ * republish (whose changes it may not have seen), and at the start of every
+ * republish ({@link freshChatLook}).
+ */
+let chatStateMemo: ChatPublishState | undefined;
+
+/**
+ * Drop the current look (#2358 PR 5d): `ownership-publish.ts` calls it at the
+ * start of each republish, so a republish never reads a look built before a
+ * chat write that asked it (that write's observer reaches the publisher,
+ * never this module).
+ */
+export function freshChatLook(): void {
+  chatStateMemo = undefined;
+}
+
+/**
+ * Look at chat for the published state (#2358 PR 5d), once per synchronous
+ * run ({@link chatStateMemo}; `now` is the first caller's). Ticks each
+ * message's clock ({@link messageClock}: the clock's only reader-side write,
+ * server memory only) and prunes the clocks of messages no longer
+ * unanswered. Never throws: a failure reads as no chat at all (`total`'s
+ * one rate-limited line).
+ *
+ * - **Which messages:** `unhandledKeys` (unanswered by the handled rule, not
+ *   local-period chat), each read through {@link messageControl}.
+ * - **The clock** (`since`): restarted when the message's holder differs from
+ *   the one the clock last saw; a message first seen starts at its own
+ *   timestamp (or now, with none, or when the timestamp is later than now:
+ *   the row's `timestamp` is a client-written field, and a clock that starts
+ *   in the future would never read stale).
+ * - **`stale`**: no final answer for more than {@link OWNERSHIP_STALE_AFTER_MS}
+ *   since `since`, and only for a message written in this server run (the
+ *   restart row, Bryan's "Same rule (Recommended)").
+ * - **Chat waiting and chat stale** (the summary): over the messages with no
+ *   controlling badge (`heldBy` other than `document`) written in this run.
+ * - **A document's chat waiting time:** over the messages that follow it and
+ *   are owed to a fresh reader (`owedToFreshReader`, which already applies the
+ *   restart row), the oldest clock.
+ */
+function chatPublishState(now: number): ChatPublishState {
+  if (!ownershipEnabled()) return NO_CHAT_STATE;
+  if (chatStateMemo !== undefined) return chatStateMemo;
+  const state = total("chatPublishState", undefined as ChatPublishState | undefined, () =>
+    lookAtChat(now),
+  );
+  if (state === undefined) return NO_CHAT_STATE;
+  chatStateMemo = state;
+  queueMicrotask(() => {
+    if (chatStateMemo === state) chatStateMemo = undefined;
+  });
+  return state;
+}
+
+function lookAtChat(now: number): ChatPublishState {
+  const keys = [...chatSide.unhandledKeys()].sort();
+  const owed = new Set(chatSide.owedToFreshReader());
+  const owners: Record<string, PublishedChatMessageOwner> = {};
+  const waitingByDocument = new Map<string, number>();
+  let chatWaiting = false;
+  let chatStale = false;
+  const seen = new Set<string>();
+  for (const key of keys) {
+    const facts = chatSide.message(key);
+    if (facts === undefined || facts.localPeriod) continue;
+    seen.add(key);
+    const control = messageControl(key, facts);
+    const arrival = Math.min(facts.timestamp ?? now, now);
+    const since = tickMessageClock(key, control.holder ?? null, arrival, now);
+    const thisRun = facts.writtenThisRun === true;
+    const stale = thisRun && now - since > OWNERSHIP_STALE_AFTER_MS;
+    const record = control.holder === undefined ? undefined : records.get(control.holder);
+    const staleRelease =
+      control.perMessageOwner === undefined &&
+      control.heldBy !== "document" &&
+      !carriedOver.has(key) &&
+      ownerByMessage.has(key);
+    owners[key] = {
+      owner:
+        record === undefined ? null : { label: record.label, displayKind: displayKindOf(record) },
+      heldBy: control.heldBy,
+      // Exactly what `controlMessageOwner`'s Release acts on: a per-message
+      // owner, or one whose record is gone (its stale backstop drops it,
+      // since it holds nothing but would block every later take). The stale
+      // case records no loss, and so clears any the message had, so its
+      // destination is the standing read with no loss at all.
+      release: control.perMessageOwner !== undefined || staleRelease,
+      releaseTo:
+        control.releaseTo ??
+        (staleRelease
+          ? releaseDestination(messageStanding(key, facts, { lost: undefined }))
+          : null),
+      assign: control.heldBy !== "document",
+      tandemMayTake: tandemMayTakeMessage(key, facts),
+      since,
+      stale,
+    };
+    if (control.heldBy === "document") {
+      const documentId = facts.documentId as string;
+      if (!owed.has(key)) continue;
+      const earliest = waitingByDocument.get(documentId);
+      if (earliest === undefined || since < earliest) waitingByDocument.set(documentId, since);
+    } else if (thisRun) {
+      chatWaiting = true;
+      if (stale) chatStale = true;
+    }
+  }
+  for (const key of [...messageClock.keys()]) if (!seen.has(key)) messageClock.delete(key);
+  return { owners, waitingByDocument, chatWaiting, chatStale };
+}
+
+/**
+ * The clock's start for the message under `key` whose holder is `holder` now
+ * ({@link messageClock}): kept while the holder is the one last seen or
+ * nobody (which keeps the last holder seen), restarted at `now` when a holder
+ * is there and differs from the last one seen (null included: a first
+ * claim), adopted without a restart after a handover (which already
+ * restarted it), and `arrival` for a message first seen.
+ */
+function tickMessageClock(
+  key: string,
+  holder: string | null,
+  arrival: number,
+  now: number,
+): number {
+  const clock = messageClock.get(key);
+  if (clock === undefined) {
+    messageClock.set(key, { since: arrival, holder });
+    return arrival;
+  }
+  if (clock.holder === undefined) {
+    messageClock.set(key, { since: clock.since, holder });
+    return clock.since;
+  }
+  if (holder === null || holder === clock.holder) return clock.since;
+  messageClock.set(key, { since: now, holder });
+  return now;
+}
+
+/**
+ * Each unanswered user chat message's published ownership facts (#2358 PR
+ * 5d; ownership design §10.2), keyed by chat key, or undefined while
+ * ownership is off, so a dark server writes no key. Written by
+ * `ownership-publish.ts` under `Y_MAP_OWNERSHIP_CHAT`, in both transports
+ * (nothing in them needs the launcher). Never an owner id, an owner handle,
+ * a session id or a client's self-reported name (ownership design §10.3): a
+ * holder is its server-minted label and its display kind. A reader but for
+ * the clock ({@link chatPublishState}); never throws.
+ */
+export function publishedChatOwners(now: number = Date.now()): PublishedChatOwners | undefined {
+  if (!ownershipEnabled()) return undefined;
+  return chatPublishState(now).owners;
+}
+
+/**
+ * The open documents whose published entry was built with a chat waiting
+ * time other than the one chat gives now (#2358 PR 5d), so the chat
+ * republish rewrites only those entries (`writePublishedOpenDocs`' narrow
+ * form). Forgets a document that is no longer open. Empty flag off.
+ */
+export function chatDocumentsToRefresh(): string[] {
+  if (!ownershipEnabled()) return [];
+  return total("chatDocumentsToRefresh", [] as string[], () => {
+    const open = new Set(openDocumentIds());
+    const waiting = chatPublishState(Date.now()).waitingByDocument;
+    const changed: string[] = [];
+    for (const documentId of new Set([...chatWaitingPublished.keys(), ...waiting.keys()])) {
+      if (!open.has(documentId)) {
+        chatWaitingPublished.delete(documentId);
+        continue;
+      }
+      if (chatWaitingPublished.get(documentId) !== waiting.get(documentId)) {
+        changed.push(documentId);
+      }
+    }
+    return changed.sort();
+  });
+}
+
+/** Tests only: each message's clock, by chat key. */
+export function messageClocksForTests(): Array<[string, number]> {
+  return [...messageClock].map(([key, clock]) => [key, clock.since]);
 }
 
 // ---------------------------------------------------------------------------
@@ -4959,6 +5947,7 @@ export function resetOwnershipForTests(): void {
   carriedOver.clear();
   chatAnswerer.clear();
   replierByRow.clear();
+  threadRepliesByRecord.clear();
   recordHoldsStateCalls = 0;
   ownerByDoc.clear();
   handoverSeq.clear();
@@ -4967,6 +5956,9 @@ export function resetOwnershipForTests(): void {
   ownerByMessage.clear();
   lossByMessage.clear();
   handedByRecord.clear();
+  messageClock.clear();
+  chatWaitingPublished.clear();
+  chatStateMemo = undefined;
   pendingClaims.clear();
   compositeObserver = undefined;
   noticeFaultForTests = undefined;
@@ -4993,6 +5985,10 @@ export function resetOwnershipForTests(): void {
   modeKnownAsked = false;
   requestWakeSink = () => {};
   ownershipFrameSink = () => {};
+  publishSink = () => {};
+  chatPublishSink = () => {};
+  launcherFactsSource = () => undefined;
+  oldestWaitingProbe = () => null;
   roundOpener = undefined;
   reopenRoundOwed.clear();
   graceMs = DEFAULT_GRACE_MS;

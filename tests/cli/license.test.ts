@@ -206,7 +206,7 @@ describe("runActivate — unreadable input (#1789)", () => {
 
   afterEach(async () => {
     // Restores the worker's isolated directory and removes this one; never
-    // deletes the variable (CLAUDE.md, Testing & E2E).
+    // deletes the variable (tests/CLAUDE.md).
     await teardownFileAppDataDir();
     vi.restoreAllMocks();
   });

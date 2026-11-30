@@ -16,8 +16,6 @@
  */
 
 import {
-  API_BACKUPS,
-  API_BACKUPS_RESTORE,
   API_LAUNCHER_NONCE,
   API_LAUNCHER_RELAUNCH,
   API_LAUNCHER_SETTINGS,
@@ -39,6 +37,7 @@ import {
 } from "../../shared/launcher/contract.js";
 import { clearDriftNudgeOptOut, driftNudgeOptedOut } from "../status/cwdDriftDismiss.svelte.js";
 import { logClientWarning } from "../utils/client-log.js";
+import { confirmDialog } from "../utils/confirm.js";
 import { resolveDefaultDirectory } from "../utils/default-directory.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
@@ -555,7 +554,7 @@ export async function triggerSave(
       if (integrity > 0) {
         notifyUser(
           "error",
-          'Saved, but some content may not have been preserved — your original is backed up. See the document notice, or run "Restore a backup of this document…" from the command palette.',
+          'Saved, but some content may not have been preserved — your original is backed up. See the document notice, or run "Version history: restore a backup…" from the command palette.',
         );
       }
       // Two distinct facts, ONE toast (#1142 G3). A third toast would fire on
@@ -778,8 +777,9 @@ async function postLauncherMutation(
  * used to live inside `checkLauncherAvailable`, behind the status fetch — so a
  * second press arriving while the first was still awaiting that fetch saw
  * `launcherInflight === false`, and both went on to confirm and relaunch:
- * Claude SIGTERMed twice, the user's task killed twice. (`confirm()` blocks the
- * event loop, so the modal is NOT the vulnerable window; the fetch before it is.)
+ * Claude SIGTERMed twice, the user's task killed twice. The confirm dialog is a
+ * vulnerable window too: it is awaited (`confirmDialog`; in the desktop app it
+ * is an IPC round trip, not a blocking `confirm()`), and the claim spans it.
  *
  * These branches back visible buttons in the empty state, including a "Restart
  * Claude anyway" offered to someone who has just been told to install software
@@ -811,8 +811,8 @@ async function withLauncherClaim(d: ActionDeps, body: () => Promise<boolean>): P
     launcherInflight = false;
     // Re-probe from HERE, not from the click. The callers used to fire this
     // synchronously alongside `void relaunchHere(...)`, which runs the instant
-    // this function suspends at its first `await` — i.e. BEFORE the blocking
-    // `confirm()`, whose four lines a user may spend ten seconds reading while
+    // this function suspends at its first `await` — i.e. BEFORE the confirm
+    // dialog, whose four lines a user may spend ten seconds reading while
     // the staggered +2s/+5s refresh timers advance on wall clock. Both would
     // then fire before the POST completed, answer with the pre-relaunch cwd, and
     // leave the drift pill asserting Claude is in a folder it has already left —
@@ -939,7 +939,7 @@ async function relaunchConfirmed(
       ? `Restart Claude in:\n${cwd}\n\nYour current task will be interrupted, and this becomes Claude's working directory for future restarts. If the current conversation was started in another folder, it is replaced with a new one.`
       : `Restart Claude in:\n${cwd}\n\nIf that folder isn't usable, Claude restarts in its configured directory instead.\n\nYour current task may be interrupted.`
     : "Restart Claude in its configured working directory.\n\nYour current task may be interrupted.";
-  if (!confirm(prompt)) return;
+  if (!(await confirmDialog(prompt))) return;
   const labels = {
     failPrefix: "Relaunch failed",
     requestFailPrefix: "Relaunch request failed",
@@ -1021,7 +1021,11 @@ async function startFreshConversation(d: ActionDeps): Promise<void> {
   if (refusedByLicence(d)) return;
   await withLauncherClaim(d, async () => {
     if (!(await checkLauncherAvailable(d))) return false;
-    if (!confirm("Drop Claude's saved conversation and restart fresh. This cannot be undone.")) {
+    if (
+      !(await confirmDialog(
+        "Drop Claude's saved conversation and restart fresh. This cannot be undone.",
+      ))
+    ) {
       return false;
     }
     await postLauncherMutation(
@@ -1082,9 +1086,9 @@ export function turnOffTandemClaude(): void {
       const busy = status.ok && status.value.available && status.value.running && status.value.busy;
       if (
         busy &&
-        !confirm(
+        !(await confirmDialog(
           "Tandem's Claude is in the middle of a turn. Turn it off anyway?\n\nIt stays off, including the next time Tandem starts, until you start it again.",
-        )
+        ))
       ) {
         return false;
       }
@@ -1145,109 +1149,21 @@ export async function saveLauncherSettings(
 }
 
 // ---------------------------------------------------------------------------
-// Restore a backup of the active document (#1086)
+// Version history of the active document (#1086, ADR-057 PR 2)
 // ---------------------------------------------------------------------------
 
-interface BackupSnapshot {
-  name: string;
-  timestamp: string;
-  size: number;
-}
-
-let restoreBackupInflight = false;
-
-function formatBackupTimestamp(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
-}
-
 /**
- * Minimal restore flow: list the document's snapshots (max 3, newest first),
- * confirm, and restore the MOST RECENT one. The command palette has no
- * dynamic-sublist support, so older snapshots are surfaced in the confirm text
- * and restorable via Claude (`tandem_restoreBackup`) — the MCP tool is the
- * primary surface (ADR-038); this action is the discoverable on-ramp.
+ * Open the Version history for the active document: every backup, newest
+ * first, each restorable by name (`VersionHistoryModal.svelte`). The MCP tool
+ * (`tandem_restoreBackup`) remains Claude's surface (ADR-038).
  */
-async function restoreBackupOfActiveDoc(d: ActionDeps): Promise<void> {
-  if (restoreBackupInflight) {
-    // Same reasoning as createScratchpad's guard: silence here reads as a
-    // broken palette entry, and this one can sit behind a blocking confirm.
-    d.notify("info", "A restore is already in progress.", {
-      dedupKey: "restore-backup-inflight",
-      id: "restore-backup-inflight",
-    });
-    return;
-  }
+function openVersionHistoryOfActiveDoc(d: ActionDeps): void {
   const activeDocId = d.getActiveTabId();
   if (!activeDocId) {
     d.notify("warning", "No active document.");
     return;
   }
-  restoreBackupInflight = true;
-  let restored: string | null = null;
-  try {
-    const listRes = await fetch(
-      `${API_BASE}${API_BACKUPS}?documentId=${encodeURIComponent(activeDocId)}`,
-    );
-    if (!listRes.ok) {
-      const body = (await listRes.json().catch(() => ({}))) as { message?: string };
-      d.notify("error", `Couldn't list backups: ${body.message ?? listRes.statusText}`);
-      return;
-    }
-    const listJson = (await listRes.json().catch(() => null)) as {
-      data?: { backups?: BackupSnapshot[] };
-    } | null;
-    if (!listJson) {
-      // Split from the empty-list branch below, and this is the highest-stakes
-      // split in the file. Collapsing a parse failure into "no backups exist"
-      // states the most reassuring of three possibilities as fact — to someone
-      // who arrived here because a save told them "some content may not have
-      // been preserved — your original is backed up". They stop looking, and the
-      // backup is on disk the whole time.
-      d.notify("error", "Couldn't read the list of backups — please try again.");
-      return;
-    }
-    const backups = listJson.data?.backups ?? [];
-    if (backups.length === 0) {
-      d.notify(
-        "info",
-        "No backups exist for this document yet. Tandem snapshots the on-disk file before its first overwrite each session.",
-      );
-      return;
-    }
-    const newest = backups[0];
-    const lines = backups
-      .map((b, i) => `  ${i + 1}. ${formatBackupTimestamp(b.timestamp)}`)
-      .join("\n");
-    const ok = confirm(
-      `Available backups (newest first):\n${lines}\n\n` +
-        `Restore the most recent backup (${formatBackupTimestamp(newest.timestamp)})? ` +
-        "The document reloads with the backup's content; annotations are preserved.\n\n" +
-        "Older backups can be restored by asking Claude (tandem_restoreBackup).",
-    );
-    if (!ok) return;
-    const restoreRes = await fetch(`${API_BASE}${API_BACKUPS_RESTORE}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId: activeDocId, backup: newest.name }),
-    });
-    if (!restoreRes.ok) {
-      const body = (await restoreRes.json().catch(() => ({}))) as { message?: string };
-      d.notify("error", `Restore failed: ${body.message ?? restoreRes.statusText}`);
-      return;
-    }
-    restored = formatBackupTimestamp(newest.timestamp);
-  } catch (err) {
-    d.notify("error", `Restore request failed: ${err instanceof Error ? err.message : err}`);
-  } finally {
-    restoreBackupInflight = false;
-  }
-  // Outside the try for the same reason as `postLauncherMutation`'s: the file on
-  // disk has already been replaced by this point, so a throw from `notify`
-  // caught above would say "Restore request failed" about a restore that
-  // happened — and the user would restore again, or give up believing their
-  // document was never recovered.
-  if (restored) d.notify("info", `Restored backup from ${restored}.`);
+  d.openVersionHistory(activeDocId);
 }
 
 // ---------------------------------------------------------------------------
@@ -1499,13 +1415,14 @@ const BUILTINS: Action[] = [
     },
   },
   {
-    // Palette-only: discoverable on-ramp to the pre-overwrite document
-    // backups (#1086). Restores the most recent snapshot after a confirm.
+    // Palette-only: the on-ramp to the document's backups (#1086). Opens the
+    // Version history (ADR-057 PR 2). The id is unchanged; the label names
+    // both what it is and what people search for.
     id: "restore-backup",
-    label: "Restore a backup of this document…",
+    label: "Version history: restore a backup…",
     group: "document",
     run() {
-      runBoundAction("restore-backup", (d) => restoreBackupOfActiveDoc(d));
+      runBoundAction("restore-backup", (d) => openVersionHistoryOfActiveDoc(d));
     },
   },
   {

@@ -233,13 +233,11 @@ describe("list content (Phase B)", () => {
     expect(text).toMatch(/Alpha\nBeta/);
   });
 
-  it("extractText handles nested lists", () => {
+  it("extractText flattens nested lists in document order, one block per line", () => {
     doc = makeMarkdownDoc("- Outer\n  - Inner1\n  - Inner2\n- Outer2");
-    const text = extractText(doc);
-    expect(text).toContain("Outer");
-    expect(text).toContain("Inner1");
-    expect(text).toContain("Inner2");
-    expect(text).toContain("Outer2");
+    // Exact string, not four `toContain`s: those stayed green when the nested
+    // items were emitted out of order or joined without a separator.
+    expect(extractText(doc)).toBe("Outer\nInner1\nInner2\nOuter2");
   });
 
   it("getElementTextLength matches getElementText().length for list elements", () => {

@@ -193,4 +193,34 @@ describe("normalizeHardBreaks — flat invariance + sibling shape", () => {
     normalizeHardBreaks([plain.el]);
     expect(childShape(plain.el)).toEqual(["text:just text"]);
   });
+
+  it("skips a Y.XmlHook child and still splits the texts on both sides of it", () => {
+    // A hook is a Y.Map: it has no `nextSibling` getter, so a walk that followed
+    // that getter answered `undefined` here and threw on the next step.
+    const doc = new Y.Doc();
+    const el = new Y.XmlElement("paragraph");
+    doc.getXmlFragment("default").insert(0, [el]);
+    const hook = new Y.XmlHook("widget");
+    const [a, b] = [new Y.XmlText(), new Y.XmlText()];
+    el.insert(0, [a, hook as unknown as Y.XmlElement, b]);
+    a.insert(0, "x");
+    a.insertEmbed(1, new Y.XmlElement("hardBreak"));
+    a.insert(2, "y");
+    b.insert(0, "p");
+    b.insertEmbed(1, new Y.XmlElement("hardBreak"));
+    b.insert(2, "q");
+
+    expect(() => normalizeHardBreaks([el])).not.toThrow();
+    expect(el.toArray().map((c) => (c instanceof Y.XmlHook ? "hook" : null))).toContain("hook");
+    expect(childShape(el)).toEqual([
+      "text:x",
+      "hardBreak",
+      "text:y",
+      "text:p",
+      "hardBreak",
+      "text:q",
+    ]);
+    expect(el.get(3)).toBe(hook);
+    expect(noEmbeds(el)).toBe(true);
+  });
 });

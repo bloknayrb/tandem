@@ -1060,15 +1060,17 @@ describe("POST /api/launcher/start — autostart deferral (#1236)", () => {
     expect(deps.calls()).toBe(0);
   });
 
-  it("rejects a replayed nonce with 403", async () => {
+  it("answers a replayed nonce with the idempotent 200 once the supervisor exists, never re-starting", async () => {
     const deps = deferredDeps();
     const { app } = makeApp(deps);
     const nonce = (await request(app, "GET", "/api/launcher/nonce")).body as { nonce: string };
     await request(app, "POST", "/api/launcher/start", { nonce: nonce.nonce });
-    // Same nonce again: consumed on first use, so this must fail — and the
-    // supervisor already exists anyway.
+    // Same nonce again. It was consumed on first use, but the supervisor now
+    // exists, and the idempotent branch answers before any nonce is read: the
+    // Rust shell's once-per-presence-release post must not surface as a 403.
     const replay = await request(app, "POST", "/api/launcher/start", { nonce: nonce.nonce });
-    expect([403, 200]).toContain(replay.status);
+    expect(replay.status).toBe(200);
+    expect(replay.body).toEqual({ ok: true, started: false });
     expect(deps.calls()).toBe(1);
   });
 
@@ -1087,55 +1089,42 @@ describe("POST /api/launcher/start — autostart deferral (#1236)", () => {
     expect(deps.calls()).toBe(0);
   });
 
-  it("429s while a relaunch is in flight (shared exclusion group)", async () => {
-    // A start racing a relaunch mid-stop is the double-spawn case.
+  it("429s a second deferred start while the first is still starting (shared exclusion group)", async () => {
+    // Both posts find the supervisor still null, so both pass the idempotent
+    // branch: only the exclusion group stands between them and a double spawn.
     let release!: () => void;
     const held = new Promise<void>((r) => {
       release = r;
     });
-    const sup = makeFakeSupervisor();
-    const deps: LauncherRoutesDeps = {
-      ...baseDeps(sup),
-      relaunchHook: () => held,
+    const deps = deferredDeps();
+    let firstInside!: () => void;
+    const firstEntered = new Promise<void>((r) => {
+      firstInside = r;
+    });
+    const realStart = deps.startSupervisor;
+    let entered = 0;
+    deps.startSupervisor = async () => {
+      // Only the first start is held, so a missing gate fails on the
+      // assertions below rather than by timing out.
+      if (++entered === 1) {
+        firstInside();
+        await held;
+      }
+      await realStart();
     };
     const { app } = makeApp(deps);
-    const server = app.listen(0, "127.0.0.1");
-    await new Promise((r) => server.once("listening", r));
-    const addr = server.address();
-    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
-
+    const first = postStart(app);
+    // Wait until the first handler is inside startSupervisor, not a fixed time.
+    await firstEntered;
     try {
-      const nonceRes = await fetch(`http://127.0.0.1:${port}/api/launcher/nonce`, {
-        headers: { Origin: `http://${TAURI_HOSTNAME}` },
-      });
-      const { nonce } = (await nonceRes.json()) as { nonce: string };
-
-      const relaunchPromise = fetch(`http://127.0.0.1:${port}/api/launcher/relaunch`, {
-        method: "POST",
-        headers: { Origin: `http://${TAURI_HOSTNAME}`, "content-type": "application/json" },
-        body: JSON.stringify({ cwd: os.homedir(), nonce }),
-      });
-      // Let the relaunch handler reach its hook and hold there.
-      await new Promise((r) => setTimeout(r, 50));
-
-      const nonce2Res = await fetch(`http://127.0.0.1:${port}/api/launcher/nonce`, {
-        headers: { Origin: `http://${TAURI_HOSTNAME}` },
-      });
-      const { nonce: nonce2 } = (await nonce2Res.json()) as { nonce: string };
-      const startRes = await fetch(`http://127.0.0.1:${port}/api/launcher/start`, {
-        method: "POST",
-        headers: { Origin: `http://${TAURI_HOSTNAME}`, "content-type": "application/json" },
-        body: JSON.stringify({ nonce: nonce2 }),
-      });
-      // Supervisor is non-null here so the idempotent branch wins before the
-      // inflight check — the important assertion is that it did NOT spawn.
-      expect([200, 429]).toContain(startRes.status);
-
-      release();
-      await relaunchPromise;
+      const second = await postStart(app);
+      expect(second.status).toBe(429);
+      expect((second.body as { code: string }).code).toBe("LAUNCHER_IN_PROGRESS");
     } finally {
-      server.close();
+      release();
     }
+    expect((await first).status).toBe(200);
+    expect(deps.calls()).toBe(1);
   });
 });
 
@@ -1540,6 +1529,35 @@ describe("GET /api/launcher/status — standby (#2195)", () => {
       "/api/launcher/status",
     );
     expect(lan.body).not.toHaveProperty("greetingLate");
+  });
+
+  // Bryan, 2026-11-27, "401 only signs out (Recommended)": a 403 keeps the
+  // child running and is surfaced as `accessDenied`, loopback-only.
+  it("passes accessDenied to loopback callers beside a running child, never to the LAN", async () => {
+    const running = {
+      running: true,
+      reaperPid: 1,
+      cwd: "/x",
+      sessionId: "s",
+      resuming: false,
+      busy: false,
+      spawnedAt: 1,
+    } as const;
+    const denied: Supervisor = {
+      ...makeFakeSupervisor(),
+      status: () => ({ ...running, accessDenied: true }),
+    };
+    const loop = await request(makeApp(baseDeps(denied)).app, "GET", "/api/launcher/status");
+    expect(loop.body).toMatchObject({ running: true, accessDenied: true });
+    const lan = await request(
+      makeApp(baseDeps(denied), { remoteAddress: "192.168.1.50" }).app,
+      "GET",
+      "/api/launcher/status",
+    );
+    expect(lan.body).toEqual({ available: true, running: true });
+    const fine: Supervisor = { ...makeFakeSupervisor(), status: () => running };
+    const clean = await request(makeApp(baseDeps(fine)).app, "GET", "/api/launcher/status");
+    expect(clean.body).not.toHaveProperty("accessDenied");
   });
 
   const IGNORED = { reason: "outside-home", workingDirectory: "/mnt/projects" } as const;
