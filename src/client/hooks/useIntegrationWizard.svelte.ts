@@ -40,6 +40,7 @@ import {
   type IntegrationConfig,
   type IntegrationsFile,
 } from "../../shared/integrations/contract.js";
+import { claimRecords, isSelectableInstall } from "../../shared/integrations/record-match.js";
 import {
   isTandemClaudeAfterSetup,
   type TandemClaudeAfterSetup,
@@ -170,10 +171,7 @@ function networkErrorMessage(err: unknown): string | null {
  * Whether a detected install should be offered (and preselected) for
  * connection — readable on disk AND not locked by a failed entry validation.
  */
-export function isSelectable(install: ExistingMcpInstall): boolean {
-  const readable = install.status === "ok" || install.status === "missing";
-  return readable && !tandemEntryValidationFailed(install);
-}
+export const isSelectable = isSelectableInstall;
 
 /**
  * Generate a tokenSecretRef for a picked integration. Uses the integration's
@@ -356,13 +354,11 @@ export function createIntegrationWizard(
       // everything connectable; otherwise what is set up (#2198), each card
       // built from its saved record.
       const selective = isSomethingSetUp(body.installs, records);
-      // One card per record: two installs whose paths differ only by case
-      // would otherwise both claim it (and share an id).
-      const claimed = new Set<string>();
+      // One card per record (`claimRecords`, which the server's "Review
+      // setup" list shares).
+      const claims = claimRecords(body.installs, records);
       picked = body.installs.filter(isSelectable).flatMap((install) => {
-        let record = matchRecord(install, records, body.installs);
-        if (record && claimed.has(record.id)) record = undefined;
-        if (record) claimed.add(record.id);
+        const record = claims.get(install);
         if (!preselects(install, record, selective)) return [];
         const card = cardFor(install, record);
         return card ? [card] : [];

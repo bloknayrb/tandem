@@ -10,6 +10,7 @@ import {
   validateChannelEntry,
   validateTandemEntry,
 } from "../../../src/server/integrations/existing-config.js";
+import type { EntryExpectation } from "../../../src/shared/integrations/entry-currency.js";
 
 describe("readExistingTandemEntries", () => {
   let tmpHome: string;
@@ -289,6 +290,82 @@ describe("readExistingTandemEntries", () => {
     expect(serialized).not.toContain("secret-token-do-not-leak");
     expect(serialized).not.toContain("secret-env-do-not-leak");
     expect(serialized).not.toContain("Bearer");
+  });
+
+  // #1610 PR 2 — the nudge's input. Currency is read from the RAW entry (the
+  // bridge arm needs its env keys), and only the enum result leaves the reader.
+  describe("entry currency (#1610)", () => {
+    const BASE = "http://127.0.0.1:3479";
+    const TOKEN = "SENTINELtoken".padEnd(40, "Z");
+    const NODE = "/opt/sentinel-prefix/bin/node";
+    const BRIDGE = "/opt/sentinel-prefix/lib/node_modules/tandem-editor/dist/stdio-bridge/index.js";
+    const expectation: EntryExpectation = {
+      mcpBase: BASE,
+      claudeCodeBridgeWritable: true,
+      desktopStdio: "npx",
+      npxSpecVersion: "1.2.3",
+    };
+
+    /** Write `servers` into the Claude Desktop config the forced detection names. */
+    async function readDesktop(servers: Record<string, unknown>) {
+      const opts = { ...detectOverrides(), force: true, expectation };
+      const target = (await readExistingTandemEntries(opts)).find(
+        (i) => i.target.kind === "claude-desktop",
+      )?.target;
+      if (!target) throw new Error("no forced claude-desktop target");
+      await fs.promises.mkdir(path.dirname(target.configPath), { recursive: true });
+      await fs.promises.writeFile(target.configPath, JSON.stringify({ mcpServers: servers }));
+      return (await readExistingTandemEntries(opts)).find(
+        (i) => i.target.kind === "claude-desktop",
+      );
+    }
+
+    it("reports a stale Desktop npx pin as stale, enum-only", async () => {
+      const install = await readDesktop({
+        tandem: {
+          command: "npx",
+          args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"],
+          env: { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN },
+        },
+      });
+      expect(install?.tandemValidation?.status).toBe("valid");
+      expect(install?.tandemCurrency).toEqual({ kind: "stale", fields: ["npx-version"] });
+      expect(JSON.stringify(install)).not.toContain(TOKEN);
+      // The currency carries no value from the entry, not even the pin.
+      expect(JSON.stringify(install?.tandemCurrency)).not.toContain("0.0.1");
+    });
+
+    it("reports the bridge and the channel shape this build writes as current", async () => {
+      const install = await readDesktop({
+        tandem: { command: NODE, args: [BRIDGE], env: { TANDEM_URL: BASE } },
+        "tandem-channel": {
+          command: NODE,
+          args: ["/opt/sentinel-prefix/lib/node_modules/tandem-editor/dist/channel/index.js"],
+          env: { TANDEM_URL: BASE, TANDEM_AUTH_TOKEN: TOKEN },
+        },
+      });
+      expect(install?.tandemCurrency).toEqual({ kind: "current" });
+      expect(install?.channelCurrency).toEqual({ kind: "current" });
+    });
+
+    it("answers not-ours for an npx entry whose env carries a foreign key", async () => {
+      // Proves the RAW entry is evaluated: stripped, this env is gone and the
+      // entry would read stale.
+      const install = await readDesktop({
+        tandem: {
+          command: "npx",
+          args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"],
+          env: { TANDEM_URL: BASE, MY_OWN_KEY: "x" },
+        },
+      });
+      expect(install?.tandemCurrency).toEqual({ kind: "not-ours" });
+    });
+
+    it("leaves the currency fields absent when there is no entry", async () => {
+      const install = await readDesktop({});
+      expect(install?.tandemCurrency).toBeUndefined();
+      expect(install?.channelCurrency).toBeUndefined();
+    });
   });
 
   it("returns status: error with message on a non-ENOENT read failure (EACCES)", async () => {
