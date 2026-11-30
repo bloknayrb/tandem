@@ -100,8 +100,8 @@ tauri-plugin-decorum = "1"
 
 # Linux-only: the tray backend pre-check (#2359, src/tray_probe.rs).
 # `libloading` is the loader `libappindicator-sys` itself uses. That crate still
-# pulls 0.7.4; the probe uses 0.8.9 (already in the graph through other crates),
-# whose Unix `Library::new` is the same `dlopen(name, RTLD_LAZY | RTLD_LOCAL)`
+# pulls 0.7.4; the probe uses 0.9.1, whose Unix `Library::new` is the same
+# `dlopen(name, RTLD_LAZY | RTLD_LOCAL)`
 # with the same flag values on Linux, so the probe and the crate's lazy `LIB`
 # dlopen the same names the same way. A move of either `libloading` version
 # needs its `Library::new` re-read; the version test in tray_probe.rs fails
