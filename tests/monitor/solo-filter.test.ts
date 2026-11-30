@@ -30,13 +30,10 @@ describe("solo-mode event filtering", () => {
     stdoutSpy.mockRestore();
   });
 
-  it("suppresses non-chat events when mode is solo", async () => {
+  it("suppresses non-chat events when mode is solo, still advancing the event id", async () => {
     stub.on("/api/mode", () => new Response(JSON.stringify({ mode: "solo" }), { status: 200 }));
-    const promise = connectAndStream(
-      undefined,
-      () => {},
-      () => {},
-    );
+    const onEventId = vi.fn();
+    const promise = connectAndStream(undefined, onEventId, () => {});
 
     // Pre-warm the mode cache so getModeSync() sees "solo" when the hot path
     // checks it. The hot path now reads synchronously (fire-and-forget refresh),
@@ -64,6 +61,9 @@ describe("solo-mode event filtering", () => {
     await promise.catch(() => {});
 
     expect(stdoutSpy).not.toHaveBeenCalled();
+    // Suppressed events still advance the event id, so a reconnect does not
+    // re-deliver them.
+    expect(onEventId).toHaveBeenCalledWith("e1");
   });
 
   // The Solo->Tandem release wake. The release route flips mode server-side and

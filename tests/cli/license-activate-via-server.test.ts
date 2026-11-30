@@ -21,7 +21,7 @@ import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 describe("tandem activate hands the key to a running Tandem (#2205)", () => {
   const saved: Record<string, string | undefined> = {};
   // TANDEM_APP_DATA_DIR is not in this list: `teardownFileAppDataDir` restores
-  // it, never by deleting it (CLAUDE.md, Testing & E2E).
+  // it, never by deleting it (tests/CLAUDE.md).
   const ENV_KEYS = ["CLAUDE_PLUGIN_OPTION_SERVER_URL", "TANDEM_URL"];
   let dir: string;
   let logs: string[];

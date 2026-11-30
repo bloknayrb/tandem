@@ -264,7 +264,7 @@ describe("Make an edit", () => {
   it("ticks on a focused local edit, deferred out of the Tiptap handler", () =>
     withTutorial(async ({ tut, ed }) => {
       ed.emit();
-      // Never written synchronously from the handler (CLAUDE.md, Client/UI).
+      // Never written synchronously from the handler (src/client/CLAUDE.md).
       expect(tut.edited).toBe(false);
       await settle();
       expect(tut.edited).toBe(true);

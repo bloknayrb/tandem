@@ -932,8 +932,8 @@ interface AuthorshipStorage {
 
 /**
  * Tiptap extension that renders authorship tracking stored in Y.Map('authorship')
- * as ProseMirror inline decorations. Uses the Y.Map overlay strategy (not inline
- * marks) to avoid CRDT size overhead -- see tests/crdt/authorship-marks-size.test.ts.
+ * as ProseMirror inline decorations. Y.Map overlay, not inline marks: measured on 100 KB,
+ * marks cost ~31% (continuous), 400%+ (fragmented), 4000%+ (interleaved) (#2073).
  *
  * Attribution: onTransaction records local (non-y-sync) text insertions in the
  * authorship Y.Map, against `"user"` unless the dispatch tagged itself with

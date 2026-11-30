@@ -249,7 +249,7 @@ describe("repo-wide round-trip metric", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("reports the current state", () => {
+  it("reports the current state (a log line, not a check: it asserts nothing)", () => {
     const byKind = new Map<string, number>();
     for (const { kind } of renderDifferent) byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
     const summary = [...byKind].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}=${n}`);
@@ -258,6 +258,5 @@ describe("repo-wide round-trip metric", () => {
         `${renderDifferent.length} differ in rendering [${summary.join(" ")}]`,
     );
     // Not an assertion on the numbers — see the file header.
-    expect(byteDifferent.length).toBeLessThanOrEqual(scanned);
   });
 });

@@ -52,7 +52,9 @@ import {
   Y_MAP_ANNOTATION_REPLIES,
   Y_MAP_ANNOTATIONS,
   Y_MAP_AUTHORSHIP,
+  Y_MAP_AWARENESS,
   Y_MAP_CHAT,
+  Y_MAP_CLAUDE,
   Y_MAP_MODE,
   Y_MAP_SELECTION,
   Y_MAP_USER_AWARENESS,
@@ -67,6 +69,7 @@ import { MCP_ORIGIN, withInternal } from "../../src/shared/origins.js";
 import { selectionFingerprint } from "../../src/shared/selection-fingerprint.js";
 import { SNAPSHOT_CAP } from "../../src/shared/snapshot.js";
 import type { Annotation, ChatMessage } from "../../src/shared/types.js";
+import { observeMainThread } from "../helpers/main-thread-witness.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch, registerTestCallerRecord } from "../helpers/ownership-caller.js";
 import { off, range } from "../helpers/positions.js";
@@ -924,7 +927,15 @@ describe("MCP tool integration — annotation tools", () => {
       name: "tandem_getAnnotations",
       arguments: { type: "note" },
     });
+    // `isError` alone is any failure (a missing document, a thrown handler).
+    // The refusal is the input schema's: JSON-RPC InvalidParams (-32602) on the
+    // `type` argument, before the handler can read a note.
     expect(result.isError).toBe(true);
+    const text = (result.content as Array<{ type: string; text?: string }>)[0]?.text ?? "";
+    // Loose on the code and the argument's name, never Zod's or the SDK's
+    // wording, which can change shape (one line or many) on an upgrade.
+    expect(text).toContain("-32602");
+    expect(text).toMatch(/\btype\b/);
   });
 
   it("tandem_getAnnotations surfaces imported Word comments by default (#482)", async () => {
@@ -1423,26 +1434,33 @@ describe("MCP tool integration — navigation tools", () => {
    * handler is green on every module-level assertion above.
    */
   it("tandem_search with regex: true leaves the event loop free", async () => {
-    setupDoc("mcp-nav-redos", `${"a".repeat(30)}!`);
+    const haystack = `${"a".repeat(30)}!`;
+    setupDoc("mcp-nav-redos", haystack);
 
-    let ticks = 0;
-    const interval = setInterval(() => {
-      ticks++;
-    }, 10);
+    // Speed-independent witnesses (#1911): the old `ticks > 10` was a tick RATE,
+    // which load or Windows' timer granularity drags down with nothing blocked.
     const t0 = Date.now();
-    const result = await client.callTool({
-      name: "tandem_search",
-      arguments: { query: "^(a|a)+$", regex: true },
-    });
+    const {
+      value: result,
+      ticks,
+      maxGapMs,
+      execs,
+    } = await observeMainThread(haystack, "^(a|a)+$", () =>
+      client.callTool({
+        name: "tandem_search",
+        arguments: { query: "^(a|a)+$", regex: true },
+      }),
+    );
     const elapsed = Date.now() - t0;
-    clearInterval(interval);
 
     const parsed = parseResult(result);
     expect(parsed.error).toBe(false);
     expect(parsed.data.truncated).toBe(true);
     expect(parsed.data.reason).toBe("timeout");
     expect(elapsed).toBeGreaterThan(1500);
-    expect(ticks).toBeGreaterThan(10);
+    expect(execs, "the pattern ran on the main thread").toBe(0);
+    expect(ticks, "the search settled without the event loop turning").toBeGreaterThanOrEqual(1);
+    expect(maxGapMs, "the event loop was blocked mid-search").toBeLessThan(1000);
 
     // The advice rides as an ADDITIONAL text block, so the envelope block that
     // every helper reads at content[0] is untouched and `structuredContent`
@@ -1587,7 +1605,7 @@ describe("MCP tool integration — navigation tools", () => {
   });
 
   it("tandem_status updates awareness when text param is provided", async () => {
-    setupDoc("mcp-nav-3", "Hello world");
+    const ydoc = setupDoc("mcp-nav-3", "Hello world");
 
     const result = await client.callTool({
       name: "tandem_status",
@@ -1596,6 +1614,13 @@ describe("MCP tool integration — navigation tools", () => {
     const parsed = parseResult(result);
     expect(parsed.error).toBe(false);
     expect(parsed.data.status).toBe("Reviewing...");
+    // The echo alone would pass for a handler that never writes: read the
+    // document's awareness entry the editor's status bar renders from.
+    const claude = ydoc.getMap(Y_MAP_AWARENESS).get(Y_MAP_CLAUDE) as
+      | { status?: string; active?: boolean }
+      | undefined;
+    expect(claude?.status).toBe("Reviewing...");
+    expect(claude?.active).toBe(true);
   });
 });
 

@@ -52,8 +52,8 @@ below still stand before v1.0 either way.
    (Claude Desktop's client name `claude-ai` measured, the nobody-holds precondition unreachable)
    and S8's CTRL row (Chromium and WebView2 held; macOS not run) accepted for the flip. Earlier the
    same day S8's document-room row closed when Bryan dropped that guard, S7 closed measured, with
-   the sentence moved into the skill and the tool description, and S5 closed measured. Still
-   Bryan's: dropping `ownership-flag-on` from branch protection's required checks, and the
+   the sentence moved into the skill and the tool description, and S5 closed measured. `ownership-flag-on` left
+   branch protection's required checks on 2026-11-27 and the job is deleted. Still Bryan's: the
    plan's manual check, which runs after both flips, before that release. Separate, not the
    flip's: the launcher's early-crash session clear on Windows, where a killed child exits 1.
 1. **The [license surface gate](glossary.md#licensing-gate) (#1521) is built, dark; one thing remains before the flip.**
@@ -131,8 +131,8 @@ before the flip: fix it, mark it post-v1.0 below, or accept it in
 [security.md](security.md#open-findings). For everything else, run `gh issue list`.
 
 - **Security findings:** #2323 (the dated gate for #1949's accepted signing-job isolation bound in [security.md](security.md#open-findings), revisit 2027-04-28), #1822 (the v1-review Lows), #2160 (start-at-login registration scope on Windows), #2161 (desktop crash-report scrubbing; accepted 2026-11-24 in [security.md](security.md#accepted-bounded--decided-not-fixed), a real-crash check on a desktop build still owed), #2501 (the notify stream's local-model notices reach any allowed local origin; owed: limit it, or record it under #2410), #2479 (the launcher passes its whole environment, third-party API keys included, to the Claude it starts), #2481 (the indeterminate-mode hold fails open on a non-boolean reply marker). The RC security sweep is #1199.
-- **Sidecar and process lifecycle:** #1988 (orphaned sidecar after a force-quit: the Linux fix landed in #2326 and waits on a desktop smoke run; macOS is accepted), #1994, #1869, #2041.
-- **Correctness:** #1982, #1980, #2009 (#2324 landed its tombstone half; whole-envelope cleanup still open), #1920.
+- **Sidecar and process lifecycle:** #1988 (orphaned sidecar after a force-quit: the Linux fix landed in #2326 and waits on a desktop smoke run; macOS is accepted), #1994 (a restart or stop left the old Claude running on macOS: the signal relay landed in #2612 and waits on the macOS desktop smoke row in [release-smoke-checklist.md](release-smoke-checklist.md)), #1869, #2041.
+- **Correctness:** #1982, #1980 (manual route landed: `tandem doctor` names each set-aside file and the troubleshooting guide has the steps; a recovery command and a Restore entry are after v1.0), #2009 (fixed: #2324 and #2611), #1920.
 - **Distribution and setup:** #1533, #1610, #1704, #1792, #1354 (the plugin monitor can't be resolved from a GUI launch), #2186 (a beta report's diagnosis tracker), #2286 (an auto-launched Claude can't call Tandem tools when `claude -p` starts in `default` permission mode; #2326 landed the fix, a real desktop run still needs human evidence), #2515 (Claude Code 2.1.326–2.1.330 changed what `/mcp` shows; update the troubleshooting copy).
 - **Local models (on since v0.32.0):** #2453 (revisit the first-run local-model window at the v1.0 walkthrough, a promise made when #1123 shipped), #2484 (a chat message Claude acknowledges and never answers stays stranded; a known limit in 0.32, accepted as an ownership flip-blocker row pending its design).
 - **Accessibility:** #2489 (focus is lost when a focused toast closes, and new toasts may not be announced).

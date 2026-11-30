@@ -39,6 +39,10 @@ import {
   emptyIntegrationsFile,
   INTEGRATIONS_SCHEMA_VERSION,
 } from "../../../src/server/integrations/schema.js";
+import {
+  _resetBootSweepForTests,
+  markBootSweepSettled,
+} from "../../../src/server/integrations/stale-entry-nudge.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
 import {
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
@@ -829,11 +833,315 @@ describe("integrations API routes", () => {
       expect(res.body).toMatchObject({ needed: false });
     });
 
+    // #1610 eleventh review: the nonce is read after the awaited config read,
+    // so a persist that rotates it meanwhile is what the response carries.
+    it("answers with the nonce as it stands after the config read", async () => {
+      let rotated: string | undefined;
+      const app = makeApp({
+        ...deps,
+        readExisting: async () => {
+          const persist = await request(app, "POST", API_INTEGRATIONS, {
+            schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+            integrations: [],
+          });
+          rotated = persist.body.confirmationNonce;
+          return [];
+        },
+      });
+      const res = await request(app, "GET", API_INTEGRATIONS_FIRST_RUN);
+      expect(typeof rotated).toBe("string");
+      expect(res.body.confirmationNonce).toBe(rotated);
+    });
+
     it("returns needed=false when an existing Tandem entry is detected", async () => {
       // readExisting default surfaces a tandemEntry → needed: false.
       const app = makeApp(deps);
       const res = await request(app, "GET", API_INTEGRATIONS_FIRST_RUN);
       expect(res.body).toMatchObject({ needed: false });
+    });
+  });
+
+  // #1610 PR 2: which clients hold an entry an older Tandem wrote, for the
+  // client's one-time "Review setup" nudge. Enum-only, and only once this
+  // process's boot sweep has settled (it may be migrating the very entry).
+  describe("staleEntryClients (#1610)", () => {
+    const STALE_PIN = { kind: "stale", fields: ["npx-version"] } as const;
+    const desktopNpx = (over: Partial<ExistingMcpInstall> = {}): ExistingMcpInstall => ({
+      target: {
+        kind: "claude-desktop",
+        label: "Claude Desktop",
+        configPath: "/home/alice/.config/Claude/claude_desktop_config.json",
+      },
+      status: "ok",
+      tandemEntry: { command: "npx", args: ["-y", "tandem-editor@0.0.1", "mcp-stdio"] },
+      tandemValidation: { status: "valid" },
+      tandemCurrency: { kind: "stale", fields: ["npx-version"] },
+      ...over,
+    });
+    const firstRun = async (
+      installs: ExistingMcpInstall[],
+      extra: Partial<IntegrationsRoutesDeps> = {},
+    ) =>
+      (
+        await request(
+          makeApp({ ...deps, readExisting: async () => installs, ...extra }),
+          "GET",
+          API_INTEGRATIONS_FIRST_RUN,
+        )
+      ).body;
+
+    beforeEach(() => {
+      _resetApplyGateForTests();
+      markBootSweepSettled();
+    });
+    afterEach(() => _resetBootSweepForTests());
+
+    it("names a client whose valid entry is stale, once the sweep has settled", async () => {
+      const body = await firstRun([desktopNpx()]);
+      expect(body).toMatchObject({ needed: false, staleEntryClients: ["claude-desktop"] });
+      expect(body.staleEntryCheckPending).toBe(false);
+    });
+
+    it("says the check is pending, and names nothing, before the sweep settles", async () => {
+      _resetBootSweepForTests();
+      // Pending is reported whenever the wizard is not needed, saved or not.
+      await deps.store.write({
+        schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+        integrations: [
+          {
+            kind: "claude-desktop",
+            id: "cd-1",
+            label: "Claude Desktop",
+            configPath: desktopNpx().target.configPath,
+            transport: "stdio",
+          },
+        ],
+      });
+      const body = await firstRun([desktopNpx()]);
+      expect(body.staleEntryClients).toEqual([]);
+      expect(body.staleEntryCheckPending).toBe(true);
+    });
+
+    it("reports pending with nothing saved when an entry is on disk", async () => {
+      _resetBootSweepForTests();
+      const body = await firstRun([desktopNpx()]);
+      expect(body).toMatchObject({ needed: false, staleEntryClients: [] });
+      expect(body.staleEntryCheckPending).toBe(true);
+    });
+
+    it("names nothing for a stale entry the wizard would skip (invalid)", async () => {
+      const body = await firstRun([
+        desktopNpx({ tandemValidation: { status: "invalid-url", reason: "x" } }),
+      ]);
+      expect(body.staleEntryClients).toEqual([]);
+    });
+
+    it("names nothing for a current or not-ours entry", async () => {
+      const body = await firstRun([
+        desktopNpx({ tandemCurrency: { kind: "current" } }),
+        desktopNpx({ tandemCurrency: { kind: "not-ours" } }),
+      ]);
+      expect(body.staleEntryClients).toEqual([]);
+    });
+
+    it("counts a stale, valid channel entry too, and each client once", async () => {
+      const body = await firstRun([
+        desktopNpx(),
+        desktopNpx({
+          tandemCurrency: { kind: "current" },
+          channelEntry: { command: "/usr/bin/node", args: ["/x/dist/channel/index.js"] },
+          channelValidation: { status: "valid" },
+          channelCurrency: { kind: "stale", fields: ["transport"] },
+        }),
+      ]);
+      expect(body.staleEntryClients).toEqual(["claude-desktop"]);
+    });
+
+    it("names Claude Code for a stale direct-HTTP entry, but never for its npx entry (H2)", async () => {
+      const cc = (tandemEntry: ExistingMcpInstall["tandemEntry"]): ExistingMcpInstall => ({
+        target: {
+          kind: "claude-code",
+          label: "Claude Code",
+          configPath: "/home/alice/.claude.json",
+        },
+        status: "ok",
+        tandemEntry,
+        tandemValidation: { status: "valid" },
+        tandemCurrency: { kind: "stale", fields: ["transport"] },
+      });
+      expect(
+        (await firstRun([cc({ type: "http", url: "http://127.0.0.1:3479/mcp" })]))
+          .staleEntryClients,
+      ).toEqual(["claude-code"]);
+      // Tandem never wrote npx for Claude Code: adopting that entry is not a re-apply.
+      expect(
+        (await firstRun([cc({ command: "npx", args: ["-y", "tandem-editor", "mcp-stdio"] })]))
+          .staleEntryClients,
+      ).toEqual([]);
+    });
+
+    it("names nothing while the walkthrough is owed, or under the E2E kill switch", async () => {
+      const walkthrough = { isPending: () => true, markConfirmed: async () => {} };
+      expect((await firstRun([desktopNpx()], { walkthrough })).staleEntryClients).toEqual([]);
+      await withEnvOverride(TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV, "1", async () => {
+        expect((await firstRun([desktopNpx()])).staleEntryClients).toEqual([]);
+      });
+    });
+
+    // Second cloud review, item 1: a client the user turned off in the wizard
+    // (its saved record is apply:"skip") is not named — Apply would not touch it.
+    it("names nothing for a client whose saved record is apply:skip", async () => {
+      const record = (apply: "skip" | "create", configPath: string) => ({
+        kind: "claude-desktop" as const,
+        id: "cd-1",
+        label: "Claude Desktop",
+        configPath,
+        transport: "stdio" as const,
+        apply,
+      });
+      const configPath = desktopNpx().target.configPath;
+      const write = (r: ReturnType<typeof record>) =>
+        deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [r] });
+      await write(record("skip", configPath));
+      expect((await firstRun([desktopNpx()])).staleEntryClients).toEqual([]);
+      // Matched the way the wizard matches: by kind and path, case folded.
+      await write(record("skip", configPath.toUpperCase()));
+      expect((await firstRun([desktopNpx()])).staleEntryClients).toEqual([]);
+      await write(record("create", configPath));
+      expect((await firstRun([desktopNpx()])).staleEntryClients).toEqual(["claude-desktop"]);
+    });
+
+    // Item 6: the wizard's cards and the toast read the same gate.
+    it(`leaves the currency fields out of ${API_INTEGRATIONS_EXISTING} until the sweep settles`, async () => {
+      const existing = async () =>
+        (
+          await request(
+            makeApp({ ...deps, readExisting: async () => [desktopNpx()] }),
+            "GET",
+            API_INTEGRATIONS_EXISTING,
+          )
+        ).body.installs[0];
+      _resetBootSweepForTests();
+      const before = await existing();
+      expect(before.tandemCurrency).toBeUndefined();
+      expect(before.tandemValidation).toEqual({ status: "valid" });
+      markBootSweepSettled();
+      expect((await existing()).tandemCurrency).toEqual(STALE_PIN);
+    });
+
+    // Fourth cloud review, item 1: the sweep state is read ONCE, before the
+    // configs. A sweep that settles during the read must not let the old read
+    // through (it may be the very entry the sweep just migrated).
+    it("names nothing, and strips currency, when the sweep settles during the read", async () => {
+      _resetBootSweepForTests();
+      const settlingRead = async () => {
+        markBootSweepSettled();
+        return [desktopNpx()];
+      };
+      await deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
+      const body = await firstRun([], { readExisting: settlingRead });
+      expect(body.staleEntryClients).toEqual([]);
+      _resetBootSweepForTests();
+      const existing = await request(
+        makeApp({ ...deps, readExisting: settlingRead }),
+        "GET",
+        API_INTEGRATIONS_EXISTING,
+      );
+      expect(existing.body.installs[0].tandemCurrency).toBeUndefined();
+    });
+
+    // Item 8: while pending it names nothing anyway, so a re-check from a user
+    // with something saved costs no config parse.
+    it("does not read the client configs while pending when something is saved", async () => {
+      _resetBootSweepForTests();
+      await deps.store.write({
+        schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+        integrations: [
+          {
+            kind: "claude-desktop",
+            id: "cd-1",
+            label: "Claude Desktop",
+            configPath: desktopNpx().target.configPath,
+            transport: "stdio",
+          },
+        ],
+      });
+      const readExisting = vi.fn(async () => [desktopNpx()]);
+      const body = await firstRun([], { readExisting });
+      expect(body).toMatchObject({ needed: false, staleEntryCheckPending: true });
+      expect(readExisting).not.toHaveBeenCalled();
+    });
+
+    // Sixth cloud review, item 1 (reverting the fifth's item 3): a user with
+    // nothing saved but a Tandem entry on disk (an older Tandem's setup) is not
+    // `needed`, so the first-run wizard does not cover them: they get re-checks.
+    it("reports pending to a user with nothing saved but an entry on disk", async () => {
+      _resetBootSweepForTests();
+      await deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
+      const body = await firstRun([desktopNpx()]);
+      expect(body).toMatchObject({ needed: false, staleEntryCheckPending: true });
+      expect(body.staleEntryClients).toEqual([]);
+    });
+
+    it("does not report pending while the wizard is needed (it opens instead)", async () => {
+      _resetBootSweepForTests();
+      await deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
+      const body = await firstRun([]);
+      expect(body).toMatchObject({ needed: true, staleEntryCheckPending: false });
+    });
+
+    // Item 7: one saved record is claimed by one install, as the wizard does.
+    it("gives a saved record to one install only, as the wizard does", async () => {
+      const first = desktopNpx();
+      const twin = desktopNpx({
+        target: { ...first.target, configPath: first.target.configPath.toUpperCase() },
+      });
+      await deps.store.write({
+        schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+        integrations: [
+          {
+            kind: "claude-desktop",
+            id: "cd-1",
+            label: "Claude Desktop",
+            configPath: first.target.configPath,
+            transport: "stdio",
+            apply: "skip",
+          },
+        ],
+      });
+      // The first claims the skip record; the twin is built from detection,
+      // preselected, and so re-applied: it is named.
+      expect((await firstRun([first, twin])).staleEntryClients).toEqual(["claude-desktop"]);
+    });
+
+    it("rebuilds the currency fields as literal enums for a LAN caller", async () => {
+      const hostile = {
+        ...desktopNpx(),
+        tandemCurrency: {
+          kind: "stale",
+          fields: ["npx-version", "/home/alice/x"],
+          extra: "/home/alice",
+        },
+        channelCurrency: { kind: "/home/alice" },
+      } as unknown as ExistingMcpInstall;
+      const lan = await request(
+        makeAppWithRemoteAddress({ ...deps, readExisting: async () => [hostile] }, "192.168.1.50"),
+        "GET",
+        API_INTEGRATIONS_EXISTING,
+      );
+      expect(lan.body.installs[0].tandemCurrency).toEqual(STALE_PIN);
+      expect(lan.body.installs[0].channelCurrency).toEqual({ kind: "not-ours" });
+      expect(JSON.stringify(lan.body)).not.toContain("alice");
+      // A loopback caller gets the reader's own (already enum-only) value.
+      const local = await request(
+        makeAppWithRemoteAddress(
+          { ...deps, readExisting: async () => [desktopNpx()] },
+          "127.0.0.1",
+        ),
+        "GET",
+        API_INTEGRATIONS_EXISTING,
+      );
+      expect(local.body.installs[0].tandemCurrency).toEqual(STALE_PIN);
     });
   });
 

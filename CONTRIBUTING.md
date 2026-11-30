@@ -174,9 +174,7 @@ files from `git ls-files`, plus untracked files that are not ignored, so it need
 
 `.github/workflows/ci.yml` runs on every pull request, on pushes to `master` and on the merge
 queue. The checks a PR needs before it can merge are `check`, the three `rust-test` legs (Ubuntu,
-macOS and Windows, each running `cargo test`), `windows-acl-proof` and `ownership-flag-on`, which multi-session ownership
-made required while it shipped dark and which leaves the required set once branch protection is
-changed after the flip; `coverage`, CodeQL and `vitest-windows`
+macOS and Windows, each running `cargo test`) and `windows-acl-proof`; `coverage`, CodeQL and `vitest-windows`
 report but do not block. `vitest-windows` is advisory: it runs the build and the full vitest suite on Windows, which
 `check` does not, so read it even though it cannot stop a merge. Compare a red one with the job's
 latest run on `master`: a failure `master` also has is not yours. A new one usually is, and a test
@@ -278,6 +276,16 @@ alias) is **hard-blocked** in agent sessions for exactly that reason. Use `HUSKY
 - Rune-based hooks/modules: `camelCase.svelte.ts`
 - Tests: `*.test.ts` / `*.spec.ts`, under the owning `tests/<area>/`
 - Route/service files: kebab-case where the surrounding directory already is
+- File size: `src/**/*.{ts,svelte}` stays under 800 lines and `src-tauri/src/**/*.rs` under
+  1,000 code lines (non-blank, not counting comments or `#[cfg(test)]` items; a file declared
+  only as `#[cfg(test)] mod x;` is not counted). Files already over that are listed in
+  `scripts/file-size-baseline.json` at their current size, which is a ceiling that only goes
+  down. `tests/scripts/file-size-ratchet.test.ts` enforces it and prints the JSON to write.
+- Complexity: functions in `src/**/*.ts` stay at cyclomatic complexity 15 or below, enforced by
+  `node scripts/ci/complexity-ratchet.mjs` in CI's `check` job (not by `eslint .`). Functions over
+  15 when the cap landed are frozen in `scripts/complexity-baseline.json` at their own number, which
+  is a ceiling: they may not grow. After simplifying one, run the script with `--prune`. Moving a
+  frozen function to another file changes its key; rename the entry in the same change.
 
 On Windows: if `biome check .` fails locally with only CRLF errors while CI is green, check
 `git ls-files --eol | grep "w/crlf"` before blaming your change. The fix is

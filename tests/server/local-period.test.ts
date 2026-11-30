@@ -446,7 +446,7 @@ for (const ownership of ["", "1"] as const) {
       resetOwnershipForTests();
       vi.restoreAllMocks();
       vi.unstubAllEnvs();
-      await fs.promises.rm(dir, { recursive: true, force: true });
+      await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     });
 
     if (ownership === "1") {
@@ -1448,7 +1448,7 @@ describe("the dark guard", () => {
     __resetChatAnswererForTests();
     resetForTesting();
     vi.restoreAllMocks();
-    await fs.promises.rm(dir, { recursive: true, force: true });
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
   it("flag off (guard 2) with a stored 'local model' (never primed, guard 1): Claude answers and nothing is withheld", () => {

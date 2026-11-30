@@ -219,7 +219,8 @@ describe(`${API_MODELS_LOCAL_SETTINGS} (#1123)`, () => {
     _resetModelsReconcileGuardForTests();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    if (dir) await fs.promises.rm(dir, { recursive: true, force: true });
+    if (dir)
+      await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
   describe("GET and POST, lit", () => {

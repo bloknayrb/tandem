@@ -2443,7 +2443,7 @@ async function restoreSessions(
         // **The allowlist is what keeps this from re-opening the cycle the
         // window closes.** `resolveAndValidatePath` also throws
         // `UNSUPPORTED_FORMAT` and `FILE_TOO_LARGE`, which are PERMANENT — a
-        // `.docx` that grew past 50MB fails identically on every boot. Touching
+        // file over `MAX_FILE_SIZE` fails identically on every boot. Touching
         // those would rewrite the session file every startup, and
         // `cleanupSessions` ages records by MTIME, so the 30-day GC could never
         // reclaim one: restore-then-rewrite, immortal again, by a different
