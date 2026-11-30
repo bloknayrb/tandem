@@ -6,6 +6,8 @@
  * via `.mockResolvedValue` / `.mockRejectedValue`.
  */
 
+import { createHash, randomBytes } from "node:crypto";
+import { format, inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearPreviousToken,
@@ -457,4 +459,304 @@ describe("rotateToken CLI", () => {
 
     exitSpy.mockRestore();
   });
+});
+
+// ── no token ever reaches a log line (#2631) ─────────────────────────────────
+
+/**
+ * `rotateToken` prints only SHA-256 fingerprints, never a token (the
+ * `fingerprint` doc comment). Nothing checked it: making `fingerprint()` return
+ * its input, or adding a line that interpolates either token, left every test
+ * green. Rotation is what a user runs after a LEAK, and its output is the kind
+ * pasted into an issue, so the check runs over EVERY path the function can
+ * take and over every output sink (console.* and the raw stderr/stdout
+ * streams), with random tokens so a partial echo cannot match by accident.
+ */
+describe("rotateToken never logs a token, on any path (#2631)", () => {
+  const fp = (t: string) => createHash("sha256").update(t, "utf8").digest("hex").slice(0, 8);
+  /** The shape `generateToken` makes: 32 random bytes, base64url. */
+  const randomToken = () => randomBytes(32).toString("base64url");
+  /**
+   * Every spelling of a token the leak check looks for: the token itself, the
+   * hex and standard base64 of its text, and the hex and standard base64 of
+   * the bytes it encodes. A line printing `Buffer.from(token).toString("hex")`
+   * is as much a leak as one printing the token.
+   */
+  const leakForms = (token: string): string[] => {
+    const text = Buffer.from(token, "utf8");
+    const bytes = Buffer.from(token, "base64url");
+    return [
+      token,
+      text.toString("hex"),
+      text.toString("base64"),
+      bytes.toString("hex"),
+      bytes.toString("base64"),
+    ];
+  };
+
+  // `String(a)` would flatten an object to "[object Object]" and let a token
+  // inside it through, so each line is recorded the way console renders it
+  // (`util.format`) AND with every argument fully expanded: no depth limit,
+  // and an Error's message, stack, own enumerable props and `cause` chain.
+  const full = { depth: Infinity, breakLength: Infinity, maxStringLength: Infinity };
+  const expand = (a: unknown, seen: Set<unknown> = new Set()): string => {
+    if (typeof a === "string") return a;
+    if (!(a instanceof Error) || seen.has(a)) return inspect(a, full);
+    seen.add(a);
+    const own = Object.entries(a).map(([k, v]) => `${k}=${expand(v, seen)}`);
+    const cause = "cause" in a ? [expand(a.cause, seen)] : [];
+    return [a.message, a.stack ?? "", inspect(a, full), ...own, ...cause].join("\n");
+  };
+
+  let output: string[];
+  let oldToken: string;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  /** Every sink a CLI line can reach. Nothing is passed through. */
+  function captureAllOutput(): void {
+    output = [];
+    const record = (...args: unknown[]) => {
+      output.push(format(...args), ...args.map((a) => expand(a)));
+    };
+    // Every console method that prints its arguments. `dir` and friends write
+    // to the console's stream directly, past the `write` spies below, so each
+    // is spied by name. (`assert` records its arguments whether or not the
+    // assertion holds: over-recording can only make the check stricter.)
+    const methods = [
+      "error",
+      "log",
+      "warn",
+      "info",
+      "debug",
+      "trace",
+      "dir",
+      "dirxml",
+      "table",
+      "group",
+      "groupCollapsed",
+      "timeLog",
+      "assert",
+    ] as const;
+    for (const m of methods) {
+      vi.spyOn(console, m).mockImplementation(record);
+    }
+    for (const stream of [process.stderr, process.stdout]) {
+      vi.spyOn(stream, "write").mockImplementation(((chunk: unknown, ...rest: unknown[]) => {
+        record(
+          typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8"),
+        );
+        // `write(chunk, cb)` / `write(chunk, encoding, cb)`: call the callback
+        // as a real stream would, so callback-style or promisified writes in
+        // the code under test complete instead of hanging the test.
+        const cb = rest.find((r) => typeof r === "function") as (() => void) | undefined;
+        if (cb) queueMicrotask(cb);
+        return true;
+      }) as typeof process.stderr.write);
+    }
+  }
+
+  beforeEach(() => {
+    delete process.env.TANDEM_AUTH_TOKEN;
+    delete process.env.CLAUDE_PLUGIN_OPTION_AUTH_TOKEN;
+    oldToken = randomToken();
+    _writeFileSpy.mockReset().mockResolvedValue(undefined);
+    _renameSpy.mockReset().mockResolvedValue(undefined);
+    _readTokenSpy.mockReset().mockResolvedValue(oldToken);
+    _getTokenPathSpy.mockReset().mockReturnValue("/tmp/tandem/token");
+    _applyConfigSpy
+      .mockReset()
+      .mockResolvedValue({ updated: 2, errors: [], staleTokenTargets: [] });
+    fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("AbortSignal", { timeout: vi.fn().mockReturnValue({}) });
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("process.exit called");
+    }) as never);
+    captureAllOutput();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete process.env.TANDEM_AUTH_TOKEN;
+    delete process.env.CLAUDE_PLUGIN_OPTION_AUTH_TOKEN;
+  });
+
+  type Scenario = {
+    name: string;
+    setup?: () => void;
+    /** The path ends in `process.exit(1)`. */
+    exits?: boolean;
+    /** The path ends with `rotateToken` rejecting (an error the CLI's top
+     *  level prints), so the rejection is leak-checked as output too. */
+    rejects?: boolean;
+    /** Fingerprints the path must print, so the "no token" check is not
+     *  satisfied by a path that printed nothing at all. */
+    prints: Array<"old" | "new">;
+    /** Text only this branch prints. The "Rotating auth token..." banner
+     *  prints on every path, so without these a scenario that silently took
+     *  another branch would still pass. */
+    marks: string[];
+  };
+
+  const scenarios: Scenario[] = [
+    {
+      name: "success, grace window active",
+      prints: ["old", "new"],
+      marks: ["Old token remains valid for 60 seconds"],
+    },
+    {
+      name: "server unreachable (offline rotation)",
+      setup: () => fetchMock.mockRejectedValue(new Error("ECONNREFUSED")),
+      prints: ["old", "new"],
+      marks: ["server is not reachable", "Server was not running"],
+    },
+    {
+      name: "server rejected with 403 (loopback-only)",
+      setup: () => fetchMock.mockResolvedValue({ ok: false, status: 403 }),
+      prints: [],
+      marks: ["status: 403", "loopback-only", "No token was rotated"],
+    },
+    {
+      name: "server rejected with another status (409)",
+      setup: () => fetchMock.mockResolvedValue({ ok: false, status: 409 }),
+      prints: [],
+      marks: ["status: 409", "No token was rotated"],
+    },
+    {
+      name: "server rejected AND the restore failed",
+      setup: () => {
+        fetchMock.mockResolvedValue({ ok: false, status: 403 });
+        _renameSpy.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("EACCES"));
+      },
+      exits: true,
+      prints: ["old"],
+      marks: ["could not be restored", "status: 403"],
+    },
+    {
+      name: "zero config files updated",
+      setup: () =>
+        _applyConfigSpy.mockResolvedValue({ updated: 0, errors: [], staleTokenTargets: [] }),
+      prints: ["old", "new"],
+      marks: ["no config file was updated"],
+    },
+    {
+      name: "config errors reported",
+      setup: () =>
+        _applyConfigSpy.mockResolvedValue({
+          updated: 1,
+          errors: ["Claude Desktop: EACCES"],
+          staleTokenTargets: [],
+        }),
+      prints: ["old", "new"],
+      marks: ["could not update config — Claude Desktop: EACCES"],
+    },
+    {
+      name: "a preserved shim still holds the old token",
+      setup: () =>
+        _applyConfigSpy.mockResolvedValue({
+          updated: 2,
+          errors: [],
+          staleTokenTargets: [{ label: "Claude Desktop", kind: "claude-desktop" }],
+        }),
+      prints: ["old", "new"],
+      marks: ["--target=claude-desktop --without-channel-shim"],
+    },
+    {
+      name: "applyConfigWithToken throws",
+      setup: () => _applyConfigSpy.mockRejectedValue(new Error("disk full")),
+      prints: ["old", "new"],
+      marks: ["failed to update MCP configs: disk full"],
+    },
+    {
+      name: "TANDEM_AUTH_TOKEN set in the environment (refused)",
+      setup: () => {
+        process.env.TANDEM_AUTH_TOKEN = oldToken;
+      },
+      exits: true,
+      prints: [],
+      marks: ["TANDEM_AUTH_TOKEN is set in the environment"],
+    },
+    {
+      name: "CLAUDE_PLUGIN_OPTION_AUTH_TOKEN set in the environment (refused)",
+      setup: () => {
+        process.env.CLAUDE_PLUGIN_OPTION_AUTH_TOKEN = oldToken;
+      },
+      exits: true,
+      prints: [],
+      marks: ["CLAUDE_PLUGIN_OPTION_AUTH_TOKEN is set in the environment"],
+    },
+    {
+      name: "the first atomic write fails (writeFile)",
+      setup: () => _writeFileSpy.mockRejectedValueOnce(new Error("ENOSPC: no space left")),
+      rejects: true,
+      prints: [],
+      marks: ["ENOSPC: no space left"],
+    },
+    {
+      name: "the first atomic write fails (rename)",
+      setup: () => _renameSpy.mockRejectedValueOnce(new Error("EXDEV: cross-device rename")),
+      rejects: true,
+      prints: [],
+      marks: ["EXDEV: cross-device rename"],
+    },
+    {
+      name: "no token file",
+      setup: () => _readTokenSpy.mockResolvedValue(null),
+      exits: true,
+      prints: [],
+      marks: ["no token file found"],
+    },
+  ];
+
+  for (const s of scenarios) {
+    it(`prints no token: ${s.name}`, async () => {
+      s.setup?.();
+      const { rotateToken } = await import("../../src/cli/rotate-token.js");
+      let thrown = "";
+      if (s.exits) {
+        await expect(rotateToken()).rejects.toThrow("process.exit called");
+      } else if (s.rejects) {
+        const err = await rotateToken().then(
+          () => expect.unreachable("rotateToken should have rejected"),
+          (e: unknown) => e,
+        );
+        thrown = expand(err);
+      } else {
+        await rotateToken();
+      }
+
+      // The new token is whatever the first write put on disk.
+      const newToken = _writeFileSpy.mock.calls[0]?.[1] as string | undefined;
+      const text = [...output, thrown].join("\n");
+      for (const mark of s.marks) {
+        expect(text, "the scenario took the branch it names").toContain(mark);
+      }
+      for (const [label, token] of [
+        ["old", oldToken],
+        ["new", newToken],
+      ] as const) {
+        if (token === undefined) continue;
+        expect(token.length).toBeGreaterThanOrEqual(32);
+        // Any 12-character run of any spelling of a token, not only the whole
+        // of it: a truncated echo (`token.slice(0, 16)`) is a leak too.
+        for (const form of leakForms(token)) {
+          for (let i = 0; i + 12 <= form.length; i++) {
+            const run = form.slice(i, i + 12);
+            expect(text.includes(run), `${label} token fragment "${run}" in output`).toBe(false);
+          }
+        }
+      }
+
+      if (s.prints.includes("old")) {
+        expect(text).toContain(fp(oldToken));
+        expect(text).toMatch(new RegExp(`fingerprint: ${fp(oldToken)}\\b`));
+      }
+      if (s.prints.includes("new")) {
+        expect(newToken).toBeDefined();
+        expect(text).toContain(`New fingerprint: ${fp(newToken as string)}`);
+        expect(text).toContain(`Old fingerprint: ${fp(oldToken)}`);
+      }
+    });
+  }
 });

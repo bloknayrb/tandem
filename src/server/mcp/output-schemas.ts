@@ -587,7 +587,9 @@ export const searchOutputShape = {
 // ---------------------------------------------------------------------------
 
 /**
- * One `tandem doctor` check result. Mirrors `DoctorResult` in `cli/doctor.ts`.
+ * One `tandem doctor` check result. Mirrors `DoctorResult` in `cli/doctor.ts`
+ * except its `details`, which is CLI-only: only `runDoctorCli` fills it (the
+ * set-aside annotation file names, #1980), so it is deliberately absent here.
  * `data` is a free-form per-check detail bag (ports, paths, PIDs) — surfaced
  * only over the loopback-gated MCP transport, same posture as /api/diagnostics.
  */
