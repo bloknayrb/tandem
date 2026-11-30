@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  CONTEXT_MENU_ALLOW_SELECTOR,
   installGlobalContextMenuPolicy,
   isContextMenuAllowed,
 } from "../../src/client/context-menu-policy";
@@ -80,13 +79,6 @@ describe("isContextMenuAllowed", () => {
     // Blank tab-strip padding: a div inside the scroll container, not a tab.
     const strip = el('<div data-testid="tab-scroll-container"><div>padding</div></div>');
     expect(isContextMenuAllowed(strip.firstElementChild)).toBe(false);
-  });
-});
-
-describe("CONTEXT_MENU_ALLOW_SELECTOR", () => {
-  it("is a single combined selector string usable directly with closest()", () => {
-    expect(typeof CONTEXT_MENU_ALLOW_SELECTOR).toBe("string");
-    expect(CONTEXT_MENU_ALLOW_SELECTOR).toContain(".ProseMirror");
   });
 });
 

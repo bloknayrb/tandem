@@ -8,9 +8,11 @@
 //!    us, so if parent died BEFORE prctl returned, we've missed the death and
 //!    must exit immediately. Check `getppid() == expected_parent_pid` — the
 //!    naive `getppid() == 1` check is wrong under systemd subreapers.
-//! 3. fork() — parent half supervises, child half execs Claude.
-//! 4. In supervisor: install SIGTERM/SIGINT handler that forwards to child and
-//!    arms a SIGALRM for the grace-period SIGKILL escalation.
+//! 3. Arm the relay (`relay.rs`): block SIGTERM/SIGINT/SIGHUP, install the
+//!    handlers that forward them to the child and, for SIGTERM or SIGHUP,
+//!    arm a one-shot SIGALRM for the grace-period SIGKILL escalation (#1994).
+//! 4. fork() — parent half supervises, child half arms its own
+//!    PR_SET_PDEATHSIG(SIGKILL) and execs Claude.
 //! 5. waitpid() on child. Exit with child's exit code (or 128 + signum).
 //!
 //! Threading: this binary MUST be single-threaded. PR_SET_PDEATHSIG fires on
@@ -18,14 +20,11 @@
 //! (tokio etc.), the signal can be delivered to a worker thread that's about
 //! to exit, silently dropping the signal. Pure libc/nix.
 
-use crate::common::{ReaperOpts, GRACE_PERIOD_SECS};
-use nix::sys::signal::{kill, sigaction, SaFlags, SigAction, SigHandler, SigSet, Signal};
-use nix::sys::wait::{waitpid, WaitStatus};
-use nix::unistd::{alarm, execv, execvp, fork, getppid, ForkResult, Pid};
+use crate::common::ReaperOpts;
+use crate::relay::Relay;
+use nix::sys::wait::{waitid, waitpid, Id, WaitPidFlag, WaitStatus};
+use nix::unistd::{execv, execvp, fork, getpid, getppid, ForkResult};
 use std::ffi::CString;
-use std::sync::atomic::{AtomicI32, Ordering};
-
-static CHILD_PID: AtomicI32 = AtomicI32::new(0);
 
 /// The `--exec-with-pdeathsig` mode (#1988): arm PDEATHSIG on THIS process,
 /// re-check the parent, then become `program` with `execv`. No fork, so the
@@ -99,21 +98,18 @@ pub fn exec_with_pdeathsig(parent_pid: u32, program: &str, args: &[String]) -> i
     127
 }
 
-extern "C" fn forward_term(sig: i32) {
-    let pid = CHILD_PID.load(Ordering::SeqCst);
-    if pid > 0 {
-        if let Ok(s) = Signal::try_from(sig) {
-            let _ = kill(Pid::from_raw(pid), s);
-        }
-        // Escalate to SIGKILL if child doesn't exit within grace period.
-        alarm::set(GRACE_PERIOD_SECS);
-    }
-}
+/// The fork child's exit code when it cannot arm its parent-death signal, or
+/// finds the reaper already gone, before exec. 125, as `env` and `timeout` use
+/// for "the wrapper failed, the command never ran", so it reads apart from
+/// Claude's own 1 and the failed exec's 127.
+pub const CHILD_SETUP_FAILED: i32 = 125;
 
-extern "C" fn force_kill(_sig: i32) {
-    let pid = CHILD_PID.load(Ordering::SeqCst);
-    if pid > 0 {
-        let _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
+/// Between fork and exec: say why on stderr, then `_exit`. `write(2)` and
+/// `_exit` only, both async-signal-safe; no allocation, no formatting.
+fn child_setup_failed(msg: &[u8]) -> ! {
+    unsafe {
+        libc::write(2, msg.as_ptr().cast(), msg.len());
+        libc::_exit(CHILD_SETUP_FAILED)
     }
 }
 
@@ -171,40 +167,66 @@ pub fn run(opts: ReaperOpts) -> i32 {
         }
     }
 
+    let reaper_pid = getpid();
+    let relay = Relay::arm_before_fork();
     match unsafe { fork() } {
         Ok(ForkResult::Child) => {
-            // execvp inherits our PDEATHSIG (it's preserved across execve UNLESS
-            // the target is setuid/setgid). The child Claude will receive SIGTERM
-            // if WE die. That's the correct semantic: if the supervisor dies,
-            // the child should too.
+            // Our own PDEATHSIG is NOT inherited: prctl(2) clears it in the
+            // child of fork(). Arm one for Claude, so a SIGKILLed reaper (the
+            // supervisor's escalation, an OOM kill) takes Claude with it, and
+            // re-check the parent for the window before prctl. It then
+            // survives execve unless the target is setuid/setgid.
+            let armed = unsafe {
+                libc::prctl(
+                    libc::PR_SET_PDEATHSIG,
+                    libc::SIGKILL as libc::c_ulong,
+                    0,
+                    0,
+                    0,
+                )
+            } == 0;
+            if !armed {
+                child_setup_failed(b"tandem-reaper: child prctl(PR_SET_PDEATHSIG) failed\n");
+            }
+            if getppid() != reaper_pid {
+                child_setup_failed(b"tandem-reaper: reaper died before the child exec'd\n");
+            }
+            relay.restore_in_child();
+            // fds 0/1/2 are inherited across fork + execvp unchanged (stdio
+            // contract, `reaper/tests/stdio_contract.rs`, #1869).
             let _ = execvp(&program, &argv);
             // execvp only returns on failure.
             eprintln!("tandem-reaper: execvp({}) failed", opts.child_program);
-            std::process::exit(127);
+            unsafe { libc::_exit(127) };
         }
         Ok(ForkResult::Parent { child }) => {
-            CHILD_PID.store(child.as_raw(), Ordering::SeqCst);
+            relay.set_child(child);
+            relay.unblock();
 
-            // 4. Install signal handlers. SIGTERM/SIGINT relay to child; SIGALRM
-            //    is the escalation timer set by forward_term.
-            let term_action = SigAction::new(
-                SigHandler::Handler(forward_term),
-                SaFlags::empty(),
-                SigSet::empty(),
-            );
-            let alrm_action = SigAction::new(
-                SigHandler::Handler(force_kill),
-                SaFlags::empty(),
-                SigSet::empty(),
-            );
-            unsafe {
-                let _ = sigaction(Signal::SIGTERM, &term_action);
-                let _ = sigaction(Signal::SIGINT, &term_action);
-                let _ = sigaction(Signal::SIGHUP, &term_action);
-                let _ = sigaction(Signal::SIGALRM, &alrm_action);
+            // Wait for the child to exit WITHOUT reaping it, then stop
+            // forwarding before its pid is freed. A relayed signal interrupts
+            // either wait with EINTR. Only a successful waitid proves the
+            // child exited. ECHILD says it is no longer ours to wait for (an
+            // inherited SIG_IGN SIGCHLD auto-reaps it), so its pid may already
+            // be reused: stop forwarding and signal nothing. On any other
+            // error it is still unreaped and may be running, so end it with
+            // forwarding still on rather than block blind.
+            loop {
+                match waitid(Id::Pid(child), WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT) {
+                    Ok(_) => break,
+                    Err(nix::errno::Errno::EINTR) => continue,
+                    Err(nix::errno::Errno::ECHILD) => {
+                        relay.clear_child();
+                        eprintln!("tandem-reaper: waitid: no such child (already reaped)");
+                        return 1;
+                    }
+                    Err(e) => {
+                        eprintln!("tandem-reaper: waitid failed: {} — ending the child", e);
+                        return relay.terminate_and_reap(child);
+                    }
+                }
             }
-
-            // 5. Wait for child.
+            relay.clear_child();
             loop {
                 match waitpid(child, None) {
                     Ok(WaitStatus::Exited(_, code)) => return code,
@@ -220,7 +242,7 @@ pub fn run(opts: ReaperOpts) -> i32 {
         }
         Err(e) => {
             eprintln!("tandem-reaper: fork failed: {}", e);
-            return 1;
+            1
         }
     }
 }
