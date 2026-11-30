@@ -12,10 +12,10 @@
  *
  * **This is not yet the one implementation, and a fix applied here does not
  * reach the rest.** Exactly two sites route through it — `src/client/App.svelte`
- * (`sidecar-restart-failed`, and `notification-activated` since #2168) and `src/client/utils/sidecar-restart-toast.ts`
+ * (`sidecar-restart-failed`, `notification-activated` since #2168, and
+ * `open-integration-wizard` since #1610) and `src/client/utils/sidecar-restart-toast.ts`
  * (`sidecar-restarted`), the #1959 pair it was extracted from. Hand-rolled
  * chains against the same dynamic import still live in
- * `src/client/App.svelte` (`open-integration-wizard`),
  * `src/client/tabs/DocumentTabs.svelte`,
  * `src/client/editor/context-menu/install.ts`,
  * `src/client/panels/annotation-context-menu-host.ts`,
@@ -46,6 +46,8 @@ export interface ListenTauriEventDeps {
   onEvent: (payload: unknown) => void;
   /** Injected for tests; defaults to `console.warn`. */
   warn?: (message: string, err: unknown) => void;
+  /** Called, after the warning, when the listener could not be wired. */
+  onWireFailed?: (err: unknown) => void;
 }
 
 /** Wire a Tauri event listener and return its cleanup function. */
@@ -67,6 +69,7 @@ export function listenTauriEvent(deps: ListenTauriEventDeps): () => void {
     })
     .catch((err) => {
       warn(`[App] Failed to wire ${deps.event} listener:`, err);
+      if (!cancelled) deps.onWireFailed?.(err);
     });
 
   return () => {
