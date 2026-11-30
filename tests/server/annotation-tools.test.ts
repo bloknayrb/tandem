@@ -290,29 +290,15 @@ describe("tandem_resolveAnnotation tool logic", () => {
     expect((map.get(id) as Annotation).status).toBe(want);
   });
 
-  it("returns error for non-existent annotation ID", () => {
+  it.each([
+    ["accept", acceptPending],
+    ["dismiss", dismissPending],
+  ])("%s answers not-found for a non-existent annotation ID", (_label, op) => {
     const ydoc = setupDoc("ra-3", "Hello world");
     const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
-    const ann = map.get("fake_id") as Annotation | undefined;
-    expect(ann).toBeUndefined();
-  });
-});
 
-describe("tandem_removeAnnotation tool logic", () => {
-  it("removes annotation from map", () => {
-    const ydoc = setupDoc("rm-1", "Hello world");
-    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
-    const id = createAnnotation(map, ydoc, "comment", unanchored(0, 5), "to remove");
-
-    expect(map.has(id)).toBe(true);
-    map.delete(id);
-    expect(map.has(id)).toBe(false);
-  });
-
-  it("returns false for non-existent annotation", () => {
-    const ydoc = setupDoc("rm-2", "Hello world");
-    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
-    expect(map.has("nonexistent")).toBe(false);
+    expect(op("fake_id", ydoc, map, noRelay)).toStrictEqual({ kind: "not-found", id: "fake_id" });
+    expect(map.size).toBe(0);
   });
 });
 
