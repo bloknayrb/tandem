@@ -856,21 +856,15 @@ export async function setChatAnswerer(
   return result;
 }
 
-/** Wait for queued disk writes, including any queued before a reset. Tests only. */
-export async function __flushChatAnswererForTests(): Promise<void> {
-  await diskQueue;
-}
-
-/** Test seam: point the module at a temp dir (or reset it) and forget all
- *  state, listeners included. Does not reset the announced record. */
-export function __resetChatAnswererForTests(base?: string): void {
+/** Test seam: point the module at a temp dir (or reset it) and forget all state but the
+ *  announced record and the disk queue; resolves once every write queued so far has landed. */
+export function __resetChatAnswererForTests(base?: string): Promise<void> {
   basePath = base ?? null;
   primed = false;
   effective = "claude";
   seq = 0;
-  // `diskQueue` is KEPT (it never rejects): a write queued before the reset
-  // still lands after it, and `__flushChatAnswererForTests` must wait for it.
   claudeIsOwn = false;
   removedByTandem = false;
   listeners.clear();
+  return diskQueue;
 }
