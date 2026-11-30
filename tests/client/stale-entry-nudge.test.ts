@@ -26,7 +26,7 @@ const base: NudgeUpdateInput = {
   suppressed: false,
 };
 const plan = (over: Partial<StaleEntryNudgeInput> = {}) =>
-  planStaleEntryNudge({ ...base, nudgedForVersion: null, wizardOpened: false, ...over });
+  planStaleEntryNudge({ ...base, marked: false, wizardOpened: false, visible: true, ...over });
 
 function mem(initial: string | null = null, throws = false) {
   let value = initial;
@@ -59,11 +59,10 @@ describe("planStaleEntryNudge", () => {
     expect(plan({ clients: [] })).toBe(false);
     expect(plan({ pending: true })).toBe(false);
     expect(plan({ serverVersion: null })).toBe(false);
-    expect(plan({ nudgedForVersion: "1.0.0" })).toBe(false);
+    expect(plan({ marked: true })).toBe(false);
     expect(plan({ suppressed: true })).toBe(false);
     expect(plan({ wizardOpened: true })).toBe(false);
-    // Another version's mark does not hold this one.
-    expect(plan({ nudgedForVersion: "0.9.0" })).toBe(true);
+    expect(plan({ visible: false })).toBe(false);
   });
 });
 
@@ -142,9 +141,71 @@ describe("createStaleEntryNudge", () => {
   });
 });
 
+// Eighth cloud review.
+describe("eighth review", () => {
+  // Item 1: reading the global itself can throw (storage blocked); App must
+  // still start.
+  it("starts when reading the localStorage global throws", () => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("SecurityError");
+      },
+    });
+    try {
+      const push = vi.fn();
+      const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn());
+      nudge.update(base);
+      nudge.update(base);
+      expect(push).toHaveBeenCalledTimes(1); // the in-memory mark holds
+    } finally {
+      if (saved) Object.defineProperty(globalThis, "localStorage", saved);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  });
+
+  // Item 2: setItem throws (quota) while getItem still answers an older mark.
+  it("pushes once when the write fails and an older version is stored", () => {
+    let stored: string | null = "0.9.0";
+    const storage = {
+      getItem: () => stored,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    const { push, nudge } = setup(storage as never);
+    nudge.update(base);
+    nudge.update(base);
+    nudge.update(base);
+    expect(push).toHaveBeenCalledTimes(1);
+    stored = null;
+  });
+
+  // Item 4: the one push per version is not spent in a tab nobody is looking at.
+  it("waits until the page is visible, then pushes on becoming visible", () => {
+    const state = { v: "hidden" as DocumentVisibilityState };
+    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state.v);
+    try {
+      const { push, nudge, storage } = setup();
+      nudge.update(base);
+      expect(push).not.toHaveBeenCalled();
+      expect(storage.value).toBeNull();
+      state.v = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(push).toHaveBeenCalledTimes(1);
+      nudge.dispose();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("App wiring", () => {
-  it("clears the hook's re-check timer when App is destroyed", () => {
+  it("clears the hook's re-check timer and the nudge's listener when App is destroyed", () => {
     const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf-8");
-    expect(app).toContain("onDestroy(() => firstRun.dispose());");
+    expect(app).toMatch(
+      /onDestroy\(\(\) => \[firstRun, staleEntryNudge\]\.forEach\(\(x\) => x\.dispose\(\)\)\);/,
+    );
   });
 });

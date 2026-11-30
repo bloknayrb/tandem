@@ -104,6 +104,14 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     staleEntryCheckPending = body?.staleEntryCheckPending === true;
   }
 
+  /** A failed full fetch clears the list; if a re-check was owed, it is
+   * rescheduled, as the re-check in flight is now older and will be dropped. */
+  function clearListAfterFailure(seq: number): void {
+    const owed = staleEntryCheckPending;
+    applyList(seq, null);
+    if (owed) scheduleRecheck();
+  }
+
   async function fetchOnce(): Promise<boolean> {
     const captured = ++gen;
     inFlight += 1;
@@ -132,7 +140,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         needed = false;
         walkthrough = false;
         launchId = null;
-        applyList(seq, null);
+        clearListAfterFailure(seq);
         // Reset serverVersion + nonce: "set only when the latest fetch
         // succeeded" is a clearer invariant than "kept from prior success"
         // — downstream consumers (App.svelte's `closeIntegrationWizard`)
@@ -173,7 +181,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       needed = false;
       walkthrough = false;
       launchId = null;
-      applyList(seq, null);
+      clearListAfterFailure(seq);
       serverVersion = null;
       confirmationNonce = null;
       settled = true;

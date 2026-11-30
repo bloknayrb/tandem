@@ -544,7 +544,7 @@ if (isTauriRuntime()) {
 let settingsModalOpen = $state(false);
 
 const firstRun = createFirstRunNeeded();
-onDestroy(() => firstRun.dispose());
+onDestroy(() => [firstRun, staleEntryNudge].forEach((x) => x.dispose()));
 // #2358 PR 5e: stale chat drives the stall banner beside the delivery round
 // (ownership design §10.2; Bryan, 2026-11-24, "Yes, wire it (Recommended)").
 // The clock ticks only while a published message reads stale, so a dark build

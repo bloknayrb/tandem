@@ -765,6 +765,42 @@ describe("createFirstRunNeeded", () => {
       }
     });
 
+    // Eighth review item 3: a failed full fetch that wins over the re-check in
+    // flight (which is then dropped) must not strand the poll.
+    it("keeps polling when a failed full fetch drops the re-check in flight", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let releaseRecheck: ((r: unknown) => void) | undefined;
+        let releaseRefetch: ((r: unknown) => void) | undefined;
+        const pending = { needed: false, serverVersion: "1.0.0", staleEntryCheckPending: true };
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) return mkResponse(pending);
+          if (call === 2) return new Promise((r) => (releaseRecheck = r));
+          if (call === 3) return new Promise((r) => (releaseRefetch = r));
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryClients: ["claude-desktop"],
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // re-check out
+        const refetch = state.refetch(); // the connect refetch
+        releaseRefetch?.(mkResponse({}, false, 502)); // fails, newer than the re-check
+        await refetch;
+        releaseRecheck?.(mkResponse(pending)); // dropped: older than the failure
+        await vi.runAllTimersAsync();
+        flushSync();
+        expect(call).toBeGreaterThanOrEqual(4);
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     // Item 7: a failed fetch then a success from the SAME server is not a restart.
     it("does not reset the budget when a fetch recovers from a failure", async () => {
       vi.useFakeTimers();

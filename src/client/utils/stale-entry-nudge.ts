@@ -33,9 +33,13 @@ export interface StaleEntryNudgeInput {
   /** The server's check has not settled: the list is not an answer yet. */
   pending: boolean;
   serverVersion: string | null;
-  nudgedForVersion: string | null;
+  /** This version was already pushed for (stored, or in this page's memory). */
+  marked: boolean;
   /** The setup wizard has been open at some point in this page. */
   wizardOpened: boolean;
+  /** The page is visible: the one push per version is not spent in a tab
+   * nobody is looking at (eighth review). */
+  visible: boolean;
   /** The walkthrough is owed, or the first-run model window is open. */
   suppressed: boolean;
 }
@@ -46,14 +50,15 @@ export function planStaleEntryNudge(i: StaleEntryNudgeInput): boolean {
     i.serverVersion !== null &&
     i.clients.length > 0 &&
     !i.pending &&
-    i.nudgedForVersion !== i.serverVersion &&
+    !i.marked &&
     !i.suppressed &&
-    !i.wizardOpened
+    !i.wizardOpened &&
+    i.visible
   );
 }
 
 /** What App passes on each run. */
-export type NudgeUpdateInput = Omit<StaleEntryNudgeInput, "nudgedForVersion" | "wizardOpened"> & {
+export type NudgeUpdateInput = Omit<StaleEntryNudgeInput, "marked" | "wizardOpened" | "visible"> & {
   wizardShowing: boolean;
 };
 
@@ -73,6 +78,16 @@ export interface NudgeNotifications {
   dismiss: (id: string) => void;
 }
 
+/** The `localStorage` global, or undefined where reading it throws (a
+ * storage-blocked browser) or it does not exist. */
+function safeLocalStorage(): NudgeStorage | undefined {
+  try {
+    return typeof localStorage === "undefined" ? undefined : localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * @param storage Defaults to `localStorage`; every access is guarded, since it
  *   can throw, with an in-memory fallback.
@@ -80,24 +95,39 @@ export interface NudgeNotifications {
 export function createStaleEntryNudge(
   notifications: NudgeNotifications,
   openWizard: () => void,
-  storage: NudgeStorage | undefined = typeof localStorage === "undefined"
-    ? undefined
-    : localStorage,
+  storage: NudgeStorage | undefined = safeLocalStorage(),
 ) {
   let wizardOpened = false;
   let shownId: string | null = null;
   let markedInMemory: string | null = null;
+  let latest: NudgeUpdateInput | null = null;
 
-  const readMark = (): string | null => {
+  /** Marked if either the stored or this page's mark is this version: a
+   * failed write leaves an older stored mark behind (eighth review). */
+  const isMarked = (version: string | null): boolean => {
+    if (version === null) return false;
+    if (markedInMemory === version) return true;
     try {
-      return storage?.getItem(STALE_ENTRY_NUDGED_KEY) ?? markedInMemory;
+      return storage?.getItem(STALE_ENTRY_NUDGED_KEY) === version;
     } catch {
-      return markedInMemory;
+      return false;
     }
   };
 
-  return {
+  // Becoming visible is no change App's effect tracks: re-run on it here.
+  const onVisible = () => {
+    if (latest) nudge.update(latest);
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
+
+  const nudge = {
+    dispose(): void {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisible);
+      }
+    },
     update(input: NudgeUpdateInput): void {
+      latest = input;
       if (input.wizardShowing) {
         wizardOpened = true;
         // Review setup was clicked, or the wizard opened another way: the
@@ -105,8 +135,9 @@ export function createStaleEntryNudge(
         if (shownId !== null) notifications.dismiss(shownId);
         shownId = null;
       }
-      const nudgedForVersion = readMark();
-      if (!planStaleEntryNudge({ ...input, nudgedForVersion, wizardOpened })) return;
+      const marked = isMarked(input.serverVersion);
+      const visible = typeof document === "undefined" || document.visibilityState === "visible";
+      if (!planStaleEntryNudge({ ...input, marked, wizardOpened, visible })) return;
       const version = input.serverVersion as string;
       const names = input.clients.map((c) => CLIENT_NAMES[c]).join(" and ");
       shownId = generateNotificationId();
@@ -129,4 +160,5 @@ export function createStaleEntryNudge(
       }
     },
   };
+  return nudge;
 }
