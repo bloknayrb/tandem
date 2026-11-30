@@ -63,6 +63,27 @@ describe("runBootSweep", () => {
     expect(staleEntryClients([stale], [], staleEntryCheckState())).toEqual([]);
   });
 
+  // Fifth review item 5: the check cannot stay pending for the whole process
+  // (a sweep that never settles, or a boot that never ran it): five minutes
+  // after the module loads, a still-pending check turns "off".
+  it("turns a check still pending after five minutes off", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.resetModules();
+      const fresh = await import("../../../src/server/integrations/stale-entry-nudge.js");
+      expect(fresh.staleEntryCheckState()).toBe("pending");
+      await vi.advanceTimersByTimeAsync(fresh.PENDING_LIMIT_MS - 1);
+      expect(fresh.staleEntryCheckState()).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fresh.staleEntryCheckState()).toBe("off");
+      // A sweep that settles later still makes it ready.
+      await fresh.runBootSweep(false);
+      expect(fresh.staleEntryCheckState()).toBe("ready");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Item 8: the test seams throw outside vitest, like apply.ts's.
   it("refuses its test seams outside vitest", () => {
     vi.stubEnv("VITEST", "");
@@ -77,6 +98,8 @@ describe("runBootSweep", () => {
   it("is what the server's boot runs (no other caller marks the sweep settled)", () => {
     const index = fs.readFileSync(path.join(process.cwd(), "src/server/index.ts"), "utf-8");
     expect(index).toMatch(/runBootSweep\(isStoreReadOnly\(\)\)/);
+    // Item 5: a failed load says so, not "channel entry refresh failed".
+    expect(index).toMatch(/failed\("Boot sweep module load"\)/);
     expect(index).not.toMatch(/refreshAllMcpEntryBinaries/);
   });
 });

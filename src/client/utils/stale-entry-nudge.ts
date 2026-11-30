@@ -26,26 +26,41 @@ export interface StaleEntryNudgeInput {
   nudgedForVersion: string | null;
   /** The setup wizard is open, auto or manual. */
   wizardShowing: boolean;
+  /** That open began with clients already named, so its detection carried the
+   * currency and its cards said which entries are old (fifth review). */
+  openedAfterNamed: boolean;
+  /** A wizard closed that had not opened so: a fresh full fetch is awaited, as
+   * an Apply may have updated the entries the list still names. */
+  waitingForFresh: boolean;
   /** Something else holds the screen or the user's say (review M1): the
    * walkthrough, a wizard closed this launch, the first-run model window. */
   suppressed: boolean;
 }
 
 /**
- * `push`: show the toast. `mark`: record the version as handled. Once the user
- * has had the wizard open with clients named, the version is handled (fourth
- * review): the wizard lists those entries, and Apply may already have updated
- * them, so a toast after it closes would name apps that are now current. That
- * includes a list arriving while the wizard is open. Nothing else spends it:
- * not the walkthrough's wizard (`suppressed`; Keep rewrites nothing), and not a
- * wizard open while nothing is named.
+ * `push`: show the toast. `mark`: record the version as handled. A wizard marks
+ * it only if it opened with clients already named: its cards then said which
+ * entries are old, and Apply may have updated them. Any other wizard cannot be
+ * trusted either to have shown the stale state or to have left it, so its close
+ * waits for a fresh fetch and decides on that list (empty after an Apply; still
+ * named, and unmarked, if the user closed without one). Nothing else spends
+ * the version: not the walkthrough's wizard (`suppressed`; Keep rewrites
+ * nothing), and not a wizard open while nothing is named.
  */
 export function planStaleEntryNudge(i: StaleEntryNudgeInput): { push: boolean; mark: boolean } {
   const none = { push: false, mark: false };
   if (i.serverVersion === null || i.nudgedForVersion === i.serverVersion) return none;
   if (i.suppressed || i.clients.length === 0) return none;
-  return i.wizardShowing ? { push: false, mark: true } : { push: true, mark: true };
+  if (i.wizardShowing) return { push: false, mark: i.openedAfterNamed };
+  return i.waitingForFresh ? none : { push: true, mark: true };
 }
+
+/** What App passes on each run: the planner's input, less what the nudge
+ * tracks itself, plus the hook's count of finished full fetches. */
+export type NudgeUpdateInput = Omit<
+  StaleEntryNudgeInput,
+  "nudgedForVersion" | "openedAfterNamed" | "waitingForFresh"
+> & { /** The hook's `fetchGeneration`. */ gen: number };
 
 const CLIENT_NAMES: Record<EntryClient, string> = {
   "claude-code": "Claude Code",
@@ -64,13 +79,19 @@ export interface NudgeNotifications {
 }
 
 /**
- * @param storageOverride Defaults to `localStorage`; every access is guarded, since it can throw.
+ * @param opts.refetch The hook's full re-read, run when a wizard closes that
+ *   had not opened with clients named.
+ * @param opts.storage Defaults to `localStorage`; every access is guarded, since it can throw.
  */
 export function createStaleEntryNudge(
   notifications: NudgeNotifications,
   openWizard: () => void,
-  storageOverride?: NudgeStorage,
+  opts: { refetch?: () => unknown; storage?: NudgeStorage } = {},
 ) {
+  let wasShowing = false;
+  let openedAfterNamed = false;
+  /** The fetch generation at such a close: decide only on a later one. */
+  let freshAfter: number | null = null;
   /** The toast this page is showing (it stays until acted on), to take down
    * once the wizard opens or another tab has handled the version. */
   let shownId: string | null = null;
@@ -84,7 +105,7 @@ export function createStaleEntryNudge(
    * again at once). A write for another version only adds. */
   const handled = new Set<string>();
   const storage = (): NudgeStorage | undefined =>
-    storageOverride ?? (typeof localStorage === "undefined" ? undefined : localStorage);
+    opts.storage ?? (typeof localStorage === "undefined" ? undefined : localStorage);
 
   /** Re-read before deciding: another tab may have marked it, its storage
    * event not yet delivered. */
@@ -115,12 +136,24 @@ export function createStaleEntryNudge(
       if (ev.newValue) handled.add(ev.newValue);
       if (ev.newValue === shownFor) takeDown();
     },
-    update(input: Omit<StaleEntryNudgeInput, "nudgedForVersion">): void {
+    update(input: NudgeUpdateInput): void {
+      if (input.wizardShowing && !wasShowing) openedAfterNamed = input.clients.length > 0;
+      if (!input.wizardShowing && wasShowing && !openedAfterNamed) {
+        freshAfter = input.gen;
+        void opts.refetch?.();
+      }
+      wasShowing = input.wizardShowing;
+      if (freshAfter !== null && input.gen > freshAfter) freshAfter = null;
       if (input.wizardShowing) takeDown();
       readStored();
       const v = input.serverVersion;
       const nudgedForVersion = v !== null && handled.has(v) ? v : null;
-      const plan = planStaleEntryNudge({ ...input, nudgedForVersion });
+      const plan = planStaleEntryNudge({
+        ...input,
+        nudgedForVersion,
+        openedAfterNamed,
+        waitingForFresh: freshAfter !== null,
+      });
       if (plan.push) {
         const names = input.clients.map((c) => CLIENT_NAMES[c]).join(" and ");
         shownId = generateNotificationId();

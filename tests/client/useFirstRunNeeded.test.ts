@@ -758,6 +758,70 @@ describe("createFirstRunNeeded", () => {
       }
     });
 
+    // Fifth review item 1: the nudge waits for a fetch finished after the
+    // wizard closed; the hook counts finished fetches for it.
+    it("counts finished fetches (not re-checks) in fetchGeneration", async () => {
+      vi.useFakeTimers();
+      try {
+        globalThis.fetch = fetchStubReturning(
+          mkResponse({ needed: false, serverVersion: "1.0.0", staleEntryCheckPending: true }),
+        );
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        flushSync();
+        expect(state.fetchGeneration).toBe(1);
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // a re-check
+        flushSync();
+        expect(state.fetchGeneration).toBe(1);
+        await state.refetch();
+        flushSync();
+        expect(state.fetchGeneration).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Item 2: nothing lands after dispose, from either path.
+    it("writes nothing after dispose from a fetch or a re-check in flight", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        const held: ((r: unknown) => void)[] = [];
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) {
+            return mkResponse({
+              needed: false,
+              serverVersion: "1.0.0",
+              launchId: "launch-1",
+              staleEntryCheckPending: true,
+            });
+          }
+          return new Promise((r) => held.push(r));
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // re-check out (call 2)
+        void state.refetch(); // a fetch out (call 3)
+        state.dispose();
+        const newServer = {
+          needed: true,
+          serverVersion: "2.0.0",
+          launchId: "launch-2",
+          staleEntryClients: ["claude-desktop"],
+        };
+        for (const release of held) release(mkResponse(newServer));
+        await vi.runAllTimersAsync();
+        flushSync();
+        expect(call).toBe(3); // the re-check started no hand-over fetch
+        expect(state.needed).toBe(false);
+        expect(state.launchId).toBe("launch-1");
+        expect(state.staleEntryClients).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("does not re-ask while the wizard is needed (it would be shown instead)", async () => {
       vi.useFakeTimers();
       try {

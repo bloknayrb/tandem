@@ -884,6 +884,19 @@ describe("integrations API routes", () => {
 
     it("says the check is pending, and names nothing, before the sweep settles", async () => {
       _resetBootSweepForTests();
+      // Something saved: with nothing saved, pending is not reported (fifth review).
+      await deps.store.write({
+        schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+        integrations: [
+          {
+            kind: "claude-desktop",
+            id: "cd-1",
+            label: "Claude Desktop",
+            configPath: desktopNpx().target.configPath,
+            transport: "stdio",
+          },
+        ],
+      });
       const body = await firstRun([desktopNpx()]);
       expect(body.staleEntryClients).toEqual([]);
       expect(body.staleEntryCheckPending).toBe(true);
@@ -1030,6 +1043,16 @@ describe("integrations API routes", () => {
       const body = await firstRun([], { readExisting });
       expect(body).toMatchObject({ needed: false, staleEntryCheckPending: true });
       expect(readExisting).not.toHaveBeenCalled();
+    });
+
+    // Fifth review item 3: with nothing saved the first-run wizard covers it,
+    // so no "pending" is reported and no re-check loop parses the configs.
+    it("does not report pending when nothing is saved", async () => {
+      _resetBootSweepForTests();
+      await deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
+      const body = await firstRun([desktopNpx()]);
+      expect(body).toMatchObject({ needed: false, staleEntryCheckPending: false });
+      expect(body.staleEntryClients).toEqual([]);
     });
 
     // Item 7: one saved record is claimed by one install, as the wizard does.

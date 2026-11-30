@@ -33,6 +33,17 @@ export type StaleEntryCheckState = "pending" | "ready" | "off";
 
 let state: StaleEntryCheckState = "pending";
 
+/**
+ * The longest the check stays `pending`, from module load (about boot): a
+ * sweep that never settles, or a boot that never ran it (its import failed),
+ * must not leave every client polling for nothing for the whole process. A
+ * sweep that settles later still makes it `ready`.
+ */
+export const PENDING_LIMIT_MS = 5 * 60_000;
+setTimeout(() => {
+  if (state === "pending") state = "off";
+}, PENDING_LIMIT_MS).unref?.();
+
 export function staleEntryCheckState(): StaleEntryCheckState {
   return state;
 }
@@ -106,8 +117,11 @@ export function currencyWhenSettled(
  * The first-run route's answer outside the walkthrough: is the wizard `needed`
  * (nothing saved and no Tandem entry on disk), and the "Review setup" list.
  * The check is read once, BEFORE the configs; while it is not `ready` the list
- * is empty, so with something saved no client config is parsed at all (a
- * pending re-check costs one small file read, never a large `~/.claude.json`).
+ * is empty. With something saved, no client config is read until it is ready,
+ * so a pending re-check costs one small `integrations.json` read. With nothing
+ * saved the configs are read (whether the wizard is `needed` depends on them),
+ * but `pending` is not reported: the first-run wizard covers that user, so no
+ * re-check loop runs against a large `~/.claude.json`.
  */
 export async function readSetupState(
   readSaved: () => Promise<{ integrations: IntegrationConfig[] }>,
@@ -123,7 +137,11 @@ export async function readSetupState(
   const installs = !saved || check === "ready" ? await readExisting() : [];
   const needed = !saved && !hasExistingTandemEntry(installs);
   const clients = needed ? [] : staleEntryClients(installs, integrations, check);
-  return { needed, staleEntryClients: clients, staleEntryCheckPending: check === "pending" };
+  return {
+    needed,
+    staleEntryClients: clients,
+    staleEntryCheckPending: saved && check === "pending",
+  };
 }
 
 const STALE_FIELDS: readonly StaleEntryField[] = ["transport", "npx-version"];

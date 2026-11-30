@@ -51,6 +51,9 @@ export interface FirstRunNeededState {
    * the one-time "Review setup" nudge. Empty on every failure, and from an
    * older server. */
   readonly staleEntryClients: readonly EntryClient[];
+  /** How many full fetches have answered (re-checks not counted): the nudge
+   * decides on a list read after a wizard closed (#1610). */
+  readonly fetchGeneration: number;
   /** True once the initial fetch has settled (success OR network error). */
   readonly settled: boolean;
   /** Re-fetch — used before transitioning the wizard to visible to catch
@@ -83,8 +86,9 @@ export function createFirstRunNeeded(): FirstRunNeededState {
   let recheckTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   /** Finished `fetchOnce` answers: a re-check that started before a newer one
-   * finished is dropped, so an older list never overwrites a newer one. */
-  let fetchesDone = 0;
+   * finished is dropped, so an older list never overwrites a newer one; and the
+   * nudge waits on it after a wizard closes (`fetchGeneration`). */
+  let fetchesDone = $state(0);
   /** `fetchOnce` calls not yet settled. */
   let inFlight = 0;
   /** The server (`launchId|serverVersion`) the re-check budget belongs to. */
@@ -114,7 +118,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         // Treat network/server failure as "wizard not needed" — the safer
         // default is to NOT auto-open when we can't reach the server. The
         // user can still manually open via Settings → Reopen wizard.
-        if (captured !== gen) return false;
+        if (captured !== gen || disposed) return false;
         needed = false;
         walkthrough = false;
         launchId = null;
@@ -129,7 +133,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         return false;
       }
       const body = (await res.json()) as Partial<FirstRunNeededResponse>;
-      if (captured !== gen) return false;
+      if (captured !== gen || disposed) return false;
       fetchesDone += 1;
       needed = body.needed === true;
       walkthrough = body.walkthrough === true;
@@ -156,7 +160,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       // first-run on a one-off server hiccup. Manual reopen via
       // Settings → Reopen wizard is always available. Don't "fix" this
       // by flipping the default.
-      if (captured !== gen) return false;
+      if (captured !== gen || disposed) return false;
       needed = false;
       walkthrough = false;
       launchId = null;
@@ -194,8 +198,8 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       if (!res.ok) return scheduleRecheck();
       const body = (await res.json()) as Partial<FirstRunNeededResponse>;
       // A newer fetch finished meanwhile: its answer stands (and its own
-      // pending answer, if any, scheduled what comes next).
-      if (fetchesDone !== startedAfter) return;
+      // pending answer, if any, scheduled what comes next). Or disposed.
+      if (disposed || fetchesDone !== startedAfter) return;
       if (needed === true) return;
       // Another server (a restart, same version or not): read it in full, which
       // also starts its own budget.
@@ -235,6 +239,9 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     },
     get staleEntryClients() {
       return staleEntryClients;
+    },
+    get fetchGeneration() {
+      return fetchesDone;
     },
     refetch: fetchOnce,
     dispose() {

@@ -1172,11 +1172,11 @@ $effect(() => {
 });
 
 // #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
-const staleEntryNudge = createStaleEntryNudge(notifications, connectAi);
+const staleEntryNudge = createStaleEntryNudge(notifications, connectAi, firstRun);
 $effect(() => {
-  const { staleEntryClients: clients, serverVersion, walkthrough } = firstRun;
-  const suppressed = walkthrough || wizardClosedLatch.active || modelPickerOpen;
-  const input = { clients, serverVersion, wizardShowing: shouldShowWizard, suppressed };
+  const { staleEntryClients: clients, serverVersion, fetchGeneration: gen } = firstRun;
+  const suppressed = firstRun.walkthrough || wizardClosedLatch.active || modelPickerOpen;
+  const input = { clients, serverVersion, wizardShowing: shouldShowWizard, suppressed, gen };
   untrack(() => staleEntryNudge.update(input));
 });
 
