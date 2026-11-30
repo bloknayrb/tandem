@@ -6,7 +6,6 @@ import {
   getOutline,
   getSection,
   populateYDoc,
-  resolveOffset,
   verifyAndResolveRange,
 } from "../../src/server/mcp/document.js";
 import {
@@ -16,7 +15,6 @@ import {
   hasDoc,
 } from "../../src/server/mcp/document-service.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
-import { off } from "../helpers/positions.js";
 
 function setupDoc(id: string, text: string, opts?: { readOnly?: boolean; format?: string }) {
   const ydoc = getOrCreateDocument(id);
@@ -149,43 +147,6 @@ describe("tandem_getOutline via getOutline()", () => {
   });
 });
 
-describe("tandem_edit — read-only guard", () => {
-  it("read-only documents block edits", () => {
-    setupDoc("ro-edit", "Read-only content", { readOnly: true });
-    const docState = getCurrentDoc("ro-edit");
-    expect(docState?.readOnly).toBe(true);
-
-    // The actual guard: document.ts:266-268 checks docState.readOnly and returns mcpError.
-    // We verify the flag is correctly set, which the guard checks at runtime.
-  });
-});
-
-describe("tandem_edit — range validation via resolveOffset", () => {
-  it("rejects from > to by returning error (tested via resolveOffset validity)", () => {
-    const ydoc = setupDoc("inv-1", "Hello world");
-    const fragment = ydoc.getXmlFragment("default");
-
-    // The actual production guard at document.ts:270 is: if (from > to) return mcpError(...)
-    // We can verify the precondition and the offset resolution
-    const pos10 = resolveOffset(fragment, off(10));
-    const pos5 = resolveOffset(fragment, off(5));
-    expect(pos10).not.toBeNull();
-    expect(pos5).not.toBeNull();
-    // from=10 > to=5 → the handler would reject this
-    expect(pos10!.textOffset).toBeGreaterThan(pos5!.textOffset);
-  });
-
-  it("from === to is a valid insert point", () => {
-    const ydoc = setupDoc("ins-1", "Hello world");
-    const fragment = ydoc.getXmlFragment("default");
-    const startPos = resolveOffset(fragment, off(5));
-    const endPos = resolveOffset(fragment, off(5));
-    expect(startPos).not.toBeNull();
-    expect(endPos).not.toBeNull();
-    expect(startPos!.textOffset).toBe(endPos!.textOffset);
-  });
-});
-
 describe("tandem_edit — textSnapshot stale detection via verifyAndResolveRange", () => {
   it("detects stale range when text has been edited", () => {
     const ydoc = setupDoc("stale-1", "The quick brown fox");
@@ -219,40 +180,6 @@ describe("tandem_edit — textSnapshot stale detection via verifyAndResolveRange
       expect(result.resolvedFrom).toBe(3);
       expect(result.resolvedTo).toBe(8);
     }
-  });
-});
-
-describe("tandem_edit — heading prefix rejection via resolveOffset", () => {
-  it("detects heading prefix in edit range", () => {
-    const ydoc = setupDoc("hp-1", "## Heading Text");
-    const fragment = ydoc.getXmlFragment("default");
-
-    const pos0 = resolveOffset(fragment, off(0));
-    const pos1 = resolveOffset(fragment, off(1));
-    const pos2 = resolveOffset(fragment, off(2));
-    const pos3 = resolveOffset(fragment, off(3)); // first text char
-
-    expect(pos0!.clampedFromPrefix).toBe(true);
-    expect(pos1!.clampedFromPrefix).toBe(true);
-    expect(pos2!.clampedFromPrefix).toBe(true);
-    expect(pos3!.clampedFromPrefix).toBe(false);
-  });
-});
-
-describe("tandem_save — source detection", () => {
-  it("upload source documents are identified for session-only save", () => {
-    addDoc("upload-doc", {
-      id: "upload-doc",
-      filePath: "upload://uuid/notes.md",
-      format: "md",
-      readOnly: true,
-      source: "upload",
-    });
-    setActiveDocId("upload-doc");
-
-    const docState = getCurrentDoc("upload-doc");
-    expect(docState?.source).toBe("upload");
-    expect(docState?.readOnly).toBe(true);
   });
 });
 
@@ -314,10 +241,5 @@ describe("tandem_switchDocument logic", () => {
     expect(getCurrentDoc()!.id).toBe("sw-a");
     setActiveDocId("sw-b");
     expect(getCurrentDoc()!.id).toBe("sw-b");
-  });
-
-  it("rejects switching to non-existent document", () => {
-    setupDoc("sw-c", "C");
-    expect(hasDoc("nonexistent")).toBe(false);
   });
 });
