@@ -125,6 +125,7 @@ import {
   screenedRealPath,
   stableManagerPath,
 } from "./node-binary.js";
+import { CLI_VERSION, resolveCliVersion, stdioTierFor } from "./stdio-entry-facts.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -256,37 +257,6 @@ export function resolveStdioBridgeDist(
 const STDIO_BRIDGE_DIST = resolveStdioBridgeDist();
 
 const MCP_URL = `http://127.0.0.1:${DEFAULT_MCP_PORT}`;
-
-// Injected by tsup at build time. apply.ts is bundled into BOTH `dist/cli`
-// (carries `__TANDEM_VERSION__`) and `dist/server` (carries `__APP_VERSION__`),
-// and neither define exists in both bundles. esbuild leaves a *bare* reference
-// to an absent define as a free global → runtime ReferenceError (no build
-// error), so each MUST be `typeof`-guarded — mirroring `APP_VERSION` in
-// `src/server/mcp/server.ts`. The disk fallback only runs in tsx dev / vitest,
-// where `__dirname` (src/server/integrations) resolves the repo-root
-// package.json via the same two candidates server.ts uses.
-declare const __TANDEM_VERSION__: string;
-declare const __APP_VERSION__: string;
-export function resolveCliVersion(): string {
-  if (typeof __TANDEM_VERSION__ !== "undefined") return __TANDEM_VERSION__;
-  if (typeof __APP_VERSION__ !== "undefined") return __APP_VERSION__;
-  for (const rel of ["../../package.json", "../../../package.json"]) {
-    try {
-      const pkg = JSON.parse(readFileSync(resolve(__dirname, rel), "utf8")) as { version: string };
-      if (pkg.version) return pkg.version;
-    } catch {
-      // try next candidate
-    }
-  }
-  console.error("[Tandem] Could not resolve CLI version for npx pin; using unpinned fallback");
-  return "0.0.0-unknown";
-}
-
-// Pinning the npx spec to an exact version forces `npm exec` to fetch/run the
-// correct published `tandem-editor` instead of reusing whatever (possibly
-// stale, pre-`mcp-stdio`) global copy is installed — the root cause of the
-// "Server disconnected"/"Could not attach" failure. See the plan/ADR notes.
-const CLI_VERSION = resolveCliVersion();
 
 /**
  * `homeOverride`, else the development/test stand-in home (only when the build
@@ -572,7 +542,7 @@ function buildStdioTandemEntry(
 ): McpEntry {
   const nodeBinary = opts.nodeBinary ?? resolveNodeBinary();
   const bridge = opts.stdioBridgePath ?? STDIO_BRIDGE_DIST;
-  if (nodeBinary !== BARE_NODE && existsSync(bridge)) {
+  if (stdioTierFor(nodeBinary, bridge) === "node-bridge") {
     // ONE arg, not `[bridge, "mcp-stdio"]`. It mirrors the `tandem-channel`
     // shape and so lands in `validateTandemEntry`'s existing Node-shaped
     // branch, which needs no loosening — and the wizard re-reads its own
@@ -742,9 +712,8 @@ export function resolveClaudeCodeNode(): string | null {
 let claudeCodeBridgeForTests: ClaudeCodeBridge | null | undefined;
 
 /**
- * Test seam: fix what {@link resolveClaudeCodeBridge} returns (`undefined`
- * restores the real resolution). Refuses outside vitest, so no production path
- * can pin it.
+ * Test seam: fix what {@link resolveClaudeCodeBridge} and {@link claudeCodeBridgeVerdict}
+ * answer (`undefined` restores the real resolution). Refuses outside vitest.
  */
 export function _setClaudeCodeBridgeForTests(value: ClaudeCodeBridge | null | undefined): void {
   if (process.env.VITEST !== "true") throw new Error("test seam");
@@ -803,7 +772,8 @@ export type ClaudeCodeBridgeVerdict =
  */
 export function claudeCodeBridgeVerdict(): ClaudeCodeBridgeVerdict {
   if (isAppTranslocatedPath(STDIO_BRIDGE_DIST)) return "translocated";
-  if (durableBridgeScript() === null) return "not-installed";
+  if (claudeCodeBridgeForTests === undefined && durableBridgeScript() === null)
+    return "not-installed";
   if (resolveClaudeCodeBridge() !== null) return "bridge";
   return peekSystemNode() === undefined ? "unprobed" : "no-node";
 }
@@ -3750,7 +3720,7 @@ export function shouldRegisterChannelShim(
 }
 
 /** Re-exported for `tandem setup` orchestration in `src/cli/setup.ts`. */
-export { CHANNEL_DIST, PACKAGE_ROOT, STDIO_BRIDGE_DIST };
+export { CHANNEL_DIST, MCP_URL, PACKAGE_ROOT, resolveCliVersion, STDIO_BRIDGE_DIST };
 
 /**
  * Does this config already carry a `tandem-channel` entry?

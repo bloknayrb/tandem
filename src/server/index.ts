@@ -437,7 +437,7 @@ async function shutdown(signal: string) {
   // The flush window is POSIX-ONLY, and this comment used to claim it
   // unconditionally (#1823 item 4). On Unix the reaper installs SIGTERM/SIGINT
   // handlers that relay to Claude and escalate after `GRACE_PERIOD_SECS`
-  // (`reaper/src/linux.rs`, `reaper/src/macos.rs`), so the SIGTERM really does
+  // (`reaper/src/relay.rs`, armed by `linux.rs` and `macos.rs`), so the SIGTERM really does
   // buy a flush. On Windows there are no POSIX signals: `kill("SIGTERM")` is
   // `TerminateProcess`, `reaper/src/windows.rs` installs no signal handler at
   // all, and the reaper's death closes the job handle so KILL_ON_JOB_CLOSE
@@ -1197,15 +1197,15 @@ async function main() {
     // so up to about a minute ahead of the launcher if every try loses. Since
     // the window fix those steps run BEFORE the authoritative read, outside
     // the window the re-check guards; the sweep logs that window per try.
-    if (!isStoreReadOnly()) {
-      await import("./integrations/apply.js")
-        .then(({ refreshAllMcpEntryBinaries }) => refreshAllMcpEntryBinaries())
-        .catch((err) =>
-          console.error(
-            `[Tandem] Channel entry refresh failed (non-fatal): ${err instanceof Error ? err.message : err}`,
-          ),
-        );
-    }
+    // `runBootSweep` skips a read-only store; the review-setup nudge waits on it (#1610).
+    const failed = (what: string) => (err: unknown) =>
+      console.error(
+        `[Tandem] ${what} failed (non-fatal): ${err instanceof Error ? err.message : err}`,
+      );
+    await import("./integrations/stale-entry-nudge.js").then(
+      ({ runBootSweep }) => runBootSweep(isStoreReadOnly()).catch(failed("Channel entry refresh")),
+      failed("Boot sweep module load"),
+    );
 
     // Auto-launcher: spawn Claude Code as a managed child via tandem-reaper.
     // HTTP mode only. Gated by integrations.json having a claude-code entry

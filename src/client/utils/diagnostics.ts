@@ -245,6 +245,10 @@ export function formatDiagnostics(
   const clientLog = renderClientLog(env?.clientLog ?? [], opts);
   if (clientLog.length > 0) lines.push(...clientLog, "");
 
+  // `res.details` is deliberately not rendered: this text prefills a public
+  // issue, and the archive file names it can carry are for the user's own
+  // terminal (#1980). The server never sends it here today (`listArchivePaths`
+  // is CLI-only, and `/api/diagnostics`' `scrubDeep` would `~`-redact it).
   for (const res of payload.report.results) {
     lines.push(`${STATUS_TAG[res.status]} ${res.check} — ${stripControlChars(res.message)}`);
     if (res.status !== "pass" && res.fix) {

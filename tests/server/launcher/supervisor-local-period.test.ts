@@ -977,7 +977,7 @@ describe("#1123 A2 — the real queue, the real switch and the real supervisor",
     __setHonourLocalPeriodRecordsForTests(null);
     __resetChatAnswererForTests();
     resetQueue();
-    await fs.promises.rm(dir, { recursive: true, force: true });
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
   function realSupervisor(startMode: "auto" | "on-click"): Supervisor {

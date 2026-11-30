@@ -913,12 +913,12 @@ export interface TandemNotification {
     | "read-only-file"
     | "launcher"
     | "documents-not-reopened"
-    // A Claude action discarded unsaved edits after keeping them as a backup
-    // (ADR-057); `backupName` names the snapshot that holds them.
+    // A Claude action discarded unsaved edits after keeping them (ADR-057; `backupName`).
     | "unsaved-edits-kept"
-    // Client-originated from the licence status poll (#2231): the grace-period
-    // notice. Never sent over the notify stream, and never shown to Claude.
-    | "license";
+    // Client-originated, never on the notify stream nor shown to Claude: the licence
+    // grace-period notice (#2231) and the one-time "Review setup" nudge (#1610).
+    | "license"
+    | "integration-stale";
   /** Also selects the notice's lifetime, and therefore its tense. Only `info`
    *  expires (`ACTIVITY_INFO_TTL_MS`); `warning` and `error` persist in the
    *  activity tray, which is a LOG. A present-tense observation at those two

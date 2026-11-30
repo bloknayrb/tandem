@@ -232,10 +232,12 @@ const CONFIG_API_REFERENCES = [
   "src/cli/rotate-token.ts",
   "src/cli/setup.ts",
   "src/cli/uninstall-scrub.ts",
-  "src/server/index.ts",
   "src/server/integrations/api-routes.ts",
   "src/server/integrations/apply.ts",
   "src/server/integrations/existing-config.ts",
+  // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
+  // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
+  "src/server/integrations/stale-entry-nudge.ts",
   "src/shared/integrations/client-config-paths.ts",
 ] as const;
 
@@ -339,9 +341,11 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // `fs.open` + `atomicWriteBuffer`) is gone; the sidecar now restores through
   // `restoreDocumentFromBackup`, which is where the O_NOFOLLOW open moved to.
   "src/server/mcp/docx-apply.ts": 2,
-  // 2 writes (the docx buffer arm and the text arm of one restore triple) plus
-  // the O_NOFOLLOW sidecar READ the idiom list counts conservatively (#1768).
-  "src/server/documents/reload-family.ts": 3,
+  // 2 writes: the docx buffer arm and the text arm of one restore triple.
+  "src/server/documents/reload-family.ts": 2,
+  // Not a writer: the O_NOFOLLOW sidecar READ the idiom list counts
+  // conservatively (#1768), moved out of reload-family.ts (#2621 review).
+  "src/server/documents/docx-sidecar-read.ts": 1,
   // #2404: `local-model-announced.json` (what the user last set in Tandem's own
   // window, or was told, about local-model commenting and the answering model)
   // and `local-model-baseline.json` (the once-only marker of the first start
