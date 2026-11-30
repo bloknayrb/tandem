@@ -14,6 +14,7 @@ import {
   registerModelsRoutes,
 } from "../../../src/server/models/api-routes.js";
 import {
+  __flushChatAnswererForTests,
   __resetChatAnswererForTests,
   ANSWERER_LOCAL_NOTICE,
   ANSWERER_LOCAL_NOTICE_KEY,
@@ -129,6 +130,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   writeControl.fail.clear();
+  // Every queued write, including one queued before a restart(), lands before
+  // the temp dir is removed (an unawaited write made the rm fail ENOTEMPTY).
+  await __flushChatAnswererForTests();
   await __flushLocalModelAnnouncedForTests();
   __resetChatAnswererForTests();
   __resetLocalModelSettingsForTests();
