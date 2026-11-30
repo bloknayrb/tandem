@@ -544,7 +544,6 @@ if (isTauriRuntime()) {
 let settingsModalOpen = $state(false);
 
 const firstRun = createFirstRunNeeded();
-onDestroy(() => [firstRun, staleEntryNudge].forEach((x) => x.dispose()));
 // #2358 PR 5e: stale chat drives the stall banner beside the delivery round
 // (ownership design §10.2; Bryan, 2026-11-24, "Yes, wire it (Recommended)").
 // The clock ticks only while a published message reads stale, so a dark build
@@ -1173,6 +1172,7 @@ $effect(() => {
 
 // #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
 const staleEntryNudge = createStaleEntryNudge(notifications, connectAi);
+onDestroy(() => [firstRun, staleEntryNudge].forEach((x) => x.dispose()));
 $effect(() => {
   const { staleEntryClients: clients, staleEntryCheckPending: pending, serverVersion } = firstRun;
   const suppressed = firstRun.walkthrough || modelPickerOpen;

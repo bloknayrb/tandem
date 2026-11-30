@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createStaleEntryNudge,
@@ -45,11 +45,19 @@ function mem(initial: string | null = null, throws = false) {
   };
 }
 
+// Each nudge adds a `visibilitychange` listener to the shared document; dispose
+// them all so one test's visibility event never re-runs another test's nudge.
+const created: { dispose: () => void }[] = [];
+afterEach(() => {
+  for (const n of created.splice(0)) n.dispose();
+});
+
 function setup(storage = mem()) {
   const push = vi.fn();
   const dismiss = vi.fn();
   const openWizard = vi.fn();
   const nudge = createStaleEntryNudge({ push, dismiss }, openWizard, storage);
+  created.push(nudge);
   return { push, dismiss, openWizard, nudge, storage };
 }
 
@@ -156,6 +164,7 @@ describe("eighth review", () => {
     try {
       const push = vi.fn();
       const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn());
+      created.push(nudge);
       nudge.update(base);
       nudge.update(base);
       expect(push).toHaveBeenCalledTimes(1); // the in-memory mark holds

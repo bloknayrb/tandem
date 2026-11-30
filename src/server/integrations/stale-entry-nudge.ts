@@ -134,9 +134,14 @@ export async function readSetupState(
   staleEntryCheckPending: boolean;
 }> {
   const check = state;
-  const { integrations } = await readSaved();
+  // Ready: read both at once (Promise.all, so neither rejection goes unhandled).
+  // Pending: the configs are read only when nothing is saved.
+  const [{ integrations }, ready] = await Promise.all([
+    readSaved(),
+    check === "ready" ? readExisting() : null,
+  ]);
   const saved = integrations.length > 0;
-  const installs = !saved || check === "ready" ? await readExisting() : [];
+  const installs = ready ?? (saved ? [] : await readExisting());
   const needed = !saved && !hasExistingTandemEntry(installs);
   const clients = needed ? [] : staleEntryClients(installs, integrations, check);
   return {

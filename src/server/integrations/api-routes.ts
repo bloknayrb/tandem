@@ -6,8 +6,8 @@
  *                                                  detected in `~/.claude.json` etc.
  *   GET    /api/integrations                     — read the persisted `integrations.json`.
  *   POST   /api/integrations                     — write a new integrations file (Zod-validated).
- *   GET    /api/integrations/first-run-needed    — `{ needed, walkthrough, serverVersion, confirmationNonce,
- *                                                  staleEntryClients (#1610) }`. Wizard auto-opens
+ *   GET    /api/integrations/first-run-needed    — `{ needed, walkthrough, launchId, serverVersion, confirmationNonce,
+ *                                                  staleEntryClients, staleEntryCheckPending (#1610) }`. Wizard auto-opens
  *                                                  when `needed === true`. Nonce is consumed by apply.
  *   POST   /api/integrations/walkthrough-confirm — the v1.0 walkthrough's Keep (#2198):
  *                                                  the marker only. Origin + loopback
