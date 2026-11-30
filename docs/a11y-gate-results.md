@@ -114,14 +114,11 @@ itself and fails on anything else:
   and the same controls are scanned unobscured on the other surfaces. A node
   qualifies only if it could not be measured, lies outside the one open
   `aria-modal` dialog, and has the declared scrim or a painting part of the
-  dialog above its text at every sampled point. Since axe-core 4.14.1
-  (2026-11-30) that is ten nodes per modal surface: the ⇅/▾ glyphs, B/I/S,
-  H1, "Aa", "AI attached", the session count and "No activity". Before 4.14.1
-  it was only the ⇅/▾ glyphs, excused by a keyed waiver. A descriptor list
-  could not key the session count ("· N sessions" varies by run), so the rule
-  is structural. A surface that declares a modal and has no node behind it
-  fails the run. Pointing the palette's scrim selector at nothing turns its
-  scan red with 10 failures.
+  dialog above its text at every sampled point. A surface that declares a
+  modal and has no node behind it fails the run. Pointing the palette's scrim
+  selector at nothing turns its scan red with 10 failures. The node list and
+  why the rule is structural (axe-core 4.14.1, 2026-11-30) are on `ModalScope`
+  in the spec.
 - **waived** — only for any other node computed style cannot measure, by a
   keyed entry whose expected reasons must match exactly. None is in use today.
 

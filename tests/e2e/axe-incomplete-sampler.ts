@@ -115,7 +115,10 @@ export async function sampleIncompleteNodes(
     // every node outside the rule (fail closed).
     const openModals = modalScrim
       ? Array.from(document.querySelectorAll('[aria-modal="true"]')).filter(
-          (d) => d.getClientRects().length > 0 && getComputedStyle(d).visibility !== "hidden",
+          (d) =>
+            d.getClientRects().length > 0 &&
+            getComputedStyle(d).visibility !== "hidden" &&
+            !invisible(d),
         )
       : [];
     const dialog = openModals.length === 1 ? openModals[0] : null;
@@ -235,6 +238,8 @@ export async function sampleIncompleteNodes(
         let hits = 0;
         let covered = 0;
         let underModal = 0;
+        // Needs a scrim that matched: without one, no node is behind the modal.
+        const outsideModal = !!scrim && !!dialog && !dialog.contains(el);
         for (const r of result.rects) {
           const inset = Math.min(1, r.width / 4, r.height / 4);
           for (const [x, y] of [
@@ -254,7 +259,7 @@ export async function sampleIncompleteNodes(
             const above = stack.slice(0, at).filter(paintsHere);
             // Painting entries only: a transparent dialog wrapper over the
             // node puts no pixel on it, so it must not count as the layer.
-            if (scrim && dialog && above.some((s) => s === scrim || dialog.contains(s))) {
+            if (outsideModal && above.some((s) => s === scrim || dialog?.contains(s))) {
               underModal++;
             }
             const cover = above.find((s) => opaque(s, el));
@@ -291,7 +296,7 @@ export async function sampleIncompleteNodes(
         if (!result.coveredBy) unresolvable.push(...notes);
         // Set last, so no early return above can leave a node the probe never
         // looked at marked as behind the modal.
-        if (dialog && !dialog.contains(el) && hits > 0 && underModal === hits) {
+        if (outsideModal && dialog && hits > 0 && underModal === hits) {
           result.behindModal = describe(dialog);
         }
         return result;

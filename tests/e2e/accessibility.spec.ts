@@ -10,6 +10,7 @@ import {
   describeVerdict,
   type IncompleteWaiver,
   incompleteMessageKey,
+  type NodeVerdict,
   staleWaivers,
 } from "./axe-incomplete.js";
 import { sampleIncompleteNodes } from "./axe-incomplete-sampler.js";
@@ -257,7 +258,9 @@ async function selectFirstParagraph(page: Page) {
  *    covered by <dialog part>` with its text width, so the rule is structural.
  *
  * 2. **A keyed waiver** (`Surface.incompleteWaivers`), for any other
- *    unmeasurable node. None is in use today. A waiver excuses only an
+ *    unmeasurable node. None is in use today; it is kept as the escape hatch
+ *    for an unmeasurable node that is not behind an `aria-modal`, so such a
+ *    node gets a reviewed, reason-matched exemption rather than a wider rule. A waiver excuses only an
  *    unmeasurable node whose every reason matches `expect`, never one that
  *    measured and failed; one that excuses nothing in a theme fails that
  *    theme's run.
@@ -654,7 +657,13 @@ for (const theme of ["light", "dark", "warm"] as const) {
           expect(samples).toHaveLength(ccNodes.length);
           const used = new Set<string>();
           const failures: string[] = [];
-          const tally = { measured: 0, covered: 0, waived: 0, "behind-modal": 0, failure: 0 };
+          const tally: Record<NodeVerdict["kind"], number> = {
+            measured: 0,
+            covered: 0,
+            waived: 0,
+            "behind-modal": 0,
+            failure: 0,
+          };
           for (const sample of samples) {
             const verdict = assessIncompleteNode(key, sample, waivers[sample.descriptor]);
             // Permanent and ungated, like the count line above: CI's verdicts

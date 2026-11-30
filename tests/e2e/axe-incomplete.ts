@@ -208,7 +208,7 @@ export type NodeVerdict =
  * arithmetic cannot describe. A node under an open modal that still measures
  * is measured, and fails if it measures low. When it applies it decides the
  * node whatever its reasons are, because the page under an `aria-modal` is
- * out of the modal surface's scope; see `behindModal` on the surfaces.
+ * out of the modal surface's scope; see `ModalScope` in accessibility.spec.ts.
  */
 export function assessIncompleteNode(
   key: string,
