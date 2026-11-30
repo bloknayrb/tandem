@@ -91,8 +91,6 @@ export function createFirstRunNeeded(): FirstRunNeededState {
    * last one applied, so an older answer never overwrites a newer one. */
   let requestSeq = 0;
   let listSeq = 0;
-  /** `fetchOnce` calls not yet settled. */
-  let inFlight = 0;
   /** The server (`launchId|serverVersion`) the re-check budget belongs to. */
   let budgetServer: string | null = null;
 
@@ -113,13 +111,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
   }
 
   async function fetchOnce(): Promise<boolean> {
-    const captured = ++gen;
-    inFlight += 1;
-    try {
-      return await fetchOnceInner(captured, ++requestSeq);
-    } finally {
-      inFlight -= 1;
-    }
+    return fetchOnceInner(++gen, ++requestSeq);
   }
 
   async function fetchOnceInner(captured: number, seq: number): Promise<boolean> {
@@ -218,17 +210,14 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       // answer, if any, scheduled what comes next). Or disposed.
       if (disposed || seq <= listSeq) return;
       if (needed === true) return;
-      // Another server (a restart, same version or not): read it in full, which
-      // also starts its own budget.
-      if (body.serverVersion !== serverVersion || body.launchId !== (launchId ?? undefined)) {
-        // Unless a fetch is already out: it reads the new server itself, and a
-        // second one would supersede it (its caller would read `false`).
-        // That fetch may fail (it may have gone to the old server): arm one
-        // more re-check so the poll is not stranded.
-        if (inFlight === 0) void fetchOnce();
-        else scheduleRecheck();
-        return;
-      }
+      // Another server (a restart, same version or not): stop. A full fetch
+      // here would take the new launchId and could auto-open a wizard over the
+      // editor mid-session; the launch-scoped fields stay with mount, connect
+      // and wizard open, and the next launch reads the new server's list.
+      // Keyed on the last ANSWERED server, so a recovery after a failed fetch
+      // (which nulls the fields) is not mistaken for a restart.
+      const server = `${typeof body.launchId === "string" ? body.launchId : null}|${typeof body.serverVersion === "string" ? body.serverVersion : null}`;
+      if (server !== budgetServer) return;
       applyList(seq, body);
       if (body.staleEntryCheckPending === true) scheduleRecheck();
     } catch {

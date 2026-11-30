@@ -661,9 +661,11 @@ describe("createFirstRunNeeded", () => {
       }
     });
 
-    // Third cloud review, item 3: a same-version restart (new launch id) seen by
-    // a re-check is read by a full fetch, which starts a fresh budget.
-    it("reads a same-version server restart seen by a re-check in full", async () => {
+    // Ninth cloud review, item 6: a re-check that meets a restarted server
+    // stops. A full fetch from here would take the new launchId and could
+    // auto-open a wizard mid-session; launch-scoped state stays with mount,
+    // connect and wizard open.
+    it("stops, and leaves launch-scoped state alone, when a re-check meets a restarted server", async () => {
       vi.useFakeTimers();
       try {
         let call = 0;
@@ -671,6 +673,7 @@ describe("createFirstRunNeeded", () => {
           call += 1;
           return mkResponse({
             needed: false,
+            walkthrough: call > 1,
             serverVersion: "1.0.0",
             launchId: call === 1 ? "launch-1" : "launch-2",
             confirmationNonce: `nonce-${call}`,
@@ -679,14 +682,12 @@ describe("createFirstRunNeeded", () => {
         }) as unknown as typeof fetch;
         const state = createFirstRunNeeded();
         await vi.advanceTimersByTimeAsync(0);
-        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
+        await vi.runAllTimersAsync();
         flushSync();
-        expect(call).toBe(3); // mount, re-check, then the full fetch it led to
-        expect(state.launchId).toBe("launch-2");
-        expect(state.confirmationNonce).toBe("nonce-3");
-        // The new server's schedule starts again from the first delay.
-        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]);
-        expect(call).toBe(4);
+        expect(call).toBe(2); // mount, then the one re-check that met launch-2
+        expect(state.launchId).toBe("launch-1");
+        expect(state.confirmationNonce).toBe("nonce-1");
+        expect(state.walkthrough).toBe(false);
       } finally {
         vi.useRealTimers();
       }
@@ -723,43 +724,6 @@ describe("createFirstRunNeeded", () => {
         );
         expect(await refetch).toBe(true);
         expect(state.launchId).toBe("launch-2");
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    // Sixth review item 3: when the hand-over is left to a fetch in flight, one
-    // more re-check is armed, so a failed fetch does not strand the poll.
-    it("keeps polling when the in-flight fetch it left the new server to fails", async () => {
-      vi.useFakeTimers();
-      try {
-        let call = 0;
-        let releaseRefetch: ((r: unknown) => void) | undefined;
-        globalThis.fetch = (async () => {
-          call += 1;
-          if (call === 2) {
-            return new Promise((r) => {
-              releaseRefetch = r;
-            });
-          }
-          return mkResponse({
-            needed: false,
-            serverVersion: "1.0.0",
-            launchId: call === 1 ? "launch-1" : "launch-2",
-            staleEntryCheckPending: call < 4,
-            staleEntryClients: call >= 4 ? ["claude-desktop"] : [],
-          });
-        }) as unknown as typeof fetch;
-        const state = createFirstRunNeeded();
-        await vi.advanceTimersByTimeAsync(0);
-        const refetch = state.refetch(); // call 2, out to the dying server
-        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // re-check: call 3
-        releaseRefetch?.(mkResponse({}, false, 502)); // the refetch fails
-        await refetch;
-        await vi.runAllTimersAsync();
-        flushSync();
-        expect(call).toBeGreaterThanOrEqual(4); // polling went on
-        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
       } finally {
         vi.useRealTimers();
       }
