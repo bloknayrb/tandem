@@ -15,6 +15,21 @@
  * `<doc>.getMap(Y_MAP_ANNOTATIONS).set(key, …)`. A writer reaching the map
  * another way (a parameter, a helper) is invisible to it; the positive anchor
  * below at least fails if today's writers stop being found.
+ *
+ * Two further scans (#2553) use a looser, file-wide binding rule:
+ *
+ * - No `delete` or `clear` on `Y_MAP_ANNOTATIONS` in `src/client`. A browser
+ *   delete that loses to a concurrent server `set` leaves nothing in the
+ *   transaction the arbiter can detect, so the highlight toggle-off and eraser
+ *   ask `POST /api/remove-annotation` instead, and the server deletes.
+ * - No `set`, `delete` or `clear` on `Y_MAP_ANNOTATION_REPLIES` in `src/client`.
+ *   Replies are not arbitrated because no two legitimate writers of that map can
+ *   race: every one is a server-local transaction on the one authoritative doc.
+ *   A browser writer would have to join the arbiter AND the ownership undo
+ *   (`reply-client-undo.ts`); this scan fails first.
+ *
+ * Same limit as above: a writer reaching the map through a parameter or an
+ * aliased helper is invisible to these scans.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -33,7 +48,10 @@ interface Writer {
 }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const GET_MAP = String.raw`[\w.?]+\.getMap(?:<[^>]*>)?\(\s*Y_MAP_ANNOTATIONS\s*\)`;
+/** `<doc>.getMap(<CONST>)`, with type arguments one level of nesting deep. */
+const getMapOf = (constant: string) =>
+  String.raw`[\w.?]+\.getMap(?:<(?:[^<>]|<[^<>]*>)*>)?\(\s*${constant}\s*\)`;
+const GET_MAP = getMapOf("Y_MAP_ANNOTATIONS");
 
 /** Scan one source text. Exported shape kept local; `file` is only a label. */
 function scan(file: string, src: string): Writer[] {
@@ -108,6 +126,46 @@ function scan(file: string, src: string): Writer[] {
   return out;
 }
 
+interface Call {
+  file: string;
+  line: number;
+  method: string;
+}
+
+/**
+ * Every call of one of `methods` on the `constant` map: inline
+ * (`getMap(C).delete(`, or through a cast, `(getMap(C) as Y.Map<X>).set(`), or
+ * through a name whose latest binding before the call is to `getMap(C)`.
+ */
+function mapCalls(file: string, src: string, constant: string, methods: string[]): Call[] {
+  const out: Call[] = [];
+  const lineOf = (pos: number) => src.slice(0, pos).split("\n").length;
+  const m = methods.join("|");
+  const inline = new RegExp(
+    String.raw`${getMapOf(constant)}(?:\s+as\s+[^;()]*?)?\)?\s*\.(${m})\(`,
+    "g",
+  );
+  for (let x = inline.exec(src); x; x = inline.exec(src)) {
+    out.push({ file, line: lineOf(x.index), method: x[1] });
+  }
+  const bind = new RegExp(String.raw`\b(?:const|let)\s+(\w+)\s*=\s*${getMapOf(constant)}`, "g");
+  const names = new Set<string>();
+  for (let x = bind.exec(src); x; x = bind.exec(src)) names.add(x[1]);
+  for (const name of names) {
+    const call = new RegExp(String.raw`\b${esc(name)}\.(${m})\(`, "g");
+    for (let x = call.exec(src); x; x = call.exec(src)) {
+      const before = src.slice(0, x.index);
+      const local = new RegExp(String.raw`\b(?:const|let)\s+${esc(name)}\s*=\s*([^;\n]+)`, "g");
+      let binding: string | undefined;
+      for (let b = local.exec(before); b; b = local.exec(before)) binding = b[1];
+      if (binding !== undefined && new RegExp(String.raw`\b${constant}\b`).test(binding)) {
+        out.push({ file, line: lineOf(x.index), method: x[1] });
+      }
+    }
+  }
+  return out;
+}
+
 function clientFiles(dir: string): string[] {
   const out: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -118,9 +176,11 @@ function clientFiles(dir: string): string[] {
   return out;
 }
 
-const writers = clientFiles(CLIENT).flatMap((p) =>
-  scan(relative(ROOT, p).replace(/\\/g, "/"), readFileSync(p, "utf8")),
-);
+const sources = clientFiles(CLIENT).map((p) => ({
+  file: relative(ROOT, p).replace(/\\/g, "/"),
+  src: readFileSync(p, "utf8"),
+}));
+const writers = sources.flatMap(({ file, src }) => scan(file, src));
 
 describe("browser writers of the annotations map (#1920 delete-wins contract)", () => {
   it("finds today's writers (the scan is not vacuous)", () => {
@@ -174,5 +234,66 @@ describe("browser writers of the annotations map (#1920 delete-wins contract)", 
       }`,
     );
     expect(good.map((w) => w.ok)).toEqual([true, true]);
+  });
+});
+
+describe("the browser never deletes from the annotations map (#2553)", () => {
+  it("finds no delete or clear on Y_MAP_ANNOTATIONS in src/client", () => {
+    const calls = sources.flatMap(({ file, src }) =>
+      mapCalls(file, src, "Y_MAP_ANNOTATIONS", ["delete", "clear"]),
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("the scan flags a bound, an inline and a cast delete or clear", () => {
+    const found = mapCalls(
+      "bad.ts",
+      `function a(ydoc, id) {
+        const map = ydoc.getMap<Annotation>(Y_MAP_ANNOTATIONS);
+        withBrowser(ydoc, () => map.delete(id));
+      }
+      function b(ydoc) {
+        ydoc.getMap(Y_MAP_ANNOTATIONS).clear();
+        (ydoc.getMap(Y_MAP_ANNOTATIONS) as unknown as Y.Map<Annotation>).delete("x");
+      }
+      function c(ydoc) {
+        const map = ydoc.getMap(Y_MAP_OTHER);
+        map.delete("x");
+      }`,
+      "Y_MAP_ANNOTATIONS",
+      ["delete", "clear"],
+    );
+    expect(found.map((c) => c.method).sort()).toEqual(["clear", "delete", "delete"]);
+  });
+});
+
+describe("the browser never writes the replies map (#2553: replies are not arbitrated)", () => {
+  it("finds no set, delete or clear on Y_MAP_ANNOTATION_REPLIES in src/client", () => {
+    const calls = sources.flatMap(({ file, src }) =>
+      mapCalls(file, src, "Y_MAP_ANNOTATION_REPLIES", ["set", "delete", "clear"]),
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("finds today's readers (the scan is not vacuous)", () => {
+    const readers = sources.filter(({ src }) =>
+      new RegExp(getMapOf("Y_MAP_ANNOTATION_REPLIES")).test(src),
+    );
+    expect(readers.length).toBeGreaterThanOrEqual(4);
+    expect(readers.map((r) => r.file)).toContain("src/client/panels/SidePanel.svelte");
+  });
+
+  it("the scan flags a bound set, a generic getMap, and a cast", () => {
+    const found = mapCalls(
+      "bad.svelte",
+      `const ymap = ydoc.getMap<Record<string, AnnotationReply>>(Y_MAP_ANNOTATION_REPLIES);
+      ymap.set("r1", reply);
+      const r = ydoc.getMap(Y_MAP_ANNOTATION_REPLIES) as unknown as Y.Map<AnnotationReply>;
+      r.delete("r1");
+      (ydoc.getMap(Y_MAP_ANNOTATION_REPLIES) as unknown as Y.Map<AnnotationReply>).set("r2", reply);`,
+      "Y_MAP_ANNOTATION_REPLIES",
+      ["set", "delete", "clear"],
+    );
+    expect(found.map((c) => c.method)).toEqual(["set", "set", "delete"]);
   });
 });

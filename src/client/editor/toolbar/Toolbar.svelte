@@ -37,7 +37,7 @@ import {
   resolveAnnotationSubmission,
 } from "./annotation-composer-intent";
 import FormattingToolbar from "./FormattingToolbar.svelte";
-import { clearHighlight, toggleHighlight } from "./highlight-toggle";
+import { clearHighlight, type RemoveHighlights, toggleHighlight } from "./highlight-toggle";
 import {
   attachSelectionToolbarListener,
   computeSelectionToolbarPosition,
@@ -53,6 +53,8 @@ import "./toolbar-chrome.css";
 interface Props {
   editor: TiptapEditor | null;
   ydoc: Y.Doc | null;
+  /** Asks the server to remove highlights (#2553), same tab as `ydoc`; null = no-op, as `ydoc`. */
+  removeHighlights?: RemoveHighlights | null;
   selectionToolbar?: boolean;
   suppressSelectionToolbar?: boolean;
   /**
@@ -108,6 +110,7 @@ interface Props {
 let {
   editor,
   ydoc,
+  removeHighlights = null,
   selectionToolbar = true,
   suppressSelectionToolbar = false,
   requestCommentFocus = 0,
@@ -913,16 +916,14 @@ function captureSelectionRange() {
 }
 
 function handleHighlight(color: HighlightColor) {
-  if (!editor || !ydoc) return;
-
+  if (!editor || !ydoc || !removeHighlights) return;
   const range = capturedRange ?? editor.state.selection;
   const { from, to } = range;
   if (from === to) return;
-
   const flatFrom = pmPosToFlatOffset(editor.state.doc, toPmPos(from));
   const flatTo = pmPosToFlatOffset(editor.state.doc, toPmPos(to));
 
-  toggleHighlight(ydoc, { from: flatFrom, to: flatTo }, color);
+  toggleHighlight(ydoc, { from: flatFrom, to: flatTo }, color, removeHighlights);
   capturedRange = null;
 
   // #768 Bug 1: collapse the ProseMirror selection to its end so the newly
@@ -946,16 +947,14 @@ function handleHighlight(color: HighlightColor) {
 // convert via pmPosToFlatOffset before matching (a raw capturedRange would
 // silently no-op). Same collapse-after so the cleared range is visible.
 function handleClearHighlight() {
-  if (!editor || !ydoc) return;
-
+  if (!editor || !ydoc || !removeHighlights) return;
   const range = capturedRange ?? editor.state.selection;
   const { from, to } = range;
   if (from === to) return;
-
   const flatFrom = pmPosToFlatOffset(editor.state.doc, toPmPos(from));
   const flatTo = pmPosToFlatOffset(editor.state.doc, toPmPos(to));
 
-  clearHighlight(ydoc, { from: flatFrom, to: flatTo });
+  clearHighlight(ydoc, { from: flatFrom, to: flatTo }, removeHighlights);
   capturedRange = null;
   editor.chain().setTextSelection(to).run();
 }

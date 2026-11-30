@@ -67,9 +67,12 @@
  *   Every browser writer reads the record before writing it and returns when it
  *   is absent, so no browser re-creates a key it has seen deleted, and a remote
  *   `set` landing on a key the server already deleted can only be one that was
- *   written without seeing the delete. Nothing enforces that at runtime;
- *   `tests/server/annotation-write-arbiter-client-writers.test.ts` pins it over
- *   `src/client`.
+ *   written without seeing the delete. And the shipped client never deletes
+ *   from this map at all (#2553): the highlight toggle-off and eraser ask
+ *   `POST /api/remove-annotation`, so every delete is a server write. Nothing
+ *   enforces either at runtime;
+ *   `tests/server/annotation-write-arbiter-client-writers.test.ts` pins both
+ *   over `src/client`.
  * - `rev` is not merged; the repair writes one past the highest of the two.
  *
  * ## The repair's origin
@@ -101,19 +104,38 @@
  *
  * ## What this does not cover
  *
- * - A remote DELETE that lost to a server `set` (only the browser's highlight
- *   toggle deletes directly) leaves no trace in the transaction to detect: Yjs
- *   records nothing when it applies a delete of an already-deleted item.
- * - A conflict whose base has fallen out of the per-key history (a peer more
- *   than {@link HISTORY_PER_KEY} writes behind) is left as Yjs resolved it,
- *   with a warning.
+ * - A remote DELETE that lost to a server `set` leaves no trace in the
+ *   transaction to detect: Yjs records nothing when it applies a delete of an
+ *   already-deleted item. The shipped client sends none (above); a peer that
+ *   did would lose its delete silently.
+ * - **Accepted residual (Bryan, 2026-11-28, #2553): a peer far behind.** A
+ *   write whose base is more than {@link HISTORY_PER_KEY} writes old on that one
+ *   key, within one server lifetime and one Y.Doc, has no base to merge against
+ *   and is left as Yjs resolved it. The out-of-history case always warns
+ *   (`concurrent write whose base is out of history`); it is never silent. The
+ *   same class covers a key deleted more than `DELETED_KEYS_RETAINED`
+ *   (`arbiter-deleted-keys.ts`)
+ *   deletes ago, then re-created by the server (the envelope merge inserting a
+ *   record the doc lacks, `loadAndMerge`; rename recovery), racing a write made
+ *   before that delete: its pre-delete history is compacted away, so it warns
+ *   too, while delete-wins still holds because the deletion entry is kept. Void
+ *   if the history depth or the window shrinks, or the warning is dropped.
  * - A transaction with origin `null` (session restore, the Hocuspocus doc swap)
  *   is never arbitrated: no browser could have written concurrently with it.
- * - Between the remote update and the repair, peers can briefly hold the Yjs
- *   winner, and observers of the remote transaction see it: a resurrected user
- *   comment derives an `annotation:created` before it is deleted again.
- * - `Y_MAP_ANNOTATION_REPLIES` is not arbitrated; replies are written through
- *   server routes, not by browsers directly.
+ * - **Accepted (#2553): the observer flicker.** Between a remote update and its
+ *   repair (the same `afterTransaction`, no I/O between), observers of that
+ *   remote transaction see the Yjs winner: a resurrected user comment derives
+ *   an `annotation:created` before it is deleted again. `tandem_checkInbox`
+ *   never shows it once the repair has landed.
+ * - `Y_MAP_ANNOTATION_REPLIES` is not arbitrated, because no two legitimate
+ *   writers of it can race (#2553): no browser writes it (every reply goes
+ *   through `POST /api/annotation-reply` or the MCP seam); every server writer
+ *   is a local transaction on the one authoritative doc in one process, so it
+ *   always sees the previous head; the swap merge is one-way and the envelope
+ *   merge is ordered by `rev`; and while ownership is on, any client-origin
+ *   change is undone (`events/observers/reply-client-undo.ts`). A browser
+ *   writer would have to join this arbiter AND that undo;
+ *   `tests/server/annotation-write-arbiter-client-writers.test.ts` fails first.
  */
 
 import * as Y from "yjs";
@@ -134,6 +156,15 @@ import {
   withReload,
 } from "../../shared/origins.js";
 import { getFileSyncContextForDoc } from "../events/file-sync-registry.js";
+import {
+  compactDeletedKeys,
+  copyDeletedKeys,
+  deletedKeysFor,
+  headsOf,
+  lastIdString,
+  noteHead,
+} from "./arbiter-deleted-keys.js";
+import { DECISION, deepEqual, isRecord, mergePatch, type Rec } from "./arbiter-merge.js";
 import { queueSnapshot } from "./sync.js";
 
 /** How many recent heads per key are kept to find a conflict's base. */
@@ -187,8 +218,6 @@ interface HeadEntry {
 /** Transaction serials, unique across docs and attaches. */
 let nextTxnSerial = 1;
 
-type Rec = Record<string, unknown>;
-
 /**
  * Carry the per-key history to the replacement doc on a Hocuspocus swap
  * (`onDocSwapped`), before the arbiter re-attaches to it. Item ids survive the
@@ -211,6 +240,7 @@ export function copyArbiterHistory(from: Y.Doc, to: Y.Doc): void {
     dst.set(key, merged.slice(-HISTORY_PER_KEY));
   }
   historyByDoc.set(to, dst);
+  copyDeletedKeys(from, to, dst);
 }
 
 /** The recorded history for one key, oldest first. For the unit spec. */
@@ -225,116 +255,8 @@ export function arbiterHistoryForTesting(
   }));
 }
 
-/** Field groups. A field listed nowhere is its own group. */
-const DECISION = ["status", "resolvedBy", "acceptedReplyId", "priorSuggestedText"] as const;
-// `author` and `color` belong here, not on their own: promotion changes the
-// author (`import` -> `user`) and strips the color in the same write as the
-// type and audience, so merged apart they could pair a comment with a note's
-// color. Nothing writes either in place otherwise.
-const IDENTITY = ["type", "audience", "promotedFrom", "author", "color"] as const;
-const CONTENT = ["content", "suggestedText", "editedAt"] as const;
-const ANCHOR = [
-  "range",
-  "relRange",
-  "textSnapshot",
-  "textSnapshotTruncated",
-  "textSnapshotBreaks",
-] as const;
-/** Bookkeeping, never merged: the repair writes its own `rev`. */
-const BOOKKEEPING: ReadonlySet<string> = new Set(["rev"]);
-
-const GROUPED: ReadonlySet<string> = new Set<string>([
-  ...DECISION,
-  ...IDENTITY,
-  ...CONTENT,
-  ...ANCHOR,
-]);
-
 function idString(id: Y.ID): string {
   return `${id.client}:${id.clock}`;
-}
-
-function lastIdString(item: Y.Item): string {
-  return `${item.id.client}:${item.id.clock + item.length - 1}`;
-}
-
-function isRecord(v: unknown): v is Rec {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const bb = b as unknown[];
-    return a.length === bb.length && a.every((v, i) => deepEqual(v, bb[i]));
-  }
-  const ka = Object.keys(a as Rec).filter((k) => (a as Rec)[k] !== undefined);
-  const kb = Object.keys(b as Rec).filter((k) => (b as Rec)[k] !== undefined);
-  if (ka.length !== kb.length) return false;
-  return ka.every((k) => deepEqual((a as Rec)[k], (b as Rec)[k]));
-}
-
-/**
- * Did this write accept a proposal? Only the browser's Accept writes the
- * proposal into the document (Claude's resolve never touches content), so when
- * both sides decided, a browser Accept is the decision the document text
- * already agrees with.
- */
-function appliedText(base: Rec, side: Rec): boolean {
-  return (
-    base.status === "pending" &&
-    side.status === "accepted" &&
-    typeof side.suggestedText === "string"
-  );
-}
-
-/**
- * The fields to change on the winner `w` so that it also carries the loser
- * `l`'s write, each with its new value (`undefined` = remove the field). Empty
- * when the winner already is the merge. Exported for the unit spec.
- */
-export function mergePatch(
-  base: Rec,
-  w: Rec,
-  l: Rec,
-  opts: { loserIsBrowser: boolean },
-): Map<string, unknown> {
-  const patch = new Map<string, unknown>();
-  const take = (fields: readonly string[]) => {
-    for (const f of fields) if (!deepEqual(w[f], l[f])) patch.set(f, l[f]);
-  };
-
-  // A field both sides set to the SAME value is no side's change: two
-  // Dismisses, or the sanitize migration of a legacy record's
-  // `audience`/`type` (and a legacy `suggestion`'s content) that every
-  // sanitized write carries. Counted as a change, that migration made a plain
-  // re-anchor look like a governing write and let it beat a concurrent
-  // Dismiss by clientID — so each test below asks whether a side changed a
-  // field the OTHER side did not also change to the same value.
-  const changedAlone = (fields: readonly string[], side: Rec, other: Rec) =>
-    fields.some((f) => !deepEqual(base[f], side[f]) && !deepEqual(side[f], other[f]));
-  const govL = changedAlone(DECISION, l, w) || changedAlone(IDENTITY, l, w);
-  const govW = changedAlone(DECISION, w, l) || changedAlone(IDENTITY, w, l);
-  const loserApplied = opts.loserIsBrowser && appliedText(base, l) && !appliedText(base, w);
-  if (govL && (!govW || loserApplied)) {
-    take(DECISION);
-    take(IDENTITY);
-    take(CONTENT);
-  } else if (!govL && !govW) {
-    if (changedAlone(CONTENT, l, w) && !changedAlone(CONTENT, w, l)) take(CONTENT);
-  }
-  // Otherwise the winner keeps all three groups.
-
-  if (changedAlone(ANCHOR, l, w) && !changedAlone(ANCHOR, w, l)) take(ANCHOR);
-
-  const singles = new Set([...Object.keys(base), ...Object.keys(w), ...Object.keys(l)]);
-  for (const f of singles) {
-    if (GROUPED.has(f) || BOOKKEEPING.has(f)) continue;
-    if (!deepEqual(base[f], l[f]) && deepEqual(base[f], w[f])) take([f]);
-  }
-  return patch;
 }
 
 function writeAs<T>(writer: WriterKind, doc: Y.Doc, fn: () => T): T | undefined {
@@ -379,8 +301,7 @@ export function makeAnnotationWriteArbiter({
   doc: Y.Doc;
 }): () => void {
   const map = doc.getMap(Y_MAP_ANNOTATIONS);
-  // biome-ignore lint/suspicious/noExplicitAny: `_map` is Yjs's key -> head-item index; the typings do not expose it on Y.Map.
-  const heads = (map as any)._map as Map<string, Y.Item>;
+  const heads = headsOf(doc);
   // Kept per Y.Doc, not per attach: the reload paths re-run `attachObservers`
   // on the SAME doc right after remapping every record, and a fresh history
   // would have lost both the remap's origin and the base a browser write made
@@ -391,6 +312,7 @@ export function makeAnnotationWriteArbiter({
     historyByDoc.set(doc, history);
   }
   const hist = history;
+  const deleted = deletedKeysFor(doc);
 
   const push = (key: string, entry: HeadEntry) => {
     const entries = hist.get(key) ?? [];
@@ -803,7 +725,11 @@ export function makeAnnotationWriteArbiter({
       : txn.origin == null
         ? "unknown"
         : "remote";
-    for (const key of keys) recordTxn(key, txn, added.get(key) ?? [], writer);
+    for (const key of keys) {
+      recordTxn(key, txn, added.get(key) ?? [], writer);
+      noteHead(deleted, heads, key);
+    }
+    compactDeletedKeys(hist, deleted, heads);
 
     if (repairs.length > 0) queued = { txn, repairs };
   };
