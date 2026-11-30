@@ -17,7 +17,7 @@ import { makeEditorProps } from "../../src/client/editor/editor-props";
 // calls `view.someProp("handlePaste", ...)` — see prosemirror-view's
 // `doPaste`), not just a unit-tested pure function or a hand-copied
 // re-implementation.
-function makeEditor(opts: { content: string; withHandler: boolean }): {
+function makeEditor(opts: { content: string }): {
   editor: Editor;
   schema: Schema;
   container: HTMLDivElement;
@@ -28,11 +28,7 @@ function makeEditor(opts: { content: string; withHandler: boolean }): {
     element: container,
     extensions: buildSchemaExtensions(),
     content: opts.content,
-    // `{}` and not `undefined`: v3's createView reads
-    // `editorProps.dispatchTransaction` unconditionally, so explicit
-    // undefined explodes. An empty object wires no custom handlePaste —
-    // which is the probe's actual question — while staying constructible.
-    editorProps: opts.withHandler ? makeEditorProps(true) : {},
+    editorProps: makeEditorProps(true),
   });
   return { editor, schema: editor.state.schema, container };
 }
@@ -74,34 +70,9 @@ afterEach(() => {
   container?.remove();
 });
 
-// Step 0 probe: does Tiptap's Link extension (linkOnPaste defaults to true)
-// already turn a bare-URL paste over a selection into a link on its own,
-// with NO custom handlePaste wired at all? This runs against the exact
-// production schema (buildSchemaExtensions()) with no extra editorProps.
-describe("probe: Link's built-in paste-link behavior (no custom handlePaste)", () => {
-  it("records whether the stock Link pasteHandler links a URL pasted over a selection", () => {
-    ({ editor, container } = makeEditor({ content: "<p>hello world</p>", withHandler: false }));
-    selectAll(editor);
-    pasteText(editor, "https://example.com");
-
-    const hrefs = linkHrefsIn(editor);
-    // Documented for the report regardless of outcome — see Editor.svelte's
-    // handlePaste comment: direct editorProps handlers run BEFORE plugin
-    // handlers, so our deterministic implementation is correct either way.
-    // Exact-equality comparison (not substring matching) — this is a test
-    // assertion on link hrefs, not URL sanitization (CodeQL js/incomplete-url-substring-sanitization).
-    const didLink = hrefs.some((href) => href === "https://example.com");
-
-    console.log(
-      `[probe] Link's built-in pasteHandler ${didLink ? "DID" : "did NOT"} link the pasted URL over a selection (no custom handlePaste).`,
-    );
-    expect(typeof didLink).toBe("boolean");
-  });
-});
-
 describe("Editor.svelte handlePaste: paste URL over selection creates a link", () => {
   beforeEach(() => {
-    ({ editor, container } = makeEditor({ content: "<p>hello world</p>", withHandler: true }));
+    ({ editor, container } = makeEditor({ content: "<p>hello world</p>" }));
   });
 
   it("links the selected text and leaves the text content unchanged", () => {
@@ -146,7 +117,6 @@ describe("Editor.svelte handlePaste: paste URL over selection inside a code bloc
   beforeEach(() => {
     ({ editor, container } = makeEditor({
       content: "<pre><code>const url = placeholder</code></pre>",
-      withHandler: true,
     }));
   });
 

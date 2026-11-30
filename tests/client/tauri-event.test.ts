@@ -34,4 +34,28 @@ describe("listenTauriEvent", () => {
     expect(onEvent).toHaveBeenCalledTimes(3);
     expect(fake.unlisten).toHaveBeenCalledOnce();
   });
+
+  it("reports a listener that could not be wired, unless cleanup already ran (#1610)", async () => {
+    const warn = vi.fn();
+    const onWireFailed = vi.fn();
+    const failing = async (): Promise<TauriEventModule> => {
+      throw new Error("no tauri");
+    };
+    listenTauriEvent({ loadEvent: failing, event: "x", onEvent: vi.fn(), warn, onWireFailed });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(warn).toHaveBeenCalledOnce();
+    expect(onWireFailed).toHaveBeenCalledOnce();
+
+    const late = vi.fn();
+    const cleanup = listenTauriEvent({
+      loadEvent: failing,
+      event: "x",
+      onEvent: vi.fn(),
+      warn,
+      onWireFailed: late,
+    });
+    cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(late).not.toHaveBeenCalled();
+  });
 });

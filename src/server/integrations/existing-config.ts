@@ -35,6 +35,12 @@
 
 import { readFile, stat } from "node:fs/promises";
 
+import {
+  channelEntryCurrency,
+  type EntryCurrency,
+  type EntryExpectation,
+  tandemEntryCurrency,
+} from "../../shared/integrations/entry-currency.js";
 import { isValidNodeBinary } from "../../shared/integrations/node-binary-name.js";
 import {
   isCanonicalNpxStdioArgs,
@@ -47,6 +53,7 @@ import {
   MAX_CONFIG_BYTES,
   type McpEntry,
 } from "./apply.js";
+import { currentEntryExpectation } from "./entry-expectation.js";
 import { LoopbackUrl } from "./schema.js";
 
 export type ExistingConfigReadStatus = "ok" | "missing" | "malformed" | "error";
@@ -84,6 +91,12 @@ export interface ExistingMcpInstall {
   channelEntry?: McpEntry;
   /** Validation result for `channelEntry` (always present when entry is). */
   channelValidation?: EntryValidation;
+  /** Would this build write `tandemEntry` differently (#1610)? Enum-only:
+   * computed on the RAW entry (the evaluator reads its env key set), but only
+   * the evaluator's freshly built literal result leaves the reader. */
+  tandemCurrency?: EntryCurrency;
+  /** The same for `channelEntry`. */
+  channelCurrency?: EntryCurrency;
   /** When `status === "error"`, the underlying error message. */
   errorMessage?: string;
 }
@@ -215,13 +228,25 @@ interface ClaudeConfigShape {
  * during wizard dry-runs).
  */
 export async function readExistingTandemEntries(
-  opts: DetectOptions = {},
+  opts: DetectOptions & { expectation?: EntryExpectation } = {},
 ): Promise<ExistingMcpInstall[]> {
   const targets = detectTargets(opts);
-  return Promise.all(targets.map(readOneTarget));
+  // Once per call: it never probes (see `currentEntryExpectation`). The currency
+  // fields only ever add (#1610): if what this build writes cannot be worked
+  // out they are left absent, never turned into a failed read.
+  let exp: EntryExpectation | null = opts.expectation ?? null;
+  try {
+    exp ??= currentEntryExpectation();
+  } catch {
+    exp = null;
+  }
+  return Promise.all(targets.map((t) => readOneTarget(t, exp)));
 }
 
-async function readOneTarget(target: DetectedTarget): Promise<ExistingMcpInstall> {
+async function readOneTarget(
+  target: DetectedTarget,
+  exp: EntryExpectation | null,
+): Promise<ExistingMcpInstall> {
   // Size cap BEFORE the read (#1823 item 5). This runs request-driven from
   // `GET /api/integrations/existing` and parses SYNCHRONOUSLY, so a
   // multi-megabyte `~/.claude.json` — the routinely-large population #1801
@@ -289,8 +314,11 @@ async function readOneTarget(target: DetectedTarget): Promise<ExistingMcpInstall
     status: "ok",
     tandemEntry,
     tandemValidation: tandemEntry ? validateTandemEntry(tandemEntry) : undefined,
+    tandemCurrency:
+      tandemEntry && exp ? tandemEntryCurrency(target.kind, mcp.tandem, exp) : undefined,
     channelEntry,
     channelValidation: channelEntry ? validateChannelEntry(channelEntry) : undefined,
+    channelCurrency: channelEntry ? channelEntryCurrency(mcp["tandem-channel"]) : undefined,
   };
 }
 

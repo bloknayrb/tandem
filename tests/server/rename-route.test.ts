@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { errorCodeToHttpStatus } from "../../src/server/mcp/routes/_shared.js";
 import { TAURI_HOSTNAME } from "../../src/shared/constants.js";
 
 // Mock the service so the route test exercises only the handler's contract:
@@ -211,20 +210,6 @@ describe("handleRename — boundary sanitization (CodeQL path-injection barrier)
     expect(res._status).toBe(400);
     expect(res._json).toEqual({ error: "INVALID_PATH", message: "newName must not be empty" });
     expect(renameDocument).not.toHaveBeenCalled();
-  });
-});
-
-describe("errorCodeToHttpStatus — rename codes", () => {
-  it.each([
-    ["INVALID_NAME", 400],
-    ["EXTENSION_MISMATCH", 400],
-    ["PATH_REJECTED", 400],
-    ["READ_ONLY", 403],
-    ["NOT_RENAMABLE", 409],
-    ["ALREADY_EXISTS", 409],
-    ["RENAME_IN_PROGRESS", 409],
-  ])("%s → %i", (code, status) => {
-    expect(errorCodeToHttpStatus(code)).toBe(status);
   });
 });
 

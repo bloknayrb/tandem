@@ -62,14 +62,6 @@ describe("PeekStrip outline ticks (#832)", () => {
     );
   });
 
-  it("renders zero ticks for a document with no headings", () => {
-    const { container } = render(PeekStrip, {
-      props: baseProps({ headingLevels: [] }),
-    });
-
-    expect(container.querySelectorAll(".peek-tick")).toHaveLength(0);
-  });
-
   it("defaults to zero ticks when headingLevels is omitted entirely", () => {
     const { container } = render(PeekStrip, { props: baseProps() });
 

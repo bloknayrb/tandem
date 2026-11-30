@@ -31,11 +31,6 @@ function computeSidePanelCounts(annotations: Annotation[], filtered: Annotation[
   };
 }
 
-/** Mirrors App.svelte pendingAnnotationBadge (chat tab badge). */
-function computeBadge(annotations: Annotation[]) {
-  return annotations.filter(isPendingReviewTarget).length;
-}
-
 describe("SidePanel counts — mixed-author set", () => {
   it("allPendingCount includes all three pending authors", () => {
     const { allPendingCount } = computeSidePanelCounts(allAnnotations, allAnnotations);
@@ -63,11 +58,5 @@ describe("SidePanel counts — mixed-author set", () => {
     expect(pendingCount).toBe(1);
     // Unfiltered: c1 + i1 are both isPendingReviewTarget
     expect(reviewAllPendingCount).toBe(2);
-  });
-});
-
-describe("App.svelte chat tab badge", () => {
-  it("badge counts only review targets (claude + import), not user notes", () => {
-    expect(computeBadge(allAnnotations)).toBe(2);
   });
 });

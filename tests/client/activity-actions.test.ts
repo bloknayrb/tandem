@@ -45,4 +45,13 @@ describe("resolveActivityAction", () => {
   it.each(otherTypes)("returns null for type %s even with a documentId", (type) => {
     expect(resolveActivityAction(activityItem({ type, documentId: "doc-7" }))).toBeNull();
   });
+
+  // #1610, fourth cloud review item 9: the tray row outlives the toast, so it
+  // carries the toast's way into the wizard.
+  it("maps integration-stale to Review setup, with no document", () => {
+    const action = resolveActivityAction(
+      activityItem({ type: "integration-stale", severity: "info", documentId: undefined }),
+    );
+    expect(action).toEqual({ kind: "review-setup", label: "Review setup" });
+  });
 });
