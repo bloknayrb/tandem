@@ -15,14 +15,14 @@ import {
   type StaleEntryNudgeInput,
 } from "../../src/client/utils/stale-entry-nudge";
 
-const base: Omit<StaleEntryNudgeInput, "nudgedForVersion" | "openedAfterNamed"> = {
+const base: Omit<StaleEntryNudgeInput, "nudgedForVersion"> = {
   clients: ["claude-desktop"],
   serverVersion: "1.0.0",
   wizardShowing: false,
   suppressed: false,
 };
 const plan = (over: Partial<StaleEntryNudgeInput> = {}) =>
-  planStaleEntryNudge({ ...base, nudgedForVersion: null, openedAfterNamed: true, ...over });
+  planStaleEntryNudge({ ...base, nudgedForVersion: null, ...over });
 
 describe("planStaleEntryNudge", () => {
   it("pushes once for a version, then not again", () => {
@@ -46,11 +46,7 @@ describe("planStaleEntryNudge", () => {
     // Open (auto or manual) with the list unchanged: the user has seen the
     // wizard, which shows the same entries.
     expect(plan({ wizardShowing: true })).toEqual({ push: false, mark: true });
-    // A wizard that was already open when the list arrived spends nothing.
-    expect(plan({ wizardShowing: true, openedAfterNamed: false })).toEqual({
-      push: false,
-      mark: false,
-    });
+
     // Then the wizard closes, the list unchanged: already marked, no push.
     expect(plan({ nudgedForVersion: "1.0.0" })).toEqual({ push: false, mark: false });
   });
@@ -191,16 +187,19 @@ describe("third review", () => {
   };
   const named = { ...base, clients: ["claude-desktop" as const] };
 
-  // Item 1: only a wizard opened AFTER clients were named spends the version.
-  it("a wizard opened before any client was named does not spend the version", () => {
+  // Fourth review item 2 (superseding the third review's open-edge rule): once
+  // the user has had the wizard open with a non-empty list, the version is
+  // handled — else a toast after Apply would name the apps it just updated.
+  it("a list that arrives while the wizard is open spends the version: no toast after Apply", () => {
     const push = vi.fn();
     const store = mem();
     const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), store);
     nudge.update({ ...named, clients: [], wizardShowing: true }); // opened while pending
-    nudge.update({ ...named, wizardShowing: true }); // the list arrives, wizard still open
-    expect(store.getItem()).toBeNull();
-    nudge.update({ ...named, wizardShowing: false }); // closed: now the user is told
-    expect(push).toHaveBeenCalledTimes(1);
+    nudge.update({ ...named, wizardShowing: true }); // a re-check names Claude Desktop
+    // (the user clicks Apply, which rewrites the entry)
+    nudge.update({ ...named, wizardShowing: false }); // closed, the stale list unchanged
+    expect(push).not.toHaveBeenCalled();
+    expect(store.getItem()).toBe("1.0.0");
   });
 
   it("a wizard opened after clients were named spends it", () => {
@@ -228,6 +227,18 @@ describe("third review", () => {
     const store = mem();
     const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), store);
     store.set("1.0.0");
+    nudge.update(named);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  // Fourth review item 6: a write for another version adds to what this tab
+  // knows was handled; it never replaces the version this tab loaded.
+  it("keeps the version it loaded as handled when another tab writes an older one", () => {
+    const push = vi.fn();
+    const store = mem("1.0.0"); // nudged in an earlier session
+    const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn(), store);
+    store.set("0.9.0"); // a stale tab, still on a 0.9.0 answer, marks its version
+    nudge.onStorage({ key: STALE_ENTRY_NUDGED_KEY, newValue: "0.9.0" });
     nudge.update(named);
     expect(push).not.toHaveBeenCalled();
   });

@@ -85,11 +85,22 @@ export function createFirstRunNeeded(): FirstRunNeededState {
   /** Finished `fetchOnce` answers: a re-check that started before a newer one
    * finished is dropped, so an older list never overwrites a newer one. */
   let fetchesDone = 0;
+  /** `fetchOnce` calls not yet settled. */
+  let inFlight = 0;
   /** The server (`launchId|serverVersion`) the re-check budget belongs to. */
   let budgetServer: string | null = null;
 
   async function fetchOnce(): Promise<boolean> {
     const captured = ++gen;
+    inFlight += 1;
+    try {
+      return await fetchOnceInner(captured);
+    } finally {
+      inFlight -= 1;
+    }
+  }
+
+  async function fetchOnceInner(captured: number): Promise<boolean> {
     try {
       // Absolute base (like every sibling hook — API_BASE points at the sidecar
       // on :3479). A relative `/api/...` URL only works in the npm browser
@@ -189,7 +200,10 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       // Another server (a restart, same version or not): read it in full, which
       // also starts its own budget.
       if (body.serverVersion !== serverVersion || body.launchId !== (launchId ?? undefined)) {
-        return void fetchOnce();
+        // Unless a fetch is already out: it reads the new server itself, and a
+        // second one would supersede it (its caller would read `false`).
+        if (inFlight === 0) void fetchOnce();
+        return;
       }
       staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
       if (body.staleEntryCheckPending === true) scheduleRecheck();

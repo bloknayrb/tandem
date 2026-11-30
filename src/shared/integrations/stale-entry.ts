@@ -13,15 +13,19 @@
  * - A Claude Code npx `tandem` entry never counts (#1610 review H2): Tandem
  *   never wrote npx for Claude Code, so replacing it is adopting a foreign
  *   entry, which only `tandem doctor` reports.
- * - Either entry counts: `tandem` or `tandem-channel`.
+ * - Either entry counts, `tandem` or `tandem-channel`, but a channel entry only
+ *   beside a present, valid `tandem` entry (fourth cloud review): that is what
+ *   makes the card one Apply ticks.
  */
 
 import type { ExistingMcpInstall } from "./contract.js";
 
 export function isReapplyStale(i: ExistingMcpInstall): boolean {
-  const foreignNpx = i.target.kind === "claude-code" && i.tandemEntry?.command === "npx";
-  const tandem =
-    !foreignNpx && i.tandemCurrency?.kind === "stale" && i.tandemValidation?.status === "valid";
-  const channel = i.channelCurrency?.kind === "stale" && i.channelValidation?.status === "valid";
-  return tandem || channel;
+  // Everything below hangs off a valid `tandem` entry Tandem wrote: without
+  // one the card is locked (invalid) or unticked (missing), so Apply would
+  // not touch the install, its channel entry included.
+  if (i.target.kind === "claude-code" && i.tandemEntry?.command === "npx") return false;
+  if (i.tandemEntry === undefined || i.tandemValidation?.status !== "valid") return false;
+  if (i.tandemCurrency?.kind === "stale") return true;
+  return i.channelCurrency?.kind === "stale" && i.channelValidation?.status === "valid";
 }

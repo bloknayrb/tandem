@@ -116,7 +116,6 @@ import {
 import {
   type EntryValidation,
   type ExistingMcpInstall,
-  hasExistingTandemEntry,
   type readExistingTandemEntries,
 } from "./existing-config.js";
 import {
@@ -128,7 +127,7 @@ import { type Keychain, KeychainUnavailableError } from "./keychain.js";
 import { type IntegrationConfig, IntegrationsFileSchema } from "./schema.js";
 import {
   currencyWhenSettled,
-  staleEntryClients as listStaleEntryClients,
+  readSetupState,
   scrubCurrency,
   staleEntryCheckState,
 } from "./stale-entry-nudge.js";
@@ -650,8 +649,9 @@ const VALIDATION_REASON: Record<EntryValidation["status"], string> = {
 function makeGetExistingHandler(deps: IntegrationsRoutesDeps): Handler {
   return async (req: Request, res: Response) => {
     try {
-      const installs = await deps.readExisting();
-      res.json({ installs: scrubExistingInstalls(req, currencyWhenSettled(installs)) });
+      const check = staleEntryCheckState(); // before the read: see `staleEntryClients`
+      const installs = currencyWhenSettled(await deps.readExisting(), check);
+      res.json({ installs: scrubExistingInstalls(req, installs) });
     } catch (err) {
       sendInternal(res, err, "Failed to read existing integration entries");
     }
@@ -785,15 +785,10 @@ function makeFirstRunHandler(deps: IntegrationsRoutesDeps): Handler {
       // keys "closed it this launch" on `launchId`, never on the per-version
       // localStorage dismissal.
       const walkthrough = deps.walkthrough?.isPending() ?? false;
-      let needed = walkthrough;
-      const staleEntryCheckPending = staleEntryCheckState() === "pending";
-      let staleEntryClients: ReturnType<typeof listStaleEntryClients> = [];
-      if (!needed) {
-        const [file, installs] = await Promise.all([deps.store.read(), deps.readExisting()]);
-        needed = file.integrations.length === 0 && !hasExistingTandemEntry(installs);
-        if (!needed) staleEntryClients = listStaleEntryClients(installs, file.integrations);
-      }
-      res.json({ needed, walkthrough, ...base, staleEntryClients, staleEntryCheckPending });
+      const setup = walkthrough
+        ? { needed: true, staleEntryClients: [] }
+        : await readSetupState(() => deps.store.read(), deps.readExisting);
+      res.json({ walkthrough, ...base, ...setup });
     } catch (err) {
       // Intentional: a 500 here lets the client default to "wizard not needed" (see
       // useFirstRunNeeded.svelte.ts's catch branch). The safer fail-mode is to NOT auto-open

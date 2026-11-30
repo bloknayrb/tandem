@@ -26,28 +26,25 @@ export interface StaleEntryNudgeInput {
   nudgedForVersion: string | null;
   /** The setup wizard is open, auto or manual. */
   wizardShowing: boolean;
-  /** That open began once clients were named (third review): a wizard already
-   * open when the list arrives was not opened about them. */
-  openedAfterNamed: boolean;
   /** Something else holds the screen or the user's say (review M1): the
    * walkthrough, a wizard closed this launch, the first-run model window. */
   suppressed: boolean;
 }
 
 /**
- * `push`: show the toast. `mark`: record the version as handled. A wizard the
- * user opens once stale clients are named marks it (review B3): it lists the
- * same entries, so a toast after they closed it would repeat what they just
- * declined. Nothing else spends the version: not the walkthrough's wizard
- * (`suppressed`; Keep rewrites nothing), and not a wizard opened before any
- * client was named, even if the list arrives while it is still open (its
- * cards were read before the server had the answer).
+ * `push`: show the toast. `mark`: record the version as handled. Once the user
+ * has had the wizard open with clients named, the version is handled (fourth
+ * review): the wizard lists those entries, and Apply may already have updated
+ * them, so a toast after it closes would name apps that are now current. That
+ * includes a list arriving while the wizard is open. Nothing else spends it:
+ * not the walkthrough's wizard (`suppressed`; Keep rewrites nothing), and not a
+ * wizard open while nothing is named.
  */
 export function planStaleEntryNudge(i: StaleEntryNudgeInput): { push: boolean; mark: boolean } {
   const none = { push: false, mark: false };
   if (i.serverVersion === null || i.nudgedForVersion === i.serverVersion) return none;
   if (i.suppressed || i.clients.length === 0) return none;
-  return i.wizardShowing ? { push: false, mark: i.openedAfterNamed } : { push: true, mark: true };
+  return i.wizardShowing ? { push: false, mark: true } : { push: true, mark: true };
 }
 
 const CLIENT_NAMES: Record<EntryClient, string> = {
@@ -82,37 +79,28 @@ export function createStaleEntryNudge(
     if (shownId !== null) notifications.dismiss(shownId);
     shownId = null;
   };
-  /** The wizard-open edge, and whether clients were named at it. */
-  let wasShowing = false;
-  let openedAfterNamed = false;
-  /** The version this tab marked: another tab's write for another version
-   * (an older server's tab) must not make it show again. */
-  let markedHere: string | null = null;
+  /** Every version this tab knows was handled — loaded, read, written by
+   * another tab, or marked here (so a storage-disabled browser is not nudged
+   * again at once). A write for another version only adds. */
+  const handled = new Set<string>();
   const storage = (): NudgeStorage | undefined =>
     storageOverride ?? (typeof localStorage === "undefined" ? undefined : localStorage);
-  // In memory as well, so a storage-disabled browser is not nudged again at once.
-  let nudgedForVersion: string | null = null;
-  try {
-    nudgedForVersion = storage()?.getItem(STALE_ENTRY_NUDGED_KEY) ?? null;
-  } catch {
-    // Storage unavailable: the in-memory value is all there is.
-  }
 
   /** Re-read before deciding: another tab may have marked it, its storage
    * event not yet delivered. */
-  function handledVersion(version: string | null): string | null {
-    if (version !== null && markedHere === version) return version;
+  function readStored(): void {
     try {
-      nudgedForVersion = storage()?.getItem(STALE_ENTRY_NUDGED_KEY) ?? nudgedForVersion;
+      const stored = storage()?.getItem(STALE_ENTRY_NUDGED_KEY);
+      if (stored) handled.add(stored);
     } catch {
-      // Storage unavailable: the in-memory value stands.
+      // Storage unavailable: what this tab already knows stands.
     }
-    return nudgedForVersion;
   }
 
+  readStored(); // what this tab loaded
+
   function mark(version: string): void {
-    nudgedForVersion = version;
-    markedHere = version;
+    handled.add(version);
     try {
       storage()?.setItem(STALE_ENTRY_NUDGED_KEY, version);
     } catch {
@@ -124,15 +112,15 @@ export function createStaleEntryNudge(
     /** Another tab nudged (or opened the wizard) for a version: not here too. */
     onStorage(ev: Pick<StorageEvent, "key" | "newValue">): void {
       if (ev.key !== STALE_ENTRY_NUDGED_KEY) return;
-      if (ev.newValue !== null) nudgedForVersion = ev.newValue;
+      if (ev.newValue) handled.add(ev.newValue);
       if (ev.newValue === shownFor) takeDown();
     },
-    update(input: Omit<StaleEntryNudgeInput, "nudgedForVersion" | "openedAfterNamed">): void {
-      if (input.wizardShowing && !wasShowing) openedAfterNamed = input.clients.length > 0;
-      wasShowing = input.wizardShowing;
+    update(input: Omit<StaleEntryNudgeInput, "nudgedForVersion">): void {
       if (input.wizardShowing) takeDown();
-      const nudgedForVersion = handledVersion(input.serverVersion);
-      const plan = planStaleEntryNudge({ ...input, nudgedForVersion, openedAfterNamed });
+      readStored();
+      const v = input.serverVersion;
+      const nudgedForVersion = v !== null && handled.has(v) ? v : null;
+      const plan = planStaleEntryNudge({ ...input, nudgedForVersion });
       if (plan.push) {
         const names = input.clients.map((c) => CLIENT_NAMES[c]).join(" and ");
         shownId = generateNotificationId();

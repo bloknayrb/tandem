@@ -989,6 +989,73 @@ describe("integrations API routes", () => {
       expect((await existing()).tandemCurrency).toEqual(STALE_PIN);
     });
 
+    // Fourth cloud review, item 1: the sweep state is read ONCE, before the
+    // configs. A sweep that settles during the read must not let the old read
+    // through (it may be the very entry the sweep just migrated).
+    it("names nothing, and strips currency, when the sweep settles during the read", async () => {
+      _resetBootSweepForTests();
+      const settlingRead = async () => {
+        markBootSweepSettled();
+        return [desktopNpx()];
+      };
+      await deps.store.write({ schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
+      const body = await firstRun([], { readExisting: settlingRead });
+      expect(body.staleEntryClients).toEqual([]);
+      _resetBootSweepForTests();
+      const existing = await request(
+        makeApp({ ...deps, readExisting: settlingRead }),
+        "GET",
+        API_INTEGRATIONS_EXISTING,
+      );
+      expect(existing.body.installs[0].tandemCurrency).toBeUndefined();
+    });
+
+    // Item 8: while pending it names nothing anyway, so a re-check from a user
+    // with something saved costs no config parse.
+    it("does not read the client configs while pending when something is saved", async () => {
+      _resetBootSweepForTests();
+      await deps.store.write({
+        schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+        integrations: [
+          {
+            kind: "claude-desktop",
+            id: "cd-1",
+            label: "Claude Desktop",
+            configPath: desktopNpx().target.configPath,
+            transport: "stdio",
+          },
+        ],
+      });
+      const readExisting = vi.fn(async () => [desktopNpx()]);
+      const body = await firstRun([], { readExisting });
+      expect(body).toMatchObject({ needed: false, staleEntryCheckPending: true });
+      expect(readExisting).not.toHaveBeenCalled();
+    });
+
+    // Item 7: one saved record is claimed by one install, as the wizard does.
+    it("gives a saved record to one install only, as the wizard does", async () => {
+      const first = desktopNpx();
+      const twin = desktopNpx({
+        target: { ...first.target, configPath: first.target.configPath.toUpperCase() },
+      });
+      await deps.store.write({
+        schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+        integrations: [
+          {
+            kind: "claude-desktop",
+            id: "cd-1",
+            label: "Claude Desktop",
+            configPath: first.target.configPath,
+            transport: "stdio",
+            apply: "skip",
+          },
+        ],
+      });
+      // The first claims the skip record; the twin is built from detection,
+      // preselected, and so re-applied: it is named.
+      expect((await firstRun([first, twin])).staleEntryClients).toEqual(["claude-desktop"]);
+    });
+
     it("rebuilds the currency fields as literal enums for a LAN caller", async () => {
       const hostile = {
         ...desktopNpx(),

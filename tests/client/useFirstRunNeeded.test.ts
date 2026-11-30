@@ -692,6 +692,42 @@ describe("createFirstRunNeeded", () => {
       }
     });
 
+    // Fourth review item 3: the hand-over must not supersede a fetch in flight
+    // (that fetch reads the new server itself).
+    it("does not supersede a refetch in flight when a re-check meets a new server", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        let releaseRefetch: ((r: unknown) => void) | undefined;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 2) {
+            return new Promise((r) => {
+              releaseRefetch = r;
+            });
+          }
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            launchId: call === 1 ? "launch-1" : "launch-2",
+            staleEntryCheckPending: true,
+          });
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0);
+        const refetch = state.refetch(); // call 2, held
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // re-check: call 3
+        expect(call).toBe(3); // no hand-over fetch while the refetch is out
+        releaseRefetch?.(
+          mkResponse({ needed: false, serverVersion: "1.0.0", launchId: "launch-2" }),
+        );
+        expect(await refetch).toBe(true);
+        expect(state.launchId).toBe("launch-2");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     // Item 7: a failed fetch then a success from the SAME server is not a restart.
     it("does not reset the budget when a fetch recovers from a failure", async () => {
       vi.useFakeTimers();

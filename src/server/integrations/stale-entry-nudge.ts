@@ -16,10 +16,10 @@
  */
 
 import type { EntryCurrency, StaleEntryField } from "../../shared/integrations/entry-currency.js";
-import { matchRecord } from "../../shared/integrations/record-match.js";
+import { claimRecords } from "../../shared/integrations/record-match.js";
 import { isReapplyStale } from "../../shared/integrations/stale-entry.js";
 import type { DetectedTarget } from "./apply.js";
-import type { ExistingMcpInstall } from "./existing-config.js";
+import { type ExistingMcpInstall, hasExistingTandemEntry } from "./existing-config.js";
 import type { IntegrationConfig } from "./schema.js";
 
 /**
@@ -71,30 +71,59 @@ export async function runBootSweep(readOnly: boolean): Promise<void> {
 }
 
 /**
- * The distinct clients holding an entry a re-apply would bring up to date, once
- * the check is `ready`. A client whose saved record is `apply: "skip"` (the
- * user unticked it; matched as the wizard matches) is left out: Apply would not
- * touch it, and the wizard shows it unticked.
+ * The distinct clients holding an entry a re-apply would bring up to date.
+ * `check` is the state read ONCE, before the configs were read: a sweep that
+ * settles during the read must not let that read through (it may hold the very
+ * entry the sweep just migrated). A client whose saved record is
+ * `apply: "skip"` (the user unticked it) is left out, the record found exactly
+ * as the wizard finds it (`claimRecords`): Apply would not touch it.
  */
 export function staleEntryClients(
   installs: readonly ExistingMcpInstall[],
   records: readonly IntegrationConfig[],
+  check: StaleEntryCheckState,
 ): DetectedTarget["kind"][] {
-  if (state !== "ready") return [];
-  const named = installs.filter(
-    (i) => isReapplyStale(i) && matchRecord(i, records, installs)?.apply !== "skip",
-  );
+  if (check !== "ready") return [];
+  const claims = claimRecords(installs, records);
+  const named = installs.filter((i) => isReapplyStale(i) && claims.get(i)?.apply !== "skip");
   return [...new Set(named.map((i) => i.target.kind))];
 }
 
 /**
  * `GET /api/integrations/existing`'s installs, with the currency fields left
- * out until the check is `ready`, so the wizard's cards and the toast read the
- * same gate.
+ * out unless the check (read before the configs, as above) was `ready`, so the
+ * wizard's cards and the toast read the same gate.
  */
-export function currencyWhenSettled(installs: ExistingMcpInstall[]): ExistingMcpInstall[] {
-  if (state === "ready") return installs;
+export function currencyWhenSettled(
+  installs: ExistingMcpInstall[],
+  check: StaleEntryCheckState,
+): ExistingMcpInstall[] {
+  if (check === "ready") return installs;
   return installs.map(({ tandemCurrency: _t, channelCurrency: _c, ...rest }) => rest);
+}
+
+/**
+ * The first-run route's answer outside the walkthrough: is the wizard `needed`
+ * (nothing saved and no Tandem entry on disk), and the "Review setup" list.
+ * The check is read once, BEFORE the configs; while it is not `ready` the list
+ * is empty, so with something saved no client config is parsed at all (a
+ * pending re-check costs one small file read, never a large `~/.claude.json`).
+ */
+export async function readSetupState(
+  readSaved: () => Promise<{ integrations: IntegrationConfig[] }>,
+  readExisting: () => Promise<ExistingMcpInstall[]>,
+): Promise<{
+  needed: boolean;
+  staleEntryClients: DetectedTarget["kind"][];
+  staleEntryCheckPending: boolean;
+}> {
+  const check = state;
+  const { integrations } = await readSaved();
+  const saved = integrations.length > 0;
+  const installs = !saved || check === "ready" ? await readExisting() : [];
+  const needed = !saved && !hasExistingTandemEntry(installs);
+  const clients = needed ? [] : staleEntryClients(installs, integrations, check);
+  return { needed, staleEntryClients: clients, staleEntryCheckPending: check === "pending" };
 }
 
 const STALE_FIELDS: readonly StaleEntryField[] = ["transport", "npx-version"];

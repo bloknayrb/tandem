@@ -3614,10 +3614,8 @@ function dismissModelPicker() {
       onAction={(item) => {
         const action = resolveActivityAction(item);
         if (!action) return;
-        if (action.kind === "view-backups") {
-          openVersionHistory(action.documentId);
-          return;
-        }
+        if (action.kind === "view-backups") return openVersionHistory(action.documentId);
+        if (action.kind === "review-setup") return connectAi();
         // The failed doc may have been closed since the error fired; triggerSave
         // would silently skip a closed doc, so tell the user to reopen instead.
         if (yjsSync.tabs.some((t) => t.id === action.documentId)) {

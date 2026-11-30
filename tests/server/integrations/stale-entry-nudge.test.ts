@@ -60,7 +60,7 @@ describe("runBootSweep", () => {
       tandemValidation: { status: "valid" },
       tandemCurrency: { kind: "stale", fields: ["npx-version"] },
     };
-    expect(staleEntryClients([stale], [])).toEqual([]);
+    expect(staleEntryClients([stale], [], staleEntryCheckState())).toEqual([]);
   });
 
   // Item 8: the test seams throw outside vitest, like apply.ts's.
