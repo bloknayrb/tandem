@@ -141,10 +141,12 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         walkthrough = false;
         launchId = null;
         clearListAfterFailure(seq);
-        // Reset serverVersion + nonce: "set only when the latest fetch
-        // succeeded" is a clearer invariant than "kept from prior success"
-        // — downstream consumers (App.svelte's `closeIntegrationWizard`)
-        // gate on `serverVersion !== null` and shouldn't see a stale value.
+        // Reset serverVersion + nonce: "set only by a successful answer"
+        // is a clearer invariant than "kept from prior success" —
+        // downstream consumers (App.svelte's `closeIntegrationWizard`) gate
+        // on `serverVersion !== null`. A later list-only re-check from the
+        // SAME server restores the version (never the nonce or launch id);
+        // that is the answering server's own version, not a stale one.
         serverVersion = null;
         confirmationNonce = null;
         settled = true;
