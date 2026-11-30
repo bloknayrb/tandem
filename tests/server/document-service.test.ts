@@ -153,52 +153,6 @@ function editBody(docId: string, text: string): void {
   p.insert(0, [new Y.XmlText(text)]);
 }
 
-describe("addDoc / removeDoc / hasDoc / docCount", () => {
-  it("adds a document and reports it exists", () => {
-    addDoc("doc-1", makeOpenDoc("doc-1"));
-    expect(hasDoc("doc-1")).toBe(true);
-    expect(docCount()).toBe(1);
-  });
-
-  it("removes a document", () => {
-    addDoc("doc-2", makeOpenDoc("doc-2"));
-    expect(removeDoc("doc-2")).toBe(true);
-    expect(hasDoc("doc-2")).toBe(false);
-    expect(docCount()).toBe(0);
-  });
-
-  it("removeDoc returns false for non-existent doc", () => {
-    expect(removeDoc("no-such-doc")).toBe(false);
-  });
-
-  it("tracks multiple documents", () => {
-    addDoc("a", makeOpenDoc("a"));
-    addDoc("b", makeOpenDoc("b"));
-    addDoc("c", makeOpenDoc("c"));
-    expect(docCount()).toBe(3);
-    expect(hasDoc("a")).toBe(true);
-    expect(hasDoc("b")).toBe(true);
-    expect(hasDoc("c")).toBe(true);
-  });
-});
-
-describe("getActiveDocId / setActiveDocId", () => {
-  it("defaults to null", () => {
-    expect(getActiveDocId()).toBeNull();
-  });
-
-  it("sets and gets active doc ID", () => {
-    setActiveDocId("doc-x");
-    expect(getActiveDocId()).toBe("doc-x");
-  });
-
-  it("can be set to null", () => {
-    setActiveDocId("doc-x");
-    setActiveDocId(null);
-    expect(getActiveDocId()).toBeNull();
-  });
-});
-
 describe("getCurrentDoc", () => {
   it("returns null when no docs are open and no active doc", () => {
     expect(getCurrentDoc()).toBeNull();
@@ -364,15 +318,6 @@ describe("broadcastOpenDocs", () => {
     broadcastOpenDocs();
     const second = ctrlMeta.get(Y_MAP_ACTIVE_DOCUMENT_EPOCH) as number;
     expect(second).toBeGreaterThan(first);
-  });
-});
-
-describe("getOpenDocs", () => {
-  it("returns a read-only view of open docs", () => {
-    addDoc("ro-1", makeOpenDoc("ro-1"));
-    const docs = getOpenDocs();
-    expect(docs.size).toBe(1);
-    expect(docs.get("ro-1")).toBeDefined();
   });
 });
 

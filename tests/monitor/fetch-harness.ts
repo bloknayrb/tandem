@@ -31,12 +31,21 @@ export class ControllableStream {
 /**
  * Per-URL fetch behavior. Test code registers handlers keyed by URL
  * substring; unmatched URLs throw to fail loudly.
+ *
+ * The most recent registration wins (#2631): `on()` with a substring already
+ * registered replaces that handler, and when several distinct substrings match
+ * one URL the one registered last answers. Tests re-register a URL mid-test to
+ * change the server's answer (`mode-cache.test.ts`); under the old
+ * first-match-wins dispatch every re-registration was silently ignored, so
+ * those cases asserted against the first handler only.
  */
 export interface FetchHandler {
   (url: string, init?: RequestInit): Promise<Response> | Response;
 }
 
 export interface FetchStub {
+  /** Register `handler` for URLs containing `urlSubstr`; replaces an earlier
+   *  handler for the same substring, and outranks every earlier registration. */
   on(urlSubstr: string, handler: FetchHandler): void;
   /** Array of {url, init} for every fetch made. */
   readonly calls: Array<{ url: string; init?: RequestInit }>;
@@ -53,7 +62,9 @@ export function createFetchStub(): FetchStub {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     calls.push({ url, init });
-    for (const { url: match, handler } of handlers) {
+    // Newest first: the latest registration is the one a test meant.
+    for (let i = handlers.length - 1; i >= 0; i--) {
+      const { url: match, handler } = handlers[i];
       if (url.includes(match)) {
         return handler(url, init);
       }
@@ -64,6 +75,8 @@ export function createFetchStub(): FetchStub {
   return {
     calls,
     on(urlSubstr, handler) {
+      const existing = handlers.findIndex((h) => h.url === urlSubstr);
+      if (existing !== -1) handlers.splice(existing, 1);
       handlers.push({ url: urlSubstr, handler });
     },
     install() {
