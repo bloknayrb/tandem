@@ -105,9 +105,11 @@ itself and fails on anything else:
   ancestor's opacity treated as a group, against 4.5:1, or 3:1 for large text
   and for symbol-only glyphs (SC 1.4.11). Every one passes today; the tightest
   is the side panel's ⇅/▾ at 3.29:1 (warm), 3.36:1 (light) and 3.67:1 (dark).
-- **covered** — an opaque popover is over the whole text, proven by a
-  screenshot of its box that does not change when the node is hidden (the
-  B/I/S/H1 controls under the new-tab launcher, "Aa" under the find bar).
+- **covered** — an opaque element is over the whole text, proven by a
+  screenshot of its box that does not change when the node is hidden. Since
+  axe-core 4.14.1 (2026-11-30) the live cases are the B/I/S, H1, "Aa" and
+  session-count nodes under the settings modal's panel; 4.14.1 decides the
+  ones it used to leave under the new-tab launcher and the find bar.
 - **behind-modal** — on a surface that is an open `aria-modal` (the settings
   modal, the command palette), how the scrim tints the inert page beneath is
   out of that surface's scope. A node is behind the modal if it lies outside

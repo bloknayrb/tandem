@@ -686,7 +686,7 @@ for (const theme of ["light", "dark", "warm"] as const) {
           if (surface.modal) {
             expect(
               tally["behind-modal"],
-              `${key} declares a modal scrim (${surface.modal.scrim}) but no node was behind it — fix or remove the declaration`,
+              `${key} declares a modal scrim (${surface.modal.scrim}) but no node was behind it: either the selector no longer matches one open aria-modal's scrim, or axe now decides every node behind it. Check which before fixing or removing the declaration`,
             ).toBeGreaterThan(0);
           }
           expect(
