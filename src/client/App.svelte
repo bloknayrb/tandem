@@ -1171,7 +1171,7 @@ $effect(() => {
 });
 
 // #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
-const staleEntryNudge = createStaleEntryNudge(notifications, connectAi);
+const staleEntryNudge = createStaleEntryNudge(notifications, connectAi, firstRun.recheckStale);
 onDestroy(() => [firstRun, staleEntryNudge].forEach((x) => x.dispose()));
 $effect(() => {
   const { staleEntryClients: clients, staleEntryCheckPending: pending, serverVersion } = firstRun;

@@ -89,18 +89,21 @@ function safeLocalStorage(): NudgeStorage | undefined {
 }
 
 /**
+ * @param refresh Re-reads the stale list (the hook's list-only re-check). Run
+ *   when a hidden page becomes visible, so a tab acts on a fresh list rather
+ *   than one it held while hidden (tenth review).
  * @param storage Defaults to `localStorage`; every access is guarded, since it
  *   can throw, with an in-memory fallback.
  */
 export function createStaleEntryNudge(
   notifications: NudgeNotifications,
   openWizard: () => void,
+  refresh: () => void = () => {},
   storage: NudgeStorage | undefined = safeLocalStorage(),
 ) {
   let wizardOpened = false;
   let shownId: string | null = null;
   let markedInMemory: string | null = null;
-  let latest: NudgeUpdateInput | null = null;
 
   /** Marked if either the stored or this page's mark is this version: a
    * failed write leaves an older stored mark behind (eighth review). */
@@ -114,9 +117,11 @@ export function createStaleEntryNudge(
     }
   };
 
-  // Becoming visible is no change App's effect tracks: re-run on it here.
+  // Becoming visible is no change App's effect tracks. Re-read the list rather
+  // than replay the one held while hidden (the entries may have been brought up
+  // to date meanwhile); the fresh answer re-runs App's effect.
   const onVisible = () => {
-    if (latest) nudge.update(latest);
+    if (typeof document === "undefined" || document.visibilityState === "visible") refresh();
   };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
 
@@ -127,7 +132,6 @@ export function createStaleEntryNudge(
       }
     },
     update(input: NudgeUpdateInput): void {
-      latest = input;
       if (input.wizardShowing) {
         wizardOpened = true;
         // Review setup was clicked, or the wizard opened another way: the
