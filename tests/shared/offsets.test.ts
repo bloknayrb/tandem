@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLAT_SEPARATOR, headingPrefix, headingPrefixLength } from "../../src/shared/offsets";
+import { headingPrefix, headingPrefixLength } from "../../src/shared/offsets";
 
 describe("headingPrefixLength", () => {
   it("returns 0 for null/undefined/0", () => {
@@ -41,11 +41,5 @@ describe("headingPrefix", () => {
     // `"#".repeat(-1)` used to THROW here, and level 0 used to produce `" "`
     // against a reported length of 0.
     expect(headingPrefix(level)).toHaveLength(headingPrefixLength(level));
-  });
-});
-
-describe("FLAT_SEPARATOR", () => {
-  it("is a newline", () => {
-    expect(FLAT_SEPARATOR).toBe("\n");
   });
 });

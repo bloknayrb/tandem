@@ -82,17 +82,10 @@ const GATED = [
 
 describe("coverage policy — the gated set", () => {
   it("gates exactly the modules Units 5, 7, 8 and 10 produced", () => {
+    // The ordered equality catches a duplicate in the policy only while GATED
+    // has none itself, so that is checked too.
+    expect(new Set(GATED).size).toBe(GATED.length);
     expect(policy.modules.map((m) => m.path)).toEqual(GATED);
-  });
-
-  it("names no module twice", () => {
-    // Read from the POLICY, not from `GATED`. This asserted
-    // `new Set(GATED).size === GATED.length` — a literal array checked against
-    // itself, which cannot fail for any content of the file it claims to be
-    // testing. Harmless only because the equality check above would catch a real
-    // duplicate first, which is the definition of a spec carrying no weight.
-    const paths = policy.modules.map((m) => m.path);
-    expect(new Set(paths).size, "the policy names a module twice").toBe(paths.length);
   });
 
   it("points every gated path at a file that exists", () => {
