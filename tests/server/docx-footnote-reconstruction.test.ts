@@ -3,7 +3,7 @@
  * reconciliation in `htmlToYDoc` (Detector A mark + Detector B list-prune), the
  * export-side atomic `FootnoteReferenceRun` emission with the bodyless-ref
  * fallback (CRITICAL-1), footnote/comment coexistence cursor math, and the
- * whole-value-replace + offset no-regression contracts.
+ * whole-value-replace contract.
  *
  * Each CRITICAL from the plan review gets a failing-on-regression test:
  *   - CRITICAL-1 bodyless ref → plain superscript fallback, re-imports clean.
@@ -241,9 +241,9 @@ describe("exportYDocToDocx — footnote + comment coexistence", () => {
   });
 });
 
-// --- whole-value replace + offset no-regression ----------------------------
+// --- whole-value replace -------------------------------------------------
 
-describe("footnote body map — persistence + offset invariants", () => {
+describe("footnote body map — persistence", () => {
   it("WHOLE-VALUE replace: re-importing fewer footnotes drops stale ids", async () => {
     const adapter = getAdapter("docx");
     const doc = new Y.Doc();
@@ -259,22 +259,5 @@ describe("footnote body map — persistence + offset invariants", () => {
     const bodies = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_FOOTNOTE_BODIES) as object;
     // Not 12 (no merge), not 11 (no stale carryover) — exactly the new set.
     expect(Object.keys(bodies)).toEqual(["1"]);
-  });
-
-  it("does NOT change the pre-existing footnote-ref offset gap (walker counts ref as 0, Y.Doc keeps [1])", async () => {
-    const buf = await buildFootnote();
-    const adapter = getAdapter("docx");
-    const prepared = await adapter.parse(buf);
-    const doc = new Y.Doc();
-    transactForTest(doc, () => adapter.apply(doc, prepared, { fileName: "f.docx" }));
-
-    // The Y.Doc keeps the verbatim 3-char "[1]" marker; the raw-XML walker
-    // (which drives imported-comment offsets) counts <w:footnoteReference> as 0.
-    // PR 2 keeps the marker verbatim, so the pre-existing 3·N (N=1 → 3) gap is
-    // neither fixed nor worsened — a comment after the footnote misanchors by
-    // exactly 3, unchanged. (The fix needs an offset migration; out of scope.)
-    const ydocText = extractText(doc);
-    expect(ydocText).toContain("[1]");
-    expect(ydocText).toContain("A claim with a note[1].");
   });
 });

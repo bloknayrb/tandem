@@ -62,25 +62,31 @@ describe("tandem_editAnnotation", () => {
     expect(ann.editedAt).toBeDefined();
   });
 
-  it("edits a suggestion's newText, preserving reason", async () => {
-    const ydoc = setupDoc("edit-2", "Hello world");
-    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
-    const id = createAnnotation(map, ydoc, "comment", rangeOf(0, 5, ydoc), "brevity", {
-      suggestedText: "Hi",
-    });
+  it.each([
+    { docId: "edit-2", reason: "brevity", seed: "Hi", newText: "Hey" },
+    { docId: "edit-9", reason: "reason", seed: "Old", newText: "New" },
+  ])(
+    "edits a suggestion's newText ($seed -> $newText), preserving reason",
+    async ({ docId, reason, seed, newText }) => {
+      const ydoc = setupDoc(docId, "Hello world");
+      const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+      const id = createAnnotation(map, ydoc, "comment", rangeOf(0, 5, ydoc), reason, {
+        suggestedText: seed,
+      });
 
-    const result = await client.callTool({
-      name: "tandem_editAnnotation",
-      arguments: { id, newText: "Hey" },
-    });
-    const parsed = parseResult(result as any);
-    expect(parsed.error).toBe(false);
-    expect(parsed.data.suggestedText).toBe("Hey");
+      const result = await client.callTool({
+        name: "tandem_editAnnotation",
+        arguments: { id, newText },
+      });
+      const parsed = parseResult(result as any);
+      expect(parsed.error).toBe(false);
+      expect(parsed.data.suggestedText).toBe(newText);
 
-    const ann = map.get(id) as Annotation;
-    expect(ann.suggestedText).toBe("Hey");
-    expect(ann.content).toBe("brevity"); // preserved
-  });
+      const ann = map.get(id) as Annotation;
+      expect(ann.suggestedText).toBe(newText);
+      expect(ann.content).toBe(reason); // preserved
+    },
+  );
 
   it("edits a suggestion's reason only", async () => {
     const ydoc = setupDoc("edit-3", "Hello world");
@@ -153,7 +159,9 @@ describe("tandem_editAnnotation", () => {
     const parsed = parseResult(result as any);
     expect(parsed.error).toBe(true);
     expect(parsed.code).toBe("INVALID_ARGUMENT");
-    expect(parsed.message).toMatch(/note/i);
+    // Which guard refused: other INVALID_ARGUMENT paths (heading overlap, an
+    // unresolvable range) say nothing of ADR-027. The rest of the wording is free.
+    expect(parsed.message).toMatch(/ADR-027/);
 
     const after = map.get(id) as Annotation;
     expect(after.content).toBe("private note");
@@ -178,6 +186,9 @@ describe("tandem_editAnnotation", () => {
     const parsed = parseResult(result as any);
     expect(parsed.error).toBe(true);
     expect(parsed.code).toBe("INVALID_ARGUMENT");
+    // Which guard refused: other INVALID_ARGUMENT paths (heading overlap, an
+    // unresolvable range) say nothing of ADR-027. The rest of the wording is free.
+    expect(parsed.message).toMatch(/ADR-027/);
 
     const after = map.get(id) as Annotation;
     expect(after.content).toBe("private note");
@@ -234,25 +245,6 @@ describe("tandem_editAnnotation", () => {
     expect(ann.author).toBe("claude");
     expect(ann.status).toBe("pending");
     expect(ann.editedAt).toBeDefined();
-  });
-
-  it("edits suggestedText on a comment that already has it", async () => {
-    const ydoc = setupDoc("edit-9", "Hello world");
-    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
-    const id = createAnnotation(map, ydoc, "comment", rangeOf(0, 5, ydoc), "reason", {
-      suggestedText: "Old",
-    });
-
-    const result = await client.callTool({
-      name: "tandem_editAnnotation",
-      arguments: { id, newText: "New" },
-    });
-    const parsed = parseResult(result as any);
-    expect(parsed.error).toBe(false);
-
-    const ann = map.get(id) as Annotation;
-    expect(ann.suggestedText).toBe("New");
-    expect(ann.content).toBe("reason"); // preserved
   });
 
   it("rejects newText on a highlight annotation", async () => {
