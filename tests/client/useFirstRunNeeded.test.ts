@@ -456,6 +456,34 @@ describe("createFirstRunNeeded", () => {
     });
 
     // Cloud review of 73a82e23, item 1: a background re-check is not a refetch.
+    // Eleventh review item 2: a failed re-check reschedules only a check still
+    // owed. Here a full fetch settled the check before the armed re-check ran.
+    it("does not reschedule a failed re-check once the check has settled", async () => {
+      vi.useFakeTimers();
+      try {
+        let call = 0;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) {
+            return mkResponse({
+              needed: false,
+              serverVersion: "1.0.0",
+              staleEntryCheckPending: true,
+            });
+          }
+          if (call === 2) return mkResponse({ needed: false, serverVersion: "1.0.0" });
+          return mkResponse({}, false, 500);
+        }) as unknown as typeof fetch;
+        const state = createFirstRunNeeded();
+        await vi.advanceTimersByTimeAsync(0); // mount: pending, a re-check armed
+        await state.refetch(); // settles: nothing pending
+        await vi.runAllTimersAsync(); // the armed re-check runs and fails
+        expect(call).toBe(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("a failed background re-check leaves the launch, version and nonce alone", async () => {
       vi.useFakeTimers();
       try {

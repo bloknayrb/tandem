@@ -833,6 +833,26 @@ describe("integrations API routes", () => {
       expect(res.body).toMatchObject({ needed: false });
     });
 
+    // #1610 eleventh review: the nonce is read after the awaited config read,
+    // so a persist that rotates it meanwhile is what the response carries.
+    it("answers with the nonce as it stands after the config read", async () => {
+      let rotated: string | undefined;
+      const app = makeApp({
+        ...deps,
+        readExisting: async () => {
+          const persist = await request(app, "POST", API_INTEGRATIONS, {
+            schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+            integrations: [],
+          });
+          rotated = persist.body.confirmationNonce;
+          return [];
+        },
+      });
+      const res = await request(app, "GET", API_INTEGRATIONS_FIRST_RUN);
+      expect(typeof rotated).toBe("string");
+      expect(res.body.confirmationNonce).toBe(rotated);
+    });
+
     it("returns needed=false when an existing Tandem entry is detected", async () => {
       // readExisting default surfaces a tandemEntry → needed: false.
       const app = makeApp(deps);

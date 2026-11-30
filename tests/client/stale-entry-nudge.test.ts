@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createStaleEntryNudge,
@@ -26,7 +26,7 @@ const base: NudgeUpdateInput = {
   suppressed: false,
 };
 const plan = (over: Partial<StaleEntryNudgeInput> = {}) =>
-  planStaleEntryNudge({ ...base, marked: false, wizardOpened: false, visible: true, ...over });
+  planStaleEntryNudge({ ...base, marked: false, wizardOpened: false, ...over });
 
 function mem(initial: string | null = null, throws = false) {
   let value = initial;
@@ -45,21 +45,12 @@ function mem(initial: string | null = null, throws = false) {
   };
 }
 
-// Each nudge adds a `visibilitychange` listener to the shared document; dispose
-// them all so one test's visibility event never re-runs another test's nudge.
-const created: { dispose: () => void }[] = [];
-afterEach(() => {
-  for (const n of created.splice(0)) n.dispose();
-});
-
 function setup(storage = mem()) {
   const push = vi.fn();
   const dismiss = vi.fn();
   const openWizard = vi.fn();
-  const refresh = vi.fn();
-  const nudge = createStaleEntryNudge({ push, dismiss }, openWizard, refresh, storage);
-  created.push(nudge);
-  return { push, dismiss, openWizard, refresh, nudge, storage };
+  const nudge = createStaleEntryNudge({ push, dismiss }, openWizard, storage);
+  return { push, dismiss, openWizard, nudge, storage };
 }
 
 describe("planStaleEntryNudge", () => {
@@ -71,7 +62,6 @@ describe("planStaleEntryNudge", () => {
     expect(plan({ marked: true })).toBe(false);
     expect(plan({ suppressed: true })).toBe(false);
     expect(plan({ wizardOpened: true })).toBe(false);
-    expect(plan({ visible: false })).toBe(false);
   });
 });
 
@@ -165,7 +155,6 @@ describe("eighth review", () => {
     try {
       const push = vi.fn();
       const nudge = createStaleEntryNudge({ push, dismiss: vi.fn() }, vi.fn());
-      created.push(nudge);
       nudge.update(base);
       nudge.update(base);
       expect(push).toHaveBeenCalledTimes(1); // the in-memory mark holds
@@ -193,49 +182,11 @@ describe("eighth review", () => {
   });
 
   // Item 4: the one push per version is not spent in a tab nobody is looking at.
-  it("waits until the page is visible, then re-reads the list before pushing", () => {
-    const state = { v: "hidden" as DocumentVisibilityState };
-    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state.v);
-    try {
-      const { push, refresh, nudge, storage } = setup();
-      nudge.update(base);
-      expect(push).not.toHaveBeenCalled();
-      expect(storage.value).toBeNull();
-      state.v = "visible";
-      document.dispatchEvent(new Event("visibilitychange"));
-      // Tenth review: the list held while hidden is not replayed; a fresh read
-      // is asked for, and its answer (App's effect) is what can push.
-      expect(refresh).toHaveBeenCalledTimes(1);
-      expect(push).not.toHaveBeenCalled();
-      nudge.update(base); // the fresh answer still names the client
-      expect(push).toHaveBeenCalledTimes(1);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("does not push on becoming visible when the fresh list names no client", () => {
-    const state = { v: "hidden" as DocumentVisibilityState };
-    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state.v);
-    try {
-      const { push, refresh, nudge } = setup();
-      nudge.update(base); // held while hidden
-      state.v = "visible";
-      document.dispatchEvent(new Event("visibilitychange"));
-      expect(refresh).toHaveBeenCalledTimes(1);
-      nudge.update({ ...base, clients: [] }); // brought up to date meanwhile
-      expect(push).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
-  });
 });
 
 describe("App wiring", () => {
-  it("clears the hook's re-check timer and the nudge's listener when App is destroyed", () => {
+  it("clears the hook's re-check timer when App is destroyed", () => {
     const app = readFileSync(join(process.cwd(), "src/client/App.svelte"), "utf-8");
-    expect(app).toMatch(
-      /onDestroy\(\(\) => \[firstRun, staleEntryNudge\]\.forEach\(\(x\) => x\.dispose\(\)\)\);/,
-    );
+    expect(app).toMatch(/onDestroy\(\(\) => firstRun\.dispose\(\)\);/);
   });
 });

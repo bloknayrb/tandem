@@ -780,15 +780,15 @@ function makeFirstRunHandler(deps: IntegrationsRoutesDeps): Handler {
         res.json({ needed: false, walkthrough: false, ...base, staleEntryClients: [] });
         return;
       }
-      // The v1.0 walkthrough (#2198) opens the wizard for everyone, setup or
-      // not — so while it is owed, neither file needs reading. The client
-      // keys "closed it this launch" on `launchId`, never on the per-version
-      // localStorage dismissal.
+      // The v1.0 walkthrough (#2198) opens the wizard for everyone, so while it is
+      // owed neither file needs reading. The client keys "closed it this launch" on
+      // `launchId`, never on the per-version localStorage dismissal.
       const walkthrough = deps.walkthrough?.isPending() ?? false;
       const setup = walkthrough
         ? { needed: true, staleEntryClients: [] }
         : await readSetupState(() => deps.store.read(), deps.readExisting);
-      res.json({ walkthrough, ...base, ...setup });
+      // The nonce is re-read after the await: an apply may have rotated it.
+      res.json({ walkthrough, ...base, ...setup, confirmationNonce: getApplyGate().nonce });
     } catch (err) {
       // Intentional: a 500 here lets the client default to "wizard not needed" (see
       // useFirstRunNeeded.svelte.ts's catch branch). The safer fail-mode is to NOT auto-open

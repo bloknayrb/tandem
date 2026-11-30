@@ -1171,8 +1171,8 @@ $effect(() => {
 });
 
 // #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
-const staleEntryNudge = createStaleEntryNudge(notifications, connectAi, firstRun.recheckStale);
-onDestroy(() => [firstRun, staleEntryNudge].forEach((x) => x.dispose()));
+const staleEntryNudge = createStaleEntryNudge(notifications, connectAi);
+onDestroy(() => firstRun.dispose());
 $effect(() => {
   const { staleEntryClients: clients, staleEntryCheckPending: pending, serverVersion } = firstRun;
   const suppressed = firstRun.walkthrough || modelPickerOpen;

@@ -37,9 +37,6 @@ export interface StaleEntryNudgeInput {
   marked: boolean;
   /** The setup wizard has been open at some point in this page. */
   wizardOpened: boolean;
-  /** The page is visible: the one push per version is not spent in a tab
-   * nobody is looking at (eighth review). */
-  visible: boolean;
   /** The walkthrough is owed, or the first-run model window is open. */
   suppressed: boolean;
 }
@@ -52,13 +49,12 @@ export function planStaleEntryNudge(i: StaleEntryNudgeInput): boolean {
     !i.pending &&
     !i.marked &&
     !i.suppressed &&
-    !i.wizardOpened &&
-    i.visible
+    !i.wizardOpened
   );
 }
 
 /** What App passes on each run. */
-export type NudgeUpdateInput = Omit<StaleEntryNudgeInput, "marked" | "wizardOpened" | "visible"> & {
+export type NudgeUpdateInput = Omit<StaleEntryNudgeInput, "marked" | "wizardOpened"> & {
   wizardShowing: boolean;
 };
 
@@ -89,16 +85,12 @@ function safeLocalStorage(): NudgeStorage | undefined {
 }
 
 /**
- * @param refresh Re-reads the stale list (the hook's list-only re-check). Run
- *   when a hidden page becomes visible, so a tab acts on a fresh list rather
- *   than one it held while hidden (tenth review).
  * @param storage Defaults to `localStorage`; every access is guarded, since it
  *   can throw, with an in-memory fallback.
  */
 export function createStaleEntryNudge(
   notifications: NudgeNotifications,
   openWizard: () => void,
-  refresh: () => void = () => {},
   storage: NudgeStorage | undefined = safeLocalStorage(),
 ) {
   let wizardOpened = false;
@@ -117,20 +109,7 @@ export function createStaleEntryNudge(
     }
   };
 
-  // Becoming visible is no change App's effect tracks. Re-read the list rather
-  // than replay the one held while hidden (the entries may have been brought up
-  // to date meanwhile); the fresh answer re-runs App's effect.
-  const onVisible = () => {
-    if (typeof document === "undefined" || document.visibilityState === "visible") refresh();
-  };
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
-
   const nudge = {
-    dispose(): void {
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", onVisible);
-      }
-    },
     update(input: NudgeUpdateInput): void {
       if (input.wizardShowing) {
         wizardOpened = true;
@@ -140,8 +119,7 @@ export function createStaleEntryNudge(
         shownId = null;
       }
       const marked = isMarked(input.serverVersion);
-      const visible = typeof document === "undefined" || document.visibilityState === "visible";
-      if (!planStaleEntryNudge({ ...input, marked, wizardOpened, visible })) return;
+      if (!planStaleEntryNudge({ ...input, marked, wizardOpened })) return;
       const version = input.serverVersion as string;
       const names = input.clients.map((c) => CLIENT_NAMES[c]).join(" and ");
       shownId = generateNotificationId();

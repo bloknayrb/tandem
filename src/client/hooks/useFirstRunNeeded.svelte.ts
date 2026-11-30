@@ -63,8 +63,6 @@ export interface FirstRunNeededState {
    *  on non-OK / network error / malformed JSON (or a superseded run). Callers
    *  that don't need the outcome may ignore it. */
   refetch(): Promise<boolean>;
-  /** Re-read the stale list alone (#1610): never touches launch-scoped state. */
-  recheckStale(): void;
   /** Cancel a pending stale-entry re-check (#1610). */
   dispose(): void;
 }
@@ -206,7 +204,8 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     const seq = ++requestSeq;
     try {
       const res = await fetch(`${API_BASE}${API_INTEGRATIONS_FIRST_RUN}`);
-      if (!res.ok) return scheduleRecheck();
+      // A failure reschedules only a check still owed (eleventh review).
+      if (!res.ok) return void (staleEntryCheckPending && scheduleRecheck());
       const body = (await res.json()) as Partial<FirstRunNeededResponse>;
       // A newer answer was applied meanwhile: it stands (and its own pending
       // answer, if any, scheduled what comes next). Or disposed.
@@ -223,7 +222,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       applyList(seq, body);
       if (body.staleEntryCheckPending === true) scheduleRecheck();
     } catch {
-      scheduleRecheck();
+      if (staleEntryCheckPending) scheduleRecheck();
     }
   }
 
@@ -255,7 +254,6 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       return staleEntryCheckPending;
     },
     refetch: fetchOnce,
-    recheckStale: () => void recheckStale(),
     dispose() {
       disposed = true;
       if (recheckTimer !== null) clearTimeout(recheckTimer);
