@@ -189,7 +189,8 @@ describe("local-model editing setting (#1123)", () => {
     clearStartupNotices();
     __resetLocalModelSettingsForTests();
     vi.restoreAllMocks();
-    if (dir) await fs.promises.rm(dir, { recursive: true, force: true });
+    if (dir)
+      await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
   describe("reads fail toward off", () => {
@@ -1227,7 +1228,8 @@ describe("onModelsFileChanged (registry change listeners, #1123)", () => {
   afterEach(async () => {
     __resetModelRegistryForTests();
     vi.restoreAllMocks();
-    if (dir) await fs.promises.rm(dir, { recursive: true, force: true });
+    if (dir)
+      await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
   it("fires once per persist and once per prime, after the cache was replaced", async () => {
