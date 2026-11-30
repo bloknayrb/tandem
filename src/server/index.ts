@@ -1197,15 +1197,15 @@ async function main() {
     // so up to about a minute ahead of the launcher if every try loses. Since
     // the window fix those steps run BEFORE the authoritative read, outside
     // the window the re-check guards; the sweep logs that window per try.
-    if (!isStoreReadOnly()) {
-      await import("./integrations/apply.js")
-        .then(({ refreshAllMcpEntryBinaries }) => refreshAllMcpEntryBinaries())
-        .catch((err) =>
-          console.error(
-            `[Tandem] Channel entry refresh failed (non-fatal): ${err instanceof Error ? err.message : err}`,
-          ),
-        );
-    }
+    // `runBootSweep` skips a read-only store; the review-setup nudge waits on it (#1610).
+    const failed = (what: string) => (err: unknown) =>
+      console.error(
+        `[Tandem] ${what} failed (non-fatal): ${err instanceof Error ? err.message : err}`,
+      );
+    await import("./integrations/stale-entry-nudge.js").then(
+      ({ runBootSweep }) => runBootSweep(isStoreReadOnly()).catch(failed("Channel entry refresh")),
+      failed("Boot sweep module load"),
+    );
 
     // Auto-launcher: spawn Claude Code as a managed child via tandem-reaper.
     // HTTP mode only. Gated by integrations.json having a claude-code entry

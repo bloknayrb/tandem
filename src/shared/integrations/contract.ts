@@ -15,6 +15,7 @@
  */
 
 import type { TandemClaudeAfterSetup } from "../launcher/contract.js";
+import type { EntryCurrency } from "./entry-currency.js";
 
 // --- API paths ---------------------------------------------------------------
 
@@ -216,6 +217,9 @@ export interface ExistingMcpInstall {
   tandemValidation?: EntryValidation;
   channelEntry?: McpEntry;
   channelValidation?: EntryValidation;
+  /** Is the entry one this build would write differently (#1610)? Enum-only. */
+  tandemCurrency?: EntryCurrency;
+  channelCurrency?: EntryCurrency;
   errorMessage?: string;
 }
 
@@ -320,6 +324,13 @@ export interface FirstRunNeededResponse {
   serverVersion: string;
   /** Required in the body of POST /api/integrations/apply (CSRF mitigation). */
   confirmationNonce: string;
+  /** Clients holding a valid Tandem entry an older version wrote (#1610): the
+   * client's one-time "Review setup" nudge. Empty until this process's boot
+   * sweep has settled, and while the wizard is needed. Absent from older servers. */
+  staleEntryClients?: DetectedTarget["kind"][];
+  /** The boot sweep has not settled yet, so `staleEntryClients` is not known:
+   * the client asks again, a bounded number of times. */
+  staleEntryCheckPending?: boolean;
 }
 
 /** Body of POST /api/integrations/walkthrough-confirm. Naming the version the

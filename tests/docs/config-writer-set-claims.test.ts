@@ -232,10 +232,12 @@ const CONFIG_API_REFERENCES = [
   "src/cli/rotate-token.ts",
   "src/cli/setup.ts",
   "src/cli/uninstall-scrub.ts",
-  "src/server/index.ts",
   "src/server/integrations/api-routes.ts",
   "src/server/integrations/apply.ts",
   "src/server/integrations/existing-config.ts",
+  // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
+  // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
+  "src/server/integrations/stale-entry-nudge.ts",
   "src/shared/integrations/client-config-paths.ts",
 ] as const;
 
