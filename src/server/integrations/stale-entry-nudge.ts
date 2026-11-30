@@ -121,8 +121,9 @@ export function currencyWhenSettled(
  * `needed` wizard opens instead). With something saved, no client config is
  * read until the check is ready, so such a re-check costs one small
  * `integrations.json` read. With nothing saved, each re-check parses the client
- * configs again (whether the wizard is `needed` depends on them): a cost
- * bounded by the client's re-check schedule, at most nine per launch.
+ * configs again (whether the wizard is `needed` depends on them). The cost is
+ * per tab, per server: up to nine re-checks, plus the full fetches the app
+ * already makes.
  */
 export async function readSetupState(
   readSaved: () => Promise<{ integrations: IntegrationConfig[] }>,

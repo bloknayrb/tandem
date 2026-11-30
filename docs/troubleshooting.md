@@ -493,8 +493,8 @@ this way.
 The editor says so too, once per Tandem version: a **Review setup** notice names Claude Desktop
 or Claude Code when one of them holds such an entry, and its button opens the setup wizard, where
 **Apply** replaces it. The notice waits until Tandem has finished its own start-up repair of these
-entries, does not appear while the wizard is open, and is not shown again for that version once
-you have opened the wizard after it named an app. It names only apps whose entry is one Tandem
+entries, and does not appear in a window where you have already opened the wizard (the next start
+of Tandem checks again). Once shown, it is not shown again for that version. It names only apps whose entry is one Tandem
 wrote: an app whose entry you edited by hand, an `npx` entry for Tandem in `~/.claude.json` (which
 Tandem never writes), and an app you turned off in the wizard are not named, and `tandem doctor`
 still reports them. **Apply** rewrites every app left ticked in the wizard, so untick one whose

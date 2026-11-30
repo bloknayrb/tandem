@@ -51,9 +51,9 @@ export interface FirstRunNeededState {
    * the one-time "Review setup" nudge. Empty on every failure, and from an
    * older server. */
   readonly staleEntryClients: readonly EntryClient[];
-  /** How many full fetches have answered (re-checks not counted): the nudge
-   * decides on a list read after a wizard closed (#1610). */
-  readonly fetchGeneration: number;
+  /** The server's stale-entry check has not settled: `staleEntryClients` is
+   * not an answer yet (#1610). */
+  readonly staleEntryCheckPending: boolean;
   /** True once the initial fetch has settled (success OR network error). */
   readonly settled: boolean;
   /** Re-fetch — used before transitioning the wizard to visible to catch
@@ -85,26 +85,36 @@ export function createFirstRunNeeded(): FirstRunNeededState {
   let rechecks = 0;
   let recheckTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
-  /** Finished `fetchOnce` answers: a re-check that started before a newer one
-   * finished is dropped, so an older list never overwrites a newer one; and the
-   * nudge waits on it after a wizard closes (`fetchGeneration`). */
-  let fetchesDone = $state(0);
+  let staleEntryCheckPending = $state(false);
+  /** Request sequence, by START, across full fetches and re-checks: the stale
+   * list (and its pending flag) is applied only from an answer newer than the
+   * last one applied, so an older answer never overwrites a newer one. */
+  let requestSeq = 0;
+  let listSeq = 0;
   /** `fetchOnce` calls not yet settled. */
   let inFlight = 0;
   /** The server (`launchId|serverVersion`) the re-check budget belongs to. */
   let budgetServer: string | null = null;
 
+  /** Apply an answer's stale list, if it is the newest by request start. */
+  function applyList(seq: number, body: Partial<FirstRunNeededResponse> | null): void {
+    if (seq <= listSeq) return;
+    listSeq = seq;
+    staleEntryClients = body ? parseStaleEntryClients(body.staleEntryClients) : [];
+    staleEntryCheckPending = body?.staleEntryCheckPending === true;
+  }
+
   async function fetchOnce(): Promise<boolean> {
     const captured = ++gen;
     inFlight += 1;
     try {
-      return await fetchOnceInner(captured);
+      return await fetchOnceInner(captured, ++requestSeq);
     } finally {
       inFlight -= 1;
     }
   }
 
-  async function fetchOnceInner(captured: number): Promise<boolean> {
+  async function fetchOnceInner(captured: number, seq: number): Promise<boolean> {
     try {
       // Absolute base (like every sibling hook — API_BASE points at the sidecar
       // on :3479). A relative `/api/...` URL only works in the npm browser
@@ -122,7 +132,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         needed = false;
         walkthrough = false;
         launchId = null;
-        staleEntryClients = [];
+        applyList(seq, null);
         // Reset serverVersion + nonce: "set only when the latest fetch
         // succeeded" is a clearer invariant than "kept from prior success"
         // — downstream consumers (App.svelte's `closeIntegrationWizard`)
@@ -134,7 +144,6 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       }
       const body = (await res.json()) as Partial<FirstRunNeededResponse>;
       if (captured !== gen || disposed) return false;
-      fetchesDone += 1;
       needed = body.needed === true;
       walkthrough = body.walkthrough === true;
       launchId = typeof body.launchId === "string" ? body.launchId : null;
@@ -147,7 +156,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       budgetServer = server;
       confirmationNonce =
         typeof body.confirmationNonce === "string" ? body.confirmationNonce : null;
-      staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
+      applyList(seq, body);
       settled = true;
       // Never while `needed`: the wizard opens instead, and a failed re-ask
       // would reset `needed` under it (see App's connect re-check).
@@ -164,7 +173,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
       needed = false;
       walkthrough = false;
       launchId = null;
-      staleEntryClients = [];
+      applyList(seq, null);
       serverVersion = null;
       confirmationNonce = null;
       settled = true;
@@ -192,14 +201,14 @@ export function createFirstRunNeeded(): FirstRunNeededState {
    * launch latches) and the version and nonce. It changes only the stale list.
    */
   async function recheckStale(): Promise<void> {
-    const startedAfter = fetchesDone;
+    const seq = ++requestSeq;
     try {
       const res = await fetch(`${API_BASE}${API_INTEGRATIONS_FIRST_RUN}`);
       if (!res.ok) return scheduleRecheck();
       const body = (await res.json()) as Partial<FirstRunNeededResponse>;
-      // A newer fetch finished meanwhile: its answer stands (and its own
-      // pending answer, if any, scheduled what comes next). Or disposed.
-      if (disposed || fetchesDone !== startedAfter) return;
+      // A newer answer was applied meanwhile: it stands (and its own pending
+      // answer, if any, scheduled what comes next). Or disposed.
+      if (disposed || seq <= listSeq) return;
       if (needed === true) return;
       // Another server (a restart, same version or not): read it in full, which
       // also starts its own budget.
@@ -212,7 +221,7 @@ export function createFirstRunNeeded(): FirstRunNeededState {
         else scheduleRecheck();
         return;
       }
-      staleEntryClients = parseStaleEntryClients(body.staleEntryClients);
+      applyList(seq, body);
       if (body.staleEntryCheckPending === true) scheduleRecheck();
     } catch {
       scheduleRecheck();
@@ -243,8 +252,8 @@ export function createFirstRunNeeded(): FirstRunNeededState {
     get staleEntryClients() {
       return staleEntryClients;
     },
-    get fetchGeneration() {
-      return fetchesDone;
+    get staleEntryCheckPending() {
+      return staleEntryCheckPending;
     },
     refetch: fetchOnce,
     dispose() {

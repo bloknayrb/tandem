@@ -1172,11 +1172,11 @@ $effect(() => {
 });
 
 // #1610: one "Review setup" toast per server version (`planStaleEntryNudge`), pushed untracked.
-const staleEntryNudge = createStaleEntryNudge(notifications, connectAi, firstRun);
+const staleEntryNudge = createStaleEntryNudge(notifications, connectAi);
 $effect(() => {
-  const { staleEntryClients: clients, serverVersion, fetchGeneration: gen } = firstRun;
-  const suppressed = firstRun.walkthrough || wizardClosedLatch.active || modelPickerOpen;
-  const input = { clients, serverVersion, wizardShowing: shouldShowWizard, suppressed, gen };
+  const { staleEntryClients: clients, staleEntryCheckPending: pending, serverVersion } = firstRun;
+  const suppressed = firstRun.walkthrough || modelPickerOpen;
+  const input = { clients, pending, serverVersion, wizardShowing: shouldShowWizard, suppressed };
   untrack(() => staleEntryNudge.update(input));
 });
 
@@ -1279,7 +1279,6 @@ $effect(() => {
     }
     wizardClosedLatch.onStorage(ev);
     claudeCodeOfferDismissed.onStorage(ev);
-    staleEntryNudge.onStorage(ev);
   };
   window.addEventListener("storage", onStorage);
   return () => window.removeEventListener("storage", onStorage);

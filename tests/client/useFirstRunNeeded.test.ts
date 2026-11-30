@@ -795,27 +795,62 @@ describe("createFirstRunNeeded", () => {
       }
     });
 
-    // Fifth review item 1: the nudge waits for a fetch finished after the
-    // wizard closed; the hook counts finished fetches for it.
-    it("counts finished fetches (not re-checks) in fetchGeneration", async () => {
+    // Seventh review item 1: the list and its pending flag are applied by
+    // request START across both paths, so an older full-fetch answer (here,
+    // pending and empty) never overwrites a newer re-check's list.
+    it("never lets an older full-fetch answer overwrite a newer re-check's list", async () => {
       vi.useFakeTimers();
       try {
-        globalThis.fetch = fetchStubReturning(
-          mkResponse({ needed: false, serverVersion: "1.0.0", staleEntryCheckPending: true }),
-        );
+        let call = 0;
+        let releaseOld: ((r: unknown) => void) | undefined;
+        globalThis.fetch = (async () => {
+          call += 1;
+          if (call === 1) {
+            return mkResponse({
+              needed: false,
+              serverVersion: "1.0.0",
+              staleEntryCheckPending: true,
+            });
+          }
+          if (call === 2) {
+            return new Promise((r) => {
+              releaseOld = r; // the connect refetch, slow on the server
+            });
+          }
+          return mkResponse({
+            needed: false,
+            serverVersion: "1.0.0",
+            staleEntryClients: ["claude-desktop"],
+          });
+        }) as unknown as typeof fetch;
         const state = createFirstRunNeeded();
         await vi.advanceTimersByTimeAsync(0);
+        const refetch = state.refetch(); // call 2 starts first
+        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // re-check: call 3
         flushSync();
-        expect(state.fetchGeneration).toBe(1);
-        await vi.advanceTimersByTimeAsync(STALE_ENTRY_RECHECK_DELAYS_MS[0]); // a re-check
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+        expect(state.staleEntryCheckPending).toBe(false);
+        releaseOld?.(
+          mkResponse({ needed: false, serverVersion: "1.0.0", staleEntryCheckPending: true }),
+        );
+        await refetch;
         flushSync();
-        expect(state.fetchGeneration).toBe(1);
-        await state.refetch();
-        flushSync();
-        expect(state.fetchGeneration).toBe(2);
+        expect(state.staleEntryClients).toEqual(["claude-desktop"]);
+        expect(state.staleEntryCheckPending).toBe(false);
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("carries the server's pending flag", async () => {
+      globalThis.fetch = fetchStubReturning(
+        mkResponse({ needed: false, serverVersion: "1.0.0", staleEntryCheckPending: true }),
+      );
+      const state = createFirstRunNeeded();
+      await new Promise((r) => setTimeout(r, 0));
+      flushSync();
+      expect(state.staleEntryCheckPending).toBe(true);
+      state.dispose();
     });
 
     // Item 2: nothing lands after dispose, from either path.
