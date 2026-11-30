@@ -43,6 +43,7 @@ import type { TandemEvent } from "../../../src/server/events/types.js";
 import type { IntegrationsFile } from "../../../src/server/integrations/schema.js";
 import { createIntegrationsStore } from "../../../src/server/integrations/storage.js";
 import {
+  ACCESS_ERROR_TEXT_MAX,
   createSupervisor,
   LicenseRefusedError,
   type Supervisor,
@@ -100,11 +101,22 @@ class FakeChild extends EventEmitter {
 const EPIPE = (): NodeJS.ErrnoException =>
   Object.assign(new Error("write EPIPE"), { code: "EPIPE" }) as NodeJS.ErrnoException;
 
-/** A crash the supervisor did not cause. */
-function exitChild(child: FakeChild, code: number | null, signal: NodeJS.Signals | null = null) {
+/** A crash the supervisor did not cause. Its output streams end after the
+ * exit, as a real child's do (the order the exit verdict waits out, #2358 S2),
+ * unless `keepStreamsOpen` — a test that writes after the exit ends them. */
+function exitChild(
+  child: FakeChild,
+  code: number | null,
+  signal: NodeJS.Signals | null = null,
+  keepStreamsOpen = false,
+) {
   child.exitCode = code;
   child.signalCode = signal;
   child.emit("exit", code, signal);
+  if (!keepStreamsOpen) {
+    child.stdout.end();
+    child.stderr.end();
+  }
 }
 
 function held(child: FakeChild): HeldWrite[] {
@@ -314,7 +326,7 @@ function logText(): string {
 /**
  * `status()` without `bindFailed` (#2358 PR 3b-2e1), for the crash cases that
  * pin a stopped shape exactly. Their stub children crash after a turn was
- * written without ever binding, so in the ownership-flag-on job the supervisor
+ * written without ever binding, so flag on (since the flip) the supervisor
  * rightly reports the failed bind beside the state each case pins; the field
  * has its own tests in `supervisor-presence.test.ts`. Flag off it is never
  * set, so this is the identity there.
@@ -753,6 +765,11 @@ describe("#1868 — consecutive stdin-error kills trip their own breaker", () =>
     expect(texts(child3)).toEqual([SUPERVISOR_WAKE_PROMPT]);
     pushJson(child3, INIT);
     pushJson(child3, RESULT_OK);
+    // An exit that clears the saved session, so child 4 is fresh and has its
+    // bootstrap turn to fail.
+    const argv3 = vi.mocked(spawn).mock.calls[2][1] as string[];
+    const id3 = argv3[argv3.indexOf("--resume") + 1];
+    child3.stderr.write(`No conversation found with session ID: ${id3}\n`);
     await settle();
     exitChild(child3, 1);
 
@@ -1018,6 +1035,157 @@ describe("#1780 — a Claude Code that is not signed in", () => {
     expect(status.lastError).toBeUndefined();
   });
 
+  // Smoke S3 on #2358 (Bryan, 2026-11-26, "Treat it like signed out
+  // (Recommended)"): a refused credential trips exactly as "Not logged in"
+  // does. The envelope is verbatim from Windows 11, Claude Code 2.1.332.
+  const AUTH_REFUSED = {
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    result: "Invalid API key · Fix external API key",
+    terminal_reason: "api_error",
+    api_error_status: 401,
+  };
+
+  it("trips on S3's invalid-API-key envelope: one line, needs-login, no retry", async () => {
+    const { sup, emit } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    const child1 = children[0];
+    emit(annotationEvent());
+    pushJson(child1, INIT);
+    pushJson(child1, AUTH_REFUSED);
+
+    await waitFor(() => sup.status().lastError === "needs-login", "the auth trip");
+    expect(sup.status()).toEqual({ running: false, lastError: "needs-login" });
+    expect(child1.kills).toEqual(["SIGTERM"]);
+    expect(texts(child1)).toEqual([SUPERVISOR_INITIAL_PROMPT]);
+    const lines = logText()
+      .split("\n")
+      .filter((l) => l.includes("sign-in or API key is not valid"));
+    expect(lines).toEqual([expect.stringContaining("(HTTP 401)")]);
+    expect(logText()).not.toContain("Claude Code is not signed in");
+    expect(logText()).not.toContain("API access was refused");
+    await expectNoMoreSpawns(1);
+  });
+
+  it("trips on a 401 whatever its text", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    const child1 = children[0];
+    pushJson(child1, INIT);
+    pushJson(child1, { ...AUTH_REFUSED, result: "OAuth token revoked" });
+    await waitFor(() => sup.status().lastError === "needs-login", "the auth trip");
+    expect(child1.kills).toEqual(["SIGTERM"]);
+    await expectNoMoreSpawns(1);
+  });
+
+  // Bryan, 2026-11-27, "401 only signs out (Recommended)": a 403 is an access
+  // error. Tandem's Claude keeps running — no kill, no breaker, no sign-in
+  // code — and the error is logged once (sanitised, bounded, never a key) and
+  // surfaced through the running status's `accessDenied`.
+  const accessLines = () =>
+    logText()
+      .split("\n")
+      .filter((l) => l.includes("API access was refused"));
+
+  it("does not trip on a 403: it keeps running, logs once and reports accessDenied", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    const child1 = children[0];
+    pushJson(child1, INIT);
+    pushJson(child1, {
+      ...AUTH_REFUSED,
+      result: "Your organization does not have access to Claude Code",
+      api_error_status: 403,
+    });
+    await settle();
+    expect(child1.kills).toEqual([]);
+    const status = sup.status();
+    expect(status.running).toBe(true);
+    expect(status.lastError).toBeUndefined();
+    expect(status).toEqual(expect.objectContaining({ accessDenied: true }));
+    expect(accessLines()).toEqual([
+      `[Launcher] Claude Code's API access was refused (HTTP 403): "Your organization does not have access to Claude Code" — Tandem's Claude keeps running. Check the account, organization or API key permissions Claude Code uses.`,
+    ]);
+    expect(logText()).not.toContain("sign-in or API key is not valid");
+    expect(logText()).not.toContain("not signed in");
+
+    // A second 403 is not logged again; a turn that succeeds clears it, and
+    // a 403 after that is logged anew.
+    pushJson(child1, { ...AUTH_REFUSED, result: "Forbidden", api_error_status: 403 });
+    await settle();
+    expect(accessLines()).toHaveLength(1);
+    pushJson(child1, {
+      ...AUTH_REFUSED,
+      result: "API Error: 529 overloaded",
+      api_error_status: 529,
+    });
+    await settle();
+    expect(sup.status()).toEqual(expect.objectContaining({ accessDenied: true }));
+    pushJson(child1, { type: "result", subtype: "success", is_error: false, result: "ok" });
+    await settle();
+    expect(sup.status()).not.toHaveProperty("accessDenied");
+    pushJson(child1, { ...AUTH_REFUSED, result: "Forbidden", api_error_status: 403 });
+    await settle();
+    expect(accessLines()).toHaveLength(2);
+    expect(sup.status()).toEqual(expect.objectContaining({ accessDenied: true }));
+    expect(child1.kills).toEqual([]);
+    await expectNoMoreSpawns(1);
+  });
+
+  it("a 403's logged text is sanitised, bounded and never carries a key", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    const child1 = children[0];
+    pushJson(child1, INIT);
+    const key = "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+    // A key-shaped token with no `sk-` prefix: the length rule's case.
+    const bare = "Zq9Xw8Vu7Ts6Rq5Po4Nm3Lk2Jh1G";
+    pushJson(child1, {
+      ...AUTH_REFUSED,
+      result: `Key ${key} refused, token ${bare}\n\u001b[31mforged line\u0007 ${"word ".repeat(100)}`,
+      api_error_status: 403,
+    });
+    await settle();
+    const [line] = accessLines();
+    expect(line).not.toContain("AbCdEfGh");
+    expect(line).not.toContain(bare.slice(0, 12));
+    expect(line).not.toMatch(/[\u0000-\u001f]/);
+    expect(line).toContain("Key [redacted] refused, token [redacted] [31mforged line word");
+    const quoted = /"(.*)"/.exec(line)?.[1] ?? "";
+    expect(quoted.length).toBe(ACCESS_ERROR_TEXT_MAX + 1);
+    expect(quoted.endsWith("…")).toBe(true);
+  });
+
+  it("does not trip on an overloaded API (529) or a server error (500)", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    const child1 = children[0];
+    pushJson(child1, INIT);
+    pushJson(child1, {
+      ...AUTH_REFUSED,
+      result: "API Error: 529 overloaded",
+      api_error_status: 529,
+    });
+    pushJson(child1, { ...AUTH_REFUSED, result: "API Error: 500", api_error_status: 500 });
+    await settle();
+    expect(child1.kills).toEqual([]);
+    expect(sup.status().running).toBe(true);
+    expect(sup.status().lastError).toBeUndefined();
+  });
+
+  it("does not trip on a 401 status in a result that is not an error, or a status that is not a number", async () => {
+    const { sup } = makeSupervisor();
+    await sup.startFresh(cwdDir);
+    const child1 = children[0];
+    pushJson(child1, INIT);
+    pushJson(child1, { ...AUTH_REFUSED, is_error: false });
+    pushJson(child1, { ...AUTH_REFUSED, api_error_status: "401" });
+    await settle();
+    expect(child1.kills).toEqual([]);
+    expect(sup.status().running).toBe(true);
+  });
+
   it("does not trip on a tool's own 'not logged in' inside a result", async () => {
     const { sup } = makeSupervisor();
     await sup.startFresh(cwdDir);
@@ -1199,6 +1367,513 @@ describe("a killed child whose exit lands after a relaunch replaced it", () => {
     expect(logText()).not.toContain("Restarting Claude in");
     expect(children).toHaveLength(2);
     expect(sup.status().running).toBe(true);
+  });
+});
+
+// --- A resumed run that dies by a signal inside the confirm window ---------------
+
+describe("a resumed run that dies by a signal inside the resume-confirm window", () => {
+  // #2358 (comment 7202149262), measured on Linux: the reaper does not die on
+  // a Restart's SIGTERM, it forwards it and relays Claude's death as
+  // `128 + signum` — 143 for SIGTERM, 137 for SIGKILL. `shouldClearSession`
+  // read only `code === null` as a signal, so a Restart or crash within
+  // `RESUME_CONFIRM_MS` of a resume unlinked `launcher-session.json` and the
+  // next spawn started a fresh conversation. An intentional kill of ours
+  // (Restart, stop, Off, the sign-in kill) keeps the session every time; a
+  // crash — including one a stdin-gone or receipt fault kill follows — keeps it
+  // for ONE more resume, so a session that kills Claude on every load cannot
+  // loop forever.
+
+  const sessionFile = () => path.join(baseDir, "launcher-session.json");
+  const savedId = () =>
+    (JSON.parse(fs.readFileSync(sessionFile(), "utf8")) as { sessionId: string }).sessionId;
+  /** The Claude argv of the n-th spawn (1-based): the reaper's argv after
+   * `<parent_pid> <claude>`. */
+  const claudeArgs = (n: number) => (vi.mocked(spawn).mock.calls[n - 1][1] as string[]).slice(2);
+  const resumes = (n: number, id: string) =>
+    expect(claudeArgs(n)).toEqual(expect.arrayContaining(["--resume", id]));
+  const isFresh = (n: number) => !claudeArgs(n).includes("--resume");
+
+  /** The real Linux reaper on a kill WE send: SIGTERM is forwarded, Claude
+   * dies by it, and the reaper EXITS 143 rather than dying by the signal. */
+  function relayKillsAs143(child: FakeChild): void {
+    child.kill = (sig: NodeJS.Signals = "SIGTERM") => {
+      child.kills.push(sig);
+      child.killed = true;
+      setImmediate(() => {
+        if (child.exitCode === null) exitChild(child, 143);
+      });
+      return true;
+    };
+  }
+
+  /** Child 1 runs fresh (writing the saved session) and is stopped; a new
+   * supervisor's start then RESUMES it as child 2, unconfirmed. */
+  async function resumedChild(
+    extra: ExtraOpts = {},
+  ): Promise<{ sup: Supervisor; emit: (e: TandemEvent) => void; child2: FakeChild; id: string }> {
+    const first = makeSupervisor().sup;
+    await first.startFresh(cwdDir);
+    await first.stop();
+    const id = savedId();
+
+    const { sup, emit } = makeSupervisor(extra);
+    await sup.start();
+    const child2 = await nthChild(2);
+    resumes(2, id);
+    expect(sup.status()).toMatchObject({ running: true, resuming: true });
+    return { sup, emit, child2, id };
+  }
+
+  it("a Restart relayed as 143 keeps the session, every time", async () => {
+    onSpawn = relayKillsAs143;
+    const { sup, id } = await resumedChild();
+    for (let n = 3; n <= 6; n++) {
+      await sup.relaunch(cwdDir);
+      await nthChild(n);
+      expect(children[n - 2].kills).toEqual(["SIGTERM"]);
+      expect(savedId()).toBe(id);
+      resumes(n, id);
+    }
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("a crash relayed as 137 resumes the same conversation once; a second one goes fresh", async () => {
+    const { child2, id } = await resumedChild();
+    exitChild(child2, 137); // not our kill: `killed` is false
+
+    const child3 = await nthChild(3);
+    expect(savedId()).toBe(id);
+    resumes(3, id);
+    expect(logText()).toContain("keeping the saved session for one more resume");
+    expect(logText()).not.toContain("clearing saved session");
+
+    exitChild(child3, 137);
+    await nthChild(4);
+    expect(logText()).toContain("Resume failed before confirmation — clearing saved session");
+    expect(isFresh(4)).toBe(true);
+    expect(claudeArgs(4)).not.toContain(id);
+  });
+
+  it("our own kill between two crashes neither clears nor resets the allowance", async () => {
+    // A stop and a plain `start()` (as at boot): our kill, but not a user's
+    // Start or Restart, which would reset the allowance on purpose.
+    onSpawn = relayKillsAs143;
+    const { sup, child2, id } = await resumedChild();
+    exitChild(child2, 137); // crash 1: kept
+    const child3 = await nthChild(3);
+    await sup.stop(); // our 143: kept
+    expect(child3.kills).toEqual(["SIGTERM"]);
+    resumes(3, id);
+    await sup.start();
+    const child4 = await nthChild(4);
+    resumes(4, id);
+    exitChild(child4, 137); // crash 2: cleared
+    await nthChild(5);
+    expect(isFresh(5)).toBe(true);
+  });
+
+  it("the sign-in kill is ours: after a crash it does not clear the session", async () => {
+    onSpawn = relayKillsAs143;
+    const { sup, child2, id } = await resumedChild();
+    exitChild(child2, 137); // crash 1: kept, the allowance used
+    const child3 = await nthChild(3);
+    pushJson(child3, INIT);
+    pushJson(child3, NOT_SIGNED_IN); // the sign-in trip kills it; relayed 143
+    await waitFor(() => sup.status().lastError === "needs-login", "the sign-in trip");
+    await waitFor(() => child3.exitCode !== null, "child 3's exit");
+    await settle();
+    expect(child3.kills).toEqual(["SIGTERM"]);
+    expect(savedId()).toBe(id);
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("a confirmed resume resets the allowance", async () => {
+    const { child2, id } = await resumedChild({ resumeConfirmMs: 40 });
+    exitChild(child2, 137); // crash 1: kept, allowance used
+    const child3 = await nthChild(3);
+    resumes(3, id);
+    await sleep(80); // child 3 confirms: the id loads
+    exitChild(child3, 137); // after confirmation: kept regardless
+    const child4 = await nthChild(4);
+    resumes(4, id);
+    exitChild(child4, 137); // unconfirmed again, but the first since the reset
+    await nthChild(5);
+    resumes(5, id);
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("a session that kills Claude on every load ends within two resumes", async () => {
+    // Every resumed child aborts (V8, 134) as soon as it is up; a fresh one lives.
+    onSpawn = (child, index) => {
+      child.once("spawn", () => {
+        setTimeout(() => {
+          if (!isFresh(index + 1) && child.exitCode === null) exitChild(child, 134);
+        }, 5);
+      });
+    };
+    await resumedChild();
+    const freshIndex = await waitFor(
+      () => children.findIndex((_, i) => i > 0 && isFresh(i + 1)) + 1 || null,
+      "a fresh spawn",
+    );
+    const resumedSpawns = children.slice(1, freshIndex - 1).length;
+    expect(resumedSpawns).toBe(2);
+    await sleep(50);
+    expect(children).toHaveLength(freshIndex);
+  });
+
+  /** A reaper whose Claude is already dying: our kill is recorded, and the
+   * exit is the test's to deliver (with whatever code the reaper relays). */
+  function holdKill(child: FakeChild): void {
+    child.kill = (sig: NodeJS.Signals = "SIGTERM") => {
+      child.kills.push(sig);
+      child.killed = true;
+      return true;
+    };
+  }
+
+  /** `holdKill` on the resumed spawns only, so a fresh successor still stops
+   * at teardown. (The spawn mock records its call before running `onSpawn`.) */
+  function holdKillWhenResumed(child: FakeChild, index: number): void {
+    if (!isFresh(index + 1)) holdKill(child);
+  }
+
+  /** The OOM killer ends Claude mid-turn: the owed write fails with EPIPE, the
+   * stdin-gone handler fault-kills the reaper, and the reaper relays 137. */
+  async function oomWhileWriting(child: FakeChild): Promise<void> {
+    await waitFor(() => held(child).length > 0, "a turn written to the child");
+    failWrite(child);
+    await waitFor(() => child.killed, "the stdin-gone kill");
+    exitChild(child, 137);
+  }
+
+  it("a crash that the stdin-gone kill follows is not our kill: kept once, then cleared", async () => {
+    onSpawn = holdKillWhenResumed;
+    const { emit, child2, id } = await resumedChild();
+    emit(annotationEvent()); // a wake is written to the resumed child
+    await oomWhileWriting(child2);
+    expect(child2.kills).toEqual(["SIGTERM"]);
+
+    const child3 = await nthChild(3);
+    resumes(3, id);
+    expect(logText()).toContain("keeping the saved session for one more resume");
+    await oomWhileWriting(child3); // the owed wake is written to child 3 too
+
+    await nthChild(4);
+    expect(logText()).toContain("Resume failed before confirmation — clearing saved session");
+    expect(isFresh(4)).toBe(true);
+  });
+
+  it("a session that crashes Claude on every load, through the delivery kill, ends within two resumes", async () => {
+    onSpawn = holdKillWhenResumed;
+    const { emit } = await resumedChild();
+    emit(annotationEvent());
+    let n = 2;
+    while (!isFresh(n) && n < 8) {
+      await oomWhileWriting(children[n - 1]);
+      n++;
+      await nthChild(n);
+    }
+    expect(n).toBe(4); // spawns 2 and 3 resumed; spawn 4 is fresh
+    expect(isFresh(4)).toBe(true);
+  });
+
+  it.each([
+    [
+      "Off, then Start",
+      async (sup: Supervisor) => {
+        await sup.updateSettings({ startMode: "off" });
+        await sup.updateSettings({ startMode: "on-click" });
+        await sup.startByUser();
+      },
+    ],
+    ["Restart", (sup: Supervisor) => sup.relaunch(cwdDir).then(() => undefined)],
+  ])("a user's %s forgets an earlier crash: a later unrelated crash is kept", async (_l, act) => {
+    const { sup, child2, id } = await resumedChild();
+    exitChild(child2, 137); // crash 1: kept, the allowance used
+    await nthChild(3); // the automatic retry
+    resumes(3, id);
+
+    await act(sup); // before child 3 confirms
+    const next = await nthChild(4);
+    resumes(4, id);
+    exitChild(next, 137); // an unrelated crash
+    await nthChild(5);
+    resumes(5, id);
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  // The control: the exit the gate exists for still clears at once. #2358 S2
+  // (Windows 11, Claude Code 2.1.332): under stream-json a doomed resume says
+  // so in the `result` envelope's `errors` (the smoke logged it as
+  // `[Claude] Output error: No conversation found with session ID: …`), then
+  // exits 1.
+  const doomedResult = (id: string) => ({
+    type: "result",
+    subtype: "error_during_execution",
+    is_error: true,
+    errors: [`No conversation found with session ID: ${id}`],
+  });
+
+  it("a doomed resume (its message in the result envelope, exit 1) clears at once and goes fresh", async () => {
+    const { child2, id } = await resumedChild();
+    pushJson(child2, doomedResult(id));
+    await settle();
+    exitChild(child2, 1);
+
+    await nthChild(3);
+    expect(logText()).toContain(
+      `[Claude] Output error: No conversation found with session ID: ${id}`,
+    );
+    expect(logText()).toContain(
+      "Resume failed before confirmation — clearing saved session (Claude has no such conversation)",
+    );
+    expect(isFresh(3)).toBe(true);
+    expect(claudeArgs(3)).not.toContain(id);
+  });
+
+  it("a doomed resume whose message is the result envelope's `result` clears at once too", async () => {
+    // Not measured; read in case a build moves the text, as the sign-in
+    // refusal already arrives there.
+    const { child2, id } = await resumedChild();
+    pushJson(child2, {
+      type: "result",
+      is_error: true,
+      result: `No conversation found with session ID: ${id}`,
+    });
+    await settle();
+    exitChild(child2, 1);
+
+    await nthChild(3);
+    expect(isFresh(3)).toBe(true);
+  });
+
+  it("a doomed resume whose message comes on stderr clears at once too", async () => {
+    // Where text mode prints it (docs/spikes/cli-session-resume-spike.md).
+    const { child2, id } = await resumedChild();
+    child2.stderr.write(`No conversation found with session ID: ${id}\n`);
+    await settle();
+    exitChild(child2, 1);
+
+    await nthChild(3);
+    expect(logText()).toContain("clearing saved session (Claude has no such conversation)");
+    expect(isFresh(3)).toBe(true);
+  });
+
+  // Node may emit `exit` before the last stream data is read, and a doomed
+  // resume writes its message and exits at once (#2358 S2, seen on Windows).
+  // The verdict waits for both streams to end, and the restart's plan waits
+  // for the verdict (the restart backoff here is 0).
+  it.each([
+    ["the result envelope", (c: FakeChild, id: string) => pushJson(c, doomedResult(id))],
+    [
+      "stderr",
+      (c: FakeChild, id: string) =>
+        c.stderr.write(`No conversation found with session ID: ${id}\n`),
+    ],
+  ])("a message on %s that arrives after the exit still clears at once", async (_l, say) => {
+    const { child2, id } = await resumedChild();
+    exitChild(child2, 1, null, true); // the exit first
+    await settle();
+    say(child2, id);
+    child2.stdout.end();
+    child2.stderr.end();
+
+    await nthChild(3);
+    expect(logText()).toContain("clearing saved session (Claude has no such conversation)");
+    expect(logText()).not.toContain("keeping the saved session for one more resume");
+    expect(isFresh(3)).toBe(true);
+  });
+
+  it("a pipe that never ends: the verdict falls back after the drain bound, on what arrived", async () => {
+    const { child2, id } = await resumedChild({ exitStreamDrainMs: 40 });
+    exitChild(child2, 1, null, true); // streams never end
+    await sleep(10);
+    expect(children).toHaveLength(2); // the next plan waits on the verdict
+    await nthChild(3);
+    expect(logText()).toContain("did not end within 40ms of its exit");
+    expect(logText()).toContain("keeping the saved session for one more resume");
+    resumes(3, id);
+    // A message after the bound is too late to count for that exit.
+    child2.stderr.write(`No conversation found with session ID: ${id}\n`);
+    await settle();
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("the message is read only for this spawn's own id", async () => {
+    const { child2, id } = await resumedChild();
+    pushJson(child2, doomedResult("99999999-2222-4333-8444-555555555555"));
+    await settle();
+    exitChild(child2, 1);
+
+    await nthChild(3);
+    resumes(3, id);
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("a successful turn's reply quoting the message is not Claude's verdict", async () => {
+    // A `success` result's `result` is Claude's own answer, which can quote a
+    // pasted launcher log naming this very id.
+    const { child2, id } = await resumedChild();
+    pushJson(child2, {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      // Starts with the phrase, so only the errored-envelope guard keeps it out.
+      result: `Error: No conversation found with session ID: ${id} — that is what the log says.`,
+    });
+    await settle();
+    exitChild(child2, 1);
+
+    await nthChild(3);
+    resumes(3, id);
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("an errored envelope whose `result` quotes the message mid-text is not Claude's verdict", async () => {
+    // An API error whose text carries a quoted log line naming this id.
+    const { child2, id } = await resumedChild();
+    pushJson(child2, {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: `API Error: 500 {"detail":"[Claude] Output error: No conversation found with session ID: ${id}"}`,
+    });
+    await settle();
+    exitChild(child2, 1);
+
+    await nthChild(3);
+    resumes(3, id);
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  // On Windows, which has no signals, a `taskkill`'d or crashed Claude also
+  // exits 1, so before #2358 S2's fix a kill early in a resumed run lost the
+  // conversation.
+  it("a Windows-style kill (exit 1, no message) early in a resumed run keeps the session", async () => {
+    const { child2, id } = await resumedChild();
+    pushJson(child2, INIT);
+    await settle();
+    exitChild(child2, 1);
+
+    await nthChild(3);
+    expect(savedId()).toBe(id);
+    resumes(3, id);
+    expect(logText()).toContain("keeping the saved session for one more resume");
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("an exit 1 without the message is kept once, then cleared on the second", async () => {
+    const { child2, id } = await resumedChild();
+    exitChild(child2, 1);
+    const child3 = await nthChild(3);
+    resumes(3, id);
+
+    exitChild(child3, 1);
+    await nthChild(4);
+    expect(logText()).toContain("clearing saved session (code=1)");
+    expect(isFresh(4)).toBe(true);
+    expect(claudeArgs(4)).not.toContain(id);
+  });
+
+  // A native Windows crash relays its NTSTATUS truncated to a byte, outside 1
+  // and outside 129–192: 0xC0000005 → 5, 0xC00000FD → 253. No code says the
+  // conversation is missing, so it gets the same one retry.
+  it.each([
+    [5, "an access violation"],
+    [253, "a stack overflow"],
+    [127, "the reaper's failed exec"],
+  ])("a resumed run ending %i (%s) keeps the session once, then clears", async (code) => {
+    const { child2, id } = await resumedChild();
+    exitChild(child2, code);
+    const child3 = await nthChild(3);
+    resumes(3, id);
+    expect(logText()).toContain("keeping the saved session for one more resume");
+
+    exitChild(child3, code);
+    await nthChild(4);
+    expect(logText()).toContain(`clearing saved session (code=${code})`);
+    expect(isFresh(4)).toBe(true);
+  });
+
+  /** Our kill is recorded, and the reaper then exits with `code`: 143 is our
+   * SIGTERM forwarded, anything else is Claude's own exit racing it. */
+  const killEndsWith = (code: number) => (child: FakeChild) => {
+    child.kill = (sig: NodeJS.Signals = "SIGTERM") => {
+      child.kills.push(sig);
+      child.killed = true;
+      setImmediate(() => {
+        if (child.exitCode === null) exitChild(child, code);
+      });
+      return true;
+    };
+  };
+
+  it("our own kill's 143 does not spend the retry", async () => {
+    onSpawn = killEndsWith(143);
+    const { sup, child2, id } = await resumedChild();
+    await sup.stop(); // our kill: kept, not counted
+    expect(child2.kills).toEqual(["SIGTERM"]);
+    await sup.start();
+    const child3 = await nthChild(3);
+    resumes(3, id);
+    exitChild(child3, 137); // the first unexplained death: kept
+    await nthChild(4);
+    resumes(4, id);
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("a kill of ours that a doomed exit 1 raced is Claude's own exit: it spends the retry", async () => {
+    // `commandKill` records the kill while the reaper is still up, even if
+    // Claude has already exited: only 143 or 137 proves our kill ended it.
+    onSpawn = killEndsWith(1);
+    const { sup, child2, id } = await resumedChild();
+    await sup.stop(); // recorded as ours, but exit 1: counted
+    expect(child2.kills).toEqual(["SIGTERM"]);
+    expect(logText()).toContain("keeping the saved session for one more resume");
+    await sup.start();
+    const child3 = await nthChild(3);
+    resumes(3, id);
+    exitChild(child3, 137); // the second unexplained death in a row: cleared
+    await nthChild(4);
+    expect(isFresh(4)).toBe(true);
+  });
+
+  it("the reaper's own signal death (code null) is kept and does not spend the retry", async () => {
+    const { child2, id } = await resumedChild();
+    exitChild(child2, null, "SIGKILL");
+    const child3 = await nthChild(3);
+    resumes(3, id);
+    exitChild(child3, 137); // the first counted death: kept
+    await nthChild(4);
+    resumes(4, id);
+    expect(logText()).not.toContain("clearing saved session");
+  });
+
+  it("a crash relayed as 137 and then an exit 1 share the one retry", async () => {
+    const { child2, id } = await resumedChild();
+    exitChild(child2, 137);
+    const child3 = await nthChild(3);
+    resumes(3, id);
+    exitChild(child3, 1);
+    await nthChild(4);
+    expect(isFresh(4)).toBe(true);
+  });
+
+  it("a confirmed resume resets the allowance an exit 1 used", async () => {
+    const { child2, id } = await resumedChild({ resumeConfirmMs: 40 });
+    exitChild(child2, 1); // kept, allowance used
+    const child3 = await nthChild(3);
+    resumes(3, id);
+    await sleep(80); // child 3 confirms: the id loads
+    exitChild(child3, 1); // after confirmation: kept regardless
+    const child4 = await nthChild(4);
+    resumes(4, id);
+    exitChild(child4, 1); // unconfirmed again, but the first since the reset
+    await nthChild(5);
+    resumes(5, id);
+    expect(logText()).not.toContain("clearing saved session");
   });
 });
 
@@ -3104,7 +3779,7 @@ describe("#2198 — the v1.0 walkthrough holds the boot start", () => {
 
 describe("#2197 — the one-time greeting", () => {
   // The dark rule (#2358 PR 3b-2c): these pin master's session-id keyed
-  // greeting, so they run flag-off in the ownership-flag-on job too. The
+  // greeting, so they run flag-off in a flag-on run too. The
   // bound-transport rule is the "#2358 PR 3b-2c" block below.
   beforeEach(() => {
     vi.stubEnv("TANDEM_OWNERSHIP", "");

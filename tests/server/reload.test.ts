@@ -90,21 +90,20 @@ describe("reload: content replacement preserves annotations", () => {
       textSnapshot: "brown",
     });
 
-    if (vr.ok) {
-      // Text happened to still be at the same offset — that's fine
-      return;
-    }
+    // "brown" moved from 10..15 to 2..7, so this is never `ok`.
+    expect(vr).toEqual({
+      ok: false,
+      code: "RANGE_MOVED",
+      resolvedFrom: 2,
+      resolvedTo: 7,
+    });
+    if (vr.ok || vr.code !== "RANGE_MOVED") return;
 
-    expect(vr.code).toBe("RANGE_MOVED");
-    if (vr.code === "RANGE_MOVED" && "resolvedFrom" in vr) {
-      // Re-anchor at the new location
-      const relocated = anchoredRange(doc, vr.resolvedFrom!, vr.resolvedTo!, "brown");
-      expect(relocated.ok).toBe(true);
-      if (relocated.ok) {
-        const slice = text.slice(relocated.range.from, relocated.range.to);
-        expect(slice).toBe("brown");
-      }
-    }
+    // Re-anchor at the new location
+    const relocated = anchoredRange(doc, vr.resolvedFrom!, vr.resolvedTo!, "brown");
+    expect(relocated.ok).toBe(true);
+    if (!relocated.ok) return;
+    expect(text.slice(relocated.range.from, relocated.range.to)).toBe("brown");
   });
 
   it("RANGE_GONE when annotated text is deleted entirely", () => {
@@ -217,11 +216,19 @@ describe("reload: markdown content reload", () => {
       textSnapshot: "Some paragraph",
     });
 
-    if (!vr.ok && vr.code === "RANGE_MOVED" && "resolvedFrom" in vr) {
-      // Re-anchor
-      const relocated = anchoredRange(doc, vr.resolvedFrom!, vr.resolvedTo!, "Some paragraph");
-      expect(relocated.ok).toBe(true);
-    }
-    // If vr.ok, the annotation is already at the right position — great
+    // The heading grew by four characters, so the paragraph start moved from
+    // 8 to 12 and the stored range no longer holds its snapshot: never `ok`.
+    expect(vr).toEqual({
+      ok: false,
+      code: "RANGE_MOVED",
+      resolvedFrom: 12,
+      resolvedTo: 26,
+    });
+    if (vr.ok || vr.code !== "RANGE_MOVED") return;
+
+    const relocated = anchoredRange(doc, vr.resolvedFrom!, vr.resolvedTo!, "Some paragraph");
+    expect(relocated.ok).toBe(true);
+    if (!relocated.ok) return;
+    expect(newText.slice(relocated.range.from, relocated.range.to)).toBe("Some paragraph");
   });
 });

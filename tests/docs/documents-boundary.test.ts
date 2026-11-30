@@ -331,6 +331,9 @@ const FAN_IN = [
   // import document-service to ask a question about a map it writes itself.
   "server/mcp/document-service.ts -> server/documents/annotation-wiring.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/conflict.ts (value) x1",
+  // ADR-057: `tandem_close` keeps the unsaved edits it discards as a backup,
+  // and the close lives in document-service.
+  "server/mcp/document-service.ts -> server/documents/keep-unsaved.ts (value) x1",
   // #2273: the read-only-file prompt, the conflict flag's sibling. Its state
   // is server memory the save path, close and the resolve route all consult.
   "server/mcp/document-service.ts -> server/documents/read-only-file.ts (value) x1",
@@ -354,6 +357,7 @@ const FAN_IN = [
   // "just put it in _shared" would show up as a widened edge.
   "server/mcp/routes/send-open-result.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/backups.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/routes/compare.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/document-raw.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/registry.ts (value) x1",
@@ -424,12 +428,12 @@ const FAN_OUT = [
   "server/documents/autosave.ts -> server/mcp/document-service.ts (value) x1",
   "server/documents/autosave.ts -> server/notifications.ts (value) x1",
   "server/documents/autosave.ts -> server/session/manager.ts (value) x1",
-  // The reload family, moved here by Unit 7c. Eight of these eleven are new
+  // The reload family, moved here by Unit 7c. Eight of these eleven were new
   // edges OUT of documents/ that did not exist before, because the code that
   // makes them used to live in mcp/ — they are the accounting cost of turning
-  // six inbound rows into four, and every one is one-directional.
+  // six inbound rows into four, and every one is one-directional. (Ten rows
+  // since #1982 moved the `.docx` size-gate edge to `sync-state-cap.ts`.)
   "server/documents/reload-family.ts -> server/file-io/doc-backup.ts (value) x1",
-  "server/documents/reload-family.ts -> server/file-io/docx-size-gate.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/index.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/line-endings.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-watcher.ts (value) x1",
@@ -441,6 +445,15 @@ const FAN_OUT = [
   "server/documents/reload-family.ts -> shared/origins.ts (value) x1",
   "server/documents/reload-family.ts -> shared/utils.ts (value) x1",
   "server/documents/autosave.ts -> server/yjs/provider.ts (value) x1",
+  // ADR-057: keep the unsaved edits a Claude force-open, restore or close
+  // would discard. The backup store, the format adapter that serializes the
+  // edits as the next autosave would, the app-data root, and the notice.
+  "server/documents/keep-unsaved.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/keep-unsaved.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/keep-unsaved.ts -> server/notifications.ts (value) x1",
+  "server/documents/keep-unsaved.ts -> server/platform.ts (value) x1",
+  "server/documents/keep-unsaved.ts -> shared/constants.ts (value) x1",
+  "server/documents/keep-unsaved.ts -> shared/utils.ts (value) x1",
   "server/documents/autosave.ts -> shared/utils.ts (value) x1",
   "server/documents/open.ts -> server/file-io/index.ts (value) x1",
   // The .docx ship-dark flag (ADR-053): open.ts asks it which extensions a build accepts.
@@ -465,6 +478,30 @@ const FAN_OUT = [
   "server/documents/open.ts -> shared/paths.ts (value) x1",
   "server/documents/open.ts -> shared/types.ts (type) x1",
   "server/documents/open.ts -> shared/windows-path-safety.ts (value) x1",
+  // #1982: the sync-state limit. `sync-state-cap.ts` measures and refuses
+  // (populate, the watcher reload and the restore pre-write check import it), and
+  // it took over the restore's `.docx` size-gate call from reload-family, whose
+  // row it replaces. `block-count.ts` is its pure pre-parse lower bound.
+  // `open-state-cap.ts` is the open paths' half: the admission, the session
+  // pre-check and the refusal cleanup (it took `evictPartialDocStateAndAuthorship`
+  // out of `open.ts`, hence its constants/origins rows).
+  "server/documents/block-count.ts -> server/file-io/index.ts (type) x1",
+  // #2621 review: the `.docx` sidecar read moved out of reload-family (its
+  // size check reads the limit), and an over-limit session's edits are kept as
+  // a backup (the adapter serializes them, a notice says where they went).
+  "server/documents/docx-sidecar-read.ts -> shared/constants.ts (value) x1",
+  "server/documents/open-state-cap.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/open-state-cap.ts -> server/notifications.ts (value) x1",
+  "server/documents/open-state-cap.ts -> server/session/manager.ts (value) x1",
+  "server/documents/open-state-cap.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/open-state-cap.ts -> shared/constants.ts (value) x1",
+  "server/documents/open-state-cap.ts -> shared/origins.ts (value) x1",
+  "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> shared/constants.ts (value) x1",
+  "server/documents/sync-state-cap.ts -> shared/origins.ts (value) x1",
   "server/documents/watcher.ts -> server/events/queue.ts (value) x1",
   "server/documents/watcher.ts -> server/file-io/index.ts (value) x1",
   "server/documents/watcher.ts -> server/file-watcher.ts (value) x1",
@@ -506,6 +543,11 @@ const FAN_OUT = [
   // spelling's. It touches the session and annotation-envelope stores through
   // one move function each, and nothing else.
   "server/documents/short-name-records.ts -> server/annotations/doc-hash.ts (value) x1",
+  // #2009: the boot sweep's trimmed file under the long key is no obstacle to
+  // the move. `isSweepTrimmed` recognises it, and `unionTombstones` (rename
+  // recovery's own merge of two files' tombstones) carries its records over.
+  "server/documents/short-name-records.ts -> server/annotations/orphan-sweep.ts (value) x1",
+  "server/documents/short-name-records.ts -> server/annotations/rename-recovery.ts (value) x1",
   // The four below serve one check: was the moved annotation file fully loaded
   // into the document, so that rewriting it cannot drop anything.
   "server/documents/short-name-records.ts -> server/annotations/schema.ts (value) x1",
@@ -574,8 +616,10 @@ describe("the documents/ boundary is an inventory", () => {
     // control at least does not vouch for anything.
     //
     // `.css` is listed as non-code rather than swept: it cannot hold an
-    // import edge, which is the only thing this file inventories.
-    const NON_CODE = [".css"];
+    // import edge, which is the only thing this file inventories. `.md` is
+    // the colocated CLAUDE.md files (ADR-058, amended 2026-11-28): prose, no
+    // import edge either.
+    const NON_CODE = [".css", ".md"];
     // A RAW walk, deliberately not `sourceFiles()` — that one is already
     // filtered by the very predicate under test, so deriving the control
     // from it would make it agree with the filter by construction.

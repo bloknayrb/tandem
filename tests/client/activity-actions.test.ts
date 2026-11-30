@@ -18,7 +18,14 @@ function activityItem(overrides: Partial<ActivityItem> = {}): ActivityItem {
 describe("resolveActivityAction", () => {
   it("maps a save-error with a documentId to a Retry action", () => {
     const action = resolveActivityAction(activityItem({ documentId: "doc-7" }));
-    expect(action).toEqual({ label: "Retry", documentId: "doc-7" });
+    expect(action).toEqual({ kind: "retry-save", label: "Retry", documentId: "doc-7" });
+  });
+
+  it("maps unsaved-edits-kept with a documentId to a View action (ADR-057 PR 2)", () => {
+    const action = resolveActivityAction(
+      activityItem({ type: "unsaved-edits-kept", severity: "warning", documentId: "doc-7" }),
+    );
+    expect(action).toEqual({ kind: "view-backups", label: "View", documentId: "doc-7" });
   });
 
   it("returns null for a save-error missing its documentId (nothing to retry)", () => {
@@ -37,5 +44,14 @@ describe("resolveActivityAction", () => {
   ];
   it.each(otherTypes)("returns null for type %s even with a documentId", (type) => {
     expect(resolveActivityAction(activityItem({ type, documentId: "doc-7" }))).toBeNull();
+  });
+
+  // #1610, fourth cloud review item 9: the tray row outlives the toast, so it
+  // carries the toast's way into the wizard.
+  it("maps integration-stale to Review setup, with no document", () => {
+    const action = resolveActivityAction(
+      activityItem({ type: "integration-stale", severity: "info", documentId: undefined }),
+    );
+    expect(action).toEqual({ kind: "review-setup", label: "Review setup" });
   });
 });

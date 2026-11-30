@@ -297,7 +297,7 @@ describe("restoreDocumentFromBackup", () => {
     // of them and only one was pinned.** Replacing the `recordSelfWrite` call
     // in `restoreDocumentFromBackup` with `void 0;` passed 109 tests across
     // five suites — the arrival counter below was asserted and the delivery
-    // fingerprint was not, so half of a pair CLAUDE.md calls load-bearing had
+    // fingerprint was not, so half of a pair src/server/CLAUDE.md calls load-bearing had
     // no gate at all.
     //
     // The layers are not redundant and the second is the one that fails
@@ -449,6 +449,63 @@ describe("restoreDocumentFromBackup", () => {
       expect(await fs.readFile(filePath, "utf-8")).toBe("the user's real document");
     },
   );
+
+  // #2621 review: the #1982 size check used to `stat` the sidecar path before
+  // this open, following the link: a dangling one answered FILE_NOT_FOUND, one
+  // to an oversized file FILE_TOO_LARGE, and the stat itself reached wherever
+  // the link pointed (a network path on Windows). The size is read from the
+  // opened handle now, so the link is refused before anything follows it.
+  it.runIf(process.platform !== "win32")(
+    "refuses a dangling or oversized-target sidecar symlink without stat-ing through it",
+    async () => {
+      const filePath = path.join(tmpDir, "stat-linked.docx");
+      const sidecarPath = path.join(tmpDir, "stat-linked.backup.docx");
+      const big = path.join(tmpDir, "big-target.docx");
+      await fs.writeFile(filePath, "the user's real document");
+      await fs.writeFile(big, "");
+      await fs.truncate(big, 16 * 1024 * 1024 + 1);
+      addDoc("docx-symlink-stat", {
+        id: "docx-symlink-stat",
+        filePath,
+        format: "docx",
+        readOnly: false,
+        source: "file",
+      });
+      const statSpy = vi.spyOn(fs, "stat");
+      try {
+        for (const target of [path.join(tmpDir, "nowhere.docx"), big]) {
+          await fs.rm(sidecarPath, { force: true });
+          await fs.symlink(target, sidecarPath);
+          await expect(
+            restoreDocumentFromBackup("docx-symlink-stat", "stat-linked.backup.docx"),
+          ).rejects.toMatchObject({ code: "BACKUP_SYMLINK" });
+        }
+        expect(statSpy.mock.calls.some(([p]) => p === sidecarPath)).toBe(false);
+      } finally {
+        statSpy.mockRestore();
+      }
+      expect(await fs.readFile(filePath, "utf-8")).toBe("the user's real document");
+    },
+  );
+
+  it("refuses a regular .docx sidecar over MAX_FILE_SIZE by the open handle's size", async () => {
+    const filePath = path.join(tmpDir, "big-sidecar.docx");
+    const sidecarPath = path.join(tmpDir, "big-sidecar.backup.docx");
+    await fs.writeFile(filePath, "the user's real document");
+    await fs.writeFile(sidecarPath, "");
+    await fs.truncate(sidecarPath, 16 * 1024 * 1024 + 1);
+    addDoc("docx-big-sidecar", {
+      id: "docx-big-sidecar",
+      filePath,
+      format: "docx",
+      readOnly: false,
+      source: "file",
+    });
+    await expect(
+      restoreDocumentFromBackup("docx-big-sidecar", "big-sidecar.backup.docx"),
+    ).rejects.toMatchObject({ code: "FILE_TOO_LARGE", reason: "file-size" });
+    expect(await fs.readFile(filePath, "utf-8")).toBe("the user's real document");
+  });
 
   // The other arm of the sidecar open: an errno that is NOT the symlink refusal
   // must rethrow so the caller maps it — here ENOENT becomes the FILE_NOT_FOUND

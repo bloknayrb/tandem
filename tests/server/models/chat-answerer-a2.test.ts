@@ -161,14 +161,16 @@ afterEach(async () => {
   writeControl.decide = null;
   writeControl.before = null;
   writeControl.after = null;
-  vi.restoreAllMocks();
   await __flushLocalModelAnnouncedForTests();
   __resetChatAnswererForTests();
   __resetLocalModelSettingsForTests();
   __resetModelRegistryForTests();
   clearStartupNotices();
   resetNotifications();
-  await fs.promises.rm(dir, { recursive: true, force: true });
+  // Retries a late queued write overlapping the rm (ENOTEMPTY); mocks are
+  // restored after it, so that write's error stays muted.
+  await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+  vi.restoreAllMocks();
 });
 
 describe("R7.1: a failed record write fails the user's own switch to the local model for real", () => {

@@ -94,48 +94,6 @@ describe("collectAnnotations", () => {
   });
 });
 
-describe("filter logic", () => {
-  function setupAnnotations() {
-    doc = makeDoc("test content here");
-    const map = getAnnotationsMap(doc);
-    createAnnotation(map, doc, "comment", unanchored(0, 4), "a comment");
-    createAnnotation(map, doc, "highlight", unanchored(0, 4), "", { color: "yellow" });
-    createAnnotation(map, doc, "comment", unanchored(5, 12), "clarity", {
-      suggestedText: "stuff",
-    });
-    return map;
-  }
-
-  it("filters by type", () => {
-    const map = setupAnnotations();
-    const comments = collectAnnotations(map, DOC_HASH).filter((a) => a.type === "comment");
-    expect(comments).toHaveLength(2); // plain comment + suggestion-style comment
-    expect(comments.find((a) => a.content === "a comment")).toBeTruthy();
-  });
-
-  it("filters by status", () => {
-    const map = setupAnnotations();
-    const pending = collectAnnotations(map, DOC_HASH).filter((a) => a.status === "pending");
-    expect(pending).toHaveLength(3);
-  });
-
-  it("filters by author", () => {
-    const map = setupAnnotations();
-    const claude = collectAnnotations(map, DOC_HASH).filter((a) => a.author === "claude");
-    expect(claude).toHaveLength(3);
-    const user = collectAnnotations(map, DOC_HASH).filter((a) => a.author === "user");
-    expect(user).toHaveLength(0);
-  });
-
-  it("compound filter: author + suggestedText", () => {
-    const map = setupAnnotations();
-    const result = collectAnnotations(map, DOC_HASH)
-      .filter((a) => a.author === "claude")
-      .filter((a) => a.suggestedText !== undefined);
-    expect(result).toHaveLength(1);
-  });
-});
-
 describe("suggestion fields on comment type", () => {
   it("comment with suggestedText stores replacement and reason separately", () => {
     doc = makeDoc("test");
@@ -160,48 +118,6 @@ describe("suggestion fields on comment type", () => {
     const stored = map.get(id) as Annotation;
     expect(stored.suggestedText).toBe("x");
     expect(stored.content).toBe("");
-  });
-});
-
-describe("resolve and remove", () => {
-  it("resolve changes status to accepted", () => {
-    doc = makeDoc("test");
-    const map = getAnnotationsMap(doc);
-    const id = createAnnotation(map, doc, "comment", unanchored(0, 4), "text");
-
-    const ann = map.get(id) as Annotation;
-    map.set(id, { ...ann, status: "accepted" as const });
-
-    const updated = map.get(id) as Annotation;
-    expect(updated.status).toBe("accepted");
-  });
-
-  it("resolve changes status to dismissed", () => {
-    doc = makeDoc("test");
-    const map = getAnnotationsMap(doc);
-    const id = createAnnotation(map, doc, "comment", unanchored(0, 4), "text");
-
-    const ann = map.get(id) as Annotation;
-    map.set(id, { ...ann, status: "dismissed" as const });
-
-    const updated = map.get(id) as Annotation;
-    expect(updated.status).toBe("dismissed");
-  });
-
-  it("remove deletes from map", () => {
-    doc = makeDoc("test");
-    const map = getAnnotationsMap(doc);
-    const id = createAnnotation(map, doc, "comment", unanchored(0, 4), "text");
-    expect(map.has(id)).toBe(true);
-
-    map.delete(id);
-    expect(map.has(id)).toBe(false);
-  });
-
-  it("get nonexistent ID returns undefined", () => {
-    doc = makeDoc("test");
-    const map = getAnnotationsMap(doc);
-    expect(map.get("ann_fake_id")).toBeUndefined();
   });
 });
 

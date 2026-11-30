@@ -202,6 +202,8 @@ describe("NetworkSettings — start-at-login toggle", () => {
  * calls it "Restart server"; the button itself was the one outlier.
  */
 describe("NetworkSettings — restart button + port hint (#1818)", () => {
+  // Not just copy: the Rust error dialogs in src-tauri/src/lib.rs send stuck
+  // users to "Settings → Network → Restart server" by this exact name.
   it('labels the restart button "Restart server"', () => {
     const { container } = mount();
     const btn = container.querySelector<HTMLButtonElement>(

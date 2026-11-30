@@ -15,7 +15,7 @@
 
 import { z } from "zod";
 import { THREAD_ANSWER_KEY_MAX, THREAD_ANSWERS_MAX } from "../../shared/constants.js";
-import { isHeldInSoloMarker } from "../../shared/sanitize.js";
+import { isHeldInSoloMarker, isPrivateReplyMarker } from "../../shared/sanitize.js";
 import {
   AgentIdentitySchema,
   AnnotationStatusSchema,
@@ -56,9 +56,24 @@ export const IMPORT_AUTHOR_MAX = 128;
  * Used at every server-side creation and mutation site so the `?? 0` fallback
  * and increment live in exactly one place — the invariant is part of the
  * schema module's domain, not the call sites'.
+ *
+ * Several callers pass a raw Y.Map value (a reply is never sanitized), so the
+ * stored `rev` is read through {@link finiteRev}: a string `"5"` would
+ * otherwise concatenate to `"51"` and a non-number give `NaN`, a stamp the
+ * schema then rejects on every later load (#2626 review).
  */
 export function nextRev(prev?: { rev?: number }): number {
-  return (prev?.rev ?? 0) + 1;
+  return finiteRev(prev) + 1;
+}
+
+/**
+ * A record's `rev` when it is one the schema accepts (a non-negative safe
+ * integer), else `0`; `rec` may be any value. A merely finite `20.5` would make
+ * a `rev + 1` stamp the schema rejects, dropping the record from every write.
+ */
+export function finiteRev(rec: unknown): number {
+  const rev = typeof rec === "object" && rec !== null ? (rec as { rev?: unknown }).rev : undefined;
+  return typeof rev === "number" && Number.isSafeInteger(rev) && rev >= 0 ? rev : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,7 +194,12 @@ export const AnnotationReplyRecordSchemaV1 = z
     rev: z.number().int().nonnegative(),
     // #1000: user-private (note-authored or imported Word) reply — never sent
     // to Claude. Optional; absent ⇒ surfaces normally on comment parents.
-    private: z.boolean().optional(),
+    //
+    // #2594: a non-boolean is normalised to `true` (fail closed), as
+    // `heldInSolo` is below. A bare `z.boolean()` failed the whole row, so a
+    // live reply stored with `private: "true"` failed `normalizeReply` and the
+    // merge's `!ymapRec` branch overwrote it with the file copy, privacy and all.
+    private: z.preprocess((v) => isPrivateReplyMarker(v), z.boolean()).optional(),
     // #1000: original Word reviewer name for `author: "import"` replies.
     importAuthor: z.string().max(IMPORT_AUTHOR_MAX).optional(),
     // WS-A2: Solo-hold marker (badge + fail-closed-restart tiebreaker). Already
@@ -200,7 +220,7 @@ export const AnnotationReplyRecordSchemaV1 = z
     // `normalizeReply` apply the same per-field cap the reply seam enforces at
     // write, so nothing accepted at write is silently dropped at load (#1295 L3).
     suggestedText: z.string().max(REPLY_TEXT_MAX).optional(),
-    // #2360 (ships dark): a final Claude reply's `answers` and an in-progress
+    // #2360 (ownership on): a final Claude reply's `answers` and an in-progress
     // reply's marker. Declared with the SAME bounds the reply seam applies at
     // write (`THREAD_ANSWER_KEY_MAX`, `THREAD_ANSWERS_MAX`), so a row accepted
     // live survives `normalizeReply` (#1295 L3). A value outside them (only a
@@ -247,11 +267,16 @@ const MetaSchema = z
     // older envelopes, whose rows may carry another record's id: `loadAndMerge`
     // routes those through the old-format assignment pass instead.
     keyIdentity: z.literal(KEY_IDENTITY_FORMAT).optional(),
-    // Additive (#2360, ships dark). `true` marks an envelope whose reply rows'
+    // Additive (#2360, ownership on). `true` marks an envelope whose reply rows'
     // `answers` / `inProgress` were all written by the server with ownership
     // on (`thread-answers-trust.ts`). Server-only: it is not in the Y.Doc, so
     // no client can set it. Absent, a load strips both fields from every row.
     threadAnswersTrusted: z.literal(true).optional().catch(undefined),
+    // Additive (#2009). `true` marks the boot sweep's cut-down file: written
+    // only by `classifyStaleEnvelope` (`orphan-sweep.ts`), never by
+    // `snapshot()`, so the first durable write of an opened document drops it.
+    // Only a marked file is vacant to rename recovery and the short-name move.
+    sweepTrimmed: z.literal(true).optional().catch(undefined),
   })
   .passthrough();
 

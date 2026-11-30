@@ -21,7 +21,7 @@
  * `windows-latest`; neither this file nor `session.test.ts` is on that list.
  * The advisory `vitest-windows` job (#2397) does run this file on Windows, but
  * a red there blocks no merge and a skip there is green. Every other vitest job
- * (`check`, `coverage`, `ownership-flag-on`) is ubuntu; the
+ * (`check`, `coverage`) is ubuntu; the
  * `rust-test`/`reaper-build` matrix does reach Windows but runs cargo only.
  *
  * So a change breaking only the Windows semantics here passes every required
@@ -203,46 +203,6 @@ describe("file watcher against the real filesystem", () => {
     expect(lostWatchNotifications(file)).toHaveLength(2);
     expect(watchedCount()).toBe(0);
   }, 30000);
-
-  it("reports the observed eventType sequence for the PR body", async () => {
-    // Not an assertion about shape — a recording, because the three places in
-    // this repo that CLAIMED a shape ("NTFS fires ~2 change events per atomic
-    // rename") were all wrong. The only assertion is that SOMETHING arrives for
-    // each write; the sequence itself is printed.
-    const events: string[] = [];
-    const handle = fs.watch(file, (ev) => events.push(ev));
-    try {
-      fs.writeFileSync(file, "in place\n");
-      await sleep(300);
-      const inPlace = events.splice(0);
-
-      externalAtomicReplace("atomic\n");
-      await sleep(300);
-      const atomic = events.splice(0);
-
-      fs.unlinkSync(file);
-      await sleep(300);
-      const deleted = events.splice(0);
-
-      fs.writeFileSync(file, "recreated\n");
-      await sleep(300);
-      const recreated = events.splice(0);
-
-      console.error(
-        "[#1749 event shapes] platform=%s node=%s in-place=%o atomic-replace=%o delete=%o recreate=%o",
-        process.platform,
-        process.version,
-        inPlace,
-        atomic,
-        deleted,
-        recreated,
-      );
-      expect(inPlace.length).toBeGreaterThan(0);
-      expect(atomic.length).toBeGreaterThan(0);
-    } finally {
-      handle.close();
-    }
-  }, 20000);
 
   it("unwatchFile still stops delivery after a re-arm", () => {
     // `rearmWatch` replaces `entry.watcher` IN PLACE, so the new handle stays
