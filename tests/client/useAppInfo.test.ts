@@ -1,13 +1,9 @@
 /**
- * Tests for useAppInfo helpers.
+ * Tests for useAppInfo's fetchAppInfo(signal): the fetch, the resp.ok guard,
+ * the JSON parse, signal propagation, and the module-level cache.
  *
- * The hook itself relies on React (useEffect/useState) which isn't available
- * in the Node test environment, so we test the extracted pure helpers:
- *   - fetchAppInfo(signal) — fetch + resp.ok guard + JSON parse
- *   - _resetAppInfoCache() — cache management
- *
- * The module-level cache means state leaks between tests unless we reset it;
- * _resetAppInfoCache() handles that.
+ * The cache leaks between tests unless it is reset; _resetAppInfoCache() in
+ * beforeEach does that, and the cache-behaviour block below checks it works.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { _resetAppInfoCache, fetchAppInfo } from "../../src/client/hooks/useAppInfo.js";
@@ -47,11 +43,16 @@ afterEach(() => {
 });
 
 describe("fetchAppInfo", () => {
-  it("resolves with parsed JSON on successful fetch", async () => {
-    vi.stubGlobal("fetch", makeFetchStub(200, MOCK_INFO));
+  it("resolves with parsed JSON on successful fetch, optional loopback fields included", async () => {
+    const withLoopback: AppInfoData = {
+      ...MOCK_INFO,
+      storagePath: "/home/user/.local/share/tandem/sessions",
+      tokenRotatedAt: 1_700_000_000_000,
+    };
+    vi.stubGlobal("fetch", makeFetchStub(200, withLoopback));
     const signal = new AbortController().signal;
     const result = await fetchAppInfo(signal);
-    expect(result).toEqual(MOCK_INFO);
+    expect(result).toEqual(withLoopback);
   });
 
   it("throws when resp.ok is false (non-2xx status)", async () => {
@@ -61,34 +62,26 @@ describe("fetchAppInfo", () => {
   });
 
   it("throws when fetch itself throws (network error)", async () => {
-    const networkError = new TypeError("Failed to fetch");
-    vi.stubGlobal("fetch", makeFetchStub(0, null, { throws: networkError }));
-    const signal = new AbortController().signal;
-    await expect(fetchAppInfo(signal)).rejects.toThrow("Failed to fetch");
+    vi.stubGlobal("fetch", makeFetchStub(0, null, { throws: new TypeError("Failed to fetch") }));
+    await expect(fetchAppInfo(new AbortController().signal)).rejects.toThrow("Failed to fetch");
   });
 
-  it("throws when the abort signal is already aborted", async () => {
-    // fetch implementations throw DOMException with name 'AbortError' for aborted signals
-    const abortError = Object.assign(new Error("The operation was aborted"), {
-      name: "AbortError",
-    });
-    vi.stubGlobal("fetch", makeFetchStub(0, null, { throws: abortError }));
+  it("passes its signal to fetch, so an already-aborted signal rejects", async () => {
+    // The stub honours the signal it is given, as a real fetch does: it rejects
+    // only when that signal is aborted. If fetchAppInfo stopped passing
+    // `{ signal }`, the stub would see none and resolve, and this would fail.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.signal?.aborted) {
+          throw Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+        }
+        return { ok: true, status: 200, statusText: "OK", json: async () => MOCK_INFO } as Response;
+      }),
+    );
     const controller = new AbortController();
     controller.abort();
     await expect(fetchAppInfo(controller.signal)).rejects.toThrow("aborted");
-  });
-
-  it("includes optional loopback fields when server returns them", async () => {
-    const withLoopback: AppInfoData = {
-      ...MOCK_INFO,
-      storagePath: "/home/user/.local/share/tandem/sessions",
-      tokenRotatedAt: 1_700_000_000_000,
-    };
-    vi.stubGlobal("fetch", makeFetchStub(200, withLoopback));
-    const signal = new AbortController().signal;
-    const result = await fetchAppInfo(signal);
-    expect(result.storagePath).toBe("/home/user/.local/share/tandem/sessions");
-    expect(result.tokenRotatedAt).toBe(1_700_000_000_000);
   });
 
   it("fetches from the correct URL (API_BASE + /info)", async () => {
@@ -98,17 +91,6 @@ describe("fetchAppInfo", () => {
     await fetchAppInfo(signal);
     const calledUrl = (spy as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
     expect(calledUrl).toMatch(/\/api\/info$/);
-  });
-});
-
-describe("_resetAppInfoCache", () => {
-  it("is callable without throwing", () => {
-    expect(() => _resetAppInfoCache()).not.toThrow();
-  });
-
-  it("after reset, calling reset again is idempotent", () => {
-    _resetAppInfoCache();
-    expect(() => _resetAppInfoCache()).not.toThrow();
   });
 });
 
