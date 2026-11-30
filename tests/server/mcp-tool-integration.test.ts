@@ -52,7 +52,9 @@ import {
   Y_MAP_ANNOTATION_REPLIES,
   Y_MAP_ANNOTATIONS,
   Y_MAP_AUTHORSHIP,
+  Y_MAP_AWARENESS,
   Y_MAP_CHAT,
+  Y_MAP_CLAUDE,
   Y_MAP_MODE,
   Y_MAP_SELECTION,
   Y_MAP_USER_AWARENESS,
@@ -925,7 +927,15 @@ describe("MCP tool integration — annotation tools", () => {
       name: "tandem_getAnnotations",
       arguments: { type: "note" },
     });
+    // `isError` alone is any failure (a missing document, a thrown handler).
+    // The refusal is the input schema's: JSON-RPC InvalidParams (-32602) on the
+    // `type` argument, before the handler can read a note.
     expect(result.isError).toBe(true);
+    const text = (result.content as Array<{ type: string; text?: string }>)[0]?.text ?? "";
+    // Loose on the code and the argument's name, never Zod's or the SDK's
+    // wording, which can change shape (one line or many) on an upgrade.
+    expect(text).toContain("-32602");
+    expect(text).toMatch(/\btype\b/);
   });
 
   it("tandem_getAnnotations surfaces imported Word comments by default (#482)", async () => {
@@ -1595,7 +1605,7 @@ describe("MCP tool integration — navigation tools", () => {
   });
 
   it("tandem_status updates awareness when text param is provided", async () => {
-    setupDoc("mcp-nav-3", "Hello world");
+    const ydoc = setupDoc("mcp-nav-3", "Hello world");
 
     const result = await client.callTool({
       name: "tandem_status",
@@ -1604,6 +1614,13 @@ describe("MCP tool integration — navigation tools", () => {
     const parsed = parseResult(result);
     expect(parsed.error).toBe(false);
     expect(parsed.data.status).toBe("Reviewing...");
+    // The echo alone would pass for a handler that never writes: read the
+    // document's awareness entry the editor's status bar renders from.
+    const claude = ydoc.getMap(Y_MAP_AWARENESS).get(Y_MAP_CLAUDE) as
+      | { status?: string; active?: boolean }
+      | undefined;
+    expect(claude?.status).toBe("Reviewing...");
+    expect(claude?.active).toBe(true);
   });
 });
 

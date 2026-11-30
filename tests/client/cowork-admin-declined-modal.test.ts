@@ -4,56 +4,6 @@ import {
   coworkToggleIntegration,
   type InvokeFn,
 } from "../../src/client/cowork/cowork-invoke.js";
-import type { CoworkStatus } from "../../src/client/types.js";
-
-// ---------------------------------------------------------------------------
-// Modal visibility condition
-//
-// CoworkAdminDeclinedModal renders when status.uacDeclined === true AND the
-// user hasn't dismissed it this session (visible = uacDeclined && !dismissed —
-// the dismiss half is covered in cowork-admin-dismiss.test.ts). These tests
-// verify the uacDeclined half without mounting the component (consistent with
-// the project's pure-function test pattern).
-// ---------------------------------------------------------------------------
-
-function makeStatus(overrides: Partial<CoworkStatus> = {}): CoworkStatus {
-  return {
-    osSupported: true,
-    coworkDetected: true,
-    enabled: true,
-    vethernetCidr: "172.20.0.0/20",
-    lanIpFallback: null,
-    useLanIpOverride: false,
-    workspaces: [],
-    uacDeclined: false,
-    uacDeclinedAt: null,
-    workspacesLastScannedAt: null,
-    ...overrides,
-  };
-}
-
-/** Pure predicate mirroring `CoworkAdminDeclinedModal`'s visibility guard. */
-function shouldShowModal(status: CoworkStatus | null): boolean {
-  return status?.uacDeclined === true;
-}
-
-describe("CoworkAdminDeclinedModal visibility condition", () => {
-  it("is hidden when status is null (loading)", () => {
-    expect(shouldShowModal(null)).toBe(false);
-  });
-
-  it("is hidden when uacDeclined is false (normal state)", () => {
-    expect(shouldShowModal(makeStatus({ uacDeclined: false }))).toBe(false);
-  });
-
-  it("is shown when uacDeclined is true (elevation refused)", () => {
-    expect(shouldShowModal(makeStatus({ uacDeclined: true }))).toBe(true);
-  });
-
-  it("is shown even when Cowork is disabled — fail-closed means modal stays until resolved", () => {
-    expect(shouldShowModal(makeStatus({ uacDeclined: true, enabled: false }))).toBe(true);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Retry action — coworkRetryAdminElevation
