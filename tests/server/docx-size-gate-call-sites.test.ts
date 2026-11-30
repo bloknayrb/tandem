@@ -8,8 +8,8 @@
  * removes a single line would restore the OOM with the module, its docs and its regression guards
  * all still present and all still green.
  *
- * So these tests drive the real entry points and assert refusal. Each one goes red if — and only
- * if — its own call site's line is deleted.
+ * So these tests drive the real entry points and assert refusal. Each one goes red if its own call
+ * site's line is deleted — except call site 3, which call site 1 now backstops (see its spec).
  *
  * The bomb is sized against the SHIPPED ceilings rather than injected limits, because the call
  * sites deliberately do not thread `DocxSizeLimits` (there is no per-caller policy). That is
@@ -81,7 +81,7 @@ beforeAll(async () => {
   zip.file("word/media/blob.bin", Buffer.alloc(MAX_DOCX_PART_BYTES + 8 * 1024 * 1024, 0x41));
   bomb = (await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" })) as Buffer;
   // Sanity: the thing sails through every COMPRESSED-size check in the codebase, which is the
-  // premise of #1310. MAX_FILE_SIZE is 50 MB.
+  // premise of #1310. MAX_FILE_SIZE is 16 MB.
   expect(bomb.length).toBeLessThan(1024 * 1024);
 }, 60_000);
 
@@ -112,6 +112,11 @@ describe("call site 2 — applyTrackedChanges", () => {
 
 describe("call site 3 — restoreDocumentFromBackup", () => {
   it("refuses the snapshot BEFORE committing it to disk", async () => {
+    // Call site 3 is in `assertRestoreFits` (`documents/sync-state-cap.ts`) since #1982, whose
+    // pre-write parse for the sync-state check also reaches call site 1. So this spec, alone among
+    // the three, stays green if only its own line is deleted; what it pins is that the refusal
+    // still comes BEFORE the write.
+    //
     // The ordering is the finding, not just the refusal. `reloadFromDisk` would run the gate too —
     // via call site 1 — but only after `atomicWriteBuffer` has already put the rejected archive on
     // disk, and it degrades to a toast rather than a throw. So a gate here that merely refused

@@ -437,7 +437,7 @@ async function shutdown(signal: string) {
   // The flush window is POSIX-ONLY, and this comment used to claim it
   // unconditionally (#1823 item 4). On Unix the reaper installs SIGTERM/SIGINT
   // handlers that relay to Claude and escalate after `GRACE_PERIOD_SECS`
-  // (`reaper/src/linux.rs`, `reaper/src/macos.rs`), so the SIGTERM really does
+  // (`reaper/src/relay.rs`, armed by `linux.rs` and `macos.rs`), so the SIGTERM really does
   // buy a flush. On Windows there are no POSIX signals: `kill("SIGTERM")` is
   // `TerminateProcess`, `reaper/src/windows.rs` installs no signal handler at
   // all, and the reaper's death closes the job handle so KILL_ON_JOB_CLOSE

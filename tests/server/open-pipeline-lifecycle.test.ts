@@ -42,6 +42,7 @@ import { watchFile } from "../../src/server/file-watcher.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { saveSession } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { MAX_FILE_SIZE } from "../../src/shared/constants.js";
 
 let tmpDir: string;
 
@@ -281,10 +282,9 @@ describe("resolveAndValidatePath — unsupported extension", () => {
 // Test 10: Oversized file
 // ---------------------------------------------------------------------------
 describe("resolveAndValidatePath — oversized file", () => {
-  it("throws FILE_TOO_LARGE for a file exceeding the 50MB limit", async () => {
-    const MAX_FILE_SIZE = 50 * 1024 * 1024;
+  it("throws FILE_TOO_LARGE for a file exceeding MAX_FILE_SIZE", async () => {
     const filePath = path.join(tmpDir, "too-big.md");
-    // Sparse-file trick: create empty, then truncate to 51MB. NTFS/ext4 both
+    // Sparse-file trick: create empty, then truncate to one byte over the limit. NTFS/ext4 both
     // allocate as sparse, so this is O(1) regardless of reported size.
     await fs.writeFile(filePath, "");
     await fs.truncate(filePath, MAX_FILE_SIZE + 1);

@@ -70,6 +70,7 @@ import { getFindState } from "./editor/extensions/find-replace.js";
 import FindReplaceBar from "./editor/find-replace/FindReplaceBar.svelte";
 import ScrollPill from "./editor/ScrollPill.svelte";
 import SourceView from "./editor/SourceView.svelte";
+import { highlightRemoverForTab } from "./editor/toolbar/highlight-remover";
 import Toolbar from "./editor/toolbar/Toolbar.svelte";
 import { bumpBackupsRevision } from "./hooks/backupsRevision.svelte";
 import { createAccentHue } from "./hooks/useAccentHue.svelte";
@@ -215,6 +216,11 @@ import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
 import { wireStartupRejection } from "./utils/startup-rejection";
 import { listenTauriEvent } from "./utils/tauri-event";
 import { resolveWizardAutoOpen } from "./utils/wizard-auto-open";
+import {
+  readWizardDismissed,
+  WIZARD_CLOSED_LAUNCH_KEY,
+  WIZARD_DISMISSED_KEY,
+} from "./utils/wizard-dismissal";
 
 // `getRetryStrategy` is read lazily inside yjsSync (only after bootstrap), so it
 // safely closes over `settingsState`, which is initialized further down.
@@ -1119,11 +1125,7 @@ $effect(() => {
   };
 });
 
-const WIZARD_DISMISSED_KEY = "tandem:wizard-dismissed";
-/** The auto-opened wizard was closed during this server launch (#2198): not
- * again until the next one (`createLaunchLatch`). */
-const WIZARD_CLOSED_LAUNCH_KEY = "tandem:wizard-closed-for-launch";
-let dismissedForVersion = $state<string | null>(readDismissed());
+let dismissedForVersion = $state<string | null>(readWizardDismissed());
 const wizardClosedLatch = createLaunchLatch(WIZARD_CLOSED_LAUNCH_KEY, () => firstRun.launchId);
 let manuallyReopened = $state(false);
 /** #1123: the first-run local-model window is shown in this page. Written in
@@ -1133,14 +1135,6 @@ let modelPickerShown = $state(false);
 /** The window's one mount condition, also read by the tutorial gate and by
  * every entry point that refuses to open over it (RW-2). */
 const modelPickerOpen = $derived(BYO_MODELS_ENABLED && modelPickerShown);
-
-function readDismissed(): string | null {
-  try {
-    return localStorage.getItem(WIZARD_DISMISSED_KEY);
-  } catch {
-    return null;
-  }
-}
 
 /** Dismiss the first-run rule for this server version — in memory even when
  * localStorage throws, so a storage-disabled browser is not re-prompted at
@@ -3166,6 +3160,7 @@ function dismissModelPicker() {
     <Toolbar
       {editor}
       ydoc={activeTab?.ydoc ?? null}
+      removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
       selectionToolbar={settingsState.settings.selectionToolbar}
       suppressSelectionToolbar={slashCommandMenuOpen || findBarOpen || paletteOpen}
       requestCommentFocus={commentFocusTrigger}
@@ -3191,6 +3186,7 @@ function dismissModelPicker() {
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
+        removeHighlights={highlightRemoverForTab(activeTab, notifications.push)}
         showAuthorship={settingsState.settings.showAuthorship}
         showComments={settingsState.settings.showComments}
         showHighlights={settingsState.settings.showHighlights}
