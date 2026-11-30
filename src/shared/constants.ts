@@ -303,7 +303,7 @@ export const DOCX_INLINE_MARKS = [
 // setting is now the true default; `fontByExtension` is a sparse
 // user-overrides map.
 
-export const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+export const MAX_FILE_SIZE = 16 * 1024 * 1024; // 16 MB (#1982; yjs/provider.ts derives the sync caps)
 export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 /**
  * Revision of the document model a persisted session was written under (#1448).
@@ -659,9 +659,9 @@ export const TUTORIAL_ANNOTATION_PREFIX = "tutorial-";
  * Prefix of the deterministic ids minted for imported Word comments and their
  * replies (`import-<hash>` / `import-reply-<hash>`, `file-io/docx-comments.ts`).
  * The id is a content hash, so re-importing the same file re-creates the same
- * id — which is why `cleanupStaleTombstones` never compacts a tombstone with
- * this prefix or `TUTORIAL_ANNOTATION_PREFIX` (#2009): the tombstone is the only
- * memory that the user deliberately deleted it.
+ * id — which is why neither boot GC pass (compaction, the orphan sweep) drops
+ * a tombstone with this prefix or `TUTORIAL_ANNOTATION_PREFIX` (#2009): the
+ * tombstone is the only memory that the user deliberately deleted it.
  */
 export const IMPORT_ANNOTATION_ID_PREFIX = "import-";
 /** Persists "user skipped the Cowork onboarding step" across sessions. */

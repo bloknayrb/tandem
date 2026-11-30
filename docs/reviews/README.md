@@ -13,6 +13,12 @@ aliases: [Reviews, Review index, Audits]
 
 Newest first. One line per file or folder, taken from its opening lines.
 
+- [2026-11-28-context-audit-2481-after.md](2026-11-28-context-audit-2481-after.md): the context
+  audit of #2481 rerun on the slimmed CLAUDE.md set (ADR-058 step 10): about 2.3k fewer startup
+  tokens, the same fix coverage, and two documentation gaps fixed.
+- [2026-11-27-context-audit-2481-baseline.md](2026-11-27-context-audit-2481-baseline.md): the
+  first context audit (ADR-058): a fresh session fixed #2481 in a history-free copy, with what it
+  read, what it cost and how its fix compared; CLAUDE.md was not auto-loaded in that run.
 - [2026-10-20-docs-audit.md](2026-10-20-docs-audit.md): a whole-repo documentation audit against
   the code, with the fixes it made, the decisions it left for the maintainer and the follow-ups
   (including this docs vault).

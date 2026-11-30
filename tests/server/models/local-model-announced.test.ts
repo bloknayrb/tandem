@@ -94,7 +94,8 @@ describe("local-model announced record (#2404)", () => {
     clearStartupNotices();
     __resetLocalModelAnnouncedForTests();
     vi.restoreAllMocks();
-    if (dir) await fs.promises.rm(dir, { recursive: true, force: true });
+    if (dir)
+      await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
 
   describe("the read fails toward nothing announced", () => {

@@ -268,7 +268,7 @@ describe("FileOpenDialog unified (#378)", () => {
       expect(getAllByTestId("session-row")[1].contains(getByTestId("session-delete"))).toBe(true);
     });
 
-    it("(d) Clear all only arms — the clear fires on the confirm", async () => {
+    it("(d) Clear all only arms — cancel disarms without clearing, the clear fires on the confirm", async () => {
       const { getAllByTestId, getByTestId, queryByTestId } = await renderExpanded();
       await fireEvent.click(getByTestId("sessions-clear-all"));
       await tick();
@@ -276,6 +276,16 @@ describe("FileOpenDialog unified (#378)", () => {
       expect(callsTo(API_SESSIONS_CLEAR)).toHaveLength(0);
       expect(getAllByTestId("session-row")).toHaveLength(2);
 
+      await fireEvent.click(getByTestId("sessions-clear-all-cancel"));
+      await tick();
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(callsTo(API_SESSIONS_CLEAR)).toHaveLength(0);
+      expect(getAllByTestId("session-row")).toHaveLength(2);
+      expect(getByTestId("sessions-clear-all")).toBeTruthy();
+
+      await fireEvent.click(getByTestId("sessions-clear-all"));
+      await tick();
       await fireEvent.click(getByTestId("sessions-clear-all-confirm"));
       await tick();
       await new Promise((r) => setTimeout(r, 0));
@@ -284,23 +294,6 @@ describe("FileOpenDialog unified (#378)", () => {
       expect(callsTo(API_SESSIONS_CLEAR)).toHaveLength(1);
       expect(queryByTestId("session-row")).toBeNull();
       expect(getByTestId("sessions-empty")).toBeTruthy();
-    });
-
-    // Its own `it`: after a successful Clear all the whole non-empty branch is
-    // gone, and cleanup() runs only in the file's afterEach — so a second
-    // render() in the same `it` leaves two dialogs mounted and every
-    // getByTestId throws on multiple matches.
-    it("(d2) Clear all cancel disarms without clearing", async () => {
-      const { getAllByTestId, getByTestId } = await renderExpanded();
-      await fireEvent.click(getByTestId("sessions-clear-all"));
-      await tick();
-      await fireEvent.click(getByTestId("sessions-clear-all-cancel"));
-      await tick();
-      await new Promise((r) => setTimeout(r, 0));
-
-      expect(callsTo(API_SESSIONS_CLEAR)).toHaveLength(0);
-      expect(getAllByTestId("session-row")).toHaveLength(2);
-      expect(getByTestId("sessions-clear-all")).toBeTruthy();
     });
 
     it("(e) the two confirms are independent — arming Clear all disarms the row", async () => {

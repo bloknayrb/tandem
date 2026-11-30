@@ -679,8 +679,7 @@ export function yDocToMdast(doc: Y.Doc): Root {
   const fragment = doc.getXmlFragment("default");
   const children: RootContent[] = [];
 
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const node of fragment.toArray()) {
     if (node instanceof Y.XmlElement) {
       const mdastNode = yxmlToMdast(node);
       if (mdastNode) children.push(mdastNode);
@@ -713,8 +712,7 @@ function yxmlToMdast(el: Y.XmlElement): RootContent | null {
 
     case "blockquote": {
       const children: RootContent[] = [];
-      for (let i = 0; i < el.length; i++) {
-        const child = el.get(i);
+      for (const child of el.toArray()) {
         if (child instanceof Y.XmlElement) {
           const m = yxmlToMdast(child);
           if (m) children.push(m);
@@ -733,8 +731,7 @@ function yxmlToMdast(el: Y.XmlElement): RootContent | null {
       // truthiness — 0 is a legitimate start (#1448).
       const start = ordered ? parsedStart(el.getAttribute("start")) : undefined;
       const listItems: any[] = [];
-      for (let i = 0; i < el.length; i++) {
-        const child = el.get(i);
+      for (const child of el.toArray()) {
         if (child instanceof Y.XmlElement && child.nodeName === "listItem") {
           const itemChildren: any[] = [];
           for (let j = 0; j < child.length; j++) {
@@ -789,8 +786,7 @@ function yxmlToMdast(el: Y.XmlElement): RootContent | null {
         .replace(/[\r\n]+/g, " ")
         .trim();
       let value = "";
-      for (let i = 0; i < el.length; i++) {
-        const child = el.get(i);
+      for (const child of el.toArray()) {
         if (child instanceof Y.XmlText) {
           value += xmlTextPlain(child);
         }
@@ -816,8 +812,7 @@ function yxmlToMdast(el: Y.XmlElement): RootContent | null {
         }
       }
       const rows: any[] = [];
-      for (let i = 0; i < el.length; i++) {
-        const rowChild = el.get(i);
+      for (const rowChild of el.toArray()) {
         if (!(rowChild instanceof Y.XmlElement) || rowChild.nodeName !== "tableRow") {
           continue;
         }
@@ -996,8 +991,7 @@ export function xmlTextPlain(t: Y.XmlText): string {
  */
 function getElementPlainText(el: Y.XmlElement): string {
   let value = "";
-  for (let i = 0; i < el.length; i++) {
-    const child = el.get(i);
+  for (const child of el.toArray()) {
     if (child instanceof Y.XmlText) value += xmlTextPlain(child);
     else if (child instanceof Y.XmlElement && child.nodeName === "hardBreak") value += "\n";
   }
@@ -1167,9 +1161,7 @@ function buildPhrasingTree(segments: Segment[], applied: ReadonlySet<string>): P
 function deltaToPhrasingContent(el: Y.XmlElement): PhrasingContent[] {
   const segments: Segment[] = [];
 
-  for (let i = 0; i < el.length; i++) {
-    const child = el.get(i);
-
+  for (const child of el.toArray()) {
     if (child instanceof Y.XmlText) {
       for (const op of child.toDelta()) {
         // Embedded elements (hardBreak, etc.)
@@ -1286,8 +1278,7 @@ function sameWrapper(a: PhrasingContent, b: PhrasingContent): boolean {
 function cellToPhrasingContent(cell: Y.XmlElement): PhrasingContent[] {
   const chunks: PhrasingContent[][] = [];
 
-  for (let i = 0; i < cell.length; i++) {
-    const child = cell.get(i);
+  for (const child of cell.toArray()) {
     if (child instanceof Y.XmlElement) {
       const chunk =
         child.nodeName === "paragraph"
@@ -1340,8 +1331,7 @@ function plainTextFromElement(element: Y.XmlElement): string {
   const parts: string[] = [];
   let hasPriorContent = false;
 
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
+  for (const child of element.toArray()) {
     if (child instanceof Y.XmlText) {
       parts.push(xmlTextPlain(child));
       hasPriorContent = true;

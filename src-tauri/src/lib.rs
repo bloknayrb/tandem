@@ -629,8 +629,9 @@ async fn best_effort_token_off_thread(context: &'static str) -> Option<String> {
 /// (`LevelFilter::Warn` floor, `tandem.log`) is a file the user never opens: they
 /// double-clicked a document, the window came forward, and they were looking at
 /// `welcome.md` with no explanation. The server refuses things the Rust validator
-/// cannot see — a 50 MB cap, UNC paths, an unreadable-by-permissions file, a
-/// `.docx` the parser rejects — so this is a reachable class, not a corner.
+/// cannot see — a 16 MB cap, a document too large to keep in sync, UNC paths, an
+/// unreadable-by-permissions file, a `.docx` the parser rejects — so this is a
+/// reachable class, not a corner.
 ///
 /// `batch` comes IN rather than starting empty: validation rejections and
 /// delivery failures from the same OS batch must resolve through one accumulator,
@@ -1835,15 +1836,10 @@ pub fn run() {
             native_theme::get_app_theme,
             native_theme::set_native_theme,
             sentry_enabled,
-            cowork_commands::cowork_scan_workspaces,
             cowork_commands::cowork_toggle_integration,
             cowork_commands::cowork_rescan,
             cowork_commands::cowork_get_status,
-            cowork_commands::cowork_get_meta,
             cowork_commands::cowork_detect_vethernet_subnet,
-            cowork_commands::cowork_apply_token,
-            cowork_commands::cowork_install_into_workspace,
-            cowork_commands::cowork_uninstall_from_workspace,
             cowork_commands::cowork_set_lan_ip_override,
             cowork_commands::cowork_retry_admin_elevation,
             sidecar::restart_sidecar,

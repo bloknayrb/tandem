@@ -23,7 +23,6 @@ import {
   coworkSetLanIpOverride,
   coworkToggleIntegration,
   type InvokeFn,
-  loadInvoke,
 } from "../../src/client/cowork/cowork-invoke.js";
 import type {
   AdapterEnumerationReason,
@@ -991,20 +990,6 @@ describe("cowork invoke wrappers", () => {
       .fn<InvokeFn>()
       .mockRejectedValue(new Error("Cowork integration is Windows-only"));
     await expect(coworkGetStatus(invoke as unknown as InvokeFn)).rejects.toThrow(/Windows-only/);
-  });
-});
-
-describe("loadInvoke", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("returns a rejecting stub when '@tauri-apps/api/core' import fails", async () => {
-    // The real module resolves in this repo because node_modules is linked,
-    // so cover the fallback path by monkey-patching the stub directly.
-    // (The dynamic import resolution itself is covered at runtime.)
-    const invoke = await loadInvoke();
-    expect(typeof invoke).toBe("function");
   });
 });
 

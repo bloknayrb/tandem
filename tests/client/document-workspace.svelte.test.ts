@@ -1450,13 +1450,6 @@ describe("createDocumentWorkspace — save entry points", () => {
     h.dispose();
   });
 
-  it("saves a plain file tab in place", async () => {
-    const h = harness();
-    await h.ws.saveDocumentTarget("a", "save");
-    expect(h.calls.triggerSave).toEqual(["a"]);
-    h.dispose();
-  });
-
   it("Save As on an already-on-disk document explains rather than silently doing nothing", async () => {
     const h = harness();
     const ok = await h.ws.saveDocumentTargetAfterSourceCommit("a", "save-as");

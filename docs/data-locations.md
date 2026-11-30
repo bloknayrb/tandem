@@ -55,7 +55,7 @@ Inside either directory:
 | Entry | What it holds |
 | --- | --- |
 | `sessions/` | Open-document session state (one JSON per document + the control room), used to restore your tabs on launch. With local models on (from v0.32.0), the control room's file also records which chat messages were sent while a local model answered chat, which were waiting for Claude when that began, and whether it is still going — message ids only, never text — and is written at each switch of who answers chat, as well as at shutdown and Clear chat. |
-| `annotations/` | The durable annotation store (one JSON per document hash) and its `store.lock` |
+| `annotations/` | The durable annotation store (one JSON per document hash) and its `store.lock`. A file nobody has written for 30 days is deleted at start-up, unless it records that you deleted a tutorial annotation or an imported Word comment: then it is cut down to that record and kept (#2009). |
 | `doc-backups/` | Pre-overwrite snapshots of your documents — verbatim byte copies taken before Tandem's first write to a file each run (and before every restore Claude or the Version history makes, and before the next save after the conflict banner's Keep) — plus copies of unsaved edits a Claude reload, restore or close, a Version history restore or the conflict banner's Reload, discarded (`-unsaved` in the name), and a `kept-unseen.json` listing the kept edits Claude's actions left that you have not been shown yet; restorable with any file manager (see [troubleshooting → Recovering a previous version](troubleshooting.md#recovering-a-previous-version-of-a-document)) |
 | `integrations.json` | Integration config; secrets are keychain references, not plaintext |
 | `local-model-settings.json` | Whether local models may comment on and suggest changes to your document (Settings → Models). Written from v0.32.0. Missing or unreadable means off, and so does a file whose `version` is not exactly the one this build writes: a file written by a later build reads as off, can still be switched off from this build (its `version` and unknown keys are kept), and is never written as on by it (switching it on from this build lasts until Tandem restarts and is reported as not saved). |
@@ -105,7 +105,8 @@ backup is a byte copy). They are private to your account (on Windows, within the
   app-data folder lives. It never changes a file's permissions directly, so a file
   written by an older version keeps its old mode until Tandem next rewrites it; until then the
   `0700` folder is what keeps it private. Quarantined files (`*.corrupt.*`, `*.partial.*`,
-  `*.future`) are never rewritten, so the folder is all that protects them.
+  `*.future`) are never rewritten, so the folder is all that protects them; to recover one by
+  hand, see [Recovering annotations Tandem set aside](troubleshooting.md#recovering-annotations-tandem-set-aside).
 - **Windows:** the same folders get an access list for you that their files and subfolders
   inherit. On the one Windows 11 PC we measured it grants only you; on GitHub's Windows Server 2025
   test machines, entries the parent folder already had stayed, and other PCs have not been measured. It is best effort: if setting it fails, Tandem logs that and keeps

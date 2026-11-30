@@ -10,6 +10,7 @@
  * it would freeze reactivity (see SettingsModal's getter-freezing gotcha).
  */
 import type { ExistingMcpInstall } from "../../shared/integrations/contract.js";
+import { cardReadsStale } from "../hooks/integration-wizard-merge.js";
 import { isSelectable, tandemEntryValidationFailed } from "../hooks/useIntegrationWizard.svelte.js";
 import { renderValidationReason, sanitizeReason } from "./integration-target-card-reason.js";
 
@@ -87,7 +88,13 @@ const statusLine = $derived.by((): StatusLine => {
       );
       return { text, family: "warning", diagnostic };
     }
-    return { text: "Already connected — we'll refresh it", family: "success" };
+    if (cardReadsStale(install, selected)) {
+      return { text: "Set up by an older Tandem — we'll bring it up to date", family: "warning" };
+    }
+    // Apply rewrites only a ticked card: an unticked one promises nothing.
+    return selected
+      ? { text: "Already connected — we'll refresh it", family: "success" }
+      : { text: "Already connected — left as it is", family: null };
   }
   if (install.status === "missing") {
     return { text: "Ready to connect (settings file will be created)", family: null };

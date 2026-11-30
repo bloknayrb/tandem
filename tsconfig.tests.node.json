@@ -71,7 +71,6 @@
     "tests/build/**/*.ts",
     "tests/channel/**/*.ts",
     "tests/cli/**/*.ts",
-    "tests/crdt/**/*.ts",
     "tests/docs/**/*.ts",
     "tests/helpers/**/*.ts",
     "tests/monitor/**/*.ts",

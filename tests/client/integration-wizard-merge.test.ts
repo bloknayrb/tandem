@@ -8,12 +8,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSaveFile,
+  cardReadsStale,
   isSomethingSetUp,
   type MergePicked,
   matchRecord,
   picksSomethingNew,
   preselects,
   recordToConfig,
+  tandemEntryIsStale,
 } from "../../src/client/hooks/integration-wizard-merge";
 import {
   type ExistingMcpInstall,
@@ -347,5 +349,71 @@ describe("buildSaveFile", () => {
     });
     expect(out.superseded).toEqual(["cc-rotated-elsewhere"]);
     expect(out.stale).toBe(false);
+  });
+});
+
+// #1610 PR 2 (review M2): an entry an older Tandem wrote is a VALID entry the
+// nudge sends the user to re-apply — the wizard must pick it and apply it.
+describe("a valid entry an older Tandem wrote (#1610)", () => {
+  const staleInstall = ccInstall("/home/u/.claude.json", {
+    tandemEntry: { type: "http", url: "http://127.0.0.1:3479/mcp" },
+    tandemValidation: { status: "valid" },
+    tandemCurrency: { kind: "stale", fields: ["transport"] },
+  });
+
+  it("is stale for the card's status line only while it is valid", () => {
+    expect(tandemEntryIsStale(staleInstall)).toBe(true);
+    expect(
+      tandemEntryIsStale({ ...staleInstall, tandemValidation: { status: "invalid-url" } }),
+    ).toBe(false);
+    expect(tandemEntryIsStale({ ...staleInstall, tandemCurrency: { kind: "current" } })).toBe(
+      false,
+    );
+    expect(tandemEntryIsStale(ccInstall())).toBe(false);
+  });
+
+  it("never reads stale for a Claude Code npx entry, as the server never names it (H2)", () => {
+    const npxCc = ccInstall("/home/u/.claude.json", {
+      tandemEntry: { command: "npx", args: ["-y", "tandem-editor", "mcp-stdio"] },
+      tandemValidation: { status: "valid" },
+      tandemCurrency: { kind: "stale", fields: ["transport"] },
+    });
+    expect(tandemEntryIsStale(npxCc)).toBe(false);
+  });
+
+  it("reads stale for a stale, valid channel entry too, matching the toast", () => {
+    const channelStale = ccInstall("/home/u/.claude.json", {
+      tandemEntry: { type: "http", url: "http://127.0.0.1:3479/mcp" },
+      tandemValidation: { status: "valid" },
+      tandemCurrency: { kind: "current" },
+      channelEntry: { command: "/usr/bin/node", args: ["/x/dist/channel/index.js"] },
+      channelValidation: { status: "valid" },
+      channelCurrency: { kind: "stale", fields: ["transport"] },
+    });
+    expect(tandemEntryIsStale(channelStale)).toBe(true);
+    expect(
+      tandemEntryIsStale({ ...channelStale, channelValidation: { status: "invalid-args" } }),
+    ).toBe(false);
+  });
+
+  // Second cloud review, item 1: the card promises an update only when Apply
+  // will make it — when the card is ticked.
+  it("shows the stale copy only on a selected card", () => {
+    expect(cardReadsStale(staleInstall, true)).toBe(true);
+    expect(cardReadsStale(staleInstall, false)).toBe(false);
+  });
+
+  it("is preselected and applied, never skipped", () => {
+    expect(preselects(staleInstall, undefined, true)).toBe(true);
+    const card: MergePicked = { id: "cc-new", config: ccRecord({ id: "cc-new" }) };
+    const out = buildSaveFile({
+      saved: file([]),
+      picked: [card],
+      existing: [staleInstall],
+      deselected: new Set<string>(),
+      originalRefs: new Map(),
+    });
+    expect(out.applyIds).toEqual(["cc-new"]);
+    expect(out.file.integrations[0]).toMatchObject({ apply: "create" });
   });
 });
