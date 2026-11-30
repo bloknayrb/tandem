@@ -226,23 +226,46 @@ async function selectFirstParagraph(page: Page) {
  * under SC 1.4.11. Telling axe to decide glyphs itself (`ignoreUnicode: false`)
  * would grade them at 4.5:1 instead — a policy change, not a cleanup.
  *
- * A node computed style cannot measure fails unless its surface carries a
- * waiver for it (`Surface.incompleteWaivers`). The only case today: the
- * annotation rail's sort (⇅) and filter (▾) glyphs BEHIND an open
- * `aria-modal` dialog's translucent scrim — the page beneath is out of reach
- * until it closes, and the same two glyphs are measured unobscured on every
- * other surface. A waiver excuses only an unmeasurable node whose every reason
- * matches `expect`, never one that measured and failed; one that excuses
- * nothing in a theme fails that theme's run.
+ * A node computed style cannot measure fails unless one of two things decides
+ * it.
+ *
+ * 1. **The page behind an open `aria-modal` is out of the modal surface's
+ *    scope** (`Surface.modal`). A modal surface's subject is the dialog. The
+ *    page beneath is inert while it is open (aria-modal plus the focus trap),
+ *    and it is painted over by a translucent scrim, so its contrast as seen
+ *    through the scrim is not a question anyone reads the page to answer. The
+ *    same controls are scanned unobscured on "app chrome" and the other
+ *    surfaces. A node gets the `behind-modal` verdict only when ALL hold: the
+ *    surface declares its scrim; exactly one `aria-modal` dialog is on screen
+ *    and the node is outside it; at every sampled point of the node's text the
+ *    scrim or a painting element inside the dialog is above it; and the node
+ *    could not be measured anyway. A node partly outside that layer (a toast
+ *    stacked above the scrim, say) still fails closed, and so does one that
+ *    measures low. When the rule applies it decides the node whatever its
+ *    other reasons are. A surface that declares a modal and puts no node
+ *    behind it in a theme fails that theme's run, so the declaration cannot
+ *    outlive a scrim selector that stopped matching. Caveat: content that only
+ *    ever appears behind a modal (a toast raised while one is open) is not
+ *    "measured elsewhere"; the toast's own surface is "chat pickup row".
+ *
+ *    History: until axe 4.14.1 the only such nodes were the annotation rail's
+ *    ⇅ and ▾ glyphs, excused by a descriptor-keyed waiver. 4.14.1 (2026-11-30,
+ *    #2608) left eight more page controls incomplete behind each scrim: B/I/S,
+ *    H1, "Aa", "AI attached", "· N sessions" (N varies by run) and "No
+ *    activity". A descriptor list cannot key a variable count, and on the
+ *    settings modal a node's reason flips between `covered` and `partly
+ *    covered by <dialog part>` with its text width, so the rule is structural.
+ *
+ * 2. **A keyed waiver** (`Surface.incompleteWaivers`), for any other
+ *    unmeasurable node. None is in use today. A waiver excuses only an
+ *    unmeasurable node whose every reason matches `expect`, never one that
+ *    measured and failed; one that excuses nothing in a theme fails that
+ *    theme's run.
  */
-function behindModalScrim(scrim: RegExp, reason: string): Record<string, IncompleteWaiver> {
-  return Object.fromEntries(
-    [
-      '[data-testid="annotation-sort-toggle"] <span> "⇅"',
-      '[data-testid="filter-bar-toggle"] <span> "▾"',
-    ].map((d) => [d, { reason, expect: scrim }]),
-  );
-}
+type ModalScope = {
+  /** CSS selector of the modal's scrim, the element painted over the page. */
+  scrim: string;
+};
 
 type Surface = {
   name: string;
@@ -263,9 +286,11 @@ type Surface = {
   /**
    * Keyed exemptions for color-contrast nodes axe left `incomplete` on this
    * surface that computed style cannot measure either, keyed by the sampler's
-   * descriptor and applying in every theme. See `behindModalScrim`.
+   * descriptor and applying in every theme. See `ModalScope`.
    */
   incompleteWaivers?: Record<string, IncompleteWaiver>;
+  /** This surface is an open `aria-modal`; the page behind it is out of scope. See `ModalScope`. */
+  modal?: ModalScope;
 };
 
 /**
@@ -404,7 +429,7 @@ const SURFACES: Surface[] = [
     // surface's four incomplete nodes are the side panel's ⇅/▾ glyphs, the
     // collapse-filters glyph and the Private pill, and every one of them is
     // measured by the per-node gate in the loop below. Why axe leaves nodes
-    // incomplete at all is recorded on `behindModalScrim`.
+    // incomplete at all is recorded on `ModalScope`.
     //
     // What the note is worth: it puts a second card variant, and the user
     // tint, through every rule — roles, names, the visually-hidden badge word,
@@ -445,10 +470,7 @@ const SURFACES: Surface[] = [
   },
   {
     name: "settings modal",
-    incompleteWaivers: behindModalScrim(
-      /^painted over by <div\[data-testid="settings-modal-scrim"\]>$/,
-      "behind the settings modal's translucent scrim (aria-modal)",
-    ),
+    modal: { scrim: '[data-testid="settings-modal-scrim"]' },
     open: async (page) => {
       await bootEditor(page);
       await openSettingsViaBrandMenu(page);
@@ -467,10 +489,7 @@ const SURFACES: Surface[] = [
   },
   {
     name: "command palette",
-    incompleteWaivers: behindModalScrim(
-      /^painted over by <div\.palette-scrim>$/,
-      "behind the command palette's scrim and backdrop blur (aria-modal)",
-    ),
+    modal: { scrim: ".palette-scrim" },
     open: async (page) => {
       await bootEditor(page);
       await page.keyboard.press("Control+Shift+P");
@@ -620,7 +639,7 @@ for (const theme of ["light", "dark", "warm"] as const) {
           console.log(`axe color-contrast incomplete — ${key} = ${incompleteNodes}`);
           // #1721: every node axe could not decide is decided here instead —
           // measured from computed style, proven covered by pixels, or excused
-          // by a keyed waiver on the surface. See `behindModalScrim`.
+          // as behind an open modal, or by a keyed waiver. See `ModalScope`.
           const ccNodes = results.incomplete.find((e) => e.id === "color-contrast")?.nodes ?? [];
           const waivers = surface.incompleteWaivers ?? {};
           const samples = await sampleIncompleteNodes(
@@ -630,11 +649,12 @@ for (const theme of ["light", "dark", "warm"] as const) {
               html: n.html,
               messageKey: incompleteMessageKey(n),
             })),
+            surface.modal?.scrim,
           );
           expect(samples).toHaveLength(ccNodes.length);
           const used = new Set<string>();
           const failures: string[] = [];
-          const tally = { measured: 0, covered: 0, waived: 0, failure: 0 };
+          const tally = { measured: 0, covered: 0, waived: 0, "behind-modal": 0, failure: 0 };
           for (const sample of samples) {
             const verdict = assessIncompleteNode(key, sample, waivers[sample.descriptor]);
             // Permanent and ungated, like the count line above: CI's verdicts
@@ -654,6 +674,12 @@ for (const theme of ["light", "dark", "warm"] as const) {
             staleWaivers(waivers, used),
             "waivers that excused nothing on this surface — remove them",
           ).toEqual([]);
+          if (surface.modal) {
+            expect(
+              tally["behind-modal"],
+              `${key} declares a modal scrim (${surface.modal.scrim}) but no node was behind it — fix or remove the declaration`,
+            ).toBeGreaterThan(0);
+          }
           expect(
             checkIncompleteBaseline(
               key,

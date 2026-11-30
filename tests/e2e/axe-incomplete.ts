@@ -2,7 +2,7 @@
  * The pure half of #1721's handling of axe's `color-contrast` **incomplete**
  * nodes: the per-surface count ceiling, and the per-node verdict that measures
  * each such node without axe. Why axe leaves nodes incomplete, and the waiver
- * table, are on `behindModalScrim` in `accessibility.spec.ts`, kept there so the
+ * table, are on `ModalScope` in `accessibility.spec.ts`, kept there so the
  * history has one home; the page-side sampler is `sampleIncompleteNodes` in
  * `axe-incomplete-sampler.ts`.
  *
@@ -80,6 +80,12 @@ export type IncompleteNodeSample = {
    * control under an open popover is the case this names.
    */
   coveredBy: string | null;
+  /**
+   * The open `aria-modal` dialog this node lies outside of and beneath, when
+   * the surface declares its scrim and the modal layer (the scrim, or a painting
+   * element inside the dialog) is above the text at EVERY sampled point.
+   */
+  behindModal: string | null;
   /**
    * A waiver key's node half: nearest `data-testid` ancestor, tag, classes
    * minus Svelte's hashed scope class, and the text. axe's own selector carries
@@ -186,6 +192,7 @@ export type NodeVerdict =
   | { kind: "measured"; ratio: number; required: number }
   | { kind: "covered"; by: string }
   | { kind: "waived"; reason: string }
+  | { kind: "behind-modal"; modal: string }
   | { kind: "failure"; message: string };
 
 /**
@@ -196,6 +203,12 @@ export type NodeVerdict =
  * measures below what it owes. A waiver can only excuse the former — it never
  * excuses a node that measured and failed, because then the waiver would be
  * the gate.
+ *
+ * `behind-modal` follows the same rule: it is reachable only for a node the
+ * arithmetic cannot describe. A node under an open modal that still measures
+ * is measured, and fails if it measures low. When it applies it decides the
+ * node whatever its reasons are, because the page under an `aria-modal` is
+ * out of the modal surface's scope; see `behindModal` on the surfaces.
  */
 export function assessIncompleteNode(
   key: string,
@@ -214,6 +227,7 @@ export function assessIncompleteNode(
     };
     const unexpected = sample.unresolvable.filter((r) => !covers(r));
     if (waiver && unexpected.length === 0) return { kind: "waived", reason: waiver.reason };
+    if (sample.behindModal) return { kind: "behind-modal", modal: sample.behindModal };
     return {
       kind: "failure",
       message: `${where} cannot be measured from computed style (${unexpected.join("; ")})${waiver ? " — reasons its waiver does not cover" : ""}. Measure it another way or add a keyed waiver with its reason.`,
@@ -263,6 +277,8 @@ export function describeVerdict(v: NodeVerdict): string {
       return `covered by ${v.by}`;
     case "waived":
       return `waived — ${v.reason}`;
+    case "behind-modal":
+      return `out of scope — behind the open ${v.modal}`;
     case "failure":
       return v.message;
   }

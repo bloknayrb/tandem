@@ -108,12 +108,25 @@ itself and fails on anything else:
 - **covered** — an opaque popover is over the whole text, proven by a
   screenshot of its box that does not change when the node is hidden (the
   B/I/S/H1 controls under the new-tab launcher, "Aa" under the find bar).
-- **waived** — only for a node computed style cannot measure, by a keyed entry
-  whose expected reasons must match exactly: today the ⇅/▾ glyphs behind the
-  settings modal's and the command palette's scrims (both `aria-modal`).
+- **behind-modal** — on a surface that is an open `aria-modal` (the settings
+  modal, the command palette), the page beneath is out of that surface's
+  scope. It is inert while the modal is open, it is painted over by the scrim,
+  and the same controls are scanned unobscured on the other surfaces. A node
+  qualifies only if it could not be measured, lies outside the one open
+  `aria-modal` dialog, and has the declared scrim or a painting part of the
+  dialog above its text at every sampled point. Since axe-core 4.14.1
+  (2026-11-30) that is ten nodes per modal surface: the ⇅/▾ glyphs, B/I/S,
+  H1, "Aa", "AI attached", the session count and "No activity". Before 4.14.1
+  it was only the ⇅/▾ glyphs, excused by a keyed waiver. A descriptor list
+  could not key the session count ("· N sessions" varies by run), so the rule
+  is structural. A surface that declares a modal and has no node behind it
+  fails the run. Pointing the palette's scrim selector at nothing turns its
+  scan red with 10 failures.
+- **waived** — only for any other node computed style cannot measure, by a
+  keyed entry whose expected reasons must match exactly. None is in use today.
 
-A waiver can never excuse a node that measured and failed, and one that
-excuses nothing fails the run. The per-surface count ceiling from before stays
+Neither a waiver nor behind-modal can excuse a node that measured and failed,
+and a waiver that excuses nothing fails the run. The per-surface count ceiling from before stays
 alongside. Fading the ▾ glyph to `opacity: 0.35` leaves the old assertions
 green and turns this gate red at 1.72:1.
 

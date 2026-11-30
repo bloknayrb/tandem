@@ -152,6 +152,7 @@ describe("assessIncompleteNode", () => {
     fontWeight: 400,
     unresolvable: [],
     coveredBy: null,
+    behindModal: null,
     descriptor: '[data-testid="t"] <span> "▾"',
     ...over,
   });
@@ -227,6 +228,39 @@ describe("assessIncompleteNode", () => {
     expect(v.kind === "failure" && v.message).not.toContain("painted over by");
   });
 
+  it("puts an unmeasurable node behind an open modal out of scope, whatever its reasons", () => {
+    const v = assessIncompleteNode(
+      "light / s",
+      sample({
+        behindModal: '<div[data-testid="m"]>',
+        unresolvable: ["painted over by <div.scrim>", "partly covered by <aside.side>"],
+      }),
+      undefined,
+    );
+    expect(v).toEqual({ kind: "behind-modal", modal: '<div[data-testid="m"]>' });
+  });
+
+  it("never lets behind-modal excuse a node that measured and failed", () => {
+    // The same invariant as a waiver's: a node behind a modal that the
+    // arithmetic CAN describe is measured, and fails when it measures low.
+    const v = assessIncompleteNode(
+      "light / s",
+      sample({ behindModal: '<div[data-testid="m"]>', fg: [200, 200, 200, 1] }),
+      undefined,
+    );
+    expect(v.kind).toBe("failure");
+  });
+
+  it("keeps covered ahead of behind-modal", () => {
+    expect(
+      assessIncompleteNode(
+        "light / s",
+        sample({ coveredBy: "<div.popover>", behindModal: "<div.m>" }),
+        undefined,
+      ).kind,
+    ).toBe("covered");
+  });
+
   it("reports a pixel-proven covered node as covered, not as a pass", () => {
     expect(
       assessIncompleteNode("light / s", sample({ coveredBy: "<div.popover>" }), undefined),
@@ -247,6 +281,9 @@ describe("describeVerdict", () => {
     expect(describeVerdict({ kind: "measured", ratio: 3.36, required: 3 })).toBe("3.36:1 ≥ 3:1");
     expect(describeVerdict({ kind: "covered", by: "<div.p>" })).toBe("covered by <div.p>");
     expect(describeVerdict({ kind: "waived", reason: "r" })).toBe("waived — r");
+    expect(describeVerdict({ kind: "behind-modal", modal: "<div.m>" })).toBe(
+      "out of scope — behind the open <div.m>",
+    );
     expect(describeVerdict({ kind: "failure", message: "m" })).toBe("m");
   });
 });

@@ -20,10 +20,16 @@ export type AxeIncompleteNode = { target: unknown[]; html: string; messageKey: s
 export async function sampleIncompleteNodes(
   page: Page,
   nodes: AxeIncompleteNode[],
+  /**
+   * The CSS selector of the open modal's scrim, when the surface declares one.
+   * Without it no node is ever reported `behindModal`.
+   */
+  modalScrim?: string,
 ): Promise<IncompleteNodeSample[]> {
   if (nodes.length === 0) return [];
   type Box = { x: number; y: number; width: number; height: number };
-  const sampled = await page.evaluate((nodes) => {
+  const probe = { nodes, modalScrim };
+  const sampled = await page.evaluate(({ nodes, modalScrim }) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -104,6 +110,16 @@ export async function sampleIncompleteNodes(
     // before returning; nothing yields in between, so no hover recomputation
     // can land inside the probe.
     const darkScheme = /dark/.test(getComputedStyle(document.documentElement).colorScheme);
+    // The modal layer, only when the surface declares a scrim AND exactly one
+    // `aria-modal` dialog is on screen. Two stacked modals, or none, leave
+    // every node outside the rule (fail closed).
+    const openModals = modalScrim
+      ? Array.from(document.querySelectorAll('[aria-modal="true"]')).filter(
+          (d) => d.getClientRects().length > 0 && getComputedStyle(d).visibility !== "hidden",
+        )
+      : [];
+    const dialog = openModals.length === 1 ? openModals[0] : null;
+    const scrim = dialog && modalScrim ? document.querySelector(modalScrim) : null;
     const lift = document.createElement("style");
     lift.textContent = "* { pointer-events: auto !important; }";
     document.head.appendChild(lift);
@@ -120,6 +136,7 @@ export async function sampleIncompleteNodes(
           fontWeight: 400,
           unresolvable,
           coveredBy: null as string | null,
+          behindModal: null as string | null,
           descriptor: String(target.at(-1) ?? ""),
           rects: [] as Box[],
           /** Ancestor-or-self hops (0 = the node) that carry a mask image. */
@@ -217,6 +234,7 @@ export async function sampleIncompleteNodes(
         const notes = new Set<string>();
         let hits = 0;
         let covered = 0;
+        let underModal = 0;
         for (const r of result.rects) {
           const inset = Math.min(1, r.width / 4, r.height / 4);
           for (const [x, y] of [
@@ -234,6 +252,11 @@ export async function sampleIncompleteNodes(
             if (at === -1) continue;
             hits++;
             const above = stack.slice(0, at).filter(paintsHere);
+            // Painting entries only: a transparent dialog wrapper over the
+            // node puts no pixel on it, so it must not count as the layer.
+            if (scrim && dialog && above.some((s) => s === scrim || dialog.contains(s))) {
+              underModal++;
+            }
             const cover = above.find((s) => opaque(s, el));
             if (cover) {
               covered++;
@@ -266,12 +289,17 @@ export async function sampleIncompleteNodes(
           result.coveredBy = null;
         }
         if (!result.coveredBy) unresolvable.push(...notes);
+        // Set last, so no early return above can leave a node the probe never
+        // looked at marked as behind the modal.
+        if (dialog && !dialog.contains(el) && hits > 0 && underModal === hits) {
+          result.behindModal = describe(dialog);
+        }
         return result;
       });
     } finally {
       lift.remove();
     }
-  }, nodes);
+  }, probe);
 
   // Two questions the hit test cannot answer are answered by the pixels
   // instead: does the node paint anything at all (an opaque element above it at
