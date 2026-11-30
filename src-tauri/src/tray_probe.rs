@@ -15,10 +15,12 @@
 //! - Same loader and flags: both call `libloading`'s `Library::new`, which
 //!   is `dlopen(name, RTLD_LAZY | RTLD_LOCAL)`. They are two versions of it —
 //!   `LIB` uses 0.7.4 (`libappindicator-sys` depends on `^0.7`), the probe
-//!   0.8.9 — and both `Library::new` bodies (`src/os/unix/mod.rs`) and their
+//!   0.9.1 — and both `Library::new` bodies (`src/os/unix/mod.rs`) and their
 //!   Linux flag values (`src/os/unix/consts.rs`: `RTLD_LAZY = 1`,
 //!   `RTLD_LOCAL = 0`) are identical; the probe looks up no symbols, so the
-//!   versions' other differences do not reach it. The version test below
+//!   versions' other differences do not reach it. (0.9 moved the `dlerror`
+//!   text out of the error's `Display` into its `source()`, which
+//!   `load_and_keep` folds back in.) The version test below
 //!   pins both.
 //! - Same search path: both calls are statically linked into `tandem-desktop`,
 //!   so glibc searches on behalf of the same calling object, in its order:
@@ -93,7 +95,18 @@ fn load_and_keep(name: &str) -> Result<(), String> {
             std::mem::forget(lib);
             Ok(())
         }
-        Err(e) => Err(e.to_string()),
+        // libloading 0.9's `Display` is a bare "dlopen failed"; the `dlerror`
+        // text, which names the library and the reason, is its `source()`.
+        Err(e) => {
+            let mut msg = e.to_string();
+            let mut source = std::error::Error::source(&e);
+            while let Some(s) = source {
+                msg.push_str(": ");
+                msg.push_str(&s.to_string());
+                source = s.source();
+            }
+            Err(msg)
+        }
     }
 }
 
@@ -172,9 +185,10 @@ mod tests {
         assert_eq!(locked_versions("libappindicator-sys"), ["0.9.0"]);
         assert_eq!(locked_versions("libappindicator"), ["0.9.0"]);
         assert_eq!(locked_versions("tray-icon"), ["0.25.1"]);
-        // The probe's loader (0.8.9) and `LIB`'s (0.7.4) were read to have the
-        // same Unix `Library::new`; a move of either needs that re-read.
-        assert_eq!(locked_versions("libloading"), ["0.7.4", "0.8.9"]);
+        // The probe's loader (0.9.1) and `LIB`'s (0.7.4) were read to have the
+        // same Unix `Library::new`; a move of either needs that re-read. 0.8.9
+        // is still in the graph through other crates and calls nothing here.
+        assert_eq!(locked_versions("libloading"), ["0.7.4", "0.8.9", "0.9.1"]);
     }
 
     /// Where the crate source is on disk (any machine that just compiled this

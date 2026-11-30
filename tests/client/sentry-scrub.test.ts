@@ -188,3 +188,28 @@ describe("client sentry beforeBreadcrumb hook", () => {
     expect(crumb.data).toEqual({ target: "button" });
   });
 });
+
+/**
+ * tauri-plugin-sentry-api 0.9 adds `ScopeToRust` to `defaultOptions`, which
+ * copies the browser scope to the Rust hub over IPC, past `scrubEvent`. Tandem
+ * drops it; this drives the real plugin's integration list through the filter.
+ */
+describe("client sentry integrations", () => {
+  it("keeps the plugin's integrations except ScopeToRust", async () => {
+    const { defaultOptions } = await import("tauri-plugin-sentry-api");
+    const { withoutScopeToRust } = await import("../../src/client/sentry");
+    const raw = (defaultOptions.integrations as (d: []) => { name: string }[])([]);
+    expect(raw.map((i) => i.name)).toContain("ScopeToRust");
+    const names = withoutScopeToRust(defaultOptions.integrations, []).map((i) => i.name);
+    expect(names).not.toContain("ScopeToRust");
+    expect(names).toContain("TauriNormalizeUrls");
+  });
+
+  it("accepts an array or an absent list", async () => {
+    const { withoutScopeToRust } = await import("../../src/client/sentry");
+    const a = { name: "A", setupOnce() {} };
+    const s = { name: "ScopeToRust", setupOnce() {} };
+    expect(withoutScopeToRust([a, s], []).map((i) => i.name)).toEqual(["A"]);
+    expect(withoutScopeToRust(undefined, [a, s]).map((i) => i.name)).toEqual(["A"]);
+  });
+});
