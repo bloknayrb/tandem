@@ -105,16 +105,33 @@ itself and fails on anything else:
   ancestor's opacity treated as a group, against 4.5:1, or 3:1 for large text
   and for symbol-only glyphs (SC 1.4.11). Every one passes today; the tightest
   is the side panel's ⇅/▾ at 3.29:1 (warm), 3.36:1 (light) and 3.67:1 (dark).
-- **covered** — an opaque popover is over the whole text, proven by a
-  screenshot of its box that does not change when the node is hidden (the
-  B/I/S/H1 controls under the new-tab launcher, "Aa" under the find bar).
-- **waived** — only for a node computed style cannot measure, by a keyed entry
-  whose expected reasons must match exactly: today the ⇅/▾ glyphs behind the
-  settings modal's and the command palette's scrims (both `aria-modal`).
+- **covered** — an opaque element is over the whole text, proven by a
+  screenshot of its box that does not change when the node is hidden. Since
+  axe-core 4.14.1 (2026-11-30) the live cases are the B/I/S, H1, "Aa" and
+  session-count nodes under the settings modal's panel; 4.14.1 decides the
+  ones it used to leave under the new-tab launcher and the find bar.
+- **behind-modal** — on a surface that is an open `aria-modal` (the settings
+  modal, the command palette), how the scrim tints the inert page beneath is
+  out of that surface's scope. A node is behind the modal if it lies outside
+  the one open `aria-modal` dialog and has the declared scrim or a painting
+  part of the dialog above its text at every sampled point. Only two reasons
+  are set aside: painted over by the scrim, and partly covered by an opaque
+  dialog part. A see-through dialog part over visible page text still fails
+  (no live node needed it set aside, 2026-11-30). Any other reason still
+  fails closed, and the node's own colours are still measured unobscured, so
+  it is a measured
+  pass with a label: fading the activity pill's text to `#e0e0e0` turns the
+  command palette red at 1.32:1. A surface that declares a modal and has no
+  node behind it fails the run. Pointing the palette's scrim selector at
+  nothing turns its scan red with 10 failures. The node list and
+  why the rule is structural (axe-core 4.14.1, 2026-11-30) are on `ModalScope`
+  in the spec.
+- **waived** — only for any other node computed style cannot measure, by a
+  keyed entry whose expected reasons must match exactly. None is in use today.
 
-A waiver can never excuse a node that measured and failed, and one that
-excuses nothing fails the run. The per-surface count ceiling from before stays
-alongside. Fading the ▾ glyph to `opacity: 0.35` leaves the old assertions
+Neither a waiver nor behind-modal can excuse a node that measured and failed,
+and a waiver that excuses nothing fails the run. The per-surface count
+ceiling from before stays alongside. Fading the ▾ glyph to `opacity: 0.35` leaves the old assertions
 green and turns this gate red at 1.72:1.
 
 Also excluded, each with a rationale recorded at the exclusion site:

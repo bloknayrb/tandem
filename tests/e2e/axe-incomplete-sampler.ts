@@ -20,10 +20,16 @@ export type AxeIncompleteNode = { target: unknown[]; html: string; messageKey: s
 export async function sampleIncompleteNodes(
   page: Page,
   nodes: AxeIncompleteNode[],
+  /**
+   * The CSS selector of the open modal's scrim, when the surface declares one.
+   * Without it no node is ever reported `behindModal`.
+   */
+  modalScrim?: string,
 ): Promise<IncompleteNodeSample[]> {
   if (nodes.length === 0) return [];
   type Box = { x: number; y: number; width: number; height: number };
-  const sampled = await page.evaluate((nodes) => {
+  const probe = { nodes, modalScrim };
+  const sampled = await page.evaluate(({ nodes, modalScrim }) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -104,6 +110,19 @@ export async function sampleIncompleteNodes(
     // before returning; nothing yields in between, so no hover recomputation
     // can land inside the probe.
     const darkScheme = /dark/.test(getComputedStyle(document.documentElement).colorScheme);
+    // The modal layer, only when the surface declares a scrim AND exactly one
+    // `aria-modal` dialog is on screen. Two stacked modals, or none, leave
+    // every node outside the rule (fail closed).
+    const openModals = modalScrim
+      ? Array.from(document.querySelectorAll('[aria-modal="true"]')).filter(
+          (d) =>
+            d.getClientRects().length > 0 &&
+            getComputedStyle(d).visibility !== "hidden" &&
+            !invisible(d),
+        )
+      : [];
+    const dialog = openModals.length === 1 ? openModals[0] : null;
+    const scrim = dialog && modalScrim ? document.querySelector(modalScrim) : null;
     const lift = document.createElement("style");
     lift.textContent = "* { pointer-events: auto !important; }";
     document.head.appendChild(lift);
@@ -120,6 +139,7 @@ export async function sampleIncompleteNodes(
           fontWeight: 400,
           unresolvable,
           coveredBy: null as string | null,
+          behindModal: null as string | null,
           descriptor: String(target.at(-1) ?? ""),
           rects: [] as Box[],
           /** Ancestor-or-self hops (0 = the node) that carry a mask image. */
@@ -215,8 +235,29 @@ export async function sampleIncompleteNodes(
 
         // Every line box, at its centre and just inside its corners.
         const notes = new Set<string>();
+        // The notes the rule does not set aside. On a node behind the modal
+        // only the scrim's "painted over by" and a partial cover by an opaque
+        // dialog part are set aside, so only these are kept and its own
+        // colours are measured. Decided per element
+        // when the note is made, never by matching the note's text afterwards:
+        // `describe` is not unique, so a bare <div> in the dialog and one
+        // outside it read the same.
+        const kept = new Set<string>();
+        const note = (text: string, aboutModal = false) => {
+          notes.add(text);
+          if (!aboutModal) kept.add(text);
+        };
+        const inModalLayer = (s: Element) => s === scrim || !!dialog?.contains(s);
+        // Every opaque cover found is in the modal layer (vacuously true when
+        // there is none).
+        let coversAllInModal = true;
         let hits = 0;
         let covered = 0;
+        let underModal = 0;
+        // Needs a scrim that matched: without one, no node is behind the modal.
+        // Text inside the scrim (the palette's scrim is the dialog's parent) is
+        // modal UI, not the page behind it.
+        const outsideModal = !!scrim && !!dialog && !dialog.contains(el) && !scrim.contains(el);
         for (const r of result.rects) {
           const inset = Math.min(1, r.width / 4, r.height / 4);
           for (const [x, y] of [
@@ -234,19 +275,30 @@ export async function sampleIncompleteNodes(
             if (at === -1) continue;
             hits++;
             const above = stack.slice(0, at).filter(paintsHere);
+            // Painting entries only: a transparent dialog wrapper over the
+            // node puts no pixel on it, so it must not count as the layer.
+            if (outsideModal && above.some(inModalLayer)) {
+              underModal++;
+            }
             const cover = above.find((s) => opaque(s, el));
             if (cover) {
               covered++;
               result.coveredBy ??= describe(cover);
+              if (!inModalLayer(cover)) coversAllInModal = false;
               continue;
             }
-            for (const s of above) notes.add(`painted over by ${describe(s)}`);
+            // Only the scrim is set aside here. A see-through part of the
+            // dialog over visible page text is kept and fails closed: nothing
+            // live relies on setting it aside (2026-11-30, the settings modal
+            // and palette tallies were identical either way), and the text
+            // read through it is not the page's own contrast.
+            for (const s of above) note(`painted over by ${describe(s)}`, s === scrim);
             // Each ancestor fill the arithmetic counts must really be under
             // the glyphs HERE. A child positioned outside its dark parent, or a
             // rounded corner, leaves the parent's fill out of the stack.
             chain.forEach((n, i) => {
               if (result.layers[i].bg[3] > 0 && !stack.includes(n)) {
-                notes.add(`${describe(n)}'s fill is not under the text`);
+                note(`${describe(n)}'s fill is not under the text`);
               }
             });
             stack.slice(at + 1).forEach((s, i) => {
@@ -254,24 +306,33 @@ export async function sampleIncompleteNodes(
               if (!paintsHere(s)) return;
               const between = stack.slice(at, at + 1 + i);
               if (between.some((o) => (o === el || o.contains(el)) && opaque(o, s))) return;
-              notes.add(`${describe(s)} paints beneath it and shows through`);
+              note(`${describe(s)} paints beneath it and shows through`);
             });
           }
         }
-        if (hits === 0) notes.add("the text is not hit-testable at any sampled point");
+        if (hits === 0) note("the text is not hit-testable at any sampled point");
         // Covered must hold at every point that hit; anything less is a partial
         // cover the arithmetic cannot describe.
         if (result.coveredBy && covered !== hits) {
-          notes.add(`partly covered by ${result.coveredBy}`);
+          // Set aside only when every cover was the modal layer; the points it
+          // missed ran the ground checks above.
+          note(`partly covered by ${result.coveredBy}`, coversAllInModal);
           result.coveredBy = null;
         }
-        if (!result.coveredBy) unresolvable.push(...notes);
+        // Set last, so no early return above can leave a node the probe never
+        // looked at marked as behind the modal.
+        if (outsideModal && dialog && hits > 0 && underModal === hits) {
+          result.behindModal = describe(dialog);
+        }
+        if (!result.coveredBy) {
+          unresolvable.push(...(result.behindModal ? kept : notes));
+        }
         return result;
       });
     } finally {
       lift.remove();
     }
-  }, nodes);
+  }, probe);
 
   // Two questions the hit test cannot answer are answered by the pixels
   // instead: does the node paint anything at all (an opaque element above it at
@@ -288,6 +349,14 @@ export async function sampleIncompleteNodes(
         out.push(sample);
         continue;
       }
+      // Never set aside, even behind a modal: every point was covered, so no
+      // point ran the ground checks the arithmetic relies on, and the pixels
+      // that changed lie outside every sampled point. Measured 2026-11-30 on
+      // a fixture: with an opaque dialog panel's edge inside a ~2px band at
+      // the text box's end (all five points covered, the clip's edge not),
+      // a page node fails here, between a behind-modal pass and a covered
+      // pass. No live surface has hit it; setting it aside safely needs a
+      // sample inside the visible strip, not a waiver of this arm.
       sample.unresolvable.push(
         result === "changed"
           ? `partly visible under ${sample.coveredBy}`

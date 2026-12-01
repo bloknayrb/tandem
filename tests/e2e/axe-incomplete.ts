@@ -2,7 +2,7 @@
  * The pure half of #1721's handling of axe's `color-contrast` **incomplete**
  * nodes: the per-surface count ceiling, and the per-node verdict that measures
  * each such node without axe. Why axe leaves nodes incomplete, and the waiver
- * table, are on `behindModalScrim` in `accessibility.spec.ts`, kept there so the
+ * table, are on `ModalScope` in `accessibility.spec.ts`, kept there so the
  * history has one home; the page-side sampler is `sampleIncompleteNodes` in
  * `axe-incomplete-sampler.ts`.
  *
@@ -80,6 +80,12 @@ export type IncompleteNodeSample = {
    * control under an open popover is the case this names.
    */
   coveredBy: string | null;
+  /**
+   * The open `aria-modal` dialog this node lies outside of and beneath, when
+   * the surface declares its scrim and the modal layer (the scrim, or a painting
+   * element inside the dialog) is above the text at EVERY sampled point.
+   */
+  behindModal: string | null;
   /**
    * A waiver key's node half: nearest `data-testid` ancestor, tag, classes
    * minus Svelte's hashed scope class, and the text. axe's own selector carries
@@ -186,6 +192,7 @@ export type NodeVerdict =
   | { kind: "measured"; ratio: number; required: number }
   | { kind: "covered"; by: string }
   | { kind: "waived"; reason: string }
+  | { kind: "behind-modal"; modal: string; ratio: number; required: number }
   | { kind: "failure"; message: string };
 
 /**
@@ -196,6 +203,13 @@ export type NodeVerdict =
  * measures below what it owes. A waiver can only excuse the former — it never
  * excuses a node that measured and failed, because then the waiver would be
  * the gate.
+ *
+ * `behind-modal` is a measured pass with a label. The sampler sets aside only
+ * the reasons that name the modal layer (painted over by the scrim, or partly
+ * covered by an opaque part of the dialog), so how the scrim tints the page is out of the modal
+ * surface's scope; any other reason still fails closed, and the node's own
+ * colours are graded as they are unobscured, so one that measures low fails.
+ * See `ModalScope` in accessibility.spec.ts.
  */
 export function assessIncompleteNode(
   key: string,
@@ -230,6 +244,8 @@ export function assessIncompleteNode(
       message: `${where} measures ${Math.floor(raw * 100) / 100}:1, needs ${required}:1 (text ${rgb(text)} on ${rgb(ground)}).`,
     };
   }
+  if (sample.behindModal)
+    return { kind: "behind-modal", modal: sample.behindModal, ratio, required };
   return { kind: "measured", ratio, required };
 }
 
@@ -263,6 +279,8 @@ export function describeVerdict(v: NodeVerdict): string {
       return `covered by ${v.by}`;
     case "waived":
       return `waived — ${v.reason}`;
+    case "behind-modal":
+      return `${v.ratio}:1 ≥ ${v.required}:1 unobscured, behind the open ${v.modal}`;
     case "failure":
       return v.message;
   }
