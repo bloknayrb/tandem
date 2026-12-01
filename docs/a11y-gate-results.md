@@ -117,8 +117,9 @@ itself and fails on anything else:
   part of the dialog above its text at every sampled point. Only two reasons
   are set aside: painted over by the scrim, and partly covered by an opaque
   dialog part. A see-through dialog part over visible page text still fails
-  (no live node needed it set aside, 2026-11-30). Any other reason still fails closed, and
-  the node's own colours are still measured unobscured, so it is a measured
+  (no live node needed it set aside, 2026-11-30). Any other reason still
+  fails closed, and the node's own colours are still measured unobscured, so
+  it is a measured
   pass with a label: fading the activity pill's text to `#e0e0e0` turns the
   command palette red at 1.32:1. A surface that declares a modal and has no
   node behind it fails the run. Pointing the palette's scrim selector at

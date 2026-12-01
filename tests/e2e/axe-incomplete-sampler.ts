@@ -235,9 +235,10 @@ export async function sampleIncompleteNodes(
 
         // Every line box, at its centre and just inside its corners.
         const notes = new Set<string>();
-        // The notes NOT about the modal layer. On a node behind the modal the
-        // modal-layer notes are what the rule exists to set aside, so only
-        // these are kept and its own colours are measured. Decided per element
+        // The notes the rule does not set aside. On a node behind the modal
+        // only the scrim's "painted over by" and a partial cover by an opaque
+        // dialog part are set aside, so only these are kept and its own
+        // colours are measured. Decided per element
         // when the note is made, never by matching the note's text afterwards:
         // `describe` is not unique, so a bare <div> in the dialog and one
         // outside it read the same.

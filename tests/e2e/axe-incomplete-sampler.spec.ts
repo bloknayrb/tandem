@@ -80,6 +80,7 @@ test.describe("axe incomplete sampler — behind-modal bookkeeping", () => {
   test("a toast stacked above the scrim keeps its reason", async ({ page }) => {
     await page.setContent(fixture({ toast: true }));
     const s = await sample(page);
+    expect(s.behindModal).not.toBeNull();
     expect(s.unresolvable).toContain("painted over by <div.toast>");
   });
 
@@ -108,38 +109,54 @@ test.describe("axe incomplete sampler — behind-modal bookkeeping", () => {
     expect(s.unresolvable).toEqual([]);
   });
 
-  test("a cover edge swept across the text end yields only the three known outcomes", async ({
+  test("a cover edge swept across the text end passes, fails in the known band, then is covered", async ({
     page,
   }) => {
-    // Pins the known gap documented at the "partly visible under" arm: in a
-    // ~2px band every sampled point is covered but the clip's edge is not,
-    // and the node fails closed. Every step must be one of the three states
-    // below; a fourth (say, covered with reasons, or behind-modal with the
-    // panel's note set aside) means the bookkeeping changed.
+    // Pins the known gap documented at the "partly visible under" arm: once
+    // the edge is past the sampled points (1px inside the text box) every
+    // point is covered, but until it is past the clip's edge (1px outside it)
+    // the button's own fill still shows, so the node fails closed. The order
+    // must be behind-modal → partly visible → covered, and behind-modal must
+    // never appear once every point is covered: that would be this arm set
+    // aside. Closing the gap properly changes this test on purpose.
+    test.setTimeout(60_000);
     await page.setContent(
       fixture({ dialogLayer: '<div class="layer opaque" style="left: 0; width: 0"></div>' }),
     );
     const right = await textRight(page);
-    const seen = new Set<string>();
-    for (let edge = right - 3; edge <= right + 8; edge += 0.25) {
+    const RANK = { "behind-modal": 0, "partly visible": 1, covered: 2 } as const;
+    const states: Array<{ edge: number; state: keyof typeof RANK }> = [];
+    for (let edge = right - 2; edge <= right + 4; edge += 0.25) {
       await page.evaluate((w) => {
         (document.querySelector(".layer") as HTMLElement).style.width = `${w}px`;
       }, edge);
       const s = await sample(page);
-      if (s.coveredBy && s.unresolvable.length === 0) seen.add("covered");
-      else if (!s.coveredBy && s.behindModal && s.unresolvable.length === 0)
-        seen.add("behind-modal");
+      let state: keyof typeof RANK;
+      if (s.coveredBy && s.unresolvable.length === 0) state = "covered";
+      else if (!s.coveredBy && s.behindModal && s.unresolvable.length === 0) state = "behind-modal";
       else if (
         !s.coveredBy &&
         s.unresolvable.length === 1 &&
         s.unresolvable[0] === "partly visible under <div.layer.opaque>"
       ) {
-        seen.add("partly visible");
+        state = "partly visible";
       } else {
         throw new Error(`edge ${edge}: unexpected sample ${JSON.stringify(s)}`);
       }
+      states.push({ edge, state });
     }
-    expect(seen).toContain("covered");
-    expect(seen).toContain("behind-modal");
+    const trace = JSON.stringify(states);
+    for (let i = 1; i < states.length; i++) {
+      expect(RANK[states[i].state], trace).toBeGreaterThanOrEqual(RANK[states[i - 1].state]);
+    }
+    for (const { edge, state } of states) {
+      if (edge > right - 0.75) expect(state, trace).not.toBe("behind-modal");
+    }
+    expect(states[0].state, trace).toBe("behind-modal");
+    expect(
+      states.some((s) => s.state === "partly visible"),
+      trace,
+    ).toBe(true);
+    expect(states.at(-1)?.state, trace).toBe("covered");
   });
 });
