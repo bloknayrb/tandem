@@ -22,15 +22,15 @@ const STYLE = `
   .toast { position: fixed; left: 0; top: 0; width: 200px; height: 120px; background: rgba(255, 255, 255, 0.5); }
 </style>`;
 
-/** A page button, then an optional scrim holding one aria-modal dialog. */
-function fixture(opts: { dialogLayer?: string; toast?: boolean; scrim?: boolean }): string {
+/** A page button, then a scrim holding one aria-modal dialog. */
+function fixture(opts: { dialogLayer?: string; toast?: boolean }): string {
   const dialog = `<div role="dialog" aria-modal="true">
       ${opts.dialogLayer ?? ""}
       <p style="position: fixed; left: 300px; top: 200px; margin: 0">dialog text</p>
     </div>`;
   return `${STYLE}
     <div id="page"><button id="pt">Bold</button></div>
-    ${opts.scrim === false ? dialog : `<div class="scrim">${dialog}</div>`}
+    <div class="scrim">${dialog}</div>
     ${opts.toast ? '<div class="toast"></div>' : ""}`;
 }
 
@@ -64,6 +64,30 @@ test.describe("axe incomplete sampler — behind-modal bookkeeping", () => {
   test("without a declared scrim, the same overlay is never set aside", async ({ page }) => {
     await page.setContent(fixture({}));
     const s = await sample(page, null);
+    expect(s.behindModal).toBeNull();
+    expect(s.unresolvable).toContain("painted over by <div.scrim>");
+  });
+
+  test("a declared scrim selector that matches nothing never sets the overlay aside", async ({
+    page,
+  }) => {
+    await page.setContent(fixture({}));
+    const s = await sample(page, ".no-such-scrim");
+    expect(s.behindModal).toBeNull();
+    expect(s.unresolvable).toContain("painted over by <div.scrim>");
+  });
+
+  test("two open aria-modal dialogs leave every node outside the rule", async ({ page }) => {
+    await page.setContent(fixture({}));
+    await page.evaluate(() => {
+      const second = document.createElement("div");
+      second.setAttribute("role", "dialog");
+      second.setAttribute("aria-modal", "true");
+      second.style.cssText = "position: fixed; left: 300px; top: 300px";
+      second.textContent = "second dialog";
+      document.body.appendChild(second);
+    });
+    const s = await sample(page);
     expect(s.behindModal).toBeNull();
     expect(s.unresolvable).toContain("painted over by <div.scrim>");
   });

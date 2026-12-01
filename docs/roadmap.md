@@ -224,7 +224,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 **Accessibility.** PARTIAL. See [a11y-gate-results.md](a11y-gate-results.md).
 - Windows Narrator and macOS VoiceOver full walkthroughs are both **unrun**. Each needs a human at a real OS.
 - Forced colors, the axe-core scan, keyboard-only navigation, and WCAG AA contrast across all status colors and themes all **pass**. Contrast must be re-verified after any redesign. The axe scans exclude the editable document, whose colours are measured separately.
-- #1721 is closed: every color-contrast node axe leaves `incomplete` is now measured per node, proven covered, or named in a keyed waiver (see [a11y-gate-results.md](a11y-gate-results.md#a4--axe-core)).
+- #1721 is closed: every color-contrast node axe leaves `incomplete` is now measured per node, proven covered, measured as behind an open aria-modal, or named in a keyed waiver (see [a11y-gate-results.md](a11y-gate-results.md#a4--axe-core)).
 
 **Cleanup gates**
 - **The uninstaller strips all integration entries** on Windows and on macOS `.app` removal, leaving no orphan entries in the Claude config JSON. Unverified: the v0.23.0 run skipped uninstall.
