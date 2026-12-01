@@ -119,11 +119,10 @@ itself and fails on anything else:
   dialog part. A see-through dialog part over visible page text still fails
   (no live node needed it set aside, 2026-11-30). Any other reason still
   fails closed, and the node's own colours are still measured unobscured, so
-  it is a measured
-  pass with a label: fading the activity pill's text to `#e0e0e0` turns the
-  command palette red at 1.32:1. A surface that declares a modal and has no
-  node behind it fails the run. Pointing the palette's scrim selector at
-  nothing turns its scan red with 10 failures. The node list and
+  it is a measured pass with a label: fading the activity pill's text to
+  `#e0e0e0` turns the command palette red at 1.32:1. A surface that declares a
+  modal and has no node behind it fails the run. Pointing the palette's scrim
+  selector at nothing turns its scan red with 10 failures. The node list and
   why the rule is structural (axe-core 4.14.1, 2026-11-30) are on `ModalScope`
   in the spec.
 - **waived** — only for any other node computed style cannot measure, by a
@@ -131,8 +130,8 @@ itself and fails on anything else:
 
 Neither a waiver nor behind-modal can excuse a node that measured and failed,
 and a waiver that excuses nothing fails the run. The per-surface count
-ceiling from before stays alongside. Fading the ▾ glyph to `opacity: 0.35` leaves the old assertions
-green and turns this gate red at 1.72:1.
+ceiling from before stays alongside. Fading the ▾ glyph to `opacity: 0.35`
+leaves the old assertions green and turns this gate red at 1.72:1.
 
 Also excluded, each with a rationale recorded at the exclusion site:
 `nested-interactive`, `region`, `scrollable-region-focusable`.

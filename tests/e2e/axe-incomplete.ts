@@ -1,9 +1,10 @@
 /**
  * The pure half of #1721's handling of axe's `color-contrast` **incomplete**
  * nodes: the per-surface count ceiling, and the per-node verdict that measures
- * each such node without axe. Why axe leaves nodes incomplete, and the waiver
- * table, are on `ModalScope` in `accessibility.spec.ts`, kept there so the
- * history has one home; the page-side sampler is `sampleIncompleteNodes` in
+ * each such node without axe. Why axe leaves nodes incomplete, the
+ * behind-modal rule and the waivers' role are on `ModalScope` in
+ * `accessibility.spec.ts`, kept there so the history has one home; the
+ * page-side sampler is `sampleIncompleteNodes` in
  * `axe-incomplete-sampler.ts`.
  *
  * Not a `.spec.ts`/`.test.ts`: Playwright's default `testMatch` under
@@ -206,9 +207,10 @@ export type NodeVerdict =
  *
  * `behind-modal` is a measured pass with a label. The sampler sets aside only
  * the reasons that name the modal layer (painted over by the scrim, or partly
- * covered by an opaque part of the dialog), so how the scrim tints the page is out of the modal
- * surface's scope; any other reason still fails closed, and the node's own
- * colours are graded as they are unobscured, so one that measures low fails.
+ * covered by an opaque part of the dialog), so how the scrim tints the page is
+ * out of the modal surface's scope; any other reason still fails closed, and
+ * the node's own colours are graded as they are unobscured, so one that
+ * measures low fails.
  * See `ModalScope` in accessibility.spec.ts.
  */
 export function assessIncompleteNode(
