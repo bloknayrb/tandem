@@ -205,8 +205,8 @@ export type NodeVerdict =
  * the gate.
  *
  * `behind-modal` is a measured pass with a label. The sampler sets aside only
- * the reasons that name the modal layer (the scrim, or a part of the dialog
- * painted over the node), so how the scrim tints the page is out of the modal
+ * the reasons that name the modal layer (painted over by the scrim, or partly
+ * covered by an opaque part of the dialog), so how the scrim tints the page is out of the modal
  * surface's scope; any other reason still fails closed, and the node's own
  * colours are graded as they are unobscured, so one that measures low fails.
  * See `ModalScope` in accessibility.spec.ts.

@@ -239,8 +239,10 @@ async function selectFirstParagraph(page: Page) {
  *    exactly one `aria-modal` dialog is on screen and the node is outside it;
  *    and at every sampled point of the node's text the scrim or a painting
  *    element inside the dialog is above it. For such a node the sampler sets
- *    aside ONLY the reasons that name that layer ("painted over by" the scrim
- *    or a dialog part, a partial cover by a dialog part). Every other reason
+ *    aside ONLY two reasons: "painted over by" the scrim, and a partial cover
+ *    by an opaque dialog part. A see-through dialog part over visible page
+ *    text is kept and fails closed; nothing live needed it set aside
+ *    (2026-11-30, identical tallies either way). Every other reason
  *    still fails closed, and the node's own colours are measured as they are
  *    unobscured, so a page control that fades below what it owes fails here
  *    too. Its verdict is `behind-modal`, a measured pass with a label. A node

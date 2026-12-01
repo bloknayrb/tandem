@@ -286,7 +286,12 @@ export async function sampleIncompleteNodes(
               if (!inModalLayer(cover)) coversAllInModal = false;
               continue;
             }
-            for (const s of above) note(`painted over by ${describe(s)}`, inModalLayer(s));
+            // Only the scrim is set aside here. A see-through part of the
+            // dialog over visible page text is kept and fails closed: nothing
+            // live relies on setting it aside (2026-11-30, the settings modal
+            // and palette tallies were identical either way), and the text
+            // read through it is not the page's own contrast.
+            for (const s of above) note(`painted over by ${describe(s)}`, s === scrim);
             // Each ancestor fill the arithmetic counts must really be under
             // the glyphs HERE. A child positioned outside its dark parent, or a
             // rounded corner, leaves the parent's fill out of the stack.
@@ -344,7 +349,13 @@ export async function sampleIncompleteNodes(
         continue;
       }
       // Never set aside, even behind a modal: every point was covered, so no
-      // point ran the ground checks the arithmetic relies on.
+      // point ran the ground checks the arithmetic relies on, and the pixels
+      // that changed lie outside every sampled point. Measured 2026-11-30 on
+      // a fixture: with an opaque dialog panel's edge inside a ~2px band at
+      // the text box's end (all five points covered, the clip's edge not),
+      // a page node fails here, between a behind-modal pass and a covered
+      // pass. No live surface has hit it; setting it aside safely needs a
+      // sample inside the visible strip, not a waiver of this arm.
       sample.unresolvable.push(
         result === "changed"
           ? `partly visible under ${sample.coveredBy}`

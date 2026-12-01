@@ -114,8 +114,10 @@ itself and fails on anything else:
   modal, the command palette), how the scrim tints the inert page beneath is
   out of that surface's scope. A node is behind the modal if it lies outside
   the one open `aria-modal` dialog and has the declared scrim or a painting
-  part of the dialog above its text at every sampled point. Only the reasons
-  naming that layer are set aside. Any other reason still fails closed, and
+  part of the dialog above its text at every sampled point. Only two reasons
+  are set aside: painted over by the scrim, and partly covered by an opaque
+  dialog part. A see-through dialog part over visible page text still fails
+  (no live node needed it set aside, 2026-11-30). Any other reason still fails closed, and
   the node's own colours are still measured unobscured, so it is a measured
   pass with a label: fading the activity pill's text to `#e0e0e0` turns the
   command palette red at 1.32:1. A surface that declares a modal and has no
