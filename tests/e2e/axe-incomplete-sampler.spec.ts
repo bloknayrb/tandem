@@ -77,6 +77,18 @@ test.describe("axe incomplete sampler — behind-modal bookkeeping", () => {
     expect(s.unresolvable).toContain("painted over by <div.scrim>");
   });
 
+  test("with the scrim selector unmatched, a dialog part over every point is not enough", async ({
+    page,
+  }) => {
+    // The dialog's tint paints above the text at every sampled point, so only
+    // the unmatched-scrim guard keeps this node out of the behind-modal rule.
+    await page.setContent(
+      fixture({ dialogLayer: '<div class="layer tint" style="left: 0; width: 200px"></div>' }),
+    );
+    const s = await sample(page, ".no-such-scrim");
+    expect(s.behindModal).toBeNull();
+  });
+
   test("two open aria-modal dialogs leave every node outside the rule", async ({ page }) => {
     await page.setContent(fixture({}));
     await page.evaluate(() => {

@@ -209,8 +209,8 @@ export type NodeVerdict =
  * the reasons that name the modal layer (painted over by the scrim, or partly
  * covered by an opaque part of the dialog), so how the scrim tints the page is
  * out of the modal surface's scope; any other reason still fails closed, and
- * the node's own
- * colours are graded as they are unobscured, so one that measures low fails.
+ * the node's own colours are graded as they are unobscured, so one that
+ * measures low fails.
  * See `ModalScope` in accessibility.spec.ts.
  */
 export function assessIncompleteNode(
