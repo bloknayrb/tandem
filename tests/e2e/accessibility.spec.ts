@@ -494,7 +494,7 @@ const SURFACES: Surface[] = [
   },
   {
     name: "command palette",
-    modal: { scrim: ".palette-scrim" },
+    modal: { scrim: '[data-testid="command-palette-scrim"]' },
     open: async (page) => {
       await bootEditor(page);
       await page.keyboard.press("Control+Shift+P");

@@ -346,7 +346,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `help-modal`, `help-modal-close`, `help-modal-content` (its focusable
   scroll region)
 - `error-boundary-{recover,reload}-btn` (resolved from constants)
-- `command-palette`, `palette-{input,empty}`, `palette-item-{*}`,
+- `command-palette{,-scrim}`, `palette-{input,empty}`, `palette-item-{*}`,
   `palette-item-new-scratchpad`, `palette-item-detail-{*}` (a command's second line; #2358 PR 5b: `launcher-start`'s take-back sentence while ownership is on)
 - `onboarding-tutorial` (the checklist strip), `tutorial-dismiss-btn` (its ×), `tutorial-next-btn` (the Done button, shown once every item is ticked — #1711), `tutorial-item-{review,ask,edit}` (each with `data-done`)
 
