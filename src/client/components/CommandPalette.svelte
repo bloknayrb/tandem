@@ -431,6 +431,7 @@ function handleBackdropClick(e: MouseEvent) {
   <div
     role="presentation"
     class="palette-scrim"
+    data-testid="command-palette-scrim"
     style="
       position: fixed; inset: 0;
       background: rgba(0,0,0,0.4);

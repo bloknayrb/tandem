@@ -97,6 +97,7 @@ clear-filters-btn
 clear-recent-files
 color-picker-close
 command-palette
+command-palette-scrim
 comment-thread
 compare-close
 compare-error
