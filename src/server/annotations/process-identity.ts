@@ -41,9 +41,17 @@ const INDETERMINATE: ProcessIdentity = { kind: "indeterminate" };
  * refuses a reclaim, which is the safe direction. Covers `node`, `node.exe`,
  * the `node-sidecar-<triple>` Tauri sidecar, `tandem`, and the desktop app
  * binary (bundle product name `tandem`).
+ *
+ * `MainThread` is there because Node 24 names its main thread on Linux, and the
+ * main thread's name IS what `/proc/<pid>/comm` and `ps -o comm=` report: Node
+ * 22 reads `node`, 24.22.2 reads `MainThread`, 26.13.0 reads `node-MainThread`.
+ * Without it a live Tandem on Node 24 reads as an unrelated process, and both
+ * `reclaimStoreLock` and the prior-boot arm of `acquireStoreLock` would take
+ * the lock from it. The cost is that any other program naming a thread
+ * `MainThread` also refuses a reclaim, which is the safe direction.
  */
 export function isTandemLikeProcessName(name: string): boolean {
-  return /node|tandem/i.test(name);
+  return /node|tandem|MainThread/i.test(name);
 }
 
 /**

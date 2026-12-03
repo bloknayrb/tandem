@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ready for v1.0: everyone walks through setup once (#2198).** This does nothing before 1.0. The first time you start Tandem 1.0, the setup wizard opens with your current setup filled in. **Keep this setup** confirms it in one click (or **Continue without connecting** if nothing is set up); closing the wizard brings it back the next time you start Tandem, until you keep or connect. It also asks when Tandem's own Claude should start, and doesn't start it on its own until you have kept or connected; a chat message or a Start click still starts it.
 - **Ready for v1.0: the first run of 1.0 greets everyone once more (#2197).** This does nothing before 1.0. Tandem's own Claude sends its one-time hello again on the first run of 1.0, even if it already greeted you in an earlier version.
 
+### Fixed
+
+- **Linux, Node.js 24: a running Tandem's annotations can no longer be taken over by a second one.** Node.js 24 renames its main thread on Linux, so a running Tandem started from `npm install -g` reported itself as `MainThread`, not `node`. A second Tandem, which opens read-only while the first holds the annotation store, then took that as a different program that had reused the first one's process ID. Its **Reclaim** button could take the store from the instance still using it, and so could its startup check when a clock change made the lock look older than the last reboot, leaving two copies writing the same annotations, and `tandem doctor` reported the live instance's lock as left over from before a reboot. Both now recognize the new name. Node.js 22 and 26, macOS, Windows and the desktop app (which bundles Node.js 22) were not affected.
+
 ## [0.33.0] - 2026-12-02
 
 ### What's New
