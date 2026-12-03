@@ -482,6 +482,17 @@ describe("reclaimStoreLock", () => {
     expect((await fs.readFile(lockPath(), "utf-8")).trim()).toBe(String(process.pid));
   });
 
+  it("refuses when the live PID is a Node 24 process, whose Linux comm is `MainThread`", async () => {
+    await enterReadOnly(String(process.pid));
+
+    const probe = vi.fn().mockResolvedValue({ kind: "name", name: "MainThread" });
+    const result = await reclaimStoreLock(probe);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toContain("MainThread");
+    expect(isStoreReadOnly()).toBe(true);
+    expect((await fs.readFile(lockPath(), "utf-8")).trim()).toBe(String(process.pid));
+  });
+
   it("refuses when the live PID identity is indeterminate (fail safe)", async () => {
     await enterReadOnly(String(process.pid));
 
@@ -543,6 +554,14 @@ describe("acquireStoreLock — reused PID after reboot (#2038)", () => {
     expect(await acquireStoreLock(vi.fn().mockResolvedValue({ kind: "name", name: "node" }))).toBe(
       "readonly",
     );
+    await releaseStoreLock();
+  });
+
+  it("refuses when the probe reports Node 24's Linux comm, `MainThread`", async () => {
+    await writeLock(1);
+    expect(
+      await acquireStoreLock(vi.fn().mockResolvedValue({ kind: "name", name: "MainThread" })),
+    ).toBe("readonly");
     await releaseStoreLock();
   });
 
