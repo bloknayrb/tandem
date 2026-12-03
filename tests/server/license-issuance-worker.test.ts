@@ -2054,14 +2054,25 @@ describe("default fetch wiring (env → deps)", () => {
   it("the license email routes late pre-1.0 refund requests to the support address", () => {
     const text = licenseEmailText("QUJD", "support@tandem.ink").replace(/\s+/g, " ");
     expect(text).toContain("Bought before Tandem 1.0?");
-    expect(text).toContain("After the first 14 days, ask at the support address above.");
+    expect(text).toContain(
+      "After the first 14 days, write to the support address given earlier, not Paddle.",
+    );
+    // "given earlier" is only true while the support address precedes the line.
+    expect(text.indexOf("support@tandem.ink")).toBeLessThan(text.indexOf("Bought before"));
   });
 
   it("the license email is 7-bit ASCII", () => {
     const text = licenseEmailText("QUJD", "support@tandem.ink");
-    for (const ch of text) {
-      expect(ch.codePointAt(0) as number).toBeLessThan(0x80);
-    }
+    const nonAscii = [...text].filter((ch) => (ch.codePointAt(0) as number) >= 0x80);
+    expect(nonAscii).toEqual([]);
+  });
+
+  it("refuses a non-ASCII SUPPORT_EMAIL but not a non-ASCII RESEND_FROM display name", () => {
+    // SUPPORT_EMAIL is printed in the body, which must stay 7-bit; RESEND_FROM
+    // is a header, where an encoded non-ASCII display name is legal.
+    expect(supportEmailProblem("Bryán <support@tandem.ink>")).toBe("non-ascii");
+    expect(supportEmailProblem("Bryan <support@tandem.ink>")).toBeNull();
+    expect(resendFromProblem("Bryán <noreply@tandem.ink>")).toBeNull();
   });
 
   it("the license email speaks as one person and does not invite a reply under the key", () => {

@@ -1033,8 +1033,9 @@ export function licenseAttachment(blob: string): { content: string; filename: st
  *  symptom differs (an unset value silently omits the support block from a paid
  *  customer's email, a placeholder prints `REPLACE_WITH_SUPPORT_INBOX` to them
  *  instead, a too-long one is a perfectly good address that would truncate the
- *  license key it is sent with). */
-export type SupportEmailProblem = "unset" | "placeholder" | "malformed" | "too-long";
+ *  license key it is sent with, and so would a non-ASCII one: the body must stay
+ *  7-bit or an MTA re-encodes it as quoted-printable). */
+export type SupportEmailProblem = "unset" | "placeholder" | "malformed" | "too-long" | "non-ascii";
 
 /** Placeholder shapes that actually occur here, not an invented list: the
  *  deploy template ships `SUPPORT_EMAIL = "REPLACE_WITH_SUPPORT_INBOX"` and
@@ -1079,17 +1080,20 @@ export function supportEmailProblem(raw: string | undefined | null): SupportEmai
   const address = (wrapped ? wrapped[1] : value).trim();
   if (!/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(address)) return "malformed";
   if (value.length > MAX_SUPPORT_EMAIL_LEN) return "too-long";
+  // Printable ASCII only: space (0x20) through tilde (0x7e).
+  if (/[^ -~]/.test(value)) return "non-ascii";
   return null;
 }
 
 /** Everything `supportEmailProblem` can find in a value that is NOT printed in
  *  the email body. The one divergence is deliberate — see below. */
-export type ResendFromProblem = Exclude<SupportEmailProblem, "too-long">;
+export type ResendFromProblem = Exclude<SupportEmailProblem, "too-long" | "non-ascii">;
 
 /**
  * Validate the operator-configured Resend sender.
  *
- * The same checks as `supportEmailProblem`, with `"too-long"` mapped to `null`,
+ * The same checks as `supportEmailProblem`, with `"too-long"` and `"non-ascii"`
+ * mapped to `null` (a header may carry an encoded non-ASCII display name),
  * and deliberately NOT a second regex: the two vars carry the same two
  * leftovers and a copy would drift.
  *
@@ -1104,7 +1108,7 @@ export type ResendFromProblem = Exclude<SupportEmailProblem, "too-long">;
  */
 export function resendFromProblem(raw: string | undefined | null): ResendFromProblem | null {
   const problem = supportEmailProblem(raw);
-  return problem === "too-long" ? null : problem;
+  return problem === "too-long" || problem === "non-ascii" ? null : problem;
 }
 
 /** Paddle API host from the key prefix; null for a missing, legacy-format or
@@ -1257,11 +1261,12 @@ export function licenseEmailText(blob: string, supportEmail: string): string {
     "and refunds. For anything about the payment itself:",
     `  ${PADDLE_BUYER_SUPPORT_URL}`,
     "",
-    // Pre-1.0 window on /refunds: Paddle's buyer support applies its default
-    // 14 days, so late requests must go to the support address above. Remove
-    // this block at the v1.0.0 release step.
+    // Pre-1.0 window on /refunds: after the first 14 days a pre-1.0 buyer
+    // writes to the support address printed earlier, not Paddle, whose buyer
+    // support may apply its default 14 days. Removed at the v1.0.0 release
+    // step (.claude/skills/release/SKILL.md, step 7).
     "Bought before Tandem 1.0? Your refund window is longer. After the",
-    "first 14 days, ask at the support address above.",
+    "first 14 days, write to the support address given earlier, not Paddle.",
     "",
     `Terms of sale: ${TERMS_URL}`,
     `Refund policy: ${REFUND_POLICY_URL}`,
