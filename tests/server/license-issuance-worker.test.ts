@@ -2051,6 +2051,19 @@ describe("default fetch wiring (env → deps)", () => {
     expect(text).toContain("https://paddle.net");
   });
 
+  it("the license email routes late pre-1.0 refund requests to the support address", () => {
+    const text = licenseEmailText("QUJD", "support@tandem.ink").replace(/\s+/g, " ");
+    expect(text).toContain("Bought before Tandem 1.0?");
+    expect(text).toContain("After the first 14 days, ask at the support address above.");
+  });
+
+  it("the license email is 7-bit ASCII", () => {
+    const text = licenseEmailText("QUJD", "support@tandem.ink");
+    for (const ch of text) {
+      expect(ch.codePointAt(0) as number).toBeLessThan(0x80);
+    }
+  });
+
   it("the license email speaks as one person and does not invite a reply under the key", () => {
     // Sales copy is in the licensor's singular voice, and a reply would quote
     // the key printed above the support line.

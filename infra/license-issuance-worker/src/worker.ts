@@ -1257,6 +1257,12 @@ export function licenseEmailText(blob: string, supportEmail: string): string {
     "and refunds. For anything about the payment itself:",
     `  ${PADDLE_BUYER_SUPPORT_URL}`,
     "",
+    // Pre-1.0 window on /refunds: Paddle's buyer support applies its default
+    // 14 days, so late requests must go to the support address above. Remove
+    // this block at the v1.0.0 release step.
+    "Bought before Tandem 1.0? Your refund window is longer. After the",
+    "first 14 days, ask at the support address above.",
+    "",
     `Terms of sale: ${TERMS_URL}`,
     `Refund policy: ${REFUND_POLICY_URL}`,
     "",
