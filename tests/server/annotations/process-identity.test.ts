@@ -27,6 +27,7 @@ describe("isTandemLikeProcessName", () => {
     // is `node` on 22.23.4, `MainThread` on 24.22.2, `node-MainThread` on
     // 26.13.0. Missing the bare form let a live Tandem's lock be reclaimed.
     expect(isTandemLikeProcessName("MainThread")).toBe(true);
+    // Already matched by `node`; recorded so a narrowing of the regex can't drop it.
     expect(isTandemLikeProcessName("node-MainThread")).toBe(true);
   });
 

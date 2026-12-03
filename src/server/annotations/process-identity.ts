@@ -9,8 +9,13 @@
  *
  * Fail-safe contract: every error path (unsupported platform, probe timeout,
  * unparseable output, permission denied) returns `indeterminate`, and the
- * caller treats indeterminate-with-live-PID as "do not reclaim". A wrong
- * answer here can at worst REFUSE a reclaim — never grant one.
+ * caller treats indeterminate-with-live-PID as "do not reclaim". That covers
+ * failures only. The name check, `isTandemLikeProcessName`, is an allowlist,
+ * so a Tandem whose OS-reported name it misses is read as a recycled PID and
+ * its lock is GRANTED to the caller — the Node 24 `MainThread` bug. A runtime
+ * that renames its process or main thread, or code that sets `process.title`
+ * (on Linux that rewrites `comm` too; nothing in `src/` sets it), reopens
+ * that hole.
  *
  * Injection safety: the PID is validated as a positive integer before any
  * command is built, and all probes use `execFile` with an argv array (no

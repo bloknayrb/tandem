@@ -488,6 +488,7 @@ describe("reclaimStoreLock", () => {
     const probe = vi.fn().mockResolvedValue({ kind: "name", name: "MainThread" });
     const result = await reclaimStoreLock(probe);
     expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toContain("MainThread");
     expect(isStoreReadOnly()).toBe(true);
     expect((await fs.readFile(lockPath(), "utf-8")).trim()).toBe(String(process.pid));
   });
