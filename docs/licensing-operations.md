@@ -664,7 +664,8 @@ namespaces, and its secrets.
    redelivered purchase racing the refund sees it and declines to re-drive, and
    so that a retry after a failed entitlement write revokes again. **A refund
    does not revoke the key itself**: the offline run-license keeps working by
-   design (ADR-040 §4, and the Terms draft says so); what stops is the updater
+   design (ADR-040 §4, and the "What a refund does" section of
+   [tandem.ink/refunds](https://tandem.ink/refunds) says so); what stops is the updater
    offering that key new versions. A full refund that arrives before the
    purchase writes a tombstone ledger record, so the late purchase cannot mint.
    A notice writes only its `notice:` record, never an `order:` record. Whether Paddle
@@ -1349,21 +1350,58 @@ record and re-`PUT` their entitlement.
   what a refund stops is new versions being offered to that key. Consumer law
   obliges returning the money, not technical revocability. Which adjustments
   revoke, and which only leave you a notice, is the table in §3.5a.
-- Note the arithmetic before pricing: 14-day trial + a 14-day EU withdrawal
-  window + perpetual run ≈ **28 days of legitimate free use ending in a
-  permanent license.** That's a deliberate consequence of the design, not a leak
-  to plug — but it should be a decision, not a surprise.
-- **Buyers before 1.0 get a refund window that runs from 1.0's release**
-  (Bryan, 2026-11-02: "Refund window runs from 1.0's release"), because sales
-  open before the build that needs a key ships. **The exact wording is pending
-  Bryan**, after a check of Paddle's refund-policy limits; the Refund Policy
-  page is where it will be stated, not here.
+- Note the arithmetic before pricing: 14-day trial + the 14-day money-back
+  guarantee (every buyer) + perpetual run ≈ **28 days of legitimate free use
+  ending in a permanent license.** That's a deliberate consequence of the
+  design, not a leak to plug — but it should be a decision, not a surprise.
+- **Counting days for a refund request.** Day 0 is the UTC date of the Paddle
+  transaction's `completed_at`; days are calendar days. A window includes its
+  last day, and a request counts if it was sent on or before that day in any
+  time zone (a tie goes to the buyer). A buyer is **pre-1.0** if their
+  `completed_at` UTC date is before the 1.0.0 date recorded below, or any
+  buyer while no date is recorded.
+- **Every buyer: 14 days, for any reason.** Requests arrive through Paddle's
+  buyer support or at support@; honour both. Issue a **full** refund from
+  Paddle's dashboard within 5 days of receiving the request (a partial refund
+  leaves the key's updates on, §3.5a). The 5-day deadline is an operating rule
+  set with this procedure (2026-12-03), not a decision of Bryan's. **Out of the
+  window (for a pre-1.0 buyer, see the next bullet first) no refund is owed:** whether to make a goodwill one is Bryan's call, and
+  one the payment method still allows goes through Paddle as usual. A buyer who
+  says Tandem doesn't work as described is asked (by /refunds) to write to
+  support@ first: try to fix it, and refund if it can't be fixed and their legal
+  rights require it (an operating rule, like the deadline; /refunds promises
+  only the attempt to fix). Paddle's own policy and the buyer's legal rights still
+  apply.
+- **Pre-1.0 buyers: a longer window.** It ends at whichever comes first: 14
+  days after the recorded 1.0.0 date, or day 104 (so day 104 while no date is
+  recorded). After day 14, /refunds sends these requests to support@ rather
+  than Paddle, because Paddle's buyer support may apply its default 14-day
+  policy (stated on the website's side, tandem-website #84; not verified
+  here). If a buyer reports that **Paddle's buyer support turned them down**,
+  honour the request anyway when it is in the window. The 5-day processing deadline keeps the latest owed refund (sent
+  on day 104, received on UTC day 105) at day 110, inside Paddle's 120-day card
+  limit. The decision and its history are the
+  [ADR-040 2026-12-03 amendment](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
+
+  1.0.0 published: _not yet_ (record the UTC date of the first full release
+  here, as the release skill's step 7 says; neither the tag date nor a
+  release candidate counts).
+- **An owed refund Paddle can't process** (the dashboard refund is rejected,
+  or the payment is past the method's limit): stop and ask Bryan, who decides
+  each case. This is different from a buyer reporting that Paddle's buyer
+  support declined them (previous bullet), and from an out-of-window request,
+  which no one owes. Any refund
+  made outside Paddle needs a revoke by hand (below). The customer-facing
+  wording is [tandem.ink/refunds](https://tandem.ink/refunds); if that page's
+  windows change, update these four bullets with it.
 - **Paddle can refund only recent payments**: "card payments can only be
   refunded on transactions less than 120 days old", and PayPal payments only
-  if "less than 179 days old" (paddle.com/help/manage/your-customers/how-do-i-issue-refunds). A refund owed on anything older (which a window
-  running from 1.0 can produce for an early buyer) cannot go through Paddle's
-  refund flow, so no `adjustment.*` event arrives and nothing is revoked
-  automatically. It is a manual refund plus a revoke by hand (below).
+  if "less than 179 days old" (paddle.com/help/manage/your-customers/how-do-i-issue-refunds;
+  Paddle introduces these with "for example", so other payment methods may
+  differ). A refund issued while the payment method allows it goes through
+  Paddle's flow: an `adjustment.*` event arrives and the revoke is automatic.
+  Past that limit, or when Paddle rejects one, see "An owed refund Paddle
+  can't process" above.
 - **Revoking updates** = writing a TOMBSTONE over `KV[licenseId]`, never
   deleting it:
 
@@ -1498,7 +1536,8 @@ the license id alone:
 
 When a customer reports an activation or update problem, ask for **the order
 number** (see Vocabulary; payment questions go to Paddle's buyer support at
-`https://paddle.net`, which the license email links) — never the license key (it contains their email address, and they'll
+`https://paddle.net`, which the license email links, while refund requests may
+come to support@ instead: see §7) — never the license key (it contains their email address, and they'll
 paste it into a public issue if you let them) and never the license id (a
 customer with a broken license often can't read it).
 
@@ -1645,11 +1684,39 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [ ] **`PADDLE_PRICE_IDS` on the live Worker lists only the live $45 price**,
       and no sandbox Worker is left holding the production signing key (§3.5b).
 - [ ] Any `POLAR_WEBHOOK_SECRET` left on a deployed Worker is deleted (§3.5b).
-- [ ] **The Terms (`https://tandem.ink/terms`) and the Refund Policy
+- [x] **The Terms (`https://tandem.ink/terms`) and the Refund Policy
       (`https://tandem.ink/refunds`) are live** before the live Worker sends a
       license email: the email links both. Paddle's domain review also wants
       them reachable from the site menu, naming the seller and Paddle as
-      merchant of record.
+      merchant of record. **Live** (tandem-website #84 and earlier, checked
+      2026-12-03): the home page footer links Terms, Refunds and Privacy;
+      /refunds cross-links Terms and Privacy; /terms §1 names the seller; both
+      pages name Paddle as merchant of record. Whether footer links satisfy
+      "the site menu" is Paddle's call: see the review line below.
+- [ ] **Every payment method enabled in Paddle can be refunded through Paddle
+      more than 110 days after purchase** (§7: the latest owed pre-1.0 refund
+      lands on day 110). Paddle's help page names cards (under 120 days) and
+      PayPal (under 179) "for example". Disable any method that falls short, or
+      ask Bryan.
+- [ ] **Does a dashboard refund wait in `pending_approval`, and for how
+      long?** If it does, a day-110 refund must still clear inside each
+      method's limit; if it can't, ask Bryan.
+- [ ] **Paddle's review accepts the published refund terms and the site's
+      layout**: a pre-1.0 window longer than 90 days (tandem-website #84 cites
+      an unverified Paddle developer note that a refund window must be 14–90
+      days), late pre-1.0 requests
+      routed to support@ rather than Paddle, and the legal pages linked from
+      the footer rather than a header menu. If any is refused, the ADR-040
+      2026-12-03 amendment's fallback applies.
+- [ ] **Can a seller refund a buyer outside Paddle at all** under Paddle's
+      seller terms? Record the answer in §7 for Bryan's case-by-case calls.
+- [ ] **Checkout copy states that a key is not for a shared or hosted
+      deployment** (moved here from `docs/licensing-terms.md` §7). /buy links
+      the Terms and the Refund Policy but doesn't state the rule; only Terms §4
+      does.
+- [ ] **The live Worker sends the license email that tells pre-1.0 buyers
+      where to ask for a late refund** (the `fix/license-email-refund-routing`
+      change), redeployed before the first sale.
 - [x] **The refund race is fixed or accepted.** A refund overlapping a
       redelivered `transaction.completed` can leave a live entitlement behind, through
       `issue()`'s recheck window or `reDrive()`, which has no recheck at all
@@ -1660,8 +1727,10 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       (#2245, revisit 2027-01-31); the README's post-refund KV check is its
       mitigation.
 - [ ] `LEDGER_KV` backup scheduled (§6).
-- [ ] Terms, refund policy and privacy notice published (see
-      `docs/licensing-terms.md`).
+- [x] Terms, refund policy and privacy notice published (see
+      `docs/licensing-terms.md`): tandem.ink/privacy (2026-07-22), /terms
+      and /refunds (2026-10-20, tandem-website #66); the pre-1.0 refund
+      window was added to /refunds on 2026-12-03 (#84).
 
 ### Before the flip
 
@@ -1671,6 +1740,11 @@ can wait until sales are open, but not past the flip.
 - [ ] Custom domain in front of the update Worker, and that URL — not
       `*.workers.dev` — compiled into `LICENSE_UPDATE_ENDPOINT`.
 - [ ] Beta-cohort claim path and copy settled (§1c).
+- [x] **The release skill carries the v1.0.0 step** (added 2026-12-03): for
+      exactly `v1.0.0` it records the first full release's UTC date in §7,
+      removes the pre-1.0 refund sentence from the license email and
+      redeploys the issuance Worker. Only the step is settled here; it runs at
+      1.0.0, which may come after the flip.
 - [ ] **A license whose update window has ENDED reaches the Worker and is
       refused there** — not served public builds. Only a key hand-signed with
       `--expires` can carry a window now (decision A5); sign one for this check. `update_route` classifies it
@@ -1712,7 +1786,7 @@ can wait until sales are open, but not past the flip.
 
 - [Security and licensing map](maps/security-and-licensing.md) — the other licence and security docs.
 - [How Tandem licensing works](licensing-explained.md) — what the system does and why; this runbook says what to do.
-- [Licence terms](licensing-terms.md) — the draft terms that refunds, trials and checkout copy must match.
+- [Licence terms](licensing-terms.md) — the background and decision record behind the published Terms, Refund Policy and Privacy Notice (tandem.ink/terms, /refunds, /privacy).
 - [The issuance Worker](../infra/license-issuance-worker/README.md) and [the update Worker](../infra/license-update-worker/README.md) — the code behind §3 and §3.5.
 - [Release smoke checklist](release-smoke-checklist.md) — the per-release check the flip release also has to pass.
 - [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license) — the decision, including the amendments this runbook cites.

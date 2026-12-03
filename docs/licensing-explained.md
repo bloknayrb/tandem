@@ -748,15 +748,17 @@ Worth stating plainly, because they look like bugs:
   license a transaction mints is indexed, so a later refund revokes a double
   mint too (within the minute or so KV listing takes to catch up). Closing the
   race needs a Durable Object per order.
-- **The legal documents.** See [licensing-terms.md](licensing-terms.md) — a
-  working draft exists. No counsel is being consulted, so the licensor writes
-  the real ones.
+- **The legal documents.** The Terms of Sale, Refund Policy and Privacy
+  Notice are published at [tandem.ink/terms](https://tandem.ink/terms), [/refunds](https://tandem.ink/refunds) and [/privacy](https://tandem.ink/privacy).
+  [licensing-terms.md](licensing-terms.md) is the background and decision
+  record behind them, and the refund decisions are in ADR-040's 2026-12-03
+  amendment. No counsel is being consulted; the licensor approved them.
 
 ## Related
 
 - [Security and licensing map](maps/security-and-licensing.md) — the rest of the licence material, and the security model it sits inside.
 - [Licensing operations](licensing-operations.md) — the owner's runbook: keys, grandfathering, the Workers and the [v1.0 flag flip](licensing-operations.md#4-the-v10-flag-flip-enabling-enforcement).
-- [Licence terms](licensing-terms.md) — the working draft of what a purchase grants; not legal advice.
+- [Licence terms](licensing-terms.md) — the background and decision record behind the published Terms, Refund Policy and Privacy Notice; not legal advice.
 - [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license) — the decision this page implements, as amended.
 - [Security: licensing activation](security.md#licensing-activation-v10) — the same system read as a threat surface.
 - [The issuance Worker](../infra/license-issuance-worker/README.md) and [the update Worker](../infra/license-update-worker/README.md) — the two Cloudflare Workers in Part 2.

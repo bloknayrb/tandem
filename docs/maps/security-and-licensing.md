@@ -41,8 +41,9 @@ on at v1.0.
 - [Licensing operations](../licensing-operations.md) is the owner's runbook: key management,
   grandfathering beta testers, the update and issuance endpoints, and the
   [v1.0 flag flip](../licensing-operations.md#4-the-v10-flag-flip-enabling-enforcement).
-- [Licence terms](../licensing-terms.md) is a **working draft**, not legal advice and not
-  published: what a purchase grants, refunds, the trial and open legal questions.
+- [Licence terms](../licensing-terms.md) is the background and decision record behind the
+  published Terms, Refund Policy and Privacy Notice (tandem.ink/terms, /refunds, /privacy),
+  not legal advice: what a purchase grants, refunds, the trial and open legal questions.
 - [LICENSE](../../LICENSE) is the Business Source License 1.1 text itself, and
   [README → License](../../README.md#license) summarises it for users.
 - The two Cloudflare Workers behind the system:
