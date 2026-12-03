@@ -1691,8 +1691,9 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       merchant of record. **Live** (tandem-website #84 and earlier, checked
       2026-12-03): the home page footer links Terms, Refunds and Privacy;
       /refunds cross-links Terms and Privacy; /terms §1 names the seller; both
-      pages name Paddle as merchant of record. Whether footer links satisfy
-      "the site menu" is Paddle's call: see the review line below.
+      pages name Paddle as merchant of record. This tick covers the pages
+      being live and linked; the site-menu half is **not** settled here and
+      stays open in the Paddle-review line below.
 - [ ] **Every payment method enabled in Paddle can be refunded through Paddle
       more than 110 days after purchase** (§7: the latest owed pre-1.0 refund
       lands on day 110). Paddle's help page names cards (under 120 days) and
