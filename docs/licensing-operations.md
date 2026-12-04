@@ -1655,8 +1655,8 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [ ] **U5** — does Paddle deactivate a destination that keeps failing?
 - [x] **U6** — which id does Paddle's receipt show the buyer (Vocabulary)?
       The `txn_` id, labelled **"Transaction ID"** (live receipt, 2026-12-03);
-      its PDF is named after an invoice number. The site's "order number"
-      copy now names that label (tandem-website #73).
+      its PDF is named after an invoice number. Naming that label in the
+      site's "order number" copy is tandem-website #73 (fix in PR #87).
 - [ ] **U7** — are simulator deliveries signed?
 - [ ] **U8** — how large is a real `transaction.completed`? The Worker
       refuses bodies over 256 KiB before verifying them.
@@ -1691,14 +1691,18 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       destination is subscribed to `api_key.expiring` / `api_key.expired`. An
       expired key turns every sale into a `paddle-api-auth` 500. The key
       expires 1 Dec 2027; a reminder is on Bryan's Google Calendar for
-      17 Nov 2027 (added 2026-12-04). The live destination carries both events.
-- [x] **`PADDLE_NOTIFICATION_SETTING_ID` on the live Worker is the live
+      17 Nov 2027 (added 2026-12-04). The live destination was created on
+      2026-12-02 with five events, including `api_key.expiring` and
+      `api_key.expired` (seen in Paddle's dashboard at setup).
+- [ ] **`PADDLE_NOTIFICATION_SETTING_ID` on the live Worker is the live
       destination's `ntfset_…` id** (§3.5b), set after that destination was
       created, and the first daily delivery check after it ran quiet. Unset or
       wrong, the check alerts every day, which hides the alert that matters.
-      Checked 2026-12-04: the deployed var matches the live destination, and
-      no alert has reached support@ since the 12-02 setup false alarm, across
-      the daily runs of 12-02, 12-03 and 12-04.
+      Half checked 2026-12-04: the deployed var is the `ntfset_` id recorded
+      when the live destination was created. "Ran quiet" is NOT shown. Alerts
+      go to `ALERT_WEBHOOK_URL` (ntfy) first and reach `support@` only if that
+      fails, so a quiet inbox proves nothing. Check the ntfy topic's history,
+      or the Worker's logs for a 13:00Z run.
 - [ ] **`PADDLE_PRICE_IDS` on the live Worker lists only the live $45 price**,
       and no sandbox Worker is left holding the production signing key (§3.5b).
       First half checked 2026-12-04 (one id, the live $45 price). The second
@@ -1708,7 +1712,9 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [x] Any `POLAR_WEBHOOK_SECRET` left on a deployed Worker is deleted (§3.5b).
       `wrangler secret list` on 2026-12-04: the issuance Worker holds
       `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `RESEND_API_KEY` and
-      `TANDEM_PRIVATE_KEY`; the update Worker holds none.
+      `TANDEM_PRIVATE_KEY`; the update Worker holds none; and
+      `tandem-license-issuance-sandbox`, still deployed, holds no POLAR secret
+      either.
 - [x] **The Terms (`https://tandem.ink/terms`) and the Refund Policy
       (`https://tandem.ink/refunds`) are live** before the live Worker sends a
       license email: the email links both. Paddle's domain review also wants
@@ -1724,14 +1730,14 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       lands on day 110). Paddle's help page names cards (under 120 days) and
       PayPal (under 179) "for example". Disable any method that falls short, or
       ask Bryan.
-- [x] **Does a dashboard refund wait in `pending_approval`, and for how
+- [ ] **Does a dashboard refund wait in `pending_approval`, and for how
       long?** If it does, a day-110 refund must still clear inside each
-      method's limit; if it can't, ask Bryan. **Yes, briefly**: the live test
+      method's limit; if it can't, ask Bryan. **It does wait.** The live test
       refund (2026-12-03) was requested at 14:21Z, showed "Full refund
-      requested", and Paddle approved it at 14:25Z. One sample, but minutes,
-      not days, so a day-110 refund clears well inside the card limit. Note
-      that it arrived with top-level `type: "partial"` and did not auto-revoke
-      (#2658).
+      requested", and Paddle approved it at 14:25Z. That is one sample on a
+      same-day purchase, so it says nothing yet about how long a refund on an
+      older transaction waits. It also arrived with top-level
+      `type: "partial"` and did not auto-revoke (#2658).
 - [ ] **Paddle's review accepts the published refund terms and the site's
       layout**: a pre-1.0 window longer than 90 days (tandem-website #84 cites
       an unverified Paddle developer note that a refund window must be 14–90
