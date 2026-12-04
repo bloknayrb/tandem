@@ -17,6 +17,7 @@ const BINDINGS = [
   { name: "LEDGER_KV", type: "kv_namespace", namespace_id: "ledger0000" },
   { name: "LICENSE_KV", type: "kv_namespace", namespace_id: "license0000" },
   { name: "ALERT_WEBHOOK_URL", type: "plain_text", text: "https://alerts.example/topic" },
+  { name: "PADDLE_NOTIFICATION_SETTING_ID", type: "plain_text", text: "ntfset_test" },
   { name: "PADDLE_PRICE_IDS", type: "plain_text", text: "pri_test" },
   { name: "RESEND_FROM", type: "plain_text", text: 'Tandem "Store" <hello@example.com>' },
   { name: "SUPPORT_EMAIL", type: "plain_text", text: "support@example.com" },
@@ -33,6 +34,7 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
     const next = code.findIndex((l, i) => i > start && l.startsWith("["));
     expect(code.slice(start + 1, next)).toEqual([
       'ALERT_WEBHOOK_URL = "https://alerts.example/topic"',
+      'PADDLE_NOTIFICATION_SETTING_ID = "ntfset_test"',
       'PADDLE_PRICE_IDS = "pri_test"',
       'RESEND_FROM = "Tandem \\"Store\\" <hello@example.com>"',
       'SUPPORT_EMAIL = "support@example.com"',
@@ -92,6 +94,35 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
     expect(() =>
       buildLiveToml(TRACKED, [...BINDINGS, { name: "BAD", type: "plain_text", text: `a${del}b` }]),
     ).toThrow(/BAD/);
+  });
+
+  it("refuses the sandbox Worker's bindings", () => {
+    const sandbox = BINDINGS.map((b) =>
+      b.name === "TANDEM_ISSUANCE_ENV" ? { ...b, text: "sandbox" } : b,
+    );
+    expect(() => buildLiveToml(TRACKED, sandbox)).toThrow(/not production/);
+    expect(() =>
+      buildLiveToml(TRACKED, [
+        ...BINDINGS,
+        { name: "SANDBOX_BUYER_EMAILS", type: "plain_text", text: "x" },
+      ]),
+    ).toThrow(/SANDBOX_BUYER_EMAILS/);
+  });
+
+  it("refuses when a var the repo declares is not on the live Worker", () => {
+    expect(() =>
+      buildLiveToml(
+        TRACKED,
+        BINDINGS.filter((b) => b.name !== "PADDLE_PRICE_IDS"),
+      ),
+    ).toThrow(/PADDLE_PRICE_IDS/);
+  });
+
+  it("names, without values, a live var still holding a placeholder", () => {
+    const stale = BINDINGS.map((b) =>
+      b.name === "PADDLE_PRICE_IDS" ? { ...b, text: "REPLACE_WITH_PADDLE_PRICE_IDS" } : b,
+    );
+    expect(() => buildLiveToml(TRACKED, stale)).toThrow(/in: PADDLE_PRICE_IDS$/);
   });
 
   it("refuses a value holding a lone surrogate", () => {

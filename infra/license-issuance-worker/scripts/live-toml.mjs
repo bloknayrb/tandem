@@ -83,6 +83,14 @@ export function buildLiveToml(trackedToml, bindings) {
   }
   if (vars.size === 0) throw new Error("the live version has no plain-text vars");
   if (kv.size === 0) throw new Error("the live version has no KV namespaces");
+  // The output deploys under the tracked production name, so the input must
+  // be the production Worker: the sandbox's vars and KV ids would otherwise
+  // land on production.
+  if (vars.get("TANDEM_ISSUANCE_ENV") !== "production") {
+    throw new Error("the live version is not production (TANDEM_ISSUANCE_ENV); this script rebuilds production only");
+  }
+  const sandboxVars = [...vars.keys()].filter((n) => n.startsWith("SANDBOX_"));
+  if (sandboxVars.length > 0) throw new Error(`the live version has sandbox vars: ${sandboxVars.join(", ")}`);
 
   const src = trackedToml.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
 
@@ -96,12 +104,16 @@ export function buildLiveToml(trackedToml, bindings) {
   const out = [];
   let table = "";
   let varsHeaders = 0;
+  const trackedVars = [];
   for (const line of src) {
     const t = line.trim();
     const header = tableOf(t);
     if (header !== null) table = header;
     if (table === "env" || table.startsWith("env.")) continue;
-    if (table === "vars" && header === null && t.includes("=") && !t.startsWith("#")) continue;
+    if (table === "vars" && header === null && t.includes("=") && !t.startsWith("#")) {
+      trackedVars.push(t.split("=")[0].trim());
+      continue;
+    }
     out.push(line);
     if (header === "vars") {
       varsHeaders += 1;
@@ -111,6 +123,12 @@ export function buildLiveToml(trackedToml, bindings) {
   // Vars written any other way (dotted keys, an inline table) would pass
   // through unfilled; only the [vars] table form is supported.
   if (varsHeaders !== 1) throw new Error(`expected one [vars] table, found ${varsHeaders}`);
+  // A var the repo now declares but the live Worker lacks (new code, or one
+  // never set) would be dropped here; it needs a value from the operator.
+  const missing = trackedVars.filter((n) => !vars.has(n));
+  if (missing.length > 0) {
+    throw new Error(`tracked vars not on the live Worker: ${missing.join(", ")}; set them on Cloudflare first`);
+  }
 
   // Pass 2: each [[kv_namespaces]] block gets the live id of ITS binding.
   const filled = new Set();
@@ -135,7 +153,11 @@ export function buildLiveToml(trackedToml, bindings) {
   }
 
   const left = out.filter((l) => !l.trimStart().startsWith("#") && l.includes("REPLACE_WITH"));
-  if (left.length > 0) throw new Error(`placeholders left: ${left.length}`);
+  // A live value still holding a placeholder is refused too: set it on
+  // Cloudflare (or remove it) before redeploying. Keys only, never values.
+  if (left.length > 0) {
+    throw new Error(`placeholders left in: ${left.map((l) => l.split("=")[0].trim()).join(", ")}`);
+  }
   return `${out.join("\n")}\n`;
 }
 
