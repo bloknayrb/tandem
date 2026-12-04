@@ -1,6 +1,10 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toBulkPut } from "../../infra/license-issuance-worker/scripts/ledger-restore.mjs";
 import issuanceWorker, {
   _resetAlertThrottleForTests,
   backupKeyDay,
@@ -16,6 +20,10 @@ import issuanceWorker, {
   runLedgerBackup,
   scheduledLedgerBackup,
 } from "../../infra/license-issuance-worker/src/worker.js";
+
+const RESTORE_SCRIPT = fileURLToPath(
+  new URL("../../infra/license-issuance-worker/scripts/ledger-restore.mjs", import.meta.url),
+);
 
 // Daily LEDGER_KV backup to R2 (ops §6, #2662).
 
@@ -481,6 +489,45 @@ describe("backup: cron dispatch keeps the delivery check apart", () => {
     }
   });
 
+  it("a delivery alert and a missing-backup alert in one run both send, and the delivery alert is unchanged", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      // Baseline: the same failing delivery check with no bucket bound. The
+      // fetch stub answers Paddle with `{}`, so the check alerts cannot-run.
+      await issuanceWorker.scheduled(
+        { cron: DELIVERY_CHECK_CRON },
+        makeEnv({ LEDGER_BACKUP: undefined }) as never,
+      );
+      const baseline = alertBodies();
+      expect(baseline).toHaveLength(1);
+      expect(baseline[0]).toContain("stage=delivery-check");
+
+      _resetAlertThrottleForTests();
+      fetchMock.mockClear();
+      await issuanceWorker.scheduled(
+        { cron: DELIVERY_CHECK_CRON },
+        makeEnv({ LEDGER_BACKUP: makeBucket([dayKey(1)]) }) as never,
+      );
+      const both = alertBodies();
+      expect(both).toHaveLength(2);
+      expect(both[0]).toBe(baseline[0]);
+      expect(both[1]).toContain("stage=backup");
+      expect(both[1]).toContain("cause=missing");
+      // The alert names every cause, the 04:00 failure first (review round 2).
+      for (const cause of [
+        "earlier stage=backup alert",
+        "deploy landed after 04:00",
+        "cron-unrecognised",
+        "killed",
+      ]) {
+        expect(both[1]).toContain(cause);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("wrangler.toml schedules the backup cron and binds a placeholder private bucket", () => {
     const toml = readFileSync(
       fileURLToPath(new URL("../../infra/license-issuance-worker/wrangler.toml", import.meta.url)),
@@ -494,5 +541,67 @@ describe("backup: cron dispatch keeps the delivery check apart", () => {
     );
     // The sandbox must not inherit a production bucket.
     expect(toml).not.toMatch(/^\[\[env\.sandbox\.r2_buckets\]\]/m);
+  });
+});
+
+describe("backup: the restore converter (scripts/ledger-restore.mjs)", () => {
+  const exportText = async (entries: Entry[]) =>
+    `${(await exportLedger(makeLedgerKv(entries) as never)).join("\n")}\n`;
+
+  it("round-trips an export into kv bulk put pairs, value for value", async () => {
+    const pairs = toBulkPut(await exportText(ledger), { nowS: 1_700_000_000 });
+    expect(pairs.map((p) => p.key).sort()).toEqual(ledger.map((e) => e.name).sort());
+    for (const e of ledger) {
+      const p = pairs.find((x) => x.key === e.name);
+      expect(p?.value).toBe(e.value);
+      expect(p?.expiration).toBe(e.expiration);
+    }
+  });
+
+  it("blanks the email of an erased order and drops an erased ack", async () => {
+    const pairs = toBulkPut(await exportText(ledger), {
+      erased: ["order:live:txn_01abc", "ack:live:evt_02"],
+      nowS: 1_700_000_000,
+    });
+    expect(pairs.some((p) => p.key === "ack:live:evt_02")).toBe(false);
+    const order = JSON.parse(pairs.find((p) => p.key === "order:live:txn_01abc")?.value ?? "");
+    expect(order).toEqual({ ...order, email: "", emailSent: true });
+    expect(order.licenseId).toBe("lic-1");
+    expect(JSON.stringify(pairs)).not.toContain(EMAIL);
+  });
+
+  it("leaves out a key that has expired or expires within a minute", async () => {
+    const pairs = toBulkPut(await exportText(ledger), { nowS: 1_800_000_000 - 30 });
+    expect(pairs.some((p) => p.key === "evt:live:evt_01")).toBe(false);
+  });
+
+  it("refuses a log entry that is neither order: nor ack:, and a line that is not JSON, without echoing it", async () => {
+    expect(() => toBulkPut("", { erased: ["txnlic:live:x"] })).toThrow(/order: or ack:/);
+    let message = "";
+    try {
+      toBulkPut(`wrangler banner ${EMAIL}\n`);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/line 1 is not JSON/);
+    expect(message).not.toContain(EMAIL);
+  });
+
+  it("works as a CLI: stdin in, a 0600 file out, nothing on stdout", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ledger-restore-"));
+    try {
+      const out = join(dir, "bulk.json");
+      const stdout = execFileSync(process.execPath, [RESTORE_SCRIPT, out, "order:live:txn_01abc"], {
+        input: await exportText(ledger),
+        encoding: "utf-8",
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      expect(stdout).toBe("");
+      const pairs = JSON.parse(readFileSync(out, "utf-8"));
+      expect(pairs).toHaveLength(ledger.length);
+      expect(JSON.stringify(pairs)).not.toContain(EMAIL);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

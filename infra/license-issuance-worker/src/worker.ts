@@ -1456,8 +1456,11 @@ function alertTail(entry: LogEntry, check: boolean, freeOnly: boolean): string[]
     return [
       ...(entry.backupCause === "missing"
         ? [
-            "Today's 04:00 UTC export does not exist: the deployed config may lack the backup cron,",
-            "or the run was killed. Expected once after an erasure made after 04:00 UTC.",
+            "Today's 04:00 UTC export does not exist. Possible causes:",
+            "- the 04:00 run failed: look for an earlier stage=backup alert today, whose cause= says which step;",
+            "- a deploy landed after 04:00 UTC today, or an erasure after 04:00 UTC deleted today's export (expected once);",
+            "- the deployed config dropped the 0 4 * * * cron, or its string no longer matches (logs show cron-unrecognised);",
+            "- the run was killed by a CPU or memory limit (no earlier alert, no backup-written log line).",
           ]
         : []),
       "No sale is affected. The newest export already in the bucket is the last good backup;",
@@ -2125,8 +2128,13 @@ async function raiseBackupAlert(env: WorkerEnv, nowMs: number, cause: BackupCaus
 /** The dead-man check, run by the 13:00 delivery-check cron: today's export
  *  (written at 04:00) must exist. Without it, a deploy that dropped the backup
  *  cron, a cron string out of step with LEDGER_BACKUP_CRON, or a run the runtime
- *  killed would all be silent. One R2 `head`, which counts against the same
- *  1,000-operation invocation limit as the delivery check's 902: 903 in all.
+ *  killed would all be silent. One R2 `head`. It is not a KV operation, but
+ *  KV's limits page puts KV and R2 under one 1,000-operation per-invocation
+ *  limit ("for example, 500 Workers KV reads and 500 R2 reads",
+ *  developers.cloudflare.com/kv/platform/limits, footnote 1), so it is counted
+ *  with the delivery check's 902: 903 in all. (The Workers limits page has
+ *  given Paid 10,000 subrequests per invocation since 2026-02; the stricter
+ *  KV figure is the one budgeted here until the two pages agree.)
  *  Skipped without the binding (the sandbox). Never rejects. Returns whether it
  *  alerted. */
 export async function checkTodaysBackup(env: WorkerEnv, nowMs: number): Promise<boolean> {
