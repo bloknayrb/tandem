@@ -910,8 +910,8 @@ $effect(() => {
   // mapped result itself.
   void tabs.map((t) => t.fileName);
   void activeTabId;
-  void renamingTabId;
-  void fontsSettled;
+  void [renamingTabId, fontsSettled];
+  void [ownerFields, ownershipSummary]; // #2665: the owner mark and its tag are chrome
 
   // Walk live children rather than querying by tab id. Originally justified
   // here as: "a closing tab lingers ~200ms with its testid intact, so a
