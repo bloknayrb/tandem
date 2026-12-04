@@ -204,15 +204,13 @@ interface RefundOpts {
    * stays an adjustment with no items. */
   items?: unknown;
   totals?: unknown;
-  /** `occurred_at`; `null` omits the key. */
-  occurredAt?: string | null;
 }
 
 const refundBody = (o: RefundOpts = {}) =>
   JSON.stringify({
     event_id: o.eventId ?? nextEvt(),
     event_type: o.eventType ?? "adjustment.created",
-    ...(o.occurredAt === null ? {} : { occurred_at: o.occurredAt ?? "2026-10-17T00:00:00Z" }),
+    occurred_at: "2026-10-17T00:00:00Z",
     data: {
       id: o.adjId ?? "adj_1",
       transaction_id: o.txnId ?? "txn_1",
@@ -1478,16 +1476,11 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       }
     }
 
-    const WAIT_MS = 6 * 60 * 60 * 1000;
-    const isoAgo = (ms: number) => new Date(NOW - ms).toISOString();
-
     /** An item-only full refund for an order with no ledger record. */
-    async function unmatched(action: string, occurredAt: string | null) {
+    async function unmatched(action: string) {
       const deps = baseDeps();
       const res = await handleIssuance(
-        makeRequest(
-          refundBody({ eventId: "evt_um", action, type: "partial", items: liveItems, occurredAt }),
-        ),
+        makeRequest(refundBody({ eventId: "evt_um", action, type: "partial", items: liveItems })),
         deps,
       );
       return { deps, res };
@@ -1500,6 +1493,7 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       expect(lastLog(deps).notice).toBe(stage);
       expect(isAlertable(lastLog(deps) as never)).toBe(true);
       expect(deps.ledgerKv.map.has(`notice:live:${stage}:adj_1`)).toBe(true);
+      expect(deps.ledgerKv.map.get("evt:live:evt_um")).toBe("done");
       // Fails closed: the refund tombstone the top-level path writes.
       expect(ledgerRec(deps)).toMatchObject({
         orderId: "txn_1",
@@ -1511,114 +1505,41 @@ describe("handleIssuance: adjustments (first-match table)", () => {
     }
 
     for (const action of ["refund", "credit"] as const) {
-      it(`${action} with no order record, just under 6 h old → 500 refund-awaits-order`, async () => {
-        const { deps, res } = await unmatched(action, isoAgo(WAIT_MS - 1000));
-        expect(res.status).toBe(500);
-        expect(lastLog(deps).stage).toBe("refund-awaits-order");
-        expect(deps.ledgerKv.map.size).toBe(0);
-      });
-
-      it(`${action} with no order record, exactly 6 h old → alerted ${action}-unmatched notice`, async () => {
-        const { deps, res } = await unmatched(action, isoAgo(WAIT_MS));
+      it(`${action} with no order record: tombstone plus an alerted ${action}-unmatched notice at once`, async () => {
+        const { deps, res } = await unmatched(action);
         expectUnmatchedNotice(deps, action, res.status);
       });
 
-      it(`${action} with no order record and no occurred_at → alerted notice at once`, async () => {
-        const { deps, res } = await unmatched(action, null);
+      it(`${action} before the purchase: the purchase then re-drives as duplicate, mints nothing and sends no email`, async () => {
+        const { deps, res } = await unmatched(action);
         expectUnmatchedNotice(deps, action, res.status);
-      });
-
-      it(`${action} with no order record and an unparseable occurred_at → alerted notice at once`, async () => {
-        const { deps, res } = await unmatched(action, "not a time");
-        expectUnmatchedNotice(deps, action, res.status);
-      });
-    }
-
-    it("a purchase that never mints: the refund retries, then becomes the alerted notice after 6 h", async () => {
-      const deps = baseDeps();
-      const adj = refundBody({
-        eventId: "evt_orphan",
-        type: "partial",
-        items: liveItems,
-        occurredAt: isoAgo(0),
-      });
-      expect((await handleIssuance(makeRequest(adj), deps)).status).toBe(500);
-      deps.now = () => NOW + 3 * 60 * 60 * 1000; // a redelivery 3 h later
-      expect((await handleIssuance(makeRequest(adj), deps)).status).toBe(500);
-      deps.now = () => NOW + WAIT_MS; // and one at 6 h
-      const last = await handleIssuance(makeRequest(adj), deps);
-      expectUnmatchedNotice(deps, "refund", last.status);
-      expect(deps.ledgerKv.map.get("evt:live:evt_orphan")).toBe("done");
-    });
-
-    for (const action of ["refund", "credit"] as const) {
-      it(`a purchase landing after the ${action} wait expired re-drives as duplicate and mints nothing`, async () => {
-        const { deps, res } = await unmatched(action, isoAgo(WAIT_MS));
-        expectUnmatchedNotice(deps, action, res.status);
-        await handleIssuance(makeRequest(paidBody({ eventId: "evt_very_late" })), deps);
+        await handleIssuance(makeRequest(paidBody({ eventId: "evt_late_paid" })), deps);
         expect(lastLog(deps)).toEqual({ result: "duplicate", ts: NOW / 1000 });
         expect(deps.entitlementKv.map.size).toBe(0);
         expect(deps.sendEmail).not.toHaveBeenCalled();
         expect([...deps.ledgerKv.map.keys()].some((k) => k.startsWith("txnlic:"))).toBe(false);
-      });
-    }
-
-    it("at expiry, a purchase that wrote its record since the first read is rechecked and revoked, not tombstoned", async () => {
-      const deps = await order(1);
-      const licenseId = ledgerRec(deps).licenseId;
-      // Hide the record from the first read only, as if the purchase landed
-      // between the two reads.
-      const realGet = deps.ledgerKv.get;
-      let hidden = 1;
-      deps.ledgerKv.get = vi.fn(async (k: string) =>
-        k === "order:live:txn_1" && hidden-- > 0 ? null : realGet(k),
-      );
-      await handleIssuance(
-        makeRequest(refundBody({ type: "partial", items: liveItems, occurredAt: isoAgo(WAIT_MS) })),
-        deps,
-      );
-      expect(lastLog(deps).result).toBe("revoked");
-      expectRevoked(deps, licenseId);
-      expect(ledgerRec(deps).licenseId).toBe(licenseId); // not overwritten by a tombstone
-    });
-
-    for (const action of ["refund", "credit"] as const) {
-      it(`${action} before the purchase, items all full: 500 writing nothing, then a redelivery after the mint revokes`, async () => {
-        const deps = baseDeps();
-        const adj = refundBody({
-          eventId: "evt_early",
-          action,
-          type: "partial",
-          items: liveItems,
-          occurredAt: isoAgo(60_000),
-        });
-        const res = await handleIssuance(makeRequest(adj), deps);
-        expect(res.status).toBe(500);
-        expect(lastLog(deps)).toEqual({
-          result: "error",
-          ts: NOW / 1000,
-          stage: "refund-awaits-order",
-        });
-        // Nothing written: no tombstone, no notice, no completion marker.
-        expect(deps.ledgerKv.map.size).toBe(0);
-        expect(deps.entitlementKv.map.size).toBe(0);
-
-        await handleIssuance(makeRequest(paidBody({ eventId: "evt_late_paid" })), deps);
-        expect(lastLog(deps).result).toBe("issued");
-        // Unlike the top-level tombstone path, the race does not block the
-        // mint: the buyer gets a working key by email, and only the update
-        // entitlement is revoked when the refund retries.
-        expect(deps.sendEmail).toHaveBeenCalledTimes(1);
-        const licenseId = ledgerRec(deps).licenseId;
-        expectLive(deps, licenseId);
-
-        const again = await handleIssuance(makeRequest(adj), deps); // Paddle's redelivery
-        expect(again.status).toBe(200);
-        expect(lastLog(deps).result).toBe("revoked");
-        expectRevoked(deps, licenseId);
         expect(ledgerRec(deps).refunded).toBe(true);
       });
     }
+
+    it("after an -unmatched tombstone, a later approved event for the same adjustment leaves a refund-partial notice (expected, ops §7)", async () => {
+      const { deps, res } = await unmatched("refund");
+      expectUnmatchedNotice(deps, "refund", res.status);
+      await handleIssuance(
+        makeRequest(
+          refundBody({
+            eventId: "evt_um_again",
+            eventType: "adjustment.updated",
+            type: "partial",
+            items: liveItems,
+          }),
+        ),
+        deps,
+      );
+      // The tombstone has no `lines`, so the item path reads it as partial.
+      expect(lastLog(deps).notice).toBe("refund-partial");
+      expect(ledgerRec(deps).refunded).toBe(true); // the tombstone stands
+    });
 
     for (const [label, items] of [
       ["a repeated item_id", [item("full", "txnitm_d"), item("full", "txnitm_d")]],
@@ -2572,12 +2493,7 @@ describe("default fetch wiring (env → deps)", () => {
     ] as FailStage[]) {
       expect(isAlertable({ result: "error", ts: 0, stage })).toBe(true);
     }
-    for (const stage of [
-      "unexpected",
-      "blob-size",
-      "delivery-check",
-      "refund-awaits-order",
-    ] as FailStage[]) {
+    for (const stage of ["unexpected", "blob-size", "delivery-check"] as FailStage[]) {
       expect(isAlertable({ result: "error", ts: 0, stage })).toBe(false);
     }
     expect(isAlertable({ result: "settled", ts: 0 })).toBe(false);

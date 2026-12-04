@@ -186,10 +186,6 @@ export type FailStage =
   | "delivery-check"
   | "notice-write"
   | "blob-size"
-  /** An item-only full refund arrived before its purchase's order record;
-   * retried by Paddle for up to `ORDER_WAIT_MS`, then a `*-unmatched` notice.
-   * Not alerted itself (#2658). */
-  | "refund-awaits-order"
   | "ledger"
   | "unexpected";
 
@@ -197,8 +193,8 @@ export type NoticeStage =
   | "api-key-expiry"
   | "refund-partial"
   | "credit-partial"
-  /** An item-only full refund/credit whose order has no ledger record after
-   * `ORDER_WAIT_MS` (#2658): revoke by hand. */
+  /** An item-only full refund/credit whose order has no ledger record (#2658):
+   * a refund tombstone was written; the operator checks it (ops §7). */
   | "refund-unmatched"
   | "credit-unmatched"
   | "credit-reverse"
@@ -726,8 +722,8 @@ const ADJ_TYPES = new Set(["full", "partial"]);
  *   record has no usable `lines` (written before the field existed) or a
  *   count that differs from the items';
  * - `"no-record"` when the items could be a full refund but the order has no
- *   ledger record yet, i.e. the refund's webhook beat `transaction.completed`.
- *   See the caller for why that is a retry, not a notice. */
+ *   ledger record (the refund beat `transaction.completed`, or no purchase
+ *   will write one). See the caller for why that fails closed. */
 async function itemsCoverEveryLine(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any,
@@ -755,22 +751,6 @@ async function itemsCoverEveryLine(
   // doesn't promise that; it is probe-contingent (ops §3.5a).
   if (items.length !== rec.lines) return "partial";
   return rec;
-}
-
-/** How long an item-only full refund with no order record is retried
- * (`refund-awaits-order`) before it becomes an alerted `*-unmatched` notice.
- * A purchase's `transaction.completed` normally lands within minutes of the
- * sale, and 6 h still leaves many of Paddle's redeliveries inside the wait. */
-const ORDER_WAIT_MS = 6 * 60 * 60 * 1000;
-
-/** True while the event's own `occurred_at` is within `ORDER_WAIT_MS` of now,
- * on either side (a small clock skew must not cut the wait short). A missing
- * or unparseable time is false, so the refund goes straight to the operator. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function withinOrderWait(payload: any, nowMs: number): boolean {
-  const raw = payload?.occurred_at;
-  const at = typeof raw === "string" ? Date.parse(raw) : Number.NaN;
-  return Number.isFinite(at) && Math.abs(nowMs - at) < ORDER_WAIT_MS;
 }
 
 async function revoke(
@@ -811,50 +791,32 @@ async function revoke(
     case "refund":
     case "credit":
       if (type !== "full") {
-        let v = await itemsCoverEveryLine(data, deps, txnId);
-        const partial = notice(action === "refund" ? "refund-partial" : "credit-partial");
-        if (v === "partial") return partial;
-        // No order record. Either the refund arrived before the purchase
-        // wrote it, or the purchase never will: `issue()` writes no record
-        // on its dropped and ignored paths, and a §1a script-issued license
-        // has none. The top-level `full` path below writes a refund
-        // tombstone here, which `issue()` honours, because a top-level
-        // `full` already says the whole transaction is refunded. The item
-        // path can't say that without `lines`, and an immediate notice
-        // would be fail-open for the race: the purchase would then mint a
-        // license for a refunded order. So, while the adjustment is recent,
-        // fail retryably and write nothing; Paddle redelivers, and once the
-        // purchase has written the record the decision runs against the
-        // real `lines`. Once it is older than the wait (or its time can't
-        // be read), stop retrying, because Paddle's retries end after about
-        // 3 days and the delivery check ages adjustment events out at
-        // `EVENT_TTL_S`, so an unbounded retry would run out with no one
-        // told.
-        //
-        // At expiry, fail closed: write the same refund tombstone the
-        // top-level path writes, so a purchase that lands even later
-        // re-drives as `duplicate` instead of minting a live entitlement for
-        // a refunded order, AND leave an alerted `-unmatched` notice. By
-        // case: a dropped or ignored sale never mints, so the tombstone is
-        // harmless; a §1a hand-issued license is untouched by it and the
-        // operator still revokes that by hand; a very late purchase is
-        // blocked and the operator is told; a genuinely partial refund of a
-        // multi-line order that arrives this late (unreachable while there
-        // is one price) wrongly blocks the buyer, but the operator is told
-        // and can undo the tombstone and mint by hand (ops §7). Recheck the
-        // record first, as the top-level path does, in case the purchase
-        // wrote it since the first read. Residual: if the notice write
-        // then fails (a retryable 500), the redelivery finds the tombstone,
-        // which has no `lines`, and leaves the alerted `-partial` notice
-        // instead; the tombstone stands either way.
+        const v = await itemsCoverEveryLine(data, deps, txnId);
+        if (v === "partial") {
+          return notice(action === "refund" ? "refund-partial" : "credit-partial");
+        }
+        // The items say every line was refunded whole, but the order has no
+        // ledger record, so there is no `lines` to count against. Either the
+        // refund beat `transaction.completed`, or no purchase will ever write
+        // a record: `issue()` writes none on its dropped and ignored paths,
+        // and a §1a hand-issued license has none. Fail closed at once: write
+        // the refund tombstone the top-level `full` path writes, which
+        // `issue()` honours (a later purchase re-drives as `duplicate` and
+        // mints nothing), AND leave an alerted `-unmatched` notice.
+        // Every order in this one-price store has `lines` = 1, so the
+        // tombstone is right for every reachable case: a dropped or ignored
+        // sale never mints; a §1a hand-issued license is untouched and the
+        // operator revokes it by hand; a purchase that lands later is
+        // blocked rather than minting a key for a refunded order. A
+        // genuinely partial refund of a multi-line order (unreachable with
+        // one price) would wrongly block the buyer, but the operator is
+        // alerted and can undo the tombstone and mint by hand (ops §7).
+        // Residual: if the notice write fails (a retryable 500), the
+        // redelivery finds the tombstone, which has no `lines`, and leaves
+        // the alerted `-partial` notice instead; the tombstone stands.
         if (v === "no-record") {
-          if (withinOrderWait(payload, nowMs)) return { stage: "refund-awaits-order" };
-          v = await itemsCoverEveryLine(data, deps, txnId);
-          if (v === "partial") return partial;
-          if (v === "no-record") {
-            await writeOrder(deps, refundTombstone(txnId, nowMs));
-            return notice(action === "refund" ? "refund-unmatched" : "credit-unmatched");
-          }
+          await writeOrder(deps, refundTombstone(txnId, nowMs));
+          return notice(action === "refund" ? "refund-unmatched" : "credit-unmatched");
         }
         known = v;
       }
@@ -1507,9 +1469,9 @@ const NOTICE_TEXT: Record<NoticeStage, string> = {
     "A partial refund was approved; the license was kept (revoke by hand if partials add up to a full refund)",
   "credit-partial": "A partial credit was approved; the license was kept",
   "refund-unmatched":
-    "A full refund was approved for an order the ledger had no record of after 6 h; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the refund was partial (ops §7)",
+    "A full refund was approved for an order the ledger had no record of; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the refund was partial (ops §7)",
   "credit-unmatched":
-    "A full credit was approved for an order the ledger had no record of after 6 h; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the credit was partial (ops §7)",
+    "A full credit was approved for an order the ledger had no record of; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the credit was partial (ops §7)",
   "credit-reverse":
     "A credit was reversed; restore the license by hand (or hand-sign one if it was never issued)",
   "chargeback-reverse":

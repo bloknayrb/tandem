@@ -682,46 +682,39 @@ namespaces, and its secrets.
         leaves a `refund-partial` notice, and you revoke it by hand (§7).
 
       **No ledger record** when the items could be a full refund (every
-      item `full`, each with its own `item_id`). The usual cause is a refund
-      whose webhook beat `transaction.completed`. The response depends on the
-      event's `occurred_at`:
-      - **Within 6 hours of now** (`ORDER_WAIT_MS`): the Worker answers
-        **500**, stage `refund-awaits-order` (not alerted), and writes
-        nothing. Paddle redelivers. Once the purchase has written the order
-        record, the rule above runs against the real `lines`.
-      - **6 hours or older, or `occurred_at` missing or unreadable:** the
-        Worker rereads the record (in case the purchase wrote it since). If
-        there is still none, it **fails closed**: it writes the same refund
-        tombstone the top-level path writes (`refunded: true`, empty
-        `licenseId`) **and** leaves an **alerted** `refund-unmatched` /
-        `credit-unmatched` notice. Follow "An `-unmatched` notice" in §7.
-        What the tombstone does in each case:
-        - a sale `issue()` dropped or ignored never mints, so it is harmless;
-        - a license issued by hand (§1a) is untouched by it; you still revoke
-          that license by hand;
-        - a purchase landing even later re-drives as `duplicate` and mints
-          nothing, and you have been alerted;
-        - a genuinely partial refund of a multi-line order arriving this late
-          (unreachable while there is one price) wrongly blocks the buyer;
-          you are alerted, undo the tombstone and mint by hand (§7).
+      item `full`, each with its own `item_id`). Either the refund's webhook
+      beat `transaction.completed`, or no purchase will ever write a record:
+      `issue()` writes none on its dropped and ignored paths, and a license
+      issued by hand (§1a) has none. The Worker **fails closed at once**. It
+      writes the same refund tombstone the top-level path writes
+      (`refunded: true`, empty `licenseId`), **and** it leaves an **alerted**
+      `refund-unmatched` / `credit-unmatched` notice. Follow "An `-unmatched`
+      notice" in §7.
 
-        One residual: if the notice write fails (a retryable 500), the
-        redelivery finds the tombstone, which has no `lines`, and leaves the
-        alerted `-partial` notice instead. The tombstone stands either way.
+      Why this is safe: every order in this one-price store has `lines` = 1,
+      so a full item refund of it is a full refund of the order. What the
+      tombstone does in each case:
+      - a purchase that lands later re-drives as `duplicate` and mints
+        nothing. No key is emailed for a refunded order, and nothing depends
+        on Paddle's retry timing;
+      - a sale `issue()` dropped or ignored never mints, so the tombstone is
+        harmless;
+      - a license issued by hand (§1a) is untouched by it; you revoke that
+        license by hand;
+      - a genuinely partial refund of a multi-line order (unreachable while
+        there is one price) wrongly blocks the buyer. You are alerted, and
+        you undo the tombstone and mint by hand (§7).
 
-      An immediate notice in the race would be fail-open: the purchase would
-      then mint a live license for a refunded order. The top-level `full`
-      path differs because it knows the whole transaction is refunded, so it
-      writes a refund tombstone that `issue()` honours and the mint never
-      happens. The item path cannot count lines without the record, so in
-      the race **the purchase still mints and emails a working key**. Only
-      the update entitlement is revoked, when the refund's redelivery lands.
-
-      The bound exists because an unbounded retry would run out silently.
-      Paddle stops redelivering after about 3 days. The daily delivery check
-      (§3.5b) ages adjustment events out after 4 days (`EVENT_TTL_S`) and
-      never names the stage. The alerted notice is the safety net, not the
-      delivery check.
+      Two residuals:
+      - If the notice write fails (a retryable 500), the redelivery finds the
+        tombstone, which has no `lines`, and leaves the alerted `-partial`
+        notice instead. The tombstone stands either way.
+      - After an `-unmatched` tombstone, a later approved event for the same
+        adjustment, or a replay once its `evt:` marker has lapsed (4 days),
+        also finds the tombstone and leaves a `refund-partial` notice saying
+        "the license was kept". That contradicts the tombstone and is
+        expected: ignore it when an `-unmatched` notice exists for the same
+        transaction.
 
       Items that already rule out full (a repeated or missing `item_id`, a
       non-`full` item) leave the `-partial` notice at once, with or without
@@ -1338,8 +1331,7 @@ for:
 Not alerted, deliberately: `rejected` (a missing or bad signature, a stale
 timestamp, an oversized body, a non-POST: anyone on the internet can produce
 these, and an alert per request would drain the Resend quota that delivers
-licenses), `unexpected` / `blob-size` / `refund-awaits-order` (transient,
-retried; the last is §3.5a's refund that beat its purchase), and the quiet 200s
+licenses), `unexpected` / `blob-size` (transient, retried), and the quiet 200s
 (`issued`, `duplicate`, `revoked`, `settled`, and `ignored` without a notice).
 The silent `ignored` cases are an unknown event type, a free transaction for a
 price outside `PADDLE_PRICE_IDS` and, on a sandbox Worker, a buyer outside
@@ -1564,8 +1556,8 @@ not marked refunded):
 ### An `-unmatched` notice
 
 A `refund-unmatched` or `credit-unmatched` notice means the adjustment was a
-full refund or credit by its items, at least 6 hours old, for a transaction
-the ledger had no `order:` record of (§3.5a). The Worker has already written
+full refund or credit by its items for a transaction the ledger had no
+`order:` record of (§3.5a). The Worker has already written
 a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
 `licenseId`), so no later purchase event can mint for this order.
 
@@ -1582,13 +1574,24 @@ a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
 2. Check the tombstone: read `order:live:<txn_id>` and confirm `refunded` is
    `true`. If the record has a non-empty `licenseId`, the purchase wrote it
    before the tombstone landed; follow "Revoke by hand" above instead.
-3. Find out how the buyer got a key, if they did:
+3. List `txnlic:live:<txn_id>:` (`kv key list --prefix`). A purchase can land
+   between the Worker's read and its tombstone write, and mint; `issue()`
+   writes this index before its order record, so any key here is a license
+   the Worker minted. If there are any, follow "Revoke by hand" above (its
+   step 2 covers every `licenseId` in the index).
+4. Find out how the buyer got a key, if they did:
    - **A license issued by hand** (`scripts/sign-license.ts`, §1a, or a sale
      fulfilled by hand, §5b): the tombstone doesn't reach it. Tombstone that
      `licenseId` in `LICENSE_KV`, as in step 2 of "Revoke by hand".
    - **A sale `issue()` dropped or ignored** (a `notice:live:dropped:` record,
-     or nothing at all): no license was minted, so nothing more to revoke.
-4. Delete the `notice:live:<stage>:<adj_id>` key.
+     or nothing at all), with an empty `txnlic:` list: no license was
+     minted, so nothing more to revoke.
+5. Delete the `notice:live:<stage>:<adj_id>` key.
+
+A `refund-partial` notice for the same transaction after this one is
+expected: a later approved event for the same adjustment, or a replay once
+its `evt:` marker lapses, finds the tombstone (which has no `lines`) and says
+"the license was kept". The tombstone stands; ignore that notice.
 
 ### Restore by hand
 
