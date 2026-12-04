@@ -1577,7 +1577,11 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       `REPLACE_WITH_VERIFIED_SENDER`. Enforced like `SUPPORT_EMAIL` (503,
       `stage: "config-resend-from"`, before anything is minted); that the domain
       is actually verified in Resend is still only this checklist line, and it is
-      what the end-to-end send test above proves.
+      what the end-to-end send test above proves. The deployed var is
+      `Tandem <hello@tandem.ink>` (2026-12-04), and the live key email above was
+      accepted by Resend and delivered from that address. Resend sends nothing
+      from an unverified domain. The SPF/DKIM/DMARC line stays open, because it
+      asks for DMARC as well.
 - [ ] `ALERT_WEBHOOK_URL` set on the **issuance** Worker and reachable. One box,
       two reasons: the config-stage 503s are now alertable and a broken
       `RESEND_FROM` cannot be reported through Resend (its own arm skips the
