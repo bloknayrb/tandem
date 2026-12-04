@@ -375,6 +375,28 @@
   }
 }
 
+/* Reveal flash (reveal-range.ts / extensions/reveal-flash.ts): the range a card
+ * click, next/prev or chat anchor navigated to, shown WITHOUT selecting it. The
+ * plugin holds it for 600ms, then adds the fading class, then removes it at
+ * 1.5s. A transition, not an animation: a span ProseMirror redraws mid-fade
+ * starts transparent instead of jumping back to full tint. Same accent tint
+ * family as the active-annotation rule above. */
+.ProseMirror .tandem-reveal-flash {
+  background: color-mix(in srgb, var(--tandem-accent) 28%, transparent);
+  border-radius: var(--tandem-r-1);
+  transition: background-color 900ms var(--tandem-ease-out);
+}
+.ProseMirror .tandem-reveal-flash.tandem-reveal-flash-fading {
+  background: transparent;
+}
+/* Forced colours paints over a background; the native selection this replaced
+ * stayed visible there through Highlight, so keep an outline. */
+@media (forced-colors: active) {
+  .ProseMirror .tandem-reveal-flash {
+    outline: 2px solid Highlight;
+  }
+}
+
 /* A4 (#798) — gutter ping when an annotation arrives at a paragraph. Ephemeral:
  * the `.tandem-annotation-ping` node decoration is added on arrival and removed
  * ~700ms later by the annotationPing plugin, so this is a one-shot intro. The
@@ -565,6 +587,9 @@ body.tandem-reduce-motion .tandem-editor .tandem-claude-focus {
   .ProseMirror [data-annotation-id].tandem-annotation-active {
     animation: none;
   }
+  .ProseMirror .tandem-reveal-flash {
+    transition: none;
+  }
   /* A4 ping: defense-in-depth (the plugin already skips pinging under reduced
    * motion, so no `.tandem-annotation-ping` node is added — but if one ever is,
    * hide the gutter bar rather than freeze it mid-flash). */
@@ -583,6 +608,9 @@ body.tandem-reduce-motion .ProseMirror [data-tandem-author] {
 body.tandem-reduce-motion .tandem-find-active,
 body.tandem-reduce-motion .ProseMirror [data-annotation-id].tandem-annotation-active {
   animation: none;
+}
+body.tandem-reduce-motion .ProseMirror .tandem-reveal-flash {
+  transition: none;
 }
 body.tandem-reduce-motion .tandem-annotation-ping::before {
   animation: none;

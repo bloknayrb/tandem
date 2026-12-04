@@ -23,6 +23,7 @@ import { AwarenessExtension } from "./extensions/awareness";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
+import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
 import { SlashCommandExtension } from "./slash-menu";
 import { applyLink, getInitialLinkHref } from "./toolbar/handlers";
@@ -158,6 +159,9 @@ $effect(() => {
       // node-decoration set, independent of AnnotationExtension's perf-tuned
       // inline-decoration plugin (see annotationPing.ts).
       AnnotationPingExtension.configure({ ydoc }),
+      // The transient tint a reveal (card click, next/prev, chat anchor) shows
+      // instead of selecting the range — see reveal-range.ts.
+      RevealFlashExtension,
       // Registered AFTER AnnotationExtension so its chevron widgets render
       // above annotation decorations and its node-hide decorations win the
       // display: none vs annotation-class composition. Decoration ordering
