@@ -200,6 +200,10 @@ interface RefundOpts {
   action?: string;
   status?: string;
   type?: string;
+  /** Passed through as `data.items` only when present, so the default body
+   * stays an adjustment with no items. */
+  items?: unknown;
+  totals?: unknown;
 }
 
 const refundBody = (o: RefundOpts = {}) =>
@@ -213,6 +217,8 @@ const refundBody = (o: RefundOpts = {}) =>
       action: o.action ?? "refund",
       status: o.status ?? "approved",
       type: o.type ?? "full",
+      ...(o.items === undefined ? {} : { items: o.items }),
+      ...(o.totals === undefined ? {} : { totals: o.totals }),
     },
   });
 
@@ -1319,6 +1325,94 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       }
     });
   }
+
+  describe("full or partial is read from the items too (#2658)", () => {
+    // The live dashboard refund of 2026-12-03, relevant fields as delivered:
+    // top-level `partial`, one `full` item carrying the whole total.
+    const liveItems = [
+      { type: "full", amount: "4798", totals: { tax: "298", total: "4798", subtotal: "4500" } },
+    ];
+    const liveTotals = {
+      total: "4798",
+      subtotal: "4500",
+      tax: "298",
+      fee: "290",
+      retained_fee: "290",
+      earnings: "4210",
+      currency_code: "USD",
+    };
+    const item = (type: string) => ({ type, amount: "100" });
+
+    const cases: [string, string, unknown, "revoked" | "noticed"][] = [
+      // label, top-level type, items (undefined = key absent), expected
+      ["the live dashboard payload", "partial", liveItems, "revoked"],
+      ["two full items", "partial", [item("full"), item("full")], "revoked"],
+      ["top-level full with a partial item (top-level wins)", "full", [item("partial")], "revoked"],
+      ["one partial item", "partial", [item("partial")], "noticed"],
+      ["mixed full + partial items", "partial", [item("full"), item("partial")], "noticed"],
+      ["a full item beside a tax item", "partial", [item("full"), item("tax")], "noticed"],
+      ["one proration item", "partial", [item("proration")], "noticed"],
+      ["an undocumented item type", "partial", [item("weird")], "noticed"],
+      ["a null item beside a full one", "partial", [item("full"), null], "noticed"],
+      ["empty items", "partial", [], "noticed"],
+      ["missing items", "partial", undefined, "noticed"],
+      ["items not an array", "partial", { type: "full" }, "noticed"],
+    ];
+
+    for (const action of ["refund", "credit"] as const) {
+      for (const [label, type, items, result] of cases) {
+        it(`${action}: ${label} → ${result}`, async () => {
+          const deps = await issued();
+          const licenseId = ledgerRec(deps).licenseId;
+          await handleIssuance(
+            makeRequest(
+              refundBody({
+                eventId: "evt_adj",
+                eventType: "adjustment.updated",
+                action,
+                type,
+                items,
+                totals: liveTotals,
+              }),
+            ),
+            deps,
+          );
+          expect(lastLog(deps).result).toBe(result);
+          if (result === "revoked") {
+            expectRevoked(deps, licenseId);
+            expect(ledgerRec(deps).refunded).toBe(true);
+          } else {
+            const stage = `${action}-partial`;
+            expect(lastLog(deps).notice).toBe(stage);
+            expect(deps.ledgerKv.map.has(`notice:live:${stage}:adj_1`)).toBe(true);
+            expectLive(deps, licenseId);
+            expect(ledgerRec(deps).refunded).toBe(false);
+          }
+        });
+      }
+    }
+
+    it("an undocumented top-level type is still dropped, even with every item full", async () => {
+      const deps = await issued();
+      const licenseId = ledgerRec(deps).licenseId;
+      await handleIssuance(makeRequest(refundBody({ type: "weird", items: liveItems })), deps);
+      expect(lastLog(deps).result).toBe("dropped");
+      expectLive(deps, licenseId);
+    });
+
+    it("a chargeback is unchanged by its items: a partial one with partial items still revokes", async () => {
+      const deps = await issued();
+      const licenseId = ledgerRec(deps).licenseId;
+      await handleIssuance(
+        makeRequest(
+          refundBody({ action: "chargeback", type: "partial", items: [item("partial")] }),
+        ),
+        deps,
+      );
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+    });
+  });
 
   it("pending → approved: settles, then revokes on adjustment.updated", async () => {
     const deps = await issued();

@@ -691,6 +691,24 @@ const ADJ_ACTIONS = new Set([
 const ADJ_STATUSES = new Set(["pending_approval", "approved", "rejected", "reversed"]);
 const ADJ_TYPES = new Set(["full", "partial"]);
 
+/** A refund or credit is full when its own `type` says so, or when it lists
+ * items and every one is `full` (#2658). A full refund issued from Paddle's
+ * dashboard arrives as top-level `partial` with a single `full` item for the
+ * whole total, so the top-level type alone misreads it. Anything else stays
+ * partial: missing or empty `items` (`[].every` is true), a non-object item,
+ * or any item typed `partial`, `tax`, `proration` or something undocumented. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function isFullAdjustment(data: any): boolean {
+  if (data?.type === "full") return true;
+  const items = data?.items;
+  return (
+    Array.isArray(items) &&
+    items.length > 0 &&
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    items.every((it: any) => it?.type === "full")
+  );
+}
+
 async function revoke(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: any,
@@ -717,16 +735,17 @@ async function revoke(
   if (status !== "approved") return "dropped";
   // Approved. Partials keep the license and leave a notice (Bryan, 2026-10-18):
   // an automatic revoke-at-full needs an accumulator KV cannot keep safely.
-  // Revoking here tombstones the UPDATE entitlement only; the run license the
-  // buyer holds keeps working, as the Terms say.
+  // "Full" for a refund or credit is `isFullAdjustment`, which also reads the
+  // items (#2658). Revoking here tombstones the UPDATE entitlement only; the
+  // run license the buyer holds keeps working, as the Terms say.
   let full = false;
   switch (action) {
     case "refund":
-      if (type === "partial") return notice("refund-partial");
+      if (!isFullAdjustment(data)) return notice("refund-partial");
       full = true;
       break;
     case "credit":
-      if (type === "partial") return notice("credit-partial");
+      if (!isFullAdjustment(data)) return notice("credit-partial");
       full = true;
       break;
     case "chargeback":

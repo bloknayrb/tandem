@@ -648,14 +648,23 @@ namespaces, and its secrets.
 
       | `action` | `type` | Outcome |
       |---|---|---|
-      | `refund` | `full` | revoke → `revoked` |
+      | `refund` | full (see below) | revoke → `revoked` |
       | `refund` | `partial` | `noticed` `refund-partial`: the buyer **keeps** the license. If partials add up to a full refund, revoke by hand (§7). (Bryan, 2026-10-18.) |
-      | `credit` | `full` | revoke (a full credit is a refund in effect) |
+      | `credit` | full (see below) | revoke (a full credit is a refund in effect) |
       | `credit` | `partial` | `noticed` `credit-partial` |
       | `chargeback` | `full` or `partial` | revoke |
       | `chargeback_warning`, `chargeback_warning_reverse` | any | `settled` |
       | `chargeback_reverse` | any | `noticed` `chargeback-reverse`: restore by hand (§7) |
       | `credit_reverse` | any | `noticed` `credit-reverse`: restore by hand if it was revoked (§7) |
+
+      A refund or credit is **full** when its `type` is `full`, or when its
+      `items` array is non-empty and every item's `type` is `full`; anything
+      else is the `partial` row (#2658). The second test is the one a refund
+      from Paddle's dashboard meets: entered for the whole amount, it arrives
+      as `type: partial` with a single `full` item (first live refund,
+      2026-12-03), and it revokes automatically. An item typed `partial`,
+      `tax`, `proration` or anything undocumented, or missing or empty
+      `items`, keeps the top-level reading. Chargebacks ignore the items.
 
    **Revoke** first sets the ledger record's `refunded: true`, then overwrites
    the update entitlement of the ledger's license **and of every license in the
