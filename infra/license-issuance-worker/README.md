@@ -183,6 +183,14 @@ npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "<commit>: <why>"
 rm wrangler.live.toml
 ```
 
+The script carries the live vars and KV ids. Everything else (the cron,
+`[observability]`, `compatibility_date`, any other table) comes from the
+tracked file, so a cron changed in the dashboard is reverted by a redeploy.
+It refuses rather than guesses: a live binding of another type, a KV binding
+only one side declares, or a value TOML cannot hold stops it. **The dry-run
+and the deploy print every var's value**, the private alert topic included,
+so run them where that output is not recorded (not in a shared transcript).
+
 Secrets carry over a deploy. Afterwards: an unsigned `POST` answers 400 (not
 503), a `GET` 405, and `versions view` on the new version lists the same
 bindings as the old one. A "refusing every webhook" alert can fire if a webhook

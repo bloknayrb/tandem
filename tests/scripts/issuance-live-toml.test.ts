@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,12 +63,75 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
     expect(code.some((l) => l.startsWith("TANDEM_PRIVATE_KEY"))).toBe(false);
   });
 
-  it("refuses when a KV namespace has no single placeholder to fill", () => {
+  it("refuses a live KV binding the tracked file does not declare", () => {
     expect(() =>
       buildLiveToml(TRACKED, [
         ...BINDINGS,
         { name: "EXTRA_KV", type: "kv_namespace", namespace_id: "x" },
       ]),
     ).toThrow(/EXTRA_KV/);
+  });
+
+  it("refuses a tracked KV binding the live Worker lacks", () => {
+    expect(() =>
+      buildLiveToml(
+        TRACKED,
+        BINDINGS.filter((b) => b.name !== "LEDGER_KV"),
+      ),
+    ).toThrow(/LEDGER_KV/);
+  });
+
+  it("refuses a live binding type it cannot carry", () => {
+    expect(() => buildLiveToml(TRACKED, [...BINDINGS, { name: "LIMITS", type: "json" }])).toThrow(
+      /LIMITS/,
+    );
+  });
+
+  it("refuses a value TOML cannot hold", () => {
+    const del = String.fromCharCode(0x7f);
+    expect(() =>
+      buildLiveToml(TRACKED, [...BINDINGS, { name: "BAD", type: "plain_text", text: `a${del}b` }]),
+    ).toThrow(/BAD/);
+  });
+
+  it("keeps a production table placed after the sandbox env", () => {
+    const appended = `${TRACKED}\n[[r2_buckets]]\nbinding = "ARCHIVE"\nbucket_name = "tandem-archive"\n`;
+    const out = buildLiveToml(appended, BINDINGS);
+    expect(out).toContain("[[r2_buckets]]");
+    expect(out).toContain('bucket_name = "tandem-archive"');
+  });
+
+  it("fills each KV id by its binding line, even if the placeholders are swapped", () => {
+    const swapped = TRACKED.replace("REPLACE_WITH_LICENSE_KV_NAMESPACE_ID", "SWAP_A")
+      .replace("REPLACE_WITH_LEDGER_KV_NAMESPACE_ID", "REPLACE_WITH_LICENSE_KV_NAMESPACE_ID")
+      .replace("SWAP_A", "REPLACE_WITH_LEDGER_KV_NAMESPACE_ID");
+    const lines = buildLiveToml(swapped, BINDINGS).split("\n");
+    expect(lines[lines.indexOf('binding = "LICENSE_KV"') + 1]).toBe('id = "license0000"');
+    expect(lines[lines.indexOf('binding = "LEDGER_KV"') + 1]).toBe('id = "ledger0000"');
+  });
+
+  it("as a command, writes the config to stdout and only binding names to stderr", () => {
+    const run = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "infra/license-issuance-worker/scripts/live-toml.mjs")],
+      { input: JSON.stringify({ resources: { bindings: BINDINGS } }), encoding: "utf8" },
+    );
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(live);
+    expect(run.stderr).toContain("LEDGER_KV");
+    for (const b of BINDINGS) {
+      for (const v of [b.text, b.namespace_id]) if (v) expect(run.stderr).not.toContain(v);
+    }
+  });
+
+  it("as a command, refuses non-JSON input without echoing it", () => {
+    const run = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "infra/license-issuance-worker/scripts/live-toml.mjs")],
+      { input: "secret-ish banner text", encoding: "utf8" },
+    );
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).not.toContain("secret-ish");
   });
 });
