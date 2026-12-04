@@ -177,7 +177,7 @@ windows-sys = { version = "0.61", features = [
 # Used so `win_app_mode`'s build >= 18362 guard matches that precedent rather
 # than re-deriving a parallel version-detection mechanism. MSRV: 0.100
 # declares rust-version 1.95, which is why tandem-desktop's is 1.95.
-windows-version = "0.100"
+windows-version = "0.101"
 
 [features]
 # Test-only hooks: TANDEM_COWORK_ROOT_OVERRIDE env-var reads.
