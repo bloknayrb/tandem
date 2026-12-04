@@ -5,6 +5,7 @@ import {
   Y_MAP_DOCUMENT_META,
   Y_MAP_SAVED_AT_VERSION,
 } from "../../shared/constants.js";
+import { ownerGlyph } from "../ownership/owner-glyph.js";
 import type { BadgeView } from "../ownership/owner-view.js";
 import { isRenamable, type OpenTab } from "../types.js";
 import TabRenameInput from "./TabRenameInput.svelte";
@@ -43,6 +44,11 @@ interface Props {
    * while ownership is off: a dark server publishes no owner fields).
    */
   ownerBadge?: BadgeView | null;
+  /**
+   * #2665: the mark's short tag, set only when another holder of the same
+   * display kind is attached (two terminals), else null.
+   */
+  ownerTag?: string;
   /** The badge's popover is open for this tab. */
   ownerOpen?: boolean;
   /** Open (or close) the badge's popover, hung from `anchor`. */
@@ -63,6 +69,7 @@ const {
   onrename,
   onrenamecancel,
   ownerBadge = null,
+  ownerTag,
   ownerOpen = false,
   onowneropen,
 }: Props = $props();
@@ -192,14 +199,20 @@ $effect(() => {
 // removed since the pill no longer reads as a "tab attached to a strip".
 const tabStyle = $derived(
   [
+    "position: relative",
     "display: flex",
     "align-items: center",
-    "gap: 6px",
-    "padding: 0 10px 0 12px",
+    "gap: 4px",
+    // #2665: the owner mark sits in a 4px left padding; the right 12px is the
+    // save indicator's box, which the hover-revealed close button covers.
+    `padding: ${ownerBadge ? "0 12px 0 4px" : "0 12px"}`,
     "height: 26px",
     "font-size: var(--tandem-text-sm)",
     "cursor: pointer",
-    `background: ${isActive ? "var(--tandem-surface)" : "var(--tandem-surface-muted)"}`,
+    // Published so the close button's fade can end in the pill's own colour.
+    // forced-colors overrides it with `!important` (see the style block).
+    `--tab-bg: ${isActive ? "var(--tandem-surface)" : "var(--tandem-surface-muted)"}`,
+    "background: var(--tab-bg)",
     `color: ${isActive ? "var(--tandem-fg)" : "var(--tandem-fg-subtle)"}`,
     `border: 1px solid ${isActive ? "var(--tandem-border)" : "transparent"}`,
     `border-left: ${dropIndicator === "left" ? "2px solid var(--tandem-accent)" : isActive ? "1px solid var(--tandem-border)" : "2px solid transparent"}`,
@@ -250,14 +263,8 @@ const tabStyle = $derived(
   ].join("; "),
 );
 
-let closeBtn: HTMLButtonElement | undefined = $state();
-
-function handleMouseEnterClose() {
-  if (closeBtn) closeBtn.style.color = "var(--tandem-error)";
-}
-function handleMouseLeaveClose() {
-  if (closeBtn) closeBtn.style.color = "var(--tandem-fg-muted)";
-}
+// The visible tag, and so the start of both labels (visible order).
+const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
 </script>
 
 <!--
@@ -265,9 +272,10 @@ function handleMouseLeaveClose() {
   axe's nested-interactive rule fires on this pattern; it is suppressed in the a11y spec
   with justification (see tests/e2e/accessibility.spec.ts).
 -->
-<!-- The owner badge's text (#2358 PR 5b) follows the filename directly in the
-     label: axe's label-content-name-mismatch needs the tab's visible text, name
-     then badge, to appear unbroken in it. -->
+<!-- The tab's label leads with what is visible, in visible order (axe's
+     label-content-name-mismatch, and speech input): the owner mark's tag when it
+     shows one, then the filename. The holder's description follows, since the
+     mark itself shows only a glyph (#2665). -->
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div
   class="tab-pill"
@@ -277,21 +285,58 @@ function handleMouseLeaveClose() {
   role="tab"
   tabindex={0}
   aria-selected={isActive}
-  aria-label={`${tab.fileName}${ownerBadge ? `, ${ownerBadge.text}` : ""}${tab.readOnly ? ", read-only" : ""}${dirty ? ", unsaved changes" : ""}`}
+  aria-label={`${tagPrefix}${tab.fileName}${ownerBadge ? `, ${ownerBadge.text}` : ""}${tab.readOnly ? ", read-only" : ""}${dirty ? ", unsaved changes" : ""}`}
   style={tabStyle}
   onclick={() => onswitch(tab.id)}
   onpointerdown={(e) => onpointerdown(e, tab.id)}
   onkeydown={(e) => onkeydown(e, tab.id)}
 >
-  <!-- Stable fixed-width slot: always in layout so dot/check/empty never shift the
-       tab. dirty → ● (warning); just-saved → ✓ (success, A2 morph); else empty. -->
-  <span data-testid={`unsaved-indicator-${tab.id}`} class="save-indicator" aria-hidden="true">
-    {#if dirty}
-      <span class="dot" aria-hidden="true">●</span>
-    {:else if justSaved}
-      <span class="saved-check" aria-hidden="true">✓</span>
-    {/if}
-  </span>
+  {#if ownerBadge}
+    <!-- #2358 PR 5b, #2665: who works on this document (ownership design
+         §10.2), as a fixed-size mark at the pill's left edge. It never moves:
+         the close button appears at the OTHER end, so a pointer aimed at the
+         mark can never land on close, and the popover's anchor stays put. A
+         second control inside role="tab", like the close button. -->
+    <button
+      type="button"
+      class="tab-owner-badge"
+      data-testid="tab-owner-badge"
+      data-kind={ownerBadge.displayKind ?? "unowned"}
+      data-stale={ownerBadge.stale ?? undefined}
+      data-hint={ownerBadge.hint ?? undefined}
+      title={ownerBadge.detail}
+      aria-haspopup="dialog"
+      aria-expanded={ownerOpen}
+      aria-label={`${tagPrefix}${ownerBadge.text}: who works on ${tab.fileName}. ${ownerBadge.detail}`}
+      onclick={(e) => {
+        e.stopPropagation();
+        onowneropen?.(tab.id, e.currentTarget);
+      }}
+      onpointerdown={(e) => e.stopPropagation()}
+    >
+      <!-- No keydown stopPropagation, like the close button: focus comes back
+           here whenever the popover closes, and stopping keydown would swallow
+           every window-level shortcut (save, close, the palette, tab cycling)
+           while the mark holds focus. -->
+      <svg
+        class="owner-glyph"
+        width="13"
+        height="13"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        {#each ownerGlyph(ownerBadge.displayKind) as d}
+          <path {d} />
+        {/each}
+      </svg>
+      {#if ownerTag}<span class="owner-tag">{ownerTag}</span>{/if}
+    </button>
+  {/if}
 
   {#if isRenaming}
     <TabRenameInput
@@ -323,7 +368,11 @@ function handleMouseLeaveClose() {
          ADAPTIVE mode into uniform, because `measureTabFloor` reads this
          span's natural width as `scrollWidth`, which reports a grown BOX.
          `tab-floor.ts` states the mechanism in full at that read. The slack is
-         absorbed by an auto margin on the close button below instead. -->
+         absorbed by this span's own auto inline margins instead (#2665), which
+         centre the name in the room right of the owner mark (or in the whole
+         pill when there is none). Auto margins resolve AFTER flex sizing and
+         count as 0 for intrinsic sizing, so `measureTabFloor` cannot see them:
+         at the adaptive floor they collapse to ~0. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <span
       data-testid={`tab-name-${tab.id}`}
@@ -332,7 +381,7 @@ function handleMouseLeaveClose() {
         : tab.readOnly
           ? `${tab.filePath} (read-only)`
           : tab.filePath}
-      style={`font-weight: ${isActive ? 500 : 400}; min-width: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`}
+      style={`font-weight: ${isActive ? 500 : 400}; min-width: 0; max-width: 240px; margin-inline: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`}
       ondblclick={(e) => {
         if (!canRename) return;
         e.stopPropagation();
@@ -343,60 +392,30 @@ function handleMouseLeaveClose() {
     </span>
   {/if}
 
-  <!-- `margin-left: auto` pins this button to the pill's right padding (#1736).
-       Under `uniformTabWidth` the wrapper is pinned to `TAB_FLOOR_PX` (142px)
-       and the pill fills it, so a short name leaves slack inside the pill; with every child at
-       `flex-grow: 0` and `justify-content` at its default `flex-start`, that
-       slack parked after the LAST child — this button — leaving ~38px of void
-       between the × and the tab's right edge.
-
-       An auto margin rather than growing the name span, because it is the only
-       sink `measureTabFloor` cannot see: auto margins resolve AFTER flex
-       grow/shrink, so at the adaptive floor the free space is at most that
-       function's deliberate 1px rounding allowance and this collapses to ~0,
-       and they count as 0 for intrinsic sizing. See the name span's comment
-       above, and `tab-floor.ts` for what growing it would break.
-
-       This RELOCATES the whitespace rather than removing it: the gap now sits
-       between the filename and the ×, which is the conventional browser-tab
-       layout. -->
-  {#if ownerBadge}
-    <!-- #2358 PR 5b: who works on this document (ownership design §10.2). A
-         second control inside role="tab", like the close button beside it. -->
-    <button
-      type="button"
-      class="tab-owner-badge"
-      data-testid="tab-owner-badge"
-      data-stale={ownerBadge.stale ?? undefined}
-      data-hint={ownerBadge.hint ?? undefined}
-      title={ownerBadge.detail}
-      aria-haspopup="dialog"
-      aria-expanded={ownerOpen}
-      aria-label={`${ownerBadge.text}: who works on ${tab.fileName}. ${ownerBadge.detail}`}
-      onclick={(e) => {
-        e.stopPropagation();
-        onowneropen?.(tab.id, e.currentTarget);
-      }}
-      onpointerdown={(e) => e.stopPropagation()}
-    >
-      <!-- No keydown stopPropagation, like the close button beside it: focus
-           comes back here whenever the popover closes, and stopping keydown
-           would swallow every window-level shortcut (save, close, the palette,
-           tab cycling) while the badge holds focus. -->
-      {ownerBadge.text}
-    </button>
-  {/if}
-
+  <!-- #2665: the three right-edge layers are all `position: absolute` in the
+       pill's right padding, so none of them takes flex room or shifts the name,
+       and `measureTabFloor` skips them. At rest the unsaved dot (or the A2
+       save check, #798) shows; under the pointer or keyboard focus it fades out
+       and the close button fades in over the end of the name, behind a fade
+       strip in the pill's own colour. -->
+  <span data-testid={`unsaved-indicator-${tab.id}`} class="save-indicator" aria-hidden="true">
+    {#if dirty}
+      <span class="dot" aria-hidden="true">●</span>
+    {:else if justSaved}
+      <span class="saved-check" aria-hidden="true">✓</span>
+    {/if}
+  </span>
+  <!-- A separate element, not a pseudo-element of the close button, so it takes
+       `pointer-events: none`: a click on the name's faded end never closes. -->
+  <span class="tab-close-fade" aria-hidden="true"></span>
   <button
-    bind:this={closeBtn}
+    type="button"
+    class="tab-close"
     onclick={(e) => {
       e.stopPropagation();
       onclose(tab.id);
     }}
     onpointerdown={(e) => e.stopPropagation()}
-    onmouseenter={handleMouseEnterClose}
-    onmouseleave={handleMouseLeaveClose}
-    style="background: none; border: none; cursor: pointer; font-size: var(--tandem-text-md); line-height: 1; color: var(--tandem-fg-muted); padding: 0 2px; border-radius: var(--tandem-r-1); margin-left: auto;"
     title="Close document"
     aria-label={`Close ${tab.fileName}`}
   >
@@ -405,34 +424,142 @@ function handleMouseLeaveClose() {
 </div>
 
 <style>
-  /* #2358 PR 5b: the owner badge. Shrinks before the filename does, and never
-     past a short stub, so a long label cannot push the close button off. */
+  /* #2358 PR 5b, #2665: the owner mark. A fixed-size pill holding the
+     holder's glyph (and a short tag only when two holders share a kind), so it
+     reads the same at every tab width and `measureTabFloor` counts its real
+     width. Every state has a non-colour cue: the glyph, dashes, the dot. */
   .tab-owner-badge {
-    /* Flex shrink is weighted by basis, so an equal factor would shrink the
-       filename alongside the badge; a large factor makes the badge give up
-       its width first, down to its stub. */
-    flex: 0 1000 auto;
-    min-width: 24px;
-    max-width: 140px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    padding: 0 6px;
+    position: relative;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    box-sizing: border-box;
+    min-width: 22px;
     height: 18px;
-    line-height: 18px;
+    padding: 0 4px;
     font: inherit;
-    font-size: var(--tandem-text-xs);
     color: var(--tandem-fg-muted);
-    background: var(--tandem-surface-muted);
-    border: 1px solid var(--tandem-border);
+    background: var(--tandem-surface);
+    border: 1px solid var(--tandem-border-strong);
     border-radius: var(--tandem-r-pill);
     cursor: pointer;
   }
+  /* Hit area to 24×24 without growing the drawn mark. */
+  .tab-owner-badge::before {
+    content: "";
+    position: absolute;
+    inset: -4px -2px;
+  }
+  .owner-glyph {
+    flex: none;
+    display: block;
+  }
+  .owner-tag {
+    font-family: var(--tandem-font-mono);
+    font-size: var(--tandem-text-2xs);
+    line-height: 1;
+  }
+  .tab-owner-badge[data-kind="Tandem's Claude"] {
+    color: var(--tandem-author-claude-fg-strong);
+    background: var(--tandem-author-claude-bg);
+    border-color: var(--tandem-author-claude-border);
+  }
+  /* Stale: dashed in the full warning colour. The lighter
+     --tandem-warning-border falls under 3:1 on light and warm. */
   .tab-owner-badge[data-stale],
   .tab-owner-badge[data-hint] {
     color: var(--tandem-warning-fg-strong);
     background: var(--tandem-warning-bg);
-    border-color: var(--tandem-warning-border);
+    border-color: var(--tandem-warning);
+  }
+  .tab-owner-badge[data-stale] {
+    border-style: dashed;
+  }
+  /* Hint: a dot on the mark's corner, ringed in the pill's own colour. */
+  .tab-owner-badge[data-hint]::after {
+    content: "";
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--tandem-warning);
+    box-shadow: 0 0 0 1.5px var(--tab-bg);
+  }
+
+  /* #2665: the close button, revealed only under the pointer or keyboard
+     focus. Hidden with opacity and pointer-events, never display/visibility,
+     so it stays in the accessibility tree and the tab order. */
+  .tab-close {
+    position: absolute;
+    top: 50%;
+    right: 3px;
+    width: 20px;
+    height: 18px;
+    margin-top: -9px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    border-radius: var(--tandem-r-1);
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--tandem-text-md);
+    line-height: 1;
+    color: var(--tandem-fg-muted);
+  }
+  .tab-close::after {
+    content: "";
+    position: absolute;
+    inset: -3px -2px;
+  }
+  .tab-close:hover {
+    color: var(--tandem-error);
+  }
+  .tab-close-fade {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 23px;
+    width: 12px;
+    background: linear-gradient(to right, transparent, var(--tab-bg));
+    pointer-events: none;
+  }
+  /* Reveal (close + fade in, indicator out): one state on the pill, read by
+     each layer. Not :focus-within: a mouse click focuses the pill, which would
+     pin the close open on every tab you have clicked. With no hover to reveal
+     it with (touch) the close shows all the time. A tab being dragged never
+     reveals; its siblings need no rule, since the drag holds pointer capture
+     and hover follows the capture target. */
+  .tab-pill:not([data-lifted="true"]):is(:hover, :focus-visible, :has(button:focus-visible)) {
+    --tab-reveal: 1;
+    --tab-close-events: auto;
+  }
+  @media (hover: none) {
+    .tab-pill:not([data-lifted="true"]) {
+      --tab-reveal: 1;
+      --tab-close-events: auto;
+    }
+  }
+  .tab-close,
+  .tab-close-fade,
+  .save-indicator {
+    transition: opacity var(--a30-chrome) var(--tandem-ease-out);
+  }
+  .tab-close,
+  .tab-close-fade {
+    opacity: var(--tab-reveal, 0);
+  }
+  .tab-close {
+    pointer-events: var(--tab-close-events, none);
+  }
+  .save-indicator {
+    opacity: calc(1 - var(--tab-reveal, 0));
   }
   /* The pill had no app-level focus style, so a keyboard interaction fell
      through to Chromium's default ring — a heavy black outline that reads as an
@@ -484,10 +611,12 @@ function handleMouseLeaveClose() {
   @media (forced-colors: active) {
     .tab-pill {
       forced-color-adjust: auto;
+      --tab-bg: Canvas !important;
       background: Canvas !important;
       border-color: ButtonText !important;
     }
     .tab-pill[data-active="true"] {
+      --tab-bg: ButtonFace !important;
       background: ButtonFace !important;
       outline: 2px solid Highlight;
       outline-offset: 0;
@@ -496,18 +625,30 @@ function handleMouseLeaveClose() {
       outline-color: Highlight;
       outline-offset: 1px;
     }
+    /* #2665: the hint dot is a fill, which forcing would repaint as Canvas and
+       erase; paint it in the forced text colour instead. */
+    .tab-owner-badge[data-hint]::after {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
   }
 
-  /* A2 (#798): fixed-width slot keeps the tab from shifting as the indicator
-     swaps between the unsaved dot, the save-confirm check, and empty. */
+  /* A2 (#798): the indicator never shifts the tab as it swaps between the
+     unsaved dot, the save-confirm check, and empty. Since #2665 it is
+     absolutely placed in the pill's 12px right padding rather than a flex
+     slot, and the hover-revealed close button takes its place. */
   .save-indicator {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 12px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 12px;
-    flex-shrink: 0;
     font-size: 10px;
     line-height: 1;
+    pointer-events: none;
   }
   .save-indicator .dot {
     color: var(--tandem-warning);

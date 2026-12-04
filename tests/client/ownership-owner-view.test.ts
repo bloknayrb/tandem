@@ -19,6 +19,7 @@ import {
   NO_AI_BIND_FAILED_TEXT,
   ownerFieldsFromList,
   ownershipErrorText,
+  ownerTags,
   readChatOwners,
   readOwnerFields,
   readOwnershipSummary,
@@ -275,6 +276,52 @@ describe("waiting N min, counted client-side", () => {
     expect(describeOwner(f, T0 + 7 * MIN).detail).toBe(
       "Unowned and waiting — waiting 7 min; nobody has checked in",
     );
+  });
+});
+
+describe("the tab mark (#2665)", () => {
+  it("carries the holder's display kind, or null when unowned", () => {
+    expect(describeOwner(fields({ owner: TERMINAL }), T0).displayKind).toBe("terminal");
+    expect(describeOwner(fields({ owner: TANDEM, hint: "start-to-answer" }), T0).displayKind).toBe(
+      "Tandem's Claude",
+    );
+    expect(describeOwner(fields({ owner: null }), T0).displayKind).toBeNull();
+  });
+
+  const term = (label: string): PublishedOwnerFields => fields({ owner: { ...TERMINAL, label } });
+  const byId = (...fs: PublishedOwnerFields[]) => new Map(fs.map((f, i) => [`d${i}`, f] as const));
+
+  it("tags nothing when each display kind has one holder", () => {
+    const desktop = fields({
+      owner: { ...TERMINAL, label: "owner-d001", displayKind: "Claude Desktop" },
+    });
+    // Two documents held by the same terminal are one holder.
+    expect(ownerTags(byId(term("owner-k7qx"), term("owner-k7qx"), desktop)).size).toBe(0);
+  });
+
+  it("tags two terminals with two characters, on every document each holds", () => {
+    expect(ownerTags(byId(term("owner-k7qx"), term("owner-m2ab"), term("owner-k7qx")))).toEqual(
+      new Map([
+        ["d0", "k7"],
+        ["d1", "m2"],
+        ["d2", "k7"],
+      ]),
+    );
+  });
+
+  it("lengthens a tag until it is unique in its kind", () => {
+    expect(ownerTags(byId(term("owner-k7qx"), term("owner-k7zz"), term("owner-m2ab")))).toEqual(
+      new Map([
+        ["d0", "k7q"],
+        ["d1", "k7z"],
+        ["d2", "m2"],
+      ]),
+    );
+  });
+
+  it("never tags Tandem's Claude, and skips unowned entries", () => {
+    const t2 = fields({ owner: { ...TANDEM, label: "owner-t001" } });
+    expect(ownerTags(byId(fields({ owner: TANDEM }), t2, fields({ owner: null }))).size).toBe(0);
   });
 });
 

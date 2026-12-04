@@ -356,6 +356,8 @@ export interface BadgeView {
   readonly hint: PublishedOwnerHint | null;
   /** The document's kind, or null when unowned. */
   readonly kind: PublishedOwnershipKind | null;
+  /** The holder's display kind (the tab mark's glyph), or null when unowned. */
+  readonly displayKind: PublishedDisplayKind | null;
 }
 
 /**
@@ -373,6 +375,8 @@ export function describeOwner(fields: PublishedOwnerFields, now: number): BadgeV
         ? holderName(owner)
         : `${holderName(owner)} ${STALE_TEXT[stale]}`;
   const held = owner === null ? name : `${name} · ${owner.kind}`;
+  const kind = owner?.kind ?? null;
+  const displayKind = owner?.displayKind ?? null;
   if (hint !== null) {
     const parts = [HINT_TEXT[hint]];
     if (owner !== null) parts.push(held);
@@ -383,10 +387,54 @@ export function describeOwner(fields: PublishedOwnerFields, now: number): BadgeV
       detail: parts.join(" — "),
       stale,
       hint,
-      kind: owner?.kind ?? null,
+      kind,
+      displayKind,
     };
   }
-  return { text: name, detail: held, stale, hint, kind: owner?.kind ?? null };
+  return { text: name, detail: held, stale, hint, kind, displayKind };
+}
+
+// The prefix `mintLabel` (`src/server/sessions/ownership.ts`) gives every label.
+// Should it change, a label without it is used whole: tags stay unique, only longer.
+const LABEL_PREFIX = "owner-";
+const MIN_TAG = 2;
+
+/**
+ * The short tags the tab marks carry, by document id: only where two or more
+ * distinct holders share a display kind (two terminals), so the glyph alone
+ * cannot tell them apart. Each tag is the shortest prefix (at least two
+ * characters) of the label's part after `owner-` that no other label of its
+ * kind shares. Tandem's Claude is one record and never gets one.
+ */
+export function ownerTags(
+  fieldsById: ReadonlyMap<string, PublishedOwnerFields>,
+): Map<string, string> {
+  // Distinct stems by display kind, each kept against its label.
+  const byKind = new Map<PublishedDisplayKind, Map<string, string>>();
+  for (const { owner } of fieldsById.values()) {
+    if (owner === null || owner.displayKind === TANDEM) continue;
+    let stems = byKind.get(owner.displayKind);
+    if (!stems) byKind.set(owner.displayKind, (stems = new Map()));
+    const { label } = owner;
+    stems.set(label, label.startsWith(LABEL_PREFIX) ? label.slice(LABEL_PREFIX.length) : label);
+  }
+  const tagByLabel = new Map<string, string>();
+  for (const stems of byKind.values()) {
+    if (stems.size < 2) continue;
+    for (const [label, stem] of stems) {
+      const clashes = (n: number) =>
+        [...stems].some(([other, s]) => other !== label && s.startsWith(stem.slice(0, n)));
+      let n = Math.min(MIN_TAG, stem.length);
+      while (n < stem.length && clashes(n)) n++;
+      tagByLabel.set(label, stem.slice(0, n));
+    }
+  }
+  const tags = new Map<string, string>();
+  for (const [id, { owner }] of fieldsById) {
+    const tag = owner && tagByLabel.get(owner.label);
+    if (tag) tags.set(id, tag);
+  }
+  return tags;
 }
 
 /**

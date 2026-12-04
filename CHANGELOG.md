@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ready for v1.0: everyone walks through setup once (#2198).** This does nothing before 1.0. The first time you start Tandem 1.0, the setup wizard opens with your current setup filled in. **Keep this setup** confirms it in one click (or **Continue without connecting** if nothing is set up); closing the wizard brings it back the next time you start Tandem, until you keep or connect. It also asks when Tandem's own Claude should start, and doesn't start it on its own until you have kept or connected; a chat message or a Start click still starts it.
 - **Ready for v1.0: the first run of 1.0 greets everyone once more (#2197).** This does nothing before 1.0. Tandem's own Claude sends its one-time hello again on the first run of 1.0, even if it already greeted you in an earlier version.
 
+### Changed
+
+- **Tabs show who works on a document as a small icon, and the close button appears when you point at a tab (#2665).** The owner badge used to shrink to a single letter on a default-width tab. It is now a fixed icon at the tab's left edge — a terminal, Claude Desktop, another app, Tandem's own Claude, or a dashed circle when nobody holds it — and hovering it or opening it still says who. When two terminals both hold documents, each icon also shows a short tag so you can tell them apart. The file name is centred, the unsaved dot moves to the right edge, and the × appears there only while the pointer is over the tab or the tab has keyboard focus (on a touchscreen it is always shown). Closing from the right-click menu and the keyboard shortcut works as before.
+
 ## [0.33.0] - 2026-12-02
 
 ### What's New

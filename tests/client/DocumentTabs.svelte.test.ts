@@ -106,13 +106,13 @@ describe("DocumentTabs pointer reorder", () => {
     const tab = container.querySelector<HTMLElement>('[data-testid="tab-b"]')!;
 
     expect(tab.dataset.lifted).toBe("true");
-    expect(tab.style.background).toBe("var(--tandem-surface-muted)");
+    expect(tab.style.getPropertyValue("--tab-bg")).toBe("var(--tandem-surface-muted)");
 
     // Displacement is carried by DocumentTabs' outer FLIP wrapper; the pill's
     // own target style stays the same when it is not the lifted source.
     await rerender({ ...props, lifted: false });
     expect(tab.dataset.lifted).toBe("false");
-    expect(tab.style.background).toBe("var(--tandem-surface-muted)");
+    expect(tab.style.getPropertyValue("--tab-bg")).toBe("var(--tandem-surface-muted)");
   });
 
   it("case A: drag from A to B calls reorder(a, b, side) once", async () => {
@@ -212,7 +212,7 @@ describe("DocumentTabs pointer reorder", () => {
     await tick();
 
     const tabA = container.querySelector('[data-testid="tab-a"]') as HTMLElement;
-    const closeBtn = tabA.querySelector("button") as HTMLButtonElement;
+    const closeBtn = tabA.querySelector('button[aria-label^="Close"]') as HTMLButtonElement;
     expect(closeBtn).toBeTruthy();
     const tabB = container.querySelector('[data-testid="tab-b"]') as HTMLElement;
     overElement(tabB);
@@ -1018,7 +1018,7 @@ describe("DocumentTabs — close button after a cancelled close", () => {
     const closeBtn = () =>
       container
         .querySelector('[data-testid="tab-a"]')!
-        .querySelector("button") as HTMLButtonElement;
+        .querySelector('button[aria-label^="Close"]') as HTMLButtonElement;
 
     closeBtn().click();
     await vi.waitFor(() => expect(onTabClose).toHaveBeenCalledTimes(1));
@@ -1038,7 +1038,7 @@ describe("DocumentTabs — close button after a cancelled close", () => {
     await tick();
     const closeBtn = container
       .querySelector('[data-testid="tab-a"]')!
-      .querySelector("button") as HTMLButtonElement;
+      .querySelector('button[aria-label^="Close"]') as HTMLButtonElement;
 
     closeBtn.click();
     closeBtn.click();
@@ -1068,7 +1068,7 @@ describe("DocumentTabs — close button after a cancelled close", () => {
     const closeBtn = () =>
       container
         .querySelector('[data-testid="tab-a"]')!
-        .querySelector("button") as HTMLButtonElement;
+        .querySelector('button[aria-label^="Close"]') as HTMLButtonElement;
 
     closeBtn().click();
     await rerender({ ...baseProps([makeTab("a"), tabs[1]], vi.fn()), onTabClose });
