@@ -164,6 +164,30 @@ delivery check; deploying it is what schedules it. Delete any leftover
 `POLAR_WEBHOOK_SECRET` from a Worker deployed before the switch
 (`npx wrangler@4.130.0 secret delete POLAR_WEBHOOK_SECRET`).
 
+### Redeploy
+
+The tracked `wrangler.toml` keeps its placeholders, so the live Worker's real
+values (KV ids, price id, addresses, the private alert topic) exist only on
+Cloudflare. **Never redeploy from the tracked file**: a placeholder
+`SUPPORT_EMAIL` or `RESEND_FROM` makes every webhook 503, and a var the file
+leaves out is removed. Rebuild the config from the live version instead, and
+keep no saved copy: one goes stale the moment a value changes on Cloudflare.
+
+```bash
+# from a clean checkout of master, in infra/license-issuance-worker
+npx wrangler@4.130.0 deployments list --name tandem-license-issuance   # note the 100% version id
+npx wrangler@4.130.0 versions view <version-id> --name tandem-license-issuance --json \
+  | node scripts/live-toml.mjs > wrangler.live.toml    # gitignored; prints binding names only
+npx wrangler@4.130.0 deploy --dry-run -c wrangler.live.toml   # bindings must match the live version
+npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "<commit>: <why>"
+rm wrangler.live.toml
+```
+
+Secrets carry over a deploy. Afterwards: an unsigned `POST` answers 400 (not
+503), a `GET` 405, and `versions view` on the new version lists the same
+bindings as the old one. A "refusing every webhook" alert can fire if a webhook
+lands in the ~20 s the new version takes to spread.
+
 **`PADDLE_API_KEY` expires** (one year at most, no renewal): put a reminder in
 your calendar two weeks before, and subscribe the destination to
 `api_key.expiring` / `api_key.expired`. An expired key makes every sale fail at
