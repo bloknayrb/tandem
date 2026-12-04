@@ -150,10 +150,36 @@ export interface KvNamespace {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
+  list(opts: { prefix: string; cursor?: string }): Promise<{
+    keys: { name: string; expiration?: number }[];
+    list_complete: boolean;
+    cursor?: string;
+  }>;
+}
+
+/** KV's bulk read: up to 100 keys in one call, which counts as ONE operation
+ *  against the 1,000-per-invocation limit (developers.cloudflare.com/kv/api/
+ *  read-key-value-pairs). A key that does not exist maps to null. Only the
+ *  backup uses it; with single gets the export would hit that limit near
+ *  1,000 records. */
+export interface KvBulkGet {
+  get(keys: string[], type: "text"): Promise<Map<string, string | null>>;
+}
+
+/** Minimal structural view of an R2 bucket binding: only what the backup uses. */
+export interface R2BucketLike {
+  put(
+    key: string,
+    value: string,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<{ size?: number } | null>;
+  /** Object metadata without the body, or null when the key does not exist. */
+  head(key: string): Promise<unknown | null>;
   list(opts: {
     prefix: string;
     cursor?: string;
-  }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
+  }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
+  delete(keys: string[]): Promise<void>;
 }
 
 /** Coarse, closed result enum for logging. `settled` = an authenticated
@@ -184,6 +210,7 @@ export type FailStage =
   | "paddle-api"
   | "paddle-api-auth"
   | "delivery-check"
+  | "backup"
   | "notice-write"
   | "blob-size"
   | "ledger"
@@ -259,6 +286,8 @@ export interface LogEntry {
   /** Delivery check only: how many ignored-$0 `notice:` records exist, and
    * whether there were more than one list page could show. */
   free?: { count: number; more: boolean };
+  /** Backup only: which step of the daily `LEDGER_KV` export failed. */
+  backupCause?: BackupCause;
 }
 
 /** Why the delivery check alerted. `cannot-run`: no usable key, an API or page
@@ -954,7 +983,13 @@ interface WorkerEnv {
   SUPPORT_EMAIL: string;
   TANDEM_ISSUANCE_ENV?: string; // "sandbox" | "production" (default production)
   LICENSE_KV: KvNamespace; // SAME namespace the update Worker reads
-  LEDGER_KV: KvNamespace; // issuance-owned; holds PII
+  LEDGER_KV: KvNamespace & KvBulkGet; // issuance-owned; holds PII
+  /** Private R2 bucket for the daily `LEDGER_KV` export (ops §6). Optional:
+   *  without it the backup cron logs one line and does nothing, so a Worker
+   *  deployed before the bucket exists (or the sandbox) stays quiet. */
+  LEDGER_BACKUP?: R2BucketLike;
+  /** Whole days of exports to keep; default `DEFAULT_BACKUP_RETENTION_DAYS`. */
+  LEDGER_BACKUP_RETENTION_DAYS?: string;
   GRANDFATHER_EMAILS?: string; // comma/space-separated, optional
   /** Required with a `pdl_sdbx_` key: the only buyers a sandbox Worker mints for. */
   SANDBOX_BUYER_EMAILS?: string;
@@ -1390,6 +1425,7 @@ const STAGE_TEXT: Partial<Record<FailStage, string>> = {
     "A ledger record is corrupt; every retry for that order fails until the record is repaired by hand",
   "notice-write":
     "A notice or dropped-event record could not be written to LEDGER_KV; Paddle will retry the event",
+  backup: "The daily LEDGER_KV backup to R2 did not complete; the ledger itself is untouched",
   "delivery-check":
     "The daily delivery check found failed Paddle notifications the Worker has no record of recovering, or an inactive destination (or could not run)",
 };
@@ -1415,6 +1451,22 @@ function alertWhat(entry: LogEntry, freeOnly: boolean): string {
 }
 
 function alertTail(entry: LogEntry, check: boolean, freeOnly: boolean): string[] {
+  // The backup is about no webhook at all, so neither tail below applies.
+  if (entry.stage === "backup") {
+    return [
+      ...(entry.backupCause === "missing"
+        ? [
+            "Today's 04:00 UTC export does not exist. Possible causes:",
+            "- the 04:00 run failed: look for an earlier stage=backup alert today, whose cause= says which step;",
+            "- a deploy landed after 04:00 UTC today, or an erasure after 04:00 UTC deleted today's export (expected once);",
+            "- the deployed config dropped the 0 4 * * * cron, or its string no longer matches (logs show cron-unrecognised);",
+            "- the run was killed by a CPU or memory limit (no earlier alert, no backup-written log line).",
+          ]
+        : []),
+      "No sale is affected. The newest export already in the bucket is the last good backup;",
+      "see docs/licensing-operations.md §6 and the Worker's logs for this run.",
+    ];
+  }
   // The cron's own alert is about no particular delivery, so the retry tail
   // would mislead.
   if (check) {
@@ -1451,6 +1503,7 @@ function alertBody(entry: LogEntry): string {
     `Tandem license issuance: ${alertWhat(entry, freeOnly)}.`,
     `result=${entry.result} stage=${entry.stage ?? entry.notice ?? "-"} status=${entry.status ?? "-"}`,
     ...(check && entry.causes?.length ? [`causes=${entry.causes.join(",")}`] : []),
+    ...(entry.backupCause ? [`cause=${entry.backupCause}`] : []),
     ...(check && entry.unresolved !== undefined
       ? [`unresolved=${entry.unresolved} first=${entry.ref ?? "-"}`]
       : []),
@@ -1856,6 +1909,282 @@ async function raiseDeliveryCheckAlert(
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Daily LEDGER_KV backup to a private R2 bucket (ops §6, #2662).
+//
+// Its own cron, so its own invocation: the delivery check already budgets 902
+// of the 1,000 KV operations an invocation may make, and a KV failure there
+// fails toward a delivery alert. Sharing one invocation would let a large
+// ledger turn into false delivery alerts.
+// ---------------------------------------------------------------------------
+
+/** The two entries of `[triggers] crons` in wrangler.toml (a test reads the
+ *  file). The backup cron runs the backup; every other cron, recognised or not,
+ *  and a call with none, runs the delivery check, and an unrecognised one is
+ *  logged. The delivery check also confirms today's export exists
+ *  (`checkTodaysBackup`), which is what notices a backup cron that was dropped
+ *  from a deploy, edited out of step with this constant, or killed mid-run. */
+export const DELIVERY_CHECK_CRON = "0 13 * * *";
+export const LEDGER_BACKUP_CRON = "0 4 * * *";
+export const LEDGER_BACKUP_PREFIX = "ledger/";
+/** Keep this many days of exports (today's included). /privacy promises an
+ *  erased email leaves "any backup", and §7 "Erase by hand" deletes the
+ *  exports at erasure time; this bound is what catches a forgotten step. */
+export const DEFAULT_BACKUP_RETENTION_DAYS = 30;
+const MAX_BACKUP_RETENTION_DAYS = 366;
+const KV_BULK_GET_MAX = 100;
+const R2_DELETE_MAX = 1000;
+const DAY_MS = 86_400_000;
+const BACKUP_KEY = /^ledger\/(\d{4})-(\d{2})-(\d{2})\.ndjson$/;
+
+/** Which step failed. `export`: listing or reading LEDGER_KV; `write`: the R2
+ *  put; `retention-config`: LEDGER_BACKUP_RETENTION_DAYS is not a whole number
+ *  of days in range, so nothing was pruned; `prune`: listing or deleting old
+ *  exports. From the delivery check's dead-man check: `missing`, today's export
+ *  does not exist at 13:00 UTC; `unverified`, the check could not ask R2. No
+ *  cause carries an error message, which could quote a value. */
+export type BackupCause =
+  | "export"
+  | "write"
+  | "retention-config"
+  | "prune"
+  | "missing"
+  | "unverified";
+
+export type BackupOutcome =
+  | { status: "skipped" }
+  | { status: "written"; key: string; records: number; bytes?: number; pruned: number }
+  | { status: "failed"; cause: BackupCause; key?: string; records?: number };
+
+/** `ledger/YYYY-MM-DD.ndjson` for the UTC day of `nowMs`, built from date
+ *  components (never by parsing a date string). */
+export function backupObjectKey(nowMs: number): string {
+  const d = new Date(nowMs);
+  const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+  return `${LEDGER_BACKUP_PREFIX}${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}.ndjson`;
+}
+
+/** The UTC day number (days since the epoch) an export key names, or null for
+ *  anything that is not exactly an export key with a real calendar date. Null
+ *  keys are never pruned: the job deletes only what it could have written. */
+export function backupKeyDay(key: string): number | null {
+  const m = BACKUP_KEY.exec(key);
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const ms = Date.UTC(y, mo - 1, d);
+  const back = new Date(ms);
+  // Date.UTC rolls 2026-02-30 over to March 2; a key like that is not ours.
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) {
+    return null;
+  }
+  return ms / DAY_MS;
+}
+
+/** null when the var is set but not a whole number in 1..366: the caller then
+ *  prunes nothing and alerts, rather than guessing how much history to drop. */
+export function parseRetentionDays(raw: string | undefined): number | null {
+  if (raw === undefined || raw.trim() === "") return DEFAULT_BACKUP_RETENTION_DAYS;
+  if (!/^\d+$/.test(raw.trim())) return null;
+  const n = Number(raw.trim());
+  return n >= 1 && n <= MAX_BACKUP_RETENTION_DAYS ? n : null;
+}
+
+/** A ledger value as stored in the export: a JSON object or array is embedded
+ *  as JSON, anything else stays the raw string. Restoring is then lossless: a
+ *  string goes back as-is, anything else through JSON.stringify. (Parsing
+ *  scalars too would make the stored text `"5"` and `5` restore the same.) */
+function exportValue(raw: string): unknown {
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (v !== null && typeof v === "object") return v;
+  } catch {
+    // not JSON: kept raw
+  }
+  return raw;
+}
+
+/** Every key in LEDGER_KV as NDJSON lines `{"key","value"[,"expiration"]}`.
+ *  `expiration` (epoch seconds) is kept so a restore does not make `evt:`
+ *  replay markers permanent. A key that vanishes between the list and the read
+ *  (an expiring `evt:` marker) is left out. Throws on any KV failure, so a
+ *  partial export is never written. */
+export async function exportLedger(kv: KvNamespace & KvBulkGet): Promise<string[]> {
+  const lines: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await kv.list({ prefix: "", ...(cursor ? { cursor } : {}) });
+    for (let i = 0; i < page.keys.length; i += KV_BULK_GET_MAX) {
+      const batch = page.keys.slice(i, i + KV_BULK_GET_MAX);
+      const values = await kv.get(
+        batch.map((k) => k.name),
+        "text",
+      );
+      for (const k of batch) {
+        const raw = values.get(k.name);
+        if (raw === null || raw === undefined) continue;
+        lines.push(
+          JSON.stringify({
+            key: k.name,
+            value: exportValue(raw),
+            ...(typeof k.expiration === "number" ? { expiration: k.expiration } : {}),
+          }),
+        );
+      }
+    }
+    if (page.list_complete) return lines;
+    // An incomplete page with no cursor cannot be continued; stopping here
+    // would write a short export that looks complete.
+    if (!page.cursor) throw new Error("incomplete KV list without a cursor");
+    cursor = page.cursor;
+  }
+}
+
+/** Delete exports whose key date is `retentionDays` or more days before the
+ *  UTC day of `nowMs`. Keys that are not export keys are never touched. */
+export async function pruneBackups(
+  bucket: R2BucketLike,
+  nowMs: number,
+  retentionDays: number,
+): Promise<number> {
+  const today = Math.floor(nowMs / DAY_MS);
+  const old: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await bucket.list({ prefix: LEDGER_BACKUP_PREFIX, ...(cursor ? { cursor } : {}) });
+    for (const o of page.objects) {
+      const day = backupKeyDay(o.key);
+      if (day !== null && today - day >= retentionDays) old.push(o.key);
+    }
+    if (!page.truncated) break;
+    if (!page.cursor) throw new Error("truncated R2 list without a cursor");
+    cursor = page.cursor;
+  }
+  for (let i = 0; i < old.length; i += R2_DELETE_MAX) {
+    await bucket.delete(old.slice(i, i + R2_DELETE_MAX));
+  }
+  return old.length;
+}
+
+/** One backup run. Never throws: every failure comes back as `failed` with a
+ *  coarse cause. Old exports are pruned only after today's export is written,
+ *  so a job that has been failing for N days does not delete every good one. */
+export async function runLedgerBackup(env: WorkerEnv, nowMs: number): Promise<BackupOutcome> {
+  const bucket = env.LEDGER_BACKUP;
+  if (!bucket) return { status: "skipped" };
+  const key = backupObjectKey(nowMs);
+  let lines: string[];
+  try {
+    lines = await exportLedger(env.LEDGER_KV);
+  } catch {
+    return { status: "failed", cause: "export", key };
+  }
+  const body = lines.length ? `${lines.join("\n")}\n` : "";
+  // R2 reports the stored size, so the log line needs no third copy of the
+  // export just to count its bytes.
+  let bytes: number | undefined;
+  try {
+    const stored = await bucket.put(key, body, {
+      httpMetadata: { contentType: "application/x-ndjson" },
+    });
+    if (typeof stored?.size === "number") bytes = stored.size;
+  } catch {
+    return { status: "failed", cause: "write", key, records: lines.length };
+  }
+  const retentionDays = parseRetentionDays(env.LEDGER_BACKUP_RETENTION_DAYS);
+  if (retentionDays === null) {
+    return { status: "failed", cause: "retention-config", key, records: lines.length };
+  }
+  let pruned: number;
+  try {
+    pruned = await pruneBackups(bucket, nowMs, retentionDays);
+  } catch {
+    return { status: "failed", cause: "prune", key, records: lines.length };
+  }
+  return {
+    status: "written",
+    key,
+    records: lines.length,
+    ...(bytes !== undefined ? { bytes } : {}),
+    pruned,
+  };
+}
+
+/** Log a backup failure and alert on it. Never rejects. */
+async function raiseBackupAlert(env: WorkerEnv, nowMs: number, cause: BackupCause): Promise<void> {
+  const entry: LogEntry = {
+    result: "error",
+    ts: Math.floor(nowMs / 1000),
+    stage: "backup",
+    backupCause: cause,
+  };
+  console.log(JSON.stringify(entry));
+  try {
+    if (shouldAlert(alertThrottleKey(entry), nowMs)) await sendOperatorAlert(env, entry);
+  } catch {
+    // An alert that fails to send must not fail the cron.
+  }
+}
+
+/** The dead-man check, run by the 13:00 delivery-check cron: today's export
+ *  (written at 04:00) must exist. Without it, a deploy that dropped the backup
+ *  cron, a cron string out of step with LEDGER_BACKUP_CRON, or a run the runtime
+ *  killed would all be silent. One R2 `head`. It is not a KV operation, but
+ *  KV's limits page puts KV and R2 under one 1,000-operation per-invocation
+ *  limit ("for example, 500 Workers KV reads and 500 R2 reads",
+ *  developers.cloudflare.com/kv/platform/limits, footnote 1), so it is counted
+ *  with the delivery check's 902: 903 in all. (The Workers limits page has
+ *  given Paid 10,000 subrequests per invocation since 2026-02; the stricter
+ *  KV figure is the one budgeted here until the two pages agree.)
+ *  Skipped without the binding (the sandbox). Never rejects. Returns whether it
+ *  alerted. */
+export async function checkTodaysBackup(env: WorkerEnv, nowMs: number): Promise<boolean> {
+  const bucket = env.LEDGER_BACKUP;
+  if (!bucket) return false;
+  let cause: BackupCause | null;
+  try {
+    cause = (await bucket.head(backupObjectKey(nowMs))) === null ? "missing" : null;
+  } catch {
+    cause = "unverified";
+  }
+  if (cause === null) return false;
+  await raiseBackupAlert(env, nowMs, cause);
+  return true;
+}
+
+/** The backup cron: run, log one line (counts and the object key only, never a
+ *  value), and alert on failure. Never rejects, so it cannot fail the cron. */
+export async function scheduledLedgerBackup(env: WorkerEnv, nowMs: number): Promise<BackupOutcome> {
+  const ts = Math.floor(nowMs / 1000);
+  const outcome = await runLedgerBackup(env, nowMs).catch(
+    (): BackupOutcome => ({ status: "failed", cause: "export" }),
+  );
+  if (outcome.status === "skipped") {
+    // One line a day, no alert: the expected state before the bucket exists,
+    // and always on the sandbox Worker, which binds no bucket.
+    console.log(
+      JSON.stringify({ result: "backup-skipped", ts, stage: "backup", reason: "no-binding" }),
+    );
+    return outcome;
+  }
+  if (outcome.status === "written") {
+    const { key, records, bytes, pruned } = outcome;
+    console.log(
+      JSON.stringify({
+        result: "backup-written",
+        ts,
+        stage: "backup",
+        key,
+        records,
+        bytes,
+        pruned,
+      }),
+    );
+    return outcome;
+  }
+  await raiseBackupAlert(env, nowMs, outcome.cause);
+  return outcome;
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx?: ExecutionContext): Promise<Response> {
     const log = (entry: LogEntry) => {
@@ -1996,8 +2325,23 @@ export default {
     });
   },
 
-  async scheduled(_controller: unknown, env: WorkerEnv, ctx?: ExecutionContext): Promise<void> {
-    const run = runDeliveryCheck(env, Date.now()).catch(async () => {
+  async scheduled(controller: unknown, env: WorkerEnv, ctx?: ExecutionContext): Promise<void> {
+    const cron = (controller as { cron?: unknown } | null | undefined)?.cron;
+    if (cron === LEDGER_BACKUP_CRON) {
+      const backup = scheduledLedgerBackup(env, Date.now());
+      if (ctx) ctx.waitUntil(backup);
+      await backup;
+      return;
+    }
+    if (typeof cron === "string" && cron !== DELIVERY_CHECK_CRON) {
+      // A cron string this build does not know: run the delivery check as
+      // before, and say so. A backup cron edited out of step lands here, and
+      // the dead-man check below alerts on the export it did not write.
+      console.log(
+        JSON.stringify({ result: "cron-unrecognised", ts: Math.floor(Date.now() / 1000), cron }),
+      );
+    }
+    const check = runDeliveryCheck(env, Date.now()).catch(async () => {
       // A check that cannot run must never read as healthy, so a throw alerts,
       // past the throttle: an earlier alert in the same 5-minute slot may have
       // been about something else entirely. The alert itself must not fail the
@@ -2007,6 +2351,12 @@ export default {
       } catch {
         return false;
       }
+    });
+    // After the check, never instead of it: its result is untouched, and
+    // `checkTodaysBackup` never rejects.
+    const run = check.then(async (alerted) => {
+      await checkTodaysBackup(env, Date.now());
+      return alerted;
     });
     if (ctx) ctx.waitUntil(run);
     await run;

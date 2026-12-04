@@ -885,8 +885,8 @@ must be live: the license email links both, plus Paddle's buyer-support site
 The wrangler version is pinned deliberately: `./crypto.js` resolving to `crypto.ts`
 is the bundler rewriting the extension, and the bundle shape is wrangler's too, so
 two deploys of identical source can differ across wrangler versions. To advance it,
-re-run `npm view wrangler version` and update **all six** deploy sites together —
-§3 and §3.5b here, both §9 quick-reference rows, and the two Worker READMEs.
+re-run `npm view wrangler version` and update **all seven** deploy sites together —
+§3, §3.5b and §6 here, both §9 quick-reference rows, and the two Worker READMEs.
 
 **Roll forward, never back, past the 2026-10-20 name removal.** A Worker
 deployed from before it treats a ledger record with no `name` as corrupt
@@ -1317,24 +1317,207 @@ command**.
 - `LICENSE_KV` needs no backup — every value is derivable from a ledger record
   via `entitlementValue(rec)`. Said explicitly so the habit sticks on the
   namespace that actually matters.
-- Make it **scheduled, not remembered**: a Worker Cron Trigger (free) or a
-  scheduled GitHub Action running `wrangler` with a scoped read token, writing
-  NDJSON to a **private** destination. At ~2,000 records a daily export is
-  inside the free read tier.
+- It is **scheduled, not remembered** (#2662): the issuance Worker's second
+  cron (`0 4 * * *`, UTC) exports every `LEDGER_KV` key to the private R2
+  bucket bound as `LEDGER_BACKUP`, as `ledger/YYYY-MM-DD.ndjson` (the UTC date
+  of the run). One line per key: `{"key":…,"value":…}`, where `value` is the
+  parsed JSON for a JSON object (the `order:` records) and the stored string
+  for anything else, plus `"expiration"` (epoch seconds) on a key that has one
+  (the `evt:` markers). It reads with KV bulk gets (100 keys per operation),
+  in its own invocation, so it never shares the delivery check's operation
+  budget.
+- **It needs Workers Paid** (the §8 item). On the Free plan a cron invocation
+  gets 10 ms of CPU, which the export (parse and re-serialise every record)
+  outgrows within a few thousand records; the runtime then kills it, which only
+  the dead-man check below would notice.
+- **Retention:** after writing today's export it deletes exports
+  `LEDGER_BACKUP_RETENTION_DAYS` (default 30) or more days old. It deletes only
+  keys of exactly that `ledger/<date>.ndjson` shape, and only after today's
+  export was written, so a job that keeps failing never deletes the last good
+  backup (and older exports then stay until it works again). A bad value for
+  the var writes the export, deletes nothing, and alerts.
+- **Failure** alerts through the usual channel with `stage=backup` and a
+  `cause=` of `export`, `write`, `retention-config` or `prune`, never a key or a
+  value. No webhook is affected. A run that succeeds logs one `backup-written`
+  line (object key and counts). A Worker without the binding (deployed before
+  the bucket, or the sandbox) logs one `backup-skipped` line and does nothing.
+- **Dead-man check.** The 13:00 UTC delivery-check run also asks R2 whether
+  today's export exists, and alerts `stage=backup` with `cause=missing` when it
+  does not (`cause=unverified` when R2 cannot be asked). That catches a backup
+  that did not finish. Its causes, which the alert lists too:
+  - the 04:00 run failed: that day already had an earlier `stage=backup`
+    alert, whose `cause=` names the step;
+  - a deploy landed after 04:00 UTC that day, or an erasure after 04:00 UTC
+    deleted that day's export (both expected, once);
+  - the deployed config dropped the `0 4 * * *` cron, or its string no longer
+    matches `LEDGER_BACKUP_CRON` (the run then logs `cron-unrecognised` and
+    does the delivery check instead);
+  - the runtime killed the run (CPU or memory): no earlier alert and no
+    `backup-written` line.
+- **Every deploy config must carry both crons**, `0 13 * * *` and `0 4 * * *`.
+  A deploy replaces the Worker's whole schedule with the config's list.
 
-> **No backup job is checked into this repository, deliberately.** The export
-> contains every customer's email in plaintext, and the obvious
-> zero-infra destination for a scheduled GitHub Action — a workflow artifact —
-> is readable by anyone who can read a **public** repository. This one is
-> checked in as a decision rather than a script. The destination is decided:
-> a **private Cloudflare R2 bucket** in the same account (Bryan, 2026-12-04;
-> built under #2662). tandem.ink/privacy says "Any backup I make of the order
-> records is kept with Cloudflare too", so a backup anywhere else (a private
-> repo, another storage provider, your own machine) makes that page false. A
-> convenient backup that publishes your customer list is worse than no backup.
-- The export contains plaintext `email`. The R2 bucket therefore becomes
-  a PII store, so `docs/security.md` and `docs/data-locations.md`
-  must stay true about where PII lives.
+> **Why R2 and nowhere else.** The export contains every customer's email in
+> plaintext. The destination is a **private Cloudflare R2 bucket** in the same
+> account (Bryan, 2026-12-04). tandem.ink/privacy says "Any backup I make of
+> the order records is kept with Cloudflare too", so a backup anywhere else (a
+> private repo, a GitHub workflow artifact, another storage provider, your own
+> machine) makes that page false. The one local file in the steps below (a
+> restore's `kv bulk put` input, in a `mktemp` path outside the repo) is a
+> working copy for that task: delete it when it is done.
+- The R2 bucket is a PII store, named as one in `docs/security.md` and
+  `docs/data-locations.md`; keep those true.
+
+Every `wrangler r2` and `kv` command below needs `--remote`; without it,
+Wrangler 4 acts on a local simulation and changes nothing real.
+
+**Create the bucket and check it is private** (once). `<bucket>` is the name
+you choose:
+
+```bash
+cd infra/license-issuance-worker
+npx wrangler@4.130.0 r2 bucket create <bucket>
+npx wrangler@4.130.0 r2 bucket dev-url get <bucket>     # must say the r2.dev URL is disabled
+npx wrangler@4.130.0 r2 bucket domain list <bucket>     # must list no custom domain
+```
+
+A new bucket has no public access; never enable the r2.dev URL or attach a
+domain. Then review the account's R2 API tokens (dashboard: R2 → Manage R2 API
+Tokens) and any account API token holding an R2 permission: a token scoped to
+all buckets can read this one. Scope each such token to the buckets it needs,
+or revoke it.
+
+**Deploy with the binding.** Never deploy the repo's `wrangler.toml` as it
+stands: it holds `REPLACE_WITH_…` placeholders, and a deploy replaces the live
+Worker's vars and bindings with whatever the config says (`--keep-vars` does
+not help: a var the config sets still overwrites). A plain `wrangler deploy`
+from the repo would set `RESEND_FROM`, `SUPPORT_EMAIL` and `PADDLE_PRICE_IDS`
+to placeholders, and every webhook would get a 503. The live values exist only
+on Cloudflare, so build a throwaway config from them:
+
+1. `npx wrangler@4.130.0 versions list --name tandem-license-issuance`, then
+   `npx wrangler@4.130.0 versions view <id of the deployed version> --name tandem-license-issuance --json`.
+   It lists the version's bindings: both KV namespace ids and every var.
+   Secrets are not part of a config and a deploy leaves them alone. If the
+   output lacks any of them, read them from the dashboard (the Worker →
+   Settings → Variables and Bindings). The cron schedule is the Worker's, not
+   the version's: confirm it in the dashboard (Settings → Trigger events).
+   The output includes `ALERT_WEBHOOK_URL`, the alert channel's address, which
+   anyone holding it can post to: copy it only into the step 2 file, never
+   into a note, an issue, a chat or a commit.
+2. Copy `wrangler.toml` to `wrangler.deploy.local.toml` in the same folder
+   (the same folder, so `main = "src/worker.ts"` still resolves). In the copy,
+   put the live KV ids and every live var value in place of the placeholders,
+   set `bucket_name = "<bucket>"` in `[[r2_buckets]]`, and make sure `crons`
+   holds both `"0 13 * * *"` and `"0 4 * * *"`. Never commit this file: the
+   root `.gitignore` ignores `infra/license-issuance-worker/*.local.toml`, so
+   `git status` must not list it, and it is deleted in step 4.
+3. `npx wrangler@4.130.0 deploy --config wrangler.deploy.local.toml`
+4. Check, then clean up:
+   - `versions view` on the new version shows the same KV ids and var values
+     as step 1, plus the `LEDGER_BACKUP` R2 binding.
+   - The dashboard (the Worker → Settings → Trigger events) lists both crons,
+     `0 13 * * *` and `0 4 * * *`.
+   - An unsigned POST is refused for lack of a signature, not a config fault:
+     `curl -s -o /dev/null -w '%{http_code}\n' -X POST <the Worker's URL>`
+     prints `400`. A `503` means a var went wrong: redeploy the step 1
+     version (`npx wrangler@4.130.0 rollback <id>`) and fix the config.
+   - `rm wrangler.deploy.local.toml`.
+
+The next day, the Worker's logs should show `backup-written` from 04:00 UTC,
+the bucket should hold `ledger/<that date>.ndjson`, and the 13:00 run should
+raise no `cause=missing` alert.
+
+**List exports.** Wrangler has no object list. Use the dashboard (R2 → the
+bucket → Objects, prefix `ledger/`). Normally there is one per UTC day for the
+last `LEDGER_BACKUP_RETENTION_DAYS` days, but more while pruning is failing.
+
+**Restore** keys from an export with
+`infra/license-issuance-worker/scripts/ledger-restore.mjs`. The export streams
+through `--pipe` into it, and the only file it writes is the `kv bulk put`
+input, at a `mktemp` path outside the repo:
+
+```bash
+cd infra/license-issuance-worker
+# Every key the erasure log (§7 step 5) names since the export's date. Each
+# goes back as §7 left it: an order: key with its email blanked, an ack: key
+# with only a date and a reason code.
+ERASED="order:live:txn_A ack:live:evt_B"   # or ERASED="" when there were none
+OUT="$(mktemp)"
+set -o pipefail   # a failed download must fail the pipeline, not convert a stub
+npx wrangler@4.130.0 r2 object get <bucket>/ledger/2026-12-04.ndjson --pipe --remote |
+  node scripts/ledger-restore.mjs "$OUT" $ERASED
+# It prints "N keys written from M export lines (E expired)". M must equal the
+# records= count in that day's backup-written log line; fewer means the
+# download was cut short, so do not restore from it.
+# Edit "$OUT" down to the keys you mean to restore: a bulk put overwrites, so
+# restoring the whole file over a live ledger rolls every newer record back to
+# that day.
+npx wrangler@4.130.0 kv bulk put "$OUT" --namespace-id <LEDGER_KV id> --remote
+rm -f "$OUT"; unset OUT ERASED
+set +o pipefail
+```
+
+The script drops keys that expire within a minute, refuses a log entry that is
+neither `order:` nor `ack:`, and stops on any line that is not an export line,
+naming the line number but never printing it. An erased `ack:` value that is
+already only a date and a reason code is kept; any other becomes its leading
+date (or today's) followed by `erased`. For each erased key the export does not
+hold it prints a warning naming the key. That is expected for an order newer
+than the export, but a mistyped id in the erasure log looks the same and would
+restore that buyer's email, so check every warning against the log before the
+bulk put.
+
+**Delete exports for an erasure** (§7 "Erase by hand" step 3):
+
+1. Do the erasure (§7 steps 1–2) outside 03:50–04:15 UTC. KV is eventually
+   consistent, so an export already running, or one starting within about a
+   minute of the edit, can capture the old record again.
+2. In the dashboard (R2 → the bucket → Objects), delete **every** object under
+   `ledger/`. Every one of them was written before the erasure, and while
+   pruning has been failing there can be more than `LEDGER_BACKUP_RETENTION_DAYS`
+   of them, so do not delete by a date window. Afterwards the prefix must be
+   empty. Until the next 04:00 UTC run, `LEDGER_KV` is the only copy, and if
+   you erased after 04:00 UTC that day's 13:00 check alerts `cause=missing`.
+3. After the next 04:00 UTC export, check it no longer holds the address. Read
+   the export through stdout only, never to a file, and type the address at a
+   hidden prompt so it stays out of your shell history:
+
+   ```bash
+   read -rs ADDR   # paste the erased address, then Enter; nothing is echoed
+   if EXPORT="$(npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote)" &&
+      [ -n "$EXPORT" ]; then
+     # lowercase both sides: Git Bash's grep 3.0 aborts on -i combined with -F
+     printf '%s\n' "$EXPORT" | tr '[:upper:]' '[:lower:]' |
+       grep -cF -- "$(printf '%s' "$ADDR" | tr '[:upper:]' '[:lower:]')"
+   else
+     echo "UNVERIFIED: the download failed or was empty" >&2
+   fi
+   unset ADDR EXPORT
+   ```
+
+   In PowerShell:
+
+   ```powershell
+   $addr = Read-Host -MaskInput   # paste the erased address; nothing is echoed
+   $export = npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote
+   if ($LASTEXITCODE -ne 0 -or -not $export) {
+     Write-Error "UNVERIFIED: the download failed or was empty"
+   } else {
+     ($export | Select-String -SimpleMatch $addr).Count
+   }
+   Remove-Variable addr, export
+   ```
+
+   The export is held in a shell variable, never a file, so a failed or empty
+   download can be told apart from a clean one: either prints `UNVERIFIED`,
+   which means the check did not run, not that the address is gone. Fix the
+   download and check again. Only a printed count counts, and it must be `0`.
+   `grep -c` and `.Count` print the number, never a line, and both match
+   case-insensitively (the bash version by lowercasing both sides) because an
+   address may have been stored in another case.
+   (`grep` exits 1 when it counts `0`, so its exit status is not the signal;
+   the `UNVERIFIED` line is.)
 
 **Customers are a distributed backup, and this is why the copy-key button
 exists.** `metadataFrom` puts id, email, type, createdAt, expiresAt, version
@@ -1512,7 +1695,8 @@ for it after any reversal.
 For a buyer who asks support@ to have their details erased (the promise in
 [data-locations.md](data-locations.md#if-you-buy-a-license-what-the-seller-keeps)).
 Their license and its updates keep working, because the entitlement is keyed by
-the license id alone:
+the license id alone. Do steps 1–2 outside 03:50–04:15 UTC, when the daily
+backup runs (§6):
 
 1. In `order:live:<txn_id>`, set `"email": ""`, and set
    `"emailSent": true` so no retry ever tries to send to the blank address. Put
@@ -1525,14 +1709,22 @@ the license id alone:
    notification log), read `ack:live:<event_id>` for each, and if a value holds
    anything beyond a date and a reason code, rewrite it to just that
    (`kv key put` over it, same command as §5b step 5). Keep the key itself: it
-   is what stops the delivery check alerting on that failure again.
-3. Your `LEDGER_KV` backups (§6) still hold the old record. Delete or rewrite
-   any backup that contains it.
+   is what stops the delivery check alerting on that failure again. A restore
+   (§6) does the same to an `ack:` key in the erasure log, writing
+   `<date> erased` unless the value is already only a date and a reason code.
+3. Every export in the backup bucket was written before the erasure and still
+   holds the old record. Delete all of them, then check the next export (§6,
+   "Delete exports for an erasure"). Retention alone is not enough: /privacy
+   promises the backup too, and while pruning fails old exports are kept.
 4. Tell the buyer what this does not reach: Paddle's customer record (they ask
    Paddle, at `https://paddle.net`, or you forward the request), Resend's
    delivery log of the license email (kept under Resend's retention), and the
    license file on their own machine, which carries their email inside
    its signature and cannot be changed without re-issuing it.
+5. Add the date and the `order:live:<txn_id>` key (never the email) to your
+   erasure log in your support records, with any `ack:` key you rewrote in
+   step 2. A restore from an export older than the erasure needs that list
+   (§6, "Restore"), or it would bring the address back.
 
 ### Support template
 
@@ -1729,7 +1921,9 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       acceptance in `docs/security.md`'s register. **Accepted** for launch
       (#2245, revisit 2027-01-31); the README's post-refund KV check is its
       mitigation.
-- [ ] `LEDGER_KV` backup scheduled (§6).
+- [ ] `LEDGER_KV` backup scheduled (§6). Built (#2662); tick once the bucket
+      exists, the Worker is deployed with its binding, and the first
+      `backup-written` log line and `ledger/<date>.ndjson` object are seen.
 - [x] Terms, refund policy and privacy notice published (see
       `docs/licensing-terms.md`): tandem.ink/privacy (2026-07-22), /terms
       and /refunds (2026-10-20, tandem-website #66); the pre-1.0 refund
