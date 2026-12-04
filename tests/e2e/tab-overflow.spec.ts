@@ -693,7 +693,7 @@ test.describe("hover-revealed close (#2665)", () => {
     await page.locator(".ProseMirror").first().click();
     await page.keyboard.type("x");
     const indicator = activeTab.locator("[data-testid^='unsaved-indicator-']");
-    await expect(indicator.locator(".dot")).toBeVisible();
+    await expect(indicator.getByTestId("unsaved-dot")).toBeVisible();
     await parkPointer(page);
     await expect(indicator).toHaveCSS("opacity", "1");
 
@@ -776,11 +776,50 @@ test.describe("hover-revealed close (#2665)", () => {
     // override does not support `hover`.
     test.use({ hasTouch: true });
 
-    test("the close shows all the time", async ({ page }) => {
+    test("the close shows all the time, and the unsaved dot beside it", async ({ page }) => {
       const { close } = await openTwo(page);
       expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
       await expect(close).toHaveCSS("opacity", "1");
+
+      const activeName = page.locator("[data-testid^='tab-name-']", { hasText: "sample2.md" });
+      const activeTab = page.locator("[role='tab']").filter({ has: activeName });
+      await page.locator(".ProseMirror").first().click();
+      await page.keyboard.type("x");
+      const indicator = activeTab.locator("[data-testid^='unsaved-indicator-']");
+      await expect(indicator.getByTestId("unsaved-dot")).toBeVisible();
+      await expect(indicator).toHaveCSS("opacity", "1");
+      // Beside the close, never under it.
+      const dot = (await indicator.getByTestId("unsaved-dot").boundingBox())!;
+      const x = (await activeTab.getByRole("button", { name: /^Close / }).boundingBox())!;
+      expect(dot.x + dot.width).toBeLessThanOrEqual(x.x + 0.5);
     });
+  });
+
+  test("a tab being renamed never reveals its close over the input", async ({ page }) => {
+    await openTwo(page);
+    // The active tab (sample2.md, opened last), so no switch re-renders it
+    // between the two clicks; retried as document-rename.spec.ts does, since a
+    // re-render under load can still split a dblclick into two single clicks.
+    const name = page.locator("[data-testid^='tab-name-']", { hasText: "sample2.md" });
+    // By testid: a filter on the name span would stop matching once the input
+    // replaces it.
+    const tabId = await page
+      .locator("[role='tab']")
+      .filter({ has: name })
+      .getAttribute("data-testid");
+    const tab = page.getByTestId(tabId!);
+    const close = tab.getByRole("button", { name: /^Close / });
+    const input = tab.locator("[data-testid^='tab-rename-input-']");
+    await expect(async () => {
+      await name.dblclick();
+      await expect(input).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await tab.hover();
+    await expect(close).toHaveCSS("opacity", "0");
+    const i = (await input.boundingBox())!;
+    // A click at the input's right end places the caret; it never closes.
+    expect(await hitsClose(page, { x: i.x + i.width - 4, y: i.y + i.height / 2 })).toBe(false);
+    await page.keyboard.press("Escape");
   });
 
   test("a short name keeps at least 24px visible while hovered", async ({ page }) => {
@@ -795,7 +834,7 @@ test.describe("hover-revealed close (#2665)", () => {
       const range = document.createRange();
       range.selectNodeContents(span);
       const text = range.getBoundingClientRect();
-      const fade = pill.querySelector(".tab-close-fade")!.getBoundingClientRect();
+      const fade = pill.querySelector("[data-testid='tab-close-fade']")!.getBoundingClientRect();
       return { shown: Math.min(text.right, fade.left) - text.left, width: text.width };
     });
     expect(visible.shown).toBeGreaterThanOrEqual(Math.min(visible.width, 24) - 0.5);

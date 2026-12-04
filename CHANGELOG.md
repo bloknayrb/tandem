@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Tabs show who works on a document as a small icon, and the close button appears when you point at a tab (#2665).** The owner badge used to shrink to a single letter on a default-width tab. It is now a fixed icon at the tab's left edge — a terminal, Claude Desktop, another app, Tandem's own Claude, or a dashed circle when nobody holds it — and hovering it or opening it still says who. When two terminals both hold documents, each icon also shows a short tag so you can tell them apart. The file name is centred, the unsaved dot moves to the right edge, and the × appears there only while the pointer is over the tab or the tab has keyboard focus (on a touchscreen it is always shown). Closing from the right-click menu and the keyboard shortcut works as before.
 
+### Fixed
+
+- **Double-clicking a tab's name renames it again when more than one document is open (#2665).** With two or more tabs, the double-click was swallowed and only a single tab could be renamed this way; F2 and the right-click menu were unaffected.
+
 ## [0.33.0] - 2026-12-02
 
 ### What's New

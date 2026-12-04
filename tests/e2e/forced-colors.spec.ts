@@ -254,6 +254,20 @@ test("the owner mark's stale and hint states survive forcing", async ({ page }) 
 });
 
 /**
+ * #2665: forcing drops the fade strip's gradient, so the revealed close must
+ * carry an opaque background of its own or its × draws over the file name.
+ */
+test("the revealed close button keeps an opaque background", async ({ page }) => {
+  await boot(page);
+  const tab = page.locator("[role='tab']").first();
+  await tab.hover();
+  const close = tab.getByRole("button", { name: /^Close / });
+  await expect(close).toHaveCSS("opacity", "1");
+  const bg = await close.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(cssAlpha(bg), "the close is transparent under forcing").toBeGreaterThan(0);
+});
+
+/**
  * Icons drawn with literal `fill` / `stroke` attributes.
  *
  * `forced-color-adjust: auto` (the default) makes the UA override `fill` and

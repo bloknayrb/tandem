@@ -46,7 +46,7 @@ interface Props {
   ownerBadge?: BadgeView | null;
   /**
    * #2665: the mark's short tag, set only when another holder of the same
-   * display kind is attached (two terminals), else null.
+   * display kind holds an open document too (two terminals), else undefined.
    */
   ownerTag?: string;
   /** The badge's popover is open for this tab. */
@@ -263,6 +263,19 @@ const tabStyle = $derived(
   ].join("; "),
 );
 
+// Double-click the name to rename. Handled on the pill, not the name span: with
+// two or more tabs the drag gesture's `setPointerCapture` on the pill
+// (DocumentTabs' `handleTabPointerDown`) retargets the dblclick to the pill, so a
+// handler on the span never ran. Hit-test the point instead.
+let nameEl: HTMLSpanElement | undefined = $state();
+function handleDblClick(e: MouseEvent) {
+  if (!canRename || !nameEl) return;
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  if (!hit || !nameEl.contains(hit)) return;
+  e.stopPropagation();
+  onstartrename?.(tab.id);
+}
+
 // The visible tag, and so the start of both labels (visible order).
 const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
 </script>
@@ -282,6 +295,7 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
   data-testid={`tab-${tab.id}`}
   data-active={isActive}
   data-lifted={lifted}
+  data-renaming={isRenaming}
   role="tab"
   tabindex={0}
   aria-selected={isActive}
@@ -290,6 +304,7 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
   onclick={() => onswitch(tab.id)}
   onpointerdown={(e) => onpointerdown(e, tab.id)}
   onkeydown={(e) => onkeydown(e, tab.id)}
+  ondblclick={handleDblClick}
 >
   {#if ownerBadge}
     <!-- #2358 PR 5b, #2665: who works on this document (ownership design
@@ -346,9 +361,10 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
       oncancel={() => onrenamecancel?.()}
     />
   {:else}
-    <!-- Double-click the name to rename (file docs only). The wrapper is a
-         presentational span; dblclick (not a focusable control) carries the
-         affordance, mirroring the editor's double-click-to-select-word idiom. -->
+    <!-- Double-click the name to rename (file docs only; `handleDblClick`, on
+         the pill). The wrapper is a presentational span; dblclick (not a
+         focusable control) carries the affordance, mirroring the editor's
+         double-click-to-select-word idiom. -->
     <!-- `min-width: 0` is what lets a crowded strip compress: it drops this
          span's min-content contribution to zero so `.tab-flip`'s floor (not the
          filename) decides how small a tab can get, and the name ellipsizes on
@@ -373,7 +389,6 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
          pill when there is none). Auto margins resolve AFTER flex sizing and
          count as 0 for intrinsic sizing, so `measureTabFloor` cannot see them:
          at the adaptive floor they collapse to ~0. -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <span
       data-testid={`tab-name-${tab.id}`}
       title={canRename
@@ -382,11 +397,7 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
           ? `${tab.filePath} (read-only)`
           : tab.filePath}
       style={`font-weight: ${isActive ? 500 : 400}; min-width: 0; max-width: 240px; margin-inline: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`}
-      ondblclick={(e) => {
-        if (!canRename) return;
-        e.stopPropagation();
-        onstartrename?.(tab.id);
-      }}
+      bind:this={nameEl}
     >
       {tab.fileName}
     </span>
@@ -400,14 +411,14 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
        strip in the pill's own colour. -->
   <span data-testid={`unsaved-indicator-${tab.id}`} class="save-indicator" aria-hidden="true">
     {#if dirty}
-      <span class="dot" aria-hidden="true">●</span>
+      <span class="dot" data-testid="unsaved-dot" aria-hidden="true">●</span>
     {:else if justSaved}
       <span class="saved-check" aria-hidden="true">✓</span>
     {/if}
   </span>
   <!-- A separate element, not a pseudo-element of the close button, so it takes
        `pointer-events: none`: a click on the name's faded end never closes. -->
-  <span class="tab-close-fade" aria-hidden="true"></span>
+  <span class="tab-close-fade" data-testid="tab-close-fade" aria-hidden="true"></span>
   <button
     type="button"
     class="tab-close"
@@ -532,18 +543,33 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
   }
   /* Reveal (close + fade in, indicator out): one state on the pill, read by
      each layer. Not :focus-within: a mouse click focuses the pill, which would
-     pin the close open on every tab you have clicked. With no hover to reveal
-     it with (touch) the close shows all the time. A tab being dragged never
-     reveals; its siblings need no rule, since the drag holds pointer capture
-     and hover follows the capture target. */
-  .tab-pill:not([data-lifted="true"]):is(:hover, :focus-visible, :has(button:focus-visible)) {
+     pin the close open on every tab you have clicked. (The pill's own
+     :focus-visible does follow a drag cancelled with Escape, below: that tab
+     is then keyboard-focused, and shows its close like any other.) A tab
+     being dragged or renamed never reveals: the close would sit over the
+     rename input's end and take a click meant for the caret. Siblings of a
+     dragged tab need no rule, since the drag holds pointer capture and hover
+     follows the capture target. */
+  .tab-pill:not([data-lifted="true"], [data-renaming="true"]):is(
+      :hover,
+      :focus-visible,
+      :has(button:focus-visible)
+    ) {
     --tab-reveal: 1;
     --tab-close-events: auto;
   }
+  /* No hover to reveal it with (touch): the close shows all the time, and the
+     unsaved dot moves beside it, over the fade, rather than being hidden. */
   @media (hover: none) {
-    .tab-pill:not([data-lifted="true"]) {
+    .tab-pill:not([data-lifted="true"], [data-renaming="true"]) {
       --tab-reveal: 1;
       --tab-close-events: auto;
+    }
+    /* Through the pill, to outrank the base rules that come later. */
+    .tab-pill .save-indicator {
+      right: 23px;
+      z-index: 1;
+      opacity: 1;
     }
   }
   .tab-close,
@@ -630,6 +656,11 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
     .tab-owner-badge[data-hint]::after {
       forced-color-adjust: none;
       background: CanvasText;
+    }
+    /* Forcing drops the fade's gradient, so the close carries the pill's own
+       colour and the × never draws over the name's last glyphs. */
+    .tab-close {
+      background: var(--tab-bg);
     }
   }
 
