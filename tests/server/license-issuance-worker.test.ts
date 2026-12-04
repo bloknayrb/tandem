@@ -1329,9 +1329,15 @@ describe("handleIssuance: adjustments (first-match table)", () => {
 
   describe("full or partial is read from the items too (#2658)", () => {
     // The live dashboard refund of 2026-12-03, relevant fields as delivered:
-    // top-level `partial`, one `full` item carrying the whole total.
+    // top-level `partial`, one `full` item carrying the whole total, keyed to
+    // its transaction line by `item_id`.
     const liveItems = [
-      { type: "full", amount: "4798", totals: { tax: "298", total: "4798", subtotal: "4500" } },
+      {
+        item_id: "txnitm_live",
+        type: "full",
+        amount: "4798",
+        totals: { tax: "298", total: "4798", subtotal: "4500" },
+      },
     ];
     const liveTotals = {
       total: "4798",
@@ -1342,7 +1348,15 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       earnings: "4210",
       currency_code: "USD",
     };
-    const item = (type: string) => ({ type, amount: "100" });
+    // Each call gets its own `item_id` unless one is given, as Paddle's items
+    // each name a distinct transaction line.
+    let itemSeq = 0;
+    const item = (type: string, itemId = `txnitm_${++itemSeq}`) => ({
+      item_id: itemId,
+      type,
+      amount: "100",
+    });
+    const noIdItem = (type: string) => ({ type, amount: "100" });
     const line = { price: { id: "pri_test1" }, quantity: 1 };
 
     /** Mint an order, then shape its ledger record's `lines`: 1 or 2 as the
@@ -1374,6 +1388,21 @@ describe("handleIssuance: adjustments (first-match table)", () => {
         "revoked",
       ],
       ["one line of a two-line order refunded whole", "partial", [item("full")], 2, "noticed"],
+      [
+        "one line listed twice (same item_id) on a two-line order",
+        "partial",
+        [item("full", "txnitm_dup"), item("full", "txnitm_dup")],
+        2,
+        "noticed",
+      ],
+      ["a full item without an item_id", "partial", [noIdItem("full")], 1, "noticed"],
+      [
+        "two full items, one without an item_id, two-line order",
+        "partial",
+        [item("full"), noIdItem("full")],
+        2,
+        "noticed",
+      ],
       [
         "more full items than the order's lines",
         "partial",

@@ -659,8 +659,10 @@ namespaces, and its secrets.
 
       A refund or credit is **full** when its `type` is `full`, or by its
       items (#2658): `items` is a non-empty array, every item's `type` is
-      `full`, **and** the number of items equals the order's line count.
-      The Worker records that count as `lines` on the ledger record when it
+      `full` and it carries a string `item_id` (Paddle's `txnitm_…` line
+      id), **and** both the number of items and the number of distinct
+      `item_id`s equal the order's line count, so one line listed twice
+      cannot stand in for two. The Worker records that count as `lines` on the ledger record when it
       mints (the paid transaction's `items.length`). An item being `full`
       means that one line was refunded whole, so one whole line of a
       two-line order is still partial. The item rule is the one a refund from
@@ -672,7 +674,9 @@ namespaces, and its secrets.
       - `items` missing, empty, or not an array;
       - any item that is null or not an object;
       - any item typed `partial`, `tax`, `proration` or anything undocumented;
-      - an item count that differs from `lines`;
+      - any item without a string `item_id`;
+      - an item count, or a distinct `item_id` count, that differs from
+        `lines`;
       - no ledger record for the order;
       - a record without `lines`. Every order minted before this rule shipped
         is one, so a full refund from the dashboard for one of them still

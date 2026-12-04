@@ -709,9 +709,11 @@ const ADJ_TYPES = new Set(["full", "partial"]);
  * ledger record when they do, so the caller revokes without reading it again;
  * null (partial) otherwise: missing, empty or non-array `items` (`[].every`
  * is true), a null or non-object item, any item typed `partial`, `tax`,
- * `proration` or something undocumented, no ledger record, a record without
- * a usable `lines` (written before the field existed), or a count that
- * differs from it. */
+ * `proration` or something undocumented, an item without a string `item_id`
+ * (Paddle's `txnitm_…` line id), no ledger record, a record without a usable
+ * `lines` (written before the field existed), or an item count or DISTINCT
+ * `item_id` count that differs from it. The distinct count keeps one line
+ * listed twice from standing in for two lines. */
 async function recordIfEveryLineRefunded(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any,
@@ -723,7 +725,7 @@ async function recordIfEveryLineRefunded(
     !Array.isArray(items) ||
     items.length === 0 ||
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    !items.every((it: any) => it?.type === "full")
+    !items.every((it: any) => it?.type === "full" && typeof it.item_id === "string")
   ) {
     return null;
   }
@@ -731,6 +733,8 @@ async function recordIfEveryLineRefunded(
   // Strict equality with a positive integer also rejects an absent or
   // non-number `lines`, so no separate type check is needed.
   if (!rec || items.length !== rec.lines) return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  if (new Set(items.map((it: any) => it.item_id)).size !== rec.lines) return null;
   return rec;
 }
 
