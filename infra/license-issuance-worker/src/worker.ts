@@ -330,6 +330,14 @@ interface LedgerRecord {
    * decision 3). Absent on records written before 2026-11-02 and on refund
    * tombstones; read through `versionOf`. */
   version?: string;
+  /** How many line items the paid transaction had (`data.items.length` at
+   * mint), so a refund read from its items can tell "every line refunded
+   * whole" from "one line of several refunded whole" (#2658). Absent on
+   * records written before it existed and on refund tombstones; an absent or
+   * unusable value makes an item-only full refund a notice, never a revoke.
+   * Every rewrite (re-drive, refund) saves the parsed record whole, so the
+   * field survives them. */
+  lines?: number;
 }
 
 /** `LICENSE_VERSION` has been "1.0" since it was introduced (321c619c), so a
@@ -592,6 +600,7 @@ async function issue(data: any, deps: IssuanceDeps, nowMs: number): Promise<Even
     emailSent: false,
     refunded: false,
     version: LICENSE_VERSION,
+    lines: items.length,
   };
 
   const blob = await signLicense(metadataFrom(rec, deps.keyId), deps.signBytes);
@@ -691,22 +700,38 @@ const ADJ_ACTIONS = new Set([
 const ADJ_STATUSES = new Set(["pending_approval", "approved", "rejected", "reversed"]);
 const ADJ_TYPES = new Set(["full", "partial"]);
 
-/** A refund or credit is full when its own `type` says so, or when it lists
- * items and every one is `full` (#2658). A full refund issued from Paddle's
- * dashboard arrives as top-level `partial` with a single `full` item for the
- * whole total, so the top-level type alone misreads it. Anything else stays
- * partial: missing or empty `items` (`[].every` is true), a non-object item,
- * or any item typed `partial`, `tax`, `proration` or something undocumented. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isFullAdjustment(data: any): boolean {
-  if (data?.type === "full") return true;
+/** The item path to "full" for a refund or credit whose top-level `type` is
+ * `partial` (#2658). A full refund issued from Paddle's dashboard arrives as
+ * top-level `partial` with a single `full` item for the whole total, so the
+ * top-level type alone misreads it. But an item being `full` means that LINE
+ * was refunded whole, not the transaction, so the adjusted items must also
+ * cover every line the order had (`LedgerRecord.lines`). Returns the order's
+ * ledger record when they do, so the caller revokes without reading it again;
+ * null (partial) otherwise: missing, empty or non-array `items` (`[].every`
+ * is true), a null or non-object item, any item typed `partial`, `tax`,
+ * `proration` or something undocumented, no ledger record, a record without
+ * a usable `lines` (written before the field existed), or a count that
+ * differs from it. */
+async function recordIfEveryLineRefunded(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any,
+  deps: IssuanceDeps,
+  txnId: string,
+): Promise<LedgerRecord | null> {
   const items = data?.items;
-  return (
-    Array.isArray(items) &&
-    items.length > 0 &&
+  if (
+    !Array.isArray(items) ||
+    items.length === 0 ||
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    items.every((it: any) => it?.type === "full")
-  );
+    !items.every((it: any) => it?.type === "full")
+  ) {
+    return null;
+  }
+  const rec = await readOrder(deps, txnId);
+  // Strict equality with a positive integer also rejects an absent or
+  // non-number `lines`, so no separate type check is needed.
+  if (!rec || items.length !== rec.lines) return null;
+  return rec;
 }
 
 async function revoke(
@@ -735,17 +760,21 @@ async function revoke(
   if (status !== "approved") return "dropped";
   // Approved. Partials keep the license and leave a notice (Bryan, 2026-10-18):
   // an automatic revoke-at-full needs an accumulator KV cannot keep safely.
-  // "Full" for a refund or credit is `isFullAdjustment`, which also reads the
-  // items (#2658). Revoking here tombstones the UPDATE entitlement only; the
+  // A refund or credit is full by its top-level `type`, or by its items when
+  // they cover every line of the order (`recordIfEveryLineRefunded`, #2658).
+  // The item path needs the ledger record to decide, so it reads it here,
+  // before the decision, and hands it on to the revoke below instead of a
+  // second read. Revoking here tombstones the UPDATE entitlement only; the
   // run license the buyer holds keeps working, as the Terms say.
   let full = false;
+  let known: LedgerRecord | null = null;
   switch (action) {
     case "refund":
-      if (!isFullAdjustment(data)) return notice("refund-partial");
-      full = true;
-      break;
     case "credit":
-      if (!isFullAdjustment(data)) return notice("credit-partial");
+      if (type !== "full") {
+        known = await recordIfEveryLineRefunded(data, deps, txnId);
+        if (!known) return notice(action === "refund" ? "refund-partial" : "credit-partial");
+      }
       full = true;
       break;
     case "chargeback":
@@ -761,7 +790,7 @@ async function revoke(
   }
   if (!full) return "dropped";
 
-  const rec = await readOrder(deps, txnId);
+  const rec = known ?? (await readOrder(deps, txnId));
   if (rec) return applyRefund(rec, deps);
   const recheck = await readOrder(deps, txnId);
   if (recheck) return applyRefund(recheck, deps);

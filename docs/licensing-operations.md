@@ -657,14 +657,41 @@ namespaces, and its secrets.
       | `chargeback_reverse` | any | `noticed` `chargeback-reverse`: restore by hand (§7) |
       | `credit_reverse` | any | `noticed` `credit-reverse`: restore by hand if it was revoked (§7) |
 
-      A refund or credit is **full** when its `type` is `full`, or when its
-      `items` array is non-empty and every item's `type` is `full`; anything
-      else is the `partial` row (#2658). The second test is the one a refund
-      from Paddle's dashboard meets: entered for the whole amount, it arrives
-      as `type: partial` with a single `full` item (first live refund,
-      2026-12-03), and it revokes automatically. An item typed `partial`,
-      `tax`, `proration` or anything undocumented, or missing or empty
-      `items`, keeps the top-level reading. Chargebacks ignore the items.
+      A refund or credit is **full** when its `type` is `full`, or by its
+      items (#2658): `items` is a non-empty array, every item's `type` is
+      `full`, **and** the number of items equals the order's line count.
+      The Worker records that count as `lines` on the ledger record when it
+      mints (the paid transaction's `items.length`). An item being `full`
+      means that one line was refunded whole, so one whole line of a
+      two-line order is still partial. The item rule is the one a refund from
+      Paddle's dashboard meets: entered for the whole amount, it arrives as
+      `type: partial` with a single `full` item (first live refund,
+      2026-12-03).
+
+      Everything else is the `partial` row (a notice, no revoke):
+      - `items` missing, empty, or not an array;
+      - any item that is null or not an object;
+      - any item typed `partial`, `tax`, `proration` or anything undocumented;
+      - an item count that differs from `lines`;
+      - no ledger record for the order;
+      - a record without `lines`. Every order minted before this rule shipped
+        is one, so a full refund from the dashboard for one of them still
+        leaves a `refund-partial` notice, and you revoke it by hand (§7).
+
+      Chargebacks ignore the items.
+
+      An automatic revoke raises **no alert**, the same as the top-level
+      `full` path always has. A dashboard full refund used to leave an
+      alertable `refund-partial` notice; now, for an order with `lines`, it
+      leaves only the `revoked` log line and the ledger's `refunded: true`.
+
+      **Residual (probe-contingent):** after an earlier partial refund, a
+      refund of the remainder may be typed `full` on its item by Paddle. If
+      it is, that refund revokes automatically once the item count matches
+      `lines`, where today's rule says you would decide by hand whether the
+      partials add up to a full refund. The earlier partial still left its
+      own notice. Whether Paddle types a remainder item `full` is unknown:
+      no remainder refund has been sent, live or in the sandbox.
 
    **Revoke** first sets the ledger record's `refunded: true`, then overwrites
    the update entitlement of the ledger's license **and of every license in the

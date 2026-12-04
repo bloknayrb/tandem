@@ -232,6 +232,7 @@ interface LedgerRec {
   emailSent: boolean;
   refunded: boolean;
   version?: string;
+  lines?: number;
 }
 
 const ledgerRec = (deps: TestDeps, txnId = "txn_1", mode = "live"): LedgerRec =>
@@ -1342,27 +1343,81 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       currency_code: "USD",
     };
     const item = (type: string) => ({ type, amount: "100" });
+    const line = { price: { id: "pri_test1" }, quantity: 1 };
 
-    const cases: [string, string, unknown, "revoked" | "noticed"][] = [
-      // label, top-level type, items (undefined = key absent), expected
-      ["the live dashboard payload", "partial", liveItems, "revoked"],
-      ["two full items", "partial", [item("full"), item("full")], "revoked"],
-      ["top-level full with a partial item (top-level wins)", "full", [item("partial")], "revoked"],
-      ["one partial item", "partial", [item("partial")], "noticed"],
-      ["mixed full + partial items", "partial", [item("full"), item("partial")], "noticed"],
-      ["a full item beside a tax item", "partial", [item("full"), item("tax")], "noticed"],
-      ["one proration item", "partial", [item("proration")], "noticed"],
-      ["an undocumented item type", "partial", [item("weird")], "noticed"],
-      ["a null item beside a full one", "partial", [item("full"), null], "noticed"],
-      ["empty items", "partial", [], "noticed"],
-      ["missing items", "partial", undefined, "noticed"],
-      ["items not an array", "partial", { type: "full" }, "noticed"],
+    /** Mint an order, then shape its ledger record's `lines`: 1 or 2 as the
+     * paid event set it, or rewritten to model a record written before the
+     * field existed (`absent`) or a corrupt value (`string`). */
+    type Shape = 1 | 2 | "absent" | "string";
+    async function order(shape: Shape) {
+      const deps = baseDeps();
+      const items = shape === 2 ? [line, line] : [line];
+      await handleIssuance(makeRequest(paidBody({ eventId: "evt_paid", items })), deps);
+      const rec = ledgerRec(deps);
+      expect(rec.lines).toBe(items.length); // the mint records the line count
+      if (shape === "absent" || shape === "string") {
+        const { lines: _lines, ...rest } = rec;
+        const next = shape === "string" ? { ...rest, lines: String(items.length) } : rest;
+        deps.ledgerKv.map.set("order:live:txn_1", JSON.stringify(next));
+      }
+      return deps;
+    }
+
+    const cases: [string, string, unknown, Shape, "revoked" | "noticed"][] = [
+      // label, top-level type, items (undefined = key absent), order lines, expected
+      ["the live dashboard payload, one-line order", "partial", liveItems, 1, "revoked"],
+      [
+        "both lines of a two-line order refunded whole",
+        "partial",
+        [item("full"), item("full")],
+        2,
+        "revoked",
+      ],
+      ["one line of a two-line order refunded whole", "partial", [item("full")], 2, "noticed"],
+      [
+        "more full items than the order's lines",
+        "partial",
+        [item("full"), item("full")],
+        1,
+        "noticed",
+      ],
+      [
+        "the live payload, record written before `lines`",
+        "partial",
+        liveItems,
+        "absent",
+        "noticed",
+      ],
+      ["the live payload, `lines` not a number", "partial", liveItems, "string", "noticed"],
+      [
+        "top-level full with a partial item (top-level wins)",
+        "full",
+        [item("partial")],
+        1,
+        "revoked",
+      ],
+      [
+        "top-level full, record without `lines` (unchanged path)",
+        "full",
+        undefined,
+        "absent",
+        "revoked",
+      ],
+      ["one partial item", "partial", [item("partial")], 1, "noticed"],
+      ["mixed full + partial items", "partial", [item("full"), item("partial")], 2, "noticed"],
+      ["a full item beside a tax item", "partial", [item("full"), item("tax")], 2, "noticed"],
+      ["one proration item", "partial", [item("proration")], 1, "noticed"],
+      ["an undocumented item type", "partial", [item("weird")], 1, "noticed"],
+      ["a null item beside a full one", "partial", [item("full"), null], 2, "noticed"],
+      ["empty items", "partial", [], 1, "noticed"],
+      ["missing items", "partial", undefined, 1, "noticed"],
+      ["items not an array", "partial", { type: "full" }, 1, "noticed"],
     ];
 
     for (const action of ["refund", "credit"] as const) {
-      for (const [label, type, items, result] of cases) {
+      for (const [label, type, items, shape, result] of cases) {
         it(`${action}: ${label} → ${result}`, async () => {
-          const deps = await issued();
+          const deps = await order(shape);
           const licenseId = ledgerRec(deps).licenseId;
           await handleIssuance(
             makeRequest(
@@ -1391,6 +1446,70 @@ describe("handleIssuance: adjustments (first-match table)", () => {
         });
       }
     }
+
+    it("no ledger record yet: an item-only full refund leaves a notice and writes no tombstone", async () => {
+      const deps = baseDeps();
+      await handleIssuance(makeRequest(refundBody({ type: "partial", items: liveItems })), deps);
+      expect(lastLog(deps).result).toBe("noticed");
+      expect(lastLog(deps).notice).toBe("refund-partial");
+      expect(deps.ledgerKv.map.has("order:live:txn_1")).toBe(false);
+    });
+
+    it("pending on adjustment.created, then approved on adjustment.updated: settles, then revokes", async () => {
+      const deps = await order(1);
+      const licenseId = ledgerRec(deps).licenseId;
+      const body = { type: "partial", items: liveItems, totals: liveTotals };
+      await handleIssuance(makeRequest(refundBody({ ...body, status: "pending_approval" })), deps);
+      expect(lastLog(deps).result).toBe("settled");
+      expectLive(deps, licenseId);
+      await handleIssuance(
+        makeRequest(refundBody({ ...body, eventType: "adjustment.updated" })),
+        deps,
+      );
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+      expect(ledgerRec(deps).refunded).toBe(true);
+    });
+
+    it("a credit approved on adjustment.created with items only revokes", async () => {
+      const deps = await order(1);
+      const licenseId = ledgerRec(deps).licenseId;
+      await handleIssuance(
+        makeRequest(
+          refundBody({
+            eventType: "adjustment.created",
+            action: "credit",
+            type: "partial",
+            items: liveItems,
+          }),
+        ),
+        deps,
+      );
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+    });
+
+    it("an item-path revoke tombstones every license in the txnlic: index, and keeps `lines`", async () => {
+      const deps = await order(1);
+      const licenseId = ledgerRec(deps).licenseId;
+      deps.ledgerKv.map.set("txnlic:live:txn_1:lic-extra", "");
+      deps.entitlementKv.map.set("lic-extra", "live-placeholder");
+      await handleIssuance(makeRequest(refundBody({ type: "partial", items: liveItems })), deps);
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+      expectRevoked(deps, "lic-extra");
+      expect(ledgerRec(deps).lines).toBe(1); // the refund rewrite keeps the field
+    });
+
+    it("a re-drive of the paid event keeps `lines` on the record", async () => {
+      const deps = baseDeps({ sendEmail: vi.fn(async () => ({ ok: false })) });
+      const paid = paidBody({ eventId: "evt_rd", items: [line, line] });
+      await handleIssuance(makeRequest(paid), deps);
+      deps.sendEmail = vi.fn(async () => ({ ok: true }));
+      await handleIssuance(makeRequest(paid), deps); // re-drive: sends, rewrites the record
+      expect(ledgerRec(deps).emailSent).toBe(true);
+      expect(ledgerRec(deps).lines).toBe(2);
+    });
 
     it("an undocumented top-level type is still dropped, even with every item full", async () => {
       const deps = await issued();
