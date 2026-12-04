@@ -266,12 +266,13 @@ const tabStyle = $derived(
 // Double-click the name to rename. Handled on the pill, not the name span: with
 // two or more tabs the drag gesture's `setPointerCapture` on the pill
 // (DocumentTabs' `handleTabPointerDown`) retargets the dblclick to the pill, so a
-// handler on the span never ran. Hit-test the point instead.
+// handler on the span never ran. Accept the event's own target (no capture,
+// one tab) or, when capture retargeted it, the element under the point.
 let nameEl: HTMLSpanElement | undefined = $state();
 function handleDblClick(e: MouseEvent) {
   if (!canRename || !nameEl) return;
-  const hit = document.elementFromPoint(e.clientX, e.clientY);
-  if (!hit || !nameEl.contains(hit)) return;
+  const within = (n: unknown) => n instanceof Node && nameEl!.contains(n);
+  if (!within(e.target) && !within(document.elementFromPoint(e.clientX, e.clientY))) return;
   e.stopPropagation();
   onstartrename?.(tab.id);
 }
