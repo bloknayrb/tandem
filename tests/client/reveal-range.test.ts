@@ -2,12 +2,15 @@
 
 import { Editor } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { AwarenessExtension } from "../../src/client/editor/extensions/awareness";
 import {
   REVEAL_FLASH_CLASS,
+  REVEAL_FLASH_FADING_CLASS,
+  REVEAL_FLASH_HOLD_MS,
   REVEAL_FLASH_MS,
   RevealFlashExtension,
   revealFlashPluginKey,
@@ -108,7 +111,29 @@ describe("revealRange", () => {
     const [deco] = all;
     expect(deco.from).toBe(target.from);
     expect(deco.to).toBe(target.to);
-    expect(editor.view.dom.querySelector(`.${REVEAL_FLASH_CLASS}`)?.textContent).toBe("brown fox");
+    const span = () => editor.view.dom.querySelector(`.${REVEAL_FLASH_CLASS}`);
+    expect(span()?.textContent).toBe("brown fox");
+    expect(span()?.classList.contains(REVEAL_FLASH_FADING_CLASS)).toBe(false);
+    // The fade is a phase in plugin state, not a CSS animation a redraw restarts.
+    vi.advanceTimersByTime(REVEAL_FLASH_HOLD_MS);
+    expect(span()?.classList.contains(REVEAL_FLASH_FADING_CLASS)).toBe(true);
+    expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[target.from, target.to]]);
+    vi.advanceTimersByTime(REVEAL_FLASH_MS - REVEAL_FLASH_HOLD_MS);
+    expect(flashes(editor)).toHaveLength(0);
+  });
+
+  it("still clears when the plugin views are rebuilt mid-flash (plugin set changed)", () => {
+    // No Collaboration here: y-sync's own rebuilt view re-renders the whole doc,
+    // which drops the flash for the separate, accepted remote-replace reason.
+    const editor = new Editor({
+      extensions: [...buildSchemaExtensions(), RevealFlashExtension],
+      content: "<p>The quick brown fox jumps.</p>",
+    });
+    live.push(editor);
+    revealRange(editor, rangeOf(editor, "brown fox"), "auto");
+    // A plugin-set change rebuilds every plugin view without calling update().
+    editor.registerPlugin(new Plugin({ key: new PluginKey("revealFlashRebuildProbe") }));
+    expect(flashes(editor)).toHaveLength(1);
     vi.advanceTimersByTime(REVEAL_FLASH_MS);
     expect(flashes(editor)).toHaveLength(0);
   });

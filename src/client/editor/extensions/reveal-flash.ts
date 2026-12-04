@@ -1,15 +1,23 @@
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 /**
  * The transient tint a reveal shows in place of a selection — see
  * `reveal-range.ts` for why reveals must not select.
  *
- * At most one flash exists; a new one replaces it. The plugin view owns the
- * single timer that clears it, so rapid next/prev stepping leaves no backlog of
- * timers, and destroy() releases it. Decoration-only: it writes no Y.Doc state
- * and takes no ydoc.
+ * At most one flash exists; a new one replaces it. It holds for
+ * REVEAL_FLASH_HOLD_MS, then the plugin swaps in the fading class (a CSS
+ * transition to transparent), then clears it at REVEAL_FLASH_MS. The phase lives
+ * in plugin state, not in a CSS animation, because ProseMirror redraws a
+ * decorated span when its paragraph changes and a redrawn span restarts its
+ * animation: the tint would jump back to full strength mid-fade. A redrawn
+ * fading span just starts transparent.
+ *
+ * The plugin view owns the one pair of timers, so rapid next/prev stepping
+ * leaves no backlog, and destroy() releases them. It arms on creation too:
+ * ProseMirror rebuilds plugin views without calling update() when the plugin
+ * set changes. Decoration-only: it writes no Y.Doc state and takes no ydoc.
  *
  * Accepted limit: a remote Yjs update replaces the whole PM doc (y-tiptap), and
  * mapping through that drops the decoration, so a Claude edit landing mid-flash
@@ -18,10 +26,15 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 export const revealFlashPluginKey = new PluginKey<DecorationSet>("tandemRevealFlash");
 
+export const REVEAL_FLASH_HOLD_MS = 600;
 export const REVEAL_FLASH_MS = 1500;
 export const REVEAL_FLASH_CLASS = "tandem-reveal-flash";
+export const REVEAL_FLASH_FADING_CLASS = "tandem-reveal-flash-fading";
 
-type FlashMeta = { type: "add"; from: number; to: number } | { type: "clear"; id: number };
+type FlashMeta =
+  | { type: "add"; from: number; to: number }
+  | { type: "fade"; id: number }
+  | { type: "clear"; id: number };
 
 let nextFlashId = 0;
 
@@ -30,8 +43,35 @@ export function setRevealFlash(tr: Transaction, from: number, to: number): Trans
   return from < to ? tr.setMeta(revealFlashPluginKey, { type: "add", from, to }) : tr;
 }
 
+function flashDeco(from: number, to: number, id: number, fading: boolean): Decoration {
+  const cls = fading ? `${REVEAL_FLASH_CLASS} ${REVEAL_FLASH_FADING_CLASS}` : REVEAL_FLASH_CLASS;
+  return Decoration.inline(from, to, { class: cls }, { flashId: id });
+}
+
 function flashId(set: DecorationSet): number | undefined {
   return (set.find()[0]?.spec as { flashId?: number } | undefined)?.flashId;
+}
+
+function flashTimers() {
+  let hold: ReturnType<typeof setTimeout> | undefined;
+  let clear: ReturnType<typeof setTimeout> | undefined;
+  let armedFor: number | undefined;
+  const send = (view: EditorView, meta: FlashMeta) =>
+    view.dispatch(view.state.tr.setMeta(revealFlashPluginKey, meta));
+  const cancel = () => {
+    clearTimeout(hold);
+    clearTimeout(clear);
+  };
+  const arm = (view: EditorView) => {
+    const id = flashId(revealFlashPluginKey.getState(view.state)!);
+    if (id === armedFor) return;
+    cancel();
+    armedFor = id;
+    if (id === undefined) return;
+    hold = setTimeout(() => send(view, { type: "fade", id }), REVEAL_FLASH_HOLD_MS);
+    clear = setTimeout(() => send(view, { type: "clear", id }), REVEAL_FLASH_MS);
+  };
+  return { arm, cancel };
 }
 
 export const RevealFlashExtension = Extension.create({
@@ -47,16 +87,14 @@ export const RevealFlashExtension = Extension.create({
             const meta = tr.getMeta(revealFlashPluginKey) as FlashMeta | undefined;
             if (meta?.type === "add") {
               return DecorationSet.create(tr.doc, [
-                Decoration.inline(
-                  meta.from,
-                  meta.to,
-                  { class: REVEAL_FLASH_CLASS },
-                  { flashId: ++nextFlashId },
-                ),
+                flashDeco(meta.from, meta.to, ++nextFlashId, false),
               ]);
             }
-            if (meta?.type === "clear" && flashId(set) === meta.id) return DecorationSet.empty;
-            return set.map(tr.mapping, tr.doc);
+            const next = set.map(tr.mapping, tr.doc);
+            if (!meta || flashId(next) !== meta.id) return next;
+            if (meta.type === "clear") return DecorationSet.empty;
+            const [d] = next.find();
+            return DecorationSet.create(tr.doc, [flashDeco(d.from, d.to, meta.id, true)]);
           },
         },
         props: {
@@ -64,24 +102,10 @@ export const RevealFlashExtension = Extension.create({
             return revealFlashPluginKey.getState(state);
           },
         },
-        view() {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          let armedFor: number | undefined;
-          return {
-            update(view) {
-              const id = flashId(revealFlashPluginKey.getState(view.state)!);
-              if (id === armedFor) return;
-              clearTimeout(timer);
-              armedFor = id;
-              if (id === undefined) return;
-              timer = setTimeout(() => {
-                view.dispatch(view.state.tr.setMeta(revealFlashPluginKey, { type: "clear", id }));
-              }, REVEAL_FLASH_MS);
-            },
-            destroy() {
-              clearTimeout(timer);
-            },
-          };
+        view(view) {
+          const timers = flashTimers();
+          timers.arm(view);
+          return { update: timers.arm, destroy: timers.cancel };
         },
       }),
     ];
