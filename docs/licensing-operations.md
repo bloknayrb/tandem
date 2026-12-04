@@ -1455,6 +1455,7 @@ npx wrangler@4.130.0 r2 object get <bucket>/ledger/2026-12-04.ndjson --pipe --re
 # that day.
 npx wrangler@4.130.0 kv bulk put "$OUT" --namespace-id <LEDGER_KV id> --remote
 rm -f "$OUT"; unset OUT ERASED
+set +o pipefail
 ```
 
 The script drops keys that expire within a minute, refuses a log entry that is
@@ -1484,24 +1485,39 @@ bulk put.
 
    ```bash
    read -rs ADDR   # paste the erased address, then Enter; nothing is echoed
-   npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote |
-     grep -ciF -- "$ADDR"
-   unset ADDR
+   if EXPORT="$(npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote)" &&
+      [ -n "$EXPORT" ]; then
+     # lowercase both sides: Git Bash's grep 3.0 aborts on -i combined with -F
+     printf '%s\n' "$EXPORT" | tr '[:upper:]' '[:lower:]' |
+       grep -cF -- "$(printf '%s' "$ADDR" | tr '[:upper:]' '[:lower:]')"
+   else
+     echo "UNVERIFIED: the download failed or was empty" >&2
+   fi
+   unset ADDR EXPORT
    ```
 
    In PowerShell:
 
    ```powershell
    $addr = Read-Host -MaskInput   # paste the erased address; nothing is echoed
-   (npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote |
-     Select-String -SimpleMatch $addr).Count
-   Remove-Variable addr
+   $export = npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote
+   if ($LASTEXITCODE -ne 0 -or -not $export) {
+     Write-Error "UNVERIFIED: the download failed or was empty"
+   } else {
+     ($export | Select-String -SimpleMatch $addr).Count
+   }
+   Remove-Variable addr, export
    ```
 
-   `Select-String` is case-insensitive by default, and wrapping it in `.Count`
-   prints only the number. The count must be `0`; `grep -c` likewise prints a
-   count, never the line, and is case-insensitive here because an address may
-   have been stored in another case.
+   The export is held in a shell variable, never a file, so a failed or empty
+   download can be told apart from a clean one: either prints `UNVERIFIED`,
+   which means the check did not run, not that the address is gone. Fix the
+   download and check again. Only a printed count counts, and it must be `0`.
+   `grep -c` and `.Count` print the number, never a line, and both match
+   case-insensitively (the bash version by lowercasing both sides) because an
+   address may have been stored in another case.
+   (`grep` exits 1 when it counts `0`, so its exit status is not the signal;
+   the `UNVERIFIED` line is.)
 
 **Customers are a distributed backup, and this is why the copy-key button
 exists.** `metadataFrom` puts id, email, type, createdAt, expiresAt, version
