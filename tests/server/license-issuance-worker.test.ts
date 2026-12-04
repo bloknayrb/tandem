@@ -1500,7 +1500,14 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       expect(lastLog(deps).notice).toBe(stage);
       expect(isAlertable(lastLog(deps) as never)).toBe(true);
       expect(deps.ledgerKv.map.has(`notice:live:${stage}:adj_1`)).toBe(true);
-      expect(deps.ledgerKv.map.has("order:live:txn_1")).toBe(false); // no tombstone
+      // Fails closed: the refund tombstone the top-level path writes.
+      expect(ledgerRec(deps)).toMatchObject({
+        orderId: "txn_1",
+        licenseId: "",
+        email: "",
+        refunded: true,
+      });
+      expect(deps.entitlementKv.map.size).toBe(0);
     }
 
     for (const action of ["refund", "credit"] as const) {
@@ -1542,6 +1549,37 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       const last = await handleIssuance(makeRequest(adj), deps);
       expectUnmatchedNotice(deps, "refund", last.status);
       expect(deps.ledgerKv.map.get("evt:live:evt_orphan")).toBe("done");
+    });
+
+    for (const action of ["refund", "credit"] as const) {
+      it(`a purchase landing after the ${action} wait expired re-drives as duplicate and mints nothing`, async () => {
+        const { deps, res } = await unmatched(action, isoAgo(WAIT_MS));
+        expectUnmatchedNotice(deps, action, res.status);
+        await handleIssuance(makeRequest(paidBody({ eventId: "evt_very_late" })), deps);
+        expect(lastLog(deps)).toEqual({ result: "duplicate", ts: NOW / 1000 });
+        expect(deps.entitlementKv.map.size).toBe(0);
+        expect(deps.sendEmail).not.toHaveBeenCalled();
+        expect([...deps.ledgerKv.map.keys()].some((k) => k.startsWith("txnlic:"))).toBe(false);
+      });
+    }
+
+    it("at expiry, a purchase that wrote its record since the first read is rechecked and revoked, not tombstoned", async () => {
+      const deps = await order(1);
+      const licenseId = ledgerRec(deps).licenseId;
+      // Hide the record from the first read only, as if the purchase landed
+      // between the two reads.
+      const realGet = deps.ledgerKv.get;
+      let hidden = 1;
+      deps.ledgerKv.get = vi.fn(async (k: string) =>
+        k === "order:live:txn_1" && hidden-- > 0 ? null : realGet(k),
+      );
+      await handleIssuance(
+        makeRequest(refundBody({ type: "partial", items: liveItems, occurredAt: isoAgo(WAIT_MS) })),
+        deps,
+      );
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+      expect(ledgerRec(deps).licenseId).toBe(licenseId); // not overwritten by a tombstone
     });
 
     for (const action of ["refund", "credit"] as const) {

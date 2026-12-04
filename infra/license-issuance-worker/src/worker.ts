@@ -811,10 +811,9 @@ async function revoke(
     case "refund":
     case "credit":
       if (type !== "full") {
-        const v = await itemsCoverEveryLine(data, deps, txnId);
-        if (v === "partial") {
-          return notice(action === "refund" ? "refund-partial" : "credit-partial");
-        }
+        let v = await itemsCoverEveryLine(data, deps, txnId);
+        const partial = notice(action === "refund" ? "refund-partial" : "credit-partial");
+        if (v === "partial") return partial;
         // No order record. Either the refund arrived before the purchase
         // wrote it, or the purchase never will: `issue()` writes no record
         // on its dropped and ignored paths, and a §1a script-issued license
@@ -827,13 +826,35 @@ async function revoke(
         // fail retryably and write nothing; Paddle redelivers, and once the
         // purchase has written the record the decision runs against the
         // real `lines`. Once it is older than the wait (or its time can't
-        // be read), stop retrying and leave an alerted notice for a hand
-        // revoke, because Paddle's retries end after about 3 days and the
-        // delivery check ages adjustment events out at `EVENT_TTL_S`, so an
-        // unbounded retry would run out with no one told.
+        // be read), stop retrying, because Paddle's retries end after about
+        // 3 days and the delivery check ages adjustment events out at
+        // `EVENT_TTL_S`, so an unbounded retry would run out with no one
+        // told.
+        //
+        // At expiry, fail closed: write the same refund tombstone the
+        // top-level path writes, so a purchase that lands even later
+        // re-drives as `duplicate` instead of minting a live entitlement for
+        // a refunded order, AND leave an alerted `-unmatched` notice. By
+        // case: a dropped or ignored sale never mints, so the tombstone is
+        // harmless; a §1a hand-issued license is untouched by it and the
+        // operator still revokes that by hand; a very late purchase is
+        // blocked and the operator is told; a genuinely partial refund of a
+        // multi-line order that arrives this late (unreachable while there
+        // is one price) wrongly blocks the buyer, but the operator is told
+        // and can undo the tombstone and mint by hand (ops §7). Recheck the
+        // record first, as the top-level path does, in case the purchase
+        // wrote it since the first read. Residual: if the notice write
+        // then fails (a retryable 500), the redelivery finds the tombstone,
+        // which has no `lines`, and leaves the alerted `-partial` notice
+        // instead; the tombstone stands either way.
         if (v === "no-record") {
           if (withinOrderWait(payload, nowMs)) return { stage: "refund-awaits-order" };
-          return notice(action === "refund" ? "refund-unmatched" : "credit-unmatched");
+          v = await itemsCoverEveryLine(data, deps, txnId);
+          if (v === "partial") return partial;
+          if (v === "no-record") {
+            await writeOrder(deps, refundTombstone(txnId, nowMs));
+            return notice(action === "refund" ? "refund-unmatched" : "credit-unmatched");
+          }
         }
         known = v;
       }
@@ -857,7 +878,16 @@ async function revoke(
   const recheck = await readOrder(deps, txnId);
   if (recheck) return applyRefund(recheck, deps);
 
-  const tombstone: LedgerRecord = {
+  await writeOrder(deps, refundTombstone(txnId, nowMs));
+  return "revoked";
+}
+
+/** The ledger record for a refund whose order has no record: `refunded: true`
+ * with empty licenseId/email, so a later `transaction.completed` re-drives as
+ * `duplicate` and mints nothing. Written by the top-level full path and by
+ * the item path once its wait expires (#2658). */
+function refundTombstone(txnId: string, nowMs: number): LedgerRecord {
+  return {
     orderId: txnId,
     licenseId: "",
     email: "",
@@ -867,8 +897,6 @@ async function revoke(
     emailSent: true,
     refunded: true,
   };
-  await writeOrder(deps, tombstone);
-  return "revoked";
 }
 
 // ---------------------------------------------------------------------------
@@ -1479,9 +1507,9 @@ const NOTICE_TEXT: Record<NoticeStage, string> = {
     "A partial refund was approved; the license was kept (revoke by hand if partials add up to a full refund)",
   "credit-partial": "A partial credit was approved; the license was kept",
   "refund-unmatched":
-    "A full refund was approved for an order the ledger has no record of, so nothing was revoked: check for a §1a script-issued or dropped sale and revoke by hand (ops §7)",
+    "A full refund was approved for an order the ledger had no record of after 6 h; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the refund was partial (ops §7)",
   "credit-unmatched":
-    "A full credit was approved for an order the ledger has no record of, so nothing was revoked: check for a §1a script-issued or dropped sale and revoke by hand (ops §7)",
+    "A full credit was approved for an order the ledger had no record of after 6 h; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the credit was partial (ops §7)",
   "credit-reverse":
     "A credit was reversed; restore the license by hand (or hand-sign one if it was never issued)",
   "chargeback-reverse":

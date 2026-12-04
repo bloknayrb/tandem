@@ -690,12 +690,24 @@ namespaces, and its secrets.
         nothing. Paddle redelivers. Once the purchase has written the order
         record, the rule above runs against the real `lines`.
       - **6 hours or older, or `occurred_at` missing or unreadable:** the
-        Worker leaves an **alerted** `refund-unmatched` / `credit-unmatched`
-        notice and revokes nothing. Follow "An `-unmatched` notice" in §7.
-        This is the case where no purchase will ever write a record:
-        - `issue()` dropped or ignored the sale;
-        - the license was script-issued (§1a);
-        - the order is older than the ledger.
+        Worker rereads the record (in case the purchase wrote it since). If
+        there is still none, it **fails closed**: it writes the same refund
+        tombstone the top-level path writes (`refunded: true`, empty
+        `licenseId`) **and** leaves an **alerted** `refund-unmatched` /
+        `credit-unmatched` notice. Follow "An `-unmatched` notice" in §7.
+        What the tombstone does in each case:
+        - a sale `issue()` dropped or ignored never mints, so it is harmless;
+        - a license issued by hand (§1a) is untouched by it; you still revoke
+          that license by hand;
+        - a purchase landing even later re-drives as `duplicate` and mints
+          nothing, and you have been alerted;
+        - a genuinely partial refund of a multi-line order arriving this late
+          (unreachable while there is one price) wrongly blocks the buyer;
+          you are alerted, undo the tombstone and mint by hand (§7).
+
+        One residual: if the notice write fails (a retryable 500), the
+        redelivery finds the tombstone, which has no `lines`, and leaves the
+        alerted `-partial` notice instead. The tombstone stands either way.
 
       An immediate notice in the race would be fail-open: the purchase would
       then mint a live license for a refunded order. The top-level `full`
@@ -1553,30 +1565,29 @@ not marked refunded):
 
 A `refund-unmatched` or `credit-unmatched` notice means the adjustment was a
 full refund or credit by its items, at least 6 hours old, for a transaction
-the ledger has no `order:` record of (§3.5a). The Worker revoked nothing.
+the ledger had no `order:` record of (§3.5a). The Worker has already written
+a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
+`licenseId`), so no later purchase event can mint for this order.
 
-1. In Paddle, open the transaction (`txnId` in the notice) and confirm the
-   adjustment refunded or credited every line in full. If it did not, this is
-   a partial: delete the notice and stop.
-2. Read `order:live:<txn_id>` again. If it exists now, the purchase landed
-   after the wait: follow "Revoke by hand" above.
-3. If there is still no record, find out how the buyer got a key, if they
-   did:
+1. In Paddle, open the transaction (`txnId` in the notice) and check whether
+   the adjustment refunded or credited **every line** in full.
+   - **If it was partial** (a line kept, or only part of a line refunded),
+     the tombstone is wrong: the buyer is owed a license. Delete the
+     tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
+     --remote --namespace-id <LEDGER_KV id>`) and replay the purchase's
+     `transaction.completed` (§5b) so the Worker mints, or mint by hand
+     (§1a). If the purchase already arrived and re-drove as `duplicate`, its
+     `evt:live:<event_id>` marker answers a replay within 4 days; delete that
+     key first. Then delete the notice and stop.
+2. Check the tombstone: read `order:live:<txn_id>` and confirm `refunded` is
+   `true`. If the record has a non-empty `licenseId`, the purchase wrote it
+   before the tombstone landed; follow "Revoke by hand" above instead.
+3. Find out how the buyer got a key, if they did:
    - **A license issued by hand** (`scripts/sign-license.ts`, §1a, or a sale
-     fulfilled by hand, §5b): tombstone that `licenseId` in `LICENSE_KV`, as in
-     step 2 of "Revoke by hand".
+     fulfilled by hand, §5b): the tombstone doesn't reach it. Tombstone that
+     `licenseId` in `LICENSE_KV`, as in step 2 of "Revoke by hand".
    - **A sale `issue()` dropped or ignored** (a `notice:live:dropped:` record,
-     or nothing at all): no license was minted, so nothing needs revoking.
-   - **Either way**, write a refund tombstone, so a later replay of the
-     purchase cannot mint for a refunded order. This is the record the Worker
-     itself writes for a top-level full refund that beats its purchase:
-
-     ```bash
-     npx wrangler@4.130.0 kv key put "order:live:<txn_id>" \
-       '{"orderId":"<txn_id>","licenseId":"","email":"","type":"personal","createdAt":"<now, ISO>","updateWindowEnd":null,"emailSent":true,"refunded":true}' \
-       --remote --namespace-id <LEDGER_KV id>
-     ```
-
+     or nothing at all): no license was minted, so nothing more to revoke.
 4. Delete the `notice:live:<stage>:<adj_id>` key.
 
 ### Restore by hand
