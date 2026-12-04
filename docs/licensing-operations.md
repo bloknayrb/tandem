@@ -308,8 +308,8 @@ reissued"). Then, in this order, for each tester:
       answered `500` after the order write; Paddle's retry clears it.)
       If the record's `at` changed and there is no order, the replay was
       ignored again: the listed address does not match what Paddle holds.
-   6. Then take the address off the list again, as in step 5 below: the order
-      record now holds it.
+   6. Then take the address off the list again, as in the top-level step 5
+      below ("Once a tester has claimed"): the order record now holds it.
 
    - **Nobody vouches for the address:** treat the code as leaked. Archive or
      deactivate that discount in Paddle **first**, then delete the records. A
@@ -345,8 +345,10 @@ reissued"). Then, in this order, for each tester:
    until you ask me to delete it" (decided 2026-12-04). It is safe. The ledger
    read runs before the list check, so a replay of an order already claimed
    still re-drives. The claimed order record, which /privacy covers on its own
-   terms, now holds the address. A tester who loses their key gets a reissue
-   from that record (§5), not a second free order. A tester who asks to be
+   terms, now holds the address. A tester who loses their key gets one
+   hand-signed from that record's details (§1a), not a second free order. The
+   Worker's `free-list-empty` alert still says to "put the full list" (#2664);
+   for a tester who has already claimed, don't. A tester who asks to be
    deleted before claiming is removed the same way, and the "Erase by hand"
    steps in §7 cover the rest.
 
@@ -1342,10 +1344,12 @@ command**.
 > contains every customer's email in plaintext, and the obvious
 > zero-infra destination for a scheduled GitHub Action — a workflow artifact —
 > is readable by anyone who can read a **public** repository. This one is
-> checked in as a decision rather than a script: pick a genuinely private
-> destination (an R2 bucket, a private repo, encrypted object storage) and wire
-> the job there. A convenient backup that publishes your customer list is worse
-> than no backup.
+> checked in as a decision rather than a script. The destination is decided:
+> a **private Cloudflare R2 bucket** in the same account (Bryan, 2026-12-04;
+> built under #2662). tandem.ink/privacy says "Any backup I make of the order
+> records is kept with Cloudflare too", so a backup anywhere else (a private
+> repo, another storage provider, your own machine) makes that page false. A
+> convenient backup that publishes your customer list is worse than no backup.
 - The export contains plaintext `email`. Whatever destination you
   choose becomes a PII store, so `docs/security.md` and `docs/data-locations.md`
   must stay true about where PII lives.
