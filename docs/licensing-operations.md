@@ -1331,8 +1331,8 @@ command**.
 > records is kept with Cloudflare too", so a backup anywhere else (a private
 > repo, another storage provider, your own machine) makes that page false. A
 > convenient backup that publishes your customer list is worse than no backup.
-- The export contains plaintext `email`. Whatever destination you
-  choose becomes a PII store, so `docs/security.md` and `docs/data-locations.md`
+- The export contains plaintext `email`. The R2 bucket therefore becomes
+  a PII store, so `docs/security.md` and `docs/data-locations.md`
   must stay true about where PII lives.
 
 **Customers are a distributed backup, and this is why the copy-key button
