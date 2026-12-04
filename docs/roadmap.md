@@ -217,8 +217,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 - The accountant question answered (ADR-040 §6; see above).
 - **MoR checkout live end to end:** a test purchase goes through the issuance webhook, the signed license is delivered, and it activates a gate-ON build.
 - Grandfather licenses issued to the cohort decided under §1c.
-- **[licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay) is complete.** §8 owns the item list, and several of its items fail silently if skipped. For example, the issuance Worker's Ed25519 key import has never run on real Cloudflare, and a failure there returns 503 on every webhook. Two items need more than their checkbox says:
-  - **Terms, refund policy and privacy notice.** None exists. [licensing-terms.md](licensing-terms.md) is a working draft. No counsel is being consulted, so the licensor writes the final versions.
+- **[licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay) is complete.** §8 owns the item list, and several of its items fail silently if skipped. One item needs more than its checkbox says:
   - **The beta-cohort claim path.** Decide who is grandfathered, and make the banner and wall copy name the beta offer (§1c item 2). Keys go out privately, never in an issue or comment: verification is offline, so anyone can activate a key that has been posted publicly.
 
 **Accessibility.** PARTIAL. See [a11y-gate-results.md](a11y-gate-results.md).
