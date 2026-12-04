@@ -94,6 +94,24 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
     ).toThrow(/BAD/);
   });
 
+  it("refuses a value holding a lone surrogate", () => {
+    const lone = String.fromCharCode(0xd800);
+    expect(() =>
+      buildLiveToml(TRACKED, [...BINDINGS, { name: "BAD", type: "plain_text", text: `a${lone}` }]),
+    ).toThrow(/BAD/);
+  });
+
+  it("refuses a var name that is not a bare TOML key", () => {
+    expect(() =>
+      buildLiveToml(TRACKED, [...BINDINGS, { name: "A.B", type: "plain_text", text: "x" }]),
+    ).toThrow(/A\.B/);
+  });
+
+  it("refuses a tracked file whose vars are not a [vars] table", () => {
+    const dotted = TRACKED.replace("[vars]", "# vars moved");
+    expect(() => buildLiveToml(dotted, BINDINGS)).toThrow(/\[vars\]/);
+  });
+
   it("keeps a production table placed after the sandbox env", () => {
     const appended = `${TRACKED}\n[[r2_buckets]]\nbinding = "ARCHIVE"\nbucket_name = "tandem-archive"\n`;
     const out = buildLiveToml(appended, BINDINGS);

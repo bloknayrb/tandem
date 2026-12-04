@@ -87,8 +87,15 @@ export function buildLiveToml(trackedToml, bindings) {
   const src = trackedToml.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
 
   // Pass 1: keep everything outside env.* tables; rewrite [vars].
+  for (const name of vars.keys()) {
+    // A bare key only: a dot would make a dotted key, which deploys as a JSON
+    // binding under another name.
+    if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`var name ${JSON.stringify(name)} is not a bare key`);
+  }
+
   const out = [];
   let table = "";
+  let varsHeaders = 0;
   for (const line of src) {
     const t = line.trim();
     const header = tableOf(t);
@@ -97,9 +104,13 @@ export function buildLiveToml(trackedToml, bindings) {
     if (table === "vars" && header === null && t.includes("=") && !t.startsWith("#")) continue;
     out.push(line);
     if (header === "vars") {
+      varsHeaders += 1;
       for (const name of [...vars.keys()].sort()) out.push(`${name} = ${tomlString(name, vars.get(name))}`);
     }
   }
+  // Vars written any other way (dotted keys, an inline table) would pass
+  // through unfilled; only the [vars] table form is supported.
+  if (varsHeaders !== 1) throw new Error(`expected one [vars] table, found ${varsHeaders}`);
 
   // Pass 2: each [[kv_namespaces]] block gets the live id of ITS binding.
   const filled = new Set();
@@ -108,12 +119,13 @@ export function buildLiveToml(trackedToml, bindings) {
     let end = i + 1;
     while (end < out.length && tableOf(out[end].trim()) === null) end += 1;
     const block = out.slice(i + 1, end);
-    const bindingLine = block.find((l) => l.trim().startsWith("binding"));
+    const keyOf = (l) => l.split("=")[0].trim();
+    const bindingLine = block.find((l) => keyOf(l) === "binding");
     const name = bindingLine ? JSON.parse(bindingLine.split("=")[1].trim()) : null;
     if (!name || !kv.has(name)) {
       throw new Error(`tracked KV binding ${name ?? "(unnamed)"} is not on the live Worker`);
     }
-    const idAt = block.findIndex((l) => l.trim().startsWith("id"));
+    const idAt = block.findIndex((l) => keyOf(l) === "id");
     if (idAt === -1) throw new Error(`tracked KV binding ${name} has no id line`);
     out[i + 1 + idAt] = `id = ${tomlString(name, kv.get(name))}`;
     filled.add(name);

@@ -176,9 +176,11 @@ keep no saved copy: one goes stale the moment a value changes on Cloudflare.
 ```bash
 # from a clean checkout of master, in infra/license-issuance-worker
 npx wrangler@4.130.0 deployments list --name tandem-license-issuance   # note the 100% version id
+# pipefail + && so a failed rebuild stops here instead of dry-running an empty file
+set -o pipefail
 npx wrangler@4.130.0 versions view <version-id> --name tandem-license-issuance --json \
-  | node scripts/live-toml.mjs > wrangler.live.toml    # gitignored; prints binding names only
-npx wrangler@4.130.0 deploy --dry-run -c wrangler.live.toml   # bindings must match the live version
+  | node scripts/live-toml.mjs > wrangler.live.toml \
+  && npx wrangler@4.130.0 deploy --dry-run -c wrangler.live.toml   # bindings must match the live version
 npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "<commit>: <why>"
 rm wrangler.live.toml
 ```
