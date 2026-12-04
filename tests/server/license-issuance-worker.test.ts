@@ -28,6 +28,7 @@ import issuanceWorker, {
   runDeliveryCheck,
   sandboxSigningAllowed,
   supportEmailProblem,
+  supportEmailValue,
   TIMESTAMP_FUTURE_TOLERANCE_S,
   TIMESTAMP_PAST_TOLERANCE_S,
   TRUSTED_KEY_IDS,
@@ -1676,6 +1677,25 @@ describe("default fetch wiring (env → deps)", () => {
       expect(line.length).toBeLessThanOrEqual(72);
   });
 
+  it("sends the trimmed SUPPORT_EMAIL: Unicode padding never reaches the body or reply_to", async () => {
+    const fetchMock = routedFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    const env = makeEnv({
+      SUPPORT_EMAIL: `${String.fromCodePoint(0xfeff)} support@tandem.test${String.fromCodePoint(0xa0)}`,
+    });
+    const res = await issuanceWorker.fetch(
+      makeRequest(paidBody({ txnId: "txn_pad" }), { ts: nowTs() }),
+      env as never,
+    );
+    expect(res.status).toBe(200);
+    const [[, init]] = callsTo(fetchMock, "https://api.resend.com/emails");
+    const sent = JSON.parse(init?.body as string);
+    expect(sent.reply_to).toBe("support@tandem.test");
+    expect(
+      [...(sent.text as string)].filter((ch) => (ch.codePointAt(0) as number) >= 0x80),
+    ).toEqual([]);
+  });
+
   it("a sandbox key derives the sandbox host", async () => {
     const fetchMock = routedFetch();
     vi.stubGlobal("fetch", fetchMock);
@@ -2067,12 +2087,23 @@ describe("default fetch wiring (env → deps)", () => {
     expect(nonAscii).toEqual([]);
   });
 
-  it("refuses a non-ASCII SUPPORT_EMAIL but not a non-ASCII RESEND_FROM display name", () => {
+  it("refuses a SUPPORT_EMAIL that is not printable ASCII, but not such a RESEND_FROM", () => {
     // SUPPORT_EMAIL is printed in the body, which must stay 7-bit; RESEND_FROM
     // is a header, where an encoded non-ASCII display name is legal.
-    expect(supportEmailProblem("Bryán <support@tandem.ink>")).toBe("non-ascii");
+    expect(supportEmailProblem(`Bry${String.fromCodePoint(0xe1)}n <support@tandem.ink>`)).toBe(
+      "non-printable",
+    );
+    expect(supportEmailProblem("Tandem\tSupport <support@tandem.ink>")).toBe("non-printable");
     expect(supportEmailProblem("Bryan <support@tandem.ink>")).toBeNull();
-    expect(resendFromProblem("Bryán <noreply@tandem.ink>")).toBeNull();
+    expect(resendFromProblem(`Bry${String.fromCodePoint(0xe1)}n <noreply@tandem.ink>`)).toBeNull();
+  });
+
+  it("prints the trimmed SUPPORT_EMAIL, so padding the check ignores never reaches the body", () => {
+    // .trim() strips U+00A0 and U+FEFF as well as ASCII spaces; the check runs
+    // on the trimmed value, so the body must print that value too.
+    const padded = `${String.fromCodePoint(0xfeff)}   support@tandem.ink${String.fromCodePoint(0xa0)}`;
+    expect(supportEmailProblem(padded)).toBeNull();
+    expect(supportEmailValue(padded)).toBe("support@tandem.ink");
   });
 
   it("the license email speaks as one person and does not invite a reply under the key", () => {
@@ -2098,7 +2129,7 @@ describe("default fetch wiring (env → deps)", () => {
     expect(JSON.parse(env.LEDGER_KV.map.get("order:live:txn_r") as string).emailSent).toBe(false);
   });
 
-  it("resendFromProblem names the misconfiguration, diverging only on length", () => {
+  it("resendFromProblem names the misconfiguration, diverging only on length and printability", () => {
     expect(resendFromProblem(undefined)).toBe("unset");
     // The literal value shipped in infra/license-issuance-worker/wrangler.toml.
     expect(resendFromProblem("REPLACE_WITH_VERIFIED_SENDER")).toBe("placeholder");

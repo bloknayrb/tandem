@@ -1033,9 +1033,15 @@ export function licenseAttachment(blob: string): { content: string; filename: st
  *  symptom differs (an unset value silently omits the support block from a paid
  *  customer's email, a placeholder prints `REPLACE_WITH_SUPPORT_INBOX` to them
  *  instead, a too-long one is a perfectly good address that would truncate the
- *  license key it is sent with, and so would a non-ASCII one: the body must stay
- *  7-bit or an MTA re-encodes it as quoted-printable). */
-export type SupportEmailProblem = "unset" | "placeholder" | "malformed" | "too-long" | "non-ascii";
+ *  license key it is sent with, and so would one holding anything but printable
+ *  ASCII, a control character included: the body must stay 7-bit or an MTA
+ *  re-encodes it as quoted-printable). */
+export type SupportEmailProblem =
+  | "unset"
+  | "placeholder"
+  | "malformed"
+  | "too-long"
+  | "non-printable";
 
 /** Placeholder shapes that actually occur here, not an invented list: the
  *  deploy template ships `SUPPORT_EMAIL = "REPLACE_WITH_SUPPORT_INBOX"` and
@@ -1063,7 +1069,10 @@ const MAX_SUPPORT_EMAIL_LEN = 70;
  * Deliberately NOT an RFC 5322 parser. It rejects the shapes a misconfiguration
  * actually produces — unset, whitespace, a leftover placeholder, a value with no
  * `@`, an empty local or domain part, embedded whitespace, a dotless domain, one
- * too long to wrap — and accepts everything else. The proof that the mailbox
+ * too long to wrap, anything but printable ASCII — and accepts everything else.
+ * The checks run on the trimmed value, so callers must print and send
+ * `supportEmailValue(raw)`, never `raw`: `.trim()` also strips Unicode spaces
+ * such as U+00A0 and U+FEFF, which the body must not carry. The proof that the mailbox
  * exists and is read is the runbook's end-to-end send test; a stricter regex
  * here would only add ways to fail a valid address closed, which for this Worker
  * means refusing sales.
@@ -1081,20 +1090,25 @@ export function supportEmailProblem(raw: string | undefined | null): SupportEmai
   if (!/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(address)) return "malformed";
   if (value.length > MAX_SUPPORT_EMAIL_LEN) return "too-long";
   // Printable ASCII only: space (0x20) through tilde (0x7e).
-  if (/[^ -~]/.test(value)) return "non-ascii";
+  if (/[^ -~]/.test(value)) return "non-printable";
   return null;
+}
+
+/** The `SUPPORT_EMAIL` value as validated: what the email prints and what
+ *  `reply_to` carries. */
+export function supportEmailValue(raw: string | undefined | null): string {
+  return (raw ?? "").trim();
 }
 
 /** Everything `supportEmailProblem` can find in a value that is NOT printed in
  *  the email body. The one divergence is deliberate — see below. */
-export type ResendFromProblem = Exclude<SupportEmailProblem, "too-long" | "non-ascii">;
+export type ResendFromProblem = Exclude<SupportEmailProblem, "too-long" | "non-printable">;
 
 /**
  * Validate the operator-configured Resend sender.
  *
- * The same checks as `supportEmailProblem`, with `"too-long"` and `"non-ascii"`
- * mapped to `null` (a header may carry an encoded non-ASCII display name),
- * and deliberately NOT a second regex: the two vars carry the same two
+ * The same checks as `supportEmailProblem`, with `"too-long"` and
+ * `"non-printable"` mapped to `null`, and deliberately NOT a second regex: the two vars carry the same two
  * leftovers and a copy would drift.
  *
  * WHY THE LENGTH DIVERGES. `MAX_SUPPORT_EMAIL_LEN` exists because
@@ -1104,11 +1118,14 @@ export type ResendFromProblem = Exclude<SupportEmailProblem, "too-long" | "non-a
  * `RESEND_FROM` is a header, never rendered into the body, so the cap buys
  * nothing there and would 503 a perfectly legal
  * `Long Display Name <noreply@…>` — refusing every sale over a value that
- * works.
+ * works. The printable-ASCII rule is mapped away for the same reason: it guards
+ * the body, and a header may carry an encoded non-ASCII display name. This
+ * keeps `RESEND_FROM` exactly as permissive as before the rule existed; whether
+ * Resend accepts a non-ASCII ADDRESS is untested.
  */
 export function resendFromProblem(raw: string | undefined | null): ResendFromProblem | null {
   const problem = supportEmailProblem(raw);
-  return problem === "too-long" || problem === "non-ascii" ? null : problem;
+  return problem === "too-long" || problem === "non-printable" ? null : problem;
 }
 
 /** Paddle API host from the key prefix; null for a missing, legacy-format or
@@ -1191,9 +1208,9 @@ async function sendViaResend(env: WorkerEnv, to: string, blob: string) {
         // address, so without this there is no inbound channel at all. It used
         // to be conditional, which made a missing var invisible; the fetch
         // handler now validates it up front, so it is unconditional here.
-        reply_to: env.SUPPORT_EMAIL,
+        reply_to: supportEmailValue(env.SUPPORT_EMAIL),
         subject: "Your Tandem license",
-        text: licenseEmailText(blob, env.SUPPORT_EMAIL),
+        text: licenseEmailText(blob, supportEmailValue(env.SUPPORT_EMAIL)),
         attachments: [licenseAttachment(blob)],
       }),
     });
@@ -1888,7 +1905,7 @@ export default {
     // webhook processing means nothing durable is written, Paddle simply
     // re-delivers, and the untouched event is fulfilled once the var is fixed.
     //
-    // The three problem kinds share one stage: they name the same `[vars]` line
+    // All the problem kinds share one stage: they name the same `[vars]` line
     // and the operator reads the value to tell them apart. What the stage must
     // distinguish is this from the signing key's `config` — different fix.
     if (supportEmailProblem(env.SUPPORT_EMAIL) !== null) {
