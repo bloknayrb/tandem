@@ -1317,24 +1317,103 @@ command**.
 - `LICENSE_KV` needs no backup — every value is derivable from a ledger record
   via `entitlementValue(rec)`. Said explicitly so the habit sticks on the
   namespace that actually matters.
-- Make it **scheduled, not remembered**: a Worker Cron Trigger (free) or a
-  scheduled GitHub Action running `wrangler` with a scoped read token, writing
-  NDJSON to a **private** destination. At ~2,000 records a daily export is
-  inside the free read tier.
+- It is **scheduled, not remembered** (#2662): the issuance Worker's second
+  cron (`0 4 * * *`, UTC) exports every `LEDGER_KV` key to the private R2
+  bucket bound as `LEDGER_BACKUP`, as `ledger/YYYY-MM-DD.ndjson` (the UTC date
+  of the run). One line per key: `{"key":…,"value":…}`, where `value` is the
+  parsed JSON for a JSON object (the `order:` records) and the stored string
+  for anything else, plus `"expiration"` (epoch seconds) on a key that has one
+  (the `evt:` markers). It reads with KV bulk gets (100 keys per operation),
+  in its own invocation, so it never shares the delivery check's operation
+  budget.
+- **Retention:** after writing today's export it deletes exports
+  `LEDGER_BACKUP_RETENTION_DAYS` (default 30) or more days old. It deletes only
+  keys of exactly that `ledger/<date>.ndjson` shape, and only after today's
+  export was written, so a job that keeps failing never deletes the last good
+  backup. A bad value for the var writes the export, deletes nothing, and
+  alerts.
+- **Failure** alerts through the usual channel with `stage=backup` and a
+  `cause=` of `export`, `write`, `retention-config` or `prune`, never a key or a
+  value. No webhook is affected. A run that succeeds logs one `backup-written`
+  line (object key and counts). A Worker without the binding (deployed before
+  the bucket, or the sandbox) logs one `backup-skipped` line and does nothing.
+  **Not covered:** a run the runtime kills outright (CPU or memory limit)
+  alerts nobody. Glance at the bucket now and then; the newest object should
+  be today's or yesterday's.
 
-> **No backup job is checked into this repository, deliberately.** The export
-> contains every customer's email in plaintext, and the obvious
-> zero-infra destination for a scheduled GitHub Action — a workflow artifact —
-> is readable by anyone who can read a **public** repository. This one is
-> checked in as a decision rather than a script. The destination is decided:
-> a **private Cloudflare R2 bucket** in the same account (Bryan, 2026-12-04;
-> built under #2662). tandem.ink/privacy says "Any backup I make of the order
-> records is kept with Cloudflare too", so a backup anywhere else (a private
-> repo, another storage provider, your own machine) makes that page false. A
-> convenient backup that publishes your customer list is worse than no backup.
-- The export contains plaintext `email`. The R2 bucket therefore becomes
-  a PII store, so `docs/security.md` and `docs/data-locations.md`
-  must stay true about where PII lives.
+> **Why R2 and nowhere else.** The export contains every customer's email in
+> plaintext. The destination is a **private Cloudflare R2 bucket** in the same
+> account (Bryan, 2026-12-04). tandem.ink/privacy says "Any backup I make of
+> the order records is kept with Cloudflare too", so a backup anywhere else (a
+> private repo, a GitHub workflow artifact, another storage provider, your own
+> machine) makes that page false. The local files in the steps below are
+> working copies for one task: delete them when it is done.
+- The R2 bucket is a PII store, named as one in `docs/security.md` and
+  `docs/data-locations.md`; keep those true.
+
+**Create the bucket** (once, before deploying the Worker with the
+`[[r2_buckets]]` block in place, since that binding must name a bucket that
+exists). `tandem-ledger-backup` is a suggestion; whatever name you choose goes
+in `bucket_name`:
+
+```bash
+cd infra/license-issuance-worker
+npx wrangler@4.130.0 r2 bucket create tandem-ledger-backup
+npx wrangler@4.130.0 r2 bucket dev-url get tandem-ledger-backup     # must say disabled
+npx wrangler@4.130.0 r2 bucket domain list tandem-ledger-backup     # must list none
+# wrangler.toml: bucket_name = "tandem-ledger-backup" in [[r2_buckets]]
+npx wrangler@4.130.0 deploy
+```
+
+A new bucket has no public access; never enable the r2.dev URL or attach a
+domain. The day after the deploy, check the Worker's logs for `backup-written`
+and the bucket for `ledger/<that date>.ndjson`.
+
+**List exports.** Wrangler has no object list. Use the dashboard (R2 →
+the bucket → Objects, prefix `ledger/`), or rely on the names: one per UTC day
+for the last `LEDGER_BACKUP_RETENTION_DAYS` days.
+
+**Restore** keys from an export (every `wrangler r2`/`kv` command here needs
+`--remote`, or it acts on a local simulation and changes nothing real):
+
+```bash
+npx wrangler@4.130.0 r2 object get tandem-ledger-backup/ledger/2026-12-04.ndjson \
+  --file ledger.ndjson --remote
+# NDJSON -> the array `kv bulk put` takes. Strings go back as-is, objects as
+# JSON; a key whose expiration has passed (or is under a minute away) is left out.
+node -e '
+const fs = require("fs");
+const soon = Math.floor(Date.now() / 1000) + 60;
+const out = fs.readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)
+  .map((l) => JSON.parse(l))
+  .filter((e) => e.expiration === undefined || e.expiration > soon)
+  .map((e) => ({ key: e.key,
+    value: typeof e.value === "string" ? e.value : JSON.stringify(e.value),
+    ...(e.expiration !== undefined ? { expiration: e.expiration } : {}) }));
+fs.writeFileSync("ledger-bulk.json", JSON.stringify(out));
+' ledger.ndjson
+# Edit ledger-bulk.json down to the keys you mean to restore first: a bulk put
+# overwrites, so restoring the whole file over a live ledger rolls every newer
+# record back to that day.
+npx wrangler@4.130.0 kv bulk put ledger-bulk.json --namespace-id <LEDGER_KV id> --remote
+rm ledger.ndjson ledger-bulk.json
+```
+
+**Delete exports** (an erasure, §7 "Erase by hand" step 3): delete every
+export dated on or before the day of the erasure. The next 04:00 UTC run
+writes a clean one; until then `LEDGER_KV` itself is the only copy. The loop
+covers the default 30 days of retention; raise 30 if
+`LEDGER_BACKUP_RETENTION_DAYS` is higher.
+
+```bash
+for d in $(seq 0 30); do
+  npx wrangler@4.130.0 r2 object delete \
+    "tandem-ledger-backup/ledger/$(date -u -d "-$d day" +%F).ndjson" --remote
+done
+```
+
+A day with no export may print an error; that is fine. Afterwards the
+dashboard should show nothing under `ledger/` dated before the erasure.
 
 **Customers are a distributed backup, and this is why the copy-key button
 exists.** `metadataFrom` puts id, email, type, createdAt, expiresAt, version
@@ -1526,8 +1605,10 @@ the license id alone:
    anything beyond a date and a reason code, rewrite it to just that
    (`kv key put` over it, same command as §5b step 5). Keep the key itself: it
    is what stops the delivery check alerting on that failure again.
-3. Your `LEDGER_KV` backups (§6) still hold the old record. Delete or rewrite
-   any backup that contains it.
+3. Every export in the backup bucket dated on or before today still holds the
+   old record. Delete them (§6, "Delete exports"); the next daily run writes a
+   clean one. If you skip this, retention still drops each of them within
+   `LEDGER_BACKUP_RETENTION_DAYS` days, but /privacy promises the backup too.
 4. Tell the buyer what this does not reach: Paddle's customer record (they ask
    Paddle, at `https://paddle.net`, or you forward the request), Resend's
    delivery log of the license email (kept under Resend's retention), and the
@@ -1729,7 +1810,9 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       acceptance in `docs/security.md`'s register. **Accepted** for launch
       (#2245, revisit 2027-01-31); the README's post-refund KV check is its
       mitigation.
-- [ ] `LEDGER_KV` backup scheduled (§6).
+- [ ] `LEDGER_KV` backup scheduled (§6). Built (#2662); tick once the bucket
+      exists, the Worker is deployed with its binding, and the first
+      `backup-written` log line and `ledger/<date>.ndjson` object are seen.
 - [x] Terms, refund policy and privacy notice published (see
       `docs/licensing-terms.md`): tandem.ink/privacy (2026-07-22), /terms
       and /refunds (2026-10-20, tandem-website #66); the pre-1.0 refund

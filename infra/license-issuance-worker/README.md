@@ -82,6 +82,12 @@ payment-processor endpoint to a server that binds to loopback.
    notification `failed` forever (#2244), which is why a recorded recovery is
    what counts. An adjustment or API-key failure older than `EVENT_TTL_S` is
    ignored, since its marker may have expired (accepted as #2340).
+6. A second daily cron (`0 4 * * *`, its own invocation) exports every
+   `LEDGER_KV` key as NDJSON to the private R2 bucket bound as `LEDGER_BACKUP`
+   (`ledger/YYYY-MM-DD.ndjson`), then deletes exports
+   `LEDGER_BACKUP_RETENTION_DAYS` (default 30) or more days old. A failure
+   alerts with `stage=backup` and a `cause=`; without the binding it logs
+   `backup-skipped` and does nothing. See `docs/licensing-operations.md` §6.
 
 **Idempotency (three layers):** a timestamp window (above; it bounds how long a
 captured body stays usable, not whether it replays), an
@@ -117,8 +123,8 @@ before their first commit, narrowing (not eliminating) the window for a
 same-transaction race against a concurrent delivery — see "Known limitation"
 below.
 
-**Privacy:** PII (the buyer's email) lives ONLY in `LEDGER_KV`; `LICENSE_KV` is
-PII-free. The HTTP response never contains the license blob (it would leak into
+**Privacy:** PII (the buyer's email) lives ONLY in `LEDGER_KV` and its daily
+backups in the private `LEDGER_BACKUP` R2 bucket; `LICENSE_KV` is PII-free. The HTTP response never contains the license blob (it would leak into
 Paddle's notification logs) — it reaches the buyer by email alone. Logs carry
 `{ result, ts }` plus a non-PII failure `stage` (and upstream HTTP status) or a
 `notice`/`ref` id, never an email or license id; alerts carry no ids, except
@@ -135,7 +141,9 @@ Paddle's API reference names for the three calls it makes (`docs/security.md`).
 # One entitlement namespace (shared with the update Worker) + one ledger namespace
 npx wrangler@4.130.0 kv namespace create LICENSE_KV   # or reuse the update Worker's id
 npx wrangler@4.130.0 kv namespace create LEDGER_KV
-# edit wrangler.toml: paste both ids, set RESEND_FROM, SUPPORT_EMAIL,
+# The ledger backup bucket: private, never public (ops §6)
+npx wrangler@4.130.0 r2 bucket create tandem-ledger-backup
+# edit wrangler.toml: paste both ids and the bucket name, set RESEND_FROM, SUPPORT_EMAIL,
 #   PADDLE_PRICE_IDS and TANDEM_ISSUANCE_ENV. SUPPORT_EMAIL, RESEND_FROM and
 #   PADDLE_PRICE_IDS (and the PADDLE_API_KEY secret) are ENFORCED: the Worker
 #   503s every webhook while one is unset, a placeholder or malformed.
@@ -159,8 +167,8 @@ npx wrangler@4.130.0 secret put PADDLE_WEBHOOK_SECRET  # pdl_ntfset_... from tha
 npx wrangler@4.130.0 deploy
 ```
 
-`wrangler.toml` also declares the daily cron (`[triggers] crons`) for the
-delivery check; deploying it is what schedules it. Delete any leftover
+`wrangler.toml` also declares the two daily crons (`[triggers] crons`), the
+delivery check and the ledger backup; deploying it is what schedules them. Delete any leftover
 `POLAR_WEBHOOK_SECRET` from a Worker deployed before the switch
 (`npx wrangler@4.130.0 secret delete POLAR_WEBHOOK_SECRET`).
 
