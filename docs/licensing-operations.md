@@ -1572,8 +1572,9 @@ a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
      `evt:live:<event_id>` marker answers a replay within 4 days; delete that
      key first. Then delete the notice and stop.
 2. Check the tombstone: read `order:live:<txn_id>` and confirm `refunded` is
-   `true`. If the record has a non-empty `licenseId`, the purchase wrote it
-   before the tombstone landed; follow "Revoke by hand" above instead.
+   `true`. If the record has a non-empty `licenseId`, `issue()` wrote its
+   record after the tombstone and overwrote it, so the order is live; follow
+   "Revoke by hand" above instead.
 3. List `txnlic:live:<txn_id>:` (`kv key list --prefix`). A purchase can land
    between the Worker's read and its tombstone write, and mint; `issue()`
    writes this index before its order record, so any key here is a license

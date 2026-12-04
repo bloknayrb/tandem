@@ -847,7 +847,8 @@ async function revoke(
 /** The ledger record for a refund whose order has no record: `refunded: true`
  * with empty licenseId/email, so a later `transaction.completed` re-drives as
  * `duplicate` and mints nothing. Written by the top-level full path and by
- * the item path once its wait expires (#2658). */
+ * the item path when every item is full but the order has no record
+ * (#2658). */
 function refundTombstone(txnId: string, nowMs: number): LedgerRecord {
   return {
     orderId: txnId,

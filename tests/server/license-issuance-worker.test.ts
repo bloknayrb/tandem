@@ -1522,6 +1522,27 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       });
     }
 
+    it("residual: the -unmatched notice write fails → 500; the redelivery finds the tombstone and leaves an alerted refund-partial notice", async () => {
+      const deps = baseDeps();
+      const realPut = deps.ledgerKv.put.bind(deps.ledgerKv);
+      let down = true;
+      deps.ledgerKv.put = async (k, v, o) => {
+        if (down && k.startsWith("notice:")) throw new Error("KV down");
+        return realPut(k, v, o);
+      };
+      const adj = refundBody({ eventId: "evt_nw", type: "partial", items: liveItems });
+      expect((await handleIssuance(makeRequest(adj), deps)).status).toBe(500);
+      expect(lastLog(deps)).toEqual({ result: "error", ts: NOW / 1000, stage: "notice-write" });
+      expect(ledgerRec(deps)).toMatchObject({ licenseId: "", refunded: true }); // tombstone written
+
+      down = false;
+      expect((await handleIssuance(makeRequest(adj), deps)).status).toBe(200); // Paddle's redelivery
+      expect(lastLog(deps).notice).toBe("refund-partial");
+      expect(isAlertable(lastLog(deps) as never)).toBe(true);
+      expect(deps.ledgerKv.map.has("notice:live:refund-partial:adj_1")).toBe(true);
+      expect(ledgerRec(deps)).toMatchObject({ licenseId: "", refunded: true }); // the tombstone stands
+    });
+
     it("after an -unmatched tombstone, a later approved event for the same adjustment leaves a refund-partial notice (expected, ops §7)", async () => {
       const { deps, res } = await unmatched("refund");
       expectUnmatchedNotice(deps, "refund", res.status);
