@@ -186,6 +186,9 @@ export type FailStage =
   | "delivery-check"
   | "notice-write"
   | "blob-size"
+  /** An item-only full refund arrived before its purchase's order record;
+   * retried by Paddle, not alerted (#2658). */
+  | "refund-awaits-order"
   | "ledger"
   | "unexpected";
 
@@ -705,36 +708,42 @@ const ADJ_TYPES = new Set(["full", "partial"]);
  * top-level `partial` with a single `full` item for the whole total, so the
  * top-level type alone misreads it. But an item being `full` means that LINE
  * was refunded whole, not the transaction, so the adjusted items must also
- * cover every line the order had (`LedgerRecord.lines`). Returns the order's
- * ledger record when they do, so the caller revokes without reading it again;
- * null (partial) otherwise: missing, empty or non-array `items` (`[].every`
- * is true), a null or non-object item, any item typed `partial`, `tax`,
- * `proration` or something undocumented, an item without a string `item_id`
- * (Paddle's `txnitm_…` line id), no ledger record, a record without a usable
- * `lines` (written before the field existed), or an item count or DISTINCT
- * `item_id` count that differs from it. The distinct count keeps one line
- * listed twice from standing in for two lines. */
-async function recordIfEveryLineRefunded(
+ * cover every line the order had (`LedgerRecord.lines`). Returns:
+ * - the order's ledger record when they do, so the caller revokes without
+ *   reading it again;
+ * - `"partial"` when the items alone rule it out: missing, empty or non-array
+ *   `items` (`[].every` is true), a null or non-object item, any item typed
+ *   `partial`, `tax`, `proration` or something undocumented, an item without
+ *   a string `item_id` (Paddle's `txnitm_…` line id), or a repeated `item_id`
+ *   (one line listed twice must not stand in for two); and also when the
+ *   record has no usable `lines` (written before the field existed) or a
+ *   count that differs from the items';
+ * - `"no-record"` when the items could be a full refund but the order has no
+ *   ledger record yet, i.e. the refund's webhook beat `transaction.completed`.
+ *   See the caller for why that is a retry, not a notice. */
+async function itemsCoverEveryLine(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any,
   deps: IssuanceDeps,
   txnId: string,
-): Promise<LedgerRecord | null> {
+): Promise<LedgerRecord | "partial" | "no-record"> {
   const items = data?.items;
   if (
     !Array.isArray(items) ||
     items.length === 0 ||
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    !items.every((it: any) => it?.type === "full" && typeof it.item_id === "string")
+    !items.every((it: any) => it?.type === "full" && typeof it.item_id === "string") ||
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    new Set(items.map((it: any) => it.item_id)).size !== items.length
   ) {
-    return null;
+    return "partial";
   }
   const rec = await readOrder(deps, txnId);
+  if (!rec) return "no-record";
   // Strict equality with a positive integer also rejects an absent or
-  // non-number `lines`, so no separate type check is needed.
-  if (!rec || items.length !== rec.lines) return null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  if (new Set(items.map((it: any) => it.item_id)).size !== rec.lines) return null;
+  // non-number `lines`, so no separate type check is needed. With the ids
+  // distinct, this makes the distinct count equal `lines` as well.
+  if (items.length !== rec.lines) return "partial";
   return rec;
 }
 
@@ -765,7 +774,7 @@ async function revoke(
   // Approved. Partials keep the license and leave a notice (Bryan, 2026-10-18):
   // an automatic revoke-at-full needs an accumulator KV cannot keep safely.
   // A refund or credit is full by its top-level `type`, or by its items when
-  // they cover every line of the order (`recordIfEveryLineRefunded`, #2658).
+  // they cover every line of the order (`itemsCoverEveryLine`, #2658).
   // The item path needs the ledger record to decide, so it reads it here,
   // before the decision, and hands it on to the revoke below instead of a
   // second read. Revoking here tombstones the UPDATE entitlement only; the
@@ -776,8 +785,22 @@ async function revoke(
     case "refund":
     case "credit":
       if (type !== "full") {
-        known = await recordIfEveryLineRefunded(data, deps, txnId);
-        if (!known) return notice(action === "refund" ? "refund-partial" : "credit-partial");
+        const v = await itemsCoverEveryLine(data, deps, txnId);
+        if (v === "partial") {
+          return notice(action === "refund" ? "refund-partial" : "credit-partial");
+        }
+        // The refund arrived before the purchase wrote its order record.
+        // The top-level `full` path below writes a refund tombstone here,
+        // which `issue()` honours, because a top-level `full` already says
+        // the whole transaction is refunded. The item path can't say that
+        // without `lines`, and a notice would be fail-open: the purchase
+        // event would then mint a license for a refunded order. So fail
+        // retryably, writing nothing; Paddle redelivers, and once the
+        // purchase has written the record the decision runs against the
+        // real `lines`. Not alertable: if the purchase never lands, the
+        // daily delivery check reports the failed notification.
+        if (v === "no-record") return { stage: "refund-awaits-order" };
+        known = v;
       }
       full = true;
       break;

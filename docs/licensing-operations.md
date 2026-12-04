@@ -674,13 +674,27 @@ namespaces, and its secrets.
       - `items` missing, empty, or not an array;
       - any item that is null or not an object;
       - any item typed `partial`, `tax`, `proration` or anything undocumented;
-      - any item without a string `item_id`;
+      - any item without a string `item_id`, or an `item_id` repeated;
       - an item count, or a distinct `item_id` count, that differs from
         `lines`;
-      - no ledger record for the order;
       - a record without `lines`. Every order minted before this rule shipped
         is one, so a full refund from the dashboard for one of them still
         leaves a `refund-partial` notice, and you revoke it by hand (§7).
+
+      **No ledger record yet** (the refund's webhook beat
+      `transaction.completed`): when the items could be a full refund (every
+      item `full`, each with its own `item_id`), the Worker answers **500**,
+      stage `refund-awaits-order`, and writes nothing. Paddle redelivers, and
+      once the purchase has written the order record the rule above runs
+      against the real `lines`. A notice here would be fail-open: the
+      purchase would then mint a live license for a refunded order. The
+      top-level `full` path differs because it knows the whole transaction is
+      refunded, so it writes a refund tombstone that `issue()` honours; the
+      item path cannot count lines without the record. The stage is not
+      alerted. If the purchase never arrives, the refund's notification ends
+      up `failed` and the daily delivery check reports it (§3.5b). Items that
+      already rule out full (a repeated or missing `item_id`, a non-`full`
+      item) still leave the notice, with or without a record.
 
       Chargebacks ignore the items.
 
@@ -1285,7 +1299,8 @@ for:
 Not alerted, deliberately: `rejected` (a missing or bad signature, a stale
 timestamp, an oversized body, a non-POST: anyone on the internet can produce
 these, and an alert per request would drain the Resend quota that delivers
-licenses), `unexpected` / `blob-size` (transient, retried), and the quiet 200s
+licenses), `unexpected` / `blob-size` / `refund-awaits-order` (transient,
+retried; the last is §3.5a's refund that beat its purchase), and the quiet 200s
 (`issued`, `duplicate`, `revoked`, `settled`, and `ignored` without a notice).
 The silent `ignored` cases are an unknown event type, a free transaction for a
 price outside `PADDLE_PRICE_IDS` and, on a sandbox Worker, a buyer outside

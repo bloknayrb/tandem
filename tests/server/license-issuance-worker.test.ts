@@ -1476,13 +1476,55 @@ describe("handleIssuance: adjustments (first-match table)", () => {
       }
     }
 
-    it("no ledger record yet: an item-only full refund leaves a notice and writes no tombstone", async () => {
-      const deps = baseDeps();
-      await handleIssuance(makeRequest(refundBody({ type: "partial", items: liveItems })), deps);
-      expect(lastLog(deps).result).toBe("noticed");
-      expect(lastLog(deps).notice).toBe("refund-partial");
-      expect(deps.ledgerKv.map.has("order:live:txn_1")).toBe(false);
-    });
+    for (const action of ["refund", "credit"] as const) {
+      it(`${action} before the purchase, items all full: 500 writing nothing, then a redelivery after the mint revokes`, async () => {
+        const deps = baseDeps();
+        const adj = refundBody({
+          eventId: "evt_early",
+          action,
+          type: "partial",
+          items: liveItems,
+        });
+        const res = await handleIssuance(makeRequest(adj), deps);
+        expect(res.status).toBe(500);
+        expect(lastLog(deps)).toEqual({
+          result: "error",
+          ts: NOW / 1000,
+          stage: "refund-awaits-order",
+        });
+        // Nothing written: no tombstone, no notice, no completion marker.
+        expect(deps.ledgerKv.map.size).toBe(0);
+        expect(deps.entitlementKv.map.size).toBe(0);
+
+        await handleIssuance(makeRequest(paidBody({ eventId: "evt_late_paid" })), deps);
+        expect(lastLog(deps).result).toBe("issued");
+        const licenseId = ledgerRec(deps).licenseId;
+        expectLive(deps, licenseId);
+
+        const again = await handleIssuance(makeRequest(adj), deps); // Paddle's redelivery
+        expect(again.status).toBe(200);
+        expect(lastLog(deps).result).toBe("revoked");
+        expectRevoked(deps, licenseId);
+        expect(ledgerRec(deps).refunded).toBe(true);
+      });
+    }
+
+    for (const [label, items] of [
+      ["a repeated item_id", [item("full", "txnitm_d"), item("full", "txnitm_d")]],
+      ["a missing item_id", [noIdItem("full")]],
+    ] as const) {
+      it(`refund before the purchase with ${label}: a notice, as before (the items alone rule out full)`, async () => {
+        const deps = baseDeps();
+        const res = await handleIssuance(
+          makeRequest(refundBody({ type: "partial", items: [...items] })),
+          deps,
+        );
+        expect(res.status).toBe(200);
+        expect(lastLog(deps).result).toBe("noticed");
+        expect(lastLog(deps).notice).toBe("refund-partial");
+        expect(deps.ledgerKv.map.has("order:live:txn_1")).toBe(false);
+      });
+    }
 
     it("pending on adjustment.created, then approved on adjustment.updated: settles, then revokes", async () => {
       const deps = await order(1);
@@ -2419,7 +2461,12 @@ describe("default fetch wiring (env → deps)", () => {
     ] as FailStage[]) {
       expect(isAlertable({ result: "error", ts: 0, stage })).toBe(true);
     }
-    for (const stage of ["unexpected", "blob-size", "delivery-check"] as FailStage[]) {
+    for (const stage of [
+      "unexpected",
+      "blob-size",
+      "delivery-check",
+      "refund-awaits-order",
+    ] as FailStage[]) {
       expect(isAlertable({ result: "error", ts: 0, stage })).toBe(false);
     }
     expect(isAlertable({ result: "settled", ts: 0 })).toBe(false);
