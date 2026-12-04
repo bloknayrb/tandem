@@ -308,8 +308,7 @@ reissued"). Then, in this order, for each tester:
       answered `500` after the order write; Paddle's retry clears it.)
       If the record's `at` changed and there is no order, the replay was
       ignored again: the listed address does not match what Paddle holds.
-   6. Then take the address off the list again, as in the top-level step 5
-      below ("Once a tester has claimed"): the order record now holds it.
+   6. Add the issued address to the cohort CSV.
 
    - **Nobody vouches for the address:** treat the code as leaked. Archive or
      deactivate that discount in Paddle **first**, then delete the records. A
@@ -325,32 +324,14 @@ reissued"). Then, in this order, for each tester:
      (`["notice:live:free-unlisted:txn_…", …]`). It asks for confirmation;
      `--force` skips the prompt (both checked against `wrangler@4.130.0 kv bulk
      delete --help`).
-   - **A `free-list-empty` record** means a $0 order arrived while the list was
-     empty: before any list was put, or after every listed tester had claimed
-     and been removed (step 5). Identify the tester as in sub-step 2. If they
-     have already claimed, they hold a key, so answer them rather than replay.
-     Otherwise put the list with their address, replay the record's event the
-     same way, and verify the order as in sub-step 5.
+   - **A `free-list-empty` record** means a $0 order arrived before any list was
+     put. Put the full list, then replay each `free-list-empty` record's event
+     the same way, and verify each order as in sub-step 5.
 
    Prefer a single-use code per tester (its own
    code, `usage_limit` 1), so a forwarded code is spent once at most; the limit
    is not exact under concurrent checkouts (below), so `GRANDFATHER_EMAILS`
    stays the real control.
-
-5. **Once a tester has claimed, take them off the list.** When their order
-   shows `emailSent: true`, remove their address from the cohort CSV and re-put
-   `GRANDFATHER_EMAILS` with the remaining addresses (the put replaces, as in
-   step 2; an empty list is allowed). tandem.ink/privacy promises this: a
-   tester's address stays on the list "until you've claimed your free copy, or
-   until you ask me to delete it" (decided 2026-12-04). It is safe. The ledger
-   read runs before the list check, so a replay of an order already claimed
-   still re-drives. The claimed order record, which /privacy covers on its own
-   terms, now holds the address. A tester who loses their key gets one
-   hand-signed from that record's details (§1a), not a second free order. The
-   Worker's `free-list-empty` alert still says to "put the full list" (#2664);
-   for a tester who has already claimed, don't. A tester who asks to be
-   deleted before claiming is removed the same way, and the "Erase by hand"
-   steps in §7 cover the rest.
 
 **Discount codes in Paddle (the student code, and any 100% code).** Two
 properties of Paddle discounts matter here:
@@ -1344,12 +1325,10 @@ command**.
 > contains every customer's email in plaintext, and the obvious
 > zero-infra destination for a scheduled GitHub Action — a workflow artifact —
 > is readable by anyone who can read a **public** repository. This one is
-> checked in as a decision rather than a script. The destination is decided:
-> a **private Cloudflare R2 bucket** in the same account (Bryan, 2026-12-04;
-> built under #2662). tandem.ink/privacy says "Any backup I make of the order
-> records is kept with Cloudflare too", so a backup anywhere else (a private
-> repo, another storage provider, your own machine) makes that page false. A
-> convenient backup that publishes your customer list is worse than no backup.
+> checked in as a decision rather than a script: pick a genuinely private
+> destination (an R2 bucket, a private repo, encrypted object storage) and wire
+> the job there. A convenient backup that publishes your customer list is worse
+> than no backup.
 - The export contains plaintext `email`. Whatever destination you
   choose becomes a PII store, so `docs/security.md` and `docs/data-locations.md`
   must stay true about where PII lives.
@@ -1508,9 +1487,7 @@ the license id alone:
    (`kv key put` over it, same command as §5b step 5). Keep the key itself: it
    is what stops the delivery check alerting on that failure again.
 3. Your `LEDGER_KV` backups (§6) still hold the old record. Delete or rewrite
-   any backup that contains it. If the buyer was a beta tester, also make sure
-   their address is off the cohort CSV and `GRANDFATHER_EMAILS` (§1b step 5);
-   once they have claimed, it normally already is.
+   any backup that contains it.
 4. Tell the buyer what this does not reach: Paddle's customer record (they ask
    Paddle, at `https://paddle.net`, or you forward the request), Resend's
    delivery log of the license email (kept under Resend's retention), and the
