@@ -143,6 +143,24 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
     expect(() => buildLiveToml(dotted, BINDINGS)).toThrow(/\[vars\]/);
   });
 
+  it("refuses vars written as dotted keys instead of a [vars] table", () => {
+    const dotted = TRACKED.replace("[vars]", "").replace(
+      'TANDEM_ISSUANCE_ENV = "production"',
+      'vars.TANDEM_ISSUANCE_ENV = "production"',
+    );
+    expect(() => buildLiveToml(dotted, BINDINGS)).toThrow(/found 0/);
+  });
+
+  it("matches the KV block's binding and id keys exactly, not by prefix", () => {
+    const decoy = TRACKED.replace(
+      'binding = "LEDGER_KV"',
+      'binding_note = "decoy"\nidentifier = "keep me"\nbinding = "LEDGER_KV"',
+    );
+    const lines = buildLiveToml(decoy, BINDINGS).split("\n");
+    expect(lines).toContain('identifier = "keep me"');
+    expect(lines).toContain('id = "ledger0000"');
+  });
+
   it("keeps a production table placed after the sandbox env", () => {
     const appended = `${TRACKED}\n[[r2_buckets]]\nbinding = "ARCHIVE"\nbucket_name = "tandem-archive"\n`;
     const out = buildLiveToml(appended, BINDINGS);

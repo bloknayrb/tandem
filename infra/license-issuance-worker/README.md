@@ -181,7 +181,8 @@ set -o pipefail
 npx wrangler@4.130.0 versions view <version-id> --name tandem-license-issuance --json \
   | node scripts/live-toml.mjs > wrangler.live.toml \
   && npx wrangler@4.130.0 deploy --dry-run -c wrangler.live.toml   # bindings must match the live version
-npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "<commit>: <why>"
+# only after comparing the dry-run's bindings with the live version's:
+test -s wrangler.live.toml && npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "<commit>: <why>"
 rm wrangler.live.toml
 ```
 
@@ -189,8 +190,11 @@ The script carries the live vars and KV ids. Everything else (the cron,
 `[observability]`, `compatibility_date`, any other table) comes from the
 tracked file, so a cron changed in the dashboard is reverted by a redeploy.
 It refuses rather than guesses: a live binding of another type, a KV binding
-or `[vars]` entry only one side declares, a value TOML cannot hold, or a
-live value still holding a placeholder stops it. It rebuilds production only
+only one side declares, a var in the tracked `[vars]` that the live Worker
+lacks (even one such as `PADDLE_NOTIFICATION_SETTING_ID` that may run unset:
+set it on Cloudflare first), a value TOML cannot hold, or a live value still
+holding a placeholder stops it. A live var the tracked file does not declare
+(such as `ALERT_EMAIL`) is carried as it is. It rebuilds production only
 and refuses the sandbox Worker's bindings. **The dry-run
 and the deploy print every var's value**, the private alert topic included,
 so run them where that output is not recorded (not in a shared transcript).
