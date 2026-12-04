@@ -1325,10 +1325,12 @@ command**.
 > contains every customer's email in plaintext, and the obvious
 > zero-infra destination for a scheduled GitHub Action — a workflow artifact —
 > is readable by anyone who can read a **public** repository. This one is
-> checked in as a decision rather than a script: pick a genuinely private
-> destination (an R2 bucket, a private repo, encrypted object storage) and wire
-> the job there. A convenient backup that publishes your customer list is worse
-> than no backup.
+> checked in as a decision rather than a script. The destination is decided:
+> a **private Cloudflare R2 bucket** in the same account (Bryan, 2026-12-04;
+> built under #2662). tandem.ink/privacy says "Any backup I make of the order
+> records is kept with Cloudflare too", so a backup anywhere else (a private
+> repo, another storage provider, your own machine) makes that page false. A
+> convenient backup that publishes your customer list is worse than no backup.
 - The export contains plaintext `email`. Whatever destination you
   choose becomes a PII store, so `docs/security.md` and `docs/data-locations.md`
   must stay true about where PII lives.
