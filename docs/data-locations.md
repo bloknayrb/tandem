@@ -199,7 +199,9 @@ nothing is on sale during the beta) puts your details in three places outside it
 | Resend, the email service | The license email it delivered to you, with your license inside, for as long as Resend's log retention keeps it | Resend, under its own privacy policy |
 
 The ledger, and the seller's private backups of it, are the only places the
-seller itself keeps your email address. Your name, which Paddle asks for at
+seller itself keeps a buyer's email address. A beta tester's address is also
+held on the issuance Worker's `GRANDFATHER_EMAILS` list and in the seller's
+private cohort file (licensing-operations.md §1b). Your name, which Paddle asks for at
 checkout, stays with Paddle; the seller never copies it. The update
 service your app talks to sees only the opaque license id, and the seller's
 operator alerts carry no ids at all. Your license itself, with your email
