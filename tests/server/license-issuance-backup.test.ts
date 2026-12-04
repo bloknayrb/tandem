@@ -28,6 +28,17 @@ const RESTORE_SCRIPT = fileURLToPath(
 // Daily LEDGER_KV backup to R2 (ops §6, #2662).
 
 const DAY_MS = 86_400_000;
+
+/** Whether a mocked fetch went to Paddle's API: compares the parsed host, not a
+ *  substring of the URL (CodeQL js/incomplete-url-substring-sanitization). */
+const PADDLE_API_HOSTS = new Set(["api.paddle.com", "sandbox-api.paddle.com"]);
+const isPaddleApi = (u: unknown): boolean => {
+  try {
+    return PADDLE_API_HOSTS.has(new URL(String(u)).hostname);
+  } catch {
+    return false;
+  }
+};
 // 2026-12-04T04:00:00Z, when the backup cron fires.
 const NOW = Date.UTC(2026, 11, 4, 4, 0, 0);
 const EMAIL = "buyer@example.com";
@@ -442,7 +453,7 @@ describe("backup: cron dispatch keeps the delivery check apart", () => {
     );
     expect(bucket.puts).toHaveLength(1);
     // The delivery check's first act is a Paddle API call; none was made.
-    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("paddle.com"))).toHaveLength(0);
+    expect(fetchMock.mock.calls.filter(([u]) => isPaddleApi(u))).toHaveLength(0);
   });
 
   it("the delivery-check cron, no cron and an unknown cron run the check, then the dead-man check, and never write", async () => {
@@ -458,7 +469,7 @@ describe("backup: cron dispatch keeps the delivery check apart", () => {
         expect(bucket.deleteCalls).toHaveLength(0);
         expect(bucket.heads).toEqual(["ledger/2026-12-04.ndjson"]);
         expect(
-          fetchMock.mock.calls.filter(([u]) => String(u).includes("api.paddle.com")).length,
+          fetchMock.mock.calls.filter(([u]) => isPaddleApi(u)).length,
         ).toBeGreaterThan(0);
         const unrecognised = logs
           .map((l) => JSON.parse(l))
