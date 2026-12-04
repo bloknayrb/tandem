@@ -168,7 +168,15 @@ npx wrangler@4.130.0 deploy
 ```
 
 `wrangler.toml` also declares the two daily crons (`[triggers] crons`), the
-delivery check and the ledger backup; deploying it is what schedules them. Delete any leftover
+delivery check and the ledger backup; deploying it is what schedules them, and
+a deploy replaces the whole schedule, so every deploy config must carry both.
+
+**Once the Worker is live, never redeploy from the repo's `wrangler.toml`.** It
+holds placeholders, and a deploy replaces the live vars and bindings with the
+config's (`--keep-vars` does not stop a var the config sets): `RESEND_FROM`,
+`SUPPORT_EMAIL` and `PADDLE_PRICE_IDS` would become placeholders and every
+webhook would 503. Build an uncommitted deploy config from the live version
+instead (`docs/licensing-operations.md` §6, "Deploy with the binding"). Delete any leftover
 `POLAR_WEBHOOK_SECRET` from a Worker deployed before the switch
 (`npx wrangler@4.130.0 secret delete POLAR_WEBHOOK_SECRET`).
 
@@ -191,9 +199,9 @@ been recorded; fix forward instead.
 The version is pinned deliberately: `./crypto.js` resolving to `crypto.ts` is the
 bundler rewriting the extension, and the bundle shape is wrangler's too, so two
 deploys of identical source can differ across wrangler versions. To advance it,
-re-run `npm view wrangler version` and update **all six** deploy sites together —
-`docs/licensing-operations.md` §3, §3.5b and both §9 quick-reference rows, plus the
-two Worker READMEs.
+re-run `npm view wrangler version` and update **all seven** deploy sites together —
+`docs/licensing-operations.md` §3, §3.5b, §6 and both §9 quick-reference rows, plus
+the two Worker READMEs.
 
 Point the Paddle notification destination (events `transaction.completed`,
 `adjustment.created`, `adjustment.updated`, `api_key.expiring`,

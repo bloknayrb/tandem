@@ -121,6 +121,9 @@ id = "REPLACE_WITH_LEDGER_KV_NAMESPACE_ID"
 # A new bucket starts that way; keep it so (`r2 bucket dev-url get` shows the
 # state). Create it before deploying with this block in place:
 #   npx wrangler@4.130.0 r2 bucket create <name>
+# Once the Worker is live, deploy from a config built from the LIVE version
+# (ops §6 "Deploy with the binding"), never this file: its placeholders would
+# replace the live vars and every webhook would 503. Keep both crons in it.
 # Without this binding the backup cron logs `backup-skipped` once a day and
 # does nothing else; the sandbox instance below binds no bucket on purpose.
 [[r2_buckets]]

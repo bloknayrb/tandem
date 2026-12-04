@@ -196,7 +196,7 @@ nothing is on sale during the beta) puts your details in four places outside it:
 | --- | --- | --- |
 | Paddle | Your customer record, payment, receipts and invoices | Paddle, the merchant of record, under its own privacy policy |
 | The seller's issuance ledger (`LEDGER_KV`, on Cloudflare) | Your email address, copied from Paddle when the license is made, with the Paddle transaction id, the license id, its type, dates, and whether the email was sent or the order refunded | The seller (Bryan Kolb) |
-| The seller's ledger backup (a private Cloudflare R2 bucket) | A daily copy of everything in the ledger row above, each copy kept for 30 days | The seller (Bryan Kolb) |
+| The seller's ledger backup (a private Cloudflare R2 bucket) | A daily copy of everything in the ledger row above. Each copy is deleted after 30 days while the backup job works normally, and every copy is deleted when you ask for erasure | The seller (Bryan Kolb) |
 | Resend, the email service | The license email it delivered to you, with your license inside, for as long as Resend's log retention keeps it | Resend, under its own privacy policy |
 
 The ledger, and the seller's private backups of it, are the only places the
