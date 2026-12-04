@@ -468,9 +468,7 @@ describe("backup: cron dispatch keeps the delivery check apart", () => {
         expect(bucket.puts).toHaveLength(0);
         expect(bucket.deleteCalls).toHaveLength(0);
         expect(bucket.heads).toEqual(["ledger/2026-12-04.ndjson"]);
-        expect(
-          fetchMock.mock.calls.filter(([u]) => isPaddleApi(u)).length,
-        ).toBeGreaterThan(0);
+        expect(fetchMock.mock.calls.filter(([u]) => isPaddleApi(u)).length).toBeGreaterThan(0);
         const unrecognised = logs
           .map((l) => JSON.parse(l))
           .filter((l) => l.result === "cron-unrecognised");
