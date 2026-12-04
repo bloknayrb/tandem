@@ -1556,20 +1556,32 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 
 - [x] Key ceremony done (§0), including the three now-or-never decisions, two
       offline private-key copies, and the CI fingerprint updated in the same commit.
-- [ ] Both `wrangler.toml` files carry the **same** `LICENSE_KV` id.
+- [x] Both `wrangler.toml` files carry the **same** `LICENSE_KV` id. Checked
+      on the deployed Workers, not the repo copies (which hold placeholders):
+      `wrangler versions view` shows the same `LICENSE_KV` binding on
+      `tandem-license-issuance` and `tandem-license-update` (2026-12-04).
 - [ ] Workers Paid enabled.
 - [ ] Resend sending domain verified with SPF, DKIM and DMARC.
-- [ ] **Resend proven end-to-end through the deployed Worker** — this is the
+- [x] **Resend proven end-to-end through the deployed Worker** — this is the
       cheap way to buy off the failed-delivery risk in §5b, and it is
       non-negotiable while `stage: "email"` returns a retryable 500.
-- [ ] `SUPPORT_EMAIL` set, the mailbox actually exists, and someone reads it.
+      Proven by the first live $45 purchase (2026-12-03): the key email from
+      `hello@tandem.ink` arrived with the `tandem.license` attachment and the
+      ledger reads `emailSent: true`.
+- [x] `SUPPORT_EMAIL` set, the mailbox actually exists, and someone reads it.
       The Worker enforces the first clause (503 on unset/placeholder/malformed);
       the mailbox existing and being read is still only this checklist line.
-- [ ] `RESEND_FROM` set to the **verified** sender, not the shipped
+      `support@tandem.ink` received the 2026-12-02 config alert, and Bryan read
+      it and asked about it.
+- [x] `RESEND_FROM` set to the **verified** sender, not the shipped
       `REPLACE_WITH_VERIFIED_SENDER`. Enforced like `SUPPORT_EMAIL` (503,
       `stage: "config-resend-from"`, before anything is minted); that the domain
       is actually verified in Resend is still only this checklist line, and it is
-      what the end-to-end send test above proves.
+      what the end-to-end send test above proves. The deployed var is
+      `Tandem <hello@tandem.ink>` (2026-12-04), and the live key email above was
+      accepted by Resend and delivered from that address. Resend sends nothing
+      from an unverified domain. The SPF/DKIM/DMARC line stays open, because it
+      asks for DMARC as well.
 - [ ] `ALERT_WEBHOOK_URL` set on the **issuance** Worker and reachable. One box,
       two reasons: the config-stage 503s are now alertable and a broken
       `RESEND_FROM` cannot be reported through Resend (its own arm skips the
@@ -1645,7 +1657,10 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [ ] **U3** — what `status` does an auto-created chargeback adjustment carry?
       Anything but `approved` is dropped and alerted rather than revoked.
 - [ ] **U5** — does Paddle deactivate a destination that keeps failing?
-- [ ] **U6** — which id does Paddle's receipt show the buyer (Vocabulary)?
+- [x] **U6** — which id does Paddle's receipt show the buyer (Vocabulary)?
+      The `txn_` id, labelled **"Transaction ID"** (live receipt, 2026-12-03);
+      its PDF is named after an invoice number. Naming that label in the
+      site's "order number" copy is tandem-website #73 (fix in PR #87).
 - [ ] **U7** — are simulator deliveries signed?
 - [ ] **U8** — how large is a real `transaction.completed`? The Worker
       refuses bodies over 256 KiB before verifying them.
@@ -1675,17 +1690,35 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.
-- [ ] **`PADDLE_API_KEY` expiry is in your calendar**, two weeks before the
+- [x] **`PADDLE_API_KEY` expiry is in your calendar**, two weeks before the
       date Paddle shows (one year at most from creation), and the live
       destination is subscribed to `api_key.expiring` / `api_key.expired`. An
-      expired key turns every sale into a `paddle-api-auth` 500.
+      expired key turns every sale into a `paddle-api-auth` 500. The key
+      expires 1 Dec 2027; a reminder is on Bryan's Google Calendar for
+      17 Nov 2027 (added 2026-12-04). The live destination was created on
+      2026-12-02 with five events, including `api_key.expiring` and
+      `api_key.expired` (seen in Paddle's dashboard at setup).
 - [ ] **`PADDLE_NOTIFICATION_SETTING_ID` on the live Worker is the live
       destination's `ntfset_…` id** (§3.5b), set after that destination was
       created, and the first daily delivery check after it ran quiet. Unset or
       wrong, the check alerts every day, which hides the alert that matters.
+      Half checked 2026-12-04: the deployed var is the `ntfset_` id recorded
+      when the live destination was created. "Ran quiet" is NOT shown. Alerts
+      go to `ALERT_WEBHOOK_URL` (ntfy) first and reach `support@` only if that
+      fails, so a quiet inbox proves nothing. Check the ntfy topic's history,
+      or the Worker's logs for a 13:00Z run.
 - [ ] **`PADDLE_PRICE_IDS` on the live Worker lists only the live $45 price**,
       and no sandbox Worker is left holding the production signing key (§3.5b).
-- [ ] Any `POLAR_WEBHOOK_SECRET` left on a deployed Worker is deleted (§3.5b).
+      First half checked 2026-12-04 (one id, the live $45 price). The second
+      half can't be read back, because secret values are opaque: it stays open
+      until the sandbox Worker's `TANDEM_PRIVATE_KEY` is known to be the sandbox
+      key (or that Worker is deleted).
+- [x] Any `POLAR_WEBHOOK_SECRET` left on a deployed Worker is deleted (§3.5b).
+      `wrangler secret list` on 2026-12-04: the issuance Worker holds
+      `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `RESEND_API_KEY` and
+      `TANDEM_PRIVATE_KEY`; the update Worker holds none; and
+      `tandem-license-issuance-sandbox`, still deployed, holds no POLAR secret
+      either.
 - [x] **The Terms (`https://tandem.ink/terms`) and the Refund Policy
       (`https://tandem.ink/refunds`) are live** before the live Worker sends a
       license email: the email links both. Paddle's domain review also wants
@@ -1703,7 +1736,12 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       ask Bryan.
 - [ ] **Does a dashboard refund wait in `pending_approval`, and for how
       long?** If it does, a day-110 refund must still clear inside each
-      method's limit; if it can't, ask Bryan.
+      method's limit; if it can't, ask Bryan. **It does wait.** The live test
+      refund (2026-12-03) was requested at 14:21Z, showed "Full refund
+      requested", and Paddle approved it at 14:25Z. That is one sample on a
+      same-day purchase, so it says nothing yet about how long a refund on an
+      older transaction waits. It also arrived with top-level
+      `type: "partial"` and did not auto-revoke (#2658).
 - [ ] **Paddle's review accepts the published refund terms and the site's
       layout**: a pre-1.0 window longer than 90 days (tandem-website #84 cites
       an unverified Paddle developer note that a refund window must be 14–90
