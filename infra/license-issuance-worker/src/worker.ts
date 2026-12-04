@@ -172,7 +172,9 @@ export interface R2BucketLike {
     key: string,
     value: string,
     options?: { httpMetadata?: { contentType?: string } },
-  ): Promise<unknown>;
+  ): Promise<{ size?: number } | null>;
+  /** Object metadata without the body, or null when the key does not exist. */
+  head(key: string): Promise<unknown | null>;
   list(opts: {
     prefix: string;
     cursor?: string;
@@ -1452,6 +1454,12 @@ function alertTail(entry: LogEntry, check: boolean, freeOnly: boolean): string[]
   // The backup is about no webhook at all, so neither tail below applies.
   if (entry.stage === "backup") {
     return [
+      ...(entry.backupCause === "missing"
+        ? [
+            "Today's 04:00 UTC export does not exist: the deployed config may lack the backup cron,",
+            "or the run was killed. Expected once after an erasure made after 04:00 UTC.",
+          ]
+        : []),
       "No sale is affected. The newest export already in the bucket is the last good backup;",
       "see docs/licensing-operations.md §6 and the Worker's logs for this run.",
     ];
@@ -1907,8 +1915,13 @@ async function raiseDeliveryCheckAlert(
 // ledger turn into false delivery alerts.
 // ---------------------------------------------------------------------------
 
-/** Must match the second entry of `[triggers] crons` in wrangler.toml (a test
- *  reads the file). Any other cron, or none, runs the delivery check. */
+/** The two entries of `[triggers] crons` in wrangler.toml (a test reads the
+ *  file). The backup cron runs the backup; every other cron, recognised or not,
+ *  and a call with none, runs the delivery check, and an unrecognised one is
+ *  logged. The delivery check also confirms today's export exists
+ *  (`checkTodaysBackup`), which is what notices a backup cron that was dropped
+ *  from a deploy, edited out of step with this constant, or killed mid-run. */
+export const DELIVERY_CHECK_CRON = "0 13 * * *";
 export const LEDGER_BACKUP_CRON = "0 4 * * *";
 export const LEDGER_BACKUP_PREFIX = "ledger/";
 /** Keep this many days of exports (today's included). /privacy promises an
@@ -1924,12 +1937,20 @@ const BACKUP_KEY = /^ledger\/(\d{4})-(\d{2})-(\d{2})\.ndjson$/;
 /** Which step failed. `export`: listing or reading LEDGER_KV; `write`: the R2
  *  put; `retention-config`: LEDGER_BACKUP_RETENTION_DAYS is not a whole number
  *  of days in range, so nothing was pruned; `prune`: listing or deleting old
- *  exports. No cause carries an error message, which could quote a value. */
-export type BackupCause = "export" | "write" | "retention-config" | "prune";
+ *  exports. From the delivery check's dead-man check: `missing`, today's export
+ *  does not exist at 13:00 UTC; `unverified`, the check could not ask R2. No
+ *  cause carries an error message, which could quote a value. */
+export type BackupCause =
+  | "export"
+  | "write"
+  | "retention-config"
+  | "prune"
+  | "missing"
+  | "unverified";
 
 export type BackupOutcome =
   | { status: "skipped" }
-  | { status: "written"; key: string; records: number; bytes: number; pruned: number }
+  | { status: "written"; key: string; records: number; bytes?: number; pruned: number }
   | { status: "failed"; cause: BackupCause; key?: string; records?: number };
 
 /** `ledger/YYYY-MM-DD.ndjson` for the UTC day of `nowMs`, built from date
@@ -2055,8 +2076,14 @@ export async function runLedgerBackup(env: WorkerEnv, nowMs: number): Promise<Ba
     return { status: "failed", cause: "export", key };
   }
   const body = lines.length ? `${lines.join("\n")}\n` : "";
+  // R2 reports the stored size, so the log line needs no third copy of the
+  // export just to count its bytes.
+  let bytes: number | undefined;
   try {
-    await bucket.put(key, body, { httpMetadata: { contentType: "application/x-ndjson" } });
+    const stored = await bucket.put(key, body, {
+      httpMetadata: { contentType: "application/x-ndjson" },
+    });
+    if (typeof stored?.size === "number") bytes = stored.size;
   } catch {
     return { status: "failed", cause: "write", key, records: lines.length };
   }
@@ -2074,9 +2101,46 @@ export async function runLedgerBackup(env: WorkerEnv, nowMs: number): Promise<Ba
     status: "written",
     key,
     records: lines.length,
-    bytes: new TextEncoder().encode(body).length,
+    ...(bytes !== undefined ? { bytes } : {}),
     pruned,
   };
+}
+
+/** Log a backup failure and alert on it. Never rejects. */
+async function raiseBackupAlert(env: WorkerEnv, nowMs: number, cause: BackupCause): Promise<void> {
+  const entry: LogEntry = {
+    result: "error",
+    ts: Math.floor(nowMs / 1000),
+    stage: "backup",
+    backupCause: cause,
+  };
+  console.log(JSON.stringify(entry));
+  try {
+    if (shouldAlert(alertThrottleKey(entry), nowMs)) await sendOperatorAlert(env, entry);
+  } catch {
+    // An alert that fails to send must not fail the cron.
+  }
+}
+
+/** The dead-man check, run by the 13:00 delivery-check cron: today's export
+ *  (written at 04:00) must exist. Without it, a deploy that dropped the backup
+ *  cron, a cron string out of step with LEDGER_BACKUP_CRON, or a run the runtime
+ *  killed would all be silent. One R2 `head`, which counts against the same
+ *  1,000-operation invocation limit as the delivery check's 902: 903 in all.
+ *  Skipped without the binding (the sandbox). Never rejects. Returns whether it
+ *  alerted. */
+export async function checkTodaysBackup(env: WorkerEnv, nowMs: number): Promise<boolean> {
+  const bucket = env.LEDGER_BACKUP;
+  if (!bucket) return false;
+  let cause: BackupCause | null;
+  try {
+    cause = (await bucket.head(backupObjectKey(nowMs))) === null ? "missing" : null;
+  } catch {
+    cause = "unverified";
+  }
+  if (cause === null) return false;
+  await raiseBackupAlert(env, nowMs, cause);
+  return true;
 }
 
 /** The backup cron: run, log one line (counts and the object key only, never a
@@ -2109,13 +2173,7 @@ export async function scheduledLedgerBackup(env: WorkerEnv, nowMs: number): Prom
     );
     return outcome;
   }
-  const entry: LogEntry = { result: "error", ts, stage: "backup", backupCause: outcome.cause };
-  console.log(JSON.stringify(entry));
-  try {
-    if (shouldAlert(alertThrottleKey(entry), nowMs)) await sendOperatorAlert(env, entry);
-  } catch {
-    // An alert that fails to send must not fail the cron.
-  }
+  await raiseBackupAlert(env, nowMs, outcome.cause);
   return outcome;
 }
 
@@ -2267,7 +2325,15 @@ export default {
       await backup;
       return;
     }
-    const run = runDeliveryCheck(env, Date.now()).catch(async () => {
+    if (typeof cron === "string" && cron !== DELIVERY_CHECK_CRON) {
+      // A cron string this build does not know: run the delivery check as
+      // before, and say so. A backup cron edited out of step lands here, and
+      // the dead-man check below alerts on the export it did not write.
+      console.log(
+        JSON.stringify({ result: "cron-unrecognised", ts: Math.floor(Date.now() / 1000), cron }),
+      );
+    }
+    const check = runDeliveryCheck(env, Date.now()).catch(async () => {
       // A check that cannot run must never read as healthy, so a throw alerts,
       // past the throttle: an earlier alert in the same 5-minute slot may have
       // been about something else entirely. The alert itself must not fail the
@@ -2277,6 +2343,12 @@ export default {
       } catch {
         return false;
       }
+    });
+    // After the check, never instead of it: its result is untouched, and
+    // `checkTodaysBackup` never rejects.
+    const run = check.then(async (alerted) => {
+      await checkTodaysBackup(env, Date.now());
+      return alerted;
     });
     if (ctx) ctx.waitUntil(run);
     await run;

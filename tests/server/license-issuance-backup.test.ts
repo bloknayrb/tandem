@@ -5,7 +5,9 @@ import issuanceWorker, {
   _resetAlertThrottleForTests,
   backupKeyDay,
   backupObjectKey,
+  checkTodaysBackup,
   DEFAULT_BACKUP_RETENTION_DAYS,
+  DELIVERY_CHECK_CRON,
   exportLedger,
   LEDGER_BACKUP_CRON,
   parseRetentionDays,
@@ -80,11 +82,18 @@ function makeBucket(keys: string[] = [], pageSize = 1000) {
     deleteCalls: [] as string[][],
     failPut: false,
     failList: false,
+    failHead: false,
+    heads: [] as string[],
     async put(key: string, value: string, options?: { httpMetadata?: { contentType?: string } }) {
       if (b.failPut) throw new Error("R2 put failed");
       b.puts.push({ key, value, contentType: options?.httpMetadata?.contentType });
       objects.set(key, value);
-      return {};
+      return { size: Buffer.byteLength(value, "utf-8") };
+    },
+    async head(key: string): Promise<unknown | null> {
+      b.heads.push(key);
+      if (b.failHead) throw new Error("R2 head failed");
+      return objects.has(key) ? { key } : null;
     },
     async list({ prefix, cursor }: { prefix: string; cursor?: string }) {
       if (b.failList) throw new Error("R2 list failed");
@@ -363,7 +372,8 @@ describe("backup: a whole run", () => {
   });
 
   it("logs counts and the object key only, never a value", async () => {
-    await scheduledLedgerBackup(makeEnv() as never, NOW);
+    const env = makeEnv();
+    await scheduledLedgerBackup(env as never, NOW);
     expect(logs).toHaveLength(1);
     const line = JSON.parse(logs[0]);
     expect(line).toEqual({
@@ -372,10 +382,44 @@ describe("backup: a whole run", () => {
       stage: "backup",
       key: "ledger/2026-12-04.ndjson",
       records: ledger.length,
-      bytes: expect.any(Number),
+      // The size R2 reported for the stored object, not a recount.
+      bytes: Buffer.byteLength(env.LEDGER_BACKUP.puts[0].value, "utf-8"),
       pruned: 0,
     });
     expect(logs[0]).not.toContain(EMAIL);
+  });
+});
+
+describe("backup: the dead-man check on the delivery-check cron", () => {
+  it("is quiet when today's export exists", async () => {
+    const bucket = makeBucket([dayKey(0)]);
+    expect(await checkTodaysBackup(makeEnv({ LEDGER_BACKUP: bucket }) as never, NOW)).toBe(false);
+    expect(bucket.heads).toEqual(["ledger/2026-12-04.ndjson"]);
+    expect(alertBodies()).toHaveLength(0);
+  });
+
+  it("alerts cause=missing when today's export does not exist", async () => {
+    const bucket = makeBucket([dayKey(1)]); // yesterday's is not today's
+    expect(await checkTodaysBackup(makeEnv({ LEDGER_BACKUP: bucket }) as never, NOW)).toBe(true);
+    const bodies = alertBodies();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toContain("stage=backup");
+    expect(bodies[0]).toContain("cause=missing");
+  });
+
+  it("alerts cause=unverified when R2 cannot be asked", async () => {
+    const bucket = makeBucket([dayKey(0)]);
+    bucket.failHead = true;
+    expect(await checkTodaysBackup(makeEnv({ LEDGER_BACKUP: bucket }) as never, NOW)).toBe(true);
+    expect(alertBodies()[0]).toContain("cause=unverified");
+  });
+
+  it("skips without the binding: no log, no alert", async () => {
+    expect(await checkTodaysBackup(makeEnv({ LEDGER_BACKUP: undefined }) as never, NOW)).toBe(
+      false,
+    );
+    expect(logs).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
@@ -393,15 +437,48 @@ describe("backup: cron dispatch keeps the delivery check apart", () => {
     expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("paddle.com"))).toHaveLength(0);
   });
 
-  it("the delivery-check cron, and a call with no cron, never touch the bucket", async () => {
-    for (const controller of [{ cron: "0 13 * * *" }, {}]) {
-      const bucket = makeBucket();
-      await issuanceWorker.scheduled(controller, makeEnv({ LEDGER_BACKUP: bucket }) as never);
-      expect(bucket.puts).toHaveLength(0);
+  it("the delivery-check cron, no cron and an unknown cron run the check, then the dead-man check, and never write", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      for (const controller of [{ cron: DELIVERY_CHECK_CRON }, {}, { cron: "5 4 * * *" }]) {
+        fetchMock.mockClear();
+        logs.length = 0;
+        const bucket = makeBucket([dayKey(0)]);
+        await issuanceWorker.scheduled(controller, makeEnv({ LEDGER_BACKUP: bucket }) as never);
+        expect(bucket.puts).toHaveLength(0);
+        expect(bucket.deleteCalls).toHaveLength(0);
+        expect(bucket.heads).toEqual(["ledger/2026-12-04.ndjson"]);
+        expect(
+          fetchMock.mock.calls.filter(([u]) => String(u).includes("api.paddle.com")).length,
+        ).toBeGreaterThan(0);
+        const unrecognised = logs
+          .map((l) => JSON.parse(l))
+          .filter((l) => l.result === "cron-unrecognised");
+        expect(unrecognised).toEqual(
+          controller.cron === "5 4 * * *"
+            ? [{ result: "cron-unrecognised", ts: Math.floor(NOW / 1000), cron: "5 4 * * *" }]
+            : [],
+        );
+      }
+    } finally {
+      vi.useRealTimers();
     }
-    expect(
-      fetchMock.mock.calls.filter(([u]) => String(u).includes("api.paddle.com")).length,
-    ).toBeGreaterThan(0);
+  });
+
+  it("the delivery-check cron alerts cause=missing when the 04:00 export never happened", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      const bucket = makeBucket([dayKey(1)]);
+      await issuanceWorker.scheduled(
+        { cron: DELIVERY_CHECK_CRON },
+        makeEnv({ LEDGER_BACKUP: bucket }) as never,
+      );
+      expect(alertBodies().filter((b) => b.includes("cause=missing"))).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("wrangler.toml schedules the backup cron and binds a placeholder private bucket", () => {
@@ -411,7 +488,7 @@ describe("backup: cron dispatch keeps the delivery check apart", () => {
     );
     const crons = /^crons\s*=\s*\[(.*)\]\s*$/m.exec(toml)?.[1] ?? "";
     expect(crons).toContain(`"${LEDGER_BACKUP_CRON}"`);
-    expect(crons).toContain('"0 13 * * *"');
+    expect(crons).toContain(`"${DELIVERY_CHECK_CRON}"`);
     expect(toml).toMatch(
       /\[\[r2_buckets\]\]\s*\nbinding = "LEDGER_BACKUP"\s*\nbucket_name = "REPLACE_WITH_LEDGER_BACKUP_BUCKET"/,
     );
