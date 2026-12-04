@@ -1,28 +1,34 @@
 ---
 tags: [audience/maintainer, topic/licensing, topic/legal]
-aliases: [Licence terms, License terms, Terms draft]
-status: draft
+aliases: [Licence terms, License terms]
+status: published
 ---
 
-# Tandem licence terms — working draft
+# Tandem licence terms — background and decision record
 
 [Home](README.md) › [Security and licensing](maps/security-and-licensing.md)
 
-_Drafted 2026-08-06 · reviewed 2026-08-13 · no counsel is being consulted; the ⚖️ items are the licensor's decisions (2026-10-09)._
+_First written 2026-08-06 · reviewed 2026-08-13 · the customer-facing Terms and Refund Policy were published 2026-10-20 (the Privacy Notice earlier) · no counsel is being consulted; the ⚖️ items are the licensor's decisions (2026-10-09)._
 
-> **Status: DRAFT. Not legal advice, and not yet published.** This file exists
-> because nothing did: there is still no EULA, terms of sale, refund policy, or
-> privacy notice anywhere in the repository or the product. The README states the
-> shape of the v1.0 gate but no terms; the only artifact doing the terms job today
-> is the license email the issuance Worker sends (`licenseEmailText`, about thirty
-> lines). It says the key never expires and includes all future updates with none
-> guaranteed, and links Paddle's buyer support, the Terms of sale and the Refund
-> Policy — two tandem.ink pages that are not live yet.
+> **Status: the customer-facing text is published; this file is the background.**
+> Not legal advice. The Terms of Sale, the Refund Policy and the Privacy Notice
+> are live at [tandem.ink/terms](https://tandem.ink/terms),
+> [tandem.ink/refunds](https://tandem.ink/refunds) and
+> [tandem.ink/privacy](https://tandem.ink/privacy) (tandem-website; Terms and
+> Refunds since 2026-10-20, #66). At checkout a buyer agrees to the Terms and
+> the Refund Policy. Under Terms §4 the published `LICENSE` wins where the two
+> disagree, except that no later version's licence can take away what a key
+> issued under the Terms grants. The license email the issuance
+> Worker sends (`licenseEmailText`) links Paddle's buyer support, the Terms and
+> the Refund Policy. Decisions are recorded in ADR-040's amendments or in this
+> file.
 >
 > Everything below is a statement of *what the software actually does*, written
-> so that terms can be drafted from it without having to reverse-engineer the
+> so that the terms could be written from it without reverse-engineering the
 > code, and so that nothing is promised that the implementation doesn't deliver.
-> **Items marked ⚖️ are legal decisions the licensor must make before the first sale.**
+> **Items marked ⚖️ are the licensor's legal decisions**; where a published page
+> now addresses one, the item says which page and section. Whether that page is
+> legally sufficient remains the licensor's call.
 
 Related: [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license), [licensing-operations.md](licensing-operations.md),
 [security.md](security.md), [data-locations.md](data-locations.md), and the
@@ -39,14 +45,14 @@ Stated as the code behaves, not as marketing:
 | **Right to run** | Perpetual. The run gate checks the Ed25519 signature only (`verifyLicenseSignature`, never `verifyLicense`), so a paid licence runs **forever** — including after any update window ends (only a hand-signed key has one), and including after a refund. |
 | **Updates** | All future updates included, with no guarantee that any will be released (decided 2026-10-09, A5). Paid and grandfathered keys alike are issued with `expiresAt` / `updateWindowEnd` null. There is no renewal product (B6). |
 | **Activation** | Fully offline. No server contact, no activation call, no device count, no seat check. |
-| **Devices and people per key** | Not limited by `LICENSE` and not enforced in the code. `LICENSE` sets no device count and does not tie a key to one person, and customer copy states no device or person count (decided 2026-10-15); checkout copy is still to state its one exclusion, until a commercial SKU exists: a shared or hosted deployment. See §2. |
+| **Devices and people per key** | Not limited by `LICENSE` and not enforced in the code. `LICENSE` sets no device count and does not tie a key to one person, and customer copy states no device or person count (decided 2026-10-15); checkout copy is still to state its one exclusion, until a commercial SKU exists: a shared or hosted deployment (tracked in [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay); Terms §4 states it). See §2. |
 | **Transfer** | Not restricted (left out of the terms by decision, 2026-10-09). |
 | **Organisational use** | Each production use must be personal use or individual self-hosting, which `LICENSE` defines as one natural person's. An employee using Tandem for their own work is inside; a deployment one installation serves to several people is not. See §2. |
 
 Nothing above is live yet: the [gate](glossary.md#licensing-gate) [ships **dark**](glossary.md#ships-dark) — `LICENSE_GATE_ENABLED` is a
 `const false` in `tsup.config.ts`, so today's builds neither trial nor gate. It
-flips at v1.0 together with `LICENSE_UPDATE_ENDPOINT` (`src-tauri/src/lib.rs`), and
-these terms must exist before it does.
+flips at v1.0 together with `LICENSE_UPDATE_ENDPOINT` (`src-tauri/src/lib.rs`). The
+terms it needs are published (see the status note above).
 
 ## 2. What a key covers, and what it cannot be sold for — checkout copy must say so ⚖️
 
@@ -76,7 +82,8 @@ people or devices one key serves: clause (b) asks only that the user hold "a
 license key the Licensor issued". A per-key clause was drafted and declined so
 that the licence stays plain. Customer copy therefore states no device or
 person count. Checkout copy is still to state its one exclusion, until a
-commercial SKU exists: a shared or hosted deployment (below). Each use must still be one natural person's
+commercial SKU exists: a shared or hosted deployment (below; tracked in
+[licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay)). Each use must still be one natural person's
 (personal use or individual self-hosting).
 
 The failure mode for that case is worse than a loud error. `issue()` hardcodes
@@ -99,8 +106,11 @@ software's own licence doesn't grant is the worst version of this problem.
 
 - Refunds are processed by **Paddle**, the merchant of record (since
   2026-10-17, replacing Polar). Paddle also issues the receipts and invoices.
-  The public Refund Policy will live at `https://tandem.ink/refunds` (not live
-  yet); **the refund window is not decided** (14 days is the recommendation).
+  The Refund Policy is published at [tandem.ink/refunds](https://tandem.ink/refunds).
+  The windows (14 days for every buyer, longer for a buyer before 1.0) and why
+  are in the [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license)
+  2026-12-03 amendment; the operator procedure is
+  [licensing-operations.md §7](licensing-operations.md#7-refunds-revocation-and-the-kill-switch).
 - A refund deletes nothing, **and it keeps the right to run; it stops updates
   only. That is deliberate.** On a full refund (or a full credit, or a
   chargeback) the issuance Worker overwrites the `LICENSE_KV` entitlement of
@@ -117,13 +127,16 @@ software's own licence doesn't grant is the worst version of this problem.
 - **One purchase is one licence**, whatever quantity the checkout records
   (approved with the Paddle plan, 2026-10-18). Set the checkout quantity to 1 in
   Paddle so a buyer cannot pay for more.
-- Arithmetic worth stating plainly: a 14-day trial, plus a 14-day EU withdrawal
-  window, plus perpetual run, is **~28 days of legitimate free use ending in a
+- Arithmetic worth stating plainly: a 14-day trial, plus the 14-day money-back
+  guarantee (every buyer), plus perpetual run, is **~28 days of legitimate free use ending in a
   permanent licence**. That follows from the design; price accordingly. ⚖️
 - ⚖️ **Withdrawal-right waiver** (Consumer Rights Directive Art. 16(m) / UK CCR
   reg. 37): is it even available given a 14-day trial is *also* offered, and
   does Paddle's checkout actually present both the express consent and the
   acknowledgement of losing the right? Verify in the live checkout, not the docs.
+  The published 14-day money-back guarantee, for any reason and for every buyer,
+  largely makes the waiver moot (Claude's reading, not legal advice), but the
+  question stays open until checked.
 
 ## 4. Trial
 
@@ -164,7 +177,8 @@ software's own licence doesn't grant is the worst version of this problem.
   the releases that shipped under an earlier wording, so someone can keep
   running a beta build indefinitely.
   Say that where a buyer looks, so it reads as a decision rather than a
-  loophole. (Decision D on #1827 keeps an older server from sharing the
+  loophole. *Addressed by [Terms §5](https://tandem.ink/terms) ("Before you
+  buy").* (Decision D on #1827 keeps an older server from sharing the
   desktop's data directory; it does not revoke the beta grant.)
 
 ## 5. Data and privacy ⚖️
@@ -179,6 +193,9 @@ What exists, so a privacy notice can be accurate rather than aspirational:
 | `LICENSE_KV` (Cloudflare) | updateWindowEnd, status, version | Keyed by an opaque UUID. **No PII.** |
 | Update endpoint logs | `{ result, reason, ts }` | No licence id, no IP recorded by us. Retained by our own Cloudflare `[observability]` configuration, so the operator can detect a missing entitlement without waiting for a report. |
 | Resend | delivery of the licence email | Processor. |
+| Paddle's notification to the issuance Worker | the payment-method details (card type, last four digits, expiry date and cardholder name; for PayPal, the PayPal email) | Received and discarded, never stored ([/privacy](https://tandem.ink/privacy)). |
+| The issuance service's beta-tester list | beta testers' email addresses | Kept so a $0 order placed with a beta code can be matched ([/privacy](https://tandem.ink/privacy)). |
+| Paddle's seller dashboard | the buyer's name and country, among the order details | Seen by the seller and used only for support and refunds ([/privacy](https://tandem.ink/privacy)). |
 
 Open questions:
 
@@ -188,8 +205,9 @@ Open questions:
   and erased on request. Merchant-of-record status removes the usual
   tax-retention reason: **Paddle** carries the statutory invoice obligation, so
   your own books record payouts, not buyers. Erasure requests go to the support
-  inbox. ⚖️ The lawful basis for the
-  privacy notice is still to be stated.
+  inbox. ⚖️ The lawful basis for the privacy notice: *addressed by
+  [/privacy](https://tandem.ink/privacy)*, Art. 6(1)(b) for issuing and
+  reissuing keys and Art. 6(1)(f) for logs and refund reconciliation.
 - **Erasure (GDPR Art. 17) is already representable, and is the B5 erasure
   path.** A redaction tombstone
   keeping `orderId/licenseId/type/createdAt/updateWindowEnd/refunded` and
@@ -197,6 +215,10 @@ Open questions:
   and the code already has tombstone precedent. Because `LICENSE_KV` is
   PII-free, **updates survive erasure** — a good outcome worth stating.
 - ⚖️ **Processor agreements and transfer mechanism** for Cloudflare and Resend.
+  *Addressed by [/privacy](https://tandem.ink/privacy)*, which says both process
+  under their data processing agreements and offers the transfer safeguards on
+  request; that those agreements are in place is not verified in this
+  repository.
 - ⚖️ Whether "no telemetry" survives platform-level request logging at
   Cloudflare. `security.md` says the honest version: it's a claim about what
   Tandem records, not about what a CDN sees. Two halves, and only one is
@@ -216,21 +238,29 @@ Open questions:
 
 Roughly in priority order:
 
-1. **Paid-licence terms**: warranty, liability, governing law. *Update-window
+1. **Paid-licence terms**: warranty, liability, governing law. *Addressed by
+   [Terms](https://tandem.ink/terms) §10, §11 and §14.* *Update-window
    duration decided 2026-10-09 (A5): none. Every key includes all future
    updates, with no guarantee of any (Bryan: "tandem is a one-time purchase for a
    key with all future updates included in that purchase, but with no guarantee
    of future updates").* *Transferability decided 2026-10-09 (A2): not restricted, and
    left out of the terms (Bryan: "im fine with transfers, leave it out").*
-2. **`LEDGER_KV` erasure**: lawful basis. *Retention decided 2026-10-09 (B5):
+2. **`LEDGER_KV` erasure**: lawful basis. *Addressed by
+   [/privacy](https://tandem.ink/privacy): Art. 6(1)(b) while the email is kept
+   for issuing and reissuing keys, Art. 6(1)(f) for the order number and licence
+   id kept after erasure.* *Retention decided 2026-10-09 (B5):
    kept while keys are reissued, erased on request (§5).*
 3. **Withdrawal-right waiver** availability alongside a trial (§3).
-4. **Pre-contractual disclosure** (CRD Art. 6). Two gaps remain: (a) the update
+4. **Pre-contractual disclosure** (CRD Art. 6). Two gaps were open: (a) the update
    terms (all future updates included, none guaranteed; A5) are not yet shown
    at checkout — the README and the license email state them, but the email
    arrives after the sale, which is too late for a pre-contractual disclosure;
    and (b) the licence gate as a technical protection measure, which nothing
-   customer-facing discloses yet.
+   customer-facing discloses yet. *Addressed by the published pages:* (a)
+   /buy says the key covers 1.0 and every version after it, and
+   [Terms](https://tandem.ink/terms) §6, which /buy requires the buyer to
+   accept, says none is guaranteed; (b) Terms §3 and §5 describe the trial and
+   what a key unlocks.
 5. **DCD 2019/770 Art. 8(2)** — what update obligation attaches to a sale whose
    terms say no future update is guaranteed? There is no paid window to lapse
    any more (A5), so the old question of security updates owed past it no
@@ -253,12 +283,12 @@ Roughly in priority order:
    *code* becomes MIT while the shipped v1.0 binary still refuses its AI features without a key. Answering that support ticket
    requires shipping something.
 
-## 7. Documents still to write
+## 7. Customer-facing documents
 
-- [ ] End-user licence agreement / terms of sale
-- [ ] Refund policy (customer-facing wording of §3)
-- [ ] Privacy notice (customer-facing wording of §5)
-- [ ] Checkout copy stating that a key is not for a shared or hosted deployment, and no other rule about who may use it (§2)
+- [x] End-user licence agreement / terms of sale: [tandem.ink/terms](https://tandem.ink/terms)
+- [x] Refund policy (customer-facing wording of §3): [tandem.ink/refunds](https://tandem.ink/refunds)
+- [x] Privacy notice (customer-facing wording of §5): [tandem.ink/privacy](https://tandem.ink/privacy)
+- Checkout copy stating that a key is not for a shared or hosted deployment, and no other rule about who may use it (§2): still open, tracked in [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay)
 
 ## Related
 
