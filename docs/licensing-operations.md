@@ -1439,12 +1439,17 @@ input, at a `mktemp` path outside the repo:
 
 ```bash
 cd infra/license-issuance-worker
-# Every key the erasure log (§7 step 5) names since the export's date: an
-# order: key goes back with its email blanked, an ack: key is left out.
+# Every key the erasure log (§7 step 5) names since the export's date. Each
+# goes back as §7 left it: an order: key with its email blanked, an ack: key
+# with only a date and a reason code.
 ERASED="order:live:txn_A ack:live:evt_B"   # or ERASED="" when there were none
 OUT="$(mktemp)"
+set -o pipefail   # a failed download must fail the pipeline, not convert a stub
 npx wrangler@4.130.0 r2 object get <bucket>/ledger/2026-12-04.ndjson --pipe --remote |
   node scripts/ledger-restore.mjs "$OUT" $ERASED
+# It prints "N keys written from M export lines (E expired)". M must equal the
+# records= count in that day's backup-written log line; fewer means the
+# download was cut short, so do not restore from it.
 # Edit "$OUT" down to the keys you mean to restore: a bulk put overwrites, so
 # restoring the whole file over a live ledger rolls every newer record back to
 # that day.
@@ -1454,7 +1459,13 @@ rm -f "$OUT"; unset OUT ERASED
 
 The script drops keys that expire within a minute, refuses a log entry that is
 neither `order:` nor `ack:`, and stops on any line that is not an export line,
-naming the line number but never printing it.
+naming the line number but never printing it. An erased `ack:` value that is
+already only a date and a reason code is kept; any other becomes its leading
+date (or today's) followed by `erased`. For each erased key the export does not
+hold it prints a warning naming the key. That is expected for an order newer
+than the export, but a mistyped id in the erasure log looks the same and would
+restore that buyer's email, so check every warning against the log before the
+bulk put.
 
 **Delete exports for an erasure** (§7 "Erase by hand" step 3):
 
@@ -1478,11 +1489,19 @@ naming the line number but never printing it.
    unset ADDR
    ```
 
-   In PowerShell, `$addr = Read-Host -MaskInput` takes the address the same
-   way, then `Select-String -SimpleMatch` (case-insensitive by default) counts
-   it, and `Remove-Variable addr` clears it. The count must be `0`; `grep -c`
-   prints a count, never the line, and is case-insensitive here because an
-   address may have been stored in another case.
+   In PowerShell:
+
+   ```powershell
+   $addr = Read-Host -MaskInput   # paste the erased address; nothing is echoed
+   (npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote |
+     Select-String -SimpleMatch $addr).Count
+   Remove-Variable addr
+   ```
+
+   `Select-String` is case-insensitive by default, and wrapping it in `.Count`
+   prints only the number. The count must be `0`; `grep -c` likewise prints a
+   count, never the line, and is case-insensitive here because an address may
+   have been stored in another case.
 
 **Customers are a distributed backup, and this is why the copy-key button
 exists.** `metadataFrom` puts id, email, type, createdAt, expiresAt, version
@@ -1674,7 +1693,9 @@ backup runs (§6):
    notification log), read `ack:live:<event_id>` for each, and if a value holds
    anything beyond a date and a reason code, rewrite it to just that
    (`kv key put` over it, same command as §5b step 5). Keep the key itself: it
-   is what stops the delivery check alerting on that failure again.
+   is what stops the delivery check alerting on that failure again. A restore
+   (§6) does the same to an `ack:` key in the erasure log, writing
+   `<date> erased` unless the value is already only a date and a reason code.
 3. Every export in the backup bucket was written before the erasure and still
    holds the old record. Delete all of them, then check the next export (§6,
    "Delete exports for an erasure"). Retention alone is not enough: /privacy

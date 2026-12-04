@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -558,16 +558,39 @@ describe("backup: the restore converter (scripts/ledger-restore.mjs)", () => {
     }
   });
 
-  it("blanks the email of an erased order and drops an erased ack", async () => {
-    const pairs = toBulkPut(await exportText(ledger), {
-      erased: ["order:live:txn_01abc", "ack:live:evt_02"],
-      nowS: 1_700_000_000,
+  it("blanks the email of an erased order and keeps an erased ack as §7 step 2 leaves it", async () => {
+    const withPiiAck: Entry[] = [
+      ...ledger,
+      { name: "ack:live:evt_03", value: `2026-11-20 manual-fulfil, mailed ${EMAIL}` },
+      { name: "ack:live:evt_04", value: `sent by hand to ${EMAIL}` },
+    ];
+    const pairs = toBulkPut(await exportText(withPiiAck), {
+      erased: ["order:live:txn_01abc", "ack:live:evt_02", "ack:live:evt_03", "ack:live:evt_04"],
+      nowS: Date.UTC(2026, 11, 4) / 1000,
     });
-    expect(pairs.some((p) => p.key === "ack:live:evt_02")).toBe(false);
-    const order = JSON.parse(pairs.find((p) => p.key === "order:live:txn_01abc")?.value ?? "");
+    const val = (k: string) => pairs.find((p) => p.key === k)?.value;
+    // The key stays, so the delivery check does not alert on that failure again.
+    expect(val("ack:live:evt_02")).toBe("2026-12-01 replayed");
+    expect(val("ack:live:evt_03")).toBe("2026-11-20 erased");
+    expect(val("ack:live:evt_04")).toBe("2026-12-04 erased");
+    const order = JSON.parse(val("order:live:txn_01abc") ?? "");
     expect(order).toEqual({ ...order, email: "", emailSent: true });
     expect(order.licenseId).toBe("lic-1");
     expect(JSON.stringify(pairs)).not.toContain(EMAIL);
+  });
+
+  it("warns, by key only, about an erased key the export does not hold, and still converts", async () => {
+    const warnings: string[] = [];
+    const pairs = toBulkPut(await exportText(ledger), {
+      erased: ["order:live:txn_01abc", "order:live:txn_01abd", "ack:live:evt_99"],
+      nowS: 1_700_000_000,
+      warn: (m) => warnings.push(m),
+    });
+    expect(pairs).toHaveLength(ledger.length);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain("order:live:txn_01abd");
+    expect(warnings[1]).toContain("ack:live:evt_99");
+    expect(warnings.join("\n")).not.toContain(EMAIL);
   });
 
   it("leaves out a key that has expired or expires within a minute", async () => {
@@ -591,12 +614,21 @@ describe("backup: the restore converter (scripts/ledger-restore.mjs)", () => {
     const dir = mkdtempSync(join(tmpdir(), "ledger-restore-"));
     try {
       const out = join(dir, "bulk.json");
-      const stdout = execFileSync(process.execPath, [RESTORE_SCRIPT, out, "order:live:txn_01abc"], {
-        input: await exportText(ledger),
-        encoding: "utf-8",
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      expect(stdout).toBe("");
+      const run = spawnSync(
+        process.execPath,
+        [RESTORE_SCRIPT, out, "order:live:txn_01abc", "order:live:txn_typo"],
+        {
+          input: await exportText(ledger),
+          encoding: "utf-8",
+        },
+      );
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe("");
+      expect(run.stderr).toContain("erased key order:live:txn_typo is not in this export");
+      expect(run.stderr).toContain(
+        `${ledger.length} keys written from ${ledger.length} export lines (0 expired)`,
+      );
+      expect(run.stderr).not.toContain(EMAIL);
       const pairs = JSON.parse(readFileSync(out, "utf-8"));
       expect(pairs).toHaveLength(ledger.length);
       expect(JSON.stringify(pairs)).not.toContain(EMAIL);
