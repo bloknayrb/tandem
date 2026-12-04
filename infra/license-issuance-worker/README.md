@@ -142,7 +142,7 @@ Paddle's API reference names for the three calls it makes (`docs/security.md`).
 npx wrangler@4.130.0 kv namespace create LICENSE_KV   # or reuse the update Worker's id
 npx wrangler@4.130.0 kv namespace create LEDGER_KV
 # The ledger backup bucket: private, never public (ops §6)
-npx wrangler@4.130.0 r2 bucket create tandem-ledger-backup
+npx wrangler@4.130.0 r2 bucket create <bucket>
 # edit wrangler.toml: paste both ids and the bucket name, set RESEND_FROM, SUPPORT_EMAIL,
 #   PADDLE_PRICE_IDS and TANDEM_ISSUANCE_ENV. SUPPORT_EMAIL, RESEND_FROM and
 #   PADDLE_PRICE_IDS (and the PADDLE_API_KEY secret) are ENFORCED: the Worker

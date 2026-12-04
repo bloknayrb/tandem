@@ -1353,15 +1353,15 @@ command**.
 
 **Create the bucket** (once, before deploying the Worker with the
 `[[r2_buckets]]` block in place, since that binding must name a bucket that
-exists). `tandem-ledger-backup` is a suggestion; whatever name you choose goes
-in `bucket_name`:
+exists). `<bucket>` is the name you choose; the same name goes in
+`bucket_name`:
 
 ```bash
 cd infra/license-issuance-worker
-npx wrangler@4.130.0 r2 bucket create tandem-ledger-backup
-npx wrangler@4.130.0 r2 bucket dev-url get tandem-ledger-backup     # must say disabled
-npx wrangler@4.130.0 r2 bucket domain list tandem-ledger-backup     # must list none
-# wrangler.toml: bucket_name = "tandem-ledger-backup" in [[r2_buckets]]
+npx wrangler@4.130.0 r2 bucket create <bucket>
+npx wrangler@4.130.0 r2 bucket dev-url get <bucket>     # must say disabled
+npx wrangler@4.130.0 r2 bucket domain list <bucket>     # must list none
+# wrangler.toml: bucket_name = "<bucket>" in [[r2_buckets]]
 npx wrangler@4.130.0 deploy
 ```
 
@@ -1377,7 +1377,7 @@ for the last `LEDGER_BACKUP_RETENTION_DAYS` days.
 `--remote`, or it acts on a local simulation and changes nothing real):
 
 ```bash
-npx wrangler@4.130.0 r2 object get tandem-ledger-backup/ledger/2026-12-04.ndjson \
+npx wrangler@4.130.0 r2 object get <bucket>/ledger/2026-12-04.ndjson \
   --file ledger.ndjson --remote
 # NDJSON -> the array `kv bulk put` takes. Strings go back as-is, objects as
 # JSON; a key whose expiration has passed (or is under a minute away) is left out.
@@ -1408,7 +1408,7 @@ covers the default 30 days of retention; raise 30 if
 ```bash
 for d in $(seq 0 30); do
   npx wrangler@4.130.0 r2 object delete \
-    "tandem-ledger-backup/ledger/$(date -u -d "-$d day" +%F).ndjson" --remote
+    "<bucket>/ledger/$(date -u -d "-$d day" +%F).ndjson" --remote
 done
 ```
 
