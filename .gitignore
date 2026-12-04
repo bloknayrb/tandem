@@ -25,6 +25,9 @@ graphify-out/
 # path sweep over all refs); this keeps it that way.
 .dev.vars
 .dev.vars.*
+# The throwaway deploy config of docs/licensing-operations.md §6 holds the live
+# KV ids, vars and the alert webhook URL.
+infra/license-issuance-worker/*.local.toml
 
 # Project-local Claude Code MCP config. The repo ships .mcp.json.example as a
 # template; the real .mcp.json is developer-local and must NOT be shipped with

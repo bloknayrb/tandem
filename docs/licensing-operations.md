@@ -1344,11 +1344,16 @@ command**.
 - **Dead-man check.** The 13:00 UTC delivery-check run also asks R2 whether
   today's export exists, and alerts `stage=backup` with `cause=missing` when it
   does not (`cause=unverified` when R2 cannot be asked). That catches a backup
-  that never ran: a deploy whose config dropped the `0 4 * * *` cron, a cron
-  string edited out of step with `LEDGER_BACKUP_CRON` (the run logs
-  `cron-unrecognised` and does the delivery check instead), or a run the
-  runtime killed. It is expected once on a deploy day when the deploy lands
-  after 04:00 UTC, and after an erasure made after 04:00 UTC.
+  that did not finish. Its causes, which the alert lists too:
+  - the 04:00 run failed: that day already had an earlier `stage=backup`
+    alert, whose `cause=` names the step;
+  - a deploy landed after 04:00 UTC that day, or an erasure after 04:00 UTC
+    deleted that day's export (both expected, once);
+  - the deployed config dropped the `0 4 * * *` cron, or its string no longer
+    matches `LEDGER_BACKUP_CRON` (the run then logs `cron-unrecognised` and
+    does the delivery check instead);
+  - the runtime killed the run (CPU or memory): no earlier alert and no
+    `backup-written` line.
 - **Every deploy config must carry both crons**, `0 13 * * *` and `0 4 * * *`.
   A deploy replaces the Worker's whole schedule with the config's list.
 
@@ -1358,8 +1363,8 @@ command**.
 > the order records is kept with Cloudflare too", so a backup anywhere else (a
 > private repo, a GitHub workflow artifact, another storage provider, your own
 > machine) makes that page false. The one local file in the steps below (a
-> restore's `ledger-bulk.json`) is a working copy for that task: delete it when
-> it is done.
+> restore's `kv bulk put` input, in a `mktemp` path outside the repo) is a
+> working copy for that task: delete it when it is done.
 - The R2 bucket is a PII store, named as one in `docs/security.md` and
   `docs/data-locations.md`; keep those true.
 
@@ -1397,16 +1402,22 @@ on Cloudflare, so build a throwaway config from them:
    output lacks any of them, read them from the dashboard (the Worker →
    Settings → Variables and Bindings). The cron schedule is the Worker's, not
    the version's: confirm it in the dashboard (Settings → Trigger events).
+   The output includes `ALERT_WEBHOOK_URL`, the alert channel's address, which
+   anyone holding it can post to: copy it only into the step 2 file, never
+   into a note, an issue, a chat or a commit.
 2. Copy `wrangler.toml` to `wrangler.deploy.local.toml` in the same folder
    (the same folder, so `main = "src/worker.ts"` still resolves). In the copy,
    put the live KV ids and every live var value in place of the placeholders,
    set `bucket_name = "<bucket>"` in `[[r2_buckets]]`, and make sure `crons`
-   holds both `"0 13 * * *"` and `"0 4 * * *"`. Never commit this file:
-   `git status` must show it untracked, and it is deleted in step 4.
+   holds both `"0 13 * * *"` and `"0 4 * * *"`. Never commit this file: the
+   root `.gitignore` ignores `infra/license-issuance-worker/*.local.toml`, so
+   `git status` must not list it, and it is deleted in step 4.
 3. `npx wrangler@4.130.0 deploy --config wrangler.deploy.local.toml`
 4. Check, then clean up:
    - `versions view` on the new version shows the same KV ids and var values
      as step 1, plus the `LEDGER_BACKUP` R2 binding.
+   - The dashboard (the Worker → Settings → Trigger events) lists both crons,
+     `0 13 * * *` and `0 4 * * *`.
    - An unsigned POST is refused for lack of a signature, not a config fault:
      `curl -s -o /dev/null -w '%{http_code}\n' -X POST <the Worker's URL>`
      prints `400`. A `503` means a var went wrong: redeploy the step 1
@@ -1421,40 +1432,29 @@ raise no `cause=missing` alert.
 bucket → Objects, prefix `ledger/`). Normally there is one per UTC day for the
 last `LEDGER_BACKUP_RETENTION_DAYS` days, but more while pruning is failing.
 
-**Restore** keys from an export. The export streams through `--pipe` into the
-converter, so the only file on disk is the `kv bulk put` input:
+**Restore** keys from an export with
+`infra/license-issuance-worker/scripts/ledger-restore.mjs`. The export streams
+through `--pipe` into it, and the only file it writes is the `kv bulk put`
+input, at a `mktemp` path outside the repo:
 
 ```bash
-# Name every order: key erased (§7 "Erase by hand") since the export's date:
-# their email must not come back. Your erasure log (§7 step 5) lists them.
-ERASED="order:live:txn_A order:live:txn_B"   # or ERASED="" when there were none
+cd infra/license-issuance-worker
+# Every key the erasure log (§7 step 5) names since the export's date: an
+# order: key goes back with its email blanked, an ack: key is left out.
+ERASED="order:live:txn_A ack:live:evt_B"   # or ERASED="" when there were none
+OUT="$(mktemp)"
 npx wrangler@4.130.0 r2 object get <bucket>/ledger/2026-12-04.ndjson --pipe --remote |
-node -e '
-const fs = require("fs");
-const erased = new Set(process.argv.slice(1));
-const soon = Math.floor(Date.now() / 1000) + 60;
-const out = fs.readFileSync(0, "utf8").split("\n").filter(Boolean)
-  .map((l) => JSON.parse(l))
-  // a key whose expiration has passed (or is under a minute away) stays out
-  .filter((e) => e.expiration === undefined || e.expiration > soon)
-  .map((e) => {
-    // an erased order goes back blank, as step 1 of the erasure left it
-    if (erased.has(e.key) && e.value && typeof e.value === "object") {
-      e.value = { ...e.value, email: "", emailSent: true };
-    }
-    return { key: e.key,
-      value: typeof e.value === "string" ? e.value : JSON.stringify(e.value),
-      ...(e.expiration !== undefined ? { expiration: e.expiration } : {}) };
-  });
-fs.writeFileSync("ledger-bulk.json", JSON.stringify(out));
-' $ERASED
-# Drop from ledger-bulk.json any ack: key the erasure log names, and edit it
-# down to the keys you mean to restore: a bulk put
-# overwrites, so restoring the whole file over a live ledger rolls every newer
-# record back to that day.
-npx wrangler@4.130.0 kv bulk put ledger-bulk.json --namespace-id <LEDGER_KV id> --remote
-rm ledger-bulk.json
+  node scripts/ledger-restore.mjs "$OUT" $ERASED
+# Edit "$OUT" down to the keys you mean to restore: a bulk put overwrites, so
+# restoring the whole file over a live ledger rolls every newer record back to
+# that day.
+npx wrangler@4.130.0 kv bulk put "$OUT" --namespace-id <LEDGER_KV id> --remote
+rm -f "$OUT"; unset OUT ERASED
 ```
+
+The script drops keys that expire within a minute, refuses a log entry that is
+neither `order:` nor `ack:`, and stops on any line that is not an export line,
+naming the line number but never printing it.
 
 **Delete exports for an erasure** (§7 "Erase by hand" step 3):
 
@@ -1467,15 +1467,22 @@ rm ledger-bulk.json
    of them, so do not delete by a date window. Afterwards the prefix must be
    empty. Until the next 04:00 UTC run, `LEDGER_KV` is the only copy, and if
    you erased after 04:00 UTC that day's 13:00 check alerts `cause=missing`.
-3. After the next 04:00 UTC export, check it no longer holds the address,
-   reading it through stdout only, never to a file:
+3. After the next 04:00 UTC export, check it no longer holds the address. Read
+   the export through stdout only, never to a file, and type the address at a
+   hidden prompt so it stays out of your shell history:
 
    ```bash
+   read -rs ADDR   # paste the erased address, then Enter; nothing is echoed
    npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote |
-     grep -c -F '<the erased address>'
+     grep -ciF -- "$ADDR"
+   unset ADDR
    ```
 
-   It prints a count, never the line, and must print `0`.
+   In PowerShell, `$addr = Read-Host -MaskInput` takes the address the same
+   way, then `Select-String -SimpleMatch` (case-insensitive by default) counts
+   it, and `Remove-Variable addr` clears it. The count must be `0`; `grep -c`
+   prints a count, never the line, and is case-insensitive here because an
+   address may have been stored in another case.
 
 **Customers are a distributed backup, and this is why the copy-key button
 exists.** `metadataFrom` puts id, email, type, createdAt, expiresAt, version
