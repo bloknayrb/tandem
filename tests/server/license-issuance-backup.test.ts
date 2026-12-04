@@ -238,6 +238,20 @@ describe("backup: retention", () => {
     for (const s of strays) expect(bucket.objects.has(s)).toBe(true);
   });
 
+  it("deletes in batches of at most 1,000 keys", async () => {
+    const bucket = makeBucket(Array.from({ length: 1205 }, (_, d) => dayKey(d + 30)));
+    expect(await pruneBackups(bucket, NOW, 30)).toBe(1205);
+    expect(bucket.deleteCalls.map((c) => c.length)).toEqual([1000, 205]);
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  it("refuses to prune from a truncated list page with no cursor", async () => {
+    const bucket = makeBucket([dayKey(40)]);
+    bucket.list = async () => ({ objects: [{ key: dayKey(40) }], truncated: true });
+    await expect(pruneBackups(bucket, NOW, 30)).rejects.toThrow();
+    expect(bucket.deleteCalls).toHaveLength(0);
+  });
+
   it("parses the retention var, and refuses rather than guesses", () => {
     expect(parseRetentionDays(undefined)).toBe(DEFAULT_BACKUP_RETENTION_DAYS);
     expect(parseRetentionDays("")).toBe(DEFAULT_BACKUP_RETENTION_DAYS);
