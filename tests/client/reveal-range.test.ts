@@ -1,0 +1,153 @@
+// @vitest-environment happy-dom
+
+import { Editor } from "@tiptap/core";
+import Collaboration from "@tiptap/extension-collaboration";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { AwarenessExtension } from "../../src/client/editor/extensions/awareness";
+import {
+  REVEAL_FLASH_CLASS,
+  REVEAL_FLASH_MS,
+  RevealFlashExtension,
+  revealFlashPluginKey,
+} from "../../src/client/editor/extensions/reveal-flash";
+import { revealFlatRange, revealRange } from "../../src/client/editor/reveal-range";
+import { pmPosToFlatOffset } from "../../src/client/positions";
+import { loadMarkdown } from "../../src/server/file-io/markdown";
+import { Y_MAP_SELECTION, Y_MAP_USER_AWARENESS } from "../../src/shared/constants";
+import { toPmPos } from "../../src/shared/positions/types";
+
+/**
+ * A reveal (annotation card click, next/prev, chat anchor click) must bring a
+ * range into view without SELECTING it: a programmatic selection popped the
+ * selection toolbar over the text under review, and the awareness plugin
+ * published it to Claude as a selection the user made.
+ */
+
+const live: Editor[] = [];
+
+function boundEditor() {
+  const ydoc = new Y.Doc();
+  loadMarkdown(ydoc, "# Title\n\nThe quick brown fox jumps.\n\nSecond paragraph here.\n");
+  const editor = new Editor({
+    extensions: [
+      ...buildSchemaExtensions(),
+      Collaboration.configure({ document: ydoc }),
+      AwarenessExtension.configure({ ydoc }),
+      RevealFlashExtension,
+    ],
+  });
+  live.push(editor);
+  const published = () =>
+    ydoc.getMap(Y_MAP_USER_AWARENESS).get(Y_MAP_SELECTION) as
+      | { from: number; to: number; selectedText?: string }
+      | undefined;
+  return { editor, published };
+}
+
+/** PM range of the first occurrence of `needle`. */
+function rangeOf(editor: Editor, needle: string): { from: number; to: number } {
+  let found: { from: number; to: number } | null = null;
+  editor.state.doc.descendants((node, pos) => {
+    if (found || !node.isText) return;
+    const i = node.text!.indexOf(needle);
+    if (i >= 0) found = { from: pos + i, to: pos + i + needle.length };
+  });
+  if (!found) throw new Error(`fixture lacks ${needle}`);
+  return found;
+}
+
+function flashes(editor: Editor) {
+  return revealFlashPluginKey.getState(editor.state)!.find();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  // happy-dom lacks it; the reveal centres the range with it.
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  for (const editor of live.splice(0)) editor.destroy();
+  vi.useRealTimers();
+});
+
+describe("revealRange", () => {
+  it("leaves a collapsed caret at the range start, never a selection", () => {
+    const { editor } = boundEditor();
+    const target = rangeOf(editor, "brown fox");
+    revealRange(editor, target, "auto");
+    expect(editor.state.selection.empty).toBe(true);
+    expect(editor.state.selection.from).toBe(target.from);
+  });
+
+  it("replaces a user's earlier selection and publishes no selection to Claude", () => {
+    const { editor, published } = boundEditor();
+    // Seed a real published selection first: if the caret were already
+    // collapsed at the target, `selection.eq` would short-circuit and nothing
+    // would be written, so the assertion below would prove nothing.
+    editor.commands.setTextSelection(rangeOf(editor, "Second paragraph"));
+    vi.advanceTimersByTime(1000);
+    expect(published()?.selectedText).toBe("Second paragraph");
+
+    revealRange(editor, rangeOf(editor, "brown fox"), "auto");
+    vi.advanceTimersByTime(1000);
+    const rec = published();
+    expect(rec).toBeDefined();
+    expect(rec!.from).toBe(rec!.to);
+    expect(rec!.selectedText).toBeUndefined();
+  });
+
+  it("tints the range briefly, then clears it", () => {
+    const { editor } = boundEditor();
+    const target = rangeOf(editor, "brown fox");
+    revealRange(editor, target, "auto");
+    const all = flashes(editor);
+    expect(all).toHaveLength(1);
+    const [deco] = all;
+    expect(deco.from).toBe(target.from);
+    expect(deco.to).toBe(target.to);
+    expect(editor.view.dom.querySelector(`.${REVEAL_FLASH_CLASS}`)?.textContent).toBe("brown fox");
+    vi.advanceTimersByTime(REVEAL_FLASH_MS);
+    expect(flashes(editor)).toHaveLength(0);
+  });
+
+  it("a second reveal replaces the first flash, and the first's timer leaves it alone", () => {
+    const { editor } = boundEditor();
+    revealRange(editor, rangeOf(editor, "brown fox"), "auto");
+    vi.advanceTimersByTime(REVEAL_FLASH_MS - 100);
+    const second = rangeOf(editor, "Second paragraph");
+    revealRange(editor, second, "auto");
+    expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[second.from, second.to]]);
+    vi.advanceTimersByTime(200); // the first flash's timer fires here
+    expect(flashes(editor)).toHaveLength(1);
+    vi.advanceTimersByTime(REVEAL_FLASH_MS);
+    expect(flashes(editor)).toHaveLength(0);
+  });
+
+  it("the flash follows a local edit before it", () => {
+    const { editor } = boundEditor();
+    const target = rangeOf(editor, "brown fox");
+    revealRange(editor, target, "auto");
+    editor.view.dispatch(editor.state.tr.insertText("XY", 1));
+    const [deco] = flashes(editor);
+    expect([deco.from, deco.to]).toEqual([target.from + 2, target.to + 2]);
+  });
+
+  it("revealFlatRange (chat anchors) converts flat offsets and reveals the same span", () => {
+    const { editor } = boundEditor();
+    const target = rangeOf(editor, "brown fox");
+    const flat = (pos: number) => pmPosToFlatOffset(editor.state.doc, toPmPos(pos));
+    revealFlatRange(editor, { from: flat(target.from), to: flat(target.to) }, "auto");
+    expect(editor.state.selection.empty).toBe(true);
+    expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[target.from, target.to]]);
+  });
+
+  it("does not throw when the editor is destroyed before the flash clears", () => {
+    const { editor } = boundEditor();
+    revealRange(editor, rangeOf(editor, "brown fox"), "auto");
+    editor.destroy();
+    expect(() => vi.advanceTimersByTime(REVEAL_FLASH_MS)).not.toThrow();
+  });
+});
