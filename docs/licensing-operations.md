@@ -681,20 +681,40 @@ namespaces, and its secrets.
         is one, so a full refund from the dashboard for one of them still
         leaves a `refund-partial` notice, and you revoke it by hand (§7).
 
-      **No ledger record yet** (the refund's webhook beat
-      `transaction.completed`): when the items could be a full refund (every
-      item `full`, each with its own `item_id`), the Worker answers **500**,
-      stage `refund-awaits-order`, and writes nothing. Paddle redelivers, and
-      once the purchase has written the order record the rule above runs
-      against the real `lines`. A notice here would be fail-open: the
-      purchase would then mint a live license for a refunded order. The
-      top-level `full` path differs because it knows the whole transaction is
-      refunded, so it writes a refund tombstone that `issue()` honours; the
-      item path cannot count lines without the record. The stage is not
-      alerted. If the purchase never arrives, the refund's notification ends
-      up `failed` and the daily delivery check reports it (§3.5b). Items that
-      already rule out full (a repeated or missing `item_id`, a non-`full`
-      item) still leave the notice, with or without a record.
+      **No ledger record** when the items could be a full refund (every
+      item `full`, each with its own `item_id`). The usual cause is a refund
+      whose webhook beat `transaction.completed`. The response depends on the
+      event's `occurred_at`:
+      - **Within 6 hours of now** (`ORDER_WAIT_MS`): the Worker answers
+        **500**, stage `refund-awaits-order` (not alerted), and writes
+        nothing. Paddle redelivers. Once the purchase has written the order
+        record, the rule above runs against the real `lines`.
+      - **6 hours or older, or `occurred_at` missing or unreadable:** the
+        Worker leaves an **alerted** `refund-unmatched` / `credit-unmatched`
+        notice and revokes nothing. Follow "An `-unmatched` notice" in §7.
+        This is the case where no purchase will ever write a record:
+        - `issue()` dropped or ignored the sale;
+        - the license was script-issued (§1a);
+        - the order is older than the ledger.
+
+      An immediate notice in the race would be fail-open: the purchase would
+      then mint a live license for a refunded order. The top-level `full`
+      path differs because it knows the whole transaction is refunded, so it
+      writes a refund tombstone that `issue()` honours and the mint never
+      happens. The item path cannot count lines without the record, so in
+      the race **the purchase still mints and emails a working key**. Only
+      the update entitlement is revoked, when the refund's redelivery lands.
+
+      The bound exists because an unbounded retry would run out silently.
+      Paddle stops redelivering after about 3 days. The daily delivery check
+      (§3.5b) ages adjustment events out after 4 days (`EVENT_TTL_S`) and
+      never names the stage. The alerted notice is the safety net, not the
+      delivery check.
+
+      Items that already rule out full (a repeated or missing `item_id`, a
+      non-`full` item) leave the `-partial` notice at once, with or without
+      a record. A corrupt ledger record on this path gives the alerted
+      500 `ledger`, as everywhere else.
 
       Chargebacks ignore the items.
 
@@ -710,6 +730,12 @@ namespaces, and its secrets.
       partials add up to a full refund. The earlier partial still left its
       own notice. Whether Paddle types a remainder item `full` is unknown:
       no remainder refund has been sent, live or in the sandbox.
+
+      **Assumption (probe-contingent):** `lines` counts the paid
+      transaction's `items`. The rule assumes those correspond one to one
+      with the lines an adjustment's `item_id`s name (the transaction's
+      `details.line_items`). The single-line live refund is consistent with
+      that. A multi-line order has not been refunded live or in the sandbox.
 
    **Revoke** first sets the ledger record's `refunded: true`, then overwrites
    the update entitlement of the ledger's license **and of every license in the
@@ -1196,7 +1222,8 @@ failures that matter most, because they produce **no ledger record at all**:
    The value names the stage, the transaction (`txnId`, when known), the
    event (`eventId`), the event type and when it was written (`at`). Act on
    it: for `refund-partial`, decide whether the partials now add up to a full
-   refund and revoke by hand if so (§7); for the reversal notices, restore by
+   refund and revoke by hand if so (§7); for `refund-unmatched` and
+   `credit-unmatched`, follow "An `-unmatched` notice" (§7); for the reversal notices, restore by
    hand (§7); for `api-key-expiry`, replace the key; for `free-unlisted` and
    `free-list-empty`, follow §1b step 4 (the Worker clears the record when the
    replay mints; you delete it by hand when you decide not to list the
@@ -1521,6 +1548,36 @@ not marked refunded):
    ```
 
 3. Delete the `notice:` key that prompted it, if there was one.
+
+### An `-unmatched` notice
+
+A `refund-unmatched` or `credit-unmatched` notice means the adjustment was a
+full refund or credit by its items, at least 6 hours old, for a transaction
+the ledger has no `order:` record of (§3.5a). The Worker revoked nothing.
+
+1. In Paddle, open the transaction (`txnId` in the notice) and confirm the
+   adjustment refunded or credited every line in full. If it did not, this is
+   a partial: delete the notice and stop.
+2. Read `order:live:<txn_id>` again. If it exists now, the purchase landed
+   after the wait: follow "Revoke by hand" above.
+3. If there is still no record, find out how the buyer got a key, if they
+   did:
+   - **A license issued by hand** (`scripts/sign-license.ts`, §1a, or a sale
+     fulfilled by hand, §5b): tombstone that `licenseId` in `LICENSE_KV`, as in
+     step 2 of "Revoke by hand".
+   - **A sale `issue()` dropped or ignored** (a `notice:live:dropped:` record,
+     or nothing at all): no license was minted, so nothing needs revoking.
+   - **Either way**, write a refund tombstone, so a later replay of the
+     purchase cannot mint for a refunded order. This is the record the Worker
+     itself writes for a top-level full refund that beats its purchase:
+
+     ```bash
+     npx wrangler@4.130.0 kv key put "order:live:<txn_id>" \
+       '{"orderId":"<txn_id>","licenseId":"","email":"","type":"personal","createdAt":"<now, ISO>","updateWindowEnd":null,"emailSent":true,"refunded":true}' \
+       --remote --namespace-id <LEDGER_KV id>
+     ```
+
+4. Delete the `notice:live:<stage>:<adj_id>` key.
 
 ### Restore by hand
 

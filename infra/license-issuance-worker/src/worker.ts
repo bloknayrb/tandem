@@ -187,7 +187,8 @@ export type FailStage =
   | "notice-write"
   | "blob-size"
   /** An item-only full refund arrived before its purchase's order record;
-   * retried by Paddle, not alerted (#2658). */
+   * retried by Paddle for up to `ORDER_WAIT_MS`, then a `*-unmatched` notice.
+   * Not alerted itself (#2658). */
   | "refund-awaits-order"
   | "ledger"
   | "unexpected";
@@ -196,6 +197,10 @@ export type NoticeStage =
   | "api-key-expiry"
   | "refund-partial"
   | "credit-partial"
+  /** An item-only full refund/credit whose order has no ledger record after
+   * `ORDER_WAIT_MS` (#2658): revoke by hand. */
+  | "refund-unmatched"
+  | "credit-unmatched"
   | "credit-reverse"
   | "chargeback-reverse"
   | "adjustment-reversed"
@@ -222,6 +227,8 @@ const NOTICE_POLICY: Record<NoticeStage, NoticePolicy> = {
   "api-key-expiry": MARKED,
   "refund-partial": MARKED,
   "credit-partial": MARKED,
+  "refund-unmatched": MARKED,
+  "credit-unmatched": MARKED,
   "credit-reverse": MARKED,
   "chargeback-reverse": MARKED,
   "adjustment-reversed": MARKED,
@@ -742,9 +749,28 @@ async function itemsCoverEveryLine(
   if (!rec) return "no-record";
   // Strict equality with a positive integer also rejects an absent or
   // non-number `lines`, so no separate type check is needed. With the ids
-  // distinct, this makes the distinct count equal `lines` as well.
+  // distinct, this makes the distinct count equal `lines` as well. It
+  // assumes the paid transaction's `items` and the lines an adjustment's
+  // `item_id`s name (`details.line_items`) correspond one to one. Paddle
+  // doesn't promise that; it is probe-contingent (ops §3.5a).
   if (items.length !== rec.lines) return "partial";
   return rec;
+}
+
+/** How long an item-only full refund with no order record is retried
+ * (`refund-awaits-order`) before it becomes an alerted `*-unmatched` notice.
+ * A purchase's `transaction.completed` normally lands within minutes of the
+ * sale, and 6 h still leaves many of Paddle's redeliveries inside the wait. */
+const ORDER_WAIT_MS = 6 * 60 * 60 * 1000;
+
+/** True while the event's own `occurred_at` is within `ORDER_WAIT_MS` of now,
+ * on either side (a small clock skew must not cut the wait short). A missing
+ * or unparseable time is false, so the refund goes straight to the operator. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function withinOrderWait(payload: any, nowMs: number): boolean {
+  const raw = payload?.occurred_at;
+  const at = typeof raw === "string" ? Date.parse(raw) : Number.NaN;
+  return Number.isFinite(at) && Math.abs(nowMs - at) < ORDER_WAIT_MS;
 }
 
 async function revoke(
@@ -789,17 +815,26 @@ async function revoke(
         if (v === "partial") {
           return notice(action === "refund" ? "refund-partial" : "credit-partial");
         }
-        // The refund arrived before the purchase wrote its order record.
-        // The top-level `full` path below writes a refund tombstone here,
-        // which `issue()` honours, because a top-level `full` already says
-        // the whole transaction is refunded. The item path can't say that
-        // without `lines`, and a notice would be fail-open: the purchase
-        // event would then mint a license for a refunded order. So fail
-        // retryably, writing nothing; Paddle redelivers, and once the
+        // No order record. Either the refund arrived before the purchase
+        // wrote it, or the purchase never will: `issue()` writes no record
+        // on its dropped and ignored paths, and a §1a script-issued license
+        // has none. The top-level `full` path below writes a refund
+        // tombstone here, which `issue()` honours, because a top-level
+        // `full` already says the whole transaction is refunded. The item
+        // path can't say that without `lines`, and an immediate notice
+        // would be fail-open for the race: the purchase would then mint a
+        // license for a refunded order. So, while the adjustment is recent,
+        // fail retryably and write nothing; Paddle redelivers, and once the
         // purchase has written the record the decision runs against the
-        // real `lines`. Not alertable: if the purchase never lands, the
-        // daily delivery check reports the failed notification.
-        if (v === "no-record") return { stage: "refund-awaits-order" };
+        // real `lines`. Once it is older than the wait (or its time can't
+        // be read), stop retrying and leave an alerted notice for a hand
+        // revoke, because Paddle's retries end after about 3 days and the
+        // delivery check ages adjustment events out at `EVENT_TTL_S`, so an
+        // unbounded retry would run out with no one told.
+        if (v === "no-record") {
+          if (withinOrderWait(payload, nowMs)) return { stage: "refund-awaits-order" };
+          return notice(action === "refund" ? "refund-unmatched" : "credit-unmatched");
+        }
         known = v;
       }
       full = true;
@@ -1443,6 +1478,10 @@ const NOTICE_TEXT: Record<NoticeStage, string> = {
   "refund-partial":
     "A partial refund was approved; the license was kept (revoke by hand if partials add up to a full refund)",
   "credit-partial": "A partial credit was approved; the license was kept",
+  "refund-unmatched":
+    "A full refund was approved for an order the ledger has no record of, so nothing was revoked: check for a §1a script-issued or dropped sale and revoke by hand (ops §7)",
+  "credit-unmatched":
+    "A full credit was approved for an order the ledger has no record of, so nothing was revoked: check for a §1a script-issued or dropped sale and revoke by hand (ops §7)",
   "credit-reverse":
     "A credit was reversed; restore the license by hand (or hand-sign one if it was never issued)",
   "chargeback-reverse":
