@@ -547,8 +547,15 @@ describe("backup: cron dispatch keeps the delivery check apart", () => {
     expect(crons).toContain(`"${LEDGER_BACKUP_CRON}"`);
     expect(crons).toContain(`"${DELIVERY_CHECK_CRON}"`);
     expect(toml).toMatch(
-      /\[\[r2_buckets\]\]\s*\nbinding = "LEDGER_BACKUP"\s*\nbucket_name = "REPLACE_WITH_LEDGER_BACKUP_BUCKET"/,
+      /\[\[r2_buckets\]\]\s*\nbinding = "LEDGER_BACKUP"\s*\nbucket_name = "replace-with-ledger-backup-bucket"/,
     );
+    // Wrangler validates every bucket_name in the config it loads, so a
+    // placeholder outside R2's naming rule (lowercase letters, digits and
+    // hyphens, 3-63 chars, alphanumeric at both ends) breaks EVERY wrangler
+    // command run in this folder, `versions view` for a redeploy included.
+    for (const [, name] of toml.matchAll(/^bucket_name\s*=\s*"([^"]*)"/gm)) {
+      expect(name).toMatch(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/);
+    }
     // The sandbox must not inherit a production bucket.
     expect(toml).not.toMatch(/^\[\[env\.sandbox\.r2_buckets\]\]/m);
   });

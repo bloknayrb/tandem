@@ -189,7 +189,7 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
   });
 
   it("refuses a tracked R2 block with no bucket_name line", () => {
-    const bare = TRACKED.replace('bucket_name = "REPLACE_WITH_LEDGER_BACKUP_BUCKET"', "");
+    const bare = TRACKED.replace('bucket_name = "replace-with-ledger-backup-bucket"', "");
     expect(() => buildLiveToml(bare, BINDINGS)).toThrow(/no bucket_name/);
   });
 
