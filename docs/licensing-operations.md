@@ -1368,8 +1368,10 @@ command**.
 - The R2 bucket is a PII store, named as one in `docs/security.md` and
   `docs/data-locations.md`; keep those true.
 
-Every `wrangler r2` and `kv` command below needs `--remote`; without it,
-Wrangler 4 acts on a local simulation and changes nothing real.
+Every `wrangler r2 object` and `kv` command below needs `--remote`; without it,
+Wrangler 4 acts on a local simulation and changes nothing real. The
+`r2 bucket` commands (create, dev-url, domain, lifecycle) always act on the real
+account and take no `--remote`.
 
 **Create the bucket and check it is private** (once). `<bucket>` is the name
 you choose:
@@ -1379,16 +1381,19 @@ cd infra/license-issuance-worker
 npx wrangler@4.130.0 r2 bucket create <bucket>
 npx wrangler@4.130.0 r2 bucket dev-url get <bucket>     # must say the r2.dev URL is disabled
 npx wrangler@4.130.0 r2 bucket domain list <bucket>     # must list no custom domain
-npx wrangler@4.130.0 r2 bucket lifecycle add <bucket> expire-ledger ledger/ --expire-days 30
-npx wrangler@4.130.0 r2 bucket lifecycle list <bucket>  # must show expire-ledger: ledger/, 30 days
+npx wrangler@4.130.0 r2 bucket lifecycle add <bucket> expire-ledger ledger/ --expire-days 29
+npx wrangler@4.130.0 r2 bucket lifecycle list <bucket>  # must show expire-ledger: ledger/, 29 days
 ```
 
 The lifecycle rule is what makes /privacy's "deleted automatically within 31
 days" true when the job fails. The job's own prune runs only after a
-successful export, so while exports fail it deletes nothing; the rule deletes
-each object once it is 30 days old, whatever the Worker does (R2 acts within
-about a day of expiry, hence 31). Never remove it or lengthen it without
-changing /privacy first. `LEDGER_BACKUP_RETENTION_DAYS` is capped at 30 for the
+successful export, so while exports fail it deletes nothing; the rule expires
+each object at 29 days whatever the Worker does. R2 removes expired objects
+"typically within 24 hours" and may round expiry up to the next UTC midnight,
+so 29 leaves about a day of margin under 31. (The prune already keeps no
+export older than 29 days, so the rule never shortens normal retention by
+more than a few hours.) Never remove it or lengthen it without changing
+/privacy first. `LEDGER_BACKUP_RETENTION_DAYS` is capped at 30 for the
 same reason.
 
 A new bucket has no public access; never enable the r2.dev URL or attach a
@@ -1730,7 +1735,8 @@ backup runs (§6):
    deleted automatically within 31 days, and the job's prune plus the bucket's
    lifecycle rule (§6 "Create the bucket") keep that true even while the job
    fails. Check the lifecycle rule is still there
-   (`r2 bucket lifecycle list <bucket> --remote`). To remove the address
+   (`npx wrangler@4.130.0 r2 bucket lifecycle list <bucket>`, which takes no
+   `--remote`). To remove the address
    sooner, follow §6 "Delete exports for an erasure".
 4. Tell the buyer what this does not reach: Paddle's customer record (they ask
    Paddle, at `https://paddle.net`, or you forward the request), Resend's
@@ -1938,7 +1944,9 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       (#2245, revisit 2027-01-31); the README's post-refund KV check is its
       mitigation.
 - [ ] `LEDGER_KV` backup scheduled (§6). Built (#2662); tick once the bucket
-      exists, the Worker is deployed with its binding, and the first
+      exists, `r2 bucket lifecycle list <bucket>` shows the 29-day
+      `expire-ledger` rule on `ledger/` (/privacy's "within 31 days" depends on
+      it), the Worker is deployed with its binding, and the first
       `backup-written` log line and `ledger/<date>.ndjson` object are seen.
 - [x] Terms, refund policy and privacy notice published (see
       `docs/licensing-terms.md`): tandem.ink/privacy (2026-07-22), /terms

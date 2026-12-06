@@ -1930,7 +1930,7 @@ export const LEDGER_BACKUP_PREFIX = "ledger/";
 /** Keep this many days of exports (today's included). /privacy promises that
  *  backups are deleted within 31 days, which is how an erased email leaves
  *  them: nothing edits an export by hand. Two things keep that true. This
- *  prune does it while the job works; the bucket's 30-day lifecycle rule
+ *  prune does it while the job works; the bucket's 29-day lifecycle rule
  *  (§6 "Create the bucket") does it when the job fails, since a failed
  *  export prunes nothing. The cap stops the var from promising longer
  *  retention than the rule and /privacy allow. */

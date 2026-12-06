@@ -69,8 +69,8 @@ PADDLE_NOTIFICATION_SETTING_ID = "REPLACE_WITH_NOTIFICATION_SETTING_ID"
 # included (default 30 when unset). A whole number from 1 to 30; anything else
 # writes the day's export, deletes nothing, and alerts (stage "backup", cause
 # retention-config). Every export holds buyers' emails, and /privacy promises
-# backups are deleted within 31 days: this prune and the bucket's 30-day
-# lifecycle rule (ops §6) keep that true, so never raise it above 30.
+# backups are deleted within 31 days: this prune and the bucket's
+# lifecycle rule (29 days, ops §6) keep that true, so never raise it above 30.
 LEDGER_BACKUP_RETENTION_DAYS = "30"
 
 # Retention. Without this the log lines above are kept NOWHERE: `wrangler tail`
