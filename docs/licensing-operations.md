@@ -1379,7 +1379,17 @@ cd infra/license-issuance-worker
 npx wrangler@4.130.0 r2 bucket create <bucket>
 npx wrangler@4.130.0 r2 bucket dev-url get <bucket>     # must say the r2.dev URL is disabled
 npx wrangler@4.130.0 r2 bucket domain list <bucket>     # must list no custom domain
+npx wrangler@4.130.0 r2 bucket lifecycle add <bucket> expire-ledger ledger/ --expire-days 30
+npx wrangler@4.130.0 r2 bucket lifecycle list <bucket>  # must show expire-ledger: ledger/, 30 days
 ```
+
+The lifecycle rule is what makes /privacy's "deleted automatically within 31
+days" true when the job fails. The job's own prune runs only after a
+successful export, so while exports fail it deletes nothing; the rule deletes
+each object once it is 30 days old, whatever the Worker does (R2 acts within
+about a day of expiry, hence 31). Never remove it or lengthen it without
+changing /privacy first. `LEDGER_BACKUP_RETENTION_DAYS` is capped at 30 for the
+same reason.
 
 A new bucket has no public access; never enable the r2.dev URL or attach a
 domain. Then review the account's R2 API tokens (dashboard: R2 → Manage R2 API
@@ -1430,7 +1440,8 @@ raise no `cause=missing` alert.
 
 **List exports.** Wrangler has no object list. Use the dashboard (R2 → the
 bucket → Objects, prefix `ledger/`). Normally there is one per UTC day for the
-last `LEDGER_BACKUP_RETENTION_DAYS` days, but more while pruning is failing.
+last `LEDGER_BACKUP_RETENTION_DAYS` days. While pruning is failing there can be
+gaps or extra days, but none older than about 31: the lifecycle rule deletes them.
 
 **Restore** keys from an export with
 `infra/license-issuance-worker/scripts/ledger-restore.mjs`. The export streams
@@ -1468,7 +1479,9 @@ than the export, but a mistyped id in the erasure log looks the same and would
 restore that buyer's email, so check every warning against the log before the
 bulk put.
 
-**Delete exports for an erasure** (§7 "Erase by hand" step 3):
+**Delete exports for an erasure** (optional, §7 "Erase by hand" step 3). The
+exports expire on their own within 31 days, which is all /privacy promises. Do
+this only when you want the address gone sooner, e.g. because the buyer asked:
 
 1. Do the erasure (§7 steps 1–2) outside 03:50–04:15 UTC. KV is eventually
    consistent, so an export already running, or one starting within about a
@@ -1713,9 +1726,12 @@ backup runs (§6):
    (§6) does the same to an `ack:` key in the erasure log, writing
    `<date> erased` unless the value is already only a date and a reason code.
 3. Every export in the backup bucket was written before the erasure and still
-   holds the old record. Delete all of them, then check the next export (§6,
-   "Delete exports for an erasure"). Retention alone is not enough: /privacy
-   promises the backup too, and while pruning fails old exports are kept.
+   holds the old record. Leave them: /privacy promises only that backups are
+   deleted automatically within 31 days, and the job's prune plus the bucket's
+   lifecycle rule (§6 "Create the bucket") keep that true even while the job
+   fails. Check the lifecycle rule is still there
+   (`r2 bucket lifecycle list <bucket> --remote`). To remove the address
+   sooner, follow §6 "Delete exports for an erasure".
 4. Tell the buyer what this does not reach: Paddle's customer record (they ask
    Paddle, at `https://paddle.net`, or you forward the request), Resend's
    delivery log of the license email (kept under Resend's retention), and the

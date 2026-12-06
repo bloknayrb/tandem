@@ -284,8 +284,9 @@ describe("backup: retention", () => {
     expect(parseRetentionDays(undefined)).toBe(DEFAULT_BACKUP_RETENTION_DAYS);
     expect(parseRetentionDays("")).toBe(DEFAULT_BACKUP_RETENTION_DAYS);
     expect(parseRetentionDays("7")).toBe(7);
-    expect(parseRetentionDays(" 366 ")).toBe(366);
-    for (const bad of ["0", "-3", "1.5", "abc", "367", "30d"]) {
+    expect(parseRetentionDays(" 30 ")).toBe(30);
+    // Above 30 the var would outlive the bucket's lifecycle rule and /privacy.
+    for (const bad of ["0", "-3", "1.5", "abc", "31", "366", "30d"]) {
       expect(parseRetentionDays(bad)).toBeNull();
     }
   });

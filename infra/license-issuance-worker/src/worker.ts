@@ -1927,11 +1927,15 @@ async function raiseDeliveryCheckAlert(
 export const DELIVERY_CHECK_CRON = "0 13 * * *";
 export const LEDGER_BACKUP_CRON = "0 4 * * *";
 export const LEDGER_BACKUP_PREFIX = "ledger/";
-/** Keep this many days of exports (today's included). /privacy promises an
- *  erased email leaves "any backup", and §7 "Erase by hand" deletes the
- *  exports at erasure time; this bound is what catches a forgotten step. */
+/** Keep this many days of exports (today's included). /privacy promises that
+ *  backups are deleted within 31 days, which is how an erased email leaves
+ *  them: nothing edits an export by hand. Two things keep that true. This
+ *  prune does it while the job works; the bucket's 30-day lifecycle rule
+ *  (§6 "Create the bucket") does it when the job fails, since a failed
+ *  export prunes nothing. The cap stops the var from promising longer
+ *  retention than the rule and /privacy allow. */
 export const DEFAULT_BACKUP_RETENTION_DAYS = 30;
-const MAX_BACKUP_RETENTION_DAYS = 366;
+const MAX_BACKUP_RETENTION_DAYS = 30;
 const KV_BULK_GET_MAX = 100;
 const R2_DELETE_MAX = 1000;
 const DAY_MS = 86_400_000;
@@ -1980,7 +1984,7 @@ export function backupKeyDay(key: string): number | null {
   return ms / DAY_MS;
 }
 
-/** null when the var is set but not a whole number in 1..366: the caller then
+/** null when the var is set but not a whole number in 1..30: the caller then
  *  prunes nothing and alerts, rather than guessing how much history to drop. */
 export function parseRetentionDays(raw: string | undefined): number | null {
   if (raw === undefined || raw.trim() === "") return DEFAULT_BACKUP_RETENTION_DAYS;

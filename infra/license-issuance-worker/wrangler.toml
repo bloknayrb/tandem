@@ -66,10 +66,11 @@ PADDLE_PRICE_IDS = "REPLACE_WITH_PADDLE_PRICE_IDS"
 PADDLE_NOTIFICATION_SETTING_ID = "REPLACE_WITH_NOTIFICATION_SETTING_ID"
 #
 # Days of daily LEDGER_KV exports to keep in the LEDGER_BACKUP bucket, today's
-# included (default 30 when unset). A whole number from 1 to 366; anything else
+# included (default 30 when unset). A whole number from 1 to 30; anything else
 # writes the day's export, deletes nothing, and alerts (stage "backup", cause
-# retention-config). Every export holds buyers' emails, so this bounds how long
-# an erased email can survive in a backup that §7 "Erase by hand" missed.
+# retention-config). Every export holds buyers' emails, and /privacy promises
+# backups are deleted within 31 days: this prune and the bucket's 30-day
+# lifecycle rule (ops §6) keep that true, so never raise it above 30.
 LEDGER_BACKUP_RETENTION_DAYS = "30"
 
 # Retention. Without this the log lines above are kept NOWHERE: `wrangler tail`
