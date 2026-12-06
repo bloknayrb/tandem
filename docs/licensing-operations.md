@@ -1486,22 +1486,37 @@ record and re-`PUT` their entitlement.
   refunded on transactions less than 120 days old", and PayPal payments only
   if "less than 179 days old" (paddle.com/help/manage/your-customers/how-do-i-issue-refunds;
   Paddle introduces these with "for example", so other payment methods may
-  differ). A refund issued while the payment method allows it goes through
-  Paddle's flow: an `adjustment.*` event arrives and the Worker revokes when
-  it reads the refund or credit as full (§3.5a). It does not revoke when it
-  leaves a `refund-partial` or `credit-partial` notice: every order minted
-  before the item rule (#2658) gets one even for a full refund from the
-  dashboard, and so does a refund that really is partial. Check the notice
-  and revoke by hand (below) if the whole order was refunded, but first look
-  for an `-unmatched` notice on the same transaction: a replay after one can
-  leave a `-partial` notice while the tombstone stands (§3.5a).
-  With no ledger record, a full refund writes a refund tombstone. A
-  dashboard refund (top-level `partial`, full items) also leaves an alerted
-  `refund-unmatched` notice ("An `-unmatched` notice" below). A refund whose
-  top-level `type` is `full`, such as one created through the API,
-  tombstones with no alert, so a license issued by hand (§1a) stays live
-  and nobody is told (#2673). Past that limit, or when Paddle rejects one,
-  see "An owed refund Paddle can't process" above.
+  differ). Past that limit, or when Paddle rejects one, see "An owed refund
+  Paddle can't process" above.
+- **What a refund through Paddle does to the key**: an `adjustment.*` event
+  arrives, and the Worker revokes when it reads the refund or credit as full
+  (§3.5a). It revokes nothing when it leaves a `refund-partial` or
+  `credit-partial` notice. Every order minted before the item rule (#2658)
+  gets one even for a full refund from the dashboard, and so does a refund
+  that really is partial. When such a notice's order has been refunded in
+  full, read `order:live:<txn_id>` before acting:
+  - `refunded: true` with an empty `licenseId` is a refund tombstone. Follow
+    "An `-unmatched` notice" below from its step 2, whether or not that
+    notice exists (its write can fail, or it was already deleted).
+  - No record at all: the Worker wrote no tombstone, so a later purchase
+    event would still mint. Write one, then follow "An `-unmatched` notice"
+    from its step 3:
+
+    ```bash
+    npx wrangler@4.130.0 kv key put "order:live:<txn_id>" \
+      '{"orderId":"<txn_id>","licenseId":"","email":"","type":"personal","createdAt":"<now, ISO 8601>","updateWindowEnd":null,"emailSent":true,"refunded":true}' \
+      --remote --namespace-id <LEDGER_KV id>
+    ```
+
+  - Any other record: "Revoke by hand" below.
+
+  With no ledger record, a full refund, credit or chargeback writes the
+  tombstone itself. One that is full by its items, as a dashboard refund is
+  (top-level `partial`, full items), also leaves an alerted
+  `refund-unmatched` or `credit-unmatched` notice. A refund or credit whose
+  top-level `type` is `full` (one created through the API, say), and every
+  chargeback, tombstones with no alert, so any license issued by hand (§1a)
+  for that order stays live and no notice says so (#2673).
 - **Revoking updates** = writing a TOMBSTONE over `KV[licenseId]`, never
   deleting it:
 
