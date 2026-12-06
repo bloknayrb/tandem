@@ -165,12 +165,32 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
 
   it("keeps a production table placed after the sandbox env", () => {
     const appended = `${TRACKED}\n[[r2_buckets]]\nbinding = "ARCHIVE"\nbucket_name = "REPLACE_WITH_ARCHIVE"\n`;
-    const out = buildLiveToml(appended, [
-      ...BINDINGS,
+    // ARCHIVE comes first in the bindings but second in the file, so a fill
+    // by position rather than by binding name puts the buckets the wrong way.
+    const lines = buildLiveToml(appended, [
       { name: "ARCHIVE", type: "r2_bucket", bucket_name: "tandem-archive" },
-    ]);
-    expect(out).toContain("[[r2_buckets]]");
-    expect(out).toContain('bucket_name = "tandem-archive"');
+      ...BINDINGS,
+    ]).split("\n");
+    expect(lines[lines.indexOf('binding = "ARCHIVE"') + 1]).toBe('bucket_name = "tandem-archive"');
+    expect(lines[lines.indexOf('binding = "LEDGER_BACKUP"') + 1]).toBe(
+      'bucket_name = "ledger-backup-test"',
+    );
+  });
+
+  it("refuses an R2 binding carrying a jurisdiction, which it would drop", () => {
+    const eu = BINDINGS.map((b) => (b.name === "LEDGER_BACKUP" ? { ...b, jurisdiction: "eu" } : b));
+    expect(() => buildLiveToml(TRACKED, eu)).toThrow(/LEDGER_BACKUP.*jurisdiction/);
+  });
+
+  it("refuses --r2 for a binding the tracked file does not declare", () => {
+    expect(() => buildLiveToml(TRACKED, BINDINGS, { OTHER_R2: "other-bucket" })).toThrow(
+      /OTHER_R2/,
+    );
+  });
+
+  it("refuses a tracked R2 block with no bucket_name line", () => {
+    const bare = TRACKED.replace('bucket_name = "REPLACE_WITH_LEDGER_BACKUP_BUCKET"', "");
+    expect(() => buildLiveToml(bare, BINDINGS)).toThrow(/no bucket_name/);
   });
 
   it("puts the live bucket under its R2 binding", () => {
@@ -226,6 +246,13 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
     expect(missing.stderr).toMatch(/--r2 LEDGER_BACKUP=/);
     const bad = spawnSync(process.execPath, [script, "--r2"], { input, encoding: "utf8" });
     expect(bad.status).toBe(1);
+    const twice = spawnSync(
+      process.execPath,
+      [script, "--r2", "LEDGER_BACKUP=bucket-a", "--r2", "LEDGER_BACKUP=bucket-b"],
+      { input, encoding: "utf8" },
+    );
+    expect(twice.status).toBe(1);
+    expect(twice.stderr).toMatch(/given twice/);
   });
 
   it("fills each KV id by its binding line, even if the placeholders are swapped", () => {

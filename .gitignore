@@ -25,8 +25,9 @@ graphify-out/
 # path sweep over all refs); this keeps it that way.
 .dev.vars
 .dev.vars.*
-# The throwaway deploy config of docs/licensing-operations.md §6 holds the live
-# KV ids, vars and the alert webhook URL.
+# A hand-filled copy of the issuance Worker's config would hold the live KV
+# ids, vars and the alert webhook URL; ops §6 now rebuilds it as
+# wrangler.live.toml (below), but keep a stray *.local.toml out of git too.
 infra/license-issuance-worker/*.local.toml
 
 # The license-issuance Worker's filled-in live config, rebuilt from Cloudflare

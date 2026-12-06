@@ -86,7 +86,15 @@ export function buildLiveToml(trackedToml, bindings, newR2 = {}) {
   for (const b of bindings) {
     if (b.type === "plain_text") vars.set(b.name, b.text);
     else if (b.type === "kv_namespace") kv.set(b.name, b.namespace_id);
-    else if (b.type === "r2_bucket") r2.set(b.name, b.bucket_name);
+    else if (b.type === "r2_bucket") {
+      // Only name and bucket are carried. A jurisdiction (or any other key)
+      // would be dropped, binding the same name to the wrong bucket, so refuse.
+      const extra = Object.keys(b).filter((k) => !["name", "type", "bucket_name"].includes(k));
+      if (extra.length > 0) {
+        throw new Error(`${b.name}: R2 binding carries ${extra.join(", ")}; add it by hand`);
+      }
+      r2.set(b.name, b.bucket_name);
+    }
     else if (!KEPT_BY_CLOUDFLARE.has(b.type)) {
       throw new Error(`${b.name}: binding type ${b.type} is not carried; add it by hand`);
     }
@@ -236,6 +244,10 @@ if (isMainModule()) {
     const m = args[i] === "--r2" ? /^([A-Za-z0-9_]+)=(.+)$/.exec(args[i + 1] ?? "") : null;
     if (!m) {
       console.error("usage: ... | node scripts/live-toml.mjs [--r2 BINDING=<bucket>]...");
+      process.exit(1);
+    }
+    if (Object.hasOwn(newR2, m[1])) {
+      console.error(`--r2 ${m[1]} given twice`);
       process.exit(1);
     }
     newR2[m[1]] = m[2];
