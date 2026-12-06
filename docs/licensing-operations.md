@@ -715,7 +715,7 @@ namespaces, and its secrets.
         also finds the tombstone and leaves a `refund-partial` notice saying
         "the license was kept". That contradicts the tombstone and is
         expected: when an `-unmatched` notice exists for the same transaction,
-        delete it once that procedure is done (§7).
+        delete the `refund-partial` notice once that procedure is done (§7).
 
       Items that already rule out full (a repeated or missing `item_id`, a
       non-`full` item) leave the `-partial` notice at once, with or without
@@ -1568,10 +1568,12 @@ record and re-`PUT` their entitlement.
 
 ### Revoke by hand
 
-For an order with a ledger record that you decide to revoke. A `-partial`
-notice comes here only through "What a refund through Paddle does to the
-key" above, which first rules out a missing record and a tombstone. All three steps, because the ledger
-flag is what stops a replayed `transaction.completed` from re-driving the order
+For any revocation you decide on, when the order has a ledger record (with
+none, as for a license issued by hand, use step 4 of "An `-unmatched`
+notice" below). A `-partial` notice comes here only through "What a refund
+through Paddle does to the key" above, which first rules out a missing
+record and a tombstone. All three steps, because the ledger flag is what
+stops a replayed `transaction.completed` from re-driving the order
 and writing the live entitlement back (`reDrive` re-asserts it for any record
 not marked refunded):
 
