@@ -71,7 +71,10 @@ PADDLE_NOTIFICATION_SETTING_ID = "REPLACE_WITH_NOTIFICATION_SETTING_ID"
 # retention-config). Every export holds buyers' emails, and /privacy promises
 # backups are deleted within 31 days: this prune and the bucket's
 # lifecycle rule (29 days, ops §6) keep that true, so never raise it above 30.
-LEDGER_BACKUP_RETENTION_DAYS = "30"
+# Left unset, so the default applies: scripts/live-toml.mjs refuses a tracked
+# var the live Worker lacks. To use it, set it on Cloudflare first, then
+# uncomment it here.
+# LEDGER_BACKUP_RETENTION_DAYS = "30"
 
 # Retention. Without this the log lines above are kept NOWHERE: `wrangler tail`
 # is a live stream that dies with the terminal session, so a `dropped` or

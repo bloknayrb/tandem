@@ -204,11 +204,13 @@ test -s wrangler.live.toml && npx wrangler@4.130.0 deploy -c wrangler.live.toml 
 rm wrangler.live.toml
 ```
 
-The script carries the live vars and KV ids. Everything else (the cron,
-`[observability]`, `compatibility_date`, any other table) comes from the
-tracked file, so a cron changed in the dashboard is reverted by a redeploy.
-It refuses rather than guesses: a live binding of another type, a KV binding
-only one side declares, a var in the tracked `[vars]` that the live Worker
+The script carries the live vars, KV ids and R2 bucket names. Everything else
+(the cron, `[observability]`, `compatibility_date`, any other table) comes from
+the tracked file, so a cron changed in the dashboard is reverted by a redeploy.
+A tracked R2 binding the live Worker does not have yet (its first deploy) needs
+`--r2 BINDING=<bucket>` (ops §6 "Deploy with the binding").
+It refuses rather than guesses: a live binding of another type, a KV or R2
+binding only one side declares, a var in the tracked `[vars]` that the live Worker
 lacks (even one such as `PADDLE_NOTIFICATION_SETTING_ID` that may run unset:
 set it on Cloudflare first), a value TOML cannot hold, or a live value still
 holding a placeholder stops it. A live var the tracked file does not declare

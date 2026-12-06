@@ -23,7 +23,9 @@ const BINDINGS = [
   { name: "SUPPORT_EMAIL", type: "plain_text", text: "support@example.com" },
   { name: "TANDEM_ISSUANCE_ENV", type: "plain_text", text: "production" },
   { name: "TANDEM_PRIVATE_KEY", type: "secret_text" },
+  { name: "LEDGER_BACKUP", type: "r2_bucket", bucket_name: "ledger-backup-test" },
 ];
+const BEFORE_BACKUP = BINDINGS.filter((b) => b.name !== "LEDGER_BACKUP");
 
 const live = buildLiveToml(TRACKED, BINDINGS);
 const code = live.split("\n").filter((l) => l.trim() !== "" && !l.trimStart().startsWith("#"));
@@ -162,10 +164,68 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
   });
 
   it("keeps a production table placed after the sandbox env", () => {
-    const appended = `${TRACKED}\n[[r2_buckets]]\nbinding = "ARCHIVE"\nbucket_name = "tandem-archive"\n`;
-    const out = buildLiveToml(appended, BINDINGS);
+    const appended = `${TRACKED}\n[[r2_buckets]]\nbinding = "ARCHIVE"\nbucket_name = "REPLACE_WITH_ARCHIVE"\n`;
+    const out = buildLiveToml(appended, [
+      ...BINDINGS,
+      { name: "ARCHIVE", type: "r2_bucket", bucket_name: "tandem-archive" },
+    ]);
     expect(out).toContain("[[r2_buckets]]");
     expect(out).toContain('bucket_name = "tandem-archive"');
+  });
+
+  it("puts the live bucket under its R2 binding", () => {
+    const at = code.indexOf('binding = "LEDGER_BACKUP"');
+    expect(at).toBeGreaterThan(-1);
+    expect(code[at + 1]).toBe('bucket_name = "ledger-backup-test"');
+  });
+
+  it("refuses a tracked R2 binding the live Worker lacks, naming the --r2 flag", () => {
+    expect(() => buildLiveToml(TRACKED, BEFORE_BACKUP)).toThrow(
+      /LEDGER_BACKUP.*--r2 LEDGER_BACKUP=/,
+    );
+  });
+
+  it("takes a first deploy's bucket from --r2", () => {
+    const lines = buildLiveToml(TRACKED, BEFORE_BACKUP, { LEDGER_BACKUP: "new-bucket" }).split(
+      "\n",
+    );
+    expect(lines[lines.indexOf('binding = "LEDGER_BACKUP"') + 1]).toBe(
+      'bucket_name = "new-bucket"',
+    );
+  });
+
+  it("refuses --r2 naming another bucket than the live one, or not a bucket name", () => {
+    expect(() => buildLiveToml(TRACKED, BINDINGS, { LEDGER_BACKUP: "other-bucket" })).toThrow(
+      /already binds/,
+    );
+    expect(() => buildLiveToml(TRACKED, BEFORE_BACKUP, { LEDGER_BACKUP: "Bad_Name" })).toThrow(
+      /not an R2 bucket name/,
+    );
+  });
+
+  it("refuses a live R2 binding the tracked file does not declare", () => {
+    expect(() =>
+      buildLiveToml(TRACKED, [
+        ...BINDINGS,
+        { name: "EXTRA_R2", type: "r2_bucket", bucket_name: "extra" },
+      ]),
+    ).toThrow(/EXTRA_R2/);
+  });
+
+  it("as a command, takes --r2 for a first deploy and refuses a bad flag", () => {
+    const script = path.join(ROOT, "infra/license-issuance-worker/scripts/live-toml.mjs");
+    const input = JSON.stringify({ resources: { bindings: BEFORE_BACKUP } });
+    const ok = spawnSync(process.execPath, [script, "--r2", "LEDGER_BACKUP=new-bucket"], {
+      input,
+      encoding: "utf8",
+    });
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain('bucket_name = "new-bucket"');
+    const missing = spawnSync(process.execPath, [script], { input, encoding: "utf8" });
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toMatch(/--r2 LEDGER_BACKUP=/);
+    const bad = spawnSync(process.execPath, [script, "--r2"], { input, encoding: "utf8" });
+    expect(bad.status).toBe(1);
   });
 
   it("fills each KV id by its binding line, even if the placeholders are swapped", () => {

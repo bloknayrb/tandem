@@ -1494,36 +1494,38 @@ Worker's vars and bindings with whatever the config says (`--keep-vars` does
 not help: a var the config sets still overwrites). A plain `wrangler deploy`
 from the repo would set `RESEND_FROM`, `SUPPORT_EMAIL` and `PADDLE_PRICE_IDS`
 to placeholders, and every webhook would get a 503. The live values exist only
-on Cloudflare, so build a throwaway config from them:
+on Cloudflare, so rebuild the config from them with `scripts/live-toml.mjs`
+(README "Redeploy"). The binding's first deploy is the one case where the live
+Worker lacks something the tracked file declares, so name the bucket with
+`--r2`:
 
-1. `npx wrangler@4.130.0 versions list --name tandem-license-issuance`, then
-   `npx wrangler@4.130.0 versions view <id of the deployed version> --name tandem-license-issuance --json`.
-   It lists the version's bindings: both KV namespace ids and every var.
-   Secrets are not part of a config and a deploy leaves them alone. If the
-   output lacks any of them, read them from the dashboard (the Worker →
-   Settings → Variables and Bindings). The cron schedule is the Worker's, not
-   the version's: confirm it in the dashboard (Settings → Trigger events).
-   The output includes `ALERT_WEBHOOK_URL`, the alert channel's address, which
-   anyone holding it can post to: copy it only into the step 2 file, never
-   into a note, an issue, a chat or a commit.
-2. Copy `wrangler.toml` to `wrangler.deploy.local.toml` in the same folder
-   (the same folder, so `main = "src/worker.ts"` still resolves). In the copy,
-   put the live KV ids and every live var value in place of the placeholders,
-   set `bucket_name = "<bucket>"` in `[[r2_buckets]]`, and make sure `crons`
-   holds both `"0 13 * * *"` and `"0 4 * * *"`. Never commit this file: the
-   root `.gitignore` ignores `infra/license-issuance-worker/*.local.toml`, so
-   `git status` must not list it, and it is deleted in step 4.
-3. `npx wrangler@4.130.0 deploy --config wrangler.deploy.local.toml`
+1. `npx wrangler@4.130.0 deployments list --name tandem-license-issuance` and
+   note the version at 100%. Record its id: step 4 rolls back to it.
+2. From a clean checkout of master, in `infra/license-issuance-worker`:
+
+   ```bash
+   set -o pipefail
+   npx wrangler@4.130.0 versions view <that id> --name tandem-license-issuance --json \
+     | node scripts/live-toml.mjs --r2 LEDGER_BACKUP=<bucket> > wrangler.live.toml \
+     && npx wrangler@4.130.0 deploy --dry-run -c wrangler.live.toml
+   ```
+
+   The dry-run must list the live KV ids and vars plus `LEDGER_BACKUP` →
+   `<bucket>`, and both crons. It prints every var's value, `ALERT_WEBHOOK_URL`
+   included, so run it where the output is not recorded. `wrangler.live.toml`
+   is gitignored; `git status` must not list it. Later redeploys drop the
+   `--r2` flag, since the live Worker then carries the binding itself.
+3. `test -s wrangler.live.toml && npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "ledger backup binding (#2662)"`
 4. Check, then clean up:
    - `versions view` on the new version shows the same KV ids and var values
-     as step 1, plus the `LEDGER_BACKUP` R2 binding.
+     as the step 1 version, plus the `LEDGER_BACKUP` R2 binding.
    - The dashboard (the Worker → Settings → Trigger events) lists both crons,
      `0 13 * * *` and `0 4 * * *`.
    - An unsigned POST is refused for lack of a signature, not a config fault:
      `curl -s -o /dev/null -w '%{http_code}\n' -X POST <the Worker's URL>`
      prints `400`. A `503` means a var went wrong: redeploy the step 1
      version (`npx wrangler@4.130.0 rollback <id>`) and fix the config.
-   - `rm wrangler.deploy.local.toml`.
+   - `rm wrangler.live.toml`.
 
 The next day, the Worker's logs should show `backup-written` from 04:00 UTC,
 the bucket should hold `ledger/<that date>.ndjson`, and the 13:00 run should
