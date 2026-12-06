@@ -64,6 +64,17 @@ PADDLE_PRICE_IDS = "REPLACE_WITH_PADDLE_PRICE_IDS"
 # destination does not stand in for it. Unset, malformed or still this
 # placeholder makes the CHECK alert every day; it never 503s a webhook.
 PADDLE_NOTIFICATION_SETTING_ID = "REPLACE_WITH_NOTIFICATION_SETTING_ID"
+#
+# Days of daily LEDGER_KV exports to keep in the LEDGER_BACKUP bucket, today's
+# included (default 30 when unset). A whole number from 1 to 30; anything else
+# writes the day's export, deletes nothing, and alerts (stage "backup", cause
+# retention-config). Every export holds buyers' emails, and /privacy promises
+# backups are deleted within 31 days: this prune and the bucket's
+# lifecycle rule (29 days, ops §6) keep that true, so never raise it above 30.
+# Left unset, so the default applies: scripts/live-toml.mjs refuses a tracked
+# var the live Worker lacks. To use it, set it on Cloudflare first, then
+# uncomment it here.
+# LEDGER_BACKUP_RETENTION_DAYS = "30"
 
 # Retention. Without this the log lines above are kept NOWHERE: `wrangler tail`
 # is a live stream that dies with the terminal session, so a `dropped` or
@@ -78,8 +89,15 @@ enabled = true
 # transaction.completed. A bad
 # signature never alerts (anyone can send one), so this is what notices a
 # webhook secret that no longer matches.
+#
+# The second cron is the daily LEDGER_KV backup (ops §6): an NDJSON export of
+# every ledger key to the LEDGER_BACKUP bucket below, as ledger/YYYY-MM-DD.ndjson
+# (UTC), keeping LEDGER_BACKUP_RETENTION_DAYS days. It runs in its own
+# invocation so it cannot eat the delivery check's KV operation budget. Its
+# string must equal LEDGER_BACKUP_CRON in src/worker.ts; any other cron runs the
+# delivery check.
 [triggers]
-crons = ["0 13 * * *"]
+crons = ["0 13 * * *", "0 4 * * *"]
 
 # Update entitlements: licenseId -> { updateWindowEnd, status, version }. This
 # MUST be the SAME namespace the license-update Worker reads (paste the same id
@@ -101,6 +119,20 @@ id = "REPLACE_WITH_LICENSE_KV_NAMESPACE_ID"
 [[kv_namespaces]]
 binding = "LEDGER_KV"
 id = "REPLACE_WITH_LEDGER_KV_NAMESPACE_ID"
+
+# Daily LEDGER_KV backup (ops §6). Holds every buyer's email in plaintext, so
+# the bucket MUST be private: no public access, no r2.dev URL, no custom domain.
+# A new bucket starts that way; keep it so (`r2 bucket dev-url get` shows the
+# state). Create it before deploying with this block in place:
+#   npx wrangler@4.130.0 r2 bucket create <name>
+# Once the Worker is live, deploy from a config built from the LIVE version
+# (ops §6 "Deploy with the binding"), never this file: its placeholders would
+# replace the live vars and every webhook would 503. Keep both crons in it.
+# Without this binding the backup cron logs `backup-skipped` once a day and
+# does nothing else; the sandbox instance below binds no bucket on purpose.
+[[r2_buckets]]
+binding = "LEDGER_BACKUP"
+bucket_name = "REPLACE_WITH_LEDGER_BACKUP_BUCKET"
 
 # Secrets (set with `npx wrangler secret put <NAME>`, never in this file):
 #   TANDEM_PRIVATE_KEY    Ed25519 PEM PKCS#8: the private half of a key in public-key.ts
@@ -148,6 +180,9 @@ SANDBOX_BUYER_EMAILS = "REPLACE_WITH_YOUR_OWN_TEST_EMAIL"
 SANDBOX_SIGNING_UNTIL = "REPLACE_WITH_ISO_TIMESTAMP_AT_MOST_7_DAYS_AHEAD"
 # ALERT_WEBHOOK_URL = "REPLACE_WITH_INCOMING_WEBHOOK_URL"
 
+# No [[env.sandbox.r2_buckets]]: Wrangler does not inherit bindings into an
+# environment, so the sandbox's backup cron finds no LEDGER_BACKUP and skips.
+#
 # Its OWN namespaces, never production's. Create them with
 # `npx wrangler kv namespace create LEDGER_KV --env sandbox` (and LICENSE_KV).
 [[env.sandbox.kv_namespaces]]
