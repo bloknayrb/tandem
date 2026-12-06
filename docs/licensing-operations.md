@@ -1487,8 +1487,15 @@ record and re-`PUT` their entitlement.
   if "less than 179 days old" (paddle.com/help/manage/your-customers/how-do-i-issue-refunds;
   Paddle introduces these with "for example", so other payment methods may
   differ). A refund issued while the payment method allows it goes through
-  Paddle's flow: an `adjustment.*` event arrives and the revoke is automatic.
-  Past that limit, or when Paddle rejects one, see "An owed refund Paddle
+  Paddle's flow: an `adjustment.*` event arrives and the Worker revokes when
+  it reads the refund as full (§3.5a). It does not revoke when it leaves a
+  `refund-partial` notice: every order minted before the item rule (#2658)
+  gets one even for a full refund from the dashboard, and so does a refund
+  that really is partial. Check the notice and revoke by hand (below) if the
+  whole order was refunded. A full refund with no ledger record writes a
+  refund tombstone and, by its items, an alerted `refund-unmatched` notice
+  ("An `-unmatched` notice" below); by its top-level `type` alone it
+  tombstones with no alert (#2673). Past that limit, or when Paddle rejects one, see "An owed refund Paddle
   can't process" above.
 - **Revoking updates** = writing a TOMBSTONE over `KV[licenseId]`, never
   deleting it:
