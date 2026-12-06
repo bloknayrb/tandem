@@ -130,9 +130,12 @@ id = "REPLACE_WITH_LEDGER_KV_NAMESPACE_ID"
 # replace the live vars and every webhook would 503. Keep both crons in it.
 # Without this binding the backup cron logs `backup-skipped` once a day and
 # does nothing else; the sandbox instance below binds no bucket on purpose.
+# The placeholder must itself be a valid bucket name (lowercase, digits,
+# hyphens): Wrangler validates it whenever it loads this file, so an
+# uppercase REPLACE_WITH_ value fails every wrangler command run here.
 [[r2_buckets]]
 binding = "LEDGER_BACKUP"
-bucket_name = "REPLACE_WITH_LEDGER_BACKUP_BUCKET"
+bucket_name = "replace-with-ledger-backup-bucket"
 
 # Secrets (set with `npx wrangler secret put <NAME>`, never in this file):
 #   TANDEM_PRIVATE_KEY    Ed25519 PEM PKCS#8: the private half of a key in public-key.ts
