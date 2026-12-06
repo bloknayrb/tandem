@@ -1,0 +1,204 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { buildLiveToml } from "../../infra/license-issuance-worker/scripts/live-toml.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const TRACKED = readFileSync(
+  path.join(ROOT, "infra/license-issuance-worker/wrangler.toml"),
+  "utf8",
+);
+
+// Shaped like `wrangler versions view --json`'s resources.bindings. Values are
+// made up; the live ones are private.
+const BINDINGS = [
+  { name: "LEDGER_KV", type: "kv_namespace", namespace_id: "ledger0000" },
+  { name: "LICENSE_KV", type: "kv_namespace", namespace_id: "license0000" },
+  { name: "ALERT_WEBHOOK_URL", type: "plain_text", text: "https://alerts.example/topic" },
+  { name: "PADDLE_NOTIFICATION_SETTING_ID", type: "plain_text", text: "ntfset_test" },
+  { name: "PADDLE_PRICE_IDS", type: "plain_text", text: "pri_test" },
+  { name: "RESEND_FROM", type: "plain_text", text: 'Tandem "Store" <hello@example.com>' },
+  { name: "SUPPORT_EMAIL", type: "plain_text", text: "support@example.com" },
+  { name: "TANDEM_ISSUANCE_ENV", type: "plain_text", text: "production" },
+  { name: "TANDEM_PRIVATE_KEY", type: "secret_text" },
+];
+
+const live = buildLiveToml(TRACKED, BINDINGS);
+const code = live.split("\n").filter((l) => l.trim() !== "" && !l.trimStart().startsWith("#"));
+
+describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
+  it("carries every live plain-text var under [vars], and only those", () => {
+    const start = code.indexOf("[vars]");
+    const next = code.findIndex((l, i) => i > start && l.startsWith("["));
+    expect(code.slice(start + 1, next)).toEqual([
+      'ALERT_WEBHOOK_URL = "https://alerts.example/topic"',
+      'PADDLE_NOTIFICATION_SETTING_ID = "ntfset_test"',
+      'PADDLE_PRICE_IDS = "pri_test"',
+      'RESEND_FROM = "Tandem \\"Store\\" <hello@example.com>"',
+      'SUPPORT_EMAIL = "support@example.com"',
+      'TANDEM_ISSUANCE_ENV = "production"',
+    ]);
+  });
+
+  it("puts each live KV id under its own binding", () => {
+    for (const [binding, id] of [
+      ["LICENSE_KV", "license0000"],
+      ["LEDGER_KV", "ledger0000"],
+    ]) {
+      const at = code.indexOf(`binding = "${binding}"`);
+      expect(at).toBeGreaterThan(-1);
+      expect(code[at + 1]).toBe(`id = "${id}"`);
+    }
+  });
+
+  it("keeps the cron and observability, drops the sandbox env, leaves no placeholder", () => {
+    expect(code).toContain("[triggers]");
+    expect(code.some((l) => l.startsWith("crons ="))).toBe(true);
+    expect(code).toContain("[observability]");
+    expect(code.some((l) => l.includes("[env.sandbox"))).toBe(false);
+    expect(code.some((l) => l.includes("REPLACE_WITH"))).toBe(false);
+  });
+
+  it("never writes a secret", () => {
+    expect(code.some((l) => l.startsWith("TANDEM_PRIVATE_KEY"))).toBe(false);
+  });
+
+  it("refuses a live KV binding the tracked file does not declare", () => {
+    expect(() =>
+      buildLiveToml(TRACKED, [
+        ...BINDINGS,
+        { name: "EXTRA_KV", type: "kv_namespace", namespace_id: "x" },
+      ]),
+    ).toThrow(/EXTRA_KV/);
+  });
+
+  it("refuses a tracked KV binding the live Worker lacks", () => {
+    expect(() =>
+      buildLiveToml(
+        TRACKED,
+        BINDINGS.filter((b) => b.name !== "LEDGER_KV"),
+      ),
+    ).toThrow(/LEDGER_KV/);
+  });
+
+  it("refuses a live binding type it cannot carry", () => {
+    expect(() => buildLiveToml(TRACKED, [...BINDINGS, { name: "LIMITS", type: "json" }])).toThrow(
+      /LIMITS/,
+    );
+  });
+
+  it("refuses a value TOML cannot hold", () => {
+    const del = String.fromCharCode(0x7f);
+    expect(() =>
+      buildLiveToml(TRACKED, [...BINDINGS, { name: "BAD", type: "plain_text", text: `a${del}b` }]),
+    ).toThrow(/BAD/);
+  });
+
+  it("refuses the sandbox Worker's bindings", () => {
+    const sandbox = BINDINGS.map((b) =>
+      b.name === "TANDEM_ISSUANCE_ENV" ? { ...b, text: "sandbox" } : b,
+    );
+    expect(() => buildLiveToml(TRACKED, sandbox)).toThrow(/not production/);
+    expect(() =>
+      buildLiveToml(TRACKED, [
+        ...BINDINGS,
+        { name: "SANDBOX_BUYER_EMAILS", type: "plain_text", text: "x" },
+      ]),
+    ).toThrow(/SANDBOX_BUYER_EMAILS/);
+  });
+
+  it("refuses when a var the repo declares is not on the live Worker", () => {
+    expect(() =>
+      buildLiveToml(
+        TRACKED,
+        BINDINGS.filter((b) => b.name !== "PADDLE_PRICE_IDS"),
+      ),
+    ).toThrow(/PADDLE_PRICE_IDS/);
+  });
+
+  it("names, without values, a live var still holding a placeholder", () => {
+    const stale = BINDINGS.map((b) =>
+      b.name === "PADDLE_PRICE_IDS" ? { ...b, text: "REPLACE_WITH_PADDLE_PRICE_IDS" } : b,
+    );
+    expect(() => buildLiveToml(TRACKED, stale)).toThrow(/in: PADDLE_PRICE_IDS$/);
+  });
+
+  it("refuses a value holding a lone surrogate", () => {
+    const lone = String.fromCharCode(0xd800);
+    expect(() =>
+      buildLiveToml(TRACKED, [...BINDINGS, { name: "BAD", type: "plain_text", text: `a${lone}` }]),
+    ).toThrow(/BAD/);
+  });
+
+  it("refuses a var name that is not a bare TOML key", () => {
+    expect(() =>
+      buildLiveToml(TRACKED, [...BINDINGS, { name: "A.B", type: "plain_text", text: "x" }]),
+    ).toThrow(/A\.B/);
+  });
+
+  it("refuses a tracked file whose vars are not a [vars] table", () => {
+    const dotted = TRACKED.replace("[vars]", "# vars moved");
+    expect(() => buildLiveToml(dotted, BINDINGS)).toThrow(/\[vars\]/);
+  });
+
+  it("refuses vars written as dotted keys instead of a [vars] table", () => {
+    const dotted = TRACKED.replace("[vars]", "").replace(
+      'TANDEM_ISSUANCE_ENV = "production"',
+      'vars.TANDEM_ISSUANCE_ENV = "production"',
+    );
+    expect(() => buildLiveToml(dotted, BINDINGS)).toThrow(/found 0/);
+  });
+
+  it("matches the KV block's binding and id keys exactly, not by prefix", () => {
+    const decoy = TRACKED.replace(
+      'binding = "LEDGER_KV"',
+      'binding_note = "decoy"\nidentifier = "keep me"\nbinding = "LEDGER_KV"',
+    );
+    const lines = buildLiveToml(decoy, BINDINGS).split("\n");
+    expect(lines).toContain('identifier = "keep me"');
+    expect(lines).toContain('id = "ledger0000"');
+  });
+
+  it("keeps a production table placed after the sandbox env", () => {
+    const appended = `${TRACKED}\n[[r2_buckets]]\nbinding = "ARCHIVE"\nbucket_name = "tandem-archive"\n`;
+    const out = buildLiveToml(appended, BINDINGS);
+    expect(out).toContain("[[r2_buckets]]");
+    expect(out).toContain('bucket_name = "tandem-archive"');
+  });
+
+  it("fills each KV id by its binding line, even if the placeholders are swapped", () => {
+    const swapped = TRACKED.replace("REPLACE_WITH_LICENSE_KV_NAMESPACE_ID", "SWAP_A")
+      .replace("REPLACE_WITH_LEDGER_KV_NAMESPACE_ID", "REPLACE_WITH_LICENSE_KV_NAMESPACE_ID")
+      .replace("SWAP_A", "REPLACE_WITH_LEDGER_KV_NAMESPACE_ID");
+    const lines = buildLiveToml(swapped, BINDINGS).split("\n");
+    expect(lines[lines.indexOf('binding = "LICENSE_KV"') + 1]).toBe('id = "license0000"');
+    expect(lines[lines.indexOf('binding = "LEDGER_KV"') + 1]).toBe('id = "ledger0000"');
+  });
+
+  it("as a command, writes the config to stdout and only binding names to stderr", () => {
+    const run = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "infra/license-issuance-worker/scripts/live-toml.mjs")],
+      { input: JSON.stringify({ resources: { bindings: BINDINGS } }), encoding: "utf8" },
+    );
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(live);
+    expect(run.stderr).toContain("LEDGER_KV");
+    for (const b of BINDINGS) {
+      for (const v of [b.text, b.namespace_id]) if (v) expect(run.stderr).not.toContain(v);
+    }
+  });
+
+  it("as a command, refuses non-JSON input without echoing it", () => {
+    const run = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "infra/license-issuance-worker/scripts/live-toml.mjs")],
+      { input: "secret-ish banner text", encoding: "utf8" },
+    );
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).not.toContain("secret-ish");
+  });
+});

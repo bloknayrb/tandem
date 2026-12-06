@@ -29,6 +29,11 @@ graphify-out/
 # KV ids, vars and the alert webhook URL.
 infra/license-issuance-worker/*.local.toml
 
+# The license-issuance Worker's filled-in live config, rebuilt from Cloudflare
+# for a redeploy (infra/license-issuance-worker/scripts/live-toml.mjs). It holds
+# the private alert topic and the operator's addresses.
+wrangler.live.*
+
 # Project-local Claude Code MCP config. The repo ships .mcp.json.example as a
 # template; the real .mcp.json is developer-local and must NOT be shipped with
 # the plugin install (the plugin's own .claude-plugin/plugin.json is
