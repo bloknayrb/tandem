@@ -1226,8 +1226,8 @@ failures that matter most, because they produce **no ledger record at all**:
 
    The value names the stage, the transaction (`txnId`, when known), the
    event (`eventId`), the event type and when it was written (`at`). Act on
-   it: for `refund-partial`, decide whether the partials now add up to a full
-   refund and revoke by hand if so (§7); for `refund-unmatched` and
+   it: for `refund-partial` and `credit-partial`, follow "What a refund
+   through Paddle does to the key" (§7); for `refund-unmatched` and
    `credit-unmatched`, follow "An `-unmatched` notice" (§7); for the reversal notices, restore by
    hand (§7); for `api-key-expiry`, replace the key; for `free-unlisted` and
    `free-list-empty`, follow §1b step 4 (the Worker clears the record when the
@@ -1493,14 +1493,16 @@ record and re-`PUT` their entitlement.
   (§3.5a). It revokes nothing when it leaves a `refund-partial` or
   `credit-partial` notice. Every order minted before the item rule (#2658)
   gets one even for a full refund from the dashboard, and so does a refund
-  that really is partial. When such a notice's order has been refunded in
-  full, read `order:live:<txn_id>` before acting:
+  that really is partial. For such a notice, first check in Paddle whether
+  the adjustments so far refund or credit **every line** in full. If not,
+  the key stays; delete the notice. If so, read `order:live:<txn_id>`:
   - `refunded: true` with an empty `licenseId` is a refund tombstone. Follow
     "An `-unmatched` notice" below from its step 2, whether or not that
     notice exists (its write can fail, or it was already deleted).
   - No record at all: the Worker wrote no tombstone, so a later purchase
     event would still mint. Write one, then follow "An `-unmatched` notice"
-    from its step 3:
+    from its step 2 (which re-reads it, in case a purchase overwrote it
+    meanwhile):
 
     ```bash
     npx wrangler@4.130.0 kv key put "order:live:<txn_id>" \
@@ -1510,13 +1512,19 @@ record and re-`PUT` their entitlement.
 
   - Any other record: "Revoke by hand" below.
 
+  In every case, delete the `notice:live:<stage>:<adj_id>` key that started
+  this as well.
+
   With no ledger record, a full refund, credit or chargeback writes the
   tombstone itself. One that is full by its items, as a dashboard refund is
   (top-level `partial`, full items), also leaves an alerted
   `refund-unmatched` or `credit-unmatched` notice. A refund or credit whose
   top-level `type` is `full` (one created through the API, say), and every
-  chargeback, tombstones with no alert, so any license issued by hand (§1a)
-  for that order stays live and no notice says so (#2673).
+  chargeback, tombstones with no alert (#2673). Two licenses then stay live
+  and no notice says so: one issued by hand (§1a), and one `issue()` minted
+  if the purchase landed between the Worker's no-record read and its
+  tombstone write. For any such refund or chargeback you learn of, follow
+  "An `-unmatched` notice" from its step 2.
 - **Revoking updates** = writing a TOMBSTONE over `KV[licenseId]`, never
   deleting it:
 
@@ -1619,7 +1627,7 @@ a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
 A `refund-partial` notice for the same transaction after this one is
 expected: a later approved event for the same adjustment, or a replay once
 its `evt:` marker lapses, finds the tombstone (which has no `lines`) and says
-"the license was kept". The tombstone stands; ignore that notice.
+"the license was kept". The tombstone stands; once this procedure is done, delete that notice too.
 
 ### Restore by hand
 
