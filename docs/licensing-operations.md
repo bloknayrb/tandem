@@ -1488,15 +1488,20 @@ record and re-`PUT` their entitlement.
   Paddle introduces these with "for example", so other payment methods may
   differ). A refund issued while the payment method allows it goes through
   Paddle's flow: an `adjustment.*` event arrives and the Worker revokes when
-  it reads the refund as full (§3.5a). It does not revoke when it leaves a
-  `refund-partial` notice: every order minted before the item rule (#2658)
-  gets one even for a full refund from the dashboard, and so does a refund
-  that really is partial. Check the notice and revoke by hand (below) if the
-  whole order was refunded. A full refund with no ledger record writes a
-  refund tombstone and, by its items, an alerted `refund-unmatched` notice
-  ("An `-unmatched` notice" below); by its top-level `type` alone it
-  tombstones with no alert (#2673). Past that limit, or when Paddle rejects one, see "An owed refund Paddle
-  can't process" above.
+  it reads the refund or credit as full (§3.5a). It does not revoke when it
+  leaves a `refund-partial` or `credit-partial` notice: every order minted
+  before the item rule (#2658) gets one even for a full refund from the
+  dashboard, and so does a refund that really is partial. Check the notice
+  and revoke by hand (below) if the whole order was refunded, but first look
+  for an `-unmatched` notice on the same transaction: a replay after one can
+  leave a `-partial` notice while the tombstone stands (§3.5a).
+  With no ledger record, a full refund writes a refund tombstone. A
+  dashboard refund (top-level `partial`, full items) also leaves an alerted
+  `refund-unmatched` notice ("An `-unmatched` notice" below). A refund whose
+  top-level `type` is `full`, such as one created through the API,
+  tombstones with no alert, so a license issued by hand (§1a) stays live
+  and nobody is told (#2673). Past that limit, or when Paddle rejects one,
+  see "An owed refund Paddle can't process" above.
 - **Revoking updates** = writing a TOMBSTONE over `KV[licenseId]`, never
   deleting it:
 
