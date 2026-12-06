@@ -164,6 +164,46 @@ delivery check; deploying it is what schedules it. Delete any leftover
 `POLAR_WEBHOOK_SECRET` from a Worker deployed before the switch
 (`npx wrangler@4.130.0 secret delete POLAR_WEBHOOK_SECRET`).
 
+### Redeploy
+
+The tracked `wrangler.toml` keeps its placeholders, so the live Worker's real
+values (KV ids, price id, addresses, the private alert topic) exist only on
+Cloudflare. **Never redeploy from the tracked file**: a placeholder
+`SUPPORT_EMAIL` or `RESEND_FROM` makes every webhook 503, and a var the file
+leaves out is removed. Rebuild the config from the live version instead, and
+keep no saved copy: one goes stale the moment a value changes on Cloudflare.
+
+```bash
+# from a clean checkout of master, in infra/license-issuance-worker
+npx wrangler@4.130.0 deployments list --name tandem-license-issuance   # note the 100% version id
+# pipefail + && so a failed rebuild stops here instead of dry-running an empty file
+set -o pipefail
+npx wrangler@4.130.0 versions view <version-id> --name tandem-license-issuance --json \
+  | node scripts/live-toml.mjs > wrangler.live.toml \
+  && npx wrangler@4.130.0 deploy --dry-run -c wrangler.live.toml   # bindings must match the live version
+# only after comparing the dry-run's bindings with the live version's:
+test -s wrangler.live.toml && npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "<commit>: <why>"
+rm wrangler.live.toml
+```
+
+The script carries the live vars and KV ids. Everything else (the cron,
+`[observability]`, `compatibility_date`, any other table) comes from the
+tracked file, so a cron changed in the dashboard is reverted by a redeploy.
+It refuses rather than guesses: a live binding of another type, a KV binding
+only one side declares, a var in the tracked `[vars]` that the live Worker
+lacks (even one such as `PADDLE_NOTIFICATION_SETTING_ID` that may run unset:
+set it on Cloudflare first), a value TOML cannot hold, or a live value still
+holding a placeholder stops it. A live var the tracked file does not declare
+(such as `ALERT_EMAIL`) is carried as it is. It rebuilds production only
+and refuses the sandbox Worker's bindings. **The dry-run
+and the deploy print every var's value**, the private alert topic included,
+so run them where that output is not recorded (not in a shared transcript).
+
+Secrets carry over a deploy. Afterwards: an unsigned `POST` answers 400 (not
+503), a `GET` 405, and `versions view` on the new version lists the same
+bindings as the old one. A "refusing every webhook" alert can fire if a webhook
+lands in the ~20 s the new version takes to spread.
+
 **`PADDLE_API_KEY` expires** (one year at most, no renewal): put a reminder in
 your calendar two weeks before, and subscribe the destination to
 `api_key.expiring` / `api_key.expired`. An expired key makes every sale fail at
