@@ -3379,4 +3379,12 @@ describe("handleIssuance: a revoke with no order record always alerts (#2673)", 
     expect(m).not.toBeNull();
     expect(m?.[1]).not.toMatch(/undo the tombstone|partial/);
   });
+
+  for (const stage of ["refund-unmatched", "credit-unmatched", "chargeback-unmatched"]) {
+    it(`the ${stage} text covers a found tombstone and names the txnlic sweep`, () => {
+      const m = src.match(new RegExp(`"${stage}":\\s*\\n?\\s*"([^"]*)"`));
+      expect(m?.[1]).toMatch(/only a refund tombstone/);
+      expect(m?.[1]).toMatch(/txnlic: index was revoked/);
+    });
+  }
 });

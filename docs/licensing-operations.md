@@ -1810,7 +1810,12 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
    the adjustment refunded or credited **every line** in full. Skip this
    step for `chargeback-unmatched`: a chargeback revokes whatever its type.
    - **If it was partial** (a line kept, or only part of a line refunded),
-     the tombstone is wrong: the buyer is owed a license. Delete the
+     the tombstone is wrong: the buyer is owed a license. First list
+     `txnlic:live:<txn_id>:` (`kv key list --prefix`): a license under it
+     was minted and then revoked by the Worker's sweep, so re-`PUT` its live
+     entitlement ("Restore by hand", step 2) instead of minting a second
+     key, and rewrite the record from it rather than deleting it. Only when
+     the list is empty, delete the
      tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
      --remote --namespace-id <LEDGER_KV id>`) and replay the purchase's
      `transaction.completed` (§5b) so the Worker mints, or mint by hand
@@ -1877,11 +1882,15 @@ For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 4. Delete the `notice:` key.
 
 If the record is a **tombstone** (empty `licenseId` and `email`: a full refund
-or chargeback arrived with no ledger record), check whether the `-unmatched`
-procedure revoked a license: one issued by hand (its step 4) or one under
-`txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT` that license's live
-entitlement as in step 2 above rather than minting a second key. Otherwise
-nothing was ever issued; hand-sign the buyer a license instead (§1a/§2). A late
+or chargeback arrived with no ledger record), **skip step 1: leave the
+tombstone exactly as it is.** Setting `refunded: false` on a record with an
+empty `licenseId` makes a later purchase replay re-drive with an empty
+license id and email, and a later refund revoke without an alert. Check
+whether the `-unmatched` procedure revoked a license: one issued by hand (its
+step 4) or one under `txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT`
+that license's live entitlement as in step 2; otherwise nothing was ever
+issued, so hand-sign the buyer a license instead (§1a/§2). Do step 3 in
+either case, so a replay of the revoking event cannot revoke again. A late
 approved full refund that arrives after you restore will revoke again; watch
 for it after any reversal.
 

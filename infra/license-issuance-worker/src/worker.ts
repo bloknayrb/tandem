@@ -778,16 +778,16 @@ async function revokeUnmatched(
  * top-level type alone misreads it. But an item being `full` means that LINE
  * was refunded whole, not the transaction, so the adjusted items must also
  * cover every line the order had (`LedgerRecord.lines`). Returns:
- * - the order's ledger record when they do, so the caller revokes without
- *   reading it again;
- * - `"partial"` when the items alone rule it out: missing, empty or non-array
+ * - `{ kind: "full", rec }` when they do, so the caller revokes without
+ *   reading the record again;
+ * - `{ kind: "partial" }` when the items alone rule it out: missing, empty or non-array
  *   `items` (`[].every` is true), a null or non-object item, any item typed
  *   `partial`, `tax`, `proration` or something undocumented, an item without
  *   a string `item_id` (Paddle's `txnitm_…` line id), or a repeated `item_id`
  *   (one line listed twice must not stand in for two); and also when the
  *   record has no usable `lines` (written before the field existed) or a
  *   count that differs from the items';
- * - `{ unmatched }` when the items could be a full refund but the order has
+ * - `{ kind: "unmatched", found }` when the items could be a full refund but the order has
  *   no ledger record (the refund beat `transaction.completed`, or no purchase
  *   will write one), or only a refund tombstone. See the caller for why that
  *   fails closed. */
@@ -796,7 +796,11 @@ async function itemsCoverEveryLine(
   data: any,
   deps: IssuanceDeps,
   txnId: string,
-): Promise<LedgerRecord | "partial" | { unmatched: LedgerRecord | null }> {
+): Promise<
+  | { kind: "full"; rec: LedgerRecord }
+  | { kind: "partial" }
+  | { kind: "unmatched"; found: LedgerRecord | null }
+> {
   const items = data?.items;
   if (
     !Array.isArray(items) ||
@@ -806,18 +810,18 @@ async function itemsCoverEveryLine(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     new Set(items.map((it: any) => it.item_id)).size !== items.length
   ) {
-    return "partial";
+    return { kind: "partial" };
   }
   const rec = await readOrder(deps, txnId);
-  if (!rec || isRefundTombstone(rec)) return { unmatched: rec };
+  if (!rec || isRefundTombstone(rec)) return { kind: "unmatched", found: rec };
   // Strict equality with a positive integer also rejects an absent or
   // non-number `lines`, so no separate type check is needed. With the ids
   // distinct, this makes the distinct count equal `lines` as well. It
   // assumes the paid transaction's `items` and the lines an adjustment's
   // `item_id`s name (`details.line_items`) correspond one to one. Paddle
   // doesn't promise that; it is probe-contingent (ops §3.5a).
-  if (items.length !== rec.lines) return "partial";
-  return rec;
+  if (items.length !== rec.lines) return { kind: "partial" };
+  return { kind: "full", rec };
 }
 
 async function revoke(
@@ -859,7 +863,7 @@ async function revoke(
     case "credit":
       if (type !== "full") {
         const v = await itemsCoverEveryLine(data, deps, txnId);
-        if (v === "partial") {
+        if (v.kind === "partial") {
           return notice(action === "refund" ? "refund-partial" : "credit-partial");
         }
         // The items say every line was refunded whole, but the order has no
@@ -876,11 +880,11 @@ async function revoke(
         // multi-line order (unreachable with one price) would wrongly block
         // the buyer, but the operator is alerted and can undo the tombstone
         // and mint by hand (ops §7).
-        if ("unmatched" in v) {
-          await revokeUnmatched(deps, txnId, nowMs, v.unmatched);
+        if (v.kind === "unmatched") {
+          await revokeUnmatched(deps, txnId, nowMs, v.found);
           return notice(UNMATCHED_STAGE[action as RevokingAction]);
         }
-        known = v;
+        known = v.rec;
       }
       full = true;
       break;
@@ -1537,11 +1541,11 @@ const NOTICE_TEXT: Record<NoticeStage, string> = {
     "A partial refund was approved; the license was kept (revoke by hand if partials add up to a full refund)",
   "credit-partial": "A partial credit was approved; the license was kept",
   "refund-unmatched":
-    "A full refund was approved for an order the ledger had no record of; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the refund was partial (ops §7)",
+    "A full refund was approved for an order the ledger had no record of, or only a refund tombstone; the tombstone now blocks any later mint, and every license in the txnlic: index was revoked. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and, if the refund was full only by its items and Paddle shows it was partial, restore it (ops §7, An -unmatched notice)",
   "credit-unmatched":
-    "A full credit was approved for an order the ledger had no record of; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the credit was partial (ops §7)",
+    "A full credit was approved for an order the ledger had no record of, or only a refund tombstone; the tombstone now blocks any later mint, and every license in the txnlic: index was revoked. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and, if the credit was full only by its items and Paddle shows it was partial, restore it (ops §7, An -unmatched notice)",
   "chargeback-unmatched":
-    "A chargeback was approved for an order the ledger had no record of; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale and revoke a hand-issued license by hand (ops §7)",
+    "A chargeback was approved for an order the ledger had no record of, or only a refund tombstone; the tombstone now blocks any later mint, and every license in the txnlic: index was revoked. Check for a §1a script-issued or dropped sale and revoke a hand-issued license by hand (ops §7, An -unmatched notice)",
   "credit-reverse":
     "A credit was reversed; restore the license by hand (or hand-sign one if it was never issued)",
   "chargeback-reverse":
