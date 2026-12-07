@@ -397,9 +397,14 @@ async function doReclaim(
         };
       }
       if (isTandemLikeProcessName(identity.name)) {
+        // Node 24+ on Linux reports its main thread's name (`MainThread`), which
+        // means nothing to a user, so name it as the Node.js process it is.
+        const shown = /MainThread/i.test(identity.name)
+          ? `a Node.js process reported as "${identity.name}"`
+          : `"${identity.name}"`;
         return {
           ok: false,
-          message: `The lock is held by a running process ("${identity.name}", PID ${lock.pid}) that looks like another Tandem instance. Close it and try again.`,
+          message: `The lock is held by a running process (${shown}, PID ${lock.pid}) that looks like another Tandem instance. Close it and try again.`,
         };
       }
       // Live PID, but clearly an unrelated process — the OS recycled the PID
