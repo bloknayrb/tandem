@@ -220,10 +220,12 @@ export type NoticeStage =
   | "api-key-expiry"
   | "refund-partial"
   | "credit-partial"
-  /** An item-only full refund/credit whose order has no ledger record (#2658):
-   * a refund tombstone was written; the operator checks it (ops §7). */
+  /** A full refund, credit or chargeback whose order has no ledger record, or
+   * only a refund tombstone (#2658, #2673): a refund tombstone was written and
+   * the `txnlic:` index swept; the operator checks it (ops §7). */
   | "refund-unmatched"
   | "credit-unmatched"
+  | "chargeback-unmatched"
   | "credit-reverse"
   | "chargeback-reverse"
   | "adjustment-reversed"
@@ -252,6 +254,7 @@ const NOTICE_POLICY: Record<NoticeStage, NoticePolicy> = {
   "credit-partial": MARKED,
   "refund-unmatched": MARKED,
   "credit-unmatched": MARKED,
+  "chargeback-unmatched": MARKED,
   "credit-reverse": MARKED,
   "chargeback-reverse": MARKED,
   "adjustment-reversed": MARKED,
@@ -347,8 +350,9 @@ export interface IssuanceDeps {
  * scheme would break the resend story; across a signing-key rotation a resend
  * is re-signed under the CURRENT key, so it differs from the original but is
  * equally valid — after a leak, deliberately so) plus dedup/refund bookkeeping — no
- * separate copy of the signature. A refund that arrives before the paid event
- * writes a TOMBSTONE: `refunded: true` with empty licenseId/email. No `name`
+ * separate copy of the signature. A full refund, credit or chargeback that finds
+ * no record writes a TOMBSTONE: `refunded: true` with empty licenseId/email
+ * (`revokeUnmatched`). No `name`
  * (docs/licensing-operations.md §0, decision 2): a record written before that
  * change still carries one, and parses, because extra fields are tolerated. */
 interface LedgerRecord {
@@ -723,7 +727,7 @@ async function applyRefund(rec: LedgerRecord, deps: IssuanceDeps): Promise<Event
   return "revoked";
 }
 
-const ADJ_ACTIONS = new Set([
+export const ADJ_ACTIONS = new Set([
   "refund",
   "credit",
   "chargeback",
@@ -732,8 +736,41 @@ const ADJ_ACTIONS = new Set([
   "chargeback_warning_reverse",
   "credit_reverse",
 ]);
-const ADJ_STATUSES = new Set(["pending_approval", "approved", "rejected", "reversed"]);
-const ADJ_TYPES = new Set(["full", "partial"]);
+export const ADJ_STATUSES = new Set(["pending_approval", "approved", "rejected", "reversed"]);
+export const ADJ_TYPES = new Set(["full", "partial"]);
+
+/** A refund tombstone: the record `revokeUnmatched` writes (or one an operator
+ * writes by hand, ops §7). Every record `issue()` writes has a licenseId. */
+function isRefundTombstone(rec: LedgerRecord): boolean {
+  return rec.refunded === true && rec.licenseId === "";
+}
+
+type RevokingAction = "refund" | "credit" | "chargeback";
+const UNMATCHED_STAGE: Record<RevokingAction, NoticeStage> = {
+  refund: "refund-unmatched",
+  credit: "credit-unmatched",
+  chargeback: "chargeback-unmatched",
+};
+
+/** The one way a full refund, credit or chargeback ends when the order has no
+ * ledger record, or only a refund tombstone (#2673): fail closed and tell the
+ * operator. It writes the tombstone (or rewrites the one found), which
+ * `issue()` honours, so a later purchase re-drives as `duplicate` and mints
+ * nothing, and sweeps the `txnlic:` index, so a license `issue()` indexed
+ * before the tombstone landed is revoked too. A license issued by hand (§1a)
+ * has neither a record nor an index entry, which is why the result is always
+ * an alerted notice and never a bare `revoked`. A found tombstone counts as
+ * unmatched because it carries no proof the operator's §7 procedure ran: a
+ * redelivery after a failed notice write must alert again, not settle
+ * silently. The only caller of `refundTombstone`; a source test pins that. */
+async function revokeUnmatched(
+  deps: IssuanceDeps,
+  txnId: string,
+  nowMs: number,
+  found: LedgerRecord | null,
+): Promise<void> {
+  await applyRefund(found ?? refundTombstone(txnId, nowMs), deps);
+}
 
 /** The item path to "full" for a refund or credit whose top-level `type` is
  * `partial` (#2658). A full refund issued from Paddle's dashboard arrives as
@@ -741,24 +778,29 @@ const ADJ_TYPES = new Set(["full", "partial"]);
  * top-level type alone misreads it. But an item being `full` means that LINE
  * was refunded whole, not the transaction, so the adjusted items must also
  * cover every line the order had (`LedgerRecord.lines`). Returns:
- * - the order's ledger record when they do, so the caller revokes without
- *   reading it again;
- * - `"partial"` when the items alone rule it out: missing, empty or non-array
+ * - `{ kind: "full", rec }` when they do, so the caller revokes without
+ *   reading the record again;
+ * - `{ kind: "partial" }` when the items alone rule it out: missing, empty or non-array
  *   `items` (`[].every` is true), a null or non-object item, any item typed
  *   `partial`, `tax`, `proration` or something undocumented, an item without
  *   a string `item_id` (Paddle's `txnitm_…` line id), or a repeated `item_id`
  *   (one line listed twice must not stand in for two); and also when the
  *   record has no usable `lines` (written before the field existed) or a
  *   count that differs from the items';
- * - `"no-record"` when the items could be a full refund but the order has no
- *   ledger record (the refund beat `transaction.completed`, or no purchase
- *   will write one). See the caller for why that fails closed. */
+ * - `{ kind: "unmatched", found }` when the items could be a full refund but the order has
+ *   no ledger record (the refund beat `transaction.completed`, or no purchase
+ *   will write one), or only a refund tombstone. See the caller for why that
+ *   fails closed. */
 async function itemsCoverEveryLine(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any,
   deps: IssuanceDeps,
   txnId: string,
-): Promise<LedgerRecord | "partial" | "no-record"> {
+): Promise<
+  | { kind: "full"; rec: LedgerRecord }
+  | { kind: "partial" }
+  | { kind: "unmatched"; found: LedgerRecord | null }
+> {
   const items = data?.items;
   if (
     !Array.isArray(items) ||
@@ -768,18 +810,18 @@ async function itemsCoverEveryLine(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     new Set(items.map((it: any) => it.item_id)).size !== items.length
   ) {
-    return "partial";
+    return { kind: "partial" };
   }
   const rec = await readOrder(deps, txnId);
-  if (!rec) return "no-record";
+  if (!rec || isRefundTombstone(rec)) return { kind: "unmatched", found: rec };
   // Strict equality with a positive integer also rejects an absent or
   // non-number `lines`, so no separate type check is needed. With the ids
   // distinct, this makes the distinct count equal `lines` as well. It
   // assumes the paid transaction's `items` and the lines an adjustment's
   // `item_id`s name (`details.line_items`) correspond one to one. Paddle
   // doesn't promise that; it is probe-contingent (ops §3.5a).
-  if (items.length !== rec.lines) return "partial";
-  return rec;
+  if (items.length !== rec.lines) return { kind: "partial" };
+  return { kind: "full", rec };
 }
 
 async function revoke(
@@ -821,33 +863,28 @@ async function revoke(
     case "credit":
       if (type !== "full") {
         const v = await itemsCoverEveryLine(data, deps, txnId);
-        if (v === "partial") {
+        if (v.kind === "partial") {
           return notice(action === "refund" ? "refund-partial" : "credit-partial");
         }
         // The items say every line was refunded whole, but the order has no
-        // ledger record, so there is no `lines` to count against. Either the
-        // refund beat `transaction.completed`, or no purchase will ever write
-        // a record: `issue()` writes none on its dropped and ignored paths,
-        // and a §1a hand-issued license has none. Fail closed at once: write
-        // the refund tombstone the top-level `full` path writes, which
-        // `issue()` honours (a later purchase re-drives as `duplicate` and
-        // mints nothing), AND leave an alerted `-unmatched` notice.
-        // Every order in this one-price store has `lines` = 1, so the
-        // tombstone is right for every reachable case: a dropped or ignored
-        // sale never mints; a §1a hand-issued license is untouched and the
-        // operator revokes it by hand; a purchase that lands later is
-        // blocked rather than minting a key for a refunded order. A
-        // genuinely partial refund of a multi-line order (unreachable with
-        // one price) would wrongly block the buyer, but the operator is
-        // alerted and can undo the tombstone and mint by hand (ops §7).
-        // Residual: if the notice write fails (a retryable 500), the
-        // redelivery finds the tombstone, which has no `lines`, and leaves
-        // the alerted `-partial` notice instead; the tombstone stands.
-        if (v === "no-record") {
-          await writeOrder(deps, refundTombstone(txnId, nowMs));
-          return notice(action === "refund" ? "refund-unmatched" : "credit-unmatched");
+        // ledger record (or only a refund tombstone), so there is no `lines`
+        // to count against. Either the refund beat `transaction.completed`,
+        // or no purchase will ever write a record: `issue()` writes none on
+        // its dropped and ignored paths, and a §1a hand-issued license has
+        // none. Fail closed at once (`revokeUnmatched`). Every order in this
+        // one-price store has `lines` = 1, so the tombstone is right for
+        // every reachable case: a dropped or ignored sale never mints; a §1a
+        // hand-issued license is untouched and the operator revokes it by
+        // hand; a purchase that lands later is blocked rather than minting a
+        // key for a refunded order. A genuinely partial refund of a
+        // multi-line order (unreachable with one price) would wrongly block
+        // the buyer, but the operator is alerted and can undo the tombstone
+        // and mint by hand (ops §7).
+        if (v.kind === "unmatched") {
+          await revokeUnmatched(deps, txnId, nowMs, v.found);
+          return notice(UNMATCHED_STAGE[action as RevokingAction]);
         }
-        known = v;
+        known = v.rec;
       }
       full = true;
       break;
@@ -864,20 +901,19 @@ async function revoke(
   }
   if (!full) return "dropped";
 
-  const rec = known ?? (await readOrder(deps, txnId));
-  if (rec) return applyRefund(rec, deps);
-  const recheck = await readOrder(deps, txnId);
-  if (recheck) return applyRefund(recheck, deps);
-
-  await writeOrder(deps, refundTombstone(txnId, nowMs));
-  return "revoked";
+  // `known` is never a tombstone: the item path routes those above. The
+  // recheck narrows (does not close) the window in which a purchase lands
+  // between this read and the tombstone write; the `txnlic:` sweep in
+  // `revokeUnmatched` and the notice cover the rest (#2245's bound).
+  const rec = known ?? (await readOrder(deps, txnId)) ?? (await readOrder(deps, txnId));
+  if (rec && !isRefundTombstone(rec)) return applyRefund(rec, deps);
+  await revokeUnmatched(deps, txnId, nowMs, rec);
+  return notice(UNMATCHED_STAGE[action as RevokingAction]);
 }
 
 /** The ledger record for a refund whose order has no record: `refunded: true`
  * with empty licenseId/email, so a later `transaction.completed` re-drives as
- * `duplicate` and mints nothing. Written by the top-level full path and by
- * the item path when every item is full but the order has no record
- * (#2658). */
+ * `duplicate` and mints nothing. Written only by `revokeUnmatched` (#2673). */
 function refundTombstone(txnId: string, nowMs: number): LedgerRecord {
   return {
     orderId: txnId,
@@ -1510,9 +1546,11 @@ export const NOTICE_TEXT: Record<NoticeStage, string> = {
   "credit-partial":
     'A credit was approved that the Worker could not read as full, so the license was kept. It may be a full credit of an older order: follow ops §7 "What a refund through Paddle does to the key"',
   "refund-unmatched":
-    "A full refund was approved for an order the ledger had no record of; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the refund was partial (ops §7)",
+    "A full refund was approved for an order the ledger had no record of, or only a refund tombstone; the tombstone now blocks any later mint, and every license in the txnlic: index was revoked. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and, if the refund was full only by its items and Paddle shows it was partial, restore it (ops §7, An -unmatched notice)",
   "credit-unmatched":
-    "A full credit was approved for an order the ledger had no record of; a refund tombstone now blocks any later mint. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and undo the tombstone if Paddle shows the credit was partial (ops §7)",
+    "A full credit was approved for an order the ledger had no record of, or only a refund tombstone; the tombstone now blocks any later mint, and every license in the txnlic: index was revoked. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and, if the credit was full only by its items and Paddle shows it was partial, restore it (ops §7, An -unmatched notice)",
+  "chargeback-unmatched":
+    "A chargeback was approved for an order the ledger had no record of, or only a refund tombstone; the tombstone now blocks any later mint, and every license in the txnlic: index was revoked. Check for a §1a script-issued or dropped sale and revoke a hand-issued license by hand (ops §7, An -unmatched notice)",
   "credit-reverse":
     "A credit was reversed; restore the license by hand (or hand-sign one if it was never issued)",
   "chargeback-reverse":
