@@ -938,7 +938,7 @@ function handleHighlight(color: HighlightColor) {
   // was written to the Y.Map, not a PM transaction) back into the DOM. A bare
   // `window.getSelection().removeAllRanges()` would be undone immediately.
   // Collapsing the PM selection leaves `view.focus()` nothing to restore.
-  editor.chain().setTextSelection(to).run();
+  editor.chain().setTextSelection(to).run(); // selection-ok: collapsed caret
 }
 
 // A8 "none"/eraser swatch — clear any user highlight on the selection, any
@@ -956,7 +956,7 @@ function handleClearHighlight() {
 
   clearHighlight(ydoc, { from: flatFrom, to: flatTo }, removeHighlights);
   capturedRange = null;
-  editor.chain().setTextSelection(to).run();
+  editor.chain().setTextSelection(to).run(); // selection-ok: collapsed caret
 }
 
 // Keyboard activation (Enter / Space on a focused button) fires `click` with

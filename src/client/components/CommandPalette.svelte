@@ -374,7 +374,7 @@ function runResult(result: PaletteResult) {
       // pos may be stale if a concurrent edit removed or shifted the heading.
       const resolvedPos = ed.state.doc.resolve(pos + 1);
       const selection = TextSelection.near(resolvedPos);
-      ed.view.dispatch(ed.state.tr.setSelection(selection).scrollIntoView());
+      ed.view.dispatch(ed.state.tr.setSelection(selection).scrollIntoView()); // selection-ok: collapsed caret
       ed.view.focus();
     } catch {
       // Stale position — palette already closed, silently ignore.
