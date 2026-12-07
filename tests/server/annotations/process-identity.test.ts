@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  describeProcessName,
   isTandemLikeProcessName,
   parseTasklistCsv,
   probeProcessIdentity,
@@ -20,6 +21,23 @@ describe("isTandemLikeProcessName", () => {
     expect(isTandemLikeProcessName("node-sidecar-x86_64-pc-windows-msvc.exe")).toBe(true);
     expect(isTandemLikeProcessName("tandem")).toBe(true);
     expect(isTandemLikeProcessName("Tandem.exe")).toBe(true);
+  });
+
+  it("matches Node 24+'s renamed main thread, which is what Linux `comm` reports", () => {
+    // Read off real binaries on Linux x64: `/proc/self/comm` (and `ps -o comm=`)
+    // is `node` on 22.23.4, `MainThread` on 24.22.2, `node-MainThread` on
+    // 26.13.0. Missing the bare form let a live Tandem's lock be reclaimed.
+    expect(isTandemLikeProcessName("MainThread")).toBe(true);
+    // Already matched by `node`; recorded so a narrowing of the regex can't drop it.
+    expect(isTandemLikeProcessName("node-MainThread")).toBe(true);
+  });
+
+  it("names a bare main-thread name as a Node.js process and quotes any other", () => {
+    expect(describeProcessName("MainThread")).toBe('a Node.js process reported as "MainThread"');
+    expect(describeProcessName("node-MainThread")).toBe(
+      'a Node.js process reported as "node-MainThread"',
+    );
+    expect(describeProcessName("node.exe")).toBe('"node.exe"');
   });
 
   it("does not match clearly unrelated processes", () => {
