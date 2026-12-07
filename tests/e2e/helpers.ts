@@ -431,6 +431,19 @@ export async function nextFrames(page: Page, n = 3): Promise<void> {
 }
 
 /**
+ * Click a tab's close button (#2665). The button is hidden until the pointer is
+ * over the tab (opacity 0, `pointer-events: none`), so hover the tab first; a
+ * bare click would fail Playwright's hit-target check. Named, not "the first
+ * button": the owner mark is another button inside the tab.
+ */
+export async function closeTabByButton(tab: Locator): Promise<void> {
+  await tab.hover();
+  const close = tab.getByRole("button", { name: /^Close / });
+  await expect(close).toHaveCSS("opacity", "1");
+  await close.click();
+}
+
+/**
  * Open the consolidated Settings modal via the brand-menu dropdown (Wave M: the
  * old standalone gear button was replaced by a menu item inside the Tandem logo
  * dropdown). Call this wherever tests previously clicked `[data-testid='settings-btn']`.

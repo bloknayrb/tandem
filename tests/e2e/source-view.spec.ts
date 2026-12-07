@@ -10,7 +10,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { cleanupAllOpenDocuments, cleanupFixtureDir, McpTestClient } from "./helpers";
+import {
+  cleanupAllOpenDocuments,
+  cleanupFixtureDir,
+  closeTabByButton,
+  McpTestClient,
+} from "./helpers";
 
 let mcp: McpTestClient;
 let tmpDir: string;
@@ -185,7 +190,7 @@ test("closing a tab with uncommitted source edits prompts before discarding", as
     dialogMessage = dialog.message();
     void dialog.dismiss();
   });
-  await page.getByRole("button", { name: "Close doc.md" }).click();
+  await closeTabByButton(page.locator("[role='tab']").filter({ hasText: "doc.md" }));
 
   expect(dialogMessage).toContain("unsaved markdown-source edits");
   await expect(page.getByTestId("source-view-textarea")).toBeVisible();

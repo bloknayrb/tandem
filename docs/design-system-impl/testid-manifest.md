@@ -163,8 +163,9 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   (the primary action keeps `palette-item-new-scratchpad`)
 - Document ownership (#2358 PR 5b, ownership design §10.2; nothing renders
   while ownership ships dark, since a dark server publishes no owner fields):
-  `tab-owner-badge` (inside a tab pill, shown only when it says something;
-  `data-stale` / `data-hint` carry the published state), its popover
+  `tab-owner-badge` (the owner mark at a tab pill's left edge, shown only
+  when it says something; `data-kind` names its glyph, `data-stale` /
+  `data-hint` carry the published state, #2665), its popover
   `tab-owner-menu`, and in it `tab-owner-release`, `tab-owner-assign-{*}`
   (keyed by the session's label), `tab-owner-start` and `tab-owner-error`
   (visible, `aria-hidden`); the strip's always-mounted `tab-owner-announcer`
