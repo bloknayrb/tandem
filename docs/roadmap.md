@@ -61,7 +61,8 @@ below still stand before v1.0 either way.
    and real-key activation), which needs a signed key.
 2. **Commercial readiness** — see [the exit criteria](#v100-exit-criteria). The live
    checklist is [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay),
-   and all of it is unchecked. #1117, the old commercial-infra tracker, was closed on
+   and most of it is still open (18 of 46 ticked on 2026-12-07). The live Workers are deployed,
+   and a real purchase and refund went through on 2026-12-03 (the refund did not revoke on its own, #2658; fixed in #2669 for orders minted after the 2026-12-07 redeploy). #1117, the old commercial-infra tracker, was closed on
    2026-06-13 with every box unchecked, so it tracks nothing.
 3. **Hardware verification.** This covers the install matrix (#2034). Windows is the only
    platform with a machine on hand; Ubuntu 22.04 runs in a VM on it, and macOS has none.
@@ -136,7 +137,7 @@ before the flip: fix it, mark it post-v1.0 below, or accept it in
 - **Distribution and setup:** #1533, #1610, #1704, #1792, #1354 (the plugin monitor can't be resolved from a GUI launch), #2186 (a beta report's diagnosis tracker), #2286 (an auto-launched Claude can't call Tandem tools when `claude -p` starts in `default` permission mode; #2326 landed the fix, a real desktop run still needs human evidence), #2515 (Claude Code 2.1.326–2.1.330 changed what `/mcp` shows; update the troubleshooting copy).
 - **Local models (on since v0.32.0):** #2453 (revisit the first-run local-model window at the v1.0 walkthrough, a promise made when #1123 shipped), #2484 (a chat message Claude acknowledges and never answers stays stranded; a known limit in 0.32, accepted as an ownership flip-blocker row pending its design).
 - **Accessibility:** #2489 (focus is lost when a focused toast closes, and new toasts may not be announced).
-- **Licensing and issuance:** #2244 (the Paddle sandbox run; its pre-live Worker fixes merged in #2344, and the remaining U-checks re-run on master's Worker before the live deploy; needs a human), #2245 (the KV double-mint / refund race; accepted for launch in [security.md](security.md#open-findings), revisit 2027-01-31).
+- **Licensing and issuance:** #2244 (the Paddle sandbox run; its pre-live Worker fixes merged in #2344, and the live Workers have been deployed since 2026-12-02, and the remaining U-checks are settled in the sandbox, as §8 says, except U1's live retry; needs a human), #2245 (the KV double-mint / refund race; accepted for launch in [security.md](security.md#open-findings), revisit 2027-01-31).
 - **Honest AI status:** #2167 (attribute chat-UI activity to the session that picked up the chat; until it lands, the status bar hides presence activity beside Tandem's own Claude and shows unattributed activity elsewhere). Wanted as soon as possible for v1.0.
 - **CI and tests:** #1911, #1937, #2073, #1333.
 - **Dependency majors:** #1857 (tiptap 3 + hocuspocus 4 + TS 7; zod 4 landed with #2098), #2099, #2100.
@@ -215,7 +216,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 **Commercial readiness.** UNMET. This gates the license flip. If it is not ready at code-complete, the date floats and **the gate flag does not ship enabled**. A v1.0 demanding a license nobody can buy is a brick.
 - Pricing settled. **Done:** $45, students $20 (ADR-040's 2026-10-17 amendment).
 - The accountant question answered (ADR-040 §6; see above).
-- **MoR checkout live end to end:** a test purchase goes through the issuance webhook, the signed license is delivered, and it activates a gate-ON build.
+- **MoR checkout live end to end:** a test purchase goes through the issuance webhook, the signed license is delivered, and it activates a gate-ON build. **Half met:** the first live purchase (2026-12-03) was issued and its key emailed; activation on a gate-ON build is not yet shown (#2204).
 - Grandfather licenses issued to the cohort decided under §1c.
 - **[licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay) is complete.** §8 owns the item list, and several of its items fail silently if skipped. One item needs more than its checkbox says:
   - **The beta-cohort claim path.** Decide who is grandfathered, and make the banner and wall copy name the beta offer (§1c item 2). Keys go out privately, never in an issue or comment: verification is offline, so anyone can activate a key that has been posted publicly.
@@ -237,7 +238,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 - **A bad-release recovery runbook**, written and rehearsed once without moving the real `latest` pointer. **Written; not rehearsed** (#2280): [bad-release-runbook.md](bad-release-runbook.md).
   - **Rehearsal build.** Exists: `npm run build:tauri:staging` makes a staging build whose updater reads a manifest you name, baked in at build time through a Tauri `--config` overlay. Shipped builds still have no runtime override, as decided 2026-10-22. It covers the public route only; the licensed route needs a staging Worker that does not exist yet.
   - **Rehearsal.** Needs Bryan with a test machine and the npm login; the steps are in the runbook. It uses a separate staging repository, so the real pointer never moves.
-  - **Desktop.** The license update Worker is meant to proxy the same `releases/latest/download/latest.json` (its `wrangler.toml` holds a placeholder until it is deployed), and it adds no caching of its own. So moving GitHub's `latest` pointer back should stop a broken release on both routes. Record how long real clients take to see the change the first time the procedure is used.
+  - **Desktop.** The license update Worker is meant to proxy the same `releases/latest/download/latest.json` (deployed since 2026-12-02; the tracked `wrangler.toml` keeps placeholders, and the live values live on Cloudflare), and it adds no caching of its own. So moving GitHub's `latest` pointer back should stop a broken release on both routes. Record how long real clients take to see the change the first time the procedure is used.
   - **ADR-043.** This doesn't conflict with [ADR-043](decisions.md#adr-043-updater--no-rollback-no-in-updater-post-restart-health-probe-v1), which rules out *client-side* rollback.
 
 ## After v1.0
