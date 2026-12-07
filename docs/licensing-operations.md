@@ -648,14 +648,100 @@ namespaces, and its secrets.
 
       | `action` | `type` | Outcome |
       |---|---|---|
-      | `refund` | `full` | revoke → `revoked` |
-      | `refund` | `partial` | `noticed` `refund-partial`: the buyer **keeps** the license. If partials add up to a full refund, revoke by hand (§7). (Bryan, 2026-10-18.) |
-      | `credit` | `full` | revoke (a full credit is a refund in effect) |
+      | `refund` | full (see below) | revoke → `revoked` |
+      | `refund` | `partial` | `noticed` `refund-partial`: the buyer **keeps** the license. If partials add up to a full refund, follow "What a refund through Paddle does to the key" (§7). (Bryan, 2026-10-18.) |
+      | `credit` | full (see below) | revoke (a full credit is a refund in effect) |
       | `credit` | `partial` | `noticed` `credit-partial` |
       | `chargeback` | `full` or `partial` | revoke |
       | `chargeback_warning`, `chargeback_warning_reverse` | any | `settled` |
       | `chargeback_reverse` | any | `noticed` `chargeback-reverse`: restore by hand (§7) |
       | `credit_reverse` | any | `noticed` `credit-reverse`: restore by hand if it was revoked (§7) |
+
+      A refund or credit is **full** when its `type` is `full`, or by its
+      items (#2658): `items` is a non-empty array, every item's `type` is
+      `full` and it carries a string `item_id` (Paddle's `txnitm_…` line
+      id), **and** both the number of items and the number of distinct
+      `item_id`s equal the order's line count, so one line listed twice
+      cannot stand in for two. The Worker records that count as `lines` on the ledger record when it
+      mints (the paid transaction's `items.length`). An item being `full`
+      means that one line was refunded whole, so one whole line of a
+      two-line order is still partial. The item rule is the one a refund from
+      Paddle's dashboard meets: entered for the whole amount, it arrives as
+      `type: partial` with a single `full` item (first live refund,
+      2026-12-03).
+
+      Everything else is the `partial` row (a notice, no revoke):
+      - `items` missing, empty, or not an array;
+      - any item that is null or not an object;
+      - any item typed `partial`, `tax`, `proration` or anything undocumented;
+      - any item without a string `item_id`, or an `item_id` repeated;
+      - an item count, or a distinct `item_id` count, that differs from
+        `lines`;
+      - a record without `lines`. Every order minted before this rule shipped
+        is one, so a full refund from the dashboard for one of them still
+        leaves a `refund-partial` notice, and you follow
+        "What a refund through Paddle does to the key" (§7).
+
+      **No ledger record** when the items could be a full refund (every
+      item `full`, each with its own `item_id`). Either the refund's webhook
+      beat `transaction.completed`, or no purchase will ever write a record:
+      `issue()` writes none on its dropped and ignored paths, and a license
+      issued by hand (§1a) has none. The Worker **fails closed at once**. It
+      writes the same refund tombstone the top-level path writes
+      (`refunded: true`, empty `licenseId`), **and** it leaves an **alerted**
+      `refund-unmatched` / `credit-unmatched` notice. Follow "An `-unmatched`
+      notice" in §7.
+
+      Why this is safe: every order in this one-price store has `lines` = 1,
+      so a full item refund of it is a full refund of the order. What the
+      tombstone does in each case:
+      - a purchase that lands later re-drives as `duplicate` and mints
+        nothing. No key is emailed for a refunded order, and nothing depends
+        on Paddle's retry timing;
+      - a sale `issue()` dropped or ignored never mints, so the tombstone is
+        harmless;
+      - a license issued by hand (§1a) is untouched by it; you revoke that
+        license by hand;
+      - a genuinely partial refund of a multi-line order (unreachable while
+        there is one price) wrongly blocks the buyer. You are alerted, and
+        you undo the tombstone and mint by hand (§7).
+
+      Two residuals:
+      - If the notice write fails (a retryable 500), the redelivery finds the
+        tombstone, which has no `lines`, and leaves the alerted `-partial`
+        notice instead. The tombstone stands either way.
+      - After an `-unmatched` tombstone, a later approved event for the same
+        adjustment, or a replay once its `evt:` marker has lapsed (4 days),
+        also finds the tombstone and leaves a `refund-partial` notice saying
+        "the license was kept". That contradicts the tombstone and is
+        expected: when an `-unmatched` notice exists for the same transaction,
+        delete the `refund-partial` notice once that procedure is done (§7).
+
+      Items that already rule out full (a repeated or missing `item_id`, a
+      non-`full` item) leave the `-partial` notice at once, with or without
+      a record. A corrupt ledger record on this path gives the alerted
+      500 `ledger`, as everywhere else.
+
+      Chargebacks ignore the items.
+
+      An automatic revoke raises **no alert**, the same as the top-level
+      `full` path always has. A dashboard full refund used to leave an
+      alertable `refund-partial` notice; now, for an order with `lines`, it
+      leaves only the `revoked` log line and the ledger's `refunded: true`.
+
+      **Residual (probe-contingent):** after an earlier partial refund, a
+      refund of the remainder may be typed `full` on its item by Paddle. If
+      it is, that refund revokes automatically once the item count matches
+      `lines`, where today's rule says you would decide by hand whether the
+      partials add up to a full refund. The earlier partial still left its
+      own notice. Whether Paddle types a remainder item `full` is unknown:
+      no remainder refund has been sent, live or in the sandbox.
+
+      **Assumption (probe-contingent):** `lines` counts the paid
+      transaction's `items`. The rule assumes those correspond one to one
+      with the lines an adjustment's `item_id`s name (the transaction's
+      `details.line_items`). The single-line live refund is consistent with
+      that. A multi-line order has not been refunded live or in the sandbox.
 
    **Revoke** first sets the ledger record's `refunded: true`, then overwrites
    the update entitlement of the ledger's license **and of every license in the
@@ -885,8 +971,8 @@ must be live: the license email links both, plus Paddle's buyer-support site
 The wrangler version is pinned deliberately: `./crypto.js` resolving to `crypto.ts`
 is the bundler rewriting the extension, and the bundle shape is wrangler's too, so
 two deploys of identical source can differ across wrangler versions. To advance it,
-re-run `npm view wrangler version` and update **all six** deploy sites together —
-§3 and §3.5b here, both §9 quick-reference rows, and the two Worker READMEs.
+re-run `npm view wrangler version` and update **all seven** deploy sites together —
+§3, §3.5b and §6 here, both §9 quick-reference rows, and the two Worker READMEs.
 
 **Roll forward, never back, past the 2026-10-20 name removal.** A Worker
 deployed from before it treats a ledger record with no `name` as corrupt
@@ -1141,8 +1227,9 @@ failures that matter most, because they produce **no ledger record at all**:
 
    The value names the stage, the transaction (`txnId`, when known), the
    event (`eventId`), the event type and when it was written (`at`). Act on
-   it: for `refund-partial`, decide whether the partials now add up to a full
-   refund and revoke by hand if so (§7); for the reversal notices, restore by
+   it: for `refund-partial` and `credit-partial`, follow "What a refund
+   through Paddle does to the key" (§7); for `refund-unmatched` and
+   `credit-unmatched`, follow "An `-unmatched` notice" (§7); for the reversal notices, restore by
    hand (§7); for `api-key-expiry`, replace the key; for `free-unlisted` and
    `free-list-empty`, follow §1b step 4 (the Worker clears the record when the
    replay mints; you delete it by hand when you decide not to list the
@@ -1317,22 +1404,227 @@ command**.
 - `LICENSE_KV` needs no backup — every value is derivable from a ledger record
   via `entitlementValue(rec)`. Said explicitly so the habit sticks on the
   namespace that actually matters.
-- Make it **scheduled, not remembered**: a Worker Cron Trigger (free) or a
-  scheduled GitHub Action running `wrangler` with a scoped read token, writing
-  NDJSON to a **private** destination. At ~2,000 records a daily export is
-  inside the free read tier.
+- It is **scheduled, not remembered** (#2662): the issuance Worker's second
+  cron (`0 4 * * *`, UTC) exports every `LEDGER_KV` key to the private R2
+  bucket bound as `LEDGER_BACKUP`, as `ledger/YYYY-MM-DD.ndjson` (the UTC date
+  of the run). One line per key: `{"key":…,"value":…}`, where `value` is the
+  parsed JSON for a JSON object (the `order:` records) and the stored string
+  for anything else, plus `"expiration"` (epoch seconds) on a key that has one
+  (the `evt:` markers). It reads with KV bulk gets (100 keys per operation),
+  in its own invocation, so it never shares the delivery check's operation
+  budget.
+- **It needs Workers Paid** (the §8 item). On the Free plan a cron invocation
+  gets 10 ms of CPU, which the export (parse and re-serialise every record)
+  outgrows within a few thousand records; the runtime then kills it, which only
+  the dead-man check below would notice.
+- **Retention:** after writing today's export it deletes exports
+  `LEDGER_BACKUP_RETENTION_DAYS` (default 30) or more days old. It deletes only
+  keys of exactly that `ledger/<date>.ndjson` shape, and only after today's
+  export was written, so a job that keeps failing never deletes the last good
+  backup (and older exports then stay until it works again). A bad value for
+  the var writes the export, deletes nothing, and alerts.
+- **Failure** alerts through the usual channel with `stage=backup` and a
+  `cause=` of `export`, `write`, `retention-config` or `prune`, never a key or a
+  value. No webhook is affected. A run that succeeds logs one `backup-written`
+  line (object key and counts). A Worker without the binding (deployed before
+  the bucket, or the sandbox) logs one `backup-skipped` line and does nothing.
+- **Dead-man check.** The 13:00 UTC delivery-check run also asks R2 whether
+  today's export exists, and alerts `stage=backup` with `cause=missing` when it
+  does not (`cause=unverified` when R2 cannot be asked). That catches a backup
+  that did not finish. Its causes, which the alert lists too:
+  - the 04:00 run failed: that day already had an earlier `stage=backup`
+    alert, whose `cause=` names the step;
+  - a deploy landed after 04:00 UTC that day, or an erasure after 04:00 UTC
+    deleted that day's export (both expected, once);
+  - the deployed config dropped the `0 4 * * *` cron, or its string no longer
+    matches `LEDGER_BACKUP_CRON` (the run then logs `cron-unrecognised` and
+    does the delivery check instead);
+  - the runtime killed the run (CPU or memory): no earlier alert and no
+    `backup-written` line.
+- **Every deploy config must carry both crons**, `0 13 * * *` and `0 4 * * *`.
+  A deploy replaces the Worker's whole schedule with the config's list.
 
-> **No backup job is checked into this repository, deliberately.** The export
-> contains every customer's email in plaintext, and the obvious
-> zero-infra destination for a scheduled GitHub Action — a workflow artifact —
-> is readable by anyone who can read a **public** repository. This one is
-> checked in as a decision rather than a script: pick a genuinely private
-> destination (an R2 bucket, a private repo, encrypted object storage) and wire
-> the job there. A convenient backup that publishes your customer list is worse
-> than no backup.
-- The export contains plaintext `email`. Whatever destination you
-  choose becomes a PII store, so `docs/security.md` and `docs/data-locations.md`
-  must stay true about where PII lives.
+> **Why R2 and nowhere else.** The export contains every customer's email in
+> plaintext. The destination is a **private Cloudflare R2 bucket** in the same
+> account (Bryan, 2026-12-04). tandem.ink/privacy says "Any backup I make of
+> the order records is kept with Cloudflare too", so a backup anywhere else (a
+> private repo, a GitHub workflow artifact, another storage provider, your own
+> machine) makes that page false. The one local file in the steps below (a
+> restore's `kv bulk put` input, in a `mktemp` path outside the repo) is a
+> working copy for that task: delete it when it is done.
+- The R2 bucket is a PII store, named as one in `docs/security.md` and
+  `docs/data-locations.md`; keep those true.
+
+Every `wrangler r2 object` and `kv` command below needs `--remote`; without it,
+Wrangler 4 acts on a local simulation and changes nothing real. The
+`r2 bucket` commands (create, dev-url, domain, lifecycle) always act on the real
+account and take no `--remote`.
+
+**Create the bucket and check it is private** (once). `<bucket>` is the name
+you choose:
+
+```bash
+cd infra/license-issuance-worker
+npx wrangler@4.130.0 r2 bucket create <bucket>
+npx wrangler@4.130.0 r2 bucket dev-url get <bucket>     # must say the r2.dev URL is disabled
+npx wrangler@4.130.0 r2 bucket domain list <bucket>     # must list no custom domain
+npx wrangler@4.130.0 r2 bucket lifecycle add <bucket> expire-ledger ledger/ --expire-days 29
+npx wrangler@4.130.0 r2 bucket lifecycle list <bucket>  # must show expire-ledger: ledger/, 29 days
+```
+
+The lifecycle rule is what makes /privacy's "deleted automatically within 31
+days" true when the job fails. The job's own prune runs only after a
+successful export, so while exports fail it deletes nothing; the rule expires
+each object at 29 days whatever the Worker does. R2 removes expired objects
+"typically within 24 hours" and may round expiry up to the next UTC midnight,
+so 29 leaves about a day of margin under 31. (The prune already keeps no
+export older than 29 days, so the rule never shortens normal retention by
+more than a few hours.) Never remove it or lengthen it without changing
+/privacy first. `LEDGER_BACKUP_RETENTION_DAYS` is capped at 30 for the
+same reason.
+
+A new bucket has no public access; never enable the r2.dev URL or attach a
+domain. Then review the account's R2 API tokens (dashboard: R2 → Manage R2 API
+Tokens) and any account API token holding an R2 permission: a token scoped to
+all buckets can read this one. Scope each such token to the buckets it needs,
+or revoke it.
+
+**Deploy with the binding.** Never deploy the repo's `wrangler.toml` as it
+stands: it holds `REPLACE_WITH_…` placeholders, and a deploy replaces the live
+Worker's vars and bindings with whatever the config says (`--keep-vars` does
+not help: a var the config sets still overwrites). A plain `wrangler deploy`
+from the repo would set `RESEND_FROM`, `SUPPORT_EMAIL` and `PADDLE_PRICE_IDS`
+to placeholders, and every webhook would get a 503. The live values exist only
+on Cloudflare, so rebuild the config from them with `scripts/live-toml.mjs`
+(README "Redeploy"). The binding's first deploy is the one case where the live
+Worker lacks something the tracked file declares, so name the bucket with
+`--r2`:
+
+1. `npx wrangler@4.130.0 deployments list --name tandem-license-issuance` and
+   note the version at 100%. Record its id: step 4 rolls back to it.
+2. From a clean checkout of master, in `infra/license-issuance-worker`:
+
+   ```bash
+   set -o pipefail
+   npx wrangler@4.130.0 versions view <that id> --name tandem-license-issuance --json \
+     | node scripts/live-toml.mjs --r2 LEDGER_BACKUP=<bucket> > wrangler.live.toml \
+     && npx wrangler@4.130.0 deploy --dry-run -c wrangler.live.toml
+   ```
+
+   The dry-run must list the live KV ids and vars plus `LEDGER_BACKUP` →
+   `<bucket>`, and both crons. It prints every var's value, `ALERT_WEBHOOK_URL`
+   included, so run it where the output is not recorded. `wrangler.live.toml`
+   is gitignored; `git status` must not list it. Later redeploys drop the
+   `--r2` flag, since the live Worker then carries the binding itself.
+3. `test -s wrangler.live.toml && npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "ledger backup binding (#2662)"`
+4. Check, then clean up:
+   - `versions view` on the new version shows the same KV ids and var values
+     as the step 1 version, plus the `LEDGER_BACKUP` R2 binding.
+   - The dashboard (the Worker → Settings → Trigger events) lists both crons,
+     `0 13 * * *` and `0 4 * * *`.
+   - An unsigned POST is refused for lack of a signature, not a config fault:
+     `curl -s -o /dev/null -w '%{http_code}\n' -X POST <the Worker's URL>`
+     prints `400`. A `503` means a var went wrong: redeploy the step 1
+     version (`npx wrangler@4.130.0 rollback <id>`) and fix the config.
+   - `rm wrangler.live.toml`.
+
+The next day, the Worker's logs should show `backup-written` from 04:00 UTC,
+the bucket should hold `ledger/<that date>.ndjson`, and the 13:00 run should
+raise no `cause=missing` alert.
+
+**List exports.** Wrangler has no object list. Use the dashboard (R2 → the
+bucket → Objects, prefix `ledger/`). Normally there is one per UTC day for the
+last `LEDGER_BACKUP_RETENTION_DAYS` days. While pruning is failing there can be
+gaps or extra days, but none older than about 31: the lifecycle rule deletes them.
+
+**Restore** keys from an export with
+`infra/license-issuance-worker/scripts/ledger-restore.mjs`. The export streams
+through `--pipe` into it, and the only file it writes is the `kv bulk put`
+input, at a `mktemp` path outside the repo:
+
+```bash
+cd infra/license-issuance-worker
+# Every key the erasure log (§7 step 5) names since the export's date. Each
+# goes back as §7 left it: an order: key with its email blanked, an ack: key
+# with only a date and a reason code.
+ERASED="order:live:txn_A ack:live:evt_B"   # or ERASED="" when there were none
+OUT="$(mktemp)"
+set -o pipefail   # a failed download must fail the pipeline, not convert a stub
+npx wrangler@4.130.0 r2 object get <bucket>/ledger/2026-12-04.ndjson --pipe --remote |
+  node scripts/ledger-restore.mjs "$OUT" $ERASED
+# It prints "N keys written from M export lines (E expired)". M must equal the
+# records= count in that day's backup-written log line; fewer means the
+# download was cut short, so do not restore from it.
+# Edit "$OUT" down to the keys you mean to restore: a bulk put overwrites, so
+# restoring the whole file over a live ledger rolls every newer record back to
+# that day.
+npx wrangler@4.130.0 kv bulk put "$OUT" --namespace-id <LEDGER_KV id> --remote
+rm -f "$OUT"; unset OUT ERASED
+set +o pipefail
+```
+
+The script drops keys that expire within a minute, refuses a log entry that is
+neither `order:` nor `ack:`, and stops on any line that is not an export line,
+naming the line number but never printing it. An erased `ack:` value that is
+already only a date and a reason code is kept; any other becomes its leading
+date (or today's) followed by `erased`. For each erased key the export does not
+hold it prints a warning naming the key. That is expected for an order newer
+than the export, but a mistyped id in the erasure log looks the same and would
+restore that buyer's email, so check every warning against the log before the
+bulk put.
+
+**Delete exports for an erasure** (optional, §7 "Erase by hand" step 3). The
+exports expire on their own within 31 days, which is all /privacy promises. Do
+this only when you want the address gone sooner, e.g. because the buyer asked:
+
+1. Do the erasure (§7 steps 1–2) outside 03:50–04:15 UTC. KV is eventually
+   consistent, so an export already running, or one starting within about a
+   minute of the edit, can capture the old record again.
+2. In the dashboard (R2 → the bucket → Objects), delete **every** object under
+   `ledger/`. Every one of them was written before the erasure, and while
+   pruning has been failing there can be more than `LEDGER_BACKUP_RETENTION_DAYS`
+   of them, so do not delete by a date window. Afterwards the prefix must be
+   empty. Until the next 04:00 UTC run, `LEDGER_KV` is the only copy, and if
+   you erased after 04:00 UTC that day's 13:00 check alerts `cause=missing`.
+3. After the next 04:00 UTC export, check it no longer holds the address. Read
+   the export through stdout only, never to a file, and type the address at a
+   hidden prompt so it stays out of your shell history:
+
+   ```bash
+   read -rs ADDR   # paste the erased address, then Enter; nothing is echoed
+   if EXPORT="$(npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote)" &&
+      [ -n "$EXPORT" ]; then
+     # lowercase both sides: Git Bash's grep 3.0 aborts on -i combined with -F
+     printf '%s\n' "$EXPORT" | tr '[:upper:]' '[:lower:]' |
+       grep -cF -- "$(printf '%s' "$ADDR" | tr '[:upper:]' '[:lower:]')"
+   else
+     echo "UNVERIFIED: the download failed or was empty" >&2
+   fi
+   unset ADDR EXPORT
+   ```
+
+   In PowerShell:
+
+   ```powershell
+   $addr = Read-Host -MaskInput   # paste the erased address; nothing is echoed
+   $export = npx wrangler@4.130.0 r2 object get <bucket>/ledger/<that date>.ndjson --pipe --remote
+   if ($LASTEXITCODE -ne 0 -or -not $export) {
+     Write-Error "UNVERIFIED: the download failed or was empty"
+   } else {
+     ($export | Select-String -SimpleMatch $addr).Count
+   }
+   Remove-Variable addr, export
+   ```
+
+   The export is held in a shell variable, never a file, so a failed or empty
+   download can be told apart from a clean one: either prints `UNVERIFIED`,
+   which means the check did not run, not that the address is gone. Fix the
+   download and check again. Only a printed count counts, and it must be `0`.
+   `grep -c` and `.Count` print the number, never a line, and both match
+   case-insensitively (the bash version by lowercasing both sides) because an
+   address may have been stored in another case.
+   (`grep` exits 1 when it counts `0`, so its exit status is not the signal;
+   the `UNVERIFIED` line is.)
 
 **Customers are a distributed backup, and this is why the copy-key button
 exists.** `metadataFrom` puts id, email, type, createdAt, expiresAt, version
@@ -1398,10 +1690,49 @@ record and re-`PUT` their entitlement.
   refunded on transactions less than 120 days old", and PayPal payments only
   if "less than 179 days old" (paddle.com/help/manage/your-customers/how-do-i-issue-refunds;
   Paddle introduces these with "for example", so other payment methods may
-  differ). A refund issued while the payment method allows it goes through
-  Paddle's flow: an `adjustment.*` event arrives and the revoke is automatic.
-  Past that limit, or when Paddle rejects one, see "An owed refund Paddle
-  can't process" above.
+  differ). Past that limit, or when Paddle rejects one, see "An owed refund
+  Paddle can't process" above.
+- **What a refund through Paddle does to the key**: an `adjustment.*` event
+  arrives, and the Worker revokes when it reads the refund or credit as full
+  (§3.5a). It revokes nothing when it leaves a `refund-partial` or
+  `credit-partial` notice. Every order minted before the item rule (#2658)
+  gets one even for a full refund from the dashboard, and so does a refund
+  that really is partial. For such a notice, first check in Paddle whether
+  the adjustments so far refund or credit **every line** in full. If not,
+  the key stays: read `order:live:<txn_id>`, and if it is a refund tombstone
+  (`refunded: true`, empty `licenseId`) the buyer is wrongly blocked, so
+  follow step 1 of "An `-unmatched` notice"; otherwise delete the notice.
+  If so, read `order:live:<txn_id>`:
+  - `refunded: true` with an empty `licenseId` is a refund tombstone. Follow
+    "An `-unmatched` notice" below from its step 2, whether or not that
+    notice exists (its write can fail, or it was already deleted).
+  - No record at all: the Worker wrote no tombstone, so a later purchase
+    event would still mint. Write one, wait about a minute (a purchase
+    already running can still write its record and `txnlic:` key, and KV's
+    listing lags, §5b step 4), then follow "An `-unmatched` notice" from its
+    step 2, which re-reads the record and lists the index:
+
+    ```bash
+    npx wrangler@4.130.0 kv key put "order:live:<txn_id>" \
+      '{"orderId":"<txn_id>","licenseId":"","email":"","type":"personal","createdAt":"<now, ISO 8601>","updateWindowEnd":null,"emailSent":true,"refunded":true}' \
+      --remote --namespace-id <LEDGER_KV id>
+    ```
+
+  - Any other record: "Revoke by hand" below.
+
+  In every case, delete the `notice:live:<stage>:<adj_id>` key that started
+  this as well.
+
+  With no ledger record, a full refund, credit or chargeback writes the
+  tombstone itself. One that is full by its items, as a dashboard refund is
+  (top-level `partial`, full items), also leaves an alerted
+  `refund-unmatched` or `credit-unmatched` notice. A refund or credit whose
+  top-level `type` is `full` (one created through the API, say), and every
+  chargeback, tombstones with no alert (#2673). Two kinds of license can
+  then stay live with no notice: one issued by hand (§1a), and one `issue()`
+  minted if the purchase landed between the Worker's no-record read and its
+  tombstone write. For any such refund or chargeback you learn of, follow
+  "An `-unmatched` notice" from its step 2.
 - **Revoking updates** = writing a TOMBSTONE over `KV[licenseId]`, never
   deleting it:
 
@@ -1440,9 +1771,12 @@ record and re-`PUT` their entitlement.
 
 ### Revoke by hand
 
-For a notice that calls for it (partial refunds that now add up to a full
-refund, or any revocation you decide on). All three steps, because the ledger
-flag is what stops a replayed `transaction.completed` from re-driving the order
+For any revocation you decide on, when the order has a ledger record (with
+none, as for a license issued by hand, use step 4 of "An `-unmatched`
+notice" below). A `-partial` notice comes here only through "What a refund
+through Paddle does to the key" above, which first rules out a missing
+record and a tombstone. All three steps, because the ledger flag is what
+stops a replayed `transaction.completed` from re-driving the order
 and writing the live entitlement back (`reDrive` re-asserts it for any record
 not marked refunded):
 
@@ -1464,6 +1798,47 @@ not marked refunded):
    ```
 
 3. Delete the `notice:` key that prompted it, if there was one.
+
+### An `-unmatched` notice
+
+A `refund-unmatched` or `credit-unmatched` notice means the adjustment was a
+full refund or credit by its items for a transaction the ledger had no
+`order:` record of (§3.5a). The Worker has already written
+a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
+`licenseId`), so no later purchase event can mint for this order.
+
+1. In Paddle, open the transaction (`txnId` in the notice) and check whether
+   the adjustment refunded or credited **every line** in full.
+   - **If it was partial** (a line kept, or only part of a line refunded),
+     the tombstone is wrong: the buyer is owed a license. Delete the
+     tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
+     --remote --namespace-id <LEDGER_KV id>`) and replay the purchase's
+     `transaction.completed` (§5b) so the Worker mints, or mint by hand
+     (§1a). If the purchase already arrived and re-drove as `duplicate`, its
+     `evt:live:<event_id>` marker answers a replay within 4 days; delete that
+     key first. Then delete the notice and stop.
+2. Check the tombstone: read `order:live:<txn_id>` and confirm `refunded` is
+   `true`. If the record has a non-empty `licenseId`, `issue()` wrote its
+   record after the tombstone and overwrote it, so the order is live; follow
+   "Revoke by hand" above instead.
+3. List `txnlic:live:<txn_id>:` (`kv key list --prefix`). A purchase can land
+   between the Worker's read and its tombstone write, and mint; `issue()`
+   writes this index before its order record, so any key here is a license
+   the Worker minted. If there are any, follow "Revoke by hand" above (its
+   step 2 covers every `licenseId` in the index).
+4. Find out how the buyer got a key, if they did:
+   - **A license issued by hand** (`scripts/sign-license.ts`, §1a, or a sale
+     fulfilled by hand, §5b): the tombstone doesn't reach it. Tombstone that
+     `licenseId` in `LICENSE_KV`, as in step 2 of "Revoke by hand".
+   - **A sale `issue()` dropped or ignored** (a `notice:live:dropped:` record,
+     or nothing at all), with an empty `txnlic:` list: no license was
+     minted, so nothing more to revoke.
+5. Delete the `notice:live:<stage>:<adj_id>` key.
+
+A `refund-partial` notice for the same transaction after this one is
+expected: a later approved event for the same adjustment, or a replay once
+its `evt:` marker lapses, finds the tombstone (which has no `lines`) and says
+"the license was kept". The tombstone stands; once this procedure is done, delete that notice too.
 
 ### Restore by hand
 
@@ -1510,7 +1885,8 @@ for it after any reversal.
 For a buyer who asks support@ to have their details erased (the promise in
 [data-locations.md](data-locations.md#if-you-buy-a-license-what-the-seller-keeps)).
 Their license and its updates keep working, because the entitlement is keyed by
-the license id alone:
+the license id alone. Do steps 1–2 outside 03:50–04:15 UTC, when the daily
+backup runs (§6):
 
 1. In `order:live:<txn_id>`, set `"email": ""`, and set
    `"emailSent": true` so no retry ever tries to send to the blank address. Put
@@ -1523,14 +1899,26 @@ the license id alone:
    notification log), read `ack:live:<event_id>` for each, and if a value holds
    anything beyond a date and a reason code, rewrite it to just that
    (`kv key put` over it, same command as §5b step 5). Keep the key itself: it
-   is what stops the delivery check alerting on that failure again.
-3. Your `LEDGER_KV` backups (§6) still hold the old record. Delete or rewrite
-   any backup that contains it.
+   is what stops the delivery check alerting on that failure again. A restore
+   (§6) does the same to an `ack:` key in the erasure log, writing
+   `<date> erased` unless the value is already only a date and a reason code.
+3. Every export in the backup bucket was written before the erasure and still
+   holds the old record. Leave them: /privacy promises only that backups are
+   deleted automatically within 31 days, and the job's prune plus the bucket's
+   lifecycle rule (§6 "Create the bucket") keep that true even while the job
+   fails. Check the lifecycle rule is still there
+   (`npx wrangler@4.130.0 r2 bucket lifecycle list <bucket>`, which takes no
+   `--remote`). To remove the address
+   sooner, follow §6 "Delete exports for an erasure".
 4. Tell the buyer what this does not reach: Paddle's customer record (they ask
    Paddle, at `https://paddle.net`, or you forward the request), Resend's
    delivery log of the license email (kept under Resend's retention), and the
    license file on their own machine, which carries their email inside
    its signature and cannot be changed without re-issuing it.
+5. Add the date and the `order:live:<txn_id>` key (never the email) to your
+   erasure log in your support records, with any `ack:` key you rewrote in
+   step 2. A restore from an export older than the erasure needs that list
+   (§6, "Restore"), or it would bring the address back.
 
 ### Support template
 
@@ -1554,20 +1942,32 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 
 - [x] Key ceremony done (§0), including the three now-or-never decisions, two
       offline private-key copies, and the CI fingerprint updated in the same commit.
-- [ ] Both `wrangler.toml` files carry the **same** `LICENSE_KV` id.
+- [x] Both `wrangler.toml` files carry the **same** `LICENSE_KV` id. Checked
+      on the deployed Workers, not the repo copies (which hold placeholders):
+      `wrangler versions view` shows the same `LICENSE_KV` binding on
+      `tandem-license-issuance` and `tandem-license-update` (2026-12-04).
 - [ ] Workers Paid enabled.
 - [ ] Resend sending domain verified with SPF, DKIM and DMARC.
-- [ ] **Resend proven end-to-end through the deployed Worker** — this is the
+- [x] **Resend proven end-to-end through the deployed Worker** — this is the
       cheap way to buy off the failed-delivery risk in §5b, and it is
       non-negotiable while `stage: "email"` returns a retryable 500.
-- [ ] `SUPPORT_EMAIL` set, the mailbox actually exists, and someone reads it.
+      Proven by the first live $45 purchase (2026-12-03): the key email from
+      `hello@tandem.ink` arrived with the `tandem.license` attachment and the
+      ledger reads `emailSent: true`.
+- [x] `SUPPORT_EMAIL` set, the mailbox actually exists, and someone reads it.
       The Worker enforces the first clause (503 on unset/placeholder/malformed);
       the mailbox existing and being read is still only this checklist line.
-- [ ] `RESEND_FROM` set to the **verified** sender, not the shipped
+      `support@tandem.ink` received the 2026-12-02 config alert, and Bryan read
+      it and asked about it.
+- [x] `RESEND_FROM` set to the **verified** sender, not the shipped
       `REPLACE_WITH_VERIFIED_SENDER`. Enforced like `SUPPORT_EMAIL` (503,
       `stage: "config-resend-from"`, before anything is minted); that the domain
       is actually verified in Resend is still only this checklist line, and it is
-      what the end-to-end send test above proves.
+      what the end-to-end send test above proves. The deployed var is
+      `Tandem <hello@tandem.ink>` (2026-12-04), and the live key email above was
+      accepted by Resend and delivered from that address. Resend sends nothing
+      from an unverified domain. The SPF/DKIM/DMARC line stays open, because it
+      asks for DMARC as well.
 - [ ] `ALERT_WEBHOOK_URL` set on the **issuance** Worker and reachable. One box,
       two reasons: the config-stage 503s are now alertable and a broken
       `RESEND_FROM` cannot be reported through Resend (its own arm skips the
@@ -1643,7 +2043,10 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [ ] **U3** — what `status` does an auto-created chargeback adjustment carry?
       Anything but `approved` is dropped and alerted rather than revoked.
 - [ ] **U5** — does Paddle deactivate a destination that keeps failing?
-- [ ] **U6** — which id does Paddle's receipt show the buyer (Vocabulary)?
+- [x] **U6** — which id does Paddle's receipt show the buyer (Vocabulary)?
+      The `txn_` id, labelled **"Transaction ID"** (live receipt, 2026-12-03);
+      its PDF is named after an invoice number. Naming that label in the
+      site's "order number" copy is tandem-website #73 (fix in PR #87).
 - [ ] **U7** — are simulator deliveries signed?
 - [ ] **U8** — how large is a real `transaction.completed`? The Worker
       refuses bodies over 256 KiB before verifying them.
@@ -1673,17 +2076,35 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.
-- [ ] **`PADDLE_API_KEY` expiry is in your calendar**, two weeks before the
+- [x] **`PADDLE_API_KEY` expiry is in your calendar**, two weeks before the
       date Paddle shows (one year at most from creation), and the live
       destination is subscribed to `api_key.expiring` / `api_key.expired`. An
-      expired key turns every sale into a `paddle-api-auth` 500.
+      expired key turns every sale into a `paddle-api-auth` 500. The key
+      expires 1 Dec 2027; a reminder is on Bryan's Google Calendar for
+      17 Nov 2027 (added 2026-12-04). The live destination was created on
+      2026-12-02 with five events, including `api_key.expiring` and
+      `api_key.expired` (seen in Paddle's dashboard at setup).
 - [ ] **`PADDLE_NOTIFICATION_SETTING_ID` on the live Worker is the live
       destination's `ntfset_…` id** (§3.5b), set after that destination was
       created, and the first daily delivery check after it ran quiet. Unset or
       wrong, the check alerts every day, which hides the alert that matters.
+      Half checked 2026-12-04: the deployed var is the `ntfset_` id recorded
+      when the live destination was created. "Ran quiet" is NOT shown. Alerts
+      go to `ALERT_WEBHOOK_URL` (ntfy) first and reach `support@` only if that
+      fails, so a quiet inbox proves nothing. Check the ntfy topic's history,
+      or the Worker's logs for a 13:00Z run.
 - [ ] **`PADDLE_PRICE_IDS` on the live Worker lists only the live $45 price**,
       and no sandbox Worker is left holding the production signing key (§3.5b).
-- [ ] Any `POLAR_WEBHOOK_SECRET` left on a deployed Worker is deleted (§3.5b).
+      First half checked 2026-12-04 (one id, the live $45 price). The second
+      half can't be read back, because secret values are opaque: it stays open
+      until the sandbox Worker's `TANDEM_PRIVATE_KEY` is known to be the sandbox
+      key (or that Worker is deleted).
+- [x] Any `POLAR_WEBHOOK_SECRET` left on a deployed Worker is deleted (§3.5b).
+      `wrangler secret list` on 2026-12-04: the issuance Worker holds
+      `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `RESEND_API_KEY` and
+      `TANDEM_PRIVATE_KEY`; the update Worker holds none; and
+      `tandem-license-issuance-sandbox`, still deployed, holds no POLAR secret
+      either.
 - [x] **The Terms (`https://tandem.ink/terms`) and the Refund Policy
       (`https://tandem.ink/refunds`) are live** before the live Worker sends a
       license email: the email links both. Paddle's domain review also wants
@@ -1701,7 +2122,12 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       ask Bryan.
 - [ ] **Does a dashboard refund wait in `pending_approval`, and for how
       long?** If it does, a day-110 refund must still clear inside each
-      method's limit; if it can't, ask Bryan.
+      method's limit; if it can't, ask Bryan. **It does wait.** The live test
+      refund (2026-12-03) was requested at 14:21Z, showed "Full refund
+      requested", and Paddle approved it at 14:25Z. That is one sample on a
+      same-day purchase, so it says nothing yet about how long a refund on an
+      older transaction waits. It also arrived with top-level
+      `type: "partial"` and did not auto-revoke (#2658).
 - [ ] **Paddle's review accepts the published refund terms and the site's
       layout**: a pre-1.0 window longer than 90 days (tandem-website #84 cites
       an unverified Paddle developer note that a refund window must be 14–90
@@ -1727,7 +2153,11 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       acceptance in `docs/security.md`'s register. **Accepted** for launch
       (#2245, revisit 2027-01-31); the README's post-refund KV check is its
       mitigation.
-- [ ] `LEDGER_KV` backup scheduled (§6).
+- [ ] `LEDGER_KV` backup scheduled (§6). Built (#2662); tick once the bucket
+      exists, `r2 bucket lifecycle list <bucket>` shows the 29-day
+      `expire-ledger` rule on `ledger/` (/privacy's "within 31 days" depends on
+      it), the Worker is deployed with its binding, and the first
+      `backup-written` log line and `ledger/<date>.ndjson` object are seen.
 - [x] Terms, refund policy and privacy notice published (see
       `docs/licensing-terms.md`): tandem.ink/privacy (2026-07-22), /terms
       and /refunds (2026-10-20, tandem-website #66); the pre-1.0 refund

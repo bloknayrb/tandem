@@ -190,24 +190,28 @@ consequence is that a secret has to be re-entered, not that it leaks.
 ## If you buy a license: what the seller keeps
 
 Nothing on this page so far leaves your computer. Buying a license (from v1.0;
-nothing is on sale during the beta) puts your details in three places outside it:
+nothing is on sale during the beta) puts your details in four places outside it:
 
 | Where | What | Who holds it |
 | --- | --- | --- |
 | Paddle | Your customer record, payment, receipts and invoices | Paddle, the merchant of record, under its own privacy policy |
 | The seller's issuance ledger (`LEDGER_KV`, on Cloudflare) | Your email address, copied from Paddle when the license is made, with the Paddle transaction id, the license id, its type, dates, and whether the email was sent or the order refunded | The seller (Bryan Kolb) |
+| The seller's ledger backup (a private Cloudflare R2 bucket) | A daily copy of everything in the ledger row above. Each copy is deleted automatically within 31 days of being made, by the backup job and by a storage rule that works even when the job fails | The seller (Bryan Kolb) |
 | Resend, the email service | The license email it delivered to you, with your license inside, for as long as Resend's log retention keeps it | Resend, under its own privacy policy |
 
 The ledger, and the seller's private backups of it, are the only places the
-seller itself keeps your email address. Your name, which Paddle asks for at
+seller itself keeps a buyer's email address. A beta tester's address is also
+held on the issuance Worker's `GRANDFATHER_EMAILS` list and in the seller's
+private cohort file (licensing-operations.md §1b). Your name, which Paddle asks for at
 checkout, stays with Paddle; the seller never copies it. The update
 service your app talks to sees only the opaque license id, and the seller's
 operator alerts carry no ids at all. Your license itself, with your email
 inside, is on your own machine as `license.json` (above).
 
 **To have the seller's copy erased**, email the support address in your license
-email. The seller removes your email from the ledger record and keeps
-only its ids, so your license and its updates keep working. After that, a lost
+email. The seller removes your email from the ledger record, keeping only the
+record's ids, so your license and its updates keep working. The backups that
+still hold it are deleted automatically within 31 days. After that, a lost
 license can be reissued only if you send your email address again. Paddle's own
 records are kept under Paddle's terms.
 

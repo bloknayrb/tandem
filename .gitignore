@@ -25,6 +25,15 @@ graphify-out/
 # path sweep over all refs); this keeps it that way.
 .dev.vars
 .dev.vars.*
+# A hand-filled copy of the issuance Worker's config would hold the live KV
+# ids, vars and the alert webhook URL; ops §6 now rebuilds it as
+# wrangler.live.toml (below), but keep a stray *.local.toml out of git too.
+infra/license-issuance-worker/*.local.toml
+
+# The license-issuance Worker's filled-in live config, rebuilt from Cloudflare
+# for a redeploy (infra/license-issuance-worker/scripts/live-toml.mjs). It holds
+# the private alert topic and the operator's addresses.
+wrangler.live.*
 
 # Project-local Claude Code MCP config. The repo ships .mcp.json.example as a
 # template; the real .mcp.json is developer-local and must NOT be shipped with
