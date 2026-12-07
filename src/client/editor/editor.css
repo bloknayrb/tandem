@@ -380,14 +380,29 @@
  * plugin holds it for 600ms, then adds the fading class, then removes it at
  * 1.5s. A transition, not an animation: a span ProseMirror redraws mid-fade
  * starts transparent instead of jumping back to full tint. Same accent tint
- * family as the active-annotation rule above. */
+ * family as the active-annotation rule above.
+ *
+ * The tint is an inset box-shadow, never a `background`. ProseMirror merges the
+ * flash's class onto whatever span already decorates that text (an annotation,
+ * an authorship run), and no wrapper element can avoid that: decorations are
+ * ordered by position, not plugin, so a wider annotation or authorship range
+ * still lands its attrs on the flash's span. A background would compete with
+ * that span's own: a highlight's or suggestion's inline `style` beats any class
+ * (no tint), and the active-annotation rule wins on specificity while the
+ * fading rule blanked its tint (a flicker). An inset shadow paints above the
+ * element's own background and below its text, so it layers instead.
+ * `tests/client/reveal-range.test.ts` fails if a flash rule sets a background.
+ *
+ * The transition sits on the fading rule because a transition runs with the
+ * after-change style's `transition`, and at 0,3,0 it beats
+ * `[data-tandem-author]`'s 0,2,0 `transition` merged onto the same span. */
 .ProseMirror .tandem-reveal-flash {
-  background: color-mix(in srgb, var(--tandem-accent) 28%, transparent);
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--tandem-accent) 28%, transparent);
   border-radius: var(--tandem-r-1);
-  transition: background-color 900ms var(--tandem-ease-out);
 }
 .ProseMirror .tandem-reveal-flash.tandem-reveal-flash-fading {
-  background: transparent;
+  box-shadow: inset 0 0 0 100vmax transparent;
+  transition: box-shadow 900ms var(--tandem-ease-out);
 }
 /* Forced colours paints over a background; the native selection this replaced
  * stayed visible there through Highlight, so keep an outline. */
@@ -587,7 +602,7 @@ body.tandem-reduce-motion .tandem-editor .tandem-claude-focus {
   .ProseMirror [data-annotation-id].tandem-annotation-active {
     animation: none;
   }
-  .ProseMirror .tandem-reveal-flash {
+  .ProseMirror .tandem-reveal-flash.tandem-reveal-flash-fading {
     transition: none;
   }
   /* A4 ping: defense-in-depth (the plugin already skips pinging under reduced
@@ -609,7 +624,7 @@ body.tandem-reduce-motion .tandem-find-active,
 body.tandem-reduce-motion .ProseMirror [data-annotation-id].tandem-annotation-active {
   animation: none;
 }
-body.tandem-reduce-motion .ProseMirror .tandem-reveal-flash {
+body.tandem-reduce-motion .ProseMirror .tandem-reveal-flash.tandem-reveal-flash-fading {
   transition: none;
 }
 body.tandem-reduce-motion .tandem-annotation-ping::before {

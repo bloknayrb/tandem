@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Editor } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -230,5 +232,41 @@ describe("revealRange", () => {
     revealRange(editor, rangeOf(editor, "brown fox"), "auto");
     editor.destroy();
     expect(() => vi.advanceTimersByTime(REVEAL_FLASH_MS)).not.toThrow();
+  });
+});
+
+/**
+ * The flash's class is merged onto whatever span already decorates that text
+ * (an annotation's, an authorship run's): ProseMirror orders inline decorations
+ * by position, so no wrapper element keeps it on a span of its own. A flash
+ * rule that sets `background` therefore competes with that span's own — a
+ * highlight's inline `style` hides it, and the active-annotation rule makes it
+ * flicker (PR 2667's second review). The tint has to layer (an inset
+ * box-shadow), so no flash rule may touch `background`.
+ */
+describe("reveal flash CSS", () => {
+  const css = readFileSync(
+    join(__dirname, "..", "..", "src", "client", "editor", "editor.css"),
+    "utf8",
+  );
+  const flashRules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+    .filter(([, selector]) => selector.includes(REVEAL_FLASH_CLASS))
+    .map(([, selector, body]) => ({ selector: selector.trim(), body }));
+
+  it("finds the flash rules (so the checks below cannot pass vacuously)", () => {
+    expect(flashRules.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("never sets a background on the flash, which shares the annotation's span", () => {
+    for (const { selector, body } of flashRules) {
+      expect(body, selector).not.toMatch(/(^|[\s;])background(-color)?\s*:/);
+    }
+  });
+
+  it("puts the fade's transition on the fading rule, where it outranks [data-tandem-author]", () => {
+    const fading = flashRules.find(
+      (r) => r.selector === `.ProseMirror .${REVEAL_FLASH_CLASS}.${REVEAL_FLASH_FADING_CLASS}`,
+    );
+    expect(fading?.body).toMatch(/transition\s*:\s*box-shadow/);
   });
 });
