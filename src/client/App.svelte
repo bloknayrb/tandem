@@ -1558,7 +1558,7 @@ const actionExecutor = mountActionExecutor({
     const cur = railContent.activeOrFirstPending();
     if (cur && cur.author !== "user") review.handleDismiss(cur.id);
   },
-  selectBlock: () => editor?.chain().focus().selectParentNode().run(),
+  selectBlock: () => editor?.chain().focus().selectParentNode().run(), // selection-ok: user command
   toggleAuthorship: () => setAuthorshipVisible(!settingsState.settings.showAuthorship),
   toggleFormattingBar,
   toggleSourceView: () => documentWorkspace.requestToggleSourceView(),
@@ -2129,7 +2129,7 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
     if (active?.closest?.(".ProseMirror")) return;
     e.preventDefault();
-    editor?.commands.selectAll();
+    editor?.commands.selectAll(); // selection-ok: user command
   },
   save: (e) => {
     e.preventDefault();
@@ -2417,7 +2417,7 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
   "select-block": (e) => {
     if (shouldIgnoreShortcut(e)) return;
     e.preventDefault();
-    if (editor) editor.chain().focus().selectParentNode().run();
+    if (editor) editor.chain().focus().selectParentNode().run(); // selection-ok: user command
   },
 };
 
