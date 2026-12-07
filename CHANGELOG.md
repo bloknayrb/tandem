@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Double-clicking a tab's name renames it again when more than one document is open (#2665).** With two or more tabs, the double-click was swallowed and only a single tab could be renamed this way; F2 and the right-click menu were unaffected.
+- **Clicking an annotation or a chat quote no longer selects its text.** Clicking an annotation card, moving to the next or previous annotation, or clicking the quoted text in a chat message used to select that text. The formatting toolbar then popped up over the very text you were reviewing, and Claude was told you had selected it. Now the editor scrolls to the text and tints it briefly, with the cursor at its start. If you had text selected, the click clears that selection, as clicking in the editor does. Inserting a chat reply right after clicking its quote now inserts at the cursor instead of replacing the quoted text.
 
 ## [0.33.0] - 2026-12-02
 
