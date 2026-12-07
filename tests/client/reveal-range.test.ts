@@ -180,12 +180,13 @@ describe("revealRange", () => {
     expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[target.from, target.to]]);
   });
 
-  it("paints the tint on its OWN span, never merged onto the annotation's span", () => {
-    // ProseMirror merges same-range inline decorations that name no element onto
-    // one span. Merged, a highlight's or suggestion's inline `background` style
-    // hid the tint outright, and on a comment the fading rule turned the active
-    // annotation tint transparent until the flash cleared, then it snapped back.
-    // Same plugin order as Editor.svelte: AnnotationExtension, then the flash.
+  it("tints an annotation's span in place, never re-parenting it", () => {
+    // The flash's class merges onto the annotation decoration's span over the
+    // same text; the CSS layers the tint as an inset box-shadow above that
+    // span's own background (the "reveal flash CSS" block below). A wrapper
+    // span (`nodeName`) was tried and failed: ProseMirror placed it OUTSIDE the
+    // annotation's span, whose background then covered the tint, and adding or
+    // removing it moved the annotation's span, which replays its pulse.
     const ydoc = new Y.Doc();
     loadMarkdown(ydoc, "The quick brown fox jumps.\n");
     const editor = new Editor({
@@ -209,22 +210,20 @@ describe("revealRange", () => {
       range: { from: toFlatOffset(at), to: toFlatOffset(at + "brown fox".length) },
     });
     editor.view.dispatch(editor.state.tr.setMeta(annotationPluginKey, true));
-    const annSpan = editor.view.dom.querySelector("[data-annotation-id='ann-1']");
-    expect(annSpan?.textContent, "precondition: the annotation is painted").toBe("brown fox");
+    const annSpan = () => editor.view.dom.querySelector("[data-annotation-id='ann-1']");
+    const before = annSpan();
+    expect(before?.textContent, "precondition: the annotation is painted").toBe("brown fox");
+    const parent = before?.parentElement;
 
     revealRange(editor, rangeOf(editor, "brown fox"), "auto");
-    const flash = editor.view.dom.querySelector(`.${REVEAL_FLASH_CLASS}`);
-    expect(flash?.textContent).toBe("brown fox");
-    expect(flash?.hasAttribute("data-annotation-id")).toBe(false);
-    expect(flash?.getAttribute("style") ?? "").toBe("");
-    const annNow = editor.view.dom.querySelector("[data-annotation-id='ann-1']");
-    expect(annNow?.classList.contains(REVEAL_FLASH_CLASS)).toBe(false);
+    expect(annSpan()?.classList.contains(REVEAL_FLASH_CLASS)).toBe(true);
+    expect(annSpan()?.getAttribute("style")).toContain("background");
+    expect(annSpan()?.parentElement, "no wrapper inserted around the annotation").toBe(parent);
     vi.advanceTimersByTime(REVEAL_FLASH_HOLD_MS);
-    expect(
-      editor.view.dom
-        .querySelector("[data-annotation-id='ann-1']")
-        ?.classList.contains(REVEAL_FLASH_FADING_CLASS),
-    ).toBe(false);
+    expect(annSpan()?.classList.contains(REVEAL_FLASH_FADING_CLASS)).toBe(true);
+    vi.advanceTimersByTime(REVEAL_FLASH_MS - REVEAL_FLASH_HOLD_MS);
+    expect(annSpan()?.classList.contains(REVEAL_FLASH_CLASS)).toBe(false);
+    expect(annSpan()?.parentElement).toBe(parent);
   });
 
   it("does not throw when the editor is destroyed before the flash clears", () => {

@@ -45,11 +45,15 @@ export function setRevealFlash(tr: Transaction, from: number, to: number): Trans
 
 function flashDeco(from: number, to: number, id: number, fading: boolean): Decoration {
   const cls = fading ? `${REVEAL_FLASH_CLASS} ${REVEAL_FLASH_FADING_CLASS}` : REVEAL_FLASH_CLASS;
-  // `nodeName` gives the tint its own wrapper span. Without it ProseMirror merges
-  // it onto the annotation decoration's span over the same text, where a
-  // highlight's or suggestion's inline `background` hides it, and the fading
-  // rule overrides the active-annotation tint until the flash clears.
-  return Decoration.inline(from, to, { nodeName: "span", class: cls }, { flashId: id });
+  // No `nodeName`: the class merges onto whatever span already decorates the
+  // text (an annotation's, an authorship run's), so the tint is drawn as an
+  // inset box-shadow that layers over that span's background (editor.css). A
+  // wrapper span does not avoid the merge: ProseMirror orders inline
+  // decorations by position, so it ends up OUTSIDE an annotation span over the
+  // same text (whose background then covers it), and a wider annotation or
+  // authorship range merges onto it anyway. Adding and removing a wrapper also
+  // re-parents the annotation span, which can replay its pulse animation.
+  return Decoration.inline(from, to, { class: cls }, { flashId: id });
 }
 
 function flashId(set: DecorationSet): number | undefined {
@@ -80,14 +84,6 @@ function flashTimers() {
 
 export const RevealFlashExtension = Extension.create({
   name: "tandemRevealFlash",
-  // Lowest priority, so this plugin's decorations come after every other
-  // extension's. ProseMirror merges a nameless inline decoration onto the most
-  // recent wrapper level, so if the flash's own span (`nodeName` below) came
-  // first, the annotation decoration's class and style would land on it. No
-  // editor extension sets a priority today; one below 1 would reopen this,
-  // which the "OWN span" test in tests/client/reveal-range.test.ts catches for
-  // the annotation plugin.
-  priority: 1,
 
   addProseMirrorPlugins() {
     return [

@@ -40,11 +40,11 @@ test.afterEach(async () => {
 });
 
 /**
- * The tint must PAINT, not merely be present: ProseMirror merges same-range
- * inline decorations onto one span, and merged, an annotation's inline
- * `background` (a suggestion, a highlight) hid it, while on a comment the
- * active-annotation rule out-ranked it. So check it is its own element and
- * that its computed background is not transparent during the hold.
+ * The tint must PAINT, not merely be present. ProseMirror merges the flash's
+ * class onto the annotation's own span, so a tint drawn as a `background` lost
+ * to a suggestion's or highlight's inline background, and on a comment to the
+ * active-annotation rule. It is an inset box-shadow, which layers above the
+ * span's own background, so check the shadow is painted during the hold.
  */
 async function expectRevealedWithoutSelection(page: Page) {
   const editor = page.locator(".tandem-editor");
@@ -54,11 +54,9 @@ async function expectRevealedWithoutSelection(page: Page) {
 
   const flash = editor.locator(".tandem-reveal-flash");
   await expect(flash).toHaveText(TITLE_TEXT, { timeout: 5_000 });
-  await expect(flash).not.toHaveAttribute("data-annotation-id");
-  expect(await flash.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
-    "rgba(0, 0, 0, 0)",
-  );
-  await expect(editor.locator("[data-annotation-id].tandem-reveal-flash")).toHaveCount(0);
+  const shadow = await flash.evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(shadow).toContain("inset");
+  expect(shadow).not.toMatch(/rgba\(0, 0, 0, 0\)/);
   // The editor holds a collapsed caret, not a selection.
   expect(await page.evaluate(() => window.getSelection()?.isCollapsed ?? true)).toBe(true);
   // Past the toolbar's 100ms appearance dwell, with margin.
