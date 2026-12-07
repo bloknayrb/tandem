@@ -194,7 +194,7 @@ function jumpTo(entry: HeadingEntry, index: number) {
   try {
     const resolved = state.doc.resolve(entry.pos + 1);
     const sel = TextSelection.near(resolved);
-    ed.view.dispatch(state.tr.setSelection(sel));
+    ed.view.dispatch(state.tr.setSelection(sel)); // selection-ok: collapsed caret
     ed.view.focus();
     // Scroll the heading to the top of the editor's scroll container.
     const { node } = ed.view.domAtPos(entry.pos + 1);
