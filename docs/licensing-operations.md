@@ -2150,15 +2150,13 @@ deployment or Paddle's dashboard settled, and names that evidence.
       deployment** (moved here from `docs/licensing-terms.md` §7). /buy links
       the Terms and the Refund Policy but doesn't state the rule; only Terms §4
       does.
-- [ ] **The live Worker sends the license email that tells pre-1.0 buyers
+- [x] **The live Worker sends the license email that tells pre-1.0 buyers
       where to ask for a late refund** (the `fix/license-email-refund-routing`
-      change, #2661), redeployed before the first sale. Deployed: the issuance
-      Worker deployed on 2026-12-07 at 15:48Z carries the late-refund text
-      (read from its deployed code on 2026-12-07). The 2026-12-03 live
-      purchase, Bryan's own, came before it. Tick once Paddle's transaction
-      list shows no other completed sale before 2026-12-07 15:48Z (any that
-      exists got the old email, and its buyer is told the late-refund route
-      by hand).
+      change, #2661), redeployed before the first sale. The issuance Worker
+      deployed on 2026-12-07 at 15:48Z carries the late-refund text (read from
+      its deployed code on 2026-12-07). The 2026-12-03 live purchase, Bryan's
+      own test, came before it, and Bryan checked Paddle on 2026-12-07: no
+      other sale had been made, so no buyer received the old email.
 - [x] **The refund race is fixed or accepted.** A refund overlapping a
       redelivered `transaction.completed` can leave a live entitlement behind, through
       `issue()`'s recheck window or `reDrive()`, which has no recheck at all

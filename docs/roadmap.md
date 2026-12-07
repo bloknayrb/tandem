@@ -61,7 +61,7 @@ below still stand before v1.0 either way.
    and real-key activation), which needs a signed key.
 2. **Commercial readiness** — see [the exit criteria](#v100-exit-criteria). The live
    checklist is [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay),
-   and most of it is still open (17 of 46 ticked on 2026-12-07). The live Workers are deployed,
+   and most of it is still open (18 of 46 ticked on 2026-12-07). The live Workers are deployed,
    and a real purchase and refund went through on 2026-12-03 (the refund did not revoke on its own, #2658; fixed in #2669 for orders minted after the 2026-12-07 redeploy). #1117, the old commercial-infra tracker, was closed on
    2026-06-13 with every box unchecked, so it tracks nothing.
 3. **Hardware verification.** This covers the install matrix (#2034). Windows is the only
