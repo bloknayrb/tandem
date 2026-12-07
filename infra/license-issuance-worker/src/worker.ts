@@ -1535,11 +1535,16 @@ function isConfigStage(stage: FailStage | undefined): boolean {
   return stage !== undefined && CONFIG_STAGES.includes(stage);
 }
 
-const NOTICE_TEXT: Record<NoticeStage, string> = {
+/** Exported so a test can pin the two `-partial` texts to the ops §7 bullet
+ *  they name: an older order's FULL dashboard refund also lands here, and a
+ *  straight hand revoke there writes no tombstone when the order has no record
+ *  (#2682). */
+export const NOTICE_TEXT: Record<NoticeStage, string> = {
   "api-key-expiry": "The Paddle API key is expiring or has expired; replace it before sales fail",
   "refund-partial":
-    "A partial refund was approved; the license was kept (revoke by hand if partials add up to a full refund)",
-  "credit-partial": "A partial credit was approved; the license was kept",
+    'A refund was approved that the Worker could not read as full, so the license was kept. It may be a full refund of an older order: follow ops §7 "What a refund through Paddle does to the key"',
+  "credit-partial":
+    'A credit was approved that the Worker could not read as full, so the license was kept. It may be a full credit of an older order: follow ops §7 "What a refund through Paddle does to the key"',
   "refund-unmatched":
     "A full refund was approved for an order the ledger had no record of, or only a refund tombstone; the tombstone now blocks any later mint, and every license in the txnlic: index was revoked. Check for a §1a script-issued or dropped sale, revoke a hand-issued license by hand, and, if the refund was full only by its items and Paddle shows it was partial, restore it (ops §7, An -unmatched notice)",
   "credit-unmatched":
