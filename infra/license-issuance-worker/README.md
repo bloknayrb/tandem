@@ -57,9 +57,10 @@ payment-processor endpoint to a server that binds to loopback.
    credit or chargeback first marks the ledger record refunded (so a racing
    redelivery declines to re-drive), then revokes the update entitlement of
    every license the transaction minted (the offline run-license is perpetual
-   by design); pending, rejected and warning adjustments are
-   `settled`; partial refunds and credits, and every reversal, are `noticed`
-   for a human.
+   by design); with no ledger record it writes a refund tombstone and leaves
+   an alerted `-unmatched` notice instead (#2673); pending, rejected and
+   warning adjustments are `settled`; partial refunds and credits, and every
+   reversal, are `noticed` for a human.
 4. On **`api_key.expiring` / `api_key.expired`** it leaves a notice: replace
    the API key.
 5. Once a day (`[triggers] crons`) it asks the Paddle API for failed or

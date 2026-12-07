@@ -648,11 +648,11 @@ namespaces, and its secrets.
 
       | `action` | `type` | Outcome |
       |---|---|---|
-      | `refund` | full (see below) | revoke → `revoked` |
+      | `refund` | full (see below) | revoke → `revoked`; with no ledger record, `noticed` `refund-unmatched` (below) |
       | `refund` | `partial` | `noticed` `refund-partial`: the buyer **keeps** the license. If partials add up to a full refund, follow "What a refund through Paddle does to the key" (§7). (Bryan, 2026-10-18.) |
-      | `credit` | full (see below) | revoke (a full credit is a refund in effect) |
+      | `credit` | full (see below) | revoke (a full credit is a refund in effect); with no ledger record, `noticed` `credit-unmatched` |
       | `credit` | `partial` | `noticed` `credit-partial` |
-      | `chargeback` | `full` or `partial` | revoke |
+      | `chargeback` | `full` or `partial` | revoke; with no ledger record, `noticed` `chargeback-unmatched` |
       | `chargeback_warning`, `chargeback_warning_reverse` | any | `settled` |
       | `chargeback_reverse` | any | `noticed` `chargeback-reverse`: restore by hand (§7) |
       | `credit_reverse` | any | `noticed` `credit-reverse`: restore by hand if it was revoked (§7) |
@@ -682,19 +682,33 @@ namespaces, and its secrets.
         leaves a `refund-partial` notice, and you follow
         "What a refund through Paddle does to the key" (§7).
 
-      **No ledger record** when the items could be a full refund (every
-      item `full`, each with its own `item_id`). Either the refund's webhook
-      beat `transaction.completed`, or no purchase will ever write a record:
+      **No ledger record** (#2673): a full refund or credit (by its top-level
+      `type`, or when its items could be full: every item `full`, each with
+      its own `item_id`), or any chargeback, for an order with no `order:`
+      record, or whose record is only a refund tombstone (`refunded: true`,
+      empty `licenseId`). Either the adjustment's webhook beat
+      `transaction.completed`, or no purchase will ever write a record:
       `issue()` writes none on its dropped and ignored paths, and a license
-      issued by hand (§1a) has none. The Worker **fails closed at once**. It
-      writes the same refund tombstone the top-level path writes
-      (`refunded: true`, empty `licenseId`), **and** it leaves an **alerted**
-      `refund-unmatched` / `credit-unmatched` notice. Follow "An `-unmatched`
-      notice" in §7.
+      issued by hand (§1a) has none. The Worker **fails closed at once**, on
+      every such path, through one function (`revokeUnmatched`): it writes
+      the refund tombstone (or keeps the one it found), revokes every
+      license in the `txnlic:` index (one `issue()` minted between the read
+      and the tombstone write, the #2245 race), **and** it leaves an
+      **alerted** `refund-unmatched`, `credit-unmatched` or
+      `chargeback-unmatched` notice. It never answers a bare `revoked` here.
+      Follow "An `-unmatched` notice" in §7.
 
-      Why this is safe: every order in this one-price store has `lines` = 1,
-      so a full item refund of it is a full refund of the order. What the
-      tombstone does in each case:
+      A found tombstone counts as unmatched because it carries no proof the
+      §7 procedure ran. So a redelivery after a failed notice write (a
+      retryable 500) alerts again rather than settling silently, and so does
+      a different adjustment for the same transaction (a chargeback after a
+      refund, or any full adjustment after a tombstone you wrote by hand).
+      Redeliveries of one adjustment share one `notice:` key and one alert
+      throttle key, so they collapse into one record.
+
+      Why this is safe for an item-path refund: every order in this
+      one-price store has `lines` = 1, so a full item refund of it is a full
+      refund of the order. What the tombstone does in each case:
       - a purchase that lands later re-drives as `duplicate` and mints
         nothing. No key is emailed for a refunded order, and nothing depends
         on Paddle's retry timing;
@@ -706,17 +720,6 @@ namespaces, and its secrets.
         there is one price) wrongly blocks the buyer. You are alerted, and
         you undo the tombstone and mint by hand (§7).
 
-      Two residuals:
-      - If the notice write fails (a retryable 500), the redelivery finds the
-        tombstone, which has no `lines`, and leaves the alerted `-partial`
-        notice instead. The tombstone stands either way.
-      - After an `-unmatched` tombstone, a later approved event for the same
-        adjustment, or a replay once its `evt:` marker has lapsed (4 days),
-        also finds the tombstone and leaves a `refund-partial` notice saying
-        "the license was kept". That contradicts the tombstone and is
-        expected: when an `-unmatched` notice exists for the same transaction,
-        delete the `refund-partial` notice once that procedure is done (§7).
-
       Items that already rule out full (a repeated or missing `item_id`, a
       non-`full` item) leave the `-partial` notice at once, with or without
       a record. A corrupt ledger record on this path gives the alerted
@@ -724,8 +727,8 @@ namespaces, and its secrets.
 
       Chargebacks ignore the items.
 
-      An automatic revoke raises **no alert**, the same as the top-level
-      `full` path always has. A dashboard full refund used to leave an
+      An automatic revoke of an order **with** a ledger record raises **no
+      alert**, the same as the top-level `full` path always has. A dashboard full refund used to leave an
       alertable `refund-partial` notice; now, for an order with `lines`, it
       leaves only the `revoked` log line and the ledger's `refunded: true`.
 
@@ -753,7 +756,8 @@ namespaces, and its secrets.
    design (ADR-040 §4, and the "What a refund does" section of
    [tandem.ink/refunds](https://tandem.ink/refunds) says so); what stops is the updater
    offering that key new versions. A full refund that arrives before the
-   purchase writes a tombstone ledger record, so the late purchase cannot mint.
+   purchase writes a tombstone ledger record, so the late purchase cannot mint,
+   and leaves an alerted `-unmatched` notice (#2673).
    A notice writes only its `notice:` record, never an `order:` record. Whether Paddle
    sends an auto-created chargeback as `approved` is unverified (U3); if it sends
    anything undocumented, step 4 drops it and alerts, which is the safe side.
@@ -1228,8 +1232,8 @@ failures that matter most, because they produce **no ledger record at all**:
    The value names the stage, the transaction (`txnId`, when known), the
    event (`eventId`), the event type and when it was written (`at`). Act on
    it: for `refund-partial` and `credit-partial`, follow "What a refund
-   through Paddle does to the key" (§7); for `refund-unmatched` and
-   `credit-unmatched`, follow "An `-unmatched` notice" (§7); for the reversal notices, restore by
+   through Paddle does to the key" (§7); for `refund-unmatched`,
+   `credit-unmatched` and `chargeback-unmatched`, follow "An `-unmatched` notice" (§7); for the reversal notices, restore by
    hand (§7); for `api-key-expiry`, replace the key; for `free-unlisted` and
    `free-list-empty`, follow §1b step 4 (the Worker clears the record when the
    replay mints; you delete it by hand when you decide not to list the
@@ -1724,15 +1728,8 @@ record and re-`PUT` their entitlement.
   this as well.
 
   With no ledger record, a full refund, credit or chargeback writes the
-  tombstone itself. One that is full by its items, as a dashboard refund is
-  (top-level `partial`, full items), also leaves an alerted
-  `refund-unmatched` or `credit-unmatched` notice. A refund or credit whose
-  top-level `type` is `full` (one created through the API, say), and every
-  chargeback, tombstones with no alert (#2673). Two kinds of license can
-  then stay live with no notice: one issued by hand (§1a), and one `issue()`
-  minted if the purchase landed between the Worker's no-record read and its
-  tombstone write. For any such refund or chargeback you learn of, follow
-  "An `-unmatched` notice" from its step 2.
+  tombstone itself and always leaves an alerted `refund-unmatched`,
+  `credit-unmatched` or `chargeback-unmatched` notice (§3.5a, #2673).
 - **Revoking updates** = writing a TOMBSTONE over `KV[licenseId]`, never
   deleting it:
 
@@ -1801,16 +1798,24 @@ not marked refunded):
 
 ### An `-unmatched` notice
 
-A `refund-unmatched` or `credit-unmatched` notice means the adjustment was a
-full refund or credit by its items for a transaction the ledger had no
-`order:` record of (§3.5a). The Worker has already written
-a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
-`licenseId`), so no later purchase event can mint for this order.
+A `refund-unmatched`, `credit-unmatched` or `chargeback-unmatched` notice
+means the adjustment was a full refund or credit (by its top-level `type` or
+by its items), or a chargeback, for a transaction the ledger had no `order:`
+record of, or only a refund tombstone (§3.5a, #2673). The Worker has already
+written a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
+`licenseId`), so no later purchase event can mint for this order, and has
+revoked every license it found under `txnlic:live:<txn_id>:`.
 
 1. In Paddle, open the transaction (`txnId` in the notice) and check whether
-   the adjustment refunded or credited **every line** in full.
+   the adjustment refunded or credited **every line** in full. Skip this
+   step for `chargeback-unmatched`: a chargeback revokes whatever its type.
    - **If it was partial** (a line kept, or only part of a line refunded),
-     the tombstone is wrong: the buyer is owed a license. Delete the
+     the tombstone is wrong: the buyer is owed a license. First list
+     `txnlic:live:<txn_id>:` (`kv key list --prefix`): a license under it
+     was minted and then revoked by the Worker's sweep, so re-`PUT` its live
+     entitlement ("Restore by hand", step 2) instead of minting a second
+     key, and rewrite the record from it rather than deleting it. Only when
+     the list is empty, delete the
      tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
      --remote --namespace-id <LEDGER_KV id>`) and replay the purchase's
      `transaction.completed` (§5b) so the Worker mints, or mint by hand
@@ -1835,10 +1840,12 @@ a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
      minted, so nothing more to revoke.
 5. Delete the `notice:live:<stage>:<adj_id>` key.
 
-A `refund-partial` notice for the same transaction after this one is
-expected: a later approved event for the same adjustment, or a replay once
-its `evt:` marker lapses, finds the tombstone (which has no `lines`) and says
-"the license was kept". The tombstone stands; once this procedure is done, delete that notice too.
+A second `-unmatched` notice for the same transaction after this one is
+expected: a later approved event for the same adjustment (same `notice:` key),
+a redelivery after a failed notice write, or a different full adjustment
+(a chargeback after a refund) finds the tombstone and alerts again, because
+the tombstone carries no proof this procedure ran. Once it is done, delete
+those notices too.
 
 ### Restore by hand
 
@@ -1875,8 +1882,15 @@ For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 4. Delete the `notice:` key.
 
 If the record is a **tombstone** (empty `licenseId` and `email`: a full refund
-or chargeback arrived before the purchase, so nothing was ever issued), there is
-nothing to restore; hand-sign the buyer a license instead (§1a/§2). A late
+or chargeback arrived with no ledger record), **skip step 1: leave the
+tombstone exactly as it is.** Setting `refunded: false` on a record with an
+empty `licenseId` makes a later purchase replay re-drive with an empty
+license id and email, and a later refund revoke without an alert. Check
+whether the `-unmatched` procedure revoked a license: one issued by hand (its
+step 4) or one under `txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT`
+that license's live entitlement as in step 2; otherwise nothing was ever
+issued, so hand-sign the buyer a license instead (§1a/§2). Do step 3 in
+either case, so a replay of the revoking event cannot revoke again. A late
 approved full refund that arrives after you restore will revoke again; watch
 for it after any reversal.
 
@@ -1936,7 +1950,8 @@ Then walk §5a steps 2–4 with that order number.
 Sales open before 1.0 (decided 2026-11-02), so the gate is in two parts: what
 must hold before anyone can buy, and what must hold before a build that
 enforces the license (the flip, §4) ships. A ticked line records what the
-2026-10-21 sandbox run (#2244) or a merged change settled.
+2026-10-21 sandbox run (#2244), a merged change, or a dated check of the live
+deployment or Paddle's dashboard settled, and names that evidence.
 
 ### Before a stranger pays
 
@@ -2012,6 +2027,9 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [ ] **No grandfather or live key is sent until a release carrying
       `c24dd9f66f449a56` has shipped and installs have updated.** Until then a
       tester or buyer on the build they have is told their key is unverifiable.
+      The first half holds: the key has shipped since v0.29.0 (2026-10-22,
+      CHANGELOG), so any install on 0.29.0 or later verifies it. Whether
+      installs have updated is Bryan's call, so the box stays open.
 - [ ] **The §1b step 4 recovery, end to end in the sandbox (#2350).** With a non-empty `GRANDFATHER_EMAILS` that leaves
       out one test buyer who is in `SANDBOX_BUYER_EMAILS`, check out at $0 with
       that buyer: a `notice:<mode>:free-unlisted:<txn_id>` record appears and
@@ -2046,7 +2064,8 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [x] **U6** — which id does Paddle's receipt show the buyer (Vocabulary)?
       The `txn_` id, labelled **"Transaction ID"** (live receipt, 2026-12-03);
       its PDF is named after an invoice number. Naming that label in the
-      site's "order number" copy is tandem-website #73 (fix in PR #87).
+      site's "order number" copy was tandem-website #73, fixed by #87
+      (merged 2026-12-06).
 - [ ] **U7** — are simulator deliveries signed?
 - [ ] **U8** — how large is a real `transaction.completed`? The Worker
       refuses bodies over 256 KiB before verifying them.
@@ -2127,7 +2146,11 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       requested", and Paddle approved it at 14:25Z. That is one sample on a
       same-day purchase, so it says nothing yet about how long a refund on an
       older transaction waits. It also arrived with top-level
-      `type: "partial"` and did not auto-revoke (#2658).
+      `type: "partial"` and did not auto-revoke (#2658). #2669 fixed that for
+      orders minted from the 2026-12-07 redeploy on (it reads the `lines`
+      field written at mint); an order minted before it, the 2026-12-03 one
+      included, still gets only a notice from a full dashboard refund and needs
+      §7's hand handling. The box stays open for the older-transaction wait.
 - [ ] **Paddle's review accepts the published refund terms and the site's
       layout**: a pre-1.0 window longer than 90 days (tandem-website #84 cites
       an unverified Paddle developer note that a refund window must be 14–90
@@ -2141,9 +2164,13 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       deployment** (moved here from `docs/licensing-terms.md` §7). /buy links
       the Terms and the Refund Policy but doesn't state the rule; only Terms §4
       does.
-- [ ] **The live Worker sends the license email that tells pre-1.0 buyers
+- [x] **The live Worker sends the license email that tells pre-1.0 buyers
       where to ask for a late refund** (the `fix/license-email-refund-routing`
-      change), redeployed before the first sale.
+      change, #2661), redeployed before the first sale. The issuance Worker
+      deployed on 2026-12-07 at 15:48Z carries the late-refund text (read from
+      its deployed code on 2026-12-07). The 2026-12-03 live purchase, Bryan's
+      own test, came before it, and Bryan checked Paddle on 2026-12-07: no
+      other sale had been made, so no buyer received the old email.
 - [x] **The refund race is fixed or accepted.** A refund overlapping a
       redelivered `transaction.completed` can leave a live entitlement behind, through
       `issue()`'s recheck window or `reDrive()`, which has no recheck at all
