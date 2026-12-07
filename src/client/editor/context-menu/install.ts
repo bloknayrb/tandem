@@ -103,7 +103,7 @@ export function installContextMenu(editor: Editor, deps: ContextMenuHostDeps): (
     if (coords) {
       const { from, to } = editor.state.selection;
       if (coords.pos < from || coords.pos > to) {
-        editor.commands.setTextSelection(coords.pos);
+        editor.commands.setTextSelection(coords.pos); // selection-ok: collapsed caret
       }
     }
     req.hasSelection = !editor.state.selection.empty;

@@ -8,10 +8,10 @@ import { type CapturedAnchor, type ChatMessage, isChatNoticeRow } from "../../sh
 import { scrollFade } from "../actions/scrollFade.svelte.js";
 import LiveRegion from "../components/LiveRegion.svelte";
 import { SR_ONLY_STYLE } from "../components/live-region.js";
+import { revealFlatRange } from "../editor/reveal-range";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { AI_CTA } from "../hooks/useAiReadiness.svelte";
 import { type ComposerLine, messageControlView } from "../ownership/owner-view";
-import { flatOffsetToPmPos } from "../positions";
 import { agentColor } from "../utils/agent-color";
 import { agentBylineLabel } from "../utils/agentLabel";
 import { AI_OFF_TITLE } from "../utils/license-ui";
@@ -422,9 +422,7 @@ function handleKeyDown(e: KeyboardEvent) {
 function scrollToAnchor(anchor: { from: FlatOffset; to: FlatOffset }, docId?: string) {
   if (!editor || (docId && docId !== activeDocId)) return;
   try {
-    const pmFrom = flatOffsetToPmPos(editor.state.doc, anchor.from);
-    const pmTo = flatOffsetToPmPos(editor.state.doc, anchor.to);
-    editor.chain().focus().setTextSelection({ from: pmFrom, to: pmTo }).scrollIntoView().run();
+    revealFlatRange(editor, anchor, scrollBehavior);
   } catch (err) {
     console.warn(
       "[ChatPanel] Could not scroll to anchor:",
