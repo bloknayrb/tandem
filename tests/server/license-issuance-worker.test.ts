@@ -27,6 +27,7 @@ import issuanceWorker, {
   type KvNamespace,
   LICENSE_VERSION,
   licenseEmailText,
+  NOTICE_TEXT,
   parsePriceIds,
   resendFromProblem,
   runDeliveryCheck,
@@ -1270,6 +1271,29 @@ describe("handleIssuance: gate and dispatcher", () => {
     await handleIssuance(makeRequest(body), deps);
     expect(lastLog(deps)).toEqual({ result: "issued", ts: NOW / 1000 });
   });
+});
+
+describe("the -partial alert text routes the operator through the ops §7 triage (#2682)", () => {
+  // A pre-`lines` order's FULL dashboard refund also leaves `refund-partial`;
+  // a straight hand revoke writes no tombstone when the order has no record,
+  // so the alert must send the operator to the triage, by a name that exists.
+  const ops = readFileSync(new URL("../../docs/licensing-operations.md", import.meta.url), "utf8");
+  // Only §7 counts: the alert promises "ops §7", so the bullet moving to
+  // another section must turn this red.
+  const s7Start = ops.indexOf("\n## 7. ");
+  const s7End = ops.indexOf("\n## 8. ", s7Start);
+  const section7 = ops.slice(s7Start, s7End);
+  for (const stage of ["refund-partial", "credit-partial"] as const) {
+    it(stage, () => {
+      expect(s7Start).toBeGreaterThan(-1);
+      expect(s7End).toBeGreaterThan(s7Start);
+      const text = NOTICE_TEXT[stage];
+      const named = /ops §7 "([^"]+)"/.exec(text)?.[1];
+      expect(named).toBe("What a refund through Paddle does to the key");
+      expect(section7).toContain(`**${named}**`);
+      expect(text).not.toMatch(/revoke by hand/i);
+    });
+  }
 });
 
 describe("handleIssuance: adjustments (first-match table)", () => {
