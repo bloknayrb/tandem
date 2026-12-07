@@ -6,6 +6,10 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import {
+  AnnotationExtension,
+  annotationPluginKey,
+} from "../../src/client/editor/extensions/annotation";
 import { AwarenessExtension } from "../../src/client/editor/extensions/awareness";
 import {
   REVEAL_FLASH_CLASS,
@@ -18,8 +22,13 @@ import {
 import { revealFlatRange, revealRange } from "../../src/client/editor/reveal-range";
 import { pmPosToFlatOffset } from "../../src/client/positions";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
-import { Y_MAP_SELECTION, Y_MAP_USER_AWARENESS } from "../../src/shared/constants";
-import { toPmPos } from "../../src/shared/positions/types";
+import { extractText } from "../../src/server/mcp/document-model";
+import {
+  Y_MAP_ANNOTATIONS,
+  Y_MAP_SELECTION,
+  Y_MAP_USER_AWARENESS,
+} from "../../src/shared/constants";
+import { toFlatOffset, toPmPos } from "../../src/shared/positions/types";
 
 /**
  * A reveal (annotation card click, next/prev, chat anchor click) must bring a
@@ -167,6 +176,53 @@ describe("revealRange", () => {
     revealFlatRange(editor, { from: flat(target.from), to: flat(target.to) }, "auto");
     expect(editor.state.selection.empty).toBe(true);
     expect(flashes(editor).map((d) => [d.from, d.to])).toEqual([[target.from, target.to]]);
+  });
+
+  it("paints the tint on its OWN span, never merged onto the annotation's span", () => {
+    // ProseMirror merges same-range inline decorations that name no element onto
+    // one span. Merged, a highlight's or suggestion's inline `background` style
+    // hid the tint outright, and on a comment the fading rule turned the active
+    // annotation tint transparent until the flash cleared, then it snapped back.
+    // Same plugin order as Editor.svelte: AnnotationExtension, then the flash.
+    const ydoc = new Y.Doc();
+    loadMarkdown(ydoc, "The quick brown fox jumps.\n");
+    const editor = new Editor({
+      extensions: [
+        ...buildSchemaExtensions(),
+        Collaboration.configure({ document: ydoc }),
+        AnnotationExtension.configure({ ydoc }),
+        RevealFlashExtension,
+      ],
+    });
+    live.push(editor);
+    const at = extractText(ydoc).indexOf("brown fox");
+    ydoc.getMap(Y_MAP_ANNOTATIONS).set("ann-1", {
+      id: "ann-1",
+      type: "highlight",
+      color: "yellow",
+      status: "pending",
+      content: "",
+      author: "user",
+      timestamp: Date.now(),
+      range: { from: toFlatOffset(at), to: toFlatOffset(at + "brown fox".length) },
+    });
+    editor.view.dispatch(editor.state.tr.setMeta(annotationPluginKey, true));
+    const annSpan = editor.view.dom.querySelector("[data-annotation-id='ann-1']");
+    expect(annSpan?.textContent, "precondition: the annotation is painted").toBe("brown fox");
+
+    revealRange(editor, rangeOf(editor, "brown fox"), "auto");
+    const flash = editor.view.dom.querySelector(`.${REVEAL_FLASH_CLASS}`);
+    expect(flash?.textContent).toBe("brown fox");
+    expect(flash?.hasAttribute("data-annotation-id")).toBe(false);
+    expect(flash?.getAttribute("style") ?? "").toBe("");
+    const annNow = editor.view.dom.querySelector("[data-annotation-id='ann-1']");
+    expect(annNow?.classList.contains(REVEAL_FLASH_CLASS)).toBe(false);
+    vi.advanceTimersByTime(REVEAL_FLASH_HOLD_MS);
+    expect(
+      editor.view.dom
+        .querySelector("[data-annotation-id='ann-1']")
+        ?.classList.contains(REVEAL_FLASH_FADING_CLASS),
+    ).toBe(false);
   });
 
   it("does not throw when the editor is destroyed before the flash clears", () => {
