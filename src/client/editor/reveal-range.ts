@@ -31,10 +31,16 @@ export function revealRange(
     .chain()
     .focus(undefined, { scrollIntoView: false })
     .command(({ tr }) => {
-      // `near`, not `create`: `from` can sit at a block boundary or beside an
-      // atom, where a raw TextSelection is invalid.
-      const caret = TextSelection.near(tr.doc.resolve(from));
-      setRevealFlash(tr.setSelection(caret), from, to); // selection-ok: collapsed caret
+      // `from` can sit at a block boundary or beside an atom, where a raw
+      // TextSelection is invalid. Not `Selection.near` either: with no text
+      // position in its first direction it returns a NodeSelection (an image,
+      // a rule) or select-all, a non-empty selection. Text positions only, and
+      // when there is none, leave the selection alone.
+      const $from = tr.doc.resolve(from);
+      const caret =
+        TextSelection.findFrom($from, 1, true) ?? TextSelection.findFrom($from, -1, true);
+      if (caret) tr.setSelection(caret); // selection-ok: collapsed caret
+      setRevealFlash(tr, from, to);
       return true;
     })
     .run();

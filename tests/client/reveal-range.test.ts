@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Editor } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
@@ -224,6 +224,24 @@ describe("revealRange", () => {
     vi.advanceTimersByTime(REVEAL_FLASH_MS - REVEAL_FLASH_HOLD_MS);
     expect(annSpan()?.classList.contains(REVEAL_FLASH_CLASS)).toBe(false);
     expect(annSpan()?.parentElement).toBe(parent);
+  });
+
+  it("parks a text caret, never a node selection, at a boundary before an atom", () => {
+    // `Selection.near` searches forward first and would select the rule as a
+    // NodeSelection, a non-empty selection (PR 2667's third review).
+    const editor = new Editor({
+      extensions: [...buildSchemaExtensions(), RevealFlashExtension],
+      content: "<p>Before</p><hr><p>After</p>",
+    });
+    live.push(editor);
+    let beforeRule = -1;
+    editor.state.doc.forEach((node, offset) => {
+      if (node.type.name === "horizontalRule") beforeRule = offset;
+    });
+    expect(beforeRule, "fixture: the rule exists").toBeGreaterThan(0);
+    revealRange(editor, { from: beforeRule, to: beforeRule + 1 }, "auto");
+    expect(editor.state.selection).toBeInstanceOf(TextSelection);
+    expect(editor.state.selection.empty).toBe(true);
   });
 
   it("does not throw when the editor is destroyed before the flash clears", () => {
