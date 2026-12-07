@@ -1936,7 +1936,8 @@ Then walk §5a steps 2–4 with that order number.
 Sales open before 1.0 (decided 2026-11-02), so the gate is in two parts: what
 must hold before anyone can buy, and what must hold before a build that
 enforces the license (the flip, §4) ships. A ticked line records what the
-2026-10-21 sandbox run (#2244) or a merged change settled.
+2026-10-21 sandbox run (#2244), a merged change, or a dated check of the live
+deployment or Paddle's dashboard settled, and names that evidence.
 
 ### Before a stranger pays
 
@@ -2012,9 +2013,9 @@ enforces the license (the flip, §4) ships. A ticked line records what the
 - [ ] **No grandfather or live key is sent until a release carrying
       `c24dd9f66f449a56` has shipped and installs have updated.** Until then a
       tester or buyer on the build they have is told their key is unverifiable.
-      The first half holds: v0.33.0 (2026-12-02) carries the key in
-      `src/server/license/public-key.ts`. Whether installs have updated is
-      Bryan's call, so the box stays open.
+      The first half holds: the key has shipped since v0.29.0 (2026-10-22,
+      CHANGELOG), so any install on 0.29.0 or later verifies it. Whether
+      installs have updated is Bryan's call, so the box stays open.
 - [ ] **The §1b step 4 recovery, end to end in the sandbox (#2350).** With a non-empty `GRANDFATHER_EMAILS` that leaves
       out one test buyer who is in `SANDBOX_BUYER_EMAILS`, check out at $0 with
       that buyer: a `notice:<mode>:free-unlisted:<txn_id>` record appears and
@@ -2131,9 +2132,11 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       requested", and Paddle approved it at 14:25Z. That is one sample on a
       same-day purchase, so it says nothing yet about how long a refund on an
       older transaction waits. It also arrived with top-level
-      `type: "partial"` and did not auto-revoke (#2658). #2669 fixed that, and
-      the issuance Worker redeployed on 2026-12-07 carries the fix (read from
-      its deployed code); the box stays open for the older-transaction wait.
+      `type: "partial"` and did not auto-revoke (#2658). #2669 fixed that for
+      orders minted from the 2026-12-07 redeploy on (it reads the `lines`
+      field written at mint); an order minted before it, the 2026-12-03 one
+      included, still gets only a notice from a full dashboard refund and needs
+      §7's hand handling. The box stays open for the older-transaction wait.
 - [ ] **Paddle's review accepts the published refund terms and the site's
       layout**: a pre-1.0 window longer than 90 days (tandem-website #84 cites
       an unverified Paddle developer note that a refund window must be 14–90
@@ -2147,12 +2150,15 @@ enforces the license (the flip, §4) ships. A ticked line records what the
       deployment** (moved here from `docs/licensing-terms.md` §7). /buy links
       the Terms and the Refund Policy but doesn't state the rule; only Terms §4
       does.
-- [x] **The live Worker sends the license email that tells pre-1.0 buyers
+- [ ] **The live Worker sends the license email that tells pre-1.0 buyers
       where to ask for a late refund** (the `fix/license-email-refund-routing`
-      change, #2661), redeployed before the first stranger's sale. The
-      issuance Worker deployed on 2026-12-07 at 15:48Z carries the late-refund
-      text (read from its deployed code). The 2026-12-03 live purchase, Bryan's
-      own, predates it; no stranger had bought by then.
+      change, #2661), redeployed before the first sale. Deployed: the issuance
+      Worker deployed on 2026-12-07 at 15:48Z carries the late-refund text
+      (read from its deployed code on 2026-12-07). The 2026-12-03 live
+      purchase, Bryan's own, came before it. Tick once Paddle's transaction
+      list shows no other completed sale before 2026-12-07 15:48Z (any that
+      exists got the old email, and its buyer is told the late-refund route
+      by hand).
 - [x] **The refund race is fixed or accepted.** A refund overlapping a
       redelivered `transaction.completed` can leave a live entitlement behind, through
       `issue()`'s recheck window or `reDrive()`, which has no recheck at all
