@@ -60,6 +60,15 @@ export function isTandemLikeProcessName(name: string): boolean {
 }
 
 /**
+ * How a refused reclaim names a Tandem-like holder to the user. A bare
+ * `MainThread` (Node 24+ on Linux, above) means nothing to a user, so it is named
+ * as the Node.js process it is.
+ */
+export function describeProcessName(name: string): string {
+  return /MainThread/i.test(name) ? `a Node.js process reported as "${name}"` : `"${name}"`;
+}
+
+/**
  * Probe the identity of a live PID. Returns the process name on success or
  * `indeterminate` on any failure. Never throws.
  */

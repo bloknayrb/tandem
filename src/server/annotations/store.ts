@@ -33,6 +33,7 @@ import {
   parseLockfile,
 } from "./lockfile.js";
 import {
+  describeProcessName,
   isTandemLikeProcessName,
   type ProcessIdentity,
   probeProcessIdentity,
@@ -397,18 +398,12 @@ async function doReclaim(
         };
       }
       if (isTandemLikeProcessName(identity.name)) {
-        // Node 24+ on Linux reports its main thread's name (`MainThread`), which
-        // means nothing to a user, so name it as the Node.js process it is.
-        const shown = /MainThread/i.test(identity.name)
-          ? `a Node.js process reported as "${identity.name}"`
-          : `"${identity.name}"`;
         return {
           ok: false,
-          message: `The lock is held by a running process (${shown}, PID ${lock.pid}) that looks like another Tandem instance. Close it and try again.`,
+          message: `The lock is held by a running process (${describeProcessName(identity.name)}, PID ${lock.pid}) that looks like another Tandem instance. Close it and try again.`,
         };
       }
-      // Live PID, but clearly an unrelated process — the OS recycled the PID
-      // after a Tandem crash. The lock is stale; fall through and reclaim.
+      // Live PID, clearly not Tandem: the OS recycled it after a crash. Stale; reclaim.
       console.error(
         `[ANNOTATION-STORE] Reclaiming store.lock: PID ${lock.pid} is now "${identity.name}" (not Tandem) — treating as recycled.`,
       );

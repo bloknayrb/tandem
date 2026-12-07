@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  describeProcessName,
   isTandemLikeProcessName,
   parseTasklistCsv,
   probeProcessIdentity,
@@ -29,6 +30,14 @@ describe("isTandemLikeProcessName", () => {
     expect(isTandemLikeProcessName("MainThread")).toBe(true);
     // Already matched by `node`; recorded so a narrowing of the regex can't drop it.
     expect(isTandemLikeProcessName("node-MainThread")).toBe(true);
+  });
+
+  it("names a bare main-thread name as a Node.js process and quotes any other", () => {
+    expect(describeProcessName("MainThread")).toBe('a Node.js process reported as "MainThread"');
+    expect(describeProcessName("node-MainThread")).toBe(
+      'a Node.js process reported as "node-MainThread"',
+    );
+    expect(describeProcessName("node.exe")).toBe('"node.exe"');
   });
 
   it("does not match clearly unrelated processes", () => {
