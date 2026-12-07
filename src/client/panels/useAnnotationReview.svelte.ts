@@ -14,6 +14,7 @@ import { isSnapshotTruncated, snapshotContradicts } from "../../shared/snapshot"
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { isPendingReviewTarget } from "../../shared/types";
 import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
+import { revealRange } from "../editor/reveal-range";
 import type { RestoreBreak } from "../editor/utils/literal-content";
 import { literalInlineContent, literalRestoreContent } from "../editor/utils/literal-content";
 import { annotationToPmRange, flatTextForPmRange, pmDocFlatText } from "../positions";
@@ -1043,10 +1044,7 @@ export function useAnnotationReview({
     if (!ed) return;
     const resolved = annotationToPmRange(ann, ed.state.doc, getYdoc());
     if (!resolved) return;
-    ed.chain().focus().setTextSelection({ from: resolved.from, to: resolved.to }).run();
-    const domAtPos = ed.view.domAtPos(resolved.from);
-    const el = domAtPos.node instanceof HTMLElement ? domAtPos.node : domAtPos.node.parentElement;
-    el?.scrollIntoView({ behavior: getScrollBehavior(), block: "center" });
+    revealRange(ed, resolved, getScrollBehavior());
   }
 
   // Empty selection is a valid resting state — there's no dedicated review mode
