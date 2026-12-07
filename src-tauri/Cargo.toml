@@ -7,7 +7,9 @@ license = "BUSL-1.1"
 repository = "https://github.com/bloknayrb/tandem"
 edition = "2021"
 # 1.95: the floor of the Windows build, set by `windows-version` 0.100
-# (below), the highest rust-version of any dependency on the default build.
+# (below), the highest rust-version of any dependency on the default build at
+# the time. Its 0.101 declares 1.85, so 1.95 is now kept rather than required;
+# re-derive the floor before lowering it.
 # Clippy's `incompatible_msrv` reads this value, so it is the real floor, not
 # an aspiration. The reaper crate (reaper/Cargo.toml) keeps its own, lower one.
 rust-version = "1.95"
@@ -173,10 +175,11 @@ windows-sys = { version = "0.61", features = [
 # Reads the running Windows build number via `RtlGetVersion` (the standard
 # way to bypass `GetVersionEx`'s manifest-gated lies). The same crate that
 # Tauri's own dark-mode support uses (via `tao`) to gate the uxtheme ordinal
-# it resolves, though not the same version: tao resolves 0.1.7, this 0.100.
+# it resolves, though not the same version: tao resolves 0.1.7, this 0.101.
 # Used so `win_app_mode`'s build >= 18362 guard matches that precedent rather
 # than re-deriving a parallel version-detection mechanism. MSRV: 0.100
-# declares rust-version 1.95, which is why tandem-desktop's is 1.95.
+# declared rust-version 1.95, which is why tandem-desktop's is 1.95; 0.101
+# declares 1.85.
 windows-version = "0.101"
 
 [features]
