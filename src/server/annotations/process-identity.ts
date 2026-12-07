@@ -9,8 +9,13 @@
  *
  * Fail-safe contract: every error path (unsupported platform, probe timeout,
  * unparseable output, permission denied) returns `indeterminate`, and the
- * caller treats indeterminate-with-live-PID as "do not reclaim". A wrong
- * answer here can at worst REFUSE a reclaim — never grant one.
+ * caller treats indeterminate-with-live-PID as "do not reclaim". That covers
+ * failures only. The name check, `isTandemLikeProcessName`, is an allowlist,
+ * so a Tandem whose OS-reported name it misses is read as a recycled PID and
+ * its lock is GRANTED to the caller — the Node 24 `MainThread` bug. A runtime
+ * that renames its process or main thread, or code that sets `process.title`
+ * (on Linux that rewrites `comm` too; nothing in `src/` sets it), reopens
+ * that hole.
  *
  * Injection safety: the PID is validated as a positive integer before any
  * command is built, and all probes use `execFile` with an argv array (no
@@ -41,9 +46,26 @@ const INDETERMINATE: ProcessIdentity = { kind: "indeterminate" };
  * refuses a reclaim, which is the safe direction. Covers `node`, `node.exe`,
  * the `node-sidecar-<triple>` Tauri sidecar, `tandem`, and the desktop app
  * binary (bundle product name `tandem`).
+ *
+ * `MainThread` is there because Node 24 names its main thread on Linux, and the
+ * main thread's name IS what `/proc/<pid>/comm` and `ps -o comm=` report: Node
+ * 22 reads `node`, 24.22.2 reads `MainThread`, 26.13.0 reads `node-MainThread`.
+ * Without it a live Tandem on Node 24 reads as an unrelated process, and both
+ * `reclaimStoreLock` and the prior-boot arm of `acquireStoreLock` would take
+ * the lock from it. The cost is that any other program naming a thread
+ * `MainThread` also refuses a reclaim, which is the safe direction.
  */
 export function isTandemLikeProcessName(name: string): boolean {
-  return /node|tandem/i.test(name);
+  return /node|tandem|MainThread/i.test(name);
+}
+
+/**
+ * How a refused reclaim names a Tandem-like holder to the user. A bare
+ * `MainThread` (Node 24+ on Linux, above) means nothing to a user, so it is named
+ * as the Node.js process it is.
+ */
+export function describeProcessName(name: string): string {
+  return /MainThread/i.test(name) ? `a Node.js process reported as "${name}"` : `"${name}"`;
 }
 
 /**

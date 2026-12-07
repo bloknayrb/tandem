@@ -9,12 +9,23 @@
  *     `$effect`s flush) for a tab the effect hasn't floored yet — see the
  *     `tabEnter` doc comment in `cardMotion.ts` for why.
  *
- * 142px is TabItem's chrome (indicator + gaps + close + padding + borders,
- * ~60px) plus ~80px of filename, the least that still reads as a name — see
- * the `.tab-flip` CSS comment in DocumentTabs.svelte for the full rationale
- * and the measured numbers behind it.
+ * 142px is the uniform-mode width, kept when #2665 slimmed TabItem's chrome
+ * (padding + borders, plus the owner mark and its gap when one shows: ~28px
+ * without a mark, ~46px with one). The rest is filename — see the `.tab-flip`
+ * CSS comment in DocumentTabs.svelte for the history and measured numbers.
  */
 export const TAB_FLOOR_PX = 142;
+
+/**
+ * The least filename room an adaptive tab keeps (#2665). On hover the close
+ * button and its fade cover the last 23px of the pill's content box (the close
+ * starts 11px inside it, the 12px fade before that), and the name is centred,
+ * so a name `w` wide in room `R` keeps `R/2 + w/2 - 23` visible. At R = 72 that
+ * is at least `min(w, 24)` for every `w`: a short name stays whole or keeps
+ * 24px. It bounds a value read from the shrink-wrapped name span, never one the
+ * floor itself produced, so it cannot feed back into the measurement.
+ */
+export const TAB_MIN_NAME_PX = 72;
 
 /**
  * Measures a single `.tab-flip` wrapper's adaptive floor: the smaller of
@@ -33,28 +44,31 @@ export function measureTabFloor(wrapper: HTMLElement): number {
   // Chrome is NOT a constant and must not be derived as `pill − name`: a
   // floored tab carries slack, which that subtraction would count as chrome.
   // (Until #1736 that slack sat after the last child, parked there by
-  // `flex-start`; it now lands in the close button's auto margin instead. The
+  // `flex-start`; since #2665 it lands in the name span's auto margins. The
   // conclusion is unchanged — the slack is still not chrome.) Sum the real
   // boxes — this also self-corrects for the 2px border delta between an
   // active and an inactive pill.
   const cs = getComputedStyle(pill);
-  const kids = Array.from(pill.children).filter((k): k is HTMLElement => k instanceof HTMLElement);
+  // Absolutely positioned children (the save indicator, the close button and
+  // its fade, #2665) take no flex room and no gap, so they are dropped BEFORE
+  // the gap count. happy-dom reports an empty `position`, so nothing is
+  // skipped there, and the non-finite fallback below still applies.
+  const kids = Array.from(pill.children).filter(
+    (k): k is HTMLElement =>
+      k instanceof HTMLElement && getComputedStyle(k).position !== "absolute",
+  );
   let chrome =
     parseFloat(cs.paddingLeft) +
     parseFloat(cs.paddingRight) +
     parseFloat(cs.borderLeftWidth) +
     parseFloat(cs.borderRightWidth) +
     Math.max(0, kids.length - 1) * (parseFloat(cs.columnGap) || 0);
+  // Every other in-flow child counts at its rendered width. The owner mark
+  // (#2358 PR 5b) once counted at its CSS minimum, because a text badge gave up
+  // its width first; since #2665 it is a fixed-size mark (`flex: none`), so its
+  // rendered width, tag included, is what it takes.
   for (const k of kids) {
-    if (k === name) continue;
-    // The owner badge (#2358 PR 5b) gives up its width before the filename
-    // does, down to its CSS minimum, so it counts at that minimum. Counting
-    // its rendered label would put every tab carrying "Unassigned" at
-    // TAB_FLOOR_PX — adaptive mode turned silently uniform.
-    chrome +=
-      k.dataset.testid === "tab-owner-badge"
-        ? parseFloat(getComputedStyle(k).minWidth) || k.getBoundingClientRect().width
-        : k.getBoundingClientRect().width;
+    if (k !== name) chrome += k.getBoundingClientRect().width;
   }
 
   // `scrollWidth` is integer-rounded, so a name that exactly fits can still
@@ -78,11 +92,11 @@ export function measureTabFloor(wrapper: HTMLElement): number {
   // every tab simply the same width.
   //
   // Whatever absorbs slack inside the pill therefore must not be this span;
-  // TabItem uses an auto margin on the close button, which resolves after flex
-  // layout and is invisible to this measurement.
+  // TabItem uses auto margins on the name span itself, which resolve after flex
+  // layout, count as 0 for `scrollWidth`, and are invisible to this measurement.
   const cap = parseFloat(getComputedStyle(name).maxWidth) || Number.POSITIVE_INFINITY;
   const nameNatural = Math.min(name.scrollWidth + 1, cap);
-  const floor = Math.min(chrome + nameNatural, TAB_FLOOR_PX);
+  const floor = Math.min(chrome + Math.max(nameNatural, TAB_MIN_NAME_PX), TAB_FLOOR_PX);
   // A layout-less DOM (happy-dom, which the unit tests run under) returns ""
   // from getComputedStyle for every length, so `chrome` is NaN and the write
   // below would emit "NaNpx" — an invalid declaration the browser drops on

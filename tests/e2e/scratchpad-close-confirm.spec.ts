@@ -16,6 +16,7 @@ import { E2E_MCP_PORT } from "../../scripts/test-ports.js";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
+  closeTabByButton,
   createFixtureDir,
   McpTestClient,
 } from "./helpers";
@@ -116,13 +117,9 @@ test("the tab's X: Cancel keeps the scratchpad open, and the X still works after
 }) => {
   await openDirtyScratchpad(page);
   const tabName = page.locator(SCRATCHPAD_TAB, { hasText: "Scratchpad.md" });
-  const closeButton = page
-    .locator("[role='tab']")
-    .filter({ has: tabName })
-    // Named: with ownership on, the owner badge is another button in the tab (#2358 PR 5b).
-    .getByRole("button", { name: /^Close / });
+  const tab = page.locator("[role='tab']").filter({ has: tabName });
 
-  await closeButton.click();
+  await closeTabByButton(tab);
   await expect.poll(() => confirmCalls(page)).toBe(1);
   await page.waitForTimeout(500);
   await expect(tabName).toBeVisible();
@@ -130,7 +127,7 @@ test("the tab's X: Cancel keeps the scratchpad open, and the X still works after
   await page.evaluate(() => {
     (window as unknown as { __confirmAnswer: boolean }).__confirmAnswer = true;
   });
-  await closeButton.click();
+  await closeTabByButton(tab);
   await expect.poll(() => confirmCalls(page)).toBe(2);
   await expect(tabName).not.toBeAttached({ timeout: 5_000 });
 });
