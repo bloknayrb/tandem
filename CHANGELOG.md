@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ready for v1.0: everyone walks through setup once (#2198).** This does nothing before 1.0. The first time you start Tandem 1.0, the setup wizard opens with your current setup filled in. **Keep this setup** confirms it in one click (or **Continue without connecting** if nothing is set up); closing the wizard brings it back the next time you start Tandem, until you keep or connect. It also asks when Tandem's own Claude should start, and doesn't start it on its own until you have kept or connected; a chat message or a Start click still starts it.
 - **Ready for v1.0: the first run of 1.0 greets everyone once more (#2197).** This does nothing before 1.0. Tandem's own Claude sends its one-time hello again on the first run of 1.0, even if it already greeted you in an earlier version.
 
+### Fixed
+
+- **Clicking an annotation or a chat quote no longer selects its text.** Clicking an annotation card, moving to the next or previous annotation, or clicking the quoted text in a chat message used to select that text. The formatting toolbar then popped up over the very text you were reviewing, and Claude was told you had selected it. Now the editor scrolls to the text and tints it briefly, with the cursor at its start. If you had text selected, the click clears that selection, as clicking in the editor does. Inserting a chat reply right after clicking its quote now inserts at the cursor instead of replacing the quoted text.
+
 ## [0.33.0] - 2026-12-02
 
 ### What's New
