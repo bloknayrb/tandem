@@ -12,6 +12,7 @@ import {
   canRelease,
   mayAssign,
   ownershipErrorText,
+  ownerTags,
   releaseGoesToTandem,
   takeBackNames,
 } from "../ownership/owner-view.js";
@@ -199,6 +200,7 @@ $effect(() => {
   }
 });
 
+const ownerTagById = $derived(ownerTags(ownerFields)); // #2665: the marks' short tags
 const takeBack = $derived(
   takeBackNames(tabs.map((t) => ({ fileName: t.fileName, fields: ownerFields.get(t.id) }))),
 );
@@ -908,8 +910,8 @@ $effect(() => {
   // mapped result itself.
   void tabs.map((t) => t.fileName);
   void activeTabId;
-  void renamingTabId;
-  void fontsSettled;
+  void [renamingTabId, fontsSettled];
+  void [ownerFields, ownershipSummary]; // #2665: the owner mark and its tag are chrome
 
   // Walk live children rather than querying by tab id. Originally justified
   // here as: "a closing tab lingers ~200ms with its testid intact, so a
@@ -1427,6 +1429,7 @@ $effect(() => {
           onrename={commitRename}
           onrenamecancel={cancelRename}
           ownerBadge={badgeView(ownerFields.get(tab.id), ownershipSummary, ownerNow)}
+          ownerTag={ownerTagById.get(tab.id)}
           ownerOpen={ownerPopover?.tabId === tab.id}
           onowneropen={toggleOwnerPopover}
         />
@@ -1559,12 +1562,9 @@ $effect(() => {
      real number — it is also what makes the scroller overflow, which is what
      keeps the mask fade and horizontal scroll alive.
 
-     142px is TabItem's chrome (indicator + gaps + close + padding + borders,
-     ~60px) plus ~80px of filename, the least that still reads as a name; the
-     total is the measured resting width, the split is approximate. Keep it in
-     sync with TabItem's pill if that chrome changes.
-     `tests/e2e/tab-overflow.spec.ts` pins the floor against the 259px
-     no-compression regression. */
+     142px: the measured resting width; #2665's slimmer chrome gave the rest to
+     the name (split in `tab-floor.ts`). `tests/e2e/tab-overflow.spec.ts` pins
+     the floor against the 259px no-compression regression. */
   .tab-flip {
     display: flex;
     flex-shrink: 1;

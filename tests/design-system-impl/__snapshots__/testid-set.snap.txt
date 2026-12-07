@@ -601,6 +601,7 @@ store-readonly-reclaim
 store-readonly-reclaim-error
 suggestion-diff-{*}
 suggestion-original-truncated-{*}
+tab-close-fade
 tab-name-{*}
 tab-owner-announcer
 tab-owner-assign-{*}
@@ -634,6 +635,7 @@ tutorial-dismiss-btn
 tutorial-item-{*}
 tutorial-next-btn
 undo-btn
+unsaved-dot
 unsaved-indicator-{*}
 updater-banner
 updater-banner-dismiss
