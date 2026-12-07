@@ -82,6 +82,12 @@ payment-processor endpoint to a server that binds to loopback.
    notification `failed` forever (#2244), which is why a recorded recovery is
    what counts. An adjustment or API-key failure older than `EVENT_TTL_S` is
    ignored, since its marker may have expired (accepted as #2340).
+6. A second daily cron (`0 4 * * *`, its own invocation) exports every
+   `LEDGER_KV` key as NDJSON to the private R2 bucket bound as `LEDGER_BACKUP`
+   (`ledger/YYYY-MM-DD.ndjson`), then deletes exports
+   `LEDGER_BACKUP_RETENTION_DAYS` (default 30) or more days old. A failure
+   alerts with `stage=backup` and a `cause=`; without the binding it logs
+   `backup-skipped` and does nothing. See `docs/licensing-operations.md` §6.
 
 **Idempotency (three layers):** a timestamp window (above; it bounds how long a
 captured body stays usable, not whether it replays), an
@@ -117,8 +123,8 @@ before their first commit, narrowing (not eliminating) the window for a
 same-transaction race against a concurrent delivery — see "Known limitation"
 below.
 
-**Privacy:** PII (the buyer's email) lives ONLY in `LEDGER_KV`; `LICENSE_KV` is
-PII-free. The HTTP response never contains the license blob (it would leak into
+**Privacy:** PII (the buyer's email) lives ONLY in `LEDGER_KV` and its daily
+backups in the private `LEDGER_BACKUP` R2 bucket; `LICENSE_KV` is PII-free. The HTTP response never contains the license blob (it would leak into
 Paddle's notification logs) — it reaches the buyer by email alone. Logs carry
 `{ result, ts }` plus a non-PII failure `stage` (and upstream HTTP status) or a
 `notice`/`ref` id, never an email or license id; alerts carry no ids, except
@@ -135,7 +141,11 @@ Paddle's API reference names for the three calls it makes (`docs/security.md`).
 # One entitlement namespace (shared with the update Worker) + one ledger namespace
 npx wrangler@4.130.0 kv namespace create LICENSE_KV   # or reuse the update Worker's id
 npx wrangler@4.130.0 kv namespace create LEDGER_KV
-# edit wrangler.toml: paste both ids, set RESEND_FROM, SUPPORT_EMAIL,
+# The ledger backup bucket: private, never public (ops §6)
+npx wrangler@4.130.0 r2 bucket create <bucket>
+# Expire every export at 29 days even when the job fails: /privacy depends on it (ops §6)
+npx wrangler@4.130.0 r2 bucket lifecycle add <bucket> expire-ledger ledger/ --expire-days 29
+# edit wrangler.toml: paste both ids and the bucket name, set RESEND_FROM, SUPPORT_EMAIL,
 #   PADDLE_PRICE_IDS and TANDEM_ISSUANCE_ENV. SUPPORT_EMAIL, RESEND_FROM and
 #   PADDLE_PRICE_IDS (and the PADDLE_API_KEY secret) are ENFORCED: the Worker
 #   503s every webhook while one is unset, a placeholder or malformed.
@@ -159,8 +169,16 @@ npx wrangler@4.130.0 secret put PADDLE_WEBHOOK_SECRET  # pdl_ntfset_... from tha
 npx wrangler@4.130.0 deploy
 ```
 
-`wrangler.toml` also declares the daily cron (`[triggers] crons`) for the
-delivery check; deploying it is what schedules it. Delete any leftover
+`wrangler.toml` also declares the two daily crons (`[triggers] crons`), the
+delivery check and the ledger backup; deploying it is what schedules them, and
+a deploy replaces the whole schedule, so every deploy config must carry both.
+
+**Once the Worker is live, never redeploy from the repo's `wrangler.toml`.** It
+holds placeholders, and a deploy replaces the live vars and bindings with the
+config's (`--keep-vars` does not stop a var the config sets): `RESEND_FROM`,
+`SUPPORT_EMAIL` and `PADDLE_PRICE_IDS` would become placeholders and every
+webhook would 503. Build an uncommitted deploy config from the live version
+instead (`docs/licensing-operations.md` §6, "Deploy with the binding"). Delete any leftover
 `POLAR_WEBHOOK_SECRET` from a Worker deployed before the switch
 (`npx wrangler@4.130.0 secret delete POLAR_WEBHOOK_SECRET`).
 
@@ -186,11 +204,13 @@ test -s wrangler.live.toml && npx wrangler@4.130.0 deploy -c wrangler.live.toml 
 rm wrangler.live.toml
 ```
 
-The script carries the live vars and KV ids. Everything else (the cron,
-`[observability]`, `compatibility_date`, any other table) comes from the
-tracked file, so a cron changed in the dashboard is reverted by a redeploy.
-It refuses rather than guesses: a live binding of another type, a KV binding
-only one side declares, a var in the tracked `[vars]` that the live Worker
+The script carries the live vars, KV ids and R2 bucket names. Everything else
+(the cron, `[observability]`, `compatibility_date`, any other table) comes from
+the tracked file, so a cron changed in the dashboard is reverted by a redeploy.
+A tracked R2 binding the live Worker does not have yet (its first deploy) needs
+`--r2 BINDING=<bucket>` (ops §6 "Deploy with the binding").
+It refuses rather than guesses: a live binding of another type, a KV or R2
+binding only one side declares, a var in the tracked `[vars]` that the live Worker
 lacks (even one such as `PADDLE_NOTIFICATION_SETTING_ID` that may run unset:
 set it on Cloudflare first), a value TOML cannot hold, or a live value still
 holding a placeholder stops it. A live var the tracked file does not declare
@@ -223,9 +243,9 @@ been recorded; fix forward instead.
 The version is pinned deliberately: `./crypto.js` resolving to `crypto.ts` is the
 bundler rewriting the extension, and the bundle shape is wrangler's too, so two
 deploys of identical source can differ across wrangler versions. To advance it,
-re-run `npm view wrangler version` and update **all six** deploy sites together —
-`docs/licensing-operations.md` §3, §3.5b and both §9 quick-reference rows, plus the
-two Worker READMEs.
+re-run `npm view wrangler version` and update **all seven** deploy sites together —
+`docs/licensing-operations.md` §3, §3.5b, §6 and both §9 quick-reference rows, plus
+the two Worker READMEs.
 
 Point the Paddle notification destination (events `transaction.completed`,
 `adjustment.created`, `adjustment.updated`, `api_key.expiring`,
