@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import fs from "fs";
 import path from "path";
+import { TAB_MIN_NAME_PX } from "../../src/client/tabs/tab-floor";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -263,14 +264,33 @@ async function measureTabStrip(page: Page) {
         const pill = wrapper.firstElementChild as HTMLElement;
         // Null while a tab is renaming — the span is swapped for an input.
         const name = pill.querySelector("[data-testid^='tab-name-']");
-        // Right edge of the pill's CONTENT box, read off computed style rather
-        // than restating TabItem's `padding: 0 10px 0 12px`. Reading it matters
+        // Edges of the pill's padding and content boxes, read off computed
+        // style rather than restating TabItem's padding. Reading it matters
         // for more than tidiness: the active pill's border is 1px and every
         // inactive one's is 2px (TabItem's `border-right` ternary), so a
         // hardcoded offset would be off by a pixel on exactly one tab — which
         // is the same size as the tolerance any flushness assertion needs.
         const cs = getComputedStyle(pill);
         const pillBox = box(pill)!;
+        const mark = pill.querySelector("[data-testid='tab-owner-badge']");
+        const paddingLeft = pillBox.left + parseFloat(cs.borderLeftWidth);
+        const paddingRight = pillBox.right - parseFloat(cs.borderRightWidth);
+        const contentLeft = paddingLeft + parseFloat(cs.paddingLeft);
+        const contentRight = paddingRight - parseFloat(cs.paddingRight);
+        // The name's room (#2665): right of the mark and its gap, or the whole
+        // content box when there is no mark.
+        const roomLeft = mark
+          ? mark.getBoundingClientRect().right + (parseFloat(cs.columnGap) || 0)
+          : contentLeft;
+        // The rendered TEXT's centre, from a Range: the span's own box is
+        // shrink-wrapped to it, but reading the text proves that.
+        let textCentre: number | null = null;
+        if (name?.firstChild) {
+          const range = document.createRange();
+          range.selectNodeContents(name);
+          const r = range.getBoundingClientRect();
+          textCentre = (r.left + r.right) / 2;
+        }
         return {
           uniform: wrapper.classList.contains("uniform"),
           // The span's FULL text — `textContent` is unaffected by the CSS
@@ -281,14 +301,14 @@ async function measureTabStrip(page: Page) {
           wrapper: box(wrapper)!,
           pill: pillBox,
           name: box(name),
+          nameScrollWidth: (name as HTMLElement | null)?.scrollWidth ?? null,
+          textCentre,
+          mark: box(mark),
           close: box(pill.querySelector("button[aria-label^='Close']"))!,
-          // Whatever sits immediately left of the ×: the name span, or — with
-          // ownership on — the owner badge between them (#2358 PR 5b).
-          beforeClose: box(
-            pill.querySelector("button[aria-label^='Close']")?.previousElementSibling ?? null,
-          ),
-          contentRight:
-            pillBox.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight),
+          paddingRight,
+          contentLeft,
+          contentRight,
+          roomLeft,
         };
       }),
     };
@@ -296,18 +316,24 @@ async function measureTabStrip(page: Page) {
 }
 
 /**
- * Shared by both modes: the × sits ON the pill's content edge, never floating
- * inside it (#1736). Distinct from `assertNothingSpills`, which only catches a
- * button that has escaped its pill — a button parked 38px short of the edge
- * satisfies that one completely.
+ * Shared by both modes: the × sits 3px inside the pill's right padding edge
+ * (#2665; it is absolutely placed there), and the owner mark, when one shows,
+ * sits on the left content edge. Distinct from `assertNothingSpills`, which
+ * only catches a control that has escaped its pill.
  */
 function assertCloseFlush(measured: Awaited<ReturnType<typeof measureTabStrip>>) {
   for (const tab of measured.tabs) {
     // Sub-pixel only. A regression here is tens of pixels, not fractions.
     expect(
-      Math.abs(tab.contentRight - tab.close.right),
-      `the close button drifted off the pill's content edge on "${tab.label}"`,
+      Math.abs(tab.paddingRight - 3 - tab.close.right),
+      `the close button drifted off the pill's right edge on "${tab.label}"`,
     ).toBeLessThanOrEqual(1);
+    if (tab.mark) {
+      expect(
+        Math.abs(tab.mark.left - tab.contentLeft),
+        `the owner mark drifted off the pill's left edge on "${tab.label}"`,
+      ).toBeLessThanOrEqual(1);
+    }
   }
 }
 
@@ -377,16 +403,20 @@ test("uniform mode: the close button sits flush at the tab's right edge whatever
 
   assertCloseFlush(measured);
 
-  // The slack must land BETWEEN the name and the ×, which is the same thing as
-  // saying the name span never absorbed it. `ab.md` is the declared dispersion
-  // probe: its name box stays shrink-wrapped at its text width while the pill
-  // around it is padded to 142px, so a real gap opens before the button.
+  // The slack must land in the name span's auto margins, never in the span:
+  // `ab.md` is the declared dispersion probe, a short name in a pill padded to
+  // 142px. Its box stays shrink-wrapped at its text width (#2665: centred by
+  // the margins in the room right of the mark).
   const probe = measured.tabs.find((t) => t.label === "ab.md");
   expect(probe, "the ab.md dispersion probe is missing from the strip").toBeDefined();
   expect(
-    probe!.close.left - probe!.name!.right,
+    probe!.name!.width,
     "ab.md's name span absorbed the slack — see `measureTabFloor`",
-  ).toBeGreaterThan(20);
+  ).toBeLessThanOrEqual(probe!.nameScrollWidth! + 1);
+  expect(
+    Math.abs(probe!.textCentre! - (probe!.roomLeft + probe!.contentRight) / 2),
+    "ab.md's name is not centred in its room",
+  ).toBeLessThanOrEqual(1);
 
   assertNothingSpills(measured);
 });
@@ -407,21 +437,20 @@ test("adaptive mode: the close button is flush there too, with no slack to absor
     "a tab was renaming mid-measurement",
   ).toBe(true);
 
-  // The mode's own invariant, stated as geometry: nothing in the pill can park
-  // slack. It gets there two different ways, and the bound holds for both — on
-  // a SHORT name the floor is chrome + the name's natural width, so free space
-  // is only `measureTabFloor`'s deliberate 1px rounding allowance; on a LONG
-  // name the floor clamps to TAB_FLOOR_PX and the name span (`flex-shrink: 1;
-  // min-width: 0`) shrinks to fill and ellipsizes, so free space is ≤ 0.
-  // Either way the × lands right after the name with the 6px column gap
-  // between them. 8 = 6 gap + 1 rounding + 1 subpixel. With ownership on the
-  // owner badge sits between the name and the ×, shrunk to its stub, so the
-  // gap is read from whatever is immediately left of the × (#2358 PR 5b).
+  // The mode's own invariant, stated as geometry: the pill parks no slack
+  // beyond what the floor reserves on purpose. On a LONG name the floor clamps
+  // to TAB_FLOOR_PX and the name span (`flex-shrink: 1; min-width: 0`) shrinks
+  // to fill and ellipsizes, so free space is ≤ 0. On a SHORT name the floor is
+  // chrome + max(the name's natural width, TAB_MIN_NAME_PX) (#2665), so the
+  // free space is that minimum's excess over the name plus `measureTabFloor`'s
+  // deliberate 1px rounding allowance. 2 = 1 rounding + 1 subpixel.
   for (const tab of measured.tabs) {
+    const room = tab.contentRight - tab.roomLeft;
+    const reserved = Math.max(0, TAB_MIN_NAME_PX - (tab.nameScrollWidth! + 1));
     expect(
-      tab.close.left - tab.beforeClose!.right,
-      `slack opened before the × on "${tab.label}"`,
-    ).toBeLessThanOrEqual(8);
+      room - tab.name!.width,
+      `slack opened around the name on "${tab.label}"`,
+    ).toBeLessThanOrEqual(reserved + 2);
   }
 });
 
@@ -594,9 +623,9 @@ test("adaptive mode: a newly-opened tab's enter transition targets its OWN adapt
   // THE assertion: the animation's own target, baked in at setup time, must be
   // this short tab's adaptive floor — well under the 142px uniform floor —
   // not 142px itself. (A regression here shows up as ~142 regardless of name.)
-  // 132 rather than tighter: with ownership on, the owner badge's 24px stub is
-  // part of this tab's own floor (~124px), and that is still its own floor
-  // (#2358 PR 5b).
+  // 132 rather than tighter: with ownership on, the owner mark is part of this
+  // tab's own floor (~46px chrome + TAB_MIN_NAME_PX = ~118px, #2665), and that
+  // is still its own floor (#2358 PR 5b).
   expect(targetWidth).toBeLessThan(132);
   expect(targetWidth).toBeGreaterThan(40);
 
@@ -612,4 +641,202 @@ test("adaptive mode: a newly-opened tab's enter transition targets its OWN adapt
   }, shortName);
   expect(restWidth).not.toBeNull();
   expect(Math.abs((restWidth as number) - targetWidth)).toBeLessThan(2);
+});
+
+/**
+ * #2665: the close button shows only under the pointer or keyboard focus, at
+ * the opposite end of the pill from the owner mark, and neither the name nor
+ * the mark moves when it appears. The E2E harness's MCP client is an attached
+ * AI other than Tandem's Claude, so every tab here carries a mark.
+ */
+test.describe("hover-revealed close (#2665)", () => {
+  async function openTwo(page: Page) {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+    await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample2.md") });
+    await page.goto("/");
+    const name = page.locator("[data-testid^='tab-name-']", { hasText: "sample.md" });
+    await expect(name).toBeVisible();
+    const tab = page.locator("[role='tab']").filter({ has: name });
+    await expect(tab.getByTestId("tab-owner-badge")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    return { tab, name, close: tab.getByRole("button", { name: /^Close / }) };
+  }
+
+  /** Park the pointer well below the strip. */
+  async function parkPointer(page: Page) {
+    await page.mouse.move(400, 500);
+  }
+
+  async function hitsClose(page: Page, closeTestBox: { x: number; y: number }) {
+    return page.evaluate(({ x, y }) => {
+      const hit = document.elementFromPoint(x, y);
+      return !!hit?.closest("button[aria-label^='Close']");
+    }, closeTestBox);
+  }
+
+  test("at rest the close is invisible and takes no clicks", async ({ page }) => {
+    const { close } = await openTwo(page);
+    await parkPointer(page);
+    await expect(close).toHaveCSS("opacity", "0");
+    const b = (await close.boundingBox())!;
+    expect(await hitsClose(page, { x: b.x + b.width / 2, y: b.y + b.height / 2 })).toBe(false);
+  });
+
+  test("hover reveals it without moving the name or the mark, and hides the unsaved dot", async ({
+    page,
+  }) => {
+    const { tab, name, close } = await openTwo(page);
+    // Dirty the active tab (sample2.md was opened last, so it is active).
+    const activeName = page.locator("[data-testid^='tab-name-']", { hasText: "sample2.md" });
+    const activeTab = page.locator("[role='tab']").filter({ has: activeName });
+    await page.locator(".ProseMirror").first().click();
+    await page.keyboard.type("x");
+    const indicator = activeTab.locator("[data-testid^='unsaved-indicator-']");
+    await expect(indicator.getByTestId("unsaved-dot")).toBeVisible();
+    await parkPointer(page);
+    await expect(indicator).toHaveCSS("opacity", "1");
+
+    const nameBefore = (await name.boundingBox())!;
+    const markBefore = (await tab.getByTestId("tab-owner-badge").boundingBox())!;
+    await tab.hover();
+    await expect(close).toHaveCSS("opacity", "1");
+    expect((await name.boundingBox())!.x).toBeCloseTo(nameBefore.x, 1);
+    const markAfter = (await tab.getByTestId("tab-owner-badge").boundingBox())!;
+    expect(markAfter.x).toBeCloseTo(markBefore.x, 1);
+    expect(markAfter.width).toBeCloseTo(markBefore.width, 1);
+
+    await activeTab.hover();
+    await expect(indicator).toHaveCSS("opacity", "0");
+  });
+
+  test("a click aimed at the mark from outside the strip opens the popover, never closes", async ({
+    page,
+  }) => {
+    const { tab } = await openTwo(page);
+    const tabCount = await page.locator("[role='tab']").count();
+    await parkPointer(page);
+    const m = (await tab.getByTestId("tab-owner-badge").boundingBox())!;
+    await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2, { steps: 1 });
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.getByTestId("tab-owner-menu")).toBeVisible();
+    expect(await page.locator("[role='tab']").count()).toBe(tabCount);
+  });
+
+  test("a click just left of the revealed close lands on the name, not the close", async ({
+    page,
+  }) => {
+    const { tab, name, close } = await openTwo(page);
+    const tabCount = await page.locator("[role='tab']").count();
+    await tab.hover();
+    await expect(close).toHaveCSS("opacity", "1");
+    const c = (await close.boundingBox())!;
+    // 6px left of the close: past its 2px hit-area extension, inside the fade.
+    await page.mouse.click(c.x - 6, c.y + c.height / 2);
+    await expect(name).toBeVisible();
+    expect(await page.locator("[role='tab']").count()).toBe(tabCount);
+  });
+
+  test("keyboard focus reveals it; a mouse click that leaves does not pin it open", async ({
+    page,
+  }) => {
+    const { tab, close } = await openTwo(page);
+    await parkPointer(page);
+    // A key press first, so the programmatic focus that follows matches
+    // :focus-visible as a Tab-key focus does.
+    await page.keyboard.press("Shift");
+    await tab.focus();
+    await expect(close).toHaveCSS("opacity", "1");
+
+    await page.locator(".ProseMirror").first().click();
+    // The first click switches to the tab; the second lands on the active tab,
+    // which keeps focus on the pill: the state `:focus-within` would pin open.
+    await tab.click();
+    await tab.click();
+    await expect(tab).toBeFocused();
+    await parkPointer(page);
+    await expect(close).toHaveCSS("opacity", "0");
+  });
+
+  test("the tab being dragged shows no close", async ({ page }) => {
+    const { tab, close } = await openTwo(page);
+    const n = (await tab.getByTestId(/^tab-name-/).boundingBox())!;
+    await page.mouse.move(n.x + 4, n.y + n.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(n.x + 40, n.y + n.height / 2, { steps: 8 });
+    await expect(tab).toHaveAttribute("data-lifted", "true");
+    await expect(close).toHaveCSS("opacity", "0");
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  });
+
+  test.describe("with no hover (touch)", () => {
+    // `hasTouch` makes Chromium report `(hover: none)`; the CDP media-feature
+    // override does not support `hover`.
+    test.use({ hasTouch: true });
+
+    test("the close shows all the time, and the unsaved dot beside it", async ({ page }) => {
+      const { close } = await openTwo(page);
+      expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
+      await expect(close).toHaveCSS("opacity", "1");
+
+      const activeName = page.locator("[data-testid^='tab-name-']", { hasText: "sample2.md" });
+      const activeTab = page.locator("[role='tab']").filter({ has: activeName });
+      await page.locator(".ProseMirror").first().click();
+      await page.keyboard.type("x");
+      const indicator = activeTab.locator("[data-testid^='unsaved-indicator-']");
+      await expect(indicator.getByTestId("unsaved-dot")).toBeVisible();
+      await expect(indicator).toHaveCSS("opacity", "1");
+      // Beside the close, never under it.
+      const dot = (await indicator.getByTestId("unsaved-dot").boundingBox())!;
+      const x = (await activeTab.getByRole("button", { name: /^Close / }).boundingBox())!;
+      expect(dot.x + dot.width).toBeLessThanOrEqual(x.x + 0.5);
+    });
+  });
+
+  test("a tab being renamed never reveals its close over the input", async ({ page }) => {
+    await openTwo(page);
+    // The active tab (sample2.md, opened last), so no switch re-renders it
+    // between the two clicks; retried as document-rename.spec.ts does, since a
+    // re-render under load can still split a dblclick into two single clicks.
+    const name = page.locator("[data-testid^='tab-name-']", { hasText: "sample2.md" });
+    // By testid: a filter on the name span would stop matching once the input
+    // replaces it.
+    const tabId = await page
+      .locator("[role='tab']")
+      .filter({ has: name })
+      .getAttribute("data-testid");
+    const tab = page.getByTestId(tabId!);
+    const close = tab.getByRole("button", { name: /^Close / });
+    const input = tab.locator("[data-testid^='tab-rename-input-']");
+    await expect(async () => {
+      await name.dblclick();
+      await expect(input).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await tab.hover();
+    await expect(close).toHaveCSS("opacity", "0");
+    const i = (await input.boundingBox())!;
+    // A click at the input's right end places the caret; it never closes.
+    expect(await hitsClose(page, { x: i.x + i.width - 4, y: i.y + i.height / 2 })).toBe(false);
+    await page.keyboard.press("Escape");
+  });
+
+  test("a short name keeps at least 24px visible while hovered", async ({ page }) => {
+    await openFixtureTabs(page, false);
+    const name = page.locator("[data-testid^='tab-name-']", { hasText: /^ab\.md$/ });
+    const tab = page.locator("[role='tab']").filter({ has: name });
+    await tab.scrollIntoViewIfNeeded();
+    await tab.hover();
+    await expect(tab.getByRole("button", { name: /^Close / })).toHaveCSS("opacity", "1");
+    const visible = await tab.evaluate((pill) => {
+      const span = pill.querySelector("[data-testid^='tab-name-']")!;
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      const text = range.getBoundingClientRect();
+      const fade = pill.querySelector("[data-testid='tab-close-fade']")!.getBoundingClientRect();
+      return { shown: Math.min(text.right, fade.left) - text.left, width: text.width };
+    });
+    expect(visible.shown).toBeGreaterThanOrEqual(Math.min(visible.width, 24) - 0.5);
+  });
 });

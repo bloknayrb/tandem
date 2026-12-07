@@ -193,14 +193,54 @@ describe("the owner badge and its popover", () => {
     const badges = getAllByTestId("tab-owner-badge");
     expect(badges).toHaveLength(1);
     expect(getByTestId("tab-a").contains(badges[0])).toBe(true);
-    expect(badges[0].textContent?.trim()).toBe("terminal owner-k7qx");
+    // #2665: a glyph mark, its words in the title and the accessible name.
+    expect(badges[0].textContent?.trim()).toBe("");
+    expect(badges[0].querySelector("svg.owner-glyph")).not.toBeNull();
+    expect(badges[0].dataset.kind).toBe("terminal");
     expect(badges[0].getAttribute("title")).toBe("terminal owner-k7qx · claimed");
+    expect(badges[0].getAttribute("aria-label")).toBe(
+      "terminal owner-k7qx: who works on a.md. terminal owner-k7qx · claimed",
+    );
+    expect(getByTestId("tab-a").getAttribute("aria-label")).toBe("a.md, terminal owner-k7qx");
+  });
+
+  it("tags the marks only when two holders share a display kind", () => {
+    const tabs = [makeTab("a"), makeTab("b"), makeTab("c")];
+    const other: PublishedOwnerFields = {
+      ...held,
+      owner: { label: "owner-k7zz", displayKind: "terminal", kind: "opened" },
+    };
+    const desktop: PublishedOwnerFields = {
+      ...held,
+      owner: { label: "owner-d001", displayKind: "Claude Desktop", kind: "opened" },
+    };
+    const { getByTestId } = render(DocumentTabs, {
+      props: {
+        ...stripProps(tabs),
+        ownerFields: new Map([
+          ["a", held],
+          ["b", other],
+          ["c", desktop],
+        ]),
+        ownershipSummary: SUMMARY,
+      },
+    });
+    const markOf = (id: string) =>
+      getByTestId(`tab-${id}`).querySelector('[data-testid="tab-owner-badge"]') as HTMLElement;
+    expect(markOf("a").textContent?.trim()).toBe("k7q");
+    expect(markOf("b").textContent?.trim()).toBe("k7z");
+    expect(markOf("c").textContent?.trim()).toBe("");
+    expect(markOf("a").getAttribute("aria-label")?.startsWith("k7q terminal owner-k7qx")).toBe(
+      true,
+    );
+    // The visible tag leads the tab's name, in visible order.
+    expect(getByTestId("tab-a").getAttribute("aria-label")).toBe("k7q a.md, terminal owner-k7qx");
   });
 
   it("marks a stale holder", () => {
     const { getByTestId } = renderHeld({ ...held, stale: "disconnected" });
     const badge = getByTestId("tab-owner-badge");
-    expect(badge.textContent?.trim()).toBe("terminal owner-k7qx (disconnected)");
+    expect(badge.getAttribute("title")).toBe("terminal owner-k7qx (disconnected) · claimed");
     expect(badge.dataset.stale).toBe("disconnected");
   });
 
@@ -359,7 +399,9 @@ describe("the owner badge and its popover", () => {
     const badge = getByTestId("tab-a").querySelector(
       '[data-testid="tab-owner-badge"]',
     ) as HTMLElement;
-    expect(badge.textContent?.trim()).toBe("Waiting — Start to answer");
+    expect(badge.getAttribute("aria-label")?.startsWith("Waiting — Start to answer:")).toBe(true);
+    expect(badge.dataset.hint).toBe("start-to-answer");
+    expect(badge.dataset.kind).toBe("Tandem's Claude");
     await fireEvent.click(badge);
     await settle();
     expect(getByTestId("tab-owner-start").textContent).toContain("Starting takes back “b.md”");
