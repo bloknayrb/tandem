@@ -457,6 +457,8 @@ While chat is set to a [local model](#local-models), the line reads **Sent to yo
 - **Turn off Tandem's Claude** while it is running. It stays off — including the next time Tandem starts — until you start it again.
 - **Start Tandem's Claude** while it is off, waiting for its first Start, or stopped after being idle. Its conversation resumes where it left off.
 
+![The chat panel twice: on the left with Start Tandem's Claude in its header and "→ Tandem's Claude (will start)" above the message box, on the right with Turn off Tandem's Claude while it runs](screenshots/27-chat-start-turn-off.png)
+
 You don't have to press Start before writing, though. Sending a chat message — or replying to one of Claude's comments — while Tandem's Claude is stopped starts it to answer you (unless another AI is connected, which answers instead, or chat is set to a [local model](#local-models), which answers instead and never starts Tandem's Claude). While it starts, the line under your message reads "Starting Tandem's Claude… it will answer when it's ready", or "Claude is resuming… it will answer when it's back" if it had stopped for being idle. If it can't start, the line says "Tandem's Claude couldn't start, so your message hasn't been answered yet." and offers the fix, such as starting it again or checking your Claude sign-in.
 
 When to start it, and whether it stops after a stretch of idle time, are set in [Settings → AI Assistant](#ai-assistant-settings).
@@ -580,6 +582,8 @@ Most of what shapes the reading surface lives here.
 - **Tandem's Claude** — the Claude Code session Tandem runs in the background to answer your chat and comments (see [Tandem's Claude in chat](#tandems-claude-in-chat)):
   - *When should it start?* **Start automatically** (the default — when Tandem starts), **Wait until I click Start** (from the status bar or the chat panel), or **Off** (Tandem doesn't run its own Claude; choosing Off stops it now).
   - *How long should it run?* **Keep it running in the background** (the default), or **Stop it when it has been idle** for a number of minutes you choose (30 by default, 1 to 1440). The idle time counts from the end of its last turn, so it never stops in the middle of one, and an idle stop keeps its conversation for the next start.
+
+  ![Settings → AI Assistant scrolled to the Tandem's Claude section, set to Wait until I click Start and Keep it running in the background](screenshots/25-settings-tandems-claude.png)
 - **Real-time updates** — How a Claude Code session you started yourself hears about your comments as they happen. See [Real-Time Push](#real-time-push-recommended).
 - **Open integration wizard…** / **Reopen integration wizard…** — Connect Claude Code or Claude Desktop.
 
@@ -746,6 +750,8 @@ The editor can't reach the Tandem server. Two messages say so:
 
 - **With no document open**, after 3 seconds the empty editor shows **Server unavailable**: "Tandem can't reach its sync server. Make sure it's running locally.", with **Retry** and **Open settings**.
 - **Whether or not a document is open**, a banner across the top says "We've lost the connection to the Tandem server. Please check that it's still running.", with **Retry now**. It appears once the connection has been down for 30 seconds; change that under **Settings → Network → Advanced → Show degraded banner after** (5 to 120 seconds). Dismiss it with its ×; it comes back the next time the connection drops. Meanwhile the status bar shows the reconnect attempts, and Tandem keeps retrying on its own.
+
+![The connection-lost banner across the top of the editor, with Retry now and its dismiss ×, and the status bar reading "Disconnected — check that the server is running"](screenshots/26-connection-lost.png)
 
 Make sure the server is running:
 - **Desktop app:** check the system tray — see [Desktop app: server won't start](#desktop-app-server-wont-start)
