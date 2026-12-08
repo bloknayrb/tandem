@@ -60,10 +60,9 @@ export const AnnotationActionSchema = z.enum(["accept", "dismiss"]);
 export const ExportFormatSchema = z.enum(["markdown", "json"]);
 export const DocumentFormatSchema = z.enum(["md", "txt", "html", "docx"]);
 /**
- * Every code an MCP tool puts on the wire through `mcpError` (#1851). `mcpError`
- * takes {@link ToolErrorCode}, so a new code is a compile error here first rather
- * than an undocumented string a client meets later — add it to this list AND to
- * the Error Codes table in `docs/mcp-tools.md`.
+ * Every code an MCP tool puts on the wire through `mcpError` (#1851). `mcpError` takes
+ * {@link ToolErrorCode}, so a new code is a compile error here first rather than an undocumented
+ * string a client meets later — add it to this list AND to the `docs/mcp-tools.md` Error Codes table.
  *
  * A zod enum rather than a bare union because `tandem_rename` narrows
  * `renameDocument`'s open `errorCode` string (a raw errno can arrive there)
@@ -100,6 +99,7 @@ export const ToolErrorCodeSchema = z.enum([
   "NO_DOCUMENT",
   "NO_SUGGESTIONS",
   "OPEN_FAILED",
+  "PARSE_BUSY",
   "PATH_REJECTED",
   "PERMISSION_DENIED",
   "RANGE_GONE",

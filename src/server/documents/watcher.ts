@@ -37,7 +37,7 @@ import {
 import { withReload } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers } from "../events/queue.js";
-import { getAdapter } from "../file-io/index.js";
+import { getAdapter, type Prepared } from "../file-io/index.js";
 import { watchFile } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
@@ -48,12 +48,7 @@ import { writeImportLossReport } from "./populate.js";
 import { revokeOverwriteApproval } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
 import { applyRemap, captureRemapInput } from "./reload-remap.js";
-import {
-  assertPreparedFits,
-  assertReloadFits,
-  fileTooLargeError,
-  isTooLargeError,
-} from "./sync-state-cap.js";
+import { assertReloadFits, fileTooLargeError, isTooLargeError } from "./sync-state-cap.js";
 
 /** Per-document concurrent-reload guard -- see the module header. */
 const reloadInProgress = new Set<string>();
@@ -127,14 +122,16 @@ export async function reloadFromDisk(
      */
     atSwap?: (doc: Y.Doc) => void;
     /**
-     * The caller measured this content against the live document before it
-     * wrote the file this reload reads: a restore (#2621 review). Refusing
-     * here would come after that write, leaving the backup's bytes on disk
-     * under the previous content (#1310's split), so the state check is
-     * skipped. Edits typed between that check and this swap land in the
-     * headroom `MAX_DOCUMENT_STATE_BYTES` keeps under the frame cap.
+     * The caller measured and parsed this content against the live document
+     * before it wrote the file this reload reads: a restore (#2621 review).
+     * Refusing here would come after that write, leaving the backup's bytes on
+     * disk under the previous content (#1310's split), so when the file still
+     * holds `source` the reload swaps in `prepared` with no check and no second
+     * parse, which for a large `.md` could itself be refused (#2610 review).
+     * Edits typed between that check and this swap land in the headroom
+     * `MAX_DOCUMENT_STATE_BYTES` keeps under the frame cap.
      */
-    stateChecked?: boolean;
+    checked?: { source: string | Buffer; prepared: Prepared };
     /**
      * The watcher's own auto-reload: checked after the parse, which for a large
      * `.md` is a worker taking seconds (#2610). True when the document gained
@@ -178,15 +175,16 @@ export async function reloadFromDisk(
         ? await fs.readFile(resolvedPath)
         : await fs.readFile(resolvedPath, "utf-8");
     const reloadAdapter = getAdapter(format);
-    const reloadPrepared = await reloadAdapter.parse(fileContent);
+    const checked = opts?.checked;
+    const reuse = checked !== undefined && sameContent(checked.source, fileContent);
+    const reloadPrepared = reuse ? checked.prepared : await reloadAdapter.parse(fileContent);
     // #1982: refuse before the swap when the post-swap state would not fit one
     // sync frame. No await from here to the swap, so the clone it measures is
     // the document the swap lands on; the `finally` releases the guard.
-    if (opts?.stateChecked !== true) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
-    // Even when checked: the content check is cheap, judges only what was read
-    // back, and a null md tree must be refused before the transaction (#2610).
-    else assertPreparedFits(reloadPrepared, path.basename(filePath), "reload");
-    if (opts?.abortIf?.()) return false;
+    if (!reuse) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
+    // The parse can take seconds for a large `.md` (#2610): swap nothing into a
+    // document closed meanwhile (#2610 review), or one the caller now refuses.
+    if (getOpenDocs().get(id) === undefined || opts?.abortIf?.()) return false;
 
     // 2. Single transaction: capture annotation ranges, clear awareness,
     //    repopulate content, remap annotations. `withReload`: channel skips,
@@ -418,4 +416,10 @@ function notifyReloadFailed(id: string, filePath: string, err: unknown): void {
     dedupKey: tooLarge ? `reload-too-large:${id}` : `reload-error:${id}`,
     timestamp: Date.now(),
   });
+}
+
+/** The file still holds what a restore checked and wrote. */
+function sameContent(source: string | Buffer, read: string | Buffer): boolean {
+  if (typeof source === "string" || typeof read === "string") return source === read;
+  return source.equals(read);
 }

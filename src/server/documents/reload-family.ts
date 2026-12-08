@@ -418,24 +418,25 @@ export async function restoreDocumentFromBackup(
       { actor },
     );
   }
-  // #1310: validate again just BEFORE the write, never in the reload below.
-  // The ordering is the whole point: the reload runs after `atomicWriteBuffer`
-  // has committed these bytes, so a refusal there would leave them on disk under
-  // the pre-restore Y.Doc with the `savedAtVersion` baseline never updated, the
-  // split that makes the autosave external-modification guard misfire (old
-  // snapshots can predate the gate). The backups' awaits may have grown the
-  // document; a refusal here names the backup already kept.
-  await assertRestoreFits(getOrCreateDocument(id), existing, content).catch((err: unknown) => {
+  // #1310: validate again just BEFORE the write, never in the reload below. The ordering is the
+  // whole point: the reload runs after `atomicWriteBuffer` has committed these bytes, so a refusal
+  // there would leave them on disk under the pre-restore Y.Doc with the `savedAtVersion` baseline
+  // never updated, the split that makes the autosave external-modification guard misfire (old
+  // snapshots can predate the gate). The backups' awaits may have grown the document; a refusal
+  // here names the backup already kept.
+  const rethrow = (err: unknown): never => {
     throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", keptBefore, { actor });
-  });
+  };
+  const checked = await assertRestoreFits(getOrCreateDocument(id), existing, content).catch(
+    rethrow,
+  );
   let fileWritten = false;
   try {
-    // Inner try/finally wrapping exactly the suppress/write/record triple
-    // (#1749). On POSIX this write is a tmp+rename that replaces the inode, so
-    // without the re-arm the restore would kill this document's own watcher; and
-    // without the `finally` a throw from the write would leave the arrival
-    // counter armed for 2 s on a live watcher, swallowing the next external
-    // atomic save. The two arms are one triple, so one `try` covers both.
+    // Inner try/finally wrapping exactly the suppress/write/record triple (#1749). On POSIX this
+    // write is a tmp+rename that replaces the inode, so without the re-arm the restore would kill
+    // this document's own watcher; and without the `finally` a throw from the write would leave the
+    // arrival counter armed for 2 s on a live watcher, swallowing the next external atomic save.
+    // The two arms are one triple, so one `try` covers both.
     try {
       suppressNextChange(existing.filePath);
       if (isDocx) {
@@ -446,12 +447,11 @@ export async function restoreDocumentFromBackup(
         await atomicWrite(existing.filePath, content as string);
       }
       fileWritten = true;
-      // Content backstop for the watcher: the restore write's own `change`-event
-      // echo can leak past the single suppressNextChange (NTFS fires ~2 events).
-      // The direct reloadFromDisk below does the intended re-anchor; this stops the
-      // leaked echo from triggering a SECOND, spurious reload + "file changed" toast.
-      // It MUST stay ahead of `rearmWatch`: the re-arm clears the suppression
-      // counter, so this fingerprint is the only layer left.
+      // Content backstop for the watcher: the restore write's own `change`-event echo can leak past
+      // the single suppressNextChange (NTFS fires ~2 events). The direct reloadFromDisk below does
+      // the intended re-anchor; this stops the leaked echo from triggering a SECOND, spurious
+      // reload + "file changed" toast. It MUST stay ahead of `rearmWatch`: the re-arm clears the
+      // suppression counter, so this fingerprint is the only layer left.
       recordSelfWrite(existing.filePath, content);
     } finally {
       rearmWatch(existing.filePath);
@@ -467,15 +467,15 @@ export async function restoreDocumentFromBackup(
           console.error("[Restore] could not mark %s as seen:", backupName, ackErr),
       );
     }
-    // The early reloadInProgress check above closes the common case, but a
-    // watcher reload can still start during the awaits since that check. A
-    // silent skip here would report success while the Y.Doc still holds
-    // pre-restore content — surface it as the same coded error instead.
-    // `stateChecked`: the check above stands for this reload, which must not
-    // refuse now that the file is written (#2621 review).
+    // The early reloadInProgress check above closes the common case, but a watcher reload can still
+    // start during the awaits since that check. A silent skip here would report success while the
+    // Y.Doc still holds pre-restore content — surface it as the same coded error instead.
+    // `checked`: the check above stands for this reload, which must not refuse now that the file is
+    // written (#2621 review), so it swaps in what that check parsed rather than parsing again
+    // (#2610 review).
     const reloaded = await reloadFromDisk(id, existing.filePath, existing.format, {
       atSwap: swap?.capture,
-      stateChecked: true,
+      checked: { source: content, prepared: checked },
     });
     if (!reloaded) {
       throw Object.assign(

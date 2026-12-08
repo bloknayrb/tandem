@@ -19,6 +19,10 @@ import {
   recordWakeForward,
   resetDeliveryStateForTests,
 } from "../../src/server/events/delivery-state.js";
+import {
+  INLINE_PARSE_MAX_CHARS,
+  RESTORE_PARSE_BUDGET_MS,
+} from "../../src/server/file-io/md-parse.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import {
   CHAT_ACK_DIRECTIVE,
@@ -45,6 +49,7 @@ import {
   installModeProvenanceObserver,
 } from "../../src/server/mode.js";
 import { anchoredRange } from "../../src/server/positions.js";
+import { beginStartupRestore, endStartupRestore } from "../../src/server/startup-notices.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,
@@ -2605,6 +2610,43 @@ describe("MCP tool integration — tandem_appendContent (#979)", () => {
     expect(parsed.error).toBe(false);
     expect(parsed.data.blockCount).toBe(0);
     expect(extractText(ydoc)).toBe(before);
+  });
+
+  it("answers a too-deep Markdown argument as FILE_TOO_LARGE, changing nothing (#2610)", async () => {
+    const ydoc = setupDoc("append-deep", "Keep me");
+    const parsed = parseResult(
+      await client.callTool({
+        name: "tandem_appendContent",
+        arguments: { content: `${"> ".repeat(300)}x` },
+      }),
+    );
+    expect(parsed.error).toBe(true);
+    expect(parsed.code).toBe("FILE_TOO_LARGE");
+    expect(parsed.message).toMatch(/Nothing was changed/);
+    expect(parsed.message).not.toMatch(/Markdown file/);
+    expect(extractText(ydoc)).toBe("Keep me");
+  });
+
+  it("answers a parse that cannot start as a retryable PARSE_BUSY (#2610)", async () => {
+    const ydoc = setupDoc("append-busy", "Keep me");
+    // Boot restore's shared parse budget, already spent: a large parse is not started.
+    beginStartupRestore();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + RESTORE_PARSE_BUDGET_MS + 1);
+    try {
+      const parsed = parseResult(
+        await client.callTool({
+          name: "tandem_appendContent",
+          arguments: { content: "x\n\n".repeat(INLINE_PARSE_MAX_CHARS) },
+        }),
+      );
+      expect(parsed.error).toBe(true);
+      expect(parsed.code).toBe("PARSE_BUSY");
+    } finally {
+      clock.mockRestore();
+      endStartupRestore();
+    }
+    expect(extractText(ydoc)).toBe("Keep me");
   });
 
   it("appends a code block as a real block", async () => {

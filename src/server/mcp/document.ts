@@ -35,7 +35,6 @@ import {
   type UnsavedEditsHolder,
 } from "../documents/open.js";
 import { docxEnabled } from "../file-io/docx-flag.js";
-import { parseMarkdownTree } from "../file-io/md-parse.js";
 import { appendMdast, buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
 import { readModeProvenance } from "../mode.js";
 // Position system
@@ -82,6 +81,12 @@ import {
   saveDocumentToDisk,
   toDocListEntry,
 } from "./document-service.js";
+import {
+  MAX_APPEND_CONTENT_BYTES,
+  parseInsertMarkdown,
+  parseMarkdownArgument,
+  refusalBefore,
+} from "./md-argument.js";
 import { wakeUrlField } from "./wake-url.js";
 
 /**
@@ -110,14 +115,6 @@ export function isFullyQualifiedPath(
  * before `saveDocumentToDisk` runs and so have no skip code to forward.
  */
 type SaveSkipReason = SkipCode | "upload" | "read-only";
-
-const MAX_APPEND_CONTENT_BYTES = 1_000_000; // 1 MB: the 16 MB file cap is too loose for an MCP argument
-
-/** `tandem_editList`'s insert markdown, parsed before anything is resolved: a worker above 4 Ki (#2610). */
-function parseInsertMarkdown(op: string, md: string | undefined) {
-  if (!md || (op !== "insertAfter" && op !== "insertBefore")) return undefined;
-  return Buffer.byteLength(md) <= MAX_APPEND_CONTENT_BYTES ? parseMarkdownTree(md) : undefined;
-}
 
 /**
  * Why a tool is refusing to mutate a read-only document, for the tools gated on
@@ -752,6 +749,7 @@ export function registerDocumentTools(server: McpServer): void {
       if (e.code === "UNSUPPORTED_FORMAT" || e.code === "FILE_TOO_LARGE") {
         return mcpError("FORMAT_ERROR", e.message);
       }
+      if (e.code === "PARSE_BUSY") return mcpError("PARSE_BUSY", e.message); // retryable (#2610)
       // A read that is refused is not a lock (#1823): on Windows both arrive
       // as EPERM and only the syscall differs (`lockOrPermissionCode`).
       const lockOrPermission = lockOrPermissionCode(e);
@@ -1307,8 +1305,9 @@ export function registerDocumentTools(server: McpServer): void {
           { given: givenId, resolve: () => writeTarget(givenId), preflight: editListEarlyRefusal },
           (documentId) =>
             withTypingPresence({ tool: "tandem_editList", documentId }, async () => {
-              const tree = await parseInsertMarkdown(op, markdown);
-              const early = editListEarlyRefusal(documentId);
+              // Parsed before anything is resolved: a worker above 4 Ki (#2610).
+              const parsed = await parseInsertMarkdown(op, markdown);
+              const early = refusalBefore(editListEarlyRefusal(documentId), parsed);
               if (early) return early;
               const r = requireDocument(documentId);
               if (!r) return noClaim(noDocumentError());
@@ -1397,7 +1396,7 @@ export function registerDocumentTools(server: McpServer): void {
               }
 
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
-              const { items, deferred } = buildListItemsFromTree(tree as Root);
+              const { items, deferred } = buildListItemsFromTree((parsed as { tree: Root }).tree);
               if (items.length === 0) {
                 return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
               }
@@ -1496,14 +1495,15 @@ export function registerDocumentTools(server: McpServer): void {
             // Sizes `content`, then parses before anything is resolved (a worker above 4 Ki, #2610).
             const first = earlyRefusal(documentId);
             if (first) return first;
-            const tree = await parseMarkdownTree(content);
+            const parsed = await parseMarkdownArgument(content);
             const early = earlyRefusal(documentId);
             if (early) return early;
+            if ("refusal" in parsed) return noClaim(parsed.refusal);
             const r = requireDocument(documentId);
             if (!r) return noClaim(noDocumentError());
             const fragment = r.doc.getXmlFragment("default");
             const fragBefore = fragment.length;
-            withMcp(r.doc, () => appendMdast(r.doc, tree));
+            withMcp(r.doc, () => appendMdast(r.doc, parsed.tree));
             const fragAfter = fragment.length;
 
             // Stamp only the freshly-appended top-level blocks as Claude authorship,

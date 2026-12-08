@@ -2240,14 +2240,13 @@ const RESTORE_WINDOW_MS = 30 * 60_000;
  * Reopen failures that can clear on their own, and so earn a `touchSession`
  * keeping the record in the next restore window.
  *
- * Everything absent is treated as permanent — notably `UNSUPPORTED_FORMAT` and
- * `FILE_TOO_LARGE` from `resolveAndValidatePath`, which fail identically on
- * every boot. The list is deliberately an ALLOWLIST rather than a denylist of
- * the two known-permanent codes: a new permanent failure mode added to the open
- * path would otherwise silently join the retried-forever set, and the cost of
- * omitting a genuinely transient code is one un-restored tab that is still
- * listed under Recent sessions, while the cost of admitting a permanent one is
- * a session file that the mtime-based GC can never reclaim.
+ * Everything absent is treated as permanent — notably `UNSUPPORTED_FORMAT` and `FILE_TOO_LARGE`
+ * from `resolveAndValidatePath`, which fail identically on every boot. The list is deliberately an
+ * ALLOWLIST rather than a denylist of the two known-permanent codes: a new permanent failure mode
+ * added to the open path would otherwise silently join the retried-forever set, and the cost of
+ * omitting a genuinely transient code is one un-restored tab that is still listed under Recent
+ * sessions, while the cost of admitting a permanent one is a session file that the mtime-based GC
+ * can never reclaim.
  */
 const TRANSIENT_RESTORE_ERRORS = new Set([
   "EACCES", // antivirus or another process holding the file
@@ -2262,6 +2261,7 @@ const TRANSIENT_RESTORE_ERRORS = new Set([
   "EHOSTUNREACH",
   "ETIMEDOUT",
   "EAGAIN",
+  "PARSE_BUSY", // restore's shared .md parse budget was spent before this file's parse began (#2610)
 ]);
 
 /**

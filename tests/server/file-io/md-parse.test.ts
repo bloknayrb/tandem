@@ -6,13 +6,19 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { getAdapter } from "../../../src/server/file-io/index.js";
 import { loadMarkdown } from "../../../src/server/file-io/markdown.js";
-import { INLINE_PARSE_MAX_CHARS, parseMarkdownTree } from "../../../src/server/file-io/md-parse.js";
+import {
+  asLimitError,
+  INLINE_PARSE_MAX_CHARS,
+  parseMarkdownTree,
+  RESTORE_PARSE_BUDGET_MS,
+} from "../../../src/server/file-io/md-parse.js";
 import { mdParser } from "../../../src/server/file-io/md-parser.js";
 import { stripPositionsAndMeasureDepth } from "../../../src/server/file-io/md-tree.js";
+import { beginStartupRestore, endStartupRestore } from "../../../src/server/startup-notices.js";
 import { withInternal } from "../../../src/shared/origins.js";
 
 /** A document past the inline threshold, exercising most block and inline kinds. */
@@ -116,6 +122,43 @@ describe("parseMarkdownTree (#2610)", () => {
     const start = performance.now();
     await parseMarkdownTree(text);
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it(
+    "queues a burst of ordinary large parses instead of refusing them",
+    async () => {
+      // A `git checkout` under twenty open tabs: the queue is bounded by
+      // characters waiting, not by a count (#2610 review).
+      const text = "para\n\n".repeat(INLINE_PARSE_MAX_CHARS);
+      const results = await Promise.allSettled(
+        Array.from({ length: 20 }, () => parseMarkdownTree(text)),
+      );
+      expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+    },
+    WORKER_TEST_TIMEOUT,
+  );
+
+  it("boot restore's spent parse budget refuses as retryable PARSE_BUSY, never started", async () => {
+    beginStartupRestore();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + RESTORE_PARSE_BUDGET_MS + 1);
+    try {
+      await expect(parseMarkdownTree("x\n\n".repeat(INLINE_PARSE_MAX_CHARS))).rejects.toMatchObject(
+        { code: "PARSE_BUSY" },
+      );
+    } finally {
+      clock.mockRestore();
+      endStartupRestore();
+    }
+  });
+
+  it("maps only a stack overflow to parse-depth; another RangeError is parse-memory", () => {
+    const overflow = new RangeError("Maximum call stack size exceeded");
+    const length = new RangeError("Invalid string length");
+    expect(asLimitError(overflow)).toMatchObject({ reason: "parse-depth" });
+    expect(asLimitError(length)).toMatchObject({ reason: "parse-memory" });
+    const other = new TypeError("x");
+    expect(asLimitError(other)).toBe(other);
   });
 
   it("the md adapter refuses in apply, before any write, when parse skipped the tree", () => {

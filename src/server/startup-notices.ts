@@ -28,6 +28,7 @@ const notices: TandemNotification[] = [];
  *  stream. For a notice whose owner must know it was actually seen (#2404). */
 const deliveryCallbacks = new Map<string, () => void>();
 let restoreInProgress = false;
+let restoreStartedAt = 0;
 
 /** Register a notice; one with an existing `dedupKey` replaces that entry. */
 export function addStartupNotice(notice: TandemNotification): void {
@@ -83,6 +84,16 @@ export function getStartupNotices(): readonly TandemNotification[] {
  */
 export function beginStartupRestore(): void {
   restoreInProgress = true;
+  restoreStartedAt = Date.now();
+}
+
+/**
+ * When the running restore began, or null outside one. The Markdown parser
+ * measures its shared boot budget from here (#2610 review): restore runs
+ * before the bind, inside the desktop shell's 30 s health timeout.
+ */
+export function startupRestoreStartedAt(): number | null {
+  return restoreInProgress ? restoreStartedAt : null;
 }
 
 export function endStartupRestore(): void {

@@ -214,10 +214,12 @@ export async function assertSourceFits(
   format: string,
   source: string | Buffer,
   fileName: string,
-): Promise<void> {
+): Promise<Prepared> {
   // #1310's call site 3 for a restore: the decompressed-size gate before the parse.
   if (format === "docx") await assertDocxWithinSizeLimits(source as Buffer);
-  assertReloadFits(doc, await getAdapter(format).parse(source), fileName);
+  const prepared = await getAdapter(format).parse(source);
+  assertReloadFits(doc, prepared, fileName);
+  return prepared;
 }
 
 /**
@@ -248,15 +250,17 @@ export async function assertDiskVersionFits(
  * previous content, the split #1310 fixed for `.docx`. The file limit, then
  * (in `assertSourceFits`) that fix's decompressed-size gate and the sync-state
  * limit (#1982). The restore runs this before it keeps anything and again just
- * before its write; its reload then trusts it (`reloadFromDisk`'s
- * `stateChecked`), so nothing refuses once the file is written.
+ * before its write; its reload then swaps in the content that second check
+ * parsed (`reloadFromDisk`'s `checked`), without reading or parsing again, so
+ * nothing refuses once the file is written: a second worker parse could
+ * (#2610 review: time, memory, a full queue).
  */
 export async function assertRestoreFits(
   doc: Y.Doc,
   target: { filePath: string; format: string },
   content: string | Buffer,
-): Promise<void> {
+): Promise<Prepared> {
   const fileName = path.basename(target.filePath);
   if (Buffer.byteLength(content) > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
-  await assertSourceFits(doc, target.format, content, fileName);
+  return assertSourceFits(doc, target.format, content, fileName);
 }

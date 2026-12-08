@@ -401,6 +401,26 @@ describe("reloads that would grow an open document past the limit are refused", 
     expect(isReloadInProgress(opened.documentId)).toBe(false);
   });
 
+  it("reloadFromDisk: a document closed during the parse is not swapped (#2610 review)", async () => {
+    const filePath = await writeFile("closed.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const doc = getOrCreateDocument(opened.documentId);
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      removeDoc(opened.documentId);
+      return realParse(content);
+    });
+    try {
+      await expect(reloadFromDisk(opened.documentId, filePath, "txt")).resolves.toBe(false);
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(extractText(doc)).toBe("small");
+    expect(isReloadInProgress(opened.documentId)).toBe(false);
+  });
+
   it("reloadFromDisk: a file over MAX_FILE_SIZE is refused by its size before it is read", async () => {
     const filePath = await writeFile("grown.txt", "small");
     const opened = await openFromDisk(filePath);
@@ -465,6 +485,34 @@ describe("reloads that would grow an open document past the limit are refused", 
     });
     expect(await fs.readFile(filePath, "utf-8")).toBe("small");
     expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+  });
+
+  it("a restore's reload swaps in what its check parsed, with no parse after the write (#2610 review)", async () => {
+    const filePath = await writeFile("reuse.md", "# small\n");
+    const opened = await openFromDisk(filePath);
+    const name = "reuse-20260101-100000-dddddddd.md";
+    const snapshotPath = docBackupSnapshotPath(filePath, resolveAppDataDir(), name) as string;
+    await fs.mkdir(path.dirname(snapshotPath), { recursive: true });
+    await fs.writeFile(snapshotPath, "# restored\n");
+    const adapter = getAdapter("md");
+    const realParse = adapter.parse.bind(adapter);
+    let written = false;
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      // A parse after the write could be refused (time, memory, a full queue).
+      if (written) throw new Error("parsed after the restore's write");
+      return realParse(content);
+    });
+    const recordSpy = vi.mocked(recordSelfWrite).mockImplementation(() => {
+      written = true;
+    });
+    try {
+      await restoreDocumentFromBackup(opened.documentId, name);
+    } finally {
+      parseSpy.mockRestore();
+      recordSpy.mockReset();
+    }
+    expect(written).toBe(true);
+    expect(extractText(getOrCreateDocument(opened.documentId))).toContain("restored");
   });
 
   it("restoreDocumentFromBackup refuses a backup over MAX_FILE_SIZE by its size", async () => {
