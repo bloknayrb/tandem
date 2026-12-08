@@ -399,7 +399,6 @@ export const SELECTION_DWELL_MAX_MS = 3000;
 export const CHARS_PER_PAGE = 3_000;
 export const LARGE_FILE_PAGE_THRESHOLD = 50;
 export const VERY_LARGE_FILE_PAGE_THRESHOLD = 100;
-
 export const CTRL_ROOM = "__tandem_ctrl__";
 
 /** Y.Map key constants — centralized to prevent silent bugs from string typos. */
@@ -407,6 +406,7 @@ export const Y_MAP_ANNOTATIONS = "annotations";
 export const Y_MAP_AWARENESS = "awareness";
 export const Y_MAP_USER_AWARENESS = "userAwareness";
 export const Y_MAP_MODE = "mode";
+export const Y_MAP_MODE_LIVE = "modeLive"; // #1899, see `src/server/mode-liveness.ts`
 export const Y_MAP_DWELL_MS = "selectionDwellMs";
 export const Y_MAP_CHAT = "chat";
 /** User-facing chat acknowledgement state. Separate from ChatMessage.read (AI inbox state). */

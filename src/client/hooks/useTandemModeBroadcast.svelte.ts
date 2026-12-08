@@ -5,6 +5,7 @@ import {
   TANDEM_MODE_KEY,
   Y_MAP_DWELL_MS,
   Y_MAP_MODE,
+  Y_MAP_MODE_LIVE,
   Y_MAP_USER_AWARENESS,
 } from "../../shared/constants.js";
 import { withBrowser } from "../../shared/origins.js";
@@ -35,14 +36,18 @@ const RELEASE_RETRY_MS = 250;
  * Any other non-ok status, or a thrown fetch, keeps the original single
  * immediate retry.
  *
+ * `wake: false` (#1899) is the release for a Tandem this window ADOPTED from
+ * another window rather than one its user chose: the server clears the markers
+ * and neither wakes the monitor nor starts or wakes Tandem's Claude.
+ *
  * Exported for `tests/client/tandem-mode-release-trigger`.
  */
-export async function triggerSoloRelease(attempt = 0): Promise<void> {
+export async function triggerSoloRelease(attempt = 0, wake = true): Promise<void> {
   try {
     const res = await fetch(`${API_BASE}${API_MODE_RELEASE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: "{}",
+      body: wake ? "{}" : JSON.stringify({ wake: false }),
     });
     if (res.ok) return;
     if (res.status === 409) {
@@ -52,7 +57,7 @@ export async function triggerSoloRelease(attempt = 0): Promise<void> {
       if ((body as { error?: unknown } | null)?.error === "MODE_NOT_TANDEM") {
         if (attempt === 0) {
           await new Promise((resolve) => setTimeout(resolve, RELEASE_RETRY_MS));
-          return triggerSoloRelease(1);
+          return triggerSoloRelease(1, wake);
         }
         // `logClientWarning`, never a bare `console.warn` (#1439) — two static
         // literals, pinned by `tests/client/client-log-callsites.test.ts`.
@@ -62,12 +67,12 @@ export async function triggerSoloRelease(attempt = 0): Promise<void> {
     }
     if (attempt === 0) {
       console.warn(`[tandem] mode-release POST returned ${res.status}; retrying once`);
-      return triggerSoloRelease(1);
+      return triggerSoloRelease(1, wake);
     }
   } catch (err) {
     if (attempt === 0) {
       console.warn("[tandem] mode-release POST failed; retrying once:", err);
-      return triggerSoloRelease(1);
+      return triggerSoloRelease(1, wake);
     }
     console.warn("[tandem] mode-release POST failed after retry:", err);
   }
@@ -168,8 +173,10 @@ export function createTandemModeBroadcast(
   let lastBroadcast: TandemMode | null = null;
 
   /**
-   * Set by `setTandemMode` on a Solo→Tandem toggle, consumed by the broadcast
-   * `$effect` immediately after the `Y_MAP_MODE` write lands.
+   * Armed on a Solo→Tandem change, consumed by the broadcast `$effect` once the
+   * room holds `tandem`. `"user"` when this window's user toggled (the full
+   * release), `"adopted"` when the window took Tandem from the room (#1899: the
+   * quiet release, `wake: false` — see `changeMode`).
    *
    * A `tick()` deferral was here first, and it was wrong on a reachable path:
    * `tick()` guarantees Svelte has flushed, not that the effect WROTE. The
@@ -188,7 +195,15 @@ export function createTandemModeBroadcast(
    * issues a `fetch` rather than writing a rune, so no `state_unsafe_mutation`
    * exposure. A Tandem→Solo toggle before the write lands clears it.
    */
-  let pendingRelease = false;
+  let pendingRelease: "user" | "adopted" | null = null;
+
+  /**
+   * #1899: the user toggled before this window first wrote to the current ctrl
+   * doc. Their click is newer than whatever the room holds, so the first-sync
+   * adoption below is skipped and their choice is broadcast instead. Plain `let`
+   * for the same reason as `lastBroadcast`.
+   */
+  let toggledBeforeWrite = false;
 
   // Persist tandem mode to localStorage
   $effect(() => {
@@ -253,48 +268,98 @@ export function createTandemModeBroadcast(
     }
     try {
       const awareness = bootstrapYdoc.getMap(Y_MAP_USER_AWARENESS);
-      withBrowser(bootstrapYdoc, () => awareness.set(Y_MAP_MODE, mode));
+      // #1899: on this window's FIRST write to the ctrl doc, a mode another live
+      // window wrote during this server run wins over this window's stored one.
+      // Without this the window that synced LAST (after a restart, typically a
+      // stale background tab) imposed its localStorage on every other window.
+      // `Y_MAP_MODE_LIVE` is what tells "live" from "restored": the server drops
+      // it on restore (`src/server/mode-liveness.ts`). A restored or absent
+      // value is still overwritten with our own, exactly as #1621 requires, and
+      // so is a live one when this window's user toggled before the write.
+      if (lastBroadcast === null && !toggledBeforeWrite) {
+        const room = TandemModeSchema.safeParse(awareness.get(Y_MAP_MODE));
+        if (awareness.get(Y_MAP_MODE_LIVE) === true && room.success && room.data !== mode) {
+          logClientWarning("tandem-mode", "adopted-live-mode-on-sync");
+          lastBroadcast = room.data;
+          // Writes the rune this effect reads, so it re-runs at once and finds
+          // the room already holding `mode`: no write, and the armed release fires.
+          changeMode(room.data, "adopted");
+          return;
+        }
+      }
+      toggledBeforeWrite = false;
+      // #1899: no write when the room already holds this value and has been
+      // marked live — chiefly the run that follows an adoption. Echoing the
+      // room's own value back is a fresh CRDT item, and if another window's user
+      // toggles at that moment and the echo wins the clientID tie, that window
+      // adopts it and the user's explicit click is reverted. Equal values need
+      // no causal ordering, so #1621's write-after-sync rule loses nothing here.
+      if (awareness.get(Y_MAP_MODE) !== mode || awareness.get(Y_MAP_MODE_LIVE) !== true) {
+        withBrowser(bootstrapYdoc, () => {
+          awareness.set(Y_MAP_MODE, mode);
+          awareness.set(Y_MAP_MODE_LIVE, true);
+        });
+      }
       lastBroadcast = mode;
       // #1769: the release POST rides the write, not a timer. See `pendingRelease`.
-      if (pendingRelease && mode === "tandem") {
-        pendingRelease = false;
-        void triggerSoloRelease();
+      if (pendingRelease !== null && mode === "tandem") {
+        const wake = pendingRelease === "user";
+        pendingRelease = null;
+        void triggerSoloRelease(0, wake);
       }
     } catch (err) {
       console.warn("[tandem] failed to broadcast tandem mode to Y.Map:", err);
     }
   });
 
-  // #1621 part 2: read the key BACK, and report a disagreement.
+  // #1621 part 2: read the key BACK; #1899: ADOPT what the room holds.
   //
-  // Part 1 fixes today's race. This is what stops the NEXT one being silent —
-  // the broadcast was write-only, which is the whole reason a lost CRDT tie went
-  // unnoticed through a shipped release. The case part 1 does not close and this
-  // does report: two editors with different stored modes (the Tauri WebView and
-  // a browser tab have separate localStorage). `/api/mode/release` is no longer
-  // one of them — since #1769 the route writes nothing, so the room always holds
-  // some client's last CRDT write.
+  // The mode is one app-wide fact, but two windows on one machine (the Tauri
+  // WebView and a browser tab) keep separate localStorage, so each broadcasts
+  // its own stored mode on ctrl sync and the room holds whichever wrote last.
+  // Warn-only (#1621) left the losing window showing a mode the server no
+  // longer applied: a Solo window kept saying Solo while `hideFromAI` read
+  // `tandem` and its held comments reached Claude. Bryan's #1899 decision is
+  // Adopt — the disagreeing window takes the room's value, so two windows never
+  // show different modes. The UI tells the truth about what Claude can see; it
+  // does not try to veto another window, because re-asserting needs a retry /
+  // give-up apparatus to converge (three review rounds on #1769).
   //
-  // It DOES NOT adopt the room's value, and that is a decision rather than a
-  // simplification. Adopting would let another window take the user out of Solo
-  // without them touching anything, and Solo is a privacy control whose toggle
-  // promises Claude will not see their comments. A mechanism added to make that
-  // promise honest must not be able to revoke it. Re-asserting is the mirror and
-  // is not done here either: two clients that both re-assert never converge, and
-  // bounding that needs its own design (the two-window policy is Bryan's, with
-  // #1733's server-side provenance as the diagnostic).
+  // Adopting converges where re-asserting does not: every window ends on the
+  // value Yjs resolved for the room, and the broadcast `$effect`'s echo of that
+  // value equals every window's `lastBroadcast`, so it is not adopted again.
   //
-  // The asymmetry was considered, not overlooked. The mirror case — we hold
-  // "solo" and the room holds "tandem" — is the one that actually breaks Solo's
-  // promise, and re-asserting our own value there WOULD win, because our write
-  // would be causally after the competitor's item. It is not done here because
-  // two clients that both re-assert never converge, and bounding that needs its
-  // own design. Warn-only is the half that cannot make things worse.
+  // Adopting Tandem from Solo arms the QUIET release (`wake: false`). Once the
+  // room reads `tandem` the pull path already serves the held comments to
+  // Claude's next poll; the quiet release only clears the `heldInSolo` markers,
+  // without which the Held pills and the StatusBar count would claim comments
+  // are held from a Claude that can read them. It does not wake the monitor or
+  // start Tandem's Claude: pushing the held work to Claude is the user's own
+  // toggle's job, never a side effect of another window. Adopting Solo arms
+  // nothing (a Tandem→Solo flip never releases).
+  //
+  // Accepted residual: a toggle made while the connection is down is written
+  // locally (`ctrlInitialSyncComplete` latches across a plain disconnect) and
+  // merges concurrently with whatever another window wrote meanwhile. If the
+  // other write wins the clientID tie, this window adopts it, and the user sees
+  // their toggle flip back. The UI then shows what the server applies, which is
+  // what #1899 asks for; before, the window kept showing the lost choice.
+  //
+  // The warning is still logged, with the same two literals: an adoption is a
+  // mode change the user of THIS window did not make, which is what someone
+  // reading Copy Diagnostics needs to see.
+  //
+  // `lastBroadcast` still gates it: until this window has written to the
+  // current ctrl doc, the broadcast `$effect`'s first-sync rule decides instead
+  // (adopt a live room value, overwrite a restored one).
+  //
+  // Writing the `tandemMode` rune here is safe for the reason the `local` guard
+  // below documents: the remote path runs from the provider's socket handler,
+  // where no reaction is active. The local, re-entrant path returns first.
   //
   // Registered on the Yjs observer rather than in an `$effect` over a mirrored
   // rune: the mirror is what coupled the two effects in the first place (see
-  // `lastBroadcast`). Nothing here reads or writes reactive state, so there is
-  // no ordering question and no `state_unsafe_mutation` exposure.
+  // `lastBroadcast`).
   $effect(() => {
     const bootstrapYdoc = getBootstrapYdoc();
     if (!bootstrapYdoc) return;
@@ -321,6 +386,12 @@ export function createTandemModeBroadcast(
       } else {
         logClientWarning("tandem-mode", "room-holds-tandem-not-ours");
       }
+      // Recorded BEFORE the adoption's own echo-less re-run of the broadcast
+      // `$effect`: until then `lastBroadcast` would still hold the old value, and
+      // a second remote write restoring it would compare equal and be dropped,
+      // leaving this window on the stale adopted value.
+      lastBroadcast = parsed.data;
+      changeMode(parsed.data, "adopted");
     };
     awareness.observe(observer);
     return () => {
@@ -352,22 +423,42 @@ export function createTandemModeBroadcast(
     }
   });
 
+  /**
+   * The one place the mode changes: a user toggle (`setTandemMode`, source
+   * `"user"`) and a #1899 adoption from the room (`"adopted"`), which arms the
+   * quiet release instead of the full one.
+   */
+  function changeMode(mode: TandemMode, source: "user" | "adopted"): void {
+    const prev = tandemMode;
+    // A same-mode call changes nothing, and must not disarm a pending release.
+    // `ModeToggle` passes the active mode when its current segment is clicked,
+    // so clicking Tandem again while the ctrl provider is still unsynced used to
+    // assign `shouldReleaseSolo("tandem", "tandem")` and cancel the release the
+    // first click armed.
+    if (mode === prev) return;
+    tandemMode = mode;
+    // WS-A2: leaving Solo releases everything held while in Solo.
+    //
+    // Armed here, fired by the broadcast `$effect` once the `Y_MAP_MODE`
+    // write actually lands (#1769): the route now VERIFIES the room rather
+    // than writing it, so a POST issued before that write — in this frame, or
+    // past a `tick()` while the ctrl provider is still unsynced — takes the
+    // 409 path and releases nothing. Assigned rather than or-ed, so a
+    // Tandem→Solo toggle in the same unsynced window disarms it.
+    pendingRelease = shouldReleaseSolo(prev, mode) ? source : null;
+  }
+
   return {
     get tandemMode() {
       return tandemMode;
     },
     setTandemMode(mode: TandemMode) {
-      const prev = tandemMode;
-      tandemMode = mode;
-      // WS-A2: leaving Solo releases everything held while in Solo.
-      //
-      // Armed here, fired by the broadcast `$effect` once the `Y_MAP_MODE`
-      // write actually lands (#1769): the route now VERIFIES the room rather
-      // than writing it, so a POST issued before that write — in this frame, or
-      // past a `tick()` while the ctrl provider is still unsynced — takes the
-      // 409 path and releases nothing. Assigned rather than or-ed, so a
-      // Tandem→Solo toggle in the same unsynced window disarms it.
-      pendingRelease = shouldReleaseSolo(prev, mode);
+      // Only a click that CHANGES the mode is newer than the room. Re-clicking the
+      // active segment does nothing visible, so it must not stop this window
+      // adopting a live mode and write its stored one over every other window.
+      if (mode === tandemMode) return;
+      if (lastBroadcast === null) toggledBeforeWrite = true;
+      changeMode(mode, "user");
     },
   };
 }
