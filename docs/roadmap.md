@@ -12,7 +12,7 @@ this file in the same PR, or say what replaced it. Every status below carries th
 last checked. Re-check before relying on it, and use `gh issue view` rather than trusting a
 state recorded here.
 
-_Last reconciled against the tracker, flags and CHANGELOG: 2026-10-20 (v0.28.0 is still the latest release; both licensing consts and `BYO_MODELS_ENABLED` still off). That pass re-checked every issue named here and added the v1.0-relevant issues filed since 2026-09-28; the exit-criteria statuses keep their own 2026-09-28 date. The pricing row under Decisions still owed was narrowed to the accountant question on 2026-10-22, once the price was confirmed as decided. On 2026-10-28 the open-work lists and exit criteria dropped every issue named here that had closed (#2187, #2188, #2192, #2219, #2180, #2201, #1696 and #1734) and gained #2269, #2294 and #2286. On 2026-10-29, after #2324–#2330 merged, they dropped the issues those PRs closed (#2001, #2064, #2069, #2070, #2269, #2294, #1662, #1683, #1725, #1943, #1949 and #2231); #1949's dated gate is now #2323. On 2026-11-10 (v0.30.0 is the latest release; every flag still off) the ownership programme and the release shape were added to "Where v1.0 stands", and two exit-criteria rows gained the 2026-11 hardware observations; the other statuses were not re-checked. On 2026-11-23 (v0.32.0, released 2026-11-20, is the latest; local models on, every other flag still off) "Where v1.0 stands" was brought up to master (ownership through PR 3b-2d, and the flip-blocker count), "In flight" was added, #1823 left the v1-review remainder and the anchor-bug criterion, the dated checkpoints gained their overdue marks, and the open-work list gained the v1.0-relevant issues filed since 2026-11-10 (#2453, #2479, #2481, #2484, #2489, #2501, #2515). Every issue named in the open-work list and the checkpoints table was re-checked open that day except #1943, already recorded as closed; the exit-criteria statuses were not re-run. On 2026-12-08 (v0.33.0, released 2026-12-02, is the latest; ownership and local models on; sales opened on tandem.ink that day) the closed #1920, #2481 and #2009 left, #1754 was marked as not labelled `v1.0`, "Where v1.0 stands" gained the `v1.0`-labelled issues it did not name (#2610, #2167, #2286, #1988, #1994, #1333; only #2610 is new to this file), the three passed checkpoints were marked as owing an outcome, and Bryan's 2026-12-08 decisions were recorded in the decisions table. The exit-criteria statuses were not re-run._
+_Last reconciled against the tracker, flags and CHANGELOG: 2026-10-20 (v0.28.0 is still the latest release; both licensing consts and `BYO_MODELS_ENABLED` still off). That pass re-checked every issue named here and added the v1.0-relevant issues filed since 2026-09-28; the exit-criteria statuses keep their own 2026-09-28 date. The pricing row under Decisions still owed was narrowed to the accountant question on 2026-10-22, once the price was confirmed as decided. On 2026-10-28 the open-work lists and exit criteria dropped every issue named here that had closed (#2187, #2188, #2192, #2219, #2180, #2201, #1696 and #1734) and gained #2269, #2294 and #2286. On 2026-10-29, after #2324–#2330 merged, they dropped the issues those PRs closed (#2001, #2064, #2069, #2070, #2269, #2294, #1662, #1683, #1725, #1943, #1949 and #2231); #1949's dated gate is now #2323. On 2026-11-10 (v0.30.0 is the latest release; every flag still off) the ownership programme and the release shape were added to "Where v1.0 stands", and two exit-criteria rows gained the 2026-11 hardware observations; the other statuses were not re-checked. On 2026-11-23 (v0.32.0, released 2026-11-20, is the latest; local models on, every other flag still off) "Where v1.0 stands" was brought up to master (ownership through PR 3b-2d, and the flip-blocker count), "In flight" was added, #1823 left the v1-review remainder and the anchor-bug criterion, the dated checkpoints gained their overdue marks, and the open-work list gained the v1.0-relevant issues filed since 2026-11-10 (#2453, #2479, #2481, #2484, #2489, #2501, #2515). Every issue named in the open-work list and the checkpoints table was re-checked open that day except #1943, already recorded as closed; the exit-criteria statuses were not re-run. On 2026-12-08 (v0.33.0, released 2026-12-02, is the latest; ownership and local models on; sales opened on tandem.ink that day) the closed #1920, #2481 and #2009 left, #1754 was marked as not labelled `v1.0`, "Where v1.0 stands" gained the `v1.0`-labelled issues it did not name (#2610, #2167, #2286, #1988, #1994, #1333; only #2610 is new to this file), the three passed checkpoints were marked as owing an outcome, and Bryan's 2026-12-08 decisions were recorded below the decisions table. The exit-criteria statuses were not re-run._
 
 ## Active — Toward v1.0
 
@@ -21,7 +21,7 @@ _Last reconciled against the tracker, flags and CHANGELOG: 2026-10-20 (v0.28.0 i
 
 ### Where v1.0 stands
 
-Document ownership (#2358) is built, and its flip's gate passes since the Windows smoke. After it, what
+Document ownership (#2358) is built and on since v0.33.0 (released 2026-12-02). What
 remains is the licence gate's last checks, the commercial setup, hardware verification, and
 the flag flips.
 
@@ -34,7 +34,7 @@ Bryan, not changed by him), Claude's replies inside a user's comment thread (#23
 status (#2167) travel with the ownership series. Commercial readiness and the hardware matrix
 below still stand before v1.0 either way.
 
-0. **Document ownership (#2358): one Claude answers each comment.** Status 2026-11-26: every
+0. **Document ownership (#2358): one Claude answers each comment. Shipped on in v0.33.0** (2026-12-02); what follows is the record of how its flip was gated. Status 2026-11-26: every
    PR of the series is built, and #2360's switch (PR C) is the commit before the flip. **The
    flip PR (PR 6)** sets `OWNERSHIP_ENABLED = true`, ships skill 44 and the lit
    `tandem_checkInbox` text, and closes the three flip-blocker rows that named it (ADR-054's
@@ -66,7 +66,7 @@ below still stand before v1.0 either way.
    2026-06-13 with every box unchecked, so it tracks nothing.
 3. **Hardware verification.** This covers the install matrix (#2034). Windows is the only
    platform with a machine on hand; Ubuntu 22.04 runs in a VM on it, and macOS has none.
-4. **One flip besides ownership's** (licensing, at the v1.0 cut):
+4. **One flip left** (licensing, at the v1.0 cut; ownership's shipped in v0.33.0):
    - **Licensing.** `LICENSE_GATE_ENABLED` (`tsup.config.ts`) and `LICENSE_UPDATE_ENDPOINT`
      (`src-tauri/src/lib.rs`) flip together. `tests/docs/license-flip-consts.test.ts` fails
      on a half-flip.
@@ -119,7 +119,7 @@ before relying on it.
 
 - **No accountant is needed before taking money.** That closes the ADR-040 §6 question. The price was already decided: $45, with a $25 student discount (so $20), in ADR-040's 2026-10-17 amendment.
 - **Resale is not a concern.** `tandem deactivate` (#1943, closed 2026-10-29: local only, it deletes the file, releases no seat, and the key stays activatable from its email) is all there will be, and nothing more joins the commercial gate. licensing-terms.md §6 is the reference.
-- **Grandfather keys are signed by hand**, per [licensing-operations.md §1a](licensing-operations.md), as each beta tester replies. None of the testers contacted had replied by 2026-12-08.
+- **Grandfather keys are signed by hand**, per [licensing-operations.md §1a](licensing-operations.md#1a-sign-and-deliver-manual-the-reliable-path), as each beta tester replies. None of the testers contacted had replied by 2026-12-08.
 - **#1899, the two-window Solo/Tandem policy: Adopt.** A window whose mode disagrees with the room takes the room's mode and updates its UI, so both windows always show the same thing. Not yet built; #1899 stays open until it is.
 
 **"At RC" means the build intended to become v1.0.0, checked before the tag.** Under Decision
@@ -139,20 +139,23 @@ outcome is keep, replace or retire.
 | 2026-12-01 (**passed, outcome owed**) | #1728 | Make `coverage` a required check, or record that its floors stay advisory. No outcome recorded |
 | 2026-12-01 (**passed, outcome owed**) | #1712 | Verify the app.css citations in the design-spec docs. No keep, replace or retire recorded |
 | 2026-12-15 | #2015 | Claude Code function hooks as a fifth push path |
+| 2027-01-31 | #2245 | Accepted: issuance Worker KV double-mint / refund race |
+| 2027-02-01 | #2340 | Accepted: issuance delivery check ignores an old adjustment failure |
+| 2027-02-01 | #2341 | Accepted: issuance Worker signature window widened |
 | 2027-02-24 | #1599 | Accepted: config-mutation lost-update race |
 | 2027-02-26 | #1633 | ui-inspector screenshots on Windows |
 | 2027-02-28 | #1671 | Accepted: caller-named write destinations |
 
 ### Open work that bears on v1.0
 
-This is a selection, not the full open list: issues judged on 2026-09-28 (and, for those filed since, on 2026-10-20, 2026-10-28 or 2026-11-23) to affect
+This is a selection, not the full open list: issues judged on 2026-09-28 (and, for those filed since, on 2026-10-20, 2026-10-28, 2026-11-23 or 2026-12-08) to affect
 correctness, security, install or a named gate. Not all of them block. Triage each group
 before the flip: fix it, mark it post-v1.0 below, or accept it in
 [security.md](security.md#open-findings). For everything else, run `gh issue list`.
 
 - **Security findings:** #2323 (the dated gate for #1949's accepted signing-job isolation bound in [security.md](security.md#open-findings), revisit 2027-04-28), #1822 (the v1-review Lows), #2160 (start-at-login registration scope on Windows), #2161 (desktop crash-report scrubbing; accepted 2026-11-24 in [security.md](security.md#accepted-bounded--decided-not-fixed), a real-crash check on a desktop build still owed), #2501 (the notify stream's local-model notices reach any allowed local origin; owed: limit it, or record it under #2410), #2479 (the launcher passes its whole environment, third-party API keys included, to the Claude it starts). The RC security sweep is #1199.
 - **Sidecar and process lifecycle:** #1988 (orphaned sidecar after a force-quit: the Linux fix landed in #2326 and waits on a desktop smoke run; macOS is accepted), #1994 (a restart or stop left the old Claude running on macOS: the signal relay landed in #2612 and waits on the macOS desktop smoke row in [release-smoke-checklist.md](release-smoke-checklist.md)), #1869, #2041.
-- **Correctness:** #2610 (superlinear document populate; `v1.0`), #1982, #1980 (manual route landed: `tandem doctor` names each set-aside file and the troubleshooting guide has the steps; a recovery command and a Restore entry are after v1.0).
+- **Correctness:** #2610 (superlinear document populate; `v1.0`), #1899 (build Adopt for the two-window Solo/Tandem policy, decided 2026-12-08; `v1.0`), #1982, #1980 (manual route landed: `tandem doctor` names each set-aside file and the troubleshooting guide has the steps; a recovery command and a Restore entry are after v1.0).
 - **Distribution and setup:** #1533, #1610, #1704, #1792, #1354 (the plugin monitor can't be resolved from a GUI launch), #2186 (a beta report's diagnosis tracker), #2286 (an auto-launched Claude can't call Tandem tools when `claude -p` starts in `default` permission mode; #2326 landed the fix, a real desktop run still needs human evidence), #2515 (Claude Code 2.1.326–2.1.330 changed what `/mcp` shows; update the troubleshooting copy).
 - **Local models (on since v0.32.0):** #2453 (revisit the first-run local-model window at the v1.0 walkthrough, a promise made when #1123 shipped), #2484 (a chat message Claude acknowledges and never answers stays stranded; a known limit in 0.32, accepted as an ownership flip-blocker row pending its design).
 - **Accessibility:** #2489 (focus is lost when a focused toast closes, and new toasts may not be announced).
