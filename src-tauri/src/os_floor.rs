@@ -99,6 +99,12 @@ fn show(v: OsVersion) -> String {
     }
 }
 
+/// A version for the log line the smoke checklist greps: `13.5`, or
+/// `unreadable` where the manifest's or the Mac's value could not be read.
+fn show_or_unreadable(v: Option<OsVersion>) -> String {
+    v.map_or_else(|| "unreadable".to_string(), show)
+}
+
 /// `(title, body)` for the refusal dialog -- pure, so `cargo test` reaches it.
 ///
 /// Never "up to date" (there IS a newer release) and never the network-error
@@ -156,10 +162,10 @@ pub fn refuse_if_below_macos_floor(
     {
         if let Some(refusal) = refusal(&update.raw_json, running_macos_version()) {
             log::warn!(
-                "Update v{} refused: it needs macOS {:?} and this Mac runs {:?}",
+                "Update v{} refused: it needs macOS {} and this Mac runs {}",
                 update.version,
-                refusal.floor,
-                refusal.running
+                show_or_unreadable(refusal.floor),
+                show_or_unreadable(refusal.running)
             );
             if show_dialog {
                 let (title, message) = copy(&refusal, &update.version, &update.current_version);
@@ -180,6 +186,13 @@ mod tests {
 
     fn manifest(floor: serde_json::Value) -> serde_json::Value {
         json!({ "version": "9.9.9", "platforms": {}, "minimum_macos": floor })
+    }
+
+    #[test]
+    fn the_log_line_reads_like_a_version() {
+        assert_eq!(show_or_unreadable(Some((13, 5, 0))), "13.5");
+        assert_eq!(show_or_unreadable(Some((12, 7, 6))), "12.7.6");
+        assert_eq!(show_or_unreadable(None), "unreadable");
     }
 
     #[test]

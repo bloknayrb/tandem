@@ -473,11 +473,12 @@ describe("#2687 the macOS floor is stamped into latest.json and verified", () =>
   });
 
   it("the verify job waits for the stamp and runs even when it failed", () => {
-    // Without `always()` a failed stamp would leave the verify job SKIPPED,
+    // Without `!cancelled()` a failed stamp would leave the verify job SKIPPED,
     // and the gate a human reads before publishing would simply be absent.
     const verify = job(VERIFY_JOB);
     expect(verify.needs).toEqual(["create-release", "build-tauri", STAMP_JOB]);
-    expect(verify.if).toBe("always() && needs.build-tauri.result == 'success'");
+    // Not `always()`: that would also run it after a cancelled workflow.
+    expect(verify.if).toBe("${{ !cancelled() && needs.build-tauri.result == 'success' }}");
     expect(verify["continue-on-error"]).toBeUndefined();
     const { index, step } = stepByMarker(verify, "# gate:macos-floor-stamped\n");
     // Last, so the shape and signature gates still report when the stamp failed.

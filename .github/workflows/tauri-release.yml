@@ -994,10 +994,12 @@ jobs:
       # how this gate 403'd on the very first release it guarded (v0.20.1),
       # while the manifest it was checking was in fact perfect.
       contents: write
-    # `always()`: without it a FAILED stamp would make this job SKIPPED, not
-    # red, and the gate a human reads before publishing would just be absent.
+    # `!cancelled()`: without it a FAILED stamp would make this job SKIPPED,
+    # not red, and the gate a human reads before publishing would just be
+    # absent. Not `always()`, which would also run it after a cancelled
+    # workflow, against a manifest a cancelled stamp may have left mid-rename.
     needs: [create-release, build-tauri, stamp-release-manifest]
-    if: always() && needs.build-tauri.result == 'success'
+    if: ${{ !cancelled() && needs.build-tauri.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

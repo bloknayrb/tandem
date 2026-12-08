@@ -1158,7 +1158,7 @@ Tauri's `resource_dir()` and `app_data_dir()` return `\\?\`-prefixed extended-le
 Tauri v2 uses a capabilities model to grant permissions:
 
 - `capabilities/default.json` -- core window permissions, shell (sidecar), fs, dialog
-- `capabilities/desktop.json` -- desktop-only plugins: single-instance, window-state, updater
+- `capabilities/desktop.json` -- desktop-only plugins: single-instance, window-state. The updater has no grant: every update is installed by Rust (#2687)
 
 `single-instance` must be the **first** plugin registered in `lib.rs` — later registration breaks instance detection. When a second instance is launched, it brings the existing window to the front **and opens any file path passed on its command line** — `extract_file_arg` in `open_candidate.rs` feeds the shared `validate_open_candidate` (#1344, the same validator the cold-start path uses), then POSTs `/api/open` against the running sidecar.
 
@@ -1312,7 +1312,7 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `Cargo.toml` -- Rust dependencies: tauri v2, tauri-plugin-shell, tauri-plugin-fs, tauri-plugin-dialog, tauri-plugin-single-instance, tauri-plugin-window-state, tauri-plugin-process, tauri-plugin-updater, tauri-plugin-log, tauri-plugin-prevent-default, tauri-plugin-decorum (custom window chrome — preserves Aero Snap and macOS traffic lights), tauri-plugin-autostart (the basis of start-at-login), tauri-plugin-sentry (opt-in crash reporting), tauri-plugin-devtools (optional, mutually exclusive with tauri-plugin-log), reqwest, tokio, serde_json
 - `tauri.conf.json` -- App config: identifier (`com.tandem.editor`), window dimensions (1200×800, min 800×600), `bundle.externalBin` (**two**: `binaries/node-sidecar` and `binaries/tandem-reaper` — both must exist or `cargo tauri dev/build` fails its existence check), `bundle.resources` (`dist/server/`, `dist/channel/`, `dist/stdio-bridge/`, `dist/client/`, `sample/`, `skills/`, `CHANGELOG.md`, `docs/workflows.md`, and `dist/desktop/THIRD_PARTY_NOTICES.txt` shipped as `THIRD_PARTY_NOTICES.txt` — `tauri_build::build()` checks this list at build time, so keep it in sync here; `scripts/third-party-notices/generate.mjs` refuses a resource it does not know), `build.beforeBuildCommand` (`npm run build` then the notices generator's `desktop` mode), CSP, updater endpoint (GitHub Releases `latest.json`), `bundle.createUpdaterArtifacts: true`
 - `capabilities/default.json` -- Core permissions: window events, shell sidecar, fs read/write, dialog
-- `capabilities/desktop.json` -- Desktop-only permissions: single-instance, window-state save/restore, updater, and `notification:allow-is-permission-granted` (needed only by the notification plugin's injected init script — see gotchas)
+- `capabilities/desktop.json` -- Desktop-only permissions: single-instance, window-state save/restore, and `notification:allow-is-permission-granted` (needed only by the notification plugin's injected init script — see gotchas)
 - `src/lib.rs` -- The Tauri entry logic (not all of it — the sibling modules below carry a growing share, and Unit 11 of the maintainability programme is still moving clusters out, so this list is authoritative and any count you add to it will not be): plugin registration (single-instance **first**), system tray build + event handlers (tray "Setup AI Assistant" emits `open-integration-wizard`), window hide-on-close, auto-updater (launch + periodic 8h), `strip_win_prefix()` for Windows `\\?\` paths, `copy_sample_files()` (first-run copy to app-data dir)
 - `src/main.rs` -- Entry point, delegates to `lib::run()`
 - `src/autostart.rs` -- Start-at-login: the registration commands (ADR-046, #1236) and, since Unit 11f, the launch-mode detection that reads the `--tandem-autostart` flag those commands write (`is_autostart_launch`, `should_start_hidden`, the Linux first-launch marker)
@@ -1324,6 +1324,8 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `src/native_theme.rs` -- Native theme application and the app-mode decisions behind it (Unit 11c)
 - `src/open_candidate.rs` -- `ScreenedOpenPath` and the shared validator for argv and macOS `RunEvent::Opened` (#1415)
 - `src/pending_update.rs` -- The post-update marker and its hint surface (#1118, Unit 11a)
+- `src/os_floor.rs` -- The updater's macOS floor guard (#2687): reads `minimum_macos` from the update manifest, compares it with the running macOS, and refuses (fail closed) in both `check_for_update` and `install_update` before anything is downloaded
+- `src/update_dialogs.rs` -- The updater's native dialogs (available, up to date, in progress, error, withheld, window ended, below the macOS floor), moved out of `lib.rs` (#2687)
 - `src/startup_rejection.rs` -- The one-slot buffer that carries a startup-file rejection code to the WebView, its four wire codes and the `RejectionBatch` that collapses one OS batch into one of them (#630, #1344, #1416, Unit 11f)
 - `src/system_paths.rs` -- Anchored System32 program paths, so no planted `netsh.exe`/`powershell.exe` on PATH is ever spawned
 - `src/firewall.rs` -- `Tandem Cowork*` firewall rule scoping (Windows)
