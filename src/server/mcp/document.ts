@@ -111,6 +111,14 @@ export function isFullyQualifiedPath(
  */
 type SaveSkipReason = SkipCode | "upload" | "read-only";
 
+const MAX_APPEND_CONTENT_BYTES = 1_000_000; // 1 MB: the 16 MB file cap is too loose for an MCP argument
+
+/** `tandem_editList`'s insert markdown, parsed before anything is resolved: a worker above 4 Ki (#2610). */
+function parseInsertMarkdown(op: string, md: string | undefined) {
+  if (!md || (op !== "insertAfter" && op !== "insertBefore")) return undefined;
+  return Buffer.byteLength(md) <= MAX_APPEND_CONTENT_BYTES ? parseMarkdownTree(md) : undefined;
+}
+
 /**
  * Why a tool is refusing to mutate a read-only document, for the tools gated on
  * `readOnly` ALONE (#1798). Those gates fire for the read-only `CHANGELOG.md`
@@ -1246,9 +1254,6 @@ export function registerDocumentTools(server: McpServer): void {
     ),
   );
 
-  // 1 MB inline cap: the 16 MB file cap is far too loose for an MCP argument.
-  const MAX_APPEND_CONTENT_BYTES = 1_000_000;
-
   server.tool(
     "tandem_editList",
     "Change the SHAPE of a list: add an item, remove one, or tick a checkbox. Does not change " +
@@ -1302,11 +1307,7 @@ export function registerDocumentTools(server: McpServer): void {
           { given: givenId, resolve: () => writeTarget(givenId), preflight: editListEarlyRefusal },
           (documentId) =>
             withTypingPresence({ tool: "tandem_editList", documentId }, async () => {
-              // Parsed before anything is resolved: it awaits a worker above 4 Ki (#2610).
-              const inserting = op === "insertAfter" || op === "insertBefore";
-              const ok =
-                inserting && markdown && Buffer.byteLength(markdown) <= MAX_APPEND_CONTENT_BYTES;
-              const tree = ok ? await parseMarkdownTree(markdown) : undefined;
+              const tree = await parseInsertMarkdown(op, markdown);
               const early = editListEarlyRefusal(documentId);
               if (early) return early;
               const r = requireDocument(documentId);
@@ -1395,8 +1396,7 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
-              // Built outside the transaction too: `blockToYxml` can throw (it calls the
-              // stringifier), which mid-transaction would leave the delete applied.
+              // Built outside the transaction: a `blockToYxml` throw would strand the delete.
               const { items, deferred } = buildListItemsFromTree(tree as Root);
               if (items.length === 0) {
                 return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
@@ -1493,9 +1493,9 @@ export function registerDocumentTools(server: McpServer): void {
         { given: givenId, resolve: () => writeTarget(givenId), preflight: earlyRefusal },
         (documentId) =>
           withTypingPresence({ tool: "tandem_appendContent", documentId }, async () => {
-            const first = earlyRefusal(documentId); // sizes `content` before the parse
+            // Sizes `content`, then parses before anything is resolved (a worker above 4 Ki, #2610).
+            const first = earlyRefusal(documentId);
             if (first) return first;
-            // Before anything is resolved: it awaits a worker above 4 Ki (#2610).
             const tree = await parseMarkdownTree(content);
             const early = earlyRefusal(documentId);
             if (early) return early;

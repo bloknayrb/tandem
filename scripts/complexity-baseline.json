@@ -162,7 +162,7 @@
     "src/server/mcp/docx-apply.ts|Async function 'restoreBackupBody'": 21,
     "src/server/mcp/inbox-cursor.ts|Function 'encodeCursor'": 17,
     "src/server/mcp/owned-op.ts|Async arrow function": 18,
-    "src/server/mcp/routes/_shared.ts|Function 'errorCodeToHttpStatus'": 33,
+    "src/server/mcp/routes/_shared.ts|Function 'errorCodeToHttpStatus'": 32,
     "src/server/mcp/routes/_shared.ts|Function 'errorCodeToLabel'": 27,
     "src/server/mcp/routes/backups.ts|Async function 'handleRestoreBackup'": 17,
     "src/server/mcp/routes/compare.ts|Async function 'handleGetDocumentCompare'": 23,

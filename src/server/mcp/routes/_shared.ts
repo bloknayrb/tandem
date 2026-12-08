@@ -188,14 +188,9 @@ export function errorCodeToHttpStatus(code: string | undefined): number {
       return 423;
     case "EACCES":
       return 403;
-    case "BACKUP_FAILED":
-      return 500;
-    // `tandem_convertToMarkdown`'s .md write succeeded and the file could not
-    // be reopened as a tab — genuinely a server fault (500), but given its
-    // own case rather than falling into the default arm, so it gets a label
-    // that isn't the bare INTERNAL catch-all (see errorCodeToLabel below).
-    case "OPEN_FAILED":
-      return 500;
+    // `BACKUP_FAILED` and `OPEN_FAILED` (convert's .md written, reopen failed) are
+    // genuine server faults: the default 500. OPEN_FAILED's own LABEL is in
+    // errorCodeToLabel below, so its body is not the bare INTERNAL catch-all.
     default:
       return 500;
   }
@@ -280,8 +275,6 @@ export function errorCodeToLabel(code: string): string {
       return "FILE_LOCKED";
     case "EACCES":
       return "PERMISSION_DENIED";
-    case "BACKUP_FAILED":
-      return "INTERNAL";
     // `tandem_convertToMarkdown`'s .md write succeeded and reopening it failed.
     // Its own label so the RESPONSE BODY distinguishes "we wrote your file but
     // couldn't open it" from an undifferentiated internal failure — for a
@@ -295,6 +288,7 @@ export function errorCodeToLabel(code: string): string {
     // is deliberately not part of this change.
     case "OPEN_FAILED":
       return "OPEN_FAILED";
+    // `BACKUP_FAILED` lands here too: INTERNAL.
     default:
       return "INTERNAL";
   }
