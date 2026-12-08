@@ -120,10 +120,14 @@ type Envelope = {
  * the fifth step — photographed "5 sessions" and the hero's faint pill read
  * "10 sessions": accurate about the harness and wrong about the product, where
  * one person has one AI attached.
+ *
+ * It presents as a Claude Code session for the same reason: the owner mark on
+ * every tab and chat's routing line show the holder's kind (#2665), and the
+ * harness's shared bridge id reads as "other app", which no README reader runs.
  */
 test.beforeAll(async () => {
   fs.mkdirSync(screenshotsDir, { recursive: true });
-  mcp = new McpTestClient();
+  mcp = new McpTestClient(undefined, { claudeSessionId: "5c4e3d2b-0000-4000-8000-00000000c0de" });
   await mcp.connect();
 });
 
@@ -163,7 +167,12 @@ async function removeAnnotation(documentId: string, id: string): Promise<void> {
   // Every step in this file routes through this helper's caller, so the wrong
   // name failed all twelve at once — which is how we learned this pipeline had
   // never actually run.
-  const res = (await mcp.callTool("tandem_removeAnnotation", { id, documentId })) as Envelope;
+  // `callToolEnvelope`: this helper acts on the refusal, and `callTool` throws
+  // it (#2521), which left both branches below dead and failed every shot.
+  const res = (await mcp.callToolEnvelope("tandem_removeAnnotation", {
+    id,
+    documentId,
+  })) as Envelope;
   if (res.error && res.code === "INVALID_ARGUMENT" && res.message?.includes("user-private")) {
     const archive = await fetch(`http://127.0.0.1:${E2E_MCP_PORT}/api/remove-annotation`, {
       method: "POST",
@@ -249,21 +258,28 @@ function findRange(docText: string, snippet: string): { from: number; to: number
 
 /**
  * Create an annotation, retrying once on RANGE_MOVED with the server-resolved
- * offsets. Any other failure throws — an annotation this file asks for is one
- * the screenshot needs.
+ * offsets, and return its id. Any other failure throws — an annotation this
+ * file asks for is one the screenshot needs.
  */
-async function annotate(args: Record<string, unknown>): Promise<void> {
-  let res = (await mcp.callTool("tandem_comment", args)) as Envelope;
-  if (res.code === "RANGE_MOVED" && res.details?.resolvedFrom !== undefined) {
-    res = (await mcp.callTool("tandem_comment", {
+async function annotate(args: Record<string, unknown>): Promise<string> {
+  let res = (await mcp.callToolEnvelope("tandem_comment", args)) as Envelope;
+  const moved = res.details;
+  if (
+    res.code === "RANGE_MOVED" &&
+    moved?.resolvedFrom !== undefined &&
+    moved.resolvedTo !== undefined
+  ) {
+    res = (await mcp.callToolEnvelope("tandem_comment", {
       ...args,
-      from: res.details.resolvedFrom,
-      to: res.details.resolvedTo,
+      from: moved.resolvedFrom,
+      to: moved.resolvedTo,
     })) as Envelope;
   }
-  if (res.error) {
+  const id = res.data?.annotationId;
+  if (res.error || typeof id !== "string") {
     throw new Error(`tandem_comment failed: ${res.code ?? ""} ${res.message ?? ""}`.trim());
   }
+  return id;
 }
 
 /**
@@ -761,6 +777,9 @@ test("04-toolbar-actions", async ({ page }) => {
 
   await mcp.callTool("tandem_switchDocument", { documentId: welcomeId });
 
+  // The first-run checklist is not toolbar chrome; every other full-frame
+  // shot suppresses it too.
+  await suppressTutorialCard(page);
   await loadEditor(page);
 
   // The dirtying edit lands AFTER the page is up and the tab has armed, and
@@ -854,6 +873,10 @@ test("06-claude-presence", async ({ page }) => {
   // Gate 3 (#1453 review): font barrier -- swap-loaded faces must be settled
   // before the pixel capture, not just after a fixed sleep.
   await page.evaluate(() => document.fonts.ready);
+  // The pill's rounded corners leave its box's corners transparent, and the
+  // document scrolls underneath: a glyph of body text showed in the crop. Hide
+  // the prose (not the page background) for the shot only.
+  await page.addStyleTag({ content: ".ProseMirror { visibility: hidden !important; }" });
   await pill.screenshot({ path: path.join(screenshotsDir, "06-claude-presence.png") });
 });
 
@@ -1267,15 +1290,11 @@ test("17-reply-thread-and-note", async ({ page }) => {
   // half goes through the card's own Reply button, because that is the path
   // the screenshot claims exists.
   const openerText = "Both you and your AI can see and edit this document at the same time";
-  const created = (await mcp.callTool("tandem_comment", {
+  const commentId = await annotate({
     ...findRange(text, openerText),
     text: "Great opening line — sets collaborative expectations immediately.",
     textSnapshot: openerText,
-  })) as Envelope;
-  const commentId = created.data?.annotationId as string | undefined;
-  if (created.error || !commentId) {
-    throw new Error(`tandem_comment failed: ${created.code ?? ""} ${created.message ?? ""}`);
-  }
+  });
 
   await suppressTutorialCard(page);
   await loadEditor(page);
@@ -1296,14 +1315,12 @@ test("17-reply-thread-and-note", async ({ page }) => {
     timeout: 10_000,
   });
 
-  const reply = (await mcp.callTool("tandem_annotationReply", {
+  // `callTool` throws on a refusal (#2521), so no check follows.
+  await mcp.callTool("tandem_annotationReply", {
     annotationId: commentId,
     documentId,
     text: "Yes — that's the stronger claim. I'd add “and every edit appears for both of you as it happens.”",
-  })) as Envelope;
-  if (reply.error) {
-    throw new Error(`tandem_annotationReply failed: ${reply.code ?? ""} ${reply.message ?? ""}`);
-  }
+  });
 
   // The private note. Claude cannot create one (ADR-027 — there is no MCP path
   // to a note at all), so it is made the way a user makes it: select text, open

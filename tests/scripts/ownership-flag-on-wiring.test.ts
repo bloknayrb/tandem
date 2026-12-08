@@ -516,4 +516,29 @@ describe("the E2E MCP client's identity (PR 1c, ownership design §12)", () => {
       );
     expect(others).toEqual([]);
   });
+
+  it("only the screenshot capture presents as a Claude Code session", () => {
+    // An `X-Claude-Session-Id` outranks the client id (rule 1 before rule 2),
+    // so a client built with `claudeSessionId` is its own `claude:` record,
+    // not the shared bridge one: an E2E spec using it would leave documents a
+    // later spec's default client is refused. The capture runs alone, under
+    // one client for the whole file, and needs the "terminal" owner mark.
+    const users = ["tests", "scripts"]
+      .flatMap((dir) =>
+        readdirSync(path.join(ROOT, dir), { recursive: true, withFileTypes: true })
+          .filter((e) => e.isFile() && /\.(ts|mts|js|mjs)$/.test(e.name))
+          .map((e) => path.relative(ROOT, path.join(e.parentPath, e.name)).replace(/\\/g, "/")),
+      )
+      .filter((f) => {
+        if (
+          f === "tests/e2e/helpers.ts" ||
+          f === "tests/scripts/ownership-flag-on-wiring.test.ts"
+        ) {
+          return false;
+        }
+        const src = readFileSync(path.join(ROOT, f), "utf-8");
+        return /McpTestClient\(/.test(src) && /\bclaudeSessionId\s*:/.test(src);
+      });
+    expect(users).toEqual(["scripts/screenshots/capture.spec.ts"]);
+  });
 });
