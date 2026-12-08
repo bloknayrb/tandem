@@ -79,10 +79,9 @@ export function formatRenameErrorMessage(
 ): string {
   const base = body.message ? body.message : `Rename failed (${status}).`;
   // Only append the suffix for an errno-shaped code — a semantic one (see
-  // RENAME_SEMANTIC_ERROR_CODES) means `base` is already the complete
-  // sentence, and "UNKNOWN" (the outer catch-all's fallback when the
-  // underlying error carried no `.code`) is as uninformative as a semantic
-  // one.
+  // RENAME_SEMANTIC_ERROR_CODES) means `base` is already the complete sentence, and "UNKNOWN" (the
+  // outer catch-all's fallback when the underlying error carried no `.code`) is as uninformative as
+  // a semantic one.
   const showSuffix =
     !!body.error && body.error !== "UNKNOWN" && !RENAME_SEMANTIC_ERROR_CODES.has(body.error);
   return showSuffix ? `${base} (${body.error})` : base;
@@ -301,10 +300,9 @@ export function createYjsSync(opts?: {
     const annotationsMap = ydoc.getMap(Y_MAP_ANNOTATIONS);
     const annotationObserver = () => {
       const anns: Annotation[] = [];
-      // Each card's id is its MAP KEY (`atMapKey`), so every action the user
-      // takes on it (reply, edit, promote, resolve) is posted against the
-      // record the card shows. A record stored under K with a stale `id: X`
-      // used to post X, and a reply typed in a note card was then stamped
+      // Each card's id is its MAP KEY (`atMapKey`), so every action the user takes on it (reply,
+      // edit, promote, resolve) is posted against the record the card shows. A record stored under
+      // K with a stale `id: X` used to post X, and a reply typed in a note card was then stamped
       // against the comment at X and written non-private (ADR-027).
       annotationsMap.forEach((value, key) => {
         if (key === "") return;
@@ -323,13 +321,16 @@ export function createYjsSync(opts?: {
     annotationObserver();
 
     const awarenessMap = ydoc.getMap(Y_MAP_AWARENESS);
-    let prevStatus: string | null = null;
-    let prevActive = false;
+    // `undefined` until the first read, so a new tab always overwrites the last
+    // tab's activity, even when it has no Claude record of its own.
+    let prevStatus: string | null | undefined;
+    let prevActive: boolean | undefined;
+    let prevByKey: string | undefined;
     // Track working as a stringified snapshot so we only assign a new object
     // when it actually changes — avoids retriggering downstream $derived /
     // $effect on every observer call (which fires on any awareness key write,
     // e.g. status updates from `tandem_status`).
-    let prevWorkingKey: string | null = null;
+    let prevWorkingKey: string | null | undefined;
     const workingKey = (w: ClaudeAwareness["working"]): string | null => {
       if (!w) return null;
       // The monotonic `token` (#823), else startedAt (older snapshots).
@@ -349,7 +350,10 @@ export function createYjsSync(opts?: {
         claudeActive = newActive;
       }
       const byKey = JSON.stringify(claude?.by ?? null);
-      if (byKey !== JSON.stringify(claudeBy)) claudeBy = claude?.by ?? null;
+      if (byKey !== prevByKey) {
+        prevByKey = byKey;
+        claudeBy = claude?.by ?? null;
+      }
       const newWorkingKey = workingKey(newWorking);
       if (newWorkingKey !== prevWorkingKey) {
         prevWorkingKey = newWorkingKey;
@@ -395,14 +399,12 @@ export function createYjsSync(opts?: {
       // banner, so there is nothing to add here.
       if (!res.ok) return null;
       const body = (await res.json()) as AppInfoData;
-      // Note the asymmetry with the line above, which is deliberate but reads
-      // backwards at first: an unreachable server KEEPS the old id, while a
-      // successful response that has stopped reporting `storagePath` REPLACES
-      // it with null. `storagePath` is loopback-only, so for a client that
-      // always calls 127.0.0.1 its disappearance means something is genuinely
-      // wrong — and unlike a blip it is invisible, since a 200 raises no
-      // banner. Hence the warning: this silently disables scratchpad recovery,
-      // and restore never retries.
+      // Note the asymmetry with the line above, which is deliberate but reads backwards at first:
+      // an unreachable server KEEPS the old id, while a successful response that has stopped
+      // reporting `storagePath` REPLACES it with null. `storagePath` is loopback-only, so for a
+      // client that always calls 127.0.0.1 its disappearance means something is genuinely wrong —
+      // and unlike a blip it is invisible, since a 200 raises no banner. Hence the warning: this
+      // silently disables scratchpad recovery, and restore never retries.
       const nextInstallId =
         typeof body.storagePath === "string" && body.storagePath.length > 0
           ? installIdFromStoragePath(body.storagePath)
@@ -468,13 +470,11 @@ export function createYjsSync(opts?: {
     fetchGenerationId: fetchServerIdentity,
     getPinnedGeneration: () => generationId,
     onGenerationUnchanged: () => {
-      // Near-unreachable (/api/info and the gate disagreeing). Nothing to
-      // rebuild — and deliberately NO socket cycling here: in
-      // @hocuspocus/provider 3.x, disconnect() latches shouldConnect=false
-      // and an immediate connect() early-returns while the denied socket
-      // still reports "connected", leaving the socket permanently down.
-      // Left alone, the server's ~30s idle close fires, the provider
-      // auto-reconnects and re-sends Auth — the state self-heals.
+      // Near-unreachable (/api/info and the gate disagreeing). Nothing to rebuild — and
+      // deliberately NO socket cycling here: in @hocuspocus/provider 3.x, disconnect() latches
+      // shouldConnect=false and an immediate connect() early-returns while the denied socket still
+      // reports "connected", leaving the socket permanently down. Left alone, the server's ~30s
+      // idle close fires, the provider auto-reconnects and re-sends Auth — the state self-heals.
       console.warn("[Tandem] Provider auth failed without a generation change");
     },
     rebuild: (gen) => {

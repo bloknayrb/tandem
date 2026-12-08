@@ -22,6 +22,7 @@ import {
   clearAllClaudePresence,
   isPresenceSweepArmed,
   noteClaudeActivity,
+  noteWorkingToken,
   PRESENCE_TTL_MS,
   resetPresenceExpiryForTests,
   sweepExpiredPresence,
@@ -124,10 +125,30 @@ describe("presence expiry sweep", () => {
   it("never expires while a tool call is in flight", () => {
     const doc = openDoc(DOC);
     setAwareness(doc, statusValue({ working: { tool: "tandem_edit", startedAt: 1, token: 1 } }));
+    noteWorkingToken(1, true);
     noteClaudeActivity(DOC);
 
     expect(sweepExpiredPresence(Date.now() + PRESENCE_TTL_MS * 10)).toBe(0);
     expect(getAwareness(doc)?.active).toBe(true);
+  });
+
+  // #2167 review: a marker restored from a previous process's session file has
+  // no call in this process to clear it, and the editor now names the session
+  // it carries, so it must not read as a live call. It is dropped, with the rest.
+  it("drops a working marker restored from a previous process", () => {
+    const doc = openDoc(DOC);
+    const by = { label: "owner-dead", displayKind: "terminal" as const };
+    setAwareness(
+      doc,
+      statusValue({ timestamp: 1, working: { tool: "tandem_edit", startedAt: 1, token: 7, by } }),
+    );
+    // Deliberately NO noteWorkingToken / noteClaudeActivity: nothing here holds it.
+
+    expect(sweepExpiredPresence(Date.now())).toBe(1);
+    const after = getAwareness(doc);
+    expect(after?.working).toBeUndefined();
+    expect(after?.active).toBe(false);
+    expect(sweepExpiredPresence(Date.now() + 1)).toBe(0);
   });
 
   it("preserves the working marker when it does clear", () => {

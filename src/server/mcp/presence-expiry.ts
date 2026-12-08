@@ -37,7 +37,8 @@
  *
  * ## What this must never do
  *
- * - **Touch `working`.** `typing-presence.ts` owns that field with its own 30s
+ * - **Write `working` back.** (A dead one, whose token no call in this process
+ *   holds, is dropped; see `liveWorkingTokens`.) `typing-presence.ts` owns that field with its own 30s
  *   token-guarded sweep, and `working.annotationId` passes an ADR-027 filter on the
  *   way in (`sanitizeAnnotationIdForPresence`). Writing back a value captured
  *   outside the transaction could resurrect an id that `clearPresenceOn` removed —
@@ -83,6 +84,25 @@ const lastActivityByDoc = new Map<string, number>();
 let sweepTimer: ReturnType<typeof setInterval> | null = null;
 
 /**
+ * The `working` tokens a tool call in THIS process holds (#2167 review). A
+ * marker whose token is not here was written by a previous process and
+ * restored from its session file: no call will ever clear it, and since #2167
+ * the editor names the session it carries, so it is dropped, not kept as
+ * liveness. `typing-presence.ts` is the only writer.
+ */
+const liveWorkingTokens = new Set<number>();
+
+/** Record that a tool call's `working` marker is (or is no longer) held in this process. */
+export function noteWorkingToken(token: number, live: boolean): void {
+  if (live) liveWorkingTokens.add(token);
+  else liveWorkingTokens.delete(token);
+}
+
+function workingIsLive(working: ClaudeAwareness["working"]): boolean {
+  return working != null && working.token !== undefined && liveWorkingTokens.has(working.token);
+}
+
+/**
  * Record that Claude did something on this document. Called from the
  * `tandem_status` write path and from `withTypingPresence`, so ANY tool activity
  * refreshes presence — not just an explicit status update.
@@ -112,8 +132,8 @@ function ensureSweep(): void {
  */
 function claimsPresence(prev: ClaudeAwareness | undefined): boolean {
   if (!prev) return false;
-  if (prev.working != null) return false; // a live tool call is positive liveness
-  return prev.active === true || (prev.status ?? "") !== "";
+  if (workingIsLive(prev.working)) return false; // a live tool call is positive liveness
+  return prev.working != null || prev.active === true || (prev.status ?? "") !== "";
 }
 
 /**
@@ -133,8 +153,10 @@ function clearPresenceFields(docName: string): boolean {
   withInternal(doc, () => {
     const prev = awarenessMap.get(Y_MAP_CLAUDE) as ClaudeAwareness | undefined;
     if (!claimsPresence(prev) || !prev) return;
+    // A dead marker (see `liveWorkingTokens`) is dropped, never written back.
+    const { working, ...rest } = prev;
     awarenessMap.set(Y_MAP_CLAUDE, {
-      ...prev,
+      ...(working != null ? rest : prev),
       status: "",
       active: false,
       focusParagraph: null,
@@ -211,6 +233,7 @@ export function resetPresenceExpiryForTests(): void {
     sweepTimer = null;
   }
   lastActivityByDoc.clear();
+  liveWorkingTokens.clear();
 }
 
 /** Test-only introspection — is the sweep currently armed? */

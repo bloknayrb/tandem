@@ -37,7 +37,7 @@ import { relaySanitizationEvent } from "../annotations/migration-log.js";
 import { presenceStamp } from "../sessions/ownership.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { getCurrentDoc } from "./document.js";
-import { noteClaudeActivity } from "./presence-expiry.js";
+import { noteClaudeActivity, noteWorkingToken } from "./presence-expiry.js";
 
 /** Maximum lifetime of a single presence entry before the sweep clears it. */
 export const TYPING_PRESENCE_TIMEOUT_MS = 30_000;
@@ -85,6 +85,7 @@ function ensureSweep(): void {
       const entry = active.get(handle);
       if (entry) {
         clearPresenceOn(entry.docName, entry.token);
+        noteWorkingToken(entry.token, false);
         active.delete(handle);
       }
     }
@@ -285,6 +286,7 @@ export async function withTypingPresence<T>(
       startedAt,
       token,
     });
+    noteWorkingToken(token, true);
     active.set(handle, {
       tool: opts.tool,
       ...(opts.annotationId ? { annotationId: opts.annotationId } : {}),
@@ -308,6 +310,7 @@ export async function withTypingPresence<T>(
     } catch (err) {
       console.error("[Tandem] withTypingPresence: failed to clear presence:", err);
     }
+    noteWorkingToken(token, false);
     active.delete(handle);
     if (active.size === 0 && sweepTimer) {
       clearInterval(sweepTimer);
@@ -325,5 +328,6 @@ export function resetTypingPresenceForTesting(): void {
     clearInterval(sweepTimer);
     sweepTimer = null;
   }
+  for (const entry of active.values()) noteWorkingToken(entry.token, false);
   active.clear();
 }

@@ -26,9 +26,10 @@ import { holderName } from "../ownership/owner-view";
  * missing or malformed while ownership is on (a snapshot restored from before
  * this change, or a client's write) shows nothing.
  *
- * **Ownership off** (a dark server publishes no owner fields, or fields this
- * client cannot read, which it treats the same way): everything passes
- * through unnamed, exactly as before.
+ * **No owner fields** (a dark server publishes none; a lit tab may not carry
+ * them yet, or carry a shape this client cannot read): a stamped write is
+ * shown named, and unstamped activity passes through unnamed, exactly as
+ * before.
  *
  * The stamp, like the rest of the awareness map, is client-writable and syncs
  * to every editor: a forged one can show or hide activity there, display
@@ -52,8 +53,11 @@ function readBy(v: unknown): PresenceBy | null {
 
 /** Who the activity is shown as: `null` unnamed (ownership off), a name, or hidden (`undefined`). */
 function shownAs(by: unknown, fields: PublishedOwnerFields | undefined): string | null | undefined {
-  if (fields === undefined) return null;
   const writer = readBy(by);
+  // No owner fields: ownership off, or a lit tab whose entry has not carried
+  // them yet. A stamp is proof of a lit server, so it is named; unstamped
+  // activity passes through (a lit server stamps every write it makes).
+  if (fields === undefined) return writer === null ? null : holderName(writer);
   if (writer === null) return undefined;
   if (fields.owner !== null && fields.owner.label !== writer.label) return undefined;
   return holderName(fields.owner ?? writer);
@@ -133,7 +137,9 @@ export function workingPillText(
 ): string | null {
   if (view && view.pulse !== null) {
     if (view.ownActivity === "working") return `${TANDEM} is working`;
-    return tool && by !== null && by !== TANDEM ? `${by} is ${claudeWorkingLabel(tool)}` : null;
+    return tool && view.canAnimate && by !== null && by !== TANDEM
+      ? `${by} is ${claudeWorkingLabel(tool)}`
+      : null;
   }
   return tool && view?.canAnimate ? `${by ?? fallback} is ${claudeWorkingLabel(tool)}` : null;
 }

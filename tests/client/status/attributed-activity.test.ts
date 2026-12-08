@@ -49,6 +49,12 @@ describe("attributeActivity", () => {
     });
   });
 
+  it("no owner fields but a stamp (a lit tab not yet published): shown, named from the stamp", () => {
+    const a = attributeActivity({ status: "s", active: true, by: OTHER }, undefined);
+    expect(a.statusBy).toBe("Claude Desktop owner-zz01");
+    expect(a.status).toBe("s");
+  });
+
   it("the holder's own activity shows, named as the badge names it", () => {
     const a = attributeActivity(
       { status: "s", active: true, by: TERM, working: working(TERM) },
@@ -156,6 +162,17 @@ describe("workingPillText", () => {
     );
     expect(workingPillText(tandemIdle, "tandem_edit", "Tandem's Claude", "Claude")).toBeNull();
     expect(workingPillText(tandemIdle, "tandem_edit", null, "Claude")).toBeNull();
+  });
+
+  it("a non-live override view (restarting, stale, standby, AI off) shows no named marker", () => {
+    expect(
+      workingPillText(
+        { ...tandemIdle, canAnimate: false },
+        "tandem_edit",
+        "terminal owner-k7qx",
+        "Claude",
+      ),
+    ).toBeNull();
   });
 });
 

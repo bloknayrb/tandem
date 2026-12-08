@@ -181,7 +181,9 @@ $effect(() => {
       AuthorshipExtension.configure({ ydoc }),
       AwarenessExtension.configure({
         ydoc,
-        shows: (claude) => attributeActivity(claude, claudeFocusOwner).focus,
+        // Untracked: the plugin's init runs inside this creation effect, and a
+        // tracked read would rebuild the editor on every owner-field change.
+        shows: (claude) => untrack(() => attributeActivity(claude, claudeFocusOwner).focus),
       }),
       SlashCommandExtension.configure({ onOpenChange: onSlashCommandMenuChange }),
       FindReplaceExtension,
