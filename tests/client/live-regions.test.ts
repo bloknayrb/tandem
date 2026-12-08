@@ -49,6 +49,7 @@ import SourceView from "../../src/client/editor/SourceView.svelte";
 import { licenseStore } from "../../src/client/hooks/useLicense.svelte";
 import type { LicenseStatusResponse } from "../../src/client/utils/license-ui";
 import {
+  TANDEM_SUPPORT_EMAIL,
   Y_MAP_ANNOTATIONS,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
@@ -187,6 +188,19 @@ describe("LicenseBanner live region", () => {
     expect(q(container, "license-trial-buy")).toBeTruthy();
   });
 
+  // The README promises beta testers who sent feedback a free license; the
+  // banner must tell them to ask rather than buy.
+  it("tells a beta tester to email for a free license", async () => {
+    licenseStore.set(trial(5));
+    const { container } = render(LicenseBanner);
+    await tick();
+    const text = q(container, "license-trial-banner")?.textContent ?? "";
+    expect(text).toContain("Beta tester who sent feedback?");
+    expect(text).toContain("for your free license");
+    const link = q(container, "license-trial-beta");
+    expect(link?.getAttribute("href")).toBe(`mailto:${TANDEM_SUPPORT_EMAIL}`);
+  });
+
   // A trial user can hold a licence file that fails to verify; they most likely
   // paid, so no purchase link (ADR-040 decision 8).
   it("a trial with an unverifiable licence shows no buy link", async () => {
@@ -194,6 +208,7 @@ describe("LicenseBanner live region", () => {
     const { container } = render(LicenseBanner);
     await tick();
     expect(q(container, "license-trial-buy")).toBeNull();
+    expect(q(container, "license-trial-beta")).toBeNull();
     expect(q(container, "license-trial-banner")?.textContent).toContain("couldn't be verified");
   });
 });

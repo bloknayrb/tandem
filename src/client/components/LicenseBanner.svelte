@@ -1,5 +1,5 @@
 <script lang="ts">
-import { TANDEM_PURCHASE_URL, TRIAL_DAYS } from "../../shared/constants";
+import { TANDEM_PURCHASE_URL, TANDEM_SUPPORT_EMAIL, TRIAL_DAYS } from "../../shared/constants";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import LiveRegion from "./LiveRegion.svelte";
 
@@ -41,6 +41,15 @@ const ui = $derived(licenseStore.ui);
             rel="noopener noreferrer">Buy a license</a
           >
           to keep Claude when it ends, or activate one in Settings → License.
+          <!-- The README promises beta testers who sent feedback a free license
+               (ADR-040), signed by hand on request. Without this line the banner
+               points such a tester at the purchase link. -->
+          Beta tester who sent feedback? Email
+          <a
+            class="license-trial-banner__buy"
+            data-testid="license-trial-beta"
+            href={`mailto:${TANDEM_SUPPORT_EMAIL}`}>{TANDEM_SUPPORT_EMAIL}</a
+          > for your free license.
         {/if}
       </span>
     </div>

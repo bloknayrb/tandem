@@ -638,7 +638,7 @@ site.
 ### Licensing gate (#1116, ships dark)
 None of these renders as an active gate while the licence gate ships dark; the
 two `-dark-` hints are what the License tab shows in that state.
-- `license-trial-banner`, `license-trial-days`, `license-trial-buy` (trial countdown banner)
+- `license-trial-banner`, `license-trial-days`, `license-trial-buy`, `license-trial-beta` (trial countdown banner)
 - `license-wall`, `license-wall-buy`, `license-wall-dismiss`, `license-wall-unverifiable` removed (#1521, D6): a keyless install refuses the AI, never the editor, so the restricted-mode overlay was retired. A deliberate Rule 7 contract change.
 - `ai-off-notice` (the rail's "AI features are off" notice, #1521), `ai-off-notice-collapse` (its collapse toggle, persisted per browser), `ai-off-notice-settings-link` (opens Settings → License; the notice carries no purchase link)
 - `license-activate-input`, `license-activate-error`, `license-activate-submit` (shared activation form)
