@@ -868,7 +868,7 @@ function handleRailBackgroundClick(e: MouseEvent) {
       <p style="font-size: var(--tandem-text-base); color: var(--tandem-fg-subtle); margin-top: 8px;">
         {hasFilters
           ? "No annotations match filters."
-          : "No annotations yet. Open a document to get started."}
+          : `No annotations yet.${documentId ? "" : " Open a document to get started."}`}
       </p>
     </div>
   {:else}
