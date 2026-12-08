@@ -43,12 +43,17 @@ const ui = $derived(licenseStore.ui);
           to keep Claude when it ends, or activate one in Settings → License.
           <!-- The README promises beta testers who sent feedback a free license
                (ADR-040), signed by hand on request. Without this line the banner
-               points such a tester at the purchase link. -->
+               points such a tester at the purchase link. `target="_blank"` as
+               for the buy link: the desktop WebView has no handler for a
+               same-window `mailto:` navigation, and the editor's own links
+               reach the mail client through `window.open` (`openHref`). -->
           Beta tester who sent feedback? Email
           <a
             class="license-trial-banner__buy"
             data-testid="license-trial-beta"
-            href={`mailto:${TANDEM_SUPPORT_EMAIL}`}>{TANDEM_SUPPORT_EMAIL}</a
+            href={`mailto:${TANDEM_SUPPORT_EMAIL}`}
+            target="_blank"
+            rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
           > for your free license.
         {/if}
       </span>

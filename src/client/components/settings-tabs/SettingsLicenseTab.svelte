@@ -240,7 +240,13 @@ async function confirmRemove(): Promise<void> {
         href={TANDEM_PURCHASE_URL}
         target="_blank"
         rel="noopener noreferrer">Buy a license</a
-      >.
+      >. Beta tester who sent feedback? Email
+      <a
+        data-testid="license-beta-link"
+        href="mailto:{TANDEM_SUPPORT_EMAIL}"
+        target="_blank"
+        rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
+      > for your free license.
     {/if}
     Trouble activating? Email
     <a href="mailto:{TANDEM_SUPPORT_EMAIL}">{TANDEM_SUPPORT_EMAIL}</a> — please don't post your

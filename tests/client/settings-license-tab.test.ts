@@ -328,6 +328,10 @@ describe("Settings → License — no purchase link for an unverifiable licence 
     licenseStore.set(state as LicenseStatusResponse);
     const { container, unmount } = render(SettingsLicenseTab, { props: makeProps() });
     expect(byTestId(container, "license-buy-link") !== null).toBe(buy);
+    // The beta-tester offer travels with the buy link: whoever is offered a
+    // purchase is also told a qualifying tester gets the key free.
+    expect(byTestId(container, "license-beta-link") !== null).toBe(buy);
+    if (buy) expect(flat(container)).toContain("Beta tester who sent feedback?");
     // The support mailto renders in every case.
     expect(container.querySelector(`a[href='mailto:${TANDEM_SUPPORT_EMAIL}']`)).toBeTruthy();
     expect(flat(container)).toContain("Trouble activating?");

@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Ready for v1.0: everyone walks through setup once (#2198).** This does nothing before 1.0. The first time you start Tandem 1.0, the setup wizard opens with your current setup filled in. **Keep this setup** confirms it in one click (or **Continue without connecting** if nothing is set up); closing the wizard brings it back the next time you start Tandem, until you keep or connect. It also asks when Tandem's own Claude should start, and doesn't start it on its own until you have kept or connected; a chat message or a Start click still starts it.
 - **Ready for v1.0: the first run of 1.0 greets everyone once more (#2197).** This does nothing before 1.0. Tandem's own Claude sends its one-time hello again on the first run of 1.0, even if it already greeted you in an earlier version.
-- **Ready for v1.0: the trial banner tells beta testers where to get their free license.** This does nothing before 1.0. Below the trial countdown and its buy link, the banner now reads "Beta tester who sent feedback? Email support@tandem.ink for your free license.", so a tester who qualifies asks for a key instead of buying one.
+- **Beta testers are told where to get their free license.** Settings → License now says "Beta tester who sent feedback? Email support@tandem.ink for your free license." beside its buy link, so a tester who qualifies asks for a key instead of buying one. From 1.0 the trial banner says the same after its countdown.
 
 ### Changed
 

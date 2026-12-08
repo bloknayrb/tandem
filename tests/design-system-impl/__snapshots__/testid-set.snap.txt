@@ -352,6 +352,7 @@ license-activate-error
 license-activate-input
 license-activate-submit
 license-banner-live
+license-beta-link
 license-buy-link
 license-dark-installed-hint
 license-gate-dark-hint
