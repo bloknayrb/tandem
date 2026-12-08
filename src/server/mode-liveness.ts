@@ -11,9 +11,11 @@ import { withInternal } from "../shared/origins.js";
  * bound (`restoreCtrlSession` runs ahead of `startHocuspocus`). A window that
  * syncs and finds `true` knows another live window set the mode, and adopts it
  * rather than broadcasting its own stored mode over it. Without that, the window
- * that reconnected LAST after a restart (often a stale background tab) set the
- * mode for every window, and a Solo window could be taken out of Solo by a tab
- * nobody had looked at in days.
+ * that reconnected LAST after a restart (often a background tab) set the mode
+ * for every window. This moves that power to the window that reconnects FIRST;
+ * it does not remove it. A window reconnecting first still writes its stored
+ * mode, which differs from the others only if it missed a change while it was
+ * disconnected (a live window persists every adopted mode to its storage).
  *
  * Absent means "no live window has written": the room holds a restored value or
  * none, and a syncing window writes its own stored mode exactly as #1621 does.

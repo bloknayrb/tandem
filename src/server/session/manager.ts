@@ -1114,10 +1114,10 @@ export function restoreCtrlDoc(doc: Y.Doc, base64State: string): void {
   // #2360 PR A review: FIRST after the apply, so a throw in a later step can never leave
   // forged `settles` / `superseded` in place for the next lit persist to mark trusted.
   stripUntrustedChatSettles(doc);
+  dropRestoredModeLiveness(doc); // #1899: second, for the same reason
   foldChatStream(doc);
   clearChatDelivered(doc);
   dropPublishedOwnership(doc);
-  dropRestoredModeLiveness(doc);
 }
 
 /**

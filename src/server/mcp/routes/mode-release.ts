@@ -54,6 +54,17 @@ function clearHeldMarkersForDoc(doc: Y.Doc): number {
 }
 
 /**
+ * #1899: a quiet release (`wake: false`) cleared markers that no full release
+ * has woken Claude for yet. Read and reset by the next full release.
+ */
+let quietReleaseOwesWake = false;
+
+/** Test-only reset of `quietReleaseOwesWake`. */
+export function _resetModeReleaseForTesting(): void {
+  quietReleaseOwesWake = false;
+}
+
+/**
  * POST /api/mode/release — the WS-A2 Solo→Tandem release.
  *
  * Three steps, ordered so nothing is stranded:
@@ -129,7 +140,13 @@ export function handleModeRelease(req: Request, res: Response): void {
   }
 
   const wake = (req.body as { wake?: unknown } | undefined)?.wake !== false;
-  if (wake && released > 0) emitModeReleaseWake();
+  // A quiet release can clear the markers first while the user's own toggle's
+  // POST waits out its 409 retry; that toggle still owes its one wake.
+  if (!wake && released > 0) quietReleaseOwesWake = true;
+  if (wake && (released > 0 || quietReleaseOwesWake)) {
+    quietReleaseOwesWake = false;
+    emitModeReleaseWake();
+  }
   // The Solo-release check (#2358 PR 3b-2b4b; ownership design §8.3 "Leaving
   // Solo"): whatever was released, waiting work may now start or wake
   // Tandem's Claude (Off still drops it). Ownership off: nothing.

@@ -8,6 +8,8 @@
  * Its own file because it mocks `noteSoloReleased`, the start-or-wake seam,
  * which `mode-release.test.ts` runs for real.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Request, Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -21,7 +23,10 @@ import { getOpenDocs } from "../../src/server/documents/registry.js";
 import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import { resetForTesting, subscribe, unsubscribe } from "../../src/server/events/queue.js";
 import type { TandemEvent } from "../../src/server/events/types.js";
-import { handleModeRelease } from "../../src/server/mcp/routes/mode-release.js";
+import {
+  _resetModeReleaseForTesting,
+  handleModeRelease,
+} from "../../src/server/mcp/routes/mode-release.js";
 import { dropRestoredModeLiveness } from "../../src/server/mode-liveness.js";
 import { restoreCtrlDoc } from "../../src/server/session/manager.js";
 import { noteSoloReleased } from "../../src/server/sessions/ownership.js";
@@ -114,6 +119,7 @@ beforeEach(() => {
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   setActiveDocId(null);
   vi.mocked(noteSoloReleased).mockClear();
+  _resetModeReleaseForTesting();
 });
 
 afterEach(() => {
@@ -143,6 +149,46 @@ describe("handleModeRelease with wake:false (#1899)", () => {
       vi.mocked(noteSoloReleased).mockClear();
       expect(wakes(() => handleModeRelease(req(body), res().res))).toBe(1);
       expect(noteSoloReleased).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("does not swallow the wake owed to the user's own toggle", () => {
+    // The user toggles in window A; A's POST takes the 409 retry while window B
+    // adopts and its quiet release clears every marker. A's retry then releases
+    // nothing, and still wakes Claude once for the toggle. Once only.
+    seedHeld();
+    setMode("tandem");
+    expect(wakes(() => handleModeRelease(req({ wake: false }), res().res))).toBe(0);
+    expect(wakes(() => handleModeRelease(req({}), res().res))).toBe(1);
+    expect(wakes(() => handleModeRelease(req({}), res().res))).toBe(0);
+  });
+
+  it("has nothing owed when the quiet release cleared nothing", () => {
+    seedHeld();
+    setMode("tandem");
+    expect(wakes(() => handleModeRelease(req({}), res().res))).toBe(1);
+    expect(wakes(() => handleModeRelease(req({ wake: false }), res().res))).toBe(0);
+    expect(wakes(() => handleModeRelease(req({}), res().res))).toBe(0);
+  });
+
+  it("drops the previous run's liveness before the restore sweeps that could throw past it", () => {
+    // Ordering pin: the drop runs right after the #2360 strip (which must stay
+    // first, pinned in its own suite) and before every other sweep that could
+    // throw past it and leave the previous run's mode reading as live.
+    const src = readFileSync(
+      join(import.meta.dirname, "../../src/server/session/manager.ts"),
+      "utf8",
+    );
+    const body = src.slice(src.indexOf("export function restoreCtrlDoc"));
+    const apply = body.indexOf("Y.applyUpdate(");
+    const drop = body.indexOf("dropRestoredModeLiveness(doc)");
+    const strip = body.indexOf("stripUntrustedChatSettles(doc)");
+    const rest = ["foldChatStream(doc)", "clearChatDelivered(doc)", "dropPublishedOwnership(doc)"];
+    expect(apply).toBeGreaterThan(-1);
+    expect(drop).toBeGreaterThan(strip);
+    expect(strip).toBeGreaterThan(apply);
+    for (const sweep of rest) {
+      expect(body.indexOf(sweep)).toBeGreaterThan(drop);
     }
   });
 
