@@ -193,8 +193,9 @@ other six.
    full notes; v0.17.0 and v0.19.0 shipped with the boilerplate), so it needs
    to be a step rather than a habit.
 
-7. Wait for every matrix build, `release-check`, AND `verify-release-manifest`
-   to go green, then publish the draft. **Which command depends on whether the
+7. Wait for every matrix build, `release-check`, `stamp-release-manifest`
+   (writes `minimum_macos` into `latest.json`, #2687) AND
+   `verify-release-manifest` to go green, then publish the draft. **Which command depends on whether the
    version carries a hyphen** (`v1.0.0-rc.1` does, `v1.0.0` does not):
 
    ```bash

@@ -37,7 +37,14 @@ mod context_menu;
 mod cowork_commands;
 mod native_theme;
 mod notifications;
+// The updater's macOS floor guard (#2687).
+mod os_floor;
 mod pending_update;
+mod update_dialogs;
+use update_dialogs::{
+    show_up_to_date_dialog, show_update_available_dialog, show_update_error_dialog,
+    show_update_in_progress_dialog, show_update_window_ended_dialog, show_update_withheld_dialog,
+};
 pub mod keychain;
 // Scrubs an opted-in crash report's minidump (#2161); the integration it hooks
 // exists only on these three targets.
@@ -2466,175 +2473,6 @@ pub fn prevent_default_flags() -> tauri_plugin_prevent_default::Flags {
 // now owns that surface; its testid retains the legacy `-step-detect` name.)
 // See src/client/components/IntegrationWizardModal.svelte.
 
-/// Prompt the user to install an available update. Returns true if they accept.
-/// This is intentionally a sync `fn`, NOT `async fn` — `blocking_show()` blocks
-/// the calling thread waiting for the OS dialog. This is safe because:
-/// 1. Tauri uses a multi-threaded Tokio runtime (default)
-/// 2. This is only called from spawned async tasks, never the main thread
-///
-/// Do NOT make this async — `blocking_show()` on an async runtime thread will deadlock.
-fn show_update_available_dialog(app: &tauri::AppHandle, version: &str) -> bool {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-
-    let mut builder = app
-        .dialog()
-        .message(format!(
-            "Tandem v{version} is available.\n\n\
-             Would you like to update now? The application will restart after installing."
-        ))
-        .title("Update Available")
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancel);
-    builder = attach_main_window_or_warn(app, builder, "show_update_available_dialog");
-    builder.blocking_show()
-}
-
-/// Inform the user they're on the latest version (manual check feedback).
-fn show_up_to_date_dialog(app: &tauri::AppHandle) {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-
-    let mut builder = app
-        .dialog()
-        .message(format!(
-            "You're running the latest version of Tandem (v{}).",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .title("No Updates Available")
-        .kind(MessageDialogKind::Info);
-    builder = attach_main_window_or_warn(app, builder, "show_up_to_date_dialog");
-    builder.show(|_| {});
-}
-
-/// Tell the user their install click landed on an install that is already
-/// running.
-///
-/// A dialog rather than a bare log or an `Err`, for the reason
-/// `RestartGate::try_acquire`'s decline states: the user's explicit click — the
-/// banner CTA, or OK on the tray's "install this update" prompt — would
-/// otherwise produce nothing at all on screen. Returning `Err` from
-/// `install_update` is not a substitute: `useUpdaterBanner.svelte.ts`'s `catch`
-/// only `console.warn`s, so the WebView half has no user-visible surface either.
-fn show_update_in_progress_dialog(app: &tauri::AppHandle) {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-
-    let mut builder = app
-        .dialog()
-        .message(
-            "An update is already being installed.\n\n\
-             Wait for it to finish — Tandem restarts on its own when it is done.",
-        )
-        .title("Update In Progress")
-        .kind(MessageDialogKind::Info);
-    builder = attach_main_window_or_warn(app, builder, "show_update_in_progress_dialog");
-    builder.show(|_| {});
-}
-
-/// Show an error dialog for a failed update check or a failed install.
-///
-/// `lead` is the first sentence, because the two are different failures and one
-/// fixed lead misattributes the other: "Could not check for updates" on the
-/// download or install arm sends the user to look at their connection when the
-/// update was already found and fetched. The rest of the copy — the verbatim
-/// error and the retry advice — is shared.
-fn show_update_error_dialog(app: &tauri::AppHandle, lead: &str, error: &str) {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-
-    let mut builder = app
-        .dialog()
-        .message(format!(
-            "{lead}\n\n\
-             Error: {error}\n\n\
-             Please try again later or check your internet connection."
-        ))
-        .title("Update Error")
-        .kind(MessageDialogKind::Error);
-    builder = attach_main_window_or_warn(app, builder, "show_update_error_dialog");
-    builder.show(|_| {});
-}
-
-/// Tell the user no manifest is served for this device, and which of the two
-/// reasons it is.
-///
-/// **Deliberately not `show_update_error_dialog`.** That one's surrounding prose
-/// is fixed -- "Could not check for updates … Please try again later or check
-/// your internet connection" -- so routing an entitlement decision through it
-/// wraps the honest line in copy that misattributes it to a transient network
-/// fault, and the state is not transient, so "try again later" is false. The
-/// user then retries, checks their network, and files a support request about a
-/// broken updater instead of acting on the licence line. The wording was settled
-/// in #1819 and the two arms below stand as written; the misattribution is not a
-/// wording question, so what must survive any later rewrite is that the two arms
-/// say different things.
-fn show_update_withheld_dialog(app: &tauri::AppHandle, reason: WithheldReason) {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-
-    let (title, message) = reason.dialog_copy();
-    let mut builder = app
-        .dialog()
-        .message(message)
-        .title(title)
-        .kind(MessageDialogKind::Warning);
-    builder = attach_main_window_or_warn(app, builder, "show_update_withheld_dialog");
-    builder.show(|_| {});
-}
-
-/// `(title, body)` for `show_update_window_ended_dialog` -- pure, so `cargo
-/// test` reaches the copy without an `AppHandle`.
-///
-/// The body reports THIS DEVICE'S OWN VIEW, never a verdict. `expiresAt` is
-/// read out of the locally stored license, so after the entitlement is extended
-/// KV-side by hand (there is no renewal product, ADR-040 decision B6) the
-/// Worker may still consider the device entitled while this flag says the
-/// window ended. That is accepted rather than papered over: `SettingsLicenseTab`
-/// already asserts the same thing from the same field, and the authoritative
-/// detector is the Worker's `reason` (#1786), which is invisible through the
-/// `Ok(None)` this branch fires on.
-///
-/// There is no renewal to offer (ADR-040, 2026-10-09, decisions A5 and B6):
-/// every key Tandem issues includes all future updates, so an ended window
-/// exists only on a key hand-signed with `--expires`, or means something went
-/// wrong. The copy therefore sends the reader to support, not to a purchase.
-///
-/// No support-address literal lives here: `TANDEM_SUPPORT_EMAIL` lives once in
-/// `src/shared/constants.ts`, and a native message dialog holds no link anyway
-/// -- so the copy points at Settings -> License, which carries the clickable
-/// one. That is a claim about the WebView, and it is true only because
-/// `SettingsLicenseTab.svelte`'s `license-update-window-ended` warning holds a
-/// `license-window-support-link` (review round 2, #1819: before a link existed
-/// there, the tab offered a license HOLDER nothing but "Don't have one yet? Buy
-/// a license", so this dialog completed a loop with no exit).
-/// `tests/client/settings-license-tab.test.ts` pins that link, so deleting it
-/// turns this sentence red rather than leaving it quietly false.
-fn window_ended_copy(version: &str) -> (&'static str, String) {
-    (
-        "Update Window Ended",
-        format!(
-            "This device's license shows an update window that has ended, so new releases \
-             may no longer be offered here.\n\n\
-             Tandem v{version} keeps running forever — a license never stops working. \
-             Licenses normally include all future updates, so if you didn't expect this, \
-             contact support from Settings -> License."
-        ),
-    )
-}
-
-/// Tell a licensed user whose LOCAL update window has ended that this is why
-/// the check found nothing -- instead of "You're running the latest version",
-/// which is the same silent-starvation lie #1786 exists to detect, reached by a
-/// different route (a lapsed entitlement arrives as a 204, i.e. `Ok(None)`).
-fn show_update_window_ended_dialog(app: &tauri::AppHandle) {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-
-    let (title, message) = window_ended_copy(env!("CARGO_PKG_VERSION"));
-    let mut builder = app
-        .dialog()
-        .message(message)
-        .title(title)
-        .kind(MessageDialogKind::Warning);
-    builder = attach_main_window_or_warn(app, builder, "show_update_window_ended_dialog");
-    builder.show(|_| {});
-}
-
 /// Check for updates and optionally prompt the user.
 /// `manual` controls whether the user gets feedback on "no update" / error.
 /// Subset of `GET /api/license/status` the updater needs. Keys are camelCase on
@@ -2996,6 +2834,14 @@ async fn check_for_update(app: &tauri::AppHandle, manual: bool) {
     let version = update.version.clone();
     log::info!("Update available: v{version}");
 
+    // Before the banner, the fallback dialog or the install: an update that
+    // needs a newer macOS than this Mac runs is never offered (#2687). The
+    // auto path stays silent (no banner for an update the user cannot take);
+    // a manual check explains why nothing is offered.
+    if os_floor::refuse_if_below_macos_floor(app, &update, manual) {
+        return;
+    }
+
     // Auto-check path (D6 locked decision): surface as an in-app banner via the
     // updater event channel rather than blocking the user with a native dialog.
     // The "Restart to install" CTA invokes `install_update` to kick off the
@@ -3067,6 +2913,14 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
         .await
         .map_err(|e| format!("Update check failed: {e}"))?
         .ok_or_else(|| "No update available".to_string())?;
+    // The banner was raised by an earlier check, but this is a fresh `Update`,
+    // so the guard runs again on the one actually installed (#2687). The
+    // dialog fires here for the same reason as `UpdateOutcome::Withheld`'s:
+    // the banner's catch shows nothing, and an explicit click must never
+    // produce nothing at all.
+    if os_floor::refuse_if_below_macos_floor(&app, &update, true) {
+        return Err("UPDATE_BELOW_MACOS_FLOOR".to_string());
+    }
     let version = update.version.clone();
     perform_install(&app, update, &version).await;
     Ok(())
@@ -4425,50 +4279,6 @@ mod update_route_tests {
             WithheldReason::StatusUnavailable.code(),
             WithheldReason::NoEntitlement.code(),
             "the codes reach the log line and install_update's error string"
-        );
-    }
-
-    /// The ended-window copy must not be the up-to-date copy (#1819). A
-    /// licensed device whose window has lapsed gets a 204, which the updater
-    /// reports as `Ok(None)` -- and "You're running the latest version" is the
-    /// exact silent starvation #1786 exists to detect, reached from a different
-    /// direction.
-    ///
-    /// Asserted on substance, not phrasing: it must name the window, must point
-    /// at the surface that holds the support link (Settings), must not claim the
-    /// install is current, and must not tell anyone to renew -- there is no
-    /// renewal product (ADR-040, 2026-10-09, decision B6).
-    #[test]
-    fn window_ended_copy_names_the_window_and_points_at_settings() {
-        let (title, body) = window_ended_copy("9.9.9");
-        assert_eq!(title, "Update Window Ended");
-        assert!(
-            body.to_lowercase().contains("update window"),
-            "the body must name the update window, which is the whole diagnosis: {body}"
-        );
-        assert!(
-            body.contains("Settings"),
-            "a native dialog holds no link, so it must name the surface that holds one: {body}"
-        );
-        assert!(
-            !body.to_lowercase().contains("renew"),
-            "there is nothing to renew: every key includes all future updates: {body}"
-        );
-        assert!(
-            !body.contains("latest version"),
-            "this arm exists precisely because \"latest version\" is false here: {body}"
-        );
-        assert!(
-            body.contains("9.9.9"),
-            "the running version is what keeps working forever: {body}"
-        );
-        // Review round 2. This renders in a native message box, not a terminal,
-        // so ASCII `--` shows up literally next to the real em dash the
-        // neighbouring dialogs use (`show_update_in_progress_dialog`).
-        // `Settings -> License` is a single hyphen-arrow and stays.
-        assert!(
-            !body.contains("--"),
-            "user-facing dialog copy uses an em dash, never ASCII `--`: {body}"
         );
     }
 

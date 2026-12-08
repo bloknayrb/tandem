@@ -933,6 +933,38 @@ jobs:
           echo "::error::Some platform builds failed. Check the matrix jobs before publishing the release."
           exit 1
 
+  # Write the macOS floor into `latest.json` (#2687). The desktop updater
+  # refuses an update whose `minimum_macos` is above the Mac it runs on
+  # (`src-tauri/src/os_floor.rs`): macOS will not launch an app below its
+  # `LSMinimumSystemVersion`, so installing one bricks the app. The value is
+  # `tauri.conf.json`'s `bundle.macOS.minimumSystemVersion`, the same one
+  # tauri-bundler writes into Info.plist.
+  #
+  # Its own job, after EVERY build leg: tauri-action rebuilds `latest.json` on
+  # each leg's upload and keeps only `.platforms`, so a field written by any
+  # leg would be dropped by the next. Like `verify-release-manifest` it holds
+  # only the `contents: write` GITHUB_TOKEN -- no `environment:`, no signing
+  # secret, no npm or cargo build -- which keeps it outside #1949's bound
+  # (docs/security.md). `verify-release-manifest` asserts the result.
+  stamp-release-manifest:
+    permissions:
+      contents: write
+    needs: [create-release, build-tauri]
+    if: needs.build-tauri.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stamp minimum_macos into latest.json
+        run: |
+          # gate:macos-floor-stamp
+          node scripts/ci/release-macos-floor.mjs stamp
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+
   # Assert the thing the updater actually reads.
   #
   # Four green build jobs do not prove a complete release: the artifacts land
@@ -962,10 +994,19 @@ jobs:
       # how this gate 403'd on the very first release it guarded (v0.20.1),
       # while the manifest it was checking was in fact perfect.
       contents: write
-    needs: [create-release, build-tauri]
-    if: needs.build-tauri.result == 'success'
+    # `always()`: without it a FAILED stamp would make this job SKIPPED, not
+    # red, and the gate a human reads before publishing would just be absent.
+    needs: [create-release, build-tauri, stamp-release-manifest]
+    if: always() && needs.build-tauri.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - name: The macOS floor stamp must have run
+        run: |
+          # gate:macos-floor-stamped
+          test "$STAMP_RESULT" = success || { echo "::error::stamp-release-manifest finished '$STAMP_RESULT'. Do NOT publish."; exit 1; }
+        env:
+          STAMP_RESULT: ${{ needs.stamp-release-manifest.result }}
+
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -1049,6 +1090,15 @@ jobs:
         run: |
           # gate:updater-sig
           node scripts/ci/verify-updater-signatures.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+
+      - name: Verify the macOS floor in latest.json matches tauri.conf.json
+        run: |
+          # gate:macos-floor-verify
+          node scripts/ci/release-macos-floor.mjs verify
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

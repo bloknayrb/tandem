@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Ready for v1.0: everyone walks through setup once (#2198).** This does nothing before 1.0. The first time you start Tandem 1.0, the setup wizard opens with your current setup filled in. **Keep this setup** confirms it in one click (or **Continue without connecting** if nothing is set up); closing the wizard brings it back the next time you start Tandem, until you keep or connect. It also asks when Tandem's own Claude should start, and doesn't start it on its own until you have kept or connected; a chat message or a Start click still starts it.
+- **Desktop, macOS: an update your Mac cannot run is no longer installed (#2687).** Each desktop release now states the oldest macOS it runs on. When an update needs a newer macOS than yours, Tandem keeps the version you have and says which macOS the update needs. Before, it would have installed an app that macOS then refused to open. A check you start from the menu shows the message; the automatic check at startup only logs it. This release's own floor is macOS 11, below the macOS 12 the README already asks for, so no supported Mac is turned away yet. It matters when a later release moves the bundled Node.js to a line that needs a newer macOS.
 - **Ready for v1.0: the first run of 1.0 greets everyone once more (#2197).** This does nothing before 1.0. Tandem's own Claude sends its one-time hello again on the first run of 1.0, even if it already greeted you in an earlier version.
 
 ### Changed

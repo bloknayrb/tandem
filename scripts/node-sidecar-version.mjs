@@ -29,6 +29,16 @@
 export const DEFAULT_NODE_VERSION = "22.23.5";
 
 /**
+ * The oldest macOS that `DEFAULT_NODE_VERSION`'s official darwin binaries run
+ * on, from that line's `BUILDING.md` "Platform list" (22.x: 11.0; 24.x and
+ * 26.x: 13.5). `tauri.conf.json`'s `bundle.macOS.minimumSystemVersion` must be
+ * at least this: it is what macOS checks at launch, and the release workflow
+ * stamps it into `latest.json` as `minimum_macos`, which the updater's floor
+ * guard reads (#2687). `tests/scripts/macos-floor-wiring.test.ts` holds both.
+ */
+export const NODE_MIN_MACOS = "11.0";
+
+/**
  * SHA-256 of each release archive for `DEFAULT_NODE_VERSION`, keyed by Rust
  * target triple. Taken from the official SHASUMS256.txt on 2026-11-11; its signature
  * (`SHASUMS256.txt.sig`) verified against releaser key

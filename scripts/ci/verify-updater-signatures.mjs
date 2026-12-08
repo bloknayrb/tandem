@@ -41,6 +41,7 @@ import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { fetchAssetBytes, githubCall, loadReleaseManifest } from "./release-assets.mjs";
 
 /** SPKI DER prefix for a raw 32-byte Ed25519 public key. */
 const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
@@ -228,52 +229,9 @@ async function main() {
   const repo = requireEnv("GH_REPO");
   const releaseId = requireEnv("RELEASE_ID");
 
-  // One authenticated GET; the `accept` header is the only thing that differs
-  // between the two callers below, and it is what decides whether the API
-  // hands back JSON or the raw asset bytes.
-  const get = async (url, accept) => {
-    const res = await fetch(url, {
-      headers: {
-        accept,
-        authorization: `Bearer ${token}`,
-        "x-github-api-version": "2022-11-28",
-      },
-    });
-    if (!res.ok) throw new Error(`GET ${url} -> ${res.status} ${res.statusText}`);
-    return res;
-  };
-
-  const api = async (url) => (await get(url, "application/vnd.github+json")).json();
-
-  // `arrayBuffer()` always yields bytes. Do NOT copy the content-type-driven
-  // body parsing from the neighbouring github-script step: that shape exists
-  // because octokit picks its parser from the response content-type, which is
-  // whatever was recorded at upload time.
-  const fetchBytes = async (url) =>
-    Buffer.from(await (await get(url, "application/octet-stream")).arrayBuffer());
-
-  // Paginate rather than raising the page size, because the diagnosis this
-  // script emits on a miss is an ASSERTION about the release ("latest.json is
-  // not attached"), and a single page can only ever support "not on the page I
-  // asked for". `per_page=100` alone moves the bound from 30 to 100; it does
-  // not remove it, and at 101 assets the message would still be confidently
-  // wrong. A release carries ~15 assets today, so this loop runs once — it is
-  // here so the claim stays true if that ever stops being so.
-  const assets = [];
-  for (let page = 1; ; page += 1) {
-    const batch = await api(
-      `https://api.github.com/repos/${repo}/releases/${releaseId}/assets?per_page=100&page=${page}`,
-    );
-    assets.push(...batch);
-    if (batch.length < 100) break;
-  }
-  const manifestAsset = assets.find((a) => a.name === "latest.json");
-  if (!manifestAsset) {
-    throw new Error(
-      `latest.json is not attached to release ${releaseId} (searched ${assets.length} assets)`,
-    );
-  }
-  const manifest = JSON.parse((await fetchBytes(manifestAsset.url)).toString("utf8"));
+  const call = githubCall(token);
+  const fetchBytes = (url) => fetchAssetBytes(call, url);
+  const { manifest } = await loadReleaseManifest(call, repo, releaseId);
 
   const { ok, results, failures } = await verifyManifest({
     publicKey,
