@@ -66,7 +66,7 @@ export class McpTestClient {
   private connected = false;
   private readonly mcpUrl: string;
 
-  private readonly headers: Record<string, string>;
+  private readonly claudeSessionId: string | undefined;
 
   /**
    * Defaults to the E2E backend; the perf harness passes its own pair's url.
@@ -77,15 +77,17 @@ export class McpTestClient {
   constructor(mcpUrl: string = MCP_URL, opts: { claudeSessionId?: string } = {}) {
     this.mcpUrl = mcpUrl;
     this.client = new Client({ name: "tandem-e2e-test", version: "1.0.0" });
-    this.headers = { "X-Tandem-Client-Id": E2E_TANDEM_CLIENT_ID };
-    if (opts.claudeSessionId) this.headers["X-Claude-Session-Id"] = opts.claudeSessionId;
+    this.claudeSessionId = opts.claudeSessionId;
   }
 
   async connect(retries = 5, delayMs = 1000): Promise<void> {
+    const claude: Record<string, string> = this.claudeSessionId
+      ? { "X-Claude-Session-Id": this.claudeSessionId }
+      : {};
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const transport = new StreamableHTTPClientTransport(new URL(this.mcpUrl), {
-          requestInit: { headers: this.headers },
+          requestInit: { headers: { "X-Tandem-Client-Id": E2E_TANDEM_CLIENT_ID, ...claude } },
         });
         await this.client.connect(transport);
         this.connected = true;
