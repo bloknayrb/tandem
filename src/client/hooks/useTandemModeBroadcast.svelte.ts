@@ -253,7 +253,15 @@ export function createTandemModeBroadcast(
     }
     try {
       const awareness = bootstrapYdoc.getMap(Y_MAP_USER_AWARENESS);
-      withBrowser(bootstrapYdoc, () => awareness.set(Y_MAP_MODE, mode));
+      // #1899: no write when the room already holds this value — chiefly the
+      // run that follows an adoption. Echoing the room's own value back is a
+      // fresh CRDT item, and if another window's user toggles at that moment
+      // and the echo wins the clientID tie, that window adopts it and the
+      // user's explicit click is reverted. Equal values need no causal
+      // ordering, so #1621's write-after-sync rule loses nothing here.
+      if (awareness.get(Y_MAP_MODE) !== mode) {
+        withBrowser(bootstrapYdoc, () => awareness.set(Y_MAP_MODE, mode));
+      }
       lastBroadcast = mode;
       // #1769: the release POST rides the write, not a timer. See `pendingRelease`.
       if (pendingRelease && mode === "tandem") {
@@ -371,10 +379,11 @@ export function createTandemModeBroadcast(
    */
   function adopt(mode: TandemMode): void {
     const prev = tandemMode;
-    // A same-mode call changes nothing, and must not disarm a pending release:
-    // the observer can see the room's value twice before the broadcast echo
-    // refreshes `lastBroadcast`, and an assignment of `shouldReleaseSolo(tandem,
-    // tandem)` there would cancel the release the first adoption armed.
+    // A same-mode call changes nothing, and must not disarm a pending release.
+    // `ModeToggle` passes the active mode when its current segment is clicked,
+    // so clicking Tandem again while the ctrl provider is still unsynced used to
+    // assign `shouldReleaseSolo("tandem", "tandem")` and cancel the release the
+    // first click armed.
     if (mode === prev) return;
     tandemMode = mode;
     // WS-A2: leaving Solo releases everything held while in Solo.

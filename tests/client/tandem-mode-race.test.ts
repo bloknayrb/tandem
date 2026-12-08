@@ -278,12 +278,24 @@ describe("#1621 reading the key back", () => {
       expect(modeOf(solo)).toBe(winner);
       expect(modeOf(tandem)).toBe(winner);
       // Exactly the Solo window's adoption of Tandem releases, and only once.
-      if (soloWins) {
+      if (!soloWins) await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+
+      // "And stop there": once converged, nothing else moves. Count every
+      // update either doc emits across a few flushes — an oscillation, or an
+      // adopter echoing the room's own value back, would show up here.
+      let updates = 0;
+      solo.on("update", () => updates++);
+      tandem.on("update", () => updates++);
+      const warningCount = readClientLog().find((e) => e.scope === "tandem-mode")?.count;
+      for (let i = 0; i < 5; i++) {
         await tick();
-        expect(fetchSpy).not.toHaveBeenCalled();
-      } else {
-        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
       }
+      expect(updates).toBe(0);
+      expect(fetchSpy).toHaveBeenCalledTimes(soloWins ? 0 : 1);
+      expect(readClientLog().find((e) => e.scope === "tandem-mode")?.count).toBe(warningCount);
+      expect(modeOf(solo)).toBe(winner);
+      expect(modeOf(tandem)).toBe(winner);
       cleanup();
     }
   });
@@ -461,6 +473,32 @@ describe("#1621 reading the key back", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("does not echo an adopted value back into the room (#1899)", async () => {
+    // The echo would be a fresh CRDT item for a value the room already holds.
+    // If another window's user toggled at that moment and the echo won the
+    // clientID tie, that window would adopt it and revert the user's click.
+    for (const [local, remote] of [
+      ["solo", "tandem"],
+      ["tandem", "solo"],
+    ] as const) {
+      localStorage.setItem(TANDEM_MODE_KEY, local);
+      const client = new Y.Doc();
+      const view = render(TandemModeHarness, { props: { doc: client, synced: true } });
+      await waitFor(() => expect(modeOf(client)).toBe(local));
+
+      const localWrites: unknown[] = [];
+      client.on("update", (_u: Uint8Array, origin: unknown) => {
+        if (origin !== REMOTE_ORIGIN) localWrites.push(origin);
+      });
+      landRemoteWrite(client, remote);
+      await waitFor(() => expect(view.getByTestId("mode").textContent).toBe(remote));
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(localWrites).toEqual([]);
+      cleanup();
+    }
+  });
+
   it("keeps the pending release armed across a repeated Tandem (#1899)", async () => {
     // Adoption can see the room's `tandem` twice before the broadcast echo
     // refreshes `lastBroadcast`, and a user can click into Tandem twice while
@@ -488,12 +526,15 @@ describe("#1621 reading the key back", () => {
     localStorage.setItem(TANDEM_MODE_KEY, "solo");
     const client = docWithClientId(DEAD_SESSION_CLIENT_ID - 1_000_000);
     const before = Y.encodeStateAsUpdate(client);
-    render(TandemModeHarness, { props: { doc: client, synced: true } });
+    const view = render(TandemModeHarness, { props: { doc: client, synced: true } });
     await waitFor(() => expect(modeOf(client)).toBe("solo"));
 
     landConcurrentWrite(client, before, "tandem");
     await waitFor(() => expect(modeOf(client)).toBe("tandem"));
     expect(distinctModeWarnings()).toEqual(["room-holds-tandem-not-ours"]);
+    // #1899: the loser of a genuine tie adopts too, and releases what it held.
+    await waitFor(() => expect(view.getByTestId("mode").textContent).toBe("tandem"));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
   });
 
   it("does not re-fire on a remote write to a DIFFERENT key of the same map", async () => {
