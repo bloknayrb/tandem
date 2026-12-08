@@ -154,7 +154,13 @@ describe("the spec's smoke switch weakens only the timing thresholds", () => {
     const uses = SPEC.split("\n")
       // Comments and string literals are not uses; strip them before matching.
       .filter((line) =>
-        /\bSMOKE\b/.test(line.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$|^\s*\*.*$/, "")),
+        /\bSMOKE\b/.test(
+          line
+            .replace(/`(?:[^`\\]|\\.)*`/g, "``")
+            .replace(/'(?:[^'\\]|\\.)*'/g, "''")
+            .replace(/"(?:[^"\\]|\\.)*"/g, '""')
+            .replace(/\/\/.*$|^\s*\*.*$/, ""),
+        ),
       )
       .map((line) => line.trim());
     expect(uses).toEqual([

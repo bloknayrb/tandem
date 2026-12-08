@@ -24,7 +24,9 @@ import { McpTestClient } from "../e2e/helpers";
  * This spec measures; it does not assert its way to a green build. Every
  * number is reported to stdout whether it passes or fails, because the gate's
  * output is a recorded measurement (docs/perf-gate-results.md), not a boolean.
- * Threshold assertions therefore all live in ONE block at the very end.
+ * Threshold assertions therefore all live in ONE function, `assertThresholds`,
+ * called after every number is printed. Smoke mode (`SMOKE`, below; the
+ * advisory CI job, #1825) skips that call and nothing else.
  *
  * ## The measured configuration
  *

@@ -15,8 +15,8 @@
  * Usage: node scripts/ci/perf-smoke-anchor.mjs <report.json>
  * Exit 0: the smoke ran. Exit 1: it did not, with the reason on stderr.
  */
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export const SMOKE_ANNOTATION = "perf-smoke";
 
@@ -71,6 +71,18 @@ function main(argv) {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+// Realpath on both sides, as knip-ratchet.mjs does: the ESM loader resolves
+// symlinks for import.meta.url while argv[1] stays as typed, and a mismatch
+// here would skip main() and exit 0 having checked nothing.
+function realpathOrNull(candidate) {
+  if (!candidate) return null;
+  try {
+    return realpathSync(candidate);
+  } catch {
+    return null;
+  }
+}
+const invokedPath = realpathOrNull(process.argv[1]);
+if (invokedPath !== null && invokedPath === realpathOrNull(fileURLToPath(import.meta.url))) {
   process.exit(main(process.argv));
 }
