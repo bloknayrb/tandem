@@ -41,7 +41,12 @@ import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetchAssetBytes, githubCall, loadReleaseManifest } from "./release-assets.mjs";
+import {
+  fetchAssetBytes,
+  githubCall,
+  listReleaseAssets,
+  loadReleaseManifest,
+} from "./release-assets.mjs";
 
 /** SPKI DER prefix for a raw 32-byte Ed25519 public key. */
 const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
@@ -231,7 +236,8 @@ async function main() {
 
   const call = githubCall(token);
   const fetchBytes = (url) => fetchAssetBytes(call, url);
-  const { manifest } = await loadReleaseManifest(call, repo, releaseId);
+  const assets = await listReleaseAssets(call, repo, releaseId);
+  const { manifest } = await loadReleaseManifest(call, releaseId, assets);
 
   const { ok, results, failures } = await verifyManifest({
     publicKey,

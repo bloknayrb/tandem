@@ -37,7 +37,7 @@ export async function fetchAssetBytes(call, url) {
 }
 
 /**
- * Every asset on the release, plus its parsed `latest.json` and that asset.
+ * Every asset on the release.
  *
  * Paginates rather than raising the page size, because the diagnosis on a miss
  * is an ASSERTION about the release ("latest.json is not attached"), and a
@@ -46,7 +46,7 @@ export async function fetchAssetBytes(call, url) {
  * A release carries ~15 assets today, so this loop runs once — it is here so
  * the claim stays true if that ever stops being so.
  */
-export async function loadReleaseManifest(call, repo, releaseId) {
+export async function listReleaseAssets(call, repo, releaseId) {
   const assets = [];
   for (let page = 1; ; page += 1) {
     const batch = await (
@@ -57,6 +57,11 @@ export async function loadReleaseManifest(call, repo, releaseId) {
     assets.push(...batch);
     if (batch.length < 100) break;
   }
+  return assets;
+}
+
+/** The release's parsed `latest.json` and that asset, from an asset listing. */
+export async function loadReleaseManifest(call, releaseId, assets) {
   const asset = assets.find((a) => a.name === "latest.json");
   if (!asset) {
     throw new Error(
@@ -64,5 +69,5 @@ export async function loadReleaseManifest(call, repo, releaseId) {
     );
   }
   const manifest = JSON.parse((await fetchAssetBytes(call, asset.url)).toString("utf8"));
-  return { assets, asset, manifest };
+  return { asset, manifest };
 }

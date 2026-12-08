@@ -479,7 +479,9 @@ describe("#2687 the macOS floor is stamped into latest.json and verified", () =>
     expect(verify.needs).toEqual(["create-release", "build-tauri", STAMP_JOB]);
     expect(verify.if).toBe("always() && needs.build-tauri.result == 'success'");
     expect(verify["continue-on-error"]).toBeUndefined();
-    const { step } = stepByMarker(verify, "# gate:macos-floor-stamped\n");
+    const { index, step } = stepByMarker(verify, "# gate:macos-floor-stamped\n");
+    // Last, so the shape and signature gates still report when the stamp failed.
+    expect(index).toBe((verify.steps ?? []).length - 1);
     expect(step.env).toEqual({ STAMP_RESULT: "${{ needs.stamp-release-manifest.result }}" });
     expect(step.run).toContain('test "$STAMP_RESULT" = success || {');
     expect(step.run).toContain("exit 1; }");

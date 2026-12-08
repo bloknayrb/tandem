@@ -19,8 +19,9 @@
  *    from the previous copy, so a field written earlier would be dropped; this
  *    runs once, after all of them. It uploads the stamped copy under a
  *    temporary name first, then deletes the old asset and renames the new one:
- *    a failed upload changes nothing, and the gap without a `latest.json` is
- *    the delete-to-rename round trip. A published release is stamped too (a
+ *    a failed upload changes nothing, the gap without a `latest.json` is the
+ *    delete-to-rename round trip, and a re-run finishes a rename that failed
+ *    (`interruptedStamp`). A published release is stamped too (a
  *    re-run's legs have already rewritten its live manifest WITHOUT the field,
  *    which is the dangerous state), with a warning.
  *  - `verify` (a step in `verify-release-manifest`). The finished manifest's
@@ -35,7 +36,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { githubCall, loadReleaseManifest } from "./release-assets.mjs";
+import { githubCall, listReleaseAssets, loadReleaseManifest } from "./release-assets.mjs";
 
 export const MANIFEST_KEY = "minimum_macos";
 export const FLOOR_RE = /^\d{1,3}(\.\d{1,3}){0,2}$/;
@@ -86,6 +87,17 @@ export function checkManifestFloor(manifest, floor) {
   return { ok: true, reason: `${MANIFEST_KEY} = ${floor}` };
 }
 
+/**
+ * The temporary copy to rename back into place, or `null`. A stamp that died
+ * between deleting `latest.json` and renaming its stamped copy leaves only
+ * `latest.json.stamping`, which is the complete stamped manifest; without this
+ * a re-run would fail at "latest.json is not attached" and never repair it.
+ */
+export function interruptedStamp(assets) {
+  if (assets.some((a) => a.name === "latest.json")) return null;
+  return assets.find((a) => a.name === TEMP_NAME) ?? null;
+}
+
 // --- CLI -------------------------------------------------------------------
 
 function requireEnv(name) {
@@ -94,7 +106,7 @@ function requireEnv(name) {
   return value;
 }
 
-async function main(mode) {
+export async function main(mode) {
   if (mode !== "stamp" && mode !== "verify") {
     throw new Error(`usage: release-macos-floor.mjs stamp|verify (got ${JSON.stringify(mode)})`);
   }
@@ -108,7 +120,18 @@ async function main(mode) {
 
   const call = githubCall(token);
   const api = `https://api.github.com/repos/${repo}/releases`;
-  const { assets, asset, manifest } = await loadReleaseManifest(call, repo, releaseId);
+  let assets = await listReleaseAssets(call, repo, releaseId);
+  const orphan = mode === "stamp" ? interruptedStamp(assets) : null;
+  if (orphan) {
+    console.log("::warning::a previous stamp was interrupted; renaming its copy to latest.json");
+    await call(orphan.url, {
+      method: "PATCH",
+      body: JSON.stringify({ name: "latest.json" }),
+      contentType: "application/json",
+    });
+    assets = await listReleaseAssets(call, repo, releaseId);
+  }
+  const { asset, manifest } = await loadReleaseManifest(call, releaseId, assets);
 
   const current = checkManifestFloor(manifest, floor);
   if (mode === "verify") {
@@ -136,7 +159,11 @@ async function main(mode) {
     await call(uploadUrl, {
       method: "POST",
       body: `${JSON.stringify(stamped, null, 2)}\n`,
-      contentType: "application/json",
+      // The original asset's own type (tauri-action stores `application/zip`).
+      // octokit picks its parser from the stored type, so `application/json`
+      // would hand a re-run's tauri-action a parsed object where it expects
+      // bytes, and its merge of `latest.json` would throw or drop platforms.
+      contentType: asset.content_type || "application/octet-stream",
     })
   ).json();
   await call(asset.url, { method: "DELETE" });

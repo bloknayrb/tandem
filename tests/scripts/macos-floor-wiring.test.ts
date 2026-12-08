@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { compareVersions } from "../../scripts/ci/node-sidecar-pin.mjs";
 import {
   checkManifestFloor,
   FLOOR_RE,
   floorFromConf,
+  interruptedStamp,
   MANIFEST_KEY,
+  main,
   stampManifest,
 } from "../../scripts/ci/release-macos-floor.mjs";
 import { DEFAULT_NODE_VERSION, NODE_MIN_MACOS } from "../../scripts/node-sidecar-version.mjs";
@@ -118,5 +120,118 @@ describe("#2687 release-macos-floor.mjs", () => {
     expect(checkManifestFloor({ ...m, [MANIFEST_KEY]: "11.0" }, "13.5").ok).toBe(false);
     expect(checkManifestFloor({ ...m, [MANIFEST_KEY]: 13.5 }, "13.5").ok).toBe(false);
     expect(checkManifestFloor({ ...m, [MANIFEST_KEY]: "13.5" }, null).ok).toBe(false);
+  });
+});
+
+/**
+ * The stamp against a fake GitHub API: the two ways it can leave a release
+ * worse than it found it (PR review of #2688). The upload keeps the original
+ * asset's content type, because octokit parses a download by its stored type
+ * and tauri-action's re-run merge expects bytes; and a stamp that died between
+ * the delete and the rename is finished by the next run.
+ */
+describe("#2687 the stamp's GitHub writes", () => {
+  type Asset = { name: string; url: string; content_type: string; body: string };
+  type Call = { method: string; url: string; headers: Record<string, string>; body?: string };
+
+  function fakeGithub(initial: Asset[], draft = true) {
+    let assets = [...initial];
+    const calls: Call[] = [];
+    let next = 0;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      const headers = init.headers as Record<string, string>;
+      calls.push({ method, url, headers, body: init.body as string | undefined });
+      const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200 });
+      if (method === "GET" && url.includes("/assets?")) {
+        return json(assets.map(({ body: _b, ...a }) => a));
+      }
+      const asset = assets.find((a) => a.url === url);
+      if (method === "GET" && asset) return new Response(asset.body, { status: 200 });
+      if (method === "GET") return json({ draft });
+      if (method === "POST") {
+        const name = new URL(url).searchParams.get("name") as string;
+        const created = {
+          name,
+          url: `asset://${(next += 1)}`,
+          content_type: headers["content-type"],
+          body: init.body as string,
+        };
+        assets.push(created);
+        return json({ name: created.name, url: created.url });
+      }
+      if (method === "DELETE" && asset) {
+        assets = assets.filter((a) => a !== asset);
+        return new Response(null, { status: 204 });
+      }
+      if (method === "PATCH" && asset) {
+        asset.name = JSON.parse(init.body as string).name;
+        return json({ name: asset.name, url: asset.url });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubEnv("GH_TOKEN", "t");
+    vi.stubEnv("GH_REPO", "o/r");
+    vi.stubEnv("RELEASE_ID", "1");
+    return { calls, assets: () => assets };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const floor = floorFromConf(conf) as string;
+  const unstamped = JSON.stringify({ version: "9.9.9", platforms: { "darwin-aarch64": {} } });
+
+  it("replaces latest.json with a stamped copy of the same content type", async () => {
+    const gh = fakeGithub([
+      {
+        name: "latest.json",
+        url: "asset://orig",
+        content_type: "application/zip",
+        body: unstamped,
+      },
+    ]);
+    await main("stamp");
+    const [only, ...rest] = gh.assets();
+    expect(rest).toEqual([]);
+    expect(only?.name).toBe("latest.json");
+    expect(only?.content_type).toBe("application/zip");
+    expect(JSON.parse(only?.body as string)).toEqual({
+      ...JSON.parse(unstamped),
+      [MANIFEST_KEY]: floor,
+    });
+    await main("verify");
+  });
+
+  it("finishes a stamp that died between the delete and the rename", async () => {
+    const stamped = JSON.stringify({ ...JSON.parse(unstamped), [MANIFEST_KEY]: floor });
+    const gh = fakeGithub([
+      {
+        name: "latest.json.stamping",
+        url: "asset://temp",
+        content_type: "application/zip",
+        body: stamped,
+      },
+    ]);
+    expect(interruptedStamp(gh.assets())?.url).toBe("asset://temp");
+    await main("stamp");
+    expect(gh.assets().map((a) => a.name)).toEqual(["latest.json"]);
+    expect(gh.calls.filter((c) => c.method === "POST")).toEqual([]);
+    await main("verify");
+  });
+
+  it("verify never repairs: a missing latest.json stays a failure", async () => {
+    fakeGithub([
+      { name: "latest.json.stamping", url: "asset://temp", content_type: "x", body: "{}" },
+    ]);
+    await expect(main("verify")).rejects.toThrow(/latest\.json is not attached/);
+  });
+
+  it("interruptedStamp leaves a release that still has latest.json alone", () => {
+    const a = (name: string) => ({ name });
+    expect(interruptedStamp([a("latest.json"), a("latest.json.stamping")])).toBeNull();
+    expect(interruptedStamp([a("other")])).toBeNull();
   });
 });

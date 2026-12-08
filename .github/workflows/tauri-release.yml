@@ -1000,13 +1000,6 @@ jobs:
     if: always() && needs.build-tauri.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: The macOS floor stamp must have run
-        run: |
-          # gate:macos-floor-stamped
-          test "$STAMP_RESULT" = success || { echo "::error::stamp-release-manifest finished '$STAMP_RESULT'. Do NOT publish."; exit 1; }
-        env:
-          STAMP_RESULT: ${{ needs.stamp-release-manifest.result }}
-
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -1103,3 +1096,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+
+      # Last, so a failed stamp still lets the shape and signature gates above
+      # report on the release before this one turns the job red.
+      - name: The macOS floor stamp must have run
+        run: |
+          # gate:macos-floor-stamped
+          test "$STAMP_RESULT" = success || { echo "::error::stamp-release-manifest finished '$STAMP_RESULT'. Do NOT publish."; exit 1; }
+        env:
+          STAMP_RESULT: ${{ needs.stamp-release-manifest.result }}
