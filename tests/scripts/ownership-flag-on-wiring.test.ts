@@ -523,12 +523,16 @@ describe("the E2E MCP client's identity (PR 1c, ownership design §12)", () => {
     // not the shared bridge one: an E2E spec using it would leave documents a
     // later spec's default client is refused. The capture runs alone, under
     // one client for the whole file, and needs the "terminal" owner mark.
-    const users = ["tests", "scripts"]
-      .flatMap((dir) =>
-        readdirSync(path.join(ROOT, dir), { recursive: true, withFileTypes: true })
-          .filter((e) => e.isFile() && /\.(ts|mts|js|mjs)$/.test(e.name))
-          .map((e) => path.relative(ROOT, path.join(e.parentPath, e.name)).replace(/\\/g, "/")),
-      )
+    // Tracked files only: a directory walk also reads tests/tauri-driver's
+    // installed node_modules (~10,000 files), which timed out under load.
+    const listed = spawnSync("git", ["ls-files", "-z", "--", "tests", "scripts"], {
+      cwd: ROOT,
+      encoding: "utf-8",
+    });
+    expect(listed.status, listed.stderr).toBe(0);
+    const users = listed.stdout
+      .split("\0")
+      .filter((f) => /\.(ts|mts|js|mjs)$/.test(f))
       .filter((f) => {
         if (
           f === "tests/e2e/helpers.ts" ||
