@@ -48,7 +48,12 @@ import { writeImportLossReport } from "./populate.js";
 import { revokeOverwriteApproval } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
 import { applyRemap, captureRemapInput } from "./reload-remap.js";
-import { assertReloadFits, fileTooLargeError, isTooLargeError } from "./sync-state-cap.js";
+import {
+  assertPreparedFits,
+  assertReloadFits,
+  fileTooLargeError,
+  isTooLargeError,
+} from "./sync-state-cap.js";
 
 /** Per-document concurrent-reload guard -- see the module header. */
 const reloadInProgress = new Set<string>();
@@ -171,6 +176,9 @@ export async function reloadFromDisk(
     // sync frame. No await from here to the swap, so the clone it measures is
     // the document the swap lands on; the `finally` releases the guard.
     if (opts?.stateChecked !== true) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
+    // Even when checked: the content check is cheap, judges only what was read
+    // back, and a null md tree must be refused before the transaction (#2610).
+    else assertPreparedFits(reloadPrepared, path.basename(filePath), "reload");
 
     // 2. Single transaction: capture annotation ranges, clear awareness,
     //    repopulate content, remap annotations. `withReload`: channel skips,

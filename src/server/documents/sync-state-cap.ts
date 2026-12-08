@@ -30,10 +30,11 @@ import { MAX_FILE_SIZE, Y_MAP_AWARENESS, Y_MAP_USER_AWARENESS } from "../../shar
 import { withInternal } from "../../shared/origins.js";
 import { assertDocxWithinSizeLimits } from "../file-io/docx-size-gate.js";
 import { getAdapter, type Prepared } from "../file-io/index.js";
+import type { ParseLimitReason } from "../file-io/md-parse.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import { minimumStateBytes } from "./block-count.js";
 
-type TooLargeReason = "file-size" | "block-count" | "sync-state";
+type TooLargeReason = "file-size" | "block-count" | "sync-state" | ParseLimitReason;
 type TooLargeError = Error & { code: "FILE_TOO_LARGE"; reason: TooLargeReason };
 
 const MiB = 1024 * 1024;

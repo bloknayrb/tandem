@@ -17,7 +17,9 @@ import {
 import { getAdapter, type Prepared } from "../../src/server/file-io/index.js";
 import { withInternal } from "../../src/shared/origins.js";
 
-function populate(prepared: Prepared): Y.Doc {
+/** Through the adapter's real `parse` for md: since #2610 it carries the tree. */
+async function populate(given: Prepared): Promise<Y.Doc> {
+  const prepared = given.format === "md" ? await getAdapter("md").parse(given.content) : given;
   const doc = new Y.Doc();
   withInternal(doc, () => getAdapter(prepared.format === "md" ? "md" : "txt").apply(doc, prepared));
   return doc;
@@ -31,7 +33,7 @@ function countElements(node: Y.XmlFragment | Y.XmlElement): number {
   return n;
 }
 
-const md = (content: string): Prepared => ({ format: "md", content, issues: [] });
+const md = (content: string): Prepared => ({ format: "md", content, tree: null, issues: [] });
 const txt = (content: string): Prepared => ({ format: "other", content, issues: [] });
 
 const MARKDOWN_CASES: Record<string, string> = {
@@ -97,8 +99,8 @@ const MARKDOWN_CASES: Record<string, string> = {
 
 describe("minimumMarkdownBlocks never exceeds the elements the adapter builds", () => {
   for (const [name, content] of Object.entries(MARKDOWN_CASES)) {
-    it(name, () => {
-      const doc = populate(md(content));
+    it(name, async () => {
+      const doc = await populate(md(content));
       const elements = countElements(doc.getXmlFragment("default"));
       expect(minimumMarkdownBlocks(content)).toBeLessThanOrEqual(elements);
       expect(minimumStateBytes(md(content))).toBeLessThanOrEqual(
@@ -118,8 +120,8 @@ describe("minimumMarkdownBlocks never exceeds the elements the adapter builds", 
 describe("plaintext lower bound", () => {
   const cases = ["", "x", "\n".repeat(200), "x\n".repeat(200), "### h\r\n".repeat(50), "a\rb\rc"];
   for (const content of cases) {
-    it(`never exceeds the real state: ${JSON.stringify(content.slice(0, 12))}`, () => {
-      const doc = populate(txt(content));
+    it(`never exceeds the real state: ${JSON.stringify(content.slice(0, 12))}`, async () => {
+      const doc = await populate(txt(content));
       expect(minimumStateBytes(txt(content))).toBeLessThanOrEqual(
         Y.encodeStateAsUpdate(doc).byteLength,
       );
@@ -135,9 +137,9 @@ describe("plaintext lower bound", () => {
 });
 
 describe("MIN_STATE_BYTES_PER_BLOCK", () => {
-  it("is at most the state per element of the cheapest measured shape", () => {
+  it("is at most the state per element of the cheapest measured shape", async () => {
     // `---` blocks are bare `horizontalRule` elements: the smallest block.
-    const doc = populate(md("---\n\n".repeat(500)));
+    const doc = await populate(md("---\n\n".repeat(500)));
     const perBlock = Y.encodeStateAsUpdate(doc).byteLength / 500;
     expect(perBlock).toBeGreaterThanOrEqual(MIN_STATE_BYTES_PER_BLOCK);
     doc.destroy();

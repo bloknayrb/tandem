@@ -6,7 +6,9 @@ import {
   Y_MAP_DOCUMENT_META,
   Y_MAP_FOOTNOTE_BODIES,
 } from "../../shared/constants.js";
+import { minimumStateBytes } from "../documents/block-count.js";
 import { extractText, populateYDoc } from "../mcp/document-model.js";
+import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import {
   countDroppedImages,
   htmlToYDoc,
@@ -39,8 +41,11 @@ import {
   restoreBom,
   restoreLineEndings,
   stripAndRecordBom,
+  stripBom,
+  toLf,
 } from "./line-endings.js";
-import { loadMarkdown, saveMarkdown } from "./markdown.js";
+import { loadMarkdownTree, saveMarkdown } from "./markdown.js";
+import { parseLimitError, parseMarkdownTree } from "./md-parse.js";
 import type { FormatAdapter, LoadIssue, Prepared } from "./types.js";
 
 export {
@@ -80,15 +85,27 @@ const markdownAdapter: FormatAdapter = {
     // (it is VFile-compatible), so a Buffer used to flow all the way through
     // and only surfaced once something did real string work on it. Mirrors
     // `plaintextAdapter.parse` below.
-    return {
+    const prepared: Prepared = {
       format: "md",
       content: typeof content === "string" ? content : content.toString("utf-8"),
+      tree: null,
       issues: [],
     };
+    // The parse is the expensive half (#2610), so it happens here, bounded
+    // (`md-parse.ts`), and not at all when the block count alone already puts
+    // the document over the limit: `assertPreparedFits` runs the same
+    // `minimumStateBytes` on this same object and refuses it.
+    if (minimumStateBytes(prepared) > MAX_DOCUMENT_STATE_BYTES) return prepared;
+    prepared.tree = await parseMarkdownTree(stripBom(toLf(prepared.content)));
+    return prepared;
   },
   apply(doc, prepared, ctx) {
     if (prepared.format !== "md") return [];
-    loadMarkdown(doc, prepared.content);
+    // Never parse here: a null tree is one the size checks refuse, and every
+    // caller runs `assertPreparedFits` first. Throwing before any write keeps a
+    // caller that forgot from parsing an unbounded document on the main thread.
+    if (prepared.tree === null) throw parseLimitError("parse-memory");
+    loadMarkdownTree(doc, prepared.content, prepared.tree);
     // Obsidian-style vaults are out of scope for v1 (#1753): `[[wikilinks]]`
     // and `![[embeds]]` have no mdast representation here, so they survive as
     // literal text and pick up a `\` escape on save. Warn once per file per
