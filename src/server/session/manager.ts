@@ -36,6 +36,7 @@ import { reconcileStreamSidecars } from "../chat-stream-staleness.js";
 import { dropMessageDeliveryRounds } from "../events/delivery-state.js";
 import { atomicWrite } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
+import { dropRestoredModeLiveness } from "../mode-liveness.js";
 import {
   forgetChatRows,
   loadLocalPeriodRecord,
@@ -1103,18 +1104,17 @@ export async function loadCtrlSession(): Promise<string | null> {
   }
 }
 
-/** Restore a CTRL_ROOM Y.Doc from base64 state. Sweeps any live `chatStream`
- *  entries the snapshot carried (fold-or-delete) — the write side keeps them
- *  out of durable files, but a blind `applyUpdate` of a foreign/future
- *  snapshot must not import an orphan sidecar entry that stays authoritative
- *  over its chat row with no collector (#1340). */
+/** Restore a CTRL_ROOM Y.Doc from base64 state. Sweeps any live `chatStream` entries the
+ *  snapshot carried (fold-or-delete) — the write side keeps them out of durable files, but a
+ *  blind `applyUpdate` of a foreign/future snapshot must not import an orphan sidecar entry
+ *  that stays authoritative over its chat row with no collector (#1340). */
 export function restoreCtrlDoc(doc: Y.Doc, base64State: string): void {
   const state = Buffer.from(base64State, "base64");
   Y.applyUpdate(doc, new Uint8Array(state));
-  // #2360 PR A review: FIRST after the apply, so a throw in a later step can
-  // never leave forged `settles` / `superseded` in place for the next lit
-  // persist to mark trusted.
+  // #2360 PR A review: FIRST after the apply, so a throw in a later step can never leave
+  // forged `settles` / `superseded` in place for the next lit persist to mark trusted.
   stripUntrustedChatSettles(doc);
+  dropRestoredModeLiveness(doc); // #1899: second, for the same reason
   foldChatStream(doc);
   clearChatDelivered(doc);
   dropPublishedOwnership(doc);
