@@ -16,8 +16,14 @@
  *     `delete(i, 1)` per replaced text run; the pieces go in by `insertAfter`.
  *   - `extractText` (run by every open, in `buildResult`) walked the body with
  *     `fragment.get(i)`. Asserted: no `get` on the body while extracting.
- *   - md parse: two remark packages were quadratic in a long document or a long
- *     list. Asserted: the installed versions are at or above the fixed ones.
+ *   - md parse: two remark packages and micromark's GFM table extension were
+ *     quadratic in a long document, a long list or a long table. Asserted: the
+ *     installed versions are at or above the fixed ones. micromark 4.0.3 and
+ *     micromark-core-commonmark 2.0.4 went quadratic the other way (repeated
+ *     blockquotes, nested list items, setext headings), so those two carry
+ *     CEILINGS: the installed versions must be below the first bad release.
+ *     `package.json` `overrides` pins them; the shape tests at the end time each
+ *     shape through a real open.
  *
  * The wall-clock bounds are regression guards around those, sized well above
  * the fixed code's time. Each times what an open runs: parse, apply and the
@@ -175,7 +181,7 @@ describe("populate scale (#2610)", () => {
     expectWithinMs(elapsed, 2_000, "extractText is linear in block count (#2610)");
   });
 
-  it("md: every installed copy of the two remark packages is at or above the fixed version", () => {
+  it("md: every installed copy of the markdown parser packages is within its fixed range", () => {
     // Read from package-lock.json's `packages` map, whose keys name every
     // installed copy at any nesting depth (`node_modules/a/node_modules/b/...`).
     // Every copy counts, not only the hoisted one: a nested older copy under an
@@ -204,10 +210,37 @@ describe("populate scale (#2610)", () => {
       ["mdast-util-find-and-replace", [3, 0, 4]],
       // 2.1.0 stopped splicing the whole events array once per list item.
       ["mdast-util-from-markdown", [2, 1, 0]],
+      // 2.1.2 made GFM table rows linear: 2.1.1 took 9.7 s for 50 KB of rows.
+      ["micromark-extension-gfm-table", [2, 1, 2]],
     ] as const) {
       const versions = copies(pkg);
       expect(versions.length, `${pkg} is not installed`).toBeGreaterThan(0);
       for (const v of versions) expect(atLeast(v, [...floor]), `${pkg}@${v}`).toBe(true);
+    }
+    // Ceilings, not floors: micromark 4.0.3 and micromark-core-commonmark 2.0.4
+    // moved `document.js` and setext headings onto `micromark-util-edit-map`,
+    // whose `consume` copies the WHOLE events array on every call. Repeated
+    // blockquotes (`> x\n\n`) and nested list items (`- -\n`) became quadratic:
+    // 100 KB took 70 s and 113 s, against about 1 s on 4.0.2 / 2.0.3 (#2610).
+    // Raise a ceiling only after the shape tests below pass on the new version.
+    for (const [pkg, firstBad] of [
+      ["micromark", [4, 0, 3]],
+      ["micromark-core-commonmark", [2, 0, 4]],
+    ] as const) {
+      const versions = copies(pkg);
+      expect(versions.length, `${pkg} is not installed`).toBeGreaterThan(0);
+      for (const v of versions) {
+        // Release triple only, and an unparsable version fails: for a ceiling,
+        // `atLeast`'s "false when unsure" would read as a pass, and a
+        // prerelease of the bad version carries its code.
+        const triple = /^(\d+)\.(\d+)\.(\d+)(?:[-+]|$)/.exec(v);
+        expect(triple, `${pkg}@${v} has no parsable version`).not.toBeNull();
+        const release = triple ? `${triple[1]}.${triple[2]}.${triple[3]}` : "";
+        expect(
+          atLeast(release, [...firstBad]),
+          `${pkg}@${v} is quadratic on blockquotes (#2610)`,
+        ).toBe(false);
+      }
     }
     expect(atLeast("3.0.4-rc.1", [3, 0, 4])).toBe(false);
     expect(atLeast("3.0.10+build.1", [3, 0, 4])).toBe(true);
@@ -243,4 +276,25 @@ describe("populate scale (#2610)", () => {
       "md long-list parse + populate + extract is linear in item count (#2610)",
     );
   });
+
+  // The parser shapes behind the version pins above, timed through a real open.
+  // Each is far over budget on the version it guards against.
+  for (const [name, text, blocks] of [
+    // micromark-extension-gfm-table 2.1.1: about 22 s at this size.
+    [
+      "a GFM table of many rows",
+      `| a | b |\n|---|---|\n${rep(LIST_N, (i) => `| ${i} | x |\n`)}`,
+      1,
+    ],
+    // micromark 4.0.3 / core-commonmark 2.0.4: tens of seconds at these sizes.
+    ["many one-line blockquotes", rep(N, (i) => `> q${i}\n\n`), N],
+    ["many nested list items", rep(N, () => "- -\n"), 1],
+    ["many setext headings", rep(N, (i) => `h${i}\n---\n\n`), N],
+  ] as const) {
+    it(`md: ${name}`, async () => {
+      const { doc, elapsed } = await timedOpen("md", text);
+      expect(doc.getXmlFragment("default").length).toBe(blocks);
+      expectWithinMs(elapsed, 10_000, `md ${name}: parse is linear (#2610)`);
+    });
+  }
 });
