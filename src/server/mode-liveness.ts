@@ -17,6 +17,10 @@ import { withInternal } from "../shared/origins.js";
  * mode, which differs from the others only if it missed a change while it was
  * disconnected (a live window persists every adopted mode to its storage).
  *
+ * "Live" means written during this server run, not "a window is connected now":
+ * a window that opens after every other has closed still adopts what they left
+ * (the app's mode has not changed since). The user guide says so.
+ *
  * Absent means "no live window has written": the room holds a restored value or
  * none, and a syncing window writes its own stored mode exactly as #1621 does.
  * Only the server ever deletes the key; only the hook ever sets it, and only to

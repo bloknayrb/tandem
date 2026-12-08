@@ -163,6 +163,19 @@ describe("handleModeRelease with wake:false (#1899)", () => {
     expect(wakes(() => handleModeRelease(req({}), res().res))).toBe(0);
   });
 
+  it("owes the wake only briefly, so a much later toggle wakes nothing", () => {
+    vi.useFakeTimers();
+    try {
+      seedHeld();
+      setMode("tandem");
+      expect(wakes(() => handleModeRelease(req({ wake: false }), res().res))).toBe(0);
+      vi.advanceTimersByTime(60_000);
+      expect(wakes(() => handleModeRelease(req({}), res().res))).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("has nothing owed when the quiet release cleared nothing", () => {
     seedHeld();
     setMode("tandem");

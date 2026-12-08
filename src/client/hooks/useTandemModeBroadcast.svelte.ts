@@ -453,6 +453,10 @@ export function createTandemModeBroadcast(
       return tandemMode;
     },
     setTandemMode(mode: TandemMode) {
+      // Only a click that CHANGES the mode is newer than the room. Re-clicking the
+      // active segment does nothing visible, so it must not stop this window
+      // adopting a live mode and write its stored one over every other window.
+      if (mode === tandemMode) return;
       if (lastBroadcast === null) toggledBeforeWrite = true;
       changeMode(mode, "user");
     },

@@ -793,6 +793,23 @@ describe("#1899 a syncing window adopts a LIVE room value", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("still adopts when the user only re-clicked the active mode before the write", async () => {
+    // A click on the segment already showing changes nothing; treating it as a
+    // newer choice would write this window's stale mode over every live window.
+    localStorage.setItem(TANDEM_MODE_KEY, "tandem");
+    const client = new Y.Doc();
+    const view = render<typeof TandemModeHarness>(TandemModeHarness, {
+      props: { doc: client, synced: false },
+    });
+    sync(liveRoom("solo"), client);
+    view.component.setMode("tandem");
+    await view.rerender({ doc: client, synced: true });
+
+    await waitFor(() => expect(view.getByTestId("mode").textContent).toBe("solo"));
+    expect(modeOf(client)).toBe("solo");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("writes the user's own toggle over a live value when they clicked before the write", async () => {
     // Their click is newer than anything the room holds, so it is broadcast
     // and released in full, as any toggle is.

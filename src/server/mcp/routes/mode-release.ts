@@ -54,14 +54,18 @@ function clearHeldMarkersForDoc(doc: Y.Doc): number {
 }
 
 /**
- * #1899: a quiet release (`wake: false`) cleared markers that no full release
- * has woken Claude for yet. Read and reset by the next full release.
+ * #1899: when a quiet release (`wake: false`) last cleared markers, or null.
+ * A full release within `OWED_WAKE_MS` of it still wakes Claude for them: the
+ * user's own toggle can lose that race only while its POST waits out the
+ * client's 250 ms 409 retry. Bounded so a quiet release that no toggle follows
+ * cannot make a much later, unrelated toggle wake Claude for nothing new.
  */
-let quietReleaseOwesWake = false;
+let quietReleaseAt: number | null = null;
+const OWED_WAKE_MS = 5_000;
 
-/** Test-only reset of `quietReleaseOwesWake`. */
+/** Test-only reset of `quietReleaseAt`. */
 export function _resetModeReleaseForTesting(): void {
-  quietReleaseOwesWake = false;
+  quietReleaseAt = null;
 }
 
 /**
@@ -142,9 +146,10 @@ export function handleModeRelease(req: Request, res: Response): void {
   const wake = (req.body as { wake?: unknown } | undefined)?.wake !== false;
   // A quiet release can clear the markers first while the user's own toggle's
   // POST waits out its 409 retry; that toggle still owes its one wake.
-  if (!wake && released > 0) quietReleaseOwesWake = true;
-  if (wake && (released > 0 || quietReleaseOwesWake)) {
-    quietReleaseOwesWake = false;
+  if (!wake && released > 0) quietReleaseAt = Date.now();
+  const owed = quietReleaseAt !== null && Date.now() - quietReleaseAt < OWED_WAKE_MS;
+  if (wake && (released > 0 || owed)) {
+    quietReleaseAt = null;
     emitModeReleaseWake();
   }
   // The Solo-release check (#2358 PR 3b-2b4b; ownership design §8.3 "Leaving
