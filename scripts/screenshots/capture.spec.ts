@@ -873,6 +873,10 @@ test("06-claude-presence", async ({ page }) => {
   // Gate 3 (#1453 review): font barrier -- swap-loaded faces must be settled
   // before the pixel capture, not just after a fixed sleep.
   await page.evaluate(() => document.fonts.ready);
+  // The pill's rounded corners leave its box's corners transparent, and the
+  // document scrolls underneath: a glyph of body text showed in the crop. Hide
+  // the prose (not the page background) for the shot only.
+  await page.addStyleTag({ content: ".ProseMirror { visibility: hidden !important; }" });
   await pill.screenshot({ path: path.join(screenshotsDir, "06-claude-presence.png") });
 });
 
