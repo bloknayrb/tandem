@@ -2187,14 +2187,14 @@ deployment or Paddle's dashboard settled, and names that evidence.
   - `r2 bucket lifecycle list` shows `expire-ledger` on `ledger/` expiring at
     29 days.
   - Worker version 856a19e7 added the `LEDGER_BACKUP` binding and both crons.
-  - The first run, at 04:00 UTC on 2026-12-08 under version 92ee331c (the
-    next deploy, so the binding carried over), logged `backup-written` with
-    `records=2`, `bytes=416`, `pruned=0` for `ledger/2026-12-08.ndjson`.
+  - The first run, at 04:00 UTC on 2026-12-08 under version 92ee331c, logged
+    `backup-written` with `records=2`, `bytes=416`, `pruned=0` for
+    `ledger/2026-12-08.ndjson` (read from Workers Logs on 2026-12-08).
   - That object exists. Read through `--pipe` and counted without printing
     values, it holds the same 2 keys as `LEDGER_KV` (one `order:`, one
     `txnlic:`).
-  - No `missing` event was logged in the 24 hours after the run, which
-    includes the 13:00 UTC check.
+  - Workers Logs searched after 13:00 UTC on 2026-12-08 show no `missing`
+    entry, so the day's 13:00 check raised no `cause=missing` backup alert.
 - [x] Terms, refund policy and privacy notice published (see
       `docs/licensing-terms.md`): tandem.ink/privacy (2026-07-22), /terms
       and /refunds (2026-10-20, tandem-website #66); the pre-1.0 refund
