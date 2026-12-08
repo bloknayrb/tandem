@@ -58,6 +58,23 @@ const THRESHOLD_ANNOTATION_MS = 500;
 const THRESHOLD_FRAME_STALL_MS = 100;
 
 /**
+ * Harness smoke mode (#1825), for the advisory `perf-harness-smoke` CI job
+ * only. On a shared runner the timings are noise (see playwright.config.ts),
+ * so that job proves the harness still runs end to end and enforces nothing
+ * about speed: `assertThresholds` is not called. Every integrity assertion
+ * (seeds created, anchors unique, the accept control present, the scroll
+ * reaching the bottom over enough frames) still runs.
+ *
+ * It needs BOTH variables, so a `TANDEM_PERF_SMOKE=1` left exported in a
+ * maintainer's shell cannot turn a recorded local run into a smoke: off CI the
+ * thresholds are always enforced. `report()` prints `[SMOKE]` instead of a
+ * verdict, so a smoke's numbers can never be copied into
+ * docs/perf-gate-results.md as a PASS. Pinned by
+ * tests/scripts/perf-harness-smoke-wiring.test.ts.
+ */
+const SMOKE = process.env.TANDEM_PERF_SMOKE === "1" && process.env.CI === "true";
+
+/**
  * The annotation load the recorded numbers are compared against — the
  * generator's `DEFAULT_ANNOTATIONS` (scripts/fixtures/make-perf-doc.mjs).
  *
@@ -89,7 +106,7 @@ interface AnnotationSeed {
 const results: Record<string, number> = {};
 
 function report(label: string, value: number, threshold: number, unit = "ms") {
-  const verdict = value <= threshold ? "PASS" : "FAIL";
+  const verdict = SMOKE ? "SMOKE" : value <= threshold ? "PASS" : "FAIL";
   results[label] = value;
   console.log(
     `  [${verdict}] ${label}: ${value.toFixed(1)}${unit} (threshold ${threshold}${unit})`,
@@ -136,6 +153,12 @@ async function documentText(mcp: McpTestClient, documentId: string): Promise<str
 
 test.describe("v1.0 performance gate", () => {
   test("50-page document: open, annotate, scroll", async ({ page }) => {
+    if (SMOKE) {
+      console.log(
+        "  SMOKE MODE (#1825): thresholds NOT enforced; these numbers are not a gate result",
+      );
+      test.info().annotations.push({ type: "perf-smoke", description: "thresholds not enforced" });
+    }
     // The perf backend's own pair (#1492) — the helper's default is the E2E pair.
     const mcp = new McpTestClient(`http://127.0.0.1:${PERF_MCP_PORT}/mcp`);
     await mcp.connect();
@@ -514,7 +537,11 @@ test.describe("v1.0 performance gate", () => {
       );
       report("worst-frame-gap", scroll.maxFrameGapMs, THRESHOLD_FRAME_STALL_MS);
 
-      console.log("\n  --- summary ---");
+      console.log(
+        SMOKE
+          ? "\n  --- summary (SMOKE MODE: thresholds NOT enforced; not a gate result) ---"
+          : "\n  --- summary ---",
+      );
       console.log(`  ${JSON.stringify(results)}`);
 
       // Assertions last, so every number is printed even when one condition fails.
@@ -534,16 +561,7 @@ test.describe("v1.0 performance gate", () => {
         "too few frames sampled to characterise a scroll",
       ).toBeGreaterThanOrEqual(30);
 
-      expect(openMs, "open-to-interactive exceeded 3s").toBeLessThanOrEqual(THRESHOLD_OPEN_MS);
-      expect(createMs, "annotation create exceeded 500ms").toBeLessThanOrEqual(
-        THRESHOLD_ANNOTATION_MS,
-      );
-      expect(acceptMs, "annotation accept exceeded 500ms").toBeLessThanOrEqual(
-        THRESHOLD_ANNOTATION_MS,
-      );
-      expect(scroll.maxFrameGapMs, "a frame gap exceeded 100ms during scroll").toBeLessThanOrEqual(
-        THRESHOLD_FRAME_STALL_MS,
-      );
+      if (!SMOKE) assertThresholds(openMs, createMs, acceptMs, scroll.maxFrameGapMs);
     } finally {
       // Every assertion above is a way to exit early; a leaked transport per
       // failed run is what an operator iterating on the harness accumulates.
@@ -551,6 +569,16 @@ test.describe("v1.0 performance gate", () => {
     }
   });
 });
+
+/** The gate's four pass conditions. Only these are skipped in smoke mode. */
+function assertThresholds(openMs: number, createMs: number, acceptMs: number, maxGapMs: number) {
+  expect(openMs, "open-to-interactive exceeded 3s").toBeLessThanOrEqual(THRESHOLD_OPEN_MS);
+  expect(createMs, "annotation create exceeded 500ms").toBeLessThanOrEqual(THRESHOLD_ANNOTATION_MS);
+  expect(acceptMs, "annotation accept exceeded 500ms").toBeLessThanOrEqual(THRESHOLD_ANNOTATION_MS);
+  expect(maxGapMs, "a frame gap exceeded 100ms during scroll").toBeLessThanOrEqual(
+    THRESHOLD_FRAME_STALL_MS,
+  );
+}
 
 /** Last `## ` heading in the fixture — the paint target for condition 1. */
 async function lastHeadingText(): Promise<string> {
