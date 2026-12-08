@@ -32,34 +32,38 @@ function makeReview(): UseAnnotationReviewReturn {
   };
 }
 
-function renderEmpty(documentId: string | undefined) {
-  return render(SidePanel, {
+function emptyStateText(documentId: string | undefined, ydoc: Y.Doc | null): string {
+  const { container, unmount } = render(SidePanel, {
     props: {
       annotations: [],
       editor: null,
-      ydoc: documentId ? new Y.Doc() : null,
+      ydoc,
       documentId,
       activeAnnotationId: null,
       onActiveAnnotationChange: vi.fn(),
       review: makeReview(),
     },
   });
+  const text = container.textContent ?? "";
+  unmount();
+  ydoc?.destroy();
+  return text;
 }
 
 describe("SidePanel empty state (#2692)", () => {
   it("does not ask for a document while one is open", () => {
-    const { container, unmount } = renderEmpty("doc-a");
-    const text = container.textContent ?? "";
+    const text = emptyStateText("doc-a", new Y.Doc());
     expect(text).toContain("No annotations yet.");
     expect(text).not.toContain("Open a document");
-    unmount();
+  });
+
+  it("keys on the tab, not the Y.Doc: an open tab whose ydoc is null is not asked either", () => {
+    expect(emptyStateText("doc-a", null)).not.toContain("Open a document");
   });
 
   it("asks for a document when none is open", () => {
-    const { container, unmount } = renderEmpty(undefined);
-    expect(container.textContent ?? "").toContain(
+    expect(emptyStateText(undefined, null)).toContain(
       "No annotations yet. Open a document to get started.",
     );
-    unmount();
   });
 });
