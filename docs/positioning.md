@@ -2,7 +2,7 @@
 
 [Home](README.md) › [Using Tandem](maps/using-tandem.md)
 
-_Last updated: 2026-11-21_
+_Last updated: 2026-12-08_
 
 > **Markdown-first; Word support shelved ([ADR-053](decisions.md#adr-053-docx-ships-dark), 2026-09-24).** `.docx` support is out of the live build for now because it wasn't reliable enough for serious work, and the SuperDoc engine evaluation ([ADR-052](decisions.md)) was shelved after its spike came back NO-GO. The positioning below still names the `.docx` review loop as part of the moat; read that as the direction Word support would return to, not as something a current release offers. Tandem today is a Markdown, plain-text and HTML editor.
 
@@ -34,7 +34,7 @@ Tandem's core differentiator is that AI suggestions are **first-class data objec
 - **Persistent** — survives server restarts via session persistence
 - **Exportable** — `tandem_exportAnnotations` outputs a structured review report
 
-No shipping product does this today. Word Copilot generates rewrite suggestions, but they're ephemeral sidebar content. Google Docs' "Help me write" is prompt-response. Grammarly's suggestions are confidence scores, not objects you can converse about. The only product with a comparable model is GitHub Copilot's PR review comments — but that's code-only.
+Claude Docs now does much of this too: Claude comments, suggests and makes attributed edits in place, and the comments persist (see [Competitive Landscape](#competitive-landscape)). What it doesn't do is keep them with a file on your own disk; they live in your Claude account. Among tools that work on your own files, no shipping product does this today. Word Copilot generates rewrite suggestions, but they're ephemeral sidebar content. Google Docs' "Help me write" is prompt-response. Grammarly's suggestions are confidence scores, not objects you can converse about. The only product with a comparable model is GitHub Copilot's PR review comments — but that's code-only.
 
 ### The presence model
 
@@ -74,8 +74,21 @@ Very little outside legal contracts and e-discovery. The Gartner 2024 Hype Cycle
 
 ## Competitive Landscape
 
+**Claude Docs is the main competitor** (Bryan, 2026-12-03: "claude docs is the main competitor"). It launched on 2026-09-16 and is on every Claude plan, Free included. Claude already comments, suggests and makes attributed edits there, in place, so "Claude comments in your document" no longer sets Tandem apart. These facts come from Anthropic's public help page (support.claude.com/en/articles/16923645), as checked for tandem-website #74; check that page again before writing a new claim about Docs.
+
+What Tandem leads with, next to Docs. Only the first is a contrast with Docs that a source supports; the rest set Tandem apart from hosted editors generally:
+
+- **The file stays on your disk and is edited in place.** A Docs document lives in your Claude account. Tandem works on the Markdown already in your notes folder or repo, so there is nothing to export, and git or any other editor sees the same file.
+- **Claude Code or Claude Desktop on your local files**, with your existing Claude subscription.
+- **A local model as an alternative** (it answers chat; local-model commenting is experimental and off).
+- **Private notes and highlights, plus Solo**, which holds annotations until you're ready. Whether Docs has an equivalent has not been checked.
+- **No Tandem account.**
+
+Docs is the better fit for writing with other people, because you can share a document and, on paid plans, invite people to edit it with you. The website's Download FAQ ("How is this different from Claude Docs?") puts the two side by side: Docs for writing with people, Tandem for the files you keep yourself. Free does not decide this buyer; the file on their own disk does. So for that buyer the price comparison is against free local editors, not against Docs, and the $45 price stands (Bryan, 2026-12-03: "ok, we'll keep $45").
+
 | Tool | Model | Annotations? | Persistent? | .docx? | Review-focused? |
 |------|-------|-------------|------------|--------|----------------|
+| Claude Docs | Living doc in your Claude account; Claude edits in place | Yes: comments and suggestions | Yes, in the Claude account (not a file on disk) | Not checked (see the help page) | Partial (writing with people) |
 | Word Copilot | Sidebar chat + batch rewrite | Ephemeral suggestions | No | Native | Partial |
 | Google Docs Gemini | Sidebar chat + "Help me write" | No | No | Import only | No (writing) |
 | Notion AI | Block-level actions | No | No | No | No (writing) |
@@ -94,7 +107,7 @@ The remaining distribution-friction risk is **downstream**, and was resolved in 
 
 ### Platform risk (medium)
 
-Microsoft could add equivalent annotation features to Word Copilot within 12-18 months, and in-place AI editing with accept/reject is **already shipped** by ChatGPT Canvas, Claude artifacts (now MCP-connected), and `docx-mcp`. So in-place editing itself is no longer the differentiator. What survives is this: a **persistent, addressable, queryable, exportable review record** that lives in your own files, runs **local-first with no cloud account**, and works with **whatever AI you bring** — an MCP-capable client like Claude, or (from v0.32.0, #1123) a local model via Tandem's built-in loop — rather than one vendor's cloud. Canvas, artifacts, and docx-mcp do the editing; none of them give you that record. Invest there, not in raw editing (see [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license) §2).
+Microsoft could add equivalent annotation features to Word Copilot within 12-18 months, and in-place AI editing with accept/reject is **already shipped** by ChatGPT Canvas, Claude artifacts (now MCP-connected), Claude Docs (with comments and suggestions in place, on every Claude plan) and `docx-mcp`. So in-place editing itself is no longer the differentiator. What survives is this: a **persistent, addressable, queryable, exportable review record** that lives in your own files, runs **local-first with no cloud account**, and works with **whatever AI you bring** — an MCP-capable client like Claude, or (from v0.32.0, #1123) a local model via Tandem's built-in loop — rather than one vendor's cloud. Canvas, artifacts, and docx-mcp do the editing without that record; Claude Docs keeps comments, but in your Claude account rather than in your own files. Invest there, not in raw editing (see [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license) §2).
 
 ### MCP adoption (medium)
 
@@ -112,11 +125,13 @@ The revenue question is now settled in [ADR-040](decisions.md#adr-040-audience-a
 **Don't say:** "Collaborative AI editor" (invites comparison with Google Docs)
 **Don't say:** "AI writing assistant" (crowded, undifferentiated)
 
+**Lead with:** "Your own files, on your disk — your Claude works on them in place." Since Claude Docs (2026-09-16), seeing and editing the document is no longer enough to set Tandem apart, so the lines below follow this one rather than lead.
+
 **Do say:** "Work on documents with your AI — no more copy-paste"
 **Do say:** "Your full Claude — or any MCP-capable AI you bring, or (from v0.32.0) a local model — just now it can see and edit your document too"
 **Do say:** "Point at text, the AI sees it, iterate together"
 
-The narrower and more specific the positioning, the stronger it is. The broadest defensible claim: **Tandem is the first tool that connects your full AI to your document via MCP, so you iterate on text together without copy-paste — and the AI's suggestions are first-class, addressable, persistent objects you can accept, dismiss, and converse about.**
+The narrower and more specific the positioning, the stronger it is. The broadest defensible claim: **Tandem is the first tool that connects your full AI, via MCP, to the document file on your own disk, so you iterate on text together without copy-paste — and the AI's suggestions are first-class, addressable, persistent objects you can accept, dismiss, and converse about.**
 
 ## Related
 
