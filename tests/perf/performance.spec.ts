@@ -106,11 +106,11 @@ function report(label: string, value: number, threshold: number, unit = "ms") {
  * this helper is what the harness uses everywhere rather than reaching for
  * `structuredContent` and getting `undefined` from half the tools.
  *
- * It is also the ONLY error check that works. `mcpError`
+ * Its error check is a second line now: `mcpError`
  * (src/server/mcp/response.ts) returns `{error: true, …}` WITHOUT setting
- * `isError`, and `McpTestClient.callTool` only throws on `isError` — so
- * INVALID_RANGE, RANGE_MOVED, NO_DOCUMENT and LICENSE_REQUIRED all return
- * normally. Every mutating call in this spec goes through here.
+ * `isError`, and since #2521 `McpTestClient.callTool` throws on that envelope
+ * too, so an error rarely reaches here. Every mutating call in this spec goes
+ * through here.
  */
 function payload<T>(res: unknown): T {
   // McpTestClient.callTool already JSON.parses `content[0].text`, so what

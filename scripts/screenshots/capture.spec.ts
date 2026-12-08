@@ -120,10 +120,14 @@ type Envelope = {
  * the fifth step — photographed "5 sessions" and the hero's faint pill read
  * "10 sessions": accurate about the harness and wrong about the product, where
  * one person has one AI attached.
+ *
+ * It presents as a Claude Code session for the same reason: the owner mark on
+ * every tab and chat's routing line show the holder's kind (#2665), and the
+ * harness's shared bridge id reads as "other app", which no README reader runs.
  */
 test.beforeAll(async () => {
   fs.mkdirSync(screenshotsDir, { recursive: true });
-  mcp = new McpTestClient();
+  mcp = new McpTestClient(undefined, { claudeSessionId: "5c4e3d2b-0000-4000-8000-00000000c0de" });
   await mcp.connect();
 });
 
@@ -163,7 +167,12 @@ async function removeAnnotation(documentId: string, id: string): Promise<void> {
   // Every step in this file routes through this helper's caller, so the wrong
   // name failed all twelve at once — which is how we learned this pipeline had
   // never actually run.
-  const res = (await mcp.callTool("tandem_removeAnnotation", { id, documentId })) as Envelope;
+  // `callToolEnvelope`: this helper acts on the refusal, and `callTool` throws
+  // it (#2521), which left both branches below dead and failed every shot.
+  const res = (await mcp.callToolEnvelope("tandem_removeAnnotation", {
+    id,
+    documentId,
+  })) as Envelope;
   if (res.error && res.code === "INVALID_ARGUMENT" && res.message?.includes("user-private")) {
     const archive = await fetch(`http://127.0.0.1:${E2E_MCP_PORT}/api/remove-annotation`, {
       method: "POST",
@@ -253,9 +262,9 @@ function findRange(docText: string, snippet: string): { from: number; to: number
  * the screenshot needs.
  */
 async function annotate(args: Record<string, unknown>): Promise<void> {
-  let res = (await mcp.callTool("tandem_comment", args)) as Envelope;
+  let res = (await mcp.callToolEnvelope("tandem_comment", args)) as Envelope;
   if (res.code === "RANGE_MOVED" && res.details?.resolvedFrom !== undefined) {
-    res = (await mcp.callTool("tandem_comment", {
+    res = (await mcp.callToolEnvelope("tandem_comment", {
       ...args,
       from: res.details.resolvedFrom,
       to: res.details.resolvedTo,
