@@ -265,36 +265,47 @@ export function createTandemModeBroadcast(
     }
   });
 
-  // #1621 part 2: read the key BACK, and report a disagreement.
+  // #1621 part 2: read the key BACK; #1899: ADOPT what the room holds.
   //
-  // Part 1 fixes today's race. This is what stops the NEXT one being silent —
-  // the broadcast was write-only, which is the whole reason a lost CRDT tie went
-  // unnoticed through a shipped release. The case part 1 does not close and this
-  // does report: two editors with different stored modes (the Tauri WebView and
-  // a browser tab have separate localStorage). `/api/mode/release` is no longer
-  // one of them — since #1769 the route writes nothing, so the room always holds
-  // some client's last CRDT write.
+  // The mode is one app-wide fact, but two windows on one machine (the Tauri
+  // WebView and a browser tab) keep separate localStorage, so each broadcasts
+  // its own stored mode on ctrl sync and the room holds whichever wrote last.
+  // Warn-only (#1621) left the losing window showing a mode the server no
+  // longer applied: a Solo window kept saying Solo while `hideFromAI` read
+  // `tandem` and its held comments reached Claude. Bryan's #1899 decision is
+  // Adopt — the disagreeing window takes the room's value, so two windows never
+  // show different modes. The UI tells the truth about what Claude can see; it
+  // does not try to veto another window, because re-asserting needs a retry /
+  // give-up apparatus to converge (three review rounds on #1769).
   //
-  // It DOES NOT adopt the room's value, and that is a decision rather than a
-  // simplification. Adopting would let another window take the user out of Solo
-  // without them touching anything, and Solo is a privacy control whose toggle
-  // promises Claude will not see their comments. A mechanism added to make that
-  // promise honest must not be able to revoke it. Re-asserting is the mirror and
-  // is not done here either: two clients that both re-assert never converge, and
-  // bounding that needs its own design (the two-window policy is Bryan's, with
-  // #1733's server-side provenance as the diagnostic).
+  // Adopting converges where re-asserting does not: every window ends on the
+  // value Yjs resolved for the room, and the broadcast `$effect`'s echo of that
+  // value equals every window's `lastBroadcast`, so it is not adopted again.
   //
-  // The asymmetry was considered, not overlooked. The mirror case — we hold
-  // "solo" and the room holds "tandem" — is the one that actually breaks Solo's
-  // promise, and re-asserting our own value there WOULD win, because our write
-  // would be causally after the competitor's item. It is not done here because
-  // two clients that both re-assert never converge, and bounding that needs its
-  // own design. Warn-only is the half that cannot make things worse.
+  // Adopting Tandem from Solo goes through the same `shouldReleaseSolo` arming
+  // as a user toggle, on purpose. Once the room reads `tandem` the pull path
+  // already serves the held comments, so the release exposes nothing new; what
+  // it does is clear the `heldInSolo` markers, without which the Held pills and
+  // the StatusBar count would claim comments are held from a Claude that can
+  // read them. Adopting Solo arms nothing (a Tandem→Solo flip never releases).
+  //
+  // The warning is still logged, with the same two literals: an adoption is a
+  // mode change the user of THIS window did not make, which is what someone
+  // reading Copy Diagnostics needs to see.
+  //
+  // `lastBroadcast` still gates it. Before this client has written to the
+  // current ctrl doc, the room holds the previous session's persisted mode
+  // (`restoreCtrlDoc`), and adopting that would undo the user's own last
+  // choice on every launch; instead this window writes its own, and any other
+  // open window adopts THAT.
+  //
+  // Writing the `tandemMode` rune here is safe for the reason the `local` guard
+  // below documents: the remote path runs from the provider's socket handler,
+  // where no reaction is active. The local, re-entrant path returns first.
   //
   // Registered on the Yjs observer rather than in an `$effect` over a mirrored
   // rune: the mirror is what coupled the two effects in the first place (see
-  // `lastBroadcast`). Nothing here reads or writes reactive state, so there is
-  // no ordering question and no `state_unsafe_mutation` exposure.
+  // `lastBroadcast`).
   $effect(() => {
     const bootstrapYdoc = getBootstrapYdoc();
     if (!bootstrapYdoc) return;
@@ -321,6 +332,7 @@ export function createTandemModeBroadcast(
       } else {
         logClientWarning("tandem-mode", "room-holds-tandem-not-ours");
       }
+      adopt(parsed.data);
     };
     awareness.observe(observer);
     return () => {
@@ -352,22 +364,34 @@ export function createTandemModeBroadcast(
     }
   });
 
+  /**
+   * The one place the mode changes: a user toggle (`setTandemMode`) and a
+   * #1899 adoption from the room both come through here, so an adopted Tandem
+   * arms the release exactly as a toggled one does.
+   */
+  function adopt(mode: TandemMode): void {
+    const prev = tandemMode;
+    // A same-mode call changes nothing, and must not disarm a pending release:
+    // the observer can see the room's value twice before the broadcast echo
+    // refreshes `lastBroadcast`, and an assignment of `shouldReleaseSolo(tandem,
+    // tandem)` there would cancel the release the first adoption armed.
+    if (mode === prev) return;
+    tandemMode = mode;
+    // WS-A2: leaving Solo releases everything held while in Solo.
+    //
+    // Armed here, fired by the broadcast `$effect` once the `Y_MAP_MODE`
+    // write actually lands (#1769): the route now VERIFIES the room rather
+    // than writing it, so a POST issued before that write — in this frame, or
+    // past a `tick()` while the ctrl provider is still unsynced — takes the
+    // 409 path and releases nothing. Assigned rather than or-ed, so a
+    // Tandem→Solo toggle in the same unsynced window disarms it.
+    pendingRelease = shouldReleaseSolo(prev, mode);
+  }
+
   return {
     get tandemMode() {
       return tandemMode;
     },
-    setTandemMode(mode: TandemMode) {
-      const prev = tandemMode;
-      tandemMode = mode;
-      // WS-A2: leaving Solo releases everything held while in Solo.
-      //
-      // Armed here, fired by the broadcast `$effect` once the `Y_MAP_MODE`
-      // write actually lands (#1769): the route now VERIFIES the room rather
-      // than writing it, so a POST issued before that write — in this frame, or
-      // past a `tick()` while the ctrl provider is still unsynced — takes the
-      // 409 path and releases nothing. Assigned rather than or-ed, so a
-      // Tandem→Solo toggle in the same unsynced window disarms it.
-      pendingRelease = shouldReleaseSolo(prev, mode);
-    },
+    setTandemMode: adopt,
   };
 }

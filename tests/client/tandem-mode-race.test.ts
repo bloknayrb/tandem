@@ -198,20 +198,22 @@ describe("#1621 mode broadcast vs. the ctrl provider's first sync", () => {
 });
 
 describe("#1621 reading the key back", () => {
-  it("reports a disagreement in BOTH directions without adopting either", async () => {
-    // The "does NOT adopt" property, pinned symmetrically. Asserting only the
-    // room-holds-tandem direction leaves an adopt-when-solo mutant green — and
-    // that is the worse direction, because it drags the window INTO Solo and the
-    // persist effect writes it to localStorage, so it outlives the session.
+  it("adopts the room's value in BOTH directions, and reports it (#1899)", async () => {
+    // Bryan's #1899 decision: two windows must never show different modes, so
+    // the disagreeing window takes the room's value — UI, localStorage and all.
+    // Pinned symmetrically: an adopt-only-Tandem mutant would leave a Tandem
+    // window showing Tandem while another window had put the room in Solo.
     //
-    // The absent POST is the other half: `setTandemMode` fires
-    // `triggerSoloRelease` on Solo→Tandem, so an adopt routed through the
-    // public setter would release held annotations as a side effect of a merge.
-    for (const [local, remote, event] of [
-      ["tandem", "solo", "room-holds-solo-not-ours"],
-      ["solo", "tandem", "room-holds-tandem-not-ours"],
+    // The POST is the other half. Adopting Tandem from Solo arms the release
+    // like a user toggle does (the pull path already serves the held comments
+    // once the room reads `tandem`; the release clears the markers so the Held
+    // pills stop claiming otherwise). Adopting Solo must release nothing.
+    for (const [local, remote, event, releases] of [
+      ["tandem", "solo", "room-holds-solo-not-ours", false],
+      ["solo", "tandem", "room-holds-tandem-not-ours", true],
     ] as const) {
       _resetClientLog();
+      fetchSpy.mockClear();
       localStorage.setItem(TANDEM_MODE_KEY, local);
       const client = new Y.Doc();
       const view = render(TandemModeHarness, { props: { doc: client, synced: true } });
@@ -220,10 +222,68 @@ describe("#1621 reading the key back", () => {
       landRemoteWrite(client, remote);
       await waitFor(() => expect(distinctModeWarnings()).toEqual([event]));
 
-      expect(view.getByTestId("mode").textContent).toBe(local);
-      expect(localStorage.getItem(TANDEM_MODE_KEY)).toBe(local);
+      await waitFor(() => expect(view.getByTestId("mode").textContent).toBe(remote));
+      await waitFor(() => expect(localStorage.getItem(TANDEM_MODE_KEY)).toBe(remote));
       expect(modeOf(client)).toBe(remote);
-      expect(fetchSpy).not.toHaveBeenCalled();
+      if (releases) {
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      } else {
+        await tick();
+        expect(fetchSpy).not.toHaveBeenCalled();
+      }
+      cleanup();
+    }
+  });
+
+  it("converges two live windows that disagree, whichever wins the tie (#1899)", async () => {
+    // The issue's own shape: a Solo window and a Tandem window, both synced to
+    // one room, write concurrently. Yjs picks one value by clientID; adopting
+    // must land BOTH windows on that value and stop there, rather than
+    // ping-pong the key the way two re-asserting windows would.
+    for (const soloWins of [true, false]) {
+      _resetClientLog();
+      fetchSpy.mockClear();
+      const server = docWithClientId(DEAD_SESSION_CLIENT_ID);
+      const solo = docWithClientId(soloWins ? 900_000_002 : 900_000_001);
+      const tandem = docWithClientId(soloWins ? 900_000_001 : 900_000_002);
+      // Relay every update either window makes to the other, the way the
+      // server would, under a non-null origin so the observers see it as remote.
+      const relay = (from: Y.Doc, to: Y.Doc) =>
+        from.on("update", (update: Uint8Array, origin: unknown) => {
+          if (origin !== REMOTE_ORIGIN) Y.applyUpdate(to, update, REMOTE_ORIGIN);
+        });
+      sync(server, solo);
+      sync(server, tandem);
+
+      localStorage.setItem(TANDEM_MODE_KEY, "solo");
+      const soloView = render(TandemModeHarness, { props: { doc: solo, synced: true } });
+      await waitFor(() => expect(modeOf(solo)).toBe("solo"));
+      localStorage.setItem(TANDEM_MODE_KEY, "tandem");
+      const tandemView = render(TandemModeHarness, { props: { doc: tandem, synced: true } });
+      await waitFor(() => expect(modeOf(tandem)).toBe("tandem"));
+
+      // Both wrote before seeing each other: a genuine concurrent tie.
+      relay(solo, tandem);
+      relay(tandem, solo);
+      sync(solo, tandem);
+      sync(tandem, solo);
+
+      const winner = soloWins ? "solo" : "tandem";
+      await waitFor(() => {
+        // `container`, not the view's own queries: those search document.body,
+        // which holds both windows' outputs.
+        expect(soloView.container.querySelector("output")?.textContent).toBe(winner);
+        expect(tandemView.container.querySelector("output")?.textContent).toBe(winner);
+      });
+      expect(modeOf(solo)).toBe(winner);
+      expect(modeOf(tandem)).toBe(winner);
+      // Exactly the Solo window's adoption of Tandem releases, and only once.
+      if (soloWins) {
+        await tick();
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      }
       cleanup();
     }
   });
@@ -399,6 +459,24 @@ describe("#1621 reading the key back", () => {
     await waitFor(() => expect(modeOf(client)).toBe("solo"));
 
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the pending release armed across a repeated Tandem (#1899)", async () => {
+    // Adoption can see the room's `tandem` twice before the broadcast echo
+    // refreshes `lastBroadcast`, and a user can click into Tandem twice while
+    // the ctrl provider is unsynced. Either way the second same-mode call used
+    // to assign `shouldReleaseSolo("tandem", "tandem")` — false — and cancel
+    // the release the first one armed, so the held markers never cleared.
+    localStorage.setItem(TANDEM_MODE_KEY, "solo");
+    const client = new Y.Doc();
+    const view = render<typeof TandemModeHarness>(TandemModeHarness, {
+      props: { doc: client, synced: false },
+    });
+
+    view.component.setMode("tandem");
+    view.component.setMode("tandem");
+    await view.rerender({ doc: client, synced: true });
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
   });
 
   it("reports from the LOSING side of a genuine concurrent tie", async () => {
