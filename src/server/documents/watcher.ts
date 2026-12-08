@@ -135,6 +135,13 @@ export async function reloadFromDisk(
      * headroom `MAX_DOCUMENT_STATE_BYTES` keeps under the frame cap.
      */
     stateChecked?: boolean;
+    /**
+     * The watcher's own auto-reload: checked after the parse, which for a large
+     * `.md` is a worker taking seconds (#2610). True when the document gained
+     * unsaved edits meanwhile; the reload then swaps nothing and returns false,
+     * and the caller flags the conflict instead of overwriting those edits.
+     */
+    abortIf?: () => boolean;
   },
 ): Promise<boolean> {
   if (!acquireReloadGuard(id)) {
@@ -179,6 +186,7 @@ export async function reloadFromDisk(
     // Even when checked: the content check is cheap, judges only what was read
     // back, and a null md tree must be refused before the transaction (#2610).
     else assertPreparedFits(reloadPrepared, path.basename(filePath), "reload");
+    if (opts?.abortIf?.()) return false;
 
     // 2. Single transaction: capture annotation ranges, clear awareness,
     //    repopulate content, remap annotations. `withReload`: channel skips,
@@ -326,19 +334,24 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         // Self-writes are filtered before this callback, so this is another
         // program's change: an Overwrite approval no longer covers the file.
         revokeOverwriteApproval(id);
-        const alreadyConflicted = readPendingConflict(doc) !== undefined;
         // An unregistered id keeps the old `!undefined` answer: flag rather than
         // reload, the non-destructive direction when we cannot tell the tier.
-        const openDoc = getOpenDocs().get(id);
-        if (
-          alreadyConflicted ||
-          (isDirty(id) && (openDoc === undefined || mayHoldUnsavedWork(openDoc)))
-        ) {
+        // Asked again after the reload's parse (#2610), which can take seconds.
+        const holdsEdits = () => {
+          const openDoc = getOpenDocs().get(id);
+          return (
+            readPendingConflict(doc) !== undefined ||
+            (isDirty(id) && (openDoc === undefined || mayHoldUnsavedWork(openDoc)))
+          );
+        };
+        const flag = () =>
           flagExternalConflict(id, doc, filePath, {
             kind: "external-edit",
             diskChanged: true,
             detectedAt: Date.now(),
           });
+        if (holdsEdits()) {
+          flag();
           return;
         }
         // #1641: the return value is the claim's warrant. `reloadFromDisk`
@@ -361,7 +374,10 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         // reload too and merely lied about it — and the save guard still
         // catches the consequence, since the reload records the PRE-write
         // mtime as the baseline. Only the false claim is gone.
-        if (!(await reloadFromDisk(id, filePath, format))) return;
+        if (!(await reloadFromDisk(id, filePath, format, { abortIf: holdsEdits }))) {
+          if (holdsEdits()) flag();
+          return;
+        }
         pushNotification({
           id: generateNotificationId(),
           type: "file-reloaded",

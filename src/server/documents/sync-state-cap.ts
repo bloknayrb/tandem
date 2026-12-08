@@ -34,7 +34,7 @@ import type { ParseLimitReason } from "../file-io/md-parse.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import { minimumStateBytes } from "./block-count.js";
 
-type TooLargeReason = "file-size" | "block-count" | "sync-state" | ParseLimitReason;
+type TooLargeReason = "file-size" | "sync-state" | ParseLimitReason;
 type TooLargeError = Error & { code: "FILE_TOO_LARGE"; reason: TooLargeReason };
 
 const MiB = 1024 * 1024;

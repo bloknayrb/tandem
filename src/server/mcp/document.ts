@@ -35,7 +35,7 @@ import {
   type UnsavedEditsHolder,
 } from "../documents/open.js";
 import { docxEnabled } from "../file-io/docx-flag.js";
-import { mdParser } from "../file-io/markdown.js";
+import { parseMarkdownTree } from "../file-io/md-parse.js";
 import { appendMdast, buildListItemsFromTree } from "../file-io/mdast-ydoc.js";
 import { readModeProvenance } from "../mode.js";
 // Position system
@@ -1246,8 +1246,7 @@ export function registerDocumentTools(server: McpServer): void {
     ),
   );
 
-  // 1 MB inline cap — mdParser.parse is synchronous and blocks the event loop;
-  // the 16 MB file cap is far too loose for an inline MCP argument.
+  // 1 MB inline cap: the 16 MB file cap is far too loose for an MCP argument.
   const MAX_APPEND_CONTENT_BYTES = 1_000_000;
 
   server.tool(
@@ -1303,6 +1302,11 @@ export function registerDocumentTools(server: McpServer): void {
           { given: givenId, resolve: () => writeTarget(givenId), preflight: editListEarlyRefusal },
           (documentId) =>
             withTypingPresence({ tool: "tandem_editList", documentId }, async () => {
+              // Parsed before anything is resolved: it awaits a worker above 4 Ki (#2610).
+              const inserting = op === "insertAfter" || op === "insertBefore";
+              const ok =
+                inserting && markdown && Buffer.byteLength(markdown) <= MAX_APPEND_CONTENT_BYTES;
+              const tree = ok ? await parseMarkdownTree(markdown) : undefined;
               const early = editListEarlyRefusal(documentId);
               if (early) return early;
               const r = requireDocument(documentId);
@@ -1391,12 +1395,9 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
-              // Parse AND build outside the transaction. Parsing alone is not enough:
-              // `blockToYxml`'s default arm calls the remark stringifier, so a throw
-              // during the build would land mid-transaction with the delete already
-              // applied and nothing replacing it.
-              const tree = mdParser.parse(markdown) as Root;
-              const { items, deferred } = buildListItemsFromTree(tree);
+              // Built outside the transaction too: `blockToYxml` can throw (it calls the
+              // stringifier), which mid-transaction would leave the delete applied.
+              const { items, deferred } = buildListItemsFromTree(tree as Root);
               if (items.length === 0) {
                 return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
               }
@@ -1492,15 +1493,14 @@ export function registerDocumentTools(server: McpServer): void {
         { given: givenId, resolve: () => writeTarget(givenId), preflight: earlyRefusal },
         (documentId) =>
           withTypingPresence({ tool: "tandem_appendContent", documentId }, async () => {
+            const first = earlyRefusal(documentId); // sizes `content` before the parse
+            if (first) return first;
+            // Before anything is resolved: it awaits a worker above 4 Ki (#2610).
+            const tree = await parseMarkdownTree(content);
             const early = earlyRefusal(documentId);
             if (early) return early;
             const r = requireDocument(documentId);
             if (!r) return noClaim(noDocumentError());
-
-            // Parse outside the transaction to shrink the in-transact failure surface
-            // (mirrors the adapter parse/apply split). Cast: mdParser.parse is typed Node.
-            const tree = mdParser.parse(content) as Root;
-
             const fragment = r.doc.getXmlFragment("default");
             const fragBefore = fragment.length;
             withMcp(r.doc, () => appendMdast(r.doc, tree));

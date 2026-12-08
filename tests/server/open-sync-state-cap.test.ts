@@ -363,6 +363,44 @@ describe("reloads that would grow an open document past the limit are refused", 
     expect(isReloadInProgress(opened.documentId)).toBe(false);
   });
 
+  it("reloadFromDisk: abortIf after the parse swaps nothing and releases the guard (#2610)", async () => {
+    const filePath = await writeFile("abort.txt", "small");
+    const opened = await openFromDisk(filePath);
+    await fs.writeFile(filePath, "changed");
+
+    await expect(
+      reloadFromDisk(opened.documentId, filePath, "txt", { abortIf: () => true }),
+    ).resolves.toBe(false);
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+    expect(isReloadInProgress(opened.documentId)).toBe(false);
+  });
+
+  it("the watcher flags, not overwrites, edits made while the reload parsed (#2610)", async () => {
+    const filePath = await writeFile("slow-parse.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "from disk");
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    // The user edits while a slow (worker) parse is in flight.
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      const doc = getOrCreateDocument(opened.documentId);
+      withBrowser(doc, () => adapter.apply(doc, { format: "other", content: "typed", issues: [] }));
+      markDirty(opened.documentId);
+      return realParse(content);
+    });
+
+    try {
+      await onChange();
+    } finally {
+      parseSpy.mockRestore();
+    }
+    const doc = getOrCreateDocument(opened.documentId);
+    expect(extractText(doc)).toBe("typed");
+    expect(readPendingConflict(doc)).toMatchObject({ kind: "external-edit" });
+    expect(isReloadInProgress(opened.documentId)).toBe(false);
+  });
+
   it("reloadFromDisk: a file over MAX_FILE_SIZE is refused by its size before it is read", async () => {
     const filePath = await writeFile("grown.txt", "small");
     const opened = await openFromDisk(filePath);

@@ -99,6 +99,25 @@ describe("parseMarkdownTree (#2610)", () => {
     WORKER_TEST_TIMEOUT,
   );
 
+  it("the inline path refuses a too-deep tree too", async () => {
+    const deep = `${"> ".repeat(300)}x\n`;
+    expect(deep.length).toBeLessThanOrEqual(INLINE_PARSE_MAX_CHARS);
+    await expect(parseMarkdownTree(deep)).rejects.toMatchObject({
+      code: "FILE_TOO_LARGE",
+      reason: "parse-depth",
+    });
+  });
+
+  it("the worst known inline shape at the inline threshold parses quickly", async () => {
+    // Emphasis resolution is quadratic inside one paragraph; the inline path
+    // must stay small enough that its worst case cannot stall the event loop.
+    const text = "*_ ".repeat(Math.floor(INLINE_PARSE_MAX_CHARS / 3));
+    expect(text.length).toBeLessThanOrEqual(INLINE_PARSE_MAX_CHARS);
+    const start = performance.now();
+    await parseMarkdownTree(text);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("the md adapter refuses in apply, before any write, when parse skipped the tree", () => {
     const doc = new Y.Doc();
     const prepared = { format: "md" as const, content: "x", tree: null, issues: [] };

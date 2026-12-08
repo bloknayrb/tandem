@@ -44,19 +44,28 @@ import { isShuttingDown } from "../shutdown-state.js";
 import type { MarkdownRoot as Root } from "./markdown.js";
 import type { WorkerReply } from "./md-parse-worker.js";
 import { mdParser } from "./md-parser.js";
+import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 
-/** At or under this many characters the parse runs inline: measured worst shapes stay under ~0.6 s and ~100 MB. */
-export const INLINE_PARSE_MAX_CHARS = 32 * 1024;
+/**
+ * At or under this many characters the parse runs inline. Small on purpose:
+ * emphasis resolution is quadratic within a paragraph, and `*_ ` repeated
+ * took 12 s at 32 Ki characters, 3 s at 16 Ki and 0.2 s at 4 Ki.
+ */
+export const INLINE_PARSE_MAX_CHARS = 4 * 1024;
 /** The worker's heap budget: realistic list- and table-heavy files fit up to several MB. */
 export const PARSE_HEAP_LIMIT_MB = 2048;
 /** Under the desktop app's 30 s sidecar health timeout, since boot restore parses before the bind. */
 export const PARSE_TIME_LIMIT_MS = 25_000;
-/** Deeper trees are refused: the main thread's recursive walks overflow somewhat past 2,000. */
-export const MAX_TREE_DEPTH = 1_000;
+/**
+ * Deeper trees are refused, inline or from the worker: `mdastToYDoc` and the
+ * other recursive walks on the main thread overflowed at about 600 levels in a
+ * cold process (2,000 once the JIT is warm). Real documents nest a few dozen.
+ */
+export const MAX_TREE_DEPTH = 256;
 export const MAX_QUEUED_PARSES = 16;
 const WATCHDOG_INTERVAL_MS = 200;
 
-export type ParseLimitReason = "parse-memory" | "parse-time" | "parse-depth";
+export type ParseLimitReason = "parse-memory" | "parse-time" | "parse-depth" | "block-count";
 
 export interface ParseLimits {
   inlineMaxChars: number;
@@ -72,10 +81,14 @@ const DEFAULT_LIMITS: ParseLimits = {
   maxDepth: MAX_TREE_DEPTH,
 };
 
+const SHAPE =
+  "Files made of very many short lines, list items or table cells take far more room " +
+  "than their size on disk, so split it into smaller files.";
 const CAUSE: Record<ParseLimitReason, string> = {
-  "parse-memory": `reading it needs more than ${PARSE_HEAP_LIMIT_MB / 1024} GB of memory`,
-  "parse-time": `reading it took longer than ${PARSE_TIME_LIMIT_MS / 1000} seconds`,
-  "parse-depth": `it nests more than ${MAX_TREE_DEPTH} levels deep`,
+  "parse-memory": `reading it needs more than ${PARSE_HEAP_LIMIT_MB / 1024} GB of memory. ${SHAPE}`,
+  "parse-time": `reading it took longer than ${PARSE_TIME_LIMIT_MS / 1000} seconds. ${SHAPE}`,
+  "parse-depth": `its lists or quotes nest more than ${MAX_TREE_DEPTH} levels deep.`,
+  "block-count": `it holds too many blocks to keep in sync. ${SHAPE}`,
 };
 
 /** `FILE_TOO_LARGE` (HTTP 413; `FORMAT_ERROR` on `tandem_open`), like every size refusal. */
@@ -84,9 +97,8 @@ export function parseLimitError(reason: ParseLimitReason): Error & {
   reason: ParseLimitReason;
 } {
   const message =
-    `Tandem could not read this Markdown file: ${CAUSE[reason]}. Files made of very many ` +
-    "short lines, list items or table cells take far more room than their size on disk, " +
-    "so split it into smaller files. If it was already open, it still shows the previous version.";
+    `Tandem could not read this Markdown file: ${CAUSE[reason]} ` +
+    "If it was already open, it still shows the previous version.";
   return Object.assign(new Error(message), { code: "FILE_TOO_LARGE" as const, reason });
 }
 
@@ -94,9 +106,17 @@ export function parseLimitError(reason: ParseLimitReason): Error & {
 export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {}): Promise<Root> {
   const merged = { ...DEFAULT_LIMITS, ...limits };
   if (text.length <= merged.inlineMaxChars) {
-    return Promise.resolve(mdParser.parse(text) as Root);
+    try {
+      const tree = mdParser.parse(text) as Root;
+      if (stripPositionsAndMeasureDepth(tree) > merged.maxDepth)
+        throw parseLimitError("parse-depth");
+      return Promise.resolve(tree);
+    } catch (err) {
+      // A stack overflow inside the parser itself is the same refusal.
+      return Promise.reject(err instanceof RangeError ? parseLimitError("parse-depth") : err);
+    }
   }
-  if (isShuttingDown()) return Promise.reject(new Error("Tandem is shutting down."));
+  if (isShuttingDown()) return Promise.reject(shuttingDownError());
   if (queued >= MAX_QUEUED_PARSES) {
     return Promise.reject(
       Object.assign(new Error("Too many large Markdown files are being opened at once."), {
@@ -107,15 +127,17 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
   queued++;
   const job = tail.then(() => {
     queued--;
-    return isShuttingDown()
-      ? Promise.reject(new Error("Tandem is shutting down."))
-      : parseInWorker(text, merged);
+    return isShuttingDown() ? Promise.reject(shuttingDownError()) : parseInWorker(text, merged);
   });
   tail = job.then(
     () => undefined,
     () => undefined,
   );
   return job;
+}
+
+function shuttingDownError(): Error {
+  return Object.assign(new Error("Tandem is shutting down."), { code: "PARSE_BUSY" });
 }
 
 let tail: Promise<void> = Promise.resolve();
@@ -163,9 +185,10 @@ function parseInWorker(text: string, limits: ParseLimits): Promise<Root> {
       }
     });
     w.on("messageerror", (err) => finish(err));
-    w.on("error", (err: Error & { code?: string }) =>
-      finish(err.code === "ERR_WORKER_OUT_OF_MEMORY" ? parseLimitError("parse-memory") : err),
-    );
+    w.on("error", (err: Error & { code?: string }) => {
+      if (err.code === "ERR_WORKER_OUT_OF_MEMORY") finish(parseLimitError("parse-memory"));
+      else finish(err.name === "RangeError" ? parseLimitError("parse-depth") : err);
+    });
     w.on("exit", (code) =>
       finish(new Error(`The Markdown parse worker exited (code ${code}) before answering.`)),
     );

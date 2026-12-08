@@ -171,6 +171,9 @@ export function errorCodeToHttpStatus(code: string | undefined): number {
     // fall through to the 500 default arm (see DOCX_TOO_LARGE's note below).
     case "EMPTY_CONVERSION":
       return 422;
+    // The markdown parse worker's queue is full, or the server is stopping (#2610).
+    case "PARSE_BUSY":
+      return 503;
     // DOCX_TOO_LARGE (#1310) is the decompressed-size sibling of FILE_TOO_LARGE's compressed cap.
     // Without this case it falls through to 500, which makes sendApiError log
     // "[Tandem] Unhandled API error:" with a stack — reporting a policy refusal of hostile input as
@@ -261,6 +264,8 @@ export function errorCodeToLabel(code: string): string {
     // must not fall through to the 500 default arm's INTERNAL label either).
     case "EMPTY_CONVERSION":
       return "EMPTY_CONVERSION";
+    case "PARSE_BUSY":
+      return "BUSY";
     // Deliberately the SAME label as the compressed-size cap rather than a new one: both are
     // "this file is too big to open", the distinction between them is in `message`, and a novel
     // label would be an unrecognized string to every existing client while changing nothing a
@@ -363,6 +368,7 @@ export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
   CONFLICT: "Could not find an available filename.",
   EMPTY_CONVERSION: "Conversion produced no extractable text.",
   OPEN_FAILED: "The file was written but could not be reopened.",
+  BUSY: "Tandem is busy. Try again in a moment.",
   INTERNAL: "The operation failed.",
 };
 
@@ -378,6 +384,7 @@ export const ERROR_LABELS = [
   "EXTERNAL_CONFLICT",
   "FILE_TOO_LARGE",
   "FILE_LOCKED",
+  "BUSY",
   "PERMISSION_DENIED",
   "CONFLICT",
   "EMPTY_CONVERSION",

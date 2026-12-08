@@ -104,7 +104,7 @@ const markdownAdapter: FormatAdapter = {
     // Never parse here: a null tree is one the size checks refuse, and every
     // caller runs `assertPreparedFits` first. Throwing before any write keeps a
     // caller that forgot from parsing an unbounded document on the main thread.
-    if (prepared.tree === null) throw parseLimitError("parse-memory");
+    if (prepared.tree === null) throw parseLimitError("block-count");
     loadMarkdownTree(doc, prepared.content, prepared.tree);
     // Obsidian-style vaults are out of scope for v1 (#1753): `[[wikilinks]]`
     // and `![[embeds]]` have no mdast representation here, so they survive as
