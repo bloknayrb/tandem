@@ -85,6 +85,15 @@ function clearHeldMarkersForDoc(doc: Y.Doc): number {
  * No `mode` body parameter: a stale POST from an earlier toggle would carry
  * "tandem" too, so the room is the only witness worth reading.
  *
+ * `{"wake": false}` (#1899) skips step 3 and the Solo-release start-or-wake:
+ * the markers are cleared and Claude is told nothing. A window sends it when
+ * it ADOPTED Tandem from another window rather than its user toggling there.
+ * Once the room reads Tandem the pull path already serves the held items, so
+ * the clear only keeps the Held pills honest; pushing them to Claude, or
+ * starting Tandem's Claude, is left to the user's own toggle. The flag can
+ * only make this route do less, so a forged or stale one costs nothing: a
+ * missing body (a `text/plain` POST) or any other value keeps the full release.
+ *
  * The held items themselves surface via the checkInbox / getAnnotations pull
  * path (they re-read live mode = Tandem now), NOT via this route. Gated on
  * origin-allowlist THEN loopback, mirroring handleRename (#1121).
@@ -119,11 +128,12 @@ export function handleModeRelease(req: Request, res: Response): void {
     }
   }
 
-  if (released > 0) emitModeReleaseWake();
+  const wake = (req.body as { wake?: unknown } | undefined)?.wake !== false;
+  if (wake && released > 0) emitModeReleaseWake();
   // The Solo-release check (#2358 PR 3b-2b4b; ownership design §8.3 "Leaving
   // Solo"): whatever was released, waiting work may now start or wake
   // Tandem's Claude (Off still drops it). Ownership off: nothing.
-  noteSoloReleased();
+  if (wake) noteSoloReleased();
 
   res.json({ data: { released } });
 }
