@@ -664,9 +664,11 @@ export function documentBusyRefusal(input: {
 }
 
 /**
- * Write-mode `tandem_status` on a document another record holds: the text is
- * shown, the position marker stays where its holder put it (ownership design
- * §5.2). Said so the caller neither retries nor opens the document for it.
+ * Write-mode `tandem_status` on a document another record holds (#2167,
+ * amending ownership design §5.2): nothing is written, because the editor
+ * shows a document's status only from its holder and the entry is one value
+ * per document, so the write would erase the holder's. Said so the caller
+ * neither retries nor opens the document for it.
  */
-export const FOCUS_NOT_MOVED_WARNING =
-  "Status text set. Your position marker was not moved: another session holds this document. Nothing to do, and do not open the document for this.";
+export const STATUS_NOT_SHOWN_WARNING =
+  "Status not shown: another session holds this document, and the editor shows only its holder's status. Nothing to do, and do not open the document for this.";

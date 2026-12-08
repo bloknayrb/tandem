@@ -138,7 +138,7 @@ before the flip: fix it, mark it post-v1.0 below, or accept it in
 - **Local models (on since v0.32.0):** #2453 (revisit the first-run local-model window at the v1.0 walkthrough, a promise made when #1123 shipped), #2484 (a chat message Claude acknowledges and never answers stays stranded; a known limit in 0.32, accepted as an ownership flip-blocker row pending its design).
 - **Accessibility:** #2489 (focus is lost when a focused toast closes, and new toasts may not be announced).
 - **Licensing and issuance:** #2244 (the Paddle sandbox run; its pre-live Worker fixes merged in #2344, and the live Workers have been deployed since 2026-12-02, and the remaining U-checks are settled in the sandbox, as §8 says, except U1's live retry; needs a human), #2245 (the KV double-mint / refund race; accepted for launch in [security.md](security.md#open-findings), revisit 2027-01-31).
-- **Honest AI status:** #2167 (attribute chat-UI activity to the session that picked up the chat; until it lands, the status bar hides presence activity beside Tandem's own Claude and shows unattributed activity elsewhere). Wanted as soon as possible for v1.0.
+- **Honest AI status:** #2167 (attribute chat-UI activity to the session that picked up the chat). Built 2026-12-08 to Bryan's pick "The document's owner, named": the status bar shows activity only from the session holding the document on screen, named like its tab badge.
 - **CI and tests:** #1911, #1937, #2073, #1333.
 - **Dependency majors:** #1857 (tiptap 3 + hocuspocus 4 + TS 7; zod 4 landed with #2098), #2099, #2100.
 - **Docs owed:** #2075.

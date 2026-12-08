@@ -6,10 +6,12 @@ import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Typography from "@tiptap/extension-typography";
 import { untrack } from "svelte";
 import * as Y from "yjs";
+import type { PublishedOwnerFields } from "../../shared/ownership-published";
 import type { TandemNotification } from "../../shared/types.js";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import { createTandemSettings } from "../hooks/useTandemSettings.svelte";
 import { readStoredName, subscribeToUserName } from "../hooks/useUserName";
+import { attributeActivity } from "../status/attributed-activity";
 import { openServerPath } from "../utils/server-paths";
 import { installContextMenu } from "./context-menu/install";
 // Schema-defining extensions (nodes + marks + static plugins) live in one shared
@@ -19,7 +21,7 @@ import { makeEditorProps } from "./editor-props";
 import { AnnotationExtension, annotationPluginKey } from "./extensions/annotation";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
-import { AwarenessExtension } from "./extensions/awareness";
+import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
@@ -68,6 +70,8 @@ interface Props {
    * duplicate the SSE subscription and the tray.
    */
   onNotify?: (n: TandemNotification) => void;
+  /** #2167: the document's published owner fields; Claude's focus marker shows only from its holder. */
+  claudeFocusOwner?: PublishedOwnerFields;
 }
 
 const {
@@ -84,6 +88,7 @@ const {
   onFocusChat,
   onComposeAnnotation,
   onNotify,
+  claudeFocusOwner,
 }: Props = $props();
 
 let editor = $state<TiptapEditor | null>(null);
@@ -174,7 +179,10 @@ $effect(() => {
         filePath: untrack(() => currentFilePath ?? null),
       }),
       AuthorshipExtension.configure({ ydoc }),
-      AwarenessExtension.configure({ ydoc }),
+      AwarenessExtension.configure({
+        ydoc,
+        shows: (claude) => attributeActivity(claude, claudeFocusOwner).focus,
+      }),
       SlashCommandExtension.configure({ onOpenChange: onSlashCommandMenuChange }),
       FindReplaceExtension,
       SelectionDecorationExtension,
@@ -260,6 +268,14 @@ $effect(() => {
   if (_lastReadOnly === ro) return;
   _lastReadOnly = ro;
   ed.setEditable(!ro);
+});
+
+// #2167: a change of holder can change whether Claude's focus marker shows,
+// with no awareness write to rebuild it; rebuild it here.
+$effect(() => {
+  const ed = editor;
+  void claudeFocusOwner;
+  if (ed && !ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(awarenessPluginKey, true));
 });
 
 // -- A5: spellcheck toggling without recreating the editor ------------------

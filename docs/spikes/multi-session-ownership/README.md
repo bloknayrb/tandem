@@ -266,7 +266,7 @@ On a document held by someone else, `NOT_DOC_OWNER` is answered before any lifec
 - **Replies** follow §7.3.
 - **The four id-keyed annotation tools** resolve the document by annotation id first (#2187), then check ownership (R2.2).
 - ~~`DOCUMENT_REQUIRED`, where a call cannot resolve a document at all, carries the caller's held document ids and the remedy "pass `documentId`".~~ *Dropped by the chat owners PR's brief (Ruling 10): no call reaches it (§7.3 makes doc-less replies legal; the id-keyed tools answer `INVALID_ARGUMENT` with `ambiguous-document`), and the remedy rides on a `NOT_DOC_OWNER` for a defaulted target.*
-- **Write-mode `tandem_status`** (`text`, `focusParagraph`): the status text stays global free text, as today (an exception to §10.3's "no session text", recorded in §15). A `focusParagraph` on a document the caller does not hold is ignored, not refused.
+- **Write-mode `tandem_status`** (`text`, `focusParagraph`): the status text stays global free text, as today (an exception to §10.3's "no session text", recorded in §15). A `focusParagraph` on a document the caller does not hold is ignored, not refused. *Amended 2026-12-08 (#2167, Bryan's pick "The document's owner, named"):* a write-mode call on a document another session holds now writes nothing, text included, and answers with a warning, because the editor shows a document's status only from its holder and the awareness entry is one value per document. Every activity write (this one and the #651 typing marker) is stamped with the writer's label and display kind (`ClaudeAwareness.by`), never its owner id, and the server never reads the stamp back.
 
 ### 5.3 Refusal copy (R4.2, R3.6)
 

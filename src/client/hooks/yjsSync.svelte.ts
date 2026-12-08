@@ -47,20 +47,17 @@ import { deduplicateDocList } from "./useYjsSync";
 export type ConnectionStatus = "connected" | "connecting" | "disconnected";
 
 /**
- * cr-2 (#1816 follow-up, J2 review round 3): `renameDocument`'s errorCode is
- * semantic for most rejections — `body.message` (from `routes/rename.ts`,
- * either the loopback `reason` or the `RENAME_GENERIC_MESSAGE` lookup for a
- * non-loopback caller) is ALREADY a complete, finished sentence for every one
- * of these. Appending "(ALREADY_EXISTS)" or "(EXTENSION_MISMATCH)" to an
- * already-finished sentence is just noise on the two most common rename
- * failures. Mirrors the key set of `RENAME_GENERIC_MESSAGE` in
- * `src/server/mcp/routes/rename.ts` — keep the two in sync.
+ * cr-2 (#1816 follow-up, J2 review round 3): `renameDocument`'s errorCode is semantic for most
+ * rejections — `body.message` (from `routes/rename.ts`, either the loopback `reason` or the
+ * `RENAME_GENERIC_MESSAGE` lookup for a non-loopback caller) is ALREADY a complete, finished
+ * sentence for every one of these. Appending "(ALREADY_EXISTS)" or "(EXTENSION_MISMATCH)" to an
+ * already-finished sentence is just noise on the two most common rename failures. Mirrors the key
+ * set of `RENAME_GENERIC_MESSAGE` in `src/server/mcp/routes/rename.ts` — keep the two in sync.
  *
- * The suffix earns its place only for the two producers `renameDocument`
- * still hands back a raw fs errno alongside a content-free generic reason
- * ("The document could not be renamed."): the `fs.rename` catch and the
- * outer catch-all in `document-service.ts`. Neither of those codes appears
- * in this set, so they fall through to getting the suffix.
+ * The suffix earns its place only for the two producers `renameDocument` still hands back a raw fs
+ * errno alongside a content-free generic reason ("The document could not be renamed."): the
+ * `fs.rename` catch and the outer catch-all in `document-service.ts`. Neither of those codes
+ * appears in this set, so they fall through to getting the suffix.
  */
 const RENAME_SEMANTIC_ERROR_CODES = new Set([
   "NOT_FOUND",
@@ -128,10 +125,10 @@ export function backoffOptionsFor(strategy: SidecarRetryStrategy): ReconnectBack
 }
 
 /**
- * Typing-presence snapshot derived from `ClaudeAwareness.working` (#651).
- * `annotationId` is present only for tools that target a specific annotation
- * (currently `tandem_annotationReply`). Per ADR-027 the server strips note IDs
- * before broadcasting, so consumers never receive a note's ID here.
+ * Typing-presence snapshot derived from `ClaudeAwareness.working` (#651). `annotationId` is present
+ * only for tools that target a specific annotation (currently `tandem_annotationReply`). Per
+ * ADR-027 the server strips note IDs before broadcasting, so consumers never receive a note's ID
+ * here.
  */
 export type ClaudeWorking = NonNullable<ClaudeAwareness["working"]>;
 
@@ -150,6 +147,8 @@ export interface YjsSyncState {
   readonly annotations: Annotation[];
   readonly claudeStatus: string | null;
   readonly claudeActive: boolean;
+  /** #2167: who wrote `claudeStatus`/`claudeActive` (a flag-on server's stamp), raw. */
+  readonly claudeBy: ClaudeAwareness["by"] | null;
   /** #651: current MCP tool Claude is executing on the active doc, or null. */
   readonly claudeWorking: ClaudeWorking | null;
   /** True when the annotation store is locked by another Tandem instance. Annotations won't be saved. */
@@ -168,10 +167,9 @@ export interface YjsSyncState {
    */
   readonly ownershipSummary: OwnershipSummary | null;
   /**
-   * #2358 PR 5e: each unanswered chat message's published ownership facts
-   * under `Y_MAP_OWNERSHIP_CHAT` in `CTRL_ROOM`'s `Y_MAP_USER_AWARENESS`,
-   * by message id; empty while ownership is off (a dark server never writes
-   * the key). Read-only: the client never writes it.
+   * #2358 PR 5e: each unanswered chat message's published ownership facts under
+   * `Y_MAP_OWNERSHIP_CHAT` in `CTRL_ROOM`'s `Y_MAP_USER_AWARENESS`, by message id; empty while
+   * ownership is off (a dark server never writes the key). Read-only: the client never writes it.
    */
   readonly chatOwners: ReadonlyMap<string, PublishedChatMessageOwner>;
   /** @internal Internal CTRL_ROOM connection mechanism — not intended for consumer use. */
@@ -215,13 +213,12 @@ export interface YjsSyncState {
  */
 export function createYjsSync(opts?: {
   /**
-   * Live getter for the reconnect backoff strategy. Read lazily at each provider
-   * construction (post-bootstrap), so a setting change applies to subsequently
-   * built providers / the next rebuild — in-flight sockets are not re-wired.
-   * Lazy by design: the getter may close over state initialized AFTER this
-   * factory is called (e.g. App.svelte builds settings below createYjsSync), and
-   * it is only ever invoked after `await fetchServerIdentity()`, so the closed-over
-   * binding is live by call time.
+   * Live getter for the reconnect backoff strategy. Read lazily at each provider construction
+   * (post-bootstrap), so a setting change applies to subsequently built providers / the next
+   * rebuild — in-flight sockets are not re-wired. Lazy by design: the getter may close over state
+   * initialized AFTER this factory is called (e.g. App.svelte builds settings below createYjsSync),
+   * and it is only ever invoked after `await fetchServerIdentity()`, so the closed-over binding is
+   * live by call time.
    */
   getRetryStrategy?: () => SidecarRetryStrategy;
 }): YjsSyncState {
@@ -244,6 +241,7 @@ export function createYjsSync(opts?: {
   let annotationsState = $state<Annotation[]>([]);
   let claudeStatus = $state<string | null>(null);
   let claudeActive = $state(false);
+  let claudeBy = $state.raw<ClaudeAwareness["by"] | null>(null);
   let claudeWorking = $state<ClaudeWorking | null>(null);
   let storeReadOnly = $state(false);
   let ownerFieldsState = $state.raw<ReadonlyMap<string, PublishedOwnerFields>>(new Map());
@@ -269,21 +267,18 @@ export function createYjsSync(opts?: {
   /** Track whether we've ever connected — don't count initial attempt as a reconnect. */
   let hadConnection = false;
   /**
-   * The server generation this client is synced against, fetched from
-   * GET /api/info (deliberately not broadcast via the ctrl Y.Map — a stale
-   * tab's merge-back could clobber a CRDT-carried value). Every provider pins
-   * it as its Hocuspocus auth token AT CONSTRUCTION: the token identifies the
-   * ydoc's provenance, so a provider whose ydoc predates a server restart
-   * keeps presenting the old generation and is rejected before its stale
-   * state can merge back.
+   * The server generation this client is synced against, fetched from GET /api/info (deliberately
+   * not broadcast via the ctrl Y.Map — a stale tab's merge-back could clobber a CRDT-carried
+   * value). Every provider pins it as its Hocuspocus auth token AT CONSTRUCTION: the token
+   * identifies the ydoc's provenance, so a provider whose ydoc predates a server restart keeps
+   * presenting the old generation and is rejected before its stale state can merge back.
    */
   let generationId: string | null = null;
   /**
-   * See `installIdFromStoragePath` for what this is and why it is derived the
-   * way it is. Two things true only here: unlike `generationId` it is NOT an
-   * auth token and never travels to the server, and it is a plain `let` rather
-   * than `$state` because its consumer reads it from callbacks (debounced
-   * persist, restore-on-attach, clear-on-close), never in a template.
+   * See `installIdFromStoragePath` for what this is and why it is derived the way it is. Two things
+   * true only here: unlike `generationId` it is NOT an auth token and never travels to the server,
+   * and it is a plain `let` rather than `$state` because its consumer reads it from callbacks
+   * (debounced persist, restore-on-attach, clear-on-close), never in a template.
    */
   let installId: string | null = null;
   // Last activation epoch applied from the server. Lets handleDocumentList tell a
@@ -337,9 +332,8 @@ export function createYjsSync(opts?: {
     let prevWorkingKey: string | null = null;
     const workingKey = (w: ClaudeAwareness["working"]): string | null => {
       if (!w) return null;
-      // Prefer the monotonic `token` (collision-free) as the identity key;
-      // fall back to startedAt for snapshots written before #823.
-      return `${w.tool} ${w.annotationId ?? ""} ${w.token ?? w.startedAt}`;
+      // The monotonic `token` (#823), else startedAt (older snapshots).
+      return `${w.tool} ${w.annotationId ?? ""} ${w.token ?? w.startedAt} ${w.by?.label ?? ""}`;
     };
     const awarenessObserver = () => {
       const claude = awarenessMap.get(Y_MAP_CLAUDE) as ClaudeAwareness | undefined;
@@ -354,6 +348,8 @@ export function createYjsSync(opts?: {
         prevActive = newActive;
         claudeActive = newActive;
       }
+      const byKey = JSON.stringify(claude?.by ?? null);
+      if (byKey !== JSON.stringify(claudeBy)) claudeBy = claude?.by ?? null;
       const newWorkingKey = workingKey(newWorking);
       if (newWorkingKey !== prevWorkingKey) {
         prevWorkingKey = newWorkingKey;
@@ -373,21 +369,20 @@ export function createYjsSync(opts?: {
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
   /**
-   * Fetch the server's identity: returns the generation id (or null if
-   * unreachable/absent) and, as a side effect, refreshes `installId` from the
-   * SAME response — named for that rather than for the return value, because a
-   * caller who reads this as a pure probe and memoizes it would silently freeze
-   * the install id.
+   * Fetch the server's identity: returns the generation id (or null if unreachable/absent) and, as
+   * a side effect, refreshes `installId` from the SAME response — named for that rather than for
+   * the return value, because a caller who reads this as a pure probe and memoizes it would
+   * silently freeze the install id.
    *
-   * One response for both is deliberate: two fetches could straddle a server
-   * swap and pair one server's generation with another's identity.
+   * One response for both is deliberate: two fetches could straddle a server swap and pair one
+   * server's generation with another's identity.
    *
-   * Timeboxed: a half-open server (accepts TCP, never responds) must not hang
-   * the connect/rebuild poll loops forever.
+   * Timeboxed: a half-open server (accepts TCP, never responds) must not hang the connect/rebuild
+   * poll loops forever.
    *
-   * Deliberately does NOT reuse `fetchAppInfo` (`useAppInfo.ts`), which caches
-   * at module scope: the rebuild path exists precisely to observe a CHANGED
-   * generation, so a cached body would defeat stale-tab resync entirely.
+   * Deliberately does NOT reuse `fetchAppInfo` (`useAppInfo.ts`), which caches at module scope: the
+   * rebuild path exists precisely to observe a CHANGED generation, so a cached body would defeat
+   * stale-tab resync entirely.
    */
   const fetchServerIdentity = async (): Promise<string | null> => {
     try {
@@ -458,16 +453,15 @@ export function createYjsSync(opts?: {
   };
 
   /**
-   * authenticationFailed → the server rejected our pinned generation token,
-   * i.e. the server restarted and this client's Y.Docs are stale. Re-fetch the
-   * generation and rebuild everything (ctrl + tabs) from scratch — fresh empty
-   * Y.Docs sync cleanly from the server instead of CRDT-merging stale content
-   * back into it. Orchestration (single-flight, microtask deferral, poll loop)
-   * lives in createRebuildScheduler so the branches are unit-testable.
+   * authenticationFailed → the server rejected our pinned generation token, i.e. the server
+   * restarted and this client's Y.Docs are stale. Re-fetch the generation and rebuild everything
+   * (ctrl + tabs) from scratch — fresh empty Y.Docs sync cleanly from the server instead of
+   * CRDT-merging stale content back into it. Orchestration (single-flight, microtask deferral, poll
+   * loop) lives in createRebuildScheduler so the branches are unit-testable.
    *
-   * Note the rejected provider's websocket stays "connected" while denied (the
-   * server holds it until a 30s idle close) — provider status events are NOT a
-   * health signal here; this event is the only reliable trigger.
+   * Note the rejected provider's websocket stays "connected" while denied (the server holds it
+   * until a 30s idle close) — provider status events are NOT a health signal here; this event is
+   * the only reliable trigger.
    */
   const scheduleRebuild = createRebuildScheduler({
     isDestroyed: () => destroyed,
@@ -839,6 +833,7 @@ export function createYjsSync(opts?: {
         annotationsState = [];
         claudeStatus = null;
         claudeActive = false;
+        claudeBy = null;
         claudeWorking = null;
       }
     });
@@ -967,6 +962,9 @@ export function createYjsSync(opts?: {
     },
     get claudeActive() {
       return claudeActive;
+    },
+    get claudeBy() {
+      return claudeBy;
     },
     get claudeWorking() {
       return claudeWorking;

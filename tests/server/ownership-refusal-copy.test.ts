@@ -3,11 +3,11 @@ import type { HolderView, OwnershipRefusalReason } from "../../src/server/sessio
 import {
   chatReplyRefusal,
   documentBusyRefusal,
-  FOCUS_NOT_MOVED_WARNING,
   holderPhrase,
   type NotDocOwnerInput,
   notDocOwnerRefusal,
   postRefusal,
+  STATUS_NOT_SHOWN_WARNING,
 } from "../../src/server/sessions/ownership-refusal.js";
 
 /**
@@ -141,9 +141,9 @@ describe("additions", () => {
     );
   });
 
-  it("the kept-focus warning says nothing is owed and not to open the document", () => {
-    expect(FOCUS_NOT_MOVED_WARNING).toContain("Your position marker was not moved");
-    expect(FOCUS_NOT_MOVED_WARNING).toContain("do not open the document for this");
+  it("the status-not-shown warning says nothing is owed and not to open the document", () => {
+    expect(STATUS_NOT_SHOWN_WARNING).toContain("Status not shown");
+    expect(STATUS_NOT_SHOWN_WARNING).toContain("do not open the document for this");
   });
 });
 

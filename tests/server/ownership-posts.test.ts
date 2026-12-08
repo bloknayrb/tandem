@@ -1219,7 +1219,11 @@ describe("R1: posts", () => {
       expect(chatMap().size).toBe(rows + 1);
       expect(updates.length).toBeGreaterThan(0);
       expect(heard).toHaveLength(1);
-      expect(licence.activity).toBeGreaterThan(activity);
+      // #2167: the post's document is Tandem's Claude's, so A's typing marker is
+      // not written (and the holder's presence clock not refreshed): a session's
+      // activity shows only on a document it holds. The marker's positive case
+      // is in ownership-enforcement.test.ts.
+      expect(licence.activity).toBe(activity);
     } finally {
       off();
       for (const d of new Set([...watched, ...listened])) d.off("update", listener);

@@ -15,6 +15,7 @@ import type { ConnectionStatus } from "../hooks/yjsSync.svelte";
 import { createCoalescingTick } from "../utils/coalescing-tick";
 import { debounce } from "../utils/debounce";
 import type { AiNotice } from "../utils/license-ui";
+import { statusSuffixText, workingPillText } from "./attributed-activity";
 import CwdDriftPill from "./CwdDriftPill.svelte";
 import {
   type AiIndicatorTone,
@@ -124,6 +125,9 @@ interface Props {
    * tools render the indicator on the corresponding AnnotationCard instead.
    */
   claudeWorkingTool?: string | null;
+  /** #2167: who wrote `claudeStatus` / set `claudeWorkingTool`, or null (unattributed). */
+  claudeStatusBy?: string | null;
+  claudeWorkingBy?: string | null;
   readOnly?: boolean;
   saving?: boolean;
   /** Whether the most recently completed save succeeded — gates the "Saved" flash. */
@@ -194,6 +198,8 @@ let {
   soloMode,
   pushDelivery = "unknown",
   claudeWorkingTool = null,
+  claudeStatusBy = null,
+  claudeWorkingBy = null,
   readOnly,
   saving = false,
   lastSaveOk = false,
@@ -204,21 +210,6 @@ let {
   onDismissDrift,
   onOptOutDrift,
 }: Props = $props();
-
-/**
- * Map MCP tool name → short, user-facing verb phrase. Falls back to the raw
- * tool name (stripped of the `tandem_` prefix) for unknown tools so future
- * additions still render something sensible without a code change here.
- */
-function claudeWorkingLabel(tool: string): string {
-  const labels: Record<string, string> = {
-    tandem_edit: "editing",
-    tandem_comment: "commenting",
-    tandem_reply: "replying",
-    tandem_annotationReply: "replying",
-  };
-  return labels[tool] ?? tool.replace(/^tandem_/, "");
-}
 
 const RECONNECTED_FLASH_MS = 2_000;
 
@@ -436,8 +427,8 @@ const aiCta = $derived.by(() => {
 // window after each active pulse. The indicator animates only when it's a live
 // state (`aiView.canAnimate`) AND recently active, so a disconnected dot never
 // pulses "as if working". A view's `pulse` override outranks all of this: where
-// Tandem's Claude runs, only the supervisor's own `busy` pulses the dot, because
-// presence activity can't be attributed to the chat's session.
+// Tandem's Claude runs, only the supervisor's own `busy` pulses the dot. App
+// passes `claudeActive` already attributed to the document's holder (#2167).
 //
 // `debounce` IS the trailing-window pattern: each active pulse refreshes the
 // reset; on the active→idle edge we simply stop calling it so the pending reset
@@ -458,17 +449,12 @@ const aiAnimating = $derived(
   aiView?.pulse ?? ((aiView?.canAnimate ?? false) && (claudeActive || recentlyActive)),
 );
 
-// The working pill's text. With an override active it shows only the launched
-// Claude's own turn; otherwise today's per-tool presence flash.
+// The working pill's text and the status suffix, attributed (#2167): see
+// `attributed-activity.ts` for the rules beside a running Tandem's Claude.
 const workingText = $derived(
-  aiView && aiView.pulse !== null
-    ? aiView.ownActivity === "working"
-      ? "Tandem's Claude is working"
-      : null
-    : claudeWorkingTool && aiView?.canAnimate
-      ? `${agentLabel.specific} is ${claudeWorkingLabel(claudeWorkingTool)}`
-      : null,
+  workingPillText(aiView, claudeWorkingTool, claudeWorkingBy, agentLabel.specific),
 );
+const statusSuffix = $derived(statusSuffixText(aiView, claudeStatus, claudeStatusBy));
 
 // Tone → CSS vars for the AI indicator's dot fill + text. A tone-keyed map
 // (single source of truth) mirrors the `dotColor`/`labelColor` convention above
@@ -642,10 +628,9 @@ function cycleWordMode() {
              no-push states make no forwarding promise for activity to
              contradict.
 
-             Never appended while a `pulse` override is set: beside Tandem's
-             Claude, `claudeStatus` may be another session's, and the chat UI
-             shows status only for the chat's attached session. -->
-        {view.label}{#if view.sessionCount !== null}<span data-testid="status-ai-session-count">{` · ${sessionCountLabel(view.sessionCount)}`}</span>{/if}{#if claudeStatus && view.canAnimate && view.pulse === null}{view.localChat !== null ? ` · Claude: ${claudeStatus}` : ` · ${claudeStatus}`}{#if view.tone === "solo"}{" (not your comments)"}{/if}{/if}
+             Beside Tandem's Claude (a `pulse` override) only a status named
+             as the document's holder is appended (#2167, `statusSuffixText`). -->
+        {view.label}{#if view.sessionCount !== null}<span data-testid="status-ai-session-count">{` · ${sessionCountLabel(view.sessionCount)}`}</span>{/if}{#if statusSuffix}{statusSuffix}{#if view.tone === "solo"}{" (not your comments)"}{/if}{/if}
       </span>
   {/snippet}
   {#if aiView}
@@ -718,10 +703,9 @@ function cycleWordMode() {
   <!-- #651 "Claude is {verb}…" pill. Gated on a live session (`aiView.canAnimate`)
        as well as an in-flight tool so it can never render "working" while the
        connection indicator shows nothing (an incoherent activity-without-
-       connection micro-state). Beside "Tandem's Claude" it is re-sourced to the
-       supervisor's own `busy` (`workingText`), since a tool flash may be another
-       session's. It now stays up for a whole turn, so `aria-live` announces
-       once per turn rather than per tool call. -->
+       connection micro-state). Beside "Tandem's Claude" its own turn is the
+       supervisor's `busy`; a tool flash shows only named as the document's
+       holder (#2167). A turn announces once via `aria-live`, not per tool. -->
   {#if workingText}
     <span
       data-testid="claude-working-indicator"
