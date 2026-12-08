@@ -645,7 +645,7 @@ two `-dark-` hints are what the License tab shows in that state.
 - `license-settings-section`, `license-status-pill` (Settings → License tab),
   `license-status-live-region` (its `role="status"` host) with
   `license-status-unavailable` inside it, `license-unverifiable-warning`,
-  `license-buy-link`, `license-beta-link`, and the dark-gate hints `license-gate-dark-hint` /
+  `license-buy-link`, `license-beta-link`, `license-support-link`, and the dark-gate hints `license-gate-dark-hint` /
   `license-dark-installed-hint`
 - `license-update-window-ended` (Settings → License warning for a lapsed update window) and `license-window-support-link` (its support mailto link)
 - `license-grace-notice` (Settings → License, #2231: the grace-period notice for an installed licence that failed its check; replaces `license-unverifiable-warning` while the grace period runs)

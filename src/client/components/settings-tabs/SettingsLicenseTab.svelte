@@ -157,8 +157,11 @@ async function confirmRemove(): Promise<void> {
       This license's update window has ended. Tandem keeps running exactly as it is, forever — but
       new releases are no longer offered on this device. Licenses normally include all future
       updates, so if you didn't expect this, email
-      <a data-testid="license-window-support-link" href="mailto:{TANDEM_SUPPORT_EMAIL}"
-        >{TANDEM_SUPPORT_EMAIL}</a
+      <a
+        data-testid="license-window-support-link"
+        href="mailto:{TANDEM_SUPPORT_EMAIL}"
+        target="_blank"
+        rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
       >.
     </div>
   {/if}
@@ -240,16 +243,28 @@ async function confirmRemove(): Promise<void> {
         href={TANDEM_PURCHASE_URL}
         target="_blank"
         rel="noopener noreferrer">Buy a license</a
-      >. Beta tester who sent feedback? Email
-      <a
-        data-testid="license-beta-link"
-        href="mailto:{TANDEM_SUPPORT_EMAIL}"
-        target="_blank"
-        rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
-      > for your free license.
+      >.
+      <!-- The beta offer is for someone without a working key: never beside a
+           licence that verifies, armed or dark. -->
+      {#if !(darkInstalled || status?.status === "licensed")}
+        Beta tester who sent feedback? Email
+        <a
+          data-testid="license-beta-link"
+          href="mailto:{TANDEM_SUPPORT_EMAIL}"
+          target="_blank"
+          rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
+        > for your free license.
+      {/if}
     {/if}
+    <!-- Every mailto here opens in a new window: the desktop WebView has no
+         handler for a same-window `mailto:` navigation. -->
     Trouble activating? Email
-    <a href="mailto:{TANDEM_SUPPORT_EMAIL}">{TANDEM_SUPPORT_EMAIL}</a> — please don't post your
+    <a
+      data-testid="license-support-link"
+      href="mailto:{TANDEM_SUPPORT_EMAIL}"
+      target="_blank"
+      rel="noopener noreferrer">{TANDEM_SUPPORT_EMAIL}</a
+    > — please don't post your
     license key publicly, it contains your email address.
   </div>
 

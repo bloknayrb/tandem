@@ -333,8 +333,34 @@ describe("Settings → License — no purchase link for an unverifiable licence 
     expect(byTestId(container, "license-beta-link") !== null).toBe(buy);
     if (buy) expect(flat(container)).toContain("Beta tester who sent feedback?");
     // The support mailto renders in every case.
-    expect(container.querySelector(`a[href='mailto:${TANDEM_SUPPORT_EMAIL}']`)).toBeTruthy();
+    expect(byTestId(container, "license-support-link")?.getAttribute("href")).toBe(
+      `mailto:${TANDEM_SUPPORT_EMAIL}`,
+    );
     expect(flat(container)).toContain("Trouble activating?");
+    unmount();
+  });
+});
+
+describe("SettingsLicenseTab — beta offer beside a working licence", () => {
+  it.each([
+    [
+      "licensed",
+      {
+        gateActive: true,
+        status: "licensed",
+        updateWindowCurrent: true,
+        license: { email: "a@b.c", type: "personal" },
+      },
+    ],
+    [
+      "a dark build with a licence installed",
+      { gateActive: false, updateWindowCurrent: true, licenseInstalled: true },
+    ],
+  ] as const)("%s ⇒ no beta offer", (_label, state) => {
+    licenseStore.set(state as LicenseStatusResponse);
+    const { container, unmount } = render(SettingsLicenseTab, { props: makeProps() });
+    expect(byTestId(container, "license-beta-link")).toBeNull();
+    expect(flat(container)).not.toContain("Beta tester who sent feedback?");
     unmount();
   });
 });
