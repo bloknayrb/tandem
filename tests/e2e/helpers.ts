@@ -101,11 +101,11 @@ export class McpTestClient {
 
   async callTool(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
     const parsed = await this.callToolEnvelope(name, args);
-    // A tool with no outputSchema returns its `mcpError` envelope with
-    // `isError` unset, as JSON text `{ error: true, code, message }`. Throw
-    // on it as on `isError`, so a refused setup write (a flag-on
-    // NOT_DOC_OWNER, say) fails the spec instead of letting it carry on
-    // (#2358 flip-blocker row, the plan's gate (b)).
+    // Every refusal throws, whichever way the tool reports it: a tool with no
+    // outputSchema returns its `mcpError` envelope with `isError` unset, so a
+    // refused setup write (a flag-on NOT_DOC_OWNER, say) fails the spec
+    // instead of letting it carry on (#2358 flip-blocker row, the plan's gate
+    // (b)).
     if (isErrorEnvelopeText(parsed)) {
       throw new Error(`MCP tool "${name}" failed: ${parsed.code}: ${parsed.message}`);
     }
@@ -115,26 +115,27 @@ export class McpTestClient {
   /**
    * As `callTool`, but a tool's `mcpError` envelope is returned rather than
    * thrown, for a caller that acts on the refusal itself (a `RANGE_MOVED`
-   * retry, a `NOT_FOUND` it tolerates). `isError` still throws.
+   * retry, a `NOT_FOUND` it tolerates). That holds whether the tool reports
+   * the envelope with `isError` set (`withStructuredErrors`, the tools with an
+   * outputSchema) or unset (the rest). An `isError` result whose text is not
+   * such an envelope still throws.
    */
   async callToolEnvelope(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
     if (!this.connected) throw new Error("Not connected — call connect() first");
     const result = await this.client.callTool({ name, arguments: args });
-    if (result.isError) {
-      const content = result.content as Array<{ type: string; text?: string }>;
-      const msg = content?.find((c) => c.type === "text")?.text ?? "unknown error";
-      throw new Error(`MCP tool "${name}" failed: ${msg}`);
-    }
     const content = result.content as Array<{ type: string; text?: string }>;
-    const textItem = content?.find((c) => c.type === "text");
-    if (textItem?.text) {
-      try {
-        return JSON.parse(textItem.text);
-      } catch {
-        return textItem.text;
-      }
+    const text = content?.find((c) => c.type === "text")?.text;
+    let parsed: unknown;
+    try {
+      parsed = text ? JSON.parse(text) : undefined;
+    } catch {
+      parsed = text;
     }
-    return result;
+    if (result.isError) {
+      if (isErrorEnvelopeText(parsed)) return parsed;
+      throw new Error(`MCP tool "${name}" failed: ${text ?? "unknown error"}`);
+    }
+    return text ? parsed : result;
   }
 
   async close(): Promise<void> {

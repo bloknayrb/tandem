@@ -106,11 +106,11 @@ function report(label: string, value: number, threshold: number, unit = "ms") {
  * this helper is what the harness uses everywhere rather than reaching for
  * `structuredContent` and getting `undefined` from half the tools.
  *
- * Its error check is a second line now: `mcpError`
- * (src/server/mcp/response.ts) returns `{error: true, …}` WITHOUT setting
- * `isError`, and since #2521 `McpTestClient.callTool` throws on that envelope
- * too, so an error rarely reaches here. Every mutating call in this spec goes
- * through here.
+ * Its error check is a backstop: since #2521 `McpTestClient.callTool` throws
+ * on every error envelope carrying a `code` (`mcpError`,
+ * src/server/mcp/response.ts, with or without `isError`), so only a malformed
+ * `{error: true}` with no code reaches it. Every mutating call in this spec
+ * goes through here.
  */
 function payload<T>(res: unknown): T {
   // McpTestClient.callTool already JSON.parses `content[0].text`, so what
@@ -301,8 +301,8 @@ test.describe("v1.0 performance gate", () => {
           ambiguous.push(seed.quote);
           continue;
         }
-        // Through `payload()`: a raw `callTool` would count an error envelope
-        // as a success, because `mcpError` does not set `isError`.
+        // Through `payload()`, which also checks the envelope has `data`
+        // (`callTool` itself throws on an error envelope).
         payload<{ annotationId?: string }>(
           await mcp.callTool("tandem_comment", {
             documentId,
