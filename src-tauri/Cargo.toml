@@ -160,7 +160,7 @@ tauri-plugin-autostart = "2"
 # Registry (#2160): Tandem's own HKCU-only start-at-login registration
 # (`autostart_win.rs`), in place of tauri-plugin-autostart on Windows.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Security",
