@@ -258,21 +258,28 @@ function findRange(docText: string, snippet: string): { from: number; to: number
 
 /**
  * Create an annotation, retrying once on RANGE_MOVED with the server-resolved
- * offsets. Any other failure throws — an annotation this file asks for is one
- * the screenshot needs.
+ * offsets, and return its id. Any other failure throws — an annotation this
+ * file asks for is one the screenshot needs.
  */
-async function annotate(args: Record<string, unknown>): Promise<void> {
+async function annotate(args: Record<string, unknown>): Promise<string> {
   let res = (await mcp.callToolEnvelope("tandem_comment", args)) as Envelope;
-  if (res.code === "RANGE_MOVED" && res.details?.resolvedFrom !== undefined) {
+  const moved = res.details;
+  if (
+    res.code === "RANGE_MOVED" &&
+    moved?.resolvedFrom !== undefined &&
+    moved.resolvedTo !== undefined
+  ) {
     res = (await mcp.callToolEnvelope("tandem_comment", {
       ...args,
-      from: res.details.resolvedFrom,
-      to: res.details.resolvedTo,
+      from: moved.resolvedFrom,
+      to: moved.resolvedTo,
     })) as Envelope;
   }
-  if (res.error) {
+  const id = res.data?.annotationId;
+  if (res.error || typeof id !== "string") {
     throw new Error(`tandem_comment failed: ${res.code ?? ""} ${res.message ?? ""}`.trim());
   }
+  return id;
 }
 
 /**
@@ -770,6 +777,9 @@ test("04-toolbar-actions", async ({ page }) => {
 
   await mcp.callTool("tandem_switchDocument", { documentId: welcomeId });
 
+  // The first-run checklist is not toolbar chrome; every other full-frame
+  // shot suppresses it too.
+  await suppressTutorialCard(page);
   await loadEditor(page);
 
   // The dirtying edit lands AFTER the page is up and the tab has armed, and
@@ -1276,15 +1286,11 @@ test("17-reply-thread-and-note", async ({ page }) => {
   // half goes through the card's own Reply button, because that is the path
   // the screenshot claims exists.
   const openerText = "Both you and your AI can see and edit this document at the same time";
-  const created = (await mcp.callTool("tandem_comment", {
+  const commentId = await annotate({
     ...findRange(text, openerText),
     text: "Great opening line — sets collaborative expectations immediately.",
     textSnapshot: openerText,
-  })) as Envelope;
-  const commentId = created.data?.annotationId as string | undefined;
-  if (created.error || !commentId) {
-    throw new Error(`tandem_comment failed: ${created.code ?? ""} ${created.message ?? ""}`);
-  }
+  });
 
   await suppressTutorialCard(page);
   await loadEditor(page);
@@ -1305,14 +1311,12 @@ test("17-reply-thread-and-note", async ({ page }) => {
     timeout: 10_000,
   });
 
-  const reply = (await mcp.callTool("tandem_annotationReply", {
+  // `callTool` throws on a refusal (#2521), so no check follows.
+  await mcp.callTool("tandem_annotationReply", {
     annotationId: commentId,
     documentId,
     text: "Yes — that's the stronger claim. I'd add “and every edit appears for both of you as it happens.”",
-  })) as Envelope;
-  if (reply.error) {
-    throw new Error(`tandem_annotationReply failed: ${reply.code ?? ""} ${reply.message ?? ""}`);
-  }
+  });
 
   // The private note. Claude cannot create one (ADR-027 — there is no MCP path
   // to a note at all), so it is made the way a user makes it: select text, open
