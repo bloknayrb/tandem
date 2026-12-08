@@ -34,7 +34,7 @@ Tandem's core differentiator is that AI suggestions are **first-class data objec
 - **Persistent** — survives server restarts via session persistence
 - **Exportable** — `tandem_exportAnnotations` outputs a structured review report
 
-No shipping product does this today. Word Copilot generates rewrite suggestions, but they're ephemeral sidebar content. Google Docs' "Help me write" is prompt-response. Grammarly's suggestions are confidence scores, not objects you can converse about. The only product with a comparable model is GitHub Copilot's PR review comments — but that's code-only.
+Claude Docs now does much of this too: Claude comments, suggests and makes attributed edits in place, and the comments persist (see [Competitive Landscape](#competitive-landscape)). What it doesn't do is keep them with a file on your own disk; they live in your Claude account. Among tools that work on your own files, no shipping product does this today. Word Copilot generates rewrite suggestions, but they're ephemeral sidebar content. Google Docs' "Help me write" is prompt-response. Grammarly's suggestions are confidence scores, not objects you can converse about. The only product with a comparable model is GitHub Copilot's PR review comments — but that's code-only.
 
 ### The presence model
 
@@ -125,11 +125,13 @@ The revenue question is now settled in [ADR-040](decisions.md#adr-040-audience-a
 **Don't say:** "Collaborative AI editor" (invites comparison with Google Docs)
 **Don't say:** "AI writing assistant" (crowded, undifferentiated)
 
+**Lead with:** "Your own files, on your disk — your Claude works on them in place." Since Claude Docs (2026-09-16), seeing and editing the document is no longer enough to set Tandem apart, so the lines below follow this one rather than lead.
+
 **Do say:** "Work on documents with your AI — no more copy-paste"
 **Do say:** "Your full Claude — or any MCP-capable AI you bring, or (from v0.32.0) a local model — just now it can see and edit your document too"
 **Do say:** "Point at text, the AI sees it, iterate together"
 
-The narrower and more specific the positioning, the stronger it is. The broadest defensible claim: **Tandem is the first tool that connects your full AI to your document via MCP, so you iterate on text together without copy-paste — and the AI's suggestions are first-class, addressable, persistent objects you can accept, dismiss, and converse about.**
+The narrower and more specific the positioning, the stronger it is. The broadest defensible claim: **Tandem is the first tool that connects your full AI, via MCP, to the document file on your own disk, so you iterate on text together without copy-paste — and the AI's suggestions are first-class, addressable, persistent objects you can accept, dismiss, and converse about.**
 
 ## Related
 

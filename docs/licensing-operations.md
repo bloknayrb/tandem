@@ -649,7 +649,7 @@ namespaces, and its secrets.
       | `action` | `type` | Outcome |
       |---|---|---|
       | `refund` | full (see below) | revoke → `revoked`; with no ledger record, `noticed` `refund-unmatched` (below) |
-      | `refund` | `partial` | `noticed` `refund-partial`: the buyer **keeps** the license (Bryan, 2026-10-18). A full refund from Paddle's dashboard of an order minted before the item rule (#2658) also lands here, and so do partials that add up to a full refund: for any `refund-partial` notice, follow "What a refund through Paddle does to the key" (§7). |
+      | `refund` | `partial` | `noticed` `refund-partial`: the Worker revokes nothing. For a refund that really is partial, the buyer keeps the license (Bryan, 2026-10-18). But a full refund from Paddle's dashboard of an order minted before the item rule (#2658) also lands here, and so do partials that add up to a full refund, and those should revoke: for any `refund-partial` notice, follow "What a refund through Paddle does to the key" (§7). |
       | `credit` | full (see below) | revoke (a full credit is a refund in effect); with no ledger record, `noticed` `credit-unmatched` |
       | `credit` | `partial` | `noticed` `credit-partial`: the same as `refund-partial`, so follow "What a refund through Paddle does to the key" (§7) |
       | `chargeback` | `full` or `partial` | revoke; with no ledger record, `noticed` `chargeback-unmatched` |
