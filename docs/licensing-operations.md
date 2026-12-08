@@ -2182,18 +2182,19 @@ deployment or Paddle's dashboard settled, and names that evidence.
       mitigation.
 - [x] `LEDGER_KV` backup scheduled (§6). Built (#2662). Live since
       2026-12-07:
-      - The bucket was created that day, with the r2.dev URL disabled and no
-        custom domain.
-      - `r2 bucket lifecycle list` shows `expire-ledger` on `ledger/` expiring
-        at 29 days.
-      - Worker version 856a19e7 added the `LEDGER_BACKUP` binding and both
-        crons. Later deploys carry them over.
-      - The first export, `ledger/2026-12-08.ndjson`, exists. Read through
-        `--pipe` and counted without printing values, it holds the same keys
-        as `LEDGER_KV` (2: one `order:`, one `txnlic:`).
-      - The `backup-written` log line itself was not read. The object is
-        written only after a successful export, and a failed prune would
-        have alerted.
+  - The bucket was created that day, with the r2.dev URL disabled and no
+    custom domain.
+  - `r2 bucket lifecycle list` shows `expire-ledger` on `ledger/` expiring at
+    29 days.
+  - Worker version 856a19e7 added the `LEDGER_BACKUP` binding and both crons.
+  - The first run, at 04:00 UTC on 2026-12-08 under version 92ee331c (the
+    next deploy, so the binding carried over), logged `backup-written` with
+    `records=2`, `bytes=416`, `pruned=0` for `ledger/2026-12-08.ndjson`.
+  - That object exists. Read through `--pipe` and counted without printing
+    values, it holds the same 2 keys as `LEDGER_KV` (one `order:`, one
+    `txnlic:`).
+  - No `missing` event was logged in the 24 hours after the run, which
+    includes the 13:00 UTC check.
 - [x] Terms, refund policy and privacy notice published (see
       `docs/licensing-terms.md`): tandem.ink/privacy (2026-07-22), /terms
       and /refunds (2026-10-20, tandem-website #66); the pre-1.0 refund
