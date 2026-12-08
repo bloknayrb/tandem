@@ -216,6 +216,58 @@ test("state-by-fill indicators keep a non-colour boundary", async ({ page }) => 
 });
 
 /**
+ * The tab's owner mark (#2665) carries its stale and hint states by a dashed
+ * border and a corner dot, never by fill alone. The harness's MCP client is an
+ * attached AI, so a mark renders; the states need a stale or waiting server
+ * owner this suite cannot stage, so the attributes are set on the rendered mark
+ * and what is asserted is the CSS under real forcing.
+ */
+test("the owner mark's stale and hint states survive forcing", async ({ page }) => {
+  await boot(page);
+  const mark = page.getByTestId("tab-owner-badge").first();
+  await expect(mark).toBeVisible();
+
+  const states = await mark.evaluate((el) => {
+    const pill = el.closest("[role='tab']") as HTMLElement;
+    el.setAttribute("data-stale", "disconnected");
+    const stale = getComputedStyle(el);
+    const staleBorder = { style: stale.borderTopStyle, width: parseFloat(stale.borderTopWidth) };
+    el.removeAttribute("data-stale");
+    el.setAttribute("data-hint", "start-to-answer");
+    const dot = getComputedStyle(el, "::after");
+    const hint = {
+      dot: dot.backgroundColor,
+      width: parseFloat(dot.width),
+      pill: getComputedStyle(pill).backgroundColor,
+    };
+    el.removeAttribute("data-hint");
+    return { staleBorder, hint };
+  });
+
+  expect(states.staleBorder.style).toBe("dashed");
+  expect(states.staleBorder.width).toBeGreaterThan(0);
+  expect(states.hint.width).toBeGreaterThan(0);
+  expect(cssAlpha(states.hint.dot)).toBeGreaterThan(0);
+  expect(states.hint.dot, "the hint dot was repainted in the pill's own colour").not.toBe(
+    states.hint.pill,
+  );
+});
+
+/**
+ * #2665: forcing drops the fade strip's gradient, so the revealed close must
+ * carry an opaque background of its own or its × draws over the file name.
+ */
+test("the revealed close button keeps an opaque background", async ({ page }) => {
+  await boot(page);
+  const tab = page.locator("[role='tab']").first();
+  await tab.hover();
+  const close = tab.getByRole("button", { name: /^Close / });
+  await expect(close).toHaveCSS("opacity", "1");
+  const bg = await close.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(cssAlpha(bg), "the close is transparent under forcing").toBeGreaterThan(0);
+});
+
+/**
  * Icons drawn with literal `fill` / `stroke` attributes.
  *
  * `forced-color-adjust: auto` (the default) makes the UA override `fill` and

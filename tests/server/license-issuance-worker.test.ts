@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   base64ToBytes,
@@ -14,6 +15,9 @@ import {
 import issuanceWorker, {
   _resetAlertThrottleForTests,
   _setTrustedKeyIdsForTests,
+  ADJ_ACTIONS,
+  ADJ_STATUSES,
+  ADJ_TYPES,
   alertThrottleKey,
   EVENT_TTL_S,
   type FailStage,
@@ -23,6 +27,7 @@ import issuanceWorker, {
   type KvNamespace,
   LICENSE_VERSION,
   licenseEmailText,
+  NOTICE_TEXT,
   parsePriceIds,
   resendFromProblem,
   runDeliveryCheck,
@@ -200,6 +205,10 @@ interface RefundOpts {
   action?: string;
   status?: string;
   type?: string;
+  /** Passed through as `data.items` only when present, so the default body
+   * stays an adjustment with no items. */
+  items?: unknown;
+  totals?: unknown;
 }
 
 const refundBody = (o: RefundOpts = {}) =>
@@ -213,6 +222,8 @@ const refundBody = (o: RefundOpts = {}) =>
       action: o.action ?? "refund",
       status: o.status ?? "approved",
       type: o.type ?? "full",
+      ...(o.items === undefined ? {} : { items: o.items }),
+      ...(o.totals === undefined ? {} : { totals: o.totals }),
     },
   });
 
@@ -226,6 +237,7 @@ interface LedgerRec {
   emailSent: boolean;
   refunded: boolean;
   version?: string;
+  lines?: number;
 }
 
 const ledgerRec = (deps: TestDeps, txnId = "txn_1", mode = "live"): LedgerRec =>
@@ -1261,6 +1273,29 @@ describe("handleIssuance: gate and dispatcher", () => {
   });
 });
 
+describe("the -partial alert text routes the operator through the ops §7 triage (#2682)", () => {
+  // A pre-`lines` order's FULL dashboard refund also leaves `refund-partial`;
+  // a straight hand revoke writes no tombstone when the order has no record,
+  // so the alert must send the operator to the triage, by a name that exists.
+  const ops = readFileSync(new URL("../../docs/licensing-operations.md", import.meta.url), "utf8");
+  // Only §7 counts: the alert promises "ops §7", so the bullet moving to
+  // another section must turn this red.
+  const s7Start = ops.indexOf("\n## 7. ");
+  const s7End = ops.indexOf("\n## 8. ", s7Start);
+  const section7 = ops.slice(s7Start, s7End);
+  for (const stage of ["refund-partial", "credit-partial"] as const) {
+    it(stage, () => {
+      expect(s7Start).toBeGreaterThan(-1);
+      expect(s7End).toBeGreaterThan(s7Start);
+      const text = NOTICE_TEXT[stage];
+      const named = /ops §7 "([^"]+)"/.exec(text)?.[1];
+      expect(named).toBe("What a refund through Paddle does to the key");
+      expect(section7).toContain(`**${named}**`);
+      expect(text).not.toMatch(/revoke by hand/i);
+    });
+  }
+});
+
 describe("handleIssuance: adjustments (first-match table)", () => {
   async function issued(o: { isTest?: boolean } = {}) {
     const deps = baseDeps(o);
@@ -1320,6 +1355,338 @@ describe("handleIssuance: adjustments (first-match table)", () => {
     });
   }
 
+  describe("full or partial is read from the items too (#2658)", () => {
+    // The live dashboard refund of 2026-12-03, relevant fields as delivered:
+    // top-level `partial`, one `full` item carrying the whole total, keyed to
+    // its transaction line by `item_id`.
+    const liveItems = [
+      {
+        item_id: "txnitm_live",
+        type: "full",
+        amount: "4798",
+        totals: { tax: "298", total: "4798", subtotal: "4500" },
+      },
+    ];
+    const liveTotals = {
+      total: "4798",
+      subtotal: "4500",
+      tax: "298",
+      fee: "290",
+      retained_fee: "290",
+      earnings: "4210",
+      currency_code: "USD",
+    };
+    // Each call gets its own `item_id` unless one is given, as Paddle's items
+    // each name a distinct transaction line.
+    let itemSeq = 0;
+    const item = (type: string, itemId = `txnitm_${++itemSeq}`) => ({
+      item_id: itemId,
+      type,
+      amount: "100",
+    });
+    const noIdItem = (type: string) => ({ type, amount: "100" });
+    const line = { price: { id: "pri_test1" }, quantity: 1 };
+
+    /** Mint an order, then shape its ledger record's `lines`: 1 or 2 as the
+     * paid event set it, or rewritten to model a record written before the
+     * field existed (`absent`) or a corrupt value (`string`). */
+    type Shape = 1 | 2 | "absent" | "string";
+    async function order(shape: Shape) {
+      const deps = baseDeps();
+      const items = shape === 2 ? [line, line] : [line];
+      await handleIssuance(makeRequest(paidBody({ eventId: "evt_paid", items })), deps);
+      const rec = ledgerRec(deps);
+      expect(rec.lines).toBe(items.length); // the mint records the line count
+      if (shape === "absent" || shape === "string") {
+        const { lines: _lines, ...rest } = rec;
+        const next = shape === "string" ? { ...rest, lines: String(items.length) } : rest;
+        deps.ledgerKv.map.set("order:live:txn_1", JSON.stringify(next));
+      }
+      return deps;
+    }
+
+    const cases: [string, string, unknown, Shape, "revoked" | "noticed"][] = [
+      // label, top-level type, items (undefined = key absent), order lines, expected
+      ["the live dashboard payload, one-line order", "partial", liveItems, 1, "revoked"],
+      [
+        "both lines of a two-line order refunded whole",
+        "partial",
+        [item("full"), item("full")],
+        2,
+        "revoked",
+      ],
+      ["one line of a two-line order refunded whole", "partial", [item("full")], 2, "noticed"],
+      [
+        "one line listed twice (same item_id) on a two-line order",
+        "partial",
+        [item("full", "txnitm_dup"), item("full", "txnitm_dup")],
+        2,
+        "noticed",
+      ],
+      ["a full item without an item_id", "partial", [noIdItem("full")], 1, "noticed"],
+      [
+        "two full items, one without an item_id, two-line order",
+        "partial",
+        [item("full"), noIdItem("full")],
+        2,
+        "noticed",
+      ],
+      [
+        "more full items than the order's lines",
+        "partial",
+        [item("full"), item("full")],
+        1,
+        "noticed",
+      ],
+      [
+        "the live payload, record written before `lines`",
+        "partial",
+        liveItems,
+        "absent",
+        "noticed",
+      ],
+      ["the live payload, `lines` not a number", "partial", liveItems, "string", "noticed"],
+      [
+        "top-level full with a partial item (top-level wins)",
+        "full",
+        [item("partial")],
+        1,
+        "revoked",
+      ],
+      [
+        "top-level full, record without `lines` (unchanged path)",
+        "full",
+        undefined,
+        "absent",
+        "revoked",
+      ],
+      ["one partial item", "partial", [item("partial")], 1, "noticed"],
+      ["mixed full + partial items", "partial", [item("full"), item("partial")], 2, "noticed"],
+      ["a full item beside a tax item", "partial", [item("full"), item("tax")], 2, "noticed"],
+      ["one proration item", "partial", [item("proration")], 1, "noticed"],
+      ["an undocumented item type", "partial", [item("weird")], 1, "noticed"],
+      ["a null item beside a full one", "partial", [item("full"), null], 2, "noticed"],
+      ["empty items", "partial", [], 1, "noticed"],
+      ["missing items", "partial", undefined, 1, "noticed"],
+      ["items not an array", "partial", { type: "full" }, 1, "noticed"],
+    ];
+
+    for (const action of ["refund", "credit"] as const) {
+      for (const [label, type, items, shape, result] of cases) {
+        it(`${action}: ${label} → ${result}`, async () => {
+          const deps = await order(shape);
+          const licenseId = ledgerRec(deps).licenseId;
+          await handleIssuance(
+            makeRequest(
+              refundBody({
+                eventId: "evt_adj",
+                eventType: "adjustment.updated",
+                action,
+                type,
+                items,
+                totals: liveTotals,
+              }),
+            ),
+            deps,
+          );
+          expect(lastLog(deps).result).toBe(result);
+          if (result === "revoked") {
+            expectRevoked(deps, licenseId);
+            expect(ledgerRec(deps).refunded).toBe(true);
+          } else {
+            const stage = `${action}-partial`;
+            expect(lastLog(deps).notice).toBe(stage);
+            expect(deps.ledgerKv.map.has(`notice:live:${stage}:adj_1`)).toBe(true);
+            expectLive(deps, licenseId);
+            expect(ledgerRec(deps).refunded).toBe(false);
+          }
+        });
+      }
+    }
+
+    /** An item-only full refund for an order with no ledger record. */
+    async function unmatched(action: string) {
+      const deps = baseDeps();
+      const res = await handleIssuance(
+        makeRequest(refundBody({ eventId: "evt_um", action, type: "partial", items: liveItems })),
+        deps,
+      );
+      return { deps, res };
+    }
+
+    function expectUnmatchedNotice(deps: TestDeps, action: string, status: number) {
+      const stage = `${action}-unmatched`;
+      expect(status).toBe(200);
+      expect(lastLog(deps).result).toBe("noticed");
+      expect(lastLog(deps).notice).toBe(stage);
+      expect(isAlertable(lastLog(deps) as never)).toBe(true);
+      expect(deps.ledgerKv.map.has(`notice:live:${stage}:adj_1`)).toBe(true);
+      expect(deps.ledgerKv.map.get("evt:live:evt_um")).toBe("done");
+      // Fails closed: the refund tombstone the top-level path writes.
+      expect(ledgerRec(deps)).toMatchObject({
+        orderId: "txn_1",
+        licenseId: "",
+        email: "",
+        refunded: true,
+      });
+      expect(deps.entitlementKv.map.size).toBe(0);
+    }
+
+    for (const action of ["refund", "credit"] as const) {
+      it(`${action} with no order record: tombstone plus an alerted ${action}-unmatched notice at once`, async () => {
+        const { deps, res } = await unmatched(action);
+        expectUnmatchedNotice(deps, action, res.status);
+      });
+
+      it(`${action} before the purchase: the purchase then re-drives as duplicate, mints nothing and sends no email`, async () => {
+        const { deps, res } = await unmatched(action);
+        expectUnmatchedNotice(deps, action, res.status);
+        await handleIssuance(makeRequest(paidBody({ eventId: "evt_late_paid" })), deps);
+        expect(lastLog(deps)).toEqual({ result: "duplicate", ts: NOW / 1000 });
+        expect(deps.entitlementKv.map.size).toBe(0);
+        expect(deps.sendEmail).not.toHaveBeenCalled();
+        expect([...deps.ledgerKv.map.keys()].some((k) => k.startsWith("txnlic:"))).toBe(false);
+        expect(ledgerRec(deps).refunded).toBe(true);
+      });
+    }
+
+    it("the -unmatched notice write fails → 500; the redelivery finds the tombstone and leaves the alerted refund-unmatched notice (#2673)", async () => {
+      const deps = baseDeps();
+      const realPut = deps.ledgerKv.put.bind(deps.ledgerKv);
+      let down = true;
+      deps.ledgerKv.put = async (k, v, o) => {
+        if (down && k.startsWith("notice:")) throw new Error("KV down");
+        return realPut(k, v, o);
+      };
+      const adj = refundBody({ eventId: "evt_nw", type: "partial", items: liveItems });
+      expect((await handleIssuance(makeRequest(adj), deps)).status).toBe(500);
+      expect(lastLog(deps)).toEqual({ result: "error", ts: NOW / 1000, stage: "notice-write" });
+      expect(ledgerRec(deps)).toMatchObject({ licenseId: "", refunded: true }); // tombstone written
+
+      down = false;
+      expect((await handleIssuance(makeRequest(adj), deps)).status).toBe(200); // Paddle's redelivery
+      expect(lastLog(deps).notice).toBe("refund-unmatched");
+      expect(isAlertable(lastLog(deps) as never)).toBe(true);
+      expect(deps.ledgerKv.map.has("notice:live:refund-unmatched:adj_1")).toBe(true);
+      expect(deps.ledgerKv.map.get("evt:live:evt_nw")).toBe("done");
+      expect(ledgerRec(deps)).toMatchObject({ licenseId: "", refunded: true }); // the tombstone stands
+    });
+
+    it("after an -unmatched tombstone, a later approved event for the same adjustment is unmatched again, under the same notice key", async () => {
+      const { deps, res } = await unmatched("refund");
+      expectUnmatchedNotice(deps, "refund", res.status);
+      await handleIssuance(
+        makeRequest(
+          refundBody({
+            eventId: "evt_um_again",
+            eventType: "adjustment.updated",
+            type: "partial",
+            items: liveItems,
+          }),
+        ),
+        deps,
+      );
+      // A tombstone carries no proof the §7 procedure ran, so it stays unmatched.
+      expect(lastLog(deps).notice).toBe("refund-unmatched");
+      expect(deps.ledgerKv.map.has("notice:live:refund-partial:adj_1")).toBe(false);
+      expect(ledgerRec(deps).refunded).toBe(true); // the tombstone stands
+    });
+
+    for (const [label, items] of [
+      ["a repeated item_id", [item("full", "txnitm_d"), item("full", "txnitm_d")]],
+      ["a missing item_id", [noIdItem("full")]],
+    ] as const) {
+      it(`refund before the purchase with ${label}: a notice, as before (the items alone rule out full)`, async () => {
+        const deps = baseDeps();
+        const res = await handleIssuance(
+          makeRequest(refundBody({ type: "partial", items: [...items] })),
+          deps,
+        );
+        expect(res.status).toBe(200);
+        expect(lastLog(deps).result).toBe("noticed");
+        expect(lastLog(deps).notice).toBe("refund-partial");
+        expect(deps.ledgerKv.map.has("order:live:txn_1")).toBe(false);
+      });
+    }
+
+    it("pending on adjustment.created, then approved on adjustment.updated: settles, then revokes", async () => {
+      const deps = await order(1);
+      const licenseId = ledgerRec(deps).licenseId;
+      const body = { type: "partial", items: liveItems, totals: liveTotals };
+      await handleIssuance(makeRequest(refundBody({ ...body, status: "pending_approval" })), deps);
+      expect(lastLog(deps).result).toBe("settled");
+      expectLive(deps, licenseId);
+      await handleIssuance(
+        makeRequest(refundBody({ ...body, eventType: "adjustment.updated" })),
+        deps,
+      );
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+      expect(ledgerRec(deps).refunded).toBe(true);
+    });
+
+    it("a credit approved on adjustment.created with items only revokes", async () => {
+      const deps = await order(1);
+      const licenseId = ledgerRec(deps).licenseId;
+      await handleIssuance(
+        makeRequest(
+          refundBody({
+            eventType: "adjustment.created",
+            action: "credit",
+            type: "partial",
+            items: liveItems,
+          }),
+        ),
+        deps,
+      );
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+    });
+
+    it("an item-path revoke tombstones every license in the txnlic: index, and keeps `lines`", async () => {
+      const deps = await order(1);
+      const licenseId = ledgerRec(deps).licenseId;
+      deps.ledgerKv.map.set("txnlic:live:txn_1:lic-extra", "");
+      deps.entitlementKv.map.set("lic-extra", "live-placeholder");
+      await handleIssuance(makeRequest(refundBody({ type: "partial", items: liveItems })), deps);
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+      expectRevoked(deps, "lic-extra");
+      expect(ledgerRec(deps).lines).toBe(1); // the refund rewrite keeps the field
+    });
+
+    it("a re-drive of the paid event keeps `lines` on the record", async () => {
+      const deps = baseDeps({ sendEmail: vi.fn(async () => ({ ok: false })) });
+      const paid = paidBody({ eventId: "evt_rd", items: [line, line] });
+      await handleIssuance(makeRequest(paid), deps);
+      deps.sendEmail = vi.fn(async () => ({ ok: true }));
+      await handleIssuance(makeRequest(paid), deps); // re-drive: sends, rewrites the record
+      expect(ledgerRec(deps).emailSent).toBe(true);
+      expect(ledgerRec(deps).lines).toBe(2);
+    });
+
+    it("an undocumented top-level type is still dropped, even with every item full", async () => {
+      const deps = await issued();
+      const licenseId = ledgerRec(deps).licenseId;
+      await handleIssuance(makeRequest(refundBody({ type: "weird", items: liveItems })), deps);
+      expect(lastLog(deps).result).toBe("dropped");
+      expectLive(deps, licenseId);
+    });
+
+    it("a chargeback is unchanged by its items: a partial one with partial items still revokes", async () => {
+      const deps = await issued();
+      const licenseId = ledgerRec(deps).licenseId;
+      await handleIssuance(
+        makeRequest(
+          refundBody({ action: "chargeback", type: "partial", items: [item("partial")] }),
+        ),
+        deps,
+      );
+      expect(lastLog(deps).result).toBe("revoked");
+      expectRevoked(deps, licenseId);
+    });
+  });
+
   it("pending → approved: settles, then revokes on adjustment.updated", async () => {
     const deps = await issued();
     const licenseId = ledgerRec(deps).licenseId;
@@ -1352,10 +1719,11 @@ describe("handleIssuance: adjustments (first-match table)", () => {
     expect(lastLog(deps)).toEqual({ result: "issued", ts: NOW / 1000 });
   });
 
-  it("a full refund before the paid event tombstones and blocks issuance", async () => {
+  it("a full refund before the paid event tombstones, raises refund-unmatched and blocks issuance", async () => {
     const deps = baseDeps();
     await handleIssuance(makeRequest(refundBody({ txnId: "txn_race" })), deps);
-    expect(lastLog(deps)).toEqual({ result: "revoked", ts: NOW / 1000 });
+    expect(lastLog(deps)).toMatchObject({ result: "noticed", notice: "refund-unmatched" });
+    expect(isAlertable(lastLog(deps) as never)).toBe(true);
     await handleIssuance(makeRequest(paidBody({ txnId: "txn_race" })), deps);
     expect(lastLog(deps)).toEqual({ result: "duplicate", ts: NOW / 1000 });
     expect(deps.entitlementKv.map.size).toBe(0);
@@ -2907,4 +3275,140 @@ describe("default fetch wiring (env → deps)", () => {
     Object.defineProperty(env, "ALERT_WEBHOOK_URL", boom);
     await expect(runScheduled(env)).resolves.toBeUndefined();
   });
+});
+
+describe("handleIssuance: a revoke with no order record always alerts (#2673)", () => {
+  const fullItems = [{ item_id: "txnitm_x", type: "full", amount: "4798" }];
+
+  // The class check: every documented action × status × type, with and
+  // without full items, against an empty ledger. Whatever path a future
+  // action takes, writing an `order:` record (a tombstone) without an alerted
+  // notice fails here, with no list to keep in step.
+  for (const action of ADJ_ACTIONS) {
+    for (const status of ADJ_STATUSES) {
+      for (const type of ADJ_TYPES) {
+        for (const items of [undefined, fullItems]) {
+          const label = `${action}/${status}/${type}${items ? " with full items" : ""}`;
+          it(`${label}: a tombstone is never written silently`, async () => {
+            const deps = baseDeps();
+            const res = await handleIssuance(
+              makeRequest(refundBody({ eventId: "evt_cls", action, status, type, items })),
+              deps,
+            );
+            expect(res.status).toBe(200);
+            const wroteOrder = [...deps.ledgerKv.map.keys()].some((k) => k.startsWith("order:"));
+            if (wroteOrder) {
+              expect(lastLog(deps).result).toBe("noticed");
+              expect(isAlertable(lastLog(deps) as never)).toBe(true);
+              expect(ledgerRec(deps)).toMatchObject({ licenseId: "", refunded: true });
+            }
+            expect(lastLog(deps).result).not.toBe("revoked");
+          });
+        }
+      }
+    }
+  }
+
+  for (const [action, type, stage] of [
+    ["refund", "full", "refund-unmatched"],
+    ["credit", "full", "credit-unmatched"],
+    ["chargeback", "full", "chargeback-unmatched"],
+    ["chargeback", "partial", "chargeback-unmatched"],
+  ] as const) {
+    it(`top-level ${action}/${type} with no record → tombstone plus alerted ${stage}; a later purchase mints nothing`, async () => {
+      const deps = baseDeps();
+      const res = await handleIssuance(
+        makeRequest(refundBody({ eventId: "evt_tl", action, type })),
+        deps,
+      );
+      expect(res.status).toBe(200);
+      expect(lastLog(deps)).toMatchObject({ result: "noticed", notice: stage, ref: "adj_1" });
+      expect(isAlertable(lastLog(deps) as never)).toBe(true);
+      expect(deps.ledgerKv.map.has(`notice:live:${stage}:adj_1`)).toBe(true);
+      expect(deps.ledgerKv.map.get("evt:live:evt_tl")).toBe("done");
+      expect(ledgerRec(deps)).toMatchObject({ orderId: "txn_1", licenseId: "", refunded: true });
+      expect(deps.entitlementKv.map.size).toBe(0);
+
+      await handleIssuance(makeRequest(paidBody({ eventId: "evt_late" })), deps);
+      expect(lastLog(deps)).toEqual({ result: "duplicate", ts: NOW / 1000 });
+      expect(deps.entitlementKv.map.size).toBe(0);
+      expect(deps.sendEmail).not.toHaveBeenCalled();
+    });
+  }
+
+  it("top-level: the notice write fails → 500; the redelivery finds the tombstone and alerts again, not a silent revoke", async () => {
+    const deps = baseDeps();
+    const realPut = deps.ledgerKv.put.bind(deps.ledgerKv);
+    let down = true;
+    deps.ledgerKv.put = async (k, v, o) => {
+      if (down && k.startsWith("notice:")) throw new Error("KV down");
+      return realPut(k, v, o);
+    };
+    const adj = refundBody({ eventId: "evt_tnw" });
+    expect((await handleIssuance(makeRequest(adj), deps)).status).toBe(500);
+    expect(ledgerRec(deps)).toMatchObject({ licenseId: "", refunded: true });
+    expect(deps.ledgerKv.map.has("evt:live:evt_tnw")).toBe(false);
+
+    down = false;
+    expect((await handleIssuance(makeRequest(adj), deps)).status).toBe(200);
+    expect(lastLog(deps)).toMatchObject({ result: "noticed", notice: "refund-unmatched" });
+    expect(isAlertable(lastLog(deps) as never)).toBe(true);
+    expect(deps.ledgerKv.map.get("evt:live:evt_tnw")).toBe("done");
+    expect(ledgerRec(deps)).toMatchObject({ licenseId: "", refunded: true });
+  });
+
+  it("a chargeback after a refund tombstone alerts once more, under its own adjustment", async () => {
+    const deps = baseDeps();
+    await handleIssuance(makeRequest(refundBody({ eventId: "evt_r" })), deps);
+    await handleIssuance(
+      makeRequest(refundBody({ eventId: "evt_cb", adjId: "adj_2", action: "chargeback" })),
+      deps,
+    );
+    expect(lastLog(deps)).toMatchObject({ notice: "chargeback-unmatched", ref: "adj_2" });
+    expect(deps.ledgerKv.map.has("notice:live:refund-unmatched:adj_1")).toBe(true);
+    expect(deps.ledgerKv.map.has("notice:live:chargeback-unmatched:adj_2")).toBe(true);
+  });
+
+  it("no record but an indexed license (a mint racing the refund): the tombstone sweep revokes it", async () => {
+    const deps = baseDeps();
+    deps.ledgerKv.map.set("txnlic:live:txn_1:lic-raced", "");
+    await handleIssuance(makeRequest(refundBody({ eventId: "evt_sw" })), deps);
+    expect(lastLog(deps).notice).toBe("refund-unmatched");
+    expectRevoked(deps, "lic-raced");
+  });
+
+  it("a record that exists still revokes with no notice", async () => {
+    const deps = baseDeps();
+    await handleIssuance(makeRequest(paidBody({ eventId: "evt_p" })), deps);
+    const licenseId = ledgerRec(deps).licenseId;
+    await handleIssuance(makeRequest(refundBody({ eventId: "evt_rv" })), deps);
+    expect(lastLog(deps)).toEqual({ result: "revoked", ts: NOW / 1000 });
+    expectRevoked(deps, licenseId);
+  });
+
+  const src = readFileSync(
+    new URL("../../infra/license-issuance-worker/src/worker.ts", import.meta.url),
+    "utf8",
+  );
+
+  it("refundTombstone has exactly one caller (revokeUnmatched), so no path can tombstone without the notice", () => {
+    const calls = src.match(/(?<!function )refundTombstone\(/g) ?? [];
+    expect(calls).toHaveLength(1);
+    const body = src.slice(src.indexOf("async function revokeUnmatched("));
+    expect(body.slice(0, body.indexOf("\n}\n"))).toContain("refundTombstone(");
+  });
+
+  it("the chargeback-unmatched text does not tell the operator to undo the tombstone for a partial", () => {
+    const m = src.match(/"chargeback-unmatched":\s*\n?\s*"([^"]*)"/);
+    expect(m).not.toBeNull();
+    expect(m?.[1]).not.toMatch(/undo the tombstone|partial/);
+  });
+
+  for (const stage of ["refund-unmatched", "credit-unmatched", "chargeback-unmatched"]) {
+    it(`the ${stage} text covers a found tombstone and names the txnlic sweep`, () => {
+      const m = src.match(new RegExp(`"${stage}":\\s*\\n?\\s*"([^"]*)"`));
+      expect(m?.[1]).toMatch(/only a refund tombstone/);
+      expect(m?.[1]).toMatch(/txnlic: index was revoked/);
+    });
+  }
 });
