@@ -66,17 +66,28 @@ export class McpTestClient {
   private connected = false;
   private readonly mcpUrl: string;
 
-  /** Defaults to the E2E backend; the perf harness passes its own pair's url. */
-  constructor(mcpUrl: string = MCP_URL) {
+  private readonly claudeSessionId: string | undefined;
+
+  /**
+   * Defaults to the E2E backend; the perf harness passes its own pair's url.
+   * `claudeSessionId` makes the client present as a Claude Code session (an
+   * `X-Claude-Session-Id`, whose record outranks the shared bridge id's), so
+   * the owner mark shows "terminal" rather than the bridge's "other app".
+   */
+  constructor(mcpUrl: string = MCP_URL, opts: { claudeSessionId?: string } = {}) {
     this.mcpUrl = mcpUrl;
     this.client = new Client({ name: "tandem-e2e-test", version: "1.0.0" });
+    this.claudeSessionId = opts.claudeSessionId;
   }
 
   async connect(retries = 5, delayMs = 1000): Promise<void> {
+    const claude: Record<string, string> = this.claudeSessionId
+      ? { "X-Claude-Session-Id": this.claudeSessionId }
+      : {};
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const transport = new StreamableHTTPClientTransport(new URL(this.mcpUrl), {
-          requestInit: { headers: { "X-Tandem-Client-Id": E2E_TANDEM_CLIENT_ID } },
+          requestInit: { headers: { "X-Tandem-Client-Id": E2E_TANDEM_CLIENT_ID, ...claude } },
         });
         await this.client.connect(transport);
         this.connected = true;
@@ -89,33 +100,42 @@ export class McpTestClient {
   }
 
   async callTool(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
+    const parsed = await this.callToolEnvelope(name, args);
+    // Every refusal throws, whichever way the tool reports it: a tool with no
+    // outputSchema returns its `mcpError` envelope with `isError` unset, so a
+    // refused setup write (a flag-on NOT_DOC_OWNER, say) fails the spec
+    // instead of letting it carry on (#2358 flip-blocker row, the plan's gate
+    // (b)).
+    if (isErrorEnvelopeText(parsed)) {
+      throw new Error(`MCP tool "${name}" failed: ${parsed.code}: ${parsed.message}`);
+    }
+    return parsed;
+  }
+
+  /**
+   * As `callTool`, but a tool's `mcpError` envelope is returned rather than
+   * thrown, for a caller that acts on the refusal itself (a `RANGE_MOVED`
+   * retry, a `NOT_FOUND` it tolerates). That holds whether the tool reports
+   * the envelope with `isError` set (`withStructuredErrors`, the tools with an
+   * outputSchema) or unset (the rest). An `isError` result whose text is not
+   * such an envelope still throws.
+   */
+  async callToolEnvelope(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
     if (!this.connected) throw new Error("Not connected — call connect() first");
     const result = await this.client.callTool({ name, arguments: args });
-    if (result.isError) {
-      const content = result.content as Array<{ type: string; text?: string }>;
-      const msg = content?.find((c) => c.type === "text")?.text ?? "unknown error";
-      throw new Error(`MCP tool "${name}" failed: ${msg}`);
-    }
     const content = result.content as Array<{ type: string; text?: string }>;
-    const textItem = content?.find((c) => c.type === "text");
-    if (textItem?.text) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(textItem.text);
-      } catch {
-        return textItem.text;
-      }
-      // A tool with no outputSchema returns its `mcpError` envelope with
-      // `isError` unset, as JSON text `{ error: true, code, message }`. Throw
-      // on it as on `isError`, so a refused setup write (a flag-on
-      // NOT_DOC_OWNER, say) fails the spec instead of letting it carry on
-      // (#2358 flip-blocker row, the plan's gate (b)).
-      if (isErrorEnvelopeText(parsed)) {
-        throw new Error(`MCP tool "${name}" failed: ${parsed.code}: ${parsed.message}`);
-      }
-      return parsed;
+    const text = content?.find((c) => c.type === "text")?.text;
+    let parsed: unknown;
+    try {
+      parsed = text ? JSON.parse(text) : undefined;
+    } catch {
+      parsed = text;
     }
-    return result;
+    if (result.isError) {
+      if (isErrorEnvelopeText(parsed)) return parsed;
+      throw new Error(`MCP tool "${name}" failed: ${text ?? "unknown error"}`);
+    }
+    return text ? parsed : result;
   }
 
   async close(): Promise<void> {
