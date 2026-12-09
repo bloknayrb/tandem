@@ -42,6 +42,10 @@
  * the user, content on port 80 or 443 presenting `tauri.localhost`, script in
  * Tandem's own origin, a browser extension.
  *
+ * The licence routes reuse the same test for reads and writes
+ * (`mayUseLicenceRoutes`, below), so the development allowance also reaches
+ * them.
+ *
  * Lives in `models/` so the routes can import it; it imports nothing from
  * `local-model/`.
  */
@@ -155,6 +159,44 @@ export function mayReadOwnWindowSetting(
   const origin = req.headers?.origin;
   if (typeof origin === "string") return policy.classify(req) !== null;
   return req.headers?.["sec-fetch-site"] === "same-origin";
+}
+
+/**
+ * May this request see, or change, the licence on this device: the licensee's
+ * email and the update-entitlement licence id that `GET /api/license/status`
+ * carries, and the activate and deactivate routes? The licence routes' twin of
+ * {@link mayReadOwnWindowSetting}, made the same way and for the same reason:
+ * the shared CORS middleware reflects `Access-Control-Allow-Origin` for
+ * `127.0.0.1` on ANY port, so a page served from another local port could read
+ * the email, and remove or replace the licence (the #1199 dry run, 2026-12-09;
+ * Bryan's pick "Fix it before 1.0").
+ *
+ * - A request that carries an `Origin` must be Tandem's own window, by the
+ *   exact test above (the desktop WebView on the desktop sidecar, the page this
+ *   server serves, or the one development allowance).
+ * - A request with no `Origin` is admitted unless it says it came from another
+ *   site. This arm differs from {@link mayReadOwnWindowSetting} on purpose: the
+ *   desktop updater's probe (reqwest, `src-tauri/src/lib.rs`), `tandem doctor`
+ *   and the `tandem activate` / `deactivate` CLI send neither `Origin` nor
+ *   `Sec-Fetch-Site`, and must keep the full answer. Every CORS read carries
+ *   `Origin`, so a browser request without one is the npm install's own page
+ *   (`Sec-Fetch-Site: same-origin`) or a no-cors request whose answer another
+ *   page cannot read. A `Sec-Fetch-Site` other than `same-origin` or `none` is
+ *   refused all the same, so this does not rest on every engine sending
+ *   `Origin`.
+ *
+ * `policy` may be absent (a test, or a server built without one): then any
+ * `Origin` is refused, which fails toward the scrubbed answer.
+ */
+export function mayUseLicenceRoutes(
+  policy: OwnWindowPolicy | undefined,
+  req: Pick<Request, "headers">,
+): boolean {
+  if (req.headers?.origin !== undefined) {
+    return policy !== undefined && policy.classify(req) !== null;
+  }
+  const site = req.headers?.["sec-fetch-site"];
+  return site === undefined || site === "same-origin" || site === "none";
 }
 
 /** Answer the refusal. Says why in words a person can act on. */

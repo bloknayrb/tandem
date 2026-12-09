@@ -22,10 +22,11 @@ import {
   resolveLiveLicenseState,
 } from "../../license/license-state.js";
 import type { GraceInfo, LicenseState, LicenseStatus } from "../../license/license-types.js";
+import { mayUseLicenceRoutes, type OwnWindowPolicy } from "../../models/own-window.js";
 import { npmCliSharesAppDataRoot, resolveAppDataDir } from "../../platform.js";
 
 /**
- * Loopback (full) status wire. `LicenseState` is a discriminated union whose
+ * Full status wire (Tandem's own callers only, `licenseWireFor`). `LicenseState` is a discriminated union whose
  * dark arm is `{ gateActive: false }` with NO status; the wire keeps emitting the
  * back-compat sentinel (`status:"licensed", updateWindowCurrent:true`) so the
  * Tauri updater + client (which redeclare a flat shape and ignore `status` when
@@ -53,8 +54,8 @@ export function toLicenseStatusWire(
       // did. The README sends every beta tester's free key down exactly that path.
       licenseInstalled: darkInstall?.installed ?? false,
       ...(darkInstall?.licenseeEmail ? { licenseeEmail: darkInstall.licenseeEmail } : {}),
-      // Loopback only, like the email: the one caller that can act on it is
-      // Settings → License's Remove button, and removal is loopback-only too.
+      // Own callers only, like the email: the one caller that can act on it is
+      // Settings → License's Remove button, and removal is own-window-only too.
       ...(darkInstall?.licenseFileUnverifiable ? { licenseFileUnverifiable: true } : {}),
     };
   }
@@ -101,7 +102,8 @@ export function darkInstallInfo(): DarkInstallInfo {
 }
 
 /**
- * PII-scrubbed status for non-loopback (LAN / deprecated-browser) callers — drops
+ * PII-scrubbed status for every caller that is not Tandem's own (a non-loopback
+ * caller, or a page on another local origin, `mayUseLicenceRoutes`) — drops
  * the licensee email and licenseId so they never reach the wire, while keeping
  * enough for the client's licence surfaces and `tandem doctor`'s licence row.
  */
@@ -140,17 +142,18 @@ export function scrubForNonLoopback(s: LicenseState): {
 }
 
 /**
- * The loopback payload plus `cliActivateEffective` (#1789, review round 1).
+ * The full payload plus `cliActivateEffective` (#1789, review round 1).
  *
  * Deliberately NOT inside `toLicenseStatusWire`, which stays a pure function of
  * the state it is handed; this reads the environment, so it belongs on the
  * request path. Deliberately NOT on `scrubForNonLoopback` either: a LAN caller
  * runs `tandem activate` on THEIR machine, which can never reach this server's
- * app-data root, and the client reads a missing field as `false` — so absence
- * is already the right answer there, and adding an always-`false` key would only
+ * app-data root, a page on another local port is not Tandem's settings screen,
+ * and the client reads a missing field as `false` — so absence is already the
+ * right answer there, and adding an always-`false` key would only
  * widen the scrubbed wire.
  *
- * Both loopback callers go through here so the GET and the activate response
+ * The full arm of all three answers goes through here so the GET and the activate response
  * cannot disagree — the client's `set()` replaces `status` wholesale with the
  * activate payload, and a missing flag there would blank the hint on the very
  * screen the user just used.
@@ -163,24 +166,49 @@ function loopbackLicenseWire(state: LicenseState): Record<string, unknown> {
 }
 
 /**
+ * The licence answer for this request (#1199 dry run, 2026-12-09): the full
+ * payload only for a loopback caller that is Tandem's own (`mayUseLicenceRoutes`:
+ * its own window, or a caller with no `Origin` such as the desktop updater, the
+ * CLI and doctor); every other caller, including a page served from another
+ * local port, gets the scrubbed subset. The GET and both POST answers go
+ * through here, so none of them can hand the email or the licence id to a
+ * page the other two refuse.
+ */
+function licenseWireFor(
+  req: Request,
+  state: LicenseState,
+  ownWindow: OwnWindowPolicy | undefined,
+): Record<string, unknown> {
+  if (isLoopback(req.socket.remoteAddress) && mayUseLicenceRoutes(ownWindow, req)) {
+    return loopbackLicenseWire(state);
+  }
+  return scrubForNonLoopback(state);
+}
+
+/**
  * GET /api/license/status — current on-device license state, recomputed fresh.
- * Loopback callers get the full state (incl. licensee email + licenseId for the
- * updater); non-loopback callers get the scrubbed subset. It checks
- * `isLoopback` directly rather than going through the mutation-gating helper
- * (`assertLoopbackForMutation`), because it is a GET and changes nothing the
- * caller chose. It is NOT side-effect free on an armed build: the live state
+ * Tandem's own callers get the full state (incl. licensee email + licenseId for
+ * the updater); everyone else gets the scrubbed subset (`licenseWireFor`). It
+ * checks the caller directly rather than going through the mutation-gating
+ * helper (`assertLoopbackForMutation`), because it is a GET and changes nothing
+ * the caller chose. It is NOT side-effect free on an armed build: the live state
  * resolver runs in `grace: "record"` mode, so the first poll that sees a
  * failing licence file writes `license-grace.json` and starts its grace clock
  * (#2231). A dark build reads and writes nothing here.
  */
-export function handleGetLicenseStatus(req: Request, res: Response): void {
-  const state = resolveLiveLicenseState();
-  if (isLoopback(req.socket.remoteAddress)) {
-    res.json(loopbackLicenseWire(state));
-    return;
-  }
-  res.json(scrubForNonLoopback(state));
+export function makeGetLicenseStatusHandler(
+  deps: Pick<ActivateLicenseDeps, "ownWindow"> = {},
+): (req: Request, res: Response) => void {
+  return (req, res) => {
+    res.json(licenseWireFor(req, resolveLiveLicenseState(), deps.ownWindow));
+  };
 }
+
+/**
+ * The GET with no own-window policy: any request carrying an `Origin` gets the
+ * scrubbed answer. Tests use it; the server registers the factory's handler.
+ */
+export const handleGetLicenseStatus = makeGetLicenseStatusHandler();
 
 export interface ActivateLicenseDeps {
   /**
@@ -189,6 +217,13 @@ export interface ActivateLicenseDeps {
    * exactly as before.
    */
   getSupervisor?: () => Pick<Supervisor, "resumeAfterLicence"> | null;
+  /**
+   * Which origins are Tandem's own window (`models/own-window.ts`). The licence
+   * routes answer the email and licence id, and accept an activate or
+   * deactivate, only from those, or from a caller with no `Origin` (the CLI,
+   * the updater). Absent, any `Origin` is refused.
+   */
+  ownWindow?: OwnWindowPolicy;
 }
 
 /**
@@ -196,8 +231,10 @@ export interface ActivateLicenseDeps {
  * freshly-resolved (full) state. Body: `{ license: string }` (the signed blob).
  *
  * Gated on the origin allowlist when an Origin is present (the CLI sends none,
- * #2205), THEN loopback (same order as handleRename, #1121): a license is a
- * credential, so only a local caller may install one. Works
+ * #2205), THEN loopback (same order as handleRename, #1121), THEN the
+ * own-window test (`mayUseLicenceRoutes`): a license is a credential, so only
+ * Tandem's own window or the CLI may install one; the allowlist alone admits a
+ * page on any local port. Works
  * regardless of GATE_ENABLED — a beta tester can activate a grandfathered
  * license before the v1.0 flag-flip. `activateLicense` verifies the signature
  * and rejects unknown schema versions; a bad blob yields 400 with a generic
@@ -230,6 +267,12 @@ export function makeActivateLicenseHandler(
       (npmCliSharesAppDataRoot() ? ", or run `tandem activate` on it." : ".");
     if (assertOriginAllowlistedIfPresent(req, res, API_LICENSE_ACTIVATE, LOCAL_ONLY)) return;
     if (assertLoopbackForMutation(req, res, LOCAL_ONLY)) return;
+    // The allowlist admits a page on ANY local port; a licence is installed
+    // only from Tandem's own window or an Origin-less caller (the CLI).
+    if (!mayUseLicenceRoutes(deps.ownWindow, req)) {
+      res.status(403).json({ error: "FORBIDDEN", message: LOCAL_ONLY });
+      return;
+    }
 
     // This check is now the route's preflight proof for an Origin-less caller,
     // as in rotate-token.ts. A simple-request POST (text/plain, form-urlencoded,
@@ -281,7 +324,7 @@ export function makeActivateLicenseHandler(
     // code says "saved, restart", and the CLI reads it as installed.
     try {
       const live = resolveLiveLicenseState();
-      res.json(loopbackLicenseWire(live));
+      res.json(licenseWireFor(req, live, deps.ownWindow));
     } catch (err) {
       console.error("[License] Activated, but re-reading the license state failed:", err);
       res.status(500).json({
@@ -304,7 +347,7 @@ export function makeActivateLicenseHandler(
  *
  * Gates, in activate's order and for activate's reasons: the origin allowlist
  * when an Origin is present (the `tandem deactivate` CLI sends none), then
- * loopback. Then a parsed JSON body with `confirm === true`, which is the
+ * loopback, then the own-window test. Then a parsed JSON body with `confirm === true`, which is the
  * preflight proof for an Origin-less caller: a `text/plain` simple request
  * leaves `req.body` undefined (every parser here is `express.json`) and gets a
  * 400 before anything is deleted. That proof does not cover DNS rebinding —
@@ -313,7 +356,9 @@ export function makeActivateLicenseHandler(
  * Does not touch the launcher: a running Claude is left alone, as at trial
  * expiry (ADR-040 D1), and its next admission is decided by the live state.
  */
-export function makeDeactivateLicenseHandler(): (req: Request, res: Response) => Promise<void> {
+export function makeDeactivateLicenseHandler(
+  deps: Pick<ActivateLicenseDeps, "ownWindow"> = {},
+): (req: Request, res: Response) => Promise<void> {
   return async (req, res) => {
     const LOCAL_ONLY =
       "A license can only be removed on the computer running Tandem. Open Tandem on that " +
@@ -321,6 +366,11 @@ export function makeDeactivateLicenseHandler(): (req: Request, res: Response) =>
       (npmCliSharesAppDataRoot() ? ", or run `tandem deactivate` on it." : ".");
     if (assertOriginAllowlistedIfPresent(req, res, API_LICENSE_DEACTIVATE, LOCAL_ONLY)) return;
     if (assertLoopbackForMutation(req, res, LOCAL_ONLY)) return;
+    // As activate: a page on another local port must not remove the licence.
+    if (!mayUseLicenceRoutes(deps.ownWindow, req)) {
+      res.status(403).json({ error: "FORBIDDEN", message: LOCAL_ONLY });
+      return;
+    }
 
     // The preflight proof — keep it ahead of the unlink.
     const { confirm } = (req.body ?? {}) as Record<string, unknown>;
@@ -345,7 +395,7 @@ export function makeDeactivateLicenseHandler(): (req: Request, res: Response) =>
     // Same shaping as GET /api/license/status, so the client can `set()` it.
     // A throw re-reading the state still answers the removal, which happened.
     try {
-      res.json({ ...result, ...loopbackLicenseWire(resolveLiveLicenseState()) });
+      res.json({ ...result, ...licenseWireFor(req, resolveLiveLicenseState(), deps.ownWindow) });
     } catch (err) {
       console.error("[License] Removed the license, but re-reading the license state failed:", err);
       res.json(result);

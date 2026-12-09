@@ -87,9 +87,10 @@ export const API_SESSIONS_CLEAR = "/api/sessions/clear";
 export const API_SHUTDOWN = "/api/shutdown";
 
 // --- Licensing (#1116, ADR-040) ---------------------------------------------
-// GET status is loopback-full / LAN-scrubbed (the full state carries the
-// licensee email + opaque licenseId). POST activate (PR-C) gates on origin
-// allowlist + loopback inside the handler.
+// GET status is full only to Tandem's own window or an Origin-less loopback
+// caller (the full state carries the licensee email + opaque licenseId), and
+// scrubbed for everyone else. POST activate and deactivate gate on the origin
+// allowlist, loopback and the own-window test inside the handler.
 export const API_LICENSE_STATUS = "/api/license/status";
 export const API_LICENSE_ACTIVATE = "/api/license/activate";
 /** Remove this device's licence (#1943): local only, no seat release. */

@@ -60,9 +60,9 @@ import { handleResolveExternalConflict } from "./routes/external-conflict.js";
 import { makeInfoHandler } from "./routes/info.js";
 import {
   type ActivateLicenseDeps,
-  handleGetLicenseStatus,
   makeActivateLicenseHandler,
   makeDeactivateLicenseHandler,
+  makeGetLicenseStatusHandler,
 } from "./routes/license.js";
 import { handleMode } from "./routes/mode.js";
 import { handleModeRelease } from "./routes/mode-release.js";
@@ -446,9 +446,11 @@ export function registerApiRoutes(
   app.options(API_MODE_RELEASE, mw);
   app.post(API_MODE_RELEASE, mw, largeBody, handleModeRelease);
 
-  // License status (#1116). GET-only; loopback callers get the full state
-  // (licensee email + licenseId), non-loopback gets a PII-scrubbed subset.
-  app.get(API_LICENSE_STATUS, mw, handleGetLicenseStatus);
+  // License status (#1116). GET-only; Tandem's own callers (its own window, or
+  // no Origin: the updater, the CLI, doctor) get the full state (licensee email
+  // + licenseId); everyone else, including a page on another local port, gets a
+  // PII-scrubbed subset (#1199 dry run).
+  app.get(API_LICENSE_STATUS, mw, makeGetLicenseStatusHandler(licenseDeps));
 
   // License activate (#1116). Gated on loopback, plus the origin allowlist when
   // an Origin is present (the `tandem activate` CLI sends none, #2205), inside
@@ -478,7 +480,7 @@ export function registerApiRoutes(
   // preflight proof for the Origin-less CLI. Parsed by the pre-parse router
   // (`small`); the `largeBody` here is the usual backstop that skips it.
   app.options(API_LICENSE_DEACTIVATE, mw);
-  app.post(API_LICENSE_DEACTIVATE, mw, largeBody, makeDeactivateLicenseHandler());
+  app.post(API_LICENSE_DEACTIVATE, mw, largeBody, makeDeactivateLicenseHandler(licenseDeps));
 
   app.options(API_OPEN, mw);
   app.post(API_OPEN, mw, largeBody, handleOpen);
