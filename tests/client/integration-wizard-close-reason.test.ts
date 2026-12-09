@@ -25,11 +25,17 @@ import { wizardStepCell } from "../helpers/wizard-step-cell.svelte";
 const wizardStub: {
   picked: IntegrationWizardState["picked"];
   applyResults: ApplyItemResult[];
+  /** Something was set up when detection finished (#2453); reset clears it. */
+  startedWithSetup: boolean;
+  /** The options of every reset() call, in order. */
+  resets: Array<{ keepSession?: boolean } | undefined>;
   /** Delegated to a `$state` cell so a reset re-renders (see the helper). */
   step: WizardStep;
 } = {
   picked: [],
   applyResults: [],
+  startedWithSetup: false,
+  resets: [],
   get step(): WizardStep {
     return wizardStepCell.value as WizardStep;
   },
@@ -57,6 +63,9 @@ vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), async (imp
     get applyResults() {
       return wizardStub.applyResults;
     },
+    get startedWithSetup() {
+      return wizardStub.startedWithSetup;
+    },
     tandemClaude: null,
     channelRegistered: null,
     errorMessage: null,
@@ -65,10 +74,12 @@ vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), async (imp
     save: vi.fn(async () => {}),
     // As the real `reset()` does (useIntegrationWizard.svelte.ts): back to
     // detection, with no picks and no results.
-    reset: vi.fn(() => {
+    reset: vi.fn((opts?: { keepSession?: boolean }) => {
+      wizardStub.resets.push(opts);
       wizardStub.step = "connect";
       wizardStub.picked = [];
       wizardStub.applyResults = [];
+      if (!opts?.keepSession) wizardStub.startedWithSetup = false;
     }),
     setPicked: vi.fn(),
     submitSecret: vi.fn(async () => {}),
@@ -162,6 +173,8 @@ afterEach(() => {
   cleanup();
   wizardStub.picked = [];
   wizardStub.applyResults = [];
+  wizardStub.startedWithSetup = false;
+  wizardStub.resets = [];
   wizardStepCell.reset();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -189,6 +202,16 @@ describe("IntegrationWizardModal — the close reason (#1123)", () => {
     expect(m.onClose).toHaveBeenCalledWith("claude-set-up");
   });
 
+  // #2453: the walkthrough opens for everyone, so App tells a new install from
+  // an upgrade by this. Read before reset(), which clears it (the stub does too).
+  it("Done, a Claude row applied over an existing setup: claude-set-up-again", async () => {
+    const m = mountAt("done", [pick("cc", "claude-code")], [row("cc", "applied")]);
+    wizardStub.startedWithSetup = true;
+    await tick();
+    await fireEvent.click(q(m.container, "integration-wizard-done-close"));
+    expect(m.onClose).toHaveBeenCalledWith("claude-set-up-again");
+  });
+
   const other: Array<[string, PickedIntegration[], ApplyItemResult[]]> = [
     ["a Claude Code row skipped", [pick("cc", "claude-code")], [row("cc", "skipped")]],
     ["a Claude Desktop row errored", [pick("cd", "claude-desktop")], [row("cd", "error")]],
@@ -202,6 +225,17 @@ describe("IntegrationWizardModal — the close reason (#1123)", () => {
       expect(m.onClose).toHaveBeenCalledWith("other");
     });
   }
+
+  it("Try again keeps the session's start: the retry passes keepSession (#2453)", async () => {
+    const m = mountAt(
+      "done",
+      [pick("cc", "claude-code"), pick("om", "other-mcp")],
+      [row("cc", "applied"), row("om", "error")],
+    );
+    await tick();
+    await fireEvent.click(q(m.container, "integration-wizard-done-retry"));
+    expect(wizardStub.resets).toEqual([{ keepSession: true }]);
+  });
 
   // Try again is offered only when a target failed: Claude applied, another
   // target failed, then Try again resets the wizard, so the close is "other".

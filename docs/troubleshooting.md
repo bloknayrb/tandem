@@ -414,9 +414,11 @@ newer on the PATH Claude Code was started with. Two ways to lack it:
 
 **What you see:**
 
-- In Claude Code's `/mcp` list, the plugin's `tandem` server failed. The first failure may
-  read `Failed to spawn process: No such file or directory`; after that, Claude Code may show
-  only that it skipped the connection because of a recent cached failure, with no real error.
+- In Claude Code's `/mcp` list, the plugin's `tandem` server (listed under "Plugin MCPs" since
+  Claude Code 2.1.330) failed. Claude Code 2.1.326 and later show why on the server's page, for
+  example `Failed to spawn process: No such file or directory`. Older versions may show the real
+  error only on the first failure, and after that only that the connection was skipped because
+  of a recent cached failure.
 - Once Claude uses the Tandem skill, the monitor reports `script failed (exit 127)` with
   `npx: command not found` on macOS and Linux, or `'npx' is not recognized as an internal or
   external command` on Windows.

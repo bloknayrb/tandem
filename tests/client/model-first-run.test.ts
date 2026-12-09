@@ -41,11 +41,24 @@ describe("shouldOfferModelPicker (R1.1)", () => {
     expect(shouldOfferModelPicker(offer())).toBe(true);
   });
 
+  it("offers after the v1.0 walkthrough on a new install (#2453, criterion a)", () => {
+    expect(shouldOfferModelPicker(offer({ walkthrough: true, reason: "claude-set-up" }))).toBe(
+      true,
+    );
+  });
+
+  it("outside the walkthrough, a Claude setup over an existing one still offers, as before", () => {
+    expect(shouldOfferModelPicker(offer({ reason: "claude-set-up-again" }))).toBe(true);
+  });
+
   const notOffered: Array<[string, Partial<ModelPickerOfferInput>]> = [
     ["the wizard closed without setting Claude up", { reason: "other" }],
     ["the wizard did not open by itself", { autoOpened: false }],
     ["the wizard was taken over by hand", { manuallyReopened: true }],
-    ["it was the v1.0 walkthrough (W1 edge 3)", { walkthrough: true }],
+    [
+      "the v1.0 walkthrough set Claude up over an existing setup (#2453)",
+      { walkthrough: true, reason: "claude-set-up-again" },
+    ],
     ["the model list has not loaded", { loaded: false }],
     ["a model is saved, with no default (RW-1)", { savedModelCount: 1 }],
     ["the wizard still reads as showing", { wizardShowing: true }],
@@ -70,22 +83,31 @@ describe("wizardCloseReason", () => {
   const row = (id: string, status: ApplyItemResult["status"]): ApplyItemResult => ({ id, status });
 
   it("Done with a Claude Code row applied", () => {
-    expect(wizardCloseReason("done", [row("c", "applied")], [code])).toBe("claude-set-up");
+    expect(wizardCloseReason("done", [row("c", "applied")], [code], false)).toBe("claude-set-up");
   });
   it("Done with a Claude Desktop row applied", () => {
-    expect(wizardCloseReason("done", [row("d", "applied")], [desktop])).toBe("claude-set-up");
+    expect(wizardCloseReason("done", [row("d", "applied")], [desktop], false)).toBe(
+      "claude-set-up",
+    );
   });
   it("Done with a Claude row skipped or errored, or only other MCP applied", () => {
-    expect(wizardCloseReason("done", [row("c", "skipped")], [code])).toBe("other");
-    expect(wizardCloseReason("done", [row("d", "error")], [desktop])).toBe("other");
-    expect(wizardCloseReason("done", [row("o", "applied")], [other])).toBe("other");
+    expect(wizardCloseReason("done", [row("c", "skipped")], [code], false)).toBe("other");
+    expect(wizardCloseReason("done", [row("d", "error")], [desktop], false)).toBe("other");
+    expect(wizardCloseReason("done", [row("o", "applied")], [other], false)).toBe("other");
+  });
+  it("Claude applied over an existing setup is claude-set-up-again (#2453)", () => {
+    expect(wizardCloseReason("done", [row("c", "applied")], [code], true)).toBe(
+      "claude-set-up-again",
+    );
+    expect(wizardCloseReason("done", [row("c", "skipped")], [code], true)).toBe("other");
+    expect(wizardCloseReason("connect", [], [code], true)).toBe("other");
   });
   it("a row with no matching pick does not count", () => {
-    expect(wizardCloseReason("done", [row("x", "applied")], [code])).toBe("other");
+    expect(wizardCloseReason("done", [row("x", "applied")], [code], false)).toBe("other");
   });
   it("any other step is other, even with Claude rows applied", () => {
     for (const step of ["connect", "applying", "error"]) {
-      expect(wizardCloseReason(step, [row("c", "applied")], [code])).toBe("other");
+      expect(wizardCloseReason(step, [row("c", "applied")], [code], false)).toBe("other");
     }
   });
 });
