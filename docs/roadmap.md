@@ -66,6 +66,9 @@ below still stand before v1.0 either way.
    2026-06-13 with every box unchecked, so it tracks nothing.
 3. **Hardware verification.** This covers the install matrix (#2034). Windows is the only
    platform with a machine on hand; Ubuntu 22.04 runs in a VM on it, and macOS has none.
+   Bryan decided on 2026-12-09 that v1.0 ships without a fresh macOS hardware run, because
+   earlier builds ran on macOS: the macOS rows below (#2034, and the macOS halves of #1988 and
+   #1994) stay unverified for v1.0 rather than blocking it.
 4. **One flip left** (licensing, at the v1.0 cut; ownership's shipped in v0.33.0):
    - **Licensing.** `LICENSE_GATE_ENABLED` (`tsup.config.ts`) and `LICENSE_UPDATE_ENDPOINT`
      (`src-tauri/src/lib.rs`) flip together. `tests/docs/license-flip-consts.test.ts` fails
@@ -180,6 +183,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 - Windows 10 22H2 and Windows 11 23H2. Only Windows 11 build 26200 has been observed. On it, a fresh install passed on the v0.22.1 run. The updater and file association (cold and warm) passed on the v0.22.1 and v0.23.0 runs, and the updater passed again on v0.25.0.
 - macOS 14 Sonoma, on both Intel and Apple Silicon, as a notarized `.app` with no Gatekeeper warning. The v0.25.0 build notarized with "Accepted". Two real-hardware observations exist (Gatekeeper silent, updater v0.19.0→v0.20.0), but the OS and CPU went unrecorded, so neither ticks this row.
 - macOS 26.1 on Apple Silicon (M1). Unobserved.
+- The two macOS rows above do not block v1.0: Bryan decided on 2026-12-09 to ship without a fresh macOS hardware run, because earlier builds ran on macOS. They stay listed as unverified.
 - Ubuntu 22.04 LTS (`.AppImage` and `.deb`). `.deb` install-and-load is automated per tag in an `ubuntu:22.04` container (and in `ubuntu:24.04`, `debian:12` and `debian:13`, beyond the exit criteria). The v0.30.0 AppImage ran on Ubuntu 22.04.5 in a VM on 2026-11-04 (results on #2349); it does not run on 20.04, whose glibc is older than the 2.34 the build needs (#2356).
 - Fedora 39 (`.rpm`). The per-tag container is **Fedora 44**, not 39. Either change the criterion or run 39.
 - Windows `.msi`. `bundle.targets` is `"all"`, so an MSI ships, but no smoke row covers it.
