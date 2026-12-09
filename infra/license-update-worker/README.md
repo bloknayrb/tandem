@@ -21,7 +21,7 @@ on a valid, in-window license id. Part of the licensing system (#1116; licensing
 2. The Worker looks the id up in the `LICENSE_KV` namespace (written by the issuance Worker on a real purchase, or out of band by `scripts/sign-license.ts`).
 3. Entitled + inside the update window → it proxies `PUBLIC_LATEST_JSON_URL` (the signed manifest; the minisign signature is unchanged and still verified by the Tauri client `pubkey`). Otherwise → **HTTP 204**, byte-identical for every refusal reason — `no-header`, `unknown-id`, `unparseable`, `expired`, `revoked` and `upstream` — so the response is no existence oracle.
 
-It logs `{ result, reason, ts }` — never the license id. `[observability]` in `wrangler.toml` retains those lines, and `sendOperatorAlert` POSTs to `ALERT_WEBHOOK_URL` on `unknown-id` and `unparseable` (#1786). Both are inert until the Worker is redeployed with the webhook set. Alerting is described in [`docs/licensing-operations.md`](../../docs/licensing-operations.md) §5c and §8.
+It logs `{ result, reason, ts }` — never the license id. `[observability]` in `wrangler.toml` retains those lines (with Cloudflare's per-request invocation record switched off, because it stores every request header, the license id included), and `sendOperatorAlert` POSTs to `ALERT_WEBHOOK_URL` on `unknown-id` and `unparseable` (#1786). Both are inert until the Worker is redeployed with the webhook set. Alerting is described in [`docs/licensing-operations.md`](../../docs/licensing-operations.md) §5c and §8.
 
 ## Deploy
 

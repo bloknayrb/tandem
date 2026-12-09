@@ -55,8 +55,15 @@ PUBLIC_LATEST_JSON_URL = "https://github.com/REPLACE_OWNER/REPLACE_REPO/releases
 # history once they look.
 #
 # What Tandem's OWN log line carries is pinned by the Worker's header comment:
-# `{ result, reason, ts }`, never the license id. What Cloudflare's platform
-# invocation record holds is a separate, unverified question -- see the
-# docs/licensing-operations.md §8 checklist line.
+# `{ result, reason, ts }`, never the license id. Cloudflare's platform
+# invocation record is a different matter: read on the live Worker on
+# 2026-12-09, it stores every request header -- `X-Tandem-License-Id` included
+# -- plus the client IP and location. That is the per-customer update history
+# the no-id invariant exists to prevent, so invocation logs are OFF and only
+# the Worker's own console lines are retained. tests/scripts/
+# update-worker-toml.test.ts pins this; do not turn them back on.
 [observability]
 enabled = true
+
+[observability.logs]
+invocation_logs = false

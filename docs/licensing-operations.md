@@ -1996,14 +1996,16 @@ deployment or Paddle's dashboard settled, and names that evidence.
       `[observability]` deployed on **both**. Until then the #1786 detector is
       merged and inert: nothing retains the `reason` lines and nothing reaches
       you when an entitlement goes missing.
-- [ ] **Verify what Cloudflare's retained invocation record actually holds**,
-      against a real deployment. Tandem's own log line carries `{result, reason,
-      ts}` and no license id — that is pinned by tests. The platform's
-      invocation record is not ours and has never been read: if it carries
-      request headers it holds `X-Tandem-License-Id`, i.e. exactly the
-      per-customer update history the no-id invariant exists to prevent. If it
-      does, the response is to drop `[observability]` on the update Worker or to
-      stop sending the id in a header. Do not assume either way from the docs.
+- [x] **Verify what Cloudflare's retained invocation record actually holds**,
+      against a real deployment. Read on the live update Worker on 2026-12-09
+      with a dummy id: the invocation record stores every request header, so
+      `X-Tandem-License-Id` (plus the client IP and location) would be kept,
+      i.e. exactly the per-customer update history the no-id invariant exists
+      to prevent. The update Worker therefore sets `[observability.logs]
+      invocation_logs = false` (pinned by `tests/scripts/update-worker-toml.test.ts`),
+      keeping only its own `{result, reason, ts}` lines. After any redeploy,
+      re-read one retained line from a request carrying a dummy, non-UUID id
+      and confirm neither the header nor the IP appears in it.
 - [x] A sandbox purchase completed end-to-end. What #2244 records, and all
       this tick claims: purchase → `issued` → a ledger record and an
       entitlement written in the sandbox's own namespaces → the Resend email
