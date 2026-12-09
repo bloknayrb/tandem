@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  activateViaRunningServer,
   deactivateViaRunningServer,
   formatDeactivationResult,
   runDeactivate,
@@ -113,6 +114,34 @@ describe("deactivateViaRunningServer (#1943)", () => {
     await expect(
       deactivateViaRunningServer({ url: URL_OK, fetchImpl: fetchImpl as unknown as typeof fetch }),
     ).resolves.toEqual({ kind: "unavailable", reason });
+  });
+
+  it("#2707: the licence routes' own-window 403 is Tandem refusing, never `not-tandem`", async () => {
+    const body = {
+      error: "FORBIDDEN",
+      code: "OWN_WINDOW_ONLY",
+      message: "A license can only be removed from Tandem's own window (Settings → License).",
+    };
+    const fetchImpl = vi.fn(async () => jsonResponse(403, body)) as unknown as typeof fetch;
+    await expect(deactivateViaRunningServer({ url: URL_OK, fetchImpl })).resolves.toEqual({
+      kind: "refused",
+      status: 403,
+      message: body.message,
+    });
+    await expect(activateViaRunningServer("blob", { url: URL_OK, fetchImpl })).resolves.toEqual({
+      kind: "refused",
+      status: 403,
+      message: body.message,
+    });
+  });
+
+  it("#2707: an OWN_WINDOW_ONLY 403 without a message is still `refused`, never a local fallback", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(403, { code: "OWN_WINDOW_ONLY" }),
+    ) as unknown as typeof fetch;
+    const out = await deactivateViaRunningServer({ url: URL_OK, fetchImpl });
+    expect(out).toMatchObject({ kind: "refused", status: 403 });
+    expect(out.kind === "refused" && out.message).toMatch(/own window/);
   });
 
   it("a timeout and a refused connection are told apart", async () => {

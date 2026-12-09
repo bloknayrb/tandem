@@ -60,9 +60,9 @@ import { handleResolveExternalConflict } from "./routes/external-conflict.js";
 import { makeInfoHandler } from "./routes/info.js";
 import {
   type ActivateLicenseDeps,
-  handleGetLicenseStatus,
   makeActivateLicenseHandler,
   makeDeactivateLicenseHandler,
+  makeGetLicenseStatusHandler,
 } from "./routes/license.js";
 import { handleMode } from "./routes/mode.js";
 import { handleModeRelease } from "./routes/mode-release.js";
@@ -420,7 +420,11 @@ export function registerApiRoutes(
   infoHandlerDeps: Parameters<typeof makeInfoHandler>[0],
   diagnosticsHandlerDeps: Parameters<typeof makeDiagnosticsHandler>[0],
   shutdownDeps?: ShutdownRouteDeps,
-  /** Launcher resume on activation (#1521). Omitted in tests → no resume. */
+  /**
+   * Launcher resume on activation (#1521) and the own-window policy the licence
+   * routes use (#2707). Omitted in tests → no resume, and any request carrying
+   * an `Origin` is refused or scrubbed.
+   */
   licenseDeps?: ActivateLicenseDeps,
 ): void {
   // Body limits (#1981): the parser each POST below names is a backstop. The
@@ -446,13 +450,16 @@ export function registerApiRoutes(
   app.options(API_MODE_RELEASE, mw);
   app.post(API_MODE_RELEASE, mw, largeBody, handleModeRelease);
 
-  // License status (#1116). GET-only; loopback callers get the full state
-  // (licensee email + licenseId), non-loopback gets a PII-scrubbed subset.
-  app.get(API_LICENSE_STATUS, mw, handleGetLicenseStatus);
+  // License status (#1116). GET-only; Tandem's own callers (its own window, or
+  // no Origin: the updater, the CLI, doctor) get the full state (licensee email
+  // + licenseId); everyone else, including a page on another local port, gets a
+  // PII-scrubbed subset (#1199 dry run).
+  app.get(API_LICENSE_STATUS, mw, makeGetLicenseStatusHandler(licenseDeps));
 
-  // License activate (#1116). Gated on loopback, plus the origin allowlist when
-  // an Origin is present (the `tandem activate` CLI sends none, #2205), inside
-  // the handler — a license is a credential, installable only by a local caller.
+  // License activate (#1116). Gated inside the handler on the origin allowlist
+  // when an Origin is present, loopback, then the own-window test
+  // (`mayUseLicenceRoutes`, #2707): only Tandem's own window or an Origin-less
+  // caller (the `tandem activate` CLI, #2205) may install a licence.
   //
   // `rejectOversizeLicenseBody` runs BEFORE the body parser, because a license
   // blob is under 2 KB. The parse that actually reads this body is the
@@ -474,11 +481,11 @@ export function registerApiRoutes(
 
   // License deactivate (#1943): local delete of the licence file and grace
   // record. Same in-handler gates as activate (origin allowlist when present,
-  // then loopback), plus a required `{ confirm: true }` JSON body as the
+  // loopback, then the own-window test), plus a required `{ confirm: true }` JSON body as the
   // preflight proof for the Origin-less CLI. Parsed by the pre-parse router
-  // (`small`); the `largeBody` here is the usual backstop that skips it.
+  // (`license-remove`, after its own-window test); the `largeBody` here is the backstop that skips it.
   app.options(API_LICENSE_DEACTIVATE, mw);
-  app.post(API_LICENSE_DEACTIVATE, mw, largeBody, makeDeactivateLicenseHandler());
+  app.post(API_LICENSE_DEACTIVATE, mw, largeBody, makeDeactivateLicenseHandler(licenseDeps));
 
   app.options(API_OPEN, mw);
   app.post(API_OPEN, mw, largeBody, handleOpen);

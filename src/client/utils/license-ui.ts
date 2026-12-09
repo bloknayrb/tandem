@@ -59,19 +59,19 @@ export interface LicenseStatusResponse {
    * rather than leaving the same "activate it now" hint on screen.
    */
   licenseInstalled?: boolean;
-  /** Dark-build only, loopback only. Email from the installed license (it carries no name). */
+  /** Dark-build only, own-window only (the server's `mayUseLicenceRoutes`). Email from the installed license (it carries no name). */
   licenseeEmail?: string;
   /**
-   * Dark-build only, loopback only (#1943 review): a licence file is on disk
+   * Dark-build only, own-window only (#1943 review): a licence file is on disk
    * but would not verify once the gate is on. Like `licenseInstalled`, never a
    * gate signal; it only lets Settings offer Remove license for that file
    * (and hide the buy link beside it, since the reader most likely paid).
    */
   licenseFileUnverifiable?: boolean;
   /**
-   * Loopback only. Would an npm-installed `tandem activate` write where the
+   * Own-window only. Would an npm-installed `tandem activate` write where the
    * server that answered this actually reads? Gates the Settings → License CLI
-   * hint (#1789). Absent on the LAN-scrubbed payload and on any server too old
+   * hint (#1789). Absent on the scrubbed payload and on any server too old
    * to send it, and absence must read as `false` — the failure it guards is a
    * command that prints "✓ License activated" into a directory nothing reads.
    */
