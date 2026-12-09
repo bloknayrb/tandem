@@ -126,11 +126,11 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/open.ts": {
-      "lines": 1796,
+      "lines": 1793,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/reload-family.ts": {
-      "lines": 828,
+      "lines": 824,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/reload-remap.ts": {
@@ -162,7 +162,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/file-io/mdast-ydoc.ts": {
-      "lines": 1351,
+      "lines": 1350,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/index.ts": {

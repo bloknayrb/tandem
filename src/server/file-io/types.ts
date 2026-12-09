@@ -1,6 +1,7 @@
 import type * as Y from "yjs";
 import type { FootnoteBody } from "../../shared/types.js";
 import type { DocxComment } from "./docx-comments.js";
+import type { MarkdownRoot } from "./markdown.js";
 
 /**
  * Issue surfaced during `FormatAdapter.parse` or `apply` — a partial-load
@@ -88,6 +89,14 @@ export type Prepared =
   | {
       format: "md";
       content: string;
+      /**
+       * The parse of `content` (LF-normalized, BOM stripped), made in `parse` and
+       * off the main thread for a large file (#2610). `null` when the block
+       * count alone already puts the document over the sync-state limit: the
+       * parse is skipped, `assertPreparedFits` refuses it, and `apply` throws
+       * rather than parse on the main thread.
+       */
+      tree: MarkdownRoot | null;
       /**
        * Always empty from `parse` — the md adapter's only warning today is the
        * `[[wikilink]]` notice (#1753), which is raised from `apply` because

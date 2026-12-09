@@ -1,7 +1,6 @@
 import type { PhrasingContent, Root, RootContent } from "mdast";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
 import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
@@ -11,7 +10,10 @@ import {
   restoreBom,
   restoreLineEndings,
   stripAndRecordBom,
+  stripBom,
+  toLf,
 } from "./line-endings.js";
+import { FRONTMATTER_FLAVOURS, mdParser } from "./md-parser.js";
 import { mdastToYDoc, yDocToMdast } from "./mdast-ydoc.js";
 
 /**
@@ -47,26 +49,11 @@ function normalizeLabel(s: string): string {
  */
 const HOST_AFTER_AT = /^[A-Za-z0-9._-]*\.[A-Za-z0-9_-]*[A-Za-z]/;
 
-/**
- * Frontmatter flavours to recognize. Both halves of the pipeline must be given
- * the SAME list — a flavour the parser knows and the stringifier does not comes
- * back out as an unhandled node.
- *
- * Without this, CommonMark rules apply to a frontmatter block and destroy it:
- * the opening `---` is a thematic break and the closing `---` is a setext
- * underline for the line above, so `---\ntitle: X\n---` saves back as
- * `---\n\ntitle: X\n---------` and is no longer frontmatter at all. For an
- * Obsidian vault that silently voids every note's tags, aliases and dates
- * (#1457).
- */
-const FRONTMATTER_FLAVOURS: ["yaml", "toml"] = ["yaml", "toml"];
-
-/** Markdown parser shared by production and tests. */
-export const mdParser = unified()
-  .use(remarkParse)
-  .use(remarkFrontmatter, FRONTMATTER_FLAVOURS)
-  .use(remarkGfm)
-  .freeze();
+// `FRONTMATTER_FLAVOURS` and `mdParser` live in `md-parser.ts` so the parse
+// worker's bundle carries the parser alone (#2610); re-exported for callers.
+export { FRONTMATTER_FLAVOURS, mdParser };
+/** mdast's `Root`, re-exported so new modules need no unlisted `mdast` import. */
+export type MarkdownRoot = Root;
 
 const stringifyOptions = {
   bullet: "-",
@@ -83,9 +70,18 @@ const stringifyOptions = {
  * recorded on the doc for `saveMarkdown` to restore — see `line-endings.ts`.
  */
 export function loadMarkdown(doc: Y.Doc, markdown: string): void {
-  const tree = mdParser.parse(
-    stripAndRecordBom(doc, normalizeAndRecordLineEnding(doc, markdown)),
-  ) as Root;
+  loadMarkdownTree(doc, markdown, mdParser.parse(stripBom(toLf(markdown))) as Root);
+}
+
+/**
+ * `loadMarkdown` for a tree already parsed from `markdown` (the md adapter's
+ * `parse`, possibly off the main thread, #2610). Records the line ending and
+ * BOM exactly as `loadMarkdown` does; `tree` must be the parse of
+ * `stripBom(toLf(markdown))`. `mdastToYDoc` does not mutate it, so one tree
+ * can be applied more than once (a reload measures, then swaps).
+ */
+export function loadMarkdownTree(doc: Y.Doc, markdown: string, tree: Root): void {
+  stripAndRecordBom(doc, normalizeAndRecordLineEnding(doc, markdown));
   mdastToYDoc(doc, tree);
 }
 

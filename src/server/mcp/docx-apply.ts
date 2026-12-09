@@ -155,25 +155,23 @@ export async function applyChangesCore(
   author?: string,
   backupPath?: string,
 ): Promise<ApplyChangesResult> {
-  // Sanitize caller-supplied strings up front so CodeQL does not trace
-  // user input through Map.get(id) to existing.filePath (js/path-injection).
-  // path.basename eliminates directory components from the document ID (valid
-  // IDs are 64-char hex / upload_* — no separators, so this is a no-op at
-  // runtime). path.resolve normalises backupPath to an absolute path, which
-  // is also the CodeQL-recognised sanitizer already used for the UNC check.
+  // Sanitize caller-supplied strings up front so CodeQL does not trace user input through
+  // Map.get(id) to existing.filePath (js/path-injection). path.basename eliminates directory
+  // components from the document ID (valid IDs are 64-char hex / upload_* — no separators, so this
+  // is a no-op at runtime). path.resolve normalises backupPath to an absolute path, which is also
+  // the CodeQL-recognised sanitizer already used for the UNC check.
   const safeDocId = documentId !== undefined ? path.basename(documentId) : undefined;
   const resolvedBackupPath = backupPath !== undefined ? path.resolve(backupPath) : undefined;
 
   // Reject UNC / device-namespace backup paths (Windows NTLM hash leak).
   //
-  // RAW **and** resolved, in that order — checking only the resolved form makes
-  // this inert on POSIX, which is the exact platform an ungated check exists to
-  // cover. `path.resolve` is platform-dependent where this guard is not: on
-  // POSIX it treats `\\server\share\x.docx` as a RELATIVE name and prepends
-  // cwd, and it collapses `//evil/share` to `/evil/share` — either way the
-  // prefix the check looks for is gone before the check runs. Same idiom and
-  // same reason as `integrations/node-binary.ts` and `documents/open.ts`
-  // (`assertSafePathPrefix`, applied to both the raw and the resolved path).
+  // RAW **and** resolved, in that order — checking only the resolved form makes this inert on
+  // POSIX, which is the exact platform an ungated check exists to cover. `path.resolve` is
+  // platform-dependent where this guard is not: on POSIX it treats `\\server\share\x.docx` as a
+  // RELATIVE name and prepends cwd, and it collapses `//evil/share` to `/evil/share` — either way
+  // the prefix the check looks for is gone before the check runs. Same idiom and same reason as
+  // `integrations/node-binary.ts` and `documents/open.ts` (`assertSafePathPrefix`, applied to both
+  // the raw and the resolved path).
   if (backupPath !== undefined) {
     const unsafe =
       rejectUnsafeWindowsPrefix(backupPath) ?? rejectUnsafeWindowsPrefix(path.resolve(backupPath));
@@ -214,12 +212,11 @@ export async function applyChangesCore(
     });
   }
 
-  // An unresolved keep-vs-reload choice blocks this the same way it blocks
-  // Ctrl+S and tandem_save (#1238). `diskChanged` is the discriminator, not the
-  // flag's presence: an "unsaved-restore" over an unchanged disk is unambiguous
-  // intent and stays permitted, mirroring `saveDocumentToDisk` exactly. Claude
-  // has no surface that would even tell it a conflict is pending, so applying
-  // over one is never a resolution.
+  // An unresolved keep-vs-reload choice blocks this the same way it blocks Ctrl+S and tandem_save
+  // (#1238). `diskChanged` is the discriminator, not the flag's presence: an "unsaved-restore" over
+  // an unchanged disk is unambiguous intent and stays permitted, mirroring `saveDocumentToDisk`
+  // exactly. Claude has no surface that would even tell it a conflict is pending, so applying over
+  // one is never a resolution.
   const conflict = narrowConflict(ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT));
   if (conflict?.diskChanged) {
     throw Object.assign(
@@ -306,20 +303,18 @@ export async function applyChangesCore(
 
   // 4. Get ydocFlatText and read the original file.
   //
-  // The mtime guard runs HERE, immediately before the read whose bytes are
-  // rewritten, not up with the other preconditions: the suggestion collection
-  // above is synchronous but `applyTrackedChanges` below is not, and the value
-  // being protected is the file's content at read time. Same 1-second tolerance
-  // and the same `Y_MAP_SAVED_AT_VERSION` baseline as `saveDocumentToDisk` —
-  // fs.watch debounce plus an atomic rename cause minor drift.
+  // The mtime guard runs HERE, immediately before the read whose bytes are rewritten, not up with
+  // the other preconditions: the suggestion collection above is synchronous but
+  // `applyTrackedChanges` below is not, and the value being protected is the file's content at read
+  // time. Same 1-second tolerance and the same `Y_MAP_SAVED_AT_VERSION` baseline as
+  // `saveDocumentToDisk` — fs.watch debounce plus an atomic rename cause minor drift.
   //
-  // The stat is wrapped the way `saveDocumentToDisk` wraps its own. A `.docx`
-  // held open by Word raises EPERM/EBUSY on Windows and a deleted or moved file
-  // raises ENOENT — both ordinary states, and both would otherwise leave here as
-  // an unhandled fs error: an MCP protocol failure on one side, and a 500 logged
-  // as "[Tandem] Unhandled API error" with a stack on the other, reporting an
-  // expected condition as a Tandem crash in the one artefact (Copy Diagnostics)
-  // a user would send us about it.
+  // The stat is wrapped the way `saveDocumentToDisk` wraps its own. A `.docx` held open by Word
+  // raises EPERM/EBUSY on Windows and a deleted or moved file raises ENOENT — both ordinary states,
+  // and both would otherwise leave here as an unhandled fs error: an MCP protocol failure on one
+  // side, and a 500 logged as "[Tandem] Unhandled API error" with a stack on the other, reporting
+  // an expected condition as a Tandem crash in the one artefact (Copy Diagnostics) a user would
+  // send us about it.
   //
   // Anything that is not ENOENT is re-thrown with its ORIGINAL errno code rather
   // than a code of our own, because EBUSY / EPERM / EACCES already map to
@@ -657,7 +652,12 @@ export function registerApplyTools(server: McpServer): void {
       }),
     );
 
-  const RESTORE_PASS_THROUGH = ["RELOAD_IN_PROGRESS", "BACKUP_FAILED", "FILE_TOO_LARGE"] as const;
+  const RESTORE_PASS_THROUGH = [
+    "RELOAD_IN_PROGRESS",
+    "BACKUP_FAILED",
+    "FILE_TOO_LARGE",
+    "PARSE_BUSY",
+  ] as const;
   server.tool(
     "tandem_restoreBackup",
     "Restore a document from a backup. Tandem snapshots a document's on-disk bytes before its " +

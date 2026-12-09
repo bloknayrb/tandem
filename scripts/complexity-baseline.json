@@ -156,7 +156,7 @@
     "src/server/mcp/document-service.ts|Async function 'saveDocumentAsToDisk'": 17,
     "src/server/mcp/document-service.ts|Async function 'saveDocumentToDisk'": 41,
     "src/server/mcp/document.ts|Async arrow function": 28,
-    "src/server/mcp/document.ts|Async arrow function#2": 22,
+    "src/server/mcp/document.ts|Async arrow function#2": 20,
     "src/server/mcp/document.ts|Async arrow function#3": 23,
     "src/server/mcp/docx-apply.ts|Async function 'applyChangesCore'": 45,
     "src/server/mcp/docx-apply.ts|Async function 'restoreBackupBody'": 21,
