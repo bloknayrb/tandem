@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Double-clicking a tab's name renames it again when more than one document is open (#2665).** With two or more tabs, the double-click was swallowed and only a single tab could be renamed this way; F2 and the right-click menu were unaffected.
 - **Clicking an annotation or a chat quote no longer selects its text.** Clicking an annotation card, moving to the next or previous annotation, or clicking the quoted text in a chat message used to select that text. The formatting toolbar then popped up over the very text you were reviewing, and Claude was told you had selected it. Now the editor scrolls to the text and tints it briefly, with the cursor at its start. If you had text selected, the click clears that selection, as clicking in the editor does. Inserting a chat reply right after clicking its quote now inserts at the cursor instead of replacing the quoted text.
 
+### Security
+
+- **The desktop app's bundled Node.js is now 22.24.0, Node's December 2026 security release.** Its release notes list fifteen fixed flaws in Node's HTTP/2, TLS, HTTP, HTTPS, crypto and permission-model code (four rated High: CVE-2026-143941, CVE-2026-143942, CVE-2026-143943 and CVE-2026-143948), and it updates the bundled OpenSSL to 3.5.10. Most are not reachable in Tandem, and the rest are less exposed: its server speaks plain HTTP/1 to this computer only, and uses neither HTTP/2 nor a TLS server nor Node's permission model. Outgoing HTTPS requests made by Tandem's server (the Claude Code installer download, and crash reports where you have enabled them) do run on this Node, and several of the TLS fixes are on that client side; the desktop app's update check does not, it is done by the app itself. An npm install runs on your own Node.js, which this does not change; update it yourself.
+- **`tandem doctor` now warns about Node.js missing the December 2026 security fixes.** Its security check named the October release, so it passed Node.js 22.23.4 and 22.23.5, which lack the December fixes (22.23.4 the November ones too). It now names the first fixed version on each line: 22.24.0, 24.24.0 or 26.15.0 or later. It is still a warning, not a failure, and it matters for an npm install, which runs on your own Node.js.
+
 ## [0.33.0] - 2026-12-02
 
 ### What's New

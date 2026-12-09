@@ -383,8 +383,8 @@ function checkNodeVersion(r: Recorder): void {
  * Replace the whole object, and its tests, at the next security release (#2305).
  */
 export const NODE_SECURITY_RELEASE = {
-  name: "October 2026 Node.js security release (CVE-2026-111497, Brotli decoder RCE)",
-  fixedIn: ["22.23.4", "24.22.1", "26.12.1"],
+  name: "December 2026 Node.js security release (four High-rated TLS, HTTP/2 and crypto flaws, CVE-2026-143941 among them)",
+  fixedIn: ["22.24.0", "24.24.0", "26.15.0"],
 };
 
 const SECURITY_FLOORS = NODE_SECURITY_RELEASE.fixedIn.map((version) => ({
