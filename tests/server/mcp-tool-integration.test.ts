@@ -20,6 +20,7 @@ import {
   resetDeliveryStateForTests,
 } from "../../src/server/events/delivery-state.js";
 import {
+  describeParseLimit,
   INLINE_PARSE_MAX_CHARS,
   RESTORE_PARSE_BUDGET_MS,
 } from "../../src/server/file-io/md-parse.js";
@@ -2647,6 +2648,35 @@ describe("MCP tool integration — tandem_appendContent (#979)", () => {
       endStartupRestore();
     }
     expect(extractText(ydoc)).toBe("Keep me");
+  });
+
+  it("tandem_editList answers a bad offset before a busy parser (#2610 review)", async () => {
+    setupDoc("editlist-busy", "- one\n- two");
+    beginStartupRestore();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + RESTORE_PARSE_BUDGET_MS + 1);
+    try {
+      const parsed = parseResult(
+        await client.callTool({
+          name: "tandem_editList",
+          arguments: {
+            at: 1.5,
+            op: "insertAfter",
+            markdown: "- x\n".repeat(INLINE_PARSE_MAX_CHARS),
+          },
+        }),
+      );
+      expect(parsed.error).toBe(true);
+      expect(parsed.code).toBe("INVALID_RANGE");
+    } finally {
+      clock.mockRestore();
+      endStartupRestore();
+    }
+  });
+
+  it("words an argument's parse refusal without advice to split a file (#2610 review)", () => {
+    expect(describeParseLimit("parse-time", true)).not.toMatch(/split/);
+    expect(describeParseLimit("parse-time")).toMatch(/split/);
   });
 
   it("appends a code block as a real block", async () => {

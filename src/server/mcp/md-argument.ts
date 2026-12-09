@@ -73,7 +73,7 @@ export function scratchpadRefusal(err: unknown): McpToolResult {
  */
 function argumentMessage(err: Error): string {
   const reason = (err as { reason?: unknown }).reason;
-  const cause = typeof reason === "string" ? describeParseLimit(reason) : undefined;
+  const cause = typeof reason === "string" ? describeParseLimit(reason, true) : undefined;
   if (cause === undefined && reason !== undefined) return err.message;
   return `The Markdown could not be read${cause ? `: ${cause}` : "."} Nothing was changed.`;
 }

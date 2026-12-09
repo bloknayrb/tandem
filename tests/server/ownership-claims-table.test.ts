@@ -837,8 +837,6 @@ const DOCUMENT_MARKS = [
   "INVALID_ARGUMENT",
   "FORMAT_ERROR",
   "INVALID_ARGUMENT",
-  "FILE_TOO_LARGE",
-  "INVALID_ARGUMENT",
   "<noDocumentError>",
   "READ_ONLY",
   "FORMAT_ERROR",
@@ -855,6 +853,9 @@ const DOCUMENT_MARKS = [
   "NO_DOCUMENT",
   "INVALID_PATH",
   "FORMAT_ERROR",
+  // `insertRefusal`: tandem_editList's insert markdown, missing or over the cap (#2610).
+  "INVALID_ARGUMENT",
+  "FILE_TOO_LARGE",
   // `refusalBefore`: a Markdown argument the bounded parser refuses as too large,
   // slow or deep (#2610). `PARSE_BUSY`, decided by the server's state, claims.
   "<parsed>",

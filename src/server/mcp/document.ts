@@ -868,10 +868,9 @@ export function registerDocumentTools(server: McpServer): void {
       const outline = getOutline(fragment);
       // Opt-in: the outline is the documented cheap read, and `blocks` is
       // roughly one entry per block. Lives here rather than on
-      // `tandem_getTextContent` because that tool carries an `outputSchema`
-      // (so an unlisted container node would fail validation on a real
-      // document) and its `section` branch returns early, which would make
-      // structure unobtainable for a section read.
+      // `tandem_getTextContent` because that tool carries an `outputSchema` (so an unlisted
+      // container node would fail validation on a real document) and its `section` branch returns
+      // early, which would make structure unobtainable for a section read.
       return mcpSuccess({
         outline,
         totalNodes: fragment.length,
@@ -898,10 +897,9 @@ export function registerDocumentTools(server: McpServer): void {
       "block (a heading saves it as a space). Returns " +
       "READ_ONLY on a read-only document and EMPTY_DOCUMENT on an empty one.",
     {
-      // `.int()` here rather than `.nonnegative()`: `validateRange` owns the
-      // bounds (and answers with a `reason` the agent can branch on), but a
-      // fractional offset has no meaningful coordinate at all — `String.slice`
-      // would silently truncate it (#1752).
+      // `.int()` here rather than `.nonnegative()`: `validateRange` owns the bounds (and answers
+      // with a `reason` the agent can branch on), but a fractional offset has no meaningful
+      // coordinate at all — `String.slice` would silently truncate it (#1752).
       from: z.number().int().describe("Start offset (flat text, inclusive)"),
       to: z
         .number()
@@ -956,11 +954,10 @@ export function registerDocumentTools(server: McpServer): void {
 
               // POINT INSERTION IS SUPPORTED, and the `allowEmpty` below is what keeps
               // it so. `replaceFlatRangeInElement` guards only its DELETE on
-              // `to > from` and always inserts, so `tandem_edit(n, n, "X")` has always
-              // inserted at n — and it is the only mid-document insert this server
-              // has (`tandem_appendContent` appends at the document END and is
-              // markdown-only). Refusing every `from === to` removed a working
-              // capability with no replacement.
+              // `to > from` and always inserts, so `tandem_edit(n, n, "X")` has always inserted at
+              // n — and it is the only mid-document insert this server has (`tandem_appendContent`
+              // appends at the document END and is markdown-only). Refusing every `from === to`
+              // removed a working capability with no replacement.
               //
               // The one genuine no-op is a point range with nothing to insert. It is
               // answered HERE, ahead of `validateRange`, so the wire still carries
@@ -979,14 +976,13 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
-              // A point insertion collides with the standing "always pass
-              // textSnapshot" advice, and the collision is DESTRUCTIVE, so it is
-              // refused rather than papered over. A point range slices to `""`, which
-              // never equals a non-empty snapshot, so staleness fires and relocation
-              // answers RANGE_MOVED naming the span of the snapshot TEXT — and the
-              // documented retry ("use resolvedFrom/resolvedTo") then replaces those
-              // characters with `newText`. The agent asked to insert and got a
-              // deletion, having followed both documented rules.
+              // A point insertion collides with the standing "always pass textSnapshot" advice, and
+              // the collision is DESTRUCTIVE, so it is refused rather than papered over. A point
+              // range slices to `""`, which never equals a non-empty snapshot, so staleness fires
+              // and relocation answers RANGE_MOVED naming the span of the snapshot TEXT — and the
+              // documented retry ("use resolvedFrom/resolvedTo") then replaces those characters
+              // with `newText`. The agent asked to insert and got a deletion, having followed both
+              // documented rules.
               //
               // There is no coherent snapshot for a zero-length range to verify, so
               // the fix is to omit it, and the message says so.
@@ -1002,20 +998,18 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
-              // `normalizeSpaceClass` (#1622): `textSnapshot` here is the CALLER's,
-              // transcribed from `tandem_getTextContent`, where a U+00A0 is
-              // indistinguishable from U+0020 — so an exact-only comparison answers
-              // RANGE_GONE for text that is present. The server's own STORED-snapshot
-              // re-anchoring (the watcher's probe and anchor) stays byte-exact.
+              // `normalizeSpaceClass` (#1622): `textSnapshot` here is the CALLER's, transcribed
+              // from `tandem_getTextContent`, where a U+00A0 is indistinguishable from U+0020 — so
+              // an exact-only comparison answers RANGE_GONE for text that is present. The server's
+              // own STORED-snapshot re-anchoring (the watcher's probe and anchor) stays byte-exact.
               //
               // `rejectHeadingInterior` (#1766). The endpoint-only check let
-              // `tandem_edit(4, 13, "X")` on `"Para one\n## Head\nTail"` step
-              // straight over `"## "` and produce `"ParaXead\nTail"` — the heading
-              // deleted, which is exactly what Critical Rule 6 exists to prevent.
-              // The two annotation-creating callers carry the same term on their
-              // SUGGESTION arm only (a stored `suggestedText` is a rewrite deferred
-              // to Accept); their plain-comment arm keeps the endpoint-only rule,
-              // because a comment spanning a section is legal.
+              // `tandem_edit(4, 13, "X")` on `"Para one\n## Head\nTail"` step straight over `"## "`
+              // and produce `"ParaXead\nTail"` — the heading deleted, which is exactly what
+              // Critical Rule 6 exists to prevent. The two annotation-creating callers carry the
+              // same term on their SUGGESTION arm only (a stored `suggestedText` is a rewrite
+              // deferred to Accept); their plain-comment arm keeps the endpoint-only rule, because
+              // a comment spanning a section is legal.
               const v = validateRange(r.doc, from, to, {
                 textSnapshot,
                 rejectHeadingOverlap: true,
@@ -1035,14 +1029,12 @@ export function registerDocumentTools(server: McpServer): void {
                   );
                 }
                 if (v.code === "HEADING_OVERLAP") {
-                  // `tandem_edit`'s OWN message, not `rangeFailureToError`'s — that
-                  // one serves `tandem_comment`, whose plain arm keeps the
-                  // endpoint-only rule, and must stay as it is. Since #1766 this
-                  // range may overlap a heading in its INTERIOR, where "target the
-                  // text content only" is unfollowable: there is no sub-range of the
-                  // caller's span that both clears the prefix and covers what they
-                  // asked to replace. The split is the only real remedy, so the
-                  // message names it.
+                  // `tandem_edit`'s OWN message, not `rangeFailureToError`'s — that one serves
+                  // `tandem_comment`, whose plain arm keeps the endpoint-only rule, and must stay
+                  // as it is. Since #1766 this range may overlap a heading in its INTERIOR, where
+                  // "target the text content only" is unfollowable: there is no sub-range of the
+                  // caller's span that both clears the prefix and covers what they asked to
+                  // replace. The split is the only real remedy, so the message names it.
                   return mcpError(
                     "INVALID_RANGE",
                     'Edit range overlaps with heading markup (e.g., "## "). Target the text content only, ' +
@@ -1118,19 +1110,17 @@ export function registerDocumentTools(server: McpServer): void {
                 const startIndex = startPos.path[0];
                 const endIndex = endPos.path[0];
 
-                // #1765: this branch merges the tail block into the start block and
-                // then DELETES the emptied original. Yjs cannot move items, so every
-                // RelativePosition anchored in that element dies the moment the
-                // delete lands — including annotations entirely AFTER the edited
-                // range, which the edit did not touch. Capture their LIVE positions
-                // now, while the anchors still resolve, and re-anchor the survivors
-                // after the edit.
+                // #1765: this branch merges the tail block into the start block and then DELETES
+                // the emptied original. Yjs cannot move items, so every RelativePosition anchored
+                // in that element dies the moment the delete lands — including annotations entirely
+                // AFTER the edited range, which the edit did not touch. Capture their LIVE
+                // positions now, while the anchors still resolve, and re-anchor the survivors after
+                // the edit.
                 //
-                // A live relRange is the only pre-edit position this pass can trust,
-                // so a record without one is not remappable and no `refreshRange`
-                // (and therefore no flat-text walk) happens here. A resolved range
-                // that has COLLAPSED is skipped too: that is #1764's spurious-
-                // collapse shape, and remapping it would re-mint exactly the
+                // A live relRange is the only pre-edit position this pass can trust, so a record
+                // without one is not remappable and no `refreshRange` (and therefore no flat-text
+                // walk) happens here. A resolved range that has COLLAPSED is skipped too: that is
+                // #1764's spurious-collapse shape, and remapping it would re-mint exactly the
                 // confident anchor #1764 exists to refuse.
                 const preEdit: Array<{
                   id: string;
@@ -1190,10 +1180,9 @@ export function registerDocumentTools(server: McpServer): void {
                       // Intersecting the replacement: no correct destination, so
                       // leave it for #1764 to report as `degraded`.
                       if (!next) continue;
-                      // `rejectHeadingOverlap` is deliberately omitted — this
-                      // relocates an EXISTING annotation rather than creating one,
-                      // and refusing would drop exactly the records the destroyed
-                      // element held. Precedent: the reload remap
+                      // `rejectHeadingOverlap` is deliberately omitted — this relocates an EXISTING
+                      // annotation rather than creating one, and refusing would drop exactly the
+                      // records the destroyed element held. Precedent: the reload remap
                       // (`documents/reload-remap.ts`), which does the same.
                       // `allowEmpty` because point annotations are a real population
                       // (Word comment import emits them) and the remap preserves
@@ -1300,8 +1289,7 @@ export function registerDocumentTools(server: McpServer): void {
           { given: givenId, resolve: () => writeTarget(givenId), preflight: editListEarlyRefusal },
           (documentId) =>
             withTypingPresence({ tool: "tandem_editList", documentId, caller }, async () => {
-              const parsed = parsedInsert;
-              const early = refusalBefore(editListEarlyRefusal(documentId), parsed);
+              const early = editListEarlyRefusal(documentId);
               if (early) return early;
               const r = requireDocument(documentId);
               if (!r) return noClaim(noDocumentError());
@@ -1375,22 +1363,12 @@ export function registerDocumentTools(server: McpServer): void {
               }
 
               // insertAfter / insertBefore
-              if (!markdown || markdown.trim() === "") {
-                return noClaim(
-                  mcpError("INVALID_ARGUMENT", `${op} requires \`markdown\` for the new item(s).`),
-                );
-              }
-              if (Buffer.byteLength(markdown, "utf-8") > MAX_APPEND_CONTENT_BYTES) {
-                return noClaim(
-                  mcpError(
-                    "FILE_TOO_LARGE",
-                    `markdown exceeds the ${MAX_APPEND_CONTENT_BYTES}-byte limit.`,
-                  ),
-                );
-              }
-
+              const refused = insertRefusal(op, markdown, parsedInsert);
+              if (refused) return refused;
               // Built outside the transaction: a `blockToYxml` throw would strand the delete.
-              const { items, deferred } = buildListItemsFromTree((parsed as { tree: Root }).tree);
+              const { items, deferred } = buildListItemsFromTree(
+                (parsedInsert as { tree: Root }).tree,
+              );
               if (items.length === 0) {
                 return noClaim(mcpError("INVALID_ARGUMENT", "markdown parsed to no list items."));
               }
@@ -2089,6 +2067,28 @@ export function registerDocumentTools(server: McpServer): void {
 }
 
 /** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
+/**
+ * `tandem_editList`'s insert markdown: missing, over the cap, then the parse's own refusal,
+ * answered where the old inline parse ran, after every check on the list itself (#2610).
+ */
+function insertRefusal(
+  op: string,
+  markdown: string | undefined,
+  parsed: ParsedArgument | undefined,
+): McpToolResult | null {
+  if (!markdown || markdown.trim() === "") {
+    return noClaim(
+      mcpError("INVALID_ARGUMENT", `${op} requires \`markdown\` for the new item(s).`),
+    );
+  }
+  if (Buffer.byteLength(markdown, "utf-8") > MAX_APPEND_CONTENT_BYTES) {
+    return noClaim(
+      mcpError("FILE_TOO_LARGE", `markdown exceeds the ${MAX_APPEND_CONTENT_BYTES}-byte limit.`),
+    );
+  }
+  return refusalBefore(null, parsed);
+}
+
 function refusalBefore(early: McpToolResult | null, parsed?: ParsedArgument): McpToolResult | null {
   if (early || !parsed || !("refusal" in parsed)) return early;
   return parsed.decidedByArgument ? noClaim(parsed.refusal) : parsed.refusal;

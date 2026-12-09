@@ -121,9 +121,15 @@ const CAUSE: Record<ParseLimitReason, string> = {
   "block-count": `it holds too many blocks to keep in sync. ${SHAPE}`,
 };
 
-/** The cause clause for `reason`, or undefined for a reason this module does not raise. */
-export function describeParseLimit(reason: string): string | undefined {
-  return Object.hasOwn(CAUSE, reason) ? CAUSE[reason as ParseLimitReason] : undefined;
+/**
+ * The cause clause for `reason`, or undefined for a reason this module does not
+ * raise. `forArgument` drops the advice to split a file, which a tool argument
+ * does not have (#2610 review).
+ */
+export function describeParseLimit(reason: string, forArgument = false): string | undefined {
+  if (!Object.hasOwn(CAUSE, reason)) return undefined;
+  const cause = CAUSE[reason as ParseLimitReason];
+  return forArgument ? cause.replace(` ${SHAPE}`, " Pass less Markdown at a time.") : cause;
 }
 
 /** `FILE_TOO_LARGE` (HTTP 413; `FORMAT_ERROR` on `tandem_open`), like every size refusal. */
@@ -231,9 +237,10 @@ function parseInWorker(text: string, limits: ParseLimits, budgetCut = false): Pr
       if (current === w) current = null;
       w.stdout.unpipe(process.stderr);
       w.stderr.unpipe(process.stderr);
-      void w.terminate();
-      if (err) reject(err);
-      else resolve(tree as Root);
+      // Settled once the isolate is gone, so the queue's next worker never overlaps a dying one
+      // near its heap limit (#2610 review): one parse's memory at a time.
+      const settle = () => (err ? reject(err) : resolve(tree as Root));
+      w.terminate().then(settle, settle);
     };
     // Every listener before the first await or postMessage (see header).
     w.on("message", (reply: WorkerReply) => {
