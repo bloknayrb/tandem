@@ -85,7 +85,6 @@ import {
 } from "./sync-state-cap.js";
 import {
   acquireReloadGuard,
-  diskSnapshot,
   flagIfChangedSince,
   isReloadInProgress,
   releaseReloadGuard,
@@ -174,7 +173,7 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
     // savedVersion, so any concurrent autosave's markCleanIfUnchanged(snapshot) sees a newer
     // version and won't clear-to-clean against stale content (#851 mechanism).
     const { filePath } = existing;
-    const snap = await diskSnapshot(filePath); // a scratchpad reads null: nothing to compare
+    const parseStartedAt = Date.now();
     const remap = await clearAndReload(id, doc, filePath, "md", existing, committed, {
       markCleanAfter: false,
       conflictGuard: { raw: rawConflictBeforeCommit },
@@ -204,7 +203,7 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
       // The save has already raised the prompt that decides it, so the retry
       // helper returns it at once and the edits stay dirty in memory.
       // Another program's write during the parse is flagged, not overwritten (#2610 review).
-      const raced = await flagIfChangedSince(id, doc, filePath, snap);
+      const raced = flagIfChangedSince(id, doc, filePath, parseStartedAt);
       const saved = raced ? null : await saveDocumentToDiskRetryingLock(id, "manual");
       if (saved?.status === "error") {
         // The disk write failed (saveDocumentToDisk already pushed a save-error

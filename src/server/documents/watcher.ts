@@ -82,33 +82,25 @@ export function acquireReloadGuard(id: string): boolean {
   return true;
 }
 
-/** The file as a guard holder found it before its parse (`flagIfChangedSince`). */
-export interface DiskSnapshot {
-  bytes: Buffer | null;
-  at: number;
-}
-
-export async function diskSnapshot(filePath: string): Promise<DiskSnapshot> {
-  const at = Date.now();
-  return { bytes: await fs.readFile(filePath).catch(() => null), at };
-}
+/** When each document's watcher last delivered another program's change (self-writes filtered). */
+const externalChangeAt = new Map<string, number>();
 
 /**
- * For a guard holder about to save (a source-view commit): did another program
- * write the file since `snap`? A large `.md` parse holds the guard for seconds
- * (#2610 review), and the save would overwrite that write, whose watcher
- * delivery is deferred and then skipped as Tandem's own bytes. Flags the
- * conflict instead, so Keep saves the commit and Reload takes the disk.
+ * For a guard holder about to save (a source-view commit): did the watcher
+ * deliver another program's write since `since`? A large `.md` parse holds the
+ * guard for seconds (#2610 review), and the save would overwrite that write,
+ * whose delivery is deferred and then skipped as Tandem's own bytes. Flags the
+ * conflict instead, so Keep saves the commit and Reload takes the disk. Read
+ * from the watcher rather than the disk: a write still inside the 500 ms
+ * debounce at the save is not seen, as before the worker parse.
  */
-export async function flagIfChangedSince(
+export function flagIfChangedSince(
   id: string,
   doc: Y.Doc,
   filePath: string,
-  snap: DiskSnapshot,
-): Promise<boolean> {
-  const now = await fs.readFile(filePath).catch(() => null);
-  if (snap.bytes === null || now === null || now.equals(snap.bytes)) return false;
-  if (await selfWroteSince(filePath, snap.at)) return false;
+  since: number,
+): boolean {
+  if ((externalChangeAt.get(id) ?? 0) < since) return false;
   flagExternalConflict(id, doc, filePath, {
     kind: "external-edit",
     diskChanged: true,
@@ -512,6 +504,7 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
     // A fresh delivery gets the full retry budget (#2610 review).
     watchFile(filePath, () => {
       busyRetries = 0;
+      externalChangeAt.set(id, Date.now());
       return onChange();
     });
   } catch (err) {

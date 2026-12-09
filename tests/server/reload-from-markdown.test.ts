@@ -212,8 +212,10 @@ describe("reloadDocumentFromMarkdown — round-trip + disk persistence", () => {
     const { filePath, doc } = await openMdFile("# Title\n\nOriginal body.\n");
     const adapter = getAdapter("md");
     const realParse = adapter.parse.bind(adapter);
+    const delivered = watcherMocks.watchFile.mock.calls.at(-1)?.[1] as () => Promise<void>;
     const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
       await fs.writeFile(filePath, "# Title\n\nWritten by git.\n", "utf-8");
+      await delivered(); // the watcher sees the write, and defers its reload
       return realParse(content);
     });
     try {
@@ -224,6 +226,13 @@ describe("reloadDocumentFromMarkdown — round-trip + disk persistence", () => {
     expect(await fs.readFile(filePath, "utf-8")).toBe("# Title\n\nWritten by git.\n");
     expect(extractText(doc)).toContain("Committed.");
     expect(readPendingConflict(doc)).toMatchObject({ kind: "external-edit" });
+  });
+
+  it("control: a commit with no write delivered during its parse saves (#2610 review)", async () => {
+    const { filePath, doc } = await openMdFile("# Title\n\nOriginal body.\n");
+    await reloadDocumentFromMarkdown(docIdFromPath(filePath), "# Title\n\nCommitted.\n");
+    expect(await fs.readFile(filePath, "utf-8")).toContain("Committed.");
+    expect(readPendingConflict(doc)).toBeUndefined();
   });
 
   it("an annotation survives the source-view commit, re-merged from the envelope (#1813)", async () => {
