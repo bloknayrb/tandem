@@ -3516,13 +3516,13 @@ describe("isNodeVersionSupported / MIN_NODE_VERSION drift guard", () => {
   });
 });
 
-describe("evaluateNodeSecurity (CVE-2026-111497)", () => {
+describe("evaluateNodeSecurity (December 2026 release)", () => {
   it.each([
-    ["v22.23.3", "22.23.4"],
-    ["v22.12.0", "22.23.4"],
-    ["v24.2.0", "24.22.1"],
-    ["v24.22.0", "24.22.1"],
-    ["v26.12.0", "26.12.1"],
+    ["v22.23.5", "22.24.0"],
+    ["v22.12.0", "22.24.0"],
+    ["v24.2.0", "24.24.0"],
+    ["v24.23.0", "24.24.0"],
+    ["v26.14.0", "26.15.0"],
   ])("warns on unpatched %s and names its own line's fix, %s", (version, fixed) => {
     const outcome = evaluateNodeSecurity(version);
     expect(outcome.status).toBe("warn");
@@ -3530,7 +3530,7 @@ describe("evaluateNodeSecurity (CVE-2026-111497)", () => {
     expect(outcome.fix).toContain(fixed);
   });
 
-  it.each(["v22.23.4", "v22.100.0", "v24.22.1", "v24.23.0", "v26.12.1", "v27.0.0", "garbage"])(
+  it.each(["v22.24.0", "v22.100.0", "v24.24.0", "v24.25.0", "v26.15.0", "v27.0.0", "garbage"])(
     "passes %s (patched, a newer line, or unreadable — node-version fails that one)",
     (version) => {
       expect(evaluateNodeSecurity(version).status).toBe("pass");
@@ -3538,9 +3538,9 @@ describe("evaluateNodeSecurity (CVE-2026-111497)", () => {
   );
 
   it.each([
-    ["v20.19.0", "22.23.4"],
-    ["v23.11.0", "24.22.1"],
-    ["v25.9.0", "26.12.1"],
+    ["v20.19.0", "22.24.0"],
+    ["v23.11.0", "24.24.0"],
+    ["v25.9.0", "26.15.0"],
   ])(
     "warns on %s, a line that received no fix, and points at the next fixed line, %s",
     (version, fixed) => {
@@ -3581,10 +3581,10 @@ describe("checkNodeVersion wiring (via runDoctor(), not the pure evaluator)", ()
     const report = await runDoctor();
     const result = report.results.find((r) => r.check === "node-security");
     expect(result?.status).toBe("warn");
-    expect(result?.fix).toContain("24.22.1");
+    expect(result?.fix).toContain("24.24.0");
     // A warn, not a fail: the same environment on a patched Node must report
     // the same failure count, so an unpatched runtime never moves the exit code.
-    setNodeVersion("v24.22.1");
+    setNodeVersion("v24.24.0");
     const patched = await runDoctor();
     expect(patched.results.find((r) => r.check === "node-security")?.status).toBe("pass");
     expect(report.failures).toBe(patched.failures);

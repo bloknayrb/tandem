@@ -56,7 +56,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
-import { wireFileWatcher } from "../documents/watcher.js";
+import { forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
 import { dropDocumentDeliveryRound } from "../events/delivery-state.js";
 import { dropPendingUpdates } from "../events/observers/chat-client-undo.js";
 import { notifyDocumentPromoted } from "../events/observers/ctrl-meta.js";
@@ -333,10 +333,9 @@ export async function saveDocumentToDisk(
    */
   opts?: { allowImageLoss?: boolean },
 ): Promise<SaveResult> {
-  // path.basename eliminates directory components so CodeQL does not trace
-  // user input through Map.get(id) to docState.filePath FS sinks
-  // (js/path-injection). Valid IDs are 64-char hex / upload_* — no separators,
-  // so this is a no-op at runtime.
+  // path.basename eliminates directory components so CodeQL does not trace user input through
+  // Map.get(id) to docState.filePath FS sinks (js/path-injection). Valid IDs are 64-char hex /
+  // upload_* — no separators, so this is a no-op at runtime.
   //
   // Everything after this lookup uses `safeDocId`, never the raw `docId`
   // (#1797). The split was destructive here, not merely inconsistent:
@@ -1942,6 +1941,7 @@ export async function closeDocumentById(
   // the pre-close state), and no NEW watcher callback can fire after this
   // point.
   unwatchFile(docState.filePath);
+  forgetWatcher(id);
 
   // An unresolved external conflict makes the session file load-bearing
   // (#1238): every save path is blocked while one is pending, so the edits may
@@ -2240,14 +2240,13 @@ const RESTORE_WINDOW_MS = 30 * 60_000;
  * Reopen failures that can clear on their own, and so earn a `touchSession`
  * keeping the record in the next restore window.
  *
- * Everything absent is treated as permanent — notably `UNSUPPORTED_FORMAT` and
- * `FILE_TOO_LARGE` from `resolveAndValidatePath`, which fail identically on
- * every boot. The list is deliberately an ALLOWLIST rather than a denylist of
- * the two known-permanent codes: a new permanent failure mode added to the open
- * path would otherwise silently join the retried-forever set, and the cost of
- * omitting a genuinely transient code is one un-restored tab that is still
- * listed under Recent sessions, while the cost of admitting a permanent one is
- * a session file that the mtime-based GC can never reclaim.
+ * Everything absent is treated as permanent — notably `UNSUPPORTED_FORMAT` and `FILE_TOO_LARGE`
+ * from `resolveAndValidatePath`, which fail identically on every boot. The list is deliberately an
+ * ALLOWLIST rather than a denylist of the two known-permanent codes: a new permanent failure mode
+ * added to the open path would otherwise silently join the retried-forever set, and the cost of
+ * omitting a genuinely transient code is one un-restored tab that is still listed under Recent
+ * sessions, while the cost of admitting a permanent one is a session file that the mtime-based GC
+ * can never reclaim.
  */
 const TRANSIENT_RESTORE_ERRORS = new Set([
   "EACCES", // antivirus or another process holding the file
@@ -2262,6 +2261,7 @@ const TRANSIENT_RESTORE_ERRORS = new Set([
   "EHOSTUNREACH",
   "ETIMEDOUT",
   "EAGAIN",
+  "PARSE_BUSY", // restore's shared .md parse budget was spent before this file's parse began (#2610)
 ]);
 
 /**

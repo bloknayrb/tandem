@@ -22,6 +22,7 @@
  * retired argument as licence to un-export it.
  */
 
+import { EventEmitter } from "events";
 import fs from "fs/promises";
 import path from "path";
 import type * as Y from "yjs";
@@ -37,14 +38,14 @@ import {
 import { withReload } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers } from "../events/queue.js";
-import { getAdapter } from "../file-io/index.js";
-import { watchFile } from "../file-watcher.js";
+import { getAdapter, type Prepared } from "../file-io/index.js";
+import { isWatched, selfWroteSince, watchFile } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
-import { writeImportLossReport } from "./populate.js";
+import { reloadTargetLost, writeImportLossReport } from "./populate.js";
 import { revokeOverwriteApproval } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
 import { applyRemap, captureRemapInput } from "./reload-remap.js";
@@ -81,9 +82,78 @@ export function acquireReloadGuard(id: string): boolean {
   return true;
 }
 
-/** Release a guard taken with `acquireReloadGuard`. Safe to call unheld. */
+/** When each document's watcher last delivered another program's change (self-writes filtered). */
+const externalChangeAt = new Map<string, number>();
+
+/**
+ * For a guard holder about to save (a source-view commit): did the watcher
+ * deliver another program's write since `since`? A large `.md` parse holds the
+ * guard for seconds (#2610 review), and the save would overwrite that write,
+ * whose delivery is deferred and then skipped as Tandem's own bytes. Flags the
+ * conflict instead, so Keep saves the commit and Reload takes the disk. Read
+ * from the watcher rather than the disk: a write still inside the 500 ms
+ * debounce at the save is not seen, as before the worker parse.
+ */
+export function flagIfChangedSince(
+  id: string,
+  doc: Y.Doc,
+  filePath: string,
+  since: number,
+): boolean {
+  if ((externalChangeAt.get(id) ?? 0) < since) return false;
+  flagExternalConflict(id, doc, filePath, {
+    kind: "external-edit",
+    diskChanged: true,
+    detectedAt: Date.now(),
+  });
+  return true;
+}
+
+/**
+ * Release a guard taken with `acquireReloadGuard`. Safe to call unheld. A
+ * watcher delivery that found the guard held runs now (#2610 review): with a
+ * large `.md` parsing in a worker the guard is held for seconds, and a second
+ * external write in that window was otherwise dropped under a "reloaded" toast.
+ */
 export function releaseReloadGuard(id: string): void {
   reloadInProgress.delete(id);
+  guardReleases.emit("release", id);
+}
+
+/**
+ * Guard releases, for deferred watcher deliveries. An emitter rather than a map
+ * of callbacks keyed by document id: each waiter filters for its own id.
+ */
+const guardReleases = new EventEmitter().setMaxListeners(0);
+/**
+ * Watchers with a delivery waiting on a release, keyed by document id and path:
+ * one each, as it re-reads the disk, and a rename's new watcher waits apart
+ * from the old one's (#2610 review).
+ */
+const deferredDeliveries = new Set<string>();
+
+function deferDelivery(
+  id: string,
+  filePath: string,
+  generation: number,
+  deliver: () => Promise<void>,
+): void {
+  const key = `${id}\n${filePath}\n${generation}`;
+  if (deferredDeliveries.has(key)) return;
+  deferredDeliveries.add(key);
+  const onRelease = (released: string) => {
+    if (released !== id) return;
+    guardReleases.off("release", onRelease);
+    deferredDeliveries.delete(key);
+    setImmediate(() => {
+      // Off the watcher's own `.catch`: a throw here would be an unhandled
+      // rejection, which exits the server (#2610 review).
+      deliver().catch((err: unknown) =>
+        console.error("[FileWatcher] deferred delivery failed for %s:", id, err),
+      );
+    });
+  };
+  guardReleases.on("release", onRelease);
 }
 
 /**
@@ -122,14 +192,23 @@ export async function reloadFromDisk(
      */
     atSwap?: (doc: Y.Doc) => void;
     /**
-     * The caller measured this content against the live document before it
-     * wrote the file this reload reads: a restore (#2621 review). Refusing
-     * here would come after that write, leaving the backup's bytes on disk
-     * under the previous content (#1310's split), so the state check is
-     * skipped. Edits typed between that check and this swap land in the
-     * headroom `MAX_DOCUMENT_STATE_BYTES` keeps under the frame cap.
+     * The caller measured and parsed this content against the live document
+     * before it wrote the file this reload reads: a restore (#2621 review).
+     * Refusing here would come after that write, leaving the backup's bytes on
+     * disk under the previous content (#1310's split), so when the file still
+     * holds `source` the reload swaps in `prepared` with no check and no second
+     * parse, which for a large `.md` could itself be refused (#2610 review).
+     * Edits typed between that check and this swap land in the headroom
+     * `MAX_DOCUMENT_STATE_BYTES` keeps under the frame cap.
      */
-    stateChecked?: boolean;
+    checked?: { source: string | Buffer; prepared: Prepared; written?: true };
+    /**
+     * The watcher's own auto-reload: checked after the parse, which for a large
+     * `.md` is a worker taking seconds (#2610). True when the document gained
+     * unsaved edits meanwhile; the reload then swaps nothing and returns false,
+     * and the caller flags the conflict instead of overwriting those edits.
+     */
+    abortIf?: () => boolean;
   },
 ): Promise<boolean> {
   if (!acquireReloadGuard(id)) {
@@ -166,11 +245,22 @@ export async function reloadFromDisk(
         ? await fs.readFile(resolvedPath)
         : await fs.readFile(resolvedPath, "utf-8");
     const reloadAdapter = getAdapter(format);
-    const reloadPrepared = await reloadAdapter.parse(fileContent);
+    const checked = opts?.checked;
+    const reuse = checked !== undefined && sameContent(checked.source, fileContent);
+    const reloadPrepared = reuse ? checked.prepared : await reloadAdapter.parse(fileContent);
     // #1982: refuse before the swap when the post-swap state would not fit one
     // sync frame. No await from here to the swap, so the clone it measures is
     // the document the swap lands on; the `finally` releases the guard.
-    if (opts?.stateChecked !== true) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
+    // Only a restore, whose file is already written, skips the synchronous check: the banner's
+    // Reload reuses the parse but not the size check, since edits can land in its awaits.
+    if (!(reuse && checked.written)) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
+    // The parse can take seconds for a large `.md` (#2610): swap nothing into a
+    // document closed meanwhile, or whose Y.Doc was replaced (#2610 review). Not
+    // the registry entry's identity: rename, Save As and a read-only reopen
+    // replace the entry of a document that stays open. Nor one the caller now refuses.
+    const lost = reloadTargetLost(id, getDocument(id) !== doc);
+    if (lost) throw lost;
+    if (opts?.abortIf?.()) return false;
 
     // 2. Single transaction: capture annotation ranges, clear awareness,
     //    repopulate content, remap annotations. `withReload`: channel skips,
@@ -311,25 +401,49 @@ export async function reloadFromDisk(
  */
 export function wireFileWatcher(id: string, filePath: string, format: string): void {
   try {
-    watchFile(filePath, async () => {
-      try {
-        const doc = getDocument(id);
-        if (!doc) return; // closed between arrival and delivery (or already evicted)
-        // Self-writes are filtered before this callback, so this is another
-        // program's change: an Overwrite approval no longer covers the file.
-        revokeOverwriteApproval(id);
-        const alreadyConflicted = readPendingConflict(doc) !== undefined;
-        // An unregistered id keeps the old `!undefined` answer: flag rather than
-        // reload, the non-destructive direction when we cannot tell the tier.
+    let busyRetries = 0;
+    // A close and reopen at the same path arms a new watch: the old one's reruns stop (#2610
+    // review). A call for a path already watched keeps that watch's callback, and its generation.
+    let generation = watcherGeneration.get(id) ?? 0;
+    if (!isWatched(filePath)) watcherGeneration.set(id, (generation = ++generations));
+    // `rerun`: a deferred delivery or a retry, which may outlive this watcher
+    // (a rename unwatches the old path and keeps the id), so it first checks
+    // the document still lives at this path (#2610 review).
+    const onChange = async (rerun = false): Promise<void> => {
+      const doc = getDocument(id);
+      if (!doc) return; // closed between arrival and delivery (or already evicted)
+      if (rerun && goneFrom(id, filePath, generation)) return;
+      // The Y.Doc read when asked: Hocuspocus can swap it during the reload's
+      // parse, and edits typed since live in the new one (#2610 review).
+      const live = () => getDocument(id) ?? doc;
+      // An unregistered id keeps the old `!undefined` answer: flag rather than
+      // reload, the non-destructive direction when we cannot tell the tier.
+      // Asked again after the reload's parse (#2610), which can take seconds.
+      const holdsEdits = () => {
         const openDoc = getOpenDocs().get(id);
-        if (
-          alreadyConflicted ||
+        return (
+          readPendingConflict(live()) !== undefined ||
           (isDirty(id) && (openDoc === undefined || mayHoldUnsavedWork(openDoc)))
-        ) {
-          flagExternalConflict(id, doc, filePath, {
-            kind: "external-edit",
-            diskChanged: true,
-            detectedAt: Date.now(),
+        );
+      };
+      const flag = () =>
+        flagExternalConflict(id, live(), filePath, {
+          kind: "external-edit",
+          diskChanged: true,
+          detectedAt: Date.now(),
+        });
+      try {
+        if (holdsEdits()) {
+          flag();
+          return;
+        }
+        // Another reload holds the guard: run this delivery when it releases
+        // (#2610 review), rather than drop a write the holder never read.
+        // Skipped when the holder's own save has replaced the change since.
+        if (isReloadInProgress(id)) {
+          const at = Date.now();
+          deferDelivery(id, filePath, generation, async () => {
+            if (!(await selfWroteSince(filePath, at))) await onChange(true);
           });
           return;
         }
@@ -348,12 +462,16 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         // pushes a restore toast that never mentions the external edit; and
         // `reloadDocumentFromMarkdown` (which takes the guard directly, across
         // a clear+repopulate and a disk save) pushes no reload toast at all.
-        // In that last window a genuine third-party write is dropped with no
-        // signal. The staleness itself is pre-existing — master skipped the
+        // A delivery that finds the guard held now waits for its release
+        // (`deferredDeliveries`, #2610 review); only a guard taken between that
+        // check and this call still drops one. The staleness itself is pre-existing — master skipped the
         // reload too and merely lied about it — and the save guard still
         // catches the consequence, since the reload records the PRE-write
         // mtime as the baseline. Only the false claim is gone.
-        if (!(await reloadFromDisk(id, filePath, format))) return;
+        if (!(await reloadFromDisk(id, filePath, format, { abortIf: holdsEdits }))) {
+          if (holdsEdits()) flag();
+          return;
+        }
         pushNotification({
           id: generateNotificationId(),
           type: "file-reloaded",
@@ -364,9 +482,41 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
           timestamp: Date.now(),
         });
       } catch (err) {
+        if (getOpenDocs().get(id) === undefined) return; // closed during the reload
         console.error("[FileWatcher] reloadFromDisk failed for %s:", filePath, err);
+        // A refusal after a parse of seconds (#2610 review): edits typed during
+        // it get the conflict banner, as they would had the reload not run, and
+        // a size refusal still says why, since the banner's Reload will repeat it.
+        if (holdsEdits()) {
+          flag();
+          if (!isTooLargeError(err)) return;
+        }
+        // Retryable, a bounded number of times, before telling the user (#2610
+        // review): a full parse queue or the restore budget (in 2 s), or a
+        // Y.Doc Hocuspocus swapped in during the parse (now, against the new
+        // one). At shutdown the parser keeps refusing, and the retries run out.
+        else if (retryLater(err)) return;
         notifyReloadFailed(id, filePath, err);
       }
+    };
+    const retryLater = (err: unknown): boolean => {
+      if (!retryable(err) || busyRetries >= MAX_BUSY_RETRIES) return false;
+      busyRetries++;
+      const retry = () =>
+        onChange(true).catch((e: unknown) =>
+          console.error("[FileWatcher] reload retry failed for %s:", filePath, e),
+        );
+      setTimeout(retry, isBusy(err) ? BUSY_RETRY_MS : 0).unref();
+      return true;
+    };
+    // A fresh delivery gets the full retry budget (#2610 review).
+    watchFile(filePath, () => {
+      busyRetries = 0;
+      externalChangeAt.set(id, Date.now());
+      // Self-writes are filtered before this callback, so this is another program's change: an
+      // Overwrite approval no longer covers the file. Not on a rerun, which comes after (#2610).
+      revokeOverwriteApproval(id);
+      return onChange();
     });
   } catch (err) {
     console.error("[FileWatcher] wireFileWatcher failed for %s:", filePath, err);
@@ -375,9 +525,10 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
 
 /**
  * Tell the user a watcher reload failed. A reload refused for size (#1982)
- * gets its own notice and NO conflict flag: only a clean document reaches the
- * reload, and a flag would offer Keep (overwriting the new file) and claim
- * unsaved edits it does not have. The save guard holds the disk meanwhile —
+ * gets its own notice and NO conflict flag from here: only a clean document
+ * reaches the reload, and a flag would offer Keep (overwriting the new file)
+ * and claim unsaved edits it does not have. (Edits typed during a slow parse
+ * are flagged by the caller, which then sends this notice too, #2610.) The save guard holds the disk meanwhile —
  * the refused reload never moved the saved baseline, so the file's newer mtime
  * skips every save until the user reloads or reopens.
  */
@@ -394,4 +545,42 @@ function notifyReloadFailed(id: string, filePath: string, err: unknown): void {
     dedupKey: tooLarge ? `reload-too-large:${id}` : `reload-error:${id}`,
     timestamp: Date.now(),
   });
+}
+
+/** The file still holds what a restore checked and wrote. */
+function sameContent(source: string | Buffer, read: string | Buffer): boolean {
+  if (typeof source === "string" || typeof read === "string") return source === read;
+  return source.equals(read);
+}
+
+const MAX_BUSY_RETRIES = 5;
+const BUSY_RETRY_MS = 2_000;
+
+function isBusy(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
+}
+
+/**
+ * The document is no longer open at this path: closed, or registered under
+ * another one (a rename kept its id). A rerun outlives its watcher (#2610 review).
+ */
+function goneFrom(id: string, filePath: string, generation: number): boolean {
+  const entry = getOpenDocs().get(id);
+  if (entry === undefined || watcherGeneration.get(id) !== generation) return true;
+  return path.resolve(entry.filePath) !== path.resolve(filePath);
+}
+
+/** The latest watch armed per document, which a rerun must belong to. */
+const watcherGeneration = new Map<string, number>();
+let generations = 0;
+
+/** A closed document's watcher state (#2610 review): its reruns stop, and nothing is kept. */
+export function forgetWatcher(id: string): void {
+  watcherGeneration.delete(id);
+  externalChangeAt.delete(id);
+}
+
+/** Busy, or its Y.Doc was swapped during the parse (`reloadTargetLost`). */
+function retryable(err: unknown): boolean {
+  return isBusy(err) || (err as { code?: unknown } | null)?.code === "RELOAD_IN_PROGRESS";
 }

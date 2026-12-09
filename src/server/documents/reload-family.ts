@@ -53,7 +53,7 @@ import {
   snapshotBeforeFirstWrite,
   snapshotKind,
 } from "../file-io/doc-backup.js";
-import { atomicWrite, atomicWriteBuffer } from "../file-io/index.js";
+import { atomicWrite, atomicWriteBuffer, type Prepared } from "../file-io/index.js";
 import { restoreBom } from "../file-io/line-endings.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
 import { canSaveToDisk, saveDocumentToDiskRetryingLock } from "../mcp/document-service.js";
@@ -79,11 +79,13 @@ import { broadcastOpenDocs, getOpenDocs } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
 import {
   assertDiskVersionFits,
+  assertReloadFits,
   assertRestoreFits,
   readSnapshotWithinSizeLimit,
 } from "./sync-state-cap.js";
 import {
   acquireReloadGuard,
+  flagIfChangedSince,
   isReloadInProgress,
   releaseReloadGuard,
   reloadFromDisk,
@@ -122,16 +124,14 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
     throw Object.assign(new Error("Document is read-only."), { code: "READ_ONLY" });
   }
 
-  // Refuse while an external conflict is unresolved (#1238). `clearAndReload`
-  // below deletes the flag and re-baselines SAVED_AT_VERSION, so committing
-  // would resolve the conflict silently — in the "keep" direction — and the
-  // save that follows would overwrite the external change with no notice at
-  // all. The source-view textarea is also stale by then: its content came from
-  // a `documentId`-keyed fetch that never re-runs when the server replaces the
-  // Y.Doc, so a user who had already chosen "Reload from file" would have that
-  // choice reversed by their own commit. SourceView renders this inline and
-  // keeps the draft, so exiting source view to answer the banner is a working
-  // exit.
+  // Refuse while an external conflict is unresolved (#1238). `clearAndReload` below deletes the
+  // flag and re-baselines SAVED_AT_VERSION, so committing would resolve the conflict silently — in
+  // the "keep" direction — and the save that follows would overwrite the external change with no
+  // notice at all. The source-view textarea is also stale by then: its content came from a
+  // `documentId`-keyed fetch that never re-runs when the server replaces the Y.Doc, so a user who
+  // had already chosen "Reload from file" would have that choice reversed by their own commit.
+  // SourceView renders this inline and keeps the draft, so exiting source view to answer the banner
+  // is a working exit.
   const doc = getDocument(id) ?? getOrCreateDocument(id);
   if (readPendingConflict(doc)) {
     throw Object.assign(
@@ -141,17 +141,15 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
       { code: "EXTERNAL_CONFLICT" },
     );
   }
-  // Captured RAW (not narrowed), immediately after the check above with no
-  // await between — so this is the map's exact value at the moment we
-  // confirmed no conflict was pending (undefined, given the throw above).
-  // Passed through to clearAndReload as a guard (#1238 review finding):
-  // `prepareContent` inside clearAndReload does real async work (markdown
-  // parse), and a genuine external write can land during that gap and flag a
-  // NEW conflict via the file watcher. clearAndReload's delete of
-  // Y_MAP_EXTERNAL_CONFLICT must only fire if the map still holds this exact
-  // value by the time the transact runs — otherwise it would silently wipe a
-  // conflict this reload never saw. Same identity-comparison pattern as
-  // reloadFromDisk's rawConflictBeforeReload guard.
+  // Captured RAW (not narrowed), immediately after the check above with no await between — so this
+  // is the map's exact value at the moment we confirmed no conflict was pending (undefined, given
+  // the throw above). Passed through to clearAndReload as a guard (#1238 review finding):
+  // `prepareContent` inside clearAndReload does real async work (markdown parse), and a genuine
+  // external write can land during that gap and flag a NEW conflict via the file watcher.
+  // clearAndReload's delete of Y_MAP_EXTERNAL_CONFLICT must only fire if the map still holds this
+  // exact value by the time the transact runs — otherwise it would silently wipe a conflict this
+  // reload never saw. Same identity-comparison pattern as reloadFromDisk's rawConflictBeforeReload
+  // guard.
   const rawConflictBeforeCommit = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
 
   // Re-attach the file's UTF-8 BOM before the reparse (#1823). `GET
@@ -171,11 +169,11 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
     });
   }
   try {
-    // markCleanAfter:false keeps the doc dirty — the repopulation bumps the
-    // dirty version past savedVersion, so any concurrent autosave's
-    // markCleanIfUnchanged(snapshot) sees a newer version and won't clear-to-
-    // clean against stale content (#851 mechanism).
+    // markCleanAfter:false keeps the doc dirty — the repopulation bumps the dirty version past
+    // savedVersion, so any concurrent autosave's markCleanIfUnchanged(snapshot) sees a newer
+    // version and won't clear-to-clean against stale content (#851 mechanism).
     const { filePath } = existing;
+    const parseStartedAt = Date.now();
     const remap = await clearAndReload(id, doc, filePath, "md", existing, committed, {
       markCleanAfter: false,
       conflictGuard: { raw: rawConflictBeforeCommit },
@@ -190,25 +188,24 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
       await wireAnnotationStore(id, doc, filePath, {
         afterMerge: (ids) => remapEnvelopeWins(doc, remap, ids),
       });
-      // Persist the new content to disk now. The only transient skip reachable
-      // here is the per-doc autosave lock (`savingDocs`) being held by a
-      // concurrent 60s autosave at this instant — every other skip reason is
-      // excluded (source is "file", not read-only, .md is save-eligible, the
-      // doc is open, the just-set savedAt baseline rules out the external-
-      // modification guard, and the guard at the top of this function plus
-      // clearAndReload's flag delete rule out the #1238 conflict gate). So
-      // retry briefly to close the window where this route would report
-      // success while disk still holds the pre-edit bytes (#1021 review
-      // SHOULD-FIX). If still skipped after the retries, the doc is left dirty
-      // (markCleanAfter:false) and the next autosave persists it — which is
-      // sound precisely BECAUSE no conflict can be pending here; with one
-      // pending, #1238 blocks autosave and that fallback would not fire.
+      // Persist the new content to disk now. The only transient skip reachable here is the per-doc
+      // autosave lock (`savingDocs`) being held by a concurrent 60s autosave at this instant —
+      // every other skip reason is excluded (source is "file", not read-only, .md is save-eligible,
+      // the doc is open, the just-set savedAt baseline rules out the external-modification guard,
+      // and the guard at the top of this function plus clearAndReload's flag delete rule out the
+      // #1238 conflict gate). So retry briefly to close the window where this route would report
+      // success while disk still holds the pre-edit bytes (#1021 review SHOULD-FIX). If still
+      // skipped after the retries, the doc is left dirty (markCleanAfter:false) and the next
+      // autosave persists it — which is sound precisely BECAUSE no conflict can be pending here;
+      // with one pending, #1238 blocks autosave and that fallback would not fire.
       //
       // One standing skip is reachable since #2273: a file read-only on disk.
       // The save has already raised the prompt that decides it, so the retry
       // helper returns it at once and the edits stay dirty in memory.
-      const saved = await saveDocumentToDiskRetryingLock(id, "manual");
-      if (saved.status === "error") {
+      // Another program's write during the parse is flagged, not overwritten (#2610 review).
+      const raced = flagIfChangedSince(id, doc, filePath, parseStartedAt);
+      const saved = raced ? null : await saveDocumentToDiskRetryingLock(id, "manual");
+      if (saved?.status === "error") {
         // The disk write failed (saveDocumentToDisk already pushed a save-error
         // notification). The Y.Doc reload succeeded and the doc is left dirty,
         // so autosave will keep retrying — don't fail the in-memory reload.
@@ -358,15 +355,14 @@ export async function restoreDocumentFromBackup(
   }
 
   const keepEdits = opts?.keepUnsavedEdits === true;
-  // ADR-057: keep the unsaved edits this restore would discard FIRST, so every
-  // refusal (`BACKUP_FAILED`: the serializer, a failed write, the size cap)
-  // comes before anything is written or pruned — the disk snapshot below
-  // included. Edits typed during the awaits below are read again at the
-  // reload's swap.
+  // ADR-057: keep the unsaved edits this restore would discard FIRST, so every refusal
+  // (`BACKUP_FAILED`: the serializer, a failed write, the size cap) comes before anything is
+  // written or pruned — the disk snapshot below included. Edits typed during the awaits below are
+  // read again at the reload's swap.
   const restoreDoc = getOrCreateDocument(id);
   // #1310 / #1982: refuse a backup that cannot be loaded BEFORE anything is
   // kept or written (#2621 review), so a refusal leaves no backup behind.
-  await assertRestoreFits(restoreDoc, existing, content);
+  const checked = await assertRestoreFits(restoreDoc, existing, content);
   const editsBefore = keepEdits ? unsavedEditsOf(id, restoreDoc, existing) : null;
   const incoming = typeof content === "string" ? content : undefined;
   // The snapshot being restored is protected from both kinds' prunes: it is
@@ -378,34 +374,30 @@ export async function restoreDocumentFromBackup(
       ? await keepUnsavedEdits(existing.filePath, editsBefore, incoming, protect, actor)
       : undefined;
 
-  // Preserve the CURRENT on-disk bytes before overwriting them, so a restore
-  // is itself reversible (never throws — a skip or snapshot failure must not
-  // block the restore). Every restore, not only the run's first overwrite
-  // (ADR-057): after a Claude force-open the bytes on disk can be an external
-  // version an earlier autosave's once-per-run snapshot never saw, and a
-  // restore picked by name from the Version history is undone from that list.
+  // Preserve the CURRENT on-disk bytes before overwriting them, so a restore is itself reversible
+  // (never throws — a skip or snapshot failure must not block the restore). Every restore, not only
+  // the run's first overwrite (ADR-057): after a Claude force-open the bytes on disk can be an
+  // external version an earlier autosave's once-per-run snapshot never saw, and a restore picked by
+  // name from the Version history is undone from that list.
   await snapshotBeforeFirstWrite(existing.filePath, {
     appDataDir,
     documentId: id,
     ignoreRunGate: true,
     ...(protect !== undefined ? { protect } : {}),
   });
-  // The edits were kept before that disk snapshot; make them the newest backup
-  // again, so they list first. The reported time is the one the listing will
-  // show.
+  // The edits were kept before that disk snapshot; make them the newest backup again, so they list
+  // first. The reported time is the one the listing will show.
   if (keptBefore) {
     const markedAt = await markSnapshotNewest(existing.filePath, appDataDir, keptBefore.name);
     if (markedAt !== undefined) keptBefore.timestamp = markedAt;
   }
   const swap = keepEdits ? captureAtSwap(id, existing) : undefined;
-  // Whether anything the edits lived in has changed yet: the file once the
-  // write lands, the document once the swap runs. A failure before either
-  // discards nothing, so it reports no backup.
+  // Whether anything the edits lived in has changed yet: the file once the write lands, the
+  // document once the swap runs. A failure before either discards nothing, so it reports no backup.
   // The awaits above (the backups) are long enough for the tab to be closed —
-  // `POST /api/close` is not queued. Writing now would overwrite the file of a
-  // document no longer open and recreate its Y.Doc in `reloadFromDisk`; refuse
-  // instead, naming any backup already kept (the close may have dropped the
-  // edits it holds).
+  // `POST /api/close` is not queued. Writing now would overwrite the file of a document no longer
+  // open and recreate its Y.Doc in `reloadFromDisk`; refuse instead, naming any backup already kept
+  // (the close may have dropped the edits it holds).
   if (getOpenDocs().get(id) !== existing) {
     throw reportKeptBackupOnFailure(
       Object.assign(new Error("Document was closed while it was being restored."), {
@@ -418,24 +410,22 @@ export async function restoreDocumentFromBackup(
       { actor },
     );
   }
-  // #1310: validate again just BEFORE the write, never in the reload below.
-  // The ordering is the whole point: the reload runs after `atomicWriteBuffer`
-  // has committed these bytes, so a refusal there would leave them on disk under
-  // the pre-restore Y.Doc with the `savedAtVersion` baseline never updated, the
-  // split that makes the autosave external-modification guard misfire (old
-  // snapshots can predate the gate). The backups' awaits may have grown the
-  // document; a refusal here names the backup already kept.
-  await assertRestoreFits(getOrCreateDocument(id), existing, content).catch((err: unknown) => {
-    throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", keptBefore, { actor });
-  });
+  // #1310: validate again just BEFORE the write, never in the reload below: that runs after the
+  // bytes are committed, so a refusal there leaves them on disk under the pre-restore Y.Doc with a
+  // stale `savedAtVersion`, and the autosave external-modification guard misfires. The backups'
+  // awaits may have grown the document. Synchronous, on the first check's parse (#2610 review).
+  const fileName = path.basename(existing.filePath);
+  refitOrReport(
+    () => assertReloadFits(getOrCreateDocument(id), checked, fileName),
+    (e) => reportKeptBackupOnFailure(e, id, existing.filePath, "restore", keptBefore, { actor }),
+  );
   let fileWritten = false;
   try {
-    // Inner try/finally wrapping exactly the suppress/write/record triple
-    // (#1749). On POSIX this write is a tmp+rename that replaces the inode, so
-    // without the re-arm the restore would kill this document's own watcher; and
-    // without the `finally` a throw from the write would leave the arrival
-    // counter armed for 2 s on a live watcher, swallowing the next external
-    // atomic save. The two arms are one triple, so one `try` covers both.
+    // Inner try/finally wrapping exactly the suppress/write/record triple (#1749). On POSIX this
+    // write is a tmp+rename that replaces the inode, so without the re-arm the restore would kill
+    // this document's own watcher; and without the `finally` a throw from the write would leave the
+    // arrival counter armed for 2 s on a live watcher, swallowing the next external atomic save.
+    // The two arms are one triple, so one `try` covers both.
     try {
       suppressNextChange(existing.filePath);
       if (isDocx) {
@@ -446,20 +436,18 @@ export async function restoreDocumentFromBackup(
         await atomicWrite(existing.filePath, content as string);
       }
       fileWritten = true;
-      // Content backstop for the watcher: the restore write's own `change`-event
-      // echo can leak past the single suppressNextChange (NTFS fires ~2 events).
-      // The direct reloadFromDisk below does the intended re-anchor; this stops the
-      // leaked echo from triggering a SECOND, spurious reload + "file changed" toast.
-      // It MUST stay ahead of `rearmWatch`: the re-arm clears the suppression
-      // counter, so this fingerprint is the only layer left.
+      // Content backstop for the watcher: the restore write's own `change`-event echo can leak past
+      // the single suppressNextChange (NTFS fires ~2 events). The direct reloadFromDisk below does
+      // the intended re-anchor; this stops the leaked echo from triggering a SECOND, spurious
+      // reload + "file changed" toast. It MUST stay ahead of `rearmWatch`: the re-arm clears the
+      // suppression counter, so this fingerprint is the only layer left.
       recordSelfWrite(existing.filePath, content);
     } finally {
       rearmWatch(existing.filePath);
     }
-    // Kept edits a banner may be pointing at are in the file now, whoever
-    // restored them, and stay there if the reload below fails. Before any
-    // notice goes out, so a client re-reading on it finds them seen. (The
-    // Version history's own keeps were never unseen.) Best-effort: the
+    // Kept edits a banner may be pointing at are in the file now, whoever restored them, and stay
+    // there if the reload below fails. Before any notice goes out, so a client re-reading on it
+    // finds them seen. (The Version history's own keeps were never unseen.) Best-effort: the
     // restore does not depend on it.
     if (snapshotKind(backupName) === "unsaved" && !useSidecar) {
       await acknowledgeKeptEdits(existing.filePath, appDataDir, [backupName]).catch(
@@ -467,16 +455,17 @@ export async function restoreDocumentFromBackup(
           console.error("[Restore] could not mark %s as seen:", backupName, ackErr),
       );
     }
-    // The early reloadInProgress check above closes the common case, but a
-    // watcher reload can still start during the awaits since that check. A
-    // silent skip here would report success while the Y.Doc still holds
-    // pre-restore content — surface it as the same coded error instead.
-    // `stateChecked`: the check above stands for this reload, which must not
-    // refuse now that the file is written (#2621 review).
+    // The early reloadInProgress check above closes the common case, but a watcher reload can still
+    // start during the awaits since that check. A silent skip here would report success while the
+    // Y.Doc still holds pre-restore content — surface it as the same coded error instead.
+    // `checked`: the check above stands for this reload, which must not refuse now that the file is
+    // written (#2621 review), so it swaps in what that check parsed rather than parsing again
+    // (#2610 review).
+    // A Y.Doc swapped in by a connecting tab is the same "not reloaded" (#2610 review).
     const reloaded = await reloadFromDisk(id, existing.filePath, existing.format, {
       atSwap: swap?.capture,
-      stateChecked: true,
-    });
+      checked: { source: content, prepared: checked, written: true },
+    }).catch(falseIfReplaced);
     if (!reloaded) {
       throw Object.assign(
         new Error(
@@ -499,10 +488,9 @@ export async function restoreDocumentFromBackup(
     throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", kept, { actor });
   }
 
-  // The restored bytes are the new saved baseline. Without this, the autosave
-  // external-modification guard (file mtime > savedAtVersion) would treat the
-  // restore write as a foreign edit and skip every subsequent autosave. Same
-  // withInternal-tagged metadata write as initSavedBaseline.
+  // The restored bytes are the new saved baseline. Without this, the autosave external-modification
+  // guard (file mtime > savedAtVersion) would treat the restore write as a foreign edit and skip
+  // every subsequent autosave. Same withInternal-tagged metadata write as initSavedBaseline.
   const doc = getOrCreateDocument(id);
   const meta = doc.getMap(Y_MAP_DOCUMENT_META);
   withInternal(doc, () => meta.set(Y_MAP_SAVED_AT_VERSION, Date.now()));
@@ -594,12 +582,11 @@ export async function resolveExternalConflict(
     discardUnsavedEdits?: boolean;
   },
 ): Promise<ResolveConflictResult | undefined> {
-  // path.basename eliminates directory components so CodeQL does not trace
-  // user input (the request body's documentId, per handleResolveExternalConflict's
-  // own comment) through Map.get(id) to existing.filePath FS sinks
-  // (js/path-injection) — same technique as closeDocumentById. The actual FS
-  // path used below (`existing.filePath`) always comes from the server-owned
-  // OpenDoc registry, never from request input, regardless of `id`'s shape.
+  // path.basename eliminates directory components so CodeQL does not trace user input (the request
+  // body's documentId, per handleResolveExternalConflict's own comment) through Map.get(id) to
+  // existing.filePath FS sinks (js/path-injection) — same technique as closeDocumentById. The
+  // actual FS path used below (`existing.filePath`) always comes from the server-owned OpenDoc
+  // registry, never from request input, regardless of `id`'s shape.
   const safeId = path.basename(id);
   const existing = getOpenDocs().get(safeId);
   if (!existing) {
@@ -636,13 +623,11 @@ export async function resolveExternalConflict(
   };
 
   if (choice === "keep") {
-    // Only re-baseline for a format that HAS a save path. The baseline exists
-    // to unblock the external-modification guard on the next save; `.html` has
-    // no next save (`saveDocumentToDisk` refuses it outright), so the write
-    // would buy nothing and cost something: TabItem reads any
-    // SAVED_AT_VERSION change as "saved", clearing the unsaved dot and
-    // flashing a check on a document whose edits still exist only in memory
-    // (#1238).
+    // Only re-baseline for a format that HAS a save path. The baseline exists to unblock the
+    // external-modification guard on the next save; `.html` has no next save (`saveDocumentToDisk`
+    // refuses it outright), so the write would buy nothing and cost something: TabItem reads any
+    // SAVED_AT_VERSION change as "saved", clearing the unsaved dot and flashing a check on a
+    // document whose edits still exist only in memory (#1238).
     const canSave = canSaveToDisk(existing.format);
     // A read-only document has no next save to overwrite the disk version.
     // Only a real file Tandem may save over has a disk version at risk: not a
@@ -652,25 +637,22 @@ export async function resolveExternalConflict(
     // from `existing.filePath`, the OpenDoc registry's server-managed path
     // (only ever set by openFromDisk / resolveAndValidatePath / a validated
     // rename or save-as / an upload) — never raw request input.
-    // `openFromUpload` is the fourth setter and the one this enumeration used
-    // to omit: it registers a synthetic `upload://<uuid>/<name>` whose only
-    // caller-controlled segment is reduced by `crossBasename` before it is
-    // joined, and `isUploadPath` diverts that path from every fs sink anyway.
-    // Same established false-positive class as document-service.ts's FS
-    // sinks; dismiss per issue #1042.
-    // Stat BEFORE the snapshot (as `reloadFromDisk` does): the baseline must
-    // never be newer than the bytes the backup holds, or a write landing
-    // between the two would pass the next save's mtime guard uncopied.
+    // `openFromUpload` is the fourth setter and the one this enumeration used to omit: it registers
+    // a synthetic `upload://<uuid>/<name>` whose only caller-controlled segment is reduced by
+    // `crossBasename` before it is joined, and `isUploadPath` diverts that path from every fs sink
+    // anyway. Same established false-positive class as document-service.ts's FS sinks; dismiss per
+    // issue #1042. Stat BEFORE the snapshot (as `reloadFromDisk` does): the baseline must never be
+    // newer than the bytes the backup holds, or a write landing between the two would pass the next
+    // save's mtime guard uncopied.
     const stat = canSave ? await fs.stat(resolvedFilePath).catch(() => null) : null;
     // When that stat failed (a transient read-lock), the baseline falls back
     // to this time, taken before the snapshot reads the file, never a later
     // stat: one after the read could carry a write the backup does not hold.
     const beforeSnapshot = Date.now();
-    // ADR-057, PR 3: the next save overwrites the version on disk, so keep it
-    // first, every time (the run's once-per-path gate is usually spent by an
-    // earlier save). Warn and proceed on failure — the in-memory edits are the
-    // newer data, the disk kind's contract — but say so: the module's own
-    // warnings are latched once per run or per path.
+    // ADR-057, PR 3: the next save overwrites the version on disk, so keep it first, every time
+    // (the run's once-per-path gate is usually spent by an earlier save). Warn and proceed on
+    // failure — the in-memory edits are the newer data, the disk kind's contract — but say so: the
+    // module's own warnings are latched once per run or per path.
     let diskVersionKept: boolean | undefined;
     if (keepDiskVersion) {
       const snap = await snapshotBeforeFirstWrite(existing.filePath, {
@@ -686,18 +668,16 @@ export async function resolveExternalConflict(
     const liveDoc = getDocument(safeId) ?? doc;
     let resolved = false;
     withInternal(liveDoc, () => {
-      // Guarded, not unconditional (review finding): the awaits above were
-      // async, so the file watcher could have flagged a NEWER conflict while
-      // they were in flight. "Keep" only means "keep the edits I saw when I
-      // clicked" — it must not also silently dismiss a conflict that arrived
-      // after the click.
+      // Guarded, not unconditional (review finding): the awaits above were async, so the file
+      // watcher could have flagged a NEWER conflict while they were in flight. "Keep" only means
+      // "keep the edits I saw when I clicked" — it must not also silently dismiss a conflict that
+      // arrived after the click.
       if (sameEpisode()) {
         const meta = liveMeta();
         meta.delete(Y_MAP_EXTERNAL_CONFLICT);
-        // Fallback when the file is transiently unreadable (e.g. a Word
-        // read-lock): clearing the flag without re-baselining would hide the
-        // banner while the external-modification guard kept blocking every
-        // subsequent save until the document was closed and reopened.
+        // Fallback when the file is transiently unreadable (e.g. a Word read-lock): clearing the
+        // flag without re-baselining would hide the banner while the external-modification guard
+        // kept blocking every subsequent save until the document was closed and reopened.
         if (canSave) {
           meta.set(Y_MAP_SAVED_AT_VERSION, stat ? stat.mtimeMs : beforeSnapshot);
         }
@@ -721,14 +701,12 @@ export async function resolveExternalConflict(
     return diskVersionKept === undefined ? {} : { diskVersionKept };
   }
 
-  // reloadFromDisk returns false (and leaves the flag untouched) when a
-  // concurrent reload already holds `reloadInProgress` — in that case this
-  // click didn't perform a reload, so don't claim it did. A user pressed a
-  // button, though, so a skip is REPORTED rather than swallowed (#1663): HTTP
-  // 200 with no toast reads as "nothing happened". The report lives here, not
-  // in `reloadFromDisk`'s guard-fail branch, because the file-watcher caller's
-  // silence on the same `false` is correct (the in-flight holder reports its
-  // own reload) and the backup-restore caller already throws
+  // reloadFromDisk returns false (and leaves the flag untouched) when a concurrent reload already
+  // holds `reloadInProgress` — in that case this click didn't perform a reload, so don't claim it
+  // did. A user pressed a button, though, so a skip is REPORTED rather than swallowed (#1663): HTTP
+  // 200 with no toast reads as "nothing happened". The report lives here, not in `reloadFromDisk`'s
+  // guard-fail branch, because the file-watcher caller's silence on the same `false` is correct
+  // (the in-flight holder reports its own reload) and the backup-restore caller already throws
   // RELOAD_IN_PROGRESS.
   const reportSkipped = (): void => {
     // `pushNotification` reaches every tab, including the one whose reload
@@ -758,13 +736,15 @@ export async function resolveExternalConflict(
   // clutter in Version history, accepted rather than a second disk read.
   const editsBefore = keepEdits ? unsavedEditsOf(safeId, doc, existing) : null;
   // Refuses with BACKUP_FAILED before anything changes.
-  // The disk version is checked against the limits BEFORE the keep, so a
-  // refusal leaves no backup behind (#2621 review); the reload checks again.
+  // The disk version is checked against the limits BEFORE the keep, so a refusal leaves no
+  // backup behind (#2621 review); the reload reuses that parse while the file is unchanged.
+  let checked: { source: string | Buffer; prepared: Prepared } | undefined;
   const keptBefore =
     editsBefore !== null
-      ? await assertDiskVersionFits(doc, resolvedFilePath, existing.format).then(() =>
-          keepUnsavedEdits(existing.filePath, editsBefore, undefined, undefined, "user"),
-        )
+      ? await assertDiskVersionFits(doc, resolvedFilePath, existing.format).then((c) => {
+          checked = c;
+          return keepUnsavedEdits(existing.filePath, editsBefore, undefined, undefined, "user");
+        })
       : undefined;
   if (keptBefore) {
     if (getOpenDocs().get(safeId) !== existing) {
@@ -787,16 +767,18 @@ export async function resolveExternalConflict(
 
   let reloaded: boolean;
   try {
-    reloaded = await reloadFromDisk(
-      safeId,
-      resolvedFilePath,
-      existing.format,
-      swap ? { atSwap: swap.capture } : undefined,
-    );
+    reloaded = await reloadFromDisk(safeId, resolvedFilePath, existing.format, {
+      checked,
+      ...(swap ? { atSwap: swap.capture } : {}),
+    });
   } catch (err) {
-    // Nothing swapped yet (e.g. the read failed): the edits are still in the
-    // document, so report nothing about them.
-    if (!swap?.fired) throw err;
+    // Nothing swapped yet (e.g. the read failed): the edits are still in the document; name only
+    // a backup already kept.
+    if (!swap?.fired) {
+      throw reportKeptBackupOnFailure(err, safeId, existing.filePath, "reload", keptBefore, {
+        actor: "user",
+      });
+    }
     const kept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
       actor: "user",
     });
@@ -825,4 +807,18 @@ export async function resolveExternalConflict(
     timestamp: Date.now(),
   });
   return unsavedEditsKept ? { unsavedEditsKept } : {};
+}
+
+/** Run a synchronous fit check; a refusal is rethrown as `report` words it. */
+function refitOrReport(check: () => void, report: (err: unknown) => unknown): void {
+  try {
+    check();
+  } catch (err) {
+    throw report(err);
+  }
+}
+
+function falseIfReplaced(err: unknown): false {
+  if ((err as { code?: unknown } | null)?.code === "RELOAD_IN_PROGRESS") return false;
+  throw err;
 }

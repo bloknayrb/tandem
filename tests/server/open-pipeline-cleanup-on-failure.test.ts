@@ -23,7 +23,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   watchFile: vi.fn(),
 }));
 
-// Mock loadMarkdown to land some content into the fragment, THEN throw. This
+// Mock loadMarkdownTree to land some content into the fragment, THEN throw. This
 // exercises the catch-block cleanup path: without the cleanup transact, the
 // partial XmlText would persist in the Hocuspocus-cached Y.Doc and a retry
 // would inherit poisoned state. With the cleanup, the fragment ends empty.
@@ -34,7 +34,8 @@ const PARTIAL_WRITE_MARKER = "partial-write-before-throw";
 vi.mock(import("../../src/server/file-io/markdown"), async () => {
   const Y_runtime = await import("yjs");
   return {
-    loadMarkdown: vi.fn((doc: import("yjs").Doc) => {
+    // `loadMarkdownTree` is what the md adapter's apply calls since #2610.
+    loadMarkdownTree: vi.fn((doc: import("yjs").Doc) => {
       const fragment = doc.getXmlFragment("default");
       const xmlText = new Y_runtime.XmlText();
       fragment.push([xmlText]);

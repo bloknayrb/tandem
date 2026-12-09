@@ -82,7 +82,10 @@ const sidecarBundle = (name: string) =>
 
 export default defineConfig([
   {
-    entry: ["src/server/index.ts"],
+    // The markdown parse worker (#2610) is its own self-contained bundle. With
+    // two entries tsup keeps their common base, so it lands at
+    // `dist/server/file-io/md-parse-worker.js`, the path `md-parse.ts` resolves.
+    entry: ["src/server/index.ts", "src/server/file-io/md-parse-worker.ts"],
     outDir: "dist/server",
     format: ["esm"],
     target: "node22",

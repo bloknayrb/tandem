@@ -16,7 +16,7 @@ Common first-launch and runtime issues, with diagnostic steps.
 
 `tandem doctor` (or `npm run doctor` from a source checkout) checks the most common setup issues at once:
 
-- Node.js ≥ 22.12.0 installed, and whether it has the latest Node security fix (a warning only: below 22.23.4, 24.22.1 or 26.12.1 on those lines; this matters for the npm install, since the desktop app ships its own Node)
+- Node.js ≥ 22.12.0 installed, and whether it has the latest Node security fix (a warning only: below 22.24.0, 24.24.0 or 26.15.0 on those lines; this matters for the npm install, since the desktop app ships its own Node)
 - macOS: whether Tandem is running from a translocated copy (an app opened straight from Downloads), which would make the configs it writes point at a temporary path
 - A project `.mcp.json`, if you have one, is valid and has a `tandem` entry (a `tandem-channel` entry is optional, because the channel shim is opt-in)
 - `~/.claude.json` MCP registration (when present), and whether its entry is a shape this version would write differently

@@ -188,6 +188,7 @@ import { createChatResume } from "./panels/useChatResume.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
 import { addressedAiNotice, noticeAction } from "./status/addressed-ai-notice.js";
+import { attributeActivity } from "./status/attributed-activity";
 import {
   dismissDrift,
   driftDismissed,
@@ -340,15 +341,26 @@ createWebViewZoom();
 
 const openDocs = $derived(yjsSync.tabs.map((t) => ({ id: t.id, fileName: t.fileName })));
 
+// #2167: the active document's activity, shown only from its holder, named.
+const activeOwnerFields = $derived(
+  yjsSync.activeTabId === null ? undefined : yjsSync.ownerFields.get(yjsSync.activeTabId),
+);
+const claudeActivity = $derived(
+  attributeActivity(
+    {
+      status: yjsSync.claudeStatus ?? undefined,
+      active: yjsSync.claudeActive,
+      by: yjsSync.claudeBy ?? undefined,
+      working: yjsSync.claudeWorking,
+    },
+    activeOwnerFields,
+  ),
+);
 // #2358 PR 5b: the composer's "who answers" line (ownership design §10.2),
 // from the active document's published owner fields, or from the summary with
 // no tab. Null while ownership is off: a dark server publishes neither.
 const ownerComposerLine = $derived(
-  composerLine(
-    yjsSync.activeTabId === null ? undefined : yjsSync.ownerFields.get(yjsSync.activeTabId),
-    yjsSync.ownershipSummary,
-    yjsSync.chatOwners,
-  ),
+  composerLine(activeOwnerFields, yjsSync.ownershipSummary, yjsSync.chatOwners),
 );
 const ownerTakeBackText = $derived(
   takeBackText(
@@ -358,12 +370,10 @@ const ownerTakeBackText = $derived(
   ),
 );
 
-// #1123 part B, R1.2: the switch's own notices are a trigger to re-read who
-// answers chat. Called from the stream's message handler (an event handler).
-// ADR-057 PR 2: a notice that a document's backups changed, or the stream
-// reopening after a drop (whose missed notices are not replayed), makes the
-// kept-edits banner re-read them. After the R1.2 call, so a throw here can
-// never skip it.
+// #1123 part B, R1.2: the switch's own notices are a trigger to re-read who answers chat. Called
+// from the stream's message handler (an event handler). ADR-057 PR 2: a notice that a document's
+// backups changed, or the stream reopening after a drop (whose missed notices are not replayed),
+// makes the kept-edits banner re-read them. After the R1.2 call, so a throw here can never skip it.
 const notifications = createNotifications({
   onStreamNotice: (n) => {
     noteNotifyNotice(n.dedupKey);
@@ -575,19 +585,16 @@ const aiReadiness = createAiReadiness({
   chatStaleMs: () => chatStaleMs,
 });
 
-// #1282 working-folder drift. Fed the SAME derivation the relaunch action uses,
-// so the question asked and the action offered can never be about different
-// folders. `deriveCwdFromDocPath` is the ONLY screen here on purpose — it
-// rejects `upload://` (and anything else matching `scheme://`), and this is the
-// one feature whose whole thesis is that the query side owns no predicate of its
-// own. An `isUploadPath` check alongside it would be exactly that: a second
-// copy, free to answer differently after either one is edited.
-// Memoized to a STRING, not recomputed from `yjsSync.tabs` inside the hook's
-// effect. `handleDocumentList` reassigns the whole tabs array on every
-// `openDocuments` broadcast, most of which change nothing about the active tab;
-// subscribing the effect to the array would abort the in-flight probe and
-// restart the 1.5s settle timer on each one. `$derived`'s value equality absorbs
-// the no-ops.
+// #1282 working-folder drift. Fed the SAME derivation the relaunch action uses, so the question
+// asked and the action offered can never be about different folders. `deriveCwdFromDocPath` is the
+// ONLY screen here on purpose — it rejects `upload://` (and anything else matching `scheme://`),
+// and this is the one feature whose whole thesis is that the query side owns no predicate of its
+// own. An `isUploadPath` check alongside it would be exactly that: a second copy, free to answer
+// differently after either one is edited. Memoized to a STRING, not recomputed from `yjsSync.tabs`
+// inside the hook's effect. `handleDocumentList` reassigns the whole tabs array on every
+// `openDocuments` broadcast, most of which change nothing about the active tab; subscribing the
+// effect to the array would abort the in-flight probe and restart the 1.5s settle timer on each
+// one. `$derived`'s value equality absorbs the no-ops.
 const driftCwd = $derived(
   deriveCwdFromDocPath(yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId)?.filePath ?? null),
 );
@@ -716,21 +723,19 @@ function optOutOfDriftNudgePermanently(): void {
   );
 }
 
-// Boot-race guard for the first-run wizard. The hook's boot fetch fires once at
-// construction with no retry; in the desktop app the WebView loads immediately
-// while the sidecar is still spawning (no `visible:false`, sidecar started on a
-// background task), so a cold-start race can leave `needed=false` permanently.
-// Re-check once the sidecar is confirmed reachable. `yjsSync.connected` is a
-// sound readiness proxy: the connect path only builds the Hocuspocus provider
-// AFTER a successful `GET :3479/api/info`, so `connected === true` implies
-// `first-run-needed` (registered in the same route pass) is live. Latch only on
-// a SUCCESSFUL refetch (component-scoped, non-reactive) so a transient failure
-// lets a later reconnect retry; dismissal is still respected by isAutoOpenFirstRun.
-// Skip entirely once `needed === true`: this recheck exists to recover a false
-// NEGATIVE (the race), not to revalidate a value the wizard is already showing.
-// Without this guard, a transient failure on this second, redundant fetch would
-// unconditionally reset `needed=false` (fetchOnce's error path), yanking an
-// already-auto-opened wizard out from under the user mid-flow.
+// Boot-race guard for the first-run wizard. The hook's boot fetch fires once at construction with
+// no retry; in the desktop app the WebView loads immediately while the sidecar is still spawning
+// (no `visible:false`, sidecar started on a background task), so a cold-start race can leave
+// `needed=false` permanently. Re-check once the sidecar is confirmed reachable. `yjsSync.connected`
+// is a sound readiness proxy: the connect path only builds the Hocuspocus provider AFTER a
+// successful `GET :3479/api/info`, so `connected === true` implies `first-run-needed` (registered
+// in the same route pass) is live. Latch only on a SUCCESSFUL refetch (component-scoped,
+// non-reactive) so a transient failure lets a later reconnect retry; dismissal is still respected
+// by isAutoOpenFirstRun. Skip entirely once `needed === true`: this recheck exists to recover a
+// false NEGATIVE (the race), not to revalidate a value the wizard is already showing. Without this
+// guard, a transient failure on this second, redundant fetch would unconditionally reset
+// `needed=false` (fetchOnce's error path), yanking an already-auto-opened wizard out from under the
+// user mid-flow.
 let firstRunRecheckedOnConnect = false;
 $effect(() => {
   if (yjsSync.connected && !firstRunRecheckedOnConnect && firstRun.needed !== true) {
@@ -740,19 +745,17 @@ $effect(() => {
   }
 });
 
-// #1123 (R1.1a): the same cold start for the model list. `main.ts` loads it
-// once before mount with no retry, and on a desktop cold start that load is
-// likely to fail while the sidecar spawns; the first-run local-model window is
-// offered only once the list has loaded. So once the server is reachable and
-// a load has FAILED, retry it — once per connection (a later reconnect
-// retries a failed one). Keyed on `loadFailed`, never on "not loaded yet":
-// the boot load waits for `initializeStore`'s one-time reconcile, and a retry
-// fired before that would load the pre-reconcile list. Never while a load is
-// running, and never from the effect body: `reload()` writes `$state`
-// synchronously, so it runs in a promise continuation. Its own continuation,
-// not inside the `firstRun` re-check's `.then` above, which runs only while
-// `needed !== true`. The plain (non-reactive) latch is what stops a failed
-// retry from re-firing this effect against the server in a loop.
+// #1123 (R1.1a): the same cold start for the model list. `main.ts` loads it once before mount with
+// no retry, and on a desktop cold start that load is likely to fail while the sidecar spawns; the
+// first-run local-model window is offered only once the list has loaded. So once the server is
+// reachable and a load has FAILED, retry it — once per connection (a later reconnect retries a
+// failed one). Keyed on `loadFailed`, never on "not loaded yet": the boot load waits for
+// `initializeStore`'s one-time reconcile, and a retry fired before that would load the
+// pre-reconcile list. Never while a load is running, and never from the effect body: `reload()`
+// writes `$state` synchronously, so it runs in a promise continuation. Its own continuation, not
+// inside the `firstRun` re-check's `.then` above, which runs only while `needed !== true`. The
+// plain (non-reactive) latch is what stops a failed retry from re-firing this effect against the
+// server in a loop.
 let modelsReloadTriedThisConnection = false;
 $effect(() => {
   if (!BYO_MODELS_ENABLED) return;
@@ -2308,18 +2311,15 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
     // is the common case (user has selected text in the editor).
     e.preventDefault();
     const hasSelection = !!editor && editor.state.selection.from !== editor.state.selection.to;
-    // Deliberately NOT gated on `isReadOnly`. This shortcut opens the COMMENT
-    // composer, and a read-only document is the one you comment on: the
-    // changelog, an upload, and since #1798 every `.html`, which opens
-    // read-only precisely so it can be read and annotated (decision 2). The
-    // refusal here used to be a "Document is read-only" toast — a local named
-    // `reviewOnly`, blocking the review action.
-    // #1824 item I: settingsModalOpen joins the set — the palette-open guard
-    // above means a stacked palette can no longer be the reason this reads
-    // true, but Settings itself is its own popup context.
-    // cr-2: same broadening as the palette guard — Help, the first-run
-    // wizard and the file-open dialog are each their own exclusive/focus-
-    // trapping surface too.
+    // Deliberately NOT gated on `isReadOnly`. This shortcut opens the COMMENT composer, and a
+    // read-only document is the one you comment on: the changelog, an upload, and since #1798 every
+    // `.html`, which opens read-only precisely so it can be read and annotated (decision 2). The
+    // refusal here used to be a "Document is read-only" toast — a local named `reviewOnly`,
+    // blocking the review action. #1824 item I: settingsModalOpen joins the set — the palette-open
+    // guard above means a stacked palette can no longer be the reason this reads true, but Settings
+    // itself is its own popup context. cr-2: same broadening as the palette guard — Help, the
+    // first-run wizard and the file-open dialog are each their own exclusive/focus- trapping
+    // surface too.
     const popupSuppressed =
       slashCommandMenuOpen ||
       findBarOpen ||
@@ -2451,27 +2451,23 @@ $effect(() => {
   return () => window.removeEventListener("keydown", handler);
 });
 
-// Escape deselects the active annotation — empty selection is a valid resting
-// state. The deselect is SCOPED TO THE EDITING SURFACE: it fires when focus is in
-// the editor or the annotation rail, OR when nothing in particular is focused
-// (document.body / null). The body case matters because a selection can outlive
-// its focus: e.g. select an editor highlight (which focuses the editor), then
-// click a neutral, non-focusable chrome area that blurs focus back to body — the
-// annotation stays active but focus is no longer in the editor. A focus-trapping
-// overlay instead holds focus INSIDE itself, so any *specific* non-editing
-// element owning focus means an overlay is up and keeps its own Escape-to-close —
-// the deselect doesn't piggyback, no per-overlay protocol needed.
-// Belt-and-suspenders for overlays that DO leave focus in the editing surface,
-// via two distinct mechanisms: (1) overlays with a capture-phase window listener
-// + stopPropagation (selection toolbar, Help) halt Escape
-// before this bubble-phase listener ever runs — `e.defaultPrevented` is moot for
-// them; (2) the slash menu calls preventDefault() in its ProseMirror keydown
-// handler without stopping propagation, so this listener DOES run and the
-// `e.defaultPrevented` guard is what skips it. `findBarOpen` is explicit because
-// the find bar closes on Escape WITHOUT preventDefault, so if focus has returned
-// to the editor (e.g. after jumping to a match) while find is still open, neither
-// guard above would catch the stray deselect. Reads happen at event time, outside
-// any tracking scope, so the effect registers once with current values.
+// Escape deselects the active annotation — empty selection is a valid resting state. The deselect
+// is SCOPED TO THE EDITING SURFACE: it fires when focus is in the editor or the annotation rail, OR
+// when nothing in particular is focused (document.body / null). The body case matters because a
+// selection can outlive its focus: e.g. select an editor highlight (which focuses the editor), then
+// click a neutral, non-focusable chrome area that blurs focus back to body — the annotation stays
+// active but focus is no longer in the editor. A focus-trapping overlay instead holds focus INSIDE
+// itself, so any *specific* non-editing element owning focus means an overlay is up and keeps its
+// own Escape-to-close — the deselect doesn't piggyback, no per-overlay protocol needed.
+// Belt-and-suspenders for overlays that DO leave focus in the editing surface, via two distinct
+// mechanisms: (1) overlays with a capture-phase window listener + stopPropagation (selection
+// toolbar, Help) halt Escape before this bubble-phase listener ever runs — `e.defaultPrevented` is
+// moot for them; (2) the slash menu calls preventDefault() in its ProseMirror keydown handler
+// without stopping propagation, so this listener DOES run and the `e.defaultPrevented` guard is
+// what skips it. `findBarOpen` is explicit because the find bar closes on Escape WITHOUT
+// preventDefault, so if focus has returned to the editor (e.g. after jumping to a match) while find
+// is still open, neither guard above would catch the stray deselect. Reads happen at event time,
+// outside any tracking scope, so the effect registers once with current values.
 
 const activeTab = $derived(yjsSync.tabs.find((t) => t.id === yjsSync.activeTabId));
 
@@ -3425,7 +3421,7 @@ function dismissModelPicker() {
             onActiveAnnotationChange={(id) => railContent.setActiveAnnotationId(id)}
             reduceMotion={settingsState.settings.reduceMotion}
             storeReadOnly={yjsSync.storeReadOnly}
-            claudeWorkingAnnotationId={yjsSync.claudeWorking?.annotationId ?? null}
+            claudeWorkingAnnotationId={claudeActivity.working?.annotationId ?? null}
             tandemMode={modeState.tandemMode}
             {review}
             visible={layoutModel.activeRailTab === "annotations"}
@@ -3455,8 +3451,9 @@ function dismissModelPicker() {
       connectionStatus={yjsSync.connectionStatus}
       reconnectAttempts={yjsSync.reconnectAttempts}
       disconnectedSince={yjsSync.disconnectedSince}
-      claudeStatus={yjsSync.claudeStatus}
-      claudeActive={yjsSync.claudeActive}
+      claudeStatus={claudeActivity.status}
+      claudeStatusBy={claudeActivity.statusBy}
+      claudeActive={claudeActivity.active}
       aiLiveIndicator={aiReadiness.liveIndicator}
       aiState={aiReadiness.state}
       aiLauncherRunning={aiReadiness.launcherRunning}
@@ -3481,7 +3478,8 @@ function dismissModelPicker() {
       aiNotice={aiReadiness.aiNotice}
       soloMode={modeState.tandemMode === "solo"}
       pushDelivery={aiReadiness.pushDelivery}
-      claudeWorkingTool={yjsSync.claudeWorking?.tool ?? null}
+      claudeWorkingTool={claudeActivity.working?.tool ?? null}
+      claudeWorkingBy={claudeActivity.workingBy}
       readOnly={isReadOnly}
       saving={saveStore.saving}
       lastSaveOk={saveStore.lastSaveOk}
@@ -3855,6 +3853,7 @@ function dismissModelPicker() {
     {#snippet editorContent()}
       <Editor
         ydoc={activeTab!.ydoc}
+        claudeFocusOwner={activeOwnerFields}
         provider={activeTab!.provider}
         readOnly={isReadOnly}
         currentFilePath={activeTab!.filePath}

@@ -361,8 +361,10 @@ The flip choreography also actively misleads them if left alone:
   "Not enforced in this version" with an explicit prompt to activate anyway —
   it previously read "No license required", which tells someone holding a free
   beta license that it's unnecessary, so they archive it and lose it.
-- **Post-flip**, the trial banner says "N of 14 days left… Buy a license" — which
-  reads as "you need to pay" to someone who was promised otherwise.
+- **Post-flip**, the trial banner said only "N of 14 days left… Buy a license" —
+  which reads as "you need to pay" to someone who was promised otherwise. It now
+  adds "Beta tester who sent feedback? Email support@tandem.ink for your free
+  license." (#2698).
 
 Before flipping, decide and do:
 
@@ -372,8 +374,10 @@ Before flipping, decide and do:
    they sent it, and says to activate in Settings → License as soon as the key
    arrives.
 2. **Banner and wall copy naming the beta offer**, so a grandfathered user
-   doesn't read the countdown as a bill. Still open: `LicenseBanner.svelte` names
-   no beta offer.
+   doesn't read the countdown as a bill. The trial banner (`LicenseBanner.svelte`)
+   and Settings → License, beside its buy link, now name it (#2698). Still open:
+   the "AI features are off" notice a tester sees once the trial ends names no
+   beta offer; it points to Settings → License, which does.
 3. Whether the README promise survives "we cannot identify beta users."
    Answered by narrowing it (2026-11-02): the promise now covers only testers
    who sent feedback, which the inbox and the tracker mostly enumerate and the
@@ -2180,11 +2184,21 @@ deployment or Paddle's dashboard settled, and names that evidence.
       acceptance in `docs/security.md`'s register. **Accepted** for launch
       (#2245, revisit 2027-01-31); the README's post-refund KV check is its
       mitigation.
-- [ ] `LEDGER_KV` backup scheduled (§6). Built (#2662); tick once the bucket
-      exists, `r2 bucket lifecycle list <bucket>` shows the 29-day
-      `expire-ledger` rule on `ledger/` (/privacy's "within 31 days" depends on
-      it), the Worker is deployed with its binding, and the first
-      `backup-written` log line and `ledger/<date>.ndjson` object are seen.
+- [x] `LEDGER_KV` backup scheduled (§6). Built (#2662). Live since
+      2026-12-07:
+  - The bucket was created that day, with the r2.dev URL disabled and no
+    custom domain.
+  - `r2 bucket lifecycle list` shows `expire-ledger` on `ledger/` expiring at
+    29 days.
+  - Worker version 856a19e7 added the `LEDGER_BACKUP` binding and both crons.
+  - The first run, at 04:00 UTC on 2026-12-08 under version 92ee331c, logged
+    `backup-written` with `records=2`, `bytes=416`, `pruned=0` for
+    `ledger/2026-12-08.ndjson` (read from Workers Logs on 2026-12-08).
+  - That object exists. Read through `--pipe` and counted without printing
+    values, it holds the same 2 keys as `LEDGER_KV` (one `order:`, one
+    `txnlic:`).
+  - Workers Logs searched after 13:00 UTC on 2026-12-08 show no `missing`
+    entry, so the day's 13:00 check raised no `cause=missing` backup alert.
 - [x] Terms, refund policy and privacy notice published (see
       `docs/licensing-terms.md`): tandem.ink/privacy (2026-07-22), /terms
       and /refunds (2026-10-20, tandem-website #66); the pre-1.0 refund

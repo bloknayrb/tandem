@@ -286,6 +286,41 @@ describe("StatusBar — Tandem's Claude activity", () => {
   });
 });
 
+/** #2167: App passes activity already attributed to the document's holder, with its name. */
+describe("StatusBar — attributed activity (#2167)", () => {
+  const named = {
+    claudeStatus: "reviewing",
+    claudeStatusBy: "terminal owner-k7qx",
+    claudeActive: true,
+    claudeWorkingTool: "tandem_edit",
+    claudeWorkingBy: "terminal owner-k7qx",
+    aiState: "ready" as const,
+    aiLiveIndicator: "connected" as const,
+  };
+
+  it("names the holder in the status suffix and the working pill", () => {
+    const { getByTestId } = render(StatusBar, { props: { ...baseProps, ...named } });
+    expect(getByTestId("status-ai-indicator").textContent).toContain(
+      " · terminal owner-k7qx: reviewing",
+    );
+    expect(getByTestId("claude-working-indicator").textContent).toContain(
+      "terminal owner-k7qx is editing…",
+    );
+  });
+
+  it("beside an idle Tandem's Claude, another holder's activity still shows, named", () => {
+    const { getByTestId } = render(StatusBar, {
+      props: { ...baseProps, ...named, aiLauncherRunning: true, aiLauncherAttached: true },
+    });
+    expect(getByTestId("status-ai-indicator").textContent).toContain(
+      "terminal owner-k7qx: reviewing",
+    );
+    expect(getByTestId("claude-working-indicator").textContent).toContain(
+      "terminal owner-k7qx is editing…",
+    );
+  });
+});
+
 describe("StatusBar — Tandem's Claude isn't running", () => {
   const attached = {
     aiState: "ready" as const,
