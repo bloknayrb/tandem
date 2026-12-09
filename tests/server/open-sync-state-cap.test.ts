@@ -52,7 +52,7 @@ import { flagExternalConflict, readPendingConflict } from "../../src/server/docu
 import { markDirty } from "../../src/server/documents/dirty.js";
 import { openFromDisk, openFromUpload, openScratchpad } from "../../src/server/documents/open.js";
 import { admitFileContent } from "../../src/server/documents/open-state-cap.js";
-import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
+import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
 import {
   resolveExternalConflict,
   restoreDocumentFromBackup,
@@ -472,6 +472,49 @@ describe("reloads that would grow an open document past the limit are refused", 
     const doc = getOrCreateDocument(opened.documentId);
     expect(extractText(doc)).toBe("typed");
     expect(readPendingConflict(doc)).toMatchObject({ kind: "external-edit" });
+  });
+
+  it("reloadFromDisk: a registry entry replaced during the parse (rename, Save As) still reloads (#2610 review)", async () => {
+    const filePath = await writeFile("replaced.txt", "small");
+    const opened = await openFromDisk(filePath);
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      const entry = getOpenDocs().get(opened.documentId);
+      if (entry) addDoc(opened.documentId, { ...entry });
+      return realParse(content);
+    });
+    try {
+      await expect(reloadFromDisk(opened.documentId, filePath, "txt")).resolves.toBe(true);
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("changed");
+  });
+
+  it("a watcher reload refused as PARSE_BUSY is retried, not dropped (#2610 review)", async () => {
+    const filePath = await writeFile("busy.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const parseSpy = vi
+      .spyOn(adapter, "parse")
+      .mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "PARSE_BUSY" }));
+    try {
+      await onChange();
+      expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+      await vi.waitFor(
+        () => expect(extractText(getOrCreateDocument(opened.documentId))).toBe("changed"),
+        { timeout: 5_000 },
+      );
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(notifyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ dedupKey: `reload-error:${opened.documentId}` }),
+    );
   });
 
   it("reloadFromDisk: a file over MAX_FILE_SIZE is refused by its size before it is read", async () => {

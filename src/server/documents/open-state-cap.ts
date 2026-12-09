@@ -110,7 +110,9 @@ export async function admitPopulated(
     const bytes = syncStateBytes(doc);
     if (bytes > MAX_DOCUMENT_STATE_BYTES) throw documentTooLargeError(fileName, bytes, "open");
   } catch (err) {
-    if (isTooLargeError(err)) releaseRefused(doc, id);
+    // Any failure: this id is the upload's or scratchpad's own, so nothing
+    // else holds it (a PARSE_BUSY scratchpad left one behind, #2610 review).
+    releaseRefused(doc, id);
     throw err;
   }
 }
@@ -180,7 +182,10 @@ export async function admitFileContent<R extends AdmittedRestore>(
     }
     return { doc, restore };
   } catch (err) {
-    if (isTooLargeError(err)) releaseRefused(doc, id);
+    // PARSE_BUSY is refused at the same point as a size limit (#2610 review).
+    if (isTooLargeError(err) || (err as { code?: unknown }).code === "PARSE_BUSY") {
+      releaseRefused(doc, id);
+    }
     throw err;
   }
 }

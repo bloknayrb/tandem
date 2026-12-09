@@ -331,7 +331,8 @@ export function sendApiError(res: Response, err: unknown): void {
   const label = errorCodeToLabel(code);
   const detail =
     label === "FILE_LOCKED" ? "File is locked by another program." : (e.message ?? String(err));
-  if (status >= 500) console.error("[Tandem] Unhandled API error:", err);
+  // 503 is a retryable refusal (PARSE_BUSY, #2610), not a fault: no stack.
+  if (status >= 500 && status !== 503) console.error("[Tandem] Unhandled API error:", err);
   else if (status >= 400) console.warn(`[Tandem] API error (${status}): ${detail}`);
   // `res.req` is always set by Express for a live response; the fallback is
   // fail-closed (treat an unknown caller as remote) rather than fail-open.

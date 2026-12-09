@@ -108,7 +108,13 @@ function deferDelivery(id: string, deliver: () => Promise<void>): void {
     if (released !== id) return;
     guardReleases.off("release", onRelease);
     deferredDeliveries.delete(id);
-    setImmediate(() => void deliver());
+    setImmediate(() => {
+      // Off the watcher's own `.catch`: a throw here would be an unhandled
+      // rejection, which exits the server (#2610 review).
+      deliver().catch((err: unknown) =>
+        console.error("[FileWatcher] deferred delivery failed for %s:", id, err),
+      );
+    });
   };
   guardReleases.on("release", onRelease);
 }
@@ -176,7 +182,6 @@ export async function reloadFromDisk(
     console.error("[FileWatcher] reloadFromDisk: reloading %s from %s", id, filePath);
 
     const doc = getOrCreateDocument(id);
-    const openAtStart = getOpenDocs().get(id);
     // Captured RAW (not narrowed) before any async I/O, so the clear below can
     // do an identity comparison against whatever's in the map at delete-time —
     // see the comment there. Not `readPendingConflict()`: its narrowed return
@@ -211,9 +216,11 @@ export async function reloadFromDisk(
     // the document the swap lands on; the `finally` releases the guard.
     if (!reuse) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
     // The parse can take seconds for a large `.md` (#2610): swap nothing into a
-    // document closed (or closed and reopened) meanwhile, a distinct outcome
-    // from a held guard (#2610 review), or one the caller now refuses.
-    if (getOpenDocs().get(id) !== openAtStart) {
+    // document closed meanwhile, or whose Y.Doc was replaced (closed and
+    // reopened), a distinct outcome from a held guard (#2610 review). Not the
+    // registry entry's identity: rename, Save As and a read-only reopen replace
+    // the entry of a document that stays open. Nor one the caller now refuses.
+    if (!getOpenDocs().has(id) || getDocument(id) !== doc) {
       throw Object.assign(new Error("The document was closed while it was being reloaded."), {
         code: "NO_DOCUMENT",
       });
@@ -359,6 +366,7 @@ export async function reloadFromDisk(
  */
 export function wireFileWatcher(id: string, filePath: string, format: string): void {
   try {
+    let busyRetries = 0;
     const onChange = async (): Promise<void> => {
       const doc = getDocument(id);
       if (!doc) return; // closed between arrival and delivery (or already evicted)
@@ -417,6 +425,7 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
           if (holdsEdits()) flag();
           return;
         }
+        busyRetries = 0;
         pushNotification({
           id: generateNotificationId(),
           type: "file-reloaded",
@@ -432,6 +441,19 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         // A refusal after a parse of seconds (#2610 review): edits typed during
         // it get the conflict banner, as they would had the reload not run.
         if (holdsEdits()) flag();
+        // Retryable (a full parse queue, the restore budget): try again shortly,
+        // a bounded number of times, before telling the user (#2610 review).
+        // At shutdown the parser keeps refusing, and the retries run out.
+        else if (isBusy(err) && busyRetries < MAX_BUSY_RETRIES) {
+          busyRetries++;
+          const retry = () =>
+            onChange().catch((e: unknown) =>
+              console.error("[FileWatcher] busy retry failed for %s:", filePath, e),
+            );
+          setTimeout(retry, BUSY_RETRY_MS).unref();
+          return;
+        }
+        busyRetries = 0;
         notifyReloadFailed(id, filePath, err);
       }
     };
@@ -468,4 +490,11 @@ function notifyReloadFailed(id: string, filePath: string, err: unknown): void {
 function sameContent(source: string | Buffer, read: string | Buffer): boolean {
   if (typeof source === "string" || typeof read === "string") return source === read;
   return source.equals(read);
+}
+
+const MAX_BUSY_RETRIES = 5;
+const BUSY_RETRY_MS = 2_000;
+
+function isBusy(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
 }

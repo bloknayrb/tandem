@@ -2727,6 +2727,23 @@ describe("MCP tool integration — tandem_scratchpad content seeding (#979)", ()
   });
 });
 
+describe("MCP tool integration — tandem_scratchpad seed refusals (#2610)", () => {
+  it("words a too-deep seed as an argument, not a file, and leaves no document", async () => {
+    const before = getOpenDocs().size;
+    const parsed = parseResult(
+      await client.callTool({
+        name: "tandem_scratchpad",
+        arguments: { content: `${"> ".repeat(300)}x` },
+      }),
+    );
+    expect(parsed.error).toBe(true);
+    expect(parsed.code).toBe("FILE_TOO_LARGE");
+    expect(parsed.message).toMatch(/Nothing was changed/);
+    expect(parsed.message).not.toMatch(/Markdown file|previous version/);
+    expect(getOpenDocs().size).toBe(before);
+  });
+});
+
 describe("MCP tool integration — tandem_edit space-class snapshot (#1622)", () => {
   it("accepts a transcribed snapshot over an NBSP span, and still rejects a genuinely absent one", async () => {
     // **The call site, not the validator.** `positions.test.ts` passes

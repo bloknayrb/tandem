@@ -32,10 +32,7 @@ export async function parseMarkdownArgument(markdown: string): Promise<ParsedArg
     if (err.code === "PARSE_BUSY") {
       return { refusal: mcpError("PARSE_BUSY", err.message), decidedByArgument: false };
     }
-    const reason = (err as { reason?: unknown }).reason;
-    const cause = typeof reason === "string" ? describeParseLimit(reason) : undefined;
-    const message = `The Markdown could not be read${cause ? `: ${cause}` : "."} Nothing was changed.`;
-    return { refusal: mcpError("FILE_TOO_LARGE", message), decidedByArgument: true };
+    return { refusal: mcpError("FILE_TOO_LARGE", argumentMessage(err)), decidedByArgument: true };
   }
 }
 
@@ -56,5 +53,17 @@ export function parseInsertMarkdown(
  */
 export function scratchpadRefusal(err: unknown): McpToolResult {
   if (!isParseRefusal(err)) throw err;
-  return mcpError(err.code === "PARSE_BUSY" ? "PARSE_BUSY" : "FILE_TOO_LARGE", err.message);
+  if (err.code === "PARSE_BUSY") return mcpError("PARSE_BUSY", err.message);
+  return mcpError("FILE_TOO_LARGE", argumentMessage(err));
+}
+
+/**
+ * A parse limit worded for an argument, not a file. A size refusal that is not
+ * a parse limit (the sync-state check) keeps its own message.
+ */
+function argumentMessage(err: Error): string {
+  const reason = (err as { reason?: unknown }).reason;
+  const cause = typeof reason === "string" ? describeParseLimit(reason) : undefined;
+  if (cause === undefined && reason !== undefined) return err.message;
+  return `The Markdown could not be read${cause ? `: ${cause}` : "."} Nothing was changed.`;
 }
