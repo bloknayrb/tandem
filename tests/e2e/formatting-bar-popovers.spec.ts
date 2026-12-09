@@ -386,6 +386,27 @@ test("formatting bar clears the top-of-shell banner stack", async ({ page }) => 
   // trial banner on a fresh E2E install). With nothing in it the stack reports
   // 0 and the pill sits at the bare 52px baseline; with a banner, the pill sits
   // flush below the stack.
+  // The trial banner mounts only once the licence status poll answers, which
+  // can land after openFixture. On the armed E2E bundle wait for it; on a dark
+  // build it never comes, so the wait is bounded and its timeout is not a
+  // failure. Then wait for the token to hold still before taking it as the
+  // resting value.
+  await page
+    .locator("[data-testid='license-trial-banner']")
+    .waitFor({ state: "visible", timeout: 10_000 })
+    .catch(() => {});
+  let lastToken = "";
+  await expect
+    .poll(
+      async () => {
+        const now = await tokenValue(page, "--tandem-banner-stack-bottom");
+        const settled = now === lastToken;
+        lastToken = now;
+        return settled;
+      },
+      { timeout: 10_000, intervals: [750] },
+    )
+    .toBe(true);
   const restingToken = await tokenValue(page, "--tandem-banner-stack-bottom");
   const restingTop = (await bar.boundingBox())!.y;
   if (restingToken !== "0px") {

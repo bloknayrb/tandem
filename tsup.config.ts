@@ -23,7 +23,9 @@ const LICENSE_GATE_ENABLED = true;
 // An armed gate ships only from v1.0 (#2708 review): a 0.x build cut after the
 // flip would enforce licensing in a release every doc calls free. Pinned at
 // `check` time by tests/docs/license-flip-consts.test.ts.
-if (LICENSE_GATE_ENABLED && Number.parseInt(pkg.version.split(".")[0], 10) < 1) {
+const pkgMajor = Number.parseInt(pkg.version.split(".")[0], 10);
+// A malformed version (NaN major) is refused too: `NaN < 1` is false.
+if (LICENSE_GATE_ENABLED && !(Number.isInteger(pkgMajor) && pkgMajor >= 1)) {
   throw new Error(
     `tsup.config.ts: LICENSE_GATE_ENABLED is true but package.json is ${pkg.version}; the licence gate ships only at 1.0.0 or later.`,
   );
