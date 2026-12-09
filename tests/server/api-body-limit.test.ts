@@ -484,9 +484,9 @@ describe("#1981 F — ROUTE_OWNED_BODY_PARSERS lists every route-level body pars
       else if (/\blargeBody\b/.test(reg.call)) {
         // "models-own-window" (#2404): the two local-model settings POSTs, whose
         // pre-parse layer tests for Tandem's own window before the 100 kB parser.
-        // "license" (#2707): deactivate, whose pre-parse layer tests for the
-        // own window and then parses at 64 KB, with `largeBody` as the backstop.
-        kinds = ["upload", "reload", "small", "models-own-window", "license"];
+        // "license-remove" (#2707): deactivate, whose pre-parse layer tests for
+        // the own window before the 100 kB parser.
+        kinds = ["upload", "reload", "small", "models-own-window", "license-remove"];
       }
       if (!kinds) continue;
       expect(reg.method, `${reg.constant}: the pre-parse router registers POST only`).toBe("post");
@@ -528,13 +528,15 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
     const mw = vi.fn();
     const largeBody = vi.fn();
     const modelsOwnWindowGate = vi.fn();
-    const licenceOwnWindowGate = vi.fn();
+    const licenceActivateGate = vi.fn();
+    const licenceRemoveGate = vi.fn();
     const router = createApiBodyPreParser({
       sdkHostGate,
       mw,
       largeBody,
       modelsOwnWindowGate,
-      licenceOwnWindowGate,
+      licenceActivateGate,
+      licenceRemoveGate,
     }) as unknown as {
       stack: Array<{
         handle: unknown;
@@ -573,14 +575,16 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
       const ownWindowLayer = routePaths.every(
         (p) => ROUTE_OWNED_BODY_PARSERS[p] === "models-own-window",
       );
-      const licenceLayer = routePaths.every((p) => ROUTE_OWNED_BODY_PARSERS[p] === "license");
-      if (licenceLayer) {
+      const kindOf = (k: string) => routePaths.every((p) => ROUTE_OWNED_BODY_PARSERS[p] === k);
+      if (kindOf("license")) {
         expect(route.stack.map((l) => l.handle)).toEqual([
           mw,
-          licenceOwnWindowGate,
+          licenceActivateGate,
           rejectOversizeLicenseBody,
           licenseBodyParser,
         ]);
+      } else if (kindOf("license-remove")) {
+        expect(route.stack.map((l) => l.handle)).toEqual([mw, licenceRemoveGate, smallBodyParser]);
       } else if (!ownWindowLayer) {
         expect(route.stack.length).toBe(2);
       }

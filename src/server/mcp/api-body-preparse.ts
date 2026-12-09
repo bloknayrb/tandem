@@ -14,10 +14,11 @@
  * **What it is.** A router mounted directly above the SDK sub-app mount, after
  * `authMiddleware`, `enforceLoopbackMutation` and the `/health` / well-known
  * GETs. It is NOT a registrar: it never answers a success. The only responses
- * it produces are a Host gate's 403, a parse error (forwarded to the outer
- * `bodyErrorHandler`), or the scratchpad / licence 413s, which are existing
- * route code reused. Each route chain ends in a parser, which calls `next()`,
- * so routing continues into the SDK sub-app and then the real registration.
+ * it produces are a Host gate's 403, the own-window 403s below, a parse error
+ * (forwarded to the outer `bodyErrorHandler`), or the scratchpad / licence
+ * 413s, which are existing route code reused. Each route chain ends in a
+ * parser, which calls `next()`, so routing continues into the SDK sub-app and
+ * then the real registration.
  * On those later passes the SDK's `express.json()` and the registration's own
  * parser see a finished stream and skip it. The `largeBody` argument the
  * registrars still take is therefore a backstop: while this router is mounted,
@@ -46,11 +47,13 @@
  * handler-level `assertOriginAllowlisted` / `assertLoopbackForMutation` still
  * run after the parse, exactly as before.
  *
- * **The one exception: the three local-model settings POSTs** (kind
- * `models-own-window`, #2404). For those the origin decision is made in THIS
- * router, between `mw` and the parser, so a request that is not from Tandem's
- * own window is answered 403 before a byte of its body is parsed. It is the
- * only refusal here that is not a Host, parse or size error.
+ * **Two exceptions: the three local-model settings POSTs** (kind
+ * `models-own-window`, #2404) **and the licence activate and deactivate**
+ * (kinds `license` and `license-remove`, #2707). For those the origin decision
+ * is made in THIS router, between `mw` and the parser, so a request that is not
+ * from Tandem's own window (or, for the licence, an Origin-less local caller)
+ * is answered 403 `OWN_WINDOW_ONLY` before a byte of its body is parsed. They
+ * are the only refusals here that are not a Host, parse or size error.
  *
  * Pinned by `tests/server/api-body-limit.test.ts` (runtime limits, gate
  * ordering, the router's shape, and this table against the registrations).
@@ -124,6 +127,7 @@ export type RouteBodyKind =
   | "reload"
   | "scratchpad"
   | "license"
+  | "license-remove"
   | "small"
   | "models-own-window";
 
@@ -145,12 +149,13 @@ export type RouteBodyKind =
  * - `reload` (8 MB): the source-view commit. The handler caps markdown at
  *   1,000,000 UTF-8 bytes, and JSON escaping can expand that up to 6x.
  * - `scratchpad`: the route's own `scratchpadJsonBody` (1 MiB, own 413/400).
- * - `license` (activate and deactivate): the own-window test first (#2707,
- *   `licenceOwnWindowGate`, so a refused page's body is never read), then the
- *   declared-length check, then a 64 KB parse, so a chunked body is capped at
- *   the same 64 KB the declared-length check refuses. Deactivate's body is
- *   `{confirm: true}`, so the 64 KB cap (rather than `small`'s 100 kB) costs it
- *   nothing.
+ * - `license` (activate): the own-window test first (#2707, so a refused
+ *   page's body is never read), then the declared-length check, then a 64 KB
+ *   parse, so a chunked body is capped at the same 64 KB the declared-length
+ *   check refuses.
+ * - `license-remove` (deactivate, 100 kB after the own-window test, #2707):
+ *   `small`'s parser behind the same own-window test, and not the activate
+ *   chain, whose 413 speaks of a licence key.
  * - `small` (100 kB): ids, flags, a path, a config or an 8 KiB secret.
  *   100 kB is the ceiling these routes already had under the SDK's parser, so
  *   they see no change. Listed explicitly rather than left to the SDK, so the
@@ -159,8 +164,7 @@ export type RouteBodyKind =
  * - `models-own-window` (100 kB, after the own-window test): the three POSTs
  *   that decide what a local model does (#2404). Their `Origin` must be one of
  *   Tandem's own page origins, and that is decided HERE, before the parser, so
- *   a refused request's body is never read. It is the one refusal this router
- *   answers that is not a Host, parse or size error; the handlers decide again.
+ *   a refused request's body is never read. The handlers decide again.
  *
  * Adding a route-level parser to a registration without a row here makes it
  * dead code; the test fails on that.
@@ -170,7 +174,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_DOCUMENT_RELOAD]: "reload",
   [API_SCRATCHPAD]: "scratchpad",
   [API_LICENSE_ACTIVATE]: "license",
-  [API_LICENSE_DEACTIVATE]: "license",
+  [API_LICENSE_DEACTIVATE]: "license-remove",
   [API_MODE_RELEASE]: "small",
   [API_OPEN]: "small",
   [API_CLOSE]: "small",
@@ -227,11 +231,13 @@ export interface ApiBodyPreParserDeps {
    */
   modelsOwnWindowGate: Handler;
   /**
-   * `licenceOwnWindowGate(policy)` from `models/own-window.ts`: refuses a
-   * licence activate or deactivate that is not from Tandem's own window or an
-   * Origin-less local caller (#2707), before its body is parsed. Required.
+   * `licenceOwnWindowGate(policy, verb)` from `models/own-window.ts`, one per
+   * route: refuses a licence activate or deactivate that is not from Tandem's
+   * own window or an Origin-less local caller (#2707), before its body is
+   * parsed. Required.
    */
-  licenceOwnWindowGate: Handler;
+  licenceActivateGate: Handler;
+  licenceRemoveGate: Handler;
 }
 
 export function createApiBodyPreParser({
@@ -239,7 +245,8 @@ export function createApiBodyPreParser({
   mw,
   largeBody,
   modelsOwnWindowGate,
-  licenceOwnWindowGate,
+  licenceActivateGate,
+  licenceRemoveGate,
 }: ApiBodyPreParserDeps): Router {
   const router = express.Router();
   // A preflight leaves before any route can match it. Left in, an OPTIONS for a
@@ -257,10 +264,11 @@ export function createApiBodyPreParser({
   router.post(
     pathsOf("license"),
     mw,
-    licenceOwnWindowGate,
+    licenceActivateGate,
     rejectOversizeLicenseBody,
     licenseBodyParser,
   );
+  router.post(pathsOf("license-remove"), mw, licenceRemoveGate, smallBodyParser);
   router.post(pathsOf("small"), mw, smallBodyParser);
   router.post(pathsOf("models-own-window"), mw, modelsOwnWindowGate, smallBodyParser);
   return router;

@@ -52,7 +52,6 @@
  */
 
 import type { Request, Response } from "express";
-import { API_LICENSE_DEACTIVATE } from "../../shared/api-paths.js";
 import { TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../shared/constants.js";
 import {
   ERROR_CODE_OWN_WINDOW_ONLY,
@@ -247,26 +246,33 @@ export function refuseLicenceNotOwnWindow(res: Response, verb: "activated" | "re
 /**
  * {@link mayUseLicenceRoutes} as a middleware for the body pre-parser, so a
  * refused licence POST's body is never parsed (the twin of {@link ownWindowGate}).
- * The handlers decide again for themselves.
+ * One gate per route, with its verb fixed, because Express's route matching
+ * ignores case and a trailing slash and an exact path test would not. The
+ * handlers decide again for themselves.
  */
-export function licenceOwnWindowGate(policy: OwnWindowPolicy): Handler {
+export function licenceOwnWindowGate(
+  policy: OwnWindowPolicy,
+  verb: "activated" | "removed",
+): Handler {
   return (req, res, next) => {
     if (!mayUseLicenceRoutes(policy, req)) {
-      refuseLicenceNotOwnWindow(res, req.path === API_LICENSE_DEACTIVATE ? "removed" : "activated");
+      refuseLicenceNotOwnWindow(res, verb);
       return;
     }
     next();
   };
 }
 
-/** Both pre-parse gates over one policy, spread into `createApiBodyPreParser`'s deps. */
+/** The pre-parse gates over one policy, spread into `createApiBodyPreParser`'s deps. */
 export function ownWindowGates(policy: OwnWindowPolicy): {
   modelsOwnWindowGate: Handler;
-  licenceOwnWindowGate: Handler;
+  licenceActivateGate: Handler;
+  licenceRemoveGate: Handler;
 } {
   return {
     modelsOwnWindowGate: ownWindowGate(policy),
-    licenceOwnWindowGate: licenceOwnWindowGate(policy),
+    licenceActivateGate: licenceOwnWindowGate(policy, "activated"),
+    licenceRemoveGate: licenceOwnWindowGate(policy, "removed"),
   };
 }
 

@@ -221,26 +221,26 @@ describe("POST /api/license/deactivate from a page on another local port", () =>
 });
 
 describe("the body pre-parser's licence gate answers before any body is read", () => {
-  const gate = licenceOwnWindowGate(OWN);
-  const run = (headers: Record<string, string>, p: string) => {
+  const run = (headers: Record<string, string>, verb: "activated" | "removed") => {
     const res = fakeRes();
     const next = vi.fn();
-    gate({ ...req(headers), path: p } as unknown as Request, res, next);
+    licenceOwnWindowGate(OWN, verb)(req(headers), res, next);
     return { res, next };
   };
 
-  it.each(SCRUBBED_CALLERS)("refuses %s, naming the verb from the path", (_n, headers) => {
-    const act = run(headers, "/api/license/activate");
+  it.each(SCRUBBED_CALLERS)("refuses %s, naming the route's own verb", (_n, headers) => {
+    const act = run(headers, "activated");
     expect(act.next).not.toHaveBeenCalled();
     expect(act.res.statusCode).toBe(403);
     expect(act.res.body).toMatchObject({ code: "OWN_WINDOW_ONLY" });
     expect(JSON.stringify(act.res.body)).toMatch(/activated/);
-    const rm = run(headers, "/api/license/deactivate");
+    const rm = run(headers, "removed");
+    expect(rm.next).not.toHaveBeenCalled();
     expect(JSON.stringify(rm.res.body)).toMatch(/removed/);
   });
 
   it.each(FULL_CALLERS)("passes %s on", (_n, headers) => {
-    const { res, next } = run(headers, "/api/license/activate");
+    const { res, next } = run(headers, "activated");
     expect(next).toHaveBeenCalledOnce();
     expect(res.body).toBeUndefined();
   });
