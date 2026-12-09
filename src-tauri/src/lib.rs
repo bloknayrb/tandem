@@ -218,12 +218,13 @@ const PRESENCE_HEALTH_DEADLINE: Duration = Duration::from_secs(90);
 /// API_LICENSE_STATUS in src/shared/api-paths.ts.
 const LICENSE_STATUS_URL: &str = sidecar_url!("/api/license/status");
 /// Deployed license-update Worker endpoint (owner-configured; see
-/// docs/licensing-operations.md §3). EMPTY until the Worker is deployed for
-/// v1.0 — while empty, update checks always use the default public endpoint
-/// from tauri.conf.json, so updater behavior is byte-identical to today. The
+/// docs/licensing-operations.md §3), on the Worker's custom domain since v1.0.
+/// Empty before v1.0 — while empty, update checks always use the default public
+/// endpoint from tauri.conf.json. Flips together with `LICENSE_GATE_ENABLED` in
+/// tsup.config.ts (tests/docs/license-flip-consts.test.ts). The
 /// `{{target}}`, `{{arch}}`, and `{{current_version}}` template vars are
 /// expanded by tauri-plugin-updater at check time.
-const LICENSE_UPDATE_ENDPOINT: &str = "";
+const LICENSE_UPDATE_ENDPOINT: &str = "https://updates.tandem.ink/latest.json";
 // #1825: tauri-plugin-updater refuses a non-https endpoint in release builds,
 // and the automatic 8-hourly check only logs that error -- so an `http://` (or
 // scheme-less) value here would be a silent, permanent update blackout for

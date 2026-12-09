@@ -16,18 +16,17 @@ aliases: [How Tandem licensing works, Licensing explained, Licence system, AI ad
 > [licensing-terms.md](licensing-terms.md) (what a purchase grants),
 > [security.md](security.md), [data-locations.md](data-locations.md).
 >
-> **Status: the whole system [ships dark](glossary.md#ships-dark).** Everything below is built and tested, and none
-> of it does anything to a user today.
+> **Status: the system is on since v1.0.** Release builds from v1.0.0 enforce what this page describes.
 >
-> **Going live is TWO constants, in two languages** ([#1785](https://github.com/bloknayrb/tandem/issues/1785)).
-> `const LICENSE_GATE_ENABLED` in `tsup.config.ts` turns the [run gate](glossary.md#licensing-gate) on, and
-> `const LICENSE_UPDATE_ENDPOINT: &str = ""` in `src-tauri/src/lib.rs` must be pointed at
-> the deployed Worker. While that string is empty, `resolve_update_route()` short-circuits on
-> its first line and `build_updater()` takes its `Public` arm, `app.updater()` — so **every
-> build today, licensed or not, checks the PUBLIC manifest** from `src-tauri/tauri.conf.json`,
-> and the `X-Tandem-License-Id` path described in Part 2 is unreachable code. Flipping only
-> the first const ships a gate whose update window is not actually enforced;
-> `tests/docs/license-flip-consts.test.ts` refuses that half-flip.
+> **Going live was TWO constants, in two languages** ([#1785](https://github.com/bloknayrb/tandem/issues/1785)).
+> `const LICENSE_GATE_ENABLED = true` in `tsup.config.ts` turns the [run gate](glossary.md#licensing-gate) on, and
+> `const LICENSE_UPDATE_ENDPOINT: &str = "https://updates.tandem.ink/latest.json"` in `src-tauri/src/lib.rs`
+> points the desktop updater at the deployed Worker. If that string were empty, `resolve_update_route()` would
+> short-circuit on its first line and `build_updater()` would take its `Public` arm, `app.updater()`, so every
+> build, licensed or not, would check the PUBLIC manifest from `src-tauri/tauri.conf.json` and the
+> `X-Tandem-License-Id` path described in Part 2 would be unreachable. Flipping only the first const ships a
+> gate whose update window is not actually enforced; `tests/docs/license-flip-consts.test.ts` refuses that
+> half-flip, in either direction.
 >
 > **Symbol names, not line numbers, on purpose.** This banner is the flip checklist, and it
 > already sent an operator to the wrong line once: the number that used to sit here landed on
@@ -103,9 +102,9 @@ v0.14.2 to v0.25, whose own `LICENSE` offered only a thirty-day evaluation. This
 first ships in v0.29: v0.26 to v0.28 still carry the earlier wording in their
 own `LICENSE`. Releases
 before v0.11.0, and the v0.11.0 to v0.14.3 desktop builds whose package metadata
-said MIT, are MIT-licensed. None of it is enforced: the gate ships dark, so a
-beta build has no trial clock running at all and the states below are
-unreachable in it.
+said MIT, are MIT-licensed. None of it was enforced in those builds: the gate
+shipped dark until v1.0, so a beta build has no trial clock running at all and
+the states below are unreachable in it.
 
 At v1.0 the gate flips, and the 14-day trial starts on every install at its first
 launch of v1.0 or later — beta installs included — and an activated key takes
@@ -140,7 +139,7 @@ activation wall and the document stays editable. An "AI features are off" notice
 sits in the right rail and links to Settings → License, the status pill reads "AI
 off", and the AI controls (the chat composer, the comment segment, Send to Claude,
 replies to a comment, the AI context-menu items) are disabled in place. None of it
-is reachable while the gate ships dark.
+is reachable in a pre-1.0 build, where the gate shipped dark.
 
 ## If something goes wrong
 
@@ -329,7 +328,7 @@ aiRefusal()  ->  null                                     (dark build, trial, gr
                    message }                              (restricted)
 ```
 
-`src/server/license/ai-refusal.ts` returns `null` on its first line while the gate ships dark, and
+`src/server/license/ai-refusal.ts` returns `null` on its first line when the gate is dark (every pre-1.0 build, and the default vitest run), and
 re-reads disk on every call like `resolveLicenseState` does — no memo, because a cache is what caused
 the mid-session-expiry bugs. `kind: "unverifiable"` means a licence file is installed but fails to
 verify; its message is the fix-or-reissue copy from `unverifiableLicenseMessage()` and **never carries

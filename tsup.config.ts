@@ -15,10 +15,11 @@ const mcpSdkPkg = JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8")
   version: string;
 };
 
-// License gate (ADR-040): ships DARK by default. Injected as __LICENSE_GATE_ENABLED__
-// into every bundle whose tree imports src/server/license/* (server + cli today).
-// Flip to `true` at v1.0 once commercial-readiness exit criteria are met.
-const LICENSE_GATE_ENABLED = false;
+// License gate (ADR-040): on since v1.0 (dark in every earlier release). Injected as
+// __LICENSE_GATE_ENABLED__ into every bundle whose tree imports src/server/license/*
+// (server + cli today). Flips together with LICENSE_UPDATE_ENDPOINT in src-tauri/src/lib.rs;
+// tests/docs/license-flip-consts.test.ts refuses a half-flip.
+const LICENSE_GATE_ENABLED = true;
 
 // .docx support (ADR-053): ships DARK. The value lives in src/shared/constants.ts,
 // because the client reads it there directly; this only carries it into the
