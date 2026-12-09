@@ -2830,6 +2830,7 @@ Instances:
 | `check`'s doc-link and vault-reachability step | `tests/scripts/check-links-wiring.test.ts` |
 | `reaper-build`'s `cargo test` (the Linux sidecar trampoline, #1988; the stdio contract on its windows leg, #1869) | `tests/scripts/reaper-test-wiring.test.ts` |
 | `vitest-windows`: the full vitest suite on `windows-latest` (#2397), advisory; #2398 holds the dated decision on making it required | `tests/scripts/vitest-windows-wiring.test.ts` |
+| `perf-harness-smoke`: `npm run perf:gate` in smoke mode, timing thresholds off, with an anchor requiring one passed test (#1825), advisory | `tests/scripts/perf-harness-smoke-wiring.test.ts` |
 | `check`'s release-bundle ownership probe and its ownership anchor step (ADR-054) | `tests/scripts/ownership-flag-on-wiring.test.ts` — both steps sit in `check` itself, which is required. The separate `ownership-flag-on` job was required too while ownership shipped dark (2026-11-08 to 2026-11-27) and was deleted after the flip |
 
 **`vitest-windows` baseline (2026-11-11, PR #2399; the decision in #2398 is recorded here when it is taken).**

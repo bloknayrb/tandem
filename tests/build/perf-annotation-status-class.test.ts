@@ -18,9 +18,10 @@
  * fails as `annotation-accept: 30000ms [FAIL]` — reading exactly like a
  * catastrophic accept-latency regression instead of a stale selector.
  *
- * This test is the tripwire the perf spec itself cannot be: the perf suite
- * has no CI runner (#1825 Tests bullet 9), so a class rename there surfaces
- * only on a manual `npm run perf:gate` run. This one runs in `npm test` and
+ * This test is the tripwire the perf spec itself cannot be: the perf suite's
+ * only CI runner is the advisory `perf-harness-smoke` job (#1825), which
+ * blocks no merge, so a class rename there would surface as a red advisory
+ * job or on a manual `npm run perf:gate` run. This one runs in `npm test` and
  * fails with a message that points straight at the two files to fix — the
  * class in the component AND the locator in the perf spec — instead of a
  * misleading timing failure days or weeks later.
