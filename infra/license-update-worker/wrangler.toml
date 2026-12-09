@@ -60,8 +60,10 @@ PUBLIC_LATEST_JSON_URL = "https://github.com/REPLACE_OWNER/REPLACE_REPO/releases
 # 2026-12-09, it stores every request header -- `X-Tandem-License-Id` included
 # -- plus the client IP and location. That is the per-customer update history
 # the no-id invariant exists to prevent, so invocation logs are OFF and only
-# the Worker's own console lines are retained. tests/scripts/
-# update-worker-toml.test.ts pins this; do not turn them back on.
+# the Worker's own console lines are expected to be retained (whether Cloudflare
+# attaches request metadata to those rows is the post-redeploy check in
+# docs/licensing-operations.md §8). Traces stay off for the same reason.
+# tests/scripts/update-worker-toml.test.ts pins both; do not turn them on.
 [observability]
 enabled = true
 

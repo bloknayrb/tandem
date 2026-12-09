@@ -27,4 +27,8 @@ describe("the update Worker's log retention", () => {
   it("never retains Cloudflare's per-request invocation record", () => {
     expect(section("observability.logs")).toContain("invocation_logs = false");
   });
+
+  it("leaves traces off", () => {
+    expect(section("observability.traces")).not.toContain("enabled = true");
+  });
 });

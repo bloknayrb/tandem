@@ -2002,10 +2002,17 @@ deployment or Paddle's dashboard settled, and names that evidence.
       `X-Tandem-License-Id` (plus the client IP and location) would be kept,
       i.e. exactly the per-customer update history the no-id invariant exists
       to prevent. The update Worker therefore sets `[observability.logs]
-      invocation_logs = false` (pinned by `tests/scripts/update-worker-toml.test.ts`),
-      keeping only its own `{result, reason, ts}` lines. After any redeploy,
-      re-read one retained line from a request carrying a dummy, non-UUID id
-      and confirm neither the header nor the IP appears in it.
+      invocation_logs = false` and leaves traces off (both pinned by
+      `tests/scripts/update-worker-toml.test.ts`), so that only its own
+      `{result, reason, ts}` lines are expected to be kept.
+- [ ] **Deploy that and re-read** (after every redeploy of the update Worker,
+      from a config that carries `[observability.logs]`). Send one request with
+      a dummy, non-UUID id, then in Workers Logs confirm (a) no
+      `cf-worker-event` row exists for it, (b) the Worker's own row holds
+      neither the header value nor the client IP in any field, including every
+      `$workers.event.request.*` field, and (c) traces are off on the Worker's
+      settings page. If (b) fails, the response is to stop sending the id in a
+      header.
 - [x] A sandbox purchase completed end-to-end. What #2244 records, and all
       this tick claims: purchase → `issued` → a ledger record and an
       entitlement written in the sandbox's own namespaces → the Resend email
