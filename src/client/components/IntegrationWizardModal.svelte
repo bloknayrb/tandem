@@ -61,7 +61,7 @@ import {
 } from "../hooks/useReachabilityCheck.svelte.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { resyncCheckbox } from "../utils/checkbox-sync.js";
-import { type WizardCloseReason, wizardCloseReason } from "../utils/model-first-run.js";
+import { closeReasonOf, type WizardCloseReason } from "../utils/model-first-run.js";
 import IntegrationTargetCard from "./IntegrationTargetCard.svelte";
 import {
   computeDoneHeaderState,
@@ -491,7 +491,7 @@ $effect(() => {
 
 function close(): void {
   // #1123: read before `reset()` below clears `step`, `picked` and `applyResults`.
-  const reason = wizardCloseReason(wizard.step, wizard.applyResults, wizard.picked);
+  const reason = closeReasonOf(wizard);
   // Delete any keychain secret stored under Advanced but never persisted (the
   // user dismissed before saving). Gated inside the hook on the pre-persist
   // state, so it can never delete a live, file-referenced ref. Must run before

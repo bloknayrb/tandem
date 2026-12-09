@@ -1201,6 +1201,10 @@ describe("createIntegrationWizard — the saved setup (#2198)", () => {
       config: { tokenSecretRef: "cc-saved-ref", workingDirectory: "/home/u/projects/novel" },
     });
     expect(wizard.hasSetupToKeep).toBe(true);
+    // #2453: begin() records that something was set up, and reset() clears it.
+    expect(wizard.startedWithSetup).toBe(true);
+    wizard.reset();
+    expect(wizard.startedWithSetup).toBe(false);
   });
 
   it("closing (Keep, Not now, Esc) never deletes the saved token", async () => {

@@ -116,6 +116,10 @@ export interface IntegrationWizardState {
   /** Something is already set up (#2198): a saved Claude record, or a valid
    * Tandem entry on disk — what the walkthrough's Keep keeps. */
   readonly hasSetupToKeep: boolean;
+  /** Something was already set up when this wizard's detection finished
+   * (`hasSetupToKeep` as `begin()` found it, before any Apply changed it).
+   * False for a new install; read at close for #2453. */
+  readonly startedWithSetup: boolean;
   /** Set when the walkthrough's Keep fails; the wizard stays open. */
   readonly keepError: string | null;
   begin(): Promise<void>;
@@ -282,6 +286,8 @@ export function createIntegrationWizard(
   // pre-fill and `hasSetupToKeep`; the rest are the merge's baselines, plain
   // (non-reactive) because nothing renders them.
   let savedRecords = $state<IntegrationConfig[]>([]);
+  /** `isSomethingSetUp` as `begin()` found it (#2453). Plain: nothing renders it. */
+  let startedWithSetup = false;
   /** Every ref the saved file holds: never deleted by the wizard's own
    * clean-ups, which exist for refs minted this session. */
   let persistedRefs = new Set<string>();
@@ -354,6 +360,7 @@ export function createIntegrationWizard(
       // everything connectable; otherwise what is set up (#2198), each card
       // built from its saved record.
       const selective = isSomethingSetUp(body.installs, records);
+      startedWithSetup = selective;
       // One card per record (`claimRecords`, which the server's "Review
       // setup" list shares).
       const claims = claimRecords(body.installs, records);
@@ -653,6 +660,7 @@ export function createIntegrationWizard(
     existing = [];
     picked = [];
     savedRecords = [];
+    startedWithSetup = false;
     persistedRefs = new Set();
     originalRefs = new Map();
     deselected = new Set();
@@ -708,6 +716,9 @@ export function createIntegrationWizard(
     },
     get hasSetupToKeep() {
       return isSomethingSetUp(existing, savedRecords);
+    },
+    get startedWithSetup() {
+      return startedWithSetup;
     },
     get keepError() {
       return keepError;
