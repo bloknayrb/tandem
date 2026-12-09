@@ -889,6 +889,25 @@ describe("reloads that would grow an open document past the limit are refused", 
     expect(notifyMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "file-reloaded" }));
   });
 
+  it("a reopened document's deferred delivery is not dropped behind the old watcher's (#2610 review)", async () => {
+    const filePath = await writeFile("reopen-deferred.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onOld = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    expect(acquireReloadGuard(opened.documentId)).toBe(true);
+    await fs.writeFile(filePath, "second");
+    await onOld(); // deferred
+    removeDoc(opened.documentId); // the close
+    removeDocument(opened.documentId);
+    await openFromDisk(filePath);
+    const onNew = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "third");
+    await onNew(); // deferred too, apart from the old one
+    releaseReloadGuard(opened.documentId);
+    await vi.waitFor(() =>
+      expect(extractText(getOrCreateDocument(opened.documentId))).toBe("third"),
+    );
+  });
+
   it("restoreDocumentFromBackup refuses a backup over MAX_FILE_SIZE by its size", async () => {
     const filePath = await writeFile("restore-big.txt", "small");
     const opened = await openFromDisk(filePath);

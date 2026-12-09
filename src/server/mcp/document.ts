@@ -1453,8 +1453,8 @@ export function registerDocumentTools(server: McpServer): void {
         .describe("Target document ID (defaults to active document)"),
     },
     withErrorBoundary("tandem_appendContent", async ({ content, documentId: givenId }, caller) => {
-      // Every refusal this tool has is decided by its arguments or by facts
-      // fixed at open, so all of them are answered before the queue.
+      // Refusals decided by the arguments or by facts fixed at open are answered before the
+      // queue; only PARSE_BUSY (server state) is answered inside it, and claims (#2610).
       const earlyRefusal = (documentId: string | undefined): McpToolResult | null => {
         const r = requireDocument(documentId);
         if (!r) return noClaim(noDocumentError());

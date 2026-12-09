@@ -32,7 +32,7 @@ import {
 } from "../yjs/provider.js";
 import { type KeptBackup, keepUnsavedEdits } from "./keep-unsaved.js";
 import { evictPartialDocState, loadContentIntoDoc } from "./populate.js";
-import { documentTooLargeError, isTooLargeError, syncStateBytes } from "./sync-state-cap.js";
+import { documentTooLargeError, syncStateBytes } from "./sync-state-cap.js";
 
 /**
  * Evict partial Y.Doc state PLUS the fifth per-document map (#1800).
@@ -182,10 +182,9 @@ export async function admitFileContent<R extends AdmittedRestore>(
     }
     return { doc, restore };
   } catch (err) {
-    // PARSE_BUSY is refused at the same point as a size limit (#2610 review).
-    if (isTooLargeError(err) || (err as { code?: unknown } | null)?.code === "PARSE_BUSY") {
-      releaseRefused(doc, id);
-    }
+    // Nothing was admitted, whatever refused it: a size limit, a busy parser or a worker
+    // that died (#2610 review), as `admitPopulated` does.
+    releaseRefused(doc, id);
     throw err;
   }
 }

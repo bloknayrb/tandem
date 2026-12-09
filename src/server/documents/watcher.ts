@@ -132,8 +132,13 @@ const guardReleases = new EventEmitter().setMaxListeners(0);
  */
 const deferredDeliveries = new Set<string>();
 
-function deferDelivery(id: string, filePath: string, deliver: () => Promise<void>): void {
-  const key = `${id}\n${filePath}`;
+function deferDelivery(
+  id: string,
+  filePath: string,
+  generation: number,
+  deliver: () => Promise<void>,
+): void {
+  const key = `${id}\n${filePath}\n${generation}`;
   if (deferredDeliveries.has(key)) return;
   deferredDeliveries.add(key);
   const onRelease = (released: string) => {
@@ -399,8 +404,8 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
     let busyRetries = 0;
     // A close and reopen at the same path arms a new watch: the old one's reruns stop (#2610
     // review). A call for a path already watched keeps that watch's callback, and its generation.
-    const generation = {};
-    if (!isWatched(filePath)) watcherGeneration.set(id, generation);
+    let generation = watcherGeneration.get(id) ?? 0;
+    if (!isWatched(filePath)) watcherGeneration.set(id, (generation = ++generations));
     // `rerun`: a deferred delivery or a retry, which may outlive this watcher
     // (a rename unwatches the old path and keeps the id), so it first checks
     // the document still lives at this path (#2610 review).
@@ -440,7 +445,7 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         // Skipped when the holder's own save has replaced the change since.
         if (isReloadInProgress(id)) {
           const at = Date.now();
-          deferDelivery(id, filePath, async () => {
+          deferDelivery(id, filePath, generation, async () => {
             if (!(await selfWroteSince(filePath, at))) await onChange(true);
           });
           return;
@@ -559,14 +564,21 @@ function isBusy(err: unknown): boolean {
  * The document is no longer open at this path: closed, or registered under
  * another one (a rename kept its id). A rerun outlives its watcher (#2610 review).
  */
-function goneFrom(id: string, filePath: string, generation: object): boolean {
+function goneFrom(id: string, filePath: string, generation: number): boolean {
   const entry = getOpenDocs().get(id);
   if (entry === undefined || watcherGeneration.get(id) !== generation) return true;
   return path.resolve(entry.filePath) !== path.resolve(filePath);
 }
 
-/** The latest `wireFileWatcher` call per document, which a rerun must belong to. */
-const watcherGeneration = new Map<string, object>();
+/** The latest watch armed per document, which a rerun must belong to. */
+const watcherGeneration = new Map<string, number>();
+let generations = 0;
+
+/** A closed document's watcher state (#2610 review): its reruns stop, and nothing is kept. */
+export function forgetWatcher(id: string): void {
+  watcherGeneration.delete(id);
+  externalChangeAt.delete(id);
+}
 
 /** Busy, or its Y.Doc was swapped during the parse (`reloadTargetLost`). */
 function retryable(err: unknown): boolean {

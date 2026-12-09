@@ -10,8 +10,8 @@ import {
 import { isValidDocumentId, sendApiError } from "./_shared.js";
 
 /**
- * 1 MB cap on the inline `markdown` field. `mdParser.parse` is synchronous and
- * blocks the event loop, so the route's 8 MB body limit
+ * 1 MB cap on the inline `markdown` field. Markdown over 4,096 characters is
+ * parsed in a bounded worker (#2610), but one file at a time, so the route's 8 MB body limit
  * (`ROUTE_OWNED_BODY_PARSERS`, sized for JSON escaping) is far too loose
  * for an inline reload argument — this mirrors `tandem_appendContent`'s cap.
  */

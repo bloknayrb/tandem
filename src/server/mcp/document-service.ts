@@ -56,7 +56,7 @@ import {
   isWritableOnDisk,
   noteFileWritable,
 } from "../documents/read-only-file.js";
-import { wireFileWatcher } from "../documents/watcher.js";
+import { forgetWatcher, wireFileWatcher } from "../documents/watcher.js";
 import { dropDocumentDeliveryRound } from "../events/delivery-state.js";
 import { dropPendingUpdates } from "../events/observers/chat-client-undo.js";
 import { notifyDocumentPromoted } from "../events/observers/ctrl-meta.js";
@@ -333,10 +333,9 @@ export async function saveDocumentToDisk(
    */
   opts?: { allowImageLoss?: boolean },
 ): Promise<SaveResult> {
-  // path.basename eliminates directory components so CodeQL does not trace
-  // user input through Map.get(id) to docState.filePath FS sinks
-  // (js/path-injection). Valid IDs are 64-char hex / upload_* — no separators,
-  // so this is a no-op at runtime.
+  // path.basename eliminates directory components so CodeQL does not trace user input through
+  // Map.get(id) to docState.filePath FS sinks (js/path-injection). Valid IDs are 64-char hex /
+  // upload_* — no separators, so this is a no-op at runtime.
   //
   // Everything after this lookup uses `safeDocId`, never the raw `docId`
   // (#1797). The split was destructive here, not merely inconsistent:
@@ -1942,6 +1941,7 @@ export async function closeDocumentById(
   // the pre-close state), and no NEW watcher callback can fire after this
   // point.
   unwatchFile(docState.filePath);
+  forgetWatcher(id);
 
   // An unresolved external conflict makes the session file load-bearing
   // (#1238): every save path is blocked while one is pending, so the edits may
