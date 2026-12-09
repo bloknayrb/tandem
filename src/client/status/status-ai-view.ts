@@ -48,14 +48,11 @@ import { type AiNotice, aiOffCopy } from "../utils/license-ui";
  *   4. Only the NEGATIVE / absent states are gated on `booting`, so we never flash
  *      "AI not connected" before readiness settles.
  *
- * Activity (the dot pulse, the `· {status}` suffix, the working pill) follows
- * Bryan's rule that the chat UI shows status only for the chat's attached
- * session. The chat is a shared inbox, so `claudeActive` / `claudeStatus` /
- * `claudeWorking` — written by whichever session called a tool — can't be
- * attributed to it. Where Tandem's Claude is running, the views carry `pulse`
- * and `ownActivity` overrides driven by the supervisor's own `busy` instead;
- * elsewhere they stay `null` and StatusBar keeps its old logic until #2167
- * attributes activity to the session that picked up the chat.
+ * Activity (the dot pulse, the `· {status}` suffix, the working pill) is shown
+ * only from the session holding the document, named (#2167; App filters it
+ * through `attributed-activity.ts`). Where Tandem's Claude is running, the
+ * views carry `pulse` and `ownActivity` overrides driven by the supervisor's
+ * own `busy` for its own turn; elsewhere they stay `null`.
  */
 export type AiIndicatorTone =
   | "connected"

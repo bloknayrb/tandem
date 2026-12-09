@@ -47,7 +47,8 @@ import {
   validateRange,
 } from "../positions.js";
 import { saveSession } from "../session/manager.js";
-import { FOCUS_NOT_MOVED_WARNING } from "../sessions/ownership-refusal.js";
+import { presenceStamp } from "../sessions/ownership.js";
+import { STATUS_NOT_SHOWN_WARNING } from "../sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { collectAnnotations } from "./annotations.js";
 import { backupKeptFields } from "./backup-kept.js";
@@ -934,7 +935,7 @@ export function registerDocumentTools(server: McpServer): void {
           (documentId) =>
             // #651 presence: tandem_edit targets text (not an annotation), so the
             // marker is the generic status-bar "Claude is working" indicator.
-            withTypingPresence({ tool: "tandem_edit", documentId }, async () => {
+            withTypingPresence({ tool: "tandem_edit", documentId, caller }, async () => {
               const early = editEarlyRefusal(documentId, newText);
               if (early) return early;
               const r = requireDocument(documentId);
@@ -1302,7 +1303,7 @@ export function registerDocumentTools(server: McpServer): void {
           "tandem_editList",
           { given: givenId, resolve: () => writeTarget(givenId), preflight: editListEarlyRefusal },
           (documentId) =>
-            withTypingPresence({ tool: "tandem_editList", documentId }, async () => {
+            withTypingPresence({ tool: "tandem_editList", documentId, caller }, async () => {
               const early = editListEarlyRefusal(documentId);
               if (early) return early;
               const r = requireDocument(documentId);
@@ -1491,7 +1492,7 @@ export function registerDocumentTools(server: McpServer): void {
         "tandem_appendContent",
         { given: givenId, resolve: () => writeTarget(givenId), preflight: earlyRefusal },
         (documentId) =>
-          withTypingPresence({ tool: "tandem_appendContent", documentId }, async () => {
+          withTypingPresence({ tool: "tandem_appendContent", documentId, caller }, async () => {
             const early = earlyRefusal(documentId);
             if (early) return early;
             const r = requireDocument(documentId);
@@ -1723,7 +1724,7 @@ export function registerDocumentTools(server: McpServer): void {
     {
       annotations: IDEMPOTENT_WRITE_TOOL,
       description:
-        'Read or set editor status. Without `text`: returns the collaboration mode ("solo" means hold annotations, "tandem" means surface them), the active document, every open document with its readOnly flag, and the wake URL to arm a watch on (absent when no wake transport is running). With `text`: sets your status text for the target document, which the editor\'s status bar may show; focusParagraph/focusOffset optionally place your presence marker. A status is not a chat message — use tandem_reply to talk to the user.',
+        'Read or set editor status. Without `text`: returns the collaboration mode ("solo" means hold annotations, "tandem" means surface them), the active document, every open document with its readOnly flag, and the wake URL to arm a watch on (absent when no wake transport is running). With `text`: sets your status text for the target document, shown in the editor\'s status bar (if a different session owns that document, nothing is written); focusParagraph/focusOffset optionally place your presence marker. A status is not a chat message — use tandem_reply to talk to the user.',
       inputSchema: {
         text: z.string().optional().describe("Status text to display — omit for read-only"),
         focusParagraph: z
@@ -1762,13 +1763,15 @@ export function registerDocumentTools(server: McpServer): void {
                   : "No document open — status not broadcast to editor.",
               });
             }
-            // Ownership (design §5.2): the status text stays global free
-            // text, but a focus on a document another session holds is
-            // ignored, not refused. "Ignored" means the stored position stays
-            // exactly as its holder left it — the awareness entry is one
-            // value per document, so writing null would erase the holder's.
+            // #2167 (amending design §5.2): the editor shows a document's
+            // status only from its holder, and the entry is one value per
+            // document, so a write while another session holds it would only
+            // erase the holder's. Nothing is written; the caller is told so.
             const heldByAnother = focusHeldByAnother(caller, current.docName);
             if (heldByAnother === "no-owner") return noOwnerRefusal("tandem_status");
+            if (heldByAnother)
+              return mcpStructured({ status: text, warning: STATUS_NOT_SHOWN_WARNING });
+            const { by } = presenceStamp(caller, current.docName);
             const doc = getOrCreateDocument(current.docName);
             const awarenessMap = doc.getMap(Y_MAP_AWARENESS);
             withMcp(doc, () => {
@@ -1780,23 +1783,16 @@ export function registerDocumentTools(server: McpServer): void {
                 status: text,
                 timestamp: Date.now(),
                 active: true,
-                focusParagraph: heldByAnother
-                  ? (prev?.focusParagraph ?? null)
-                  : (focusParagraph ?? null),
-                focusOffset: heldByAnother ? (prev?.focusOffset ?? null) : (focusOffset ?? null),
+                focusParagraph: focusParagraph ?? null,
+                focusOffset: focusOffset ?? null,
+                ...(by ? { by } : {}),
                 ...(prev?.working ? { working: prev.working } : {}),
               });
             });
             // This write claims `active: true` and nothing here can ever clear it
             // — arm the expiry sweep so the claim has a bounded lifetime.
             noteClaudeActivity(current.docName);
-            // Said only when the caller asked for a focus that was not applied.
-            const focusDropped =
-              heldByAnother && (focusParagraph !== undefined || focusOffset !== undefined);
-            return mcpStructured({
-              status: text,
-              ...(focusDropped ? { warning: FOCUS_NOT_MOVED_WARNING } : {}),
-            });
+            return mcpStructured({ status: text });
           }
 
           // Read mode — return editor status summary

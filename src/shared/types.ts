@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type ModelProvider, VALID_MODEL_PROVIDERS } from "./models/contract.js";
+import type { PresenceBy } from "./ownership-published.js";
 import type { DocumentRange, RelativeRange } from "./positions/types.js";
 
 // Canonical definitions live in the positions module; re-exported for backward compatibility.
@@ -493,26 +494,24 @@ export interface ClaudeAwareness {
   focusParagraph: number | null;
   /** Flat character offset for character-level cursor positioning. */
   focusOffset: number | null;
+  /** Who wrote status, active and focus (#2167); absent while ownership is off. */
+  by?: PresenceBy;
   /**
-   * Typing-presence indicator (#651). When set, Claude is actively executing
-   * an MCP tool. `annotationId` (when present) lets per-card UI render an
-   * inline typing indicator; an absent annotationId indicates a generic
-   * "Claude is working" state surfaced in the status bar.
-   *
-   * ADR-027: never broadcast `annotationId` for `type === "note"` annotations
-   * (the server middleware enforces this on write).
+   * Typing-presence indicator (#651): Claude is executing an MCP tool. With
+   * `annotationId`, per-card UI renders an inline typing indicator; without,
+   * the status bar's generic "is working". `by`: whose call (#2167).
+   * ADR-027: never broadcast `annotationId` for a note (enforced on write).
    */
   working?: {
     tool: string;
     annotationId?: string;
+    by?: PresenceBy;
     /** Display-only wall-clock start time (ms). NOT an ownership key — see `token`. */
     startedAt: number;
     /**
-     * Monotonic, collision-free ownership token (#823). Two same-doc tool calls
-     * in the same millisecond would collide on `startedAt`; the clear path keys
-     * identity on this counter instead so finishing one handler never wipes
-     * another's still-active marker. Optional for back-compat with snapshots
-     * written before #823.
+     * Monotonic, collision-free ownership token (#823): two same-doc calls in
+     * one millisecond collide on `startedAt`, so the clear path keys on this and
+     * finishing one handler never wipes another's marker. Optional (pre-#823).
      */
     token?: number;
   } | null;

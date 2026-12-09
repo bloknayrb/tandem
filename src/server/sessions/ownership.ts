@@ -1,70 +1,56 @@
 /**
- * Multi-session document ownership: owner records and ownership entries
- * (#2358, ADR-054; ownership design v5 §2–§4,
- * docs/spikes/multi-session-ownership/README.md).
+ * Multi-session document ownership: owner records and ownership entries (#2358, ADR-054; ownership
+ * design v5 §2–§4, docs/spikes/multi-session-ownership/README.md).
  *
- * **Flag-gated** (on since the flip). Every exported function that production code
- * calls returns at once while `ownershipEnabled()` is false, so a build with
- * ownership off never creates a record, an entry or a timer. (The wiring seams — `setTransportView`,
- * `setOwnershipSeqSource` and their kin — only store a function, which
- * nothing calls while ownership is off.)
+ * **Flag-gated** (on since the flip). Every exported function that production code calls returns at
+ * once while `ownershipEnabled()` is false, so a build with ownership off never creates a record,
+ * an entry or a timer. (The wiring seams — `setTransportView`, `setOwnershipSeqSource` and their
+ * kin — only store a function, which nothing calls while ownership is off.)
  *
- * **What is here.** PR 1a: records, labels, display kinds, attachment and lapse
- * (ownership design §3.4), the ownership map, `setDocOwner`, the default
- * rule's user-side seam, a presence seam that answers "not present" until PR
- * 3b, and `startOrWake`, step 5's seam (a no-op until 3b-2b1c made it the
- * forward to the supervisor, through a sink `index.ts` sets). PR 1c: the decisions enforcement rests on
- * (`checkWrite`, `decideTake`, `takeDocument`), loss records (ownership design §5.3) and
- * the
- * thread answerers (ownership design §5.5). PR 2a: a write's claim takes
- * effect at its operation's outcome (`beginWriteClaim`, `settleWriteClaim`),
- * and the inbox scope read the scope PR will call (`inboxScopeOf`). The
- * handover PR: the handover (`handOver`, ownership design §6.3's rule) for
- * user comments and thread replies, and the writing of `handoverSeq`. The
- * scope PR: the inbox's one door (`inboxOwnership`: a poll's scope, its
- * claims and `holding`) and the stuck-write release in `inboxScopeOf`. The
- * notice-rule PR: the one reader of `handoverSeq` (`settledThrough` on a
- * poll's scope). The change-notice PR: change notices (step 3 of the
- * composite, and the tab close's notice), queued per record and drained by
- * a poll through `inboxOwnership` (`ownership.changed`). The chat owners
- * PR: per-message owners of user chat messages (ownership design §7.1, §7.2),
- * the inbox's chat scope, acknowledgement and claims through the same door,
- * the reply gate for a `tandem_reply` that names a message
- * (`inboxOwnership.replyGate`, design §7.3 rule 1), and the chat half of a
- * handover and of the tab close (design §6.5, §7.2). The posts PR: posts
- * through the same gate (design §7.3 rule 2), answered-once for chat (the
- * chat answerers), the handled rule without the global received-sweep
- * (`settles`, written by the chat side, and who wrote each reply row), the
- * boot's carried-over messages, and the switch that has a client
- * connection's changes to the chat map undone (`undoClientChatWrites`).
- * The delivery-rounds PR: whether delivery rounds are keyed by document and
- * by message (`keyedDeliveryRounds`, read through a seam by
- * `events/delivery-state.ts`; flag on keyed, flag off master's one global
- * round). PR 3b-2c: the greeting by bound transport
- * ({@link greetingTransportBound}). PR 5a: the user's Release and Assign of a
- * document ({@link controlDocumentOwner}). PR 5a-2: of a chat message
- * ({@link controlMessageOwner}), with the message's loss record, and a
- * document's control moving the messages its close gave an owner. PR 5a-3:
- * the published state's readers ({@link publishedOwnerFields},
- * {@link ownershipSummary}) and step 4's publish sink; the registry and
- * `ownership-publish.ts` write what they answer.
- * **Nothing here answers a tool call**: the MCP tool
- * wrapper (`mcp/owned-op.ts`) asks these functions and builds the refusal, so
- * `/api`, autosave and the reload family never meet a check (ownership design §3.1).
+ * **What is here.** PR 1a: records, labels, display kinds, attachment and lapse (ownership design
+ * §3.4), the ownership map, `setDocOwner`, the default rule's user-side seam, a presence seam that
+ * answers "not present" until PR 3b, and `startOrWake`, step 5's seam (a no-op until 3b-2b1c made
+ * it the forward to the supervisor, through a sink `index.ts` sets). PR 1c: the decisions
+ * enforcement rests on (`checkWrite`, `decideTake`, `takeDocument`), loss records (ownership design
+ * §5.3) and the thread answerers (ownership design §5.5). PR 2a: a write's claim takes effect at
+ * its operation's outcome (`beginWriteClaim`, `settleWriteClaim`), and the inbox scope read the
+ * scope PR will call (`inboxScopeOf`). The handover PR: the handover (`handOver`, ownership design
+ * §6.3's rule) for user comments and thread replies, and the writing of `handoverSeq`. The scope
+ * PR: the inbox's one door (`inboxOwnership`: a poll's scope, its claims and `holding`) and the
+ * stuck-write release in `inboxScopeOf`. The notice-rule PR: the one reader of `handoverSeq`
+ * (`settledThrough` on a poll's scope). The change-notice PR: change notices (step 3 of the
+ * composite, and the tab close's notice), queued per record and drained by a poll through
+ * `inboxOwnership` (`ownership.changed`). The chat owners PR: per-message owners of user chat
+ * messages (ownership design §7.1, §7.2), the inbox's chat scope, acknowledgement and claims
+ * through the same door, the reply gate for a `tandem_reply` that names a message
+ * (`inboxOwnership.replyGate`, design §7.3 rule 1), and the chat half of a handover and of the tab
+ * close (design §6.5, §7.2). The posts PR: posts through the same gate (design §7.3 rule 2),
+ * answered-once for chat (the chat answerers), the handled rule without the global received-sweep
+ * (`settles`, written by the chat side, and who wrote each reply row), the boot's carried-over
+ * messages, and the switch that has a client connection's changes to the chat map undone
+ * (`undoClientChatWrites`). The delivery-rounds PR: whether delivery rounds are keyed by document
+ * and by message (`keyedDeliveryRounds`, read through a seam by `events/delivery-state.ts`; flag on
+ * keyed, flag off master's one global round). PR 3b-2c: the greeting by bound transport ({@link
+ * greetingTransportBound}). PR 5a: the user's Release and Assign of a document ({@link
+ * controlDocumentOwner}). PR 5a-2: of a chat message ({@link controlMessageOwner}), with the
+ * message's loss record, and a document's control moving the messages its close gave an owner. PR
+ * 5a-3: the published state's readers ({@link publishedOwnerFields}, {@link ownershipSummary}) and
+ * step 4's publish sink; the registry and `ownership-publish.ts` write what they answer. **Nothing
+ * here answers a tool call**: the MCP tool wrapper (`mcp/owned-op.ts`) asks these functions and
+ * builds the refusal, so `/api`, autosave and the reload family never meet a check (ownership
+ * design §3.1).
  *
- * **Nearly a leaf.** It imports the flag, one helper from `sessions/context.ts`,
- * the operation queue, two names from `mcp/transport-registry.ts`, the
- * spawn-end listener seam of `sessions/owner-handle-bind.ts` (#2358 PR
- * 3b-2b3b; that module is a leaf), the
- * refusal copy (`ownership-refusal.ts`, which imports only types from here),
- * `crossBasename` from `src/shared` (dependency-free) and `node:crypto` — never the document registry or anything under `documents/`,
- * so every route and service that calls it keeps its module graph. Callers
- * pass document ids in, and the chat side is reached only through the
- * `setOwnershipChatSide` seam wired at boot: this module never reads the chat
- * map or writes a CTRL row.
+ * **Nearly a leaf.** It imports the flag, one helper from `sessions/context.ts`, the operation
+ * queue, two names from `mcp/transport-registry.ts`, the spawn-end listener seam of
+ * `sessions/owner-handle-bind.ts` (#2358 PR 3b-2b3b; that module is a leaf), the refusal copy
+ * (`ownership-refusal.ts`, which imports only types from here), `crossBasename` from `src/shared`
+ * (dependency-free) and `node:crypto` — never the document registry or anything under `documents/`,
+ * so every route and service that calls it keeps its module graph. Callers pass document ids in,
+ * and the chat side is reached only through the `setOwnershipChatSide` seam wired at boot: this
+ * module never reads the chat map or writes a CTRL row.
  *
- * **Identity headers select, they do not prove** (ownership design §11.1).
- * Ownership coordinates Claude sessions; it is not a security boundary.
+ * **Identity headers select, they do not prove** (ownership design §11.1). Ownership coordinates
+ * Claude sessions; it is not a security boundary.
  */
 
 import { randomInt } from "node:crypto";
@@ -73,6 +59,7 @@ import {
   type NotPresentReason,
   OWNERSHIP_STALE_AFTER_MS,
   type OwnershipSummary,
+  type PresenceBy,
   type PublishedChatHeldBy,
   type PublishedChatMessageOwner,
   type PublishedChatOwners,
@@ -125,19 +112,16 @@ export type RecordKind =
 export type DisplayKind = "Tandem's Claude" | "terminal" | "Claude Desktop" | "other app";
 
 /**
- * The cause words of `tandem_checkInbox`'s `ownership.changed` (the
- * change-notice PR, Requirement 7): a closed set, each a past-tense fact in
- * plain English that reads by itself. Their descriptions live in
- * `ownership-refusal.ts` (`CHANGE_CAUSE_FACTS`), a `Record` over this type,
- * and the output schema's enum is this list, so no word can be queued that
- * the schema does not list. A cause no production path makes today (Tandem's
- * Claude's gains and losses) is not here: each joins with the PR that
- * produces it. Release and Assign joined with #2358 PR 5a (the ownership
- * route): a released session is told only that the document was released,
- * never that the user chose it (ownership design §11.3). A chat post's claim joined with the posts PR
- * (R1.8); a terminal's loss to Tandem's Claude (a take-back, or its own
- * `tandem_open`: the `taken back` loss) with #2358 PR 3b-2b4c. None equals
- * an internal {@link OwnershipChangeCause}.
+ * The cause words of `tandem_checkInbox`'s `ownership.changed` (the change-notice PR, Requirement
+ * 7): a closed set, each a past-tense fact in plain English that reads by itself. Their
+ * descriptions live in `ownership-refusal.ts` (`CHANGE_CAUSE_FACTS`), a `Record` over this type,
+ * and the output schema's enum is this list, so no word can be queued that the schema does not
+ * list. A cause no production path makes today (Tandem's Claude's gains and losses) is not here:
+ * each joins with the PR that produces it. Release and Assign joined with #2358 PR 5a (the
+ * ownership route): a released session is told only that the document was released, never that the
+ * user chose it (ownership design §11.3). A chat post's claim joined with the posts PR (R1.8); a
+ * terminal's loss to Tandem's Claude (a take-back, or its own `tandem_open`: the `taken back` loss)
+ * with #2358 PR 3b-2b4c. None equals an internal {@link OwnershipChangeCause}.
  */
 export const CHANGE_CAUSES = [
   "your write claimed it",
@@ -178,26 +162,22 @@ export const MAX_CHANGE_NOTICES = 100;
 export type OwnershipKind = "default" | "claimed" | "opened" | "assigned";
 
 /**
- * Why an ownership entry changed. Later PRs add their causes. `claim` is a
- * write to an unowned document, applied once the write's outcome is known
- * (a refusal that never claims, §5.1, and a throw apply nothing, so there is
- * no cause for undoing one); `take` a `tandem_open` (ownership design §4.2);
- * `stale` an entry whose record was gone; `poll-claim` an inbox poll that
- * was handed items on an unowned document it may claim (the scope PR,
- * applied in the poll's synchronous commit, not at a turn in the queue);
- * `reply-claim` an accepted `tandem_reply` to a chat message on an unowned
- * document the caller may claim (the chat owners PR, applied in the reply's
- * one synchronous run, not at a turn in the queue: Bryan's decision of
- * 2026-11-11, "Chat replies always get through"); `post-claim` an accepted
- * chat post (a `tandem_reply` with no `replyTo`) that names an open, unowned
- * document the caller may claim (the posts PR, R1.2; applied in the post's
- * one synchronous run, an unqueued change like `reply-claim`); `presence`
- * Tandem's Claude becoming present (an open document with no entry goes to
- * `default`) or ceasing to be (each document it holds goes unowned), each at
- * the document's turn in its queue (#2358 PR 3b-2b4a, {@link noteTandemPresence};
- * ownership design §4.2). `release` and `assign` are the user's controls
- * (#2358 PR 5a, `POST /api/ownership`; ownership design §10.1), each at the
- * document's turn in its queue ({@link controlDocumentOwner}).
+ * Why an ownership entry changed. Later PRs add their causes. `claim` is a write to an unowned
+ * document, applied once the write's outcome is known (a refusal that never claims, §5.1, and a
+ * throw apply nothing, so there is no cause for undoing one); `take` a `tandem_open` (ownership
+ * design §4.2); `stale` an entry whose record was gone; `poll-claim` an inbox poll that was handed
+ * items on an unowned document it may claim (the scope PR, applied in the poll's synchronous
+ * commit, not at a turn in the queue); `reply-claim` an accepted `tandem_reply` to a chat message
+ * on an unowned document the caller may claim (the chat owners PR, applied in the reply's one
+ * synchronous run, not at a turn in the queue: Bryan's decision of 2026-11-11, "Chat replies always
+ * get through"); `post-claim` an accepted chat post (a `tandem_reply` with no `replyTo`) that names
+ * an open, unowned document the caller may claim (the posts PR, R1.2; applied in the post's one
+ * synchronous run, an unqueued change like `reply-claim`); `presence` Tandem's Claude becoming
+ * present (an open document with no entry goes to `default`) or ceasing to be (each document it
+ * holds goes unowned), each at the document's turn in its queue (#2358 PR 3b-2b4a, {@link
+ * noteTandemPresence}; ownership design §4.2). `release` and `assign` are the user's controls
+ * (#2358 PR 5a, `POST /api/ownership`; ownership design §10.1), each at the document's turn in its
+ * queue ({@link controlDocumentOwner}).
  */
 export type OwnershipChangeCause =
   | "user-open"
@@ -1102,19 +1082,16 @@ function handOver(documentId: string): void {
 // Records (ownership design §3.1, §3.2, §3.4).
 
 /**
- * Which record an MCP transport belongs to, from what its `initialize` carried
- * (ownership design §3.1 rules 0–3). Rule 0 (#2358 PR 3b-2b3a) applies only
- * while the own-spawn seam is set ({@link setOwnSpawnSource}); unset, the
- * answer is exactly rules 1–3, and `bound` is ignored. Under rule 0: a
- * transport whose bind to the current spawn was confirmed is `tandem`; one
- * that did not bind but carries the current spawn's session id is that
- * spawn's `unbound-child` record (`spawn:<n>`, one per spawn, so a resumed
- * spawn with the same id gets a new one); one carrying any other id a child
- * of Tandem's ever used is a `child-private` record of its own
- * (`private:<Mcp-Session-Id>`). Nothing but a confirmed bind is ever `tandem`.
- * **Pure**: it creates nothing. `noteTransportRegistered` creates the record
- * once the transport is actually in the registry, so a record cannot be
- * removed in the window between the two (the registry's `add` awaits an LRU
+ * Which record an MCP transport belongs to, from what its `initialize` carried (ownership design
+ * §3.1 rules 0–3). Rule 0 (#2358 PR 3b-2b3a) applies only while the own-spawn seam is set ({@link
+ * setOwnSpawnSource}); unset, the answer is exactly rules 1–3, and `bound` is ignored. Under rule
+ * 0: a transport whose bind to the current spawn was confirmed is `tandem`; one that did not bind
+ * but carries the current spawn's session id is that spawn's `unbound-child` record (`spawn:<n>`,
+ * one per spawn, so a resumed spawn with the same id gets a new one); one carrying any other id a
+ * child of Tandem's ever used is a `child-private` record of its own (`private:<Mcp-Session-Id>`).
+ * Nothing but a confirmed bind is ever `tandem`. **Pure**: it creates nothing.
+ * `noteTransportRegistered` creates the record once the transport is actually in the registry, so a
+ * record cannot be removed in the window between the two (the registry's `add` awaits an LRU
  * eviction first). Undefined only while the flag is off; flag-on it is total.
  */
 export function resolveTransportRecord(identity: {
@@ -1235,27 +1212,23 @@ export function getOwnerRecord(ownerId: string): Readonly<OwnerRecord> | undefin
 }
 
 /**
- * Whether a record holds anything a lapse must move out (ownership design
- * §3.4). **The one place a later PR adds per-record state that a lapse must
- * move out.** The chat owners PR adds per-message owners, counted **only
- * while their message is not handled** (one predicate for held state, read
- * through the chat side's `handledKeys`: since the posts PR, a final reply's
- * `replyTo` or `settles`, never an acknowledgement): a handled message never
- * keeps a record alive and never re-arms a grace. A carried-over message
- * (R0.1) is never counted, judged from the boot's set. The cost is one read of the chat rows per call, and
- * only for a record that owns a message per message, so the detached cap's
- * ranking reads at most records times chat rows. Change notices are per-record state that
- * is NOT counted here and that a lapse does not move (Ruling 6 of the
- * change-notice PR): a record whose only state is queued notices is deleted,
- * and ranked under the detached cap, as one holding nothing is, and its
- * notices go with it. Loss records are per document (`lossByDoc`) and a
- * lapse moves none, so they are not counted here either. A detached record that holds
- * state always has a grace running, even after an earlier lapse, so whatever
- * it picked up since is returned in turn; a record that holds none is not
- * re-armed. It never decides whether a record is kept: a lapse moves the
- * state out, and a record with no registered transport is then deleted.
- * `tests/server/ownership-records.test.ts` pins `OwnerRecord`'s keys against
- * this, so a new field fails until someone decides whether it counts here.
+ * Whether a record holds anything a lapse must move out (ownership design §3.4). **The one place a
+ * later PR adds per-record state that a lapse must move out.** The chat owners PR adds per-message
+ * owners, counted **only while their message is not handled** (one predicate for held state, read
+ * through the chat side's `handledKeys`: since the posts PR, a final reply's `replyTo` or
+ * `settles`, never an acknowledgement): a handled message never keeps a record alive and never
+ * re-arms a grace. A carried-over message (R0.1) is never counted, judged from the boot's set. The
+ * cost is one read of the chat rows per call, and only for a record that owns a message per
+ * message, so the detached cap's ranking reads at most records times chat rows. Change notices are
+ * per-record state that is NOT counted here and that a lapse does not move (Ruling 6 of the
+ * change-notice PR): a record whose only state is queued notices is deleted, and ranked under the
+ * detached cap, as one holding nothing is, and its notices go with it. Loss records are per
+ * document (`lossByDoc`) and a lapse moves none, so they are not counted here either. A detached
+ * record that holds state always has a grace running, even after an earlier lapse, so whatever it
+ * picked up since is returned in turn; a record that holds none is not re-armed. It never decides
+ * whether a record is kept: a lapse moves the state out, and a record with no registered transport
+ * is then deleted. `tests/server/ownership-records.test.ts` pins `OwnerRecord`'s keys against this,
+ * so a new field fails until someone decides whether it counts here.
  */
 export function recordHoldsState(record: OwnerRecord): boolean {
   recordHoldsStateCalls++;
@@ -1307,11 +1280,10 @@ const CHAT_CLOSE_FAILED =
   "[ownership] a document's tab closed but its unanswered chat could not be given an owner; that chat follows the default rule";
 
 /**
- * Display kind (ownership design §10.3), record kind first: only the `tandem`
- * record is "Tandem's Claude"; a `claude` record is a terminal whatever name
- * its client sends, and so are rule 0's `unbound-child` and `child-private`
- * records (a `--resume` terminal is the expected one, #2358 PR 3b-2b3a); a name decides only among the other two kinds. Nothing
- * renders it before PR 5.
+ * Display kind (ownership design §10.3), record kind first: only the `tandem` record is "Tandem's
+ * Claude"; a `claude` record is a terminal whatever name its client sends, and so are rule 0's
+ * `unbound-child` and `child-private` records (a `--resume` terminal is the expected one, #2358 PR
+ * 3b-2b3a); a name decides only among the other two kinds. Nothing renders it before PR 5.
  */
 export function displayKindOf(record: Pick<OwnerRecord, "recordKind" | "clientName">): DisplayKind {
   switch (record.recordKind) {
@@ -5238,6 +5210,26 @@ export function callerView(
     isTandem: record.recordKind === "tandem",
     isLegacyClaudeCode:
       record.recordKind === "http" && record.clientName === CLAUDE_CODE_CLIENT_NAME,
+  };
+}
+
+/**
+ * #2167: whether a caller's activity on `documentId` is written, and its stamp (label and display
+ * kind, never the owner id; design §10.3). Skipped while another record holds the document: the
+ * editor shows only its holder's, and the one-value entry would lose that. Flag off or no owner:
+ * written, unstamped.
+ */
+export function presenceStamp(
+  caller: { readonly ownerId?: string } | undefined,
+  documentId: string,
+): { readonly show: boolean; readonly by?: PresenceBy } {
+  const ownerId = caller?.ownerId;
+  if (!ownershipEnabled() || ownerId === undefined) return { show: true };
+  if (otherHolderOf(documentId, ownerId) !== null) return { show: false };
+  const view = callerView(ownerId);
+  return {
+    show: true,
+    ...(view ? { by: { label: view.label, displayKind: view.displayKind } } : {}),
   };
 }
 

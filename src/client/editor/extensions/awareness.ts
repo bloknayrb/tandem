@@ -97,16 +97,26 @@ export function buildAwarenessDecorations(
  * 1. Renders Claude's presence (focus paragraph highlight, gutter indicator, character cursor)
  * 2. Writes user's selection and activity to Y.Map('userAwareness') for the server to read
  */
-export const AwarenessExtension = Extension.create<{ ydoc: Y.Doc | null }>({
+export const AwarenessExtension = Extension.create<{
+  ydoc: Y.Doc | null;
+  /**
+   * #2167: whether Claude's focus marker may be drawn — the editor passes the
+   * attribution rule (`attributed-activity.ts`), so only the document's holder
+   * shows. Read live on every rebuild; the editor dispatches the plugin's meta
+   * when the answer can change.
+   */
+  shows: (claude: ClaudeAwareness) => boolean;
+}>({
   name: "tandemAwareness",
 
   addOptions() {
-    return { ydoc: null };
+    return { ydoc: null, shows: () => true };
   },
 
   addProseMirrorPlugins() {
     const ydoc = this.options.ydoc;
     if (!ydoc) return [];
+    const shows = this.options.shows;
 
     const awarenessMap = ydoc.getMap(Y_MAP_AWARENESS);
     const userAwareness = ydoc.getMap(Y_MAP_USER_AWARENESS);
@@ -119,12 +129,15 @@ export const AwarenessExtension = Extension.create<{ ydoc: Y.Doc | null }>({
         state: {
           init(_, state) {
             const claude = awarenessMap.get(Y_MAP_CLAUDE) as ClaudeAwareness | undefined;
-            return buildAwarenessDecorations(state.doc, claude ?? null);
+            return buildAwarenessDecorations(state.doc, claude && shows(claude) ? claude : null);
           },
           apply(tr, decorationSet, _oldState, newState) {
             if (tr.getMeta(awarenessPluginKey)) {
               const claude = awarenessMap.get(Y_MAP_CLAUDE) as ClaudeAwareness | undefined;
-              return buildAwarenessDecorations(newState.doc, claude ?? null);
+              return buildAwarenessDecorations(
+                newState.doc,
+                claude && shows(claude) ? claude : null,
+              );
             }
             // #1669, the third plugin with this defect and the one where it is
             // most self-defeating: this decoration exists to show where Claude
@@ -138,7 +151,10 @@ export const AwarenessExtension = Extension.create<{ ydoc: Y.Doc | null }>({
             // common case, since it is only populated while Claude is active.
             if (tr.getMeta(ySyncPluginKey)) {
               const claude = awarenessMap.get(Y_MAP_CLAUDE) as ClaudeAwareness | undefined;
-              return buildAwarenessDecorations(newState.doc, claude ?? null);
+              return buildAwarenessDecorations(
+                newState.doc,
+                claude && shows(claude) ? claude : null,
+              );
             }
             if (tr.docChanged) {
               return decorationSet.map(tr.mapping, tr.doc);

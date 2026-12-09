@@ -35,6 +35,7 @@ import {
 import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
 import { ownedOpen, ownedWrite } from "../../src/server/mcp/owned-op.js";
 import { TOOL_MODES } from "../../src/server/mcp/tool-modes.js";
+import { withTypingPresence } from "../../src/server/mcp/typing-presence.js";
 import { runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import {
   getDocOwner,
@@ -51,6 +52,7 @@ import {
   TANDEM_OWNER_ID,
   type TransportViewEntry,
 } from "../../src/server/sessions/ownership.js";
+import { STATUS_NOT_SHOWN_WARNING } from "../../src/server/sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import {
   CTRL_ROOM,
@@ -1043,7 +1045,7 @@ describe("tandem_switchDocument and write-mode tandem_status (§5.2, §5.6)", ()
     );
   });
 
-  it("a focus on another record's document is ignored: the holder's marker stays, the text is set, and the caller is told", async () => {
+  it("#2167: a status on another record's document writes nothing, and the caller is told", async () => {
     const ydoc = setupDoc("theirs");
     setDocOwner(docId("theirs"), { ownerId: A, kind: "opened" }, "take");
     await as(A, "tandem_status", {
@@ -1051,22 +1053,41 @@ describe("tandem_switchDocument and write-mode tandem_status (§5.2, §5.6)", ()
       focusParagraph: 3,
       documentId: docId("theirs"),
     });
+    const read = () => ydoc.getMap(Y_MAP_AWARENESS).get(Y_MAP_CLAUDE) as Record<string, unknown>;
+    const before = JSON.stringify(read());
+    expect(read().by).toEqual({ label: getOwnerRecord(A)?.label, displayKind: "terminal" });
+    expect(Object.keys(read().by as object).sort()).toEqual(["displayKind", "label"]);
 
-    const body = await as(B, "tandem_status", {
-      text: "visitor",
-      focusParagraph: 9,
-      documentId: docId("theirs"),
-    });
-    expect(body.error).toBe(false);
-    expect(body.data?.warning).toContain("Your position marker was not moved");
-    const stored = ydoc.getMap(Y_MAP_AWARENESS).get(Y_MAP_CLAUDE) as Record<string, unknown>;
-    expect(stored.status).toBe("visitor");
-    expect(stored.focusParagraph).toBe(3);
+    for (const args of [{ text: "visitor", focusParagraph: 9 }, { text: "again" }]) {
+      const body = await as(B, "tandem_status", { ...args, documentId: docId("theirs") });
+      expect(body.error).toBe(false);
+      expect(body.data?.warning).toBe(STATUS_NOT_SHOWN_WARNING);
+      expect(JSON.stringify(read())).toBe(before);
+    }
     expect(holds(A, "theirs")).toBe(true);
+  });
 
-    // No focus asked for: nothing to warn about.
-    const textOnly = await as(B, "tandem_status", { text: "again", documentId: docId("theirs") });
-    expect(textOnly.data).not.toHaveProperty("warning");
+  it("#2167: the typing marker names its caller, and is not written while another record holds the document", async () => {
+    const ydoc = setupDoc("held");
+    setDocOwner(docId("held"), { ownerId: A, kind: "opened" }, "take");
+    const working = () =>
+      (ydoc.getMap(Y_MAP_AWARENESS).get(Y_MAP_CLAUDE) as Record<string, unknown> | undefined)
+        ?.working as Record<string, unknown> | undefined;
+    let seen: unknown = "unset";
+    await withTypingPresence(
+      { tool: "tandem_edit", documentId: docId("held"), caller: { ownerId: A } },
+      async () => {
+        seen = working()?.by;
+      },
+    );
+    expect(seen).toEqual({ label: getOwnerRecord(A)?.label, displayKind: "terminal" });
+    await withTypingPresence(
+      { tool: "tandem_reply", documentId: docId("held"), caller: { ownerId: B } },
+      async () => {
+        seen = working();
+      },
+    );
+    expect(seen).toBeUndefined();
   });
 
   it("a focus on an unowned document works as it always has, and does not claim", async () => {

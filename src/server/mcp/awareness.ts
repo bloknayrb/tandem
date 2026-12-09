@@ -4061,7 +4061,7 @@ export function registerAwarenessTools(server: McpServer): void {
       // the classifier is asked master's query. Pure, so read here.
       const bound = inboxOwnership.greetingTransportBound(caller);
       const boundFact = bound !== undefined ? { bound } : {};
-      return withTypingPresence({ tool: "tandem_reply", documentId }, async () => {
+      return withTypingPresence({ tool: "tandem_reply", documentId, caller }, async () => {
         // An accepted reply to a message is stamped with that message's
         // document, or none (R5.3); an accepted post with what its gate
         // decided (the posts PR, R1.2, R1.3); flag off, master's
