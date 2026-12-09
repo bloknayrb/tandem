@@ -94,6 +94,7 @@ to see, because there is no tool.
 
 This is why neither entry above fires. You are not told the connection failed, and `/mcp` is not
 somewhere you would think to look — the symptom reads as Claude not knowing what Tandem is.
+
 **Fix, and both halves are required:**
 
 1. Start Tandem — launch the desktop app, or run `tandem start`.
