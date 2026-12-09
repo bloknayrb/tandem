@@ -162,6 +162,27 @@ function countOccurrences(haystack: string, needle: string): number {
 const COMPACT_RUST_CODE = ALL_RUST_CODE.replace(/\s+/g, "");
 
 describe("the two consts that flip at v1.0 (#1785)", () => {
+  it("an armed gate ships only at version 1.0 or later (#2708 review)", () => {
+    // Nothing else ties enforcement to the release number, so a 0.x hotfix cut
+    // after the flip merged would arm licensing in a build every doc calls free.
+    // tsup.config.ts refuses the same build; this is the `check`-time twin.
+    const armed = readGateLiteral() === "true";
+    const version = (
+      JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { version: string }
+    ).version;
+    const major = Number.parseInt(version.split(".")[0], 10);
+    expect(Number.isInteger(major), `package.json version ${version} has no numeric major`).toBe(
+      true,
+    );
+    if (armed) {
+      expect(
+        major,
+        `LICENSE_GATE_ENABLED is true while package.json says ${version}: the licence ` +
+          "gate may ship only in v1.0.0 or later. Bump the version in the same PR.",
+      ).toBeGreaterThanOrEqual(1);
+    }
+  });
+
   it("gate dark ⟺ update endpoint empty, in both directions", () => {
     const gateEnabled = readGateLiteral() === "true";
     const endpointEmpty = readEndpointLiteral() === "";

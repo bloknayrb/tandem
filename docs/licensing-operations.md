@@ -60,7 +60,7 @@ generated outside any checkout and kept in two offline copies. The original
 key, `79c10e75fb8cfa46` (added in #1133, 2026-06-13), was **retired as lost**:
 its private half was written to a gitignored `keys/` in a checkout nobody can
 find, and the ceremony had never been done for it. No license was ever issued
-to a customer with it (the gate ships dark, nothing was sold, and no
+to a customer with it (the gate shipped dark then, nothing was sold, and no
 grandfather key had been sent), so it was removed outright rather than rotated.
 A license carrying no `keyId` (only that key ever signed without one) is now
 refused as an unknown key.
@@ -211,7 +211,7 @@ installed CLI writes its own [app-data directory](glossary.md#app-data-directory
 changes nothing the desktop can see (see [licensing-explained.md](licensing-explained.md)). On an npm
 install, confirm with `tandem license` — it prints `Status: licensed`, the licensee, and
 `Updates: all future updates included` (a hand-signed `--expires` key shows its
-window instead) even while enforcement still ships dark.
+window instead) even on a pre-1.0 build, where enforcement shipped dark.
 
 > **Privacy:** the local signing script prints the licensee email to *your*
 > console (fine). Any **server/log** record of issuance must log the license

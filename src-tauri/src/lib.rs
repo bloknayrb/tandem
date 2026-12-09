@@ -2760,7 +2760,7 @@ enum UpdateRoute {
 /// bug: an expired-window customer was offered the public manifest -- and is
 /// carried into the `Licensed` arm's log line instead.
 fn update_route(endpoint: &str, probe: Option<&LicenseStatusResponse>) -> UpdateRoute {
-    // 1. The shipped path, byte-identical: no endpoint compiled in.
+    // 1. No endpoint compiled in (every pre-1.0 build): the public manifest.
     if endpoint.is_empty() {
         return UpdateRoute::Public;
     }
@@ -2813,9 +2813,9 @@ fn local_window_ended(route: &UpdateRoute, probe: Option<&LicenseStatusResponse>
 /// with `update_route`. Never errors -- update checks must not depend on the
 /// license probe succeeding.
 ///
-/// The endpoint check stays FIRST, so while `LICENSE_UPDATE_ENDPOINT` is empty
-/// this returns `Public` without probing at all. That early return is the
-/// byte-identity argument for the whole change.
+/// The endpoint check stays FIRST, so a build with an empty
+/// `LICENSE_UPDATE_ENDPOINT` (every pre-1.0 build) returns `Public` without
+/// probing at all. From v1.0 the endpoint is set and the probe always runs.
 ///
 /// The second tuple element is `local_window_ended` -- the device's own view,
 /// carried to the dialog rather than only to the `log::warn!` below (#1819).
