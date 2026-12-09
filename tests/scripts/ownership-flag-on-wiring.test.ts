@@ -531,7 +531,7 @@ describe("the E2E MCP client's identity (PR 1c, ownership design §12)", () => {
       ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "tests", "scripts"],
       { cwd: ROOT, encoding: "utf-8" },
     );
-    expect(listed.status, listed.stderr).toBe(0);
+    expect(listed.status, String(listed.error ?? listed.stderr)).toBe(0);
     const users = listed.stdout
       .split("\0")
       .filter((f) => /\.(ts|mts|js|mjs)$/.test(f) && existsSync(path.join(ROOT, f)))
