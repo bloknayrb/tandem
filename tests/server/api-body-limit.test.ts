@@ -484,7 +484,9 @@ describe("#1981 F — ROUTE_OWNED_BODY_PARSERS lists every route-level body pars
       else if (/\blargeBody\b/.test(reg.call)) {
         // "models-own-window" (#2404): the two local-model settings POSTs, whose
         // pre-parse layer tests for Tandem's own window before the 100 kB parser.
-        kinds = ["upload", "reload", "small", "models-own-window"];
+        // "license" (#2707): deactivate, whose pre-parse layer tests for the
+        // own window and then parses at 64 KB, with `largeBody` as the backstop.
+        kinds = ["upload", "reload", "small", "models-own-window", "license"];
       }
       if (!kinds) continue;
       expect(reg.method, `${reg.constant}: the pre-parse router registers POST only`).toBe("post");
@@ -526,11 +528,13 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
     const mw = vi.fn();
     const largeBody = vi.fn();
     const modelsOwnWindowGate = vi.fn();
+    const licenceOwnWindowGate = vi.fn();
     const router = createApiBodyPreParser({
       sdkHostGate,
       mw,
       largeBody,
       modelsOwnWindowGate,
+      licenceOwnWindowGate,
     }) as unknown as {
       stack: Array<{
         handle: unknown;
@@ -561,15 +565,24 @@ describe("#1981 G — the pre-parse router never answers a success", () => {
       expect(route.methods).toEqual({ post: true });
       expect(route.stack[0].handle).toBe(mw);
       expect(parsers.has(route.stack[route.stack.length - 1].handle)).toBe(true);
-      // The only handlers allowed between `mw` and the parser: the licence
-      // route's declared-length check, and (#2404) the own-window test on the
-      // two local-model settings POSTs — and that one on exactly those paths.
+      // The only handlers allowed between `mw` and the parser: on the licence
+      // routes, their own-window test (#2707) then the declared-length check;
+      // on the local-model settings POSTs, their own-window test (#2404). Each
+      // on exactly those paths, and nothing between `mw` and any other parser.
       const routePaths = Array.isArray(route.path) ? route.path : [route.path];
       const ownWindowLayer = routePaths.every(
         (p) => ROUTE_OWNED_BODY_PARSERS[p] === "models-own-window",
       );
-      for (const h of route.stack.slice(1, -1)) {
-        expect(h.handle).toBe(ownWindowLayer ? modelsOwnWindowGate : rejectOversizeLicenseBody);
+      const licenceLayer = routePaths.every((p) => ROUTE_OWNED_BODY_PARSERS[p] === "license");
+      if (licenceLayer) {
+        expect(route.stack.map((l) => l.handle)).toEqual([
+          mw,
+          licenceOwnWindowGate,
+          rejectOversizeLicenseBody,
+          licenseBodyParser,
+        ]);
+      } else if (!ownWindowLayer) {
+        expect(route.stack.length).toBe(2);
       }
       if (ownWindowLayer) {
         expect(route.stack.map((l) => l.handle)).toEqual([

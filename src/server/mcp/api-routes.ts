@@ -483,7 +483,7 @@ export function registerApiRoutes(
   // record. Same in-handler gates as activate (origin allowlist when present,
   // loopback, then the own-window test), plus a required `{ confirm: true }` JSON body as the
   // preflight proof for the Origin-less CLI. Parsed by the pre-parse router
-  // (`small`); the `largeBody` here is the usual backstop that skips it.
+  // (`license`, after its own-window test); the `largeBody` here is the backstop that skips it.
   app.options(API_LICENSE_DEACTIVATE, mw);
   app.post(API_LICENSE_DEACTIVATE, mw, largeBody, makeDeactivateLicenseHandler(licenseDeps));
 

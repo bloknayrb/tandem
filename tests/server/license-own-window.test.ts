@@ -18,7 +18,11 @@ import {
   makeDeactivateLicenseHandler,
   makeGetLicenseStatusHandler,
 } from "../../src/server/mcp/routes/license.js";
-import { createOwnWindowPolicy, mayUseLicenceRoutes } from "../../src/server/models/own-window.js";
+import {
+  createOwnWindowPolicy,
+  licenceOwnWindowGate,
+  mayUseLicenceRoutes,
+} from "../../src/server/models/own-window.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 
 const PORT = 3479;
@@ -213,5 +217,31 @@ describe("POST /api/license/deactivate from a page on another local port", () =>
     );
     expect(res.statusCode).toBe(200);
     expect(fs.existsSync(path.join(dir, "license.json"))).toBe(false);
+  });
+});
+
+describe("the body pre-parser's licence gate answers before any body is read", () => {
+  const gate = licenceOwnWindowGate(OWN);
+  const run = (headers: Record<string, string>, p: string) => {
+    const res = fakeRes();
+    const next = vi.fn();
+    gate({ ...req(headers), path: p } as unknown as Request, res, next);
+    return { res, next };
+  };
+
+  it.each(SCRUBBED_CALLERS)("refuses %s, naming the verb from the path", (_n, headers) => {
+    const act = run(headers, "/api/license/activate");
+    expect(act.next).not.toHaveBeenCalled();
+    expect(act.res.statusCode).toBe(403);
+    expect(act.res.body).toMatchObject({ code: "OWN_WINDOW_ONLY" });
+    expect(JSON.stringify(act.res.body)).toMatch(/activated/);
+    const rm = run(headers, "/api/license/deactivate");
+    expect(JSON.stringify(rm.res.body)).toMatch(/removed/);
+  });
+
+  it.each(FULL_CALLERS)("passes %s on", (_n, headers) => {
+    const { res, next } = run(headers, "/api/license/activate");
+    expect(next).toHaveBeenCalledOnce();
+    expect(res.body).toBeUndefined();
   });
 });

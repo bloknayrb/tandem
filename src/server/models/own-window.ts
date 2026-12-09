@@ -52,7 +52,7 @@
  */
 
 import type { Request, Response } from "express";
-
+import { API_LICENSE_DEACTIVATE } from "../../shared/api-paths.js";
 import { TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../shared/constants.js";
 import {
   ERROR_CODE_OWN_WINDOW_ONLY,
@@ -61,6 +61,7 @@ import {
   OWN_WINDOW_ONLY_MESSAGE,
 } from "../../shared/models/contract.js";
 import type { Handler } from "../mcp/routes/_shared.js";
+import { npmCliSharesAppDataRoot } from "../platform.js";
 import type { DevAllowanceBuild } from "./dev-allowance-build.js";
 
 /** How an accepted write got in. Only `own-window` is the user's own change. */
@@ -225,6 +226,50 @@ export function ownWindowGate(policy: OwnWindowPolicy): Handler {
   };
 }
 
+/**
+ * The own-window refusal for licence activate and deactivate (#2707). The caller
+ * is on this computer (it passed loopback), so "use the computer running Tandem"
+ * would be false; it carries the models routes' `OWN_WINDOW_ONLY` code so a
+ * client can tell this refusal from the others.
+ */
+export function refuseLicenceNotOwnWindow(res: Response, verb: "activated" | "removed"): void {
+  res.status(403).json({
+    error: "FORBIDDEN",
+    code: ERROR_CODE_OWN_WINDOW_ONLY,
+    message: `A license can only be ${verb} from Tandem's own window (Settings → License)${
+      npmCliSharesAppDataRoot()
+        ? `, or with \`tandem ${verb === "activated" ? "activate" : "deactivate"}\``
+        : ""
+    }.`,
+  });
+}
+
+/**
+ * {@link mayUseLicenceRoutes} as a middleware for the body pre-parser, so a
+ * refused licence POST's body is never parsed (the twin of {@link ownWindowGate}).
+ * The handlers decide again for themselves.
+ */
+export function licenceOwnWindowGate(policy: OwnWindowPolicy): Handler {
+  return (req, res, next) => {
+    if (!mayUseLicenceRoutes(policy, req)) {
+      refuseLicenceNotOwnWindow(res, req.path === API_LICENSE_DEACTIVATE ? "removed" : "activated");
+      return;
+    }
+    next();
+  };
+}
+
+/** Both pre-parse gates over one policy, spread into `createApiBodyPreParser`'s deps. */
+export function ownWindowGates(policy: OwnWindowPolicy): {
+  modelsOwnWindowGate: Handler;
+  licenceOwnWindowGate: Handler;
+} {
+  return {
+    modelsOwnWindowGate: ownWindowGate(policy),
+    licenceOwnWindowGate: licenceOwnWindowGate(policy),
+  };
+}
+
 export interface ModelsDevOrigin {
   /** The one extra origin, or null when the allowance is not active. */
   origin: string | null;
@@ -233,7 +278,7 @@ export interface ModelsDevOrigin {
 }
 
 /** The one line a release build logs when the variable is set (R2.3). Never carries the value. */
-const MODELS_DEV_ORIGIN_IGNORED_LOG = `[Tandem] ${MODELS_DEV_ORIGIN_ENV} is set but ignored: a release build of Tandem accepts local-model settings from Tandem's own window only. The variable works with a server run from source (npm run dev:server or npm run dev:standalone).`;
+const MODELS_DEV_ORIGIN_IGNORED_LOG = `[Tandem] ${MODELS_DEV_ORIGIN_ENV} is set but ignored: a release build of Tandem accepts local-model settings, and licence changes and details, from Tandem's own window only. The variable works with a server run from source (npm run dev:server or npm run dev:standalone).`;
 
 /**
  * Read `TANDEM_MODELS_DEV_ORIGIN`. Exactly one origin: a loopback page
@@ -255,7 +300,7 @@ export function resolveModelsDevOrigin(
   const shown = JSON.stringify(raw.length > 80 ? `${raw.slice(0, 80)}…` : raw);
   const refused = (why: string): ModelsDevOrigin => ({
     origin: null,
-    log: `[Tandem] ${MODELS_DEV_ORIGIN_ENV}=${shown} was refused (${why}). The development allowance is NOT active: local-model settings can be changed from Tandem's own window only.`,
+    log: `[Tandem] ${MODELS_DEV_ORIGIN_ENV}=${shown} was refused (${why}). The development allowance is NOT active: local-model settings, and the licence on this device, can be changed from Tandem's own window only.`,
   });
   if (TAURI_ORIGINS.includes(raw)) {
     return {

@@ -46,7 +46,7 @@ import { devAllowanceBuild } from "../models/dev-allowance-build.js";
 import {
   type BoundAddress,
   createOwnWindowPolicy,
-  ownWindowGate,
+  ownWindowGates,
   resolveModelsDevOrigin,
 } from "../models/own-window.js";
 import { ownershipEnabled } from "../ownership-flag.js";
@@ -1392,7 +1392,7 @@ export async function startMcpServerHttp(
       sdkHostGate,
       mw: lanAwareApiMiddleware,
       largeBody,
-      modelsOwnWindowGate: ownWindowGate(modelsOwnWindow),
+      ...ownWindowGates(modelsOwnWindow),
     }),
   );
 

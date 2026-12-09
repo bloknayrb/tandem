@@ -145,8 +145,12 @@ export type RouteBodyKind =
  * - `reload` (8 MB): the source-view commit. The handler caps markdown at
  *   1,000,000 UTF-8 bytes, and JSON escaping can expand that up to 6x.
  * - `scratchpad`: the route's own `scratchpadJsonBody` (1 MiB, own 413/400).
- * - `license`: the declared-length check, then a 64 KB parse, so a chunked
- *   body is capped at the same 64 KB the declared-length check refuses.
+ * - `license` (activate and deactivate): the own-window test first (#2707,
+ *   `licenceOwnWindowGate`, so a refused page's body is never read), then the
+ *   declared-length check, then a 64 KB parse, so a chunked body is capped at
+ *   the same 64 KB the declared-length check refuses. Deactivate's body is
+ *   `{confirm: true}`, so the 64 KB cap (rather than `small`'s 100 kB) costs it
+ *   nothing.
  * - `small` (100 kB): ids, flags, a path, a config or an 8 KiB secret.
  *   100 kB is the ceiling these routes already had under the SDK's parser, so
  *   they see no change. Listed explicitly rather than left to the SDK, so the
@@ -166,7 +170,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_DOCUMENT_RELOAD]: "reload",
   [API_SCRATCHPAD]: "scratchpad",
   [API_LICENSE_ACTIVATE]: "license",
-  [API_LICENSE_DEACTIVATE]: "small",
+  [API_LICENSE_DEACTIVATE]: "license",
   [API_MODE_RELEASE]: "small",
   [API_OPEN]: "small",
   [API_CLOSE]: "small",
@@ -222,6 +226,12 @@ export interface ApiBodyPreParserDeps {
    * registered here without it.
    */
   modelsOwnWindowGate: Handler;
+  /**
+   * `licenceOwnWindowGate(policy)` from `models/own-window.ts`: refuses a
+   * licence activate or deactivate that is not from Tandem's own window or an
+   * Origin-less local caller (#2707), before its body is parsed. Required.
+   */
+  licenceOwnWindowGate: Handler;
 }
 
 export function createApiBodyPreParser({
@@ -229,6 +239,7 @@ export function createApiBodyPreParser({
   mw,
   largeBody,
   modelsOwnWindowGate,
+  licenceOwnWindowGate,
 }: ApiBodyPreParserDeps): Router {
   const router = express.Router();
   // A preflight leaves before any route can match it. Left in, an OPTIONS for a
@@ -243,7 +254,13 @@ export function createApiBodyPreParser({
   router.post(pathsOf("upload"), mw, largeBody);
   router.post(pathsOf("reload"), mw, reloadBodyParser);
   router.post(pathsOf("scratchpad"), mw, scratchpadJsonBody);
-  router.post(pathsOf("license"), mw, rejectOversizeLicenseBody, licenseBodyParser);
+  router.post(
+    pathsOf("license"),
+    mw,
+    licenceOwnWindowGate,
+    rejectOversizeLicenseBody,
+    licenseBodyParser,
+  );
   router.post(pathsOf("small"), mw, smallBodyParser);
   router.post(pathsOf("models-own-window"), mw, modelsOwnWindowGate, smallBodyParser);
   return router;
