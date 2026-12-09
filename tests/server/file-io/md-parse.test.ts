@@ -156,10 +156,9 @@ describe("parseMarkdownTree (#2610)", () => {
   });
 
   it(
-    "a parse the restore budget cuts short after an unfair start is retryable PARSE_BUSY",
+    "a parse the restore budget cuts short is retryable PARSE_BUSY",
     async () => {
-      // Started with under half the budget left; the worst inline shape ensures
-      // the parse outlasts what is left.
+      // 50 ms of budget left; the worst inline shape outlasts it.
       beginStartupRestore();
       const start = Date.now();
       const clock = vi.spyOn(Date, "now").mockReturnValue(start + RESTORE_PARSE_BUDGET_MS - 50);

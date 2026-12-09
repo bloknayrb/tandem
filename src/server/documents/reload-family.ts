@@ -79,6 +79,7 @@ import { broadcastOpenDocs, getOpenDocs } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
 import {
   assertDiskVersionFits,
+  assertReloadFits,
   assertRestoreFits,
   readSnapshotWithinSizeLimit,
 } from "./sync-state-cap.js";
@@ -122,16 +123,14 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
     throw Object.assign(new Error("Document is read-only."), { code: "READ_ONLY" });
   }
 
-  // Refuse while an external conflict is unresolved (#1238). `clearAndReload`
-  // below deletes the flag and re-baselines SAVED_AT_VERSION, so committing
-  // would resolve the conflict silently — in the "keep" direction — and the
-  // save that follows would overwrite the external change with no notice at
-  // all. The source-view textarea is also stale by then: its content came from
-  // a `documentId`-keyed fetch that never re-runs when the server replaces the
-  // Y.Doc, so a user who had already chosen "Reload from file" would have that
-  // choice reversed by their own commit. SourceView renders this inline and
-  // keeps the draft, so exiting source view to answer the banner is a working
-  // exit.
+  // Refuse while an external conflict is unresolved (#1238). `clearAndReload` below deletes the
+  // flag and re-baselines SAVED_AT_VERSION, so committing would resolve the conflict silently — in
+  // the "keep" direction — and the save that follows would overwrite the external change with no
+  // notice at all. The source-view textarea is also stale by then: its content came from a
+  // `documentId`-keyed fetch that never re-runs when the server replaces the Y.Doc, so a user who
+  // had already chosen "Reload from file" would have that choice reversed by their own commit.
+  // SourceView renders this inline and keeps the draft, so exiting source view to answer the banner
+  // is a working exit.
   const doc = getDocument(id) ?? getOrCreateDocument(id);
   if (readPendingConflict(doc)) {
     throw Object.assign(
@@ -141,17 +140,15 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
       { code: "EXTERNAL_CONFLICT" },
     );
   }
-  // Captured RAW (not narrowed), immediately after the check above with no
-  // await between — so this is the map's exact value at the moment we
-  // confirmed no conflict was pending (undefined, given the throw above).
-  // Passed through to clearAndReload as a guard (#1238 review finding):
-  // `prepareContent` inside clearAndReload does real async work (markdown
-  // parse), and a genuine external write can land during that gap and flag a
-  // NEW conflict via the file watcher. clearAndReload's delete of
-  // Y_MAP_EXTERNAL_CONFLICT must only fire if the map still holds this exact
-  // value by the time the transact runs — otherwise it would silently wipe a
-  // conflict this reload never saw. Same identity-comparison pattern as
-  // reloadFromDisk's rawConflictBeforeReload guard.
+  // Captured RAW (not narrowed), immediately after the check above with no await between — so this
+  // is the map's exact value at the moment we confirmed no conflict was pending (undefined, given
+  // the throw above). Passed through to clearAndReload as a guard (#1238 review finding):
+  // `prepareContent` inside clearAndReload does real async work (markdown parse), and a genuine
+  // external write can land during that gap and flag a NEW conflict via the file watcher.
+  // clearAndReload's delete of Y_MAP_EXTERNAL_CONFLICT must only fire if the map still holds this
+  // exact value by the time the transact runs — otherwise it would silently wipe a conflict this
+  // reload never saw. Same identity-comparison pattern as reloadFromDisk's rawConflictBeforeReload
+  // guard.
   const rawConflictBeforeCommit = doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
 
   // Re-attach the file's UTF-8 BOM before the reparse (#1823). `GET
@@ -171,10 +168,9 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
     });
   }
   try {
-    // markCleanAfter:false keeps the doc dirty — the repopulation bumps the
-    // dirty version past savedVersion, so any concurrent autosave's
-    // markCleanIfUnchanged(snapshot) sees a newer version and won't clear-to-
-    // clean against stale content (#851 mechanism).
+    // markCleanAfter:false keeps the doc dirty — the repopulation bumps the dirty version past
+    // savedVersion, so any concurrent autosave's markCleanIfUnchanged(snapshot) sees a newer
+    // version and won't clear-to-clean against stale content (#851 mechanism).
     const { filePath } = existing;
     const remap = await clearAndReload(id, doc, filePath, "md", existing, committed, {
       markCleanAfter: false,
@@ -190,19 +186,16 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
       await wireAnnotationStore(id, doc, filePath, {
         afterMerge: (ids) => remapEnvelopeWins(doc, remap, ids),
       });
-      // Persist the new content to disk now. The only transient skip reachable
-      // here is the per-doc autosave lock (`savingDocs`) being held by a
-      // concurrent 60s autosave at this instant — every other skip reason is
-      // excluded (source is "file", not read-only, .md is save-eligible, the
-      // doc is open, the just-set savedAt baseline rules out the external-
-      // modification guard, and the guard at the top of this function plus
-      // clearAndReload's flag delete rule out the #1238 conflict gate). So
-      // retry briefly to close the window where this route would report
-      // success while disk still holds the pre-edit bytes (#1021 review
-      // SHOULD-FIX). If still skipped after the retries, the doc is left dirty
-      // (markCleanAfter:false) and the next autosave persists it — which is
-      // sound precisely BECAUSE no conflict can be pending here; with one
-      // pending, #1238 blocks autosave and that fallback would not fire.
+      // Persist the new content to disk now. The only transient skip reachable here is the per-doc
+      // autosave lock (`savingDocs`) being held by a concurrent 60s autosave at this instant —
+      // every other skip reason is excluded (source is "file", not read-only, .md is save-eligible,
+      // the doc is open, the just-set savedAt baseline rules out the external-modification guard,
+      // and the guard at the top of this function plus clearAndReload's flag delete rule out the
+      // #1238 conflict gate). So retry briefly to close the window where this route would report
+      // success while disk still holds the pre-edit bytes (#1021 review SHOULD-FIX). If still
+      // skipped after the retries, the doc is left dirty (markCleanAfter:false) and the next
+      // autosave persists it — which is sound precisely BECAUSE no conflict can be pending here;
+      // with one pending, #1238 blocks autosave and that fallback would not fire.
       //
       // One standing skip is reachable since #2273: a file read-only on disk.
       // The save has already raised the prompt that decides it, so the retry
@@ -366,7 +359,7 @@ export async function restoreDocumentFromBackup(
   const restoreDoc = getOrCreateDocument(id);
   // #1310 / #1982: refuse a backup that cannot be loaded BEFORE anything is
   // kept or written (#2621 review), so a refusal leaves no backup behind.
-  await assertRestoreFits(restoreDoc, existing, content);
+  const checked = await assertRestoreFits(restoreDoc, existing, content);
   const editsBefore = keepEdits ? unsavedEditsOf(id, restoreDoc, existing) : null;
   const incoming = typeof content === "string" ? content : undefined;
   // The snapshot being restored is protected from both kinds' prunes: it is
@@ -418,17 +411,14 @@ export async function restoreDocumentFromBackup(
       { actor },
     );
   }
-  // #1310: validate again just BEFORE the write, never in the reload below. The ordering is the
-  // whole point: the reload runs after `atomicWriteBuffer` has committed these bytes, so a refusal
-  // there would leave them on disk under the pre-restore Y.Doc with the `savedAtVersion` baseline
-  // never updated, the split that makes the autosave external-modification guard misfire (old
-  // snapshots can predate the gate). The backups' awaits may have grown the document; a refusal
-  // here names the backup already kept.
-  const rethrow = (err: unknown): never => {
-    throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", keptBefore, { actor });
-  };
-  const checked = await assertRestoreFits(getOrCreateDocument(id), existing, content).catch(
-    rethrow,
+  // #1310: validate again just BEFORE the write, never in the reload below: that runs after the
+  // bytes are committed, so a refusal there leaves them on disk under the pre-restore Y.Doc with a
+  // stale `savedAtVersion`, and the autosave external-modification guard misfires. The backups'
+  // awaits may have grown the document. Synchronous, on the first check's parse (#2610 review).
+  const fileName = path.basename(existing.filePath);
+  refitOrReport(
+    () => assertReloadFits(getOrCreateDocument(id), checked, fileName),
+    (e) => reportKeptBackupOnFailure(e, id, existing.filePath, "restore", keptBefore, { actor }),
   );
   let fileWritten = false;
   try {
@@ -825,4 +815,13 @@ export async function resolveExternalConflict(
     timestamp: Date.now(),
   });
   return unsavedEditsKept ? { unsavedEditsKept } : {};
+}
+
+/** Run a synchronous fit check; a refusal is rethrown as `report` words it. */
+function refitOrReport(check: () => void, report: (err: unknown) => unknown): void {
+  try {
+    check();
+  } catch (err) {
+    throw report(err);
+  }
 }

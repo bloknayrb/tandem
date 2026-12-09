@@ -517,6 +517,69 @@ describe("reloads that would grow an open document past the limit are refused", 
     );
   });
 
+  it("tandem_open force: a document closed during the parse is not swapped (#2610 review)", async () => {
+    const filePath = await writeFile("force-closed.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const doc = getOrCreateDocument(opened.documentId);
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      removeDoc(opened.documentId);
+      return realParse(content);
+    });
+    try {
+      await expect(openFromDisk(filePath, { force: true })).rejects.toMatchObject({
+        code: "NO_DOCUMENT",
+      });
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(extractText(doc)).toBe("small");
+  });
+
+  it("a watcher reload whose Y.Doc was swapped during the parse retries against the new one", async () => {
+    const filePath = await writeFile("swapped.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    // What reloadFromDisk throws when the document is open but its Y.Doc changed.
+    const parseSpy = vi
+      .spyOn(adapter, "parse")
+      .mockRejectedValueOnce(Object.assign(new Error("swapped"), { code: "NO_DOCUMENT" }));
+    try {
+      await onChange();
+      await vi.waitFor(() =>
+        expect(extractText(getOrCreateDocument(opened.documentId))).toBe("changed"),
+      );
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it("a retry scheduled before a rename does not reload from the old path (#2610 review)", async () => {
+    const filePath = await writeFile("renamed-away.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const parseSpy = vi
+      .spyOn(adapter, "parse")
+      .mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "PARSE_BUSY" }));
+    try {
+      await onChange();
+      // The rename lands before the retry: same id, another path.
+      const entry = getOpenDocs().get(opened.documentId);
+      if (entry) addDoc(opened.documentId, { ...entry, filePath: path.join(tmpDir, "new.txt") });
+      await new Promise((r) => setTimeout(r, 2_500));
+      expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+      expect(parseSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
   it("reloadFromDisk: a file over MAX_FILE_SIZE is refused by its size before it is read", async () => {
     const filePath = await writeFile("grown.txt", "small");
     const opened = await openFromDisk(filePath);

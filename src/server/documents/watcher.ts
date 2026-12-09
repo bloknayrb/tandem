@@ -367,9 +367,13 @@ export async function reloadFromDisk(
 export function wireFileWatcher(id: string, filePath: string, format: string): void {
   try {
     let busyRetries = 0;
-    const onChange = async (): Promise<void> => {
+    // `rerun`: a deferred delivery or a retry, which may outlive this watcher
+    // (a rename unwatches the old path and keeps the id), so it first checks
+    // the document still lives at this path (#2610 review).
+    const onChange = async (rerun = false): Promise<void> => {
       const doc = getDocument(id);
       if (!doc) return; // closed between arrival and delivery (or already evicted)
+      if (rerun && movedAway(id, filePath)) return;
       // An unregistered id keeps the old `!undefined` answer: flag rather than
       // reload, the non-destructive direction when we cannot tell the tier.
       // Asked again after the reload's parse (#2610), which can take seconds.
@@ -397,7 +401,7 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         // Another reload holds the guard: run this delivery when it releases
         // (#2610 review), rather than drop a write the holder never read.
         if (isReloadInProgress(id)) {
-          deferDelivery(id, onChange);
+          deferDelivery(id, () => onChange(true));
           return;
         }
         // #1641: the return value is the claim's warrant. `reloadFromDisk`
@@ -441,23 +445,24 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         // A refusal after a parse of seconds (#2610 review): edits typed during
         // it get the conflict banner, as they would had the reload not run.
         if (holdsEdits()) flag();
-        // Retryable (a full parse queue, the restore budget): try again shortly,
-        // a bounded number of times, before telling the user (#2610 review).
-        // At shutdown the parser keeps refusing, and the retries run out.
-        else if (isBusy(err) && busyRetries < MAX_BUSY_RETRIES) {
+        // Retryable, a bounded number of times, before telling the user (#2610
+        // review): a full parse queue or the restore budget (in 2 s), or a
+        // Y.Doc Hocuspocus swapped in during the parse (now, against the new
+        // one). At shutdown the parser keeps refusing, and the retries run out.
+        else if (retryable(err) && busyRetries < MAX_BUSY_RETRIES) {
           busyRetries++;
           const retry = () =>
-            onChange().catch((e: unknown) =>
-              console.error("[FileWatcher] busy retry failed for %s:", filePath, e),
+            onChange(true).catch((e: unknown) =>
+              console.error("[FileWatcher] reload retry failed for %s:", filePath, e),
             );
-          setTimeout(retry, BUSY_RETRY_MS).unref();
+          setTimeout(retry, isBusy(err) ? BUSY_RETRY_MS : 0).unref();
           return;
         }
         busyRetries = 0;
         notifyReloadFailed(id, filePath, err);
       }
     };
-    watchFile(filePath, onChange);
+    watchFile(filePath, () => onChange());
   } catch (err) {
     console.error("[FileWatcher] wireFileWatcher failed for %s:", filePath, err);
   }
@@ -497,4 +502,15 @@ const BUSY_RETRY_MS = 2_000;
 
 function isBusy(err: unknown): boolean {
   return (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
+}
+
+/** The document is registered under another path now (a rename kept its id). */
+function movedAway(id: string, filePath: string): boolean {
+  const entry = getOpenDocs().get(id);
+  return entry !== undefined && path.resolve(entry.filePath) !== path.resolve(filePath);
+}
+
+/** Busy, or `NO_DOCUMENT` for a document that is still open (its Y.Doc was swapped). */
+function retryable(err: unknown): boolean {
+  return isBusy(err) || (err as { code?: unknown } | null)?.code === "NO_DOCUMENT";
 }

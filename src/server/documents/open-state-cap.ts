@@ -183,7 +183,7 @@ export async function admitFileContent<R extends AdmittedRestore>(
     return { doc, restore };
   } catch (err) {
     // PARSE_BUSY is refused at the same point as a size limit (#2610 review).
-    if (isTooLargeError(err) || (err as { code?: unknown }).code === "PARSE_BUSY") {
+    if (isTooLargeError(err) || (err as { code?: unknown } | null)?.code === "PARSE_BUSY") {
       releaseRefused(doc, id);
     }
     throw err;

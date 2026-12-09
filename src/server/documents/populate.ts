@@ -36,7 +36,7 @@ import { deleteSession } from "../session/manager.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { markClean } from "./dirty.js";
 import { endReadOnlyFileEpisode } from "./read-only-file.js";
-import type { OpenDoc } from "./registry.js";
+import { getOpenDocs, type OpenDoc } from "./registry.js";
 import { applyRemap, captureRemapInput, type ReloadRemap } from "./reload-remap.js";
 import { assertPreparedFits, assertReloadFits } from "./sync-state-cap.js";
 
@@ -469,6 +469,14 @@ export async function clearAndReload(
   // the swap will find it; before the teardown, so a refusal leaves the store
   // attached and the document exactly as it was. Nothing awaits from here to
   // the swap.
+  // A large `.md` parse takes seconds in a worker (#2610): the document may
+  // have been closed meanwhile, or Hocuspocus may have swapped in another
+  // Y.Doc and destroyed this one. Refuse rather than swap into either.
+  if (!getOpenDocs().has(id) || doc.isDestroyed) {
+    throw Object.assign(new Error("The document was closed while it was being reloaded."), {
+      code: "NO_DOCUMENT",
+    });
+  }
   assertReloadFits(doc, prepared, ctx.displayName);
   clearFileSyncContext(id);
   syncCtx?.store.cancelPendingWrite();

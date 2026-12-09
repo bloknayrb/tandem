@@ -21,9 +21,9 @@
  *    `startupRestoreStartedAt`), because the
  *    desktop shell kills a sidecar that has not bound within 30 s and restore
  *    runs before the bind: a per-file limit alone let two slow files loop
- *    the sidecar. A parse not started by the deadline, or cut short by it after
- *    starting with under half of it, is `PARSE_BUSY`, which restore treats as
- *    transient; one that had a fair share and ran out is `parse-time`.
+ *    the sidecar. A parse not started by the deadline, or cut short by it, is
+ *    `PARSE_BUSY`, which restore treats as transient (so a pathological file is
+ *    retried each boot, within the budget); only its own limit is `parse-time`.
  *  - **The reply is parsed on the main thread**, outside the worker's limits,
  *    so a reply over `MAX_REPLY_CHARS` is refused before `JSON.parse`. A pathological file holds the
  *    slot for up to `PARSE_TIME_LIMIT_MS` and every large md open waits
@@ -161,13 +161,11 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
         ? Number.POSITIVE_INFINITY
         : restoreStart + RESTORE_PARSE_BUDGET_MS - Date.now();
     if (left <= 0) return Promise.reject(busyError("Tandem is still reopening documents."));
-    // Cut short by the restore's budget after starting with under half of it:
-    // the file never had a fair run, so the refusal is retryable (#2610 review).
-    // One that had at least half the budget and still ran out is `parse-time`,
-    // so a pathological file is not retried on every boot.
+    // Cut short by the restore's budget rather than its own limit: the file never
+    // had its full time, so the refusal is retryable (#2610 review). The cost is
+    // that a pathological file is retried on every boot, within the budget.
     const timeLimitMs = Math.min(merged.timeLimitMs, left);
-    const unfair = timeLimitMs < merged.timeLimitMs && left < RESTORE_PARSE_BUDGET_MS / 2;
-    return parseInWorker(text, { ...merged, timeLimitMs }, unfair);
+    return parseInWorker(text, { ...merged, timeLimitMs }, timeLimitMs < merged.timeLimitMs);
   });
   tail = job.then(
     () => undefined,
@@ -210,7 +208,7 @@ function workerSource(): { url: URL; execArgv?: string[] } {
     : { url: new URL("./file-io/md-parse-worker.js", import.meta.url) };
 }
 
-function parseInWorker(text: string, limits: ParseLimits, unfair = false): Promise<Root> {
+function parseInWorker(text: string, limits: ParseLimits, budgetCut = false): Promise<Root> {
   return new Promise((resolve, reject) => {
     const { url, execArgv } = workerSource();
     const w = new Worker(url, {
@@ -251,12 +249,17 @@ function parseInWorker(text: string, limits: ParseLimits, unfair = false): Promi
       else finish(asLimitError(err) as Error);
     });
     w.on("exit", (code) =>
-      finish(new Error(`The Markdown parse worker exited (code ${code}) before answering.`)),
+      finish(
+        // Terminated by `shutdownMarkdownParser`: retryable, like a refused start.
+        isShuttingDown()
+          ? busyError("Tandem is shutting down.")
+          : new Error(`The Markdown parse worker exited (code ${code}) before answering.`),
+      ),
     );
     w.stdout.pipe(process.stderr, { end: false });
     w.stderr.pipe(process.stderr, { end: false });
     const timeout = () =>
-      unfair ? busyError("Tandem is still reopening documents.") : parseLimitError("parse-time");
+      budgetCut ? busyError("Tandem is still reopening documents.") : parseLimitError("parse-time");
     const timer = setTimeout(() => finish(timeout()), limits.timeLimitMs);
     const watchdog = setInterval(() => {
       if (typeof w.getHeapStatistics !== "function") return;
