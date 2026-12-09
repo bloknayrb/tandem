@@ -511,7 +511,7 @@ function retryDetection(): void {
   // A token entered this session and never saved must not outlive the reset
   // (a saved one is never touched — see the hook).
   void wizard.cleanupUnsavedSecrets().catch(() => {});
-  wizard.reset();
+  wizard.reset({ keepSession: true });
   secretInputs = {};
   // Same as `openCoworkView` (#1432): `wizard.reset()` sets `step = "connect"`,
   // and the push-routes block gates on `step === "done"` — so leaving "done"

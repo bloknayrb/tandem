@@ -1129,8 +1129,10 @@ describe("createIntegrationWizard — the saved setup (#2198)", () => {
     tandemValidation: { status: "valid" },
   };
 
-  /** A server holding `savedRecord` + `otherMcp`; records every request. */
-  function server(opts: { persistStatus?: number } = {}) {
+  /** A server holding `savedRecord` + `otherMcp`; records every request.
+   * `setUp.value = false` serves nothing set up (no install, no record). */
+  function server(opts: { persistStatus?: number; setUp?: { value: boolean } } = {}) {
+    const empty = () => opts.setUp?.value === false;
     const calls: Array<{ method: string; url: string; body: unknown }> = [];
     const deletedRefs: string[] = [];
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1148,8 +1150,10 @@ describe("createIntegrationWizard — the saved setup (#2198)", () => {
         if (m) deletedRefs.push(decodeURIComponent(m[1] ?? ""));
         return json(200, { existed: true });
       }
-      if (url.endsWith("/existing")) return json(200, { installs: [install] });
+      if (url.endsWith("/existing")) return json(200, { installs: empty() ? [] : [install] });
       if (url.endsWith("/api/integrations") && method === "GET") {
+        if (empty())
+          return json(200, { schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
         return json(200, {
           schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
           integrations: [otherMcp, savedRecord],
@@ -1201,10 +1205,37 @@ describe("createIntegrationWizard — the saved setup (#2198)", () => {
       config: { tokenSecretRef: "cc-saved-ref", workingDirectory: "/home/u/projects/novel" },
     });
     expect(wizard.hasSetupToKeep).toBe(true);
-    // #2453: begin() records that something was set up, and reset() clears it.
+    // #2453: begin() records that something was set up; a retry's reset keeps
+    // it, and the close's plain reset clears it.
+    expect(wizard.startedWithSetup).toBe(true);
+    wizard.reset({ keepSession: true });
     expect(wizard.startedWithSetup).toBe(true);
     wizard.reset();
     expect(wizard.startedWithSetup).toBe(false);
+  });
+
+  it("a retry after a first save keeps a new install new (#2453)", async () => {
+    const setUp = { value: false };
+    const s = server({ setUp });
+    const wizard = createIntegrationWizard({
+      fetchFn: s.fetchFn,
+      keychainBackend: s.keychainBackend,
+    });
+    await wizard.begin();
+    flushSync();
+    expect(wizard.startedWithSetup).toBe(false);
+    // The first attempt saved a Claude record, then the user pressed Try again.
+    setUp.value = true;
+    wizard.reset({ keepSession: true });
+    await wizard.begin();
+    flushSync();
+    expect(wizard.hasSetupToKeep).toBe(true);
+    expect(wizard.startedWithSetup).toBe(false);
+    // A new session (the wizard closed and opened again) reads afresh.
+    wizard.reset();
+    await wizard.begin();
+    flushSync();
+    expect(wizard.startedWithSetup).toBe(true);
   });
 
   it("closing (Keep, Not now, Esc) never deletes the saved token", async () => {
