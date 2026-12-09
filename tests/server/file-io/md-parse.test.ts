@@ -22,6 +22,7 @@ import { stripPositionsAndMeasureDepth } from "../../../src/server/file-io/md-tr
 import { beginStartupRestore, endStartupRestore } from "../../../src/server/startup-notices.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../../../src/server/yjs/provider.js";
 import { withInternal } from "../../../src/shared/origins.js";
+import { expectWithinMs } from "../../helpers/timing.js";
 
 /** A document past the inline threshold, exercising most block and inline kinds. */
 const LARGE = [
@@ -123,7 +124,7 @@ describe("parseMarkdownTree (#2610)", () => {
     expect(text.length).toBeLessThanOrEqual(INLINE_PARSE_MAX_CHARS);
     const start = performance.now();
     await parseMarkdownTree(text);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expectWithinMs(performance.now() - start, 1000, "the inline parse cannot stall the event loop");
   });
 
   it(
