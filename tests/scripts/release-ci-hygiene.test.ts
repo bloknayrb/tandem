@@ -124,11 +124,11 @@ function stepByMarker(job: Job, marker: string): { index: number; step: Step } {
  * site arrive red rather than silently unflagged. (#1345 retired
  * tauri-webdriver.yml, which held one; `vitest-windows`, #2397, added a
  * seventh, and deleting the `ownership-flag-on` job after the ownership
- * flip, #2358, took one away.)
+ * flip, #2358, took one away; `perf-harness-smoke`, #1825, added one back.)
  */
 describe("#1832 npm ci runs no dependency lifecycle scripts", () => {
   const EXPECTED = "npm ci --ignore-scripts";
-  const EXPECTED_SITES = 6;
+  const EXPECTED_SITES = 7;
 
   function installSteps() {
     return allSteps().filter(({ step }) => step.run?.includes("npm ci"));

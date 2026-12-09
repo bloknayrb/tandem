@@ -20,7 +20,9 @@ import { TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV } from "../../src/shared/constants"
  * That matters more here than for a screenshot capture. Timings from a shared
  * CI runner are noise, and the gate's pass conditions are explicitly scoped to
  * "the smoke-checklist machines" — running this in CI would manufacture
- * numbers nobody should trust.
+ * numbers nobody should trust. CI does run it (the advisory
+ * `perf-harness-smoke` job, #1825), but only in smoke mode, where the
+ * timing thresholds are not enforced and the numbers print as [SMOKE].
  *
  * ## Why it serves a production build
  *

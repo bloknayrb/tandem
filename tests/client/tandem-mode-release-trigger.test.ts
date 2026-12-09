@@ -111,6 +111,29 @@ describe("WS-A2 triggerSoloRelease retry policy (#1769)", () => {
     expect(modeWarnings()).toEqual([]);
   });
 
+  it("keeps the quiet release quiet on every attempt (#1899)", async () => {
+    // A release for an ADOPTED Tandem must not turn into the full one on its
+    // retry: the full one wakes the monitor and can start Tandem's Claude.
+    const bodies: unknown[] = [];
+    fetchSpy.mockImplementation(async (_url: string, init: RequestInit) => {
+      bodies.push(init.body);
+      return bodies.length === 1 ? refusal() : new Response("{}", { status: 200 });
+    });
+
+    const done = triggerSoloRelease(0, false);
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(250);
+    await done;
+
+    expect(bodies).toEqual(['{"wake":false}', '{"wake":false}']);
+  });
+
+  it("sends the full release by default", async () => {
+    fetchSpy.mockImplementation(async () => new Response("{}", { status: 200 }));
+    await triggerSoloRelease();
+    expect(fetchSpy.mock.calls[0][1].body).toBe("{}");
+  });
+
   it("keeps the original single IMMEDIATE retry for any other failure", async () => {
     fetchSpy.mockImplementation(async () => new Response("boom", { status: 500 }));
 

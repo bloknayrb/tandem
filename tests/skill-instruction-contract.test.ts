@@ -195,7 +195,11 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // Still 44 (unreleased): smoke S7 found Claude Code never shows output-schema descriptions
   // to a model, so Multi-Document also says `holding` is the truth and `changed` may be
   // incomplete (Bryan, 2026-11-26, "Skill and description (Recommended)"; pinned below).
-  expect(skill).toMatch(/^version:\s*44$/m);
+  // 45 is #2167: the `tandem_status({ text })` bullet in Collaboration Etiquette says the
+  // status shows, named, while the session holds the document, and that a status on another
+  // session's document writes nothing and warns. Outside the wake section; every wake
+  // assertion below was re-read against the bumped file.
+  expect(skill).toMatch(/^version:\s*45$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -600,7 +604,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "44", bodyHash: "59c494ce3313" });
+    ).toEqual({ version: "45", bodyHash: "06aded9d94f0" });
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake

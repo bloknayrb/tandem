@@ -1,6 +1,6 @@
 ---
 name: tandem
-version: 44
+version: 45
 description: >
   Use before the first tandem_* call in a session — including a lone status
   check — or when the user asks about Tandem document editing or iterating on
@@ -84,7 +84,7 @@ Selections are **not** sent as standalone events. Instead, when the user sends a
 ## Collaboration Etiquette
 
 - Check `tandem_getActivity()` before annotating near the user's cursor. If `isTyping` is true, wait for typing to stop before annotating that area. `cursor` is a flat text offset (UTF-16 code units), the same system as annotation ranges — only a document change triggers a write, and the last one publishes wherever the caret is by then, so treat it as a proximity hint, never as a range endpoint for `tandem_edit` or `tandem_comment`.
-- Use `tandem_status({ text: "..." })` to show what you're working on — the user may see it in the editor status bar (it is hidden while Tandem's own launched Claude is running, because Tandem can't tell which session set it).
+- Use `tandem_status({ text: "..." })` to show what you're working on — the user sees it in the editor status bar, named as your session, while you hold that document (or nobody does). On a document another session holds nothing is written and the call returns a `warning`; that is not an error and needs no retry.
 - **Call `tandem_checkInbox` every 2-3 tool calls** (orchestrator only in a multi-agent workflow), not just at the end of a task. You cannot tell from your side whether real-time push is reaching you — the channel is often not connected, and Tandem can only tell you when *nothing at all* is subscribed, not whether the thing that is subscribed reaches you — so steady polling is the reliable path, always. **Always pass back the `cursor` your previous poll returned** (`"start"` on your first poll this session), unchanged — never invent or edit one. Passing it acknowledges what that poll returned; until you do, those items come back on every poll, so a lost response loses nothing. It's cheap: with the cursor, repeat polls return only what you have not acknowledged, so frequent calls don't double-report. An item that also went out as a real-time push carries `alreadyPushed: true` and still appears — the server can't confirm a push reached you, so it shows you everything rather than risk dropping it. See "User comments" above before acting on a flagged item twice. When in doubt, poll — unless Tandem is refusing its AI features (a licence refusal; see Error Recovery).
 - If `tandem_checkInbox` returns `localModelAnswersChat: true`, the user has set Tandem's chat to be answered by a local model on their computer and Tandem hands you nothing meanwhile: do what its status line says (finish the step you are on, take no new work from Tandem, keep any wake watch running); a later poll stops carrying it once chat is answered by Claude again.
 - A comment or reply marked `byLocalModel: true` in `tandem_getAnnotations` was written by the user's local model, not by you earlier; the mark is a hint, not proof.

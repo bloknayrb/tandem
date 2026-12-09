@@ -32,6 +32,7 @@ import { attachCtrlObservers, openRoundsForOwedWork } from "./events/queue.js";
 import { requestOwnershipChangedEvent } from "./events/sse.js";
 import { requestOwnershipFrame } from "./events/wake-socket.js";
 import { sweepDocBackups } from "./file-io/doc-backup.js";
+import { shutdownMarkdownParser } from "./file-io/md-parse.js";
 import { reapOrphanedTemps } from "./file-io/reaper.js";
 import { unwatchAll } from "./file-watcher.js";
 import { isWalkthroughPending } from "./integrations/walkthrough.js";
@@ -401,12 +402,11 @@ async function shutdown(signal: string) {
   } catch (err) {
     console.error("[Tandem] MCP session close on shutdown failed:", err);
   }
-  // MCP is the only producer of search work, so the worker goes right after it.
-  // Its OWN try/catch, and not inside the first one: a rejection swallowed up
-  // there would be misreported as a failed session save AND would skip
-  // autoSaveAllToDisk/saveCurrentSession, while a bare await here would escape
-  // into the .catch-less SIGTERM handler and exit(1) past launcherSupervisor,
-  // releaseStoreLock and httpServer.close().
+  // MCP produces the search work, so that worker (and the md parse one, #2610)
+  // go after it, in their OWN try/catch: a rejection swallowed up in the first
+  // would be misreported as a failed session save AND would skip autoSaveAll-
+  // ToDisk/saveCurrentSession, while a bare await here would escape into the
+  // .catch-less SIGTERM handler and exit(1) past launcherSupervisor, etc.
   //
   // Raced, for the same reason the disk flush above is. `process.exit(0)` at the
   // bottom is unconditional in SOURCE POSITION, not in reachability: everything
@@ -420,7 +420,7 @@ async function shutdown(signal: string) {
   try {
     let settleTimer: NodeJS.Timeout | undefined;
     await Promise.race([
-      shutdownSearchWorker(),
+      Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]),
       new Promise<void>((resolve) => {
         settleTimer = setTimeout(resolve, 2000);
       }),

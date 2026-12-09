@@ -121,6 +121,8 @@ interface WatchEntry {
    * the next event reloads (the guard does no disk read at all).
    */
   selfWrite: { size: number; hash: string; until: number } | null;
+  /** The same write, kept past the echo TTL for `selfWroteSince` (#2610 review). */
+  lastSelfWrite?: { size: number; hash: string; at: number } | null;
 }
 
 const watched = new Map<string, WatchEntry>();
@@ -547,8 +549,10 @@ export function recordSelfWrite(filePath: string, content: Buffer | string): voi
       hash: crypto.createHash("sha256").update(content).digest("hex"),
       until: Date.now() + SUPPRESS_TTL_MS,
     };
+    entry.lastSelfWrite = { ...entry.selfWrite, at: Date.now() };
   } catch (err) {
     entry.selfWrite = null;
+    entry.lastSelfWrite = null;
     console.error("[FileWatcher] recordSelfWrite failed for %s:", filePath, err);
   }
 }
@@ -570,6 +574,23 @@ async function isSelfWriteEcho(filePath: string): Promise<boolean> {
     entry.selfWrite = null; // echo window elapsed — reload from here on
     return false;
   }
+  return diskHolds(filePath, fp);
+}
+
+/**
+ * For a watcher delivery deferred at `since` (#2610 review): does the disk hold
+ * the bytes Tandem wrote after that moment? Then the guard holder's own save
+ * replaced the change the delivery was for, and a reload would read back
+ * Tandem's bytes under a "reloaded" toast. Not TTL-bounded like the echo check,
+ * since a deferral can outlast it; bounded by `since` instead, so a write that
+ * reaches disk after Tandem's still differs from it, or arrives as its own event.
+ */
+export async function selfWroteSince(filePath: string, since: number): Promise<boolean> {
+  const fp = watched.get(filePath)?.lastSelfWrite;
+  return fp != null && fp.at >= since && diskHolds(filePath, fp);
+}
+
+async function diskHolds(filePath: string, fp: { size: number; hash: string }): Promise<boolean> {
   try {
     const bytes = await fs.promises.readFile(filePath);
     if (bytes.length !== fp.size) return false; // size differs ⇒ real change
@@ -628,6 +649,11 @@ export function unwatchAll(): void {
   for (const filePath of [...watched.keys()]) {
     unwatchFile(filePath);
   }
+}
+
+/** Whether `filePath` has a watch, so `watchFile` would keep its existing callback. */
+export function isWatched(filePath: string): boolean {
+  return watched.has(filePath);
 }
 
 /** Expose watched map size for testing. */

@@ -171,6 +171,9 @@ export function errorCodeToHttpStatus(code: string | undefined): number {
     // fall through to the 500 default arm (see DOCX_TOO_LARGE's note below).
     case "EMPTY_CONVERSION":
       return 422;
+    // The markdown parse worker's queue is full, or the server is stopping (#2610).
+    case "PARSE_BUSY":
+      return 503;
     // DOCX_TOO_LARGE (#1310) is the decompressed-size sibling of FILE_TOO_LARGE's compressed cap.
     // Without this case it falls through to 500, which makes sendApiError log
     // "[Tandem] Unhandled API error:" with a stack — reporting a policy refusal of hostile input as
@@ -185,8 +188,7 @@ export function errorCodeToHttpStatus(code: string | undefined): number {
       return 423;
     case "EACCES":
       return 403;
-    case "BACKUP_FAILED":
-      return 500;
+    // `BACKUP_FAILED` is a server fault: the default 500.
     // `tandem_convertToMarkdown`'s .md write succeeded and the file could not
     // be reopened as a tab — genuinely a server fault (500), but given its
     // own case rather than falling into the default arm, so it gets a label
@@ -261,6 +263,8 @@ export function errorCodeToLabel(code: string): string {
     // must not fall through to the 500 default arm's INTERNAL label either).
     case "EMPTY_CONVERSION":
       return "EMPTY_CONVERSION";
+    case "PARSE_BUSY":
+      return "BUSY";
     // Deliberately the SAME label as the compressed-size cap rather than a new one: both are
     // "this file is too big to open", the distinction between them is in `message`, and a novel
     // label would be an unrecognized string to every existing client while changing nothing a
@@ -275,8 +279,6 @@ export function errorCodeToLabel(code: string): string {
       return "FILE_LOCKED";
     case "EACCES":
       return "PERMISSION_DENIED";
-    case "BACKUP_FAILED":
-      return "INTERNAL";
     // `tandem_convertToMarkdown`'s .md write succeeded and reopening it failed.
     // Its own label so the RESPONSE BODY distinguishes "we wrote your file but
     // couldn't open it" from an undifferentiated internal failure — for a
@@ -290,6 +292,7 @@ export function errorCodeToLabel(code: string): string {
     // is deliberately not part of this change.
     case "OPEN_FAILED":
       return "OPEN_FAILED";
+    // `BACKUP_FAILED` lands here too: INTERNAL.
     default:
       return "INTERNAL";
   }
@@ -328,7 +331,8 @@ export function sendApiError(res: Response, err: unknown): void {
   const label = errorCodeToLabel(code);
   const detail =
     label === "FILE_LOCKED" ? "File is locked by another program." : (e.message ?? String(err));
-  if (status >= 500) console.error("[Tandem] Unhandled API error:", err);
+  // 503 is a retryable refusal (PARSE_BUSY, #2610), not a fault: no stack.
+  if (status >= 500 && status !== 503) console.error("[Tandem] Unhandled API error:", err);
   else if (status >= 400) console.warn(`[Tandem] API error (${status}): ${detail}`);
   // `res.req` is always set by Express for a live response; the fallback is
   // fail-closed (treat an unknown caller as remote) rather than fail-open.
@@ -363,6 +367,7 @@ export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
   CONFLICT: "Could not find an available filename.",
   EMPTY_CONVERSION: "Conversion produced no extractable text.",
   OPEN_FAILED: "The file was written but could not be reopened.",
+  BUSY: "Tandem is busy. Try again in a moment.",
   INTERNAL: "The operation failed.",
 };
 
@@ -378,6 +383,7 @@ export const ERROR_LABELS = [
   "EXTERNAL_CONFLICT",
   "FILE_TOO_LARGE",
   "FILE_LOCKED",
+  "BUSY",
   "PERMISSION_DENIED",
   "CONFLICT",
   "EMPTY_CONVERSION",

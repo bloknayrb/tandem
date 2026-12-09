@@ -21,6 +21,12 @@ is reserved, not guarded: the perf server still calls `freePort()` on start,
 so whatever else holds 4378/4379 is killed (a Tandem answering there makes it
 refuse to start instead).
 
+CI also runs the harness, in the advisory `perf-harness-smoke` job (#1825), but
+only as a smoke: with `TANDEM_PERF_SMOKE=1` on a CI runner the four timing
+thresholds are not enforced and every number prints as `[SMOKE]`. That job
+proves the harness still runs end to end. **Its numbers are not results and
+never belong in this file.** Off CI the variable does nothing.
+
 ---
 
 ## Harness configuration (from run 2 onward)

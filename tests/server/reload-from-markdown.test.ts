@@ -69,6 +69,7 @@ vi.mock(import("../../src/server/notifications.js"), async (importOriginal) => {
   return { ...actual, pushNotification: vi.fn() };
 });
 
+import { readPendingConflict } from "../../src/server/documents/conflict.js";
 import { openFromDisk, openScratchpad } from "../../src/server/documents/open.js";
 import { broadcastOpenDocs } from "../../src/server/documents/registry.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
@@ -78,6 +79,7 @@ import {
   isReloadInProgress,
   releaseReloadGuard,
 } from "../../src/server/documents/watcher.js";
+import { getAdapter } from "../../src/server/file-io/index.js";
 import { docIdFromPath, extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { handleGetDocumentRaw } from "../../src/server/mcp/routes/document-raw.js";
@@ -204,6 +206,33 @@ describe("reloadDocumentFromMarkdown — round-trip + disk persistence", () => {
     const onDisk = await fs.readFile(filePath, "utf-8");
     expect(onDisk).toContain("Edited on disk.");
     expect(onDisk).not.toContain("Original.");
+  });
+
+  it("another program's write during the commit's parse is flagged, not overwritten (#2610 review)", async () => {
+    const { filePath, doc } = await openMdFile("# Title\n\nOriginal body.\n");
+    const adapter = getAdapter("md");
+    const realParse = adapter.parse.bind(adapter);
+    const delivered = watcherMocks.watchFile.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      await fs.writeFile(filePath, "# Title\n\nWritten by git.\n", "utf-8");
+      await delivered(); // the watcher sees the write, and defers its reload
+      return realParse(content);
+    });
+    try {
+      await reloadDocumentFromMarkdown(docIdFromPath(filePath), "# Title\n\nCommitted.\n");
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(await fs.readFile(filePath, "utf-8")).toBe("# Title\n\nWritten by git.\n");
+    expect(extractText(doc)).toContain("Committed.");
+    expect(readPendingConflict(doc)).toMatchObject({ kind: "external-edit" });
+  });
+
+  it("control: a commit with no write delivered during its parse saves (#2610 review)", async () => {
+    const { filePath, doc } = await openMdFile("# Title\n\nOriginal body.\n");
+    await reloadDocumentFromMarkdown(docIdFromPath(filePath), "# Title\n\nCommitted.\n");
+    expect(await fs.readFile(filePath, "utf-8")).toContain("Committed.");
+    expect(readPendingConflict(doc)).toBeUndefined();
   });
 
   it("an annotation survives the source-view commit, re-merged from the envelope (#1813)", async () => {

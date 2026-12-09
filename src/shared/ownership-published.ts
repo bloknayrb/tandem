@@ -199,3 +199,15 @@ export const OWNERSHIP_STALE_AFTER_MS = 5 * 60 * 1000;
 
 /** The stale tick (ownership design §10.2: "a 60-second server tick"). */
 export const OWNERSHIP_STALE_TICK_MS = 60 * 1000;
+
+/**
+ * Who wrote an activity field of a document's `ClaudeAwareness` (#2167): the
+ * writing record's server-minted label and display kind, never an owner id,
+ * handle or session id (ownership design §10.3). The editor shows the activity
+ * only when this names the document's published holder, or the document is
+ * unowned. Written only by a flag-on server; the server never reads it back.
+ */
+export interface PresenceBy {
+  readonly label: string;
+  readonly displayKind: PublishedDisplayKind;
+}

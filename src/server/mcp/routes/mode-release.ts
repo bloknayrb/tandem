@@ -54,6 +54,21 @@ function clearHeldMarkersForDoc(doc: Y.Doc): number {
 }
 
 /**
+ * #1899: when a quiet release (`wake: false`) last cleared markers, or null.
+ * A full release within `OWED_WAKE_MS` of it still wakes Claude for them: the
+ * user's own toggle can lose that race only while its POST waits out the
+ * client's 250 ms 409 retry. Bounded so a quiet release that no toggle follows
+ * cannot make a much later, unrelated toggle wake Claude for nothing new.
+ */
+let quietReleaseAt: number | null = null;
+const OWED_WAKE_MS = 5_000;
+
+/** Test-only reset of `quietReleaseAt`. */
+export function _resetModeReleaseForTesting(): void {
+  quietReleaseAt = null;
+}
+
+/**
  * POST /api/mode/release — the WS-A2 Solo→Tandem release.
  *
  * Three steps, ordered so nothing is stranded:
@@ -84,6 +99,15 @@ function clearHeldMarkersForDoc(doc: Y.Doc): number {
  *
  * No `mode` body parameter: a stale POST from an earlier toggle would carry
  * "tandem" too, so the room is the only witness worth reading.
+ *
+ * `{"wake": false}` (#1899) skips step 3 and the Solo-release start-or-wake:
+ * the markers are cleared and Claude is told nothing. A window sends it when
+ * it ADOPTED Tandem from another window rather than its user toggling there.
+ * Once the room reads Tandem the pull path already serves the held items, so
+ * the clear only keeps the Held pills honest; pushing them to Claude, or
+ * starting Tandem's Claude, is left to the user's own toggle. The flag can
+ * only make this route do less, so a forged or stale one costs nothing: a
+ * missing body (a `text/plain` POST) or any other value keeps the full release.
  *
  * The held items themselves surface via the checkInbox / getAnnotations pull
  * path (they re-read live mode = Tandem now), NOT via this route. Gated on
@@ -119,11 +143,19 @@ export function handleModeRelease(req: Request, res: Response): void {
     }
   }
 
-  if (released > 0) emitModeReleaseWake();
+  const wake = (req.body as { wake?: unknown } | undefined)?.wake !== false;
+  // A quiet release can clear the markers first while the user's own toggle's
+  // POST waits out its 409 retry; that toggle still owes its one wake.
+  if (!wake && released > 0) quietReleaseAt = Date.now();
+  const owed = quietReleaseAt !== null && Date.now() - quietReleaseAt < OWED_WAKE_MS;
+  if (wake && (released > 0 || owed)) {
+    quietReleaseAt = null;
+    emitModeReleaseWake();
+  }
   // The Solo-release check (#2358 PR 3b-2b4b; ownership design §8.3 "Leaving
   // Solo"): whatever was released, waiting work may now start or wake
   // Tandem's Claude (Off still drops it). Ownership off: nothing.
-  noteSoloReleased();
+  if (wake) noteSoloReleased();
 
   res.json({ data: { released } });
 }

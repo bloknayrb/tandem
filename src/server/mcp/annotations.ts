@@ -613,7 +613,7 @@ export function registerAnnotationTools(server: McpServer): void {
             // #651 presence: tandem_comment creates a new annotation (no pre-existing
             // id to broadcast), so the presence marker is a generic "Claude is
             // working on the document" indicator surfaced in the status bar.
-            withTypingPresence({ tool: "tandem_comment", documentId }, async () => {
+            withTypingPresence({ tool: "tandem_comment", documentId, caller }, async () => {
               const store = getDocumentStore(documentId);
               if (!store) return noClaim(noDocumentError());
               const from = toFlatOffset(rawFrom);
@@ -1444,9 +1444,8 @@ export function registerAnnotationTools(server: McpServer): void {
               // A refused reply wrote nothing, so it leaves no claim behind.
               return noClaim(mcpError(code, message));
             };
-            // With ownership on, an id the document holds no record for is
-            // answered unchecked (there is nothing to write), so it must not set
-            // a typing marker on a document the caller may not hold either.
+            // Ownership on, an id with no record is answered unchecked (nothing to
+            // write), so it sets no marker on a document the caller may not hold.
             if (ownershipOn() && !rawAnnotationRecord(store.documentId, annotationId).present) {
               return reply();
             }
@@ -1454,6 +1453,7 @@ export function registerAnnotationTools(server: McpServer): void {
               {
                 tool: "tandem_annotationReply",
                 documentId: store.documentId,
+                caller,
                 ...(safeId ? { annotationId: safeId } : {}),
               },
               reply,
