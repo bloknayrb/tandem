@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   rearmWatch,
   recordSelfWrite,
+  selfWroteSince,
   suppressNextChange,
   unwatchAll,
   unwatchFile,
@@ -375,6 +376,20 @@ describe("recordSelfWrite / self-write echo guard", () => {
 
   afterEach(() => {
     readFile.mockRestore();
+  });
+
+  it("selfWroteSince: Tandem's bytes written after the moment, past the echo TTL too (#2610 review)", async () => {
+    readFile.mockResolvedValue(Buffer.from("ours"));
+    watchFile(file, onChanged);
+    const since = Date.now();
+    await vi.advanceTimersByTimeAsync(10);
+    recordSelfWrite(file, "ours");
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(selfWroteSince(file, since)).resolves.toBe(true);
+    await expect(selfWroteSince(file, Date.now())).resolves.toBe(false);
+    readFile.mockResolvedValue(Buffer.from("them"));
+    await expect(selfWroteSince(file, since)).resolves.toBe(false);
+    await expect(selfWroteSince("/tmp/unwatched.md", since)).resolves.toBe(false);
   });
 
   it("suppresses the echo of a self-write when disk bytes are identical", async () => {

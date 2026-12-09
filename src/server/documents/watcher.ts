@@ -39,7 +39,7 @@ import { withReload } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers } from "../events/queue.js";
 import { getAdapter, type Prepared } from "../file-io/index.js";
-import { watchFile } from "../file-watcher.js";
+import { selfWroteSince, watchFile } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
@@ -98,16 +98,21 @@ export function releaseReloadGuard(id: string): void {
  * of callbacks keyed by document id: each waiter filters for its own id.
  */
 const guardReleases = new EventEmitter().setMaxListeners(0);
-/** Documents with a watcher delivery waiting on a release: one each, as it re-reads the disk. */
+/**
+ * Watchers with a delivery waiting on a release, keyed by document id and path:
+ * one each, as it re-reads the disk, and a rename's new watcher waits apart
+ * from the old one's (#2610 review).
+ */
 const deferredDeliveries = new Set<string>();
 
-function deferDelivery(id: string, deliver: () => Promise<void>): void {
-  if (deferredDeliveries.has(id)) return;
-  deferredDeliveries.add(id);
+function deferDelivery(id: string, filePath: string, deliver: () => Promise<void>): void {
+  const key = `${id}\n${filePath}`;
+  if (deferredDeliveries.has(key)) return;
+  deferredDeliveries.add(key);
   const onRelease = (released: string) => {
     if (released !== id) return;
     guardReleases.off("release", onRelease);
-    deferredDeliveries.delete(id);
+    deferredDeliveries.delete(key);
     setImmediate(() => {
       // Off the watcher's own `.catch`: a throw here would be an unhandled
       // rejection, which exits the server (#2610 review).
@@ -374,18 +379,21 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
       const doc = getDocument(id);
       if (!doc) return; // closed between arrival and delivery (or already evicted)
       if (rerun && movedAway(id, filePath)) return;
+      // The Y.Doc read when asked: Hocuspocus can swap it during the reload's
+      // parse, and edits typed since live in the new one (#2610 review).
+      const live = () => getDocument(id) ?? doc;
       // An unregistered id keeps the old `!undefined` answer: flag rather than
       // reload, the non-destructive direction when we cannot tell the tier.
       // Asked again after the reload's parse (#2610), which can take seconds.
       const holdsEdits = () => {
         const openDoc = getOpenDocs().get(id);
         return (
-          readPendingConflict(doc) !== undefined ||
+          readPendingConflict(live()) !== undefined ||
           (isDirty(id) && (openDoc === undefined || mayHoldUnsavedWork(openDoc)))
         );
       };
       const flag = () =>
-        flagExternalConflict(id, doc, filePath, {
+        flagExternalConflict(id, live(), filePath, {
           kind: "external-edit",
           diskChanged: true,
           detectedAt: Date.now(),
@@ -400,8 +408,12 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         }
         // Another reload holds the guard: run this delivery when it releases
         // (#2610 review), rather than drop a write the holder never read.
+        // Skipped when the holder's own save has replaced the change since.
         if (isReloadInProgress(id)) {
-          deferDelivery(id, () => onChange(true));
+          const at = Date.now();
+          deferDelivery(id, filePath, async () => {
+            if (!(await selfWroteSince(filePath, at))) await onChange(true);
+          });
           return;
         }
         // #1641: the return value is the claim's warrant. `reloadFromDisk`
@@ -429,7 +441,6 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
           if (holdsEdits()) flag();
           return;
         }
-        busyRetries = 0;
         pushNotification({
           id: generateNotificationId(),
           type: "file-reloaded",
@@ -443,26 +454,35 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         if (getOpenDocs().get(id) === undefined) return; // closed during the reload
         console.error("[FileWatcher] reloadFromDisk failed for %s:", filePath, err);
         // A refusal after a parse of seconds (#2610 review): edits typed during
-        // it get the conflict banner, as they would had the reload not run.
-        if (holdsEdits()) flag();
+        // it get the conflict banner, as they would had the reload not run, and
+        // a size refusal still says why, since the banner's Reload will repeat it.
+        if (holdsEdits()) {
+          flag();
+          if (!isTooLargeError(err)) return;
+        }
         // Retryable, a bounded number of times, before telling the user (#2610
         // review): a full parse queue or the restore budget (in 2 s), or a
         // Y.Doc Hocuspocus swapped in during the parse (now, against the new
         // one). At shutdown the parser keeps refusing, and the retries run out.
-        else if (retryable(err) && busyRetries < MAX_BUSY_RETRIES) {
-          busyRetries++;
-          const retry = () =>
-            onChange(true).catch((e: unknown) =>
-              console.error("[FileWatcher] reload retry failed for %s:", filePath, e),
-            );
-          setTimeout(retry, isBusy(err) ? BUSY_RETRY_MS : 0).unref();
-          return;
-        }
-        busyRetries = 0;
+        else if (retryLater(err)) return;
         notifyReloadFailed(id, filePath, err);
       }
     };
-    watchFile(filePath, () => onChange());
+    const retryLater = (err: unknown): boolean => {
+      if (!retryable(err) || busyRetries >= MAX_BUSY_RETRIES) return false;
+      busyRetries++;
+      const retry = () =>
+        onChange(true).catch((e: unknown) =>
+          console.error("[FileWatcher] reload retry failed for %s:", filePath, e),
+        );
+      setTimeout(retry, isBusy(err) ? BUSY_RETRY_MS : 0).unref();
+      return true;
+    };
+    // A fresh delivery gets the full retry budget (#2610 review).
+    watchFile(filePath, () => {
+      busyRetries = 0;
+      return onChange();
+    });
   } catch (err) {
     console.error("[FileWatcher] wireFileWatcher failed for %s:", filePath, err);
   }
@@ -470,9 +490,10 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
 
 /**
  * Tell the user a watcher reload failed. A reload refused for size (#1982)
- * gets its own notice and NO conflict flag: only a clean document reaches the
- * reload, and a flag would offer Keep (overwriting the new file) and claim
- * unsaved edits it does not have. The save guard holds the disk meanwhile —
+ * gets its own notice and NO conflict flag from here: only a clean document
+ * reaches the reload, and a flag would offer Keep (overwriting the new file)
+ * and claim unsaved edits it does not have. (Edits typed during a slow parse
+ * are flagged by the caller, which then sends this notice too, #2610.) The save guard holds the disk meanwhile —
  * the refused reload never moved the saved baseline, so the file's newer mtime
  * skips every save until the user reloads or reopens.
  */

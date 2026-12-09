@@ -120,7 +120,7 @@ interface WatchEntry {
    * `isSelfWriteEcho` in the debounce timer. `null` ⇒ no recent self-write ⇒
    * the next event reloads (the guard does no disk read at all).
    */
-  selfWrite: { size: number; hash: string; until: number } | null;
+  selfWrite: { size: number; hash: string; until: number; at: number } | null;
 }
 
 const watched = new Map<string, WatchEntry>();
@@ -546,6 +546,7 @@ export function recordSelfWrite(filePath: string, content: Buffer | string): voi
       size: Buffer.byteLength(content),
       hash: crypto.createHash("sha256").update(content).digest("hex"),
       until: Date.now() + SUPPRESS_TTL_MS,
+      at: Date.now(),
     };
   } catch (err) {
     entry.selfWrite = null;
@@ -570,6 +571,23 @@ async function isSelfWriteEcho(filePath: string): Promise<boolean> {
     entry.selfWrite = null; // echo window elapsed — reload from here on
     return false;
   }
+  return diskHolds(filePath, fp);
+}
+
+/**
+ * For a watcher delivery deferred at `since` (#2610 review): does the disk hold
+ * the bytes Tandem wrote after that moment? Then the guard holder's own save
+ * replaced the change the delivery was for, and a reload would read back
+ * Tandem's bytes under a "reloaded" toast. Not TTL-bounded like the echo check,
+ * since a deferral can outlast it; bounded by `since` instead, so a write that
+ * reaches disk after Tandem's still differs from it, or arrives as its own event.
+ */
+export async function selfWroteSince(filePath: string, since: number): Promise<boolean> {
+  const fp = watched.get(filePath)?.selfWrite;
+  return fp != null && fp.at >= since && diskHolds(filePath, fp);
+}
+
+async function diskHolds(filePath: string, fp: { size: number; hash: string }): Promise<boolean> {
   try {
     const bytes = await fs.promises.readFile(filePath);
     if (bytes.length !== fp.size) return false; // size differs ⇒ real change

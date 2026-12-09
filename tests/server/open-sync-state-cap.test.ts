@@ -39,6 +39,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   watchFile: vi.fn(),
   suppressNextChange: vi.fn(),
   recordSelfWrite: vi.fn(),
+  selfWroteSince: vi.fn(async () => false),
 }));
 
 vi.mock(import("../../src/server/notifications.js"), () => ({ pushNotification: vi.fn() }));
@@ -58,7 +59,13 @@ import {
   restoreDocumentFromBackup,
 } from "../../src/server/documents/reload-family.js";
 import { syncStateBytes } from "../../src/server/documents/sync-state-cap.js";
-import { isReloadInProgress, reloadFromDisk } from "../../src/server/documents/watcher.js";
+import {
+  acquireReloadGuard,
+  isReloadInProgress,
+  releaseReloadGuard,
+  reloadFromDisk,
+  wireFileWatcher,
+} from "../../src/server/documents/watcher.js";
 import { getFileSyncContext } from "../../src/server/events/file-sync-registry.js";
 import {
   docBackupSnapshotPath,
@@ -67,7 +74,7 @@ import {
   snapshotBeforeFirstWrite,
 } from "../../src/server/file-io/doc-backup.js";
 import { getAdapter } from "../../src/server/file-io/index.js";
-import { recordSelfWrite, watchFile } from "../../src/server/file-watcher.js";
+import { recordSelfWrite, selfWroteSince, watchFile } from "../../src/server/file-watcher.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { pushNotification } from "../../src/server/notifications.js";
@@ -77,6 +84,7 @@ import {
   getDocument,
   getOrCreateDocument,
   MAX_DOCUMENT_STATE_BYTES,
+  removeDocument,
 } from "../../src/server/yjs/provider.js";
 import { MAX_FILE_SIZE } from "../../src/shared/constants.js";
 import { withBrowser, withInternal } from "../../src/shared/origins.js";
@@ -472,6 +480,10 @@ describe("reloads that would grow an open document past the limit are refused", 
     const doc = getOrCreateDocument(opened.documentId);
     expect(extractText(doc)).toBe("typed");
     expect(readPendingConflict(doc)).toMatchObject({ kind: "external-edit" });
+    // The banner's Reload would be refused the same way, so the reason is told too.
+    expect(notifyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ dedupKey: `reload-too-large:${opened.documentId}` }),
+    );
   });
 
   it("reloadFromDisk: a registry entry replaced during the parse (rename, Save As) still reloads (#2610 review)", async () => {
@@ -577,6 +589,71 @@ describe("reloads that would grow an open document past the limit are refused", 
     } finally {
       parseSpy.mockRestore();
     }
+  });
+
+  it("edits typed into a Y.Doc swapped in during the parse get the conflict banner there (#2610 review)", async () => {
+    const filePath = await writeFile("swapped-dirty.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    let fresh: Y.Doc | undefined;
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      removeDocument(opened.documentId);
+      fresh = getOrCreateDocument(opened.documentId);
+      const live = fresh;
+      withBrowser(live, () =>
+        adapter.apply(live, { format: "other", content: "typed", issues: [] }),
+      );
+      markDirty(opened.documentId);
+      return realParse(content);
+    });
+    try {
+      await onChange();
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(fresh).toBe(getDocument(opened.documentId));
+    expect(extractText(fresh as Y.Doc)).toBe("typed");
+    expect(readPendingConflict(fresh as Y.Doc)).toMatchObject({ kind: "external-edit" });
+  });
+
+  it("a deferred delivery skips a change the guard holder's own save replaced (#2610 review)", async () => {
+    const filePath = await writeFile("self-saved.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "tandem's own save");
+    expect(acquireReloadGuard(opened.documentId)).toBe(true);
+    await onChange();
+    vi.mocked(selfWroteSince).mockResolvedValueOnce(true);
+    releaseReloadGuard(opened.documentId);
+    await vi.waitFor(() =>
+      expect(selfWroteSince).toHaveBeenCalledWith(filePath, expect.any(Number)),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("small");
+    expect(notifyMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "file-reloaded" }));
+  });
+
+  it("a renamed document's delivery is deferred apart from the old path's (#2610 review)", async () => {
+    const oldPath = await writeFile("before-rename.txt", "small");
+    const opened = await openFromDisk(oldPath);
+    const onOld = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    expect(acquireReloadGuard(opened.documentId)).toBe(true);
+    await fs.writeFile(oldPath, "old path changed");
+    await onOld();
+    // The rename: same id, another path, its own watcher.
+    const newPath = await writeFile("after-rename.txt", "new path changed");
+    const entry = getOpenDocs().get(opened.documentId);
+    if (entry) addDoc(opened.documentId, { ...entry, filePath: newPath });
+    wireFileWatcher(opened.documentId, newPath, "txt");
+    const onNew = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await onNew();
+    releaseReloadGuard(opened.documentId);
+    await vi.waitFor(() =>
+      expect(extractText(getOrCreateDocument(opened.documentId))).toBe("new path changed"),
+    );
   });
 
   it("a retry scheduled before a rename does not reload from the old path (#2610 review)", async () => {
