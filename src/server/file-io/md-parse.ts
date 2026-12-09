@@ -21,8 +21,11 @@
  *    `startupRestoreStartedAt`), because the
  *    desktop shell kills a sidecar that has not bound within 30 s and restore
  *    runs before the bind: a per-file limit alone let two slow files loop
- *    the sidecar. A parse not started by the deadline is `PARSE_BUSY`, which
- *    restore treats as transient; one the deadline cuts short is `parse-time`. A pathological file holds the
+ *    the sidecar. A parse not started by the deadline, or cut short by it after
+ *    starting with under half of it, is `PARSE_BUSY`, which restore treats as
+ *    transient; one that had a fair share and ran out is `parse-time`.
+ *  - **The reply is parsed on the main thread**, outside the worker's limits,
+ *    so a reply over `MAX_REPLY_CHARS` is refused before `JSON.parse`. A pathological file holds the
  *    slot for up to `PARSE_TIME_LIMIT_MS` and every large md open waits
  *    behind it — availability only, since its author already writes the
  *    user's files.
@@ -73,6 +76,17 @@ export const RESTORE_PARSE_BUDGET_MS = 20_000;
  * cold process (2,000 once the JIT is warm). Real documents nest a few dozen.
  */
 export const MAX_TREE_DEPTH = 256;
+/**
+ * The worker's JSON reply is parsed synchronously on the main thread. Measured
+ * trees run 1 to 2 characters of JSON per byte of the document's sync state, so
+ * a reply over three times `MAX_DOCUMENT_STATE_BYTES` belongs to a document the
+ * sync-state limit would refuse anyway: it is refused as `parse-memory` before
+ * the main thread spends its time parsing it. Below the cap that parse still
+ * blocks the main thread, for longer the nearer a document is to the limit.
+ */
+// A literal rather than an import: `yjs/provider` is widely `vi.mock`ed, and a
+// test pins it against `MAX_DOCUMENT_STATE_BYTES`.
+export const MAX_REPLY_CHARS = 180 * 1024 * 1024;
 /** Characters waiting for the worker; one parse always queues, whatever its size. */
 export const MAX_QUEUED_CHARS = 64 * 1024 * 1024;
 const WATCHDOG_INTERVAL_MS = 200;
@@ -147,7 +161,13 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
         ? Number.POSITIVE_INFINITY
         : restoreStart + RESTORE_PARSE_BUDGET_MS - Date.now();
     if (left <= 0) return Promise.reject(busyError("Tandem is still reopening documents."));
-    return parseInWorker(text, { ...merged, timeLimitMs: Math.min(merged.timeLimitMs, left) });
+    // Cut short by the restore's budget after starting with under half of it:
+    // the file never had a fair run, so the refusal is retryable (#2610 review).
+    // One that had at least half the budget and still ran out is `parse-time`,
+    // so a pathological file is not retried on every boot.
+    const timeLimitMs = Math.min(merged.timeLimitMs, left);
+    const unfair = timeLimitMs < merged.timeLimitMs && left < RESTORE_PARSE_BUDGET_MS / 2;
+    return parseInWorker(text, { ...merged, timeLimitMs }, unfair);
   });
   tail = job.then(
     () => undefined,
@@ -190,7 +210,7 @@ function workerSource(): { url: URL; execArgv?: string[] } {
     : { url: new URL("./file-io/md-parse-worker.js", import.meta.url) };
 }
 
-function parseInWorker(text: string, limits: ParseLimits): Promise<Root> {
+function parseInWorker(text: string, limits: ParseLimits, unfair = false): Promise<Root> {
   return new Promise((resolve, reject) => {
     const { url, execArgv } = workerSource();
     const w = new Worker(url, {
@@ -216,6 +236,9 @@ function parseInWorker(text: string, limits: ParseLimits): Promise<Root> {
     // Every listener before the first await or postMessage (see header).
     w.on("message", (reply: WorkerReply) => {
       if (!reply.ok) return finish(parseLimitError("parse-depth"));
+      // `JSON.parse` runs on the main thread, outside the worker's limits
+      // (#2610 review): a reply past this size is refused, not parsed.
+      if (reply.json.length > MAX_REPLY_CHARS) return finish(parseLimitError("parse-memory"));
       try {
         finish(null, JSON.parse(reply.json) as Root);
       } catch (err) {
@@ -232,7 +255,9 @@ function parseInWorker(text: string, limits: ParseLimits): Promise<Root> {
     );
     w.stdout.pipe(process.stderr, { end: false });
     w.stderr.pipe(process.stderr, { end: false });
-    const timer = setTimeout(() => finish(parseLimitError("parse-time")), limits.timeLimitMs);
+    const timeout = () =>
+      unfair ? busyError("Tandem is still reopening documents.") : parseLimitError("parse-time");
+    const timer = setTimeout(() => finish(timeout()), limits.timeLimitMs);
     const watchdog = setInterval(() => {
       if (typeof w.getHeapStatistics !== "function") return;
       w.getHeapStatistics().then(

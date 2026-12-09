@@ -13,12 +13,14 @@ import { loadMarkdown } from "../../../src/server/file-io/markdown.js";
 import {
   asLimitError,
   INLINE_PARSE_MAX_CHARS,
+  MAX_REPLY_CHARS,
   parseMarkdownTree,
   RESTORE_PARSE_BUDGET_MS,
 } from "../../../src/server/file-io/md-parse.js";
 import { mdParser } from "../../../src/server/file-io/md-parser.js";
 import { stripPositionsAndMeasureDepth } from "../../../src/server/file-io/md-tree.js";
 import { beginStartupRestore, endStartupRestore } from "../../../src/server/startup-notices.js";
+import { MAX_DOCUMENT_STATE_BYTES } from "../../../src/server/yjs/provider.js";
 import { withInternal } from "../../../src/shared/origins.js";
 
 /** A document past the inline threshold, exercising most block and inline kinds. */
@@ -150,6 +152,33 @@ describe("parseMarkdownTree (#2610)", () => {
       clock.mockRestore();
       endStartupRestore();
     }
+  });
+
+  it(
+    "a parse the restore budget cuts short after an unfair start is retryable PARSE_BUSY",
+    async () => {
+      // Started with under half the budget left; the worst inline shape ensures
+      // the parse outlasts what is left.
+      beginStartupRestore();
+      const start = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start + RESTORE_PARSE_BUDGET_MS - 50);
+      try {
+        await expect(parseMarkdownTree("*_ ".repeat(60_000))).rejects.toMatchObject({
+          code: "PARSE_BUSY",
+        });
+      } finally {
+        clock.mockRestore();
+        endStartupRestore();
+      }
+    },
+    WORKER_TEST_TIMEOUT,
+  );
+
+  it("the reply cap is about three times the sync-state limit", () => {
+    // Measured trees run 1 to 2 characters of JSON per byte of sync state, so
+    // a reply over the cap belongs to a document that limit refuses anyway.
+    expect(MAX_REPLY_CHARS).toBeGreaterThanOrEqual(3 * MAX_DOCUMENT_STATE_BYTES);
+    expect(MAX_REPLY_CHARS).toBeLessThan(4 * MAX_DOCUMENT_STATE_BYTES);
   });
 
   it("maps only a stack overflow to parse-depth; another RangeError is parse-memory", () => {

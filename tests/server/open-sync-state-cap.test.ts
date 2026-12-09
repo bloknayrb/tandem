@@ -413,12 +413,65 @@ describe("reloads that would grow an open document past the limit are refused", 
       return realParse(content);
     });
     try {
-      await expect(reloadFromDisk(opened.documentId, filePath, "txt")).resolves.toBe(false);
+      await expect(reloadFromDisk(opened.documentId, filePath, "txt")).rejects.toMatchObject({
+        code: "NO_DOCUMENT",
+      });
     } finally {
       parseSpy.mockRestore();
     }
     expect(extractText(doc)).toBe("small");
     expect(isReloadInProgress(opened.documentId)).toBe(false);
+  });
+
+  it("a watcher delivery that finds a reload in progress runs when it ends (#2610 review)", async () => {
+    const filePath = await writeFile("deferred.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    await fs.writeFile(filePath, "first");
+    // A second external write lands, and is delivered, while the first parses.
+    let second: Promise<void> | undefined;
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      if (second === undefined) {
+        await fs.writeFile(filePath, "second");
+        second = onChange();
+        await second;
+      }
+      return realParse(content);
+    });
+    try {
+      await onChange();
+      await vi.waitFor(() =>
+        expect(extractText(getOrCreateDocument(opened.documentId))).toBe("second"),
+      );
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(isReloadInProgress(opened.documentId)).toBe(false);
+  });
+
+  it("a refused watcher reload still flags edits typed during its parse (#2610 review)", async () => {
+    const filePath = await writeFile("refused-dirty.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, SHORT_LINES);
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      const doc = getOrCreateDocument(opened.documentId);
+      withBrowser(doc, () => adapter.apply(doc, { format: "other", content: "typed", issues: [] }));
+      markDirty(opened.documentId);
+      return realParse(content);
+    });
+    try {
+      await onChange();
+    } finally {
+      parseSpy.mockRestore();
+    }
+    const doc = getOrCreateDocument(opened.documentId);
+    expect(extractText(doc)).toBe("typed");
+    expect(readPendingConflict(doc)).toMatchObject({ kind: "external-edit" });
   });
 
   it("reloadFromDisk: a file over MAX_FILE_SIZE is refused by its size before it is read", async () => {

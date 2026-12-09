@@ -86,6 +86,7 @@ import {
   type ParsedArgument,
   parseInsertMarkdown,
   parseMarkdownArgument,
+  scratchpadRefusal,
 } from "./md-argument.js";
 import { wakeUrlField } from "./wake-url.js";
 
@@ -655,12 +656,11 @@ export function registerDocumentTools(server: McpServer): void {
         return mcpError("INVALID_PATH", "filePath must be an absolute path.");
       }
       return ownedOpen(caller, "tandem_open", {
-        // Which document this open targets, by the open path's own code. An
-        // unsafe path throws in `resolveOpenPath` before any filesystem call
-        // and is left for `openFromDisk` to refuse; for any other path the
-        // only disk access here is that function's own: `realpathSync`, and on
-        // Windows, for a path with an 8.3-shaped component, the short-name
-        // expansion's `realpathSync.native` and `lstatSync` (#2400).
+        // Which document this open targets, by the open path's own code. An unsafe path throws in
+        // `resolveOpenPath` before any filesystem call and is left for `openFromDisk` to refuse;
+        // for any other path the only disk access here is that function's own: `realpathSync`, and
+        // on Windows, for a path with an 8.3-shaped component, the short-name expansion's
+        // `realpathSync.native` and `lstatSync` (#2400).
         predict: () => {
           try {
             return findOpenTarget(resolveOpenPath(filePath)).id;
@@ -777,7 +777,8 @@ export function registerDocumentTools(server: McpServer): void {
         ),
     },
     withErrorBoundary("tandem_scratchpad", async ({ content }, caller) => {
-      const result = await openScratchpad(content);
+      const result = await openScratchpad(content).catch(scratchpadRefusal);
+      if (!("kind" in result)) return result; // a size or busy refusal (#2610)
       // A document this call created is the caller's (ownership design §4.2).
       await takeFreshDocument(caller, result.documentId);
       // A scratchpad seeded with content is a COMPLETE task in one call — no
@@ -1166,10 +1167,9 @@ export function registerDocumentTools(server: McpServer): void {
                   );
                 });
 
-                // #1765, second half. The population is exactly the captured
-                // entries whose anchor no longer resolves — the ones the delete in
-                // step 5 killed. Its own transaction, as `stampClaudeRange` below
-                // is: `anchoredRange` must read POST-edit state.
+                // #1765, second half. The population is exactly the captured entries whose anchor
+                // no longer resolves — the ones the delete in step 5 killed. Its own transaction,
+                // as `stampClaudeRange` below is: `anchoredRange` must read POST-edit state.
                 const orphaned = preEdit.filter(
                   (e) =>
                     relPosToFlatOffset(r.doc, e.relRange.fromRel) === null ||

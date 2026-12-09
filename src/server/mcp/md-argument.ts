@@ -48,3 +48,13 @@ export function parseInsertMarkdown(
   if (Buffer.byteLength(markdown) > MAX_APPEND_CONTENT_BYTES) return undefined;
   return parseMarkdownArgument(markdown);
 }
+
+/**
+ * `tandem_scratchpad`'s seed content goes through the same parse: its size and
+ * busy refusals answer the call with their own codes, not `INTERNAL_ERROR`.
+ * Anything else is rethrown.
+ */
+export function scratchpadRefusal(err: unknown): McpToolResult {
+  if (!isParseRefusal(err)) throw err;
+  return mcpError(err.code === "PARSE_BUSY" ? "PARSE_BUSY" : "FILE_TOO_LARGE", err.message);
+}
