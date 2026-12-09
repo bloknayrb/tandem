@@ -514,8 +514,12 @@ function answer403(
   | { kind: "unavailable"; reason: "origin-refused" | "not-tandem" } {
   if (!isPlainObject(body)) return { kind: "unavailable", reason: "not-tandem" };
   if (body.code === ERROR_CODE_BAD_ORIGIN) return { kind: "unavailable", reason: "origin-refused" };
-  if (body.code === ERROR_CODE_OWN_WINDOW_ONLY && typeof body.message === "string") {
-    return { kind: "refused", status: 403, message: sanitizeServerMessage(body.message) };
+  if (body.code === ERROR_CODE_OWN_WINDOW_ONLY) {
+    const message =
+      typeof body.message === "string"
+        ? sanitizeServerMessage(body.message)
+        : "The running Tandem accepts this only from its own window (Settings → License).";
+    return { kind: "refused", status: 403, message };
   }
   return { kind: "unavailable", reason: "not-tandem" };
 }

@@ -23,10 +23,12 @@ import {
   licenceOwnWindowGate,
   mayUseLicenceRoutes,
 } from "../../src/server/models/own-window.js";
+import { TAURI_HOSTNAME, TAURI_LINUX_ORIGIN } from "../../src/shared/constants.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 
 const PORT = 3479;
 const PAGE = `http://127.0.0.1:${PORT}`;
+const WEBVIEW_WIN = `http://${TAURI_HOSTNAME}`;
 
 /** A desktop sidecar bound at 127.0.0.1:3479, with the E2E-style allowance. */
 const OWN = createOwnWindowPolicy({
@@ -80,8 +82,8 @@ const FULL_CALLERS: [string, Record<string, string>][] = [
   ["the npm page's same-origin GET", { "sec-fetch-site": "same-origin" }],
   ["a user-typed navigation", { "sec-fetch-site": "none" }],
   ["the page this server serves", { origin: PAGE }],
-  ["the desktop WebView (Windows)", { origin: "http://tauri.localhost" }],
-  ["the desktop WebView (macOS, Linux)", { origin: "tauri://localhost" }],
+  ["the desktop WebView (Windows)", { origin: WEBVIEW_WIN }],
+  ["the desktop WebView (macOS, Linux)", { origin: TAURI_LINUX_ORIGIN }],
   ["the development allowance", { origin: "http://127.0.0.1:5199" }],
 ];
 
@@ -113,7 +115,7 @@ describe("mayUseLicenceRoutes", () => {
       getBound: () => ({ address: "127.0.0.1", port: PORT }),
       desktop: false,
     });
-    expect(mayUseLicenceRoutes(npm, req({ origin: "http://tauri.localhost" }))).toBe(false);
+    expect(mayUseLicenceRoutes(npm, req({ origin: WEBVIEW_WIN }))).toBe(false);
   });
 });
 
@@ -176,7 +178,7 @@ describe("a dark build's email is held back the same way", () => {
 
   it("own window: the email, so an activation is visibly confirmed", () => {
     const res = fakeRes();
-    handler(req({ origin: "http://tauri.localhost" }), res);
+    handler(req({ origin: WEBVIEW_WIN }), res);
     expect(res.body).toMatchObject({ licenseInstalled: true, licenseeEmail: "jane@example.com" });
   });
 
@@ -212,7 +214,7 @@ describe("POST /api/license/deactivate from a page on another local port", () =>
   it("from the own window, it removes the licence", async () => {
     const res = fakeRes();
     await makeDeactivateLicenseHandler({ ownWindow: OWN })(
-      req({ origin: "http://tauri.localhost" }, { confirm: true }),
+      req({ origin: WEBVIEW_WIN }, { confirm: true }),
       res,
     );
     expect(res.statusCode).toBe(200);

@@ -135,6 +135,15 @@ describe("deactivateViaRunningServer (#1943)", () => {
     });
   });
 
+  it("#2707: an OWN_WINDOW_ONLY 403 without a message is still `refused`, never a local fallback", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(403, { code: "OWN_WINDOW_ONLY" }),
+    ) as unknown as typeof fetch;
+    const out = await deactivateViaRunningServer({ url: URL_OK, fetchImpl });
+    expect(out).toMatchObject({ kind: "refused", status: 403 });
+    expect(out.kind === "refused" && out.message).toMatch(/own window/);
+  });
+
   it("a timeout and a refused connection are told apart", async () => {
     const timeout = vi.fn(async () => {
       throw new DOMException("t", "TimeoutError");

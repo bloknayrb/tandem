@@ -60,7 +60,6 @@ import {
   OWN_WINDOW_ONLY_MESSAGE,
 } from "../../shared/models/contract.js";
 import type { Handler } from "../mcp/routes/_shared.js";
-import { npmCliSharesAppDataRoot } from "../platform.js";
 import type { DevAllowanceBuild } from "./dev-allowance-build.js";
 
 /** How an accepted write got in. Only `own-window` is the user's own change. */
@@ -235,11 +234,9 @@ export function refuseLicenceNotOwnWindow(res: Response, verb: "activated" | "re
   res.status(403).json({
     error: "FORBIDDEN",
     code: ERROR_CODE_OWN_WINDOW_ONLY,
-    message: `A license can only be ${verb} from Tandem's own window (Settings → License)${
-      npmCliSharesAppDataRoot()
-        ? `, or with \`tandem ${verb === "activated" ? "activate" : "deactivate"}\``
-        : ""
-    }.`,
+    // No `tandem activate` hint: the CLI shows this message verbatim, and it
+    // would tell the user to rerun the command that was just refused.
+    message: `A license can only be ${verb} from Tandem's own window (Settings → License).`,
   });
 }
 
