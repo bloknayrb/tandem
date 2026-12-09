@@ -385,6 +385,10 @@ describe("recordSelfWrite / self-write echo guard", () => {
     await vi.advanceTimersByTimeAsync(10);
     recordSelfWrite(file, "ours");
     await vi.advanceTimersByTimeAsync(60_000);
+    // An echo check after the TTL clears the echo fingerprint, not this record.
+    watcher.changeHandler!("change");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onChanged).toHaveBeenCalledTimes(1);
     await expect(selfWroteSince(file, since)).resolves.toBe(true);
     await expect(selfWroteSince(file, Date.now())).resolves.toBe(false);
     readFile.mockResolvedValue(Buffer.from("them"));

@@ -120,7 +120,9 @@ interface WatchEntry {
    * `isSelfWriteEcho` in the debounce timer. `null` ⇒ no recent self-write ⇒
    * the next event reloads (the guard does no disk read at all).
    */
-  selfWrite: { size: number; hash: string; until: number; at: number } | null;
+  selfWrite: { size: number; hash: string; until: number } | null;
+  /** The same write, kept past the echo TTL for `selfWroteSince` (#2610 review). */
+  lastSelfWrite?: { size: number; hash: string; at: number } | null;
 }
 
 const watched = new Map<string, WatchEntry>();
@@ -546,10 +548,11 @@ export function recordSelfWrite(filePath: string, content: Buffer | string): voi
       size: Buffer.byteLength(content),
       hash: crypto.createHash("sha256").update(content).digest("hex"),
       until: Date.now() + SUPPRESS_TTL_MS,
-      at: Date.now(),
     };
+    entry.lastSelfWrite = { ...entry.selfWrite, at: Date.now() };
   } catch (err) {
     entry.selfWrite = null;
+    entry.lastSelfWrite = null;
     console.error("[FileWatcher] recordSelfWrite failed for %s:", filePath, err);
   }
 }
@@ -583,7 +586,7 @@ async function isSelfWriteEcho(filePath: string): Promise<boolean> {
  * reaches disk after Tandem's still differs from it, or arrives as its own event.
  */
 export async function selfWroteSince(filePath: string, since: number): Promise<boolean> {
-  const fp = watched.get(filePath)?.selfWrite;
+  const fp = watched.get(filePath)?.lastSelfWrite;
   return fp != null && fp.at >= since && diskHolds(filePath, fp);
 }
 

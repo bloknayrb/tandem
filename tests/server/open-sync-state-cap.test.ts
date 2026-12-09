@@ -571,6 +571,66 @@ describe("reloads that would grow an open document past the limit are refused", 
     expect(extractText(doc)).toBe("small");
   });
 
+  it("tandem_open force: a Y.Doc swapped in during the parse is refused as retryable, not closed (#2610 review)", async () => {
+    const filePath = await writeFile("force-swapped.txt", "small");
+    const opened = await openFromDisk(filePath);
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      // Hocuspocus merges into a new Y.Doc and destroys the old one.
+      const old = getDocument(opened.documentId);
+      removeDocument(opened.documentId);
+      old?.destroy();
+      getOrCreateDocument(opened.documentId);
+      return realParse(content);
+    });
+    try {
+      await expect(openFromDisk(filePath, { force: true })).rejects.toMatchObject({
+        code: "RELOAD_IN_PROGRESS",
+      });
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it("tandem_open force keeping edits parses the file once (#2610 review)", async () => {
+    const filePath = await writeFile("force-once.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const doc = getOrCreateDocument(opened.documentId);
+    withBrowser(doc, () =>
+      getAdapter("txt").apply(doc, { format: "other", content: "edited", issues: [] }),
+    );
+    markDirty(opened.documentId);
+    await fs.writeFile(filePath, "changed");
+    const parseSpy = vi.spyOn(getAdapter("txt"), "parse");
+    try {
+      await openFromDisk(filePath, { force: true, keepUnsavedEdits: {} });
+      expect(parseSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("changed");
+  });
+
+  it("a deferred delivery for a document closed meanwhile reads nothing (#2610 review)", async () => {
+    const filePath = await writeFile("closed-deferred.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "changed");
+    expect(acquireReloadGuard(opened.documentId)).toBe(true);
+    await onChange();
+    removeDoc(opened.documentId); // the Y.Doc stays in the provider map
+    const parseSpy = vi.spyOn(getAdapter("txt"), "parse");
+    try {
+      releaseReloadGuard(opened.documentId);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(parseSpy).not.toHaveBeenCalled();
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
   it("a watcher reload whose Y.Doc was swapped during the parse retries against the new one", async () => {
     const filePath = await writeFile("swapped.txt", "small");
     const opened = await openFromDisk(filePath);
@@ -580,7 +640,7 @@ describe("reloads that would grow an open document past the limit are refused", 
     // What reloadFromDisk throws when the document is open but its Y.Doc changed.
     const parseSpy = vi
       .spyOn(adapter, "parse")
-      .mockRejectedValueOnce(Object.assign(new Error("swapped"), { code: "NO_DOCUMENT" }));
+      .mockRejectedValueOnce(Object.assign(new Error("swapped"), { code: "RELOAD_IN_PROGRESS" }));
     try {
       await onChange();
       await vi.waitFor(() =>

@@ -45,7 +45,7 @@ import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
-import { writeImportLossReport } from "./populate.js";
+import { reloadTargetLost, writeImportLossReport } from "./populate.js";
 import { revokeOverwriteApproval } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
 import { applyRemap, captureRemapInput } from "./reload-remap.js";
@@ -79,6 +79,41 @@ export function isReloadInProgress(id: string): boolean {
 export function acquireReloadGuard(id: string): boolean {
   if (reloadInProgress.has(id)) return false;
   reloadInProgress.add(id);
+  return true;
+}
+
+/** The file as a guard holder found it before its parse (`flagIfChangedSince`). */
+export interface DiskSnapshot {
+  bytes: Buffer | null;
+  at: number;
+}
+
+export async function diskSnapshot(filePath: string): Promise<DiskSnapshot> {
+  const at = Date.now();
+  return { bytes: await fs.readFile(filePath).catch(() => null), at };
+}
+
+/**
+ * For a guard holder about to save (a source-view commit): did another program
+ * write the file since `snap`? A large `.md` parse holds the guard for seconds
+ * (#2610 review), and the save would overwrite that write, whose watcher
+ * delivery is deferred and then skipped as Tandem's own bytes. Flags the
+ * conflict instead, so Keep saves the commit and Reload takes the disk.
+ */
+export async function flagIfChangedSince(
+  id: string,
+  doc: Y.Doc,
+  filePath: string,
+  snap: DiskSnapshot,
+): Promise<boolean> {
+  const now = await fs.readFile(filePath).catch(() => null);
+  if (snap.bytes === null || now === null || now.equals(snap.bytes)) return false;
+  if (await selfWroteSince(filePath, snap.at)) return false;
+  flagExternalConflict(id, doc, filePath, {
+    kind: "external-edit",
+    diskChanged: true,
+    detectedAt: Date.now(),
+  });
   return true;
 }
 
@@ -221,15 +256,11 @@ export async function reloadFromDisk(
     // the document the swap lands on; the `finally` releases the guard.
     if (!reuse) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
     // The parse can take seconds for a large `.md` (#2610): swap nothing into a
-    // document closed meanwhile, or whose Y.Doc was replaced (closed and
-    // reopened), a distinct outcome from a held guard (#2610 review). Not the
-    // registry entry's identity: rename, Save As and a read-only reopen replace
-    // the entry of a document that stays open. Nor one the caller now refuses.
-    if (!getOpenDocs().has(id) || getDocument(id) !== doc) {
-      throw Object.assign(new Error("The document was closed while it was being reloaded."), {
-        code: "NO_DOCUMENT",
-      });
-    }
+    // document closed meanwhile, or whose Y.Doc was replaced (#2610 review). Not
+    // the registry entry's identity: rename, Save As and a read-only reopen
+    // replace the entry of a document that stays open. Nor one the caller now refuses.
+    const lost = reloadTargetLost(id, getDocument(id) !== doc);
+    if (lost) throw lost;
     if (opts?.abortIf?.()) return false;
 
     // 2. Single transaction: capture annotation ranges, clear awareness,
@@ -378,7 +409,7 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
     const onChange = async (rerun = false): Promise<void> => {
       const doc = getDocument(id);
       if (!doc) return; // closed between arrival and delivery (or already evicted)
-      if (rerun && movedAway(id, filePath)) return;
+      if (rerun && goneFrom(id, filePath)) return;
       // The Y.Doc read when asked: Hocuspocus can swap it during the reload's
       // parse, and edits typed since live in the new one (#2610 review).
       const live = () => getDocument(id) ?? doc;
@@ -525,13 +556,16 @@ function isBusy(err: unknown): boolean {
   return (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
 }
 
-/** The document is registered under another path now (a rename kept its id). */
-function movedAway(id: string, filePath: string): boolean {
+/**
+ * The document is no longer open at this path: closed, or registered under
+ * another one (a rename kept its id). A rerun outlives its watcher (#2610 review).
+ */
+function goneFrom(id: string, filePath: string): boolean {
   const entry = getOpenDocs().get(id);
-  return entry !== undefined && path.resolve(entry.filePath) !== path.resolve(filePath);
+  return entry === undefined || path.resolve(entry.filePath) !== path.resolve(filePath);
 }
 
-/** Busy, or `NO_DOCUMENT` for a document that is still open (its Y.Doc was swapped). */
+/** Busy, or its Y.Doc was swapped during the parse (`reloadTargetLost`). */
 function retryable(err: unknown): boolean {
-  return isBusy(err) || (err as { code?: unknown } | null)?.code === "NO_DOCUMENT";
+  return isBusy(err) || (err as { code?: unknown } | null)?.code === "RELOAD_IN_PROGRESS";
 }

@@ -235,13 +235,13 @@ export async function assertDiskVersionFits(
   doc: Y.Doc,
   filePath: string,
   format: string,
-): Promise<void> {
+): Promise<{ source: string | Buffer; prepared: Prepared }> {
   const fileName = path.basename(filePath);
   const { size } = await fs.stat(filePath);
   if (size > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
   const source =
     format === "docx" ? await fs.readFile(filePath) : await fs.readFile(filePath, "utf-8");
-  await assertSourceFits(doc, format, source, fileName);
+  return { source, prepared: await assertSourceFits(doc, format, source, fileName) };
 }
 
 /**

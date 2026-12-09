@@ -415,6 +415,8 @@ export async function clearAndReload(
      * Must not write to the document.
      */
     atSwap?: (doc: Y.Doc) => void;
+    /** `source` as a check already parsed it (#2610 review): not parsed again. */
+    prepared?: Prepared;
   },
 ): Promise<ReloadRemap | undefined> {
   console.error("[Tandem] clearAndReload: reloading %s from disk", id);
@@ -427,7 +429,7 @@ export async function clearAndReload(
     displayName: path.basename(resolved),
     dedupSource: resolved,
   };
-  const prepared = await prepareContent(format, source);
+  const prepared = opts?.prepared ?? (await prepareContent(format, source));
 
   // 1. Flush the pending durable-annotation write FIRST, then detach the
   //    observer, then cancel anything the flush's own await let through. The
@@ -469,14 +471,10 @@ export async function clearAndReload(
   // the swap will find it; before the teardown, so a refusal leaves the store
   // attached and the document exactly as it was. Nothing awaits from here to
   // the swap.
-  // A large `.md` parse takes seconds in a worker (#2610): the document may
-  // have been closed meanwhile, or Hocuspocus may have swapped in another
-  // Y.Doc and destroyed this one. Refuse rather than swap into either.
-  if (!getOpenDocs().has(id) || doc.isDestroyed) {
-    throw Object.assign(new Error("The document was closed while it was being reloaded."), {
-      code: "NO_DOCUMENT",
-    });
-  }
+  // A large `.md` parse takes seconds in a worker (#2610): refuse rather than
+  // swap into a document closed or replaced meanwhile.
+  const lost = reloadTargetLost(id, doc.isDestroyed);
+  if (lost) throw lost;
   assertReloadFits(doc, prepared, ctx.displayName);
   clearFileSyncContext(id);
   syncCtx?.store.cancelPendingWrite();
@@ -579,4 +577,24 @@ export async function clearAndReload(
 
   console.error("[Tandem] clearAndReload: complete for %s", id);
   return remap;
+}
+
+/**
+ * After a reload's slow parse (#2610 review): the document was closed
+ * (NO_DOCUMENT), or Hocuspocus swapped in another Y.Doc when a tab connected
+ * (RELOAD_IN_PROGRESS, which a retry against the new one resolves).
+ */
+export function reloadTargetLost(id: string, replaced: boolean): Error | null {
+  if (!getOpenDocs().has(id)) {
+    return Object.assign(new Error("The document was closed while it was being reloaded."), {
+      code: "NO_DOCUMENT",
+    });
+  }
+  if (!replaced) return null;
+  return Object.assign(
+    new Error(
+      "The document was reloaded in the editor while this ran. Nothing was changed; try again.",
+    ),
+    { code: "RELOAD_IN_PROGRESS" },
+  );
 }

@@ -98,7 +98,7 @@ import type { Annotation, ExternalConflictState, FlatOffset } from "../../shared
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { reconcileAnnotationKeys } from "../annotations/key-identity.js";
 import { isDarkDocx, supportedExtensions } from "../file-io/docx-flag.js";
-import { getAdapter } from "../file-io/index.js";
+import { getAdapter, type Prepared } from "../file-io/index.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { detectFormat, docIdFromPath, extractText } from "../mcp/document-model.js";
 import { injectTutorialAnnotations } from "../mcp/tutorial-annotations.js";
@@ -449,9 +449,8 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   // Caller may override the derived readOnly (e.g. force changelog read-only).
   let readOnly = options?.readOnly === true ? true : derivedReadOnly;
   const fileName = path.basename(resolved);
-  // Looked up HERE, after `resolveAndValidatePath`'s stat and with no await
-  // before the branch below, so the answer cannot be stale by the time it is
-  // acted on.
+  // Looked up HERE, after `resolveAndValidatePath`'s stat and with no await before the branch
+  // below, so the answer cannot be stale by the time it is acted on.
   const { id: existingId, existing } = findOpenTarget(resolved);
   // `tandem_open` under ownership checked a particular document before
   // calling (#2358). If the file's open document is a different one by now (a
@@ -465,11 +464,10 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
 
   // Already open — force-reload or switch to existing
   if (existing) {
-    // A short-spelled open of an already-open file (#2400): the open document
-    // is the document, and records still stored under the short spelling's key
-    // are left where they are. A replayed restore entry for that spelling
-    // carries the STORED flag of a session that is not this document, so it
-    // must not turn the open document read-only.
+    // A short-spelled open of an already-open file (#2400): the open document is the document, and
+    // records still stored under the short spelling's key are left where they are. A replayed
+    // restore entry for that spelling carries the STORED flag of a session that is not this
+    // document, so it must not turn the open document read-only.
     const explicitReadOnly =
       options?.readOnly === true && !(legacyPath !== undefined && options.fromRestore === true);
     if (!explicitReadOnly) readOnly = derivedReadOnly;
@@ -487,11 +485,15 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
       const reloadBuffer =
         format === "docx" ? await fs.readFile(resolved) : await fs.readFile(resolved, "utf-8");
       const incoming = typeof reloadBuffer === "string" ? reloadBuffer : undefined;
+      // The check's parse is handed to the reload, so no second worker parse can
+      // refuse once the edits are kept (#2610 review).
+      let checked: Prepared | undefined;
       const keptBefore =
         editsBefore !== null
-          ? await assertSourceFits(doc, format, reloadBuffer, path.basename(resolved)).then(() =>
-              keepUnsavedEdits(resolved, editsBefore, incoming),
-            )
+          ? await assertSourceFits(doc, format, reloadBuffer, path.basename(resolved)).then((p) => {
+              checked = p;
+              return keepUnsavedEdits(resolved, editsBefore, incoming);
+            })
           : undefined;
       // The awaits above can outlast the tab (`POST /api/close` is not queued):
       // a reload now would bring it back half set up (no dirty observer, no
@@ -520,16 +522,15 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
           format,
           existing,
           reloadBuffer,
-          { readOnly, ...(swap ? { atSwap: swap.capture } : {}) },
+          { readOnly, prepared: checked, ...(swap ? { atSwap: swap.capture } : {}) },
         );
         if (keepHolder) {
           const keptAtSwap = swap
             ? await keepEditsCapturedAtSwap(resolved, swap.text, editsBefore, incoming)
             : undefined;
           keepHolder.kept = keptAtSwap ?? keptBefore;
-          // Told now, not at the end: the edits are already gone, so a later
-          // step that throws (the store re-wire, the tutorial replay) must not
-          // also hide where they went.
+          // Told now, not at the end: the edits are already gone, so a later step that throws (the
+          // store re-wire, the tutorial replay) must not also hide where they went.
           if (keepHolder.kept) {
             notifyUnsavedEditsKept(existingId, resolved, "reload", keepHolder.kept);
             keptNotified = true;
@@ -538,24 +539,21 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
         await openDocumentWhenReady(
           { id: existingId, filePath: resolved, format, readOnly, source: "file" },
           async () => {
-            // `clearAndReload` kept the annotation map and remapped every record
-            // onto the new content (#2269). Disk content differing from the
-            // in-memory doc is the whole REASON to force, so "the text moved" is
-            // this path's normal case. The merge persists the remapped map; where
-            // the envelope's copy of a record wins instead, that copy holds
+            // `clearAndReload` kept the annotation map and remapped every record onto the new
+            // content (#2269). Disk content differing from the in-memory doc is the whole REASON to
+            // force, so "the text moved" is this path's normal case. The merge persists the
+            // remapped map; where the envelope's copy of a record wins instead, that copy holds
             // pre-reload coordinates and `afterMerge` remaps it too.
             await wireAnnotationStore(existingId, doc, resolved, {
               afterMerge: (ids) => remapEnvelopeWins(doc, remap, ids),
             });
           },
         );
-        // Settings > Replay tutorial force-opens welcome.md. The reload keeps
-        // every seed still in the map (and the merge above then persists it, a
-        // map-only record), but a seed the user DELETED is gone and nothing else
-        // re-creates it, so replay here, past any tombstone those deletions left
-        // (#1696). A re-created tombstoned seed is persisted, or the envelope's
-        // tombstone deletes it again on the first reopen that has no session file
-        // to carry it.
+        // Settings > Replay tutorial force-opens welcome.md. The reload keeps every seed still in
+        // the map (and the merge above then persists it, a map-only record), but a seed the user
+        // DELETED is gone and nothing else re-creates it, so replay here, past any tombstone those
+        // deletions left (#1696). A re-created tombstoned seed is persisted, or the envelope's
+        // tombstone deletes it again on the first reopen that has no session file to carry it.
         if (
           isWelcomeDoc(resolved) &&
           injectTutorialAnnotations(doc, resolved, { replay: true }) > 0
@@ -563,8 +561,9 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
           await persistEnvelopeNow(existingId, doc, resolved);
         }
       } catch (err) {
-        // Before the swap nothing was discarded: rethrow as is.
-        if (!swap?.fired) throw err;
+        // Before the swap nothing was discarded, but a backup may have been kept.
+        if (!swap?.fired)
+          throw reportKeptBackupOnFailure(err, existingId, resolved, "reload", keptBefore);
         // A failure after the swap: the edits typed during the awaits were read
         // at the swap but not yet kept, and they are gone from the document now.
         const kept =

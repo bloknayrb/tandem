@@ -85,7 +85,7 @@ import {
   MAX_APPEND_CONTENT_BYTES,
   type ParsedArgument,
   parseInsertMarkdown,
-  parseMarkdownArgument,
+  parseWithinCap,
   scratchpadRefusal,
 } from "./md-argument.js";
 import { wakeUrlField } from "./wake-url.js";
@@ -327,13 +327,12 @@ export function getSection(
     if (node.nodeName === "heading") {
       const level = Number(node.getAttribute("level") ?? 1);
       if (inSection && level <= sectionLevel) break;
-      // `!inSection` is load-bearing (#2003): without it a same-named SUB-heading
-      // re-enters the match arm and resets `sectionLevel` to its deeper level,
-      // so the next sibling at that depth — still inside the section — satisfies
-      // the `break` above and truncates the section silently. Once open, a
-      // deeper same-named heading falls through to the `if (inSection)` branch
-      // and is emitted as an ordinary heading line. The conjunct cannot affect
-      // the not-yet-open path, so first-match-wins is preserved by construction.
+      // `!inSection` is load-bearing (#2003): without it a same-named SUB-heading re-enters the
+      // match arm and resets `sectionLevel` to its deeper level, so the next sibling at that depth
+      // — still inside the section — satisfies the `break` above and truncates the section
+      // silently. Once open, a deeper same-named heading falls through to the `if (inSection)`
+      // branch and is emitted as an ordinary heading line. The conjunct cannot affect the
+      // not-yet-open path, so first-match-wins is preserved by construction.
       if (!inSection && text.trim().toLowerCase() === sectionName.trim().toLowerCase()) {
         inSection = true;
         sectionLevel = level;
@@ -462,10 +461,9 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
   // only half true. The client splits an entry an insertion landed inside
   // (#1471 gap 3) into `{id}`, `{id}#1`, `{id}#2` — the derived ids exist so
   // this re-stamp can find the family it no longer fully owns. Re-setting
-  // `claude-block-3` alone would restore the whole-block range on top of
-  // pieces that are still there, painting the same characters twice and
-  // silently undoing the split on every re-open. Durably, since the authorship
-  // map is persisted wholesale into the session file.
+  // `claude-block-3` alone would restore the whole-block range on top of pieces that are still
+  // there, painting the same characters twice and silently undoing the split on every re-open.
+  // Durably, since the authorship map is persisted wholesale into the session file.
   //
   // Prefix, not exact `#{n}`: a piece that was itself split again is
   // `claude-block-3#1#2`, and it belongs to the same family.
@@ -561,9 +559,8 @@ function editEarlyRefusal(documentId: string | undefined, newText: string): McpT
   // a literal `\n` is a soft wrap the serializer can spell, which is what
   // `whitespace: "pre"` (#1448) exists to preserve. In a PLAINTEXT
   // document it is a shape the file cannot store: save joins blocks with
-  // `\n`, so the bytes say two lines while the model says one block, and
-  // the next open believes the bytes. The AI's one-paragraph edit reopens
-  // as two.
+  // `\n`, so the bytes say two lines while the model says one block, and the next open believes the
+  // bytes. The AI's one-paragraph edit reopens as two.
   //
   // Refusing rather than splitting, deliberately. newText is inserted literally into existing
   // blocks and never creates one — every offset the tool returns, and `RANGE_MOVED`'s retry
@@ -680,11 +677,10 @@ export function registerDocumentTools(server: McpServer): void {
               keepUnsavedEdits: unsaved,
             });
 
-            // Issue #937: attribute Claude-authored documents at creation. Stamp
-            // AFTER openFromDisk resolves — content is guaranteed populated, and
-            // the durable-sync/channel observers attach later in wireAnnotationStore,
-            // so there is no race. Upload/scratchpad paths bypass openFromDisk and
-            // are naturally excluded.
+            // Issue #937: attribute Claude-authored documents at creation. Stamp AFTER openFromDisk
+            // resolves — content is guaranteed populated, and the durable-sync/channel observers
+            // attach later in wireAnnotationStore, so there is no race. Upload/scratchpad paths
+            // bypass openFromDisk and are naturally excluded.
             if (authoredBy === "claude") {
               const loaded = requireDocument(result.documentId);
               if (loaded) {
@@ -744,7 +740,9 @@ export function registerDocumentTools(server: McpServer): void {
       if (e.code === "UNSUPPORTED_FORMAT" || e.code === "FILE_TOO_LARGE") {
         return mcpError("FORMAT_ERROR", e.message);
       }
-      if (e.code === "PARSE_BUSY") return mcpError("PARSE_BUSY", e.message); // retryable (#2610)
+      // Retryable (#2610): the parser was busy, or a tab's connection swapped the Y.Doc.
+      if (e.code === "PARSE_BUSY" || e.code === "RELOAD_IN_PROGRESS")
+        return mcpError(e.code, e.message);
       // A read that is refused is not a lock (#1823): on Windows both arrive
       // as EPERM and only the syscall differs (`lockOrPermissionCode`).
       const lockOrPermission = lockOrPermissionCode(e);
@@ -1293,15 +1291,15 @@ export function registerDocumentTools(server: McpServer): void {
     },
     withErrorBoundary(
       "tandem_editList",
-      async ({ at, op, markdown, checked, documentId: givenId }, caller) =>
-        ownedWrite(
+      async ({ at, op, markdown, checked, documentId: givenId }, caller) => {
+        const parsing = parseInsertMarkdown(op, markdown); // started before the queue (#2610)
+        return ownedWrite(
           caller,
           "tandem_editList",
           { given: givenId, resolve: () => writeTarget(givenId), preflight: editListEarlyRefusal },
           (documentId) =>
             withTypingPresence({ tool: "tandem_editList", documentId }, async () => {
-              // Parsed before anything is resolved: a worker above 4 Ki (#2610).
-              const parsed = await parseInsertMarkdown(op, markdown);
+              const parsed = await parsing;
               const early = refusalBefore(editListEarlyRefusal(documentId), parsed);
               if (early) return early;
               const r = requireDocument(documentId);
@@ -1437,7 +1435,8 @@ export function registerDocumentTools(server: McpServer): void {
                 atItemIndex: insertAt + 1,
               });
             }),
-        ),
+        );
+      },
     ),
   );
 
@@ -1481,16 +1480,17 @@ export function registerDocumentTools(server: McpServer): void {
         }
         return null;
       };
+      const parsing = parseWithinCap(content); // started before the queue (#2610 review)
       return ownedWrite(
         caller,
         "tandem_appendContent",
         { given: givenId, resolve: () => writeTarget(givenId), preflight: earlyRefusal },
         (documentId) =>
           withTypingPresence({ tool: "tandem_appendContent", documentId }, async () => {
-            // Sizes `content`, then parses before anything is resolved (a worker above 4 Ki, #2610).
+            // Sizes `content` before reading the parse started ahead of the queue (#2610).
             const first = earlyRefusal(documentId);
             if (first) return first;
-            const parsed = await parseMarkdownArgument(content);
+            const parsed = (await parsing) as ParsedArgument;
             const early = refusalBefore(earlyRefusal(documentId), parsed);
             if (early) return early;
             const r = requireDocument(documentId);
