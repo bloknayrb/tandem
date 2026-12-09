@@ -174,6 +174,35 @@ describe("parseMarkdownTree (#2610)", () => {
     WORKER_TEST_TIMEOUT,
   );
 
+  it(
+    "a restore parse that had half its own limit or more and timed out is parse-time",
+    async () => {
+      // 60 ms of budget left against a 100 ms limit: a fair run, so not retried each boot.
+      beginStartupRestore();
+      const start = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start + RESTORE_PARSE_BUDGET_MS - 60);
+      try {
+        await expect(
+          parseMarkdownTree("*_ ".repeat(60_000), { timeLimitMs: 100 }),
+        ).rejects.toMatchObject({ code: "FILE_TOO_LARGE", reason: "parse-time" });
+      } finally {
+        clock.mockRestore();
+        endStartupRestore();
+      }
+    },
+    WORKER_TEST_TIMEOUT,
+  );
+
+  it(
+    "a reply over the cap is refused in the worker as parse-memory",
+    async () => {
+      await expect(
+        parseMarkdownTree("word ".repeat(2_000), { inlineMaxChars: 0, maxReplyChars: 100 }),
+      ).rejects.toMatchObject({ code: "FILE_TOO_LARGE", reason: "parse-memory" });
+    },
+    WORKER_TEST_TIMEOUT,
+  );
+
   it("the reply cap is about three times the sync-state limit", () => {
     // Measured trees run 1 to 2 characters of JSON per byte of sync state, so
     // a reply over the cap belongs to a document that limit refuses anyway.

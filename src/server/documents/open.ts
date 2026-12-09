@@ -482,6 +482,9 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
       // anything irreversible (a failed backup throws, the document untouched),
       // and check the limits BEFORE the keep so a refusal leaves no backup.
       const editsBefore = keepHolder ? unsavedEditsOf(existingId, doc, existing) : null;
+      // A conflict the watcher flags during the read and parse (seconds for a large `.md`,
+      // #2610 review) is about a write after this read, so the swap must keep it.
+      const conflictGuard = { raw: doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT) };
       const reloadBuffer =
         format === "docx" ? await fs.readFile(resolved) : await fs.readFile(resolved, "utf-8");
       const incoming = typeof reloadBuffer === "string" ? reloadBuffer : undefined;
@@ -522,7 +525,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
           format,
           existing,
           reloadBuffer,
-          { readOnly, prepared: checked, ...(swap ? { atSwap: swap.capture } : {}) },
+          { readOnly, prepared: checked, conflictGuard, ...(swap ? { atSwap: swap.capture } : {}) },
         );
         if (keepHolder) {
           const keptAtSwap = swap
@@ -604,8 +607,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     );
   }
 
-  // Normal open
-  // No open document holds this file, so the target is the path's own id.
+  // Normal open No open document holds this file, so the target is the path's own id.
   const id = existingId;
   const firstDoc = getOrCreateDocument(id);
   // Records stored under the short spelling's key (#2400) are moved to this
@@ -614,12 +616,11 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   let movedEnvelope = false;
   if (legacyPath !== undefined) {
     const moved = await moveShortNameRecords(legacyPath, resolved);
-    // A replayed restore entry's `readOnly` is the stored flag of the
-    // short-spelled session. When this document has a session of its own
-    // that was not that one, its flag applies instead (never weaker than the
-    // derived value). With no session of its own the entry's flag stands, as
-    // it does on any restore: a tab stored read-only must not come back
-    // writable because its session could not be moved.
+    // A replayed restore entry's `readOnly` is the stored flag of the short-spelled session. When
+    // this document has a session of its own that was not that one, its flag applies instead (never
+    // weaker than the derived value). With no session of its own the entry's flag stands, as it
+    // does on any restore: a tab stored read-only must not come back writable because its session
+    // could not be moved.
     if (options?.fromRestore === true && !moved.session) {
       // A plain read of the flag: the real load, with its quarantine and its
       // gates, is `maybeRestoreSession`'s alone.
@@ -642,17 +643,14 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
 
-  // Second half of the fallback-anchor repair (#1800, site b), as an anchor
-  // overlay (#1863). The clone-time repair (site a) ran BEFORE
-  // wireAnnotationStore, whose loadAndMerge then lets the durable envelope win
-  // every cloned id it holds at a higher rev (or a rev tie: session records
-  // lack editedAt) — and the envelope's flat offsets may describe the corrupt
-  // WINNER's text, so re-minting from them cements a wrong anchor. The
-  // envelope's record is newer everywhere except its anchor (refreshRange
-  // never bumps rev), so only the anchor comes from the clone: see
-  // overlayFallbackAnchors. Gated on the restore result rather than
-  // unconditional, because an every-open refresh is a wider behaviour change
-  // than this fix is scoped to make.
+  // Second half of the fallback-anchor repair (#1800, site b), as an anchor overlay (#1863). The
+  // clone-time repair (site a) ran BEFORE wireAnnotationStore, whose loadAndMerge then lets the
+  // durable envelope win every cloned id it holds at a higher rev (or a rev tie: session records
+  // lack editedAt) — and the envelope's flat offsets may describe the corrupt WINNER's text, so
+  // re-minting from them cements a wrong anchor. The envelope's record is newer everywhere except
+  // its anchor (refreshRange never bumps rev), so only the anchor comes from the clone: see
+  // overlayFallbackAnchors. Gated on the restore result rather than unconditional, because an
+  // every-open refresh is a wider behaviour change than this fix is scoped to make.
   //
   // Placed AFTER finalizeDocOpen rather than threaded through it as a seventh
   // parameter: wireAnnotationStore runs inside finalizeDocOpen, which receives

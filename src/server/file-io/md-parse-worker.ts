@@ -12,12 +12,28 @@ import { parentPort } from "node:worker_threads";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 
-export type WorkerReply = { ok: true; json: string } | { ok: false; depth: number };
+export type WorkerReply =
+  | { ok: true; json: string }
+  | { ok: false; reason: "parse-depth" | "parse-memory" };
 
-parentPort?.once("message", (message: { text: string; maxDepth: number }) => {
-  const tree = mdParser.parse(message.text);
-  const depth = stripPositionsAndMeasureDepth(tree);
-  const reply: WorkerReply =
-    depth > message.maxDepth ? { ok: false, depth } : { ok: true, json: JSON.stringify(tree) };
-  parentPort?.postMessage(reply);
+export interface WorkerRequest {
+  text: string;
+  maxDepth: number;
+  /** A longer reply is refused here, before it is copied to the main thread (#2610 review). */
+  maxReplyChars: number;
+}
+
+parentPort?.once("message", (message: WorkerRequest) => {
+  parentPort?.postMessage(reply(message));
 });
+
+function reply(message: WorkerRequest): WorkerReply {
+  const tree = mdParser.parse(message.text);
+  if (stripPositionsAndMeasureDepth(tree) > message.maxDepth) {
+    return { ok: false, reason: "parse-depth" };
+  }
+  const json = JSON.stringify(tree);
+  return json.length > message.maxReplyChars
+    ? { ok: false, reason: "parse-memory" }
+    : { ok: true, json };
+}

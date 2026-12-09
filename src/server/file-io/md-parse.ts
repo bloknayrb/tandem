@@ -21,11 +21,12 @@
  *    `startupRestoreStartedAt`), because the
  *    desktop shell kills a sidecar that has not bound within 30 s and restore
  *    runs before the bind: a per-file limit alone let two slow files loop
- *    the sidecar. A parse not started by the deadline, or cut short by it, is
- *    `PARSE_BUSY`, which restore treats as transient (so a pathological file is
- *    retried each boot, within the budget); only its own limit is `parse-time`.
+ *    the sidecar. A parse not started by the deadline, or cut short by it to
+ *    under half its own limit, is `PARSE_BUSY`, which restore treats as
+ *    transient; a timeout with at least half is `parse-time`, so a pathological
+ *    file is not retried on every boot.
  *  - **The reply is parsed on the main thread**, outside the worker's limits,
- *    so a reply over `MAX_REPLY_CHARS` is refused before `JSON.parse`. A pathological file holds the
+ *    so the worker refuses a reply over `MAX_REPLY_CHARS` before posting it. A pathological file holds the
  *    slot for up to `PARSE_TIME_LIMIT_MS` and every large md open waits
  *    behind it — availability only, since its author already writes the
  *    user's files.
@@ -54,7 +55,7 @@ import { Worker } from "node:worker_threads";
 import { isShuttingDown } from "../shutdown-state.js";
 import { startupRestoreStartedAt } from "../startup-notices.js";
 import type { MarkdownRoot as Root } from "./markdown.js";
-import type { WorkerReply } from "./md-parse-worker.js";
+import type { WorkerReply, WorkerRequest } from "./md-parse-worker.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 
@@ -98,6 +99,7 @@ export interface ParseLimits {
   heapLimitMb: number;
   timeLimitMs: number;
   maxDepth: number;
+  maxReplyChars: number;
 }
 
 const DEFAULT_LIMITS: ParseLimits = {
@@ -105,6 +107,7 @@ const DEFAULT_LIMITS: ParseLimits = {
   heapLimitMb: PARSE_HEAP_LIMIT_MB,
   timeLimitMs: PARSE_TIME_LIMIT_MS,
   maxDepth: MAX_TREE_DEPTH,
+  maxReplyChars: MAX_REPLY_CHARS,
 };
 
 const SHAPE =
@@ -161,11 +164,12 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
         ? Number.POSITIVE_INFINITY
         : restoreStart + RESTORE_PARSE_BUDGET_MS - Date.now();
     if (left <= 0) return Promise.reject(busyError("Tandem is still reopening documents."));
-    // Cut short by the restore's budget rather than its own limit: the file never
-    // had its full time, so the refusal is retryable (#2610 review). The cost is
-    // that a pathological file is retried on every boot, within the budget.
+    // Cut short by the restore's budget to under half its own limit: the file never
+    // had a fair run, so the refusal is retryable (#2610 review). One that had at
+    // least half and still timed out is `parse-time`, or a pathological file would
+    // be retried, and spend the budget, on every boot.
     const timeLimitMs = Math.min(merged.timeLimitMs, left);
-    return parseInWorker(text, { ...merged, timeLimitMs }, timeLimitMs < merged.timeLimitMs);
+    return parseInWorker(text, { ...merged, timeLimitMs }, timeLimitMs < merged.timeLimitMs / 2);
   });
   tail = job.then(
     () => undefined,
@@ -233,10 +237,9 @@ function parseInWorker(text: string, limits: ParseLimits, budgetCut = false): Pr
     };
     // Every listener before the first await or postMessage (see header).
     w.on("message", (reply: WorkerReply) => {
-      if (!reply.ok) return finish(parseLimitError("parse-depth"));
-      // `JSON.parse` runs on the main thread, outside the worker's limits
-      // (#2610 review): a reply past this size is refused, not parsed.
-      if (reply.json.length > MAX_REPLY_CHARS) return finish(parseLimitError("parse-memory"));
+      // The worker refuses a reply over `MAX_REPLY_CHARS` before posting it: `JSON.parse` runs
+      // here, outside the worker's limits, and the copy would cost the main heap (#2610 review).
+      if (!reply.ok) return finish(parseLimitError(reply.reason));
       try {
         finish(null, JSON.parse(reply.json) as Root);
       } catch (err) {
@@ -272,7 +275,8 @@ function parseInWorker(text: string, limits: ParseLimits, budgetCut = false): Pr
         () => undefined,
       );
     }, WATCHDOG_INTERVAL_MS);
-    w.postMessage({ text, maxDepth: limits.maxDepth });
+    const { maxDepth, maxReplyChars } = limits;
+    w.postMessage({ text, maxDepth, maxReplyChars } satisfies WorkerRequest);
   });
 }
 

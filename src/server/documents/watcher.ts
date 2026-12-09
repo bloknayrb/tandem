@@ -433,9 +433,6 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
           detectedAt: Date.now(),
         });
       try {
-        // Self-writes are filtered before this callback, so this is another
-        // program's change: an Overwrite approval no longer covers the file.
-        revokeOverwriteApproval(id);
         if (holdsEdits()) {
           flag();
           return;
@@ -516,6 +513,9 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
     watchFile(filePath, () => {
       busyRetries = 0;
       externalChangeAt.set(id, Date.now());
+      // Self-writes are filtered before this callback, so this is another program's change: an
+      // Overwrite approval no longer covers the file. Not on a rerun, which comes after (#2610).
+      revokeOverwriteApproval(id);
       return onChange();
     });
   } catch (err) {

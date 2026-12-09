@@ -396,6 +396,8 @@ export { evictPartialDocState as __testEvictPartialDocState, notifyIssue as __te
  * genuinely new conflict that this unrelated repopulation must not silently
  * wipe. The wrapper object (rather than a bare `unknown`) distinguishes "no
  * guard requested" from "guard requested, captured value was undefined".
+ * Force-open passes one too since its parse can take seconds (#2610 review):
+ * it discards the conflict it found, never one flagged during its own read.
  */
 export async function clearAndReload(
   id: string,
