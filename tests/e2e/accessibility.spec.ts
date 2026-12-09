@@ -260,9 +260,12 @@ async function selectFirstParagraph(page: Page) {
  *    covered by <dialog part>` with its text width, so the rule is structural.
  *
  * 2. **A keyed waiver** (`Surface.incompleteWaivers`), for any other
- *    unmeasurable node. None is in use today; it is kept as the escape hatch
- *    for an unmeasurable node that is not behind an `aria-modal`, so such a
- *    node gets a reviewed, reason-matched exemption rather than a wider rule.
+ *    unmeasurable node: the escape hatch for one that is not behind an
+ *    `aria-modal`, so it gets a reviewed, reason-matched exemption rather
+ *    than a wider rule. In use since the v1.0 licensing flip (#2708) on the
+ *    brand menu and the new-tab launcher, whose non-modal popovers sit partly
+ *    over the trial banner (`trialBannerWaiver`); the banner itself is
+ *    measured on `app chrome`, where nothing covers it.
  *    A waiver excuses only an unmeasurable node whose every reason matches
  *    `expect`, never one that measured and failed; one that excuses nothing
  *    in a theme fails that theme's run.
@@ -271,6 +274,30 @@ type ModalScope = {
   /** CSS selector of the modal's scrim, the element painted over the page. */
   scrim: string;
 };
+
+/**
+ * The trial banner (armed builds only, since the v1.0 flip, #2708) sits at the
+ * top of the shell, and two non-modal popovers open over part of it. axe then
+ * reports `bgOverlap` and computed style cannot say what is painted under the
+ * uncovered part. Nothing here hides a colour: the same nodes are measured
+ * unobscured on `app chrome`. Keyed by descriptor, so a copy change to the
+ * banner makes the waiver stale and the run red, which is the review prompt.
+ */
+const TRIAL_BANNER_TEXT =
+  '[data-testid="license-trial-banner"] <span.license-trial-banner__text> "of 14 days left in your Tandem trial.  to keep Claude when it ends, or activate one in Settings → License. Beta tester who sent feedback? Email  for your free license."';
+const TRIAL_BANNER_BUY =
+  '[data-testid="license-trial-buy"] <a.license-trial-banner__buy> "Buy a license"';
+function trialBannerWaiver(popover: string, by: RegExp): IncompleteWaiver {
+  return {
+    reason: `the trial banner, partly under the open ${popover}; measured unobscured on app chrome`,
+    expect: by,
+  };
+}
+const BRAND_MENU_COVER =
+  /^partly covered by <div\.brand-menu\.tandem-floating-pill\[data-testid="titlebar-brand-menu-popover"\]>$/;
+// The launcher's shell and its columns: CI saw the banner text under both
+// `div.nt-morph.open…` and `div.ntl-col.ntl-right`.
+const LAUNCHER_COVER = /^partly covered by <div\.(?:nt-morph\.open|ntl-col)\b[^>]*>$/;
 
 type Surface = {
   name: string;
@@ -484,6 +511,9 @@ const SURFACES: Surface[] = [
   },
   {
     name: "brand menu",
+    incompleteWaivers: {
+      [TRIAL_BANNER_TEXT]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),
+    },
     open: async (page) => {
       await bootEditor(page);
       await page.locator("[data-testid='titlebar-brand-menu']").click();
@@ -513,6 +543,10 @@ const SURFACES: Surface[] = [
   },
   {
     name: "new-tab launcher",
+    incompleteWaivers: {
+      [TRIAL_BANNER_TEXT]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
+      [TRIAL_BANNER_BUY]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
+    },
     open: async (page) => {
       await bootEditor(page);
       await page.locator("[data-testid='open-file-btn']").click();
