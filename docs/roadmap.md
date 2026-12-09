@@ -242,7 +242,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 - **MoR checkout live end to end:** a test purchase goes through the issuance webhook, the signed license is delivered, and it activates a gate-ON build. **Half met:** the first live purchase (2026-12-03) was issued and its key emailed; activation on a gate-ON build is not yet shown (#2204).
 - Grandfather licenses issued to the cohort decided under §1c. How is decided: signed by hand per §1a as each tester replies (2026-12-08); none had replied that day.
 - **[licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay) is complete.** §8 owns the item list, and several of its items fail silently if skipped. One item needs more than its checkbox says:
-  - **The beta-cohort claim path.** Decide who is grandfathered, and make the banner and wall copy name the beta offer (§1c item 2). Keys go out privately, never in an issue or comment: verification is offline, so anyone can activate a key that has been posted publicly.
+  - **The beta-cohort claim path.** Decide who is grandfathered, and make the banner and wall copy name the beta offer (§1c item 2). The trial banner and Settings → License name it (#2698); the "AI features are off" notice still does not. Keys go out privately, never in an issue or comment: verification is offline, so anyone can activate a key that has been posted publicly.
 
 **Accessibility.** PARTIAL. See [a11y-gate-results.md](a11y-gate-results.md).
 - Windows Narrator and macOS VoiceOver full walkthroughs are both **unrun**. Each needs a human at a real OS.

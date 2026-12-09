@@ -361,8 +361,10 @@ The flip choreography also actively misleads them if left alone:
   "Not enforced in this version" with an explicit prompt to activate anyway —
   it previously read "No license required", which tells someone holding a free
   beta license that it's unnecessary, so they archive it and lose it.
-- **Post-flip**, the trial banner says "N of 14 days left… Buy a license" — which
-  reads as "you need to pay" to someone who was promised otherwise.
+- **Post-flip**, the trial banner said only "N of 14 days left… Buy a license" —
+  which reads as "you need to pay" to someone who was promised otherwise. It now
+  adds "Beta tester who sent feedback? Email support@tandem.ink for your free
+  license." (#2698).
 
 Before flipping, decide and do:
 
@@ -372,8 +374,10 @@ Before flipping, decide and do:
    they sent it, and says to activate in Settings → License as soon as the key
    arrives.
 2. **Banner and wall copy naming the beta offer**, so a grandfathered user
-   doesn't read the countdown as a bill. Still open: `LicenseBanner.svelte` names
-   no beta offer.
+   doesn't read the countdown as a bill. The trial banner (`LicenseBanner.svelte`)
+   and Settings → License, beside its buy link, now name it (#2698). Still open:
+   the "AI features are off" notice a tester sees once the trial ends names no
+   beta offer; it points to Settings → License, which does.
 3. Whether the README promise survives "we cannot identify beta users."
    Answered by narrowing it (2026-11-02): the promise now covers only testers
    who sent feedback, which the inbox and the tracker mostly enumerate and the

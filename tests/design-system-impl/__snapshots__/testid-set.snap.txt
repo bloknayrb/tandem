@@ -352,6 +352,7 @@ license-activate-error
 license-activate-input
 license-activate-submit
 license-banner-live
+license-beta-link
 license-buy-link
 license-dark-installed-hint
 license-gate-dark-hint
@@ -366,7 +367,9 @@ license-settings-section
 license-status-live-region
 license-status-pill
 license-status-unavailable
+license-support-link
 license-trial-banner
+license-trial-beta
 license-trial-buy
 license-trial-days
 license-unverifiable-warning

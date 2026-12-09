@@ -638,14 +638,14 @@ site.
 ### Licensing gate (#1116, ships dark)
 None of these renders as an active gate while the licence gate ships dark; the
 two `-dark-` hints are what the License tab shows in that state.
-- `license-trial-banner`, `license-trial-days`, `license-trial-buy` (trial countdown banner)
+- `license-trial-banner`, `license-trial-days`, `license-trial-buy`, `license-trial-beta` (trial countdown banner)
 - `license-wall`, `license-wall-buy`, `license-wall-dismiss`, `license-wall-unverifiable` removed (#1521, D6): a keyless install refuses the AI, never the editor, so the restricted-mode overlay was retired. A deliberate Rule 7 contract change.
 - `ai-off-notice` (the rail's "AI features are off" notice, #1521), `ai-off-notice-collapse` (its collapse toggle, persisted per browser), `ai-off-notice-settings-link` (opens Settings → License; the notice carries no purchase link)
 - `license-activate-input`, `license-activate-error`, `license-activate-submit` (shared activation form)
 - `license-settings-section`, `license-status-pill` (Settings → License tab),
   `license-status-live-region` (its `role="status"` host) with
   `license-status-unavailable` inside it, `license-unverifiable-warning`,
-  `license-buy-link`, and the dark-gate hints `license-gate-dark-hint` /
+  `license-buy-link`, `license-beta-link`, `license-support-link`, and the dark-gate hints `license-gate-dark-hint` /
   `license-dark-installed-hint`
 - `license-update-window-ended` (Settings → License warning for a lapsed update window) and `license-window-support-link` (its support mailto link)
 - `license-grace-notice` (Settings → License, #2231: the grace-period notice for an installed licence that failed its check; replaces `license-unverifiable-warning` while the grace period runs)
