@@ -44,6 +44,7 @@ import {
   unverifiableLicenseMessage,
 } from "../shared/license-copy.js";
 import { loopbackFetch } from "../shared/loopback-fetch.js";
+import { ERROR_CODE_OWN_WINDOW_ONLY } from "../shared/models/contract.js";
 
 /**
  * Resolve the activate argument to a license blob. If it names a readable file
@@ -494,6 +495,36 @@ async function postToLoopbackTandem(
 }
 
 /**
+ * A 403 from a licence route, for activate and deactivate alike.
+ * - A pre-#2205 Tandem refuses an Origin-less caller with `BAD_ORIGIN`, and so
+ *   do both loopback refusals (`assertLoopbackForMutation`,
+ *   `enforceLoopbackMutation`). A 127.0.0.1 socket cannot reach those today,
+ *   but a port-forward (Docker, WSL2) could, hence the neutral wording of the
+ *   hint the caller prints. Either way the local write is the safe fallback.
+ * - #2707: `OWN_WINDOW_ONLY` is the licence routes' own-window refusal. The
+ *   CLI sends no Origin and no Sec-Fetch-Site, so it cannot draw this today.
+ *   If a runtime ever adds one, this is Tandem deciding, never "not Tandem",
+ *   which would fall back to changing the CLI's own store while the app's
+ *   licence stays.
+ */
+function answer403(
+  body: unknown,
+):
+  | { kind: "refused"; status: 403; message: string }
+  | { kind: "unavailable"; reason: "origin-refused" | "not-tandem" } {
+  if (!isPlainObject(body)) return { kind: "unavailable", reason: "not-tandem" };
+  if (body.code === ERROR_CODE_BAD_ORIGIN) return { kind: "unavailable", reason: "origin-refused" };
+  if (body.code === ERROR_CODE_OWN_WINDOW_ONLY) {
+    const message =
+      typeof body.message === "string"
+        ? sanitizeServerMessage(body.message)
+        : "The running Tandem accepts this only from its own window (Settings → License).";
+    return { kind: "refused", status: 403, message };
+  }
+  return { kind: "unavailable", reason: "not-tandem" };
+}
+
+/**
  * POST a verified blob to a running Tandem's `/api/license/activate` (#2205),
  * through {@link postToLoopbackTandem}.
  *
@@ -525,17 +556,7 @@ export async function activateViaRunningServer(
     return { kind: "unavailable", reason: "not-tandem" };
   }
 
-  if (status === 403) {
-    // A pre-#2205 Tandem refuses an Origin-less caller with this code. So do
-    // both loopback refusals (`assertLoopbackForMutation`,
-    // `enforceLoopbackMutation`) — which a 127.0.0.1 socket cannot reach today,
-    // but a port-forward (Docker, WSL2) could — hence the neutral wording of the
-    // hint the caller prints. Either way the local write is the safe fallback.
-    if (isPlainObject(body) && body.code === ERROR_CODE_BAD_ORIGIN) {
-      return { kind: "unavailable", reason: "origin-refused" };
-    }
-    return { kind: "unavailable", reason: "not-tandem" };
-  }
+  if (status === 403) return answer403(body);
 
   if (
     status === 500 &&
@@ -632,12 +653,7 @@ export async function deactivateViaRunningServer(opts: {
     return { kind: "unavailable", reason: "not-tandem" };
   }
 
-  if (status === 403) {
-    if (isPlainObject(body) && body.code === ERROR_CODE_BAD_ORIGIN) {
-      return { kind: "unavailable", reason: "origin-refused" };
-    }
-    return { kind: "unavailable", reason: "not-tandem" };
-  }
+  if (status === 403) return answer403(body);
 
   if (
     TANDEM_REFUSAL_STATUSES.has(status) &&

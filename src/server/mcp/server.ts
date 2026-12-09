@@ -46,7 +46,7 @@ import { devAllowanceBuild } from "../models/dev-allowance-build.js";
 import {
   type BoundAddress,
   createOwnWindowPolicy,
-  ownWindowGate,
+  ownWindowGates,
   resolveModelsDevOrigin,
 } from "../models/own-window.js";
 import { ownershipEnabled } from "../ownership-flag.js";
@@ -1392,7 +1392,7 @@ export async function startMcpServerHttp(
       sdkHostGate,
       mw: lanAwareApiMiddleware,
       largeBody,
-      modelsOwnWindowGate: ownWindowGate(modelsOwnWindow),
+      ...ownWindowGates(modelsOwnWindow),
     }),
   );
 
@@ -1428,9 +1428,9 @@ export async function startMcpServerHttp(
     },
     diagnosticsDeps,
     shutdownWiring,
-    // #1521: activation resumes a launcher the licence refused. Late-bound,
-    // like the launcher routes' own getter; absent when no launcher is wired.
-    launcher ? { getSupervisor: launcher.getSupervisor } : undefined,
+    // #1521: activation resumes a launcher the licence refused (late-bound); the
+    // licence routes trust only Tandem's own window or no Origin (#1199 dry run).
+    { getSupervisor: launcher?.getSupervisor, ownWindow: modelsOwnWindow },
   );
 
   // --- Channel support endpoints ---
