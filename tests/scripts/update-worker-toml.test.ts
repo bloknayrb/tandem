@@ -32,3 +32,20 @@ describe("the update Worker's log retention", () => {
     expect(section("observability.traces")).not.toContain("enabled = true");
   });
 });
+
+// The tracked file is the production deploy config, so a plain `wrangler
+// deploy` must reproduce production: a placeholder here would serve every
+// licensed install "up to date" forever.
+describe("the update Worker's tracked config is production's", () => {
+  it("holds no placeholder", () => {
+    expect(code.filter((l) => l.includes("REPLACE"))).toEqual([]);
+  });
+
+  it("serves the custom domain compiled into the desktop app", () => {
+    expect(section("[routes]")).toEqual(['pattern = "updates.tandem.ink"', "custom_domain = true"]);
+  });
+
+  it("never carries the alert webhook, which is a secret", () => {
+    expect(code.filter((l) => l.startsWith("ALERT_WEBHOOK_URL"))).toEqual([]);
+  });
+});

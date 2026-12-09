@@ -458,9 +458,12 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    Paddle's cut (5% + 50¢ per transaction, about $2.75 on a $45 sale) is far
    larger at any real volume. Do not optimize Cloudflare.
 
-> **The two `wrangler.toml` files must carry the SAME `LICENSE_KV` id.** They
-> use an identical placeholder name so a mismatch is visible on inspection —
-> because it is invisible in behaviour: issuance succeeds, the buyer gets a
+> **The two Workers must bind the SAME `LICENSE_KV` id.** The update Worker's
+> tracked `wrangler.toml` holds the live id (`0c83e42a…`, since 2026-12-09 it is
+> production's deploy config); the issuance Worker's keeps a placeholder and is
+> rebuilt from its live version. Compare the update file's id with
+> `wrangler versions view` on the issuance Worker after any namespace change —
+> a mismatch is invisible in behaviour: issuance succeeds, the buyer gets a
 > working license, and the updater silently reports "up to date" forever.
 
 ### 3b. Entitlement writers

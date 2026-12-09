@@ -25,11 +25,21 @@ It logs `{ result, reason, ts }` — never the license id. `[observability]` in 
 
 ## Deploy
 
+The tracked `wrangler.toml` holds production's live route, KV id and manifest
+URL, so a redeploy is a plain deploy from a clean checkout of `master` (the
+opposite of the issuance Worker, whose tracked file keeps placeholders):
+
 ```bash
-npx wrangler@4.130.0 kv namespace create LICENSE_KV   # paste the id into wrangler.toml
-# edit wrangler.toml: PUBLIC_LATEST_JSON_URL → your release manifest
-npx wrangler@4.130.0 deploy
+# in infra/license-update-worker, from a clean checkout of master
+npx wrangler@4.130.0 deploy --dry-run   # bindings: LICENSE_KV 0c83e42a…, PUBLIC_LATEST_JSON_URL
+npx wrangler@4.130.0 deploy --message "<commit>: <why>"
+npx wrangler@4.130.0 secret list        # ALERT_WEBHOOK_URL must be listed
 ```
+
+`ALERT_WEBHOOK_URL` is a secret (`npx wrangler@4.130.0 secret put
+ALERT_WEBHOOK_URL`), so a deploy leaves it alone. A fork deploying its own copy
+creates its own namespace (`npx wrangler@4.130.0 kv namespace create
+LICENSE_KV`) and replaces the route, the KV id and the manifest URL first.
 
 The version is pinned deliberately, and **the reason here is not the issuance
 Worker's**: this Worker is a single `src/worker.ts` with no multi-file import
