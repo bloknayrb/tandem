@@ -1606,3 +1606,19 @@ describe("the mode observer's ask is replayed after the supervisor starts (#2358
     ]);
   });
 });
+
+describe("#2167: the activity stamp is written, never read, by the server", () => {
+  // docs/security.md's ownership entry is void if the server reads ownership
+  // back from published fields. The awareness `by` stamp is display-only: the
+  // one server-side member access is the write of a fresh stamp.
+  it("only typing-presence.ts touches `.by` in src/server and src/shared", () => {
+    const hits = [...SRC_FILES]
+      .filter(([f]) => f.startsWith("src/server/") || f.startsWith("src/shared/"))
+      .filter(([, src]) => /\??\.by\b/.test(stripComments(src)))
+      .map(([f]) => f);
+    expect(hits).toEqual(["src/server/mcp/typing-presence.ts"]);
+    const presence = stripComments(SRC_FILES.get("src/server/mcp/typing-presence.ts") as string);
+    expect(presence.match(/\??\.by\b/g)).toEqual([".by", ".by"]);
+    expect(presence).toContain("...(stamp.by ? { by: stamp.by } : {})");
+  });
+});

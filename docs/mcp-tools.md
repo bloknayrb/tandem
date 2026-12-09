@@ -499,11 +499,11 @@ Three further skip codes exist on `SaveResult` but **cannot reach `tandem_save`'
 
 ### tandem_status
 
-Check editor status (running state, open documents, active document) and optionally update the AI's status text, which the editor may show (Claude's, in the default integration; any connected MCP client can set it). The status bar hides it while Tandem's own launched Claude is running, because it can't tell which session set it ([#2167](https://github.com/bloknayrb/tandem/issues/2167)).
+Check editor status (running state, open documents, active document) and optionally update the AI's status text (Claude's, in the default integration; any connected MCP client can set it). With multi-session ownership on, the status bar shows a document's status only from the session that holds it, named as its tab badge names it, and a session that does not hold the document writes nothing and gets a `warning` saying so ([#2167](https://github.com/bloknayrb/tandem/issues/2167)). On a document nobody holds, the status shows, named after whoever set it.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `text` | string | no | Status text the editor status bar may show (e.g., `"Reviewing cost figures..."`). When omitted, read-only mode. |
+| `text` | string | no | Status text for the editor status bar (e.g., `"Reviewing cost figures..."`). When omitted, read-only mode. |
 | `focusParagraph` | number | no | Index of paragraph Claude is focusing on (renders blue tint + animated gutter bar). Only used when `text` is provided. |
 | `focusOffset` | number | no | Flat text offset alternative to `focusParagraph` for paragraph targeting. Only used when `text` is provided. |
 | `documentId` | string | no | Target document ID for status display (defaults to active document). Only used when `text` is provided. |
@@ -1355,7 +1355,7 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET /api/info` | App metadata for the About panel. | scrubs non-public fields |
 | `GET /api/diagnostics` | `tandem doctor` report + host info. | loopback-only by hand (403) |
 | `GET /api/notify-stream` | SSE stream of server notifications. | — |
-| `GET /api/mode` · `POST /api/mode/release` | Read / release Solo mode. `POST /api/mode/release` no longer writes the mode key: it answers 409 `MODE_NOT_TANDEM` when the room does not read Tandem, and releases nothing (#1769). | origin + loopback |
+| `GET /api/mode` · `POST /api/mode/release` | Read / release Solo mode. `POST /api/mode/release` no longer writes the mode key: it answers 409 `MODE_NOT_TANDEM` when the room does not read Tandem, and releases nothing (#1769). A `{"wake": false}` body (#1899, sent by a window that adopted Tandem from another window) clears the held markers without the monitor wake or the Solo-release start-or-wake. | origin + loopback |
 | `GET /api/license/status` · `POST /api/license/activate` | License status and activation. | activate: loopback; origin when present (the CLI sends none, #2205), plus a required JSON `license` field. Status: scrubbed for non-loopback (the grace period's dates and code survive the scrub, #2231) |
 | `POST /api/license/deactivate` | Remove this device's license and grace record (#1943). Local only: no seat release. Answers `{ removed, wasUnverifiable?, ...status }`, or 500 `LICENSE_REMOVE_FAILED`. | loopback; origin when present (the CLI sends none), plus a required JSON `confirm: true` |
 | `POST /api/open` | Open a file by absolute path. | **one layer** |
