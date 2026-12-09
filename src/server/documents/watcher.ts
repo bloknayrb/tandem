@@ -22,6 +22,7 @@
  * retired argument as licence to un-export it.
  */
 
+import { EventEmitter } from "events";
 import fs from "fs/promises";
 import path from "path";
 import type * as Y from "yjs";
@@ -89,14 +90,28 @@ export function acquireReloadGuard(id: string): boolean {
  */
 export function releaseReloadGuard(id: string): void {
   reloadInProgress.delete(id);
-  const deferred = deferredDeliveries.get(id);
-  if (deferred === undefined) return;
-  deferredDeliveries.delete(id);
-  setImmediate(() => void deferred());
+  guardReleases.emit("release", id);
 }
 
-/** One pending watcher delivery per document; a later one replaces it (it reads the disk anew). */
-const deferredDeliveries = new Map<string, () => Promise<void>>();
+/**
+ * Guard releases, for deferred watcher deliveries. An emitter rather than a map
+ * of callbacks keyed by document id: each waiter filters for its own id.
+ */
+const guardReleases = new EventEmitter().setMaxListeners(0);
+/** Documents with a watcher delivery waiting on a release: one each, as it re-reads the disk. */
+const deferredDeliveries = new Set<string>();
+
+function deferDelivery(id: string, deliver: () => Promise<void>): void {
+  if (deferredDeliveries.has(id)) return;
+  deferredDeliveries.add(id);
+  const onRelease = (released: string) => {
+    if (released !== id) return;
+    guardReleases.off("release", onRelease);
+    deferredDeliveries.delete(id);
+    setImmediate(() => void deliver());
+  };
+  guardReleases.on("release", onRelease);
+}
 
 /**
  * Reload document content from disk without clearing annotations.
@@ -374,7 +389,7 @@ export function wireFileWatcher(id: string, filePath: string, format: string): v
         // Another reload holds the guard: run this delivery when it releases
         // (#2610 review), rather than drop a write the holder never read.
         if (isReloadInProgress(id)) {
-          deferredDeliveries.set(id, onChange);
+          deferDelivery(id, onChange);
           return;
         }
         // #1641: the return value is the claim's warrant. `reloadFromDisk`
