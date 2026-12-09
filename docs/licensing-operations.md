@@ -138,8 +138,8 @@ It never overwrites: each run is a new key beside the old one.
   key.** `/api/license/activate` works regardless of the gate flag by design, so
   a tester may already hold one. Note the list may be genuinely *unknowable*:
   Tandem has no telemetry, analytics, or signup — which is also why §1c exists.
-  Anyone holding a pre-rotation license now sees an explicit "installed but
-  could not be verified" message rather than "your trial ended".
+  Anyone holding a pre-rotation license now sees an explicit "License not
+  verified" message rather than "your trial ended".
 
 ### Rotating the signing key
 
@@ -375,9 +375,10 @@ Before flipping, decide and do:
    arrives.
 2. **Banner and wall copy naming the beta offer**, so a grandfathered user
    doesn't read the countdown as a bill. The trial banner (`LicenseBanner.svelte`)
-   and Settings → License, beside its buy link, now name it (#2698). Still open:
-   the "AI features are off" notice a tester sees once the trial ends names no
-   beta offer; it points to Settings → License, which does.
+   and Settings → License, beside its buy link, now name it (#2698). **Decided
+   2026-12-09 (Bryan):** the "AI features are off" notice a tester sees once the
+   trial ends names no beta offer, and that is enough: it points to Settings →
+   License, which does.
 3. Whether the README promise survives "we cannot identify beta users."
    Answered by narrowing it (2026-11-02): the promise now covers only testers
    who sent feedback, which the inbox and the tracker mostly enumerate and the
@@ -2211,7 +2212,7 @@ can wait until sales are open, but not past the flip.
 
 - [ ] Custom domain in front of the update Worker, and that URL — not
       `*.workers.dev` — compiled into `LICENSE_UPDATE_ENDPOINT`.
-- [ ] Beta-cohort claim path and copy settled (§1c).
+- [x] Beta-cohort claim path and copy settled (§1c).
 - [x] **The release skill carries the v1.0.0 step** (added 2026-12-03): for
       exactly `v1.0.0` it records the first full release's UTC date in §7,
       removes the pre-1.0 refund sentence from the license email and
