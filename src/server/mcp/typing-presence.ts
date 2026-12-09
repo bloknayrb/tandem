@@ -34,9 +34,10 @@ import { withMcp } from "../../shared/origins.js";
 import { type RawAnnotation, sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { ClaudeAwareness } from "../../shared/types.js";
 import { relaySanitizationEvent } from "../annotations/migration-log.js";
+import { presenceStamp } from "../sessions/ownership.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { getCurrentDoc } from "./document.js";
-import { noteClaudeActivity } from "./presence-expiry.js";
+import { noteClaudeActivity, noteWorkingToken } from "./presence-expiry.js";
 
 /** Maximum lifetime of a single presence entry before the sweep clears it. */
 export const TYPING_PRESENCE_TIMEOUT_MS = 30_000;
@@ -84,6 +85,7 @@ function ensureSweep(): void {
       const entry = active.get(handle);
       if (entry) {
         clearPresenceOn(entry.docName, entry.token);
+        noteWorkingToken(entry.token, false);
         active.delete(handle);
       }
     }
@@ -237,6 +239,12 @@ interface WithTypingPresenceOptions {
   annotationId?: string;
   /** Target document for the presence write. Falls back to active doc. */
   documentId?: string;
+  /**
+   * The tool's caller, passed along unread to {@link presenceStamp} (#2167):
+   * the marker is stamped with its label, and skipped while another session
+   * holds the document.
+   */
+  caller?: Parameters<typeof presenceStamp>[0];
 }
 
 /**
@@ -256,6 +264,11 @@ export async function withTypingPresence<T>(
   if (!docName) {
     return handler();
   }
+  // #2167: a session that does not hold the document writes no marker (the
+  // editor would hide it, and it would displace the holder's), and does not
+  // refresh the holder's presence clock either.
+  const stamp = presenceStamp(opts.caller, docName);
+  if (!stamp.show) return handler();
 
   // Refresh Claude's presence clock on ANY wrapped tool call, not just explicit
   // `tandem_status` updates — a long run of edits between status calls is activity,
@@ -269,9 +282,11 @@ export async function withTypingPresence<T>(
     setPresenceOn(docName, {
       tool: opts.tool,
       ...(opts.annotationId ? { annotationId: opts.annotationId } : {}),
+      ...(stamp.by ? { by: stamp.by } : {}),
       startedAt,
       token,
     });
+    noteWorkingToken(token, true);
     active.set(handle, {
       tool: opts.tool,
       ...(opts.annotationId ? { annotationId: opts.annotationId } : {}),
@@ -295,6 +310,7 @@ export async function withTypingPresence<T>(
     } catch (err) {
       console.error("[Tandem] withTypingPresence: failed to clear presence:", err);
     }
+    noteWorkingToken(token, false);
     active.delete(handle);
     if (active.size === 0 && sweepTimer) {
       clearInterval(sweepTimer);
@@ -312,5 +328,6 @@ export function resetTypingPresenceForTesting(): void {
     clearInterval(sweepTimer);
     sweepTimer = null;
   }
+  for (const entry of active.values()) noteWorkingToken(entry.token, false);
   active.clear();
 }

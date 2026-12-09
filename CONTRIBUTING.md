@@ -174,8 +174,8 @@ files from `git ls-files`, plus untracked files that are not ignored, so it need
 
 `.github/workflows/ci.yml` runs on every pull request, on pushes to `master` and on the merge
 queue. The checks a PR needs before it can merge are `check`, the three `rust-test` legs (Ubuntu,
-macOS and Windows, each running `cargo test`) and `windows-acl-proof`; `coverage`, CodeQL and `vitest-windows`
-report but do not block. `vitest-windows` is advisory: it runs the build and the full vitest suite on Windows, which
+macOS and Windows, each running `cargo test`) and `windows-acl-proof`; `coverage`, CodeQL, `vitest-windows` and `perf-harness-smoke`
+report but do not block. `perf-harness-smoke` runs `npm run perf:gate` with its timing thresholds off, only to show the perf harness still runs (#1825). `vitest-windows` is advisory: it runs the build and the full vitest suite on Windows, which
 `check` does not, so read it even though it cannot stop a merge. Compare a red one with the job's
 latest run on `master`: a failure `master` also has is not yours. A new one usually is, and a test
 that fails on Windows fails the pre-push hook on a Windows machine once merged, so find out which

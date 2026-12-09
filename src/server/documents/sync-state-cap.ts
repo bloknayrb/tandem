@@ -30,10 +30,11 @@ import { MAX_FILE_SIZE, Y_MAP_AWARENESS, Y_MAP_USER_AWARENESS } from "../../shar
 import { withInternal } from "../../shared/origins.js";
 import { assertDocxWithinSizeLimits } from "../file-io/docx-size-gate.js";
 import { getAdapter, type Prepared } from "../file-io/index.js";
+import type { ParseLimitReason } from "../file-io/md-parse.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import { minimumStateBytes } from "./block-count.js";
 
-type TooLargeReason = "file-size" | "block-count" | "sync-state";
+type TooLargeReason = "file-size" | "sync-state" | ParseLimitReason;
 type TooLargeError = Error & { code: "FILE_TOO_LARGE"; reason: TooLargeReason };
 
 const MiB = 1024 * 1024;
@@ -213,10 +214,12 @@ export async function assertSourceFits(
   format: string,
   source: string | Buffer,
   fileName: string,
-): Promise<void> {
+): Promise<Prepared> {
   // #1310's call site 3 for a restore: the decompressed-size gate before the parse.
   if (format === "docx") await assertDocxWithinSizeLimits(source as Buffer);
-  assertReloadFits(doc, await getAdapter(format).parse(source), fileName);
+  const prepared = await getAdapter(format).parse(source);
+  assertReloadFits(doc, prepared, fileName);
+  return prepared;
 }
 
 /**
@@ -232,13 +235,13 @@ export async function assertDiskVersionFits(
   doc: Y.Doc,
   filePath: string,
   format: string,
-): Promise<void> {
+): Promise<{ source: string | Buffer; prepared: Prepared }> {
   const fileName = path.basename(filePath);
   const { size } = await fs.stat(filePath);
   if (size > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
   const source =
     format === "docx" ? await fs.readFile(filePath) : await fs.readFile(filePath, "utf-8");
-  await assertSourceFits(doc, format, source, fileName);
+  return { source, prepared: await assertSourceFits(doc, format, source, fileName) };
 }
 
 /**
@@ -247,15 +250,17 @@ export async function assertDiskVersionFits(
  * previous content, the split #1310 fixed for `.docx`. The file limit, then
  * (in `assertSourceFits`) that fix's decompressed-size gate and the sync-state
  * limit (#1982). The restore runs this before it keeps anything and again just
- * before its write; its reload then trusts it (`reloadFromDisk`'s
- * `stateChecked`), so nothing refuses once the file is written.
+ * before its write; its reload then swaps in the content that second check
+ * parsed (`reloadFromDisk`'s `checked`), without reading or parsing again, so
+ * nothing refuses once the file is written: a second worker parse could
+ * (#2610 review: time, memory, a full queue).
  */
 export async function assertRestoreFits(
   doc: Y.Doc,
   target: { filePath: string; format: string },
   content: string | Buffer,
-): Promise<void> {
+): Promise<Prepared> {
   const fileName = path.basename(target.filePath);
   if (Buffer.byteLength(content) > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
-  await assertSourceFits(doc, target.format, content, fileName);
+  return assertSourceFits(doc, target.format, content, fileName);
 }

@@ -280,6 +280,10 @@ const FAN_IN = [
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",
   "server/events/queue.ts -> server/documents/dirty.ts (value) x1",
+  // #2610: the md adapter's parse skips the (bounded but costly) parse when the
+  // pre-parse block count already refuses the document, by the same function
+  // `assertPreparedFits` runs, so the two can never disagree.
+  "server/file-io/index.ts -> server/documents/block-count.ts (value) x1",
   "server/index.ts -> server/documents/open.ts (value) x1",
   // #2070: a parked local-model turn re-validates its captured Y.Doc against
   // the content generation the reloads bump — identity alone cannot see a
@@ -499,6 +503,8 @@ const FAN_OUT = [
   "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
+  // #2610: the parse refusals' reasons join the FILE_TOO_LARGE reason union.
+  "server/documents/sync-state-cap.ts -> server/file-io/md-parse.ts (type) x1",
   "server/documents/sync-state-cap.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/sync-state-cap.ts -> shared/constants.ts (value) x1",
   "server/documents/sync-state-cap.ts -> shared/origins.ts (value) x1",

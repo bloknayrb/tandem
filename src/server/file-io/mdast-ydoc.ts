@@ -516,12 +516,11 @@ function splitParagraphImages(
     if (inlineRun.length === 0) return;
     const run = inlineRun;
     inlineRun = [];
-    // Trim whitespace at the run boundaries (where it abutted an image) so the
-    // serializer doesn't emit `&#x20;` escape noise around the split.
+    // Trim whitespace at the run boundaries (where it abutted an image), on copies (#2610).
     const first = run[0];
-    if (first?.type === "text") first.value = first.value.replace(/^\s+/, "");
-    const last = run[run.length - 1];
-    if (last?.type === "text") last.value = last.value.replace(/\s+$/, "");
+    if (first?.type === "text") run[0] = { ...first, value: first.value.replace(/^\s+/, "") };
+    const l = run.length - 1;
+    if (run[l]?.type === "text") run[l] = { ...run[l], value: run[l].value.replace(/\s+$/, "") };
     const hasContent = run.some((n) => n.type !== "text" || n.value.length > 0);
     if (hasContent) {
       const el = new Y.XmlElement("paragraph");
