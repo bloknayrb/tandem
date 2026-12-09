@@ -493,6 +493,27 @@ describe("reloads that would grow an open document past the limit are refused", 
     expect(extractText(getOrCreateDocument(opened.documentId))).toBe("changed");
   });
 
+  it("reloadFromDisk: a second reload started during the first's parse is skipped (#2610)", async () => {
+    const filePath = await writeFile("overlap.txt", "small");
+    const opened = await openFromDisk(filePath);
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const realParse = adapter.parse.bind(adapter);
+    let inner: Promise<boolean> | undefined;
+    const parseSpy = vi.spyOn(adapter, "parse").mockImplementation(async (content) => {
+      inner ??= reloadFromDisk(opened.documentId, filePath, "txt");
+      return realParse(content);
+    });
+    try {
+      await expect(reloadFromDisk(opened.documentId, filePath, "txt")).resolves.toBe(true);
+    } finally {
+      parseSpy.mockRestore();
+    }
+    await expect(inner).resolves.toBe(false);
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe("changed");
+    expect(isReloadInProgress(opened.documentId)).toBe(false);
+  });
+
   it("a watcher reload refused as PARSE_BUSY is retried, not dropped (#2610 review)", async () => {
     const filePath = await writeFile("busy.txt", "small");
     const opened = await openFromDisk(filePath);
