@@ -39,7 +39,7 @@ import { withReload } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers } from "../events/queue.js";
 import { getAdapter, type Prepared } from "../file-io/index.js";
-import { selfWroteSince, watchFile } from "../file-watcher.js";
+import { isWatched, selfWroteSince, watchFile } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
@@ -196,7 +196,7 @@ export async function reloadFromDisk(
      * Edits typed between that check and this swap land in the headroom
      * `MAX_DOCUMENT_STATE_BYTES` keeps under the frame cap.
      */
-    checked?: { source: string | Buffer; prepared: Prepared };
+    checked?: { source: string | Buffer; prepared: Prepared; written?: true };
     /**
      * The watcher's own auto-reload: checked after the parse, which for a large
      * `.md` is a worker taking seconds (#2610). True when the document gained
@@ -246,7 +246,9 @@ export async function reloadFromDisk(
     // #1982: refuse before the swap when the post-swap state would not fit one
     // sync frame. No await from here to the swap, so the clone it measures is
     // the document the swap lands on; the `finally` releases the guard.
-    if (!reuse) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
+    // Only a restore, whose file is already written, skips the synchronous check: the banner's
+    // Reload reuses the parse but not the size check, since edits can land in its awaits.
+    if (!(reuse && checked.written)) assertReloadFits(doc, reloadPrepared, path.basename(filePath));
     // The parse can take seconds for a large `.md` (#2610): swap nothing into a
     // document closed meanwhile, or whose Y.Doc was replaced (#2610 review). Not
     // the registry entry's identity: rename, Save As and a read-only reopen
@@ -395,13 +397,17 @@ export async function reloadFromDisk(
 export function wireFileWatcher(id: string, filePath: string, format: string): void {
   try {
     let busyRetries = 0;
+    // A close and reopen at the same path arms a new watch: the old one's reruns stop (#2610
+    // review). A call for a path already watched keeps that watch's callback, and its generation.
+    const generation = {};
+    if (!isWatched(filePath)) watcherGeneration.set(id, generation);
     // `rerun`: a deferred delivery or a retry, which may outlive this watcher
     // (a rename unwatches the old path and keeps the id), so it first checks
     // the document still lives at this path (#2610 review).
     const onChange = async (rerun = false): Promise<void> => {
       const doc = getDocument(id);
       if (!doc) return; // closed between arrival and delivery (or already evicted)
-      if (rerun && goneFrom(id, filePath)) return;
+      if (rerun && goneFrom(id, filePath, generation)) return;
       // The Y.Doc read when asked: Hocuspocus can swap it during the reload's
       // parse, and edits typed since live in the new one (#2610 review).
       const live = () => getDocument(id) ?? doc;
@@ -553,10 +559,14 @@ function isBusy(err: unknown): boolean {
  * The document is no longer open at this path: closed, or registered under
  * another one (a rename kept its id). A rerun outlives its watcher (#2610 review).
  */
-function goneFrom(id: string, filePath: string): boolean {
+function goneFrom(id: string, filePath: string, generation: object): boolean {
   const entry = getOpenDocs().get(id);
-  return entry === undefined || path.resolve(entry.filePath) !== path.resolve(filePath);
+  if (entry === undefined || watcherGeneration.get(id) !== generation) return true;
+  return path.resolve(entry.filePath) !== path.resolve(filePath);
 }
+
+/** The latest `wireFileWatcher` call per document, which a rerun must belong to. */
+const watcherGeneration = new Map<string, object>();
 
 /** Busy, or its Y.Doc was swapped during the parse (`reloadTargetLost`). */
 function retryable(err: unknown): boolean {

@@ -46,18 +46,14 @@ export function parseInsertMarkdown(
 }
 
 /**
- * The argument's parse, started when the call arrives rather than inside the
- * document's op queue (#2610 review): the parser is shared and serial, and a
- * wait behind another file's parse must not hold this document's queue.
- * Undefined over the cap, which the tool refuses on its own. A rejection is
- * observed here, since a call refused before it awaits the parse never reads
- * it; whoever awaits the promise still gets it.
+ * The argument's parse, awaited before the call enters the document's op queue
+ * (#2610 review): the parser is shared and serial, and a wait behind another
+ * file's parse must not hold this document's queue. Undefined over the cap,
+ * which the tool refuses on its own.
  */
 export function parseWithinCap(markdown: string): Promise<ParsedArgument> | undefined {
   if (Buffer.byteLength(markdown, "utf-8") > MAX_APPEND_CONTENT_BYTES) return undefined;
-  const parsing = parseMarkdownArgument(markdown);
-  parsing.catch(() => {});
-  return parsing;
+  return parseMarkdownArgument(markdown);
 }
 
 /**

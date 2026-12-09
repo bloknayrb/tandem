@@ -832,6 +832,63 @@ describe("reloads that would grow an open document past the limit are refused", 
     expect(extractText(getOrCreateDocument(opened.documentId))).toContain("restored");
   });
 
+  it("a restore whose reload meets a tab's Y.Doc swap says the backup is on disk (#2610 review)", async () => {
+    const filePath = await writeFile("restore-swap.md", "# small\n");
+    const opened = await openFromDisk(filePath);
+    const name = "restore-swap-20260101-100000-eeeeeeee.md";
+    const snapshotPath = docBackupSnapshotPath(filePath, resolveAppDataDir(), name) as string;
+    await fs.mkdir(path.dirname(snapshotPath), { recursive: true });
+    await fs.writeFile(snapshotPath, "# restored\n");
+    let written = false;
+    const recordSpy = vi.mocked(recordSelfWrite).mockImplementation(() => {
+      written = true;
+    });
+    const realStat = fs.stat.bind(fs);
+    const statSpy = vi.spyOn(fs, "stat").mockImplementation(async (p, ...rest) => {
+      if (written && p === path.resolve(filePath)) {
+        // The reload's stat: a tab connects, and Hocuspocus swaps the Y.Doc.
+        written = false;
+        const old = getDocument(opened.documentId);
+        removeDocument(opened.documentId);
+        old?.destroy();
+        getOrCreateDocument(opened.documentId);
+      }
+      return realStat(p, ...(rest as []));
+    });
+    try {
+      await expect(restoreDocumentFromBackup(opened.documentId, name)).rejects.toMatchObject({
+        code: "RELOAD_IN_PROGRESS",
+        message: expect.stringContaining("The backup bytes are on disk"),
+      });
+    } finally {
+      statSpy.mockRestore();
+      recordSpy.mockReset();
+    }
+    expect(await fs.readFile(filePath, "utf-8")).toBe("# restored\n");
+  });
+
+  it("a retry from before a close and reopen does not act on the reopened document (#2610 review)", async () => {
+    const filePath = await writeFile("reopened.txt", "small");
+    const opened = await openFromDisk(filePath);
+    const onChange = watchFileMock.mock.calls.at(-1)?.[1] as () => Promise<void>;
+    await fs.writeFile(filePath, "changed");
+    const adapter = getAdapter("txt");
+    const parseSpy = vi
+      .spyOn(adapter, "parse")
+      .mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "PARSE_BUSY" }));
+    try {
+      await onChange();
+      removeDoc(opened.documentId);
+      await openFromDisk(filePath); // the reopen reads "changed" itself
+      parseSpy.mockClear();
+      await new Promise((r) => setTimeout(r, 2_500));
+      expect(parseSpy).not.toHaveBeenCalled();
+    } finally {
+      parseSpy.mockRestore();
+    }
+    expect(notifyMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "file-reloaded" }));
+  });
+
   it("restoreDocumentFromBackup refuses a backup over MAX_FILE_SIZE by its size", async () => {
     const filePath = await writeFile("restore-big.txt", "small");
     const opened = await openFromDisk(filePath);

@@ -651,6 +651,11 @@ export function unwatchAll(): void {
   }
 }
 
+/** Whether `filePath` has a watch, so `watchFile` would keep its existing callback. */
+export function isWatched(filePath: string): boolean {
+  return watched.has(filePath);
+}
+
 /** Expose watched map size for testing. */
 export function watchedCount(): number {
   return watched.size;

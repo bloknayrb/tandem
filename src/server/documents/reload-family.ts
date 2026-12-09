@@ -461,10 +461,11 @@ export async function restoreDocumentFromBackup(
     // `checked`: the check above stands for this reload, which must not refuse now that the file is
     // written (#2621 review), so it swaps in what that check parsed rather than parsing again
     // (#2610 review).
+    // A Y.Doc swapped in by a connecting tab is the same "not reloaded" (#2610 review).
     const reloaded = await reloadFromDisk(id, existing.filePath, existing.format, {
       atSwap: swap?.capture,
-      checked: { source: content, prepared: checked },
-    });
+      checked: { source: content, prepared: checked, written: true },
+    }).catch(falseIfReplaced);
     if (!reloaded) {
       throw Object.assign(
         new Error(
@@ -636,25 +637,22 @@ export async function resolveExternalConflict(
     // from `existing.filePath`, the OpenDoc registry's server-managed path
     // (only ever set by openFromDisk / resolveAndValidatePath / a validated
     // rename or save-as / an upload) — never raw request input.
-    // `openFromUpload` is the fourth setter and the one this enumeration used
-    // to omit: it registers a synthetic `upload://<uuid>/<name>` whose only
-    // caller-controlled segment is reduced by `crossBasename` before it is
-    // joined, and `isUploadPath` diverts that path from every fs sink anyway.
-    // Same established false-positive class as document-service.ts's FS
-    // sinks; dismiss per issue #1042.
-    // Stat BEFORE the snapshot (as `reloadFromDisk` does): the baseline must
-    // never be newer than the bytes the backup holds, or a write landing
-    // between the two would pass the next save's mtime guard uncopied.
+    // `openFromUpload` is the fourth setter and the one this enumeration used to omit: it registers
+    // a synthetic `upload://<uuid>/<name>` whose only caller-controlled segment is reduced by
+    // `crossBasename` before it is joined, and `isUploadPath` diverts that path from every fs sink
+    // anyway. Same established false-positive class as document-service.ts's FS sinks; dismiss per
+    // issue #1042. Stat BEFORE the snapshot (as `reloadFromDisk` does): the baseline must never be
+    // newer than the bytes the backup holds, or a write landing between the two would pass the next
+    // save's mtime guard uncopied.
     const stat = canSave ? await fs.stat(resolvedFilePath).catch(() => null) : null;
     // When that stat failed (a transient read-lock), the baseline falls back
     // to this time, taken before the snapshot reads the file, never a later
     // stat: one after the read could carry a write the backup does not hold.
     const beforeSnapshot = Date.now();
-    // ADR-057, PR 3: the next save overwrites the version on disk, so keep it
-    // first, every time (the run's once-per-path gate is usually spent by an
-    // earlier save). Warn and proceed on failure — the in-memory edits are the
-    // newer data, the disk kind's contract — but say so: the module's own
-    // warnings are latched once per run or per path.
+    // ADR-057, PR 3: the next save overwrites the version on disk, so keep it first, every time
+    // (the run's once-per-path gate is usually spent by an earlier save). Warn and proceed on
+    // failure — the in-memory edits are the newer data, the disk kind's contract — but say so: the
+    // module's own warnings are latched once per run or per path.
     let diskVersionKept: boolean | undefined;
     if (keepDiskVersion) {
       const snap = await snapshotBeforeFirstWrite(existing.filePath, {
@@ -670,18 +668,16 @@ export async function resolveExternalConflict(
     const liveDoc = getDocument(safeId) ?? doc;
     let resolved = false;
     withInternal(liveDoc, () => {
-      // Guarded, not unconditional (review finding): the awaits above were
-      // async, so the file watcher could have flagged a NEWER conflict while
-      // they were in flight. "Keep" only means "keep the edits I saw when I
-      // clicked" — it must not also silently dismiss a conflict that arrived
-      // after the click.
+      // Guarded, not unconditional (review finding): the awaits above were async, so the file
+      // watcher could have flagged a NEWER conflict while they were in flight. "Keep" only means
+      // "keep the edits I saw when I clicked" — it must not also silently dismiss a conflict that
+      // arrived after the click.
       if (sameEpisode()) {
         const meta = liveMeta();
         meta.delete(Y_MAP_EXTERNAL_CONFLICT);
-        // Fallback when the file is transiently unreadable (e.g. a Word
-        // read-lock): clearing the flag without re-baselining would hide the
-        // banner while the external-modification guard kept blocking every
-        // subsequent save until the document was closed and reopened.
+        // Fallback when the file is transiently unreadable (e.g. a Word read-lock): clearing the
+        // flag without re-baselining would hide the banner while the external-modification guard
+        // kept blocking every subsequent save until the document was closed and reopened.
         if (canSave) {
           meta.set(Y_MAP_SAVED_AT_VERSION, stat ? stat.mtimeMs : beforeSnapshot);
         }
@@ -705,14 +701,12 @@ export async function resolveExternalConflict(
     return diskVersionKept === undefined ? {} : { diskVersionKept };
   }
 
-  // reloadFromDisk returns false (and leaves the flag untouched) when a
-  // concurrent reload already holds `reloadInProgress` — in that case this
-  // click didn't perform a reload, so don't claim it did. A user pressed a
-  // button, though, so a skip is REPORTED rather than swallowed (#1663): HTTP
-  // 200 with no toast reads as "nothing happened". The report lives here, not
-  // in `reloadFromDisk`'s guard-fail branch, because the file-watcher caller's
-  // silence on the same `false` is correct (the in-flight holder reports its
-  // own reload) and the backup-restore caller already throws
+  // reloadFromDisk returns false (and leaves the flag untouched) when a concurrent reload already
+  // holds `reloadInProgress` — in that case this click didn't perform a reload, so don't claim it
+  // did. A user pressed a button, though, so a skip is REPORTED rather than swallowed (#1663): HTTP
+  // 200 with no toast reads as "nothing happened". The report lives here, not in `reloadFromDisk`'s
+  // guard-fail branch, because the file-watcher caller's silence on the same `false` is correct
+  // (the in-flight holder reports its own reload) and the backup-restore caller already throws
   // RELOAD_IN_PROGRESS.
   const reportSkipped = (): void => {
     // `pushNotification` reaches every tab, including the one whose reload
@@ -822,4 +816,9 @@ function refitOrReport(check: () => void, report: (err: unknown) => unknown): vo
   } catch (err) {
     throw report(err);
   }
+}
+
+function falseIfReplaced(err: unknown): false {
+  if ((err as { code?: unknown } | null)?.code === "RELOAD_IN_PROGRESS") return false;
+  throw err;
 }

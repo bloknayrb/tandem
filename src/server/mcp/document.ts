@@ -1292,14 +1292,14 @@ export function registerDocumentTools(server: McpServer): void {
     withErrorBoundary(
       "tandem_editList",
       async ({ at, op, markdown, checked, documentId: givenId }, caller) => {
-        const parsing = parseInsertMarkdown(op, markdown); // started before the queue (#2610)
+        const parsedInsert = await parseInsertMarkdown(op, markdown); // before the queue (#2610)
         return ownedWrite(
           caller,
           "tandem_editList",
           { given: givenId, resolve: () => writeTarget(givenId), preflight: editListEarlyRefusal },
           (documentId) =>
             withTypingPresence({ tool: "tandem_editList", documentId }, async () => {
-              const parsed = await parsing;
+              const parsed = parsedInsert;
               const early = refusalBefore(editListEarlyRefusal(documentId), parsed);
               if (early) return early;
               const r = requireDocument(documentId);
@@ -1480,17 +1480,17 @@ export function registerDocumentTools(server: McpServer): void {
         }
         return null;
       };
-      const parsing = parseWithinCap(content); // started before the queue (#2610 review)
+      const parsedEarly = await parseWithinCap(content); // before the queue (#2610 review)
       return ownedWrite(
         caller,
         "tandem_appendContent",
         { given: givenId, resolve: () => writeTarget(givenId), preflight: earlyRefusal },
         (documentId) =>
           withTypingPresence({ tool: "tandem_appendContent", documentId }, async () => {
-            // Sizes `content` before reading the parse started ahead of the queue (#2610).
+            // Sizes `content` before reading the parse done ahead of the queue (#2610).
             const first = earlyRefusal(documentId);
             if (first) return first;
-            const parsed = (await parsing) as ParsedArgument;
+            const parsed = parsedEarly as ParsedArgument;
             const early = refusalBefore(earlyRefusal(documentId), parsed);
             if (early) return early;
             const r = requireDocument(documentId);
