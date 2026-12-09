@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Double-clicking a tab's name renames it again when more than one document is open (#2665).** With two or more tabs, the double-click was swallowed and only a single tab could be renamed this way; F2 and the right-click menu were unaffected.
 - **Clicking an annotation or a chat quote no longer selects its text.** Clicking an annotation card, moving to the next or previous annotation, or clicking the quoted text in a chat message used to select that text. The formatting toolbar then popped up over the very text you were reviewing, and Claude was told you had selected it. Now the editor scrolls to the text and tints it briefly, with the cursor at its start. If you had text selected, the click clears that selection, as clicking in the editor does. Inserting a chat reply right after clicking its quote now inserts at the cursor instead of replacing the quoted text.
 
+### Security
+
+- **The desktop app's bundled Node.js is now 22.24.0, the December 2026 security release.** It fixes fourteen flaws on Node's 22 line, four rated High: a remotely triggered crash in HTTP/2 (CVE-2026-143941), two TLS certificate-identity checks that could pass when they should fail (CVE-2026-143942, CVE-2026-143943), and a PEM key that could stall the process waiting for a pass phrase (CVE-2026-143948). The rest are in TLS, HTTP/2, HTTP, HTTPS and the permission model. Tandem's server speaks plain HTTP/1 to this computer only and uses neither HTTP/2, a TLS server nor the permission model, so most are not reachable; its outgoing HTTPS requests (crash reports, where you have enabled them) do run on this Node. It also brings undici 6.29.2 and OpenSSL 3.5.10. An npm install runs on your own Node.js, which this does not change; update it yourself.
+
 ## [0.33.0] - 2026-12-02
 
 ### What's New
