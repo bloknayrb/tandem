@@ -1130,9 +1130,12 @@ describe("createIntegrationWizard — the saved setup (#2198)", () => {
   };
 
   /** A server holding `savedRecord` + `otherMcp`; records every request.
-   * `setUp.value = false` serves nothing set up (no install, no record). */
-  function server(opts: { persistStatus?: number; setUp?: { value: boolean } } = {}) {
-    const empty = () => opts.setUp?.value === false;
+   * `setUp.value = false` serves nothing set up (no install, no record);
+   * `"other-only"` serves only the other-MCP record and no Tandem entry. */
+  function server(
+    opts: { persistStatus?: number; setUp?: { value: boolean | "other-only" } } = {},
+  ) {
+    const empty = () => opts.setUp?.value === false || opts.setUp?.value === "other-only";
     const calls: Array<{ method: string; url: string; body: unknown }> = [];
     const deletedRefs: string[] = [];
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1152,8 +1155,10 @@ describe("createIntegrationWizard — the saved setup (#2198)", () => {
       }
       if (url.endsWith("/existing")) return json(200, { installs: empty() ? [] : [install] });
       if (url.endsWith("/api/integrations") && method === "GET") {
-        if (empty())
-          return json(200, { schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations: [] });
+        if (empty()) {
+          const integrations = opts.setUp?.value === "other-only" ? [otherMcp] : [];
+          return json(200, { schemaVersion: INTEGRATIONS_SCHEMA_VERSION, integrations });
+        }
         return json(200, {
           schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
           integrations: [otherMcp, savedRecord],
@@ -1214,8 +1219,20 @@ describe("createIntegrationWizard — the saved setup (#2198)", () => {
     expect(wizard.startedWithSetup).toBe(false);
   });
 
+  it("an other-MCP record alone counts as set up, as the first-run route counts it (#2453)", async () => {
+    const s = server({ setUp: { value: "other-only" } });
+    const wizard = createIntegrationWizard({
+      fetchFn: s.fetchFn,
+      keychainBackend: s.keychainBackend,
+    });
+    await wizard.begin();
+    flushSync();
+    expect(wizard.hasSetupToKeep).toBe(false);
+    expect(wizard.startedWithSetup).toBe(true);
+  });
+
   it("a retry after a first save keeps a new install new (#2453)", async () => {
-    const setUp = { value: false };
+    const setUp: { value: boolean | "other-only" } = { value: false };
     const s = server({ setUp });
     const wizard = createIntegrationWizard({
       fetchFn: s.fetchFn,

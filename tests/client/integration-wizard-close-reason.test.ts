@@ -226,8 +226,6 @@ describe("IntegrationWizardModal — the close reason (#1123)", () => {
     });
   }
 
-  // Try again is offered only when a target failed: Claude applied, another
-  // target failed, then Try again resets the wizard, so the close is "other".
   it("Try again keeps the session's start: the retry passes keepSession (#2453)", async () => {
     const m = mountAt(
       "done",
@@ -239,6 +237,8 @@ describe("IntegrationWizardModal — the close reason (#1123)", () => {
     expect(wizardStub.resets).toEqual([{ keepSession: true }]);
   });
 
+  // Try again is offered only when a target failed: Claude applied, another
+  // target failed, then Try again resets the wizard, so the close is "other".
   it("Claude applied and another target failed, Try again, then close: other (RW-4)", async () => {
     const m = mountAt(
       "done",
