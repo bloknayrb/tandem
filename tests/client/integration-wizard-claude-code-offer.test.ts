@@ -103,6 +103,7 @@ vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), async (imp
     submitSecret: vi.fn(async () => {}),
     cleanupUnsavedSecrets: vi.fn(async () => {}),
     hasSetupToKeep: false,
+    startedWithSetup: false,
     keepError: null,
     keepSetup: vi.fn(async () => true),
     pickedForInstall: vi.fn(() => null),
