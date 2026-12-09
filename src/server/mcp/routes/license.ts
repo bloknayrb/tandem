@@ -8,6 +8,7 @@ import {
   LICENSE_SAVED_STATE_UNREADABLE_MESSAGE,
   type LicenseUnverifiableCode,
 } from "../../../shared/license-copy.js";
+import { ERROR_CODE_OWN_WINDOW_ONLY } from "../../../shared/models/contract.js";
 import { isLoopback } from "../../auth/middleware.js";
 import {
   assertLoopbackForMutation,
@@ -122,7 +123,7 @@ export function scrubForNonLoopback(s: LicenseState): {
       status: "licensed",
       daysRemaining: undefined,
       updateWindowCurrent: true,
-      // Boolean only — the licensee EMAIL stays on the loopback path.
+      // Boolean only — the licensee EMAIL stays on the own-callers path.
       licenseInstalled: darkInstallInfo().installed,
     };
   }
@@ -210,6 +211,24 @@ export function makeGetLicenseStatusHandler(
  */
 export const handleGetLicenseStatus = makeGetLicenseStatusHandler();
 
+/**
+ * The own-window refusal for activate and deactivate (#2707). The caller is on
+ * this computer (it passed loopback), so "use the computer running Tandem" would
+ * be false; it carries the models routes' `OWN_WINDOW_ONLY` code so a client can
+ * tell this refusal from the others.
+ */
+function refuseLicenceNotOwnWindow(res: Response, verb: "activated" | "removed"): void {
+  res.status(403).json({
+    error: "FORBIDDEN",
+    code: ERROR_CODE_OWN_WINDOW_ONLY,
+    message: `A license can only be ${verb} from Tandem's own window (Settings → License)${
+      npmCliSharesAppDataRoot()
+        ? `, or with \`tandem ${verb === "activated" ? "activate" : "deactivate"}\``
+        : ""
+    }.`,
+  });
+}
+
 export interface ActivateLicenseDeps {
   /**
    * The launcher supervisor, late-bound like every launcher route's. Optional:
@@ -270,7 +289,7 @@ export function makeActivateLicenseHandler(
     // The allowlist admits a page on ANY local port; a licence is installed
     // only from Tandem's own window or an Origin-less caller (the CLI).
     if (!mayUseLicenceRoutes(deps.ownWindow, req)) {
-      res.status(403).json({ error: "FORBIDDEN", message: LOCAL_ONLY });
+      refuseLicenceNotOwnWindow(res, "activated");
       return;
     }
 
@@ -368,7 +387,7 @@ export function makeDeactivateLicenseHandler(
     if (assertLoopbackForMutation(req, res, LOCAL_ONLY)) return;
     // As activate: a page on another local port must not remove the licence.
     if (!mayUseLicenceRoutes(deps.ownWindow, req)) {
-      res.status(403).json({ error: "FORBIDDEN", message: LOCAL_ONLY });
+      refuseLicenceNotOwnWindow(res, "removed");
       return;
     }
 

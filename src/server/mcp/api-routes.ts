@@ -420,7 +420,11 @@ export function registerApiRoutes(
   infoHandlerDeps: Parameters<typeof makeInfoHandler>[0],
   diagnosticsHandlerDeps: Parameters<typeof makeDiagnosticsHandler>[0],
   shutdownDeps?: ShutdownRouteDeps,
-  /** Launcher resume on activation (#1521). Omitted in tests → no resume. */
+  /**
+   * Launcher resume on activation (#1521) and the own-window policy the licence
+   * routes use (#2707). Omitted in tests → no resume, and any request carrying
+   * an `Origin` is refused or scrubbed.
+   */
   licenseDeps?: ActivateLicenseDeps,
 ): void {
   // Body limits (#1981): the parser each POST below names is a backstop. The
@@ -452,9 +456,10 @@ export function registerApiRoutes(
   // PII-scrubbed subset (#1199 dry run).
   app.get(API_LICENSE_STATUS, mw, makeGetLicenseStatusHandler(licenseDeps));
 
-  // License activate (#1116). Gated on loopback, plus the origin allowlist when
-  // an Origin is present (the `tandem activate` CLI sends none, #2205), inside
-  // the handler — a license is a credential, installable only by a local caller.
+  // License activate (#1116). Gated inside the handler on the origin allowlist
+  // when an Origin is present, loopback, then the own-window test
+  // (`mayUseLicenceRoutes`, #2707): only Tandem's own window or an Origin-less
+  // caller (the `tandem activate` CLI, #2205) may install a licence.
   //
   // `rejectOversizeLicenseBody` runs BEFORE the body parser, because a license
   // blob is under 2 KB. The parse that actually reads this body is the
@@ -476,7 +481,7 @@ export function registerApiRoutes(
 
   // License deactivate (#1943): local delete of the licence file and grace
   // record. Same in-handler gates as activate (origin allowlist when present,
-  // then loopback), plus a required `{ confirm: true }` JSON body as the
+  // loopback, then the own-window test), plus a required `{ confirm: true }` JSON body as the
   // preflight proof for the Origin-less CLI. Parsed by the pre-parse router
   // (`small`); the `largeBody` here is the usual backstop that skips it.
   app.options(API_LICENSE_DEACTIVATE, mw);

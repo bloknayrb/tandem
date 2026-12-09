@@ -19,6 +19,7 @@ import {
   makeGetLicenseStatusHandler,
 } from "../../src/server/mcp/routes/license.js";
 import { createOwnWindowPolicy, mayUseLicenceRoutes } from "../../src/server/models/own-window.js";
+import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 
 const PORT = 3479;
 const PAGE = `http://127.0.0.1:${PORT}`;
@@ -156,19 +157,15 @@ describe("GET /api/license/status answers the email and licence id only to Tande
 
 describe("a dark build's email is held back the same way", () => {
   let dir: string;
-  let saved: string | undefined;
   beforeEach(() => {
-    saved = process.env.TANDEM_APP_DATA_DIR;
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-licence-own-window-"));
     process.env.TANDEM_APP_DATA_DIR = dir;
     vi.spyOn(licenseState, "resolveLiveLicenseState").mockReturnValue({ gateActive: false });
     vi.spyOn(licenseState, "resolveLicenseState").mockReturnValue(LICENSED);
   });
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
-    if (saved === undefined) delete process.env.TANDEM_APP_DATA_DIR;
-    else process.env.TANDEM_APP_DATA_DIR = saved;
-    fs.rmSync(dir, { recursive: true, force: true });
+    await teardownFileAppDataDir();
   });
 
   const handler = makeGetLicenseStatusHandler({ ownWindow: OWN });
@@ -189,17 +186,13 @@ describe("a dark build's email is held back the same way", () => {
 
 describe("POST /api/license/deactivate from a page on another local port", () => {
   let dir: string;
-  let saved: string | undefined;
   beforeEach(() => {
-    saved = process.env.TANDEM_APP_DATA_DIR;
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-licence-own-window-"));
     process.env.TANDEM_APP_DATA_DIR = dir;
     fs.writeFileSync(path.join(dir, "license.json"), JSON.stringify({ version: 1, blob: "b" }));
   });
-  afterEach(() => {
-    if (saved === undefined) delete process.env.TANDEM_APP_DATA_DIR;
-    else process.env.TANDEM_APP_DATA_DIR = saved;
-    fs.rmSync(dir, { recursive: true, force: true });
+  afterEach(async () => {
+    await teardownFileAppDataDir();
   });
 
   it("is refused with 403 and removes nothing", async () => {

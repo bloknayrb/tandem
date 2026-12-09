@@ -23,7 +23,8 @@
  *    of this computer, browsed as `tauri.localhost`, write silently as "the
  *    user". A missing or wrong signal fails toward refusing.
  *
- * A missing `Origin` is refused. Nothing here reads `Host` (the Host allowlist
+ * A missing `Origin` is refused by the model routes (the licence routes'
+ * `mayUseLicenceRoutes`, below, admits one, and says why). Nothing here reads `Host` (the Host allowlist
  * runs in front, in `apiMiddleware`), and nothing here uses the allowlist's
  * pattern. Do not loosen this test to make something else work.
  *
@@ -259,7 +260,7 @@ export function resolveModelsDevOrigin(
   if (TAURI_ORIGINS.includes(raw)) {
     return {
       origin: raw,
-      log: `[Tandem] ${MODELS_DEV_ORIGIN_ENV} is set: local-model settings can also be changed from ${raw} (the desktop window's origin; the desktop app's own server accepts it already). This is for development and tests only; any page presenting that origin can change them.`,
+      log: `[Tandem] ${MODELS_DEV_ORIGIN_ENV} is set: local-model settings can also be changed from ${raw} (the desktop window's origin; the desktop app's own server accepts it already). This is for development and tests only; any page presenting that origin can change them. It also lets that page see this device's licence (the licensee's email and licence id) and activate or remove it.`,
     };
   }
   if (!isLoopbackDevOrigin(raw)) {
@@ -269,6 +270,6 @@ export function resolveModelsDevOrigin(
   }
   return {
     origin: raw,
-    log: `[Tandem] ${MODELS_DEV_ORIGIN_ENV} is set: local-model settings can also be changed from ${raw}. This is for development and tests only; any page served there can change them.`,
+    log: `[Tandem] ${MODELS_DEV_ORIGIN_ENV} is set: local-model settings can also be changed from ${raw}. This is for development and tests only; any page served there can change them. It also lets that page see this device's licence (the licensee's email and licence id) and activate or remove it.`,
   };
 }
