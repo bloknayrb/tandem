@@ -26,7 +26,7 @@ Throughout, `vBAD` is the broken release and `vGOOD` the last good **stable** re
 | Channel | What decides what people get | Lever |
 |---|---|---|
 | Desktop updater, public route | GitHub's `releases/latest`, read as `releases/latest/download/latest.json` (`src-tauri/tauri.conf.json`) | [Step 1](#1-desktop-move-the-latest-pointer-back) |
-| Desktop updater, licensed route | The licence update Worker, which proxies the same URL (`PUBLIC_LATEST_JSON_URL` in `infra/license-update-worker/wrangler.toml`). Not live while `LICENSE_UPDATE_ENDPOINT` is empty and the Worker's `wrangler.toml` holds a placeholder | Step 1, then [step 4](#4-licensed-route) |
+| Desktop updater, licensed route | The licence update Worker, which proxies the same URL (`PUBLIC_LATEST_JSON_URL` in `infra/license-update-worker/wrangler.toml`). Not live while `LICENSE_UPDATE_ENDPOINT` is empty (the Worker itself is deployed at `updates.tandem.ink`, and its tracked `wrangler.toml` is production's config) | Step 1, then [step 4](#4-licensed-route) |
 | Desktop download page | The README links `releases/latest` | Step 1 |
 | npm (`npm i -g tandem-editor`, and the CLI's update notice) | The `latest` dist-tag | [Step 2](#2-npm-move-the-dist-tag-back-and-deprecate) |
 | Claude Code plugin | `.claude-plugin/marketplace.json` `source.ref` on `master`; the tagged `plugin.json` pins `npx -y tandem-editor@<version>`, which **ignores** dist-tags | [Step 3](#3-plugin-marketplace-point-the-ref-back) |

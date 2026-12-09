@@ -37,7 +37,13 @@ npx wrangler@4.130.0 secret list        # ALERT_WEBHOOK_URL must be listed
 ```
 
 `ALERT_WEBHOOK_URL` is a secret (`npx wrangler@4.130.0 secret put
-ALERT_WEBHOOK_URL`), so a deploy leaves it alone. A fork deploying its own copy
+ALERT_WEBHOOK_URL`), so a deploy leaves it alone. **Once, on the first deploy
+from this file** (the Worker deployed on 2026-12-02 holds the URL as a plain
+var, and a secret cannot share a var's name): deploy, which removes the var,
+then `secret put ALERT_WEBHOOK_URL` with the same URL, then `secret list`.
+Alerts are skipped for the seconds in between. Before that deploy, confirm the
+Worker's Domains & Routes page lists `updates.tandem.ink` as a Custom domain,
+or the route block conflicts with it. A fork deploying its own copy
 creates its own namespace (`npx wrangler@4.130.0 kv namespace create
 LICENSE_KV`) and replaces the route, the KV id and the manifest URL first.
 

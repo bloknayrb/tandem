@@ -41,11 +41,23 @@ describe("the update Worker's tracked config is production's", () => {
     expect(code.filter((l) => l.includes("REPLACE"))).toEqual([]);
   });
 
-  it("serves the custom domain compiled into the desktop app", () => {
+  it("serves only the custom domain the desktop app is to be built against", () => {
     expect(section("[routes]")).toEqual(['pattern = "updates.tandem.ink"', "custom_domain = true"]);
+    expect(code).toContain("workers_dev = false");
+    expect(code).toContain("preview_urls = false");
+  });
+
+  it("binds production's LICENSE_KV and manifest", () => {
+    expect(section("[kv_namespaces]")).toEqual([
+      'binding = "LICENSE_KV"',
+      'id = "0c83e42a05974f78909e41d0ec397f16"',
+    ]);
+    expect(section("vars")).toContain(
+      'PUBLIC_LATEST_JSON_URL = "https://github.com/bloknayrb/tandem/releases/latest/download/latest.json"',
+    );
   });
 
   it("never carries the alert webhook, which is a secret", () => {
-    expect(code.filter((l) => l.startsWith("ALERT_WEBHOOK_URL"))).toEqual([]);
+    expect(code.filter((l) => l.replace(/^["']/, "").startsWith("ALERT_WEBHOOK_URL"))).toEqual([]);
   });
 });

@@ -1965,7 +1965,8 @@ deployment or Paddle's dashboard settled, and names that evidence.
 - [x] Key ceremony done (§0), including the three now-or-never decisions, two
       offline private-key copies, and the CI fingerprint updated in the same commit.
 - [x] Both `wrangler.toml` files carry the **same** `LICENSE_KV` id. Checked
-      on the deployed Workers, not the repo copies (which hold placeholders):
+      on the deployed Workers (the issuance repo copy holds a placeholder; the
+      update Worker's tracked file has held the live id since 2026-12-09):
       `wrangler versions view` shows the same `LICENSE_KV` binding on
       `tandem-license-issuance` and `tandem-license-update` (2026-12-04).
 - [ ] Workers Paid enabled.
