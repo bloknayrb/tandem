@@ -188,9 +188,13 @@ export function errorCodeToHttpStatus(code: string | undefined): number {
       return 423;
     case "EACCES":
       return 403;
-    // `BACKUP_FAILED` and `OPEN_FAILED` (convert's .md written, reopen failed) are
-    // genuine server faults: the default 500. OPEN_FAILED's own LABEL is in
-    // errorCodeToLabel below, so its body is not the bare INTERNAL catch-all.
+    // `BACKUP_FAILED` is a server fault: the default 500.
+    // `tandem_convertToMarkdown`'s .md write succeeded and the file could not
+    // be reopened as a tab — genuinely a server fault (500), but given its
+    // own case rather than falling into the default arm, so it gets a label
+    // that isn't the bare INTERNAL catch-all (see errorCodeToLabel below).
+    case "OPEN_FAILED":
+      return 500;
     default:
       return 500;
   }

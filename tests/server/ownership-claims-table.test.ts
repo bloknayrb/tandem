@@ -855,6 +855,9 @@ const DOCUMENT_MARKS = [
   "NO_DOCUMENT",
   "INVALID_PATH",
   "FORMAT_ERROR",
+  // `refusalBefore`: a Markdown argument the bounded parser refuses as too large,
+  // slow or deep (#2610). `PARSE_BUSY`, decided by the server's state, claims.
+  "<parsed>",
 ];
 
 const ANNOTATION_MARKS = [

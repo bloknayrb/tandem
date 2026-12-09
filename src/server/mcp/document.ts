@@ -83,9 +83,9 @@ import {
 } from "./document-service.js";
 import {
   MAX_APPEND_CONTENT_BYTES,
+  type ParsedArgument,
   parseInsertMarkdown,
   parseMarkdownArgument,
-  refusalBefore,
 } from "./md-argument.js";
 import { wakeUrlField } from "./wake-url.js";
 
@@ -316,11 +316,10 @@ export function getSection(
     const node = fragment.get(i);
     if (!(node instanceof Y.XmlElement)) continue;
 
-    // Headings are flattened here for the same reason as in `getOutline`, and
-    // the two MUST agree: the AI gets a section name from `tandem_getOutline`
-    // and passes it straight back here. If the outline flattened and this
-    // comparison did not, a heading holding a newline would be listed under a
-    // name that then matched nothing.
+    // Headings are flattened here for the same reason as in `getOutline`, and the two MUST agree:
+    // the AI gets a section name from `tandem_getOutline` and passes it straight back here. If the
+    // outline flattened and this comparison did not, a heading holding a newline would be listed
+    // under a name that then matched nothing.
     const raw = getElementText(node);
     const text = node.nodeName === "heading" ? flattenHeadingText(raw) : raw;
 
@@ -421,12 +420,11 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
       textTag: "document/stamp-whole-doc",
     });
     if (!anchored.ok) {
-      // Skipping stays the behaviour — a missing authorship overlay entry is
-      // cosmetic, the document itself is untouched. But the skip is no longer
-      // SILENT: the "cosmetic" argument only covers `surrogate` (a block whose
-      // text ends mid-pair). `out-of-bounds` or `non-integer` here would mean
-      // this loop's own offset arithmetic disagrees with `extractText`, which is
-      // a coordinate-system bug and has no business being invisible (#1752).
+      // Skipping stays the behaviour — a missing authorship overlay entry is cosmetic, the document
+      // itself is untouched. But the skip is no longer SILENT: the "cosmetic" argument only covers
+      // `surrogate` (a block whose text ends mid-pair). `out-of-bounds` or `non-integer` here would
+      // mean this loop's own offset arithmetic disagrees with `extractText`, which is a
+      // coordinate-system bug and has no business being invisible (#1752).
       //
       // NOT pinned by a spec, deliberately: this arm has no constructible input.
       // `from` starts after a heading prefix and `to` ends at the element's text
@@ -495,11 +493,10 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
  */
 function stampClaudeRange(doc: Y.Doc, from: FlatOffset, to: FlatOffset): void {
   if (to <= from) return;
-  // No hoisted `text` opt, deliberately: `tandem_edit` holds only its PRE-edit
-  // text and the comment at the call site requires the stamp to read post-edit
-  // state. A same-length replacement ("2024" → "2025") would defeat the length
-  // guard, so nothing would catch the mistake. This is a single call, not a
-  // loop — let it materialize.
+  // No hoisted `text` opt, deliberately: `tandem_edit` holds only its PRE-edit text and the comment
+  // at the call site requires the stamp to read post-edit state. A same-length replacement ("2024"
+  // → "2025") would defeat the length guard, so nothing would catch the mistake. This is a single
+  // call, not a loop — let it materialize.
   const anchored = anchoredRange(doc, from, to);
   // Skipping stays the behaviour, and the one case worth naming is benign: an
   // edit whose `newText` ends on a lone high surrogate fails the surrogate check
@@ -567,12 +564,11 @@ function editEarlyRefusal(documentId: string | undefined, newText: string): McpT
   // the next open believes the bytes. The AI's one-paragraph edit reopens
   // as two.
   //
-  // Refusing rather than splitting, deliberately. newText is inserted
-  // literally into existing blocks and never creates one — every offset
-  // the tool returns, and `RANGE_MOVED`'s retry contract, assume the
-  // inserted text stays inside one textblock. Silently promoting it to a
-  // multi-block insert would change that contract for every caller to fix
-  // a case the caller can trivially avoid, and the error names the fix.
+  // Refusing rather than splitting, deliberately. newText is inserted literally into existing
+  // blocks and never creates one — every offset the tool returns, and `RANGE_MOVED`'s retry
+  // contract, assume the inserted text stays inside one textblock. Silently promoting it to a
+  // multi-block insert would change that contract for every caller to fix a case the caller can
+  // trivially avoid, and the error names the fix.
   if (isPlaintextFormat(docState?.format) && /[\r\n]/.test(newText)) {
     return noClaim(
       mcpError(
@@ -650,12 +646,11 @@ export function registerDocumentTools(server: McpServer): void {
         ),
     },
     withErrorBoundary("tandem_open", async ({ filePath, force, authoredBy }, caller) => {
-      // A relative path would resolve against the SERVER's working directory,
-      // not the caller's, and the desktop sidecar sets none (#1823). This is a
-      // string check on the argument, not root confinement — that is #1666, and
-      // this does not decide it. `/api/open` and startup opens are unchanged.
-      // Not `path.isAbsolute`: on win32 that accepts a drive-less root-relative
-      // path, which still resolves against the cwd's drive.
+      // A relative path would resolve against the SERVER's working directory, not the caller's, and
+      // the desktop sidecar sets none (#1823). This is a string check on the argument, not root
+      // confinement — that is #1666, and this does not decide it. `/api/open` and startup opens are
+      // unchanged. Not `path.isAbsolute`: on win32 that accepts a drive-less root-relative path,
+      // which still resolves against the cwd's drive.
       if (!isFullyQualifiedPath(filePath)) {
         return mcpError("INVALID_PATH", "filePath must be an absolute path.");
       }
@@ -1496,14 +1491,13 @@ export function registerDocumentTools(server: McpServer): void {
             const first = earlyRefusal(documentId);
             if (first) return first;
             const parsed = await parseMarkdownArgument(content);
-            const early = earlyRefusal(documentId);
+            const early = refusalBefore(earlyRefusal(documentId), parsed);
             if (early) return early;
-            if ("refusal" in parsed) return noClaim(parsed.refusal);
             const r = requireDocument(documentId);
             if (!r) return noClaim(noDocumentError());
             const fragment = r.doc.getXmlFragment("default");
             const fragBefore = fragment.length;
-            withMcp(r.doc, () => appendMdast(r.doc, parsed.tree));
+            withMcp(r.doc, () => appendMdast(r.doc, (parsed as { tree: Root }).tree));
             const fragAfter = fragment.length;
 
             // Stamp only the freshly-appended top-level blocks as Claude authorship,
@@ -2096,4 +2090,10 @@ export function registerDocumentTools(server: McpServer): void {
         },
       ),
     );
+}
+
+/** The tool's early refusal, else its Markdown argument's (#2610), which claims only when busy. */
+function refusalBefore(early: McpToolResult | null, parsed?: ParsedArgument): McpToolResult | null {
+  if (early || !parsed || !("refusal" in parsed)) return early;
+  return parsed.decidedByArgument ? noClaim(parsed.refusal) : parsed.refusal;
 }
