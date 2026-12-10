@@ -57,7 +57,10 @@ PUBLIC_LATEST_JSON_URL = "https://github.com/bloknayrb/tandem/releases/latest/do
 #     (`npx wrangler secret put ALERT_WEBHOOK_URL`), never a [vars] line here:
 #     this file is public, and a deploy replaces every var with the file's, so
 #     a [vars] copy would either leak the URL or be deleted by the next deploy.
-#     tests/scripts/update-worker-toml.test.ts pins its absence.
+#     tests/scripts/update-worker-toml.test.ts pins its absence. An ntfy.sh URL
+#     gets a plain-text body with a Title header; any other host (Slack,
+#     Discord, a self-hosted ntfy) gets {"text": ...} JSON. A delivered alert
+#     holds its key five minutes; a failed one, one minute (#2710).
 
 # Retention. Without this the `{ result, reason, ts }` lines are kept NOWHERE --
 # `wrangler tail` is a live stream that dies with the terminal session -- so the

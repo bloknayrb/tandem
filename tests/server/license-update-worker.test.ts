@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import updateWorker, {
   _resetAlertThrottleForTests,
+  _setAlertFetchTimeoutForTests,
   handleUpdateRequest,
   isAlertable,
   type KvGetter,
   LICENSE_HEADER,
   type LogEntry,
+  truncateUtf8,
+  webhookRequest,
 } from "../../infra/license-update-worker/src/worker.js";
 import type { LicenseEntitlement } from "../../src/server/license/license-types.js";
 
@@ -334,8 +337,9 @@ describe("no-update reasons (the silent-failure detector)", () => {
  *     plumbing by design, so a "does not alert" assertion written against it is
  *     green whatever the implementation does.
  *  2. Every pair of cases sharing a throttle key sits in its own `it()`.
- *     `shouldAlert` returns false for five minutes on a repeated key and the
- *     reset is a `beforeEach`, so a second case in the same block is suppressed
+ *     A delivered alert holds its key for five minutes (a failed one for a
+ *     minute, #2710) and the reset is a `beforeEach`, so a second case in the
+ *     same block is suppressed
  *     — "still 204" and "zero webhook POSTs" then both hold trivially.
  */
 describe("the silent-no-update detector: alerting (#1786)", () => {
@@ -609,5 +613,192 @@ describe("the revocation tombstone (#1786)", () => {
       vi.unstubAllGlobals();
     }
     expect(posts.filter((u) => u === HOOK)).toHaveLength(0);
+  });
+});
+
+/**
+ * #2710: a failed or cancelled alert must not silence the next one. A claim is
+ * a one-minute lease; only a DELIVERED send extends it to five minutes. These
+ * drive the real default export with only `Date` faked, so `AbortSignal.timeout`
+ * and promise settlement stay real.
+ */
+describe("the alert throttle: lease, then confirm (#2710)", () => {
+  const MIN = 60_000;
+  const NTFY = "https://ntfy.sh/example-topic";
+
+  beforeEach(() => {
+    _resetAlertThrottleForTests();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    _setAlertFetchTimeoutForTests();
+  });
+
+  type HookAnswer = (init: RequestInit | undefined) => Promise<Response>;
+
+  /** One alertable request. `hook` answers the webhook POST; the manifest
+   *  fetch is answered here. Returns the waitUntil promises WITHOUT awaiting
+   *  them, so a never-settling send can be modelled, and the webhook calls. */
+  async function fire(hook: HookAnswer, webhookUrl = HOOK) {
+    const calls: RequestInit[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === webhookUrl) {
+          calls.push(init ?? {});
+          return hook(init);
+        }
+        return new Response(MANIFEST, { status: 200 });
+      }),
+    );
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const pending: Promise<unknown>[] = [];
+    const res = await updateWorker.fetch(
+      req(UUID),
+      {
+        LICENSE_KV: kvWith({}),
+        PUBLIC_LATEST_JSON_URL: URL_LATEST,
+        ALERT_WEBHOOK_URL: webhookUrl,
+      } as never,
+      { waitUntil: (p: Promise<unknown>) => pending.push(p) } as never,
+    );
+    expect(res.status).toBe(204);
+    return { calls, settled: () => Promise.all(pending) };
+  }
+
+  const ok: HookAnswer = async () => new Response("ok", { status: 200 });
+  const at = (ms: number) => vi.setSystemTime(NOW + ms);
+
+  it("a delivered alert holds the key for five minutes", async () => {
+    await (await fire(ok)).settled();
+    at(4 * MIN);
+    const inside = await fire(ok);
+    await inside.settled();
+    expect(inside.calls).toHaveLength(0);
+    at(5 * MIN + 1);
+    const after = await fire(ok);
+    await after.settled();
+    expect(after.calls).toHaveLength(1);
+  });
+
+  for (const [label, hook] of [
+    ["a 5xx", async () => new Response("down", { status: 503 })],
+    [
+      "a throw",
+      async () => {
+        throw new Error("ECONNRESET");
+      },
+    ],
+  ] as [string, HookAnswer][]) {
+    it(`${label} holds the key for one minute only`, async () => {
+      await (await fire(hook)).settled();
+      at(30_000);
+      const inside = await fire(ok);
+      await inside.settled();
+      expect(inside.calls).toHaveLength(0);
+      at(MIN + 1);
+      const after = await fire(ok);
+      await after.settled();
+      expect(after.calls).toHaveLength(1);
+    });
+  }
+
+  it("a CANCELLED send (it never settles) does not silence the next alert past a minute", async () => {
+    // The 14:56 miss: the runtime cancelled the waitUntil task, so no step
+    // after the send ever ran. The mock ignores the signal and the timeout is
+    // far above this test's span, so the send truly never settles.
+    _setAlertFetchTimeoutForTests(10 * MIN);
+    const hung = await fire(() => new Promise<Response>(() => {}));
+    expect(hung.calls).toHaveLength(1);
+    at(30_000);
+    expect((await fire(ok)).calls).toHaveLength(0);
+    at(MIN + 1);
+    const after = await fire(ok);
+    await after.settled();
+    expect(after.calls).toHaveLength(1);
+  });
+
+  it("a stale confirm cannot shorten a later claim's slot", async () => {
+    // A claims and hangs; its lease lapses; B claims at +2 min and is
+    // delivered (slot to +7 min); then A is delivered. If A's confirm landed,
+    // the slot would end at +5 min.
+    _setAlertFetchTimeoutForTests(10 * MIN);
+    let releaseA: (r: Response) => void = () => {};
+    const a = await fire(
+      () =>
+        new Promise<Response>((resolve) => {
+          releaseA = resolve;
+        }),
+    );
+    at(2 * MIN);
+    const b = await fire(ok);
+    await b.settled();
+    expect(b.calls).toHaveLength(1);
+    releaseA(new Response("ok", { status: 200 }));
+    await a.settled();
+    at(5 * MIN + 30_000);
+    const probe = await fire(ok);
+    await probe.settled();
+    expect(probe.calls).toHaveLength(0);
+  });
+
+  it("every alert fetch carries an AbortSignal, and a hung webhook falls through to the undeliverable line", async () => {
+    _setAlertFetchTimeoutForTests(20);
+    const lines: Record<string, unknown>[] = [];
+    const hung = await fire(
+      (init) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        }),
+    );
+    // `fire` installed its own console spy; capture through it.
+    const spy = vi.mocked(console.log);
+    await hung.settled();
+    for (const [line] of spy.mock.calls) lines.push(JSON.parse(line as string));
+    expect(hung.calls[0].signal).toBeInstanceOf(AbortSignal);
+    expect(lines.some((l) => l.result === "alert-undeliverable")).toBe(true);
+  });
+
+  it("ntfy.sh gets plain text and a Title header; the body is the alert text", async () => {
+    const out = await fire(ok, NTFY);
+    await out.settled();
+    const init = out.calls[0];
+    const headers = new Headers(init.headers);
+    expect(headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(headers.get("Title")).toBe("Tandem updates: unknown-id");
+    const body = init.body as string;
+    expect(body).toContain("result=no-update reason=unknown-id");
+    expect(body).not.toContain('"text"');
+    expect(body).not.toContain(UUID);
+  });
+
+  it("any other host keeps the JSON {text} body", () => {
+    const init = webhookRequest(HOOK, "t", "hello");
+    expect(new Headers(init.headers).get("Content-Type")).toBe("application/json");
+    expect(JSON.parse(init.body as string)).toEqual({ text: "hello" });
+    // A self-hosted ntfy is not ntfy.sh and keeps JSON too.
+    const self = webhookRequest("https://ntfy.example.com/example-topic", "t", "hello");
+    expect(JSON.parse(self.body as string)).toEqual({ text: "hello" });
+  });
+
+  it("a body over ntfy's 4,096-byte attachment limit is cut to 3,900 bytes on a character boundary", () => {
+    // U+00E9, two UTF-8 bytes; 3,000 of them make 6,000 bytes. An odd budget
+    // would split one if the cut were byte-wise.
+    const long = String.fromCodePoint(0xe9).repeat(3_000);
+    const init = webhookRequest(NTFY, "t", long);
+    const body = init.body as string;
+    const bytes = new TextEncoder().encode(body).length;
+    expect(bytes).toBeLessThanOrEqual(3_900);
+    expect(body.endsWith("[truncated]")).toBe(true);
+    // Every character kept is whole: the prefix is only U+00E9.
+    const kept = body.slice(0, -"[truncated]".length - 1);
+    expect(kept).toBe(String.fromCodePoint(0xe9).repeat(kept.length));
+    expect(kept.length).toBeGreaterThan(1_900);
+    expect(truncateUtf8("short", 3_900)).toBe("short");
   });
 });

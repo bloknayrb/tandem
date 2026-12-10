@@ -408,6 +408,40 @@ describe("backup: a whole run", () => {
     });
     expect(logs[0]).not.toContain(EMAIL);
   });
+
+  it("an alert whose send throws holds the key for one minute only (#2710)", async () => {
+    // A throw while sending must not leave a five-minute slot behind: the
+    // claim is a one-minute lease that only a delivered alert extends.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      let throws = true;
+      const failedRun = async () => {
+        const bucket = makeBucket([dayKey(40)]);
+        bucket.failPut = true;
+        const env = makeEnv({ LEDGER_BACKUP: bucket });
+        Object.defineProperty(env, "ALERT_WEBHOOK_URL", {
+          get() {
+            if (throws) throw new Error("boom");
+            return "https://hooks.example.com/ops";
+          },
+        });
+        await scheduledLedgerBackup(env as never, Date.now());
+      };
+      await failedRun();
+      expect(alertBodies()).toHaveLength(0);
+      throws = false;
+      vi.setSystemTime(NOW + 30_000);
+      await failedRun();
+      expect(alertBodies()).toHaveLength(0);
+      vi.setSystemTime(NOW + 60_001);
+      await failedRun();
+      expect(alertBodies()).toHaveLength(1);
+      expect(alertBodies()[0]).toContain("cause=write");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("backup: the dead-man check on the delivery-check cron", () => {
