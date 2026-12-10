@@ -1814,8 +1814,9 @@ record and re-`PUT` their entitlement.
   to debug while broken sales keep arriving. Every minute spent debugging a live
   checkout is another customer to reconcile by hand. Three steps, in this order:
   1. **Archive the price** in Paddle (Catalog → Products → Tandem), so no new
-     checkout can use it. Whether archiving blocks a checkout that is already
-     open is unverified (U9).
+     checkout can use it. It does **not** stop a checkout that is already
+     open (U9): one already on the payment step when the price was archived
+     still completed, which is why step 2 matters.
   2. **Remove the price from `PADDLE_PRICE_IDS`** and redeploy, so a
      transaction that still gets through is `dropped` (and alerted, and
      recorded) instead of minted, while redeliveries of orders already in the
@@ -1824,10 +1825,16 @@ record and re-`PUT` their entitlement.
      answers every webhook `503` (`config-price-ids`), refunds included, and
      Paddle holds everything for retry until the list is non-empty again.
   3. If the Worker itself is the problem, **deactivate the notification
-     destination** in Paddle, so events stop hitting a broken Worker. Whether
-     Paddle still records them for replay is unverified (U11): once it is
-     fixed, replay what Paddle has (§5b), and reconcile the rest from the
-     transaction list (§5b step 1).
+     destination** in Paddle, so events stop hitting a broken Worker. Paddle
+     then logs no notification for it: a sale made while it was off left
+     none, and none appeared after it was reactivated (U11). So there is
+     nothing to replay. The daily delivery check alerts with cause
+     `destination` every day while it is off, but it reads only
+     `failed`/`needs_retry` notifications (§3.5b), so once the destination
+     is reactivated nothing flags the sales made in between. Note when it went
+     off, and as soon as the Worker is fixed reconcile every sale from that
+     window from the transaction list (§5b step 1). Prefer steps 1 and 2 when
+     the Worker can still answer.
 
 ### Revoke by hand
 
@@ -2063,12 +2070,17 @@ deployment or Paddle's dashboard settled, and names that evidence.
       `[observability]` deployed on **both** (the update Worker's 2026-12-02
       deploy, read 2026-12-09). That deploy predated `invocation_logs = false`
       (next box).
-- [ ] **After deploying #2710**, provoke one alert on the update Worker: a
+- [x] **After deploying #2710**, provoke one alert on the update Worker: a
       request carrying a UUID-shaped id that has no entitlement. The phone
       must show plain text with the `Tandem updates: unknown-id` title, not
       raw JSON, and `wrangler tail` must show no `alert-undeliverable`. The
       issuance Worker's rendering is verified at its first real alert or by the
-      daily delivery check.
+      daily delivery check. Done 2026-12-10 on update version `f46dd72b`
+      (issuance `e98a1645` deployed the same hour): the alert arrived on the
+      phone as titled plain text. No tail ran: the "no
+      `alert-undeliverable`" half is inferred, because `sendOperatorAlert`
+      sends once and logs that line only when the send fails. Re-check it
+      with a tail if the send path ever gains a retry or fallback.
 - [x] **Verify what Cloudflare's retained invocation record actually holds**,
       against a real deployment. Read on the live update Worker on 2026-12-09
       with a dummy id: the invocation record stores every request header, so
@@ -2153,17 +2165,26 @@ deployment or Paddle's dashboard settled, and names that evidence.
       its PDF is named after an invoice number. Naming that label in the
       site's "order number" copy was tandem-website #73, fixed by #87
       (merged 2026-12-06).
-- [ ] **U7** — are simulator deliveries signed?
+- [x] **U7** — are simulator deliveries signed? Yes. Sandbox, 2026-12-10: a
+      simulated `transaction.completed` passed the Worker's signature check
+      and was then `dropped` by a later check, which an unsigned body never
+      reaches.
 - [ ] **U8** — how large is a real `transaction.completed`? The Worker
       refuses bodies over 256 KiB before verifying them.
-- [ ] **U9** — does archiving a price block a checkout that is already open
-      (§7 kill switch)?
+- [x] **U9** — does archiving a price block a checkout that is already open
+      (§7 kill switch)? No. Sandbox, 2026-12-10: a hosted checkout already
+      on the payment step when the price was archived completed a test sale
+      after it. A checkout opened earlier but not yet at payment was not
+      tried.
 - [x] **U10** — does the transaction carry `discount_id`? Yes (#2244). The
       ledger still does not record it (§1b).
-- [ ] **U11** — does Paddle create notifications for a destination that is
-      deactivated (§7 kill switch step 3)? If not, there is nothing to replay
-      afterwards, and sales made meanwhile are recovered from the transaction
-      list (§5b step 1) instead.
+- [x] **U11** — does Paddle create notifications for a destination that is
+      deactivated (§7 kill switch step 3)? No. Sandbox, 2026-12-10: a sale
+      made while the destination was inactive left no entry in its
+      notification log (checked about three minutes after the sale), and none
+      appeared within a minute of reactivating it. So there
+      is nothing to replay afterwards, and sales made meanwhile are recovered
+      from the transaction list (§5b step 1) instead.
 - [ ] **U12** — does a replay create a new notification and leave the
       original `failed`? The sandbox showed it does, so the daily delivery
       check now counts only failures the Worker has no record of recovering,
@@ -2338,7 +2359,7 @@ can wait until sales are open, but not past the flip.
 | Read an entitlement | `npx wrangler@4.130.0 kv key get "<licenseId>" --remote --namespace-id <LICENSE_KV>` |
 | **Prove a license gets updates** | `curl -H "X-Tandem-License-Id: <licenseId>" https://<endpoint>/latest.json -i` (expect 200, not 204) |
 | Revoke updates (tombstone, never delete — §7) | `npx wrangler@4.130.0 kv key put "<licenseId>" '{"updateWindowEnd":null,"status":"revoked"}' --remote --namespace-id <LICENSE_KV>` |
-| Stop the bleeding (§7) | Archive the Paddle price; remove it from `PADDLE_PRICE_IDS`; deactivate the destination if the Worker is broken |
+| Stop the bleeding (§7) | Archive the Paddle price; remove it from `PADDLE_PRICE_IDS`; deactivate the destination only if the Worker cannot answer (Paddle then creates no notifications to replay: reconcile that window from the transaction list) |
 
 ## Related
 
