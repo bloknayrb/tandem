@@ -30,10 +30,11 @@ Throughout, `vBAD` is the broken release and `vGOOD` the last good **stable** re
 | Desktop download page | The README links `releases/latest` | Step 1 |
 | npm (`npm i -g tandem-editor`, and the CLI's update notice) | The `latest` dist-tag | [Step 2](#2-npm-move-the-dist-tag-back-and-deprecate) |
 | Claude Code plugin | `.claude-plugin/marketplace.json` `source.ref` on `master`; the tagged `plugin.json` pins `npx -y tandem-editor@<version>`, which **ignores** dist-tags | [Step 3](#3-plugin-marketplace-point-the-ref-back) |
+| Official MCP Registry | The versions the release skill's step 10 published from `server.json`; each names an exact `tandem-editor` version, so it too **ignores** dist-tags | [Step 2](#2-npm-move-the-dist-tag-back-and-deprecate) |
 
-Prereleases (any version with a hyphen) never reach `releases/latest`, the npm `latest` tag or
-the plugin (the release skill's step 7 and 9, and `publish.yml`'s `next` tag). A broken RC needs
-only a fixed RC.
+Prereleases (any version with a hyphen) never reach `releases/latest`, the npm `latest` tag, the
+plugin or the MCP Registry (the release skill's steps 7, 9 and 10, and `publish.yml`'s `next`
+tag). A broken RC needs only a fixed RC.
 
 ## Recovery
 
@@ -78,6 +79,17 @@ npm view tandem-editor dist-tags --prefer-online
 
 These need Bryan's npm login with two-factor authentication. Trusted Publishing (OIDC, in
 `publish.yml`) authorizes `npm publish` only, so CI cannot do this.
+
+If the release skill's step 10 already published `vBAD` to the MCP Registry, hide that version
+there too:
+
+```bash
+mcp-publisher status --status deleted --message "<one line: what is broken>. Use <GOOD version> or later." io.github.bloknayrb/tandem <BAD version>
+```
+
+`deleted` hides the version from default listings, and `--status active` brings it back. This
+needs Bryan's `mcp-publisher login github`. A registry version can never be published again, so,
+as on npm, the fix ships under a new version number.
 
 **Do not `npm unpublish`.** It is freely allowed only within 72 hours (after that only under
 npm's narrower conditions), it burns the version number
