@@ -436,13 +436,21 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    `env.PUBLIC_LATEST_JSON_URL`) — then deploy:
    ```bash
    cd infra/license-update-worker && npx wrangler@4.130.0 deploy
+   npx wrangler@4.130.0 secret list   # ALERT_WEBHOOK_URL must be listed
    ```
+
+   For Tandem's own Worker the tracked file already holds production's values;
+   `ALERT_WEBHOOK_URL` is a Worker secret, never a `[vars]` line. The first
+   deploy from that file removes the var the 2026-12-02 deploy set, so follow
+   it at once with `npx wrangler@4.130.0 secret put ALERT_WEBHOOK_URL` — the
+   one-time switch in the Worker's [README](../infra/license-update-worker/README.md#deploy).
 
    The wrangler version is pinned deliberately: `./crypto.js` resolving to
    `crypto.ts` is the bundler rewriting the extension, and the bundle shape is
    wrangler's too, so two deploys of identical source can differ across wrangler
-   versions. To advance it, re-run `npm view wrangler version` and update **all
-   six** deploy sites together — §3 and §3.5b here, both §9 quick-reference rows,
+   versions. To advance it, re-run `npm view wrangler version` and update
+   **every** pinned `wrangler@` call together (`grep -rn 'wrangler@' docs infra`) —
+   among them §3 and §3.5b here, both §9 quick-reference rows,
    and the two Worker READMEs.
 4. **Put a custom domain in front of it, and use that in `lib.rs`.** The
    endpoint URL is compiled into every shipped desktop binary
@@ -458,9 +466,12 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    Paddle's cut (5% + 50¢ per transaction, about $2.75 on a $45 sale) is far
    larger at any real volume. Do not optimize Cloudflare.
 
-> **The two `wrangler.toml` files must carry the SAME `LICENSE_KV` id.** They
-> use an identical placeholder name so a mismatch is visible on inspection —
-> because it is invisible in behaviour: issuance succeeds, the buyer gets a
+> **The two Workers must bind the SAME `LICENSE_KV` id.** The update Worker's
+> tracked `wrangler.toml` holds the live id (`0c83e42a…`, since 2026-12-09 it is
+> production's deploy config); the issuance Worker's keeps a placeholder and is
+> rebuilt from its live version. Compare the update file's id with
+> `wrangler versions view` on the issuance Worker after any namespace change —
+> a mismatch is invisible in behaviour: issuance succeeds, the buyer gets a
 > working license, and the updater silently reports "up to date" forever.
 
 ### 3b. Entitlement writers
@@ -517,7 +528,7 @@ Two paths write `KV[licenseId] = { updateWindowEnd, status, version }`:
 > an alert to `ALERT_WEBHOOK_URL` (throttled per reason, gated on a UUID-shaped
 > id because the endpoint is unauthenticated). A log line nobody retains and
 > nobody is notified about was never a detector — that is what #1786 fixed.
-> Both halves are merged but **inert until both Workers are redeployed** with
+> Both halves are live since both Workers' 2026-12-02 deploys, with
 > `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 > **Repair:** re-`PUT KV[licenseId]` from the ledger record — `entitlementValue`
 > is fully derivable, so nothing needs re-issuing. If the customer still has
@@ -528,7 +539,7 @@ Two paths write `KV[licenseId] = { updateWindowEnd, status, version }`:
 
 - The desktop app picks a route (`update_route` in `src-tauri/src/lib.rs`), in this order: (1) an empty `LICENSE_UPDATE_ENDPOINT` → the public GitHub `latest.json`, with no probe — the shipped state until the flip (#1785); (2) the loopback `GET /api/license/status` probe unreachable or non-2xx → no manifest at all (`status-unavailable`); (3) the sidecar reports the gate dark → public; (4) a license id present → the Worker with an `X-Tandem-License-Id` header, **whatever the local update window says** — an ended local window still routes to the Worker, which refuses it there, because KV is the authority; (5) `restricted` → no manifest (`no-entitlement`); (6) anything else, i.e. a trial device → public. §8 has the dialogs each arm produces.
 - The Worker returns a **byte-identical no-update** response (HTTP 204) for all six refusal reasons — `no-header`, `unknown-id`, `unparseable`, `expired`, `revoked` (the refund/revocation tombstone) and `upstream` — so it is no existence oracle, and logs `{ result, reason, ts }` — the reason is a coarse enum about the *service's* state, never the license id.
-- **The automatic detector is the alert on `unknown-id`/`unparseable`**; `[observability]` on both Workers is what retains the lines behind it; and the `revoked` tombstone is what keeps your own refunds and revocations out of the alert. Both halves are merged but **inert until the Workers are redeployed** with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
+- **The automatic detector is the alert on `unknown-id`/`unparseable`**; `[observability]` on both Workers is what retains the lines behind it; and the `revoked` tombstone is what keeps your own refunds and revocations out of the alert. Both halves are live since the 2026-12-02 deploys with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 
 ## 3.5. The issuance endpoint (Cloudflare — owner-deployed)
 
@@ -1400,7 +1411,7 @@ Three properties worth knowing before you read a quiet channel as health:
   genuine event for five minutes. Bounding that needs a KV counter, i.e. a write
   per request, and is not worth it.
 
-Both halves are merged but **inert until the Workers are redeployed** with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
+Both halves are live since the 2026-12-02 deploys with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 
 ## 6. Back up `LEDGER_KV`
 
@@ -1961,8 +1972,9 @@ deployment or Paddle's dashboard settled, and names that evidence.
 
 - [x] Key ceremony done (§0), including the three now-or-never decisions, two
       offline private-key copies, and the CI fingerprint updated in the same commit.
-- [x] Both `wrangler.toml` files carry the **same** `LICENSE_KV` id. Checked
-      on the deployed Workers, not the repo copies (which hold placeholders):
+- [x] Both deployed Workers bind the **same** `LICENSE_KV` id. Checked
+      on the deployed Workers (the issuance repo copy holds a placeholder; the
+      update Worker's tracked file has held the live id since 2026-12-09):
       `wrangler versions view` shows the same `LICENSE_KV` binding on
       `tandem-license-issuance` and `tandem-license-update` (2026-12-04).
 - [ ] Workers Paid enabled.
@@ -1992,18 +2004,29 @@ deployment or Paddle's dashboard settled, and names that evidence.
       `RESEND_FROM` cannot be reported through Resend (its own arm skips the
       Resend fallback), and without the webhook you cannot be alerted about the
       email failures that send every sale into Paddle's `failed` list (§5c).
-- [ ] `ALERT_WEBHOOK_URL` set on the **update** Worker too, and
-      `[observability]` deployed on **both**. Until then the #1786 detector is
-      merged and inert: nothing retains the `reason` lines and nothing reaches
-      you when an entitlement goes missing.
-- [ ] **Verify what Cloudflare's retained invocation record actually holds**,
-      against a real deployment. Tandem's own log line carries `{result, reason,
-      ts}` and no license id — that is pinned by tests. The platform's
-      invocation record is not ours and has never been read: if it carries
-      request headers it holds `X-Tandem-License-Id`, i.e. exactly the
-      per-customer update history the no-id invariant exists to prevent. If it
-      does, the response is to drop `[observability]` on the update Worker or to
-      stop sending the id in a header. Do not assume either way from the docs.
+- [x] `ALERT_WEBHOOK_URL` set on the **update** Worker too, and
+      `[observability]` deployed on **both** (the update Worker's 2026-12-02
+      deploy, read 2026-12-09). That deploy predates `invocation_logs = false`,
+      so until the next deploy Cloudflare also keeps each request's invocation
+      record, headers and IP included (next box).
+- [x] **Verify what Cloudflare's retained invocation record actually holds**,
+      against a real deployment. Read on the live update Worker on 2026-12-09
+      with a dummy id: the invocation record stores every request header, so
+      `X-Tandem-License-Id` (plus the client IP and location) would be kept,
+      i.e. exactly the per-customer update history the no-id invariant exists
+      to prevent. The update Worker therefore sets `[observability.logs]
+      invocation_logs = false` and leaves traces off (both pinned by
+      `tests/scripts/update-worker-toml.test.ts`), so that only its own
+      `{result, reason, ts}` lines are expected to be kept.
+- [ ] **Deploy that and re-read** (after every redeploy of the update Worker,
+      from a config that carries `[observability.logs]`). Send one request with
+      a dummy, non-UUID id, then in Workers Logs confirm (a) no
+      `cf-worker-event` row exists for it, (b) the Worker's own row holds
+      neither the header value nor the client IP in any field, including every
+      `$workers.event.request.*` field, and (c) traces are off on the Worker's
+      settings page. If (b) fails, the response is to stop sending the id in a
+      header. Records kept before the redeploy stay queryable until Workers Logs
+      retention (3 days on Free, 7 on Paid) expires them; recheck after that.
 - [x] A sandbox purchase completed end-to-end. What #2244 records, and all
       this tick claims: purchase → `issued` → a ledger record and an
       entitlement written in the sandbox's own namespaces → the Resend email
@@ -2244,7 +2267,7 @@ can wait until sales are open, but not past the flip.
 | Sign paid license (all future updates) | `npx tsx scripts/sign-license.ts --email E --type personal --key K` |
 | Activate (tester) | Settings → License (paste the key) — the only route on the desktop app; on an npm install, `tandem activate <key-or-path>` |
 | Check status (tester) | Settings → License; on an npm install, `tandem license` |
-| Deploy update Worker | `cd infra/license-update-worker && npx wrangler@4.130.0 deploy` |
+| Deploy update Worker | `cd infra/license-update-worker && npx wrangler@4.130.0 deploy`, then `secret list` must show `ALERT_WEBHOOK_URL` (first deploy from the tracked file: `secret put` it; [README](../infra/license-update-worker/README.md#deploy)) |
 | Deploy issuance Worker | `cd infra/license-issuance-worker && npx wrangler@4.130.0 deploy` |
 | Read an order's ledger record | `npx wrangler@4.130.0 kv key get "order:live:<txn_id>" --remote --namespace-id <LEDGER_KV>` |
 | List open notices (§5b) | `npx wrangler@4.130.0 kv key list --prefix "notice:live:" --remote --namespace-id <LEDGER_KV>` |

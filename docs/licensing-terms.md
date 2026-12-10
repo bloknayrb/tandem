@@ -224,11 +224,12 @@ Open questions:
   Tandem records, not about what a CDN sees. Two halves, and only one is
   settled. **Ours:** the retained line is `{ result, reason, ts }` and carries no
   licence id — that is our configuration and it is pinned by tests. **Theirs:**
-  what Cloudflare's own invocation record holds has never been read against a
-  live deployment, and it matters here because the licence id travels in a
-  request header. `docs/licensing-operations.md` §8 carries that as a
-  pre-launch verification, with the two responses if it turns out to hold
-  headers.
+  read against the live update Worker on 2026-12-09, Cloudflare's per-request
+  invocation record stores every request header (the licence id included) and
+  the client's IP, so the update Worker switches that record off
+  (`invocation_logs = false`). Whether the rows Cloudflare keeps for our own
+  log lines carry request metadata is checked after the redeploy;
+  `docs/licensing-operations.md` §8 carries that as an open pre-launch item.
 
 > **Ordering constraint for a future resend-my-licence feature:** an
 > `email:<hash>` index entry must be deleted **before** the ledger record's email

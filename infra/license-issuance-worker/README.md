@@ -187,7 +187,8 @@ instead (`docs/licensing-operations.md` §6, "Deploy with the binding"). Delete 
 
 The tracked `wrangler.toml` keeps its placeholders, so the live Worker's real
 values (KV ids, price id, addresses, the private alert topic) exist only on
-Cloudflare. **Never redeploy from the tracked file**: a placeholder
+Cloudflare. (The shared `LICENSE_KV` id is also in the update Worker's tracked
+file, which is that Worker's production config; it is not a credential.) **Never redeploy from the tracked file**: a placeholder
 `SUPPORT_EMAIL` or `RESEND_FROM` makes every webhook 503, and a var the file
 leaves out is removed. Rebuild the config from the live version instead, and
 keep no saved copy: one goes stale the moment a value changes on Cloudflare.

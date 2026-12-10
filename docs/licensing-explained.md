@@ -620,7 +620,7 @@ tell the operator's own action apart from an entitlement that simply vanished.
 **Detection:** the Worker POSTs an operator alert on `unknown-id` /
 `unparseable`, and `[observability]` retains the log lines behind it. A `reason`
 enum on its own was never a detector — nothing kept the lines and nothing
-notified anyone. Merged but **inert until both Workers are redeployed** with
+notified anyone. Both halves are live since both Workers' 2026-12-02 deploys, with
 `[observability]` and `ALERT_WEBHOOK_URL` set.
 **Repair:** re-`PUT` the entitlement from the ledger — it's fully derivable, so
 nothing needs re-issuing.
