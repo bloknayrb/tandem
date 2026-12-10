@@ -1816,11 +1816,13 @@ record and re-`PUT` their entitlement.
      destination** in Paddle, so events stop hitting a broken Worker. Paddle
      then logs no notification for it: a sale made while it was off left
      none, and none appeared after it was reactivated (U11). So there is
-     nothing to replay, and since the daily delivery check reads only
-     `failed`/`needs_retry` notifications (§3.5b) it should not see those
-     sales either: once the Worker is fixed, reconcile every sale made while
-     it was off from the transaction list (§5b step 1). Prefer steps 1 and 2
-     when the Worker can still answer.
+     nothing to replay. The daily delivery check alerts with cause
+     `destination` every day while it is off, but it reads only
+     `failed`/`needs_retry` notifications (§3.5b), so once the destination
+     is reactivated nothing flags the sales made in between. Note when it went
+     off, and as soon as the Worker is fixed reconcile every sale from that
+     window from the transaction list (§5b step 1). Prefer steps 1 and 2 when
+     the Worker can still answer.
 
 ### Revoke by hand
 
@@ -2063,8 +2065,10 @@ deployment or Paddle's dashboard settled, and names that evidence.
       issuance Worker's rendering is verified at its first real alert or by the
       daily delivery check. Done 2026-12-10 on update version `f46dd72b`
       (issuance `e98a1645` deployed the same hour): the alert arrived on the
-      phone as titled plain text. No tail ran, so the "no
-      `alert-undeliverable`" half rests on the alert having been delivered.
+      phone as titled plain text. No tail ran: the "no
+      `alert-undeliverable`" half is inferred, because `sendOperatorAlert`
+      sends once and logs that line only when the send fails. Re-check it
+      with a tail if the send path ever gains a retry or fallback.
 - [x] **Verify what Cloudflare's retained invocation record actually holds**,
       against a real deployment. Read on the live update Worker on 2026-12-09
       with a dummy id: the invocation record stores every request header, so
@@ -2343,7 +2347,7 @@ can wait until sales are open, but not past the flip.
 | Read an entitlement | `npx wrangler@4.130.0 kv key get "<licenseId>" --remote --namespace-id <LICENSE_KV>` |
 | **Prove a license gets updates** | `curl -H "X-Tandem-License-Id: <licenseId>" https://<endpoint>/latest.json -i` (expect 200, not 204) |
 | Revoke updates (tombstone, never delete — §7) | `npx wrangler@4.130.0 kv key put "<licenseId>" '{"updateWindowEnd":null,"status":"revoked"}' --remote --namespace-id <LICENSE_KV>` |
-| Stop the bleeding (§7) | Archive the Paddle price; remove it from `PADDLE_PRICE_IDS`; deactivate the destination if the Worker is broken |
+| Stop the bleeding (§7) | Archive the Paddle price; remove it from `PADDLE_PRICE_IDS`; deactivate the destination only if the Worker cannot answer (Paddle then creates no notifications to replay: reconcile that window from the transaction list) |
 
 ## Related
 
