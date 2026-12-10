@@ -84,7 +84,17 @@ export function buildLiveToml(trackedToml, bindings, newR2 = {}) {
   const kv = new Map();
   const r2 = new Map();
   for (const b of bindings) {
-    if (b.type === "plain_text") vars.set(b.name, b.text);
+    if (b.type === "plain_text") {
+      // The alert URL carries an ntfy token (#2710). Copied into [vars] it would
+      // be printed by the dry run and written to wrangler.live.toml, so a live
+      // plain var of that name is refused: make it a secret first.
+      if (b.name === "ALERT_WEBHOOK_URL") {
+        throw new Error(
+          "ALERT_WEBHOOK_URL is a plain var on the live Worker; make it a secret (dashboard or `wrangler secret put`) before rebuilding",
+        );
+      }
+      vars.set(b.name, b.text);
+    }
     else if (b.type === "kv_namespace") kv.set(b.name, b.namespace_id);
     else if (b.type === "r2_bucket") {
       // Only name and bucket are carried. A jurisdiction (or any other key)

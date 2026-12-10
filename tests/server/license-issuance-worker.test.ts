@@ -14,6 +14,7 @@ import {
 } from "../../infra/license-issuance-worker/src/crypto.js";
 import issuanceWorker, {
   _resetAlertThrottleForTests,
+  _setAlertFetchTimeoutForTests,
   _setTrustedKeyIdsForTests,
   ADJ_ACTIONS,
   ADJ_STATUSES,
@@ -37,6 +38,8 @@ import issuanceWorker, {
   TIMESTAMP_FUTURE_TOLERANCE_S,
   TIMESTAMP_PAST_TOLERANCE_S,
   TRUSTED_KEY_IDS,
+  truncateUtf8,
+  webhookRequest,
 } from "../../infra/license-issuance-worker/src/worker.js";
 import {
   handleUpdateRequest,
@@ -3274,6 +3277,236 @@ describe("default fetch wiring (env → deps)", () => {
     Object.defineProperty(env, "PADDLE_API_KEY", boom);
     Object.defineProperty(env, "ALERT_WEBHOOK_URL", boom);
     await expect(runScheduled(env)).resolves.toBeUndefined();
+  });
+
+  /**
+   * #2710: a failed or cancelled alert must not silence the next one. A claim
+   * is a one-minute lease; only a DELIVERED send (either channel) extends it to
+   * five minutes. Only `Date` is faked, so `AbortSignal.timeout` and promise
+   * settlement stay real.
+   */
+  describe("the alert throttle: lease, then confirm (#2710)", () => {
+    const MIN = 60_000;
+    type HookAnswer = (init: RequestInit | undefined) => Promise<Response>;
+    const ok: HookAnswer = async () => new Response("ok", { status: 200 });
+    const at = (ms: number) => vi.setSystemTime(NOW + ms);
+
+    beforeEach(() => {
+      _resetAlertThrottleForTests();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      _setAlertFetchTimeoutForTests();
+    });
+
+    /** `base` for every URL but the webhook, which `hook` answers. */
+    function withHook(
+      base: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+      hook: HookAnswer,
+      hookUrl = HOOK,
+    ) {
+      const calls: RequestInit[] = [];
+      const f = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === hookUrl) {
+          calls.push(init ?? {});
+          return hook(init);
+        }
+        return base(input, init);
+      });
+      return { f, calls };
+    }
+
+    /** One webhook that fails at `paddle-api-auth` (an alertable stage),
+     *  through the real default export. The waitUntil promises are returned
+     *  un-awaited, so a never-settling send can be modelled. */
+    async function sale(
+      hook: HookAnswer,
+      o: { env?: Record<string, unknown>; resend?: number; hookUrl?: string } = {},
+    ) {
+      const hookUrl = o.hookUrl ?? HOOK;
+      const m = withHook(routedFetch({ paddle: 401, resend: o.resend }), hook, hookUrl);
+      vi.stubGlobal("fetch", m.f);
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const pending: Promise<unknown>[] = [];
+      const res = await issuanceWorker.fetch(
+        makeRequest(paidBody(), { ts: nowTs() }),
+        makeEnv({ ALERT_WEBHOOK_URL: hookUrl, ...o.env }) as never,
+        { waitUntil: (p: Promise<unknown>) => pending.push(p) } as never,
+      );
+      expect(res.status).toBe(500);
+      return { ...m, settled: () => Promise.all(pending) };
+    }
+
+    it("a delivered alert holds the key for five minutes", async () => {
+      await (await sale(ok)).settled();
+      at(4 * MIN);
+      const inside = await sale(ok);
+      await inside.settled();
+      expect(inside.calls).toHaveLength(0);
+      at(5 * MIN + 1);
+      const after = await sale(ok);
+      await after.settled();
+      expect(after.calls).toHaveLength(1);
+    });
+
+    for (const [label, hook, extra] of [
+      ["a webhook 5xx", async () => new Response("down", { status: 503 }), {}],
+      [
+        "a webhook throw",
+        async () => {
+          throw new Error("ECONNRESET");
+        },
+        {},
+      ],
+      [
+        "both channels failing",
+        async () => new Response("down", { status: 503 }),
+        { env: { ALERT_EMAIL: "ops@example.com" }, resend: 500 },
+      ],
+    ] as [string, HookAnswer, Parameters<typeof sale>[1]][]) {
+      it(`${label} holds the key for one minute only`, async () => {
+        await (await sale(hook, extra)).settled();
+        at(30_000);
+        const inside = await sale(ok);
+        await inside.settled();
+        expect(inside.calls).toHaveLength(0);
+        at(MIN + 1);
+        const after = await sale(ok);
+        await after.settled();
+        expect(after.calls).toHaveLength(1);
+      });
+    }
+
+    it("a CANCELLED send (it never settles) does not silence the next alert past a minute", async () => {
+      // The mock ignores the signal and the timeout is far above this test's
+      // span, so the send truly never settles, as when the runtime cancels it.
+      _setAlertFetchTimeoutForTests(10 * MIN);
+      const hung = await sale(() => new Promise<Response>(() => {}));
+      expect(hung.calls).toHaveLength(1);
+      at(30_000);
+      expect((await sale(ok)).calls).toHaveLength(0);
+      at(MIN + 1);
+      const after = await sale(ok);
+      await after.settled();
+      expect(after.calls).toHaveLength(1);
+    });
+
+    it("a stale confirm cannot shorten a later claim's slot", async () => {
+      // A hangs; its lease lapses; B claims at +2 min and is delivered (slot
+      // to +7 min); then A is delivered. Had A's confirm landed, the slot
+      // would end at +5 min.
+      _setAlertFetchTimeoutForTests(10 * MIN);
+      let releaseA: (r: Response) => void = () => {};
+      const a = await sale(
+        () =>
+          new Promise<Response>((resolve) => {
+            releaseA = resolve;
+          }),
+      );
+      at(2 * MIN);
+      const b = await sale(ok);
+      await b.settled();
+      expect(b.calls).toHaveLength(1);
+      releaseA(new Response("ok", { status: 200 }));
+      await a.settled();
+      at(5 * MIN + 30_000);
+      const probe = await sale(ok);
+      await probe.settled();
+      expect(probe.calls).toHaveLength(0);
+    });
+
+    it("every alert fetch carries an AbortSignal, and a hung webhook falls through to email", async () => {
+      _setAlertFetchTimeoutForTests(20);
+      const out = await sale(
+        (init) =>
+          new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+          }),
+        { env: { ALERT_EMAIL: "ops@example.com" } },
+      );
+      await out.settled();
+      expect(out.calls[0].signal).toBeInstanceOf(AbortSignal);
+      const emails = out.f.mock.calls.filter(
+        ([u]) => String(u) === "https://api.resend.com/emails",
+      );
+      expect(emails).toHaveLength(1);
+      expect(emails[0][1]?.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it("ntfy.sh gets plain text and a Title header; other hosts keep JSON {text}", async () => {
+      const ntfy = "https://ntfy.sh/example-topic";
+      const out = await sale(ok, { hookUrl: ntfy });
+      await out.settled();
+      const headers = new Headers(out.calls[0].headers);
+      expect(headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+      expect(headers.get("Title")).toBe("Tandem issuance: paddle-api-auth");
+      expect(out.calls[0].body as string).toContain("stage=paddle-api-auth");
+
+      _resetAlertThrottleForTests();
+      const other = await sale(ok);
+      await other.settled();
+      expect(JSON.parse(other.calls[0].body as string).text).toContain("stage=paddle-api-auth");
+      // The helper the Worker uses, at the size limit.
+      // The leading ASCII byte puts each two-byte U+00E9 at an odd offset, so a
+      // byte-wise cut at the (even) budget would split one into U+FFFD.
+      const long = "a" + String.fromCodePoint(0xe9).repeat(3_000);
+      const cut = webhookRequest(ntfy, "t", long).body as string;
+      expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(3_900);
+      expect(cut.endsWith("[truncated]")).toBe(true);
+      expect(cut.includes(String.fromCodePoint(0xfffd))).toBe(false);
+      expect(truncateUtf8("short", 3_900)).toBe("short");
+    });
+
+    it("a bypassing delivery-check alert does not touch a held lease", async () => {
+      // The first check's webhook fails, so it holds a one-minute LEASE. The
+      // throw-path alert at +30 s bypasses and is delivered; it holds no claim,
+      // so it must not extend the lease into a five-minute slot.
+      let hookOk = false;
+      const m = withHook(deliveryFetch({ settings: [] }), async () =>
+        hookOk ? new Response("ok") : new Response("down", { status: 503 }),
+      );
+      vi.stubGlobal("fetch", m.f);
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const env = makeEnv({ ALERT_WEBHOOK_URL: HOOK });
+      expect(await runDeliveryCheck(env as never, NOW)).toBe(true);
+      hookOk = true;
+      at(30_000);
+      const broken = makeEnv({ ALERT_WEBHOOK_URL: HOOK });
+      Object.defineProperty(broken, "PADDLE_API_KEY", {
+        get() {
+          throw new Error("boom");
+        },
+      });
+      await issuanceWorker.scheduled({}, broken as never);
+      expect(m.calls).toHaveLength(2);
+      at(MIN + 1);
+      expect(await runDeliveryCheck(env as never, NOW + MIN + 1)).toBe(true);
+      expect(m.calls).toHaveLength(3);
+    });
+
+    it("a throw while sending a delivery-check alert holds the key for one minute only", async () => {
+      const m = withHook(deliveryFetch({ settings: [] }), ok);
+      vi.stubGlobal("fetch", m.f);
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      let throws = true;
+      const env = makeEnv({});
+      Object.defineProperty(env, "ALERT_WEBHOOK_URL", {
+        get() {
+          if (throws) throw new Error("boom");
+          return HOOK;
+        },
+      });
+      await expect(runDeliveryCheck(env as never, NOW)).rejects.toThrow("boom");
+      throws = false;
+      at(30_000);
+      expect(await runDeliveryCheck(env as never, NOW + 30_000)).toBe(false);
+      at(MIN + 1);
+      expect(await runDeliveryCheck(env as never, NOW + MIN + 1)).toBe(true);
+      expect(m.calls).toHaveLength(1);
+    });
   });
 });
 

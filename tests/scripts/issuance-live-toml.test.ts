@@ -16,7 +16,8 @@ const TRACKED = readFileSync(
 const BINDINGS = [
   { name: "LEDGER_KV", type: "kv_namespace", namespace_id: "ledger0000" },
   { name: "LICENSE_KV", type: "kv_namespace", namespace_id: "license0000" },
-  { name: "ALERT_WEBHOOK_URL", type: "plain_text", text: "https://alerts.example/topic" },
+  // A secret on the live Worker since 2026-12-10: the URL carries an ntfy token.
+  { name: "ALERT_WEBHOOK_URL", type: "secret_text" },
   { name: "PADDLE_NOTIFICATION_SETTING_ID", type: "plain_text", text: "ntfset_test" },
   { name: "PADDLE_PRICE_IDS", type: "plain_text", text: "pri_test" },
   { name: "RESEND_FROM", type: "plain_text", text: 'Tandem "Store" <hello@example.com>' },
@@ -35,7 +36,6 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
     const start = code.indexOf("[vars]");
     const next = code.findIndex((l, i) => i > start && l.startsWith("["));
     expect(code.slice(start + 1, next)).toEqual([
-      'ALERT_WEBHOOK_URL = "https://alerts.example/topic"',
       'PADDLE_NOTIFICATION_SETTING_ID = "ntfset_test"',
       'PADDLE_PRICE_IDS = "pri_test"',
       'RESEND_FROM = "Tandem \\"Store\\" <hello@example.com>"',
@@ -65,6 +65,21 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
 
   it("never writes a secret", () => {
     expect(code.some((l) => l.startsWith("TANDEM_PRIVATE_KEY"))).toBe(false);
+    // The alert URL holds the ntfy token (#2710): a secret, never a [vars] line.
+    expect(live.split("\n").some((l) => l.trimStart().startsWith("ALERT_WEBHOOK_URL"))).toBe(false);
+  });
+
+  it("refuses a live ALERT_WEBHOOK_URL that is a plain var (it holds a token)", () => {
+    expect(() =>
+      buildLiveToml(TRACKED, [
+        ...BINDINGS.filter((b) => b.name !== "ALERT_WEBHOOK_URL"),
+        {
+          name: "ALERT_WEBHOOK_URL",
+          type: "plain_text",
+          text: "https://ntfy.sh/example-topic?auth=x",
+        },
+      ]),
+    ).toThrow(/ALERT_WEBHOOK_URL is a plain var/);
   });
 
   it("refuses a live KV binding the tracked file does not declare", () => {

@@ -890,7 +890,7 @@ operator alert (stage `delivery-check`) if any failed or waiting notification is
 **unresolved**, if this Worker's own destination would not deliver a sale, if
 any ignored-$0 `notice:` record remains (below), or if the check itself
 could not run (no usable key, an API error, or a throw anywhere in the check;
-that last alert skips the 5-minute throttle). The alert and its log line carry
+that last alert skips the alert throttle, §5c). The alert and its log line carry
 `causes=` with every cause that applies: `cannot-run` (no usable key, an API
 or page failure, or a throw), `destination` (this Worker's destination would
 not deliver a real sale, or its id is unset), `unresolved` and `free-notices`.
@@ -1006,7 +1006,9 @@ an older version is not a rollback: fix forward.
 Also set in `[vars]`: `SUPPORT_EMAIL` (the license email's `reply_to` — without
 it a buyer whose activation fails has no inbound channel but the public issue
 tracker, where they will paste a key carrying their own email address), and
-`ALERT_WEBHOOK_URL` / `ALERT_EMAIL` (§5c).
+`ALERT_EMAIL` (§5c). `ALERT_WEBHOOK_URL` is a Worker **secret**
+(`npx wrangler@4.130.0 secret put ALERT_WEBHOOK_URL`), never a `[vars]` line:
+its URL carries the ntfy access token (§5c).
 
 `SUPPORT_EMAIL` is **required and enforced**: the Worker rejects every request
 with 503 and `stage: "config-support-email"` while the value is unset, still the
@@ -1280,7 +1282,8 @@ failures that matter most, because they produce **no ledger record at all**:
    fixed. If neither the notice nor the order changed, the replay is still
    pending or answered `500`. In both cases keep the notice and look again.
    A replay that drops again alerts again, at most once per ref per isolate
-   every 5 minutes (the alert throttle); that is expected (#2341). The `free-*`
+   every five minutes once an alert is delivered (the alert throttle; one
+   minute while alerts fail, §5c); that is expected (#2341). The `free-*`
    notices throttle on one shared key per stage instead (§5c), so a replay
    that is ignored again may send no alert of its own; the rewritten `at` and
    the daily `free-notices` cause still show it. A dropped event that is not a sale (an
@@ -1374,25 +1377,47 @@ A 200-reply alert (`dropped`, `noticed`, a `free-*` `ignored`) says "Paddle will
 points at the `notice:` keys (§5b); a 500-reply alert says Paddle retries for up
 to 3 days (60 attempts) and then marks the notification failed.
 
-- `ALERT_WEBHOOK_URL` — any incoming webhook (Slack/Discord/ntfy).
-  **Required to be alerted about email failures**, which cannot be reported
-  through Resend, because Resend is what just failed. Without it, an email-stage
-  alert is deliberately dropped rather than sent down the broken path.
+- `ALERT_WEBHOOK_URL` — any incoming webhook (Slack, Discord via its Slack-compatible `/slack` URL, ntfy). A Worker
+  **secret** on both Workers, never a `[vars]` line: the production URL carries
+  an ntfy access token (`?auth=`). **Required to be alerted about email
+  failures**, which cannot be reported through Resend, because Resend is what
+  just failed. Without it, an email-stage alert is deliberately dropped rather
+  than sent down the broken path, and logs `alert-undeliverable` (at most once a
+  minute per isolate, since a failed alert holds its key for a minute only).
 - `ALERT_EMAIL` — operator inbox for everything else, via Resend.
+
+**ntfy.sh.** For a URL whose host is exactly `ntfy.sh`, both Workers post the
+alert as plain text (`text/plain; charset=utf-8`) with a `Title` header
+(`Tandem issuance: <stage>` / `Tandem updates: <reason>`), cut to 3,900 bytes
+with a `[truncated]` marker, because ntfy turns a body over 4,096 bytes into an
+attachment. Every other host, including a self-hosted ntfy, gets
+`{"text": ...}` JSON; a self-hosted ntfy shows that JSON as the message. The
+production topic is published with a paid-tier access token because ntfy.sh
+limits anonymous publishes per IP, and Cloudflare Workers egress from shared
+IPs: anonymous posts were refused with HTTP 429 (ntfy code 42908, measured
+2026-12-10). The token is account-wide: it can publish to any topic on the
+account and read the reserved ones, so treat the URL as a credential. To
+rotate it, revoke the token in ntfy's account settings, make a new one, then
+`npx wrangler@4.130.0 secret put ALERT_WEBHOOK_URL` on **both** Workers.
 
 Alert bodies carry the coarse result/stage only — never an email, license id,
 Paddle id, or payload bytes; the ids are in the `notice:` record and the log
-line. Alerts are throttled per isolate for five minutes, by (result, stage), so
-a retry storm doesn't become an alert storm; `noticed` and `dropped` are
-throttled by (result, stage, ref) instead, so two different transactions never
-share a slot. The `free-*` notices are the exception: they share **one** slot
-per stage (`ignored:<stage>`), because anyone holding a leaked 100% code can
-make many distinct transactions, and a per-ref slot would send an email for
-each. So a second same-stage event inside one isolate's 5 minutes sends no
-alert of its own; its record is still written, and the daily delivery check
-reports every record that remains (`free-notices`, §3.5b), so a swallowed alert
-is late by a day at most. Records remain until resolved (the Worker clears one
-when its replay mints) or deleted by hand.
+line. Alerts are throttled per isolate by (result, stage), so a retry storm
+doesn't become an alert storm: a **delivered** alert holds its key for five
+minutes, and a failed, timed-out or runtime-cancelled one for one minute, so
+the next event retries (#2710). Each channel's fetch is cut off after 5
+seconds. The trade is a rare duplicate rather than a loss: if the runtime
+cancels the task after the channel accepted the alert but before it is
+confirmed, the same alert can go out again a minute later. `noticed` and `dropped` are throttled by (result, stage, ref) instead,
+so two different transactions never share a slot. The `free-*` notices are the
+exception: they share **one** slot per stage (`ignored:<stage>`), because
+anyone holding a leaked 100% code can make many distinct transactions, and a
+per-ref slot would send an email for each. So a second same-stage event inside
+one isolate's five minutes after a delivered alert sends no alert of its own;
+its record is still written, and the daily delivery check reports every record
+that remains (`free-notices`, §3.5b), so a swallowed alert is late by a day at
+most. Records remain until resolved (the Worker clears one when its replay
+mints) or deleted by hand.
 
 `wrangler tail` is a **debugging tool, not an alert**: no history, no thresholds,
 no notification, and it dies with the terminal session. Cloudflare offers nothing
@@ -1412,9 +1437,13 @@ Three properties worth knowing before you read a quiet channel as health:
   unauthenticated, so without that gate a scanner pages you on a healthy system.
   A non-UUID id is still logged; it just never pages.
 - **Residual, stated rather than fixed:** a UUID-shaped flood still reaches the
-  channel and consumes the per-isolate throttle slot, which can suppress a
-  genuine event for five minutes. Bounding that needs a KV counter, i.e. a write
-  per request, and is not worth it.
+  channel and holds the per-isolate throttle key, which can suppress a genuine
+  event for five minutes after a delivered alert (one minute after a failed
+  one). Bounding that needs a KV counter, i.e. a write per request, and is not
+  worth it.
+
+The update Worker throttles, times out and renders for ntfy exactly as the
+issuance Worker does (above).
 
 Both halves are live since the 2026-12-02 deploys with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 
@@ -1536,8 +1565,10 @@ Worker lacks something the tracked file declares, so name the bucket with
    ```
 
    The dry-run must list the live KV ids and vars plus `LEDGER_BACKUP` →
-   `<bucket>`, and both crons. It prints every var's value, `ALERT_WEBHOOK_URL`
-   included, so run it where the output is not recorded. `wrangler.live.toml`
+   `<bucket>`, and both crons. It prints every var's value, so run it where the
+   output is not recorded. It lists no secrets: `ALERT_WEBHOOK_URL` is one
+   since 2026-12-10 (§5c), so check it with `versions view` afterwards, which
+   must show it as a secret. `wrangler.live.toml`
    is gitignored; `git status` must not list it. Later redeploys drop the
    `--r2` flag, since the live Worker then carries the binding itself.
 3. `test -s wrangler.live.toml && npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "ledger backup binding (#2662)"`
@@ -2004,16 +2035,28 @@ deployment or Paddle's dashboard settled, and names that evidence.
       accepted by Resend and delivered from that address. Resend sends nothing
       from an unverified domain. The SPF/DKIM/DMARC line stays open, because it
       asks for DMARC as well.
-- [ ] `ALERT_WEBHOOK_URL` set on the **issuance** Worker and reachable. One box,
+- [x] `ALERT_WEBHOOK_URL` set on the **issuance** Worker and reachable. One box,
       two reasons: the config-stage 503s are now alertable and a broken
       `RESEND_FROM` cannot be reported through Resend (its own arm skips the
       Resend fallback), and without the webhook you cannot be alerted about the
       email failures that send every sale into Paddle's `failed` list (§5c).
-- [x] `ALERT_WEBHOOK_URL` set on the **update** Worker too, and
+      Set on 2026-12-10 as a **secret** (dashboard; live version `f7e33e74`)
+      holding the paid-tier ntfy URL, after anonymous posts from Cloudflare's
+      shared egress were refused with 429 code 42908 (§5c). It was a `[vars]`
+      line until then; the next redeploy must keep it a secret (README
+      "Redeploy"). Reachable: the exact URL saved took a test publish (HTTP
+      200) on 2026-12-10 just before it was saved. A
+      Worker-sent issuance alert through it is not yet on record (next box).
+- [x] `ALERT_WEBHOOK_URL` set on the **update** Worker too (a secret), and
       `[observability]` deployed on **both** (the update Worker's 2026-12-02
-      deploy, read 2026-12-09). That deploy predates `invocation_logs = false`,
-      so until the next deploy Cloudflare also keeps each request's invocation
-      record, headers and IP included (next box).
+      deploy, read 2026-12-09). That deploy predated `invocation_logs = false`
+      (next box).
+- [ ] **After deploying #2710**, provoke one alert on the update Worker: a
+      request carrying a UUID-shaped id that has no entitlement. The phone
+      must show plain text with the `Tandem updates: unknown-id` title, not
+      raw JSON, and `wrangler tail` must show no `alert-undeliverable`. The
+      issuance Worker's rendering is verified at its first real alert or by the
+      daily delivery check.
 - [x] **Verify what Cloudflare's retained invocation record actually holds**,
       against a real deployment. Read on the live update Worker on 2026-12-09
       with a dummy id: the invocation record stores every request header, so
