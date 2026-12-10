@@ -41,7 +41,7 @@ RESEND_FROM = "REPLACE_WITH_VERIFIED_SENDER"
 SUPPORT_EMAIL = "REPLACE_WITH_SUPPORT_INBOX"
 # Operator alerting. `dropped` results and email-delivery failures are the two
 # outcomes that lose sales silently.
-#   ALERT_WEBHOOK_URL — any incoming webhook (Slack/Discord/ntfy). REQUIRED to be
+#   ALERT_WEBHOOK_URL — any incoming webhook (Slack, Discord via its Slack-compatible `/slack` URL, ntfy). REQUIRED to be
 #     alerted about EMAIL failures: those cannot be reported through Resend,
 #     which is the thing that just failed. Without it, an email-stage alert is
 #     deliberately dropped rather than sent down the broken path. A Worker

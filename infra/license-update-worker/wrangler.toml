@@ -51,7 +51,7 @@ PUBLIC_LATEST_JSON_URL = "https://github.com/bloknayrb/tandem/releases/latest/do
 # deliberately not alerted on -- the expected case, and the operator's own
 # action.
 #
-#   ALERT_WEBHOOK_URL -- any incoming webhook (Slack/Discord/ntfy). An
+#   ALERT_WEBHOOK_URL -- any incoming webhook (Slack, Discord via its Slack-compatible `/slack` URL, ntfy). An
 #     incoming-webhook URL is a BEARER CREDENTIAL: anyone holding it can post to
 #     the channel. It is a Worker SECRET
 #     (`npx wrangler secret put ALERT_WEBHOOK_URL`), never a [vars] line here:

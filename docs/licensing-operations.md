@@ -1372,7 +1372,7 @@ A 200-reply alert (`dropped`, `noticed`, a `free-*` `ignored`) says "Paddle will
 points at the `notice:` keys (§5b); a 500-reply alert says Paddle retries for up
 to 3 days (60 attempts) and then marks the notification failed.
 
-- `ALERT_WEBHOOK_URL` — any incoming webhook (Slack/Discord/ntfy). A Worker
+- `ALERT_WEBHOOK_URL` — any incoming webhook (Slack, Discord via its Slack-compatible `/slack` URL, ntfy). A Worker
   **secret** on both Workers, never a `[vars]` line: the production URL carries
   an ntfy access token (`?auth=`). **Required to be alerted about email
   failures**, which cannot be reported through Resend, because Resend is what
@@ -1401,7 +1401,9 @@ line. Alerts are throttled per isolate by (result, stage), so a retry storm
 doesn't become an alert storm: a **delivered** alert holds its key for five
 minutes, and a failed, timed-out or runtime-cancelled one for one minute, so
 the next event retries (#2710). Each channel's fetch is cut off after 5
-seconds. `noticed` and `dropped` are throttled by (result, stage, ref) instead,
+seconds. The trade is a rare duplicate rather than a loss: if the runtime
+cancels the task after the channel accepted the alert but before it is
+confirmed, the same alert can go out again a minute later. `noticed` and `dropped` are throttled by (result, stage, ref) instead,
 so two different transactions never share a slot. The `free-*` notices are the
 exception: they share **one** slot per stage (`ignored:<stage>`), because
 anyone holding a leaked 100% code can make many distinct transactions, and a
@@ -2037,7 +2039,9 @@ deployment or Paddle's dashboard settled, and names that evidence.
       holding the paid-tier ntfy URL, after anonymous posts from Cloudflare's
       shared egress were refused with 429 code 42908 (§5c). It was a `[vars]`
       line until then; the next redeploy must keep it a secret (README
-      "Redeploy").
+      "Redeploy"). Reachable: the exact URL saved took a test publish (HTTP
+      200) on 2026-12-10 just before it was saved. A
+      Worker-sent issuance alert through it is not yet on record (next box).
 - [x] `ALERT_WEBHOOK_URL` set on the **update** Worker too (a secret), and
       `[observability]` deployed on **both** (the update Worker's 2026-12-02
       deploy, read 2026-12-09). That deploy predated `invocation_logs = false`

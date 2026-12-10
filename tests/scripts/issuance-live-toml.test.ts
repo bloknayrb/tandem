@@ -69,6 +69,19 @@ describe("the live wrangler config rebuilt from Cloudflare's bindings", () => {
     expect(live.split("\n").some((l) => l.trimStart().startsWith("ALERT_WEBHOOK_URL"))).toBe(false);
   });
 
+  it("refuses a live ALERT_WEBHOOK_URL that is a plain var (it holds a token)", () => {
+    expect(() =>
+      buildLiveToml(TRACKED, [
+        ...BINDINGS.filter((b) => b.name !== "ALERT_WEBHOOK_URL"),
+        {
+          name: "ALERT_WEBHOOK_URL",
+          type: "plain_text",
+          text: "https://ntfy.sh/example-topic?auth=x",
+        },
+      ]),
+    ).toThrow(/ALERT_WEBHOOK_URL is a plain var/);
+  });
+
   it("refuses a live KV binding the tracked file does not declare", () => {
     expect(() =>
       buildLiveToml(TRACKED, [
