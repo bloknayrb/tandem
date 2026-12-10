@@ -11,7 +11,7 @@
   <a href="https://github.com/bloknayrb/tandem/releases/latest"><img src="https://img.shields.io/github/v/release/bloknayrb/tandem?label=release" alt="Latest release"></a>
 </p>
 
-**A Markdown editor for the files on your disk, with the Claude you already use.**
+**A Markdown editor for the files on your disk, with Claude Code or Claude Desktop working on them in place.**
 
 Point at a sentence, ask about it, and accept or dismiss what Claude suggests. No more copy and paste.
 
