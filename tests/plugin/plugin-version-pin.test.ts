@@ -27,7 +27,9 @@
  *     `version` are exact, and the registry refuses a version it already has,
  *     so a stale value fails the publish or lists the wrong package. Its `name`
  *     must equal package.json's `mcpName`: the registry proves ownership by
- *     reading `mcpName` from the published npm package.
+ *     reading `mcpName` from the published npm package. Its stdio launch is
+ *     another hand-written copy of the npx tuple, so its subcommand is pinned
+ *     to `src/shared/integrations/npx-entry-spec.ts`.
  *
  *   - `.claude-plugin/marketplace.json` — the plugin entry's `source.ref`, the
  *     release tag the marketplace installs the plugin from. Without it the
@@ -46,6 +48,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { TANDEM_STDIO_NPX_ARGS } from "../../src/shared/integrations/npx-entry-spec.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = join(__dirname, "../..");
@@ -73,7 +76,13 @@ const tauriConf = JSON.parse(readFileSync(join(repoRoot, "src-tauri/tauri.conf.j
 const serverJson = JSON.parse(readFileSync(join(repoRoot, "server.json"), "utf8")) as {
   name: string;
   version: string;
-  packages?: Array<{ registryType?: string; identifier?: string; version?: string }>;
+  packages?: Array<{
+    registryType?: string;
+    identifier?: string;
+    version?: string;
+    transport?: { type?: string };
+    packageArguments?: Array<{ type?: string; value?: string }>;
+  }>;
 };
 
 const marketplace = JSON.parse(
@@ -171,8 +180,24 @@ describe("plugin/version pin drift guard", () => {
   it("server.json name matches package.json mcpName", () => {
     // The registry reads `mcpName` from the published npm package and refuses
     // the publish unless it equals server.json's `name`.
-    expect(pkg.mcpName, "package.json must set mcpName").toBeDefined();
+    expect(pkg.mcpName ?? "", "package.json must set mcpName to io.github.<owner>/<name>").toMatch(
+      /^io\.github\.[^/]+\/.+$/,
+    );
     expect(serverJson.name).toBe(pkg.mcpName);
+  });
+
+  it("server.json launches the same stdio bridge as the npx tuple", () => {
+    // A registry client runs `npx <identifier>@<version> <packageArguments>`, so
+    // this entry is one more hand-written copy of the launch. Pinning its
+    // subcommand to npx-entry-spec.ts means a rename can't leave the registry
+    // launching a subcommand that no longer exists.
+    const npmEntry = (serverJson.packages ?? []).find(
+      (p) => p.registryType === "npm" && p.identifier === pkg.name,
+    );
+    expect(npmEntry?.transport).toEqual({ type: "stdio" });
+    expect(npmEntry?.packageArguments).toEqual([
+      { type: "positional", value: TANDEM_STDIO_NPX_ARGS[TANDEM_STDIO_NPX_ARGS.length - 1] },
+    ]);
   });
 
   it("every plugin.json npx tandem-editor entry pins the package.json version", () => {

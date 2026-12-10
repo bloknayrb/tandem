@@ -87,8 +87,12 @@ there too:
 mcp-publisher status --status deleted --message "<one line: what is broken>. Use <GOOD version> or later." io.github.bloknayrb/tandem <BAD version>
 ```
 
-`deleted` hides the version from default listings, and `--status active` brings it back. This
-needs Bryan's `mcp-publisher login github`. A registry version can never be published again, so,
+Use `deleted`, not `deprecated`. A deprecated version stays the registry's latest, so a client
+that installs the latest still gets `vBAD`; deleting it makes the highest version still listed
+the latest again. If `vBAD` is the only version listed, deleting it takes Tandem off default
+listings until the fix ships, which is the intended trade: a listing that installs a broken build
+is worse than none. `--status active` brings a deleted version back. This needs Bryan's
+`mcp-publisher login github`. A registry version can never be published again, so,
 as on npm, the fix ships under a new version number.
 
 **Do not `npm unpublish`.** It is freely allowed only within 72 hours (after that only under
@@ -245,8 +249,13 @@ Windows. Nothing here touches the real `latest` pointer.
    `npm dist-tag rm tandem-editor rehearsal`. This proves the login and two-factor path that step 2
    needs. `npm deprecate` is not rehearsed: any use of it on a real version is public. Its command
    is single and reversible (`npm deprecate tandem-editor@<v> ""` lifts it).
-8. **Plugin.** Not rehearsed: step 3 is an ordinary PR.
-9. Record the outcome below, and tick the roadmap gate.
+8. **MCP Registry, without changing a listing.** Install `mcp-publisher` as the release skill's
+   step 10 says, run `mcp-publisher login github`, then `mcp-publisher validate server.json`.
+   This proves the CLI install and the GitHub sign-in that step 2's registry command needs.
+   `mcp-publisher status` is not rehearsed: any status change on a real version is public, and
+   `--status active` reverses it.
+9. **Plugin.** Not rehearsed: step 3 is an ordinary PR.
+10. Record the outcome below, and tick the roadmap gate.
 
 ## Rehearsal record
 

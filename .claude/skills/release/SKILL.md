@@ -324,14 +324,21 @@ other seven.
     matters here is that npm serves the version: the registry fetches
     `tandem-editor@<version>` from npm and refuses the publish unless its
     `mcpName` equals `server.json`'s `name`. Publish the tagged tree's file,
-    not the working tree's:
+    not the working tree's. In git-bash (in PowerShell use `$env:TEMP` for
+    `$TMPDIR`):
     ```bash
     git show v<version>:server.json > "$TMPDIR/server.json"
     mcp-publisher login github   # device-code sign-in as bloknayrb, Bryan only
     mcp-publisher publish "$TMPDIR/server.json"
     ```
-    Install the CLI with `brew install mcp-publisher` if it is missing. It keeps
-    its token in `~/.config/mcp-publisher/token.json`, outside the repo.
+    If the CLI is missing, install the registry's release binary. On Windows,
+    in PowerShell, then move `mcp-publisher.exe` to a folder on `PATH`:
+    ```powershell
+    $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq "Arm64") { "arm64" } else { "amd64" }; Invoke-WebRequest -Uri "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_windows_$arch.tar.gz" -OutFile "mcp-publisher.tar.gz"; tar xf mcp-publisher.tar.gz mcp-publisher.exe; rm mcp-publisher.tar.gz
+    ```
+    On macOS or Linux, `brew install mcp-publisher`. On every OS it keeps its
+    token in `.config/mcp-publisher/token.json` under the home folder, outside
+    the repo.
     `1.0.0` can never be listed: it reached npm before `package.json` had
     `mcpName` (#2715), and npm never lets a published version change. The
     first version this step can publish is the first release after that.
