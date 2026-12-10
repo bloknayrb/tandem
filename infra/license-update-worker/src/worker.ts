@@ -36,7 +36,7 @@
  * `reason` ALONE was never a detector, and calling it one is what #1786 fixed:
  * a log line nobody retains and nobody is notified about only makes evidence
  * readable to someone who already suspects. The detector is two halves, both
- * below, and both **inert until the Worker is redeployed**:
+ * below, both live since the Worker's 2026-12-02 deploy:
  *   - retention — `[observability]` in `wrangler.toml`;
  *   - notification — `sendOperatorAlert` on `ALERT_WEBHOOK_URL`, which must be
  *     set (docs/licensing-operations.md §8).

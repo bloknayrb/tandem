@@ -448,8 +448,9 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    The wrangler version is pinned deliberately: `./crypto.js` resolving to
    `crypto.ts` is the bundler rewriting the extension, and the bundle shape is
    wrangler's too, so two deploys of identical source can differ across wrangler
-   versions. To advance it, re-run `npm view wrangler version` and update **all
-   six** deploy sites together — §3 and §3.5b here, both §9 quick-reference rows,
+   versions. To advance it, re-run `npm view wrangler version` and update
+   **every** pinned `wrangler@` call together (`grep -rn 'wrangler@' docs infra`) —
+   among them §3 and §3.5b here, both §9 quick-reference rows,
    and the two Worker READMEs.
 4. **Put a custom domain in front of it, and use that in `lib.rs`.** The
    endpoint URL is compiled into every shipped desktop binary
@@ -527,7 +528,7 @@ Two paths write `KV[licenseId] = { updateWindowEnd, status, version }`:
 > an alert to `ALERT_WEBHOOK_URL` (throttled per reason, gated on a UUID-shaped
 > id because the endpoint is unauthenticated). A log line nobody retains and
 > nobody is notified about was never a detector — that is what #1786 fixed.
-> Both halves are merged but **inert until both Workers are redeployed** with
+> Both halves are live since both Workers' 2026-12-02 deploys, with
 > `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 > **Repair:** re-`PUT KV[licenseId]` from the ledger record — `entitlementValue`
 > is fully derivable, so nothing needs re-issuing. If the customer still has
@@ -2024,7 +2025,8 @@ deployment or Paddle's dashboard settled, and names that evidence.
       neither the header value nor the client IP in any field, including every
       `$workers.event.request.*` field, and (c) traces are off on the Worker's
       settings page. If (b) fails, the response is to stop sending the id in a
-      header.
+      header. Records kept before the redeploy stay queryable until Workers Logs
+      retention (3 days on Free, 7 on Paid) expires them; recheck after that.
 - [x] A sandbox purchase completed end-to-end. What #2244 records, and all
       this tick claims: purchase → `issued` → a ledger record and an
       entitlement written in the sandbox's own namespaces → the Resend email

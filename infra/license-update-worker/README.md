@@ -21,7 +21,7 @@ on a valid, in-window license id. Part of the licensing system (#1116; licensing
 2. The Worker looks the id up in the `LICENSE_KV` namespace (written by the issuance Worker on a real purchase, or out of band by `scripts/sign-license.ts`).
 3. Entitled + inside the update window → it proxies `PUBLIC_LATEST_JSON_URL` (the signed manifest; the minisign signature is unchanged and still verified by the Tauri client `pubkey`). Otherwise → **HTTP 204**, byte-identical for every refusal reason — `no-header`, `unknown-id`, `unparseable`, `expired`, `revoked` and `upstream` — so the response is no existence oracle.
 
-It logs `{ result, reason, ts }` — never the license id. `[observability]` in `wrangler.toml` retains those lines (with Cloudflare's per-request invocation record switched off, because it stores every request header, the license id included; that the retained lines carry no request metadata is a post-redeploy check in ops §8), and `sendOperatorAlert` POSTs to `ALERT_WEBHOOK_URL` on `unknown-id` and `unparseable` (#1786). Both are live since the 2026-12-02 deploy, which predates `invocation_logs = false`: until the next deploy Cloudflare also keeps each request's invocation record, header and IP included. Alerting is described in [`docs/licensing-operations.md`](../../docs/licensing-operations.md) §5c and §8.
+It logs `{ result, reason, ts }` — never the license id. `[observability]` in `wrangler.toml` retains those lines (with Cloudflare's per-request invocation record switched off, because it stores every request header, the license id included; that the retained lines carry no request metadata is a post-redeploy check in ops §8), and `sendOperatorAlert` POSTs to `ALERT_WEBHOOK_URL` on `unknown-id` and `unparseable` (#1786). Both are live since the 2026-12-02 deploy, which predates `invocation_logs = false`: until the next deploy Cloudflare also keeps each request's invocation record, header and IP included, and records already kept stay queryable until Workers Logs retention (3 days on Free, 7 on Paid) expires them. Alerting is described in [`docs/licensing-operations.md`](../../docs/licensing-operations.md) §5c and §8.
 
 ## Deploy
 
@@ -55,9 +55,9 @@ so two deploys of identical source can differ across wrangler versions, and the
 two Workers are pinned together so a deploy pair is reproducible. Do not read
 the absence of a `crypto.ts` here as evidence the pin was copy-pasted in error.
 To advance it,
-re-run `npm view wrangler version` and update **all six** deploy sites together —
-`docs/licensing-operations.md` §3, §3.5b and both §9 quick-reference rows, plus the
-two Worker READMEs.
+re-run `npm view wrangler version` and update **every** pinned `wrangler@` call
+together (`grep -rn 'wrangler@' docs infra`), among them `docs/licensing-operations.md`
+§3, §3.5b and both §9 quick-reference rows, plus the two Worker READMEs.
 
 The OUT-OF-BAND writer — `scripts/sign-license.ts`, via
 `src/server/license/kv-store.ts` — needs `TANDEM_CF_ACCOUNT_ID`,

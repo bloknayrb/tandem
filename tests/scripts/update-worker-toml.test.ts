@@ -25,7 +25,7 @@ describe("the update Worker's log retention", () => {
   });
 
   it("never retains Cloudflare's per-request invocation record", () => {
-    expect(section("observability.logs")).toContain("invocation_logs = false");
+    expect(section("observability.logs")).toEqual(["enabled = true", "invocation_logs = false"]);
   });
 
   it("leaves traces off", () => {
@@ -56,6 +56,10 @@ describe("the update Worker's tracked config is production's", () => {
     expect(section("vars")).toContain(
       'PUBLIC_LATEST_JSON_URL = "https://github.com/bloknayrb/tandem/releases/latest/download/latest.json"',
     );
+  });
+
+  it("has no per-environment block that could override any of this", () => {
+    expect(code.filter((l) => /^\[+\s*env\b/.test(l))).toEqual([]);
   });
 
   it("never carries the alert webhook, which is a secret", () => {

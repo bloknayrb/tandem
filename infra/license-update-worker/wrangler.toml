@@ -28,8 +28,9 @@ custom_domain = true
 
 # KV namespace holding licenseId → { updateWindowEnd, status, version }, written
 # by the issuance Worker (infra/license-issuance-worker/) and, for out-of-band
-# licenses, by scripts/sign-license.ts. Create it with
-# `npx wrangler kv namespace create LICENSE_KV` and paste the id here.
+# licenses, by scripts/sign-license.ts. The id below is production's; only a
+# fork creates its own (`npx wrangler kv namespace create LICENSE_KV`) and
+# pastes that id here.
 #
 # This id MUST match the LIVE issuance Worker's LICENSE_KV binding (its tracked
 # wrangler.toml keeps a placeholder; read the live id with `wrangler versions
@@ -78,6 +79,7 @@ PUBLIC_LATEST_JSON_URL = "https://github.com/bloknayrb/tandem/releases/latest/do
 enabled = true
 
 [observability.logs]
+enabled = true
 invocation_logs = false
 
 [observability.traces]
