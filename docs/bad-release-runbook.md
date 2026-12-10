@@ -26,7 +26,7 @@ Throughout, `vBAD` is the broken release and `vGOOD` the last good **stable** re
 | Channel | What decides what people get | Lever |
 |---|---|---|
 | Desktop updater, public route | GitHub's `releases/latest`, read as `releases/latest/download/latest.json` (`src-tauri/tauri.conf.json`) | [Step 1](#1-desktop-move-the-latest-pointer-back) |
-| Desktop updater, licensed route | The licence update Worker, which proxies the same URL (`PUBLIC_LATEST_JSON_URL` in `infra/license-update-worker/wrangler.toml`). Not live while `LICENSE_UPDATE_ENDPOINT` is empty and the Worker's `wrangler.toml` holds a placeholder | Step 1, then [step 4](#4-licensed-route) |
+| Desktop updater, licensed route | The licence update Worker, which proxies the same URL (`PUBLIC_LATEST_JSON_URL` in `infra/license-update-worker/wrangler.toml`). Not live while `LICENSE_UPDATE_ENDPOINT` is empty (the Worker itself is deployed at `updates.tandem.ink`, and its tracked `wrangler.toml` is production's config) | Step 1, then [step 4](#4-licensed-route) |
 | Desktop download page | The README links `releases/latest` | Step 1 |
 | npm (`npm i -g tandem-editor`, and the CLI's update notice) | The `latest` dist-tag | [Step 2](#2-npm-move-the-dist-tag-back-and-deprecate) |
 | Claude Code plugin | `.claude-plugin/marketplace.json` `source.ref` on `master`; the tagged `plugin.json` pins `npx -y tandem-editor@<version>`, which **ignores** dist-tags | [Step 3](#3-plugin-marketplace-point-the-ref-back) |
@@ -109,7 +109,9 @@ step 9 moves the ref to `vFIX` once it is published, as for any release. Never p
 Once the licence update Worker is deployed, it reads the same `releases/latest` URL with no
 caching of its own, so step 1 covers it. Confirm `PUBLIC_LATEST_JSON_URL` has not been pointed
 anywhere else. The Worker variable is also a second lever for licensed devices alone, if the public
-pointer has to stay where it is for some reason. While licensing ships dark, there is nothing to do.
+pointer has to stay where it is for some reason; pull it in the tracked `wrangler.toml` together
+with `tests/scripts/update-worker-toml.test.ts`, which pins it, because a dashboard edit is undone
+by the next deploy from `master`. While licensing ships dark, there is nothing to do.
 
 ### 5. People already on vBAD: fix forward
 

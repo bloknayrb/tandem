@@ -100,9 +100,9 @@ enabled = true
 crons = ["0 13 * * *", "0 4 * * *"]
 
 # Update entitlements: licenseId -> { updateWindowEnd, status, version }. This
-# MUST be the SAME namespace the license-update Worker reads (paste the same id
-# you used in infra/license-update-worker/wrangler.toml — the placeholder name
-# is identical in both files so a copy/paste mismatch is obvious). Contains NO
+# MUST be the SAME namespace the license-update Worker reads: the live id is in
+# infra/license-update-worker/wrangler.toml (that file is production's config);
+# compare it with this Worker's live binding (`wrangler versions view`). Contains NO
 # PII. A mismatch here is silent: issuance succeeds and buyers get working
 # licenses that are never offered an update.
 [[kv_namespaces]]

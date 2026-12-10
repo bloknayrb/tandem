@@ -16,9 +16,11 @@
  *  - Logs only `{ result, reason, ts }` — never the license id (per-customer
  *    update-check logs would be telemetry). The `reason` is a closed enum
  *    describing OUR state, not the caller's identity. That invariant is about
- *    OUR OWN log line; what Cloudflare's platform-level invocation record holds
- *    is a separate question, unverified from here, and carried as a checklist
- *    line in docs/licensing-operations.md §8.
+ *    OUR OWN log line. Cloudflare's platform-level invocation record, read on
+ *    the live Worker on 2026-12-09, stores every request header, so
+ *    wrangler.toml switches it off (`invocation_logs = false`); whether the
+ *    platform attaches request metadata to the retained lines is a
+ *    post-redeploy check in docs/licensing-operations.md §8.
  */
 
 /**
@@ -34,7 +36,7 @@
  * `reason` ALONE was never a detector, and calling it one is what #1786 fixed:
  * a log line nobody retains and nobody is notified about only makes evidence
  * readable to someone who already suspects. The detector is two halves, both
- * below, and both **inert until the Worker is redeployed**:
+ * below, both live since the Worker's 2026-12-02 deploy:
  *   - retention — `[observability]` in `wrangler.toml`;
  *   - notification — `sendOperatorAlert` on `ALERT_WEBHOOK_URL`, which must be
  *     set (docs/licensing-operations.md §8).
