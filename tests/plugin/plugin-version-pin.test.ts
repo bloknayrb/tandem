@@ -4,7 +4,7 @@
  * The `tandem` MCP bridge is launched via `npx -y tandem-editor@<version> mcp-stdio`.
  * Pinning an EXACT version is what forces `npm exec` past a stale global
  * `tandem-editor` (the root cause of the "Server disconnected" / "Could not
- * attach to MCP server tandem" failure). Two surfaces hardcode that version and
+ * attach to MCP server tandem" failure). These surfaces hardcode that version and
  * WILL silently rot if left unguarded:
  *   - `.claude-plugin/plugin.json` — static JSON shipped from this repo to the
  *     marketplace (its own top-level `version` field was already 5 minors stale).
@@ -21,6 +21,15 @@
  *     disagree. So the wrong-release failure mode is gone; the wrong-*name*
  *     one is what this assertion still guards, and this surface has no
  *     CARGO_PKG_VERSION-style derivation, so it silently rots.
+ *
+ *   - `server.json` — the official MCP Registry entry `mcp-publisher publish`
+ *     sends at release time. Both its own `version` and the npm package's
+ *     `version` are exact, and the registry refuses a version it already has,
+ *     so a stale value fails the publish or lists the wrong package. Its `name`
+ *     must equal package.json's `mcpName`: the registry proves ownership by
+ *     reading `mcpName` from the published npm package. Its stdio launch is
+ *     another hand-written copy of the npx tuple, so its subcommand is pinned
+ *     to `src/shared/integrations/npx-entry-spec.ts`.
  *
  *   - `.claude-plugin/marketplace.json` — the plugin entry's `source.ref`, the
  *     release tag the marketplace installs the plugin from. Without it the
@@ -39,11 +48,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { TANDEM_STDIO_NPX_ARGS } from "../../src/shared/integrations/npx-entry-spec.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = join(__dirname, "../..");
 
-const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as { version: string };
+const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
+  name: string;
+  version: string;
+  mcpName?: string;
+};
 const expected = pkg.version;
 
 const plugin = JSON.parse(readFileSync(join(repoRoot, ".claude-plugin/plugin.json"), "utf8")) as {
@@ -57,6 +71,18 @@ const cargoToml = readFileSync(join(repoRoot, "src-tauri/Cargo.toml"), "utf8");
 
 const tauriConf = JSON.parse(readFileSync(join(repoRoot, "src-tauri/tauri.conf.json"), "utf8")) as {
   version: string;
+};
+
+const serverJson = JSON.parse(readFileSync(join(repoRoot, "server.json"), "utf8")) as {
+  name: string;
+  version: string;
+  packages?: Array<{
+    registryType?: string;
+    identifier?: string;
+    version?: string;
+    transport?: { type?: string };
+    packageArguments?: Array<{ type?: string; value?: string }>;
+  }>;
 };
 
 const marketplace = JSON.parse(
@@ -136,6 +162,42 @@ describe("plugin/version pin drift guard", () => {
     // tauri-release.yml's create-release job refuses to build when the two
     // disagree.
     expect(tauriConf.version).toBe(expected);
+  });
+
+  it("server.json (MCP Registry) versions match package.json", () => {
+    // Strict equality on the top-level version too. The registry also allows a
+    // metadata-only republish under a prerelease server version such as
+    // `1.2.3-1` over package `1.2.3`; this guard gives that up on purpose, so a
+    // release bump can never leave the entry naming the previous package.
+    expect(serverJson.version).toBe(expected);
+    const npmEntries = (serverJson.packages ?? []).filter(
+      (p) => p.registryType === "npm" && p.identifier === pkg.name,
+    );
+    expect(npmEntries.length, `server.json must list the ${pkg.name} npm package`).toBe(1);
+    expect(npmEntries[0]?.version).toBe(expected);
+  });
+
+  it("server.json name matches package.json mcpName", () => {
+    // The registry reads `mcpName` from the published npm package and refuses
+    // the publish unless it equals server.json's `name`.
+    expect(pkg.mcpName ?? "", "package.json must set mcpName to io.github.<owner>/<name>").toMatch(
+      /^io\.github\.[^/]+\/.+$/,
+    );
+    expect(serverJson.name).toBe(pkg.mcpName);
+  });
+
+  it("server.json launches the same stdio bridge as the npx tuple", () => {
+    // A registry client runs `npx <identifier>@<version> <packageArguments>`, so
+    // this entry is one more hand-written copy of the launch. Pinning its
+    // subcommand to npx-entry-spec.ts means a rename can't leave the registry
+    // launching a subcommand that no longer exists.
+    const npmEntry = (serverJson.packages ?? []).find(
+      (p) => p.registryType === "npm" && p.identifier === pkg.name,
+    );
+    expect(npmEntry?.transport).toEqual({ type: "stdio" });
+    expect(npmEntry?.packageArguments).toEqual([
+      { type: "positional", value: TANDEM_STDIO_NPX_ARGS[TANDEM_STDIO_NPX_ARGS.length - 1] },
+    ]);
   });
 
   it("every plugin.json npx tandem-editor entry pins the package.json version", () => {
