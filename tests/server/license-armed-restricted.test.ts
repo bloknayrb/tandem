@@ -33,9 +33,10 @@ import WebSocket from "ws";
  * `resolveAppDataDir()` re-reads `process.env` on every call, which is also
  * what makes a mid-session flip testable.
  *
- * Nothing here flips a shipped const: `LICENSE_GATE_ENABLED` stays `false` in
- * `tsup.config.ts`. This exercises the ARMED gate via the `TANDEM_LICENSE_GATE`
- * env fallback that `readGateFlag` reads under tsx/vitest.
+ * Nothing here reads the shipped const (`LICENSE_GATE_ENABLED` in
+ * `tsup.config.ts`, armed since v1.0): vitest has no define, so this exercises
+ * the ARMED gate via the `TANDEM_LICENSE_GATE` env fallback that `readGateFlag`
+ * reads under tsx/vitest.
  */
 vi.hoisted(() => {
   process.env.TANDEM_LICENSE_GATE = "1";

@@ -246,8 +246,8 @@ export function resolveLicenseState(deps: {
     graceKey = lfRead.graceKey;
     warnOnce(
       `read:${lfRead.code}`,
-      `[license] license.json exists but could not be used (${lfRead.code}) — treating this ` +
-        "device as unlicensed until it can be read.",
+      `[license] license.json exists but could not be used (${lfRead.code}) — the license is ` +
+        "not verified until it can be read.",
     );
   }
   const lf = lfRead.kind === "parsed" ? lfRead.value : null;
@@ -277,15 +277,15 @@ export function resolveLicenseState(deps: {
       warnOnce(
         "version",
         `[license] license.json holds an unsupported schema version (${meta.version}) — ` +
-          "treating this device as unlicensed. A newer Tandem may be required.",
+          "the license is not verified on this version. A newer Tandem may be required.",
       );
     } catch (err) {
       // Code only — never the message, which can embed blob bytes.
       licenseUnverifiable = err instanceof LicenseVerifyError ? err.code : "UNKNOWN";
       warnOnce(
         `verify:${licenseUnverifiable}`,
-        `[license] license.json failed verification (${licenseUnverifiable}) — treating this ` +
-          "device as unlicensed. A license issued before a signing-key change must be reissued.",
+        `[license] license.json failed verification (${licenseUnverifiable}) — the license is ` +
+          "not verified. A license issued before a signing-key change must be reissued.",
       );
     }
     // Keyed only on a failure: the licensed arm above returns first, so the

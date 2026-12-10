@@ -6237,7 +6237,7 @@ dependencies = [
 
 [[package]]
 name = "tandem-desktop"
-version = "0.33.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "dirs 7.0.0",

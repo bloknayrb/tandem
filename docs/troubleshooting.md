@@ -27,7 +27,7 @@ Common first-launch and runtime issues, with diagnostic steps.
 - `integrations.json` readable
 - No stale global `tandem-editor` shadowing the version you meant to run
 - Ports `3478` ([Hocuspocus](glossary.md#hocuspocus) WebSocket) and `3479` (MCP HTTP) listening
-- The licence state, once the server answers (no row while licensing ships dark)
+- The licence state, once the server answers (no row on a pre-1.0 build, where licensing shipped dark)
 - `/health` endpoint responds
 - `/api/events` SSE endpoint responds with `text/event-stream`
 - Annotation store readable; schema version, corruption state, lock status

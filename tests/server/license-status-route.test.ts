@@ -633,7 +633,7 @@ describe("POST /api/license/activate is wired to the launcher (#1521)", () => {
 });
 
 describe("dark-build wire shape", () => {
-  // The gate ships dark, so this is the shape EVERY user gets today.
+  // The shape every pre-1.0 build gives (the gate shipped dark until v1.0).
   it("carries licenseInstalled so an activation is visibly confirmed", () => {
     const dark: LicenseState = { gateActive: false };
     const none = toLicenseStatusWire(dark, { installed: false });

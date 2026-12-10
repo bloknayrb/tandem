@@ -76,6 +76,16 @@ export function bannerStackHeight(node: HTMLElement) {
   try {
     observer = new ResizeObserver(publish);
     observer.observe(node);
+    // The bottom edge also moves when something ABOVE the stack changes
+    // height, and a ResizeObserver on the stack never hears about a move.
+    // Measured on the armed v1.0 build (#2708): the TitleBar renders 50px tall
+    // and settles at 56px about 100ms after the trial banner mounted, so the
+    // token stayed 6px short and the pill sat over the banner's last line.
+    // Observing each in-flow sibling before the stack republishes on any such
+    // resize; the stack's siblings are fixed at mount (TitleBar is always first).
+    for (let el = node.previousElementSibling; el; el = el.previousElementSibling) {
+      observer.observe(el);
+    }
   } catch (err) {
     console.warn("[tandem:bannerStackHeight] ResizeObserver init failed", err);
   }

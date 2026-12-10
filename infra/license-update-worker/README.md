@@ -10,7 +10,7 @@ on a valid, in-window license id. Part of the licensing system (#1116; licensing
 ## How it works
 
 1. The desktop app picks a route (`update_route` in `src-tauri/src/lib.rs`), in this order:
-   1. `LICENSE_UPDATE_ENDPOINT` is empty → the public GitHub manifest, with no probe. **This is the shipped state: the licensed path is not armed yet (#1785).**
+   1. `LICENSE_UPDATE_ENDPOINT` is empty → the public GitHub manifest, with no probe. This was the shipped state before v1.0; from v1.0 the const is `https://updates.tandem.ink/latest.json` (#1785), so this arm is unreachable in a release.
    2. Its probe of the sidecar's `GET /api/license/status` is unreachable or non-2xx → no manifest at all (`status-unavailable`).
    3. The sidecar reports the gate dark → the public manifest.
    4. A license id is present → this Worker, with an `X-Tandem-License-Id` header — whatever the device's own copy of the update window says. The Worker's KV is the authority, so an ended window is refused here, not on the device.

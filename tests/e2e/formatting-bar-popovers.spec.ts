@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import path from "path";
+import { E2E_MCP_PORT } from "../../scripts/test-ports";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -366,10 +367,12 @@ test("Escape on a mouse-opened popup menu closes the menu first, the popup secon
  * The fix measures the stack's bottom edge into `--tandem-banner-stack-bottom`,
  * which the token folds in as `max(52px, bottom)`.
  *
- * Why a probe element rather than a real banner: every one of the four is
- * unreachable from a stock E2E run (license dark, updater Tauri-gated,
- * connection needs a forced disconnect plus a >=5s floor, serverRestarted
- * false), so H is always 0 here and a "real banner" test would assert nothing.
+ * Why a probe element rather than a real banner: three of the four are
+ * unreachable from a stock E2E run (updater Tauri-gated, connection needs a
+ * forced disconnect plus a >=5s floor, serverRestarted false), and the fourth,
+ * the licence trial banner, shows on every fresh install since the v1.0 flip
+ * armed the gate in the built bundle, so its height is a given, not a variable.
+ * The test reads whatever the stack holds at rest and adds a probe below it.
  * Injecting into `banner-stack` exercises the actual mechanism — the
  * ResizeObserver, the token composition and the pill's response — in one frame.
  */
@@ -380,10 +383,44 @@ test("formatting bar clears the top-of-shell banner stack", async ({ page }) => 
   const stack = page.locator("[data-testid='banner-stack']");
   await expect(stack).toHaveCount(1);
 
-  // Resting state: no banners, so the stack reports 0 and the pill sits at the
-  // bare 52px baseline.
-  expect(await tokenValue(page, "--tandem-banner-stack-bottom")).toBe("0px");
+  // Resting state: whatever the stack holds (since the v1.0 flip, the licence
+  // trial banner on a fresh E2E install). With nothing in it the stack reports
+  // 0 and the pill sits at the bare 52px baseline; with a banner, the pill sits
+  // flush below the stack.
+  // The trial banner mounts only once the licence status poll answers, which
+  // can land after openFixture. On the armed E2E bundle wait for it; on a dark
+  // build it never comes, so the wait is bounded and its timeout is not a
+  // failure. Then wait for the token to hold still before taking it as the
+  // resting value.
+  // Ask the server whether this bundle is armed, so a banner that stops
+  // rendering on an armed build fails here instead of reading as "no banners"
+  // (#2708 review). No Origin header, so the licence route admits it.
+  const status = (await (
+    await fetch(`http://127.0.0.1:${E2E_MCP_PORT}/api/license/status`)
+  ).json()) as { gateActive?: boolean; status?: string };
+  if (status.gateActive && status.status === "trial") {
+    await expect(page.locator("[data-testid='license-trial-banner']")).toBeVisible({
+      timeout: 10_000,
+    });
+  }
+  let lastToken = "";
+  await expect
+    .poll(
+      async () => {
+        const now = await tokenValue(page, "--tandem-banner-stack-bottom");
+        const settled = now === lastToken;
+        lastToken = now;
+        return settled;
+      },
+      { timeout: 10_000, intervals: [750] },
+    )
+    .toBe(true);
+  const restingToken = await tokenValue(page, "--tandem-banner-stack-bottom");
   const restingTop = (await bar.boundingBox())!.y;
+  if (restingToken !== "0px") {
+    const stackBox = (await stack.boundingBox())!;
+    expect(Math.round(restingTop)).toBe(Math.round(stackBox.y + stackBox.height));
+  }
 
   // Inject a probe of a known height and let the observer publish it.
   const PROBE = 40;
@@ -397,7 +434,7 @@ test("formatting bar clears the top-of-shell banner stack", async ({ page }) => 
 
   await expect
     .poll(() => tokenValue(page, "--tandem-banner-stack-bottom"), { timeout: 5_000 })
-    .not.toBe("0px");
+    .not.toBe(restingToken);
 
   // The load-bearing assertion: the pill is strictly below the banner box, not
   // merely "moved". A box-vs-box comparison is what the user actually sees.
@@ -417,6 +454,6 @@ test("formatting bar clears the top-of-shell banner stack", async ({ page }) => 
   await page.evaluate(() => document.getElementById("banner-probe")!.remove());
   await expect
     .poll(() => tokenValue(page, "--tandem-banner-stack-bottom"), { timeout: 5_000 })
-    .toBe("0px");
+    .toBe(restingToken);
   expect(Math.round((await bar.boundingBox())!.y)).toBe(Math.round(restingTop));
 });

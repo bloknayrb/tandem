@@ -5,7 +5,7 @@ aliases: [Security and licensing, Security map, Licensing map]
 
 # Security and licensing
 
-Tandem's security model and its v1.0 licence system, which is built but ships dark. Back to the
+Tandem's security model and its licence system, which is on since v1.0. Back to the
 [docs hub](../README.md).
 
 ## Security
@@ -28,10 +28,10 @@ Tandem's security model and its v1.0 licence system, which is built but ships da
   [ADR-056](../decisions.md#adr-056-the-non-loopback-bind-ships-dark) are the two decisions that
   shape the network boundary.
 
-## Licensing (ships dark)
+## Licensing
 
-Nothing below is enforced today: the public beta is free for personal use, and the gate switches
-on at v1.0.
+The gate is on since v1.0. Every pre-1.0 release, where it shipped dark, stays free for personal
+use.
 
 - [How Tandem licensing works](../licensing-explained.md) answers "what will a licence do, and
   what happens without one?" Start with
@@ -51,8 +51,8 @@ on at v1.0.
   a signed licence, and [license update](../../infra/license-update-worker/README.md) serves the
   licence-checked update manifest.
 - [ADR-040](../decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license)
-  is the decision, and [CLAUDE.md → Licensing gate](../../CLAUDE.md#licensing-gate-1116-adr-040--ships-dark)
-  lists the rules that keep it inert while dark.
+  is the decision, and [CLAUDE.md → Licensing gate](../../CLAUDE.md#licensing-gate-1116-adr-040--armed-since-v10)
+  lists its rules.
 - [The licence review](../reviews/2026-10-01-license-review.md) is a dated agent review of the
   licence and every place that restates it.
 

@@ -246,10 +246,9 @@ pushed. See [Real-time push](user-guide.md#real-time-push-recommended).
 Built, merged and tested, but switched off in release builds by a constant in the source, so users
 cannot reach it. Docs that describe a dark feature describe the code, not something you can use
 today, and turning one on follows its ADR's checklist. These features ship dark:
-[.docx support](#docx-support), [Cowork setup](#cowork-setup), the
-[licensing gate](#licensing-gate), the [LAN bind](#lan-bind) and
-[multi-session document ownership](#multi-session-document-ownership). Licensing is inert at runtime;
-the `.docx` and Cowork switches still clean up after earlier versions. Each one's ADR is listed under
+[.docx support](#docx-support), [Cowork setup](#cowork-setup) and the [LAN bind](#lan-bind). The
+[licensing gate](#licensing-gate) and [multi-session document ownership](#multi-session-document-ownership)
+shipped dark and are now on. The `.docx` and Cowork switches still clean up after earlier versions. Each one's ADR is listed under
 [Internals → Decisions by topic](maps/internals.md#decisions-by-topic).
 
 ## .docx support
@@ -270,8 +269,8 @@ of v1.0. What an earlier version wrote stays until you uninstall. See [Cowork](.
 ## Licensing gate
 
 The v1.0 one-time paid licence. Without a key, Tandem stays a fully editable editor and only the AI
-features are refused, at the points where the AI connects. It ships dark: the public beta is free
-for personal use and nothing is enforced. See [How licensing works](licensing-explained.md) and
+features are refused, at the points where the AI connects. It is on from v1.0. Every pre-1.0 release, where it shipped dark,
+stays free for personal use with nothing enforced. See [How licensing works](licensing-explained.md) and
 [ADR-040](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
 
 ## LAN bind
