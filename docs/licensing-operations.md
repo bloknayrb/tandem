@@ -452,10 +452,10 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    host ever dies, those installs report "You're up to date" forever and the
    only fix is an update they can no longer be offered. It's one DNS record now
    versus a bootstrap deadlock later.
-5. **Workers Paid ($5/mo) is cheap insurance, not a launch blocker** (checked
-   against Cloudflare's limits 2026-12-09). Workers Logs is on Free too (200k
+5. **Workers Paid ($5/mo) is cheap insurance** (enabled 2026-12-10; limits
+   checked against Cloudflare's docs 2026-12-09). Workers Logs is on Free too (200k
    events/day, 3-day retention); only Logpush needs Paid, and nothing here uses
-   it. What Free does cost: **10 ms of CPU per invocation**, webhook included
+   it. What dropping back to Free would cost: **10 ms of CPU per invocation**, webhook included
    (unmeasured for the issuance webhook; an overrun means a key not delivered
    until Paddle retries) and the ledger backup cron, which outgrows it within a
    few thousand records (§6); and KV writes capped at **1,000/day** (~5 per
@@ -1970,7 +1970,7 @@ deployment or Paddle's dashboard settled, and names that evidence.
       on the deployed Workers, not the repo copies (which hold placeholders):
       `wrangler versions view` shows the same `LICENSE_KV` binding on
       `tandem-license-issuance` and `tandem-license-update` (2026-12-04).
-- [ ] Workers Paid enabled.
+- [x] Workers Paid enabled (Bryan, 2026-12-10).
 - [ ] Resend sending domain verified with SPF, DKIM and DMARC.
 - [x] **Resend proven end-to-end through the deployed Worker** — this is the
       cheap way to buy off the failed-delivery risk in §5b, and it is
