@@ -77,6 +77,9 @@ One line per file, taken from its opening lines.
 - [superdoc-engine-spike-plan.md](superdoc-engine-spike-plan.md) and
   [superdoc-engine-spike.md](superdoc-engine-spike.md): the plan and verdicts for SuperDoc as the
   `.docx` engine; shelved with ADR-052 (2026-09-24).
+- [2026-12-10-everything-editor-evaluation.md](2026-12-10-everything-editor-evaluation.md):
+  Everything Editor 0.5.1, a competitor that runs SuperDoc as its in-chat Word editor, run and
+  compared with Tandem (2026-12-10).
 
 ## Local models, install and update
 
