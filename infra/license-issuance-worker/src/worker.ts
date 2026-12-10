@@ -1804,14 +1804,21 @@ async function sendOperatorAlert(env: WorkerEnv, entry: LogEntry): Promise<boole
   // Both channels are exhausted, timed out, or the only viable one wasn't
   // configured. Say so in the log — otherwise the lease is held and nothing
   // records that the alert never landed.
+  logUndeliverable(entry);
+  return false;
+}
+
+/** The alert never landed. `threw` marks a send that rejected outright (it
+ *  never reached the channel loop), so that case is not silent either. */
+function logUndeliverable(entry: LogEntry, threw = false): void {
   console.log(
     JSON.stringify({
       result: "alert-undeliverable",
       ts: Math.floor(Date.now() / 1000),
       ...(entry.stage ? { stage: entry.stage } : {}),
+      ...(threw ? { cause: "threw" } : {}),
     }),
   );
-  return false;
 }
 
 /**
@@ -2378,7 +2385,10 @@ async function raiseBackupAlert(env: WorkerEnv, nowMs: number, cause: BackupCaus
     const claimAt = Date.now();
     const token = claimAlert(key, claimAt);
     if (token === null) return;
-    const delivered = await sendOperatorAlert(env, entry).catch(() => false);
+    const delivered = await sendOperatorAlert(env, entry).catch(() => {
+      logUndeliverable(entry, true);
+      return false;
+    });
     if (delivered) confirmAlert(key, token, claimAt);
   } catch {
     // An alert that fails to send must not fail the cron.
@@ -2466,7 +2476,7 @@ export default {
         .then((delivered) => {
           if (delivered) confirmAlert(key, token, claimAt);
         })
-        .catch(() => {});
+        .catch(() => logUndeliverable(entry, true));
       if (ctx) ctx.waitUntil(pending);
     };
 

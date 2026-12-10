@@ -430,6 +430,10 @@ describe("backup: a whole run", () => {
       };
       await failedRun();
       expect(alertBodies()).toHaveLength(0);
+      // The lost alert is not silent: a send that rejects outright is logged.
+      expect(
+        logs.some((l) => l.includes('"alert-undeliverable"') && l.includes('"cause":"threw"')),
+      ).toBe(true);
       throws = false;
       vi.setSystemTime(NOW + 30_000);
       await failedRun();

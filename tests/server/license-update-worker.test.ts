@@ -787,17 +787,19 @@ describe("the alert throttle: lease, then confirm (#2710)", () => {
   });
 
   it("a body over ntfy's 4,096-byte attachment limit is cut to 3,900 bytes on a character boundary", () => {
-    // U+00E9, two UTF-8 bytes; 3,000 of them make 6,000 bytes. An odd budget
-    // would split one if the cut were byte-wise.
-    const long = String.fromCodePoint(0xe9).repeat(3_000);
+    // U+00E9, two UTF-8 bytes; 3,000 of them make 6,000 bytes. The leading
+    // ASCII byte puts every U+00E9 at an odd offset, so a byte-wise cut at the
+    // (even) budget would split one and leave a U+FFFD.
+    const long = "a" + String.fromCodePoint(0xe9).repeat(3_000);
     const init = webhookRequest(NTFY, "t", long);
     const body = init.body as string;
     const bytes = new TextEncoder().encode(body).length;
     expect(bytes).toBeLessThanOrEqual(3_900);
     expect(body.endsWith("[truncated]")).toBe(true);
-    // Every character kept is whole: the prefix is only U+00E9.
+    // Every character kept is whole: "a", then only U+00E9, and no U+FFFD.
     const kept = body.slice(0, -"[truncated]".length - 1);
-    expect(kept).toBe(String.fromCodePoint(0xe9).repeat(kept.length));
+    expect(kept).toBe("a" + String.fromCodePoint(0xe9).repeat(kept.length - 1));
+    expect(kept.includes(String.fromCodePoint(0xfffd))).toBe(false);
     expect(kept.length).toBeGreaterThan(1_900);
     expect(truncateUtf8("short", 3_900)).toBe("short");
   });

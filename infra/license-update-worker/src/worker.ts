@@ -392,14 +392,21 @@ async function sendOperatorAlert(env: WorkerEnv, entry: LogEntry): Promise<boole
   // by side in the retained log, and an operator correlating an undeliverable
   // line against the `unknown-id` line that produced it would otherwise read
   // timestamps 1000x apart — a 1970 date next to a 2026 one.
+  logUndeliverable(entry);
+  return false;
+}
+
+/** The alert never landed. `threw` marks a send that rejected outright (it
+ *  never reached the channel loop), so that case is not silent either. */
+function logUndeliverable(entry: LogEntry, threw = false): void {
   console.log(
     JSON.stringify({
       result: "alert-undeliverable",
       ts: Date.now(),
       ...(entry.reason ? { reason: entry.reason } : {}),
+      ...(threw ? { cause: "threw" } : {}),
     }),
   );
-  return false;
 }
 
 export default {
@@ -446,7 +453,7 @@ export default {
           .then((ok) => {
             if (ok) confirmAlert(key, token, claimAt);
           })
-          .catch(() => {});
+          .catch(() => logUndeliverable(entry, true));
         if (ctx) ctx.waitUntil(pending);
       },
     });
