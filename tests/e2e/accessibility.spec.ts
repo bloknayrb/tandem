@@ -525,6 +525,18 @@ const SURFACES: Surface[] = [
   {
     name: "command palette",
     modal: { scrim: '[data-testid="command-palette-scrim"]' },
+    // Since the banner-stack fix (#2708) the formatting bar sits flush below
+    // the trial banner, 6px lower than before, and the palette's see-through
+    // panel now lies over part of its "Aa" trigger. The trigger is behind the
+    // open modal like every other node here; only the see-through part keeps
+    // the sampler from grading it, so this waiver names exactly that reason.
+    incompleteWaivers: {
+      '[data-testid="display-menu-trigger"] <span.dm-glyph> "Aa"': {
+        reason:
+          "behind the open command palette, partly under its see-through panel since the bar moved below the trial banner (#2708)",
+        expect: /^partly visible under <div\.palette-modal\[data-testid="command-palette"\]>$/,
+      },
+    },
     open: async (page) => {
       await bootEditor(page);
       await page.keyboard.press("Control+Shift+P");
