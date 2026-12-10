@@ -49,10 +49,11 @@ Stated as the code behaves, not as marketing:
 | **Transfer** | Not restricted (left out of the terms by decision, 2026-10-09). |
 | **Organisational use** | Each production use must be personal use or individual self-hosting, which `LICENSE` defines as one natural person's. An employee using Tandem for their own work is inside; a deployment one installation serves to several people is not. See §2. |
 
-Nothing above is live yet: the [gate](glossary.md#licensing-gate) [ships **dark**](glossary.md#ships-dark) — `LICENSE_GATE_ENABLED` is a
-`const false` in `tsup.config.ts`, so today's builds neither trial nor gate. It
-flips at v1.0 together with `LICENSE_UPDATE_ENDPOINT` (`src-tauri/src/lib.rs`). The
-terms it needs are published (see the status note above).
+All of the above is live from v1.0: the [gate](glossary.md#licensing-gate) is armed
+(`LICENSE_GATE_ENABLED = true` in `tsup.config.ts`, flipped together with
+`LICENSE_UPDATE_ENDPOINT` in `src-tauri/src/lib.rs`), so a v1.0 build starts the
+trial and, once it ends without a key, turns the AI off. Builds before 1.0 neither
+trial nor gate. The terms it needs are published (see the status note above).
 
 ## 2. What a key covers, and what it cannot be sold for — checkout copy must say so ⚖️
 

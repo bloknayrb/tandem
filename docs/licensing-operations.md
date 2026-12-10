@@ -16,7 +16,7 @@ aliases: [Licensing operations, Licensing runbook, Licence operations runbook]
 > `docs/superpowers/specs/2026-06-18-licensing-system-design.md` is the historical
 > design: its §4 still describes the per-tool and per-route gates (Surface A and
 > Surface B) that #1521 deleted, so read it for rationale, not for what ships. The [gate](glossary.md#licensing-gate)
-> [ships **dark**](glossary.md#ships-dark) (`LICENSE_GATE_ENABLED = false` in `tsup.config.ts`) until v1.0.
+> is armed from v1.0 (`LICENSE_GATE_ENABLED = true` in `tsup.config.ts`); builds before 1.0 [shipped it **dark**](glossary.md#ships-dark).
 
 **Contents**
 
@@ -2214,8 +2214,11 @@ deployment or Paddle's dashboard settled, and names that evidence.
 These need the armed build (§4) or the update endpoint it compiles in, so they
 can wait until sales are open, but not past the flip.
 
-- [ ] Custom domain in front of the update Worker, and that URL — not
+- [x] Custom domain in front of the update Worker, and that URL — not
       `*.workers.dev` — compiled into `LICENSE_UPDATE_ENDPOINT`.
+      `https://updates.tandem.ink` attached to `tandem-license-update`,
+      `workers.dev` off, answering 204 (2026-12-09, from Bryan's PC);
+      compiled in by #2708. The repo `wrangler.toml` stays a template.
 - [x] Beta-cohort claim path and copy settled (§1c).
 - [x] **The release skill carries the v1.0.0 step** (added 2026-12-03): for
       exactly `v1.0.0` it records the first full release's UTC date in §7,

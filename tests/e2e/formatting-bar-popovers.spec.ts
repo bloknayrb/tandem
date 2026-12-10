@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import path from "path";
+import { E2E_MCP_PORT } from "../../scripts/test-ports";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -391,10 +392,17 @@ test("formatting bar clears the top-of-shell banner stack", async ({ page }) => 
   // build it never comes, so the wait is bounded and its timeout is not a
   // failure. Then wait for the token to hold still before taking it as the
   // resting value.
-  await page
-    .locator("[data-testid='license-trial-banner']")
-    .waitFor({ state: "visible", timeout: 10_000 })
-    .catch(() => {});
+  // Ask the server whether this bundle is armed, so a banner that stops
+  // rendering on an armed build fails here instead of reading as "no banners"
+  // (#2708 review). No Origin header, so the licence route admits it.
+  const status = (await (
+    await fetch(`http://127.0.0.1:${E2E_MCP_PORT}/api/license/status`)
+  ).json()) as { gateActive?: boolean; status?: string };
+  if (status.gateActive && status.status === "trial") {
+    await expect(page.locator("[data-testid='license-trial-banner']")).toBeVisible({
+      timeout: 10_000,
+    });
+  }
   let lastToken = "";
   await expect
     .poll(
