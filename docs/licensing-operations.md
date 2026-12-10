@@ -452,10 +452,14 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    host ever dies, those installs report "You're up to date" forever and the
    only fix is an update they can no longer be offered. It's one DNS record now
    versus a bootstrap deadlock later.
-5. **Workers Paid ($5/mo) is a prerequisite, not an optimization.** Logpush and
-   Workers Logs both require it, and the free KV tier caps writes at
-   **1,000/day** (~5 writes per order) — a breach cascades straight into the
-   failed-delivery path in §5. Total infra is ~$6/mo at any volume in range;
+5. **Workers Paid ($5/mo) is cheap insurance, not a launch blocker** (checked
+   against Cloudflare's limits 2026-12-09). Workers Logs is on Free too (200k
+   events/day, 3-day retention); only Logpush needs Paid, and nothing here uses
+   it. What Free does cost: **10 ms of CPU per invocation**, webhook included
+   (unmeasured for the issuance webhook; an overrun means a key not delivered
+   until Paddle retries) and the ledger backup cron, which outgrows it within a
+   few thousand records (§6); and KV writes capped at **1,000/day** (~5 per
+   order), whose breach cascades straight into the failed-delivery path in §5. Total infra is ~$6/mo at any volume in range;
    Paddle's cut (5% + 50¢ per transaction, about $2.75 on a $45 sale) is far
    larger at any real volume. Do not optimize Cloudflare.
 
