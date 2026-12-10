@@ -1803,8 +1803,8 @@ record and re-`PUT` their entitlement.
   checkout is another customer to reconcile by hand. Three steps, in this order:
   1. **Archive the price** in Paddle (Catalog → Products → Tandem), so no new
      checkout can use it. It does **not** stop a checkout that is already
-     open (U9): one opened before the archive still completes, which is why
-     step 2 matters.
+     open (U9): one already on the payment step when the price was archived
+     still completed, which is why step 2 matters.
   2. **Remove the price from `PADDLE_PRICE_IDS`** and redeploy, so a
      transaction that still gets through is `dropped` (and alerted, and
      recorded) instead of minted, while redeliveries of orders already in the
@@ -1814,11 +1814,13 @@ record and re-`PUT` their entitlement.
      Paddle holds everything for retry until the list is non-empty again.
   3. If the Worker itself is the problem, **deactivate the notification
      destination** in Paddle, so events stop hitting a broken Worker. Paddle
-     then creates **no** notifications for it at all, not even after it is
-     reactivated (U11), so there is nothing to replay and the daily delivery
-     check cannot see those sales: once the Worker is fixed, reconcile every
-     sale made while it was off from the transaction list (§5b step 1).
-     Prefer steps 1 and 2 when the Worker can still answer.
+     then logs no notification for it: a sale made while it was off left
+     none, and none appeared after it was reactivated (U11). So there is
+     nothing to replay, and since the daily delivery check reads only
+     `failed`/`needs_retry` notifications (§3.5b) it should not see those
+     sales either: once the Worker is fixed, reconcile every sale made while
+     it was off from the transaction list (§5b step 1). Prefer steps 1 and 2
+     when the Worker can still answer.
 
 ### Revoke by hand
 
@@ -2154,14 +2156,17 @@ deployment or Paddle's dashboard settled, and names that evidence.
 - [ ] **U8** — how large is a real `transaction.completed`? The Worker
       refuses bodies over 256 KiB before verifying them.
 - [x] **U9** — does archiving a price block a checkout that is already open
-      (§7 kill switch)? No. Sandbox, 2026-12-10: a hosted checkout opened
-      before the archive completed a test sale after it.
+      (§7 kill switch)? No. Sandbox, 2026-12-10: a hosted checkout already
+      on the payment step when the price was archived completed a test sale
+      after it. A checkout opened earlier but not yet at payment was not
+      tried.
 - [x] **U10** — does the transaction carry `discount_id`? Yes (#2244). The
       ledger still does not record it (§1b).
 - [x] **U11** — does Paddle create notifications for a destination that is
       deactivated (§7 kill switch step 3)? No. Sandbox, 2026-12-10: a sale
       made while the destination was inactive left no entry in its
-      notification log, and none appeared after it was reactivated. So there
+      notification log (checked about three minutes after the sale), and none
+      appeared within a minute of reactivating it. So there
       is nothing to replay afterwards, and sales made meanwhile are recovered
       from the transaction list (§5b step 1) instead.
 - [ ] **U12** — does a replay create a new notification and leave the
