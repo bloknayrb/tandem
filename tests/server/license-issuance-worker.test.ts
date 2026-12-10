@@ -3450,10 +3450,13 @@ describe("default fetch wiring (env → deps)", () => {
       await other.settled();
       expect(JSON.parse(other.calls[0].body as string).text).toContain("stage=paddle-api-auth");
       // The helper the Worker uses, at the size limit.
-      const long = String.fromCodePoint(0xe9).repeat(3_000);
+      // The leading ASCII byte puts each two-byte U+00E9 at an odd offset, so a
+      // byte-wise cut at the (even) budget would split one into U+FFFD.
+      const long = "a" + String.fromCodePoint(0xe9).repeat(3_000);
       const cut = webhookRequest(ntfy, "t", long).body as string;
       expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(3_900);
       expect(cut.endsWith("[truncated]")).toBe(true);
+      expect(cut.includes(String.fromCodePoint(0xfffd))).toBe(false);
       expect(truncateUtf8("short", 3_900)).toBe("short");
     });
 
