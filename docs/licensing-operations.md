@@ -1730,9 +1730,9 @@ record and re-`PUT` their entitlement.
   limit. The decision and its history are the
   [ADR-040 2026-12-03 amendment](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
 
-  1.0.0 published: _not yet_ (record the UTC date of the first full release
-  here, as the release skill's step 7 says; neither the tag date nor a
-  release candidate counts).
+  1.0.0 published: **2026-12-10** (UTC date of the GitHub Release's
+  `publishedAt`, 2026-12-10T18:58:14Z; recorded per the release skill's step
+  7; neither the tag date nor a release candidate counts).
 - **An owed refund Paddle can't process** (the dashboard refund is rejected,
   or the payment is past the method's limit): stop and ask Bryan, who decides
   each case. This is different from a buyer reporting that Paddle's buyer
