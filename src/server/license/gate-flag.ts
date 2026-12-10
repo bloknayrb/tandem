@@ -1,7 +1,9 @@
-// The license gate ships DARK behind this build flag (ADR-040 consequences).
+// The license gate sits behind this build flag (ADR-040 consequences).
 // `__LICENSE_GATE_ENABLED__` is injected by tsup (see tsup.config.ts) into every
 // bundle whose tree can import this module — today the server + cli bundles.
-// Default: false (v0.16.0). Flip the single tsup const to `true` at v1.0.
+// It was false from v0.16.0 through 0.33.x and is true from v1.0.0 (tsup refuses
+// an armed build below 1.0). Without a define (tsx, vitest) it stays dark unless
+// TANDEM_LICENSE_GATE=1.
 declare const __LICENSE_GATE_ENABLED__: boolean;
 
 /**

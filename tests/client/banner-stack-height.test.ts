@@ -135,6 +135,24 @@ describe("bannerStackHeight", () => {
     expect(publishedValue()).toBe("0px");
   });
 
+  it("republishes when an element above the stack resizes and moves it (#2708)", () => {
+    // The TitleBar settling from 50px to 56px moves the stack without resizing
+    // it, which an observer on the stack alone never reports.
+    const titleBar = document.createElement("div");
+    document.body.appendChild(titleBar);
+    const node = document.createElement("div");
+    document.body.appendChild(node);
+    let top = 50;
+    node.getBoundingClientRect = () => ({ height: 33, top, bottom: top + 33 }) as DOMRect;
+    bannerStackHeight(node);
+    expect(publishedValue()).toBe("83px");
+    expect(latestObserver().observed).toContain(titleBar);
+
+    top = 56;
+    latestObserver().trigger();
+    expect(publishedValue()).toBe("89px");
+  });
+
   it("ignores a callback delivered after the node detaches", () => {
     const { node, setHeight } = mountWithHeight(40);
     bannerStackHeight(node);

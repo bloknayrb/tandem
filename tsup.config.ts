@@ -15,10 +15,21 @@ const mcpSdkPkg = JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8")
   version: string;
 };
 
-// License gate (ADR-040): ships DARK by default. Injected as __LICENSE_GATE_ENABLED__
-// into every bundle whose tree imports src/server/license/* (server + cli today).
-// Flip to `true` at v1.0 once commercial-readiness exit criteria are met.
-const LICENSE_GATE_ENABLED = false;
+// License gate (ADR-040): on since v1.0 (dark in every earlier release). Injected as
+// __LICENSE_GATE_ENABLED__ into every bundle whose tree imports src/server/license/*
+// (server + cli today). Flips together with LICENSE_UPDATE_ENDPOINT in src-tauri/src/lib.rs;
+// tests/docs/license-flip-consts.test.ts refuses a half-flip.
+const LICENSE_GATE_ENABLED = true;
+// An armed gate ships only from v1.0 (#2708 review): a 0.x build cut after the
+// flip would enforce licensing in a release every doc calls free. Pinned at
+// `check` time by tests/docs/license-flip-consts.test.ts.
+const pkgMajor = Number.parseInt(pkg.version.split(".")[0], 10);
+// A malformed version (NaN major) is refused too: `NaN < 1` is false.
+if (LICENSE_GATE_ENABLED && !(Number.isInteger(pkgMajor) && pkgMajor >= 1)) {
+  throw new Error(
+    `tsup.config.ts: LICENSE_GATE_ENABLED is true but package.json is ${pkg.version}; the licence gate ships only at 1.0.0 or later.`,
+  );
+}
 
 // .docx support (ADR-053): ships DARK. The value lives in src/shared/constants.ts,
 // because the client reads it there directly; this only carries it into the

@@ -16,7 +16,7 @@ aliases: [Licensing operations, Licensing runbook, Licence operations runbook]
 > `docs/superpowers/specs/2026-06-18-licensing-system-design.md` is the historical
 > design: its §4 still describes the per-tool and per-route gates (Surface A and
 > Surface B) that #1521 deleted, so read it for rationale, not for what ships. The [gate](glossary.md#licensing-gate)
-> [ships **dark**](glossary.md#ships-dark) (`LICENSE_GATE_ENABLED = false` in `tsup.config.ts`) until v1.0.
+> is armed from v1.0 (`LICENSE_GATE_ENABLED = true` in `tsup.config.ts`); builds before 1.0 [shipped it **dark**](glossary.md#ships-dark).
 
 **Contents**
 
@@ -60,7 +60,7 @@ generated outside any checkout and kept in two offline copies. The original
 key, `79c10e75fb8cfa46` (added in #1133, 2026-06-13), was **retired as lost**:
 its private half was written to a gitignored `keys/` in a checkout nobody can
 find, and the ceremony had never been done for it. No license was ever issued
-to a customer with it (the gate ships dark, nothing was sold, and no
+to a customer with it (the gate shipped dark then, nothing was sold, and no
 grandfather key had been sent), so it was removed outright rather than rotated.
 A license carrying no `keyId` (only that key ever signed without one) is now
 refused as an unknown key.
@@ -138,8 +138,8 @@ It never overwrites: each run is a new key beside the old one.
   key.** `/api/license/activate` works regardless of the gate flag by design, so
   a tester may already hold one. Note the list may be genuinely *unknowable*:
   Tandem has no telemetry, analytics, or signup — which is also why §1c exists.
-  Anyone holding a pre-rotation license now sees an explicit "installed but
-  could not be verified" message rather than "your trial ended".
+  Anyone holding a pre-rotation license now sees an explicit "License not
+  verified" message rather than "your trial ended".
 
 ### Rotating the signing key
 
@@ -211,7 +211,7 @@ installed CLI writes its own [app-data directory](glossary.md#app-data-directory
 changes nothing the desktop can see (see [licensing-explained.md](licensing-explained.md)). On an npm
 install, confirm with `tandem license` — it prints `Status: licensed`, the licensee, and
 `Updates: all future updates included` (a hand-signed `--expires` key shows its
-window instead) even while enforcement still ships dark.
+window instead) even on a pre-1.0 build, where enforcement shipped dark.
 
 > **Privacy:** the local signing script prints the licensee email to *your*
 > console (fine). Any **server/log** record of issuance must log the license
@@ -375,9 +375,10 @@ Before flipping, decide and do:
    arrives.
 2. **Banner and wall copy naming the beta offer**, so a grandfathered user
    doesn't read the countdown as a bill. The trial banner (`LicenseBanner.svelte`)
-   and Settings → License, beside its buy link, now name it (#2698). Still open:
-   the "AI features are off" notice a tester sees once the trial ends names no
-   beta offer; it points to Settings → License, which does.
+   and Settings → License, beside its buy link, now name it (#2698). **Decided
+   2026-12-09 (Bryan):** the "AI features are off" notice a tester sees once the
+   trial ends names no beta offer, and that is enough: it points to Settings →
+   License, which does.
 3. Whether the README promise survives "we cannot identify beta users."
    Answered by narrowing it (2026-11-02): the promise now covers only testers
    who sent feedback, which the inbox and the tracker mostly enumerate and the
@@ -459,10 +460,14 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    host ever dies, those installs report "You're up to date" forever and the
    only fix is an update they can no longer be offered. It's one DNS record now
    versus a bootstrap deadlock later.
-5. **Workers Paid ($5/mo) is a prerequisite, not an optimization.** Logpush and
-   Workers Logs both require it, and the free KV tier caps writes at
-   **1,000/day** (~5 writes per order) — a breach cascades straight into the
-   failed-delivery path in §5. Total infra is ~$6/mo at any volume in range;
+5. **Workers Paid ($5/mo) is cheap insurance** (enabled 2026-12-10; limits
+   checked against Cloudflare's docs 2026-12-09). Workers Logs is on Free too (200k
+   events/day, 3-day retention); only Logpush needs Paid, and nothing here uses
+   it. What dropping back to Free would cost: **10 ms of CPU per invocation**, webhook included
+   (unmeasured for the issuance webhook; an overrun means a key not delivered
+   until Paddle retries) and the ledger backup cron, which outgrows it within a
+   few thousand records (§6); and KV writes capped at **1,000/day** (~5 per
+   order), whose breach cascades straight into the failed-delivery path in §5. Total infra is ~$6/mo at any volume in range;
    Paddle's cut (5% + 50¢ per transaction, about $2.75 on a $45 sale) is far
    larger at any real volume. Do not optimize Cloudflare.
 
@@ -1977,7 +1982,7 @@ deployment or Paddle's dashboard settled, and names that evidence.
       update Worker's tracked file has held the live id since 2026-12-09):
       `wrangler versions view` shows the same `LICENSE_KV` binding on
       `tandem-license-issuance` and `tandem-license-update` (2026-12-04).
-- [ ] Workers Paid enabled.
+- [x] Workers Paid enabled (Bryan, 2026-12-10).
 - [ ] Resend sending domain verified with SPF, DKIM and DMARC.
 - [x] **Resend proven end-to-end through the deployed Worker** — this is the
       cheap way to buy off the failed-delivery risk in §5b, and it is
@@ -2232,9 +2237,12 @@ deployment or Paddle's dashboard settled, and names that evidence.
 These need the armed build (§4) or the update endpoint it compiles in, so they
 can wait until sales are open, but not past the flip.
 
-- [ ] Custom domain in front of the update Worker, and that URL — not
+- [x] Custom domain in front of the update Worker, and that URL — not
       `*.workers.dev` — compiled into `LICENSE_UPDATE_ENDPOINT`.
-- [ ] Beta-cohort claim path and copy settled (§1c).
+      `https://updates.tandem.ink` attached to `tandem-license-update`,
+      `workers.dev` off, answering 204 (2026-12-09, from Bryan's PC);
+      compiled in by #2708. The repo `wrangler.toml` stays a template.
+- [x] Beta-cohort claim path and copy settled (§1c).
 - [x] **The release skill carries the v1.0.0 step** (added 2026-12-03): for
       exactly `v1.0.0` it records the first full release's UTC date in §7,
       removes the pre-1.0 refund sentence from the license email and

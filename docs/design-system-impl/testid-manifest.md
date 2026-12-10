@@ -635,9 +635,9 @@ site.
 - `empty-state-open-file` (state A primary), `empty-state-retry` + `empty-state-open-settings` (state C)
 - State A AI-readiness CTA (#1268, keyed 1:1 off the `useAiReadiness` `chip` value — never re-derive from `lastError` in the view): `empty-state-connect-ai` (`aiChip: "connect"`), `empty-state-setup-claude` (`aiChip: "setup"` — keyed off `lastError === "cli-unusable"`, a filesystem probe the supervisor takes when the circuit breaker trips), `empty-state-setup-restart-anyway` (`aiChip: "setup"` secondary — the escape for a false-negative probe, so the branch is not a dead end), `empty-state-restart-claude` (`aiChip: "restart"` primary), `empty-state-start-fresh` (`aiChip: "restart"` secondary — irreversible, never the default handler), `empty-state-open-license-settings` (`aiChip: "ai-off"` — the licence refuses the AI, #1521; opens Settings → License), `empty-state-start-claude` (`aiChip: "start"` — Tandem's Claude in standby, #2195), `empty-state-sign-in-recheck` (`data-ai-chip="sign-in"` — Claude Code needs signing in; the button re-checks)
 
-### Licensing gate (#1116, ships dark)
-None of these renders as an active gate while the licence gate ships dark; the
-two `-dark-` hints are what the License tab shows in that state.
+### Licensing gate (#1116, on since v1.0)
+These render as an active gate from v1.0; the two `-dark-` hints are what the
+License tab shows on a pre-1.0 build, where the gate shipped dark.
 - `license-trial-banner`, `license-trial-days`, `license-trial-buy`, `license-trial-beta` (trial countdown banner)
 - `license-wall`, `license-wall-buy`, `license-wall-dismiss`, `license-wall-unverifiable` removed (#1521, D6): a keyless install refuses the AI, never the editor, so the restricted-mode overlay was retired. A deliberate Rule 7 contract change.
 - `ai-off-notice` (the rail's "AI features are off" notice, #1521), `ai-off-notice-collapse` (its collapse toggle, persisted per browser), `ai-off-notice-settings-link` (opens Settings → License; the notice carries no purchase link)

@@ -122,7 +122,7 @@ tandem activate ~/Downloads/tandem.license
 tandem activate "eyJ...blob..."
 ```
 
-The desktop equivalent is Settings → License. Licensing [ships dark](glossary.md#licensing-gate) until v1.0; activating early is still worth doing, because an unactivated key is easy to lose.
+The desktop equivalent is Settings → License. From v1.0, Tandem's AI features need an activated key once the trial ends ([licensing gate](glossary.md#licensing-gate)); activating as soon as the key arrives is worth doing anyway, because an unactivated key is easy to lose.
 
 ### `tandem deactivate`
 
