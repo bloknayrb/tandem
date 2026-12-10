@@ -109,7 +109,9 @@ step 9 moves the ref to `vFIX` once it is published, as for any release. Never p
 Once the licence update Worker is deployed, it reads the same `releases/latest` URL with no
 caching of its own, so step 1 covers it. Confirm `PUBLIC_LATEST_JSON_URL` has not been pointed
 anywhere else. The Worker variable is also a second lever for licensed devices alone, if the public
-pointer has to stay where it is for some reason. While licensing ships dark, there is nothing to do.
+pointer has to stay where it is for some reason; pull it in the tracked `wrangler.toml` together
+with `tests/scripts/update-worker-toml.test.ts`, which pins it, because a dashboard edit is undone
+by the next deploy from `master`. While licensing ships dark, there is nothing to do.
 
 ### 5. People already on vBAD: fix forward
 

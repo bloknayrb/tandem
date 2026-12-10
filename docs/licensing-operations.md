@@ -436,7 +436,14 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    `env.PUBLIC_LATEST_JSON_URL`) — then deploy:
    ```bash
    cd infra/license-update-worker && npx wrangler@4.130.0 deploy
+   npx wrangler@4.130.0 secret list   # ALERT_WEBHOOK_URL must be listed
    ```
+
+   For Tandem's own Worker the tracked file already holds production's values;
+   `ALERT_WEBHOOK_URL` is a Worker secret, never a `[vars]` line. The first
+   deploy from that file removes the var the 2026-12-02 deploy set, so follow
+   it at once with `npx wrangler@4.130.0 secret put ALERT_WEBHOOK_URL` — the
+   one-time switch in the Worker's [README](../infra/license-update-worker/README.md#deploy).
 
    The wrangler version is pinned deliberately: `./crypto.js` resolving to
    `crypto.ts` is the bundler rewriting the extension, and the bundle shape is
@@ -531,7 +538,7 @@ Two paths write `KV[licenseId] = { updateWindowEnd, status, version }`:
 
 - The desktop app picks a route (`update_route` in `src-tauri/src/lib.rs`), in this order: (1) an empty `LICENSE_UPDATE_ENDPOINT` → the public GitHub `latest.json`, with no probe — the shipped state until the flip (#1785); (2) the loopback `GET /api/license/status` probe unreachable or non-2xx → no manifest at all (`status-unavailable`); (3) the sidecar reports the gate dark → public; (4) a license id present → the Worker with an `X-Tandem-License-Id` header, **whatever the local update window says** — an ended local window still routes to the Worker, which refuses it there, because KV is the authority; (5) `restricted` → no manifest (`no-entitlement`); (6) anything else, i.e. a trial device → public. §8 has the dialogs each arm produces.
 - The Worker returns a **byte-identical no-update** response (HTTP 204) for all six refusal reasons — `no-header`, `unknown-id`, `unparseable`, `expired`, `revoked` (the refund/revocation tombstone) and `upstream` — so it is no existence oracle, and logs `{ result, reason, ts }` — the reason is a coarse enum about the *service's* state, never the license id.
-- **The automatic detector is the alert on `unknown-id`/`unparseable`**; `[observability]` on both Workers is what retains the lines behind it; and the `revoked` tombstone is what keeps your own refunds and revocations out of the alert. Both halves are merged but **inert until the Workers are redeployed** with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
+- **The automatic detector is the alert on `unknown-id`/`unparseable`**; `[observability]` on both Workers is what retains the lines behind it; and the `revoked` tombstone is what keeps your own refunds and revocations out of the alert. Both halves are live since the 2026-12-02 deploys with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 
 ## 3.5. The issuance endpoint (Cloudflare — owner-deployed)
 
@@ -1403,7 +1410,7 @@ Three properties worth knowing before you read a quiet channel as health:
   genuine event for five minutes. Bounding that needs a KV counter, i.e. a write
   per request, and is not worth it.
 
-Both halves are merged but **inert until the Workers are redeployed** with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
+Both halves are live since the 2026-12-02 deploys with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 
 ## 6. Back up `LEDGER_KV`
 
@@ -1964,7 +1971,7 @@ deployment or Paddle's dashboard settled, and names that evidence.
 
 - [x] Key ceremony done (§0), including the three now-or-never decisions, two
       offline private-key copies, and the CI fingerprint updated in the same commit.
-- [x] Both `wrangler.toml` files carry the **same** `LICENSE_KV` id. Checked
+- [x] Both deployed Workers bind the **same** `LICENSE_KV` id. Checked
       on the deployed Workers (the issuance repo copy holds a placeholder; the
       update Worker's tracked file has held the live id since 2026-12-09):
       `wrangler versions view` shows the same `LICENSE_KV` binding on
@@ -1996,10 +2003,11 @@ deployment or Paddle's dashboard settled, and names that evidence.
       `RESEND_FROM` cannot be reported through Resend (its own arm skips the
       Resend fallback), and without the webhook you cannot be alerted about the
       email failures that send every sale into Paddle's `failed` list (§5c).
-- [ ] `ALERT_WEBHOOK_URL` set on the **update** Worker too, and
-      `[observability]` deployed on **both**. Until then the #1786 detector is
-      merged and inert: nothing retains the `reason` lines and nothing reaches
-      you when an entitlement goes missing.
+- [x] `ALERT_WEBHOOK_URL` set on the **update** Worker too, and
+      `[observability]` deployed on **both** (the update Worker's 2026-12-02
+      deploy, read 2026-12-09). That deploy predates `invocation_logs = false`,
+      so until the next deploy Cloudflare also keeps each request's invocation
+      record, headers and IP included (next box).
 - [x] **Verify what Cloudflare's retained invocation record actually holds**,
       against a real deployment. Read on the live update Worker on 2026-12-09
       with a dummy id: the invocation record stores every request header, so
@@ -2257,7 +2265,7 @@ can wait until sales are open, but not past the flip.
 | Sign paid license (all future updates) | `npx tsx scripts/sign-license.ts --email E --type personal --key K` |
 | Activate (tester) | Settings → License (paste the key) — the only route on the desktop app; on an npm install, `tandem activate <key-or-path>` |
 | Check status (tester) | Settings → License; on an npm install, `tandem license` |
-| Deploy update Worker | `cd infra/license-update-worker && npx wrangler@4.130.0 deploy` |
+| Deploy update Worker | `cd infra/license-update-worker && npx wrangler@4.130.0 deploy`, then `secret list` must show `ALERT_WEBHOOK_URL` (first deploy from the tracked file: `secret put` it; [README](../infra/license-update-worker/README.md#deploy)) |
 | Deploy issuance Worker | `cd infra/license-issuance-worker && npx wrangler@4.130.0 deploy` |
 | Read an order's ledger record | `npx wrangler@4.130.0 kv key get "order:live:<txn_id>" --remote --namespace-id <LEDGER_KV>` |
 | List open notices (§5b) | `npx wrangler@4.130.0 kv key list --prefix "notice:live:" --remote --namespace-id <LEDGER_KV>` |

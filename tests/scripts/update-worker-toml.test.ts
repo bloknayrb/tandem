@@ -29,7 +29,8 @@ describe("the update Worker's log retention", () => {
   });
 
   it("leaves traces off", () => {
-    expect(section("observability.traces")).not.toContain("enabled = true");
+    expect(section("observability.traces")).toEqual(["enabled = false"]);
+    expect(code.some((l) => /traces/.test(l) && !l.startsWith("["))).toBe(false);
   });
 });
 
