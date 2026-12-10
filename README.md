@@ -11,7 +11,9 @@
   <a href="https://github.com/bloknayrb/tandem/releases/latest"><img src="https://img.shields.io/github/v/release/bloknayrb/tandem?label=release" alt="Latest release"></a>
 </p>
 
-**An editor where you and an AI work on the same document at the same time.**
+**A Markdown editor for the files on your disk, with Claude Code or Claude Desktop working on them in place.**
+
+Point at a sentence, ask about it, and accept or dismiss what Claude suggests. No more copy and paste.
 
 ## Why I built this
 
