@@ -1739,8 +1739,10 @@ record and re-`PUT` their entitlement.
   7; neither the tag date nor a release candidate counts). So the last
   pre-1.0 window ends on 2026-12-24.
 
-  Issuance Worker redeployed without the pre-1.0 email line: _not yet_
-  (record the UTC time and the deployment version id here). Before that
+  Issuance Worker redeployed without the pre-1.0 email line: **2026-12-11
+  16:57:38Z**, version `69ed4fdd-7a84-4f8e-862c-f460d2b08240`, from master
+  b9e96959 (#2713). The `LEDGER_KV` check just before it found one live order,
+  its email already sent, so no pre-1.0 buyer was left unsent. Before that
   redeploy, list `LEDGER_KV` for orders with `emailSent: false`: the Worker
   re-sends a failed email on Paddle's retry with whatever text it then carries,
   so a pre-1.0 order still unsent would get the 1.0 text. Write to any such
