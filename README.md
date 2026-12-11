@@ -23,7 +23,7 @@ So I built Tandem. I tell Claude to pull something up in Tandem, and then I just
 
 If you're copying text back and forth between a chat window and the document you're writing, that's what this is for.
 
-You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. Others can connect over [MCP](https://modelcontextprotocol.io), an open standard, and the setup wizard under [Install](#install) does the connecting for you. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
+You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. The setup wizard under [Install](#install) connects either one for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
 
 <p align="center">
   <img src="docs/screenshots/01-editor-overview.png" alt="The Tandem editor with a document open on the left and a panel of AI annotation cards on the right" width="820">
