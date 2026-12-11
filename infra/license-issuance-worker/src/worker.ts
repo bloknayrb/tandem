@@ -1450,13 +1450,6 @@ export function licenseEmailText(blob: string, supportEmail: string): string {
     "and refunds. For anything about the payment itself:",
     `  ${PADDLE_BUYER_SUPPORT_URL}`,
     "",
-    // Pre-1.0 window on /refunds: after the first 14 days a pre-1.0 buyer
-    // writes to the support address printed earlier, not Paddle, whose buyer
-    // support may apply its default 14 days. Removed at the v1.0.0 release
-    // step (.claude/skills/release/SKILL.md, step 7).
-    "Bought before Tandem 1.0? Your refund window is longer. After the",
-    "first 14 days, write to the support address given earlier, not Paddle.",
-    "",
     `Terms of sale: ${TERMS_URL}`,
     `Refund policy: ${REFUND_POLICY_URL}`,
     "",
