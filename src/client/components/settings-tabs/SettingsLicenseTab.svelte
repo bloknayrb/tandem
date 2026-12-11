@@ -234,9 +234,11 @@ async function confirmRemove(): Promise<void> {
        most likely already paid. A dark build carries no reason code, only the
        additive `licenseFileUnverifiable` flag (#1943), and the Remove section
        beside this then says the file fails its check, so that flag hides it
-       too. -->
+       too. With no status yet (the first seconds after launch, or a first poll
+       that failed) the reason code is not known either, so the link waits for
+       it: an unverifiable holder saw it for ~10 s at launch (#2204 finding 1). -->
   <div class="settings-hint" style="margin-top: var(--tandem-space-2);">
-    {#if !(status?.licenseUnverifiable || status?.licenseFileUnverifiable)}
+    {#if status != null && !(status.licenseUnverifiable || status.licenseFileUnverifiable)}
       Don't have one yet?
       <a
         data-testid="license-buy-link"

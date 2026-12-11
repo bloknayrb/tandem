@@ -1,19 +1,19 @@
 ---
 name: release
-description: Cut a Tandem release — seven-surface version bump, changelog, tag, GitHub Release publish, smoke checklist
+description: Cut a Tandem release — eight-surface version bump, changelog, tag, GitHub Release publish, smoke checklist
 disable-model-invocation: true
 ---
 
 # Cut a Tandem Release
 
-The version bump has **SEVEN surfaces**, none of which bump automatically. Surfaces 1–4 are
+The version bump has **EIGHT surfaces**, none of which bump automatically. Surfaces 1–5 are
 CI-guarded by `tests/plugin/plugin-version-pin.test.ts` (any divergence from
-`package.json` fails CI); surfaces 5–6 are **not guarded** — this skill is what
-prevents them drifting. Surface 7 is guarded more loosely and is bumped **last,
+`package.json` fails CI); surfaces 6–7 are **not guarded** — this skill is what
+prevents them drifting. Surface 8 is guarded more loosely and is bumped **last,
 in its own PR, after the release is published** (step 9), never with the
-other six.
+other seven.
 
-## The seven version surfaces
+## The eight version surfaces
 
 1. `package.json` — `version` (the reference value the CI guard compares against)
 2. `.claude-plugin/plugin.json` — **FIVE** values in one file: the top-level
@@ -40,7 +40,13 @@ other six.
    before anything is signed when the tag and this file disagree. Still bump
    it — a stale value now ships mis-*named* installers instead of mis-placed
    ones.
-5. `package-lock.json` — regenerate, never hand-edit:
+5. `server.json` — **TWO** values: the top-level `version` and the
+   `tandem-editor` entry's `packages[].version`, both exact. It is the official
+   MCP Registry entry that step 10 publishes. The guard also checks that its
+   `name` equals `package.json`'s `mcpName`, because the registry reads
+   `mcpName` from the published npm package and refuses the publish on a
+   mismatch.
+6. `package-lock.json` — regenerate, never hand-edit:
    ```bash
    npm install --package-lock-only
    ```
@@ -51,7 +57,7 @@ other six.
    Regenerate anyway — the lock's root `version` is committed, so skipping it
    ships a lockfile disagreeing with `package.json` and leaves the next local
    `npm install` to rewrite the file and dirty the tree.
-6. `src-tauri/Cargo.lock` — refresh and commit:
+7. `src-tauri/Cargo.lock` — refresh and commit:
    ```bash
    cargo update --manifest-path src-tauri/Cargo.toml -p tandem-desktop
    ```
@@ -65,9 +71,9 @@ other six.
    `ci.yml` runs a bare `cargo test --manifest-path src-tauri/Cargo.toml` with
    no `--locked`, so cargo silently regenerates a stale lock and CI stays
    green. The tree still goes dirty on the next local build if you skip this.
-7. `.claude-plugin/marketplace.json` — the `tandem` entry's `source.ref`, the
+8. `.claude-plugin/marketplace.json` — the `tandem` entry's `source.ref`, the
    release tag the Claude Code plugin installs from (`"ref": "v<version>"`).
-   **Do NOT bump it with surfaces 1–6.** It must name a tag that exists, and
+   **Do NOT bump it with surfaces 1–7.** It must name a tag that exists, and
    the tag is cut from master after the bump PR merges (step 6), so it moves
    in its own PR at step 9, once the release is published and npm serves the
    version. Why it exists at all: the licensor decided on 2026-10-09 (A7; the
@@ -91,7 +97,7 @@ other six.
 
 ## Steps
 
-1. Bump surfaces 1–6 (above), then run the catch-all: grep the tree for the
+1. Bump surfaces 1–7 (above), then run the catch-all: grep the tree for the
    OUTGOING version and confirm zero source stragglers remain:
    ```bash
    git grep -F <old-version> -- ':!CHANGELOG.md' ':!*.lock' ':!package-lock.json' ':!tests/**' ':!docs/**'
@@ -105,7 +111,7 @@ other six.
 
    **Read the survivors, don't just count them — they are not all bugs.**
    Expect three kinds: the surfaces themselves (before you bump them; surface
-   7's `"ref": "v<old-version>"` is SUPPOSED to survive until step 9);
+   8's `"ref": "v<old-version>"` is SUPPOSED to survive until step 9);
    deliberate prose naming a version as history (this skill's own dated
    plugin-install measurement — leave it alone); and source comments,
    which the exclusions do NOT hide — `src/server/license/gate-flag.ts` carries a `Default: false (v<version>)`
@@ -147,9 +153,10 @@ other six.
    ```
 
 4. Verify the full test suite is green — `plugin-version-pin.test.ts` proves
-   surfaces 1–4 agree (it also checks `plugin.json`'s pinned npx specs, that
-   surface 7 is at most one release behind, and that `CHANGELOG.md` has a
-   `## [<version>]` heading, which step 2 provides);
+   surfaces 1–5 agree (it also checks `plugin.json`'s pinned npx specs,
+   `server.json`'s `name` against `mcpName`, that surface 8 is at most one
+   release behind, and that `CHANGELOG.md` has a `## [<version>]` heading,
+   which step 2 provides);
    `tests/plugin-manifest.test.ts` additionally fails if `package.json` and
    `plugin.json` diverge — treat either failure as "you bumped some, not all":
    ```bash
@@ -293,7 +300,7 @@ other six.
    doctor`. Record the outcome (platforms covered, anything skipped) on the
    release PR or tracking issue — an unstated skip reads as "verified".
 
-9. Bump surface 7 in its own PR: set the `tandem` entry's `source.ref` in
+9. Bump surface 8 in its own PR: set the `tandem` entry's `source.ref` in
    `.claude-plugin/marketplace.json` to `v<version>`. Only after all three hold:
    - the tag exists on the remote: `git ls-remote --tags origin v<version>`;
    - the release is published (step 7), not a draft;
@@ -310,16 +317,44 @@ other six.
    hyphen): the plugin stays on the last stable release, like
    `releases/latest`, and the CI guard refuses a prerelease ref.
 
+10. Publish the MCP Registry entry (Bryan). **Skip this step for a
+    prerelease**, as in step 9: the registry sorts versions by semver and marks
+    the highest "latest", so an RC of the next version would outrank the
+    stable release, and a version published there can never be changed or
+    used again. Otherwise wait until step 9's three checks hold. The one that
+    matters here is that npm serves the version: the registry fetches
+    `tandem-editor@<version>` from npm and refuses the publish unless its
+    `mcpName` equals `server.json`'s `name`. Publish the tagged tree's file,
+    not the working tree's. In git-bash (in PowerShell use `$env:TEMP` for
+    `$TMPDIR`):
+    ```bash
+    git show v<version>:server.json > "$TMPDIR/server.json"
+    mcp-publisher login github   # device-code sign-in as bloknayrb, Bryan only
+    mcp-publisher publish "$TMPDIR/server.json"
+    ```
+    If the CLI is missing, install the registry's release binary. On Windows,
+    in PowerShell, then move `mcp-publisher.exe` to a folder on `PATH`:
+    ```powershell
+    $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq "Arm64") { "arm64" } else { "amd64" }; Invoke-WebRequest -Uri "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_windows_$arch.tar.gz" -OutFile "mcp-publisher.tar.gz"; tar xf mcp-publisher.tar.gz mcp-publisher.exe; rm mcp-publisher.tar.gz
+    ```
+    On macOS or Linux, `brew install mcp-publisher`. On every OS it keeps its
+    token in `.config/mcp-publisher/token.json` under the home folder, outside
+    the repo.
+    `1.0.0` can never be listed: it reached npm before `package.json` had
+    `mcpName` (#2715), and npm never lets a published version change. The
+    first version this step can publish is the first release after that.
+
 ## Important
 
 - **A published release turns out broken?** Follow
   [`docs/bad-release-runbook.md`](../../../docs/bad-release-runbook.md): move the
   desktop `latest` pointer and the npm dist-tag back, point the plugin ref back
-  if step 9 already ran, then fix forward with a higher version.
+  if step 9 already ran, hide the MCP Registry version if step 10 already ran,
+  then fix forward with a higher version.
 
 - CLAUDE.md carries no version stamp; edit its **Status** section only if a
   flag flip, a dark system, a v1.0 blocker or the MCP tool counts changed in
   this release.
-- Never hand-edit either lockfile — always regenerate (surfaces 5–6).
+- Never hand-edit either lockfile — always regenerate (surfaces 6–7).
 - Changelog entries follow ADR-038 framing: "your AI" / "the AI" generically;
   "Claude" as the concrete example only for Claude-specific features.

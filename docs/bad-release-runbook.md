@@ -26,14 +26,15 @@ Throughout, `vBAD` is the broken release and `vGOOD` the last good **stable** re
 | Channel | What decides what people get | Lever |
 |---|---|---|
 | Desktop updater, public route | GitHub's `releases/latest`, read as `releases/latest/download/latest.json` (`src-tauri/tauri.conf.json`) | [Step 1](#1-desktop-move-the-latest-pointer-back) |
-| Desktop updater, licensed route | The licence update Worker, which proxies the same URL (`PUBLIC_LATEST_JSON_URL` in `infra/license-update-worker/wrangler.toml`). Not live while `LICENSE_UPDATE_ENDPOINT` is empty and the Worker's `wrangler.toml` holds a placeholder | Step 1, then [step 4](#4-licensed-route) |
+| Desktop updater, licensed route | The licence update Worker, which proxies the same URL (`PUBLIC_LATEST_JSON_URL` in `infra/license-update-worker/wrangler.toml`). Not live while `LICENSE_UPDATE_ENDPOINT` is empty (the Worker itself is deployed at `updates.tandem.ink`, and its tracked `wrangler.toml` is production's config) | Step 1, then [step 4](#4-licensed-route) |
 | Desktop download page | The README links `releases/latest` | Step 1 |
 | npm (`npm i -g tandem-editor`, and the CLI's update notice) | The `latest` dist-tag | [Step 2](#2-npm-move-the-dist-tag-back-and-deprecate) |
 | Claude Code plugin | `.claude-plugin/marketplace.json` `source.ref` on `master`; the tagged `plugin.json` pins `npx -y tandem-editor@<version>`, which **ignores** dist-tags | [Step 3](#3-plugin-marketplace-point-the-ref-back) |
+| Official MCP Registry | The versions the release skill's step 10 published from `server.json`; each names an exact `tandem-editor` version, so it too **ignores** dist-tags | [Step 2](#2-npm-move-the-dist-tag-back-and-deprecate) |
 
-Prereleases (any version with a hyphen) never reach `releases/latest`, the npm `latest` tag or
-the plugin (the release skill's step 7 and 9, and `publish.yml`'s `next` tag). A broken RC needs
-only a fixed RC.
+Prereleases (any version with a hyphen) never reach `releases/latest`, the npm `latest` tag, the
+plugin or the MCP Registry (the release skill's steps 7, 9 and 10, and `publish.yml`'s `next`
+tag). A broken RC needs only a fixed RC.
 
 ## Recovery
 
@@ -79,6 +80,21 @@ npm view tandem-editor dist-tags --prefer-online
 These need Bryan's npm login with two-factor authentication. Trusted Publishing (OIDC, in
 `publish.yml`) authorizes `npm publish` only, so CI cannot do this.
 
+If the release skill's step 10 already published `vBAD` to the MCP Registry, hide that version
+there too:
+
+```bash
+mcp-publisher status --status deleted --message "<one line: what is broken>. Use <GOOD version> or later." io.github.bloknayrb/tandem <BAD version>
+```
+
+Use `deleted`, not `deprecated`. A deprecated version stays the registry's latest, so a client
+that installs the latest still gets `vBAD`; deleting it makes the highest version still listed
+the latest again. If `vBAD` is the only version listed, deleting it takes Tandem off default
+listings until the fix ships, which is the intended trade: a listing that installs a broken build
+is worse than none. `--status active` brings a deleted version back. This needs Bryan's
+`mcp-publisher login github`. A registry version can never be published again, so,
+as on npm, the fix ships under a new version number.
+
 **Do not `npm unpublish`.** It is freely allowed only within 72 hours (after that only under
 npm's narrower conditions), it burns the version number
 anyway, and it breaks every Claude config that already pins `tandem-editor@<BAD version>`
@@ -109,7 +125,9 @@ step 9 moves the ref to `vFIX` once it is published, as for any release. Never p
 Once the licence update Worker is deployed, it reads the same `releases/latest` URL with no
 caching of its own, so step 1 covers it. Confirm `PUBLIC_LATEST_JSON_URL` has not been pointed
 anywhere else. The Worker variable is also a second lever for licensed devices alone, if the public
-pointer has to stay where it is for some reason. While licensing ships dark, there is nothing to do.
+pointer has to stay where it is for some reason; pull it in the tracked `wrangler.toml` together
+with `tests/scripts/update-worker-toml.test.ts`, which pins it, because a dashboard edit is undone
+by the next deploy from `master`. While licensing ships dark, there is nothing to do.
 
 ### 5. People already on vBAD: fix forward
 
@@ -231,8 +249,13 @@ Windows. Nothing here touches the real `latest` pointer.
    `npm dist-tag rm tandem-editor rehearsal`. This proves the login and two-factor path that step 2
    needs. `npm deprecate` is not rehearsed: any use of it on a real version is public. Its command
    is single and reversible (`npm deprecate tandem-editor@<v> ""` lifts it).
-8. **Plugin.** Not rehearsed: step 3 is an ordinary PR.
-9. Record the outcome below, and tick the roadmap gate.
+8. **MCP Registry, without changing a listing.** Install `mcp-publisher` as the release skill's
+   step 10 says, run `mcp-publisher login github`, then `mcp-publisher validate server.json`.
+   This proves the CLI install and the GitHub sign-in that step 2's registry command needs.
+   `mcp-publisher status` is not rehearsed: any status change on a real version is public, and
+   `--status active` reverses it.
+9. **Plugin.** Not rehearsed: step 3 is an ordinary PR.
+10. Record the outcome below, and tick the roadmap gate.
 
 ## Rehearsal record
 

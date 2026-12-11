@@ -62,7 +62,9 @@ start: the LAN bind ships dark behind `LAN_BIND_ENABLED` in `src/shared/constant
 **The Vite page is not "Tandem's own window".** The saved model settings (`POST /api/models`,
 `POST /api/models/local-settings` and `POST /api/models/chat-answerer`) can be changed only from the desktop app or from the page the
 server itself serves on `:3479` (#2404). The dev client on `:5173` is neither, so the server needs
-to be told that this one page may: `TANDEM_MODELS_DEV_ORIGIN=http://127.0.0.1:5173`.
+to be told that this one page may: `TANDEM_MODELS_DEV_ORIGIN=http://127.0.0.1:5173`. The same rule
+covers Settings → License (the licensee's email, Activate and Remove, #2707), so without the
+variable that tab shows no email and its Activate and Remove answer 403.
 `npm run dev:standalone` sets it for the server it starts; `npm run dev:server` on its own does
 not, so export it in the shell first. Only a server run from source honours it: a release build
 (`dist/server`, including the sidecar `npm run dev:tauri` starts from it, once `dist/` has been

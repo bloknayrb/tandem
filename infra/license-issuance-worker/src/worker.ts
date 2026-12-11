@@ -1450,13 +1450,6 @@ export function licenseEmailText(blob: string, supportEmail: string): string {
     "and refunds. For anything about the payment itself:",
     `  ${PADDLE_BUYER_SUPPORT_URL}`,
     "",
-    // Pre-1.0 window on /refunds: after the first 14 days a pre-1.0 buyer
-    // writes to the support address printed earlier, not Paddle, whose buyer
-    // support may apply its default 14 days. Removed at the v1.0.0 release
-    // step (.claude/skills/release/SKILL.md, step 7).
-    "Bought before Tandem 1.0? Your refund window is longer. After the",
-    "first 14 days, write to the support address given earlier, not Paddle.",
-    "",
     `Terms of sale: ${TERMS_URL}`,
     `Refund policy: ${REFUND_POLICY_URL}`,
     "",
@@ -1495,22 +1488,103 @@ export function licenseEmailText(blob: string, supportEmail: string): string {
  *  times over 3 days;
  *  without this a single misconfiguration emits an alert per retry per order.
  *  Isolates are short-lived, so this narrows the storm rather than eliminating
- *  it — which is the right trade for an alert you must not miss entirely. */
+ *  it — which is the right trade for an alert you must not miss entirely.
+ *
+ *  LEASE, THEN CONFIRM (#2710). A claim holds the key for `ALERT_RETRY_MS`
+ *  only; a DELIVERED send (either channel) then extends it to
+ *  `ALERT_THROTTLE_MS` from the claim. A failed, thrown or runtime-cancelled
+ *  send does nothing, so the lease lapses and the next event retries a minute
+ *  later. The old shape took the five-minute slot before the send, so a send
+ *  the runtime cancelled (a `waitUntil` that never settles) silenced the next
+ *  alert for five minutes — and a release step after the send cannot fix that,
+ *  because a cancelled task never reaches it. The lease must stay longer than
+ *  the worst-case send (two fetches of `alertFetchTimeoutMs` each), or a second
+ *  event could start a parallel send. While both channels are down that is one
+ *  attempt per minute per isolate per key, not one per five. The same
+ *  mechanism, duplicated on purpose, is in the update Worker. */
 const ALERT_THROTTLE_MS = 5 * 60 * 1000;
-const lastAlertAt = new Map<string, number>();
+const ALERT_RETRY_MS = 60 * 1000;
+let alertFetchTimeoutMs = 5_000;
+const alertSlots = new Map<string, { until: number; token: number }>();
+/** Never reset, not even by `_resetAlertThrottleForTests`: tokens must stay
+ *  unique for the isolate's life. A timestamp would not do — the Workers
+ *  clock is frozen within a request, so two claims can read the same time. */
+let alertSeq = 0;
 
-function shouldAlert(key: string, nowMs: number): boolean {
-  const prev = lastAlertAt.get(key);
-  if (prev !== undefined && nowMs - prev < ALERT_THROTTLE_MS) return false;
-  lastAlertAt.set(key, nowMs);
-  return true;
+/** Take the key's lease, or null while a lease or a confirmed slot holds it. */
+function claimAlert(key: string, nowMs: number): number | null {
+  const slot = alertSlots.get(key);
+  if (slot !== undefined && nowMs < slot.until) return null;
+  alertSeq += 1;
+  alertSlots.set(key, { until: nowMs + ALERT_RETRY_MS, token: alertSeq });
+  return alertSeq;
+}
+
+/** After a delivered send: hold the key for the full window from the claim.
+ *  A no-op if a later claim has replaced this one (its lease lapsed and
+ *  another send started), so a slow send cannot shorten or clobber that
+ *  claim's slot. */
+function confirmAlert(key: string, token: number, claimAtMs: number): void {
+  const slot = alertSlots.get(key);
+  if (slot?.token === token) alertSlots.set(key, { until: claimAtMs + ALERT_THROTTLE_MS, token });
 }
 
 /** Test-only: clear the throttle so each case starts from a clean isolate.
  *  Without this the second test to provoke a given result is silently
- *  suppressed, and any "does not alert" assertion passes vacuously. */
+ *  suppressed, and any "does not alert" assertion passes vacuously. Leaves
+ *  `alertSeq` alone on purpose (see there). */
 export function _resetAlertThrottleForTests(): void {
-  lastAlertAt.clear();
+  alertSlots.clear();
+}
+
+/** Test-only: the per-fetch alert timeout. Omit the argument to restore 5 s. */
+export function _setAlertFetchTimeoutForTests(ms = 5_000): void {
+  alertFetchTimeoutMs = ms;
+}
+
+/** ntfy turns a body over 4,096 bytes into an attachment, which the phone
+ *  shows as a file rather than the text. */
+const NTFY_BODY_MAX_BYTES = 3_900;
+const TRUNCATED_MARKER = "\n[truncated]";
+
+/** `text` cut to at most `maxBytes` UTF-8 bytes, marker included, on a
+ *  character boundary. Unchanged when it already fits. */
+export function truncateUtf8(text: string, maxBytes: number): string {
+  const enc = new TextEncoder();
+  if (enc.encode(text).length <= maxBytes) return text;
+  const budget = maxBytes - enc.encode(TRUNCATED_MARKER).length;
+  let used = 0;
+  let out = "";
+  for (const ch of text) {
+    const n = enc.encode(ch).length;
+    if (used + n > budget) break;
+    used += n;
+    out += ch;
+  }
+  return out + TRUNCATED_MARKER;
+}
+
+/** The webhook request for `body`. ntfy.sh shows a JSON body as raw JSON, so
+ *  for that host the alert goes as plain text with a `Title` header. Every
+ *  other host (Slack, Discord, a self-hosted ntfy) keeps `{"text": ...}`.
+ *  `new URL` can throw on a malformed secret; the caller's try covers it. */
+export function webhookRequest(webhookUrl: string, title: string, body: string): RequestInit {
+  if (new URL(webhookUrl).hostname === "ntfy.sh") {
+    return {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        // Header values must be ASCII; every title here is built from enums.
+        Title: title.replace(/[^\x20-\x7e]/g, "?"),
+      },
+      body: truncateUtf8(body, NTFY_BODY_MAX_BYTES),
+    };
+  }
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: body }),
+  };
 }
 
 /**
@@ -1663,7 +1737,10 @@ function alertBody(entry: LogEntry): string {
   ].join("\n");
 }
 
-async function sendOperatorAlert(env: WorkerEnv, entry: LogEntry): Promise<void> {
+/** True when either channel delivered; the caller confirms its throttle claim
+ *  only then. Can still reject (a throw from `alertBody`, or from reading
+ *  `env`), and every caller handles that without confirming. */
+async function sendOperatorAlert(env: WorkerEnv, entry: LogEntry): Promise<boolean> {
   const body = alertBody(entry);
   // Resend is the thing that just failed — do not report an email failure
   // through it. `config-resend-from` joins it for a sharper reason: the
@@ -1676,17 +1753,22 @@ async function sendOperatorAlert(env: WorkerEnv, entry: LogEntry): Promise<void>
   if (env.ALERT_WEBHOOK_URL) {
     try {
       const resp = await fetch(env.ALERT_WEBHOOK_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: body }),
+        ...webhookRequest(
+          env.ALERT_WEBHOOK_URL,
+          `Tandem issuance: ${entry.stage ?? entry.notice ?? entry.result}`,
+          body,
+        ),
+        // Bounded, so a hung channel falls through to the next one well
+        // inside the claim's lease.
+        signal: AbortSignal.timeout(alertFetchTimeoutMs),
       });
       // A non-ok response counts as a failure, not a delivery. A retired Slack
       // webhook 404s rather than throwing, and treating that as success loses
       // the alert silently — in the one piece of code whose entire purpose is
       // to not be missed.
-      if (resp.ok) return;
+      if (resp.ok) return true;
     } catch {
-      // fall through
+      // fall through (a throw, a malformed URL, or the timeout)
     }
   }
 
@@ -1704,21 +1786,30 @@ async function sendOperatorAlert(env: WorkerEnv, entry: LogEntry): Promise<void>
           subject: "[Tandem] license issuance needs attention",
           text: body,
         }),
+        signal: AbortSignal.timeout(alertFetchTimeoutMs),
       });
-      if (resp.ok) return;
+      if (resp.ok) return true;
     } catch {
       // An alert that fails to send must never fail the webhook.
     }
   }
 
-  // Both channels are exhausted (or the only viable one wasn't configured).
-  // Say so in the log — otherwise the throttle slot is consumed and nothing
+  // Both channels are exhausted, timed out, or the only viable one wasn't
+  // configured. Say so in the log — otherwise the lease is held and nothing
   // records that the alert never landed.
+  logUndeliverable(entry);
+  return false;
+}
+
+/** The alert never landed. `threw` marks a send that rejected outright (it
+ *  never reached the channel loop), so that case is not silent either. */
+function logUndeliverable(entry: LogEntry, threw = false): void {
   console.log(
     JSON.stringify({
       result: "alert-undeliverable",
       ts: Math.floor(Date.now() / 1000),
       ...(entry.stage ? { stage: entry.stage } : {}),
+      ...(threw ? { cause: "threw" } : {}),
     }),
   );
 }
@@ -2037,7 +2128,9 @@ function ourDestinationDeliversSales(destinations: unknown[], settingId: unknown
 /** Log and alert the cron's own entry. Alerts directly rather than via
  * isAlertable: this entry is never a webhook's. `bypassThrottle` is for the
  * path where the check itself threw: that alert is the only signal that the
- * check is broken, so the 5-minute slot must not swallow it. */
+ * check is broken, so a held lease or slot must not swallow it. A bypassing
+ * send holds no claim, so it never confirms and cannot touch the holder's.
+ * Returns whether an alert was raised (sent), not whether it was delivered. */
 async function raiseDeliveryCheckAlert(
   env: WorkerEnv,
   nowMs: number,
@@ -2051,9 +2144,17 @@ async function raiseDeliveryCheckAlert(
     ...extra,
   };
   console.log(JSON.stringify(entry));
-  const allowed = shouldAlert(alertThrottleKey(entry), nowMs);
-  if (!allowed && !bypassThrottle) return false;
-  await sendOperatorAlert(env, entry);
+  // Claimed on the clock NOW, not at `nowMs`: the check may have spent up to
+  // 903 KV/R2 operations since the cron started, and a claim dated then could
+  // already be past its lease.
+  const key = alertThrottleKey(entry);
+  const claimAt = Date.now();
+  const token = claimAlert(key, claimAt);
+  if (token === null && !bypassThrottle) return false;
+  // A throw propagates as before (the scheduled handler's catch alerts
+  // cannot-run); it skips the confirm, so the lease just lapses.
+  const delivered = await sendOperatorAlert(env, entry);
+  if (delivered && token !== null) confirmAlert(key, token, claimAt);
   return true;
 }
 
@@ -2271,7 +2372,17 @@ async function raiseBackupAlert(env: WorkerEnv, nowMs: number, cause: BackupCaus
   };
   console.log(JSON.stringify(entry));
   try {
-    if (shouldAlert(alertThrottleKey(entry), nowMs)) await sendOperatorAlert(env, entry);
+    // The claim reads the clock now, like the delivery check's, rather than
+    // the run's start time.
+    const key = alertThrottleKey(entry);
+    const claimAt = Date.now();
+    const token = claimAlert(key, claimAt);
+    if (token === null) return;
+    const delivered = await sendOperatorAlert(env, entry).catch(() => {
+      logUndeliverable(entry, true);
+      return false;
+    });
+    if (delivered) confirmAlert(key, token, claimAt);
   } catch {
     // An alert that fails to send must not fail the cron.
   }
@@ -2347,10 +2458,19 @@ export default {
       // the handler callable from a two-arg test harness. Falling back to a
       // floating promise (with its rejection swallowed) is right here: an alert
       // must never be able to fail the webhook it is reporting on.
-      if (isAlertable(entry) && shouldAlert(alertThrottleKey(entry), Date.now())) {
-        const pending = sendOperatorAlert(env, entry).catch(() => {});
-        if (ctx) ctx.waitUntil(pending);
-      }
+      // Confirmed only on delivery; a cancelled task never confirms, and its
+      // lease lapses on its own (#2710).
+      if (!isAlertable(entry)) return;
+      const key = alertThrottleKey(entry);
+      const claimAt = Date.now();
+      const token = claimAlert(key, claimAt);
+      if (token === null) return;
+      const pending = sendOperatorAlert(env, entry)
+        .then((delivered) => {
+          if (delivered) confirmAlert(key, token, claimAt);
+        })
+        .catch(() => logUndeliverable(entry, true));
+      if (ctx) ctx.waitUntil(pending);
     };
 
     // Import the signing key up front — a bad/missing key fails closed (503)
@@ -2495,8 +2615,9 @@ export default {
     }
     const check = runDeliveryCheck(env, Date.now()).catch(async () => {
       // A check that cannot run must never read as healthy, so a throw alerts,
-      // past the throttle: an earlier alert in the same 5-minute slot may have
-      // been about something else entirely. The alert itself must not fail the
+      // past the throttle: an earlier alert holding the key (a five-minute slot
+      // once delivered, a one-minute lease otherwise) may have been about
+      // something else entirely. The alert itself must not fail the
       // cron.
       try {
         return await raiseDeliveryCheckAlert(env, Date.now(), { causes: ["cannot-run"] }, true);

@@ -49,10 +49,11 @@ Stated as the code behaves, not as marketing:
 | **Transfer** | Not restricted (left out of the terms by decision, 2026-10-09). |
 | **Organisational use** | Each production use must be personal use or individual self-hosting, which `LICENSE` defines as one natural person's. An employee using Tandem for their own work is inside; a deployment one installation serves to several people is not. See §2. |
 
-Nothing above is live yet: the [gate](glossary.md#licensing-gate) [ships **dark**](glossary.md#ships-dark) — `LICENSE_GATE_ENABLED` is a
-`const false` in `tsup.config.ts`, so today's builds neither trial nor gate. It
-flips at v1.0 together with `LICENSE_UPDATE_ENDPOINT` (`src-tauri/src/lib.rs`). The
-terms it needs are published (see the status note above).
+All of the above is live from v1.0: the [gate](glossary.md#licensing-gate) is armed
+(`LICENSE_GATE_ENABLED = true` in `tsup.config.ts`, flipped together with
+`LICENSE_UPDATE_ENDPOINT` in `src-tauri/src/lib.rs`), so a v1.0 build starts the
+trial and, once it ends without a key, turns the AI off. Builds before 1.0 neither
+trial nor gate. The terms it needs are published (see the status note above).
 
 ## 2. What a key covers, and what it cannot be sold for — checkout copy must say so ⚖️
 
@@ -224,11 +225,12 @@ Open questions:
   Tandem records, not about what a CDN sees. Two halves, and only one is
   settled. **Ours:** the retained line is `{ result, reason, ts }` and carries no
   licence id — that is our configuration and it is pinned by tests. **Theirs:**
-  what Cloudflare's own invocation record holds has never been read against a
-  live deployment, and it matters here because the licence id travels in a
-  request header. `docs/licensing-operations.md` §8 carries that as a
-  pre-launch verification, with the two responses if it turns out to hold
-  headers.
+  read against the live update Worker on 2026-12-09, Cloudflare's per-request
+  invocation record stores every request header (the licence id included) and
+  the client's IP, so the update Worker switches that record off
+  (`invocation_logs = false`). Whether the rows Cloudflare keeps for our own
+  log lines carry request metadata is checked after the redeploy;
+  `docs/licensing-operations.md` §8 carries that as an open pre-launch item.
 
 > **Ordering constraint for a future resend-my-licence feature:** an
 > `email:<hash>` index entry must be deleted **before** the ledger record's email

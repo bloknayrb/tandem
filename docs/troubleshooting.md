@@ -27,7 +27,7 @@ Common first-launch and runtime issues, with diagnostic steps.
 - `integrations.json` readable
 - No stale global `tandem-editor` shadowing the version you meant to run
 - Ports `3478` ([Hocuspocus](glossary.md#hocuspocus) WebSocket) and `3479` (MCP HTTP) listening
-- The licence state, once the server answers (no row while licensing ships dark)
+- The licence state, once the server answers (no row on a pre-1.0 build, where licensing shipped dark)
 - `/health` endpoint responds
 - `/api/events` SSE endpoint responds with `text/event-stream`
 - Annotation store readable; schema version, corruption state, lock status
@@ -414,9 +414,11 @@ newer on the PATH Claude Code was started with. Two ways to lack it:
 
 **What you see:**
 
-- In Claude Code's `/mcp` list, the plugin's `tandem` server failed. The first failure may
-  read `Failed to spawn process: No such file or directory`; after that, Claude Code may show
-  only that it skipped the connection because of a recent cached failure, with no real error.
+- In Claude Code's `/mcp` list, the plugin's `tandem` server (listed under "Plugin MCPs" since
+  Claude Code 2.1.330) failed. Claude Code 2.1.326 and later show why on the server's page, for
+  example `Failed to spawn process: No such file or directory`. Older versions may show the real
+  error only on the first failure, and after that only that the connection was skipped because
+  of a recent cached failure.
 - Once Claude uses the Tandem skill, the monitor reports `script failed (exit 127)` with
   `npx: command not found` on macOS and Linux, or `'npx' is not recognized as an internal or
   external command` on Windows.

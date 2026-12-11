@@ -197,8 +197,9 @@ before it meets a paying user.
       - [ ] **Activation, CLI path with Tandem quit.** Quit Tandem, then run
             `tandem activate <key>`: it writes the key directly (no "picked
             the license up" line), and the next launch is licensed.
-      - [ ] **Unverifiable holder.** A damaged `license.json` shows "could not
-            be verified" copy, never "unlicensed" and never a buy link. The
+      - [ ] **Unverifiable holder.** A damaged `license.json` shows the "License
+            not verified" copy (or "couldn't read it"), never "unlicensed"
+            and never a buy link. The
             Settings form heading "Activate a license" is expected.
       - [ ] **Updates.** With the key active, the app runs and the updater's
             entitlement check succeeds.

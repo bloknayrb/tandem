@@ -1,6 +1,7 @@
 {
   "name": "tandem-editor",
-  "version": "0.33.0",
+  "version": "1.0.0",
+  "mcpName": "io.github.bloknayrb/tandem",
   "description": "Edit and iterate on documents with any MCP-capable AI (Claude by default). Real-time push via the channel shim.",
   "repository": {
     "type": "git",

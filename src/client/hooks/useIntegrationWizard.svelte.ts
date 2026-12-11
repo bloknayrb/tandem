@@ -116,6 +116,12 @@ export interface IntegrationWizardState {
   /** Something is already set up (#2198): a saved Claude record, or a valid
    * Tandem entry on disk — what the walkthrough's Keep keeps. */
   readonly hasSetupToKeep: boolean;
+  /** Something was already set up when this wizard session's first detection
+   * finished, by the server's pre-1.0 first-run test (any saved record or any
+   * Tandem entry on disk), read before any Apply changed it. A retry's `begin()` keeps it, so a failed first Apply
+   * cannot turn a new install into an upgrade; only `reset()` without
+   * `keepSession` (the wizard's close) clears it. False for a new install. */
+  readonly startedWithSetup: boolean;
   /** Set when the walkthrough's Keep fails; the wizard stays open. */
   readonly keepError: string | null;
   begin(): Promise<void>;
@@ -141,7 +147,9 @@ export interface IntegrationWizardState {
   keepSetup(serverVersion: string): Promise<boolean>;
   submitSecret(picked: PickedIntegration, secret: string): Promise<void>;
   save(): Promise<void>;
-  reset(): void;
+  /** `keepSession`: a retry inside the same open wizard (#2453), which keeps
+   * `startedWithSetup`. */
+  reset(opts?: { keepSession?: boolean }): void;
   /** Delete keychain secrets stored under Advanced but never persisted (the
    *  user dismissed before saving). No-op unless step === "connect", so it can
    *  never delete a live, file-referenced ref. Call BEFORE reset(). */
@@ -282,6 +290,9 @@ export function createIntegrationWizard(
   // pre-fill and `hasSetupToKeep`; the rest are the merge's baselines, plain
   // (non-reactive) because nothing renders them.
   let savedRecords = $state<IntegrationConfig[]>([]);
+  /** `isSomethingSetUp` as this session's first finished `begin()` found it,
+   * `null` until then (#2453). Plain: nothing renders it. */
+  let startedWithSetup: boolean | null = null;
   /** Every ref the saved file holds: never deleted by the wizard's own
    * clean-ups, which exist for refs minted this session. */
   let persistedRefs = new Set<string>();
@@ -354,6 +365,10 @@ export function createIntegrationWizard(
       // everything connectable; otherwise what is set up (#2198), each card
       // built from its saved record.
       const selective = isSomethingSetUp(body.installs, records);
+      // The server's pre-1.0 first-run test (`readSetupState`'s `needed`,
+      // negated): any saved record, or any Tandem entry on disk, valid or not.
+      startedWithSetup ??=
+        records.length > 0 || body.installs.some((i) => i.tandemEntry !== undefined);
       // One card per record (`claimRecords`, which the server's "Review
       // setup" list shares).
       const claims = claimRecords(body.installs, records);
@@ -645,7 +660,7 @@ export function createIntegrationWizard(
     }
   };
 
-  const reset = () => {
+  const reset = (opts: { keepSession?: boolean } = {}) => {
     // Anything still in flight belongs to the wizard as it was.
     beginGen++;
     step = "connect";
@@ -653,6 +668,7 @@ export function createIntegrationWizard(
     existing = [];
     picked = [];
     savedRecords = [];
+    if (!opts.keepSession) startedWithSetup = null;
     persistedRefs = new Set();
     originalRefs = new Map();
     deselected = new Set();
@@ -708,6 +724,9 @@ export function createIntegrationWizard(
     },
     get hasSetupToKeep() {
       return isSomethingSetUp(existing, savedRecords);
+    },
+    get startedWithSetup() {
+      return startedWithSetup === true;
     },
     get keepError() {
       return keepError;

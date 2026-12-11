@@ -16,6 +16,7 @@ import {
   toLicenseStatusWire,
 } from "../../src/server/mcp/routes/license.js";
 import { closeMcpSession, startMcpServerHttp } from "../../src/server/mcp/server.js";
+import { createOwnWindowPolicy } from "../../src/server/models/own-window.js";
 import {
   LICENSE_REMOVE_FAILED,
   LICENSE_REMOVE_FAILED_MESSAGE,
@@ -39,6 +40,16 @@ const FULL: LicenseState = {
   },
   licenseId: "lic-123",
 };
+
+/**
+ * Tandem's own window, as these tests' requests present it: the page origin
+ * `http://127.0.0.1:5173` and, as on the desktop sidecar, the WebView origins.
+ * The licence routes accept an Origin-bearing request only from these.
+ */
+const OWN = createOwnWindowPolicy({
+  getBound: () => ({ address: "127.0.0.1", port: 5173 }),
+  desktop: true,
+});
 
 function fakeRes(): Response & { body: unknown; statusCode: number } {
   const r = {
@@ -109,7 +120,7 @@ function activateReq(opts: { origin?: string; body?: unknown }): Request {
 }
 
 /** No launcher wired — the shape every pre-#1521 case here was written against. */
-const handleActivateLicense = makeActivateLicenseHandler();
+const handleActivateLicense = makeActivateLicenseHandler({ ownWindow: OWN });
 
 describe("handleActivateLicense", () => {
   it("rejects a non-allowlisted origin with 403 before touching the body", async () => {
@@ -351,6 +362,7 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
       release = r;
     });
     const handler = makeActivateLicenseHandler({
+      ownWindow: OWN,
       getSupervisor: () => ({
         resumeAfterLicence: async () => {
           log.push("resume-started");
@@ -375,6 +387,7 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
   it("still answers success when resume throws — the key is already saved", async () => {
     const log: string[] = [];
     const handler = makeActivateLicenseHandler({
+      ownWindow: OWN,
       getSupervisor: () => ({
         resumeAfterLicence: async () => {
           throw new Error("integrations.json is corrupt");
@@ -391,8 +404,8 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
 
   it("answers success with no supervisor wired, or a null one", async () => {
     for (const handler of [
-      makeActivateLicenseHandler(),
-      makeActivateLicenseHandler({ getSupervisor: () => null }),
+      makeActivateLicenseHandler({ ownWindow: OWN }),
+      makeActivateLicenseHandler({ ownWindow: OWN, getSupervisor: () => null }),
     ]) {
       const res = recordingRes([]);
       await handler(goodReq(), res);
@@ -409,6 +422,7 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
   it("admits an absent Origin from a loopback socket (the CLI, #2205)", async () => {
     const resume = vi.fn(async () => {});
     const handler = makeActivateLicenseHandler({
+      ownWindow: OWN,
       getSupervisor: () => ({ resumeAfterLicence: resume }),
     });
     const res = recordingRes([]);
@@ -418,10 +432,11 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
     expect(resume).toHaveBeenCalledTimes(1);
   });
 
-  it("still admits every allowlisted browser Origin (#2205 did not narrow the client path)", async () => {
+  it("still admits every own-window browser Origin (#2205 did not narrow the client path)", async () => {
     for (const origin of ["http://127.0.0.1:5173", "http://tauri.localhost", "tauri://localhost"]) {
       const resume = vi.fn(async () => {});
       const handler = makeActivateLicenseHandler({
+        ownWindow: OWN,
         getSupervisor: () => ({ resumeAfterLicence: resume }),
       });
       const res = recordingRes([]);
@@ -434,6 +449,7 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
   it('refuses Origin: "null" — a present Origin, and a grant if ever allowed (#2205)', async () => {
     const resume = vi.fn(async () => {});
     const handler = makeActivateLicenseHandler({
+      ownWindow: OWN,
       getSupervisor: () => ({ resumeAfterLicence: resume }),
     });
     const res = recordingRes([]);
@@ -447,6 +463,7 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
   it("refuses an empty Origin — present, not absent (#2205)", async () => {
     const resume = vi.fn(async () => {});
     const handler = makeActivateLicenseHandler({
+      ownWindow: OWN,
       getSupervisor: () => ({ resumeAfterLicence: resume }),
     });
     // Built directly: `activateReq` drops a falsy origin.
@@ -464,6 +481,7 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
   it("still refuses an absent Origin from a non-loopback socket (#2205)", async () => {
     const resume = vi.fn(async () => {});
     const handler = makeActivateLicenseHandler({
+      ownWindow: OWN,
       getSupervisor: () => ({ resumeAfterLicence: resume }),
     });
     const req = {
@@ -484,6 +502,7 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
     // `req.body` undefined — the required JSON field is the preflight proof.
     const resume = vi.fn(async () => {});
     const handler = makeActivateLicenseHandler({
+      ownWindow: OWN,
       getSupervisor: () => ({ resumeAfterLicence: resume }),
     });
     const res = recordingRes([]);
@@ -500,6 +519,7 @@ describe("activation resumes a launcher the licence refused (#1521)", () => {
     });
     const resume = vi.fn(async () => {});
     const handler = makeActivateLicenseHandler({
+      ownWindow: OWN,
       getSupervisor: () => ({ resumeAfterLicence: resume }),
     });
     const res = recordingRes([]);
@@ -572,10 +592,21 @@ describe("POST /api/license/activate is wired to the launcher (#1521)", () => {
       expect(resume).not.toHaveBeenCalled();
       expect(fs.existsSync(licenseFile)).toBe(false);
 
-      // The browser path: allowlisted Origin.
-      const res = await fetch(url, {
+      // A page on another local port passes the shared allowlist but is not
+      // Tandem's own window, so it cannot install a licence (#1199 dry run).
+      const otherPort = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
+        body: JSON.stringify({ license: "a-good-key" }),
+      });
+      expect(otherPort.status).toBe(403);
+      expect(resume).not.toHaveBeenCalled();
+      expect(fs.existsSync(licenseFile)).toBe(false);
+
+      // The browser path: the page this server serves, its own origin.
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: `http://127.0.0.1:${port}` },
         body: JSON.stringify({ license: "a-good-key" }),
       });
       expect(res.status).toBe(200);
@@ -602,7 +633,7 @@ describe("POST /api/license/activate is wired to the launcher (#1521)", () => {
 });
 
 describe("dark-build wire shape", () => {
-  // The gate ships dark, so this is the shape EVERY user gets today.
+  // The shape every pre-1.0 build gives (the gate shipped dark until v1.0).
   it("carries licenseInstalled so an activation is visibly confirmed", () => {
     const dark: LicenseState = { gateActive: false };
     const none = toLicenseStatusWire(dark, { installed: false });
@@ -727,7 +758,7 @@ describe("grace period on the wire (#2231)", () => {
 describe("handleDeactivateLicense (#1943)", () => {
   let dir: string;
   let saved: string | undefined;
-  const handler = makeDeactivateLicenseHandler();
+  const handler = makeDeactivateLicenseHandler({ ownWindow: OWN });
 
   function deactivateReq(opts: {
     origin?: string | null;
@@ -820,7 +851,7 @@ describe("handleDeactivateLicense (#1943)", () => {
     expect(fs.existsSync(path.join(dir, "trial.json"))).toBe(true);
   });
 
-  it("an allowlisted browser Origin is admitted", async () => {
+  it("an own-window browser Origin is admitted", async () => {
     seed();
     const res = fakeRes();
     await handler(
@@ -863,7 +894,7 @@ describe("handleDeactivateLicense (#1943)", () => {
           keyId: "0123456789abcdef",
         }) as ReturnType<typeof verifier.verifyLicenseSignature>,
     );
-    const activate = makeActivateLicenseHandler();
+    const activate = makeActivateLicenseHandler({ ownWindow: OWN });
     const first = fakeRes();
     await activate(activateReq({ body: { license: "the-emailed-key" } }), first);
     expect(first.statusCode).toBe(200);
@@ -891,7 +922,10 @@ describe("handleDeactivateLicense (#1943)", () => {
     await handler(deactivateReq({ body: { confirm: true } }), removed);
     expect(removed.body).toMatchObject({ removed: true, wasUnverifiable: "BAD_SIGNATURE" });
     const again = fakeRes();
-    await makeActivateLicenseHandler()(activateReq({ body: { license: "a-retired-key" } }), again);
+    await makeActivateLicenseHandler({ ownWindow: OWN })(
+      activateReq({ body: { license: "a-retired-key" } }),
+      again,
+    );
     expect(again.statusCode).toBe(400);
     expect(again.body).toMatchObject({ error: "INVALID_LICENSE" });
     expect(fs.existsSync(licenseFile())).toBe(false);

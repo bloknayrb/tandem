@@ -94,6 +94,7 @@ vi.mock(import("../../src/client/hooks/useIntegrationWizard.svelte"), async (imp
     get hasSetupToKeep() {
       return wizardStub.hasSetupToKeep;
     },
+    startedWithSetup: false,
     get keepError() {
       return wizardStub.keepError;
     },

@@ -225,12 +225,13 @@ const PRESENCE_HEALTH_DEADLINE: Duration = Duration::from_secs(90);
 /// API_LICENSE_STATUS in src/shared/api-paths.ts.
 const LICENSE_STATUS_URL: &str = sidecar_url!("/api/license/status");
 /// Deployed license-update Worker endpoint (owner-configured; see
-/// docs/licensing-operations.md §3). EMPTY until the Worker is deployed for
-/// v1.0 — while empty, update checks always use the default public endpoint
-/// from tauri.conf.json, so updater behavior is byte-identical to today. The
+/// docs/licensing-operations.md §3), on the Worker's custom domain since v1.0.
+/// Empty before v1.0 — while empty, update checks always use the default public
+/// endpoint from tauri.conf.json. Flips together with `LICENSE_GATE_ENABLED` in
+/// tsup.config.ts (tests/docs/license-flip-consts.test.ts). The
 /// `{{target}}`, `{{arch}}`, and `{{current_version}}` template vars are
 /// expanded by tauri-plugin-updater at check time.
-const LICENSE_UPDATE_ENDPOINT: &str = "";
+const LICENSE_UPDATE_ENDPOINT: &str = "https://updates.tandem.ink/latest.json";
 // #1825: tauri-plugin-updater refuses a non-https endpoint in release builds,
 // and the automatic 8-hourly check only logs that error -- so an `http://` (or
 // scheme-less) value here would be a silent, permanent update blackout for
@@ -2597,7 +2598,7 @@ enum UpdateRoute {
 /// bug: an expired-window customer was offered the public manifest -- and is
 /// carried into the `Licensed` arm's log line instead.
 fn update_route(endpoint: &str, probe: Option<&LicenseStatusResponse>) -> UpdateRoute {
-    // 1. The shipped path, byte-identical: no endpoint compiled in.
+    // 1. No endpoint compiled in (every pre-1.0 build): the public manifest.
     if endpoint.is_empty() {
         return UpdateRoute::Public;
     }
@@ -2650,9 +2651,9 @@ fn local_window_ended(route: &UpdateRoute, probe: Option<&LicenseStatusResponse>
 /// with `update_route`. Never errors -- update checks must not depend on the
 /// license probe succeeding.
 ///
-/// The endpoint check stays FIRST, so while `LICENSE_UPDATE_ENDPOINT` is empty
-/// this returns `Public` without probing at all. That early return is the
-/// byte-identity argument for the whole change.
+/// The endpoint check stays FIRST, so a build with an empty
+/// `LICENSE_UPDATE_ENDPOINT` (every pre-1.0 build) returns `Public` without
+/// probing at all. From v1.0 the endpoint is set and the probe always runs.
 ///
 /// The second tuple element is `local_window_ended` -- the device's own view,
 /// carried to the dialog rather than only to the `log::warn!` below (#1819).

@@ -16,9 +16,11 @@
  *  - Logs only `{ result, reason, ts }` — never the license id (per-customer
  *    update-check logs would be telemetry). The `reason` is a closed enum
  *    describing OUR state, not the caller's identity. That invariant is about
- *    OUR OWN log line; what Cloudflare's platform-level invocation record holds
- *    is a separate question, unverified from here, and carried as a checklist
- *    line in docs/licensing-operations.md §8.
+ *    OUR OWN log line. Cloudflare's platform-level invocation record, read on
+ *    the live Worker on 2026-12-09, stores every request header, so
+ *    wrangler.toml switches it off (`invocation_logs = false`); whether the
+ *    platform attaches request metadata to the retained lines is a
+ *    post-redeploy check in docs/licensing-operations.md §8.
  */
 
 /**
@@ -34,7 +36,7 @@
  * `reason` ALONE was never a detector, and calling it one is what #1786 fixed:
  * a log line nobody retains and nobody is notified about only makes evidence
  * readable to someone who already suspects. The detector is two halves, both
- * below, and both **inert until the Worker is redeployed**:
+ * below, both live since the Worker's 2026-12-02 deploy:
  *   - retention — `[observability]` in `wrangler.toml`;
  *   - notification — `sendOperatorAlert` on `ALERT_WEBHOOK_URL`, which must be
  *     set (docs/licensing-operations.md §8).
@@ -201,24 +203,104 @@ interface WorkerEnv {
 // answer every anonymous updater — a reason to hold a mail secret.
 // ---------------------------------------------------------------------------
 
-/** Best-effort per-isolate throttle, same shape and window as the issuance
+/** Best-effort per-isolate throttle, same shape and windows as the issuance
  *  Worker's. Isolates are short-lived, so this narrows a storm rather than
- *  eliminating it — the right trade for an alert you must not miss entirely. */
+ *  eliminating it — the right trade for an alert you must not miss entirely.
+ *
+ *  LEASE, THEN CONFIRM (#2710). A claim holds the key for `ALERT_RETRY_MS`
+ *  only; a DELIVERED send then extends it to `ALERT_THROTTLE_MS` from the
+ *  claim. A failed, thrown or runtime-cancelled send does nothing, so the lease
+ *  lapses and the next event retries a minute later. The old shape took the
+ *  five-minute slot before the send, so a send the runtime cancelled (a
+ *  `waitUntil` that never settles) silenced the next alert for five minutes —
+ *  and a release step after the send cannot fix that, because a cancelled
+ *  task never reaches it. The lease must stay longer than the worst-case send
+ *  (`alertFetchTimeoutMs`), or a second event could start a parallel send.
+ *  While the channel is down that is one attempt per minute per isolate per
+ *  key, not one per five. */
 const ALERT_THROTTLE_MS = 5 * 60 * 1000;
-const lastAlertAt = new Map<string, number>();
+const ALERT_RETRY_MS = 60 * 1000;
+let alertFetchTimeoutMs = 5_000;
+const alertSlots = new Map<string, { until: number; token: number }>();
+/** Never reset, not even by `_resetAlertThrottleForTests`: tokens must stay
+ *  unique for the isolate's life. A timestamp would not do — the Workers
+ *  clock is frozen within a request, so two claims can read the same time. */
+let alertSeq = 0;
 
-function shouldAlert(key: string, nowMs: number): boolean {
-  const prev = lastAlertAt.get(key);
-  if (prev !== undefined && nowMs - prev < ALERT_THROTTLE_MS) return false;
-  lastAlertAt.set(key, nowMs);
-  return true;
+/** Take the key's lease, or null while a lease or a confirmed slot holds it. */
+function claimAlert(key: string, nowMs: number): number | null {
+  const slot = alertSlots.get(key);
+  if (slot !== undefined && nowMs < slot.until) return null;
+  alertSeq += 1;
+  alertSlots.set(key, { until: nowMs + ALERT_RETRY_MS, token: alertSeq });
+  return alertSeq;
+}
+
+/** After a delivered send: hold the key for the full window from the claim.
+ *  A no-op if a later claim has replaced this one (its lease lapsed and
+ *  another send started), so a slow send cannot shorten or clobber that
+ *  claim's slot. */
+function confirmAlert(key: string, token: number, claimAtMs: number): void {
+  const slot = alertSlots.get(key);
+  if (slot?.token === token) alertSlots.set(key, { until: claimAtMs + ALERT_THROTTLE_MS, token });
 }
 
 /** Test-only: clear the throttle so each case starts from a clean isolate.
  *  Without this the second test to provoke a given key is silently suppressed
- *  and every "does not alert" assertion passes vacuously. */
+ *  and every "does not alert" assertion passes vacuously. Leaves `alertSeq`
+ *  alone on purpose (see there). */
 export function _resetAlertThrottleForTests(): void {
-  lastAlertAt.clear();
+  alertSlots.clear();
+}
+
+/** Test-only: the per-fetch alert timeout. Omit the argument to restore 5 s. */
+export function _setAlertFetchTimeoutForTests(ms = 5_000): void {
+  alertFetchTimeoutMs = ms;
+}
+
+/** ntfy turns a body over 4,096 bytes into an attachment, which the phone
+ *  shows as a file rather than the text. */
+const NTFY_BODY_MAX_BYTES = 3_900;
+const TRUNCATED_MARKER = "\n[truncated]";
+
+/** `text` cut to at most `maxBytes` UTF-8 bytes, marker included, on a
+ *  character boundary. Unchanged when it already fits. */
+export function truncateUtf8(text: string, maxBytes: number): string {
+  const enc = new TextEncoder();
+  if (enc.encode(text).length <= maxBytes) return text;
+  const budget = maxBytes - enc.encode(TRUNCATED_MARKER).length;
+  let used = 0;
+  let out = "";
+  for (const ch of text) {
+    const n = enc.encode(ch).length;
+    if (used + n > budget) break;
+    used += n;
+    out += ch;
+  }
+  return out + TRUNCATED_MARKER;
+}
+
+/** The webhook request for `body`. ntfy.sh shows a JSON body as raw JSON, so
+ *  for that host the alert goes as plain text with a `Title` header. Every
+ *  other host (Slack, Discord, a self-hosted ntfy) keeps `{"text": ...}`.
+ *  `new URL` can throw on a malformed secret; the caller's try covers it. */
+export function webhookRequest(webhookUrl: string, title: string, body: string): RequestInit {
+  if (new URL(webhookUrl).hostname === "ntfy.sh") {
+    return {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        // Header values must be ASCII; every title here is built from enums.
+        Title: title.replace(/[^\x20-\x7e]/g, "?"),
+      },
+      body: truncateUtf8(body, NTFY_BODY_MAX_BYTES),
+    };
+  }
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: body }),
+  };
 }
 
 /**
@@ -278,36 +360,51 @@ function alertBody(entry: LogEntry): string {
   ].join("\n");
 }
 
-async function sendOperatorAlert(env: WorkerEnv, entry: LogEntry): Promise<void> {
+/** True when the alert was delivered; the caller confirms its throttle claim
+ *  only then. */
+async function sendOperatorAlert(env: WorkerEnv, entry: LogEntry): Promise<boolean> {
   if (env.ALERT_WEBHOOK_URL) {
     try {
       const resp = await fetch(env.ALERT_WEBHOOK_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: alertBody(entry) }),
+        ...webhookRequest(
+          env.ALERT_WEBHOOK_URL,
+          `Tandem updates: ${entry.reason ?? entry.result}`,
+          alertBody(entry),
+        ),
+        // Bounded, so a hung channel falls through to the undeliverable line
+        // well inside the claim's lease.
+        signal: AbortSignal.timeout(alertFetchTimeoutMs),
       });
       // A non-ok response is a failure, not a delivery: a retired Slack webhook
       // 404s rather than throwing, and treating that as success loses the alert
       // silently — in the one piece of code whose whole purpose is not to be
       // missed.
-      if (resp.ok) return;
+      if (resp.ok) return true;
     } catch {
-      // fall through
+      // fall through (a throw, a malformed URL, or the timeout)
     }
   }
-  // The channel is absent or exhausted. Say so, or the throttle slot is
-  // consumed and nothing records that the alert never landed.
+  // The channel is absent, exhausted or timed out. Say so, or the lease is
+  // held and nothing records that the alert never landed.
   //
   // `ts` is epoch MILLISECONDS, matching every other line this Worker emits
   // (`handleUpdateRequest`'s `now()` is wired to `Date.now()`). These sit side
   // by side in the retained log, and an operator correlating an undeliverable
   // line against the `unknown-id` line that produced it would otherwise read
   // timestamps 1000x apart — a 1970 date next to a 2026 one.
+  logUndeliverable(entry);
+  return false;
+}
+
+/** The alert never landed. `threw` marks a send that rejected outright (it
+ *  never reached the channel loop), so that case is not silent either. */
+function logUndeliverable(entry: LogEntry, threw = false): void {
   console.log(
     JSON.stringify({
       result: "alert-undeliverable",
       ts: Date.now(),
       ...(entry.reason ? { reason: entry.reason } : {}),
+      ...(threw ? { cause: "threw" } : {}),
     }),
   );
 }
@@ -337,17 +434,26 @@ export default {
         // LOGS `unknown-id`, it just never pages.
         //
         // RESIDUAL, stated rather than fixed: a UUID-shaped flood still reaches
-        // the channel and consumes the slot. A KV counter is the only way to
-        // bound that on a stateless Worker, and it is not worth a write per
-        // request. See docs/licensing-operations.md §5c.
+        // the channel and holds the key (five minutes per delivered alert, a
+        // minute per failed one). A KV counter is the only way to bound that
+        // on a stateless Worker, and it is not worth a write per request. See
+        // docs/licensing-operations.md §5c.
         if (!isAlertable(entry) || !lid || !UUID_SHAPE.test(lid)) return;
         // Keyed on result AND reason. `result` alone collapses `unknown-id` and
         // `unparseable` into one slot — every no-update logs the same result —
         // so an `unparseable` storm would suppress the genuine event.
-        if (!shouldAlert(`${entry.result}:${entry.reason ?? "-"}`, Date.now())) return;
+        const key = `${entry.result}:${entry.reason ?? "-"}`;
+        const claimAt = Date.now();
+        const token = claimAlert(key, claimAt);
+        if (token === null) return;
         // Off the response path entirely: the alert must never delay the
-        // request or change the response bytes.
-        const pending = sendOperatorAlert(env, entry).catch(() => {});
+        // request or change the response bytes. Confirmed only on delivery; a
+        // cancelled task never confirms, and its lease lapses on its own.
+        const pending = sendOperatorAlert(env, entry)
+          .then((ok) => {
+            if (ok) confirmAlert(key, token, claimAt);
+          })
+          .catch(() => logUndeliverable(entry, true));
         if (ctx) ctx.waitUntil(pending);
       },
     });

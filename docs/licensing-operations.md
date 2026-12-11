@@ -16,7 +16,7 @@ aliases: [Licensing operations, Licensing runbook, Licence operations runbook]
 > `docs/superpowers/specs/2026-06-18-licensing-system-design.md` is the historical
 > design: its §4 still describes the per-tool and per-route gates (Surface A and
 > Surface B) that #1521 deleted, so read it for rationale, not for what ships. The [gate](glossary.md#licensing-gate)
-> [ships **dark**](glossary.md#ships-dark) (`LICENSE_GATE_ENABLED = false` in `tsup.config.ts`) until v1.0.
+> is armed from v1.0 (`LICENSE_GATE_ENABLED = true` in `tsup.config.ts`); builds before 1.0 [shipped it **dark**](glossary.md#ships-dark).
 
 **Contents**
 
@@ -60,7 +60,7 @@ generated outside any checkout and kept in two offline copies. The original
 key, `79c10e75fb8cfa46` (added in #1133, 2026-06-13), was **retired as lost**:
 its private half was written to a gitignored `keys/` in a checkout nobody can
 find, and the ceremony had never been done for it. No license was ever issued
-to a customer with it (the gate ships dark, nothing was sold, and no
+to a customer with it (the gate shipped dark then, nothing was sold, and no
 grandfather key had been sent), so it was removed outright rather than rotated.
 A license carrying no `keyId` (only that key ever signed without one) is now
 refused as an unknown key.
@@ -138,8 +138,8 @@ It never overwrites: each run is a new key beside the old one.
   key.** `/api/license/activate` works regardless of the gate flag by design, so
   a tester may already hold one. Note the list may be genuinely *unknowable*:
   Tandem has no telemetry, analytics, or signup — which is also why §1c exists.
-  Anyone holding a pre-rotation license now sees an explicit "installed but
-  could not be verified" message rather than "your trial ended".
+  Anyone holding a pre-rotation license now sees an explicit "License not
+  verified" message rather than "your trial ended".
 
 ### Rotating the signing key
 
@@ -211,7 +211,7 @@ installed CLI writes its own [app-data directory](glossary.md#app-data-directory
 changes nothing the desktop can see (see [licensing-explained.md](licensing-explained.md)). On an npm
 install, confirm with `tandem license` — it prints `Status: licensed`, the licensee, and
 `Updates: all future updates included` (a hand-signed `--expires` key shows its
-window instead) even while enforcement still ships dark.
+window instead) even on a pre-1.0 build, where enforcement shipped dark.
 
 > **Privacy:** the local signing script prints the licensee email to *your*
 > console (fine). Any **server/log** record of issuance must log the license
@@ -375,9 +375,10 @@ Before flipping, decide and do:
    arrives.
 2. **Banner and wall copy naming the beta offer**, so a grandfathered user
    doesn't read the countdown as a bill. The trial banner (`LicenseBanner.svelte`)
-   and Settings → License, beside its buy link, now name it (#2698). Still open:
-   the "AI features are off" notice a tester sees once the trial ends names no
-   beta offer; it points to Settings → License, which does.
+   and Settings → License, beside its buy link, now name it (#2698). **Decided
+   2026-12-09 (Bryan):** the "AI features are off" notice a tester sees once the
+   trial ends names no beta offer, and that is enough: it points to Settings →
+   License, which does.
 3. Whether the README promise survives "we cannot identify beta users."
    Answered by narrowing it (2026-11-02): the promise now covers only testers
    who sent feedback, which the inbox and the tracker mostly enumerate and the
@@ -436,13 +437,21 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    `env.PUBLIC_LATEST_JSON_URL`) — then deploy:
    ```bash
    cd infra/license-update-worker && npx wrangler@4.130.0 deploy
+   npx wrangler@4.130.0 secret list   # ALERT_WEBHOOK_URL must be listed
    ```
+
+   For Tandem's own Worker the tracked file already holds production's values;
+   `ALERT_WEBHOOK_URL` is a Worker secret, never a `[vars]` line. The first
+   deploy from that file removes the var the 2026-12-02 deploy set, so follow
+   it at once with `npx wrangler@4.130.0 secret put ALERT_WEBHOOK_URL` — the
+   one-time switch in the Worker's [README](../infra/license-update-worker/README.md#deploy).
 
    The wrangler version is pinned deliberately: `./crypto.js` resolving to
    `crypto.ts` is the bundler rewriting the extension, and the bundle shape is
    wrangler's too, so two deploys of identical source can differ across wrangler
-   versions. To advance it, re-run `npm view wrangler version` and update **all
-   six** deploy sites together — §3 and §3.5b here, both §9 quick-reference rows,
+   versions. To advance it, re-run `npm view wrangler version` and update
+   **every** pinned `wrangler@` call together (`grep -rn 'wrangler@' docs infra`) —
+   among them §3 and §3.5b here, both §9 quick-reference rows,
    and the two Worker READMEs.
 4. **Put a custom domain in front of it, and use that in `lib.rs`.** The
    endpoint URL is compiled into every shipped desktop binary
@@ -451,16 +460,23 @@ Cloudflare account, KV namespace, custom domain, and secrets.
    host ever dies, those installs report "You're up to date" forever and the
    only fix is an update they can no longer be offered. It's one DNS record now
    versus a bootstrap deadlock later.
-5. **Workers Paid ($5/mo) is a prerequisite, not an optimization.** Logpush and
-   Workers Logs both require it, and the free KV tier caps writes at
-   **1,000/day** (~5 writes per order) — a breach cascades straight into the
-   failed-delivery path in §5. Total infra is ~$6/mo at any volume in range;
+5. **Workers Paid ($5/mo) is cheap insurance** (enabled 2026-12-10; limits
+   checked against Cloudflare's docs 2026-12-09). Workers Logs is on Free too (200k
+   events/day, 3-day retention); only Logpush needs Paid, and nothing here uses
+   it. What dropping back to Free would cost: **10 ms of CPU per invocation**, webhook included
+   (unmeasured for the issuance webhook; an overrun means a key not delivered
+   until Paddle retries) and the ledger backup cron, which outgrows it within a
+   few thousand records (§6); and KV writes capped at **1,000/day** (~5 per
+   order), whose breach cascades straight into the failed-delivery path in §5. Total infra is ~$6/mo at any volume in range;
    Paddle's cut (5% + 50¢ per transaction, about $2.75 on a $45 sale) is far
    larger at any real volume. Do not optimize Cloudflare.
 
-> **The two `wrangler.toml` files must carry the SAME `LICENSE_KV` id.** They
-> use an identical placeholder name so a mismatch is visible on inspection —
-> because it is invisible in behaviour: issuance succeeds, the buyer gets a
+> **The two Workers must bind the SAME `LICENSE_KV` id.** The update Worker's
+> tracked `wrangler.toml` holds the live id (`0c83e42a…`, since 2026-12-09 it is
+> production's deploy config); the issuance Worker's keeps a placeholder and is
+> rebuilt from its live version. Compare the update file's id with
+> `wrangler versions view` on the issuance Worker after any namespace change —
+> a mismatch is invisible in behaviour: issuance succeeds, the buyer gets a
 > working license, and the updater silently reports "up to date" forever.
 
 ### 3b. Entitlement writers
@@ -517,7 +533,7 @@ Two paths write `KV[licenseId] = { updateWindowEnd, status, version }`:
 > an alert to `ALERT_WEBHOOK_URL` (throttled per reason, gated on a UUID-shaped
 > id because the endpoint is unauthenticated). A log line nobody retains and
 > nobody is notified about was never a detector — that is what #1786 fixed.
-> Both halves are merged but **inert until both Workers are redeployed** with
+> Both halves are live since both Workers' 2026-12-02 deploys, with
 > `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 > **Repair:** re-`PUT KV[licenseId]` from the ledger record — `entitlementValue`
 > is fully derivable, so nothing needs re-issuing. If the customer still has
@@ -528,7 +544,7 @@ Two paths write `KV[licenseId] = { updateWindowEnd, status, version }`:
 
 - The desktop app picks a route (`update_route` in `src-tauri/src/lib.rs`), in this order: (1) an empty `LICENSE_UPDATE_ENDPOINT` → the public GitHub `latest.json`, with no probe — the shipped state until the flip (#1785); (2) the loopback `GET /api/license/status` probe unreachable or non-2xx → no manifest at all (`status-unavailable`); (3) the sidecar reports the gate dark → public; (4) a license id present → the Worker with an `X-Tandem-License-Id` header, **whatever the local update window says** — an ended local window still routes to the Worker, which refuses it there, because KV is the authority; (5) `restricted` → no manifest (`no-entitlement`); (6) anything else, i.e. a trial device → public. §8 has the dialogs each arm produces.
 - The Worker returns a **byte-identical no-update** response (HTTP 204) for all six refusal reasons — `no-header`, `unknown-id`, `unparseable`, `expired`, `revoked` (the refund/revocation tombstone) and `upstream` — so it is no existence oracle, and logs `{ result, reason, ts }` — the reason is a coarse enum about the *service's* state, never the license id.
-- **The automatic detector is the alert on `unknown-id`/`unparseable`**; `[observability]` on both Workers is what retains the lines behind it; and the `revoked` tombstone is what keeps your own refunds and revocations out of the alert. Both halves are merged but **inert until the Workers are redeployed** with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
+- **The automatic detector is the alert on `unknown-id`/`unparseable`**; `[observability]` on both Workers is what retains the lines behind it; and the `revoked` tombstone is what keeps your own refunds and revocations out of the alert. Both halves are live since the 2026-12-02 deploys with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 
 ## 3.5. The issuance endpoint (Cloudflare — owner-deployed)
 
@@ -874,7 +890,7 @@ operator alert (stage `delivery-check`) if any failed or waiting notification is
 **unresolved**, if this Worker's own destination would not deliver a sale, if
 any ignored-$0 `notice:` record remains (below), or if the check itself
 could not run (no usable key, an API error, or a throw anywhere in the check;
-that last alert skips the 5-minute throttle). The alert and its log line carry
+that last alert skips the alert throttle, §5c). The alert and its log line carry
 `causes=` with every cause that applies: `cannot-run` (no usable key, an API
 or page failure, or a throw), `destination` (this Worker's destination would
 not deliver a real sale, or its id is unset), `unresolved` and `free-notices`.
@@ -990,7 +1006,9 @@ an older version is not a rollback: fix forward.
 Also set in `[vars]`: `SUPPORT_EMAIL` (the license email's `reply_to` — without
 it a buyer whose activation fails has no inbound channel but the public issue
 tracker, where they will paste a key carrying their own email address), and
-`ALERT_WEBHOOK_URL` / `ALERT_EMAIL` (§5c).
+`ALERT_EMAIL` (§5c). `ALERT_WEBHOOK_URL` is a Worker **secret**
+(`npx wrangler@4.130.0 secret put ALERT_WEBHOOK_URL`), never a `[vars]` line:
+its URL carries the ntfy access token (§5c).
 
 `SUPPORT_EMAIL` is **required and enforced**: the Worker rejects every request
 with 503 and `stage: "config-support-email"` while the value is unset, still the
@@ -1264,7 +1282,8 @@ failures that matter most, because they produce **no ledger record at all**:
    fixed. If neither the notice nor the order changed, the replay is still
    pending or answered `500`. In both cases keep the notice and look again.
    A replay that drops again alerts again, at most once per ref per isolate
-   every 5 minutes (the alert throttle); that is expected (#2341). The `free-*`
+   every five minutes once an alert is delivered (the alert throttle; one
+   minute while alerts fail, §5c); that is expected (#2341). The `free-*`
    notices throttle on one shared key per stage instead (§5c), so a replay
    that is ignored again may send no alert of its own; the rewritten `at` and
    the daily `free-notices` cause still show it. A dropped event that is not a sale (an
@@ -1358,25 +1377,47 @@ A 200-reply alert (`dropped`, `noticed`, a `free-*` `ignored`) says "Paddle will
 points at the `notice:` keys (§5b); a 500-reply alert says Paddle retries for up
 to 3 days (60 attempts) and then marks the notification failed.
 
-- `ALERT_WEBHOOK_URL` — any incoming webhook (Slack/Discord/ntfy).
-  **Required to be alerted about email failures**, which cannot be reported
-  through Resend, because Resend is what just failed. Without it, an email-stage
-  alert is deliberately dropped rather than sent down the broken path.
+- `ALERT_WEBHOOK_URL` — any incoming webhook (Slack, Discord via its Slack-compatible `/slack` URL, ntfy). A Worker
+  **secret** on both Workers, never a `[vars]` line: the production URL carries
+  an ntfy access token (`?auth=`). **Required to be alerted about email
+  failures**, which cannot be reported through Resend, because Resend is what
+  just failed. Without it, an email-stage alert is deliberately dropped rather
+  than sent down the broken path, and logs `alert-undeliverable` (at most once a
+  minute per isolate, since a failed alert holds its key for a minute only).
 - `ALERT_EMAIL` — operator inbox for everything else, via Resend.
+
+**ntfy.sh.** For a URL whose host is exactly `ntfy.sh`, both Workers post the
+alert as plain text (`text/plain; charset=utf-8`) with a `Title` header
+(`Tandem issuance: <stage>` / `Tandem updates: <reason>`), cut to 3,900 bytes
+with a `[truncated]` marker, because ntfy turns a body over 4,096 bytes into an
+attachment. Every other host, including a self-hosted ntfy, gets
+`{"text": ...}` JSON; a self-hosted ntfy shows that JSON as the message. The
+production topic is published with a paid-tier access token because ntfy.sh
+limits anonymous publishes per IP, and Cloudflare Workers egress from shared
+IPs: anonymous posts were refused with HTTP 429 (ntfy code 42908, measured
+2026-12-10). The token is account-wide: it can publish to any topic on the
+account and read the reserved ones, so treat the URL as a credential. To
+rotate it, revoke the token in ntfy's account settings, make a new one, then
+`npx wrangler@4.130.0 secret put ALERT_WEBHOOK_URL` on **both** Workers.
 
 Alert bodies carry the coarse result/stage only — never an email, license id,
 Paddle id, or payload bytes; the ids are in the `notice:` record and the log
-line. Alerts are throttled per isolate for five minutes, by (result, stage), so
-a retry storm doesn't become an alert storm; `noticed` and `dropped` are
-throttled by (result, stage, ref) instead, so two different transactions never
-share a slot. The `free-*` notices are the exception: they share **one** slot
-per stage (`ignored:<stage>`), because anyone holding a leaked 100% code can
-make many distinct transactions, and a per-ref slot would send an email for
-each. So a second same-stage event inside one isolate's 5 minutes sends no
-alert of its own; its record is still written, and the daily delivery check
-reports every record that remains (`free-notices`, §3.5b), so a swallowed alert
-is late by a day at most. Records remain until resolved (the Worker clears one
-when its replay mints) or deleted by hand.
+line. Alerts are throttled per isolate by (result, stage), so a retry storm
+doesn't become an alert storm: a **delivered** alert holds its key for five
+minutes, and a failed, timed-out or runtime-cancelled one for one minute, so
+the next event retries (#2710). Each channel's fetch is cut off after 5
+seconds. The trade is a rare duplicate rather than a loss: if the runtime
+cancels the task after the channel accepted the alert but before it is
+confirmed, the same alert can go out again a minute later. `noticed` and `dropped` are throttled by (result, stage, ref) instead,
+so two different transactions never share a slot. The `free-*` notices are the
+exception: they share **one** slot per stage (`ignored:<stage>`), because
+anyone holding a leaked 100% code can make many distinct transactions, and a
+per-ref slot would send an email for each. So a second same-stage event inside
+one isolate's five minutes after a delivered alert sends no alert of its own;
+its record is still written, and the daily delivery check reports every record
+that remains (`free-notices`, §3.5b), so a swallowed alert is late by a day at
+most. Records remain until resolved (the Worker clears one when its replay
+mints) or deleted by hand.
 
 `wrangler tail` is a **debugging tool, not an alert**: no history, no thresholds,
 no notification, and it dies with the terminal session. Cloudflare offers nothing
@@ -1396,11 +1437,15 @@ Three properties worth knowing before you read a quiet channel as health:
   unauthenticated, so without that gate a scanner pages you on a healthy system.
   A non-UUID id is still logged; it just never pages.
 - **Residual, stated rather than fixed:** a UUID-shaped flood still reaches the
-  channel and consumes the per-isolate throttle slot, which can suppress a
-  genuine event for five minutes. Bounding that needs a KV counter, i.e. a write
-  per request, and is not worth it.
+  channel and holds the per-isolate throttle key, which can suppress a genuine
+  event for five minutes after a delivered alert (one minute after a failed
+  one). Bounding that needs a KV counter, i.e. a write per request, and is not
+  worth it.
 
-Both halves are merged but **inert until the Workers are redeployed** with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
+The update Worker throttles, times out and renders for ntfy exactly as the
+issuance Worker does (above).
+
+Both halves are live since the 2026-12-02 deploys with `[observability]` and `ALERT_WEBHOOK_URL` set (§8).
 
 ## 6. Back up `LEDGER_KV`
 
@@ -1520,8 +1565,10 @@ Worker lacks something the tracked file declares, so name the bucket with
    ```
 
    The dry-run must list the live KV ids and vars plus `LEDGER_BACKUP` →
-   `<bucket>`, and both crons. It prints every var's value, `ALERT_WEBHOOK_URL`
-   included, so run it where the output is not recorded. `wrangler.live.toml`
+   `<bucket>`, and both crons. It prints every var's value, so run it where the
+   output is not recorded. It lists no secrets: `ALERT_WEBHOOK_URL` is one
+   since 2026-12-10 (§5c), so check it with `versions view` afterwards, which
+   must show it as a secret. `wrangler.live.toml`
    is gitignored; `git status` must not list it. Later redeploys drop the
    `--r2` flag, since the live Worker then carries the binding itself.
 3. `test -s wrangler.live.toml && npx wrangler@4.130.0 deploy -c wrangler.live.toml --message "ledger backup binding (#2662)"`
@@ -1658,8 +1705,12 @@ record and re-`PUT` their entitlement.
   transaction's `completed_at`; days are calendar days. A window includes its
   last day, and a request counts if it was sent on or before that day in any
   time zone (a tie goes to the buyer). A buyer is **pre-1.0** if their
-  `completed_at` UTC date is before the 1.0.0 date recorded below, or any
-  buyer while no date is recorded.
+  `completed_at` UTC date is on or before the 1.0.0 date recorded below (a
+  purchase on the release day itself may have come before the publish, so the
+  tie goes to the buyer), or any buyer while no date is recorded. A buyer whose
+  license email carried the "Bought before Tandem 1.0?" line (any `completed_at`
+  before the issuance redeploy recorded below) is pre-1.0 too, because that
+  email promised them the longer window.
 - **Every buyer: 14 days, for any reason.** Requests arrive through Paddle's
   buyer support or at support@; honour both. Issue a **full** refund from
   Paddle's dashboard within 5 days of receiving the request (a partial refund
@@ -1683,9 +1734,19 @@ record and re-`PUT` their entitlement.
   limit. The decision and its history are the
   [ADR-040 2026-12-03 amendment](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
 
-  1.0.0 published: _not yet_ (record the UTC date of the first full release
-  here, as the release skill's step 7 says; neither the tag date nor a
-  release candidate counts).
+  1.0.0 published: **2026-12-10** (UTC date of the GitHub Release's
+  `publishedAt`, 2026-12-10T18:58:14Z; recorded per the release skill's step
+  7; neither the tag date nor a release candidate counts). So the last
+  pre-1.0 window ends on 2026-12-24.
+
+  Issuance Worker redeployed without the pre-1.0 email line: **2026-12-11
+  16:57:38Z**, version `69ed4fdd-7a84-4f8e-862c-f460d2b08240`, from master
+  b9e96959 (#2713). The `LEDGER_KV` check just before it found one live order,
+  its email already sent, so no pre-1.0 buyer was left unsent. Before that
+  redeploy, list `LEDGER_KV` for orders with `emailSent: false`: the Worker
+  re-sends a failed email on Paddle's retry with whatever text it then carries,
+  so a pre-1.0 order still unsent would get the 1.0 text. Write to any such
+  buyer from support@ with the pre-1.0 refund line once their key is sent.
 - **An owed refund Paddle can't process** (the dashboard refund is rejected,
   or the payment is past the method's limit): stop and ask Bryan, who decides
   each case. This is different from a buyer reporting that Paddle's buyer
@@ -1755,8 +1816,9 @@ record and re-`PUT` their entitlement.
   to debug while broken sales keep arriving. Every minute spent debugging a live
   checkout is another customer to reconcile by hand. Three steps, in this order:
   1. **Archive the price** in Paddle (Catalog → Products → Tandem), so no new
-     checkout can use it. Whether archiving blocks a checkout that is already
-     open is unverified (U9).
+     checkout can use it. It does **not** stop a checkout that is already
+     open (U9): one already on the payment step when the price was archived
+     still completed, which is why step 2 matters.
   2. **Remove the price from `PADDLE_PRICE_IDS`** and redeploy, so a
      transaction that still gets through is `dropped` (and alerted, and
      recorded) instead of minted, while redeliveries of orders already in the
@@ -1765,10 +1827,16 @@ record and re-`PUT` their entitlement.
      answers every webhook `503` (`config-price-ids`), refunds included, and
      Paddle holds everything for retry until the list is non-empty again.
   3. If the Worker itself is the problem, **deactivate the notification
-     destination** in Paddle, so events stop hitting a broken Worker. Whether
-     Paddle still records them for replay is unverified (U11): once it is
-     fixed, replay what Paddle has (§5b), and reconcile the rest from the
-     transaction list (§5b step 1).
+     destination** in Paddle, so events stop hitting a broken Worker. Paddle
+     then logs no notification for it: a sale made while it was off left
+     none, and none appeared after it was reactivated (U11). So there is
+     nothing to replay. The daily delivery check alerts with cause
+     `destination` every day while it is off, but it reads only
+     `failed`/`needs_retry` notifications (§3.5b), so once the destination
+     is reactivated nothing flags the sales made in between. Note when it went
+     off, and as soon as the Worker is fixed reconcile every sale from that
+     window from the transaction list (§5b step 1). Prefer steps 1 and 2 when
+     the Worker can still answer.
 
 ### Revoke by hand
 
@@ -1961,11 +2029,12 @@ deployment or Paddle's dashboard settled, and names that evidence.
 
 - [x] Key ceremony done (§0), including the three now-or-never decisions, two
       offline private-key copies, and the CI fingerprint updated in the same commit.
-- [x] Both `wrangler.toml` files carry the **same** `LICENSE_KV` id. Checked
-      on the deployed Workers, not the repo copies (which hold placeholders):
+- [x] Both deployed Workers bind the **same** `LICENSE_KV` id. Checked
+      on the deployed Workers (the issuance repo copy holds a placeholder; the
+      update Worker's tracked file has held the live id since 2026-12-09):
       `wrangler versions view` shows the same `LICENSE_KV` binding on
       `tandem-license-issuance` and `tandem-license-update` (2026-12-04).
-- [ ] Workers Paid enabled.
+- [x] Workers Paid enabled (Bryan, 2026-12-10).
 - [ ] Resend sending domain verified with SPF, DKIM and DMARC.
 - [x] **Resend proven end-to-end through the deployed Worker** — this is the
       cheap way to buy off the failed-delivery risk in §5b, and it is
@@ -1987,23 +2056,51 @@ deployment or Paddle's dashboard settled, and names that evidence.
       accepted by Resend and delivered from that address. Resend sends nothing
       from an unverified domain. The SPF/DKIM/DMARC line stays open, because it
       asks for DMARC as well.
-- [ ] `ALERT_WEBHOOK_URL` set on the **issuance** Worker and reachable. One box,
+- [x] `ALERT_WEBHOOK_URL` set on the **issuance** Worker and reachable. One box,
       two reasons: the config-stage 503s are now alertable and a broken
       `RESEND_FROM` cannot be reported through Resend (its own arm skips the
       Resend fallback), and without the webhook you cannot be alerted about the
       email failures that send every sale into Paddle's `failed` list (§5c).
-- [ ] `ALERT_WEBHOOK_URL` set on the **update** Worker too, and
-      `[observability]` deployed on **both**. Until then the #1786 detector is
-      merged and inert: nothing retains the `reason` lines and nothing reaches
-      you when an entitlement goes missing.
-- [ ] **Verify what Cloudflare's retained invocation record actually holds**,
-      against a real deployment. Tandem's own log line carries `{result, reason,
-      ts}` and no license id — that is pinned by tests. The platform's
-      invocation record is not ours and has never been read: if it carries
-      request headers it holds `X-Tandem-License-Id`, i.e. exactly the
-      per-customer update history the no-id invariant exists to prevent. If it
-      does, the response is to drop `[observability]` on the update Worker or to
-      stop sending the id in a header. Do not assume either way from the docs.
+      Set on 2026-12-10 as a **secret** (dashboard; live version `f7e33e74`)
+      holding the paid-tier ntfy URL, after anonymous posts from Cloudflare's
+      shared egress were refused with 429 code 42908 (§5c). It was a `[vars]`
+      line until then; the next redeploy must keep it a secret (README
+      "Redeploy"). Reachable: the exact URL saved took a test publish (HTTP
+      200) on 2026-12-10 just before it was saved. A
+      Worker-sent issuance alert through it is not yet on record (next box).
+- [x] `ALERT_WEBHOOK_URL` set on the **update** Worker too (a secret), and
+      `[observability]` deployed on **both** (the update Worker's 2026-12-02
+      deploy, read 2026-12-09). That deploy predated `invocation_logs = false`
+      (next box).
+- [x] **After deploying #2710**, provoke one alert on the update Worker: a
+      request carrying a UUID-shaped id that has no entitlement. The phone
+      must show plain text with the `Tandem updates: unknown-id` title, not
+      raw JSON, and `wrangler tail` must show no `alert-undeliverable`. The
+      issuance Worker's rendering is verified at its first real alert or by the
+      daily delivery check. Done 2026-12-10 on update version `f46dd72b`
+      (issuance `e98a1645` deployed the same hour): the alert arrived on the
+      phone as titled plain text. No tail ran: the "no
+      `alert-undeliverable`" half is inferred, because `sendOperatorAlert`
+      sends once and logs that line only when the send fails. Re-check it
+      with a tail if the send path ever gains a retry or fallback.
+- [x] **Verify what Cloudflare's retained invocation record actually holds**,
+      against a real deployment. Read on the live update Worker on 2026-12-09
+      with a dummy id: the invocation record stores every request header, so
+      `X-Tandem-License-Id` (plus the client IP and location) would be kept,
+      i.e. exactly the per-customer update history the no-id invariant exists
+      to prevent. The update Worker therefore sets `[observability.logs]
+      invocation_logs = false` and leaves traces off (both pinned by
+      `tests/scripts/update-worker-toml.test.ts`), so that only its own
+      `{result, reason, ts}` lines are expected to be kept.
+- [ ] **Deploy that and re-read** (after every redeploy of the update Worker,
+      from a config that carries `[observability.logs]`). Send one request with
+      a dummy, non-UUID id, then in Workers Logs confirm (a) no
+      `cf-worker-event` row exists for it, (b) the Worker's own row holds
+      neither the header value nor the client IP in any field, including every
+      `$workers.event.request.*` field, and (c) traces are off on the Worker's
+      settings page. If (b) fails, the response is to stop sending the id in a
+      header. Records kept before the redeploy stay queryable until Workers Logs
+      retention (3 days on Free, 7 on Paid) expires them; recheck after that.
 - [x] A sandbox purchase completed end-to-end. What #2244 records, and all
       this tick claims: purchase → `issued` → a ledger record and an
       entitlement written in the sandbox's own namespaces → the Resend email
@@ -2070,17 +2167,26 @@ deployment or Paddle's dashboard settled, and names that evidence.
       its PDF is named after an invoice number. Naming that label in the
       site's "order number" copy was tandem-website #73, fixed by #87
       (merged 2026-12-06).
-- [ ] **U7** — are simulator deliveries signed?
+- [x] **U7** — are simulator deliveries signed? Yes. Sandbox, 2026-12-10: a
+      simulated `transaction.completed` passed the Worker's signature check
+      and was then `dropped` by a later check, which an unsigned body never
+      reaches.
 - [ ] **U8** — how large is a real `transaction.completed`? The Worker
       refuses bodies over 256 KiB before verifying them.
-- [ ] **U9** — does archiving a price block a checkout that is already open
-      (§7 kill switch)?
+- [x] **U9** — does archiving a price block a checkout that is already open
+      (§7 kill switch)? No. Sandbox, 2026-12-10: a hosted checkout already
+      on the payment step when the price was archived completed a test sale
+      after it. A checkout opened earlier but not yet at payment was not
+      tried.
 - [x] **U10** — does the transaction carry `discount_id`? Yes (#2244). The
       ledger still does not record it (§1b).
-- [ ] **U11** — does Paddle create notifications for a destination that is
-      deactivated (§7 kill switch step 3)? If not, there is nothing to replay
-      afterwards, and sales made meanwhile are recovered from the transaction
-      list (§5b step 1) instead.
+- [x] **U11** — does Paddle create notifications for a destination that is
+      deactivated (§7 kill switch step 3)? No. Sandbox, 2026-12-10: a sale
+      made while the destination was inactive left no entry in its
+      notification log (checked about three minutes after the sale), and none
+      appeared within a minute of reactivating it. So there
+      is nothing to replay afterwards, and sales made meanwhile are recovered
+      from the transaction list (§5b step 1) instead.
 - [ ] **U12** — does a replay create a new notification and leave the
       original `failed`? The sandbox showed it does, so the daily delivery
       check now counts only failures the Worker has no record of recovering,
@@ -2209,9 +2315,12 @@ deployment or Paddle's dashboard settled, and names that evidence.
 These need the armed build (§4) or the update endpoint it compiles in, so they
 can wait until sales are open, but not past the flip.
 
-- [ ] Custom domain in front of the update Worker, and that URL — not
+- [x] Custom domain in front of the update Worker, and that URL — not
       `*.workers.dev` — compiled into `LICENSE_UPDATE_ENDPOINT`.
-- [ ] Beta-cohort claim path and copy settled (§1c).
+      `https://updates.tandem.ink` attached to `tandem-license-update`,
+      `workers.dev` off, answering 204 (2026-12-09, from Bryan's PC);
+      compiled in by #2708. The repo `wrangler.toml` stays a template.
+- [x] Beta-cohort claim path and copy settled (§1c).
 - [x] **The release skill carries the v1.0.0 step** (added 2026-12-03): for
       exactly `v1.0.0` it records the first full release's UTC date in §7,
       removes the pre-1.0 refund sentence from the license email and
@@ -2244,7 +2353,7 @@ can wait until sales are open, but not past the flip.
 | Sign paid license (all future updates) | `npx tsx scripts/sign-license.ts --email E --type personal --key K` |
 | Activate (tester) | Settings → License (paste the key) — the only route on the desktop app; on an npm install, `tandem activate <key-or-path>` |
 | Check status (tester) | Settings → License; on an npm install, `tandem license` |
-| Deploy update Worker | `cd infra/license-update-worker && npx wrangler@4.130.0 deploy` |
+| Deploy update Worker | `cd infra/license-update-worker && npx wrangler@4.130.0 deploy`, then `secret list` must show `ALERT_WEBHOOK_URL` (first deploy from the tracked file: `secret put` it; [README](../infra/license-update-worker/README.md#deploy)) |
 | Deploy issuance Worker | `cd infra/license-issuance-worker && npx wrangler@4.130.0 deploy` |
 | Read an order's ledger record | `npx wrangler@4.130.0 kv key get "order:live:<txn_id>" --remote --namespace-id <LEDGER_KV>` |
 | List open notices (§5b) | `npx wrangler@4.130.0 kv key list --prefix "notice:live:" --remote --namespace-id <LEDGER_KV>` |
@@ -2252,7 +2361,7 @@ can wait until sales are open, but not past the flip.
 | Read an entitlement | `npx wrangler@4.130.0 kv key get "<licenseId>" --remote --namespace-id <LICENSE_KV>` |
 | **Prove a license gets updates** | `curl -H "X-Tandem-License-Id: <licenseId>" https://<endpoint>/latest.json -i` (expect 200, not 204) |
 | Revoke updates (tombstone, never delete — §7) | `npx wrangler@4.130.0 kv key put "<licenseId>" '{"updateWindowEnd":null,"status":"revoked"}' --remote --namespace-id <LICENSE_KV>` |
-| Stop the bleeding (§7) | Archive the Paddle price; remove it from `PADDLE_PRICE_IDS`; deactivate the destination if the Worker is broken |
+| Stop the bleeding (§7) | Archive the Paddle price; remove it from `PADDLE_PRICE_IDS`; deactivate the destination only if the Worker cannot answer (Paddle then creates no notifications to replay: reconcile that window from the transaction list) |
 
 ## Related
 

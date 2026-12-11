@@ -109,7 +109,9 @@ in-scope $0 order `issue()` ignored (`free-unlisted`, `free-list-empty`) writes 
 the `free-*` notices are deliberately NOT marked done, so replaying them from
 Paddle after a fix reprocesses them. The `free-*` alerts throttle on one key per
 stage rather than per transaction, so a leaked code cannot send one per checkout;
-the daily check repeats them until the records are resolved or deleted. When a
+the daily check repeats them until the records are resolved or deleted. Every
+alert key is held five minutes after a delivered alert and one minute after a
+failed, timed-out or cancelled one, so a lost alert is retried (#2710; ops §5c). When a
 $0 order later mints (the ops §1b step 4 replay), `issue()` clears its `free-*`
 records right after writing the order, before the email; an email that then
 fails is re-driven by Paddle's retry and is the delivery check's `unresolved`
@@ -186,8 +188,10 @@ instead (`docs/licensing-operations.md` §6, "Deploy with the binding"). Delete 
 ### Redeploy
 
 The tracked `wrangler.toml` keeps its placeholders, so the live Worker's real
-values (KV ids, price id, addresses, the private alert topic) exist only on
-Cloudflare. **Never redeploy from the tracked file**: a placeholder
+values (KV ids, price id, addresses) exist only on Cloudflare. The alert URL,
+which carries an ntfy access token, is a secret (`ALERT_WEBHOOK_URL`, since
+2026-12-10), and secrets carry over a deploy. (The shared `LICENSE_KV` id is also in the update Worker's tracked
+file, which is that Worker's production config; it is not a credential.) **Never redeploy from the tracked file**: a placeholder
 `SUPPORT_EMAIL` or `RESEND_FROM` makes every webhook 503, and a var the file
 leaves out is removed. Rebuild the config from the live version instead, and
 keep no saved copy: one goes stale the moment a value changes on Cloudflare.
@@ -217,8 +221,10 @@ set it on Cloudflare first), a value TOML cannot hold, or a live value still
 holding a placeholder stops it. A live var the tracked file does not declare
 (such as `ALERT_EMAIL`) is carried as it is. It rebuilds production only
 and refuses the sandbox Worker's bindings. **The dry-run
-and the deploy print every var's value**, the private alert topic included,
-so run them where that output is not recorded (not in a shared transcript).
+and the deploy print every var's value** (addresses, ids), so run them where
+that output is not recorded (not in a shared transcript). They list no secrets,
+so check that `ALERT_WEBHOOK_URL` is still there, as a secret, with
+`versions view` on the new version; it must never reappear as a var.
 
 Secrets carry over a deploy. Afterwards: an unsigned `POST` answers 400 (not
 503), a `GET` 405, and `versions view` on the new version lists the same

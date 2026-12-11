@@ -119,6 +119,12 @@ describe("Settings → License — a failed status poll is visible (#1789)", () 
     expect(flat(byTestId(container, "license-status-pill"))).not.toBe(
       "Not enforced in this version",
     );
+    // #2204 finding 1: with no status the reason code is unknown too, so the
+    // purchase link (and the beta offer inside it) waits; an unverifiable
+    // holder must never see it, not even for the seconds after launch.
+    expect(byTestId(container, "license-buy-link")).toBeNull();
+    expect(byTestId(container, "license-beta-link")).toBeNull();
+    expect(byTestId(container, "license-support-link")).toBeTruthy();
   });
 
   it("a stale status ⇒ the warning carries the last-known-state wording", async () => {

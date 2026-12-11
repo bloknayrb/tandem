@@ -331,7 +331,7 @@ describe.each(["source", "e2e-harness"] as const)(
 
 /** R2.3, held here as a literal so a change to it is a change to this test. */
 const IGNORED =
-  "[Tandem] TANDEM_MODELS_DEV_ORIGIN is set but ignored: a release build of Tandem accepts local-model settings from Tandem's own window only. The variable works with a server run from source (npm run dev:server or npm run dev:standalone).";
+  "[Tandem] TANDEM_MODELS_DEV_ORIGIN is set but ignored: a release build of Tandem accepts local-model settings, and licence changes and details, from Tandem's own window only. The variable works with a server run from source (npm run dev:server or npm run dev:standalone).";
 
 describe(`resolveModelsDevOrigin (${MODELS_DEV_ORIGIN_ENV}), a release build (#2410)`, () => {
   it("unset: not active, and nothing to log", () => {
