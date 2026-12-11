@@ -10,7 +10,7 @@
   "keywords": ["editor", "collaborative", "mcp", "claude"],
   "icon": "./Tandem-logo.png",
   "network": {
-    "hosts": ["registry.npmjs.org", "127.0.0.1"]
+    "hosts": ["registry.npmjs.org", "127.0.0.1", "[::1]", "host.docker.internal"]
   },
   "mcpServers": {
     "tandem": {
