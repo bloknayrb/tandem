@@ -1705,8 +1705,12 @@ record and re-`PUT` their entitlement.
   transaction's `completed_at`; days are calendar days. A window includes its
   last day, and a request counts if it was sent on or before that day in any
   time zone (a tie goes to the buyer). A buyer is **pre-1.0** if their
-  `completed_at` UTC date is before the 1.0.0 date recorded below, or any
-  buyer while no date is recorded.
+  `completed_at` UTC date is on or before the 1.0.0 date recorded below (a
+  purchase on the release day itself may have come before the publish, so the
+  tie goes to the buyer), or any buyer while no date is recorded. A buyer whose
+  license email carried the "Bought before Tandem 1.0?" line (any `completed_at`
+  before the issuance redeploy recorded below) is pre-1.0 too, because that
+  email promised them the longer window.
 - **Every buyer: 14 days, for any reason.** Requests arrive through Paddle's
   buyer support or at support@; honour both. Issue a **full** refund from
   Paddle's dashboard within 5 days of receiving the request (a partial refund
@@ -1730,9 +1734,17 @@ record and re-`PUT` their entitlement.
   limit. The decision and its history are the
   [ADR-040 2026-12-03 amendment](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
 
-  1.0.0 published: _not yet_ (record the UTC date of the first full release
-  here, as the release skill's step 7 says; neither the tag date nor a
-  release candidate counts).
+  1.0.0 published: **2026-12-10** (UTC date of the GitHub Release's
+  `publishedAt`, 2026-12-10T18:58:14Z; recorded per the release skill's step
+  7; neither the tag date nor a release candidate counts). So the last
+  pre-1.0 window ends on 2026-12-24.
+
+  Issuance Worker redeployed without the pre-1.0 email line: _not yet_
+  (record the UTC time and the deployment version id here). Before that
+  redeploy, list `LEDGER_KV` for orders with `emailSent: false`: the Worker
+  re-sends a failed email on Paddle's retry with whatever text it then carries,
+  so a pre-1.0 order still unsent would get the 1.0 text. Write to any such
+  buyer from support@ with the pre-1.0 refund line once their key is sent.
 - **An owed refund Paddle can't process** (the dashboard refund is rejected,
   or the payment is past the method's limit): stop and ask Bryan, who decides
   each case. This is different from a buyer reporting that Paddle's buyer
