@@ -8,6 +8,10 @@
   "repository": "https://github.com/bloknayrb/tandem",
   "license": "BUSL-1.1",
   "keywords": ["editor", "collaborative", "mcp", "claude"],
+  "icon": "./Tandem-logo.png",
+  "network": {
+    "hosts": ["registry.npmjs.org", "127.0.0.1"]
+  },
   "mcpServers": {
     "tandem": {
       "command": "npx",
