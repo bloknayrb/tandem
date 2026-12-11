@@ -46,7 +46,8 @@
       "binaries/tandem-reaper"
     ],
     "macOS": {
-      "entitlements": "entitlements.plist"
+      "entitlements": "entitlements.plist",
+      "minimumSystemVersion": "11.0"
     },
     "linux": {
       "deb": {

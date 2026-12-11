@@ -17,6 +17,13 @@
  *   `<a target="_blank">` click through `plugin:shell|open`. No client file
  *   imports the shell plugin, so removing the grant would look safe from a grep
  *   and would silently break every external link in the desktop app.
+ *
+ * And one grant was removed later (#2687): `updater:default` gave the WebView
+ * check, download and install, a third route to installing an update that
+ * skipped both the macOS floor guard (`src-tauri/src/os_floor.rs`) and #1785's
+ * licence routing in `build_updater`. Every install now goes through Rust's
+ * `check_for_update` or `install_update`; the banner listens for
+ * `tandem://update-available`, which Rust emits.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -60,5 +67,23 @@ describe("Tauri capability grants (#1825)", () => {
   it("grants the shell plugin only its default (allow-open) set", () => {
     // Widening this to execute/spawn/kill would let an editor XSS run programs.
     expect(grantedPermissions().filter((p) => p.startsWith("shell:"))).toEqual(["shell:default"]);
+  });
+
+  it("grants no updater plugin permission (#2687)", () => {
+    expect(grantedPermissions().filter((p) => p.startsWith("updater:"))).toEqual([]);
+  });
+
+  it("no client code binds the updater plugin, which is why it needs no grant", () => {
+    const callers = clientFiles(path.join(ROOT, "src/client")).filter((f) =>
+      /["'`]@tauri-apps\/plugin-updater["'`]|["'`]plugin:updater\|/.test(readFileSync(f, "utf8")),
+    );
+    expect(callers.map((f) => path.relative(ROOT, f))).toEqual([]);
+    const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })).not.toContain(
+      "@tauri-apps/plugin-updater",
+    );
   });
 });
