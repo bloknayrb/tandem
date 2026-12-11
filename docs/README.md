@@ -1,9 +1,9 @@
 # Tandem documentation
 
-Tandem is an editor where you and an AI work on the same document at the same time: the AI reads
-what you highlight, leaves comments and suggestions beside the text, and chats with you, while
-your files stay on your own disk. These docs are laid out like a wiki. The pages under `docs/` are
-the notes, the **maps** below group them by what you are trying to do, and the
+Tandem is an editor for the Markdown and plain-text files on your disk, with Claude Code or Claude
+Desktop working on them in place: the AI reads what you highlight, leaves comments and suggestions
+beside the text, and chats with you. These docs are laid out like a wiki. The pages under `docs/`
+are the notes, the **maps** below group them by what you are trying to do, and the
 [glossary](glossary.md) defines the terms they share. Most pages describe Tandem as it is now;
 dated plans, reviews and spikes are kept as history and say so at the top.
 
