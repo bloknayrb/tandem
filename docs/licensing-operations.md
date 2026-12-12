@@ -965,8 +965,8 @@ comma-separated `status` filter was confirmed in the sandbox (#2244).
 A second sandbox run exercised the check against the real API on 2026-12-11
 and 12, and it named the right notification both times (U12, §8). It did not
 show three things: a fully quiet check, `payload.event_id` read directly from
-the list response (inferred only), and `from` leaving out an older failure (the
-sandbox's first failures date from October 2026, inside the 89 days).
+the list response (inferred only), and where `from` really cuts off (the oldest
+failure known to have been listed was about 4 days old).
 
 **Set up the notification destination in Paddle** (Developer tools →
 Notifications), one per account:
@@ -1227,10 +1227,12 @@ failures that matter most, because they produce **no ledger record at all**:
 2. In Paddle's notification log (Developer tools → Notifications), look for
    `failed` notifications. Once the cause is fixed, **replay** each one.
    Use **Retry** in the failed notification's actions menu there (used in the
-   sandbox on 2026-12-12, not yet tried on the live account). The menu's
-   Replay was greyed out on a notification already `Delivered`, so for one of
-   those use the API: `POST /notifications/{notification_id}/replay`. The API
-   needs a key with
+   sandbox on 2026-12-12, not yet tried on the live account). A `dropped` or
+   `free-*` event was answered `200`, so Paddle shows it as `Delivered`, not
+   `failed`. On the one `Delivered` notification checked (itself created by a
+   Retry), the menu's Replay was greyed out. If it is greyed out for yours, use
+   the API: `POST /notifications/{notification_id}/replay`. The API needs a key
+   with
    `notification.write`, which the Worker's key deliberately lacks: create a
    separate key for replays, keep it off every Worker, and expire it promptly.
    A replay of an event the Worker already **processed** is safe: it answers
@@ -2214,16 +2216,19 @@ that evidence.
       a sandbox purchase and see the alert name it. Two things differed, and the
       box is ticked anyway:
       - The destination's URL was pointed at a host that does not exist instead,
-        so no secret had to be handled. Paddle records a failed delivery either
-        way, and that is all the check reads.
+        so no secret had to be handled. Either way the delivery fails and Paddle
+        should list the notification as `failed`, which is where the check
+        starts; only the dead-host case was run.
       - No quiet check was seen, because the 7 December failure was still in
         range on the first run. The quiet check was there to prove the
         destination half passes, and the first run proved that by raising no
         `destination` cause.
 
-      Not shown: `from` leaving out a failure older than 89 days. If Paddle
-      ignored `from`, the check would list more old failures and alert on any
-      with no record, so that mistake would be noisy, not silent.
+      Not shown: where `from` really cuts off. The oldest failure either run is
+      known to have listed was about 4 days old. If Paddle ignored `from`, the
+      list would gain about a day of older failures (it keeps 90 days), which is
+      harmless. If `from` cut off later than asked, an older unrecovered sale
+      would drop out silently; the §5b reconcile is the backstop for that.
 
       Replaying the test sale afterwards (the dashboard's Retry) delivered a new
       notification and left the original `failed`. The Worker answered
