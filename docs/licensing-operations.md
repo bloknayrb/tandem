@@ -558,9 +558,9 @@ deleted — issuance happens here and nowhere else, apart from the operator's ow
 Paddle accounts (live and sandbox are separate accounts), the Worker, its KV
 namespaces, and its secrets.
 
-> **This has run against a Paddle sandbox account (2026-10-21, #2244), not yet
-> against the live account.** §8 ticks which of the unverified facts (U1–U12)
-> that run and the second one (2026-12-10 to 12) settled. U1 is mitigated by the
+> **This has run against a Paddle sandbox account (2026-10-21, #2244, and
+> 2026-12-10 to 12), not yet against the live account.** §8 ticks which of the
+> unverified facts (U1–U12) those runs settled. U1 is mitigated by the
 > asymmetric signature window below, not proven (whether a live retry carries a
 > fresh `ts` is still unknown).
 
@@ -2210,10 +2210,21 @@ that evidence.
         notification. The 7 December failure was no longer counted, consistent
         with the 4-day limit in §3.5b.
 
-      Two differences from the planned procedure. The sandbox destination's URL
-      was pointed at a host that does not exist, instead of breaking the webhook
-      secret, so no secret had to be handled. And no fully quiet check was seen,
-      because the 7 December failure was still in range on the first run.
+      The plan was to see one quiet check, then break the webhook secret, make
+      a sandbox purchase and see the alert name it. Two things differed, and the
+      box is ticked anyway:
+      - The destination's URL was pointed at a host that does not exist instead,
+        so no secret had to be handled. Paddle records a failed delivery either
+        way, and that is all the check reads.
+      - No quiet check was seen, because the 7 December failure was still in
+        range on the first run. The quiet check was there to prove the
+        destination half passes, and the first run proved that by raising no
+        `destination` cause.
+
+      Not shown: `from` leaving out a failure older than 89 days. If Paddle
+      ignored `from`, the check would list more old failures and alert on any
+      with no record, so that mistake would be noisy, not silent.
+
       Replaying the test sale afterwards (the dashboard's Retry) delivered a new
       notification and left the original `failed`. The Worker answered
       `ignored`, because the buyer's address was not in `SANDBOX_BUYER_EMAILS`,
