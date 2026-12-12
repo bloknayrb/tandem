@@ -962,9 +962,11 @@ comma-separated `status` filter was confirmed in the sandbox (#2244).
   reconcile (transaction list against the ledger, and the `notice:` records)
   as the backstop.
 
-A second sandbox run confirmed the check against the real API on 2026-12-11
-and 12 (U12, §8). The one thing it could not show is `from` leaving out an
-older failure: the sandbox had none older than 89 days.
+A second sandbox run exercised the check against the real API on 2026-12-11
+and 12, and it named the right notification both times (U12, §8). It did not
+show three things: a fully quiet check, `payload.event_id` read directly from
+the list response (inferred only), and `from` leaving out an older failure (the
+sandbox's first failures date from October 2026, inside the 89 days).
 
 **Set up the notification destination in Paddle** (Developer tools →
 Notifications), one per account:
@@ -1062,8 +1064,8 @@ npx wrangler@4.130.0 deploy --env sandbox
 ```
 
 The sandbox needs the id too. Without it the delivery check alerts every day
-with cause `destination`, and a U12 test that "waits for the alert" would pass
-on that alert instead of the one it is meant to see (§8).
+with cause `destination`, and a test that waits for an `unresolved` alert could
+mistake that alert for the one it is meant to see.
 
 `SANDBOX_SIGNING_UNTIL` is at most 7 days ahead, so a sandbox session longer
 than that means editing the date and redeploying. That is the point.
@@ -1224,9 +1226,11 @@ failures that matter most, because they produce **no ledger record at all**:
    `order:live:<txn_id>` from `LEDGER_KV`.
 2. In Paddle's notification log (Developer tools → Notifications), look for
    `failed` notifications. Once the cause is fixed, **replay** each one.
-   **Replay is API-only**: `POST /notifications/{notification_id}/replay`
-   (the sandbox run found no dashboard replay button, #2244). It needs an API
-   key with
+   Use **Retry** in the failed notification's actions menu there (used in the
+   sandbox on 2026-12-12, not yet tried on the live account). The menu's
+   Replay was greyed out on a notification already `Delivered`, so for one of
+   those use the API: `POST /notifications/{notification_id}/replay`. The API
+   needs a key with
    `notification.write`, which the Worker's key deliberately lacks: create a
    separate key for replays, keep it off every Worker, and expire it promptly.
    A replay of an event the Worker already **processed** is safe: it answers
@@ -2022,8 +2026,9 @@ Then walk §5a steps 2–4 with that order number.
 Sales open before 1.0 (decided 2026-11-02), so the gate is in two parts: what
 must hold before anyone can buy, and what must hold before a build that
 enforces the license (the flip, §4) ships. A ticked line records what the
-2026-10-21 sandbox run (#2244), a merged change, or a dated check of the live
-deployment or Paddle's dashboard settled, and names that evidence.
+sandbox runs (2026-10-21, #2244, and 2026-12-10 to 12), a merged change, or a
+dated check of the live deployment or Paddle's dashboard settled, and names
+that evidence.
 
 ### Before a stranger pays
 
@@ -2196,11 +2201,14 @@ deployment or Paddle's dashboard settled, and names that evidence.
         No `destination` cause, so the destination half passes on the real
         response; no `cannot-run`, so both calls work with the key's scopes
         and Paddle accepts `from`. A sale that failed in October and was later
-        recovered was not counted, which needs `payload.event_id` in the list
-        response (inferred from the count, not read from the response).
-      - **2026-12-12:** after a test sale sent to a dead address,
-        `causes=unresolved`, count 1, naming that sale's notification. The
-        7 December failure had aged out, as §3.5b says it should.
+        recovered was not counted. If the list returned it, as Paddle's log
+        suggests, its `payload.event_id` must be present, because the check
+        counts any listed sale without one. That is inferred from the count,
+        not read from the response.
+      - **2026-12-12:** after a test sale whose webhook went to a host that does
+        not exist, `causes=unresolved`, count 1, naming that sale's
+        notification. The 7 December failure was no longer counted, consistent
+        with the 4-day limit in §3.5b.
 
       Two differences from the planned procedure. The sandbox destination's URL
       was pointed at a host that does not exist, instead of breaking the webhook
@@ -2209,7 +2217,8 @@ deployment or Paddle's dashboard settled, and names that evidence.
       Replaying the test sale afterwards (the dashboard's Retry) delivered a new
       notification and left the original `failed`. The Worker answered
       `ignored`, because the buyer's address was not in `SANDBOX_BUYER_EMAILS`,
-      so the sale was quieted with an `ack:` key (§5b step 5).
+      so an `ack:live:` key was written for it (§5b step 5); the next daily
+      check should then be quiet.
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.
