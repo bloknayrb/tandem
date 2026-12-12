@@ -560,9 +560,9 @@ namespaces, and its secrets.
 
 > **This has run against a Paddle sandbox account (2026-10-21, #2244), not yet
 > against the live account.** §8 ticks which of the unverified facts (U1–U12)
-> that run settled. U1 is mitigated by the asymmetric signature window below,
-> not proven (whether a live retry carries a fresh `ts` is still unknown), and
-> U12 waits on a second sandbox run on this Worker version.
+> that run and the second one (2026-12-10 to 12) settled. U1 is mitigated by the
+> asymmetric signature window below, not proven (whether a live retry carries a
+> fresh `ts` is still unknown).
 
 ### 3.5a. What it does
 
@@ -962,9 +962,9 @@ comma-separated `status` filter was confirmed in the sandbox (#2244).
   reconcile (transaction list against the ledger, and the `notice:` records)
   as the backstop.
 
-A second sandbox run on this Worker version must still confirm that the list
-response carries `payload.event_id` and how `from` behaves on the real API
-(U12, §8).
+A second sandbox run confirmed the check against the real API on 2026-12-11
+and 12 (U12, §8). The one thing it could not show is `from` leaving out an
+older failure: the sandbox had none older than 89 days.
 
 **Set up the notification destination in Paddle** (Developer tools →
 Notifications), one per account:
@@ -2187,21 +2187,29 @@ deployment or Paddle's dashboard settled, and names that evidence.
       appeared within a minute of reactivating it. So there
       is nothing to replay afterwards, and sales made meanwhile are recovered
       from the transaction list (§5b step 1) instead.
-- [ ] **U12** — does a replay create a new notification and leave the
-      original `failed`? The sandbox showed it does, so the daily delivery
-      check now counts only failures the Worker has no record of recovering,
-      bounded by `from` (§3.5b). **Unticked until a second sandbox run on this
-      Worker version** confirms that the list response carries
-      `payload.event_id`, how `from` behaves on the real API, and that the
-      check's `GET /notifications?status=failed,needs_retry…` and
-      `GET /notification-settings` calls work with the key's scopes. The
-      procedure, in order: (1) with the sandbox's
-      `PADDLE_NOTIFICATION_SETTING_ID` set (§3.5b), see **one quiet** daily
-      check, which proves the destination half passes on the real response;
-      (2) break the webhook secret on the sandbox, make a sandbox purchase, and
-      wait for the alert; it must read `causes=unresolved` (not `destination`
-      or `cannot-run`) and name that purchase's notification. The
-      `status=failed,needs_retry` filter syntax itself was confirmed (#2244).
+- [x] **U12** — does a replay create a new notification and leave the
+      original `failed`? Yes, so the daily delivery check counts only failures
+      the Worker has no record of recovering, bounded by `from` (§3.5b).
+      Settled by two daily checks on sandbox Worker version `b4ac135d`:
+      - **2026-12-11:** `causes=unresolved`, count 1, naming an
+        `api_key.expired` notification that had really failed on 7 December.
+        No `destination` cause, so the destination half passes on the real
+        response; no `cannot-run`, so both calls work with the key's scopes
+        and Paddle accepts `from`. A sale that failed in October and was later
+        recovered was not counted, which needs `payload.event_id` in the list
+        response (inferred from the count, not read from the response).
+      - **2026-12-12:** after a test sale sent to a dead address,
+        `causes=unresolved`, count 1, naming that sale's notification. The
+        7 December failure had aged out, as §3.5b says it should.
+
+      Two differences from the planned procedure. The sandbox destination's URL
+      was pointed at a host that does not exist, instead of breaking the webhook
+      secret, so no secret had to be handled. And no fully quiet check was seen,
+      because the 7 December failure was still in range on the first run.
+      Replaying the test sale afterwards (the dashboard's Retry) delivered a new
+      notification and left the original `failed`. The Worker answered
+      `ignored`, because the buyer's address was not in `SANDBOX_BUYER_EMAILS`,
+      so the sale was quieted with an `ack:` key (§5b step 5).
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.

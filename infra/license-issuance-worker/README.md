@@ -361,9 +361,8 @@ also retire the `txnlic:` listing residual above.
   also closes the KV-list residual.
 - A rate-limited **"resend my license"** endpoint (needs an email index +
   rate-limit store).
-- The rest of U1–U12 (`docs/licensing-operations.md` §8), including a second
-  sandbox run on this Worker version that confirms the delivery check against
-  the real API (U12).
+- The rest of U1–U12: the boxes still unticked in
+  `docs/licensing-operations.md` §8.
 - Recording which discount code a transaction used: Paddle's transaction does
   carry `discount_id` (U10, #2244), and the Worker does not read it yet.
 
