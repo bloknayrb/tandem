@@ -18,10 +18,11 @@ payment-processor endpoint to a server that binds to loopback.
   `npm test`, no Cloudflare runtime needed. Includes a signature vector built the
   way `@paddle/paddle-node-sdk` 3.10.0 computes it, canonicalize parity with the
   real on-device verifier, and the sign→verify round-trip. **It has run against
-  a Paddle sandbox account (2026-10-21, #2244), not yet the live one.** The
-  test payloads are still hand-built from Paddle's documentation (no captured
-  sandbox fixtures yet); which of the twelve unverified facts (U1–U12) that run
-  settled is in `docs/licensing-operations.md` §8.
+  a Paddle sandbox account (2026-10-21, #2244, and 2026-12-10 to 12), not yet
+  the live one.** The test payloads are still hand-built from Paddle's
+  documentation (no captured sandbox fixtures yet); which of the twelve
+  unverified facts (U1–U12) those runs settled is in
+  `docs/licensing-operations.md` §8.
 
 ## How it works
 
@@ -361,9 +362,8 @@ also retire the `txnlic:` listing residual above.
   also closes the KV-list residual.
 - A rate-limited **"resend my license"** endpoint (needs an email index +
   rate-limit store).
-- The rest of U1–U12 (`docs/licensing-operations.md` §8), including a second
-  sandbox run on this Worker version that confirms the delivery check against
-  the real API (U12).
+- The rest of U1–U12: the boxes still unticked in
+  `docs/licensing-operations.md` §8.
 - Recording which discount code a transaction used: Paddle's transaction does
   carry `discount_id` (U10, #2244), and the Worker does not read it yet.
 
