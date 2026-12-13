@@ -92,6 +92,7 @@ import {
   SESSION_DIR,
   waitForPort,
 } from "./platform.js";
+import { resolveWelcomeSamplePath } from "./sample-path.js";
 import { captureFatal, captureWarning, initSidecarCrashReporting } from "./sentry.js";
 import {
   cleanupSessions,
@@ -1075,8 +1076,8 @@ async function main() {
         // infer the link from two unrelated-looking error messages.
         console.error("[Tandem] Falling back to welcome.md after TANDEM_OPEN_FILE failure");
       }
-      const sampleBase = process.env.TANDEM_DATA_DIR || projectRoot;
-      const samplePath = path.join(sampleBase, "sample/welcome.md");
+      // One resolver for this and the Replay tutorial target (#2605).
+      const samplePath = resolveWelcomeSamplePath();
       try {
         await openFromDisk(samplePath);
       } catch (err) {

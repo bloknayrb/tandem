@@ -51,6 +51,7 @@ import {
 } from "../models/own-window.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import { isTauriSidecar, resolveAppDataDir, SESSION_DIR } from "../platform.js";
+import { resolveWelcomeSamplePath } from "../sample-path.js";
 import { runWithMcpContext } from "../sessions/context.js";
 import { sessionIdForLog } from "../sessions/log-id.js";
 import {
@@ -184,10 +185,11 @@ export function findChangelogPath(startDir: string): string | undefined {
  * suggestion to move Claude into Tandem's install directory.
  *
  * **Two sample directories, not one, and the second is the one that matters.**
- * `WELCOME_PATH` comes from `findRepoFile(__dirname, …)`, which lands in the
- * *resource* dir. But `index.ts` opens `path.join(process.env.TANDEM_DATA_DIR ||
- * projectRoot, "sample/welcome.md")`, and the Tauri shell always sets
- * `TANDEM_DATA_DIR` to the app-data dir and copies `sample/*` into it. So on a
+ * `BUNDLED_WELCOME_PATH` comes from `findRepoFile(__dirname, …)`, which lands in
+ * the *resource* dir. But the welcome document Tandem actually opens, on first
+ * run and from Settings' Replay tutorial alike, is `resolveWelcomeSamplePath()`
+ * (`../sample-path.ts`), and the Tauri shell always sets `TANDEM_DATA_DIR` to the
+ * app-data dir and copies `sample/*` into it. So on a
  * packaged desktop first run the document actually open is the app-data copy,
  * in a directory this list did not contain — and that path is inside home on all
  * three platforms (`%APPDATA%`, `~/Library/Application Support`, `~/.local/share`),
@@ -197,17 +199,16 @@ export function findChangelogPath(startDir: string): string | undefined {
  * Tandem's own sample folder — the precise failure this exclusion exists to stop.
  *
  * Invisible in dev and in every test: `TANDEM_DATA_DIR` is unset there, which
- * collapses the two directories into one. Derive the app-data sample dir the same
- * way `index.ts` does rather than restating the join, so the two cannot drift
- * apart again.
+ * collapses the two directories into one (the resolver then lands on the same
+ * package-root `sample/` the bundled probe finds). The opened sample dir is
+ * derived from that resolver rather than a restated join, so the list and the
+ * opened document cannot drift apart again.
  */
 export function resolveBundledDocDirs(): string[] {
-  const dataDir = process.env.TANDEM_DATA_DIR?.trim();
-  const appDataSample = dataDir ? join(dataDir, "sample") : undefined;
   const dirs = [
     CHANGELOG_PATH === undefined ? undefined : dirname(CHANGELOG_PATH),
-    WELCOME_PATH === undefined ? undefined : dirname(WELCOME_PATH),
-    appDataSample,
+    BUNDLED_WELCOME_PATH === undefined ? undefined : dirname(BUNDLED_WELCOME_PATH),
+    process.env.TANDEM_DATA_DIR?.trim() ? dirname(resolveWelcomeSamplePath()) : undefined,
   ]
     .filter((p): p is string => p !== undefined)
     .map((dir) => {
@@ -228,9 +229,11 @@ export function resolveBundledDocDirs(): string[] {
 
 const CHANGELOG_PATH: string | undefined = findRepoFile(__dirname, "CHANGELOG.md");
 const WORKFLOWS_PATH: string | undefined = findRepoFile(__dirname, "docs/workflows.md");
-// Exposed via /api/info so the "Replay tutorial" affordance can reopen the
-// welcome doc (force-reload → server re-injects the seed annotations).
-const WELCOME_PATH: string | undefined = findRepoFile(__dirname, "sample/welcome.md");
+// The bundled (resource-dir) copy, used ONLY for `resolveBundledDocDirs`'
+// exclusion list. It is never opened: `/api/info`'s `welcomePath` (Replay
+// tutorial) and the first-run auto-open both use `resolveWelcomeSamplePath()`
+// (#2605), which is the app-data copy on the desktop app.
+const BUNDLED_WELCOME_PATH: string | undefined = findRepoFile(__dirname, "sample/welcome.md");
 const LICENSE_PATH: string | undefined = findLicensePath(__dirname);
 
 /**
@@ -1419,7 +1422,8 @@ export async function startMcpServerHttp(
       tokenFileIsAuthoritative,
       changelogPath: CHANGELOG_PATH,
       workflowsPath: WORKFLOWS_PATH,
-      welcomePath: WELCOME_PATH,
+      // Same resolver as the first-run auto-open, so Replay reopens that file (#2605).
+      welcomePath: resolveWelcomeSamplePath(),
       licensePath: LICENSE_PATH,
       transport: "http",
       bindHost: host,
