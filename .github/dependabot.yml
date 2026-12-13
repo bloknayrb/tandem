@@ -82,11 +82,6 @@ updates:
       # older server -- so the hold covers the whole scope.
       - dependency-name: "@hocuspocus/*"
         update-types: ["version-update:semver-major"]
-      # REMOVE per #2100, once prosemirror-markdown's dependency range accepts
-      # markdown-it 15 (1.13.8 still requires ^14, so a root bump bundles two
-      # copies and feeds a v15 tokenizer to a v14-typed MarkdownParser).
-      - dependency-name: "markdown-it"
-        update-types: ["version-update:semver-major"]
       # REMOVE with #2148. Not a major, but the same known-red shape: mammoth
       # 1.13 imports Word move revisions that 1.12 dropped, so docx-walker's
       # flat text no longer matches the import and the move warning becomes

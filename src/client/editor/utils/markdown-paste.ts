@@ -31,11 +31,15 @@ import { sanitizeHrefForPaste, sanitizeImageSrcForPaste } from "./url-safety";
 
 /**
  * Minimal structural types for the markdown-it tokens/state our core-ruler
- * plugins (below) read and write. Deliberately NOT importing markdown-it's
- * own `Token`/`StateCore` types — deep subpath type imports through
- * `@types/markdown-it` are fragile under `moduleResolution: "bundler"`. This
- * local shape covers exactly the members we touch and is structurally
- * compatible with the real runtime objects markdown-it constructs.
+ * plugins (below) read and write. This local shape covers exactly the members
+ * we touch, and markdown-it's bundled `StateCore` (15+) must stay assignable
+ * to it — `core.ruler.push` checks that, so a type change upstream that
+ * matters here fails `tsc` rather than drifting.
+ *
+ * `attrGet` returns `string | number | null` because that is what
+ * markdown-it's own `Token.attrGet` declares. Never pass its result straight
+ * into a sanitizer or a node attr: read attributes through {@link attrString},
+ * which drops anything that is not a string.
  */
 interface MdToken {
   type: string;
@@ -43,12 +47,27 @@ interface MdToken {
   nesting: 0 | 1 | -1;
   content: string;
   children: MdToken[] | null;
-  attrGet(name: string): string | null;
+  attrGet(name: string): string | number | null;
 }
 
 interface MdCoreState {
   tokens: MdToken[];
   Token: new (type: string, tag: string, nesting: 0 | 1 | -1) => MdToken;
+}
+
+/**
+ * Read a token attribute as a string, or `null` when it is absent or not a
+ * string. markdown-it types attribute values as `string | number`; every
+ * attribute this file reads (`src`, `href`, `title`, `alt`) feeds a URL
+ * sanitizer or a schema attr that expects a string, so a non-string value is
+ * treated as missing rather than coerced.
+ */
+function attrString(
+  tok: { attrGet(name: string): string | number | null },
+  name: string,
+): string | null {
+  const value = tok.attrGet(name);
+  return typeof value === "string" ? value : null;
 }
 
 /**
@@ -89,7 +108,7 @@ function wrapCellParagraphs(state: MdCoreState): void {
 
 /** True when an inline `image` token's `src` passes the paste-time allowlist. */
 function isSafeImageToken(tok: MdToken): boolean {
-  return sanitizeImageSrcForPaste(tok.attrGet("src")) != null;
+  return sanitizeImageSrcForPaste(attrString(tok, "src")) != null;
 }
 
 /**
@@ -101,7 +120,7 @@ function isSafeImageToken(tok: MdToken): boolean {
  */
 function imageFallbackToken(state: MdCoreState, tok: MdToken): MdToken {
   const fallback = new state.Token("text", "", 0);
-  fallback.content = tok.content || tok.attrGet("alt") || "";
+  fallback.content = tok.content || attrString(tok, "alt") || "";
   return fallback;
 }
 
@@ -293,9 +312,9 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
       node: "image",
       noCloseToken: true,
       getAttrs: (tok) => ({
-        src: tok.attrGet("src"),
+        src: attrString(tok, "src"),
         alt: tok.content || null,
-        title: tok.attrGet("title") || null,
+        title: attrString(tok, "title") || null,
       }),
     },
     em: { mark: "italic" },
@@ -309,8 +328,8 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
         // so a crafted markdown link can't smuggle an XSS payload through
         // paste. `html: false` on the tokenizer is the inline-HTML guard;
         // this is the link-target guard. Both are load-bearing.
-        href: sanitizeHrefForPaste(tok.attrGet("href")),
-        title: tok.attrGet("title") || null,
+        href: sanitizeHrefForPaste(attrString(tok, "href")),
+        title: attrString(tok, "title") || null,
       }),
     },
   };
@@ -368,7 +387,7 @@ export function createMarkdownParser(schema: Schema): MarkdownParser {
 
 /**
  * Split a single table row line into cell strings, mirroring markdown-it's
- * own `escapedSplit` (verified against markdown-it 14.2.0
+ * own `escapedSplit` (verified against markdown-it 15.0.3
  * `lib/rules_block/table.mjs`) closely enough to match its CELL COUNT for
  * every input this file cares about — the cell text itself is only ever
  * used for a delimiter-row regex check (see `isTableDelimiterLine`), never
