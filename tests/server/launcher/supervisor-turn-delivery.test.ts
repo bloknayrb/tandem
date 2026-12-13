@@ -2837,8 +2837,10 @@ describe("#2195 — turning Claude off (updateSettings startMode off)", () => {
       await waitFor(() => reads.count() === 1, "the restart's integrations read");
       await sup.updateSettings({ startMode: "off" });
       read.resolve(fs.readFileSync(path.join(baseDir, "integrations.json"), "utf8"));
-      await sleep(50);
+      // The restart's decision, not a fixed sleep (#2406).
+      await waitFor(() => !("restartPending" in sup.status()), "the restart's decision");
       await settle();
+      await sleep(20);
     } finally {
       reads.restore();
     }
@@ -2853,8 +2855,12 @@ describe("#2195 — turning Claude off (updateSettings startMode off)", () => {
     await sup.start();
     writeLauncherSettingsFile({ startMode: "off", lifetime: "always", idleMinutes: 30 });
     exitChild(await nthChild(1), 1);
-    await sleep(50);
+    // Wait on the restart's decision, not a fixed sleep (#2406): the exit
+    // schedules the restart synchronously, and `restartPending` stays true
+    // through `launching` until `planAndSpawn` has held in Off or spawned.
+    await waitFor(() => !("restartPending" in sup.status()), "the restart's decision");
     await settle();
+    await sleep(20);
     expect(children).toHaveLength(1);
     expect(stoppedStatusOf(sup)).toEqual({ running: false, standby: "off", startsOnMessage: true });
   });
