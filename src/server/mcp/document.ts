@@ -18,7 +18,12 @@ import { withMcp } from "../../shared/origins.js";
 import { isPlaintextFormat } from "../../shared/plaintext-format.js";
 import type { DocumentRange, FlatOffset, RelativeRange } from "../../shared/positions/types.js";
 import { isTopLevel, sameTextblock } from "../../shared/positions/types.js";
-import { elementAtPath, resolveToTextblock } from "../../shared/positions/ydoc.js";
+import {
+  childrenOf,
+  elementAtPath,
+  elementOffsetToRelPos,
+  resolveToTextblock,
+} from "../../shared/positions/ydoc.js";
 import { snapshotContradicts } from "../../shared/snapshot.js";
 import type { Annotation, AuthorshipRange, ClaudeAwareness } from "../../shared/types.js";
 import { TandemModeSchema, ToolErrorCodeSchema, toFlatOffset } from "../../shared/types.js";
@@ -43,6 +48,7 @@ import {
   describeRangeFailure,
   relPosToFlatOffset,
   remapRangeAcrossReplacement,
+  validateFlatRange,
   validateRange,
 } from "../positions.js";
 import { saveSession } from "../session/manager.js";
@@ -292,8 +298,9 @@ export function openResultMessage(result: OpenSuccess): string {
 /** Extract document outline (headings). Pure logic exported for testing. */
 export function getOutline(fragment: Y.XmlFragment): OutlineEntry[] {
   const outline: OutlineEntry[] = [];
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  // `childrenOf`, never `fragment.get(i)`: Θ(blocks²) on the body (#2624).
+  // `index` stays the raw child index, non-element children included.
+  for (const [i, node] of childrenOf(fragment).entries()) {
     if (node instanceof Y.XmlElement && node.nodeName === "heading") {
       const level = Number(node.getAttribute("level") ?? 1);
       // A heading can hold a literal newline since paragraphs gained
@@ -314,8 +321,7 @@ export function getSection(
   let inSection = false;
   let sectionLevel = 0;
 
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const node of childrenOf(fragment)) {
     if (!(node instanceof Y.XmlElement)) continue;
 
     // Headings are flattened here for the same reason as in `getOutline`, and the two MUST agree:
@@ -392,8 +398,17 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
   const flatText = extractText(doc);
 
   let flatCursor = 0;
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  // One walk, and each anchor is minted from the element in hand (#2624). This
+  // loop used to call `anchoredRange` per block, and each call resolved both
+  // endpoints from the top of the fragment again (`resolveToElement` in
+  // `validateRange`'s neighbourhood and twice in `flatOffsetToRelPos`), plus a
+  // full-document length check for the hoist: Θ(blocks²), minutes on a
+  // 100k-block open. `from`/`to` below are exactly the offsets those calls
+  // resolved to — `from` lands at text offset 0 of block `i` and `to` at its
+  // text end, never in a prefix — so minting with `elementOffsetToRelPos(node,
+  // 0 | textLen)` yields the same anchors, pinned by
+  // `tests/server/indexed-walk-scale.test.ts`'s oracle.
+  for (const [i, node] of childrenOf(fragment).entries()) {
     if (!(node instanceof Y.XmlElement)) continue;
 
     const prefixLen = getHeadingPrefixLength(node);
@@ -414,12 +429,10 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
     // resolveAuthorshipRange rejects them anyway.
     if (from >= to) continue;
 
-    // Hoisted `text`: this loop walks the whole document without changing it,
-    // so one materialization serves every iteration (#1752).
-    const anchored = anchoredRange(doc, toFlatOffset(from), toFlatOffset(to), undefined, {
-      text: flatText,
-      textTag: "document/stamp-whole-doc",
-    });
+    // The text-side checks `anchoredRange` ran (shape, bounds, empty,
+    // surrogate), against the one materialization hoisted above (#1752). Pure
+    // and O(1), so they stay per block.
+    const anchored = validateFlatRange(flatText, from, to);
     if (!anchored.ok) {
       // Skipping stays the behaviour — a missing authorship overlay entry is cosmetic, the document
       // itself is untouched. But the skip is no longer SILENT: the "cosmetic" argument only covers
@@ -441,6 +454,20 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
       continue;
     }
 
+    // `from` sticks right (assoc 0), `to` sticks left (assoc -1), the pair
+    // `anchoredRange` mints. All-or-nothing, as there: one refused endpoint
+    // leaves the entry flat-only.
+    const fromRel = elementOffsetToRelPos(node, 0, 0);
+    const toRel = elementOffsetToRelPos(node, textLen, -1);
+    const relRange: RelativeRange | undefined = fromRel && toRel ? { fromRel, toRel } : undefined;
+    if (!relRange) {
+      // `anchoredRange` logged this case too: neither endpoint is in a heading
+      // prefix here, so a refusal is unexpected.
+      console.error(
+        `[document] Authorship stamp: relRange creation failed for block ${i} [${from}, ${to}]`,
+      );
+    }
+
     // Key on the fragment element index (not a running stamped-block counter)
     // so IDs stay stable across re-opens even when some blocks are skipped.
     const key = `claude-block-${i}`;
@@ -450,7 +477,7 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
         id: key,
         author: "claude",
         range: anchored.range,
-        relRange: anchored.fullyAnchored ? anchored.relRange : undefined,
+        relRange,
         timestamp,
       },
     });
@@ -468,9 +495,15 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
   //
   // Prefix, not exact `#{n}`: a piece that was itself split again is
   // `claude-block-3#1#2`, and it belongs to the same family.
-  const staleSiblings = [...authorshipMap.keys()].filter((key) =>
-    entries.some(({ key: base }) => key.startsWith(`${base}#`)),
-  );
+  //
+  // A Set lookup on the text before the first `#`, not `entries.some(...)` per
+  // key: that was keys × blocks on a re-stamp (#2624). Equivalent, because a
+  // base key (`claude-block-{i}`) holds no `#`.
+  const stampedBases = new Set(entries.map(({ key }) => key));
+  const staleSiblings = [...authorshipMap.keys()].filter((key) => {
+    const hash = key.indexOf("#");
+    return hash > 0 && stampedBases.has(key.slice(0, hash));
+  });
 
   withMcp(doc, () => {
     for (const key of staleSiblings) authorshipMap.delete(key);

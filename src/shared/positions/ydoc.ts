@@ -50,19 +50,21 @@ export function isHardBreakElement(node: unknown): boolean {
 }
 
 /**
- * A container's children as a plain array.
+ * A fragment's or element's children as a plain array.
  *
- * `for (let i = 0; i < el.length; i++) el.get(i)` is the idiom everywhere in
- * this codebase, and on a container with many children it is QUADRATIC. Yjs
+ * `for (let i = 0; i < el.length; i++) el.get(i)` used to be the idiom across
+ * this codebase, and on a parent with many children it is QUADRATIC. Yjs
  * gives `AbstractType._searchMarker` a value only for `YArray` and `YText`
  * (and so `YXmlText`, which extends it); `YXmlFragment` and `YXmlElement` leave
  * it null, so `typeListGet` has no marker to jump from and rescans
- * `_start` → `right` on every single call. A
- * markdown list is exactly the structure that puts thousands of children under
- * one parent, which is the shape the list-editing tools exist for. Measured on
+ * `_start` → `right` on every single call. A markdown list is exactly the
+ * structure that puts thousands of children under one parent, and a document
+ * body puts every top-level block under one fragment. Measured on
  * `resolveToTextblock` at the last item of a list: 5.6 ms → 1.2 ms at 1000
  * items, 431 ms → 4.9 ms at 10 000 (the 5.2x cost for 2x the input is the
- * quadratic signature).
+ * quadratic signature). #2610 and #2624 converted the server and shared walks;
+ * the index each one reports is still the `toArray()` index, which is the
+ * index `get`/`delete` take.
  *
  * `toArray()` walks the child list once. On a DETACHED type it calls
  * `warnPrematureAccess` once (the #1664 console-warn storm came from a loop of
@@ -70,12 +72,14 @@ export function isHardBreakElement(node: unknown): boolean {
  * and both read `_start`, which a detached element leaves empty. Every caller
  * here runs on an attached document; the fallback only keeps the old shape for
  * one that does not.
+ *
+ * `Y.XmlElement extends Y.XmlFragment`, so the one parameter type takes both.
  */
-function childrenOf(element: Y.XmlElement): Array<Y.XmlElement | Y.XmlText> {
-  if (element.doc) return element.toArray() as Array<Y.XmlElement | Y.XmlText>;
+export function childrenOf(parent: Y.XmlFragment): Array<Y.XmlElement | Y.XmlText> {
+  if (parent.doc) return parent.toArray() as Array<Y.XmlElement | Y.XmlText>;
   const out: Array<Y.XmlElement | Y.XmlText> = [];
-  for (let i = 0; i < element.length; i++) {
-    out.push(element.get(i) as Y.XmlElement | Y.XmlText);
+  for (let i = 0; i < parent.length; i++) {
+    out.push(parent.get(i) as Y.XmlElement | Y.XmlText);
   }
   return out;
 }
@@ -115,8 +119,8 @@ export function findXmlTextAtOffset(
 ): { xmlText: Y.XmlText; offsetInXmlText: number } | null {
   let accumulated = 0;
   let hasPriorContent = false;
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
+  const children = childrenOf(element);
+  for (const child of children) {
     if (child instanceof Y.XmlText) {
       const len = child.length;
       if (accumulated + len > textOffset) {
@@ -151,8 +155,8 @@ export function findXmlTextAtOffset(
   // Handle end-of-element: offset equals total length
   if (textOffset === accumulated) {
     // Walk backwards to find the last XmlText
-    for (let i = element.length - 1; i >= 0; i--) {
-      const child = element.get(i);
+    for (let i = children.length - 1; i >= 0; i--) {
+      const child = children[i];
       if (child instanceof Y.XmlText) {
         return { xmlText: child, offsetInXmlText: child.length };
       } else if (child instanceof Y.XmlElement) {
@@ -279,10 +283,9 @@ export function resolveToTextblock(
   fragment: Y.XmlFragment,
   charOffset: FlatOffset,
 ): TextblockPosition | null {
-  const top = resolveToElement(fragment, charOffset);
-  if (!top) return null;
-  const node = fragment.get(top.elementIndex);
-  if (!(node instanceof Y.XmlElement)) return null;
+  const resolved = resolveToElementNode(fragment, charOffset);
+  if (!resolved) return null;
+  const { position: top, node } = resolved;
 
   const inner = descendToTextblock(node, top.textOffset);
   if (!inner) return null;
@@ -336,10 +339,29 @@ export function resolveToElement(
   fragment: Y.XmlFragment,
   charOffset: FlatOffset,
 ): ElementPosition | null {
-  let accumulated = 0;
+  return resolveToElementNode(fragment, charOffset)?.position ?? null;
+}
 
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+/**
+ * {@link resolveToElement}, also handing back the element it resolved to.
+ *
+ * The callers in this file need the node, and fetching it afterwards with
+ * `fragment.get(elementIndex)` is an O(index) walk from `_start` (see
+ * {@link childrenOf}) on every `anchoredRange` and `refreshRange` (#2624). The
+ * walk already holds it, so it returns it.
+ *
+ * `elementIndex` is the raw `toArray()` index, non-element children included,
+ * because callers feed it to `fragment.delete` and `chainAtPath`.
+ */
+function resolveToElementNode(
+  fragment: Y.XmlFragment,
+  charOffset: FlatOffset,
+): { position: ElementPosition; node: Y.XmlElement } | null {
+  let accumulated = 0;
+  const children = childrenOf(fragment);
+
+  for (let i = 0; i < children.length; i++) {
+    const node = children[i];
     if (!(node instanceof Y.XmlElement)) continue;
 
     const prefixLen = getHeadingPrefixLength(node);
@@ -350,26 +372,35 @@ export function resolveToElement(
       const offsetInFull = charOffset - accumulated;
       const clampedFromPrefix = offsetInFull < prefixLen && prefixLen > 0;
       const textOffset = Math.max(0, offsetInFull - prefixLen);
-      return { elementIndex: i, textOffset, clampedFromPrefix };
+      return { position: { elementIndex: i, textOffset, clampedFromPrefix }, node };
     }
 
     accumulated += fullLen;
 
-    if (i < fragment.length - 1) {
+    // Counted against ALL children, so a trailing non-element child (a
+    // top-level Y.XmlText or Y.XmlHook) still earns the last element a
+    // separator. The old index loop did the same through `fragment.length`.
+    if (i < children.length - 1) {
       accumulated += 1; // \n separator
       if (accumulated > charOffset) {
-        return { elementIndex: i, textOffset: textLen, clampedFromPrefix: false };
+        return {
+          position: { elementIndex: i, textOffset: textLen, clampedFromPrefix: false },
+          node,
+        };
       }
     }
   }
 
-  if (fragment.length > 0) {
-    const lastNode = fragment.get(fragment.length - 1);
+  if (children.length > 0) {
+    const lastNode = children[children.length - 1];
     if (lastNode instanceof Y.XmlElement) {
       return {
-        elementIndex: fragment.length - 1,
-        textOffset: getElementTextLength(lastNode),
-        clampedFromPrefix: false,
+        position: {
+          elementIndex: children.length - 1,
+          textOffset: getElementTextLength(lastNode),
+          clampedFromPrefix: false,
+        },
+        node: lastNode,
       };
     }
   }
@@ -418,9 +449,10 @@ export function rangeOverlapsHeadingPrefix(
   to: FlatOffset,
 ): boolean {
   let accumulated = 0;
+  const children = childrenOf(fragment);
 
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (let i = 0; i < children.length; i++) {
+    const node = children[i];
     if (!(node instanceof Y.XmlElement)) continue;
 
     const prefixLen = getHeadingPrefixLength(node);
@@ -429,7 +461,7 @@ export function rangeOverlapsHeadingPrefix(
 
     accumulated += prefixLen + getElementTextLength(node);
 
-    if (i < fragment.length - 1) accumulated += 1; // \n separator
+    if (i < children.length - 1) accumulated += 1; // \n separator
   }
 
   return false;
@@ -452,13 +484,27 @@ export function flatOffsetToRelPos(
   assoc: 0 | -1,
 ): SerializedRelPos | null {
   const fragment = doc.getXmlFragment("default");
-  const resolved = resolveToElement(fragment, offset);
-  if (!resolved || resolved.clampedFromPrefix) return null;
+  const resolved = resolveToElementNode(fragment, offset);
+  if (!resolved || resolved.position.clampedFromPrefix) return null;
+  return elementOffsetToRelPos(resolved.node, resolved.position.textOffset, assoc);
+}
 
-  const node = fragment.get(resolved.elementIndex);
-  if (!(node instanceof Y.XmlElement)) return null;
-
-  let found = findXmlTextAtOffset(node, resolved.textOffset);
+/**
+ * The element-local half of {@link flatOffsetToRelPos}: mint a RelativePosition
+ * for `textOffset` within top-level `node`'s POST-PREFIX text.
+ *
+ * Split out (#2624) for a caller that already holds the element and its offset,
+ * `stampClaudeAuthorshipWholeDoc`, which walks every top-level block and used to
+ * resolve each block's two endpoints from the top of the fragment again, a
+ * Θ(blocks²) open. It is still the one mint: `flatOffsetToRelPos` delegates
+ * here after resolving, so the #2001 separator rule below has one home.
+ */
+export function elementOffsetToRelPos(
+  node: Y.XmlElement,
+  textOffset: number,
+  assoc: 0 | -1,
+): SerializedRelPos | null {
+  let found = findXmlTextAtOffset(node, textOffset);
   // The offset lands exactly on an intra-element separator — a hardBreak, or the
   // gap between nested block children — which no Y.XmlText stores. Both assocs
   // anchor at the END of the XmlText that precedes it (#2001): if offset k finds
@@ -470,8 +516,8 @@ export function flatOffsetToRelPos(
   // Where k-1 is not inside an XmlText either (the separator after an empty
   // block, a hardBreak at block start, two hardBreaks in a row) both assocs
   // refuse, so the caller keeps the exact flat offset rather than a shifted one.
-  if (!found && resolved.textOffset > 0) {
-    const before = findXmlTextAtOffset(node, resolved.textOffset - 1);
+  if (!found && textOffset > 0) {
+    const before = findXmlTextAtOffset(node, textOffset - 1);
     if (before) found = { xmlText: before.xmlText, offsetInXmlText: before.xmlText.length };
   }
   if (!found) return null;

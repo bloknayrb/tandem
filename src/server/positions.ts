@@ -32,6 +32,7 @@ import type {
 import { toFlatOffset } from "../shared/positions/index.js";
 import {
   anchorFlatRange,
+  childrenOf,
   flatOffsetToRelPos,
   getElementTextLength,
   getHeadingPrefixLength,
@@ -77,11 +78,14 @@ export function relPosToFlatOffset(doc: Y.Doc, relPosJson: SerializedRelPos): Fl
   }
   if (!absPos) return null;
 
-  const fragment = doc.getXmlFragment("default");
+  // `childrenOf`, not `fragment.get(i)`: the body fragment keeps no search
+  // marker, so an index loop here was Θ(blocks²) per annotation (#2624). The
+  // walk is still linear per call, O(blocks × annotations) for a whole reopen.
+  const children = childrenOf(doc.getXmlFragment("default"));
   let accumulated = 0;
 
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (let i = 0; i < children.length; i++) {
+    const node = children[i];
     if (!(node instanceof Y.XmlElement)) continue;
 
     const prefixLen = getHeadingPrefixLength(node);
@@ -94,7 +98,7 @@ export function relPosToFlatOffset(doc: Y.Doc, relPosJson: SerializedRelPos): Fl
     }
 
     accumulated += prefixLen + getElementTextLength(node);
-    if (i < fragment.length - 1) {
+    if (i < children.length - 1) {
       accumulated += 1;
     }
   }
@@ -127,20 +131,18 @@ export interface FlatRangeOpts {
 }
 
 /**
- * The four call sites that hoist an `extractText` across a loop.
+ * The three call sites that hoist an `extractText` across a loop. (The fourth,
+ * `stampClaudeAuthorshipWholeDoc`, stopped calling `anchoredRange` in #2624 and
+ * validates against its hoist with `validateFlatRange` instead.)
  *
  * A closed union rather than `string`, because these tags key
  * `hoistMismatchCounts`, which is module-global and never cleared: a tag built
  * from a document id or an annotation id would grow it without bound. Adding an
  * arm is the moment to re-read `resolveDocText`'s scoped argument for why a
- * length comparison is a sufficient guard — it is a claim about what these four
+ * length comparison is a sufficient guard — it is a claim about what these three
  * callers write, not a general one.
  */
-export type HoistTag =
-  | "document/stamp-whole-doc"
-  | "docx-capture/score"
-  | "docx-comments/inject"
-  | "reload/remap";
+export type HoistTag = "docx-capture/score" | "docx-comments/inject" | "reload/remap";
 
 /** Options shared by `validateRange` and `anchoredRange`. */
 export interface RangeValidationOpts extends FlatRangeOpts {
@@ -201,7 +203,7 @@ export interface RangeValidationOpts extends FlatRangeOpts {
    * since written to.
    *
    * Guarded by a flat-length comparison on every call — cheap (a tree walk, no
-   * string build), and sufficient for the four callers that pass it because none
+   * string build), and sufficient for the three callers that pass it because none
    * of them writes document text inside its loop. It is NOT a full content
    * check: read `resolveDocText` before adding a call site, because the argument
    * is scoped to what those callers do, not to the option.
@@ -513,7 +515,8 @@ function reportHoistMismatch(tag: HoistTag | undefined, detail: string): void {
  * iteration, not the walk. And the loop's real cost is neither: it is already
  * O(blocks²) in tree walks and always was, because `resolveToElement` and
  * `flatOffsetToRelPos` each walk the fragment block-by-block on every call. The
- * hoist is worth having; it is not what makes this loop expensive.
+ * hoist is worth having; it is not what makes this loop expensive. (#2624 then
+ * took the stamp off this path altogether: it mints from the element it walks.)
  *
  * Recovers by recomputing rather than throwing: this runs inside MCP tool
  * handlers, where a throw is a worse outcome than a slow correct answer.
