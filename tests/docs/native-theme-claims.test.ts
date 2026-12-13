@@ -505,3 +505,42 @@ describe("native theme (#992) cross-boundary claims", () => {
     }
   });
 });
+
+/**
+ * #1363's evidence is cited against a specific tao release, and the gate's
+ * criterion is "tao in `src-tauri/Cargo.lock` is newer than the cited one". A
+ * tao bump that leaves the citation behind makes the comment quote source
+ * that no longer exists, and the 2026-12-13 review found it had done so
+ * (0.35.2 cited, 0.37.1 locked) and that the same comments claimed tao's
+ * `dbus` feature was off while the lockfile pulled it in through tauri's
+ * default features. Both drifts are checkable from tracked files.
+ */
+describe("native theme (#1363) tao citations match Cargo.lock", () => {
+  const lock = readFileSync(join(REPO_ROOT, "src-tauri", "Cargo.lock"), "utf-8");
+  const taoEntry = lock.match(/\[\[package\]\]\nname = "tao"\nversion = "([^"]+)"[\s\S]*?\n\n/);
+
+  it("every tao-X.Y.Z cited in the native-theme module is the locked tao version", () => {
+    expect(taoEntry, "Cargo.lock has no tao package entry").not.toBeNull();
+    const locked = taoEntry?.[1];
+    const cited = [...new Set([...RUST.matchAll(/\btao-(\d+\.\d+\.\d+)\b/g)].map((m) => m[1]))];
+    expect(cited.length, `${NATIVE_THEME.rel} cites no tao-X.Y.Z source path`).toBeGreaterThan(0);
+    expect(
+      cited,
+      `${NATIVE_THEME.rel} cites tao source that Cargo.lock no longer pins; re-read the ` +
+        "Linux SetTheme handler at the locked version and record the #1363 outcome",
+    ).toEqual([locked]);
+  });
+
+  it("does not claim tao's dbus feature is off while the locked tao depends on dbus", () => {
+    expect(taoEntry, "Cargo.lock has no tao package entry").not.toBeNull();
+    if (!/^ "dbus",$/m.test(taoEntry?.[0] ?? "")) return;
+    for (const [file, text] of [
+      [NATIVE_THEME.rel, RUST],
+      ["src/client/hooks/useTauriTheme.svelte.ts", readFileSync(CLIENT_HOOK, "utf-8")],
+    ] as const) {
+      expect(text, `${file} claims tao's dbus feature is not enabled`).not.toMatch(
+        /does not turn on|without tao's\s*(?:\/\/\/\s*)?`?dbus|hardcoded `Light`/,
+      );
+    }
+  });
+});

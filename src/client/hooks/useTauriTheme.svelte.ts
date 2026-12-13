@@ -586,8 +586,9 @@ function acceptReadback(seqAtIssue: number, next: "light" | "dark"): void {
  * mode cannot echo into it); on macOS it forces `NSApp.appearance` app-wide
  * and `overrideActive` is `true` while an explicit theme is set; on Linux
  * the Rust side resolves to a no-op *action* (#1363), though the round trip
- * is not itself a no-op -- the outcome still carries an `osTheme`, currently
- * a hardcoded `Light` (see `native_theme_outcome` in `native_theme.rs`). The client
+ * is not itself a no-op -- the outcome still carries an `osTheme`: tao's
+ * xdg-desktop-portal colour-scheme reading where a portal answers, else
+ * `Light` (see `native_theme_outcome` in `native_theme.rs`). The client
  * pushes identically on every platform. Called
  * on every `settings.theme` change: an explicit preference forces that
  * theme, and `"system"` clears the override so native surfaces resume

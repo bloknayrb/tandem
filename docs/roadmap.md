@@ -117,7 +117,6 @@ outcome is keep, replace or retire.
 | Date | Issue | Checkpoint |
 |---|---|---|
 | monthly — next 2026-10-29 (**overdue**) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no. An interim, Claude Code-only check on 2026-10-22 also said no |
-| 2026-11-09 (**overdue**) | #1363 | Native theme push on Linux. No keep, replace or retire recorded |
 | 2026-11-30 (**passed, outcome owed**) | #1687 | Converge the lifecycle result families. No keep, replace or retire recorded |
 | 2026-12-01 (**passed, outcome owed**) | #1728 | Make `coverage` a required check, or record that its floors stay advisory. No outcome recorded |
 | 2026-12-01 (**passed, outcome owed**) | #1712 | Verify the app.css citations in the design-spec docs. No keep, replace or retire recorded |
@@ -128,6 +127,7 @@ outcome is keep, replace or retire.
 | 2027-02-24 | #1599 | Accepted: config-mutation lost-update race |
 | 2027-02-26 | #1633 | ui-inspector screenshots on Windows |
 | 2027-02-28 | #1671 | Accepted: caller-named write destinations |
+| 2027-03-13 | #1363 | Native theme push on Linux. Kept 2026-12-13 (tao 0.37.1 still has no release path); re-review when tao in `src-tauri/Cargo.lock` is newer than 0.37.1, or at the date |
 
 ### Open work that bears on v1.0
 
