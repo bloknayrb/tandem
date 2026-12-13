@@ -469,9 +469,9 @@ jobs:
   # users. Nothing in the test tree can notice either: the version is a constant,
   # and whether it is STALE is a fact about the outside world.
   #
-  # Advisory on purpose, and it stays that way. This is the only job here that
-  # reaches the network, so making it required would let a nodejs.org outage
-  # block every merge -- and the thing it detects (a pin going stale over
+  # Advisory on purpose, and it stays that way. It and `node-sidecar-windows`
+  # are the jobs here that download from nodejs.org, so making either required
+  # would let a nodejs.org outage block every merge -- and the thing it detects (a pin going stale over
   # months) is never urgent enough to justify that. It reports 3, not 0, when it
   # cannot evaluate, so an outage is distinguishable from "all clear".
   #
@@ -498,6 +498,10 @@ jobs:
   # image's PowerShell changed (#2500). Advisory, like `node-sidecar-pin`: it
   # downloads from nodejs.org, so an outage must not block a merge. It runs the
   # same command the release workflow runs, then starts the result.
+  #
+  # tests/scripts/node-sidecar-windows-wiring.test.ts parses this job and fails
+  # -- inside `check` -- if it is disarmed, removed, or stops matching the
+  # release leg's runner and command (ADR-051, #2508).
   node-sidecar-windows:
     runs-on: windows-latest
     steps:

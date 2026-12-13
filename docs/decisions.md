@@ -2827,6 +2827,7 @@ Instances:
 | Every workflow's actions are SHA-pinned | `tests/scripts/workflow-action-pin.test.ts` |
 | `tauri-release.yml`'s signing gates | `tests/scripts/release-signing-gates.test.ts` |
 | `node-sidecar-pin` | `tests/scripts/node-sidecar-pin-wiring.test.ts` |
+| `node-sidecar-windows`: the release build's Windows sidecar download and unpack, run before a tag (#2500), advisory. The test pins the job's shape and its command's equality with the release leg's; a red run still blocks nobody | `tests/scripts/node-sidecar-windows-wiring.test.ts` |
 | `check`'s vitest file anchor | `tests/scripts/vitest-file-anchor-wiring.test.ts` |
 | Release/CI hygiene: `npm ci --ignore-scripts`, the updater-signature gate | `tests/scripts/release-ci-hygiene.test.ts` |
 | `check`'s doc-link and vault-reachability step | `tests/scripts/check-links-wiring.test.ts` |
