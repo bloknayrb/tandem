@@ -23,3 +23,33 @@ export function isLivenessOnlyEnvelope(parsed: unknown): boolean {
   const { type, subtype } = parsed as { type?: unknown; subtype?: unknown };
   return type === "keep_alive" || (type === "system" && subtype === "keep_alive");
 }
+
+/** The stream-json envelope fields the supervisor's stdout handler reads. */
+export interface StreamEnvelope {
+  type?: string;
+  subtype?: string;
+  is_error?: boolean;
+  errors?: string[];
+  result?: unknown;
+  api_error_status?: unknown;
+  permission_denials?: unknown;
+}
+
+/**
+ * Parse one trimmed stdout line from a supervised Claude into an envelope that
+ * counts as turn receipt (#1867), or `null`. Lines not starting with `{` are
+ * discarded silently (banners, wrapper chatter; real diagnostics go to stderr);
+ * a `{`-prefixed line that is not JSON is surfaced on stderr, not swallowed; and
+ * a liveness-only envelope (`isLivenessOnlyEnvelope`) is not receipt.
+ */
+export function parseReceiptEnvelope(trimmed: string): StreamEnvelope | null {
+  if (!trimmed.startsWith("{")) return null;
+  let parsed: StreamEnvelope;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    console.error(`[Claude] ${trimmed}`);
+    return null;
+  }
+  return isLivenessOnlyEnvelope(parsed) ? null : parsed;
+}

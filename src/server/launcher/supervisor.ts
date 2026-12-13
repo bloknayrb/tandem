@@ -54,7 +54,7 @@ import {
   type TandemClaudeAfterSetup,
   type WorkingDirectoryIgnored,
 } from "../../shared/launcher/contract.js";
-import { isLivenessOnlyEnvelope } from "../../shared/launcher/stream-envelope.js";
+import { parseReceiptEnvelope } from "../../shared/launcher/stream-envelope.js";
 import { OWNER_HANDLE_ENV, OWNER_HANDLE_URL_ENV } from "../../shared/owner-handle.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { isStoreLockHeld } from "../annotations/store.js";
@@ -4197,27 +4197,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // here -- but one MUST be added back the moment a second provider can
       // reach this handler, or we would write a Claude-shaped user turn into
       // a foreign process's stdin.
-      if (!trimmed.startsWith("{")) return;
-
-      let parsed: {
-        type?: string;
-        subtype?: string;
-        is_error?: boolean;
-        errors?: string[];
-        result?: unknown;
-        api_error_status?: unknown;
-        permission_denials?: unknown;
-      };
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        // Started with `{` but isn't JSON — surface it rather than swallow it.
-        console.error(`[Claude] ${trimmed}`);
-        return;
-      }
-
-      // `keep_alive` (2.1.333+, #2679) is liveness, not receipt; nothing below reads it.
-      if (isLivenessOnlyEnvelope(parsed)) return;
+      // `parseReceiptEnvelope` drops non-`{` lines, logs `{`-prefixed non-JSON, and drops
+      // liveness-only `keep_alive` (2.1.333+, #2679), which is not receipt.
+      const parsed = parseReceiptEnvelope(trimmed);
+      if (!parsed) return;
       // Any other parsed envelope proves the child read what it was sent (#1867) — not only
       // `init`, so a CLI that stops re-emitting it fails soft to the latch, not a kill loop. A
       // banner or a `{`-prefixed non-JSON line above never reaches here, so it does not count.
