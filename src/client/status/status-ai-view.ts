@@ -291,7 +291,7 @@ const SOLO_PAUSED: BaseView = {
   title:
     "Solo mode — your comments and replies aren't sent to the AI until you switch to Tandem (chat and document edits still work).",
   ariaLabel:
-    "Solo mode — the AI is connected, but your comments and replies aren't forwarded until you switch to Tandem",
+    "Solo mode — the AI is connected, but your comments and replies aren't forwarded until you switch to Tandem.",
 };
 
 /** Solo with a session while Tandem's Claude runs: the session's presence
@@ -427,8 +427,12 @@ export function sessionCountLabel(count: number): string {
  * `countDistinctClients` server-side), so the sentence names its main
  * overcount; the rest of its limits are in docs/troubleshooting.md. Nothing at
  * zero or unknown, and never on "AI not connected", whose label already says it.
+ *
+ * The sentence is joined with `endSentence`, so a base string that lacks its
+ * full stop still reads as two sentences (#2446: a screen reader ran
+ * "…switch to Tandem 1 session is connected…" together). Exported for its test.
  */
-function withSessionCount(base: BaseView, count: number | null): AiIndicatorView {
+export function withSessionCount(base: BaseView, count: number | null): AiIndicatorView {
   const view = {
     ...base,
     localChat: base.localChat ?? null,
@@ -450,9 +454,14 @@ function withSessionCount(base: BaseView, count: number | null): AiIndicatorView
   return {
     ...view,
     sessionCount: count,
-    title: `${view.title} ${sentence}`,
-    ariaLabel: `${view.ariaLabel} ${sentence}`,
+    title: `${endSentence(view.title)} ${sentence}`,
+    ariaLabel: `${endSentence(view.ariaLabel)} ${sentence}`,
   };
+}
+
+/** `text` with a full stop added unless it already ends in `.`, `!` or `?`. */
+function endSentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
 /**
