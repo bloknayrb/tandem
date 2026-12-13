@@ -644,9 +644,11 @@ export const TANDEM_MCP_ALLOW_RULES: readonly string[] = [
  * `{"type":"result",...}` line to know a turn has finished, which is what gates
  * its wake-turn coalescing (see `SUPERVISOR_WAKE_PROMPT`).
  *
- * `--verbose` is NOT a readiness signal. The CLI emits nothing at all until it
+ * `--verbose` is NOT a readiness signal. The CLI emits no turn envelope until it
  * has received a turn, so there is no handshake to wait for; see
- * `SUPERVISOR_INITIAL_PROMPT`.
+ * `SUPERVISOR_INITIAL_PROMPT`. From Claude Code 2.1.333 it may also print
+ * `keep_alive` lines (when is unmeasured), which are neither readiness nor
+ * receipt; see {@link isLivenessOnlyEnvelope}.
  *
  * **`--permission-mode auto` and `--allowedTools` (#2286, ADR-047 §4
  * amendment 2026-10-28).** A supervised session has no approval surface, so
@@ -715,6 +717,29 @@ export const CLAUDE_STREAM_JSON_FLAGS: readonly string[] = [
   "--allowedTools",
   TANDEM_MCP_ALLOW_RULES.join(","),
 ];
+
+/**
+ * True for a stream-json envelope that proves only that the child process is
+ * alive, not that it has read a turn (#2679).
+ *
+ * Claude Code 2.1.333's changelog says "stream-json adds `keep_alive` lines".
+ * Neither their shape nor when they are printed (idle, mid-turn, only while
+ * background work runs) has been measured, so both plausible shapes are
+ * matched: a top-level `{"type":"keep_alive"}` and a
+ * `{"type":"system","subtype":"keep_alive"}`. If such a line counted as
+ * receipt, a child that is alive but not reading its stdin would keep clearing
+ * the supervisor's #1867 receipt timer and never be ended.
+ *
+ * A denylist on purpose: every envelope this does not name still counts as
+ * receipt, so an envelope type a future CLI adds fails soft to the wake latch
+ * rather than into a kill loop. `system/init` is a receipt and must never
+ * match here.
+ */
+export function isLivenessOnlyEnvelope(parsed: unknown): boolean {
+  if (typeof parsed !== "object" || parsed === null) return false;
+  const { type, subtype } = parsed as { type?: unknown; subtype?: unknown };
+  return type === "keep_alive" || (type === "system" && subtype === "keep_alive");
+}
 
 /**
  * Told to BOTH supervisor turns, not just the bootstrap one.
@@ -805,7 +830,9 @@ export const SUPERVISOR_NO_UNASKED_WORK_CLAUSE =
  * {@link SUPERVISOR_NO_UNASKED_WORK_CLAUSE}).
  *
  * Written on spawn, NOT after the CLI's `init` line: under these flags the CLI
- * emits nothing until it has received a turn, so waiting for `init` deadlocks.
+ * emits no turn envelope until it has received a turn, so waiting for `init`
+ * deadlocks. (From 2.1.333 it may print `keep_alive` lines before then; they
+ * are not a readiness signal — see {@link isLivenessOnlyEnvelope}.)
  * Measured 2026-08-04 — see `docs/spikes/channel-push-stream-json.md`.
  *
  * Fresh spawns only — a resumed session already carries its own history, so

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tandem's own Claude is still restarted when it stops reading its input, on Claude Code 2.1.333 and later (#2679).** Claude Code 2.1.333 added `keep_alive` lines to the output Tandem reads from its own Claude. Tandem counted any such line as proof that Claude had read the turn it was sent, so a Claude that was running but no longer reading could have kept a wake from being answered for up to ten minutes instead of being restarted after three. Those lines now count only as a sign that Claude is running.
+
 ## [1.0.0] - 2026-12-10
 
 ### Added
