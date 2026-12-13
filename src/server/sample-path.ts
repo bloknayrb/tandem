@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,4 +28,14 @@ export function resolveWelcomeSamplePath(): string {
     ? dataDir
     : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   return path.join(base, "sample", "welcome.md");
+}
+
+/**
+ * `resolveWelcomeSamplePath()` when that file exists, else undefined. This is
+ * `/api/info`'s `welcomePath`: Settings hides "Replay tutorial" when it is
+ * absent, so a missing app-data copy must not be reported as present (#2605).
+ */
+export function existingWelcomeSamplePath(): string | undefined {
+  const p = resolveWelcomeSamplePath();
+  return existsSync(p) ? p : undefined;
 }

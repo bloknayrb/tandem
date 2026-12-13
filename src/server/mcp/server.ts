@@ -51,7 +51,7 @@ import {
 } from "../models/own-window.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import { isTauriSidecar, resolveAppDataDir, SESSION_DIR } from "../platform.js";
-import { resolveWelcomeSamplePath } from "../sample-path.js";
+import { existingWelcomeSamplePath, resolveWelcomeSamplePath } from "../sample-path.js";
 import { runWithMcpContext } from "../sessions/context.js";
 import { sessionIdForLog } from "../sessions/log-id.js";
 import {
@@ -1423,7 +1423,8 @@ export async function startMcpServerHttp(
       changelogPath: CHANGELOG_PATH,
       workflowsPath: WORKFLOWS_PATH,
       // Same resolver as the first-run auto-open, so Replay reopens that file (#2605).
-      welcomePath: resolveWelcomeSamplePath(),
+      // Sent only when the file exists: Settings hides Replay when it is absent.
+      welcomePath: existingWelcomeSamplePath(),
       licensePath: LICENSE_PATH,
       transport: "http",
       bindHost: host,

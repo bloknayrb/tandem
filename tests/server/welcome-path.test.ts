@@ -20,7 +20,10 @@ import path, { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findRepoFile } from "../../src/server/mcp/server.js";
-import { resolveWelcomeSamplePath } from "../../src/server/sample-path.js";
+import {
+  existingWelcomeSamplePath,
+  resolveWelcomeSamplePath,
+} from "../../src/server/sample-path.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SERVER_DIR = join(REPO_ROOT, "src", "server");
@@ -59,6 +62,13 @@ describe("resolveWelcomeSamplePath", () => {
     expect(resolveWelcomeSamplePath()).toBe(expected);
     process.env.TANDEM_DATA_DIR = "   ";
     expect(resolveWelcomeSamplePath()).toBe(expected);
+  });
+
+  it("existingWelcomeSamplePath is undefined when the resolved file is absent, so Replay stays hidden", () => {
+    process.env.TANDEM_DATA_DIR = join(REPO_ROOT, "test-app-data-2605-absent");
+    expect(existingWelcomeSamplePath()).toBeUndefined();
+    delete process.env.TANDEM_DATA_DIR;
+    expect(existingWelcomeSamplePath()).toBe(join(REPO_ROOT, "sample", "welcome.md"));
   });
 });
 
@@ -132,7 +142,7 @@ describe("the welcome path has one source (#2605)", () => {
     expect(index).toMatch(/openFromDisk\(samplePath\)/);
 
     const server = readFileSync(join(SERVER_DIR, "mcp", "server.ts"), "utf8");
-    expect(server).toMatch(/welcomePath: resolveWelcomeSamplePath\(\),/);
+    expect(server).toMatch(/welcomePath: existingWelcomeSamplePath\(\),/);
     // The bundled copy must never be what Replay opens.
     expect(server).not.toMatch(/welcomePath:\s*BUNDLED_WELCOME_PATH/);
   });
