@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`tandem doctor`'s Node security check now notices when it is out of date (#2305).** It warns an npm install whose Node lacks the newest Node security release it knows about on its line, but nothing told anyone when Node shipped the next one, so it kept passing runtimes that lacked it. The versions it checks against now live in one file that CI compares with nodejs.org's release list: the check fails when a line has a newer security release, when a listed version is not a security release, and when a newer Node line has a security release doctor does not cover. That comparison runs in the advisory `node-sidecar-pin` job and also in a test in the required `check` job, so a stale entry turns `check` red from the day Node publishes the release, as a stale bundled Node already did. Doctor's messages now name the release per line instead of one release for every line.
+
 ### Fixed
 
 - **Tandem's own Claude is still restarted when it stops reading its input, on Claude Code 2.1.333 and later (#2679).** Claude Code 2.1.333 added `keep_alive` lines to the output Tandem reads from its own Claude. Tandem counted any such line as proof that Claude had read the turn it was sent, so a Claude that was running but no longer reading could have kept a wake from being answered for up to ten minutes instead of being restarted after three. Those lines now count only as a sign that Claude is running.

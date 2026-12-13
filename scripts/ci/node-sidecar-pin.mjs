@@ -25,12 +25,30 @@
  * the #1229 failure. `LINE_STALE_MONTHS` converts that silence into a verdict of
  * "ask a human" rather than a verdict of "fine".
  *
+ * **It also checks `tandem doctor`'s security floors (#2305).**
+ * `src/cli/node-security-floors.json` holds, per release line, the newest Node
+ * security release doctor knows about; `tandem doctor` warns an npm-install
+ * user below it. Nothing used to notice when Node shipped the next security
+ * release, so doctor kept passing a runtime that lacked it. `checkSecurityFloors`
+ * reports, per line, a floor behind that line's newest `security: true` release,
+ * a floor that is not itself one (a typo, or a version not yet released, which
+ * would make doctor warn every user), and a security release on a line newer
+ * than every floor. A floor line with no index entries cannot be evaluated.
+ *
+ * The two verdicts combine worst-first: BEHIND (1) over CANNOT_EVALUATE (3) over
+ * OK (0), so neither half's 3 can mask the other half's 1.
+ *
  * The job that runs this is ADVISORY (it is not in the required set): it reaches
  * the network, and a nodejs.org outage must not block merges. Its shape is
  * pinned from inside `check` by tests/scripts/node-sidecar-pin-wiring.test.ts,
- * per ADR-051.
+ * per ADR-051. **Note:** that wiring test also runs this script as a real process
+ * against live nodejs.org and accepts only 0 or 3, so a stale pin OR a stale
+ * floor turns the required `check` job red too, from the day Node publishes the
+ * security release, on every PR, until the pin or floor is bumped. That was
+ * already true of the pin; the floors join it deliberately.
  */
 
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_NODE_VERSION } from "../node-sidecar-version.mjs";
@@ -136,13 +154,105 @@ export function evaluatePin({ pinned, index, now = new Date() }) {
   };
 }
 
+/** `tandem doctor`'s floors file, the one `src/cli/doctor.ts` imports. Resolved from this script, not cwd. */
+export const SECURITY_FLOORS_PATH = fileURLToPath(
+  new URL("../../src/cli/node-security-floors.json", import.meta.url),
+);
+
+/** The floors doctor bundles, read from the same file it imports. */
+export function loadSecurityFloors(file = SECURITY_FLOORS_PATH) {
+  return JSON.parse(readFileSync(file, "utf-8"));
+}
+
+const majorOf = (v) => Number(v.split(".")[0]);
+
+/** Worst of several exit codes: BEHIND over CANNOT_EVALUATE over OK. */
+export function worstCode(codes) {
+  if (codes.includes(EXIT_BEHIND)) return EXIT_BEHIND;
+  if (codes.includes(EXIT_CANNOT_EVALUATE)) return EXIT_CANNOT_EVALUATE;
+  return EXIT_OK;
+}
+
+/**
+ * Pure check of doctor's security floors against a parsed release index. Returns
+ * one finding per problem (`code` BEHIND or CANNOT_EVALUATE) plus the combined
+ * code; an empty `findings` with `code` OK means every floor is current.
+ */
+export function checkSecurityFloors({ floors, index }) {
+  if (!Array.isArray(index)) {
+    const finding = {
+      code: EXIT_CANNOT_EVALUATE,
+      message: "Release index is not an array — cannot evaluate the security floors.",
+    };
+    return { code: finding.code, findings: [finding] };
+  }
+  const releases = index
+    .filter((e) => e && typeof e.version === "string" && /^\d+\.\d+\.\d+$/.test(stripV(e.version)))
+    .map((e) => ({ version: stripV(e.version), security: e.security === true }));
+  const fix =
+    "Update src/cli/node-security-floors.json (and tests/cli/doctor.test.ts) so tandem doctor " +
+    "warns against the newest security release on each line.";
+
+  const findings = [];
+  for (const { version: floor } of floors) {
+    const major = majorOf(floor);
+    const line = releases.filter((r) => majorOf(r.version) === major);
+    if (line.length === 0) {
+      findings.push({
+        code: EXIT_CANNOT_EVALUATE,
+        message: `Release index carries no v${major}.x entries — cannot evaluate doctor's ${major}.x security floor (${floor}).`,
+      });
+      continue;
+    }
+    const securityVersions = line
+      .filter((r) => r.security)
+      .map((r) => r.version)
+      .sort(compareVersions);
+    const newest = securityVersions.at(-1);
+    if (newest !== undefined && compareVersions(floor, newest) < 0) {
+      findings.push({
+        code: EXIT_BEHIND,
+        message: `tandem doctor's ${major}.x security floor is ${floor}, behind the newest ${major}.x security release, ${newest}. ${fix}`,
+      });
+    } else if (!securityVersions.includes(floor)) {
+      // A floor ahead of every security release, or one that is not a security
+      // release at all, makes doctor warn users who are in fact patched.
+      findings.push({
+        code: EXIT_BEHIND,
+        message: `tandem doctor's ${major}.x security floor ${floor} is not a ${major}.x security release on nodejs.org (newest: ${newest ?? "none"}). ${fix}`,
+      });
+    }
+  }
+
+  const maxFloorMajor = Math.max(...floors.map((f) => majorOf(f.version)));
+  const uncovered = new Map();
+  for (const r of releases) {
+    const major = majorOf(r.version);
+    if (!r.security || major <= maxFloorMajor) continue;
+    const seen = uncovered.get(major);
+    if (seen === undefined || compareVersions(seen, r.version) < 0) uncovered.set(major, r.version);
+  }
+  for (const [major, version] of [...uncovered].sort((a, b) => a[0] - b[0])) {
+    findings.push({
+      code: EXIT_BEHIND,
+      message: `Node's ${major}.x line has a security release (${version}) newer than every tandem doctor security floor, so doctor passes an unpatched ${major}.x. ${fix}`,
+    });
+  }
+
+  return { code: worstCode(findings.map((f) => f.code)), findings };
+}
+
 async function fetchIndex(url = NODE_INDEX_URL) {
   const resp = await fetch(url);
   if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
   return await resp.json();
 }
 
-export async function main({ pinned = DEFAULT_NODE_VERSION, load = fetchIndex } = {}) {
+export async function main({
+  pinned = DEFAULT_NODE_VERSION,
+  floors = loadSecurityFloors(),
+  load = fetchIndex,
+} = {}) {
   let index;
   try {
     index = await load();
@@ -154,11 +264,25 @@ export async function main({ pinned = DEFAULT_NODE_VERSION, load = fetchIndex } 
     return EXIT_CANNOT_EVALUATE;
   }
 
-  const { code, message } = evaluatePin({ pinned, index });
-  if (code === EXIT_BEHIND) console.error(`::error::${message}`);
-  else if (code === EXIT_CANNOT_EVALUATE) console.error(`::warning::${message}`);
-  else console.log(message);
-  return code;
+  const report = (code, message) => {
+    if (code === EXIT_BEHIND) console.error(`::error::${message}`);
+    else if (code === EXIT_CANNOT_EVALUATE) console.error(`::warning::${message}`);
+    else console.log(message);
+  };
+
+  const pin = evaluatePin({ pinned, index });
+  report(pin.code, pin.message);
+
+  const security = checkSecurityFloors({ floors, index });
+  for (const finding of security.findings) report(finding.code, finding.message);
+  if (security.findings.length === 0) {
+    report(
+      EXIT_OK,
+      `tandem doctor's security floors (${floors.map((f) => f.version).join(", ")}) are current.`,
+    );
+  }
+
+  return worstCode([pin.code, security.code]);
 }
 
 // Only run when invoked as a script, so the wiring test can import the exports.

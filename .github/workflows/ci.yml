@@ -475,9 +475,17 @@ jobs:
   # months) is never urgent enough to justify that. It reports 3, not 0, when it
   # cannot evaluate, so an outage is distinguishable from "all clear".
   #
+  # It also checks `tandem doctor`'s security floors (src/cli/node-security-floors.json,
+  # #2305): each must be its line's newest `security: true` release, and no newer
+  # line may have a security release the floors do not cover. Pin and floors
+  # combine worst-first (1 over 3 over 0).
+  #
   # tests/scripts/node-sidecar-pin-wiring.test.ts parses this job and fails --
   # inside `check` -- if it is disarmed or removed (ADR-051). It needs no
   # `npm ci` and no token, which is what keeps the permissions note above true.
+  # That test also runs the script against live nodejs.org and accepts only 0 or
+  # 3, so a stale pin or a stale floor turns the REQUIRED `check` red too, from
+  # the day Node publishes a security release until it is bumped.
   node-sidecar-pin:
     runs-on: ubuntu-latest
     steps:

@@ -5,14 +5,17 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
+  checkSecurityFloors,
   compareVersions,
   EXIT_BEHIND,
   EXIT_CANNOT_EVALUATE,
   EXIT_OK,
   evaluatePin,
+  loadSecurityFloors,
   main,
 } from "../../scripts/ci/node-sidecar-pin.mjs";
 import { DEFAULT_NODE_VERSION, NODE_ARCHIVE_SHA256 } from "../../scripts/node-sidecar-version.mjs";
+import { NODE_SECURITY_FLOORS } from "../../src/cli/doctor.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -78,6 +81,11 @@ function pinStepIndex(job: Job): number {
 /** A synthetic release index. Built from raw shapes, not from anything the code under test produces. */
 function entry(version: string, date: string, security = false) {
   return { version, date, security, lts: "Jod" };
+}
+
+/** A synthetic doctor security floor. */
+function floor(version: string) {
+  return { version, release: "test security release" };
 }
 
 describe("the bundled Node pin is checked for drift (#1747)", () => {
@@ -227,6 +235,110 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
     });
   });
 
+  describe("tandem doctor's security floors (#2305)", () => {
+    // doctor's NODE_SECURITY_FLOORS is a hand-kept table of the newest Node
+    // security release per line. Before #2305 nothing noticed when Node shipped
+    // the next one, so doctor kept telling an unpatched user they were patched.
+
+    it("are the same data doctor bundles and the CI job reads", () => {
+      // Behavioural, not textual: a grep that both files name the JSON path
+      // passes on a file that imports it and then shadows it.
+      const json = JSON.parse(
+        readFileSync(path.join(ROOT, "src/cli/node-security-floors.json"), "utf-8"),
+      );
+      expect(NODE_SECURITY_FLOORS).toEqual(json);
+      expect(loadSecurityFloors()).toEqual(json);
+    });
+
+    it("are ascending by major, one per major, each a parseable x.y.z with its own release label", () => {
+      // evaluateNodeSecurity takes the first floor whose major is >= the running
+      // one, so an out-of-order or duplicated major sends users to the wrong fix.
+      const majors = NODE_SECURITY_FLOORS.map((f) => {
+        expect(f.version, `${f.version} is not x.y.z`).toMatch(/^\d+\.\d+\.\d+$/);
+        expect(f.release.trim(), `${f.version} has no release label`).not.toBe("");
+        return Number(f.version.split(".")[0]);
+      });
+      expect(majors.length).toBeGreaterThan(0);
+      for (let i = 1; i < majors.length; i++) {
+        expect(majors[i], "floors must be strictly ascending by major").toBeGreaterThan(
+          majors[i - 1] as number,
+        );
+      }
+    });
+
+    it("reports nothing when every floor is its line's newest security release", () => {
+      const index = [
+        entry("v24.2.0", "2026-08-01", true),
+        entry("v24.3.0", "2026-08-10"),
+        entry("v22.23.2", "2026-07-28", true),
+        entry("v22.23.3", "2026-08-10"),
+      ];
+      const result = checkSecurityFloors({ floors: [floor("22.23.2"), floor("24.2.0")], index });
+      expect(result.findings).toEqual([]);
+      expect(result.code).toBe(EXIT_OK);
+    });
+
+    it("reports BEHIND when a floor is behind its line's newest security release, naming both", () => {
+      const index = [
+        entry("v22.24.0", "2026-12-07", true),
+        entry("v22.23.2", "2026-07-28", true),
+        entry("v24.24.0", "2026-12-07", true),
+      ];
+      const result = checkSecurityFloors({ floors: [floor("22.23.2"), floor("24.24.0")], index });
+      expect(result.code).toBe(EXIT_BEHIND);
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0]?.message).toContain("22.23.2");
+      expect(result.findings[0]?.message).toContain("22.24.0");
+    });
+
+    it("compares numerically, not lexically", () => {
+      // Lexically "22.9.0" sorts above "22.23.2", so a string compare would call
+      // the 22.9.0 floor current.
+      const index = [entry("v22.23.2", "2026-07-28", true), entry("v22.9.0", "2025-09-01", true)];
+      expect(checkSecurityFloors({ floors: [floor("22.9.0")], index }).code).toBe(EXIT_BEHIND);
+    });
+
+    it("reports a floor ahead of every release, or not a security release, rather than passing it", () => {
+      // A typo like 22.24.1 would make doctor warn every patched user; a pure
+      // "is the floor behind?" check passes it.
+      const index = [entry("v22.24.0", "2026-12-07", true), entry("v22.24.1", "2026-12-20")];
+      expect(checkSecurityFloors({ floors: [floor("22.25.0")], index }).code).toBe(EXIT_BEHIND);
+      expect(checkSecurityFloors({ floors: [floor("22.24.1")], index }).code).toBe(EXIT_BEHIND);
+    });
+
+    it("reports a security release on a line newer than every floor", () => {
+      // evaluateNodeSecurity passes any major above the last floor, so without
+      // this a new line's security release leaves its users passing unpatched.
+      const index = [
+        entry("v26.15.0", "2026-12-07", true),
+        entry("v28.1.0", "2027-05-01", true),
+        entry("v28.0.0", "2027-04-20"),
+        entry("v27.0.0", "2027-01-10"),
+      ];
+      const result = checkSecurityFloors({ floors: [floor("26.15.0")], index });
+      expect(result.code).toBe(EXIT_BEHIND);
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0]?.message).toContain("28.1.0");
+    });
+
+    it("cannot evaluate a floor line the index has no entries for, or a non-index payload", () => {
+      const index = [entry("v22.24.0", "2026-12-07", true)];
+      expect(
+        checkSecurityFloors({ floors: [floor("22.24.0"), floor("24.24.0")], index }).code,
+      ).toBe(EXIT_CANNOT_EVALUATE);
+      expect(
+        checkSecurityFloors({ floors: [floor("22.24.0")], index: { error: "nope" } }).code,
+      ).toBe(EXIT_CANNOT_EVALUATE);
+    });
+
+    it("lets a BEHIND finding win over a CANNOT_EVALUATE one within the floors", () => {
+      const index = [entry("v22.24.0", "2026-12-07", true), entry("v22.23.2", "2026-07-28", true)];
+      expect(
+        checkSecurityFloors({ floors: [floor("22.23.2"), floor("24.24.0")], index }).code,
+      ).toBe(EXIT_BEHIND);
+    });
+  });
+
   describe("the CLI, not just the evaluator", () => {
     // Without these, the whole script could be reduced to `process.exit(0)` with
     // every assertion above still green, because they only ever call the pure
@@ -235,6 +347,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
     it("returns CANNOT_EVALUATE when the index cannot be read", async () => {
       const code = await main({
         pinned: "22.23.2",
+        floors: [floor("22.23.2")],
         load: async () => {
           throw new Error("simulated network failure");
         },
@@ -242,9 +355,61 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       expect(code).toBe(EXIT_CANNOT_EVALUATE);
     });
 
+    describe("combines the pin and the floors worst-first: BEHIND > CANNOT_EVALUATE > OK", () => {
+      const now = Date.now();
+      const recent = new Date(now - 7 * 86_400_000).toISOString().slice(0, 10);
+      const longAgo = new Date(now - 400 * 86_400_000).toISOString().slice(0, 10);
+
+      it("pin OK with a floor behind is BEHIND", async () => {
+        const code = await main({
+          pinned: "22.23.2",
+          floors: [floor("22.23.0")],
+          load: async () => [entry("v22.23.2", recent, true), entry("v22.23.0", recent, true)],
+        });
+        expect(code).toBe(EXIT_BEHIND);
+      });
+
+      it("pin unevaluable (line gone quiet) with a floor behind is BEHIND", async () => {
+        const code = await main({
+          pinned: "22.23.2",
+          floors: [floor("22.23.0")],
+          load: async () => [entry("v22.23.2", longAgo, true), entry("v22.23.0", longAgo, true)],
+        });
+        expect(code).toBe(EXIT_BEHIND);
+      });
+
+      it("pin OK with an unevaluable floor line is CANNOT_EVALUATE", async () => {
+        const code = await main({
+          pinned: "22.23.2",
+          floors: [floor("22.23.2"), floor("24.1.0")],
+          load: async () => [entry("v22.23.2", recent, true)],
+        });
+        expect(code).toBe(EXIT_CANNOT_EVALUATE);
+      });
+
+      it("pin BEHIND with floors current is BEHIND", async () => {
+        const code = await main({
+          pinned: "22.23.0",
+          floors: [floor("22.23.2")],
+          load: async () => [entry("v22.23.2", recent, true), entry("v22.23.0", recent, true)],
+        });
+        expect(code).toBe(EXIT_BEHIND);
+      });
+
+      it("both current is OK", async () => {
+        const code = await main({
+          pinned: "22.23.2",
+          floors: [floor("22.23.2")],
+          load: async () => [entry("v22.23.2", recent, true)],
+        });
+        expect(code).toBe(EXIT_OK);
+      });
+    });
+
     it("defaults to the pinned constant rather than some other version", async () => {
       let seen: unknown;
       await main({
+        floors: [floor("22.23.2")],
         load: async () => {
           seen = true;
           return [entry("v22.23.2", "2026-07-28", true)];
@@ -252,8 +417,10 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       });
       expect(seen).toBe(true);
       // Drive it against an index that is AHEAD of the pin: this can only come
-      // back BEHIND if main() really passed DEFAULT_NODE_VERSION through.
+      // back BEHIND if main() really passed DEFAULT_NODE_VERSION through. The
+      // floors are injected and current, so the BEHIND is the pin's alone.
       const code = await main({
+        floors: [floor("22.99.0")],
         load: async () => [
           entry("v22.99.0", "2026-08-01", true),
           entry("v22.23.2", "2026-07-28", true),
@@ -271,9 +438,15 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       // Network-dependent: an offline runner legitimately reports 3. Both are
       // acceptable here; what must never happen is a 0 that came from a crash
       // or a masked failure, so assert the message matches the code.
+      //
+      // This runs inside the REQUIRED `check` job against live nodejs.org, so a
+      // stale pin or a stale doctor security floor (#2305) turns `check` red on
+      // every PR from the day Node publishes the security release until it is
+      // bumped. Deliberate: a security release is the moment to bump both.
       expect([EXIT_OK, EXIT_CANNOT_EVALUATE]).toContain(result.status);
       if (result.status === EXIT_OK) {
         expect(result.stdout).toContain(`Bundled Node ${DEFAULT_NODE_VERSION} is current`);
+        expect(result.stdout).toContain("tandem doctor's security floors");
       } else {
         expect(result.stderr).toContain("::warning::");
       }

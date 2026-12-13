@@ -3516,7 +3516,10 @@ describe("isNodeVersionSupported / MIN_NODE_VERSION drift guard", () => {
   });
 });
 
-describe("evaluateNodeSecurity (December 2026 release)", () => {
+describe("evaluateNodeSecurity (newest known security floor per line, #2305)", () => {
+  // Exact literals, like DEFAULT_NODE_VERSION's pin: a floor bump edits these
+  // lines deliberately. tests/scripts/node-sidecar-pin-wiring.test.ts checks the
+  // floors against nodejs.org.
   it.each([
     ["v22.23.5", "22.24.0"],
     ["v22.12.0", "22.24.0"],
@@ -3527,6 +3530,7 @@ describe("evaluateNodeSecurity (December 2026 release)", () => {
     const outcome = evaluateNodeSecurity(version);
     expect(outcome.status).toBe("warn");
     expect(outcome.message).toContain("unpatched");
+    expect(outcome.message).toContain(fixed);
     expect(outcome.fix).toContain(fixed);
   });
 
