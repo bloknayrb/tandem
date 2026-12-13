@@ -24,8 +24,26 @@ import { expectWithinMs } from "../helpers/timing.js";
  * A short probe schedule for the absence cases, which would otherwise pay the
  * production ~3.5s. Shape and defaults live with `probeTandemInstance`; no
  * production caller passes one.
+ *
+ * Use it only through `expectAbsent` (in the `probeTandemInstance` block). A
+ * 50ms attempt is shorter than an HTTP round trip takes under a loaded vitest
+ * pool, so a timed-out attempt answers `null`: a spec that expects a VALUE under
+ * FAST fails clean work, and a spec that classifies a RESPONSE as `null` under
+ * FAST can pass without the response ever being read (#2147).
+ * `tests/scripts/platform-probe-schedule-guard.test.ts` fails on any other use.
  */
 const FAST: ProbeSchedule = { attempts: 3, timeoutMs: 50, delayMs: 10 };
+
+/**
+ * For the specs where a server DOES answer: the retry spec, which must find it,
+ * and the content-classification specs, whose `null` must come from reading the
+ * body, not from the clock (#2147). The retries in the retry spec are driven by
+ * its two `res.destroy()` rejections, never by a timeout, so the spec still
+ * fails against a single-shot probe whatever `timeoutMs` is. 1s per attempt is
+ * far past any loopback round trip, and the only spec that can pay it in full
+ * is one already broken.
+ */
+const RETRY: ProbeSchedule = { attempts: 3, timeoutMs: 1_000, delayMs: 10 };
 
 /**
  * The two `"localhost"` specs need more headroom than `FAST`, and the reason is
@@ -367,6 +385,12 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
       res.end(JSON.stringify(body));
     }
 
+    // The one place `FAST` may be used: absence is the only outcome a 50ms
+    // attempt can be trusted to report (see `FAST`).
+    async function expectAbsent(port: number): Promise<void> {
+      await expect(probeTandemInstance(port, FAST)).resolves.toBeNull();
+    }
+
     it("identifies a Tandem-shaped /health body", async () => {
       const port = await listen((_req, res) =>
         json(res, 200, { status: "ok", version: "9.9.9", pid: 4242, transport: "http" }),
@@ -388,7 +412,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
       const port = await listen((_req, res) =>
         json(res, 200, { status: "shutting-down", version: "9.9.9", pid: 4242 }),
       );
-      await expect(probeTandemInstance(port, FAST)).resolves.toBeNull();
+      await expect(probeTandemInstance(port, RETRY)).resolves.toBeNull();
     });
 
     // A `status: "ok"` body is not proof of Tandem. Accepting one would let an
@@ -396,7 +420,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
     // can recover from is worse than the bug this probe fixes.
     it("returns null for an ok body with no pid", async () => {
       const port = await listen((_req, res) => json(res, 200, { status: "ok", version: "x" }));
-      await expect(probeTandemInstance(port, FAST)).resolves.toBeNull();
+      await expect(probeTandemInstance(port, RETRY)).resolves.toBeNull();
     });
 
     it("returns null for a 200 that is not JSON", async () => {
@@ -404,16 +428,16 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
         res.writeHead(200, { "content-type": "text/plain" });
         res.end("hello");
       });
-      await expect(probeTandemInstance(port, FAST)).resolves.toBeNull();
+      await expect(probeTandemInstance(port, RETRY)).resolves.toBeNull();
     });
 
     it("returns null for a 404", async () => {
       const port = await listen((_req, res) => json(res, 404, { error: "nope" }));
-      await expect(probeTandemInstance(port, FAST)).resolves.toBeNull();
+      await expect(probeTandemInstance(port, RETRY)).resolves.toBeNull();
     });
 
     it("returns null when nothing is listening", async () => {
-      await expect(probeTandemInstance(59_998, FAST)).resolves.toBeNull();
+      await expectAbsent(59_998);
     });
 
     // Kills a missing timeout, which would hang every startup behind a
@@ -422,7 +446,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
       const port = await listen(() => {
         /* never answers */
       });
-      await expect(probeTandemInstance(port, FAST)).resolves.toBeNull();
+      await expectAbsent(port);
     });
 
     // Kills the single-shot probe: a healthy Tandem whose event loop is
@@ -437,7 +461,7 @@ LISTEN 0      128    127.0.0.1:3478       0.0.0.0:*     users:(("node",pid=12345
         }
         json(res, 200, { status: "ok", version: "1.2.3", pid: 77 });
       });
-      await expect(probeTandemInstance(port, FAST)).resolves.toEqual({
+      await expect(probeTandemInstance(port, RETRY)).resolves.toEqual({
         pid: 77,
         version: "1.2.3",
         host: "127.0.0.1",
