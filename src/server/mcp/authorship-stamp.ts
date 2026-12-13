@@ -1,8 +1,7 @@
 import * as Y from "yjs";
 import { Y_MAP_AUTHORSHIP } from "../../shared/constants.js";
 import { withMcp } from "../../shared/origins.js";
-import type { RelativeRange } from "../../shared/positions/types.js";
-import { childrenOf, elementOffsetToRelPos } from "../../shared/positions/ydoc.js";
+import { anchorWholeBlock, childrenOf } from "../../shared/positions/ydoc.js";
 import type { AuthorshipRange } from "../../shared/types.js";
 import { describeRangeFailure, validateFlatRange } from "../positions.js";
 import { extractText, getElementTextLength, getHeadingPrefixLength } from "./document-model.js";
@@ -102,9 +101,7 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
     // `from` sticks right (assoc 0), `to` sticks left (assoc -1), the pair
     // `anchoredRange` mints. All-or-nothing, as there: one refused endpoint
     // leaves the entry flat-only.
-    const fromRel = elementOffsetToRelPos(node, 0, 0);
-    const toRel = elementOffsetToRelPos(node, textLen, -1);
-    const relRange: RelativeRange | undefined = fromRel && toRel ? { fromRel, toRel } : undefined;
+    const relRange = anchorWholeBlock(node, textLen) ?? undefined;
     if (!relRange) {
       // `anchoredRange` logged this case too: neither endpoint is in a heading
       // prefix here, so a refusal is unexpected.

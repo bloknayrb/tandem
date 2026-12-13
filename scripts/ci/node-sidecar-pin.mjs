@@ -193,6 +193,17 @@ export function checkSecurityFloors({ floors, index }) {
     "Update src/cli/node-security-floors.json (and tests/cli/doctor.test.ts) so tandem doctor " +
     "warns against the newest security release on each line.";
 
+  if (!Array.isArray(floors) || floors.length === 0) {
+    // Checked before `maxFloorMajor`: Math.max() of nothing is -Infinity, which
+    // would report every Node line ever shipped as uncovered instead of naming
+    // the real fault. An empty list means doctor checks nothing, so it fails.
+    const finding = {
+      code: EXIT_BEHIND,
+      message: `tandem doctor's security floors list is empty or not an array, so doctor checks no Node line. ${fix}`,
+    };
+    return { code: finding.code, findings: [finding] };
+  }
+
   const findings = [];
   for (const { version: floor } of floors) {
     const major = majorOf(floor);

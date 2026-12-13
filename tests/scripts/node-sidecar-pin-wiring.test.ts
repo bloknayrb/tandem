@@ -306,6 +306,14 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       expect(checkSecurityFloors({ floors: [floor("22.24.1")], index }).code).toBe(EXIT_BEHIND);
     });
 
+    it("reports an empty floors list as one clear finding, not every line ever shipped", () => {
+      const index = [entry("v0.12.0", "2015-01-01", true), entry("v22.24.0", "2026-12-07", true)];
+      const result = checkSecurityFloors({ floors: [], index });
+      expect(result.code).toBe(EXIT_BEHIND);
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0].message).toMatch(/empty/);
+    });
+
     it("reports a security release on a line newer than every floor", () => {
       // evaluateNodeSecurity passes any major above the last floor, so without
       // this a new line's security release leaves its users passing unpatched.

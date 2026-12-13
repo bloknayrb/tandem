@@ -142,7 +142,9 @@ describe("the welcome path has one source (#2605)", () => {
     expect(index).toMatch(/openFromDisk\(samplePath\)/);
 
     const server = readFileSync(join(SERVER_DIR, "mcp", "server.ts"), "utf8");
-    expect(server).toMatch(/welcomePath: existingWelcomeSamplePath\(\),/);
+    // Passed as a getter, not called: /api/info reads it per request, so the
+    // existence check is not frozen at boot (#2605 review).
+    expect(server).toMatch(/welcomePath: existingWelcomeSamplePath,/);
     // The bundled copy must never be what Replay opens.
     expect(server).not.toMatch(/welcomePath:\s*BUNDLED_WELCOME_PATH/);
   });

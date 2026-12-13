@@ -1419,7 +1419,7 @@ export async function startMcpServerHttp(
       changelogPath: CHANGELOG_PATH,
       workflowsPath: WORKFLOWS_PATH,
       // First-run auto-open's resolver (#2605); sent only if it exists, else Replay is hidden.
-      welcomePath: existingWelcomeSamplePath(),
+      welcomePath: existingWelcomeSamplePath,
       licensePath: LICENSE_PATH,
       transport: "http",
       bindHost: host,

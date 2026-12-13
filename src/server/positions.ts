@@ -683,9 +683,9 @@ export function validateRange(
  * Pass `opts.rejectHeadingOverlap: true` to also reject ranges that overlap
  * heading prefixes (same guard used by `tandem_edit`).
  *
- * Sole assembler of `RelativeRange` at annotation birth — `refreshRange`'s
- * lazy-attach and dead-relRange repair branches are the only other sites that
- * assemble the `{fromRel, toRel}` shape, and both live in this file. Wire-shape
+ * Sole assembler of `RelativeRange` at annotation birth — `refreshRange`'s two
+ * re-assembly branches here and the authorship stamp's per-block
+ * `anchorWholeBlock` (shared/positions/ydoc.ts, #2624) are the only others. Wire-shape
  * changes to `SerializedRelPos` require updating `SerializedRelPosSchema`,
  * both readers, and any on-disk JSON predating the change.
  */

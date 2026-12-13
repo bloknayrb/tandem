@@ -545,7 +545,7 @@ export function elementOffsetToRelPos(
  * by a heading prefix, distinguishing "should have anchored and didn't" from
  * "correctly declined". A helper that just returns null erases that, so porting
  * the diagnostic is a precondition, not a detail. Verified consistent: all three
- * sites do use this same assoc pair today.
+ * sites do use this same assoc pair today, as does `anchorWholeBlock` below.
  *
  * The first consumer is the client-side mint in #1471.
  *
@@ -576,4 +576,17 @@ export function anchorFlatRange(
   } catch {
     return null;
   }
+}
+
+/**
+ * `anchorFlatRange`'s mint (same assoc pair, same all-or-nothing rule) for the
+ * whole text of a block already in hand, so a caller walking the body does not
+ * re-resolve each endpoint from the top of the fragment. Used by the authorship
+ * stamp (`src/server/mcp/authorship-stamp.ts`, #2624): resolving per block was
+ * Θ(blocks²) on open.
+ */
+export function anchorWholeBlock(node: Y.XmlElement, textLen: number): RelativeRange | null {
+  const fromRel = elementOffsetToRelPos(node, 0, 0);
+  const toRel = elementOffsetToRelPos(node, textLen, -1);
+  return fromRel && toRel ? { fromRel, toRel } : null;
 }
