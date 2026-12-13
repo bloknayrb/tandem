@@ -34,11 +34,8 @@ import {
   MARKDOWN_RAW_ATTR,
 } from "../../src/server/file-io/mdast-ydoc.js";
 import { flattenPlaintextBreaks } from "../../src/server/file-io/plaintext-flatten.js";
-import {
-  getOutline,
-  getSection,
-  stampClaudeAuthorshipWholeDoc,
-} from "../../src/server/mcp/document.js";
+import { stampClaudeAuthorshipWholeDoc } from "../../src/server/mcp/authorship-stamp.js";
+import { getOutline, getSection } from "../../src/server/mcp/document.js";
 import {
   collectXmlTexts,
   extractText,

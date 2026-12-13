@@ -42,7 +42,6 @@ import { resolveClaudeLaunch } from "../../shared/integrations/detect-claude-cli
 import {
   CLAUDE_STREAM_JSON_FLAGS,
   GREETING_REPLY_WINDOW_MS,
-  isLivenessOnlyEnvelope,
   type LauncherErrorCode,
   type LauncherSettings,
   type LauncherSettingsPatch,
@@ -55,6 +54,7 @@ import {
   type TandemClaudeAfterSetup,
   type WorkingDirectoryIgnored,
 } from "../../shared/launcher/contract.js";
+import { isLivenessOnlyEnvelope } from "../../shared/launcher/stream-envelope.js";
 import { OWNER_HANDLE_ENV, OWNER_HANDLE_URL_ENV } from "../../shared/owner-handle.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { isStoreLockHeld } from "../annotations/store.js";
@@ -678,23 +678,17 @@ export function defaultSubscribeDuringGap(cb: (event: TandemEvent) => void): () 
 const WAKE_LATCH_MAX_MS = 10 * 60_000;
 
 /**
- * How long a write to an IDLE child may go without a stream-json receipt
- * envelope before the child is treated as alive-but-not-reading and ended
- * (#1867).
- *
- * A receipt check, not a completion timeout: any parsed envelope except the
- * liveness-only ones (`isLivenessOnlyEnvelope`, #2679) clears it, so
- * a turn that has started — however long it then runs — is never ended by it.
+ * How long a write to an IDLE child may go without a receipt envelope before the child is ended
+ * as alive-but-not-reading (#1867). A receipt check, not a completion timeout: any parsed envelope
+ * but a liveness-only one clears it, so a started turn — however long it runs — is never ended.
  * What the protocol offers, measured rather than assumed:
  *   - The CLI emits `system/init` once per turn, promptly after reading a turn
  *     written to an idle session: 0.87 s after a held-back write, and 12.7 s for
  *     the slowest first turn (docs/spikes/channel-push-stream-json.md,
  *     2026-08-04). Re-probed 2026-09-15 on claude 2.1.272 (Windows, isolated
  *     empty config dir): +0.43 s for turn 1, +0.02 s for turn 2.
- *   - A child that has not read a turn emits no turn envelope on stdout. From
- *     Claude Code 2.1.333 it may print `keep_alive` lines (per its changelog;
- *     when, and their exact shape, are unmeasured); they prove the process is
- *     alive, not that it read a turn, so they do not clear this check.
+ *   - A child that has not read a turn emits no turn envelope on stdout; 2.1.333+ `keep_alive`
+ *     lines (changelog only, unmeasured) prove only liveness (`isLivenessOnlyEnvelope`, #2679).
  * Not measured: `init` latency for a large `--resume` conversation, and
  * whether `init` is emitted for a turn written while another is still running.
  * The second is why such a write is never receipt-checked: `sendTurn` checks a
@@ -4123,13 +4117,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
 
     // Written on spawn, NOT gated on the CLI's `init` line. Measured against a
     // real `claude` binary on 2026-08-04 (docs/spikes/channel-push-stream-json.md):
-    // under `-p --input-format stream-json` the CLI emits no turn envelope until
-    // it has received a turn, and `init` then follows the write by <1s. (From
-    // 2.1.333 it may print `keep_alive` lines; those are liveness only, never a
-    // readiness signal.) Gating
-    // the write on `init` is therefore a deadlock — each side waits for the
-    // other, and the observed result was a session that sat silent for 200s and
-    // produced no output whatsoever.
+    // under `-p --input-format stream-json` the CLI emits no turn envelope until it has received a
+    // turn (2.1.333+ `keep_alive` lines are liveness only), and `init` then follows the write by
+    // <1s. Gating the write on `init` is therefore a deadlock — each side waits for the other, and
+    // the observed result was a session that sat silent for 200s and produced no output at all.
     //
     // Still fresh-spawn only: a resumed session already carries its history, so
     // a second copy of the prompt would be a duplicate turn.
@@ -4225,18 +4216,11 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
         return;
       }
 
-      // A `keep_alive` line (Claude Code 2.1.333+) proves the process is alive,
-      // not that it read a turn (#2679). It must not clear the receipt timer —
-      // a child alive but not reading its stdin would otherwise never be ended
-      // — and it carries nothing the `result` handling below reads.
+      // `keep_alive` (2.1.333+, #2679) is liveness, not receipt; nothing below reads it.
       if (isLivenessOnlyEnvelope(parsed)) return;
-
-      // Any other parsed envelope proves the child read what it was sent
-      // (#1867). Not only `init`: if a future CLI stops re-emitting it, this
-      // fails soft to the latch rather than into a kill loop, which is why the
-      // check above is a denylist of known liveness-only envelopes and not an
-      // allowlist of receipt types. A banner or a `{`-prefixed non-JSON line
-      // above never reaches here, so it does not count.
+      // Any other parsed envelope proves the child read what it was sent (#1867) — not only
+      // `init`, so a CLI that stops re-emitting it fails soft to the latch, not a kill loop. A
+      // banner or a `{`-prefixed non-JSON line above never reaches here, so it does not count.
       if (receiptTimer) {
         clearTimeout(receiptTimer);
         receiptTimer = null;

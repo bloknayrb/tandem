@@ -424,13 +424,10 @@ export function sessionCountLabel(count: number): string {
 
 /**
  * Attach `/health`'s session count to a view. The count is an upper bound (see
- * `countDistinctClients` server-side), so the sentence names its main
- * overcount; the rest of its limits are in docs/troubleshooting.md. Nothing at
- * zero or unknown, and never on "AI not connected", whose label already says it.
- *
- * The sentence is joined with `endSentence`, so a base string that lacks its
- * full stop still reads as two sentences (#2446: a screen reader ran
- * "…switch to Tandem 1 session is connected…" together). Exported for its test.
+ * `countDistinctClients` server-side), so the sentence names its main overcount; the rest of its
+ * limits are in docs/troubleshooting.md. Nothing at zero or unknown, and never on "AI not
+ * connected", whose label already says it. An unpunctuated base gets a full stop first (#2446: a
+ * screen reader ran "…switch to Tandem 1 session is connected…" together). Exported for tests.
  */
 export function withSessionCount(base: BaseView, count: number | null): AiIndicatorView {
   const view = {
@@ -450,6 +447,7 @@ export function withSessionCount(base: BaseView, count: number | null): AiIndica
   ) {
     return { ...view, sessionCount: null };
   }
+  const endSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
   const sentence = `${sessionCountLabel(count)} ${count === 1 ? "is" : "are"} connected to Tandem. One that just closed can still count for about a minute, a frozen one until it closes, and one Claude connected two ways counts twice.`;
   return {
     ...view,
@@ -457,11 +455,6 @@ export function withSessionCount(base: BaseView, count: number | null): AiIndica
     title: `${endSentence(view.title)} ${sentence}`,
     ariaLabel: `${endSentence(view.ariaLabel)} ${sentence}`,
   };
-}
-
-/** `text` with a full stop added unless it already ends in `.`, `!` or `?`. */
-function endSentence(text: string): string {
-  return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
 /**

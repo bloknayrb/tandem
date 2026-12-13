@@ -1076,8 +1076,7 @@ async function main() {
         // infer the link from two unrelated-looking error messages.
         console.error("[Tandem] Falling back to welcome.md after TANDEM_OPEN_FILE failure");
       }
-      // One resolver for this and the Replay tutorial target (#2605).
-      const samplePath = resolveWelcomeSamplePath();
+      const samplePath = resolveWelcomeSamplePath(); // also Replay tutorial's target (#2605)
       try {
         await openFromDisk(samplePath);
       } catch (err) {

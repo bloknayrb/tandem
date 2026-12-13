@@ -185,12 +185,11 @@ export function findChangelogPath(startDir: string): string | undefined {
  * suggestion to move Claude into Tandem's install directory.
  *
  * **Two sample directories, not one, and the second is the one that matters.**
- * `BUNDLED_WELCOME_PATH` comes from `findRepoFile(__dirname, …)`, which lands in
- * the *resource* dir. But the welcome document Tandem actually opens, on first
- * run and from Settings' Replay tutorial alike, is `resolveWelcomeSamplePath()`
- * (`../sample-path.ts`), and the Tauri shell always sets `TANDEM_DATA_DIR` to the
- * app-data dir and copies `sample/*` into it. So on a
- * packaged desktop first run the document actually open is the app-data copy,
+ * `BUNDLED_WELCOME_PATH` (`findRepoFile`) lands in the *resource* dir. But the
+ * welcome document opened on first run and by Replay tutorial is
+ * `resolveWelcomeSamplePath()` (`../sample-path.ts`), and the Tauri shell sets
+ * `TANDEM_DATA_DIR` to the app-data dir and copies `sample/*` into it. So on a
+ * packaged desktop first run the open document is the app-data copy,
  * in a directory this list did not contain — and that path is inside home on all
  * three platforms (`%APPDATA%`, `~/Library/Application Support`, `~/.local/share`),
  * so it passes the home-confinement check, differs from the launcher's default
@@ -199,10 +198,8 @@ export function findChangelogPath(startDir: string): string | undefined {
  * Tandem's own sample folder — the precise failure this exclusion exists to stop.
  *
  * Invisible in dev and in every test: `TANDEM_DATA_DIR` is unset there, which
- * collapses the two directories into one (the resolver then lands on the same
- * package-root `sample/` the bundled probe finds). The opened sample dir is
- * derived from that resolver rather than a restated join, so the list and the
- * opened document cannot drift apart again.
+ * collapses the two into the package-root `sample/`. The opened sample dir comes
+ * from that resolver, not a restated join, so list and document cannot drift.
  */
 export function resolveBundledDocDirs(): string[] {
   const dirs = [
@@ -229,10 +226,9 @@ export function resolveBundledDocDirs(): string[] {
 
 const CHANGELOG_PATH: string | undefined = findRepoFile(__dirname, "CHANGELOG.md");
 const WORKFLOWS_PATH: string | undefined = findRepoFile(__dirname, "docs/workflows.md");
-// The bundled (resource-dir) copy, used ONLY for `resolveBundledDocDirs`'
-// exclusion list. It is never opened: `/api/info`'s `welcomePath` (Replay
-// tutorial) and the first-run auto-open both use `resolveWelcomeSamplePath()`
-// (#2605), which is the app-data copy on the desktop app.
+// The bundled (resource-dir) copy, ONLY for `resolveBundledDocDirs`' exclusion list. Never
+// opened: Replay tutorial's `welcomePath` and the first-run auto-open both use
+// `resolveWelcomeSamplePath()` (#2605), the app-data copy on desktop.
 const BUNDLED_WELCOME_PATH: string | undefined = findRepoFile(__dirname, "sample/welcome.md");
 const LICENSE_PATH: string | undefined = findLicensePath(__dirname);
 
@@ -1422,8 +1418,7 @@ export async function startMcpServerHttp(
       tokenFileIsAuthoritative,
       changelogPath: CHANGELOG_PATH,
       workflowsPath: WORKFLOWS_PATH,
-      // Same resolver as the first-run auto-open, so Replay reopens that file (#2605).
-      // Sent only when the file exists: Settings hides Replay when it is absent.
+      // First-run auto-open's resolver (#2605); sent only if it exists, else Replay is hidden.
       welcomePath: existingWelcomeSamplePath(),
       licensePath: LICENSE_PATH,
       transport: "http",

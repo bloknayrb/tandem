@@ -78,9 +78,8 @@ export function relPosToFlatOffset(doc: Y.Doc, relPosJson: SerializedRelPos): Fl
   }
   if (!absPos) return null;
 
-  // `childrenOf`, not `fragment.get(i)`: the body fragment keeps no search
-  // marker, so an index loop here was Θ(blocks²) per annotation (#2624). The
-  // walk is still linear per call, O(blocks × annotations) for a whole reopen.
+  // `childrenOf`, not `fragment.get(i)`: with no search marker on the body fragment an
+  // index loop was Θ(blocks²) per annotation (#2624); now O(blocks × annotations) per reopen.
   const children = childrenOf(doc.getXmlFragment("default"));
   let accumulated = 0;
 
@@ -131,9 +130,8 @@ export interface FlatRangeOpts {
 }
 
 /**
- * The three call sites that hoist an `extractText` across a loop. (The fourth,
- * `stampClaudeAuthorshipWholeDoc`, stopped calling `anchoredRange` in #2624 and
- * validates against its hoist with `validateFlatRange` instead.)
+ * The three call sites that hoist an `extractText` across a loop. (A fourth,
+ * `stampClaudeAuthorshipWholeDoc`, uses `validateFlatRange` on its hoist since #2624.)
  *
  * A closed union rather than `string`, because these tags key
  * `hoistMismatchCounts`, which is module-global and never cleared: a tag built
@@ -513,10 +511,9 @@ function reportHoistMismatch(tag: HoistTag | undefined, detail: string): void {
  * 3% per call, while the whole loop moved 13% — because BOTH are dominated by
  * the Y.js tree traversal rather than the string concatenation; what the guard removes is the 125 KB allocation per
  * iteration, not the walk. And the loop's real cost is neither: it is already
- * O(blocks²) in tree walks and always was, because `resolveToElement` and
- * `flatOffsetToRelPos` each walk the fragment block-by-block on every call. The
- * hoist is worth having; it is not what makes this loop expensive. (#2624 then
- * took the stamp off this path altogether: it mints from the element it walks.)
+ * O(blocks²) in tree walks and always was, because `resolveToElement` and `flatOffsetToRelPos`
+ * each walk the fragment block-by-block on every call. The hoist is worth having; it is not what
+ * makes this loop expensive. (Since #2624 the stamp is off this path, minting from its element.)
  *
  * Recovers by recomputing rather than throwing: this runs inside MCP tool
  * handlers, where a throw is a worse outcome than a slow correct answer.

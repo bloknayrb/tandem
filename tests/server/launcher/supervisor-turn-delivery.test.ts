@@ -50,11 +50,11 @@ import {
 } from "../../../src/server/launcher/supervisor.js";
 import type { AiRefusal } from "../../../src/server/license/ai-refusal.js";
 import {
-  isLivenessOnlyEnvelope,
   SUPERVISOR_GREETING_PROMPT,
   SUPERVISOR_INITIAL_PROMPT,
   SUPERVISOR_WAKE_PROMPT,
 } from "../../../src/shared/launcher/contract.js";
+import { isLivenessOnlyEnvelope } from "../../../src/shared/launcher/stream-envelope.js";
 import { setCtrlMode } from "../../helpers/ctrl-mode.js";
 
 // --- Fake child -------------------------------------------------------------
