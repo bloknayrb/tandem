@@ -42,10 +42,11 @@
  * the network, and a nodejs.org outage must not block merges. Its shape is
  * pinned from inside `check` by tests/scripts/node-sidecar-pin-wiring.test.ts,
  * per ADR-051. **Note:** that wiring test also runs this script as a real process
- * against live nodejs.org and accepts only 0 or 3, so a stale pin OR a stale
- * floor turns the required `check` job red too, from the day Node publishes the
- * security release, on every PR, until the pin or floor is bumped. That was
- * already true of the pin; the floors join it deliberately.
+ * against live nodejs.org, with `--pin-only`, and accepts only 0 or 3, so a stale
+ * PIN turns the required `check` job red too, from the day Node publishes the
+ * security release, on every PR, until the pin is bumped. The floors stay
+ * advisory: `--pin-only` skips them, so a stale floor shows only in this job
+ * (Bryan's decision on #2728, 2026-12-13).
  */
 
 import { readFileSync } from "node:fs";
@@ -271,15 +272,17 @@ async function fetchIndex(url = NODE_INDEX_URL) {
 }
 
 /**
- * @param {{ pinned?: string, floors?: Array<{ version: string }>, load?: () => Promise<any>, loadFloors?: () => any }} [options]
+ * @param {{ pinned?: string, floors?: Array<{ version: string }>, load?: () => Promise<any>, loadFloors?: () => any, pinOnly?: boolean }} [options]
+ * `pinOnly` checks the pin alone and never reads the floors (the live run inside `check`).
  */
 export async function main({
   pinned = DEFAULT_NODE_VERSION,
   floors,
   load = fetchIndex,
   loadFloors = loadSecurityFloors,
+  pinOnly = false,
 } = {}) {
-  if (floors === undefined) {
+  if (!pinOnly && floors === undefined) {
     // Read here, not as a default parameter: a missing or unparseable file must
     // end as a named ::error:: verdict, not an unhandled rejection.
     try {
@@ -310,6 +313,7 @@ export async function main({
 
   const pin = evaluatePin({ pinned, index });
   report(pin.code, pin.message);
+  if (pinOnly) return pin.code;
 
   const security = checkSecurityFloors({ floors, index });
   for (const finding of security.findings) report(finding.code, finding.message);
@@ -329,7 +333,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // inside the fetch's promise chain trips a libuv assertion on Windows
   // (`!(handle->flags & UV_HANDLE_CLOSING)`) and the shell then sees 127 --
   // a false red that looks nothing like this gate's own verdicts.
-  main().then((code) => {
+  main({ pinOnly: process.argv.includes("--pin-only") }).then((code) => {
     process.exitCode = code;
   });
 }

@@ -483,9 +483,10 @@ jobs:
   # tests/scripts/node-sidecar-pin-wiring.test.ts parses this job and fails --
   # inside `check` -- if it is disarmed or removed (ADR-051). It needs no
   # `npm ci` and no token, which is what keeps the permissions note above true.
-  # That test also runs the script against live nodejs.org and accepts only 0 or
-  # 3, so a stale pin or a stale floor turns the REQUIRED `check` red too, from
-  # the day Node publishes a security release until it is bumped.
+  # That test also runs the script with `--pin-only` against live nodejs.org and
+  # accepts only 0 or 3, so a stale PIN turns the REQUIRED `check` red too, from
+  # the day Node publishes a security release until it is bumped. A stale floor
+  # does not: it shows only in this advisory job (decided on #2728).
   node-sidecar-pin:
     runs-on: ubuntu-latest
     steps:

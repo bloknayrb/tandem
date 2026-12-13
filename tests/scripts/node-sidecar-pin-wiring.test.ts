@@ -325,6 +325,26 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       expect(result.findings[0].message).toMatch(/entry 1 has no "version"/);
     });
 
+    it("checks only the pin with pinOnly: a stale floor does not change the code", async () => {
+      let floorsRead = false;
+      const index = [entry("v22.99.0", "2026-08-01", true), entry("v26.99.0", "2026-08-01", true)];
+      const code = await main({
+        pinned: "22.99.0",
+        pinOnly: true,
+        loadFloors: () => {
+          floorsRead = true;
+          return [floor("22.1.0")];
+        },
+        load: async () => index,
+      });
+      expect(code).toBe(EXIT_OK);
+      expect(floorsRead).toBe(false);
+      // The same index with floors checked is BEHIND, so the OK above is pinOnly's doing.
+      expect(
+        await main({ pinned: "22.99.0", floors: [floor("22.1.0")], load: async () => index }),
+      ).toBe(EXIT_BEHIND);
+    });
+
     it("turns an unreadable floors file into a BEHIND verdict, not a rejection", async () => {
       let fetched = false;
       const code = await main({
@@ -463,24 +483,29 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       expect(code).toBe(EXIT_BEHIND);
     });
 
-    it("exits 0 as a real process against a current index", () => {
-      const result = spawnSync(process.execPath, ["scripts/ci/node-sidecar-pin.mjs"], {
-        cwd: ROOT,
-        encoding: "utf-8",
-        timeout: 60_000,
-      });
+    it("exits 0 as a real process against a current index (pin only)", () => {
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/ci/node-sidecar-pin.mjs", "--pin-only"],
+        {
+          cwd: ROOT,
+          encoding: "utf-8",
+          timeout: 60_000,
+        },
+      );
       // Network-dependent: an offline runner legitimately reports 3. Both are
       // acceptable here; what must never happen is a 0 that came from a crash
       // or a masked failure, so assert the message matches the code.
       //
       // This runs inside the REQUIRED `check` job against live nodejs.org, so a
-      // stale pin or a stale doctor security floor (#2305) turns `check` red on
-      // every PR from the day Node publishes the security release until it is
-      // bumped. Deliberate: a security release is the moment to bump both.
+      // stale pin turns `check` red on every PR from the day Node publishes the
+      // security release until it is bumped. `--pin-only` keeps doctor's
+      // security floors (#2305) out of it: a stale floor is reported only by the
+      // advisory `node-sidecar-pin` job (Bryan's decision on #2728).
       expect([EXIT_OK, EXIT_CANNOT_EVALUATE]).toContain(result.status);
       if (result.status === EXIT_OK) {
         expect(result.stdout).toContain(`Bundled Node ${DEFAULT_NODE_VERSION} is current`);
-        expect(result.stdout).toContain("tandem doctor's security floors");
+        expect(result.stdout).not.toContain("tandem doctor's security floors");
       } else {
         expect(result.stderr).toContain("::warning::");
       }

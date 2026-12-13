@@ -38,9 +38,9 @@ import { sanitizeHrefForPaste, sanitizeImageSrcForPaste } from "./url-safety";
  *
  * `attrGet` returns `string | number | null` because that is what
  * markdown-it's own `Token.attrGet` declares. Never pass its result straight
- * into a sanitizer or a string node attr: read string attributes through
- * {@link attrString}, which drops anything that is not a string. A numeric
- * attr (`ordered_list`'s `start`) is coerced with `+` and defaulted instead.
+ * into a sanitizer or a node attr: read string attributes through
+ * {@link attrString}, which drops anything that is not a string, and numeric
+ * ones through a typed reader such as {@link orderedListStart}.
  */
 interface MdToken {
   type: string;
@@ -69,6 +69,17 @@ function attrString(
 ): string | null {
   const value = tok.attrGet(name);
   return typeof value === "string" ? value : null;
+}
+
+/**
+ * `ordered_list`'s `start` as a number. markdown-it stores it as a number
+ * today, but the declared type admits a string, so both are read explicitly;
+ * anything absent, non-numeric or zero falls back to 1, as before.
+ */
+function orderedListStart(value: string | number | null): number {
+  const n =
+    typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  return n || 1;
 }
 
 /**
@@ -257,7 +268,7 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
     bullet_list: { block: "bulletList" },
     ordered_list: {
       block: "orderedList",
-      getAttrs: (tok) => ({ start: +(tok.attrGet("start") ?? 1) || 1 }),
+      getAttrs: (tok) => ({ start: orderedListStart(tok.attrGet("start")) }),
     },
     heading: {
       block: "heading",
