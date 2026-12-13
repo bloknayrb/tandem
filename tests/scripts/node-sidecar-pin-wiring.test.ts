@@ -314,6 +314,32 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       expect(result.findings[0].message).toMatch(/empty/);
     });
 
+    it("names a floors entry with no X.Y.Z version instead of throwing", () => {
+      const index = [entry("v22.24.0", "2026-12-07", true)];
+      const result = checkSecurityFloors({
+        floors: [floor("22.24.0"), { versoin: "24.24.0" } as unknown as ReturnType<typeof floor>],
+        index,
+      });
+      expect(result.code).toBe(EXIT_BEHIND);
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0].message).toMatch(/entry 1 has no "version"/);
+    });
+
+    it("turns an unreadable floors file into a BEHIND verdict, not a rejection", async () => {
+      let fetched = false;
+      const code = await main({
+        loadFloors: () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+        load: async () => {
+          fetched = true;
+          return [];
+        },
+      });
+      expect(code).toBe(EXIT_BEHIND);
+      expect(fetched).toBe(false);
+    });
+
     it("reports a security release on a line newer than every floor", () => {
       // evaluateNodeSecurity passes any major above the last floor, so without
       // this a new line's security release leaves its users passing unpatched.

@@ -38,8 +38,9 @@ import { sanitizeHrefForPaste, sanitizeImageSrcForPaste } from "./url-safety";
  *
  * `attrGet` returns `string | number | null` because that is what
  * markdown-it's own `Token.attrGet` declares. Never pass its result straight
- * into a sanitizer or a node attr: read attributes through {@link attrString},
- * which drops anything that is not a string.
+ * into a sanitizer or a string node attr: read string attributes through
+ * {@link attrString}, which drops anything that is not a string. A numeric
+ * attr (`ordered_list`'s `start`) is coerced with `+` and defaulted instead.
  */
 interface MdToken {
   type: string;

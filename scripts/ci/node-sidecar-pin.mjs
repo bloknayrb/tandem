@@ -203,6 +203,17 @@ export function checkSecurityFloors({ floors, index }) {
     };
     return { code: finding.code, findings: [finding] };
   }
+  const malformed = floors.findIndex(
+    (f) => !f || typeof f.version !== "string" || !/^\d+\.\d+\.\d+$/.test(f.version),
+  );
+  if (malformed !== -1) {
+    // `majorOf` would throw on a missing version; name the entry instead.
+    const finding = {
+      code: EXIT_BEHIND,
+      message: `tandem doctor's security floors entry ${malformed} has no "version" of the form X.Y.Z. ${fix}`,
+    };
+    return { code: finding.code, findings: [finding] };
+  }
 
   const findings = [];
   for (const { version: floor } of floors) {
@@ -259,11 +270,27 @@ async function fetchIndex(url = NODE_INDEX_URL) {
   return await resp.json();
 }
 
+/**
+ * @param {{ pinned?: string, floors?: Array<{ version: string }>, load?: () => Promise<any>, loadFloors?: () => any }} [options]
+ */
 export async function main({
   pinned = DEFAULT_NODE_VERSION,
-  floors = loadSecurityFloors(),
+  floors,
   load = fetchIndex,
+  loadFloors = loadSecurityFloors,
 } = {}) {
+  if (floors === undefined) {
+    // Read here, not as a default parameter: a missing or unparseable file must
+    // end as a named ::error:: verdict, not an unhandled rejection.
+    try {
+      floors = loadFloors();
+    } catch (err) {
+      console.error(
+        `::error::node-sidecar-pin: could not read tandem doctor's security floors (${SECURITY_FLOORS_PATH}): ${err.message}`,
+      );
+      return EXIT_BEHIND;
+    }
+  }
   let index;
   try {
     index = await load();
