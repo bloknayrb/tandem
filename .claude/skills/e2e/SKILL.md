@@ -1,6 +1,6 @@
 ---
 name: e2e
-description: Run Playwright E2E tests safely (warns about dev server conflicts)
+description: Run Playwright E2E tests on the reserved harness ports, alongside a running Tandem
 disable-model-invocation: true
 ---
 
@@ -20,7 +20,10 @@ The suite runs on **reserved ports** from `scripts/test-ports.ts` — Vite on 45
    if curl -sf http://127.0.0.1:4729/health 2>/dev/null; then
      echo "Something is on :4729 (usually a stale E2E server) — the run will refuse"
      echo "with Playwright's 'already used' error. Free it with:"
-     echo "  fuser -k 4728/tcp 4729/tcp 4573/tcp"
+     echo "  Windows (git-bash): netstat -ano | grep LISTENING | grep -E ':(4573|4728|4729) ', check the PID's command line"
+     echo "  is a stale E2E server from this checkout (another session's run may own it; ask"
+     echo "  Bryan if not), then taskkill //PID <pid> //F"
+     echo "  macOS/Linux: lsof -nP -iTCP:4729 -sTCP:LISTEN, the same check with ps -o args= -p <pid>, then kill <pid>"
    fi
    ```
 

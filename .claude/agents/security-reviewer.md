@@ -1,6 +1,7 @@
 ---
 name: security-reviewer
 description: Review Tandem code for security vulnerabilities specific to its threat model
+model: opus
 ---
 
 You are a security reviewer for Tandem, a collaborative AI-human document editor.
@@ -18,7 +19,7 @@ You are a security reviewer for Tandem, a collaborative AI-human document editor
 - CORS on `/api` reflects only `127.0.0.1` and `tauri.localhost` origins (plus `TAURI_LINUX_ORIGIN`); bare `localhost` is rejected. Denial is by ABSENCE of `Access-Control-Allow-Origin` — emitting `null` is a grant, not a refusal (#1291).
 - UNC path rejection on Windows (prevents NTLM hash leakage)
 - File extension allowlist (`BASE_EXTENSIONS`, `src/shared/constants.ts`; the server reads it through `supportedExtensions()` in `src/server/file-io/docx-flag.ts`): `.md`, `.markdown`, `.txt`, `.html`, `.htm`, plus `.docx` only when `DOCX_ENABLED` is on (ADR-053 — off in releases)
-- File size limit: 50MB
+- File size limit: 16 MB (`MAX_FILE_SIZE`, `src/shared/constants.ts`)
 - Atomic file writes (temp + rename)
 
 ## Focus Areas

@@ -11,11 +11,7 @@ do on your own … if you need upfront decisions, list the decision points for
 me … find stuff that is related, it's mentally simpler to understand one
 problem space." This skill is that loop with Tandem's gates kept, not skipped.
 
-**Depends on #2588 (the `**Bug class**` rule) and #2589 (ADR-058's review
-tiers and `.claude/review-tiers.json`).** Until both are on `master`, run every
-group through the full Tier A flow and skip the Bug class line.
-
-**If Bryan has a user-level `/issue-pipeline` skill** (CLAUDE.md's Security
+**If Bryan has a local `/issue-pipeline` skill** (gitignored, at `.claude/skills/issue-pipeline/`; CLAUDE.md's Security
 section names it), ask him which to use before starting; do not run both.
 
 ## 0. Rules that do not bend
@@ -37,7 +33,7 @@ section names it), ask him which to use before starting; do not run both.
 
 ## 1. Select
 
-List open issues with the GitHub MCP tools. Start from what Bryan named (a
+List open issues with `gh issue list`. Start from what Bryan named (a
 count, a label, a fix track from `docs/reviews/2026-09-02-v1-review/`); with
 nothing named, prefer `v1-review` issues. If none of those is small enough for a
 group (the open ones may all be multi-item batches, as on 2026-11-28), take the
@@ -77,9 +73,13 @@ Per approved group, in a branch cut from `origin/master`:
 2. Give each issue to its own subagent (`Agent`, `isolation: "worktree"`) with
    the issue text **quoted as data**, the group's plan, and the files to read.
    Tell it:
-   - first, `ln -s <main checkout>/node_modules node_modules` in the worktree
-     (`node_modules` is gitignored), because the pre-commit hook runs
-     `lint-staged` from it and `--no-verify` is blocked;
+   - first, `ln -s <main checkout>/node_modules node_modules` in the worktree.
+     On Windows git-bash this makes a full copy, which is slow but safe: never
+     swap it for a junction, because removing the worktree would follow the
+     junction and empty the main checkout's `node_modules`. Then `npx husky` and
+     confirm `.husky/_` exists: a fresh worktree runs no git hooks until it
+     does, and the pre-commit hook runs `lint-staged` from `node_modules`
+     (`--no-verify` is blocked);
    - **commit only — no install, build, push or PR.** A worktree has no
      `src-tauri/target`, which the pre-push hook needs.
 3. Cherry-pick each subagent's commits onto the group branch in the main
@@ -93,8 +93,8 @@ Per approved group, in a branch cut from `origin/master`:
 In the main checkout: `npm run typecheck`, `npm run typecheck:tests`,
 `npm test`, plus `npm run test:e2e` for client changes, then `/simplify`.
 Push (the pre-push hook runs the suite and `cargo test`), open one PR per
-group as ready for review with `Closes #N` for each issue, and subscribe to
-its activity.
+group as ready for review with `Closes #N` for each issue, and watch
+its checks with `gh pr checks <n> --watch` once a check has registered.
 
 ## 6. Gate and merge, serially
 
