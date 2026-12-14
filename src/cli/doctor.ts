@@ -379,10 +379,9 @@ function checkNodeVersion(r: Recorder): void {
  * (the desktop app ships its own Node); separate from the build floor
  * {@link MIN_NODE_VERSION}. Imported from `node-security-floors.json` so tsup
  * inlines it, and so `scripts/ci/node-sidecar-pin.mjs` reads the same file and
- * goes red (in the advisory `node-sidecar-pin` job, never in `check`) when a floor
- * falls behind nodejs.org's newest security release on its
- * line (#2305). Each floor names its own release: one release need not fix every
- * line. Ascending, one per major (pinned by the wiring test):
+ * goes red in its advisory job (not `check`) when a floor trails nodejs.org's
+ * newest security release on its line (#2305). Each floor names its own release:
+ * one release need not fix every line. Ascending, one per major (wiring-pinned):
  * {@link evaluateNodeSecurity} takes the first floor whose major is >= the
  * running one, so an unlisted line (odd, end-of-life, pre-22) gets the next one up.
  */
