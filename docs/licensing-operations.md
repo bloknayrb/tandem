@@ -1848,8 +1848,9 @@ record and re-`PUT` their entitlement.
 ### Revoke by hand
 
 For any revocation you decide on, when the order has a ledger record (with
-none, as for a license issued by hand, use step 4 of "An `-unmatched`
-notice" below). A `-partial` notice comes here only through "What a refund
+none, as for a license issued by hand, use the hand-issued case of step 4
+of "An `-unmatched` notice" below, which records the key's value before
+tombstoning it). A `-partial` notice comes here only through "What a refund
 through Paddle does to the key" above, which first rules out a missing
 record and a tombstone. All three steps, because the ledger flag is what
 stops a replayed `transaction.completed` from re-driving the order
@@ -1892,7 +1893,8 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
      the tombstone is wrong: the buyer is owed a license. First list
      `txnlic:live:<txn_id>:` (`kv key list --prefix`): a license under it
      was minted and then revoked by the Worker's sweep, so re-`PUT` its live
-     entitlement ("Restore by hand", step 2) instead of minting a second
+     entitlement (as for a `txnlic:` key on a tombstone, in "Restore by
+     hand" below) instead of minting a second
      key, and rewrite the record from it rather than deleting it. Only when
      the list is empty, delete the
      tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
@@ -1912,8 +1914,35 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
    step 2 covers every `licenseId` in the index).
 4. Find out how the buyer got a key, if they did:
    - **A license issued by hand** (`scripts/sign-license.ts`, §1a, or a sale
-     fulfilled by hand, §5b): the tombstone doesn't reach it. Tombstone that
-     `licenseId` in `LICENSE_KV`, as in step 2 of "Revoke by hand".
+     fulfilled by hand, §5b): the tombstone doesn't reach it. In this order:
+     1. Read its current value:
+        `npx wrangler@4.130.0 kv key get "<licenseId>" --remote --namespace-id <LICENSE_KV id>`.
+     2. Record it, before you change anything, where you record every
+        deliberate revocation ("Revoking updates" above): the `txn_id` (if
+        there is one), the `licenseId`, and the value exactly as read, or
+        "absent" if the read found nothing (a key signed with
+        `--skip-entitlement`, or one whose write failed). The Worker never
+        writes a hand-issued key, so this record is the only copy of its
+        update window and `status` (which may be `commercial`, or a window
+        extended by hand, §3b), and a restore re-PUTs it from here. If the
+        read found nothing, also record the key's `expiresAt`, `type` and
+        `version`, decoded from your copy of the key (below), so a restore
+        months later does not depend on the terminal output from signing.
+        If you hold no copy, say so in the record; the key must then come
+        from the buyer before any restore.
+        If the key already reads `revoked` (a repeat notice, below, or a
+        tombstone written earlier), look for why: keep any earlier record
+        and don't overwrite it. If it was revoked earlier for another reason
+        (a leaked key, say), record that, and a restore of this order must
+        leave it revoked. With no earlier record at all, record the value as
+        "unknown (already revoked)" plus the decoded `expiresAt`, `type` and
+        `version`, never the tombstone as the value.
+
+        To decode a key, which is base64 of a JSON object whose `metadata`
+        holds `expiresAt`, `type` and `version`:
+        `node -e "console.log(JSON.parse(Buffer.from(process.argv[1], 'base64')).metadata)" "<license key>"`.
+     3. Tombstone that `licenseId` in `LICENSE_KV`, as in "Revoking updates"
+        above.
    - **A sale `issue()` dropped or ignored** (a `notice:live:dropped:` record,
      or nothing at all), with an empty `txnlic:` list: no license was
      minted, so nothing more to revoke.
@@ -1967,11 +1996,32 @@ empty `licenseId` makes a later purchase replay re-drive with an empty
 license id and email, and a later refund revoke without an alert. Check
 whether the `-unmatched` procedure revoked a license: one issued by hand (its
 step 4) or one under `txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT`
-that license's live entitlement as in step 2; otherwise nothing was ever
+its live entitlement: for a key under `txnlic:`, as in step 2's template
+but not from the tombstone, whose `type` is a placeholder and which has no
+`version`: write `status` `grandfathered` if the buyer's Paddle email is in
+the Worker's `GRANDFATHER_EMAILS` (§1b) and `personal` otherwise, and `version` `"1.0"` (the
+only version the Worker has minted). The update Worker reads `status` only
+to refuse `revoked`, so don't wait on the buyer for this; if their key
+later shows otherwise (decoded as in the `-unmatched` notice's step 4),
+correct the value then. For a key issued by hand, the value its step 4 recorded,
+verbatim, not step 2's template, which would give a hand-signed `--expires`
+key unlimited updates; if that record says the key was revoked earlier for
+another reason, leave it revoked. If the record says "absent" or "unknown (already
+revoked)", write what `scripts/sign-license.ts` would have:
+`{"updateWindowEnd":"<the key's expiresAt>","status":"<its type>","version":"<its version>"}`,
+with `"updateWindowEnd":null` (unquoted) for a key with no `expiresAt`, the
+fields taken from the `expiresAt`, `type` and `version` step 4 recorded.
+If the procedure revoked nothing, nothing was ever
 issued, so hand-sign the buyer a license instead (§1a/§2). Do step 3 in
 either case, so a replay of the revoking event cannot revoke again. A late
 approved full refund that arrives after you restore will revoke again; watch
 for it after any reversal.
+
+A key issued by hand with **no Paddle order at all** (no `txn_id`, revoked
+through "Revoke by hand" and the `-unmatched` step 4) has neither a record
+nor a revoking event: skip this section's steps 1, 3 and 4 and re-`PUT`
+its entitlement from what the `-unmatched` notice's step 4 recorded, as in
+the paragraph above.
 
 ### Erase by hand
 
