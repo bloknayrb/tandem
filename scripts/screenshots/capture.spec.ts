@@ -304,7 +304,7 @@ async function openWithAnnotations(): Promise<string> {
     textSnapshot: stepText,
   });
 
-  // The suggestion. 03-side-panel and the README hero both depend on this one
+  // The suggestion. 03-side-panel and 01-editor-overview both depend on this one
   // rendering as a replacement card (red strikethrough + green proposed text).
   const sentenceText = "The project launched in early 2025 with three core goals";
   await annotate({
@@ -534,7 +534,7 @@ async function loadEditor(page: Page): Promise<void> {
  *
  * `switchToAnnotationsTab` EXPANDS it, because the e2e specs that share the
  * helper want the filter controls. In a picture of annotation cards those three
- * rows of chips are the first thing the eye lands on, and they cost the hero
+ * rows of chips are the first thing the eye lands on, and they cost slot 01
  * the suggestion card's Accept/Dismiss row.
  */
 async function collapseFilterBar(page: Page): Promise<void> {
@@ -637,11 +637,13 @@ async function dismissAllToasts(page: Page): Promise<void> {
 // ── Captures ─────────────────────────────────────────────────────────────────
 
 test("01-editor-overview", async ({ page }) => {
-  // The hero. Wider than the rest so the document, the annotation rail and the
-  // tab bar all read at README's 820px display width.
+  // The full-editor overview, first of the README's "More screenshots" (the
+  // README hero is now demo-walkthrough.gif). Wider than the rest so the
+  // document, the annotation rail and the tab bar all read at the README's
+  // 820px display width.
   await page.setViewportSize({ width: 1600, height: 1000 });
   await openWithAnnotations();
-  // The hero is a shot of the document, not of first-run chrome. Slot 08 is
+  // This is a shot of the document, not of first-run chrome. Slot 08 is
   // where the getting-started strip gets photographed.
   await suppressTutorialCard(page);
   await gotoAnnotatedEditor(page);
