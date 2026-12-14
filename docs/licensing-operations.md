@@ -1892,7 +1892,8 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
      the tombstone is wrong: the buyer is owed a license. First list
      `txnlic:live:<txn_id>:` (`kv key list --prefix`): a license under it
      was minted and then revoked by the Worker's sweep, so re-`PUT` its live
-     entitlement ("Restore by hand", step 2) instead of minting a second
+     entitlement (as for a `txnlic:` key on a tombstone, in "Restore by
+     hand" below) instead of minting a second
      key, and rewrite the record from it rather than deleting it. Only when
      the list is empty, delete the
      tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
@@ -1926,10 +1927,14 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
         read found nothing, also record the key's `expiresAt`, `type` and
         `version`, decoded from your copy of the key (below), so a restore
         months later does not depend on the terminal output from signing.
+        If you hold no copy, say so in the record; the key must then come
+        from the buyer before any restore.
         If the key already reads `revoked` (a repeat notice, below, or a
-        tombstone written earlier with no record), keep any earlier record
-        and don't overwrite it; with none, record the value as "unknown
-        (already revoked)" plus the decoded `expiresAt`, `type` and
+        tombstone written earlier), look for why: keep any earlier record
+        and don't overwrite it. If it was revoked earlier for another reason
+        (a leaked key, say), record that, and a restore of this order must
+        leave it revoked. With no earlier record at all, record the value as
+        "unknown (already revoked)" plus the decoded `expiresAt`, `type` and
         `version`, never the tombstone as the value.
 
         To decode a key, which is base64 of a JSON object whose `metadata`
@@ -1991,10 +1996,13 @@ license id and email, and a later refund revoke without an alert. Check
 whether the `-unmatched` procedure revoked a license: one issued by hand (its
 step 4) or one under `txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT`
 its live entitlement: for a key under `txnlic:`, as in step 2's template
-but with `status` and `version` taken from the key itself (decoded as in
-the `-unmatched` notice's step 4; ask the buyer for the key if you hold no
-copy), because a tombstone's `type` is a placeholder and it has no
-`version`; for a key issued by hand, the value its step 4 recorded,
+but not from the tombstone, whose `type` is a placeholder and which has no
+`version`: write `status` `grandfathered` if the buyer's Paddle email is in
+the Worker's `GRANDFATHER_EMAILS` (§1b) and `personal` otherwise, and `version` `"1.0"` (the
+only version the Worker has minted). The update Worker reads `status` only
+to refuse `revoked`, so don't wait on the buyer for this; if their key
+later shows otherwise (decoded as in the `-unmatched` notice's step 4),
+correct the value then. For a key issued by hand, the value its step 4 recorded,
 verbatim, not step 2's template, which would give a hand-signed `--expires`
 key unlimited updates. If the record says "absent" or "unknown (already
 revoked)", write what `scripts/sign-license.ts` would have:
@@ -2009,8 +2017,9 @@ for it after any reversal.
 
 A key issued by hand with **no Paddle order at all** (no `txn_id`, revoked
 through "Revoke by hand" and the `-unmatched` step 4) has neither a record
-nor a revoking event: skip steps 1 and 3 and re-`PUT` its entitlement from
-what step 4 recorded, as in the paragraph above.
+nor a revoking event: skip this section's steps 1, 3 and 4 and re-`PUT`
+its entitlement from what the `-unmatched` notice's step 4 recorded, as in
+the paragraph above.
 
 ### Erase by hand
 
