@@ -17,7 +17,9 @@ import {
  * the Tauri listener attached exactly once regardless of how many surfaces
  * subscribe.
  *
- * Security: Event source is `@tauri-apps/plugin-updater` only — never a
+ * Security: Event source is the Rust updater's own emit (`check_for_update`
+ * in `src-tauri/src/lib.rs`) only — the WebView holds no updater grant
+ * (#2687) — never a
  * postMessage, MCP channel event, or Hocuspocus signal. Render is gated on
  * `isTauriRuntime()` in TitleBar (defence in depth — the channel never fires
  * outside Tauri either).
