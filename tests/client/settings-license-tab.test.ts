@@ -254,7 +254,7 @@ describe("Settings → License — the CLI hint is browser/npm only (#1789)", ()
 
 /**
  * Review round 2 (#1819), revised 2026-10-09. `window_ended_copy`
- * (src-tauri/src/lib.rs) points a licensed user whose window has lapsed at
+ * (src-tauri/src/update_dialogs.rs) points a licensed user whose window has lapsed at
  * Settings -> License, and its docblock justifies naming that surface with the
  * claim that the tab holds the clickable way out a native message box cannot.
  * That way out used to be a "Renew" link to the purchase page. Since ADR-040's

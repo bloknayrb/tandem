@@ -41,6 +41,17 @@ type Step = {
 type Job = {
   steps?: Step[];
   "continue-on-error"?: unknown;
+  needs?: unknown;
+  if?: unknown;
+  environment?: unknown;
+  permissions?: unknown;
+};
+
+/** The env every release gate that reads the draft's assets runs with. */
+const RELEASE_ASSET_ENV = {
+  GH_TOKEN: "${{ github.token }}",
+  GH_REPO: "${{ github.repository }}",
+  RELEASE_ID: "${{ needs.create-release.outputs.release_id }}",
 };
 
 type Workflow = {
@@ -162,11 +173,7 @@ describe("#1830 updater signatures are verified before a release is published", 
     // Exact equality including the marker line: `toContain` is satisfied by
     // `node … || true` and by a commented-out invocation.
     expect(step.run).toBe(RUN);
-    expect(step.env).toEqual({
-      GH_TOKEN: "${{ github.token }}",
-      GH_REPO: "${{ github.repository }}",
-      RELEASE_ID: "${{ needs.create-release.outputs.release_id }}",
-    });
+    expect(step.env).toEqual(RELEASE_ASSET_ENV);
   });
 
   it("cannot be disarmed at the step level", () => {
@@ -421,5 +428,79 @@ describe("#1949 the accepted signing-job exposure keeps its tracked bound", () =
       expect(entry, test).toContain(test);
     }
     expect(entry).toContain("revisit by 2027-04-28");
+  });
+});
+
+/**
+ * #2687 — the desktop updater refuses an update whose `latest.json` names a
+ * `minimum_macos` above the running Mac (`src-tauri/src/os_floor.rs`), because
+ * macOS will not launch an app below its `LSMinimumSystemVersion`. The field
+ * is written by `stamp-release-manifest` after every build leg and asserted by
+ * `verify-release-manifest` before a human publishes. Like #1830, both first
+ * execute at the next `v*` tag, so these assertions are the only thing holding
+ * them. `macos-floor-wiring.test.ts` holds the value and the script.
+ */
+describe("#2687 the macOS floor is stamped into latest.json and verified", () => {
+  const FILE = "tauri-release.yml";
+  const STAMP_JOB = "stamp-release-manifest";
+  const VERIFY_JOB = "verify-release-manifest";
+  const job = (name: string) => jobOf(FILE, name);
+
+  it("stamps after every build leg, with the exact body and env", () => {
+    const stamp = job(STAMP_JOB);
+    expect(stamp.needs).toEqual(["create-release", "build-tauri"]);
+    expect(stamp.if).toBe("needs.build-tauri.result == 'success'");
+    const { step } = stepByMarker(stamp, "# gate:macos-floor-stamp\n");
+    expect(step.run).toBe(
+      "# gate:macos-floor-stamp\nnode scripts/ci/release-macos-floor.mjs stamp\n",
+    );
+    expect(step.env).toEqual(RELEASE_ASSET_ENV);
+    expect(step.if).toBeUndefined();
+    expect(step["continue-on-error"]).toBeUndefined();
+    expect(stamp["continue-on-error"]).toBeUndefined();
+  });
+
+  it("the stamp job stays outside #1949's bound: no environment, no build, one write grant", () => {
+    // A secret-holding step, an `npm ci` or a build joining this job would put
+    // a token-holding job in the accepted exposure's void list.
+    const stamp = job(STAMP_JOB);
+    expect(stamp.environment).toBeUndefined();
+    expect(stamp.permissions).toEqual({ contents: "write" });
+    const steps = stamp.steps ?? [];
+    expect(steps).toHaveLength(2);
+    expect(steps[0]?.uses?.startsWith("actions/checkout@")).toBe(true);
+    expect(steps[0]?.with).toEqual({ "persist-credentials": false });
+  });
+
+  it("the verify job waits for the stamp and runs even when it failed", () => {
+    // Without `!cancelled()` a failed stamp would leave the verify job SKIPPED,
+    // and the gate a human reads before publishing would simply be absent.
+    const verify = job(VERIFY_JOB);
+    expect(verify.needs).toEqual(["create-release", "build-tauri", STAMP_JOB]);
+    // Not `always()`: that would also run it after a cancelled workflow.
+    expect(verify.if).toBe("${{ !cancelled() && needs.build-tauri.result == 'success' }}");
+    expect(verify["continue-on-error"]).toBeUndefined();
+    const { index, step } = stepByMarker(verify, "# gate:macos-floor-stamped\n");
+    // Last, so the shape and signature gates still report when the stamp failed.
+    expect(index).toBe((verify.steps ?? []).length - 1);
+    expect(step.env).toEqual({ STAMP_RESULT: "${{ needs.stamp-release-manifest.result }}" });
+    expect(step.run).toContain('test "$STAMP_RESULT" = success || {');
+    expect(step.run).toContain("exit 1; }");
+    expect(step.if).toBeUndefined();
+    expect(step["continue-on-error"]).toBeUndefined();
+  });
+
+  it("verifies the published floor after checkout, with the exact body and env", () => {
+    const verify = job(VERIFY_JOB);
+    const { index, step } = stepByMarker(verify, "# gate:macos-floor-verify\n");
+    expect(step.run).toBe(
+      "# gate:macos-floor-verify\nnode scripts/ci/release-macos-floor.mjs verify\n",
+    );
+    expect(step.env).toEqual(RELEASE_ASSET_ENV);
+    expect(step.if).toBeUndefined();
+    expect(step["continue-on-error"]).toBeUndefined();
+    const checkout = (verify.steps ?? []).findIndex((s) => s.uses?.startsWith("actions/checkout@"));
+    if (checkout === -1) throw new Error(`${FILE}:${VERIFY_JOB} has no checkout step`);
+    expect(checkout).toBeLessThan(index);
   });
 });

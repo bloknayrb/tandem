@@ -122,10 +122,13 @@ libappindicator-sys = { version = "=0.9.0", features = ["backcompat"] }
 # macOS-only: removes Tandem's delivered notifications through
 # NSUserNotificationCenter when the window is focused, to release a parked
 # notification thread (see MAC_ACTION_OUTSTANDING in src/notifications.rs).
-# Same version already resolved through tao/wry; only the one class feature.
+# Same version already resolved through tao/wry; only the class features used.
+# `NSProcessInfo` reads the running macOS version for the updater's floor guard
+# (#2687, src/os_floor.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
+    "NSProcessInfo",
     "NSUserNotification",
 ] }
 
