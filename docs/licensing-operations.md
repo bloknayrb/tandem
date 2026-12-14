@@ -2204,7 +2204,10 @@ that evidence.
 - [x] **U12** — does a replay create a new notification and leave the
       original `failed`? Yes, so the daily delivery check counts only failures
       the Worker has no record of recovering, bounded by `from` (§3.5b).
-      Settled by two daily checks on sandbox Worker version `b4ac135d`:
+      Settled by three daily checks on sandbox Worker version `b4ac135d`,
+      deployed from a sandbox copy of the config with
+      `TANDEM_ISSUANCE_ENV = "production"` (the §8 gate setup), so markers
+      and acks were read under `live`:
       - **2026-12-11:** `causes=unresolved`, count 1, naming an
         `api_key.expired` notification that had really failed on 7 December.
         No `destination` cause, so the destination half passes on the real
@@ -2216,8 +2219,8 @@ that evidence.
         not exist, `causes=unresolved`, count 1, naming that sale's
         notification. The 7 December failure was no longer counted, consistent
         with the 4-day limit in §3.5b.
-      - **2026-12-13:** quiet (the 13:00 UTC run logged no result and no
-        error). The test sale's original notification was still `failed` in
+      - **2026-12-13:** quiet. Cloudflare's log shows the 13:00 UTC cron
+        invocation, and no result line and no error after it. The test sale's original notification was still `failed` in
         Paddle's log on 12-12 and again on 12-14, so the `status=failed` list
         should still have returned it. Then the only thing that changed was the
         `ack:` key written after the replay below, and an ack is looked up by
@@ -2237,7 +2240,7 @@ that evidence.
         destination half passes, was already done by the first run raising no
         `destination` cause.
 
-      Not shown: where `from` really cuts off. The oldest failure either run is
+      Not shown: where `from` really cuts off. The oldest failure any run is
       known to have listed was about 4 days old. If Paddle ignored `from`, the
       list would gain about a day of older failures (it keeps 90 days), which is
       harmless. If `from` cut off later than asked, an older unrecovered sale
@@ -2269,18 +2272,19 @@ that evidence.
       go to `ALERT_WEBHOOK_URL` (ntfy) first and reach `support@` only if that
       fails, so a quiet inbox proves nothing. Check the ntfy topic's history,
       or the Worker's logs for a 13:00Z run.
-- [ ] **`PADDLE_PRICE_IDS` on the live Worker lists only the live $45 price**,
+- [x] **`PADDLE_PRICE_IDS` on the live Worker lists only the live $45 price**,
       and no sandbox Worker is left holding the production signing key (§3.5b).
       First half checked 2026-12-04 (one id, the live $45 price). The second
       half can't be read back, because secret values are opaque: it stays open
       until the sandbox Worker's `TANDEM_PRIVATE_KEY` is known to be the sandbox
-      key (or that Worker is deleted).
+      key (or that Worker is deleted). Closed 2026-12-14 (UTC): the sandbox
+      Worker was deleted.
 - [x] Any `POLAR_WEBHOOK_SECRET` left on a deployed Worker is deleted (§3.5b).
       `wrangler secret list` on 2026-12-04: the issuance Worker holds
       `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `RESEND_API_KEY` and
       `TANDEM_PRIVATE_KEY`; the update Worker holds none; and
-      `tandem-license-issuance-sandbox`, still deployed, holds no POLAR secret
-      either.
+      `tandem-license-issuance-sandbox`, then still deployed, held no POLAR
+      secret either (it was deleted on 2026-12-14).
 - [x] **The Terms (`https://tandem.ink/terms`) and the Refund Policy
       (`https://tandem.ink/refunds`) are live** before the live Worker sends a
       license email: the email links both. Paddle's domain review also wants
