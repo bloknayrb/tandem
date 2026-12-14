@@ -26,10 +26,10 @@ If you're copying text back and forth between a chat window and the document you
 You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. The setup wizard under [Install](#install) connects either one for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
 
 <p align="center">
-  <img src="docs/screenshots/01-editor-overview.png" alt="The Tandem editor with a document open on the left and a panel of AI annotation cards on the right" width="820">
+  <img src="docs/screenshots/demo-walkthrough.gif" alt="A short animation of Tandem: the user selects a paragraph and asks Claude whether it can lead with the request, Claude replies in the chat, two suggested rewrites appear as cards beside the document, and the user accepts both" width="800">
 </p>
 
-*Your document on the left, the AI's comments and suggested rewrites as cards on the right. Accept, dismiss, or reply to ask for something different.*
+*Select a passage and ask about it. Claude answers in the chat and suggests rewrites as cards beside your text; accept the ones you want.*
 
 ## Who Tandem is for
 
@@ -79,6 +79,12 @@ Either way, the rest is the same:
 2. The AI's suggestions show up as cards beside the document. You decide what to accept.
 3. Save when you're finished. Edited `.md` and `.txt` files are also saved back to disk automatically every 60 seconds and when Tandem quits; a file you only opened to read is never rewritten.
 
+<p align="center">
+  <img src="docs/screenshots/demo-comment-thread.gif" alt="A short animation of a comment thread: the user selects the introduction of a history essay and comments &quot;Is my thesis clear enough?&quot;, then Claude replies inside that thread and leaves its own comment on the sentence that hedges" width="800">
+</p>
+
+*Comments work in both directions. Leave one on a passage and Claude replies in that thread.*
+
 [docs/workflows.md](docs/workflows.md) has examples of what this looks like day to day.
 
 ## What you get
@@ -99,6 +105,12 @@ Either way, the rest is the same:
 
 <details>
 <summary><b>More screenshots</b></summary>
+
+<p align="center">
+  <img src="docs/screenshots/01-editor-overview.png" alt="The Tandem editor with a document open on the left and a panel of AI annotation cards on the right" width="820">
+</p>
+
+*Your document on the left, the AI's comments and suggested rewrites as cards on the right. Accept, dismiss, or reply to ask for something different.*
 
 <p align="center">
   <img src="docs/screenshots/03-side-panel.png" alt="A close-up of annotation cards beside the document, including a replacement card showing the original text in red strikethrough and the proposed text in green, with Accept and Dismiss buttons" width="500">

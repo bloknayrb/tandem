@@ -1,6 +1,6 @@
 # Screenshot slots
 
-The spec for `docs/screenshots/*.png`: what each image must depict, which
+The spec for `docs/screenshots/*.png` (and, under [Animated demos](#animated-demos), the two demo GIFs): what each image must depict, which
 document embeds it, and how it is produced. `scripts/screenshots/capture.spec.ts`
 implements this table — if the two disagree, this file is the requirement and
 the spec is the bug.
@@ -35,7 +35,7 @@ the three shots they shared they used different framing and different seed data.
 
 | Slot | File | Embedded by | Must depict | How |
 |---|---|---|---|---|
-| 01 | `01-editor-overview.png` | [README § Why I built this](../../README.md#why-i-built-this) (hero, above the fold) | The full editor at 1600px: document open on the left, annotation cards in the right rail including the suggestion's replacement diff, tab bar, and the Solo/Tandem toggle visible. | Auto. Collapses the side panel's filter bar, which the shared e2e helper `switchToAnnotationsTab` expands: its chip rows pushed the suggestion card's Accept/Dismiss row out of frame. |
+| 01 | `01-editor-overview.png` | [README § What you get](../../README.md#what-you-get) (first of the "More screenshots") | The full editor at 1600px: document open on the left, annotation cards in the right rail including the suggestion's replacement diff, tab bar, and the Solo/Tandem toggle visible. | Auto. Collapses the side panel's filter bar, which the shared e2e helper `switchToAnnotationsTab` expands: its chip rows pushed the suggestion card's Accept/Dismiss row out of frame. |
 | 02 | `02-chat-sidebar.png` | [README § What you get](../../README.md#what-you-get), [user-guide § Chat](../user-guide.md#chat) | The right rail with the **Chat** tab active and the **Annotations** tab visible beside it (the post-Wave-I fixed two-tab rail), showing a user message, an AI reply rendered as Markdown, and a pending follow-up in the composer. Must **not** show a cross-rail tab picker — there isn't one. | Auto |
 | 03 | `03-side-panel.png` | [README § What you get](../../README.md#what-you-get) | Annotation cards close-up, including a suggestion card with the original text in red strikethrough, the proposed text in green, and Accept/Dismiss. | Auto — element shot of `annotation-list-scroll-container` |
 | 04 | `04-toolbar-actions.png` | [README § What you get](../../README.md#what-you-get), [user-guide § The Editor](../user-guide.md#the-editor) | Top of the editor: several document tabs, one carrying the unsaved dot (and **no** M/W/T format letters — none exist), the formatting toolbar, a live text selection, and the **Solo/Tandem toggle** in the title bar. | Auto — clip height derived from the formatting bar's bounding box |
@@ -69,6 +69,17 @@ rather than a status line: an image nobody embeds is the same orphan
 column or its step is deleted. Do not commit a capture step whose output no page
 references — a file with no reader cannot go stale visibly, which is exactly how
 a screenshot of a removed feature survived four months.
+
+## Animated demos
+
+Two GIFs sit beside the numbered slots. They are not captured by `capture.spec.ts` and the link checker's unused-screenshot rule covers only `*.png`, so this table is the only record of where each one is used.
+
+| File | Embedded by | Must depict | How |
+|---|---|---|---|
+| `demo-walkthrough.gif` | [README § Why I built this](../../README.md#why-i-built-this) (hero, above the fold) | The core loop in about 12 s: select a paragraph, ask about it, Claude's chat reply, suggestion cards beside the document, Accept. | **MANUAL.** Cut from the 1.0 launch demo, recorded in Windows Sandbox from the release desktop app with fictional documents, Claude's side driven through MCP. 800 px wide, 12 fps, kept under 1.5 MB because the README is also the npm package page. |
+| `demo-comment-thread.gif` | [README § How you work with Tandem](../../README.md#how-you-work-with-tandem) | A user comment on a passage and Claude's reply inside that thread, plus a comment of Claude's own. | **MANUAL**, from the same recording (the history-essay scene). |
+
+A UI change that makes either one show something the app no longer does means re-cutting it or removing it; it cannot be recaptured with `npm run capture:screenshots`.
 
 ## Two rules the capture spec enforces
 
