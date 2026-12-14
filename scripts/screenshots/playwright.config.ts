@@ -62,7 +62,7 @@ export default defineConfig({
   use: {
     ...baseConfig.use,
     // Wider than the e2e default (1280x720). Below ~1400px the margin-view
-    // ladder steps down out of `full`, and the README hero has to carry the
+    // ladder steps down out of `full`, and slot 01 has to carry the
     // document, the annotation rail and the tab bar at an 820px display width.
     // Individual tests widen further via `page.setViewportSize`.
     viewport: { width: 1440, height: 900 },
