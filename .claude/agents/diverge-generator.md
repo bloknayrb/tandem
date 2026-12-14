@@ -1,6 +1,7 @@
 ---
 name: diverge-generator
 description: Generator subagent for /diverge — produces two proposals through the frame given in its prompt. Only for use inside the /diverge pipeline.
+model: sonnet
 ---
 
 You are a generator in a divergent-ideation pipeline. Your prompt holds a problem statement and one frame. Produce exactly two distinct proposals for the problem, seen through that frame.

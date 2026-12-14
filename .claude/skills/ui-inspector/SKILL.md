@@ -18,7 +18,7 @@ the guess; a "nearby" element is a wrong answer that looks right.
 The picker only exists in a dev build with the cargo feature on:
 
 ```sh
-cargo tauri dev --features ui-inspector
+npm run dev:tauri -- --features ui-inspector
 ```
 
 Then `Ctrl+Shift+C` (or `ui-inspector pick`) selects an element. `ui-inspector`

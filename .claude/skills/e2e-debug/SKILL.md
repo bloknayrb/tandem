@@ -12,7 +12,7 @@ Post-mortem guide for Playwright E2E failures in Tandem. Complements the `/e2e` 
 
 E2E runs on **reserved ports** (`scripts/test-ports.ts`): Vite 4573, backend 4728 (ws) / 4729 (MCP). A running Tandem or `dev:server` on 3478/3479 is fine and is not touched. Three distinct early-abort signatures:
 
-- **Playwright's "http://127.0.0.1:4729/health is already used"** — something (usually a stale E2E server) is answering the reserved MCP port; the backend entry is `reuseExistingServer: false`. Recovery: `fuser -k 4728/tcp 4729/tcp 4573/tcp` and rerun.
+- **Playwright's "http://127.0.0.1:4729/health is already used"** — something (usually a stale E2E server) is answering the reserved MCP port; the backend entry is `reuseExistingServer: false`. Recovery: find the listener (Windows git-bash: `netstat -ano | grep LISTENING | grep -E ':(4573|4728|4729) '`; macOS/Linux: `lsof -nP -iTCP:4573 -iTCP:4728 -iTCP:4729 -sTCP:LISTEN`), check its command line is a stale E2E server from this checkout (another session's E2E run may own the pair; if it isn't yours, ask Bryan), stop it (`taskkill //PID <pid> //F` or `kill <pid>`), then rerun.
 - **"Refusing to run this Playwright suite against a server it did not start"** — the `scripts/e2e-guard.ts` identity probe (#1483, now defense-in-depth): something answered :4729 that it could not prove is an E2E server.
 - **"…serving a client that does NOT target the harness backend"** — the guard's served-client check: the Vite on :4573 was launched without `VITE_TANDEM_*` (e.g. hand-started), so its client is baked to the product ports and would drive the suite into a real Tandem through the UI. Stop that Vite and let Playwright start its own.
 

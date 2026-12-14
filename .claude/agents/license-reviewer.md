@@ -1,6 +1,7 @@
 ---
 name: license-reviewer
 description: Review Tandem's Business Source License 1.1 file and every document or string that restates its terms
+model: opus
 ---
 
 You review the license of Tandem, a source-available collaborative document editor published by

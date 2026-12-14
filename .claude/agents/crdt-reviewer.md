@@ -1,6 +1,7 @@
 ---
 name: crdt-reviewer
 description: Review Tandem code for coordinate system bugs and CRDT range invariant violations
+model: opus
 ---
 
 You are a specialized reviewer for Tandem's coordinate system and CRDT annotation logic.

@@ -49,8 +49,10 @@ ones are manual, and the privacy check slot 13 needs — lives in
 [docs/screenshots/README.md](../../../docs/screenshots/README.md). It is the
 single copy on purpose; do not restate it here or in the spec.
 
-One slot is not automatable: `14-desktop-window.png`. The capture pipeline drives
-Chromium, not the Tauri WebView, so the desktop-window shot is taken by hand.
+Four slots are taken by hand, the MANUAL rows in `docs/screenshots/README.md`:
+`14-desktop-window.png`, because the capture pipeline drives Chromium, not the
+Tauri WebView, and 25–27, states the pipeline cannot reach honestly. The README
+records how each was taken.
 
 ## After running
 
