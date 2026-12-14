@@ -2004,7 +2004,8 @@ to refuse `revoked`, so don't wait on the buyer for this; if their key
 later shows otherwise (decoded as in the `-unmatched` notice's step 4),
 correct the value then. For a key issued by hand, the value its step 4 recorded,
 verbatim, not step 2's template, which would give a hand-signed `--expires`
-key unlimited updates. If the record says "absent" or "unknown (already
+key unlimited updates; if that record says the key was revoked earlier for
+another reason, leave it revoked. If the record says "absent" or "unknown (already
 revoked)", write what `scripts/sign-license.ts` would have:
 `{"updateWindowEnd":"<the key's expiresAt>","status":"<its type>","version":"<its version>"}`,
 with `"updateWindowEnd":null` (unquoted) for a key with no `expiresAt`, the
