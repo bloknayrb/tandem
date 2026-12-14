@@ -44,10 +44,14 @@
 /// Two platform caveats this reading inherits from `window.theme()` itself:
 /// on macOS it returns Tandem's own forced theme while `set_native_theme`
 /// has an override active (#992) — it is not purely an OS read there. On
-/// Linux, `window.theme()` reports Light regardless of the desktop theme
-/// unless tao's `dbus` feature is enabled
-/// (`tao-0.35.2/src/platform_impl/linux/window.rs:1011-1022`), which this
-/// project does not turn on.
+/// Linux, tao's `dbus` feature IS compiled in, through tauri's default
+/// features (tauri/dbus -> tauri-runtime-wry/dbus -> tao/dbus), so with no
+/// preferred theme set — always the case on Linux, where `set_native_theme`
+/// never calls `set_theme` — `window.theme()` reads the xdg-desktop-portal
+/// `org.freedesktop.appearance` `color-scheme` and falls back to Light only
+/// when that read fails
+/// (`tao-0.37.1/src/platform_impl/linux/window.rs:1026-1037`). Whether a real
+/// desktop's portal answers is unverified (needs Linux hardware, #1363).
 #[tauri::command]
 pub(crate) fn get_app_theme(window: tauri::WebviewWindow) -> Result<String, String> {
     match window.theme() {
@@ -173,7 +177,13 @@ pub(crate) enum AppModeOutcome {
 }
 
 /// The decided action for a `set_native_theme` call, one per platform:
-/// Linux has no reachable native surface (#1363); macOS pushes via
+/// Linux has no reachable native surface (#1363: re-verified against
+/// tao 0.37.1, whose `SetTheme` handler at
+/// `tao-0.37.1/src/platform_impl/linux/event_loop.rs:967-980` still writes
+/// `prefer-dark = (theme == Some(Dark))` and reports
+/// `theme.unwrap_or_default()`, and `Theme` defaults to `Light` at
+/// `tao-0.37.1/src/window.rs:1513-1518` — so `set_theme(None)` forces light
+/// rather than releasing, and there is still no release path); macOS pushes via
 /// `WebviewWindow::set_theme`; Windows forces (or releases) the process-wide
 /// uxtheme app mode instead of calling `set_theme`, which reaches nothing
 /// visible there — see the module doc comment on `win_app_mode` for why.
@@ -560,13 +570,16 @@ fn applied_native_theme(
 /// this the one place a NEW `NativeThemeAction` variant must be reconsidered
 /// and the one construct guaranteeing the compiler won't ask.
 ///
-/// On the `Skip` (Linux) arm the reading is NOT trustworthy — without tao's
-/// `dbus` feature, `window.theme()` on Linux returns a hardcoded `Light`
-/// regardless of the desktop. It is read anyway, deliberately: `get_app_theme`
-/// (which the client's boot fetch and 3s poll both call) fabricates the exact
-/// same value, so suppressing it here alone would leave two code paths giving
-/// contradictory answers to the same question on the same tick, while fixing
-/// nothing the user can see. All of it is tracked together in #1363.
+/// On the `Skip` (Linux) arm the reading is only as trustworthy as the
+/// desktop's xdg-desktop-portal: tao's `dbus` feature is compiled in (via
+/// tauri's default features), so `window.theme()` follows the portal's
+/// `color-scheme` where a portal answers and falls back to `Light` where it
+/// does not; whether real desktops answer is unverified. It is read here
+/// deliberately: `get_app_theme` (which the client's boot fetch and 3s poll
+/// both call) reads the exact same value, so suppressing it here alone would
+/// leave two code paths giving contradictory answers to the same question on
+/// the same tick, while fixing nothing the user can see. All of it is tracked
+/// together in #1363.
 fn native_theme_outcome(
     action: NativeThemeAction,
     applied: AppliedNativeTheme,

@@ -230,6 +230,14 @@ function extractZip(archivePath, nodeVersion, info, outputPath, licencePath) {
   // The full path, because under Git Bash a bare `tar` is GNU tar, which
   // cannot read zip. No shell, so no quoting of the paths.
   const systemTar = join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+  // Checked before the `try`, so the catch below cannot rewrap a missing tool
+  // as "download corruption" and send the reader to re-download (#2508).
+  if (!existsSync(systemTar)) {
+    throw new Error(
+      `tar.exe not found at ${systemTar}; it is needed to unpack the Node.js zip ` +
+        "and ships in System32 on Windows 10 1803 and later. The download itself is fine.",
+    );
+  }
   try {
     rmSync(tempDir, { recursive: true, force: true });
     mkdirSync(tempDir, { recursive: true });
@@ -240,7 +248,7 @@ function extractZip(archivePath, nodeVersion, info, outputPath, licencePath) {
     );
   } catch (err) {
     throw new Error(
-      `Failed to extract Node.js zip archive. ` +
+      `Failed to extract Node.js zip archive with ${systemTar}. ` +
         `This may indicate download corruption — delete ${archivePath} and re-run.\n` +
         `Original error: ${err.message} (exit code ${err.status})`,
     );

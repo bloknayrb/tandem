@@ -1061,9 +1061,15 @@ unconditionally, so implemented in that shape it drops the `map.has(offsetId)`
 fast path — a redesign, not a migration.
 
 **What shipped instead.** The exemption is no longer prose. Unit 8h funnels every
-import write through two module-private writers that stamp `author: "import"`
-rather than trusting it, and `tests/server/docx-import-write-seam.test.ts` pins
-the set — the same shape as `writeReply` and `annotation-reply-seam.test.ts`. The
+import write through module-private writers (three since #1693, which added
+`writeReconciledCommentId`); the two that take a record stamp `author: "import"` as
+the literal's last key rather than trusting it, and
+`tests/server/docx-import-write-seam.test.ts` pins the set — the same shape as
+`writeReply` and `annotation-reply-seam.test.ts`. Since #1950 it censuses every
+`.set(` receiver and `getMap(` call in `docx-comments.ts` against a pinned
+multiset, and sweeps `src/` for an `author: "import"` literal outside that module;
+a sibling write spelled through a constant or a spread of a stored import record
+is a stated residual, not covered. The
 half of the unit's instruction about `tandem_checkInbox` was already satisfied by
 Unit 8g's `annotation-promote-pull-surface.test.ts`, which drives the real
 importer through the registered MCP handlers; carry that file's own caveat, that
@@ -2827,6 +2833,7 @@ Instances:
 | Every workflow's actions are SHA-pinned | `tests/scripts/workflow-action-pin.test.ts` |
 | `tauri-release.yml`'s signing gates | `tests/scripts/release-signing-gates.test.ts` |
 | `node-sidecar-pin` | `tests/scripts/node-sidecar-pin-wiring.test.ts` |
+| `node-sidecar-windows`: the release build's Windows sidecar download and unpack, run before a tag (#2500), advisory. The test pins the job's shape and its command's equality with the release leg's; a red run still blocks nobody | `tests/scripts/node-sidecar-windows-wiring.test.ts` |
 | `check`'s vitest file anchor | `tests/scripts/vitest-file-anchor-wiring.test.ts` |
 | Release/CI hygiene: `npm ci --ignore-scripts`, the updater-signature gate | `tests/scripts/release-ci-hygiene.test.ts` |
 | `check`'s doc-link and vault-reachability step | `tests/scripts/check-links-wiring.test.ts` |

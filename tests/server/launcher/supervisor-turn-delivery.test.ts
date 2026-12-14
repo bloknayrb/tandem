@@ -54,6 +54,7 @@ import {
   SUPERVISOR_INITIAL_PROMPT,
   SUPERVISOR_WAKE_PROMPT,
 } from "../../../src/shared/launcher/contract.js";
+import { isLivenessOnlyEnvelope } from "../../../src/shared/launcher/stream-envelope.js";
 import { setCtrlMode } from "../../helpers/ctrl-mode.js";
 
 // --- Fake child -------------------------------------------------------------
@@ -929,6 +930,72 @@ describe("#1867 — an alive child that has stopped reading its input", () => {
     pushLine(child1, "{not json");
 
     await waitFor(() => child1.kills.includes("SIGTERM"), "the receipt kill", 2_000);
+  });
+
+  // #2679: Claude Code 2.1.333 adds stream-json `keep_alive` lines. Their shape
+  // is unmeasured, so both plausible forms are pushed.
+  const KEEP_ALIVE_TOP = { type: "keep_alive" };
+  const KEEP_ALIVE_SYSTEM = { type: "system", subtype: "keep_alive" };
+
+  it("keep_alive lines are not receipt (#2679)", async () => {
+    const { sup, emit } = makeSupervisor({ turnReceiptMs: RECEIPT_MS });
+    const child1 = await idleFreshChild(sup);
+    emit(annotationEvent());
+    expect(texts(child1)).toEqual([SUPERVISOR_INITIAL_PROMPT, SUPERVISOR_WAKE_PROMPT]);
+    succeedWrites(held(child1));
+
+    // Alive but not reading: keep_alive lines arrive well inside every receipt
+    // window, and the child is still ended.
+    const beat = setInterval(() => {
+      pushJson(child1, KEEP_ALIVE_TOP);
+      pushJson(child1, KEEP_ALIVE_SYSTEM);
+    }, RECEIPT_MS / 4);
+    try {
+      await waitFor(() => child1.kills.includes("SIGTERM"), "the receipt kill", 2_000);
+    } finally {
+      clearInterval(beat);
+    }
+    expect(logText()).toContain("No turn receipt within");
+
+    const child2 = await nthChild(2);
+    expect(texts(child2)).toEqual([SUPERVISOR_WAKE_PROMPT]);
+  });
+
+  it("keep_alive lines inside a read turn neither kill it nor swallow its result (#2679)", async () => {
+    const { sup, emit } = makeSupervisor({ turnReceiptMs: RECEIPT_MS, wakeLatchMs: 5_000 });
+    const child1 = await idleFreshChild(sup);
+    emit(annotationEvent());
+    succeedWrites(held(child1));
+    pushJson(child1, INIT);
+    for (let i = 0; i < 3; i++) {
+      await sleep(RECEIPT_MS / 2);
+      pushJson(child1, KEEP_ALIVE_TOP);
+      pushJson(child1, KEEP_ALIVE_SYSTEM);
+    }
+    pushJson(child1, RESULT_OK);
+    await settle();
+    expect(child1.kills).toEqual([]);
+
+    // The `result` after the keep_alive lines cleared the latch, so the next
+    // wake is written at once rather than coalesced behind the old turn.
+    emit(annotationEvent());
+    expect(texts(child1)).toEqual([
+      SUPERVISOR_INITIAL_PROMPT,
+      SUPERVISOR_WAKE_PROMPT,
+      SUPERVISOR_WAKE_PROMPT,
+    ]);
+  });
+
+  it("isLivenessOnlyEnvelope matches only keep_alive envelopes (#2679)", () => {
+    expect(isLivenessOnlyEnvelope(KEEP_ALIVE_TOP)).toBe(true);
+    expect(isLivenessOnlyEnvelope(KEEP_ALIVE_SYSTEM)).toBe(true);
+    expect(isLivenessOnlyEnvelope(INIT)).toBe(false);
+    expect(isLivenessOnlyEnvelope(RESULT_OK)).toBe(false);
+    expect(isLivenessOnlyEnvelope({ type: "assistant" })).toBe(false);
+    expect(isLivenessOnlyEnvelope({ type: "some_future_type" })).toBe(false);
+    expect(isLivenessOnlyEnvelope({ subtype: "keep_alive" })).toBe(false);
+    expect(isLivenessOnlyEnvelope(null)).toBe(false);
+    expect(isLivenessOnlyEnvelope("keep_alive")).toBe(false);
   });
 
   it("does not receipt-check the flush after the latch expires on an unresolved turn", async () => {
@@ -2770,8 +2837,10 @@ describe("#2195 — turning Claude off (updateSettings startMode off)", () => {
       await waitFor(() => reads.count() === 1, "the restart's integrations read");
       await sup.updateSettings({ startMode: "off" });
       read.resolve(fs.readFileSync(path.join(baseDir, "integrations.json"), "utf8"));
-      await sleep(50);
+      // The restart's decision, not a fixed sleep (#2406).
+      await waitFor(() => !("restartPending" in sup.status()), "the restart's decision");
       await settle();
+      await sleep(20);
     } finally {
       reads.restore();
     }
@@ -2786,8 +2855,12 @@ describe("#2195 — turning Claude off (updateSettings startMode off)", () => {
     await sup.start();
     writeLauncherSettingsFile({ startMode: "off", lifetime: "always", idleMinutes: 30 });
     exitChild(await nthChild(1), 1);
-    await sleep(50);
+    // Wait on the restart's decision, not a fixed sleep (#2406): the exit
+    // schedules the restart synchronously, and `restartPending` stays true
+    // through `launching` until `planAndSpawn` has held in Off or spawned.
+    await waitFor(() => !("restartPending" in sup.status()), "the restart's decision");
     await settle();
+    await sleep(20);
     expect(children).toHaveLength(1);
     expect(stoppedStatusOf(sup)).toEqual({ running: false, standby: "off", startsOnMessage: true });
   });

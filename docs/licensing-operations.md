@@ -1606,8 +1606,8 @@ input, at a `mktemp` path outside the repo:
 ```bash
 cd infra/license-issuance-worker
 # Every key the erasure log (§7 step 5) names since the export's date. Each
-# goes back as §7 left it: an order: key with its email blanked, an ack: key
-# with only a date and a reason code.
+# goes back as §7 left it: an order: key with its email blanked and any legacy
+# name removed, an ack: key with only a date and a reason code.
 ERASED="order:live:txn_A ack:live:evt_B"   # or ERASED="" when there were none
 OUT="$(mktemp)"
 set -o pipefail   # a failed download must fail the pipeline, not convert a stub
@@ -1981,8 +1981,14 @@ the license id alone. Do steps 1–2 outside 03:50–04:15 UTC, when the daily
 backup runs (§6):
 
 1. In `order:live:<txn_id>`, set `"email": ""`, and set
-   `"emailSent": true` so no retry ever tries to send to the blank address. Put
-   the whole record back, as in "Revoke by hand" step 1. Keep every other field:
+   `"emailSent": true` so no retry ever tries to send to the blank address, and
+   delete the `name` field if the record has one (records written before
+   2026-10-20 may still carry the buyer's name, #2250; a Worker deployed since
+   then reads a record without it). The record should then hold only
+   `orderId`, `licenseId`, `email`, `type`, `createdAt`, `updateWindowEnd`,
+   `emailSent`, `refunded` and, when present, `version` and `lines`; if any
+   other field appears, stop and ask before putting it back. Put the whole
+   record back, as in "Revoke by hand" step 1. Keep every other listed field:
    the ids and the `refunded` flag are what stop a replay from re-minting or
    un-revoking.
 2. `notice:` and `txnlic:` keys hold ids only, so leave them. `ack:` keys hold

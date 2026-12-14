@@ -33,11 +33,12 @@ export interface InfoHandlerDeps {
    */
   workflowsPath?: string;
   /**
-   * Absolute path to sample/welcome.md on disk, resolved at server startup.
-   * Undefined if the file does not exist (e.g. stripped production builds).
+   * Absolute path to sample/welcome.md on disk. Undefined if the file does not
+   * exist (e.g. stripped production builds). A getter is read per request, so
+   * the existence check is never frozen at boot (#2605).
    * Consumed by the "Replay tutorial" affordance to reopen the welcome doc.
    */
-  welcomePath?: string;
+  welcomePath?: string | (() => string | undefined);
   /**
    * Absolute path to the licence text on disk, resolved at server startup:
    * `LICENSE.txt` in the desktop bundle, the bare `LICENSE` in a dev or npm
@@ -57,6 +58,11 @@ export interface InfoHandlerDeps {
   bindHost?: string;
   /** MCP HTTP port number. Undefined for stdio. */
   bindPort?: number;
+}
+
+/** `InfoHandlerDeps.welcomePath`, calling it when it is a getter. */
+function readWelcomePath(dep: InfoHandlerDeps["welcomePath"]): string | undefined {
+  return typeof dep === "function" ? dep() : dep;
 }
 
 /**
@@ -139,8 +145,9 @@ export function makeInfoHandler(deps: InfoHandlerDeps): Handler {
     if (deps.workflowsPath !== undefined) {
       body.workflowsPath = deps.workflowsPath;
     }
-    if (deps.welcomePath !== undefined) {
-      body.welcomePath = deps.welcomePath;
+    const welcomePath = readWelcomePath(deps.welcomePath);
+    if (welcomePath !== undefined) {
+      body.welcomePath = welcomePath;
     }
     if (deps.licensePath !== undefined) {
       body.licensePath = deps.licensePath;

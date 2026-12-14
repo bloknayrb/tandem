@@ -1,5 +1,6 @@
 import { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
+import MarkdownIt from "markdown-it";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { looksLikeMarkdown, markdownToSlice } from "../../src/client/editor/utils/markdown-paste";
@@ -355,6 +356,77 @@ describe("markdownToSlice", () => {
       const text = "| a |\n| --- |";
       expect(looksLikeMarkdown(text)).toBe(true);
       expect(markdownToSlice(text, schema)).not.toBeNull();
+    });
+
+    // #2100: `splitTableRowCells` mirrors markdown-it's private `escapedSplit`
+    // by hand, so a markdown-it release that changes how a header row splits
+    // would leave the mirror silently wrong. This compares the two directly:
+    // for each header row and each column count k, Tandem's table detection
+    // must agree with whether the INSTALLED markdown-it emits a table for
+    // that header over a k-column delimiter row. Every header and delimiter
+    // is checked to trip no other `looksLikeMarkdown` pattern on its own, so
+    // a disagreement can only come from the row split.
+    describe("header-row split agrees with the installed markdown-it", () => {
+      const md = MarkdownIt("commonmark").enable("table");
+      const delimiter = (k: number) => `| ${Array.from({ length: k }, () => "---").join(" | ")} |`;
+      const markdownItSeesTable = (text: string) =>
+        md.parse(text, {}).some((t) => t.type === "table_open");
+
+      const headers = [
+        "a | b",
+        "| a | b |",
+        "|a|b|",
+        "a|b|",
+        "|a|b",
+        "a | b | c | d | e",
+        "  a  |   b  ",
+        "a |",
+        "| a",
+        "a | | b",
+        "a|||b",
+        "||",
+        "|| a |",
+        "| a ||",
+        "| |",
+        "| | |",
+        "a \\| b | c",
+        "a \\\\| b | c",
+        "a \\\\\\| b | c",
+        "\\| a | b",
+        "a | b \\|",
+        "| a \\| b |",
+        "a\\|b\\|c",
+        "\\|",
+        "|\\|",
+        "a ` | b",
+      ];
+      // The one documented divergence (see `splitTableRowCells`): markdown-it
+      // counts a bare `|` as 0 cells and never makes a table of it; Tandem's
+      // mirror floors at 1 cell.
+      const KNOWN_DIVERGENT: ReadonlyArray<[header: string, k: number]> = [["|", 1]];
+
+      it("feeds the comparison only table-attributable inputs", () => {
+        for (const h of headers) expect(looksLikeMarkdown(h), h).toBe(false);
+        for (let k = 1; k <= 6; k++)
+          expect(looksLikeMarkdown(delimiter(k)), delimiter(k)).toBe(false);
+      });
+
+      it.each(headers)("agrees on %j for every column count", (header) => {
+        for (let k = 1; k <= 6; k++) {
+          const text = `${header}\n${delimiter(k)}`;
+          expect(looksLikeMarkdown(text), `${JSON.stringify(header)} over ${k} columns`).toBe(
+            markdownItSeesTable(text),
+          );
+        }
+      });
+
+      it("still diverges only where documented", () => {
+        for (const [header, k] of KNOWN_DIVERGENT) {
+          const text = `${header}\n${delimiter(k)}`;
+          expect(markdownItSeesTable(text)).toBe(false);
+          expect(looksLikeMarkdown(text)).toBe(true);
+        }
+      });
     });
   });
 

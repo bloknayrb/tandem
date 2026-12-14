@@ -644,9 +644,9 @@ export const TANDEM_MCP_ALLOW_RULES: readonly string[] = [
  * `{"type":"result",...}` line to know a turn has finished, which is what gates
  * its wake-turn coalescing (see `SUPERVISOR_WAKE_PROMPT`).
  *
- * `--verbose` is NOT a readiness signal. The CLI emits nothing at all until it
- * has received a turn, so there is no handshake to wait for; see
- * `SUPERVISOR_INITIAL_PROMPT`.
+ * `--verbose` is NOT a readiness signal: the CLI emits no turn envelope until it has received a
+ * turn, so there is no handshake (see `SUPERVISOR_INITIAL_PROMPT`). Claude Code 2.1.333+ may also
+ * print `keep_alive` lines (timing unmeasured), not readiness or receipt: `stream-envelope.ts`.
  *
  * **`--permission-mode auto` and `--allowedTools` (#2286, ADR-047 §4
  * amendment 2026-10-28).** A supervised session has no approval surface, so
@@ -804,8 +804,8 @@ export const SUPERVISOR_NO_UNASKED_WORK_CLAUSE =
  * one is, and it must not ask for a review (see
  * {@link SUPERVISOR_NO_UNASKED_WORK_CLAUSE}).
  *
- * Written on spawn, NOT after the CLI's `init` line: under these flags the CLI
- * emits nothing until it has received a turn, so waiting for `init` deadlocks.
+ * Written on spawn, NOT after the CLI's `init` line: under these flags it emits no turn envelope
+ * until it has a turn, so waiting for `init` deadlocks (nor are 2.1.333+ `keep_alive` lines one).
  * Measured 2026-08-04 — see `docs/spikes/channel-push-stream-json.md`.
  *
  * Fresh spawns only — a resumed session already carries its own history, so
