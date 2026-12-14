@@ -559,7 +559,7 @@ Paddle accounts (live and sandbox are separate accounts), the Worker, its KV
 namespaces, and its secrets.
 
 > **This has run against a Paddle sandbox account (2026-10-21, #2244, and
-> 2026-12-10 to 12), not yet against the live account.** §8 ticks which of the
+> 2026-12-10 to 13), not yet against the live account.** §8 ticks which of the
 > unverified facts (U1–U12) those runs settled. U1 is mitigated by the
 > asymmetric signature window below, not proven (whether a live retry carries a
 > fresh `ts` is still unknown).
@@ -964,7 +964,7 @@ comma-separated `status` filter was confirmed in the sandbox (#2244).
 
 A second sandbox run exercised the check against the real API on 2026-12-11
 to 13 (U12, §8). It named the right notification on the first two days and was
-quiet on the third, which is good evidence that the list response carries
+quiet on the third, which is evidence that the list response carries
 `payload.event_id` (inferred from the quiet run, not read from the response).
 It did not show where `from` really cuts off (the oldest failure known to have
 been listed was about 4 days old).
@@ -2035,7 +2035,7 @@ Then walk §5a steps 2–4 with that order number.
 Sales open before 1.0 (decided 2026-11-02), so the gate is in two parts: what
 must hold before anyone can buy, and what must hold before a build that
 enforces the license (the flip, §4) ships. A ticked line records what the
-sandbox runs (2026-10-21, #2244, and 2026-12-10 to 12), a merged change, or a
+sandbox runs (2026-10-21, #2244, and 2026-12-10 to 13), a merged change, or a
 dated check of the live deployment or Paddle's dashboard settled, and names
 that evidence.
 
@@ -2220,11 +2220,12 @@ that evidence.
         notification. The 7 December failure was no longer counted, consistent
         with the 4-day limit in §3.5b.
       - **2026-12-13:** quiet. Cloudflare's log shows the 13:00 UTC cron
-        invocation, and no result line and no error after it. The test sale's original notification was still `failed` in
-        Paddle's log on 12-12 and again on 12-14, so the `status=failed` list
-        should still have returned it. Then the only thing that changed was the
-        `ack:` key written after the replay below, and an ack is looked up by
-        the notification's `payload.event_id`, so the list response carries it.
+        invocation, and no result line and no error after it. The test sale's
+        original notification was still `failed` in Paddle's log on 12-12 and
+        again on 12-14, so the `status=failed` list should still have returned
+        it. The only thing that changed since 12-12 was the `ack:` key written
+        after the replay below, and an ack is looked up by the notification's
+        `payload.event_id`, so the list response carries it.
         Inferred, not read from a response: had Paddle stopped listing it, the
         run would be quiet for that reason instead.
 
@@ -2251,7 +2252,7 @@ that evidence.
       `ignored`, because the buyer's address was not in `SANDBOX_BUYER_EMAILS`,
       so an `ack:live:` key was written for it (§5b step 5), and the next
       check was quiet. The sandbox Worker and its KV namespaces were deleted on
-      2026-12-14 (UTC); §3.5 describes how to set one up again.
+      2026-12-14 (UTC); §3.5b describes how to set one up again.
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.
