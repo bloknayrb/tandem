@@ -18,7 +18,7 @@ import { withMcp } from "../../shared/origins.js";
 import { isPlaintextFormat } from "../../shared/plaintext-format.js";
 import type { DocumentRange, FlatOffset, RelativeRange } from "../../shared/positions/types.js";
 import { isTopLevel, sameTextblock } from "../../shared/positions/types.js";
-import { elementAtPath, resolveToTextblock } from "../../shared/positions/ydoc.js";
+import { childrenOf, elementAtPath, resolveToTextblock } from "../../shared/positions/ydoc.js";
 import { snapshotContradicts } from "../../shared/snapshot.js";
 import type { Annotation, AuthorshipRange, ClaudeAwareness } from "../../shared/types.js";
 import { TandemModeSchema, ToolErrorCodeSchema, toFlatOffset } from "../../shared/types.js";
@@ -50,6 +50,7 @@ import { presenceStamp } from "../sessions/ownership.js";
 import { STATUS_NOT_SHOWN_WARNING } from "../sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { collectAnnotations } from "./annotations.js";
+import { stampClaudeAuthorshipWholeDoc } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
 import { convertToMarkdown } from "./convert.js";
 // Document model (pure logic)
@@ -61,7 +62,6 @@ import {
   flatSpanOfChildren,
   getElementText,
   getElementTextLength,
-  getHeadingPrefixLength,
   replaceFlatRangeAcrossBlocks,
   replaceFlatRangeInElement,
 } from "./document-model.js";
@@ -292,8 +292,9 @@ export function openResultMessage(result: OpenSuccess): string {
 /** Extract document outline (headings). Pure logic exported for testing. */
 export function getOutline(fragment: Y.XmlFragment): OutlineEntry[] {
   const outline: OutlineEntry[] = [];
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  // `childrenOf`, never `fragment.get(i)`: Θ(blocks²) on the body (#2624).
+  // `index` stays the raw child index, non-element children included.
+  for (const [i, node] of childrenOf(fragment).entries()) {
     if (node instanceof Y.XmlElement && node.nodeName === "heading") {
       const level = Number(node.getAttribute("level") ?? 1);
       // A heading can hold a literal newline since paragraphs gained
@@ -314,8 +315,7 @@ export function getSection(
   let inSection = false;
   let sectionLevel = 0;
 
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
+  for (const node of childrenOf(fragment)) {
     if (!(node instanceof Y.XmlElement)) continue;
 
     // Headings are flattened here for the same reason as in `getOutline`, and the two MUST agree:
@@ -354,130 +354,6 @@ export function getSection(
 
   if (!inSection) return { found: false };
   return { found: true, text: lines.join("\n") };
-}
-
-/**
- * Stamp Claude authorship across an entire freshly-loaded document.
- *
- * Used by `tandem_open`'s `authoredBy: "claude"` affordance (issue #937): when
- * Claude writes a document wholesale to disk and then opens it, none of the text
- * is attributed to Claude because authorship is otherwise only stamped by
- * `tandem_edit`. This stamps one Claude `AuthorshipRange` per top-level element,
- * each spanning that element's POST-PREFIX text (heading prefixes like `# ` are
- * excluded so the CRDT anchor resolves — `flatOffsetToRelPos(doc, 0)` returns
- * null inside a heading prefix, which would otherwise degrade the whole doc to
- * flat-only).
- *
- * Idempotent via deterministic IDs (`claude-block-{index}`): re-open,
- * session-restore, and force-reload re-`set` the same keys instead of appending
- * duplicates. Never bulk-clears the authorship map, so any browser-added
- * `author:"user"` ranges are preserved (a user can reclaim a block by editing
- * it). Offsets mirror `extractText`'s top-level walk: top-level elements joined
- * by FLAT_SEPARATOR (1 char), each element offset by its heading prefix.
- *
- * `startIndex` (default 0) restricts stamping to top-level blocks at or after
- * that fragment index — used by `tandem_appendContent` to stamp only the
- * freshly-appended blocks while leaving earlier (possibly user-authored) blocks
- * untouched. The `flatCursor` still advances across the skipped earlier blocks
- * so the stamped ranges keep their ABSOLUTE flat offsets (anchoring against the
- * top of the doc would silently mis-attribute existing text).
- */
-export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void {
-  const fragment = doc.getXmlFragment("default");
-  const authorshipMap = doc.getMap(Y_MAP_AUTHORSHIP);
-  const timestamp = Date.now();
-  const entries: Array<{ key: string; entry: AuthorshipRange }> = [];
-  // One materialization for the whole loop — the document is unchanged across
-  // it (every write goes to the authorship map, after the loop).
-  const flatText = extractText(doc);
-
-  let flatCursor = 0;
-  for (let i = 0; i < fragment.length; i++) {
-    const node = fragment.get(i);
-    if (!(node instanceof Y.XmlElement)) continue;
-
-    const prefixLen = getHeadingPrefixLength(node);
-    const textLen = getElementTextLength(node);
-    const from = flatCursor + prefixLen;
-    const to = from + textLen;
-
-    // Advance the cursor past this element (prefix + text) plus the
-    // FLAT_SEPARATOR that joins top-level elements. Runs for EVERY block,
-    // including those before startIndex, so offsets stay absolute.
-    flatCursor = to + 1;
-
-    // Append-stamping: skip blocks before startIndex (already stamped /
-    // user-authored). The cursor advance above already ran for them.
-    if (i < startIndex) continue;
-
-    // Skip zero-width spans (empty paragraphs, bare headings) —
-    // resolveAuthorshipRange rejects them anyway.
-    if (from >= to) continue;
-
-    // Hoisted `text`: this loop walks the whole document without changing it,
-    // so one materialization serves every iteration (#1752).
-    const anchored = anchoredRange(doc, toFlatOffset(from), toFlatOffset(to), undefined, {
-      text: flatText,
-      textTag: "document/stamp-whole-doc",
-    });
-    if (!anchored.ok) {
-      // Skipping stays the behaviour — a missing authorship overlay entry is cosmetic, the document
-      // itself is untouched. But the skip is no longer SILENT: the "cosmetic" argument only covers
-      // `surrogate` (a block whose text ends mid-pair). `out-of-bounds` or `non-integer` here would
-      // mean this loop's own offset arithmetic disagrees with `extractText`, which is a
-      // coordinate-system bug and has no business being invisible (#1752).
-      //
-      // NOT pinned by a spec, deliberately: this arm has no constructible input.
-      // `from` starts after a heading prefix and `to` ends at the element's text
-      // end, so both land on a block boundary — a newline separator or the
-      // document edge — where `splitsSurrogatePair` cannot fire, and both offsets come
-      // from the same walk `extractText` does, so `out-of-bounds` and
-      // `non-integer` cannot either. The log exists for the day one of those
-      // stops being true, which is exactly when no spec would have covered it.
-      console.error(
-        `[document] Authorship stamp skipped for block ${i}: range [${from}, ${to}] — ` +
-          describeRangeFailure(anchored),
-      );
-      continue;
-    }
-
-    // Key on the fragment element index (not a running stamped-block counter)
-    // so IDs stay stable across re-opens even when some blocks are skipped.
-    const key = `claude-block-${i}`;
-    entries.push({
-      key,
-      entry: {
-        id: key,
-        author: "claude",
-        range: anchored.range,
-        relRange: anchored.fullyAnchored ? anchored.relRange : undefined,
-        timestamp,
-      },
-    });
-  }
-
-  if (entries.length === 0) return;
-
-  // Split siblings must go before the base key is re-set, or idempotency is
-  // only half true. The client splits an entry an insertion landed inside
-  // (#1471 gap 3) into `{id}`, `{id}#1`, `{id}#2` — the derived ids exist so
-  // this re-stamp can find the family it no longer fully owns. Re-setting
-  // `claude-block-3` alone would restore the whole-block range on top of pieces that are still
-  // there, painting the same characters twice and silently undoing the split on every re-open.
-  // Durably, since the authorship map is persisted wholesale into the session file.
-  //
-  // Prefix, not exact `#{n}`: a piece that was itself split again is
-  // `claude-block-3#1#2`, and it belongs to the same family.
-  const staleSiblings = [...authorshipMap.keys()].filter((key) =>
-    entries.some(({ key: base }) => key.startsWith(`${base}#`)),
-  );
-
-  withMcp(doc, () => {
-    for (const key of staleSiblings) authorshipMap.delete(key);
-    for (const { key, entry } of entries) {
-      authorshipMap.set(key, entry);
-    }
-  });
 }
 
 /**

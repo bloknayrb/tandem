@@ -336,6 +336,15 @@ and belong to the roadmap; the third is a design decision.
 
 ### Condition 3 fails on Windows and is NOT characterised
 
+> **Resolved by [Run 4](#run-4--2026-12-09--v10-perf-gate-windows-11-pro-26h2-commit-bf28e3ca)
+> (2026-12-09, #1333).** On a settled machine at `bf28e3ca`, after the #1323
+> scroll-path rewrite, the 2.5s gaps did not reproduce: the worst frame gap was
+> 33.3 / 16.8 / 16.8ms with zero long tasks. Under #1333's outcome rule (triage,
+> 2026-11-28: idle runs near Linux's ~33ms mean the earlier readings were
+> machine contention), the readings below are attributed to contention. They
+> stay void as a baseline. The text below is the record of what run 2 measured
+> and is left as written.
+
 Worst frame gap during the scripted scroll: **2483 / 2550 / 317ms** across the
 three samples, with a further 66.6ms and 250.0ms from two instrumented runs. The
 worst long task in each run tracks the worst gap almost exactly (2470 / 2535 /
@@ -442,6 +451,57 @@ measured, not restated. `docs/roadmap.md` §"Performance gate" does not define
 the editor < 500ms) is definition-agnostic — so there is no old definition
 there to leave as a record; it is corrected separately to point here now that
 runs 1–3 exist.
+
+## Run 4 — 2026-12-09 — v1.0 perf gate, Windows 11 Pro 26H2, commit `bf28e3ca`
+
+Run by Bryan on real hardware and reported on #1333 (comment of 2026-12-09).
+This is not a `perf-harness-smoke` CI result; see the preamble for why those
+never belong here.
+
+| | |
+|---|---|
+| Commit | `bf28e3ca` (master) |
+| Machine | Windows 11 Pro 26H2, as reported. Whether it is the workstation of runs 1–3 is not recorded. |
+| Build | production, built once with `npx tsx scripts/perf-build.ts` |
+| Accept definition | the #1734 one (Run 3): the rail card's `.ach-status` span attaching with `is-accepted` |
+| Harness premises | as in [Harness configuration](#harness-configuration-from-run-2-onward); checked against `tests/perf/` at this commit (viewport, annotation load, scroll cadence, spec timeout). The only perf-harness change after Run 3 that this history shows is #2702's CI smoke flag, which does nothing off CI. |
+
+**Method, and how it deviates from `npm run perf:gate`.** `perf:gate` rebuilds
+before each measurement, which puts a build immediately before every sample,
+the condition run 2 could not rule out. So the build ran once, the machine
+settled for 5 minutes, and then
+`npx playwright test --config=tests/perf/playwright.config.ts` ran three times
+with a 3-minute cooldown between runs.
+
+| Condition | Threshold | A | B | C | Verdict |
+|---|---|---|---|---|---|
+| open-to-interactive | < 3000ms | 1204ms | 873ms | 978ms | PASS |
+| annotation create | < 500ms | 270ms | 248ms | 249ms | PASS |
+| annotation accept — *click-dispatch* | — | 391ms | 404ms | 434ms | — |
+| annotation accept — *post-click settle* | — | 6ms | 19ms | 5ms | — |
+| annotation accept — **total** | < 500ms | 397ms | 423ms | 439ms | PASS |
+| worst frame gap during full scroll (1361 frames) | < 100ms | 33.3ms | 16.8ms | 16.8ms | PASS |
+| worst long task / count over 50ms | — | 0 / 0 | 0 / 0 | 0 / 0 | — |
+
+**Verdict: PASS 3/3** on this one machine.
+
+- **Condition 3 (#1333).** The 2.5s gaps of run 2 did not reproduce on a
+  settled machine, and no long task was recorded in any run. This is the
+  re-measurement on current scroll code that run 2's condition-3 section asked
+  for, and it closes #1333 under that issue's outcome rule.
+- **The first recorded split under the #1734 definition.** Run 3 recorded only
+  a total, so this is the first table split for the current definition: nearly
+  all of the accept time is click-dispatch, and the settle is 5–19ms.
+- **Observation, not a finding:** accept has the thinnest margin of the four
+  conditions, 61–103ms under its threshold. Every total passes.
+- A fourth run, traced and untimed, also passed (1239 / 143 / 485 / 33.4, in
+  the order of the conditions above). It corroborates the three runs and is
+  not one of them. The trace file is not in this repository, so nothing here
+  is attributed from it.
+
+Like Run 3, this covers one Windows machine. It says nothing about macOS,
+Linux or the shipped WebView engines (see "What this run does NOT establish"
+above).
 
 ## Related
 

@@ -26,7 +26,8 @@
  *    nothing pinned the two sets equal. Sharing the constant makes them equal
  *    by construction rather than by an assertion someone has to keep writing.
  *
- * Today `src/` holds only `.ts`, `.svelte` and `.css`, so neither fix changes
+ * Today `src/` holds only `.ts`, `.svelte`, `.css`, `.md` and one `.json` data
+ * file (#2305), so neither fix changes
  * what any guard currently scans. They are hardening against a rename, not the
  * closing of a live hole — which is exactly when this kind of fix is cheap.
  *

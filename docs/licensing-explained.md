@@ -230,8 +230,8 @@ Four moving parts:
    looks the buyer's email up through the Paddle API, because the
    webhook carries none, then mints and signs the license, records it, and
    emails it. Refunds and chargebacks arrive as `adjustment.*` events. This has
-   run against a Paddle sandbox account (#2244), not yet the live one; what that
-   run settled, and what is still open, is U1–U12
+   run against a Paddle sandbox account (#2244), not yet the live one; what the
+   sandbox runs settled, and what is still open, is U1–U12
    in [licensing-operations.md §8](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay).
 2. **`infra/license-update-worker/`** — a second Worker. Decides whether a given
    license id may be served the update manifest.
