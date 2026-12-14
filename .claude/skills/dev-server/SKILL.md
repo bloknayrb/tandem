@@ -30,7 +30,7 @@ Start the Tandem development servers and verify everything is connected.
    curl -s http://127.0.0.1:3479/health 2>/dev/null && echo "Server already running" || echo "Server not running"
    ```
 
-2. If the server is NOT running but something still holds :5173, it's an orphaned Vite from a previous `dev:standalone`. Kill it first — `strictPort: true` means the new Vite will otherwise fail to start with `Port 5173 is already in use` instead of picking another port.
+2. If the server is NOT running but something still holds :5173, it may be an orphaned Vite from a previous `dev:standalone`, or another project's Vite (5173 is Vite's default). Check its command line first (Windows: `pwsh -NoProfile -c '(Get-CimInstance Win32_Process -Filter "ProcessId=<pid>").CommandLine'`; macOS/Linux: `ps -o args= -p <pid>`); if it isn't running from this checkout, ask Bryan instead of killing it. Kill an orphan first — `strictPort: true` means the new Vite will otherwise fail to start with `Port 5173 is already in use` instead of picking another port.
 
    Windows (git-bash) — note the PID in the last column:
    ```bash

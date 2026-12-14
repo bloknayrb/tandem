@@ -1742,8 +1742,8 @@ record and re-`PUT` their entitlement.
   [ADR-040 2026-12-03 amendment](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
 
   1.0.0 published: **2026-12-10** (UTC date of the GitHub Release's
-  `publishedAt`, 2026-12-10T18:58:14Z; recorded per the release skill's step
-  7; neither the tag date nor a release candidate counts). So the last
+  `publishedAt`, 2026-12-10T18:58:14Z; recorded per the release skill's former v1.0.0
+  step, removed 2026-12-14; neither the tag date nor a release candidate counts). So the last
   pre-1.0 window ends on 2026-12-24.
 
   Issuance Worker redeployed without the pre-1.0 email line: **2026-12-11
@@ -2423,11 +2423,11 @@ can wait until sales are open, but not past the flip.
       `workers.dev` off, answering 204 (2026-12-09, from Bryan's PC);
       compiled in by #2708. The repo `wrangler.toml` stays a template.
 - [x] Beta-cohort claim path and copy settled (§1c).
-- [x] **The release skill carries the v1.0.0 step** (added 2026-12-03): for
-      exactly `v1.0.0` it records the first full release's UTC date in §7,
-      removes the pre-1.0 refund sentence from the license email and
-      redeploys the issuance Worker. Only the step is settled here; it runs at
-      1.0.0, which may come after the flip.
+- [x] **The release skill carried the v1.0.0 step** (added 2026-12-03): for
+      exactly `v1.0.0` it recorded the first full release's UTC date in §7,
+      removed the pre-1.0 refund sentence from the license email and
+      redeployed the issuance Worker. It ran on 2026-12-10/11 (#2713) and was
+      removed from the skill on 2026-12-14.
 - [ ] **A license whose update window has ENDED reaches the Worker and is
       refused there** — not served public builds. Only a key hand-signed with
       `--expires` can carry a window now (decision A5); sign one for this check. `update_route` classifies it

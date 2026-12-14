@@ -114,8 +114,8 @@ other seven.
    8's `"ref": "v<old-version>"` is SUPPOSED to survive until step 9);
    deliberate prose naming a version as history (this skill's own dated
    plugin-install measurement — leave it alone); and source comments,
-   which the exclusions do NOT hide — `src/server/license/gate-flag.ts` carries a `Default: false (v<version>)`
-   marker. Judge each one; a straggler is a hit that still *pins* the old
+   which the exclusions do NOT hide — `src/server/license/gate-flag.ts`'s header
+   names the versions the gate was off in, which is history and stays. Judge each one; a straggler is a hit that still *pins* the old
    version rather than describing it.
 
 2. Ask Bryan to run `/changelog` to generate the Keep a Changelog entry, then
@@ -220,27 +220,10 @@ other seven.
    prerelease.** `create-release` already sets the release's `prerelease` flag
    from the tag (#1748); these flags are the publish-time half of the same rule.
 
-   **Only for exactly `v1.0.0` (no hyphen), the same day as this publish.** An
-   RC does not count: skip this on `v1.0.0-rc.*`.
-   1. Read the date: `gh release view v1.0.0 --json publishedAt,isDraft,isPrerelease`
-      (expect `isDraft` and `isPrerelease` false; take the UTC date of
-      `publishedAt`, never the tag date).
-   2. Open one PR that (a) replaces `_not yet_` in the "1.0.0 published" line in
-      `docs/licensing-operations.md` §7 with that date, and (b) removes the
-      "Bought before Tandem 1.0?" block from
-      `licenseEmailText` in `infra/license-issuance-worker/src/worker.ts`
-      (its comment, its two lines and the blank `""` line after them),
-      together with the test "the license email routes late pre-1.0 refund
-      requests to the support address" in
-      `tests/server/license-issuance-worker.test.ts`. Keep the 7-bit ASCII
-      test.
-   3. After it merges, redeploy the live issuance Worker
-      (`infra/license-issuance-worker/README.md`), or the email keeps the
-      sentence.
-
-   Pre-1.0 buyers' refund windows count from the recorded date (ADR-040,
-   2026-12-03 amendment). Until it is recorded every buyer counts as pre-1.0,
-   so record it the same day.
+   The one-time v1.0.0 steps (record the publish date, drop the pre-1.0
+   refund sentence from the licence email, redeploy the Worker) are done:
+   published 2026-12-10, #2713, Worker redeployed 2026-12-11, all recorded in
+   `docs/licensing-operations.md` §7.
 
    **A green matrix is not a complete release.** Until v0.20.1 every matrix leg
    independently found-or-created the draft, so four jobs starting in the same

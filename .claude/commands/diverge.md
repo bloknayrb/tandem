@@ -145,7 +145,7 @@ Wait for the critic's output before proceeding.
 
 ## Step 4 — Deepen survivors (parallel Agent calls)
 
-For each of the critic's top 3 survivors, spawn one `Agent` call in parallel (`subagent_type: general-purpose`). Prompt for each:
+For each of the critic's top 3 survivors, spawn one `Agent` call in parallel (`subagent_type: general-purpose`, `model: "opus"`). Prompt for each:
 
 > Given this proposal: [proposal text].
 >

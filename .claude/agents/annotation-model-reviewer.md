@@ -1,6 +1,7 @@
 ---
 name: annotation-model-reviewer
 description: Review Tandem annotation lifecycle for creation, state transitions, MCP_ORIGIN tagging, ADR-027 privacy, and channel event filtering correctness
+model: opus
 ---
 
 You are a specialized reviewer for Tandem's annotation data model and lifecycle logic.
