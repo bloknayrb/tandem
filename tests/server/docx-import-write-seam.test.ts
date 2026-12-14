@@ -23,8 +23,8 @@
  * joins them for the one annotation write a `.docx` SAVE owes the map — pointing
  * a stored `importSource.commentId` at the `w:id` the export actually wrote. It
  * is inside this module rather than in `docx-comment-export.ts`, which is where
- * the id was allocated, precisely so it lands inside this census instead of in
- * the sibling-module blind spot direction 1 admits to below (#1950).
+ * the id was allocated, precisely so it lands inside the in-file census instead
+ * of in a sibling module, which only the literal sweep below can see.
  *
  * 1. **Every write funnels through the three writers.** Rev 1 of this guard
  *    censused the literal `author: "import"` instead — and three of the four
@@ -36,21 +36,42 @@
  *    grep here now finds three of four. Funnelling the write rather than the
  *    construction is what makes the set countable at all.
  *
- *    **The scan's own scope is this one file**, keyed on the two local handles
- *    bound from `doc.getMap(...)`. A write spelled through a third handle, or
- *    one added in a sibling module, is outside what it can see — widening it to
- *    receivers bound from `getMap(Y_MAP_ANNOTATION*)` repo-wide is filed rather
- *    than done, because "assert the non-writer count is zero" cannot pass here:
- *    the file holds eight other legitimate `.set(` calls on parse and index
- *    locals.
+ *    **In-file, the census is over RECEIVERS, not over handles (#1950).** Rev 2
+ *    keyed it on the two local handles bound from `doc.getMap(...)`, so a third
+ *    handle (`const m = doc.getMap(Y_MAP_ANNOTATIONS); m.set(...)`) or an alias
+ *    (`const k = map`) wrote past it green. Keying on the constant instead is no
+ *    better: `getMap(variable)` exists elsewhere in `src/`. So every `.set(` in
+ *    the file is censused by its receiver against a pinned multiset, the total
+ *    `.set(` count must equal that tally (a non-identifier receiver such as
+ *    `getMap(x).set(` or `a?.set(` is counted in the total but not the tally),
+ *    and the file's `getMap(` calls are pinned whatever their argument.
+ *
+ *    **Repo-wide, the sweep is over the literal (#1950).** A sibling module that
+ *    writes an import-shaped record never mentions the writers, so no census of
+ *    them sees it. Every file under `src/` other than this one must hold no
+ *    `author: "import"` key outside a comment. **Residual, stated rather than
+ *    claimed closed:** a sibling write spelled through a constant
+ *    (`author: IMPORT`) or by spreading a stored import record it read back is
+ *    not caught — a static scan cannot tell a record's provenance without a
+ *    type-aware pass. Pinning the list of files that bind a
+ *    `getMap(Y_MAP_ANNOTATION*)` handle was considered and declined: it is most
+ *    of the annotation code, churns on unrelated changes, says nothing about
+ *    import provenance and still misses `getMap(variable)`.
  * 2. **The writers stay module-private.** An exported one is reachable from a
  *    second module, which is the same hole one level out.
- * 3. **The writers stamp the author rather than trusting it.** Review supplied
- *    the defeat that motivated this: a call site builds its record with
- *    `author: "claude"` and hands it through the unmodified writer, leaving
- *    directions 1 and 2 green. Typing the parameter to a literal was the first
- *    answer and it is weaker — a cast satisfies a type. Overwriting the field
- *    means the wrong author is not expressible.
+ * 3. **The writers stamp the author rather than trusting it, and the stamp is
+ *    the literal's LAST key.** Review supplied the defeat that motivated the
+ *    stamp: a call site builds its record with `author: "claude"` and hands it
+ *    through the unmodified writer, leaving directions 1 and 2 green. Typing the
+ *    parameter to a literal was the first answer and it is weaker — a cast
+ *    satisfies a type. Overwriting the field means the wrong author is not
+ *    expressible — but only if nothing spreads after it: `{ author: "import",
+ *    ...record }` lets the record re-assert its own author (#1950), and so does a
+ *    trailing `...override`. The writer bodies are matched whole for that reason.
+ *
+ * Each matcher is a pure function, and each defeat above has a permanent spec
+ * feeding it a mutated copy of the real source (or a synthetic file map), so the
+ * detection is pinned rather than measured once in a PR.
  *
  * Citations name symbols and test titles, never line numbers: nothing pins a
  * line number, so one inserted line desyncs it with nothing failing.
@@ -67,8 +88,113 @@ const source = () => {
   return src;
 };
 
+/**
+ * Every `.set(` in `body`, tallied by receiver. `receivers` counts only a bare
+ * identifier receiver (not preceded by `.`, `)` or `]`, so `this.map.set(` and
+ * `getMap(x).set(` are NOT tallied under `map`); `total` counts every `.set(`
+ * whatever precedes it, `?.set(` included. A gap between the two is a write
+ * through a receiver the census cannot name, and fails the pin.
+ */
+function setCensus(body: string): { receivers: Record<string, number>; total: number } {
+  const receivers: Record<string, number> = {};
+  for (const m of body.matchAll(/(?<![\w$.)\]])([A-Za-z_$][\w$]*)\.set\(/g)) {
+    const name = m[1] as string;
+    receivers[name] = (receivers[name] ?? 0) + 1;
+  }
+  return { receivers, total: [...body.matchAll(/\.set\(/g)].length };
+}
+
+/** The pinned receiver multiset of `docx-comments.ts`. Two Y.Doc handles, the rest parse/index locals. */
+const PINNED_SET_RECEIVERS: Record<string, number> = {
+  // Y.Doc writes: writeImportAnnotation, writeReconciledCommentId, writeImportReply.
+  map: 2,
+  repliesMap: 1,
+  // Parse-time and index locals (plain `Map`s, never a Y.Doc handle).
+  byCommentId: 2,
+  metaMap: 1,
+  openRanges: 1,
+  paraIdToCommentId: 1,
+  ranges: 1,
+  replyBuckets: 1,
+  threadMap: 1,
+};
+
+const PINNED_GETMAP_CALLS = 3;
+
+/**
+ * Whether `body` holds the writer `fn` as exactly
+ * `function fn(...) { receiver.set(id, { ...record, author: "import" } ...`,
+ * with the stamp as the literal's last key. Anchored on the whole literal, so
+ * the reversed order and a trailing spread both fail it.
+ */
+function writerStampsLast(body: string, fn: string, receiver: string): boolean {
+  return new RegExp(
+    `function ${fn}\\([^)]*\\)[^{]*\\{\\s*${receiver}\\.set\\(id,\\s*\\{\\s*\\.\\.\\.record\\s*,\\s*author:\\s*"import"\\s*\\}`,
+  ).test(body);
+}
+
+const IMPORT_AUTHOR_LITERAL = /author\s*:\s*["']import["']/;
+
+/** Paths whose comment-stripped text holds an `author: "import"` key, sorted. */
+function filesWritingImportAuthor(files: ReadonlyMap<string, string>): string[] {
+  return [...files]
+    .filter(([, contents]) => IMPORT_AUTHOR_LITERAL.test(stripComments(contents)))
+    .map(([rel]) => rel)
+    .sort();
+}
+
+/** `source` with `from` replaced once, refusing a no-op so a mutation cannot silently miss. */
+function mutate(src: string, from: string, to: string): string {
+  expect(src.includes(from), `mutation anchor present: ${from}`).toBe(true);
+  return src.replace(from, to);
+}
+
 describe("ADR-035 Unit 8h: who may write an imported annotation", () => {
-  it("routes every Y.Doc annotation and reply write through the two writers", () => {
+  it("censuses every .set( receiver and getMap( call in the import module (#1950)", () => {
+    const census = setCensus(stripComments(source()));
+    expect(census.receivers).toStrictEqual(PINNED_SET_RECEIVERS);
+    const tally = Object.values(census.receivers).reduce((a, b) => a + b, 0);
+    expect(census.total, "every .set( has an identifier receiver the census names").toBe(tally);
+    expect([...stripComments(source()).matchAll(/\bgetMap\s*\(/g)].length).toBe(
+      PINNED_GETMAP_CALLS,
+    );
+    // A bracketed `["set"](` would evade both regexes; there is none, and there must stay none.
+    expect(stripComments(source())).not.toMatch(/\[\s*["'`]set["'`]\s*\]/);
+  });
+
+  it("turns the receiver census red on a third handle, an alias or a chained receiver", () => {
+    const real = source();
+    const pinned = (src: string) => {
+      const c = setCensus(stripComments(src));
+      const tally = Object.values(c.receivers).reduce((a, b) => a + b, 0);
+      const getMaps = [...stripComments(src).matchAll(/\bgetMap\s*\(/g)].length;
+      const sorted = (r: Record<string, number>) => JSON.stringify(Object.entries(r).sort());
+      return (
+        sorted(c.receivers) === sorted(PINNED_SET_RECEIVERS) &&
+        c.total === tally &&
+        getMaps === PINNED_GETMAP_CALLS
+      );
+    };
+    // Control: the unmutated source passes the same predicate.
+    expect(pinned(real)).toBe(true);
+    const thirdHandle = `${real}\nconst m = doc.getMap(Y_MAP_ANNOTATIONS);\nm.set("x", {});\n`;
+    const alias = `${real}\nconst k = map;\nk.set("x", {});\n`;
+    const chained = `${real}\ndoc.getMap(key).set("x", {});\n`;
+    const optional = `${real}\nmap?.set("x", {});\n`;
+    // Same receiver name, one extra write: the multiset count moves.
+    const extraOnKnownName = `${real}\nmap.set("x", {});\n`;
+    for (const [label, src] of Object.entries({
+      thirdHandle,
+      alias,
+      chained,
+      optional,
+      extraOnKnownName,
+    })) {
+      expect(pinned(src), label).toBe(false);
+    }
+  });
+
+  it("routes every Y.Doc annotation and reply write through the three writers", () => {
     // Control first: a sweep that silently read nothing satisfies every
     // "no unexpected writes" assertion below it.
     expect(SRC_FILES.size, "control: the sweep found source files").toBeGreaterThan(100);
@@ -148,8 +274,64 @@ describe("ADR-035 Unit 8h: who may write an imported annotation", () => {
     // writer or merely set correctly at all four call sites today. This is the
     // half that distinguishes them: the stamp has to be in the writer, so a
     // fifth call site inherits it without anyone remembering.
+    //
+    // Anchored on the writer's whole literal (#1950): the earlier
+    // `function writeImportAnnotation[\s\S]{0,200}?author: "import"` also
+    // matched `{ author: "import", ...record }`, where the record's own author
+    // wins.
     const body = stripComments(source());
-    expect(body).toMatch(/function writeImportAnnotation[\s\S]{0,200}?author:\s*"import"/);
-    expect(body).toMatch(/function writeImportReply[\s\S]{0,200}?author:\s*"import"/);
+    expect(writerStampsLast(body, "writeImportAnnotation", "map")).toBe(true);
+    expect(writerStampsLast(body, "writeImportReply", "repliesMap")).toBe(true);
+  });
+
+  it("turns the stamp check red when anything spreads after the stamp", () => {
+    const real = stripComments(source());
+    const literal = '{ ...record, author: "import" }';
+    const reversed = mutate(real, literal, '{ author: "import", ...record }');
+    const trailing = mutate(real, literal, '{ ...record, author: "import", ...extra }');
+    expect(writerStampsLast(reversed, "writeImportAnnotation", "map")).toBe(false);
+    expect(writerStampsLast(trailing, "writeImportAnnotation", "map")).toBe(false);
+
+    const replyAt = real.indexOf("function writeImportReply");
+    expect(replyAt, "writeImportReply is present").toBeGreaterThan(-1);
+    const head = real.slice(0, replyAt);
+    const tail = real.slice(replyAt);
+    const replyReversed = head + mutate(tail, literal, '{ author: "import", ...record }');
+    const replyTrailing = head + mutate(tail, literal, '{ ...record, author: "import", ...extra }');
+    expect(writerStampsLast(replyReversed, "writeImportReply", "repliesMap")).toBe(false);
+    expect(writerStampsLast(replyTrailing, "writeImportReply", "repliesMap")).toBe(false);
+  });
+
+  it('holds the only author: "import" literal in src/ in the import module (#1950)', () => {
+    // Control first, as above: an empty sweep would pass any "only here" pin.
+    expect(SRC_FILES.size, "control: the sweep found source files").toBeGreaterThan(100);
+    expect(filesWritingImportAuthor(SRC_FILES)).toStrictEqual([DOCX_COMMENTS]);
+  });
+
+  it("turns the repo-wide literal sweep red on a sibling writer, and only on one", () => {
+    const sibling = "src/server/annotations/sibling.ts";
+    const files = new Map<string, string>([
+      [DOCX_COMMENTS, source()],
+      [sibling, 'map.set(id, { ...rec, author: "import" });'],
+    ]);
+    expect(filesWritingImportAuthor(files)).toStrictEqual([sibling, DOCX_COMMENTS].sort());
+    expect(
+      filesWritingImportAuthor(new Map([[sibling, "const r = { author: 'import' };"]])),
+    ).toStrictEqual([sibling]);
+
+    // Read-side mentions stay green: a comment, a comparison, a type union.
+    const reader = new Map<string, string>([
+      [DOCX_COMMENTS, source()],
+      [
+        sibling,
+        [
+          '// stored as author: "import" until promoted',
+          '/* author: "import" */',
+          'if (a.author === "import") skip();',
+          'type Author = "user" | "claude" | "import";',
+        ].join("\n"),
+      ],
+    ]);
+    expect(filesWritingImportAuthor(reader)).toStrictEqual([DOCX_COMMENTS]);
   });
 });

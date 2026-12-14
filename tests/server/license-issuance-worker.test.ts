@@ -2442,16 +2442,6 @@ describe("default fetch wiring (env → deps)", () => {
     expect(text).toContain("https://paddle.net");
   });
 
-  it("the license email routes late pre-1.0 refund requests to the support address", () => {
-    const text = licenseEmailText("QUJD", "support@tandem.ink").replace(/\s+/g, " ");
-    expect(text).toContain("Bought before Tandem 1.0?");
-    expect(text).toContain(
-      "After the first 14 days, write to the support address given earlier, not Paddle.",
-    );
-    // "given earlier" is only true while the support address precedes the line.
-    expect(text.indexOf("support@tandem.ink")).toBeLessThan(text.indexOf("Bought before"));
-  });
-
   it("the license email is 7-bit ASCII", () => {
     const text = licenseEmailText("QUJD", "support@tandem.ink");
     const nonAscii = [...text].filter((ch) => (ch.codePointAt(0) as number) >= 0x80);

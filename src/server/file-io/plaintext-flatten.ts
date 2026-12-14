@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { childrenOf } from "../../shared/positions/ydoc.js";
 import { insertDeltaSegments, isHardBreakElement, TEXTBLOCK_NODES } from "../mcp/document-model.js";
 import { FRONTMATTER_ATTR, MARKDOWN_HTML_ATTR, MARKDOWN_RAW_ATTR } from "./mdast-ydoc.js";
 
@@ -71,21 +72,21 @@ const LINE_BREAK = /\r\n|[\r\n]/;
 export function flattenPlaintextBreaks(doc: Y.Doc): boolean {
   const fragment = doc.getXmlFragment("default");
 
-  // Collect first, mutate second: splitting during the walk would shift indices
-  // out from under it.
+  // Collect first, mutate second: splitting during the walk would change the
+  // child list out from under it.
   const work: Array<{
-    index: number;
-    name: string;
+    node: Y.XmlElement;
     attrs: Record<string, unknown>;
     lines: Segment[][];
   }> = [];
   const unfixable: string[] = [];
-  for (let i = 0; i < fragment.length; i += 1) {
-    const node = fragment.get(i);
+  // `childrenOf`, never `fragment.get(i)`: the body keeps no search marker, so
+  // an index loop is Θ(blocks²) (#2624).
+  for (const node of childrenOf(fragment)) {
     if (!(node instanceof Y.XmlElement)) continue;
     const lines = textblockLines(node);
     if (lines) {
-      work.push({ index: i, name: node.nodeName, attrs: node.getAttributes(), lines });
+      work.push({ node, attrs: node.getAttributes(), lines });
       continue;
     }
     // Skipped AND holding a break: a nested container. Reported rather than
@@ -103,66 +104,91 @@ export function flattenPlaintextBreaks(doc: Y.Doc): boolean {
   }
   if (work.length === 0) return false;
 
-  // Descending, so an earlier replacement cannot invalidate a later index.
-  for (const { index, name, attrs, lines } of work.reverse()) {
-    fragment.delete(index, 1);
+  // TRUNCATE IN PLACE, never by index (#2624). The block is emptied and reused
+  // as the first block of its split; the rest go in by `insertAfter`. The old
+  // shape, `fragment.delete(index, 1)` then `fragment.insert(index, …)` per
+  // block, walked the body from `_start` twice per block (no search marker), so
+  // a Save-As of a document whose blocks mostly hold a soft wrap was
+  // Θ(blocks²). Both strategies are byte-neutral and keep annotations (see
+  // property 1 above); `tests/server/indexed-walk-scale.test.ts` pins the flat
+  // text and the absence of any indexed call on the body.
+  for (const { node, attrs, lines } of work) rewriteFlattenedBlock(fragment, node, attrs, lines);
+  return true;
+}
 
-    // A heading COLLAPSES to one block; everything else splits into one per line.
-    //
-    // Not a stylistic choice — splitting a heading is not byte-neutral, and the
-    // byte-neutrality assertion in the tests is what caught it. `extractText`
-    // runs heading text through `flattenHeadingText`, which maps every newline to
-    // a SPACE so a heading never presents as multiple lines. A heading holding a
-    // break therefore already serializes as `# one two`, and splitting it would
-    // write `# one\n# two` — inventing a heading, and a line, that were never in
-    // the file. Collapsing reproduces what the bytes already say, which is also
-    // what the next open parses.
-    const collapse = name === "heading";
-    const blocks = collapse ? 1 : lines.length;
+/**
+ * Rewrite one textblock that holds line breaks: reuse it as the first block and
+ * insert the rest after it (split), or refill it as one block (heading collapse).
+ * Extracted from `flattenPlaintextBreaks` to keep its complexity under the ratchet.
+ */
+function rewriteFlattenedBlock(
+  fragment: Y.XmlFragment,
+  node: Y.XmlElement,
+  attrs: Record<string, unknown>,
+  lines: Segment[][],
+): void {
+  const name = node.nodeName;
+  node.delete(0, node.length);
+  // The carried attributes stay on the reused block, minus the verbatim
+  // markers the fresh blocks also drop.
+  for (const key of DROPPED_ON_FLATTEN) {
+    if (key in attrs) node.removeAttribute(key);
+  }
 
-    // ATTACH FIRST, then populate. A Y.XmlText that is still detached from the
-    // doc reverses the order of successive inserts, so the heading branch below —
-    // which inserts a separator between segment runs — silently produced
-    // `# two one`. That is the documented Y.js invariant, and it only bites when
-    // a node is filled by more than one call, which is why the split branch
-    // appeared to work while the collapse branch did not.
-    const created: Y.XmlElement[] = [];
-    for (let b = 0; b < blocks; b += 1) {
-      const el = new Y.XmlElement(name);
-      // Attributes must be CARRIED, and this is not a nicety: a fresh
-      // `Y.XmlElement("heading")` has no `level`, and `collectElementFlat` reads
-      // `level` to choose the `#` run — so a flattened `## Title` serialized as
-      // `# Title`. Dropping one heading level is a visible byte change, i.e.
-      // exactly the corruption class this function exists to remove, and it was
-      // found by a throwaway probe rather than by the suite, which is why the
-      // heading-attribute case is now a test.
-      for (const [key, value] of Object.entries(attrs)) {
-        if (DROPPED_ON_FLATTEN.has(key)) continue;
-        // `as never`: Y.js types the value as string, but the real store holds
-        // numbers (`heading.level`) — the same cast `mdast-ydoc.ts` uses.
-        el.setAttribute(key, value as never);
-      }
-      created.push(el);
+  // A heading COLLAPSES to one block; everything else splits into one per line.
+  //
+  // Not a stylistic choice — splitting a heading is not byte-neutral, and the
+  // byte-neutrality assertion in the tests is what caught it. `extractText`
+  // runs heading text through `flattenHeadingText`, which maps every newline to
+  // a SPACE so a heading never presents as multiple lines. A heading holding a
+  // break therefore already serializes as `# one two`, and splitting it would
+  // write `# one\n# two` — inventing a heading, and a line, that were never in
+  // the file. Collapsing reproduces what the bytes already say, which is also
+  // what the next open parses.
+  const collapse = name === "heading";
+  const blocks = collapse ? 1 : lines.length;
+
+  // ATTACH FIRST, then populate. A Y.XmlText that is still detached from the
+  // doc reverses the order of successive inserts, so the heading branch below —
+  // which inserts a separator between segment runs — silently produced
+  // `# two one`. That is the documented Y.js invariant, and it only bites when
+  // a node is filled by more than one call, which is why the split branch
+  // appeared to work while the collapse branch did not.
+  const created: Y.XmlElement[] = [node];
+  for (let b = 1; b < blocks; b += 1) {
+    const el = new Y.XmlElement(name);
+    // Attributes must be CARRIED, and this is not a nicety: a fresh
+    // `Y.XmlElement("heading")` has no `level`, and `collectElementFlat` reads
+    // `level` to choose the `#` run — so a flattened `## Title` serialized as
+    // `# Title`. Dropping one heading level is a visible byte change, i.e.
+    // exactly the corruption class this function exists to remove, and it was
+    // found by a throwaway probe rather than by the suite, which is why the
+    // heading-attribute case is now a test.
+    for (const [key, value] of Object.entries(attrs)) {
+      if (DROPPED_ON_FLATTEN.has(key)) continue;
+      // `as never`: Y.js types the value as string, but the real store holds
+      // numbers (`heading.level`) — the same cast `mdast-ydoc.ts` uses.
+      el.setAttribute(key, value as never);
     }
-    fragment.insert(index, created);
+    created.push(el);
+  }
+  if (created.length > 1) fragment.insertAfter(node, created.slice(1));
 
-    for (const [b, el] of created.entries()) {
-      const text = new Y.XmlText();
-      el.insert(0, [text]);
-      if (!collapse) {
-        insertDeltaSegments(text, lines[b]);
-        continue;
-      }
-      for (const [i, segments] of lines.entries()) {
-        // `{}` not `undefined` for the separator: Y.js inherits the preceding
-        // character's formatting when attributes are omitted, so the joining
-        // space would arrive bold after bold text.
-        if (i > 0) text.insert(text.length, " ", {});
-        insertDeltaSegments(text, segments, text.length);
-      }
+  for (const [b, el] of created.entries()) {
+    const text = new Y.XmlText();
+    el.insert(0, [text]);
+    if (!collapse) {
+      insertDeltaSegments(text, lines[b]);
+      continue;
+    }
+    for (const [i, segments] of lines.entries()) {
+      // `{}` not `undefined` for the separator: Y.js inherits the preceding
+      // character's formatting when attributes are omitted, so the joining
+      // space would arrive bold after bold text.
+      if (i > 0) text.insert(text.length, " ", {});
+      insertDeltaSegments(text, segments, text.length);
     }
   }
-  return true;
 }
 
 /**
@@ -206,8 +232,7 @@ export function flattenPlaintextBreaks(doc: Y.Doc): boolean {
  */
 /** Does this subtree hold a break in any of its three spellings, at any depth? */
 function holdsBreak(node: Y.XmlElement): boolean {
-  for (let i = 0; i < node.length; i += 1) {
-    const child = node.get(i);
+  for (const child of childrenOf(node)) {
     if (isHardBreakElement(child)) return true;
     if (child instanceof Y.XmlElement && holdsBreak(child)) return true;
     if (!(child instanceof Y.XmlText)) continue;
@@ -232,9 +257,7 @@ function textblockLines(node: Y.XmlElement): Segment[][] | null {
     lines.push([]);
   };
 
-  for (let i = 0; i < node.length; i += 1) {
-    const child = node.get(i);
-
+  for (const child of childrenOf(node)) {
     if (isHardBreakElement(child)) {
       startLine();
       continue;

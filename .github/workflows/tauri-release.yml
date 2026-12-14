@@ -63,7 +63,7 @@ jobs:
       # source -- artifacts land on the tag a human actually pushed -- but it
       # makes a tag/manifest mismatch silent, where before it produced a
       # visibly wrong-tagged release. `plugin-version-pin.test.ts` proves the
-      # four in-repo surfaces agree with each other; nothing proved they agree
+      # guarded in-repo surfaces agree with each other; nothing proved they agree
       # with the TAG. Assert it here, before spending a signed 4-platform build
       # on a version that would ship mis-named installers.
       - name: Tag must match tauri.conf.json version
@@ -73,7 +73,7 @@ jobs:
           CONF=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "tag=$TAG  tauri.conf.json=$CONF"
           if [ "$TAG" != "v$CONF" ]; then
-            echo "::error::tag $TAG does not match tauri.conf.json version $CONF — bump version surfaces 1-6 (release skill) before tagging"
+            echo "::error::tag $TAG does not match tauri.conf.json version $CONF — bump version surfaces 1-7 (release skill) before tagging"
             exit 1
           fi
 

@@ -105,8 +105,11 @@ const SCANNED_EXTENSIONS = [
   ".jsx",
 ] as const;
 
-/** Extensions that may appear under `src/` without being source. */
-const IGNORED_EXTENSIONS = [".md", ".css"] as const;
+/**
+ * Extensions that may appear under `src/` without being source. `.json` is
+ * data (`src/cli/node-security-floors.json`, #2305) and cannot call a writer.
+ */
+const IGNORED_EXTENSIONS = [".md", ".css", ".json"] as const;
 
 /**
  * Durable-write idioms. All are needed and none subsumes the others:

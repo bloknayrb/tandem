@@ -586,14 +586,14 @@ function acceptReadback(seqAtIssue: number, next: "light" | "dark"): void {
  * mode cannot echo into it); on macOS it forces `NSApp.appearance` app-wide
  * and `overrideActive` is `true` while an explicit theme is set; on Linux
  * the Rust side resolves to a no-op *action* (#1363), though the round trip
- * is not itself a no-op -- the outcome still carries an `osTheme`, currently
- * a hardcoded `Light` (see `native_theme_outcome` in `native_theme.rs`). The client
- * pushes identically on every platform. Called
- * on every `settings.theme` change: an explicit preference forces that
- * theme, and `"system"` clears the override so native surfaces resume
- * following the OS -- the raw, UNRESOLVED `ThemePreference` is sent
- * (`"light" | "dark" | "warm" | "system"`); Rust owns resolving `"warm"` to
- * a native theme and mapping `"system"` to "no override".
+ * is not itself a no-op -- the outcome still carries an `osTheme`: tao's
+ * xdg-desktop-portal colour-scheme reading where a portal answers, else
+ * `Light` (see `native_theme_outcome` in `native_theme.rs`). The client
+ * pushes identically on every platform, on every `settings.theme` change:
+ * an explicit preference forces that theme, and `"system"` clears the
+ * override so native surfaces resume following the OS. The raw, UNRESOLVED
+ * `ThemePreference` (`"light" | "dark" | "warm" | "system"`) is sent; Rust
+ * resolves `"warm"` to a native theme and maps `"system"` to "no override".
  *
  * `lastPush.pref` dedupes so the effect this feeds (`createTheme`'s merged
  * `$effect`, which also reruns on `lightVariant` churn) doesn't re-push an

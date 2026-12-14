@@ -558,11 +558,11 @@ deleted — issuance happens here and nowhere else, apart from the operator's ow
 Paddle accounts (live and sandbox are separate accounts), the Worker, its KV
 namespaces, and its secrets.
 
-> **This has run against a Paddle sandbox account (2026-10-21, #2244), not yet
-> against the live account.** §8 ticks which of the unverified facts (U1–U12)
-> that run settled. U1 is mitigated by the asymmetric signature window below,
-> not proven (whether a live retry carries a fresh `ts` is still unknown), and
-> U12 waits on a second sandbox run on this Worker version.
+> **This has run against a Paddle sandbox account (2026-10-21, #2244, and
+> 2026-12-10 to 12), not yet against the live account.** §8 ticks which of the
+> unverified facts (U1–U12) those runs settled. U1 is mitigated by the
+> asymmetric signature window below, not proven (whether a live retry carries a
+> fresh `ts` is still unknown).
 
 ### 3.5a. What it does
 
@@ -962,9 +962,11 @@ comma-separated `status` filter was confirmed in the sandbox (#2244).
   reconcile (transaction list against the ledger, and the `notice:` records)
   as the backstop.
 
-A second sandbox run on this Worker version must still confirm that the list
-response carries `payload.event_id` and how `from` behaves on the real API
-(U12, §8).
+A second sandbox run exercised the check against the real API on 2026-12-11
+and 12, and it named the right notification both times (U12, §8). It did not
+show three things: a fully quiet check, `payload.event_id` read directly from
+the list response (inferred only), and where `from` really cuts off (the oldest
+failure known to have been listed was about 4 days old).
 
 **Set up the notification destination in Paddle** (Developer tools →
 Notifications), one per account:
@@ -1062,8 +1064,8 @@ npx wrangler@4.130.0 deploy --env sandbox
 ```
 
 The sandbox needs the id too. Without it the delivery check alerts every day
-with cause `destination`, and a U12 test that "waits for the alert" would pass
-on that alert instead of the one it is meant to see (§8).
+with cause `destination`, and a test that waits for an `unresolved` alert could
+mistake that alert for the one it is meant to see.
 
 `SANDBOX_SIGNING_UNTIL` is at most 7 days ahead, so a sandbox session longer
 than that means editing the date and redeploying. That is the point.
@@ -1224,9 +1226,13 @@ failures that matter most, because they produce **no ledger record at all**:
    `order:live:<txn_id>` from `LEDGER_KV`.
 2. In Paddle's notification log (Developer tools → Notifications), look for
    `failed` notifications. Once the cause is fixed, **replay** each one.
-   **Replay is API-only**: `POST /notifications/{notification_id}/replay`
-   (the sandbox run found no dashboard replay button, #2244). It needs an API
-   key with
+   Use **Retry** in the failed notification's actions menu there (used in the
+   sandbox on 2026-12-12, not yet tried on the live account). A `dropped` or
+   `free-*` event was answered `200`, so Paddle shows it as `Delivered`, not
+   `failed`. On the one `Delivered` notification checked (itself created by a
+   Retry), the menu's Replay was greyed out. If it is greyed out for yours, use
+   the API: `POST /notifications/{notification_id}/replay`. The API needs a key
+   with
    `notification.write`, which the Worker's key deliberately lacks: create a
    separate key for replays, keep it off every Worker, and expire it promptly.
    A replay of an event the Worker already **processed** is safe: it answers
@@ -1600,8 +1606,8 @@ input, at a `mktemp` path outside the repo:
 ```bash
 cd infra/license-issuance-worker
 # Every key the erasure log (§7 step 5) names since the export's date. Each
-# goes back as §7 left it: an order: key with its email blanked, an ack: key
-# with only a date and a reason code.
+# goes back as §7 left it: an order: key with its email blanked and any legacy
+# name removed, an ack: key with only a date and a reason code.
 ERASED="order:live:txn_A ack:live:evt_B"   # or ERASED="" when there were none
 OUT="$(mktemp)"
 set -o pipefail   # a failed download must fail the pipeline, not convert a stub
@@ -1705,8 +1711,12 @@ record and re-`PUT` their entitlement.
   transaction's `completed_at`; days are calendar days. A window includes its
   last day, and a request counts if it was sent on or before that day in any
   time zone (a tie goes to the buyer). A buyer is **pre-1.0** if their
-  `completed_at` UTC date is before the 1.0.0 date recorded below, or any
-  buyer while no date is recorded.
+  `completed_at` UTC date is on or before the 1.0.0 date recorded below (a
+  purchase on the release day itself may have come before the publish, so the
+  tie goes to the buyer), or any buyer while no date is recorded. A buyer whose
+  license email carried the "Bought before Tandem 1.0?" line (any `completed_at`
+  before the issuance redeploy recorded below) is pre-1.0 too, because that
+  email promised them the longer window.
 - **Every buyer: 14 days, for any reason.** Requests arrive through Paddle's
   buyer support or at support@; honour both. Issue a **full** refund from
   Paddle's dashboard within 5 days of receiving the request (a partial refund
@@ -1730,9 +1740,19 @@ record and re-`PUT` their entitlement.
   limit. The decision and its history are the
   [ADR-040 2026-12-03 amendment](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
 
-  1.0.0 published: _not yet_ (record the UTC date of the first full release
-  here, as the release skill's step 7 says; neither the tag date nor a
-  release candidate counts).
+  1.0.0 published: **2026-12-10** (UTC date of the GitHub Release's
+  `publishedAt`, 2026-12-10T18:58:14Z; recorded per the release skill's step
+  7; neither the tag date nor a release candidate counts). So the last
+  pre-1.0 window ends on 2026-12-24.
+
+  Issuance Worker redeployed without the pre-1.0 email line: **2026-12-11
+  16:57:38Z**, version `69ed4fdd-7a84-4f8e-862c-f460d2b08240`, from master
+  b9e96959 (#2713). The `LEDGER_KV` check just before it found one live order,
+  its email already sent, so no pre-1.0 buyer was left unsent. Before that
+  redeploy, list `LEDGER_KV` for orders with `emailSent: false`: the Worker
+  re-sends a failed email on Paddle's retry with whatever text it then carries,
+  so a pre-1.0 order still unsent would get the 1.0 text. Write to any such
+  buyer from support@ with the pre-1.0 refund line once their key is sent.
 - **An owed refund Paddle can't process** (the dashboard refund is rejected,
   or the payment is past the method's limit): stop and ask Bryan, who decides
   each case. This is different from a buyer reporting that Paddle's buyer
@@ -1961,8 +1981,14 @@ the license id alone. Do steps 1–2 outside 03:50–04:15 UTC, when the daily
 backup runs (§6):
 
 1. In `order:live:<txn_id>`, set `"email": ""`, and set
-   `"emailSent": true` so no retry ever tries to send to the blank address. Put
-   the whole record back, as in "Revoke by hand" step 1. Keep every other field:
+   `"emailSent": true` so no retry ever tries to send to the blank address, and
+   delete the `name` field if the record has one (records written before
+   2026-10-20 may still carry the buyer's name, #2250; a Worker deployed since
+   then reads a record without it). The record should then hold only
+   `orderId`, `licenseId`, `email`, `type`, `createdAt`, `updateWindowEnd`,
+   `emailSent`, `refunded` and, when present, `version` and `lines`; if any
+   other field appears, stop and ask before putting it back. Put the whole
+   record back, as in "Revoke by hand" step 1. Keep every other listed field:
    the ids and the `refunded` flag are what stop a replay from re-minting or
    un-revoking.
 2. `notice:` and `txnlic:` keys hold ids only, so leave them. `ack:` keys hold
@@ -2008,8 +2034,9 @@ Then walk §5a steps 2–4 with that order number.
 Sales open before 1.0 (decided 2026-11-02), so the gate is in two parts: what
 must hold before anyone can buy, and what must hold before a build that
 enforces the license (the flip, §4) ships. A ticked line records what the
-2026-10-21 sandbox run (#2244), a merged change, or a dated check of the live
-deployment or Paddle's dashboard settled, and names that evidence.
+sandbox runs (2026-10-21, #2244, and 2026-12-10 to 12), a merged change, or a
+dated check of the live deployment or Paddle's dashboard settled, and names
+that evidence.
 
 ### Before a stranger pays
 
@@ -2173,21 +2200,47 @@ deployment or Paddle's dashboard settled, and names that evidence.
       appeared within a minute of reactivating it. So there
       is nothing to replay afterwards, and sales made meanwhile are recovered
       from the transaction list (§5b step 1) instead.
-- [ ] **U12** — does a replay create a new notification and leave the
-      original `failed`? The sandbox showed it does, so the daily delivery
-      check now counts only failures the Worker has no record of recovering,
-      bounded by `from` (§3.5b). **Unticked until a second sandbox run on this
-      Worker version** confirms that the list response carries
-      `payload.event_id`, how `from` behaves on the real API, and that the
-      check's `GET /notifications?status=failed,needs_retry…` and
-      `GET /notification-settings` calls work with the key's scopes. The
-      procedure, in order: (1) with the sandbox's
-      `PADDLE_NOTIFICATION_SETTING_ID` set (§3.5b), see **one quiet** daily
-      check, which proves the destination half passes on the real response;
-      (2) break the webhook secret on the sandbox, make a sandbox purchase, and
-      wait for the alert; it must read `causes=unresolved` (not `destination`
-      or `cannot-run`) and name that purchase's notification. The
-      `status=failed,needs_retry` filter syntax itself was confirmed (#2244).
+- [x] **U12** — does a replay create a new notification and leave the
+      original `failed`? Yes, so the daily delivery check counts only failures
+      the Worker has no record of recovering, bounded by `from` (§3.5b).
+      Settled by two daily checks on sandbox Worker version `b4ac135d`:
+      - **2026-12-11:** `causes=unresolved`, count 1, naming an
+        `api_key.expired` notification that had really failed on 7 December.
+        No `destination` cause, so the destination half passes on the real
+        response; no `cannot-run`, so both calls work with the key's scopes
+        and Paddle accepts `from`. A sale that failed in October and was later
+        recovered was not counted. If the list returned it, as Paddle's log
+        suggests, its `payload.event_id` must be present, because the check
+        counts any listed sale without one. That is inferred from the count,
+        not read from the response.
+      - **2026-12-12:** after a test sale whose webhook went to a host that does
+        not exist, `causes=unresolved`, count 1, naming that sale's
+        notification. The 7 December failure was no longer counted, consistent
+        with the 4-day limit in §3.5b.
+
+      The plan was to see one quiet check, then break the webhook secret, make
+      a sandbox purchase and see the alert name it. Two things differed, and the
+      box is ticked anyway:
+      - The destination's URL was pointed at a host that does not exist instead,
+        so no secret had to be handled. Either way the delivery fails and Paddle
+        should list the notification as `failed`, which is where the check
+        starts; only the dead-host case was run.
+      - No quiet check was seen, because the 7 December failure was still in
+        range on the first run. The quiet check was there to prove the
+        destination half passes, and the first run proved that by raising no
+        `destination` cause.
+
+      Not shown: where `from` really cuts off. The oldest failure either run is
+      known to have listed was about 4 days old. If Paddle ignored `from`, the
+      list would gain about a day of older failures (it keeps 90 days), which is
+      harmless. If `from` cut off later than asked, an older unrecovered sale
+      would drop out silently; the §5b reconcile is the backstop for that.
+
+      Replaying the test sale afterwards (the dashboard's Retry) delivered a new
+      notification and left the original `failed`. The Worker answered
+      `ignored`, because the buyer's address was not in `SANDBOX_BUYER_EMAILS`,
+      so an `ack:live:` key was written for it (§5b step 5); the next daily
+      check should then be quiet.
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.
