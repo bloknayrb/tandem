@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Desktop, macOS: an update your Mac cannot run is no longer installed (#2687).** Each desktop release now states the oldest macOS it runs on. When an update needs a newer macOS than yours, Tandem keeps the version you have and says which macOS the update needs. Before, it would have installed an app that macOS then refused to open. A check you start from the menu shows the message; the automatic check at startup only logs it. This release's own floor is macOS 11, below the macOS 12 the README already asks for, so no supported Mac is turned away yet. It matters when a later release moves the bundled Node.js to a line that needs a newer macOS.
+
 ### Changed
 
 - **`tandem doctor`'s Node security check now notices when it is out of date (#2305).** It warns an npm install whose Node lacks the newest Node security release it knows about on its line, but nothing told anyone when Node shipped the next one, so it kept passing runtimes that lacked it. The versions it checks against now live in one file that CI compares with nodejs.org's release list: the check fails when a line has a newer security release, when a listed version is not a security release, and when a newer Node line has a security release doctor does not cover. That comparison runs in the advisory `node-sidecar-pin` job, so a stale entry shows there without blocking merges; only a stale bundled Node turns the required `check` red. Doctor's messages now name the release per line instead of one release for every line.

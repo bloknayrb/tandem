@@ -559,7 +559,7 @@ Paddle accounts (live and sandbox are separate accounts), the Worker, its KV
 namespaces, and its secrets.
 
 > **This has run against a Paddle sandbox account (2026-10-21, #2244, and
-> 2026-12-10 to 12), not yet against the live account.** §8 ticks which of the
+> 2026-12-10 to 13), not yet against the live account.** §8 ticks which of the
 > unverified facts (U1–U12) those runs settled. U1 is mitigated by the
 > asymmetric signature window below, not proven (whether a live retry carries a
 > fresh `ts` is still unknown).
@@ -963,10 +963,11 @@ comma-separated `status` filter was confirmed in the sandbox (#2244).
   as the backstop.
 
 A second sandbox run exercised the check against the real API on 2026-12-11
-and 12, and it named the right notification both times (U12, §8). It did not
-show three things: a fully quiet check, `payload.event_id` read directly from
-the list response (inferred only), and where `from` really cuts off (the oldest
-failure known to have been listed was about 4 days old).
+to 13 (U12, §8). It named the right notification on the first two days and was
+quiet on the third, which is evidence that the list response carries
+`payload.event_id` (inferred from the quiet run, not read from the response).
+It did not show where `from` really cuts off (the oldest failure known to have
+been listed was about 4 days old).
 
 **Set up the notification destination in Paddle** (Developer tools →
 Notifications), one per account:
@@ -1847,8 +1848,9 @@ record and re-`PUT` their entitlement.
 ### Revoke by hand
 
 For any revocation you decide on, when the order has a ledger record (with
-none, as for a license issued by hand, use step 4 of "An `-unmatched`
-notice" below). A `-partial` notice comes here only through "What a refund
+none, as for a license issued by hand, use the hand-issued case of step 4
+of "An `-unmatched` notice" below, which records the key's value before
+tombstoning it). A `-partial` notice comes here only through "What a refund
 through Paddle does to the key" above, which first rules out a missing
 record and a tombstone. All three steps, because the ledger flag is what
 stops a replayed `transaction.completed` from re-driving the order
@@ -1891,7 +1893,8 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
      the tombstone is wrong: the buyer is owed a license. First list
      `txnlic:live:<txn_id>:` (`kv key list --prefix`): a license under it
      was minted and then revoked by the Worker's sweep, so re-`PUT` its live
-     entitlement ("Restore by hand", step 2) instead of minting a second
+     entitlement (as for a `txnlic:` key on a tombstone, in "Restore by
+     hand" below) instead of minting a second
      key, and rewrite the record from it rather than deleting it. Only when
      the list is empty, delete the
      tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
@@ -1911,8 +1914,35 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
    step 2 covers every `licenseId` in the index).
 4. Find out how the buyer got a key, if they did:
    - **A license issued by hand** (`scripts/sign-license.ts`, §1a, or a sale
-     fulfilled by hand, §5b): the tombstone doesn't reach it. Tombstone that
-     `licenseId` in `LICENSE_KV`, as in step 2 of "Revoke by hand".
+     fulfilled by hand, §5b): the tombstone doesn't reach it. In this order:
+     1. Read its current value:
+        `npx wrangler@4.130.0 kv key get "<licenseId>" --remote --namespace-id <LICENSE_KV id>`.
+     2. Record it, before you change anything, where you record every
+        deliberate revocation ("Revoking updates" above): the `txn_id` (if
+        there is one), the `licenseId`, and the value exactly as read, or
+        "absent" if the read found nothing (a key signed with
+        `--skip-entitlement`, or one whose write failed). The Worker never
+        writes a hand-issued key, so this record is the only copy of its
+        update window and `status` (which may be `commercial`, or a window
+        extended by hand, §3b), and a restore re-PUTs it from here. If the
+        read found nothing, also record the key's `expiresAt`, `type` and
+        `version`, decoded from your copy of the key (below), so a restore
+        months later does not depend on the terminal output from signing.
+        If you hold no copy, say so in the record; the key must then come
+        from the buyer before any restore.
+        If the key already reads `revoked` (a repeat notice, below, or a
+        tombstone written earlier), look for why: keep any earlier record
+        and don't overwrite it. If it was revoked earlier for another reason
+        (a leaked key, say), record that, and a restore of this order must
+        leave it revoked. With no earlier record at all, record the value as
+        "unknown (already revoked)" plus the decoded `expiresAt`, `type` and
+        `version`, never the tombstone as the value.
+
+        To decode a key, which is base64 of a JSON object whose `metadata`
+        holds `expiresAt`, `type` and `version`:
+        `node -e "console.log(JSON.parse(Buffer.from(process.argv[1], 'base64')).metadata)" "<license key>"`.
+     3. Tombstone that `licenseId` in `LICENSE_KV`, as in "Revoking updates"
+        above.
    - **A sale `issue()` dropped or ignored** (a `notice:live:dropped:` record,
      or nothing at all), with an empty `txnlic:` list: no license was
      minted, so nothing more to revoke.
@@ -1966,11 +1996,32 @@ empty `licenseId` makes a later purchase replay re-drive with an empty
 license id and email, and a later refund revoke without an alert. Check
 whether the `-unmatched` procedure revoked a license: one issued by hand (its
 step 4) or one under `txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT`
-that license's live entitlement as in step 2; otherwise nothing was ever
+its live entitlement: for a key under `txnlic:`, as in step 2's template
+but not from the tombstone, whose `type` is a placeholder and which has no
+`version`: write `status` `grandfathered` if the buyer's Paddle email is in
+the Worker's `GRANDFATHER_EMAILS` (§1b) and `personal` otherwise, and `version` `"1.0"` (the
+only version the Worker has minted). The update Worker reads `status` only
+to refuse `revoked`, so don't wait on the buyer for this; if their key
+later shows otherwise (decoded as in the `-unmatched` notice's step 4),
+correct the value then. For a key issued by hand, the value its step 4 recorded,
+verbatim, not step 2's template, which would give a hand-signed `--expires`
+key unlimited updates; if that record says the key was revoked earlier for
+another reason, leave it revoked. If the record says "absent" or "unknown (already
+revoked)", write what `scripts/sign-license.ts` would have:
+`{"updateWindowEnd":"<the key's expiresAt>","status":"<its type>","version":"<its version>"}`,
+with `"updateWindowEnd":null` (unquoted) for a key with no `expiresAt`, the
+fields taken from the `expiresAt`, `type` and `version` step 4 recorded.
+If the procedure revoked nothing, nothing was ever
 issued, so hand-sign the buyer a license instead (§1a/§2). Do step 3 in
 either case, so a replay of the revoking event cannot revoke again. A late
 approved full refund that arrives after you restore will revoke again; watch
 for it after any reversal.
+
+A key issued by hand with **no Paddle order at all** (no `txn_id`, revoked
+through "Revoke by hand" and the `-unmatched` step 4) has neither a record
+nor a revoking event: skip this section's steps 1, 3 and 4 and re-`PUT`
+its entitlement from what the `-unmatched` notice's step 4 recorded, as in
+the paragraph above.
 
 ### Erase by hand
 
@@ -2034,7 +2085,7 @@ Then walk §5a steps 2–4 with that order number.
 Sales open before 1.0 (decided 2026-11-02), so the gate is in two parts: what
 must hold before anyone can buy, and what must hold before a build that
 enforces the license (the flip, §4) ships. A ticked line records what the
-sandbox runs (2026-10-21, #2244, and 2026-12-10 to 12), a merged change, or a
+sandbox runs (2026-10-21, #2244, and 2026-12-10 to 13), a merged change, or a
 dated check of the live deployment or Paddle's dashboard settled, and names
 that evidence.
 
@@ -2203,20 +2254,30 @@ that evidence.
 - [x] **U12** — does a replay create a new notification and leave the
       original `failed`? Yes, so the daily delivery check counts only failures
       the Worker has no record of recovering, bounded by `from` (§3.5b).
-      Settled by two daily checks on sandbox Worker version `b4ac135d`:
+      Settled by three daily checks on sandbox Worker version `b4ac135d`,
+      deployed from a sandbox copy of the config with
+      `TANDEM_ISSUANCE_ENV = "production"` (the §8 gate setup), so markers
+      and acks were read under `live`:
       - **2026-12-11:** `causes=unresolved`, count 1, naming an
         `api_key.expired` notification that had really failed on 7 December.
         No `destination` cause, so the destination half passes on the real
         response; no `cannot-run`, so both calls work with the key's scopes
         and Paddle accepts `from`. A sale that failed in October and was later
-        recovered was not counted. If the list returned it, as Paddle's log
-        suggests, its `payload.event_id` must be present, because the check
-        counts any listed sale without one. That is inferred from the count,
-        not read from the response.
+        recovered was not counted (see 2026-12-13 for the stronger evidence
+        that `payload.event_id` is present).
       - **2026-12-12:** after a test sale whose webhook went to a host that does
         not exist, `causes=unresolved`, count 1, naming that sale's
         notification. The 7 December failure was no longer counted, consistent
         with the 4-day limit in §3.5b.
+      - **2026-12-13:** quiet. Cloudflare's log shows the 13:00 UTC cron
+        invocation, and no result line and no error after it. The test sale's
+        original notification was still `failed` in Paddle's log on 12-12 and
+        again on 12-14, so the `status=failed` list should still have returned
+        it. The only thing that changed since 12-12 was the `ack:` key written
+        after the replay below, and an ack is looked up by the notification's
+        `payload.event_id`, so the list response carries it.
+        Inferred, not read from a response: had Paddle stopped listing it, the
+        run would be quiet for that reason instead.
 
       The plan was to see one quiet check, then break the webhook secret, make
       a sandbox purchase and see the alert name it. Two things differed, and the
@@ -2225,12 +2286,12 @@ that evidence.
         so no secret had to be handled. Either way the delivery fails and Paddle
         should list the notification as `failed`, which is where the check
         starts; only the dead-host case was run.
-      - No quiet check was seen, because the 7 December failure was still in
-        range on the first run. The quiet check was there to prove the
-        destination half passes, and the first run proved that by raising no
+      - The quiet check came last instead of first, because the 7 December
+        failure was still in range on the first run. Its job, proving the
+        destination half passes, was already done by the first run raising no
         `destination` cause.
 
-      Not shown: where `from` really cuts off. The oldest failure either run is
+      Not shown: where `from` really cuts off. The oldest failure any run is
       known to have listed was about 4 days old. If Paddle ignored `from`, the
       list would gain about a day of older failures (it keeps 90 days), which is
       harmless. If `from` cut off later than asked, an older unrecovered sale
@@ -2239,8 +2300,9 @@ that evidence.
       Replaying the test sale afterwards (the dashboard's Retry) delivered a new
       notification and left the original `failed`. The Worker answered
       `ignored`, because the buyer's address was not in `SANDBOX_BUYER_EMAILS`,
-      so an `ack:live:` key was written for it (§5b step 5); the next daily
-      check should then be quiet.
+      so an `ack:live:` key was written for it (§5b step 5), and the next
+      check was quiet. The sandbox Worker and its KV namespaces were deleted on
+      2026-12-14 (UTC); §3.5b describes how to set one up again.
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.
@@ -2261,18 +2323,19 @@ that evidence.
       go to `ALERT_WEBHOOK_URL` (ntfy) first and reach `support@` only if that
       fails, so a quiet inbox proves nothing. Check the ntfy topic's history,
       or the Worker's logs for a 13:00Z run.
-- [ ] **`PADDLE_PRICE_IDS` on the live Worker lists only the live $45 price**,
+- [x] **`PADDLE_PRICE_IDS` on the live Worker lists only the live $45 price**,
       and no sandbox Worker is left holding the production signing key (§3.5b).
       First half checked 2026-12-04 (one id, the live $45 price). The second
       half can't be read back, because secret values are opaque: it stays open
       until the sandbox Worker's `TANDEM_PRIVATE_KEY` is known to be the sandbox
-      key (or that Worker is deleted).
+      key (or that Worker is deleted). Closed 2026-12-14 (UTC): the sandbox
+      Worker was deleted.
 - [x] Any `POLAR_WEBHOOK_SECRET` left on a deployed Worker is deleted (§3.5b).
       `wrangler secret list` on 2026-12-04: the issuance Worker holds
       `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `RESEND_API_KEY` and
       `TANDEM_PRIVATE_KEY`; the update Worker holds none; and
-      `tandem-license-issuance-sandbox`, still deployed, holds no POLAR secret
-      either.
+      `tandem-license-issuance-sandbox`, then still deployed, held no POLAR
+      secret either (it was deleted on 2026-12-14).
 - [x] **The Terms (`https://tandem.ink/terms`) and the Refund Policy
       (`https://tandem.ink/refunds`) are live** before the live Worker sends a
       license email: the email links both. Paddle's domain review also wants
