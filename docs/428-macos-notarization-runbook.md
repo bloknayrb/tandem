@@ -255,6 +255,10 @@ missing.
 - **`verify-release-manifest` job** — checks the draft's `latest.json` against
   the uploaded assets, and its "Verify updater signatures against
   tauri.conf.json pubkey" step checks every updater signature.
+- **`stamp-release-manifest` job** — writes `tauri.conf.json`'s
+  `bundle.macOS.minimumSystemVersion` into `latest.json` as `minimum_macos`,
+  which the desktop updater reads to refuse an update a Mac is too old to open
+  (#2687); `verify-release-manifest` then checks the value.
 
 ## History
 
