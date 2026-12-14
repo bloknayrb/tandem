@@ -964,7 +964,8 @@ comma-separated `status` filter was confirmed in the sandbox (#2244).
 
 A second sandbox run exercised the check against the real API on 2026-12-11
 to 13 (U12, §8). It named the right notification on the first two days and was
-quiet on the third, which shows the list response carries `payload.event_id`.
+quiet on the third, which is good evidence that the list response carries
+`payload.event_id` (inferred from the quiet run, not read from the response).
 It did not show where `from` really cuts off (the oldest failure known to have
 been listed was about 4 days old).
 
@@ -2209,17 +2210,20 @@ that evidence.
         No `destination` cause, so the destination half passes on the real
         response; no `cannot-run`, so both calls work with the key's scopes
         and Paddle accepts `from`. A sale that failed in October and was later
-        recovered was not counted (see 2026-12-13 for how `payload.event_id`
-        was then shown directly).
+        recovered was not counted (see 2026-12-13 for the stronger evidence
+        that `payload.event_id` is present).
       - **2026-12-12:** after a test sale whose webhook went to a host that does
         not exist, `causes=unresolved`, count 1, naming that sale's
         notification. The 7 December failure was no longer counted, consistent
         with the 4-day limit in §3.5b.
       - **2026-12-13:** quiet (the 13:00 UTC run logged no result and no
-        error). The test sale's original notification stays `failed`, so it
-        was still listed, and the only thing that changed was the `ack:` key
-        written after the replay below. An ack is looked up by the
-        notification's `payload.event_id`, so the list response carries it.
+        error). The test sale's original notification was still `failed` in
+        Paddle's log on 12-12 and again on 12-14, so the `status=failed` list
+        should still have returned it. Then the only thing that changed was the
+        `ack:` key written after the replay below, and an ack is looked up by
+        the notification's `payload.event_id`, so the list response carries it.
+        Inferred, not read from a response: had Paddle stopped listing it, the
+        run would be quiet for that reason instead.
 
       The plan was to see one quiet check, then break the webhook secret, make
       a sandbox purchase and see the alert name it. Two things differed, and the
@@ -2244,7 +2248,7 @@ that evidence.
       `ignored`, because the buyer's address was not in `SANDBOX_BUYER_EMAILS`,
       so an `ack:live:` key was written for it (§5b step 5), and the next
       check was quiet. The sandbox Worker and its KV namespaces were deleted on
-      2026-12-14; §3.5 describes how to set one up again.
+      2026-12-14 (UTC); §3.5 describes how to set one up again.
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.
