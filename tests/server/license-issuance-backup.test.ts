@@ -634,6 +634,46 @@ describe("backup: the restore converter (scripts/ledger-restore.mjs)", () => {
     expect(JSON.stringify(pairs)).not.toContain(EMAIL);
   });
 
+  it("drops a legacy name from an erased order only, keeping every other field (#2672)", async () => {
+    const NAME = "Ada Buyer";
+    const legacy = {
+      orderId: "txn_01leg",
+      licenseId: "lic-9",
+      email: EMAIL,
+      name: NAME,
+      type: "personal",
+      createdAt: "2026-10-01T00:00:00Z",
+      updateWindowEnd: null,
+      emailSent: false,
+      refunded: true,
+      version: "1.0",
+      lines: 2,
+    };
+    const kept = { ...legacy, orderId: "txn_01kep", licenseId: "lic-8" };
+    const keptValue = JSON.stringify(kept);
+    const entries: Entry[] = [
+      ...ledger,
+      { name: "order:live:txn_01leg", value: JSON.stringify(legacy) },
+      { name: "order:live:txn_01kep", value: keptValue },
+    ];
+    const pairs = toBulkPut(await exportText(entries), {
+      erased: ["order:live:txn_01leg"],
+      nowS: 1_700_000_000,
+    });
+    const val = (k: string) => pairs.find((p) => p.key === k)?.value;
+    const erased = JSON.parse(val("order:live:txn_01leg") ?? "");
+    expect(erased).not.toHaveProperty("name");
+    expect(val("order:live:txn_01leg")).not.toContain(NAME);
+    expect(erased.email).toBe("");
+    expect(erased.emailSent).toBe(true);
+    expect(erased.licenseId).toBe("lic-9");
+    expect(erased.refunded).toBe(true);
+    expect(erased.version).toBe("1.0");
+    expect(erased.lines).toBe(2);
+    // A record not in the erasure log goes back byte for byte, name and all.
+    expect(val("order:live:txn_01kep")).toBe(keptValue);
+  });
+
   it("warns, by key only, about an erased key the export does not hold, and still converts", async () => {
     const warnings: string[] = [];
     const pairs = toBulkPut(await exportText(ledger), {

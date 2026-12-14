@@ -153,3 +153,15 @@ This covers the auto-launcher's `-p` shape only — see below.
   version could in principle affect.
 - The `result.errors` field the supervisor branches on is still unconfirmed; no
   `is_error` result was produced during these runs.
+- **`keep_alive` lines (added 2026-12-13, #2679; unmeasured).** Claude Code
+  2.1.333's changelog says "stream-json adds `keep_alive` lines". This spike
+  predates that build, so its "emits nothing until it has received a turn"
+  finding above covers turn envelopes only. When those lines appear (idle,
+  mid-turn, only while background work runs) and their exact shape are not
+  measured; the inference is from the changelog alone. The supervisor treats
+  both plausible shapes, `{"type":"keep_alive"}` and
+  `{"type":"system","subtype":"keep_alive"}`, as liveness only: they do not
+  clear the #1867 turn-receipt check (`isLivenessOnlyEnvelope`,
+  `src/shared/launcher/contract.ts`). Still owed: capture a real ≥ 2.1.333
+  supervised child's stdout and record when the lines appear and what they
+  look like.

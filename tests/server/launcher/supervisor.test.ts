@@ -1043,6 +1043,25 @@ describe("RESUME_CONFIRM_MS threshold constraint (issue #1169)", () => {
 
 describe("circuit breaker — trip-time CLI diagnosis (#1268 follow-up)", () => {
   /**
+   * The `it` timeout for every breaker test, and the poll deadline derived from
+   * it (#2601). The poll waits on the supervisor's terminal state, not on a
+   * fixed span, and its deadline sits strictly under the `it` timeout so the
+   * timeout path still returns a snapshot and `stop()` still runs (a vitest
+   * kill would skip `stop()`, leaking `TANDEM_REAPER_PATH` into the worker and
+   * leaving the restart loop spawning).
+   */
+  const BREAKER_TEST_TIMEOUT_MS = 60_000;
+  const BREAKER_POLL_MS = BREAKER_TEST_TIMEOUT_MS - 10_000;
+
+  interface TripSnapshot {
+    status: unknown;
+    elapsedMs: number;
+    lastAttempt: number | undefined;
+    breakerLogged: boolean;
+    tailLog: string[];
+  }
+
+  /**
    * Drives the REAL restart loop to the trip. `TANDEM_REAPER_PATH` points at
    * the Node binary, which spawns successfully and then exits non-zero when
    * handed the reaper's argv — an ordinary process exit, which is the only
@@ -1052,6 +1071,7 @@ describe("circuit breaker — trip-time CLI diagnosis (#1268 follow-up)", () => 
    */
   async function tripBreaker(probeCliUsable: () => boolean): Promise<{
     lastError: string | undefined;
+    snapshot: TripSnapshot;
     stop: () => Promise<void>;
   }> {
     await writeIntegrations({
@@ -1073,109 +1093,154 @@ describe("circuit breaker — trip-time CLI diagnosis (#1268 follow-up)", () => 
     });
     const prev = process.env.TANDEM_REAPER_PATH;
     process.env.TANDEM_REAPER_PATH = process.execPath;
+    // The supervisor's own log is the only attempt counter: `status()` exposes
+    // none, and a 25 ms poll undercounts `running` transitions of a child that
+    // exits in a few milliseconds.
+    const logLines: string[] = [];
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      logLines.push(args.map(String).join(" "));
+    });
+    const restore = () => {
+      errSpy.mockRestore();
+      if (prev === undefined) delete process.env.TANDEM_REAPER_PATH;
+      else process.env.TANDEM_REAPER_PATH = prev;
+    };
     const sup = createSupervisor({
       integrationsBase: tmpDir,
       probeCliUsable,
       restartBackoffsMs: [0],
     });
     try {
+      const startedAt = Date.now();
       await sup.start();
-      // Poll rather than sleep a fixed span: each iteration is a real process
-      // spawn, and eleven of them take as long as this machine takes.
-      const deadline = Date.now() + 20_000;
+      // Poll until the loop has actually stopped: not running, an error
+      // recorded, and no restart queued. A transient `spawn-failed` with a
+      // restart pending (the run-file read-back guard, e.g. a Windows
+      // antivirus EBUSY) is not terminal and must not end the wait.
+      const deadline = startedAt + BREAKER_POLL_MS;
       let status = sup.status();
       while (Date.now() < deadline) {
         status = sup.status();
-        if (!status.running && status.lastError === "circuit-open") break;
-        if (!status.running && status.lastError === "cli-unusable") break;
+        if (!status.running && status.lastError !== undefined && !status.restartPending) break;
         await new Promise((r) => setTimeout(r, 25));
       }
+      const attempts = logLines
+        .map((l) => /Restarting Claude in \d+ms \(attempt (\d+)\)/.exec(l))
+        .filter((m): m is RegExpExecArray => m !== null);
+      const snapshot: TripSnapshot = {
+        status,
+        elapsedMs: Date.now() - startedAt,
+        lastAttempt: attempts.length > 0 ? Number(attempts[attempts.length - 1][1]) : undefined,
+        breakerLogged: logLines.some((l) => l.includes("Circuit breaker tripped")),
+        tailLog: logLines.filter((l) => l.includes("[Launcher]")).slice(-5),
+      };
       return {
         lastError: status.running ? undefined : status.lastError,
+        snapshot,
         stop: async () => {
-          await sup.stop();
-          if (prev === undefined) delete process.env.TANDEM_REAPER_PATH;
-          else process.env.TANDEM_REAPER_PATH = prev;
+          try {
+            await sup.stop();
+          } finally {
+            restore();
+          }
         },
       };
     } catch (err) {
-      await sup.stop();
-      if (prev === undefined) delete process.env.TANDEM_REAPER_PATH;
-      else process.env.TANDEM_REAPER_PATH = prev;
+      try {
+        await sup.stop();
+      } finally {
+        restore();
+      }
       throw err;
     }
   }
 
-  it("reports circuit-open when the CLI probe says the CLI is fine", async () => {
-    // The crash-loop-with-a-working-install case: a stale --resume session, an
-    // auth failure, OOM. Routing this to the wizard (which cannot clear the
-    // breaker) is the #1268 defect this whole branch exists to fix.
-    const r = await tripBreaker(() => true);
-    try {
-      expect(r.lastError).toBe("circuit-open");
-    } finally {
-      await r.stop();
-    }
-  }, 30_000);
+  it(
+    "reports circuit-open when the CLI probe says the CLI is fine",
+    async () => {
+      // The crash-loop-with-a-working-install case: a stale --resume session, an
+      // auth failure, OOM. Routing this to the wizard (which cannot clear the
+      // breaker) is the #1268 defect this whole branch exists to fix.
+      const r = await tripBreaker(() => true);
+      try {
+        expect(r.lastError, JSON.stringify(r.snapshot)).toBe("circuit-open");
+      } finally {
+        await r.stop();
+      }
+    },
+    BREAKER_TEST_TIMEOUT_MS,
+  );
 
-  it("reports cli-unusable when the CLI probe says the CLI is missing/unstartable", async () => {
-    const r = await tripBreaker(() => false);
-    try {
-      expect(r.lastError).toBe("cli-unusable");
-    } finally {
-      await r.stop();
-    }
-  }, 30_000);
+  it(
+    "reports cli-unusable when the CLI probe says the CLI is missing/unstartable",
+    async () => {
+      const r = await tripBreaker(() => false);
+      try {
+        expect(r.lastError, JSON.stringify(r.snapshot)).toBe("cli-unusable");
+      } finally {
+        await r.stop();
+      }
+    },
+    BREAKER_TEST_TIMEOUT_MS,
+  );
 
-  it("survives a probe that THROWS, and reports a plain crash loop", async () => {
-    // The probe runs inside the child's "error"/"exit" handlers, which Node
-    // calls synchronously from emit() with no try/catch in supervisor.ts. An
-    // escaping throw is therefore not a failed diagnosis — it is an
-    // uncaughtException, and index.ts exits the process for anything that is
-    // not a known Hocuspocus error. The whole editor would die at the moment
-    // the launcher was trying to explain itself.
-    //
-    // `probeCliUsable` is an injection seam, so its totality cannot be assumed
-    // from the default implementation even after making that one total.
-    //
-    // Fails OPEN: a probe that could not run is not evidence the CLI is
-    // missing, and "go install Claude Code" is the more alarming and less
-    // recoverable claim to make wrongly.
-    const r = await tripBreaker(() => {
-      throw new Error("EACCES: permission denied, stat 'Z:\\offline-share\\claude.exe'");
-    });
-    try {
-      expect(r.lastError).toBe("circuit-open");
-    } finally {
-      await r.stop();
-    }
-  }, 30_000);
+  it(
+    "survives a probe that THROWS, and reports a plain crash loop",
+    async () => {
+      // The probe runs inside the child's "error"/"exit" handlers, which Node
+      // calls synchronously from emit() with no try/catch in supervisor.ts. An
+      // escaping throw is therefore not a failed diagnosis — it is an
+      // uncaughtException, and index.ts exits the process for anything that is
+      // not a known Hocuspocus error. The whole editor would die at the moment
+      // the launcher was trying to explain itself.
+      //
+      // `probeCliUsable` is an injection seam, so its totality cannot be assumed
+      // from the default implementation even after making that one total.
+      //
+      // Fails OPEN: a probe that could not run is not evidence the CLI is
+      // missing, and "go install Claude Code" is the more alarming and less
+      // recoverable claim to make wrongly.
+      const r = await tripBreaker(() => {
+        throw new Error("EACCES: permission denied, stat 'Z:\\offline-share\\claude.exe'");
+      });
+      try {
+        expect(r.lastError, JSON.stringify(r.snapshot)).toBe("circuit-open");
+      } finally {
+        await r.stop();
+      }
+    },
+    BREAKER_TEST_TIMEOUT_MS,
+  );
 
-  it("probes once per trip, not once per restart attempt", async () => {
-    // Pins the probe's POSITION: inside the trip branch, not in the body of
-    // `scheduleRestart`. Hoisting it one level out makes this 12, verified by
-    // running that mutation — a filesystem walk on every crash of a
-    // restart-looping process is exactly the hot-path cost the design avoids.
-    //
-    // It does NOT pin `scheduleRestart`'s `if (breakerTripped) return` guard:
-    // removing that guard leaves this test green, because a reaper that
-    // spawns and then exits emits only "exit", never "error", so scheduleRestart
-    // is entered once per crash here. That guard is defense-in-depth for the
-    // case where both handlers fire for one spawn — which is what the file's
-    // own `child === spawned` identity guards already anticipate — and it is
-    // honestly untested rather than falsely claimed.
-    let calls = 0;
-    const r = await tripBreaker(() => {
-      calls++;
-      return true;
-    });
-    try {
-      expect(r.lastError).toBe("circuit-open");
-      expect(calls).toBe(1);
-    } finally {
-      await r.stop();
-    }
-  }, 30_000);
+  it(
+    "probes once per trip, not once per restart attempt",
+    async () => {
+      // Pins the probe's POSITION: inside the trip branch, not in the body of
+      // `scheduleRestart`. Hoisting it one level out makes this 12, verified by
+      // running that mutation — a filesystem walk on every crash of a
+      // restart-looping process is exactly the hot-path cost the design avoids.
+      //
+      // It does NOT pin `scheduleRestart`'s `if (breakerTripped) return` guard:
+      // removing that guard leaves this test green, because a reaper that
+      // spawns and then exits emits only "exit", never "error", so scheduleRestart
+      // is entered once per crash here. That guard is defense-in-depth for the
+      // case where both handlers fire for one spawn — which is what the file's
+      // own `child === spawned` identity guards already anticipate — and it is
+      // honestly untested rather than falsely claimed.
+      let calls = 0;
+      const r = await tripBreaker(() => {
+        calls++;
+        return true;
+      });
+      try {
+        expect(r.lastError, JSON.stringify(r.snapshot)).toBe("circuit-open");
+        expect(calls).toBe(1);
+      } finally {
+        await r.stop();
+      }
+    },
+    BREAKER_TEST_TIMEOUT_MS,
+  );
 });
 
 describe("attachChildStreamErrorHandlers — a child-stdin write error is a child exit, not a server crash (#1757)", () => {

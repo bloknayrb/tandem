@@ -291,7 +291,7 @@ const SOLO_PAUSED: BaseView = {
   title:
     "Solo mode — your comments and replies aren't sent to the AI until you switch to Tandem (chat and document edits still work).",
   ariaLabel:
-    "Solo mode — the AI is connected, but your comments and replies aren't forwarded until you switch to Tandem",
+    "Solo mode — the AI is connected, but your comments and replies aren't forwarded until you switch to Tandem.",
 };
 
 /** Solo with a session while Tandem's Claude runs: the session's presence
@@ -424,11 +424,12 @@ export function sessionCountLabel(count: number): string {
 
 /**
  * Attach `/health`'s session count to a view. The count is an upper bound (see
- * `countDistinctClients` server-side), so the sentence names its main
- * overcount; the rest of its limits are in docs/troubleshooting.md. Nothing at
- * zero or unknown, and never on "AI not connected", whose label already says it.
+ * `countDistinctClients` server-side), so the sentence names its main overcount; the rest of its
+ * limits are in docs/troubleshooting.md. Nothing at zero or unknown, and never on "AI not
+ * connected", whose label already says it. An unpunctuated base gets a full stop first (#2446: a
+ * screen reader ran "…switch to Tandem 1 session is connected…" together). Exported for tests.
  */
-function withSessionCount(base: BaseView, count: number | null): AiIndicatorView {
+export function withSessionCount(base: BaseView, count: number | null): AiIndicatorView {
   const view = {
     ...base,
     localChat: base.localChat ?? null,
@@ -446,12 +447,13 @@ function withSessionCount(base: BaseView, count: number | null): AiIndicatorView
   ) {
     return { ...view, sessionCount: null };
   }
+  const endSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
   const sentence = `${sessionCountLabel(count)} ${count === 1 ? "is" : "are"} connected to Tandem. One that just closed can still count for about a minute, a frozen one until it closes, and one Claude connected two ways counts twice.`;
   return {
     ...view,
     sessionCount: count,
-    title: `${view.title} ${sentence}`,
-    ariaLabel: `${view.ariaLabel} ${sentence}`,
+    title: `${endSentence(view.title)} ${sentence}`,
+    ariaLabel: `${endSentence(view.ariaLabel)} ${sentence}`,
   };
 }
 

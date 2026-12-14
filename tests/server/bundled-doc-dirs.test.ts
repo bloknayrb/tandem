@@ -5,7 +5,7 @@
  * *production input* was not: every case in `cwd-preview.test.ts` injects
  * `bundledDocDirs` as a fixture, so a list that was correct in dev and wrong in
  * a packaged build passed everything. That is exactly what happened —
- * `WELCOME_PATH` resolves under the resource dir, but `index.ts` opens
+ * `BUNDLED_WELCOME_PATH` resolves under the resource dir, but `index.ts` opens
  * `<TANDEM_DATA_DIR>/sample/welcome.md`, and only the Tauri shell sets that
  * variable. Dev and CI leave it unset, which collapses the two directories into
  * one and hides the gap.

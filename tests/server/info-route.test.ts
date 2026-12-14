@@ -438,6 +438,26 @@ describe("GET /api/info — welcomePath field (unit)", () => {
     expect("welcomePath" in body).toBe(false);
   });
 
+  it("reads a getter dep per request, so the file's presence is never frozen at boot", async () => {
+    let present: string | undefined;
+    const handler = makeInfoHandler({ ...BASE_DEPS, welcomePath: () => present });
+    const call = async () => {
+      const res = makeMockRes();
+      await (handler as (req: unknown, res: unknown, next: unknown) => Promise<void>)(
+        makeMockReq("127.0.0.1"),
+        res,
+        () => {},
+      );
+      return res._body as Record<string, unknown>;
+    };
+
+    expect("welcomePath" in (await call())).toBe(false);
+    present = "/tmp/sample/welcome.md";
+    expect((await call()).welcomePath).toBe("/tmp/sample/welcome.md");
+    present = undefined;
+    expect("welcomePath" in (await call())).toBe(false);
+  });
+
   it("includes welcomePath for non-loopback callers (not sensitive)", async () => {
     const handler = makeInfoHandler({ ...BASE_DEPS, welcomePath: "/tmp/sample/welcome.md" });
     const req = makeMockReq("192.168.1.100");

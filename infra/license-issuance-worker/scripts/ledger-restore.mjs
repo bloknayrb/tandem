@@ -10,7 +10,7 @@
 // `$OUT` should be a `mktemp` path outside the repo; it holds every buyer's
 // email until you delete it. Each erased key comes from the §7 erasure log and
 // goes back as "Erase by hand" left it: an `order:` key with its email blanked
-// (step 1), an `ack:` key with a value of only a date and a reason code
+// and any legacy `name` removed (step 1), an `ack:` key with a value of only a date and a reason code
 // (step 2). A key that is neither `order:` nor `ack:` is refused. An erased key
 // the export does not hold gets a warning on stderr, not an error: an order
 // newer than the export is legitimately absent, but so is a mistyped id, so
@@ -76,7 +76,11 @@ export function toBulkPut(ndjson, opts = {}) {
         if (value === null || typeof value !== "object" || Array.isArray(value)) {
           throw new Error(`line ${i + 1}: erased key ${e.key} does not hold a record`);
         }
-        value = { ...value, email: "", emailSent: true };
+        // A record written before 2026-10-20 (#2250) may still carry the
+        // buyer's `name`. Drop it by denylist, as worker.ts `writeOrder` does,
+        // so a field added later (`version`, `lines`) is never lost here.
+        const { name: _legacyName, ...rest } = value;
+        value = { ...rest, email: "", emailSent: true };
       }
     }
     out.push({

@@ -4,7 +4,7 @@
  * allows, and the same row out of the local period asserting today's view.
  */
 import { describe, expect, it } from "vitest";
-import { aiIndicatorView } from "../../src/client/status/status-ai-view.js";
+import { aiIndicatorView, withSessionCount } from "../../src/client/status/status-ai-view.js";
 
 type ViewInput = Parameters<typeof aiIndicatorView>[0];
 
@@ -75,7 +75,7 @@ const ROWS: Row[] = [
     todayTitle:
       "Solo mode — your comments and replies aren't sent to the AI until you switch to Tandem (chat and document edits still work). 1 session is connected to Tandem. One that just closed can still count for about a minute, a frozen one until it closes, and one Claude connected two ways counts twice.",
     todayAriaLabel:
-      "Solo mode — the AI is connected, but your comments and replies aren't forwarded until you switch to Tandem 1 session is connected to Tandem. One that just closed can still count for about a minute, a frozen one until it closes, and one Claude connected two ways counts twice.",
+      "Solo mode — the AI is connected, but your comments and replies aren't forwarded until you switch to Tandem. 1 session is connected to Tandem. One that just closed can still count for about a minute, a frozen one until it closes, and one Claude connected two ways counts twice.",
     todayTone: "solo",
     solo: true,
     counts: true,
@@ -90,7 +90,7 @@ const ROWS: Row[] = [
     todayTitle:
       "Solo mode — your comments and replies aren't sent to the AI until you switch to Tandem (chat and document edits still work). 2 sessions are connected to Tandem. One that just closed can still count for about a minute, a frozen one until it closes, and one Claude connected two ways counts twice.",
     todayAriaLabel:
-      "Solo mode — the AI is connected, but your comments and replies aren't forwarded until you switch to Tandem 2 sessions are connected to Tandem. One that just closed can still count for about a minute, a frozen one until it closes, and one Claude connected two ways counts twice.",
+      "Solo mode — the AI is connected, but your comments and replies aren't forwarded until you switch to Tandem. 2 sessions are connected to Tandem. One that just closed can still count for about a minute, a frozen one until it closes, and one Claude connected two ways counts twice.",
     todayTone: "solo",
     solo: true,
     counts: true,
@@ -345,4 +345,101 @@ describe("the licence refusal (R7.1)", () => {
     expect(aiIndicatorView({ ...off, localChat: "local" })).toEqual(aiIndicatorView(off));
     expect(aiIndicatorView(off)?.label).toBe("AI off");
   });
+});
+
+/**
+ * #2446: the session-count sentence is appended to a base title and accessible
+ * name, and a base without its full stop ran the two together for a screen
+ * reader ("…switch to Tandem 1 session is connected…").
+ */
+describe("the session-count sentence starts a new sentence (#2446)", () => {
+  type DataState = NonNullable<ReturnType<typeof aiIndicatorView>>["dataState"];
+
+  it("withSessionCount ends an unpunctuated base before the sentence", () => {
+    const base = {
+      ...aiIndicatorView(input({ liveIndicator: "connected" }))!,
+      title: "No full stop here",
+      ariaLabel: "Nor here",
+    } as Parameters<typeof withSessionCount>[0];
+    const v = withSessionCount(base, 2);
+    expect(v.title).toBe(`No full stop here. ${SESSION_SENTENCE(2)}`);
+    expect(v.ariaLabel).toBe(`Nor here. ${SESSION_SENTENCE(2)}`);
+    // A base that already ends a sentence gains no second stop.
+    const done = withSessionCount({ ...base, title: "Done!", ariaLabel: "Done?" }, 1);
+    expect(done.title).toBe(`Done! ${SESSION_SENTENCE(1)}`);
+    expect(done.ariaLabel).toBe(`Done? ${SESSION_SENTENCE(1)}`);
+  });
+
+  /**
+   * Every dataState, keyed by the type, so a new state is a `typecheck:tests`
+   * error until it gets inputs here or a reason it never carries the count.
+   */
+  const today: Record<string, Partial<ViewInput>> = {
+    connected: { liveIndicator: "connected" },
+    "connected (no push)": { liveIndicator: "connected", pushDelivery: "none" },
+    "solo-paused": { soloMode: true, liveIndicator: "solo-paused" },
+    "solo-paused (launcher)": {
+      soloMode: true,
+      liveIndicator: "solo-paused",
+      launcherRunning: true,
+    },
+    "tandem-claude": { launcherRunning: true, launcherAttached: true },
+    "tandem-claude (unattributed)": { launcherRunning: true, liveIndicator: "connected" },
+    "tandem-claude (sync down)": {
+      launcherRunning: true,
+      launcherAttached: true,
+      docSyncConnected: false,
+    },
+    restarting: { launcherRestarting: true },
+    "restarting (starting)": { launcherRestarting: true, launcherStarting: true },
+    "standby (off)": { launcherStandby: "off" },
+    "standby (awaiting-start)": { launcherStandby: "awaiting-start" },
+    "standby (idle)": { launcherStandby: "idle" },
+  };
+  const NEVER_COUNTED = "excluded";
+  const coverage: Record<DataState, readonly Partial<ViewInput>[] | typeof NEVER_COUNTED> = {
+    connected: [today.connected, today["connected (no push)"]],
+    // Only reached at a count of 0, which appends nothing.
+    "connected-stale": NEVER_COUNTED,
+    "solo-paused": [today["solo-paused"], today["solo-paused (launcher)"]],
+    "not-connected": NEVER_COUNTED,
+    "tandem-claude": [
+      today["tandem-claude"],
+      today["tandem-claude (unattributed)"],
+      today["tandem-claude (sync down)"],
+    ],
+    restarting: [today.restarting, today["restarting (starting)"]],
+    standby: [today["standby (off)"], today["standby (awaiting-start)"], today["standby (idle)"]],
+    "ai-off": NEVER_COUNTED,
+    "local-solo-paused": [
+      { ...today["solo-paused"], localChat: "local" },
+      { ...today["solo-paused (launcher)"], localChat: "unusable" },
+    ],
+    "local-tandem-claude": [
+      { ...today["tandem-claude"], localChat: "local" },
+      { ...today["tandem-claude (sync down)"], localChat: "unusable" },
+    ],
+    "local-restarting": [{ ...today.restarting, localChat: "local" }],
+    "local-standby": [{ ...today["standby (idle)"], localChat: "unusable" }],
+    "local-connected": [{ ...today.connected, localChat: "local" }],
+    "local-connected-stale": NEVER_COUNTED,
+    "local-not-connected": NEVER_COUNTED,
+  };
+
+  for (const [state, inputs] of Object.entries(coverage)) {
+    if (inputs === NEVER_COUNTED) continue;
+    it(`${state}: a stop precedes the count in title and aria-label`, () => {
+      for (const over of inputs) {
+        for (const n of [1, 2]) {
+          const v = aiIndicatorView(input({ ...over, sessionCount: n }));
+          expect(v?.dataState).toBe(state);
+          for (const text of [v!.title, v!.ariaLabel]) {
+            const at = text.indexOf(` ${SESSION_SENTENCE(n)}`);
+            expect(at, text).toBeGreaterThan(0);
+            expect(text.charAt(at - 1), text).toMatch(/[.!?]/);
+          }
+        }
+      }
+    });
+  }
 });

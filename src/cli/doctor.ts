@@ -63,6 +63,7 @@ import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
 import * as currency from "./doctor-entry-currency.js";
+import NODE_SECURITY_FLOOR_DATA from "./node-security-floors.json";
 import { nodeVersionError } from "./node-version.js";
 
 // Moved to `src/shared/claude-config-read.ts` (#2358 PR 3a) so the launcher can
@@ -374,22 +375,22 @@ function checkNodeVersion(r: Recorder): void {
 // ── Check: Node.js security release ─────────────────────────────────
 
 /**
- * The newest Node.js security release doctor knows about: the first patched
- * version on each line it fixed. Separate from {@link MIN_NODE_VERSION}, which
- * is a build floor. The desktop app ships its own Node, so this row is for the
- * npm global install. `fixedIn` must stay ascending: {@link evaluateNodeSecurity}
- * takes the first entry whose major is >= the running one, so a line it does not
- * list (odd, end-of-life, pre-22) got no fix and is pointed at the next line up.
- * Replace the whole object, and its tests, at the next security release (#2305).
+ * The newest known security floor per release line, for the npm global install
+ * (the desktop app ships its own Node); separate from the build floor
+ * {@link MIN_NODE_VERSION}. Imported from `node-security-floors.json` so tsup
+ * inlines it, and so `scripts/ci/node-sidecar-pin.mjs` reads the same file and
+ * goes red in its advisory job (not `check`) when a floor trails nodejs.org's
+ * newest security release on its line (#2305). Each floor names its own release:
+ * one release need not fix every line. Ascending, one per major (wiring-pinned):
+ * {@link evaluateNodeSecurity} takes the first floor whose major is >= the
+ * running one, so an unlisted line (odd, end-of-life, pre-22) gets the next one up.
  */
-export const NODE_SECURITY_RELEASE = {
-  name: "December 2026 Node.js security release (four High-rated TLS, HTTP/2 and crypto flaws, CVE-2026-143941 among them)",
-  fixedIn: ["22.24.0", "24.24.0", "26.15.0"],
-};
+export const NODE_SECURITY_FLOORS: ReadonlyArray<{ version: string; release: string }> =
+  NODE_SECURITY_FLOOR_DATA;
 
-const SECURITY_FLOORS = NODE_SECURITY_RELEASE.fixedIn.map((version) => ({
-  version,
-  parsed: parseNodeVersion(version) as ParsedNodeVersion,
+const SECURITY_FLOORS = NODE_SECURITY_FLOORS.map((floor) => ({
+  ...floor,
+  parsed: parseNodeVersion(floor.version) as ParsedNodeVersion,
 }));
 
 /** Warn, never fail: the install runs. An unreadable version is `node-version`'s to fail. */
@@ -398,31 +399,28 @@ export function evaluateNodeSecurity(version: string): {
   message: string;
   fix?: string;
 } {
-  const { name } = NODE_SECURITY_RELEASE;
   const parsed = parseNodeVersion(version);
   if (!parsed) {
     return { status: "pass", message: `Node.js ${version} — version unreadable; see node-version` };
   }
-  // The first fixed line at or above this one: the same line, or the next line up.
+  // The first known line at or above this one: the same line, or the next line up.
   const floor = SECURITY_FLOORS.find((f) => f.parsed.major >= parsed.major);
   if (!floor) {
-    return { status: "pass", message: `Node.js ${version} is newer than the ${name}` };
-  }
-  if (floor.parsed.major !== parsed.major) {
     return {
-      status: "warn",
-      message: `Node.js ${version} — this release line received no fix in the ${name}`,
-      fix: `Upgrade to Node.js ${floor.version} or later from https://nodejs.org`,
+      status: "pass",
+      message: `Node.js ${version} is on a newer line than any Node.js security release doctor knows`,
     };
+  }
+  const fixedOn = `the ${floor.release} (fixed on the ${floor.parsed.major}.x line in ${floor.version})`;
+  const fix = `Upgrade to Node.js ${floor.version} or later from https://nodejs.org`;
+  if (floor.parsed.major !== parsed.major) {
+    const message = `Node.js ${version} — this release line has no fix doctor knows of; newest known is ${fixedOn}`;
+    return { status: "warn", message, fix };
   }
   if (isOlderTriplet(parsed, floor.parsed)) {
-    return {
-      status: "warn",
-      message: `Node.js ${version} — unpatched against the ${name}`,
-      fix: `Upgrade to Node.js ${floor.version} or later from https://nodejs.org`,
-    };
+    return { status: "warn", message: `Node.js ${version} — unpatched against ${fixedOn}`, fix };
   }
-  return { status: "pass", message: `Node.js ${version} includes the ${name}` };
+  return { status: "pass", message: `Node.js ${version} includes ${fixedOn}` };
 }
 
 function checkNodeSecurity(r: Recorder): void {

@@ -12,7 +12,7 @@ this file in the same PR, or say what replaced it. Every status below carries th
 last checked. Re-check before relying on it, and use `gh issue view` rather than trusting a
 state recorded here.
 
-_Last reconciled against the tracker, flags and CHANGELOG: 2026-10-20 (v0.28.0 is still the latest release; both licensing consts and `BYO_MODELS_ENABLED` still off). That pass re-checked every issue named here and added the v1.0-relevant issues filed since 2026-09-28; the exit-criteria statuses keep their own 2026-09-28 date. The pricing row under Decisions still owed was narrowed to the accountant question on 2026-10-22, once the price was confirmed as decided. On 2026-10-28 the open-work lists and exit criteria dropped every issue named here that had closed (#2187, #2188, #2192, #2219, #2180, #2201, #1696 and #1734) and gained #2269, #2294 and #2286. On 2026-10-29, after #2324–#2330 merged, they dropped the issues those PRs closed (#2001, #2064, #2069, #2070, #2269, #2294, #1662, #1683, #1725, #1943, #1949 and #2231); #1949's dated gate is now #2323. On 2026-11-10 (v0.30.0 is the latest release; every flag still off) the ownership programme and the release shape were added to "Where v1.0 stands", and two exit-criteria rows gained the 2026-11 hardware observations; the other statuses were not re-checked. On 2026-11-23 (v0.32.0, released 2026-11-20, is the latest; local models on, every other flag still off) "Where v1.0 stands" was brought up to master (ownership through PR 3b-2d, and the flip-blocker count), "In flight" was added, #1823 left the v1-review remainder and the anchor-bug criterion, the dated checkpoints gained their overdue marks, and the open-work list gained the v1.0-relevant issues filed since 2026-11-10 (#2453, #2479, #2481, #2484, #2489, #2501, #2515). Every issue named in the open-work list and the checkpoints table was re-checked open that day except #1943, already recorded as closed; the exit-criteria statuses were not re-run. On 2026-12-08 (v0.33.0, released 2026-12-02, is the latest; ownership and local models on; sales opened on tandem.ink that day) the closed #1920, #2481, #2009, #1792, #1822 and #1899 left, #1754 was marked as not labelled `v1.0`, "Where v1.0 stands" gained the `v1.0`-labelled issues it did not name (#2610, #2167, #2286, #1988, #1994, #1333; only #2610 is new to this file), the three passed checkpoints were marked as owing an outcome, and Bryan's 2026-12-08 decisions were recorded below the decisions table. The exit-criteria statuses were not re-run. On 2026-12-09 #1825 and #2167 left as closed, #2515 was narrowed to its real-`/mcp` check, #2610 was marked mitigated by #2700 and #2703, the stale "In flight" snapshot of 2026-11-23 was removed, and #2453 left once Bryan decided it (offer the window once to a new install after the walkthrough); the exit-criteria statuses were not re-run._
+_Last reconciled against the tracker, flags and CHANGELOG: 2026-10-20 (v0.28.0 is still the latest release; both licensing consts and `BYO_MODELS_ENABLED` still off). That pass re-checked every issue named here and added the v1.0-relevant issues filed since 2026-09-28; the exit-criteria statuses keep their own 2026-09-28 date. The pricing row under Decisions still owed was narrowed to the accountant question on 2026-10-22, once the price was confirmed as decided. On 2026-10-28 the open-work lists and exit criteria dropped every issue named here that had closed (#2187, #2188, #2192, #2219, #2180, #2201, #1696 and #1734) and gained #2269, #2294 and #2286. On 2026-10-29, after #2324–#2330 merged, they dropped the issues those PRs closed (#2001, #2064, #2069, #2070, #2269, #2294, #1662, #1683, #1725, #1943, #1949 and #2231); #1949's dated gate is now #2323. On 2026-11-10 (v0.30.0 is the latest release; every flag still off) the ownership programme and the release shape were added to "Where v1.0 stands", and two exit-criteria rows gained the 2026-11 hardware observations; the other statuses were not re-checked. On 2026-11-23 (v0.32.0, released 2026-11-20, is the latest; local models on, every other flag still off) "Where v1.0 stands" was brought up to master (ownership through PR 3b-2d, and the flip-blocker count), "In flight" was added, #1823 left the v1-review remainder and the anchor-bug criterion, the dated checkpoints gained their overdue marks, and the open-work list gained the v1.0-relevant issues filed since 2026-11-10 (#2453, #2479, #2481, #2484, #2489, #2501, #2515). Every issue named in the open-work list and the checkpoints table was re-checked open that day except #1943, already recorded as closed; the exit-criteria statuses were not re-run. On 2026-12-08 (v0.33.0, released 2026-12-02, is the latest; ownership and local models on; sales opened on tandem.ink that day) the closed #1920, #2481, #2009, #1792, #1822 and #1899 left, #1754 was marked as not labelled `v1.0`, "Where v1.0 stands" gained the `v1.0`-labelled issues it did not name (#2610, #2167, #2286, #1988, #1994, #1333; only #2610 is new to this file), the three passed checkpoints were marked as owing an outcome, and Bryan's 2026-12-08 decisions were recorded below the decisions table. The exit-criteria statuses were not re-run. On 2026-12-09 #1825 and #2167 left as closed, #2515 was narrowed to its real-`/mcp` check, #2610 was marked mitigated by #2700 and #2703, the stale "In flight" snapshot of 2026-11-23 was removed, and #2453 left once Bryan decided it (offer the window once to a new install after the walkthrough); the exit-criteria statuses were not re-run. On 2026-12-13 #1333 left the open-work lists and the performance gate, settled by Run 4 in [perf-gate-results.md](perf-gate-results.md) (Bryan's 2026-12-09 Windows run); the gate stays PARTIAL, and item 6's open count was not recounted._
 
 ## Active — Toward v1.0
 
@@ -67,7 +67,7 @@ below still stand before v1.0 either way.
 3. **Hardware verification.** This covers the install matrix (#2034). Windows is the only
    platform with a machine on hand; Ubuntu 22.04 runs in a VM on it, and macOS has none.
    Bryan decided on 2026-12-09 that v1.0 ships without a fresh macOS hardware run, because
-   earlier builds ran on macOS: the macOS rows below (#2034, and the macOS halves of #1988 and
+   earlier builds ran on macOS: the macOS rows below (#2034, and the macOS half of
    #1994) stay unverified for v1.0 rather than blocking it.
 4. **One flip left** (licensing, at the v1.0 cut; ownership's shipped in v0.33.0):
    - **Licensing.** `LICENSE_GATE_ENABLED` (`tsup.config.ts`) and `LICENSE_UPDATE_ENDPOINT`
@@ -79,7 +79,7 @@ below still stand before v1.0 either way.
    (`welcome.md` is copied only on first install; the dark licence status fields stay as they
    are), and #1825 closed on 2026-12-09 with the advisory `perf-harness-smoke` CI job (#2702).
 6. **The other `v1.0`-labelled issues** (12 open on 2026-12-09; the rest are named above, are
-   #2244 and #1199 in the open-work list below, or are the dated
+   #2244 in the open-work list below, or are the dated
    revisits #2245, #2340 and #2341):
    - #2610: populating a document is superlinear in block count. Mitigated, open: #2700 made GFM
      tables linear and pinned micromark below its quadratic 4.0.3, and #2703 parses large
@@ -87,10 +87,9 @@ below still stand before v1.0 either way.
      upstream parser's own slowness is unfixed, which is why the issue stays open.
    - #2286: an auto-launched Claude can't call Tandem tools when `claude -p` starts in `default`
      permission mode. The fix landed in #2326; a real desktop run still needs human evidence.
-   - #1988 and #1994: the orphaned sidecar after a force-quit, and the macOS reaper orphaning
-     Claude. Both fixes landed and wait on the Linux and macOS desktop smoke rows.
-   - #1333: the perf gate's condition 3 is uncharacterised on Windows and measures a scroll
-     path that no longer exists.
+   - #1994: the macOS reaper orphaning Claude. The fix landed and waits on the macOS desktop
+     smoke row. (#1988, the orphaned sidecar after a force-quit, closed on 2026-12-13: the Linux
+     smoke row passed on 2026-12-09 and macOS survival is accepted.)
 
 ### Decisions still owed
 
@@ -117,7 +116,6 @@ outcome is keep, replace or retire.
 | Date | Issue | Checkpoint |
 |---|---|---|
 | monthly — next 2026-10-29 (**overdue**) | #1506 | Has Claude Code gone modern-only? Last full pass 2026-09-29: no. An interim, Claude Code-only check on 2026-10-22 also said no |
-| 2026-11-09 (**overdue**) | #1363 | Native theme push on Linux. No keep, replace or retire recorded |
 | 2026-11-30 (**passed, outcome owed**) | #1687 | Converge the lifecycle result families. No keep, replace or retire recorded |
 | 2026-12-01 (**passed, outcome owed**) | #1728 | Make `coverage` a required check, or record that its floors stay advisory. No outcome recorded |
 | 2026-12-01 (**passed, outcome owed**) | #1712 | Verify the app.css citations in the design-spec docs. No keep, replace or retire recorded |
@@ -128,6 +126,7 @@ outcome is keep, replace or retire.
 | 2027-02-24 | #1599 | Accepted: config-mutation lost-update race |
 | 2027-02-26 | #1633 | ui-inspector screenshots on Windows |
 | 2027-02-28 | #1671 | Accepted: caller-named write destinations |
+| 2027-03-13 | #1363 | Native theme push on Linux. Kept 2026-12-13 (tao 0.37.1 still has no release path); re-review when tao in `src-tauri/Cargo.lock` is newer than 0.37.1, or at the date |
 
 ### Open work that bears on v1.0
 
@@ -136,16 +135,15 @@ correctness, security, install or a named gate. Not all of them block. Triage ea
 before the flip: fix it, mark it post-v1.0 below, or accept it in
 [security.md](security.md#open-findings). For everything else, run `gh issue list`.
 
-- **Security findings:** #2323 (the dated gate for #1949's accepted signing-job isolation bound in [security.md](security.md#open-findings), revisit 2027-04-28), #2160 (start-at-login registration scope on Windows), #2161 (desktop crash-report scrubbing; accepted 2026-11-24 in [security.md](security.md#accepted-bounded--decided-not-fixed), a real-crash check on a desktop build still owed), #2501 (the notify stream's local-model notices reach any allowed local origin; owed: limit it, or record it under #2410), #2479 (the launcher passes its whole environment, third-party API keys included, to the Claude it starts). The RC security sweep is #1199.
-- **Sidecar and process lifecycle:** #1988 (orphaned sidecar after a force-quit: the Linux fix landed in #2326 and waits on a desktop smoke run; macOS is accepted), #1994 (a restart or stop left the old Claude running on macOS: the signal relay landed in #2612 and waits on the macOS desktop smoke row in [release-smoke-checklist.md](release-smoke-checklist.md)), #1869, #2041.
-- **Correctness:** #2610 (superlinear document populate; `v1.0`, mitigated by #2700 and #2703, open for the upstream parser), #1982, #1980 (manual route landed: `tandem doctor` names each set-aside file and the troubleshooting guide has the steps; a recovery command and a Restore entry are after v1.0).
+- **Security findings:** #2323 (the dated gate for #1949's accepted signing-job isolation bound in [security.md](security.md#open-findings), revisit 2027-04-28), #2160 (start-at-login registration scope on Windows), #2161 (desktop crash-report scrubbing; accepted 2026-11-24 in [security.md](security.md#accepted-bounded--decided-not-fixed), a real-crash check on a desktop build still owed), #2479 (the launcher passes its whole environment, third-party API keys included, to the Claude it starts). The RC security sweep (#1199) ran at the v1.0 flip commit on 2026-12-10 and closed.
+- **Sidecar and process lifecycle:** #1994 (a restart or stop left the old Claude running on macOS: the signal relay landed in #2612 and waits on the macOS desktop smoke row in [release-smoke-checklist.md](release-smoke-checklist.md)), #1869, #2041.
+- **Correctness:** #2610 (superlinear document populate; `v1.0`, mitigated by #2700 and #2703, open for the upstream parser), #1982.
 - **Distribution and setup:** #1533, #1610, #1704, #1354 (the plugin monitor can't be resolved from a GUI launch), #2186 (a beta report's diagnosis tracker), #2286 (an auto-launched Claude can't call Tandem tools when `claude -p` starts in `default` permission mode; #2326 landed the fix, a real desktop run still needs human evidence), #2515 (Claude Code 2.1.326–2.1.330 changed what `/mcp` shows; the troubleshooting copy was updated on 2026-12-09 from Claude Code's changelog, and what is left is checking it against a real 2.1.330 `/mcp` and the shipped skill's matching line).
 - **Local models (on since v0.32.0):** #2484 (a chat message Claude acknowledges and never answers stays stranded; a known limit in 0.32, accepted as an ownership flip-blocker row pending its design).
 - **Accessibility:** #2489 (focus is lost when a focused toast closes, and new toasts may not be announced).
 - **Licensing and issuance:** #2244 (the Paddle sandbox run. The "before the live issuance Worker deploys" in its title is past: the pre-live Worker fixes merged in #2344, the live Workers have been deployed since 2026-12-02, and sales opened on 2026-12-08. The U-checks are settled in the sandbox, as §8 says, except U1's live retry, which needs a human), #2245 (the KV double-mint / refund race; accepted for launch in [security.md](security.md#open-findings), revisit 2027-01-31).
-- **CI and tests:** #1911, #1937, #2073, #1333.
+- **CI and tests:** #1911, #1937, #2073.
 - **Dependency majors:** #1857 (tiptap 3 + hocuspocus 4 + TS 7; zod 4 landed with #2098), #2099, #2100.
-- **Docs owed:** #2075.
 
 ## Shelved
 
@@ -205,7 +203,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 
 **Security gate.** The threshold is **zero unresolved HIGH findings**, self-graded by the `security-reviewer` agent.
 - The last full run, on 2026-08-05, failed with two HIGHs. Both are now fixed: #1291 by PR #1296, and #1292 through the #1340 work. The threshold has been met since #1292 closed on 2026-09-08.
-- The RC re-run (#1199) is still owed. It covers every HTTP route added since v0.13.0, enumerated by diffing the route registrations, plus outbound surfaces the diff cannot find (the local-model client's SSRF posture). The method is the three-surface audit (CORS × Host header × loopback-vs-LAN) plus path validation. The LAN leg now checks that a release build cannot listen beyond the machine (ADR-056), rather than auditing what a LAN peer reaches.
+- The RC re-run (#1199) was done on 2026-12-10 at the v1.0 flip commit 71e7697, with the verdict "nothing blocks publishing v1.0.0" (its issue comment has the table). It covered every HTTP route added since v0.13.0, enumerated by diffing the route registrations, plus outbound surfaces the diff cannot find (the local-model client's SSRF posture). The method is the three-surface audit (CORS × Host header × loopback-vs-LAN) plus path validation. The LAN leg now checks that a release build cannot listen beyond the machine (ADR-056), rather than auditing what a LAN peer reaches.
 - The open findings listed above in *Open work that bears on v1.0* are in scope.
 - Full history is in [security.md](security.md#open-findings) and in the history file.
 
@@ -214,8 +212,8 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
   - open-to-interactive under 3 s
   - an annotation create or accept reflected in the editor under 500 ms
   - no frame stall over 100 ms during a scripted scroll
-- **Run 3 (2026-09-11)** passed every condition on one Windows 11 workstation. macOS and Linux were never measured.
-- **Open:** #1333 (condition 3 uncharacterised on Windows).
+- **Run 3 (2026-09-11)** passed every condition on one Windows 11 workstation.
+- **Run 4 (2026-12-09, `bf28e3ca`)** passed every condition 3/3 on one Windows 11 machine: worst frame gap 33.3 ms or less, 0 long tasks. It settled #1333 (the run-2 condition-3 stalls did not reproduce on a settled machine). macOS and Linux were never measured.
 - **If a run fails, that is a finding to fix, not a reason to relax the numbers.** [perf-gate-results.md](perf-gate-results.md) relies on this rule.
 
 **Commercial readiness.** UNMET. This gates the license flip. If it is not ready at code-complete, the date floats and **the gate flag does not ship enabled**. A v1.0 demanding a license nobody can buy is a brick.
