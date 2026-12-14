@@ -1742,8 +1742,8 @@ record and re-`PUT` their entitlement.
   [ADR-040 2026-12-03 amendment](decisions.md#adr-040-audience-and-monetization-individuals-same-canvas-moat-free-beta-to-one-time-license).
 
   1.0.0 published: **2026-12-10** (UTC date of the GitHub Release's
-  `publishedAt`, 2026-12-10T18:58:14Z; recorded per the release skill's step
-  7; neither the tag date nor a release candidate counts). So the last
+  `publishedAt`, 2026-12-10T18:58:14Z; recorded per the release skill's former v1.0.0
+  step, removed 2026-12-14; neither the tag date nor a release candidate counts). So the last
   pre-1.0 window ends on 2026-12-24.
 
   Issuance Worker redeployed without the pre-1.0 email line: **2026-12-11

@@ -1,6 +1,6 @@
 ---
 name: e2e
-description: Run Playwright E2E tests on the reserved harness ports, alongside a running Tandem
+description: Run Playwright E2E tests on reserved ports, alongside Tandem
 disable-model-invocation: true
 ---
 
@@ -23,7 +23,7 @@ The suite runs on **reserved ports** from `scripts/test-ports.ts` — Vite on 45
      echo "  Windows (git-bash): netstat -ano | grep LISTENING | grep -E ':(4573|4728|4729) ', check the PID's command line"
      echo "  is a stale E2E server from this checkout (another session's run may own it; ask"
      echo "  Bryan if not), then taskkill //PID <pid> //F"
-     echo "  macOS/Linux: lsof -nP -iTCP:4729 -sTCP:LISTEN, the same check with ps -o args= -p <pid>, then kill <pid>"
+     echo "  macOS/Linux: lsof -nP -iTCP:4573 -iTCP:4728 -iTCP:4729 -sTCP:LISTEN, the same check with ps -o args= -p <pid>, then kill <pid>"
    fi
    ```
 
