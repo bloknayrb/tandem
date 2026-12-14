@@ -1,8 +1,8 @@
 # Everything Editor, evaluated against Tandem (2026-12-10)
 
 **Status:** a competitive evaluation, done on 2026-12-10 against Everything Editor 0.5.1. It
-is a record of what was read and measured that day. It is not current guidance, and no other doc
-was updated from it.
+is a record of what was read and measured that day. It is not current guidance, and no guidance
+doc was changed because of it (it is only indexed in the spikes README).
 
 **Product:** Everything Editor (everythingeditor.ai), by GRID ehf. (Reykjavík, the makers of
 the GRID spreadsheet engine). On that date the site called it an "early test build, not yet
@@ -85,7 +85,7 @@ signed", and its terms were dated 8 December 2026.
 **Bearing on Tandem's own `.docx` decision:** Everything Editor runs SuperDoc *as the editor in
 the browser*, and cannot touch a Word file without that editor open. This agrees with the SuperDoc
 spike's S1 NO-GO on running it headless in the sidecar ([verdicts](superdoc-engine-spike.md)),
-which is why ADR-052 is shelved. If `.docx` work resumes, Everything Editor is evidence that the
+one of the NO-GO verdicts (S1 and S3–S10) that shelved ADR-052. If `.docx` work resumes, Everything Editor is evidence that the
 working shape is SuperDoc in the editor, not on the server.
 
 **A pattern worth borrowing:** each read result says whether the user changed the file since the
