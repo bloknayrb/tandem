@@ -963,10 +963,10 @@ comma-separated `status` filter was confirmed in the sandbox (#2244).
   as the backstop.
 
 A second sandbox run exercised the check against the real API on 2026-12-11
-and 12, and it named the right notification both times (U12, §8). It did not
-show three things: a fully quiet check, `payload.event_id` read directly from
-the list response (inferred only), and where `from` really cuts off (the oldest
-failure known to have been listed was about 4 days old).
+to 13 (U12, §8). It named the right notification on the first two days and was
+quiet on the third, which shows the list response carries `payload.event_id`.
+It did not show where `from` really cuts off (the oldest failure known to have
+been listed was about 4 days old).
 
 **Set up the notification destination in Paddle** (Developer tools →
 Notifications), one per account:
@@ -2209,14 +2209,17 @@ that evidence.
         No `destination` cause, so the destination half passes on the real
         response; no `cannot-run`, so both calls work with the key's scopes
         and Paddle accepts `from`. A sale that failed in October and was later
-        recovered was not counted. If the list returned it, as Paddle's log
-        suggests, its `payload.event_id` must be present, because the check
-        counts any listed sale without one. That is inferred from the count,
-        not read from the response.
+        recovered was not counted (see 2026-12-13 for how `payload.event_id`
+        was then shown directly).
       - **2026-12-12:** after a test sale whose webhook went to a host that does
         not exist, `causes=unresolved`, count 1, naming that sale's
         notification. The 7 December failure was no longer counted, consistent
         with the 4-day limit in §3.5b.
+      - **2026-12-13:** quiet (the 13:00 UTC run logged no result and no
+        error). The test sale's original notification stays `failed`, so it
+        was still listed, and the only thing that changed was the `ack:` key
+        written after the replay below. An ack is looked up by the
+        notification's `payload.event_id`, so the list response carries it.
 
       The plan was to see one quiet check, then break the webhook secret, make
       a sandbox purchase and see the alert name it. Two things differed, and the
@@ -2225,9 +2228,9 @@ that evidence.
         so no secret had to be handled. Either way the delivery fails and Paddle
         should list the notification as `failed`, which is where the check
         starts; only the dead-host case was run.
-      - No quiet check was seen, because the 7 December failure was still in
-        range on the first run. The quiet check was there to prove the
-        destination half passes, and the first run proved that by raising no
+      - The quiet check came last instead of first, because the 7 December
+        failure was still in range on the first run. Its job, proving the
+        destination half passes, was already done by the first run raising no
         `destination` cause.
 
       Not shown: where `from` really cuts off. The oldest failure either run is
@@ -2239,8 +2242,9 @@ that evidence.
       Replaying the test sale afterwards (the dashboard's Retry) delivered a new
       notification and left the original `failed`. The Worker answered
       `ignored`, because the buyer's address was not in `SANDBOX_BUYER_EMAILS`,
-      so an `ack:live:` key was written for it (§5b step 5); the next daily
-      check should then be quiet.
+      so an `ack:live:` key was written for it (§5b step 5), and the next
+      check was quiet. The sandbox Worker and its KV namespaces were deleted on
+      2026-12-14; §3.5 describes how to set one up again.
 - [x] The Worker's Ed25519 import works on real Cloudflare (#2244). A
       key-import failure fails closed to 503 on *every* webhook, so this had
       to be seen once.
