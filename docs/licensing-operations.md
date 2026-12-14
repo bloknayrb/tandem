@@ -1922,9 +1922,19 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
         `--skip-entitlement`, or one whose write failed). The Worker never
         writes a hand-issued key, so this record is the only copy of its
         update window and `status` (which may be `commercial`, or a window
-        extended by hand, §3b), and a restore re-PUTs it from here. If a
-        repeat notice (below) brings you back here, the key already reads
-        `revoked`: keep the first record and don't overwrite it.
+        extended by hand, §3b), and a restore re-PUTs it from here. If the
+        read found nothing, also record the key's `expiresAt`, `type` and
+        `version`, decoded from your copy of the key (below), so a restore
+        months later does not depend on the terminal output from signing.
+        If the key already reads `revoked` (a repeat notice, below, or a
+        tombstone written earlier with no record), keep any earlier record
+        and don't overwrite it; with none, record the value as "unknown
+        (already revoked)" plus the decoded `expiresAt`, `type` and
+        `version`, never the tombstone as the value.
+
+        To decode a key, which is base64 of a JSON object whose `metadata`
+        holds `expiresAt`, `type` and `version`:
+        `node -e "console.log(JSON.parse(Buffer.from(process.argv[1], 'base64')).metadata)" "<license key>"`.
      3. Tombstone that `licenseId` in `LICENSE_KV`, as in "Revoking updates"
         above.
    - **A sale `issue()` dropped or ignored** (a `notice:live:dropped:` record,
@@ -1980,18 +1990,27 @@ empty `licenseId` makes a later purchase replay re-drive with an empty
 license id and email, and a later refund revoke without an alert. Check
 whether the `-unmatched` procedure revoked a license: one issued by hand (its
 step 4) or one under `txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT`
-its live entitlement: for a key under `txnlic:`, as in step 2; for a key
-issued by hand, the value its step 4 recorded, verbatim, not step 2's
-template, which would give a hand-signed `--expires` key unlimited updates.
-If the record says "absent", write what `scripts/sign-license.ts` would have:
+its live entitlement: for a key under `txnlic:`, as in step 2's template
+but with `status` and `version` taken from the key itself (decoded as in
+the `-unmatched` notice's step 4; ask the buyer for the key if you hold no
+copy), because a tombstone's `type` is a placeholder and it has no
+`version`; for a key issued by hand, the value its step 4 recorded,
+verbatim, not step 2's template, which would give a hand-signed `--expires`
+key unlimited updates. If the record says "absent" or "unknown (already
+revoked)", write what `scripts/sign-license.ts` would have:
 `{"updateWindowEnd":"<the key's expiresAt>","status":"<its type>","version":"<its version>"}`,
 with `"updateWindowEnd":null` (unquoted) for a key with no `expiresAt`, the
-fields taken from the "License Metadata" the script printed when the key was
-signed (§1a). If the procedure revoked nothing, nothing was ever
+fields taken from the `expiresAt`, `type` and `version` step 4 recorded.
+If the procedure revoked nothing, nothing was ever
 issued, so hand-sign the buyer a license instead (§1a/§2). Do step 3 in
 either case, so a replay of the revoking event cannot revoke again. A late
 approved full refund that arrives after you restore will revoke again; watch
 for it after any reversal.
+
+A key issued by hand with **no Paddle order at all** (no `txn_id`, revoked
+through "Revoke by hand" and the `-unmatched` step 4) has neither a record
+nor a revoking event: skip steps 1 and 3 and re-`PUT` its entitlement from
+what step 4 recorded, as in the paragraph above.
 
 ### Erase by hand
 
