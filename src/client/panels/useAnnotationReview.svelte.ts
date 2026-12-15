@@ -26,6 +26,11 @@ import {
   isAcceptableReplyRewrite,
   isUnverifiableTarget,
 } from "./annotation-context-menu";
+import {
+  restoredFromReplyAccept,
+  revertedToPending,
+  withoutResolutionProvenance,
+} from "./resolution-provenance";
 
 /** Why undo refused, permanently. See `onUndoFailed`. */
 export type UndoDeclineReason = "truncated-snapshot" | "block-structure";
@@ -633,68 +638,6 @@ export function useAnnotationReview({
   }
 
   /**
-   * The record to write when a resolution is rolled back or undone.
-   *
-   * **`resolvedBy` must not outlive the resolution it describes (#1770).** It
-   * names who performed THIS resolution, and `sanitizeAnnotation` carries the
-   * stored value through — so a plain `{ ...ann, status: "pending" }` revert
-   * leaves `resolvedBy: "claude"` on a record the USER then re-resolves, and
-   * `awareness.ts`'s `userResponses` bucket excludes `resolvedBy === "claude"`,
-   * so the user's own accept is reported to nobody, forever.
-   *
-   * Reachable, not theoretical: a user Accept concurrent with a Claude
-   * `tandem_resolveAnnotation` dismiss on the same pending record. The client
-   * passes its own pending gate before Claude's write lands, Claude's write wins
-   * the Y.Map tie, and the id is in `recentlyResolved` — so Undo is offered on a
-   * record already stamped `claude`.
-   */
-  function revertedToPending(ann: Annotation): Annotation {
-    return { ...withoutReplyAccept(ann), status: "pending" };
-  }
-
-  /**
-   * #2360: `ann` minus everything that describes a PAST resolution —
-   * `resolvedBy` (#1770) and the reply-accept provenance. Every revert and every
-   * accept write goes through it, so provenance only ever describes the
-   * acceptance it was written with: a stale `acceptedReplyId` riding into a
-   * later accept of the parent's own proposal would make Undo "restore" a prior
-   * from an unrelated accept.
-   */
-  function withoutReplyAccept(ann: Annotation): Annotation {
-    const {
-      resolvedBy: _resolvedBy,
-      acceptedReplyId: _acceptedReplyId,
-      priorSuggestedText: _priorSuggestedText,
-      ...rest
-    } = ann;
-    return rest as Annotation;
-  }
-
-  /**
-   * #2360: put back what a reply accept overwrote in the parent's
-   * `suggestedText` — the parent's own proposal, or nothing. Without it the
-   * parent keeps the reply's text after Undo: on a user's own comment, Claude's
-   * rewrite stored as though the user had proposed it. Undo's job ALONE, and
-   * applied only after undo's span compare, which reads the applied text off
-   * `suggestedText`. (The accept failure arm also reverts, but on a record that
-   * was never accepted.)
-   */
-  function restoredFromReplyAccept(ann: Annotation): Annotation {
-    // Only an ACCEPTED record's provenance describes a rewrite to undo; on a
-    // dismissed one it can only be a leftover.
-    if (ann.status !== "accepted" || ann.acceptedReplyId === undefined) return ann;
-    // Only an explicit `null` means "the parent had no proposal". An absent
-    // prior (a writer that set the id alone, or a bad-typed value sanitize
-    // dropped) says nothing, and reading it as `null` would delete a Claude
-    // parent's own suggestion; keep the applied text, the pre-#2360 outcome.
-    if (ann.priorSuggestedText === undefined) return ann;
-    const { suggestedText: _applied, ...rest } = ann;
-    return typeof ann.priorSuggestedText === "string"
-      ? ({ ...rest, suggestedText: ann.priorSuggestedText } as Annotation)
-      : (rest as Annotation);
-  }
-
-  /**
    * The accept ladder, extracted ONCE (#1626).
    *
    * `resolveAnnotation` reads `ann.suggestedText` off the stored record, so a
@@ -752,7 +695,7 @@ export function useAnnotationReview({
         ? {}
         : { acceptedReplyId: replyId, priorSuggestedText: stored.suggestedText ?? null };
     withBrowser(y, () =>
-      map.set(id, { ...withoutReplyAccept(ann), ...provenance, status: "accepted" }),
+      map.set(id, { ...withoutResolutionProvenance(ann), ...provenance, status: "accepted" }),
     );
 
     replacedMarks.set(id, spanMarks);
@@ -826,9 +769,9 @@ export function useAnnotationReview({
       applyAcceptedSuggestion(id, ann.suggestedText);
       return;
     }
-    // Through `withoutReplyAccept` like the accept write: provenance left on a
+    // Through `withoutResolutionProvenance` like the accept write: provenance left on a
     // pending record must not ride into this resolution, or Undo would read it.
-    withBrowser(y, () => map.set(id, { ...withoutReplyAccept(ann), status }));
+    withBrowser(y, () => map.set(id, { ...withoutResolutionProvenance(ann), status }));
 
     lastResolvedId = id;
     recentlyResolved = new Set(recentlyResolved).add(id);

@@ -7,7 +7,13 @@
 export type Rec = Record<string, unknown>;
 
 /** Field groups. A field listed nowhere is its own group. */
-export const DECISION = ["status", "resolvedBy", "acceptedReplyId", "priorSuggestedText"] as const;
+export const DECISION = [
+  "status",
+  "resolvedBy",
+  "dismissReason",
+  "acceptedReplyId",
+  "priorSuggestedText",
+] as const;
 // `author` and `color` belong here, not on their own: promotion changes the
 // author (`import` -> `user`) and strips the color in the same write as the
 // type and audience, so merged apart they could pair a comment with a note's

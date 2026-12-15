@@ -121,7 +121,7 @@ import { pushNotification } from "../notifications.js";
 // live span. No cycle — `positions.ts` reaches only `shared/*` and
 // `mcp/document-model.ts`, neither of which imports this module.
 import { anchoredRange, refreshRange } from "../positions.js";
-import { isClaudeFacing } from "./projection.js";
+import { isPrivateForClaude, isWithheldFromClaude } from "./claude-write-guards.js";
 import { nextRev, REPLY_TEXT_MAX } from "./schema.js";
 import { boundThreadAnswers, settledThreadKeys, type ThreadEntry } from "./thread-handled.js";
 
@@ -255,62 +255,6 @@ export type ReplyResult =
   | { kind: "too-long"; max: number }
   | { kind: "not-repliable"; annotationType: AnnotationType }
   | { kind: "not-pending"; currentStatus: AnnotationStatus };
-
-/**
- * ADR-027's write-side privacy predicate (#1803): a note, or a comment whose
- * stored `audience` is not `outbound` — the write twin of #1619's read filter.
- *
- * Spelled exactly as the reply guard already spelled it, and used at all FOUR
- * Claude-facing write families (resolve, edit, reply, remove), which until #1803
- * disagreed: a stored `{comment, audience: "private"}` record (reachable by a
- * legacy envelope or a stale-tab merge, and NOT healed by `sanitizeAnnotation`,
- * which derives an audience only when none is stored) was something Claude could
- * not reply to but could edit, resolve and remove.
- *
- * Highlights are deliberately NOT here: on EDIT and REPLY they fall to their own
- * arms (`not-repliable`, `invalid-suggestion-target`), which carry the real
- * parent type. Widening this to `audience !== "outbound"` over every type would
- * swallow them and answer `invalid-note` instead — a refusal naming a rule that
- * has nothing to do with the case. Resolve and remove have no such arm, which is
- * what {@link isWithheldFromClaude} exists for.
- *
- * Kept module-PRIVATE. Nothing new is imported by any route or MCP module, so
- * `annotation-remove-seam.test.ts` and `annotation-reply-seam.test.ts` keep
- * their importer sets. It must NOT be added to `addUserReply` or
- * `removeAnnotationRecord`: the user replying in, or archiving, their own
- * private thread is what #1000/#1680 permit.
- */
-function isPrivateForClaude(ann: Annotation): boolean {
-  return ann.type === "note" || (ann.type === "comment" && ann.audience !== "outbound");
-}
-
-/**
- * The RESOLVE and REMOVE half of the same rule, and it is the READ filter's own
- * predicate rather than the one above (#1803 residual, closed in review).
- *
- * `isPrivateForClaude` leaves highlights to a per-family arm, which edit and
- * reply both have and resolve and remove both LACK. So after #1619 made a user's
- * private highlight unreadable on every Claude-facing surface,
- * `tandem_resolveAnnotation` could still flip one (stamping `resolvedBy:
- * "claude"` on the user's own markup) and `tandem_removeAnnotation` could still
- * delete it — a record three tools disagreed about. **A read filter is not a
- * write guard** is exactly the lesson #1680 recorded; this is its highlight
- * instance.
- *
- * `!isClaudeFacing` is a strict widening of `isPrivateForClaude`: identical on
- * notes and comments, and additionally refusing a highlight whose audience is
- * not `outbound` — which every user highlight is, since `sanitizeAnnotation`
- * demotes user-authored note/highlight/flag. Claude cannot MINT a highlight
- * (it has no highlight-creating tool), so nothing Claude authored is lost to
- * this.
- *
- * Module-PRIVATE for the same reason as its sibling; `isClaudeFacing` is a type-
- * and-audience predicate over a plain record, so importing it here adds no cycle
- * (`projection.ts` imports only `shared/`).
- */
-function isWithheldFromClaude(ann: Annotation): boolean {
-  return !isClaudeFacing(ann);
-}
 
 /**
  * The reply family's result: the shared outcomes plus the one arm only the
@@ -792,8 +736,8 @@ export interface AnnotationLifecycle {
    * invisible.
    */
   accept(id: string, onLossy: OnLossy): LifecycleResult<Annotation>;
-  /** Dismiss a pending annotation (pending → dismissed). See {@link accept}. */
-  dismiss(id: string, onLossy: OnLossy): LifecycleResult<Annotation>;
+  /** Dismiss a pending annotation (pending → dismissed); `reason`: tandem_edit deleted its text. */
+  dismiss(id: string, onLossy: OnLossy, reason?: "text-deleted"): LifecycleResult<Annotation>;
 
   /**
    * Remove an annotation on **Claude's** behalf, and every reply keyed to it.
@@ -891,7 +835,7 @@ export function createAnnotationLifecycle(ydoc: Y.Doc): AnnotationLifecycle {
     }),
     editPending: (id, patch, onLossy) => editPendingAnnotation(id, ydoc, map, patch, onLossy),
     accept: (id, onLossy) => transitionPending(id, ydoc, map, "accepted", onLossy),
-    dismiss: (id, onLossy) => transitionPending(id, ydoc, map, "dismissed", onLossy),
+    dismiss: (id, onLossy, why) => transitionPending(id, ydoc, map, "dismissed", onLossy, why),
     remove: (id, onLossy) => removeForClaude(id, ydoc, map, onLossy),
     reply: (annotationId, text, suggestion, parents, tracking, onLossy, agentIdentity) =>
       replyForClaude(
@@ -1066,6 +1010,7 @@ function transitionPending(
   map: Y.Map<unknown>,
   nextStatus: "accepted" | "dismissed",
   onLossy: OnLossy,
+  reason?: "text-deleted",
 ): LifecycleResult<Annotation> {
   const raw = map.get(id);
   if (raw === undefined) return { kind: "not-found", id };
@@ -1132,6 +1077,7 @@ function transitionPending(
     status: nextStatus,
     // #1770: who performed THIS resolution. Absent means the user.
     resolvedBy: "claude",
+    ...(reason !== undefined && nextStatus === "dismissed" ? { dismissReason: reason } : {}),
     rev: nextRev(ann),
   };
 

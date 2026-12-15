@@ -1,0 +1,222 @@
+// @vitest-environment happy-dom
+
+import { Editor } from "@tiptap/core";
+import Collaboration from "@tiptap/extension-collaboration";
+import { yUndoPluginKey } from "@tiptap/y-tiptap";
+import { afterEach, describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { AnnotationAutoDismiss } from "../../src/client/editor/extensions/annotation-auto-dismiss";
+import {
+  flatOffsetToPmPos,
+  pmDocFlatText,
+  relRangeToPmPositions,
+} from "../../src/client/positions";
+import { loadMarkdown } from "../../src/server/file-io/markdown";
+import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants";
+import { anchorFlatRange } from "../../src/shared/positions/ydoc";
+import type { Annotation } from "../../src/shared/types";
+import { off } from "../helpers/positions";
+
+/**
+ * Auto-dismiss on deleted text, against a REAL y-prosemirror binding: the whole
+ * point of the design is that ProseMirror steps and the Yjs diff disagree in
+ * places (a split collapses live anchors), so a mocked binding would prove
+ * nothing.
+ */
+
+const live: Editor[] = [];
+afterEach(() => {
+  for (const e of live.splice(0)) e.destroy();
+});
+
+function boundEditor(markdown: string) {
+  const ydoc = new Y.Doc();
+  loadMarkdown(ydoc, markdown);
+  const editor = new Editor({
+    extensions: [
+      ...buildSchemaExtensions(),
+      Collaboration.configure({ document: ydoc }),
+      AnnotationAutoDismiss.configure({ ydoc }),
+    ],
+  });
+  live.push(editor);
+  const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+  const get = (id: string) => map.get(id) as Annotation;
+  return { ydoc, editor, map, get };
+}
+
+/** Seed a pending record over the first occurrence of `text`, anchored like a real one. */
+function seed(
+  env: ReturnType<typeof boundEditor>,
+  id: string,
+  text: string,
+  extra: Partial<Annotation> = {},
+): void {
+  const flat = pmDocFlatText(env.editor.state.doc);
+  const from = flat.indexOf(text);
+  if (from < 0) throw new Error(`no "${text}" in ${JSON.stringify(flat)}`);
+  const range = { from: off(from), to: off(from + text.length) };
+  const relRange = anchorFlatRange(env.ydoc, range.from, range.to);
+  if (!relRange) throw new Error("anchor did not mint");
+  env.map.set(id, {
+    id,
+    author: "user",
+    type: "highlight",
+    audience: "private",
+    range,
+    relRange,
+    content: "",
+    status: "pending",
+    timestamp: 1,
+    textSnapshot: text,
+    ...extra,
+  } as Annotation);
+}
+
+/** PM range of the first occurrence of `text` in the current document. */
+function pmRangeOf(editor: Editor, text: string): { from: number; to: number } {
+  const flat = pmDocFlatText(editor.state.doc);
+  const from = flat.indexOf(text);
+  if (from < 0) throw new Error(`no "${text}"`);
+  return {
+    from: flatOffsetToPmPos(editor.state.doc, off(from)),
+    to: flatOffsetToPmPos(editor.state.doc, off(from + text.length)),
+  };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function undoManager(editor: Editor): Y.UndoManager {
+  const state = yUndoPluginKey.getState(editor.state) as
+    | { undoManager?: Y.UndoManager }
+    | undefined;
+  if (!state?.undoManager) throw new Error("no UndoManager");
+  return state.undoManager;
+}
+
+describe("auto-dismiss on deleted text", () => {
+  it("dismisses a record whose whole text the user deletes, with the reason", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
+    expect(env.get("a1").resolvedBy).toBeUndefined();
+  });
+
+  it("covers every type and author: a user note and a Claude comment", async () => {
+    const env = boundEditor("One two three four.\n");
+    seed(env, "note", "two", { type: "note", content: "mine" });
+    seed(env, "claude", "four", {
+      type: "comment",
+      author: "claude",
+      audience: "outbound",
+      content: "hm",
+    });
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "two"));
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "four"));
+    await settle();
+    expect(env.get("note").dismissReason).toBe("text-deleted");
+    expect(env.get("claude").dismissReason).toBe("text-deleted");
+  });
+
+  it("leaves a partial deletion alone", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta gamma");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta "));
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+  });
+
+  it("does not dismiss on Enter inside the text (a split collapses the Yjs anchors)", async () => {
+    const env = boundEditor("abcdef\n");
+    seed(env, "a1", "def");
+    const { from } = pmRangeOf(env.editor, "def");
+    env.editor.chain().setTextSelection(from).splitBlock().run();
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    // The split did collapse the live anchors, which is why anchors alone cannot decide.
+    expect(pmDocFlatText(env.editor.state.doc)).toContain("def");
+  });
+
+  it("keeps a record whose text was replaced by the identical text (exact retype counts)", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    const r = pmRangeOf(env.editor, "beta");
+    env.editor.commands.insertContentAt(r, "beta");
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+  });
+
+  it("ignores a deletion that arrives from elsewhere, and a later keystroke beside it", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    // A remote/Claude/reload deletion: straight into the Y.Doc, not through ProseMirror.
+    const para = env.ydoc.getXmlFragment("default").get(0) as Y.XmlElement;
+    const text = para.get(0) as Y.XmlText;
+    env.ydoc.transact(() => text.delete("Alpha ".length, "beta".length), "remote");
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    // The user now types next to where it was: still not theirs to dismiss.
+    const at = pmRangeOf(env.editor, " gamma").from;
+    env.editor
+      .chain()
+      .setTextSelection(at)
+      .deleteRange({ from: at, to: at + 1 })
+      .run();
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+  });
+
+  it("Ctrl+Z restores it to pending, re-anchored so a fresh replica resolves it", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
+    undoManager(env.editor).stopCapturing();
+    undoManager(env.editor).undo();
+    await settle();
+    const rec = env.get("a1");
+    expect(rec.status).toBe("pending");
+    expect(rec.dismissReason).toBeUndefined();
+    // A replica that never saw the undo's local `redone` pointers.
+    const replica = new Y.Doc();
+    Y.applyUpdate(replica, Y.encodeStateAsUpdate(env.ydoc));
+    const other = new Editor({
+      extensions: [...buildSchemaExtensions(), Collaboration.configure({ document: replica })],
+    });
+    live.push(other);
+    const resolved = rec.relRange && relRangeToPmPositions(replica, other.state.doc, rec.relRange);
+    expect(resolved && other.state.doc.textBetween(resolved.from, resolved.to)).toBe("beta");
+  });
+
+  it("restores it when the user types the same text back where it was", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    const { from } = pmRangeOf(env.editor, "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
+    for (const [i, ch] of [..."beta"].entries()) {
+      env.editor.commands.insertContentAt(from + i, ch);
+      await settle();
+    }
+    expect(env.get("a1").status).toBe("pending");
+    expect(env.get("a1").range).toEqual({ from: 6, to: 10 });
+  });
+
+  it("does not touch a record that is already dismissed or unanchored", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "done", "beta", { status: "dismissed" });
+    seed(env, "loose", "gamma");
+    const { relRange: _r, ...loose } = env.get("loose");
+    env.map.set("loose", loose);
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta gamma"));
+    await settle();
+    expect(env.get("done").dismissReason).toBeUndefined();
+    expect(env.get("loose").status).toBe("pending");
+  });
+});

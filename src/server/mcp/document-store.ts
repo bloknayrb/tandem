@@ -217,8 +217,8 @@ export class YDocStore {
   }
 
   /** See {@link acceptAnnotation}. */
-  dismissAnnotation(id: string): LifecycleResult<Annotation> {
-    return this.lifecycle.dismiss(id, (e) => this.onLossy(e));
+  dismissAnnotation(id: string, reason?: "text-deleted"): LifecycleResult<Annotation> {
+    return this.lifecycle.dismiss(id, (e) => this.onLossy(e), reason);
   }
 
   /**

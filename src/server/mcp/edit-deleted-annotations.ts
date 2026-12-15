@@ -1,0 +1,158 @@
+/**
+ * `tandem_edit`'s half of auto-dismiss on deleted text (Bryan's decision 3):
+ * an edit that removes the WHOLE text of one of Claude's own pending
+ * annotations dismisses it, with `dismissReason: "text-deleted"`. A user's
+ * annotation is never touched here, whatever the edit deletes; the editor
+ * dismisses those, and only for the user's own edits.
+ *
+ * Two calls around the edit, because the population has to be read from the
+ * PRE-edit document (the anchors are dead or collapsed afterwards) and the
+ * writes have to land on the POST-edit one:
+ *
+ * 1. {@link captureDeletionCandidates} before the first `withMcp`: Claude's own
+ *    (`author: "claude"`, not the local model's), Claude-facing (never a note,
+ *    which sanitize can make of a legacy Claude `flag`: ADR-027), pending
+ *    records whose LIVE range is non-empty and lies inside `[from, to]`. A
+ *    record with no live anchor, or one already collapsed, is not a candidate
+ *    (decision 7: orphaned records are left alone).
+ * 2. {@link dismissDeletedCandidates} after the edit: a candidate whose exact
+ *    text the replacement put back at the same offset is kept and re-anchored
+ *    there ("exact retype counts"); every other one is dismissed through the
+ *    lifecycle, so the ADR-027 guard and the `rev` bump run as for
+ *    `tandem_resolveAnnotation`.
+ */
+
+import type * as Y from "yjs";
+import { Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
+import { withMcp } from "../../shared/origins.js";
+import type { FlatOffset } from "../../shared/positions/types.js";
+import { toFlatOffset } from "../../shared/positions/types.js";
+import { findRetypedSpan } from "../../shared/retype.js";
+import type { Annotation } from "../../shared/types.js";
+import { docHash } from "../annotations/doc-hash.js";
+import { isClaudeFacing } from "../annotations/projection.js";
+import { isLocalModelRecord } from "../models/local-period.js";
+import { anchoredRange, describeRangeFailure, relPosToFlatOffset } from "../positions.js";
+import { collectAnnotations } from "./annotations.js";
+import { extractText } from "./document-model.js";
+import { YDocStore } from "./document-store.js";
+
+export interface DeletionCandidate {
+  id: string;
+  /** Live pre-edit range, inside the edit's `[from, to]`. */
+  from: number;
+  to: number;
+  /** The annotated text before the edit. */
+  text: string;
+}
+
+export function captureDeletionCandidates(
+  doc: Y.Doc,
+  filePath: string,
+  from: number,
+  to: number,
+): DeletionCandidate[] {
+  if (from === to) return [];
+  const out: DeletionCandidate[] = [];
+  let text: string | undefined;
+  for (const ann of collectAnnotations(doc.getMap(Y_MAP_ANNOTATIONS), docHash(filePath))) {
+    if (!isCandidate(ann)) continue;
+    const relRange = ann.relRange;
+    if (!relRange) continue;
+    const liveFrom = relPosToFlatOffset(doc, relRange.fromRel);
+    const liveTo = relPosToFlatOffset(doc, relRange.toRel);
+    if (liveFrom === null || liveTo === null || liveFrom >= liveTo) continue;
+    if (liveFrom < from || liveTo > to) continue;
+    // Materialized once, and only when some record is a candidate.
+    text ??= extractText(doc);
+    out.push({ id: ann.id, from: liveFrom, to: liveTo, text: text.slice(liveFrom, liveTo) });
+  }
+  return out;
+}
+
+function isCandidate(ann: Annotation): boolean {
+  return (
+    ann.author === "claude" &&
+    ann.status === "pending" &&
+    isClaudeFacing(ann) &&
+    !isLocalModelRecord(ann)
+  );
+}
+
+/**
+ * Returns `{ dismissedAnnotations }` for the tool result, or `{}` when it
+ * dismissed nothing. Runs after the edit's own
+ * transaction has committed; nothing between the two awaits, so no remote
+ * update can interleave (the same argument as `stampClaudeRange`).
+ */
+export function dismissDeletedCandidates(
+  doc: Y.Doc,
+  filePath: string,
+  documentId: string,
+  candidates: readonly DeletionCandidate[],
+  from: number,
+  newText: string,
+): { dismissedAnnotations?: string[] } {
+  if (candidates.length === 0) return {};
+  const map = doc.getMap(Y_MAP_ANNOTATIONS);
+  const store = new YDocStore(doc, filePath, documentId);
+  const dismissed: string[] = [];
+  for (const c of candidates) {
+    const at = findRetypedSpan(c.text, newText, c.from - from);
+    if (at !== null) {
+      reanchorRetyped(
+        doc,
+        map,
+        c.id,
+        toFlatOffset(from + at),
+        toFlatOffset(from + at + c.text.length),
+      );
+      continue;
+    }
+    // The anchors of a cross-block edit died with their elements; a dead
+    // `relRange` must be stripped, never kept (the gotcha in CLAUDE.md), and
+    // the flat range parks at the edit point where the text was.
+    stripDeadAnchor(doc, map, c.id, toFlatOffset(from));
+    const result = store.dismissAnnotation(c.id, "text-deleted");
+    if (result.kind === "ok") dismissed.push(c.id);
+  }
+  return dismissed.length > 0 ? { dismissedAnnotations: dismissed } : {};
+}
+
+function reanchorRetyped(
+  doc: Y.Doc,
+  map: Y.Map<unknown>,
+  id: string,
+  from: FlatOffset,
+  to: FlatOffset,
+): void {
+  const raw = map.get(id) as Annotation | undefined;
+  if (!raw) return;
+  const live = raw.relRange
+    ? [relPosToFlatOffset(doc, raw.relRange.fromRel), relPosToFlatOffset(doc, raw.relRange.toRel)]
+    : [null, null];
+  if (live[0] === from && live[1] === to) return; // the anchors survived the replace
+  // Critical Rule 4: validate and anchor in one call. No `surrogates` option:
+  // this must not become a fourth `"ignore"` caller.
+  const anchored = anchoredRange(doc, from, to);
+  if (!anchored.ok) {
+    console.error(
+      `[tandem_edit] retype re-anchor rejected for ${id}: ${describeRangeFailure(anchored)}`,
+    );
+    return;
+  }
+  const next: Annotation = { ...raw, range: anchored.range };
+  if (anchored.relRange) next.relRange = anchored.relRange;
+  else delete next.relRange;
+  withMcp(doc, () => map.set(id, next));
+}
+
+function stripDeadAnchor(doc: Y.Doc, map: Y.Map<unknown>, id: string, at: FlatOffset): void {
+  const raw = map.get(id) as Annotation | undefined;
+  if (!raw?.relRange) return;
+  const liveFrom = relPosToFlatOffset(doc, raw.relRange.fromRel);
+  const liveTo = relPosToFlatOffset(doc, raw.relRange.toRel);
+  if (liveFrom !== null && liveTo !== null) return;
+  const { relRange: _dead, ...rest } = raw;
+  withMcp(doc, () => map.set(id, { ...rest, range: { from: at, to: at } }));
+}
