@@ -567,4 +567,105 @@ describe("auto-dismiss on deleted text", () => {
     expect(env.get("a1").status).toBe("pending");
     expect(anchoredText(env, "a1")).toBe("def");
   });
+
+  it("an undo over a record with an empty snapshot finishes (no endless search)", async () => {
+    const env = boundEditor("Alpha gamma.\n");
+    const at = pmRangeOf(env.editor, "gamma").from;
+    env.editor.commands.insertContentAt(at, "beta ");
+    await settle();
+    const um = undoManager(env.editor);
+    um.stopCapturing();
+    seed(env, "a1", "beta", { textSnapshot: "" });
+    um.undo();
+    await settle();
+    expect(pmDocFlatText(env.editor.state.doc)).not.toContain("beta");
+  });
+
+  it("dismisses on Ctrl+Z a browser-made record that carries no snapshot", async () => {
+    const env = boundEditor("Alpha gamma.\n");
+    const at = pmRangeOf(env.editor, "gamma").from;
+    env.editor.commands.insertContentAt(at, "beta ");
+    await settle();
+    const um = undoManager(env.editor);
+    um.stopCapturing();
+    seed(env, "a1", "beta", { textSnapshot: undefined });
+    um.undo();
+    await settle();
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
+    um.redo();
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+  });
+
+  it("a cut and a paste elsewhere brings the record back on the pasted text", async () => {
+    const env = boundEditor("Alpha beta gamma.\n\nSecond line here.\n");
+    seed(env, "a1", "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
+    env.editor.commands.insertContentAt(pmRangeOf(env.editor, "here").from, "beta ");
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    expect(anchoredText(env, "a1")).toBe("beta");
+  });
+
+  it("never reopens a record Claude dismissed, by retype or Ctrl+Z", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    const { from } = pmRangeOf(env.editor, "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    const um = undoManager(env.editor);
+    um.stopCapturing();
+    um.undo();
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    // Claude's tandem_edit removes the text and dismisses the record itself.
+    um.stopCapturing();
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    env.map.set("a1", {
+      ...env.get("a1"),
+      status: "dismissed",
+      dismissReason: "text-deleted",
+      resolvedBy: "claude",
+    });
+    for (const [i, ch] of [..."beta"].entries()) {
+      env.editor.commands.insertContentAt(from + i, ch);
+      await settle();
+    }
+    expect(env.get("a1").status).toBe("dismissed");
+    expect(env.get("a1").resolvedBy).toBe("claude");
+  });
+
+  it("forgets a Backspace run once the text is typed into", async () => {
+    const env = boundEditor("The quick fox jumps.\n");
+    seed(env, "a1", "fox", { textSnapshot: undefined });
+    const r = pmRangeOf(env.editor, "fox");
+    env.editor.commands.deleteRange({ from: r.to - 1, to: r.to }); // "fo"
+    await settle();
+    env.editor.commands.insertContentAt(r.from + 1, "y"); // "fyo"
+    await settle();
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "fyo"));
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
+    for (const [i, ch] of [..."fox"].entries()) {
+      env.editor.commands.insertContentAt(r.from + i, ch);
+      await settle();
+    }
+    expect(env.get("a1").status).toBe("dismissed");
+  });
+
+  it("keeps a moved record when a second dispatch lands in the same tick", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    const r = pmRangeOf(env.editor, "beta");
+    // The replacement repeats the word with a new character on each side, so
+    // the Yjs diff cannot keep the old items: only the planned keep anchors it.
+    env.editor.view.dispatch(env.editor.state.tr.insertText("xbetay", r.from - 1, r.to + 1));
+    env.editor.view.dispatch(env.editor.state.tr.insertText("Big ", 1));
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    expect(anchoredText(env, "a1")).toBe("beta");
+  });
 });

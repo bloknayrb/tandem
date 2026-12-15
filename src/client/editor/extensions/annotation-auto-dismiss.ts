@@ -55,8 +55,14 @@ import { anchorFlatRange } from "../../../shared/positions/ydoc";
 import { sanitizeAnnotation } from "../../../shared/sanitize";
 import type { Annotation } from "../../../shared/types";
 import { withoutResolutionProvenance } from "../../panels/resolution-provenance";
-import { pmDocFlatText, pmPosToFlatOffset, relRangeToPmPositions } from "../../positions";
 import {
+  flatOffsetToPmPos,
+  pmDocFlatText,
+  pmPosToFlatOffset,
+  relRangeToPmPositions,
+} from "../../positions";
+import {
+  type AutoDismissStep,
   bounded,
   type DeleteSet,
   findRebuilt,
@@ -69,6 +75,7 @@ import {
   planUndoDeletion,
   type Remembered,
   remembered,
+  touchesSpan,
   type UndoCandidate,
   undoneRegion,
 } from "./annotation-auto-dismiss-plan";
@@ -245,6 +252,17 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       if (prev?.includes(text)) return;
       bounded(seen, id, text);
     };
+    // Any other edit at or inside a record ends its Backspace run (typing
+    // into it, or beside it), so an older text never becomes an alternate.
+    const endRuns = (trs: readonly Transaction[], oldDoc: PmNode, steps: AutoDismissStep[]) => {
+      const maps = trs.flatMap((tr) => tr.mapping.maps);
+      for (const id of [...seen.keys()]) {
+        if (steps.some((st) => st.id === id)) continue;
+        const raw = annotations.get(id) as Partial<Annotation> | undefined;
+        const live = raw?.relRange ? relRangeToPmPositions(ydoc, oldDoc, raw.relRange) : null;
+        if (!live || touchesSpan(maps, live.from, live.to)) seen.delete(id);
+      }
+    };
     let view: EditorView | null = null;
     let lastUndo: { ds: DeleteSet; since: number } | null = null;
     const onYTransaction = (tr: Y.Transaction) => {
@@ -259,6 +277,24 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
      * lost to that, while a planned flat range (keep, retype) is only valid
      * against the doc it was computed on.
      */
+    // Planned keep ranges (PM positions), mapped through every transaction
+    // that follows until their microtask runs, so a second dispatch in the
+    // same tick moves them instead of dropping the keep.
+    const tracked = new Set<{ from: number; to: number }>();
+    const track = (doc: PmNode, range: DocumentRange) => {
+      const t = { from: flatOffsetToPmPos(doc, range.from), to: flatOffsetToPmPos(doc, range.to) };
+      tracked.add(t);
+      return t;
+    };
+    /** The tracked range in `doc`, flat, if it still holds `text`. */
+    const settled = (doc: PmNode, t: { from: number; to: number }, text: string) => {
+      tracked.delete(t);
+      const range = {
+        from: pmPosToFlatOffset(doc, toPmPos(t.from)),
+        to: pmPosToFlatOffset(doc, toPmPos(t.to)),
+      };
+      return pmDocFlatText(doc).slice(range.from, range.to) === text ? range : null;
+    };
     const later = (planned: PmNode, fn: (doc: PmNode, unchanged: boolean) => void) => {
       queueMicrotask(() => {
         if (view) fn(view.state.doc, view.state.doc === planned);
@@ -276,32 +312,44 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       }
     };
 
+    /** One planned step of a `local` batch, written once the dispatch is done. */
+    const applyStep = (
+      doc: PmNode,
+      unchanged: boolean,
+      step: AutoDismissStep,
+      t: { from: number; to: number } | undefined,
+    ) => {
+      if (step.kind === "seen") {
+        // Typing into the text ends a Backspace run: its start is no longer
+        // what the record held.
+        if (step.shrink) noteSeen(step.id, step.text);
+        else seen.delete(step.id);
+      } else if (step.kind === "keep") {
+        // A moved record remembers where it was, so undoing the move
+        // re-anchors it to the text that comes back instead of dismissing.
+        const range = t ? settled(doc, t, step.text) : null;
+        const prev = range ? writeKeep(ydoc, doc, { ...step, range }) : null;
+        if (prev) remember(step.id, prev, step.text);
+      } else if (
+        writeDismiss(ydoc, doc, step.id, { text: step.text, ...(unchanged ? { at: step.at } : {}) })
+      ) {
+        const run = seen.get(step.id);
+        seen.delete(step.id);
+        const alts = [run, step.snapshot].filter((x): x is string => x !== undefined);
+        remember(step.id, step.rel, step.text, alts);
+      }
+    };
+
     const onLocal = (trs: readonly Transaction[], oldState: EditorState, newState: EditorState) => {
       const steps = planLocalDeletion(ydoc, annotations, trs, oldState.doc, newState.doc);
+      if (seen.size > 0) endRuns(trs, oldState.doc, steps);
       if (memory.size > 0) prune();
       const inserted = memory.size > 0 ? insertedFlatRanges(trs, newState.doc) : [];
       if (steps.length === 0 && inserted.length === 0) return;
+      const keeps = new Map<AutoDismissStep, { from: number; to: number }>();
+      for (const st of steps) if (st.kind === "keep") keeps.set(st, track(newState.doc, st.range));
       later(newState.doc, (doc, unchanged) => {
-        for (const step of steps) {
-          if (step.kind === "seen") {
-            noteSeen(step.id, step.text);
-          } else if (step.kind === "keep") {
-            // A moved record remembers where it was, so undoing the move
-            // re-anchors it to the text that comes back instead of dismissing.
-            const prev = unchanged ? writeKeep(ydoc, doc, step) : null;
-            if (prev) remember(step.id, prev, step.text);
-          } else if (
-            writeDismiss(ydoc, doc, step.id, {
-              text: step.text,
-              ...(unchanged ? { at: step.at } : {}),
-            })
-          ) {
-            const run = seen.get(step.id);
-            seen.delete(step.id);
-            const alts = [run, step.snapshot].filter((t): t is string => t !== undefined);
-            remember(step.id, step.rel, step.text, alts);
-          }
-        }
+        for (const step of steps) applyStep(doc, unchanged, step, keeps.get(step));
         if (!unchanged || inserted.length === 0) return;
         let flat: string | undefined;
         for (const [id, memo] of memory) {
@@ -333,7 +381,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       // Only a record whose text this tab knows (its memo, or a whole
       // snapshot) is dismissed: a redo must be able to bring it back.
       const text = memo?.text ?? snapshot;
-      if (!collapsed || text === undefined) return;
+      if (!collapsed || !text) return;
       // y-prosemirror rebuilds the items of a block an Enter, a join or a
       // heading change touched (#1764), so undoing one deletes the items an
       // anchor sat on while the text itself stays: find it where it was. Only
@@ -388,10 +436,18 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
               view = null;
               memory.clear();
               seen.clear();
+              tracked.clear();
             },
           };
         },
         appendTransaction(trs, oldState, newState) {
+          for (const tr of trs) {
+            if (!tr.docChanged) continue;
+            for (const t of tracked) {
+              t.from = tr.mapping.map(t.from, 1);
+              t.to = tr.mapping.map(t.to, -1);
+            }
+          }
           // A later round sees only what another plugin appended, against an
           // intermediate state the Y.Doc never held; the first round (the root
           // plus whatever earlier plugins appended in it, e.g. a paste rule)

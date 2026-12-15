@@ -101,8 +101,11 @@ export type AutoDismissStep =
       at: number;
       snapshot?: string;
     }
-  /** The edit changed part of the record's text: `text` is what it held before. */
-  | { kind: "seen"; id: string; text: string }
+  /**
+   * The edit changed part of the record's text: `text` is what it held
+   * before; `shrink`, whether it only lost characters (a Backspace run).
+   */
+  | { kind: "seen"; id: string; text: string; shrink: boolean }
   /** The edit replaced the text with itself: keep it, anchored to the new copy. */
   | { kind: "keep"; id: string; range: DocumentRange; text: string };
 
@@ -115,6 +118,22 @@ function deletesSomething(trs: readonly Transaction[]): boolean {
       });
       if (deleted) return true;
     }
+  }
+  return false;
+}
+
+/** Whether any step of the batch changes `[from, to]` or a position at its edges. */
+export function touchesSpan(maps: readonly StepMap[], from: number, to: number): boolean {
+  let a = from;
+  let b = to;
+  for (const map of maps) {
+    let hit = false;
+    map.forEach((oldStart, oldEnd) => {
+      if (oldStart <= b && oldEnd >= a) hit = true;
+    });
+    if (hit) return true;
+    a = map.map(a, -1);
+    b = map.map(b, 1);
   }
   return false;
 }
@@ -267,7 +286,12 @@ class LocalBatch {
     const to = mapping.map(live.to, -1);
     const after = from < to ? newDoc.textBetween(from, to, "\n", "\ufffc") : "";
     if (after === before) return null;
-    return { kind: "seen", id: key, text: this.flatText(oldDoc, this.oldFlat, live) };
+    return {
+      kind: "seen",
+      id: key,
+      text: this.flatText(oldDoc, this.oldFlat, live),
+      shrink: before.includes(after),
+    };
   }
 
   /** The whole text went: kept on an identical copy, or dismissed. */
@@ -398,6 +422,7 @@ export function findRebuilt(
   near: number,
   since: number,
 ): DocumentRange | null {
+  if (text.length === 0) return null;
   const starts: number[] = [];
   const slice = flat.slice(region.from, region.to);
   for (let i = slice.indexOf(text); i !== -1; i = slice.indexOf(text, i + 1)) {
@@ -470,6 +495,14 @@ export function findRetype(
         if (inserted.some((r) => r.from < span.to && r.to > span.from)) return span;
       }
     }
+  }
+  // Pasted back elsewhere (a cut and a paste, as a drag keeps it): the whole
+  // text inside one inserted range. Typing inserts a character at a time, so
+  // only a paste of two or more characters can match here.
+  for (const text of texts) {
+    if (text.length < 2) continue;
+    const pasted = movedTo(flat, text, inserted);
+    if (pasted) return pasted;
   }
   return null;
 }
@@ -576,20 +609,66 @@ export function planUndoDeletion(
     // Its start went in this undo; whether the rest did is the caller's call
     // (a move's anchor need not collapse cleanly when its copy is removed).
     const collapsed = !live || !hasContent(doc, live.from, live.to);
-    const whole = ann.textSnapshot !== undefined && !ann.textSnapshotTruncated;
+    // A browser-made record carries no snapshot: read what the undo took
+    // from the deleted Yjs items themselves (the UndoManager keeps them).
+    const whole = ann.textSnapshot && !ann.textSnapshotTruncated ? ann.textSnapshot : undefined;
+    const snapshot = whole ?? (collapsed ? itemText(ydoc, rel) : undefined);
     out.push({
       id: key,
       rel,
       collapsed,
       near: live ? pmPosToFlatOffset(doc, live.from) : ann.range.from,
-      ...(whole ? { snapshot: ann.textSnapshot } : {}),
+      ...(snapshot ? { snapshot } : {}),
     });
   });
   return out;
 }
 
-/** A record this feature dismissed (raw read: no sanitize on the hot path). */
+/** Longest text `itemText` reads; a longer record is not judged by it. */
+const MAX_ITEM_TEXT = 2000;
+
+/**
+ * The text a relRange's own Yjs items hold, deleted or not, when both ends
+ * sit in one text type: what the record covered before an undo took it.
+ */
+export function itemText(ydoc: Y.Doc, rel: RelativeRange): string | undefined {
+  const holds = (item: Y.Item, id: Y.ID) =>
+    item.id.client === id.client &&
+    id.clock >= item.id.clock &&
+    id.clock < item.id.clock + item.length;
+  try {
+    const fromId = Y.createRelativePositionFromJSON(rel.fromRel).item;
+    const toId = Y.createRelativePositionFromJSON(rel.toRel).item;
+    if (!fromId || !toId) return undefined;
+    let item: Y.Item | null = Y.getItem(ydoc.store, fromId) as Y.Item;
+    const parent = item.parent;
+    let out = "";
+    while (item && item.parent === parent && out.length <= MAX_ITEM_TEXT) {
+      const end = holds(item, toId);
+      if (item.content instanceof Y.ContentString) {
+        const start = holds(item, fromId) ? fromId.clock - item.id.clock : 0;
+        const stop = end ? toId.clock - item.id.clock + 1 : item.length;
+        out += item.content.str.slice(start, stop);
+      }
+      if (end) return out || undefined;
+      item = item.right;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A record a browser auto-dismiss took (raw read: no sanitize on the hot
+ * path). Claude's own `tandem_edit` dismissal (`resolvedBy: "claude"`) is
+ * not this tab's to bring back by a retype or an undo.
+ */
 export function isTextDeleted(value: unknown): boolean {
   const raw = value as Partial<Annotation> | undefined;
-  return raw?.status === "dismissed" && raw.dismissReason === "text-deleted";
+  return (
+    raw?.status === "dismissed" &&
+    raw.dismissReason === "text-deleted" &&
+    raw.resolvedBy !== "claude"
+  );
 }
