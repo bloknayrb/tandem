@@ -301,11 +301,12 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
       style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);"
     >
       Cards sit beside the text they reference. They shrink when space is tight —
-      click one, or its chevron, to expand it.
+      click one, or its chevron, to expand it. With the option below on, they stay
+      hidden until you close the side panel.
     </div>
     <label
       data-testid="settings-modal-margin-hide-with-panel-toggle"
-      style={`display: flex; align-items: center; gap: var(--tandem-space-2); cursor: ${marginHideDisabled ? "default" : "pointer"}; font-size: var(--tandem-text-sm); color: ${settings.marginView ? "var(--tandem-fg)" : "var(--tandem-fg-subtle)"}; min-height: var(--tandem-space-5); margin-top: var(--tandem-space-2); padding-left: var(--tandem-space-5);`}
+      style={`display: flex; align-items: center; gap: var(--tandem-space-2); cursor: ${marginHideDisabled ? "default" : "pointer"}; font-size: var(--tandem-text-sm); color: ${marginHideDisabled ? "var(--tandem-fg-subtle)" : "var(--tandem-fg)"}; min-height: var(--tandem-space-5); margin-top: var(--tandem-space-2); padding-left: var(--tandem-space-5);`}
     >
       <input
         type="checkbox"
