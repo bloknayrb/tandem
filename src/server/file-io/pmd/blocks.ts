@@ -135,18 +135,33 @@ function isFenceStart(text: string): boolean {
 }
 
 /** Lines from `i` form a table: pipe rows down to a delimiter row. */
+/**
+ * End of the table starting at line `i`, or -1. Asked at every paragraph line,
+ * so each run of `|` lines is scanned once and the answer kept for every line
+ * in it (re-scanning the rest of the run per line was quadratic).
+ */
+const tableExtents = new WeakMap<SrcLine[], Map<number, number>>();
+
 function tableExtent(lines: SrcLine[], i: number): number {
   if (!lines[i]?.text.startsWith("|")) return -1;
-  let j = i;
-  let sawDelimiter = false;
-  while (j < lines.length && lines[j].text.startsWith("|")) {
-    if (!sawDelimiter && isDelimiterLine(lines[j].text)) sawDelimiter = true;
-    j++;
+  let memo = tableExtents.get(lines);
+  if (!memo) {
+    memo = new Map();
+    tableExtents.set(lines, memo);
   }
-  return sawDelimiter ? j : -1;
+  const known = memo.get(i);
+  if (known !== undefined) return known;
+  let end = i;
+  while (end < lines.length && lines[end].text.startsWith("|")) end++;
+  // From the end back: a table starting at k needs a delimiter row at or after k.
+  let sawDelimiter = false;
+  for (let k = end - 1; k >= i; k--) {
+    if (!sawDelimiter && isDelimiterLine(lines[k].text)) sawDelimiter = true;
+    memo.set(k, sawDelimiter ? end : -1);
+  }
+  return memo.get(i) as number;
 }
 
-/** Does the line at `i` start a block (and so end a paragraph)? */
 function startsBlock(ctx: Ctx, i: number): boolean {
   const t = ctx.lines[i].text;
   if (/^[ \t]/.test(t) || /^[*+] /.test(t)) return true;

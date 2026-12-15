@@ -86,23 +86,88 @@ function copied(block: { lines: { text: string; abs: number }[] }): OutLine[] {
   return block.lines.map((l) => ({ text: l.text, abs: l.abs }));
 }
 
+function plainText(node: unknown): string {
+  if (!node || typeof node !== "object") return "";
+  const n = node as { value?: unknown; children?: unknown[] };
+  if (typeof n.value === "string") return n.value;
+  return Array.isArray(n.children) ? n.children.map(plainText).join(" ") : "";
+}
+
+function bigrams(s: string): Map<string, number> {
+  const m = new Map<string, number>();
+  for (let i = 0; i + 1 < s.length; i++) {
+    const g = s.slice(i, i + 2);
+    m.set(g, (m.get(g) ?? 0) + 1);
+  }
+  return m;
+}
+
+/** Dice similarity of two blocks' text, 0..1. */
+function similarity(a: RootContent, b: RootContent): number {
+  const x = bigrams(plainText(a));
+  const y = bigrams(plainText(b));
+  let shared = 0;
+  let total = 0;
+  for (const [g, c] of x) {
+    shared += Math.min(c, y.get(g) ?? 0);
+    total += c;
+  }
+  for (const c of y.values()) total += c;
+  return total === 0 ? 1 : (2 * shared) / total;
+}
+
+/** Most removed × added comparisons one change group may make. */
+const PAIR_BUDGET = 400;
+const PAIR_MIN_SIMILARITY = 0.5;
+
+/**
+ * Which removed disk block each added block replaces, if any. A block that
+ * replaces one keeps its first line as origin, so comments on it follow it;
+ * pairing the wrong two would move comments onto the wrong block, so a lone
+ * one-for-one replacement pairs by type and anything else by similar text
+ * (in order), and blocks left unpaired are new or deleted.
+ */
+function pairChange(removed: number[], added: number[], p: Pairing): (number | undefined)[] {
+  const sameType = (di: number, ni: number) => p.diskCanon[di].type === p.newNodes[ni].type;
+  if (removed.length === 1 && added.length === 1) {
+    return [sameType(removed[0], added[0]) ? removed[0] : undefined];
+  }
+  if (removed.length * added.length > PAIR_BUDGET) return added.map(() => undefined);
+  let from = 0;
+  return added.map((ni) => {
+    let best: number | undefined;
+    let bestScore = PAIR_MIN_SIMILARITY;
+    for (let k = from; k < removed.length; k++) {
+      if (!sameType(removed[k], ni)) continue;
+      const score = similarity(p.diskCanon[removed[k]], p.newNodes[ni]);
+      if (score >= bestScore) {
+        bestScore = score;
+        best = k;
+      }
+    }
+    if (best === undefined) return undefined;
+    from = best + 1;
+    return removed[best];
+  });
+}
+
 function pushChange(out: Entry[], removed: number[], added: number[], ctxt: Pairing): void {
-  for (let k = 0; k < added.length; k++) {
-    const di = k < removed.length ? removed[k] : undefined;
-    const node = ctxt.newNodes[added[k]];
-    const sameType = di !== undefined && ctxt.diskCanon[di].type === node.type;
+  const pairs = pairChange(removed, added, ctxt);
+  added.forEach((ni, k) => {
+    const node = ctxt.newNodes[ni];
+    const di = pairs[k];
     out.push(
-      sameType
-        ? {
+      di === undefined
+        ? { node, matched: false }
+        : {
             node,
             disk: ctxt.disk[di],
             diskCanon: ctxt.diskCanon[di],
             diskIndex: di,
             matched: false,
-          }
-        : { node, matched: false },
+          },
     );
-  }
+  });
 }
 
 interface Pairing {
@@ -193,14 +258,20 @@ function pairSiblings(p: Pairing, mode: Mode): Entry[] {
   return mode === "rewrite" ? entries.map((e) => ({ ...e, matched: false })) : entries;
 }
 
-/** Blank lines to write before `cur`, given the entry before it. */
+/**
+ * Blank lines to write before `cur`, given the entry before it. `defaultGap`
+ * is 0 between the items and blocks of a tight list: there the fallback modes
+ * must not add blank lines, which would make the list loose.
+ */
 function gapBefore(prev: Entry | undefined, cur: Entry, ctx: Ctx, defaultGap: number): number {
   if (!prev) return cur.disk && cur.diskIndex === 0 ? cur.disk.gap : 0;
   const adjacent =
     cur.disk !== undefined && prev.diskIndex !== undefined && cur.diskIndex === prev.diskIndex + 1;
-  if (adjacent && cur.disk)
-    return ctx.mode === "preserve" ? cur.disk.gap : Math.max(cur.disk.gap, 1);
-  return Math.max(cur.disk?.gap ?? defaultGap, ctx.mode === "preserve" ? defaultGap : 1);
+  if (ctx.mode === "preserve") {
+    return adjacent && cur.disk ? cur.disk.gap : Math.max(cur.disk?.gap ?? defaultGap, defaultGap);
+  }
+  if (defaultGap === 0) return 0;
+  return Math.max(cur.disk?.gap ?? 1, 1);
 }
 
 function emitEntry(e: Entry, ctx: Ctx): OutLine[] {

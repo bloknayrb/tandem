@@ -50,7 +50,7 @@ function describe(d: PmdFileError["detail"]): string {
     case "unsupported-version":
       return `This file is written for Portable Markdown ${d.version}; Tandem reads 0.1.`;
     case "bad-container":
-      return `This Portable Markdown file's sections are not in order (line ${d.line}: ${d.reason}).`;
+      return `This Portable Markdown file's structure is not valid (line ${d.line}: ${d.reason}).`;
     case "unsafe-on-disk":
       return "This Portable Markdown file has a byte-order mark, carriage returns or no end marker, so Tandem will not overwrite it.";
   }
@@ -86,15 +86,49 @@ function openAtTop(body: string): number {
   ).length;
 }
 
+interface Closed {
+  lines: string[];
+  lineMap: Map<number, number>;
+  count: number;
+}
+
+/** Index (0-based) to insert a closer at so it follows the content before line `at`. */
+function closerIndex(lines: string[], at: number): number {
+  let k = at;
+  while (k > 0 && lines[k - 1].trim() === "") k--;
+  return k;
+}
+
 /**
- * Close the top-level directives this edit left open (one whose closing line
- * was deleted would otherwise swallow the rest of the body). One already open
- * on disk is carried as it is, and a directive open inside a quote or list
- * item ends with its container, so neither gets a closer.
+ * Put back the top-level directive closers this edit deleted. A deleted
+ * closer would otherwise leave its directive open to the end of the body,
+ * swallowing everything after it, so it goes back where it was: before the
+ * first surviving line that followed it on disk. A directive already open on
+ * disk is carried as it is, and one open inside a quote or list item ends with
+ * its container, so neither gets a closer.
  */
-function closeDirectives(body: string, diskBody: string): { body: string; count: number } {
-  const count = Math.max(0, openAtTop(body) - openAtTop(diskBody));
-  return { body: count === 0 ? body : `${body}\n${Array(count).fill(":::").join("\n")}`, count };
+function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
+  const count = Math.max(0, openAtTop(lines.join("\n")) - openAtTop(diskBody));
+  if (count === 0) return { lines, lineMap, count };
+  const deleted = parseBody(diskBody)
+    .blocks.filter((b) => b.kind === "leaf" && b.marker === "close" && !lineMap.has(b.lines[0].abs))
+    .slice(0, count)
+    .map((b) => ({ abs: b.lines[0].abs, text: b.lines[0].text }));
+  const kept = [...lineMap.entries()].sort((a, b) => a[0] - b[0]);
+  const inserts = deleted.map((d) => {
+    const next = kept.find(([abs]) => abs > d.abs);
+    return { at: next ? closerIndex(lines, next[1] - 1) : lines.length, text: d.text };
+  });
+  for (let k = deleted.length; k < count; k++) inserts.push({ at: lines.length, text: ":::" });
+  const out = [...lines];
+  // Insert from the bottom so earlier indexes stay valid.
+  inserts.sort((a, b) => b.at - a.at);
+  for (const ins of inserts) out.splice(ins.at, 0, ins.text);
+  const shifted = new Map<number, number>();
+  for (const [abs, line] of lineMap) {
+    shifted.set(abs, line + inserts.filter((ins) => ins.at < line).length);
+  }
+  return { lines: out, lineMap: shifted, count };
 }
 
 export interface SavedPmd {
@@ -134,13 +168,19 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   const diskBody = bodyText(container);
   const saved = saveBody(diskBody, edited);
   if (!saved.changed) return { text: diskText, changed: false, notices };
-  const closed = closeDirectives(guardMarkers(saved.body.split("\n")).join("\n"), diskBody);
+  const bodyLines = saved.body === "" ? [] : guardMarkers(saved.body.split("\n"));
+  const closed = closeDirectives(bodyLines, diskBody, saved.lineMap);
   if (closed.count > 0) notices.push({ kind: "directive-closed", count: closed.count });
   if (saved.report.droppedMarks) notices.push({ kind: "marks-dropped" });
   if (saved.tasksAsText) notices.push({ kind: "tasks-as-text" });
-  container = withSection(container, "body", closed.body === "" ? [] : closed.body.split("\n"));
+  container = withSection(container, "body", closed.lines);
 
-  container = remapSection(container, saved, closed.body, notices);
+  container = remapSection(
+    container,
+    { ...saved, lineMap: closed.lineMap },
+    closed.lines.join("\n"),
+    notices,
+  );
 
   // LAYOUT 10.3: the body changed, so a recorded layout is stale.
   if (getSection(container, "layout")) {

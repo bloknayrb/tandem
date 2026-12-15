@@ -134,7 +134,9 @@ interface Scan {
 }
 
 function flush(st: Scan): void {
-  if (st.buf.length > 0) st.items.push(textLeaf(st.buf));
+  // Spaces before a soft break are dropped here, once, rather than at each
+  // break: trimming the buffer per line made a paragraph quadratic.
+  if (st.buf.length > 0) st.items.push(textLeaf(st.buf.replace(/[ \t]+\n/g, "\n")));
   st.buf = "";
 }
 
@@ -251,7 +253,6 @@ function scanDirective(st: Scan): boolean {
 }
 
 function scanSoftBreak(st: Scan): void {
-  st.buf = st.buf.replace(/[ \t]+$/, "");
   st.buf += "\n";
   st.i++;
   while (st.s[st.i] === " " || st.s[st.i] === "\t") st.i++;

@@ -5,7 +5,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { List, Root, RootContent } from "mdast";
+import type { List, Root, RootContent, Table } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
@@ -186,14 +186,14 @@ describe("PMD save with an edit", () => {
     expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
-  it("closes a directive whose closing line was deleted", () => {
+  it("puts a deleted directive closer back where it was", () => {
     const text = file("::: note\nInside.\n:::\n\nAfter.");
     const tree = editorTree(text);
     const closer = tree.children.findIndex((c) => c.type === "html" && c.value === ":::");
     tree.children.splice(closer, 1);
     const saved = savePmd(text, tree);
     expect(saved.notices).toContainEqual({ kind: "directive-closed", count: 1 });
-    expect(bodyOf(saved.text).endsWith("\n:::")).toBe(true);
+    expect(bodyOf(saved.text)).toBe("::: note\nInside.\n:::\n\nAfter.");
   });
 
   it("drops a recorded layout once the body changes, and keeps it otherwise", () => {
@@ -411,5 +411,95 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
       const text = `%PMD-0.1\n%PMD:meta\nt: x\n${body}%PMD:end\n`;
       expect(savePmd(text, editorTree(text))).toEqual({ text, changed: false, notices: [] });
     }
+  });
+});
+
+describe("PMD save, second review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
+
+  it("writes strikethrough as its text and says so", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "text", value: "a " },
+        { type: "delete", children: [{ type: "text", value: "b" }] },
+      ],
+    });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\na b");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("saves edge whitespace, whitespace inside a mark's edge, and a new empty task item", () => {
+    const text = file("- a");
+    const tree = editorTree(text);
+    tree.children.push(para("Hello "));
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "emphasis", children: [{ type: "text", value: "x " }] },
+        { type: "text", value: "y" },
+      ],
+    });
+    (tree.children[0] as List).children.push({
+      type: "listItem",
+      checked: false,
+      spread: false,
+      children: [],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("- a\n- \\[ \\]\n\nHello\n\n*x* y");
+  });
+
+  it("writes inline code with an edge backtick as text", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [{ type: "inlineCode", value: "`a" }] });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n\\`a");
+  });
+
+  it("saves a table cell holding a pipe in code or in a link URL", () => {
+    const text = file("| h |\n|---|\n| x |");
+    const tree = editorTree(text);
+    const table = tree.children[0] as Table;
+    table.children[1].children[0].children = [
+      { type: "inlineCode", value: "a|b" },
+      { type: "text", value: " " },
+      { type: "link", url: "u|v", children: [{ type: "text", value: "l" }] },
+    ];
+    expect(bodyOf(savePmd(text, tree).text)).toBe("| h |\n|--|\n| a\\|b [l](u%7Cv) |");
+  });
+
+  it("keeps a comment on an edited block when the block before it is deleted", () => {
+    const text = file(
+      "Alpha first.\n\nCharlie second.\n\nDelta third.",
+      '%PMD:comments\n:: comment {at=3 quote="second" by=A}\n',
+    );
+    const tree = editorTree(text);
+    tree.children.splice(0, 2, para("Charlie second, edited."));
+    expect(savePmd(text, tree).text).toContain(':: comment {at=1 quote="second" by=A}');
+  });
+
+  it("keeps a tight list tight in the fallback modes", () => {
+    const body = "Intro.\n\n- a\n- b";
+    const tree = editorTree(file(body));
+    tree.children[0] = para("Changed.");
+    for (const mode of ["spaced", "rewrite"] as const) {
+      const { lines } = emitBody(body, canonicalize(tree.children), mode);
+      expect(lines.map((l) => l.text).join("\n")).toBe("Changed.\n\n- a\n- b");
+    }
+  });
+
+  it("reads a long run of pipe lines with no delimiter row in linear time", () => {
+    const body = Array.from({ length: 50_000 }, () => "| a | b |").join("\n");
+    const t0 = performance.now();
+    parseBody(body);
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
+  it("names the actual container error", () => {
+    expect(() => loadPmd("%PMD-0.1\n%PMD:meta\n%PMD:body\nx\n")).toThrow(/structure is not valid/);
   });
 });
