@@ -151,6 +151,21 @@ describe("PMD save with an edit", () => {
     expect(loadPmd(saved.text).tree.children).toHaveLength(3);
   });
 
+  it("escapes a heading's braces in text but never inside a code span", () => {
+    const text = file("Start.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "heading",
+      depth: 2,
+      children: [
+        { type: "text", value: "Set {x} to " },
+        { type: "inlineCode", value: "f{y}" },
+      ],
+    });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("Start.\n\n## Set \\{x} to `f{y}`");
+  });
+
   it("escapes a raw block edited to hold a section marker", () => {
     const text = file("::: table\n| a |\n|---|\n| 1 |\n:::");
     const tree = editorTree(text);

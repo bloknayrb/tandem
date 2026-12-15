@@ -22,6 +22,8 @@ export interface WriteReport {
 interface Ctx {
   report: WriteReport;
   inTable: boolean;
+  /** In heading text a `{` could start an attribute block (SPEC 3.2). */
+  inHeading?: boolean;
 }
 
 const ALWAYS_ESCAPE = /[\\*`[\]]/;
@@ -30,6 +32,7 @@ function escapeChar(value: string, i: number, ctx: Ctx): boolean {
   const c = value[i];
   if (ALWAYS_ESCAPE.test(c)) return true;
   if (c === "|") return ctx.inTable;
+  if (c === "{") return ctx.inHeading === true;
   if (c === ":") {
     // An inline directive starts at a colon not preceded by a letter, digit
     // or colon and followed by a lowercase name (SPEC 3.3).
@@ -125,10 +128,9 @@ function writeHeading(node: Heading, ctx: Ctx): string[] {
   // would turn it into heading text (SPEC 3.2), so it is always written last.
   const attrs = node.children.filter((c) => c.type === "html" && c.value.startsWith("{"));
   const prose = node.children.filter((c) => !attrs.includes(c));
-  let text = writeChildren(prose, ctx)
+  const text = writeChildren(prose, { ...ctx, inHeading: true })
     .replace(/\s*\n\s*/g, " ")
     .trim();
-  text = text.replace(/\{/g, "\\{");
   const tail = attrs.map((a) => (a as { value: string }).value).join(" ");
   const parts = [text, tail].filter((p) => p !== "");
   return [`${"#".repeat(node.depth)} ${parts.join(" ")}`];
