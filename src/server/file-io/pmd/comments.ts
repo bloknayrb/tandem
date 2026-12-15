@@ -1,0 +1,123 @@
+/**
+ * Keep a PMD comments section (SPEC 2.4) pointing at the right text after the
+ * body is rewritten.
+ *
+ * A comment names its block by body line (`at=`) and, optionally, a passage of
+ * that block (`quote=`, the first place the block's text has those
+ * characters). Both go stale when lines move or a passage gains an earlier
+ * twin. This rewrites only those two attributes, in place, and leaves every
+ * other byte of the section alone (comment text, authors, dates, ids, `re`).
+ *
+ * Outcomes per comment: unchanged; `at` moved; `quote` dropped (the block was
+ * rewritten and the passage is no longer certain to be the first occurrence);
+ * made whole-document (its block is gone); or, for a highlight (a leaf comment
+ * with no text), removed with its block. What this reports is counts only,
+ * never comment text or authors: a save notice can reach Claude.
+ */
+import { attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
+import { type PmdBlock, parseBody } from "./blocks.js";
+
+export interface CommentRemapCounts {
+  moved: number;
+  quoteDropped: number;
+  madeDocumentLevel: number;
+  highlightsDropped: number;
+}
+
+export interface CommentRemapResult {
+  lines: string[];
+  changed: boolean;
+  counts: CommentRemapCounts;
+}
+
+const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
+const ANY_OPEN = /^::: [a-z][a-z0-9-]*(?: |$)/;
+const CLOSER = /^:{3,}$/;
+
+/** Passage texts of the innermost block starting on each body line. */
+function textIndex(body: string): Map<number, string[]> {
+  const index = new Map<number, string[]>();
+  const visit = (blocks: PmdBlock[]) => {
+    for (const b of blocks) {
+      if (b.kind === "leaf" && (b.text !== undefined || b.cells !== undefined)) {
+        index.set(b.lines[0].abs, b.cells ?? [b.text as string]);
+      }
+      if (b.kind === "quote") visit(b.children);
+      if (b.kind === "list") for (const it of b.items) visit(it.children);
+    }
+  };
+  visit(parseBody(body).blocks);
+  return index;
+}
+
+function occurrences(texts: string[], quote: string): number {
+  let n = 0;
+  for (const t of texts) {
+    for (let i = t.indexOf(quote); i !== -1 && n < 2; i = t.indexOf(quote, i + 1)) n++;
+  }
+  return n;
+}
+
+interface LineContext {
+  lineMap: Map<number, number>;
+  verbatimStarts: Set<number>;
+  texts: Map<number, string[]>;
+  counts: CommentRemapCounts;
+}
+
+/** The rewritten line, or null to remove it. */
+function remapLine(line: string, ctx: LineContext): string | null {
+  const brace = line.indexOf("{");
+  const block = brace === -1 ? null : parseAttrBlock(line, brace);
+  const atRaw = block ? attrValue(block, "at") : undefined;
+  if (!block || atRaw === undefined) return line;
+  const at = Number(atRaw);
+  const quote = attrValue(block, "quote");
+  const newAt = ctx.lineMap.get(at);
+  if (newAt === undefined) {
+    if (line.startsWith(":: ")) {
+      ctx.counts.highlightsDropped++;
+      return null;
+    }
+    ctx.counts.madeDocumentLevel++;
+    return rewriteAttrBlock(line, block, { at: null, quote: null });
+  }
+  const set: Record<string, string | null> = {};
+  if (newAt !== at) {
+    set.at = String(newAt);
+    ctx.counts.moved++;
+  }
+  if (quote !== undefined && !ctx.verbatimStarts.has(at)) {
+    const texts = ctx.texts.get(newAt) ?? [];
+    if (occurrences(texts, quote) !== 1) {
+      set.quote = null;
+      ctx.counts.quoteDropped++;
+    }
+  }
+  return Object.keys(set).length === 0 ? line : rewriteAttrBlock(line, block, set);
+}
+
+export function remapComments(
+  lines: string[],
+  lineMap: Map<number, number>,
+  verbatimStarts: Set<number>,
+  newBody: string,
+): CommentRemapResult {
+  const ctx: LineContext = {
+    lineMap,
+    verbatimStarts,
+    texts: textIndex(newBody),
+    counts: { moved: 0, quoteDropped: 0, madeDocumentLevel: 0, highlightsDropped: 0 },
+  };
+  const out: string[] = [];
+  let depth = 0;
+  for (const line of lines) {
+    const isComment = depth === 0 && COMMENT_LINE.test(line);
+    const next = isComment ? remapLine(line, ctx) : line;
+    if (ANY_OPEN.test(line)) depth++;
+    else if (CLOSER.test(line)) depth = Math.max(0, depth - 1);
+    if (next !== null) out.push(next);
+  }
+  const changed = out.length !== lines.length || out.some((l, k) => l !== lines[k]);
+  return { lines: out, changed, counts: ctx.counts };
+}

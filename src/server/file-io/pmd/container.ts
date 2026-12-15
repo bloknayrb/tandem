@@ -1,0 +1,201 @@
+/**
+ * The PMD container (SPEC 2): a header line `%PMD-<major>.<minor>`, then
+ * sections, each opened by a line beginning `%PMD:`, closed by `%PMD:end`.
+ *
+ * Sections are found by their marker lines alone, without parsing what is
+ * inside them, as the spec intends. Only the body is ever handed to an editor;
+ * every other section is carried as its lines and written back unchanged, so a
+ * font, an image, a form value or a recorded layout is never re-encoded.
+ *
+ * Linear in the file: one split, one pass.
+ */
+
+export const PMD_SUPPORTED_VERSION = "0.1";
+
+/**
+ * The commit of github.com/portable-markdown/spec this implementation and the
+ * vendored samples in tests/fixtures/pmd/ follow. The scheduled spec check
+ * compares it with the spec's main branch and opens a PR that moves it.
+ */
+export const PMD_SPEC_COMMIT = "1fa55577c59695bc06ca04a2650899ab105724d3";
+
+/** Section names in the order the spec requires them. */
+const ORDER = [
+  "meta",
+  "body",
+  "style",
+  "asset",
+  "layout",
+  "form",
+  "comments",
+  "signature",
+] as const;
+type SectionName = (typeof ORDER)[number];
+const REPEATABLE = new Set<SectionName>(["asset"]);
+const REQUIRED: SectionName[] = ["meta", "body"];
+
+export interface PmdSection {
+  name: SectionName;
+  /** The full marker line, e.g. `%PMD:asset logo image/png base64`. */
+  marker: string;
+  /** The section's content lines, without their line feeds. */
+  lines: string[];
+}
+
+export interface PmdContainer {
+  /** The header line, e.g. `%PMD-0.1`. */
+  header: string;
+  version: string;
+  sections: PmdSection[];
+}
+
+export type PmdContainerError =
+  | { code: "not-pmd" }
+  | { code: "unsupported-version"; version: string }
+  | { code: "bad-container"; line: number; reason: string };
+
+/**
+ * Conditions that make a file invalid PMD but still readable. Tandem opens such
+ * a file read-only rather than refusing it: Git's `core.autocrlf` produces CR
+ * line ends on Windows, and a save would otherwise "fix" bytes the user never
+ * touched.
+ */
+export interface PmdConditions {
+  bom: boolean;
+  cr: boolean;
+  /** The file does not end with `%PMD:end` and a newline. */
+  unterminated: boolean;
+}
+
+export type ParseContainerResult =
+  | { ok: true; container: PmdContainer; conditions: PmdConditions }
+  | { ok: false; error: PmdContainerError };
+
+const HEADER = /^%PMD-(\d+)\.(\d+)$/;
+const MARKER_PREFIX = "%PMD:";
+
+function sectionNameOf(marker: string): string {
+  const rest = marker.slice(MARKER_PREFIX.length);
+  const space = rest.indexOf(" ");
+  return space === -1 ? rest : rest.slice(0, space);
+}
+
+/** Is this the first line of a PMD file? Cheap: reads the header only. */
+export function looksLikePmd(text: string): boolean {
+  const start = text.startsWith("﻿") ? 1 : 0;
+  const nl = text.indexOf("\n", start);
+  const first = text.slice(start, nl === -1 ? text.length : nl).replace(/\r$/, "");
+  return HEADER.test(first);
+}
+
+function checkOrder(sections: PmdSection[], endLine: number): PmdContainerError | null {
+  let rank = -1;
+  const seen = new Set<SectionName>();
+  for (const s of sections) {
+    const r = ORDER.indexOf(s.name);
+    const repeated = seen.has(s.name) && !REPEATABLE.has(s.name);
+    if (r < rank || repeated) {
+      return { code: "bad-container", line: endLine, reason: `section ${s.name} out of order` };
+    }
+    rank = r;
+    seen.add(s.name);
+  }
+  for (const name of REQUIRED) {
+    if (!seen.has(name)) {
+      return { code: "bad-container", line: endLine, reason: `missing section ${name}` };
+    }
+  }
+  return null;
+}
+
+function splitSections(
+  lines: string[],
+): { sections: PmdSection[]; endIndex: number } | PmdContainerError {
+  const sections: PmdSection[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.startsWith(MARKER_PREFIX)) {
+      if (sections.length === 0) {
+        return { code: "bad-container", line: i + 1, reason: "content before the first section" };
+      }
+      sections[sections.length - 1].lines.push(line);
+      continue;
+    }
+    const name = sectionNameOf(line);
+    if (name === "end") return { sections, endIndex: i };
+    if (!(ORDER as readonly string[]).includes(name)) {
+      return { code: "bad-container", line: i + 1, reason: `unknown section ${name}` };
+    }
+    sections.push({ name: name as SectionName, marker: line, lines: [] });
+  }
+  return { code: "bad-container", line: lines.length, reason: "no %PMD:end" };
+}
+
+export function parseContainer(input: string): ParseContainerResult {
+  const bom = input.startsWith("﻿");
+  const cr = input.includes("\r");
+  let text = bom ? input.slice(1) : input;
+  if (cr) text = text.replace(/\r\n?/g, "\n");
+  const lines = text.split("\n");
+  const header = HEADER.exec(lines[0]);
+  if (!header) return { ok: false, error: { code: "not-pmd" } };
+  const version = `${header[1]}.${header[2]}`;
+  if (version !== PMD_SUPPORTED_VERSION) {
+    return { ok: false, error: { code: "unsupported-version", version } };
+  }
+  const split = splitSections(lines);
+  if ("code" in split) return { ok: false, error: split };
+  const orderError = checkOrder(split.sections, split.endIndex + 1);
+  if (orderError) return { ok: false, error: orderError };
+  // After `%PMD:end` there must be exactly the one newline, i.e. one empty
+  // string left by the split.
+  const tail = lines.slice(split.endIndex + 1);
+  const unterminated = !(tail.length === 1 && tail[0] === "");
+  return {
+    ok: true,
+    container: { header: lines[0], version, sections: split.sections },
+    conditions: { bom, cr, unterminated },
+  };
+}
+
+/** Write a container back: LF line ends, no BOM, terminated by `%PMD:end\n`. */
+export function serializeContainer(c: PmdContainer): string {
+  const out: string[] = [c.header];
+  for (const s of c.sections) {
+    out.push(s.marker, ...s.lines);
+  }
+  out.push("%PMD:end");
+  return `${out.join("\n")}\n`;
+}
+
+export function getSection(c: PmdContainer, name: SectionName): PmdSection | undefined {
+  return c.sections.find((s) => s.name === name);
+}
+
+/** The body as text: its lines joined by LF, with no trailing newline added. */
+export function bodyText(c: PmdContainer): string {
+  return (getSection(c, "body")?.lines ?? []).join("\n");
+}
+
+/**
+ * Replace one section's lines, or remove it (`null`), or insert it in its
+ * ordered place when absent. Returns a new container; the input is not mutated.
+ */
+export function withSection(
+  c: PmdContainer,
+  name: SectionName,
+  lines: string[] | null,
+): PmdContainer {
+  const sections = c.sections.filter((s) => s.name !== name || lines !== null);
+  const existing = sections.find((s) => s.name === name);
+  if (lines === null) return { ...c, sections };
+  if (existing) {
+    return { ...c, sections: sections.map((s) => (s === existing ? { ...s, lines } : s)) };
+  }
+  const rank = ORDER.indexOf(name);
+  const at = sections.findIndex((s) => ORDER.indexOf(s.name) > rank);
+  const section: PmdSection = { name, marker: `${MARKER_PREFIX}${name}`, lines };
+  const next = [...sections];
+  next.splice(at === -1 ? next.length : at, 0, section);
+  return { ...c, sections: next };
+}

@@ -164,6 +164,7 @@
     "@tiptap/extension-underline": "^3.30.5",
     "@tiptap/pm": "^3.30.5",
     "@tiptap/starter-kit": "^3.30.5",
+    "@types/mdast": "^4.0.4",
     "@types/node": "^26.4.1",
     "@types/update-notifier": "^6.0.8",
     "@types/ws": "^8.18.1",

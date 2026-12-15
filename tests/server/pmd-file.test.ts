@@ -1,0 +1,297 @@
+/**
+ * Portable Markdown (PMD 0.1) library: container, reader, source-preserving
+ * save and comment remap. Fixtures under tests/fixtures/pmd/ are the spec
+ * repository's samples (MIT, fonts under the OFL; both licences beside them).
+ */
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { Root, RootContent } from "mdast";
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
+import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
+import {
+  bodyText,
+  looksLikePmd,
+  PMD_SPEC_COMMIT,
+  parseContainer,
+} from "../../src/server/file-io/pmd/container.js";
+import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
+import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
+
+const FIXTURES = path.join(__dirname, "../fixtures/pmd");
+const SAMPLES = ["minimal", "article", "report", "invoice", "form"];
+const read = (name: string) => fs.readFileSync(path.join(FIXTURES, `${name}.pmd`), "utf8");
+
+/** What the editor holds after opening: the body through the real Y.Doc mapping. */
+function editorTree(text: string): Root {
+  const doc = new Y.Doc();
+  mdastToYDoc(doc, loadPmd(text).tree);
+  return yDocToMdast(doc);
+}
+
+function file(body: string, extra = ""): string {
+  return `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n${extra}%PMD:end\n`;
+}
+
+function bodyOf(text: string): string {
+  const r = parseContainer(text);
+  if (!r.ok) throw new Error("not a container");
+  return bodyText(r.container);
+}
+
+function changedLines(a: string, b: string): string[] {
+  const x = a.split("\n");
+  const y = b.split("\n");
+  return y.filter((l, k) => l !== x[k]);
+}
+
+describe("PMD spec pin", () => {
+  it("names one full commit of the spec repository", () => {
+    expect(PMD_SPEC_COMMIT).toMatch(/^[0-9a-f]{40}$/);
+  });
+});
+
+describe("PMD container", () => {
+  it("recognises the header and refuses what is not PMD 0.1", () => {
+    expect(looksLikePmd(read("minimal"))).toBe(true);
+    expect(looksLikePmd("PageMaker\u0000binary")).toBe(false);
+    expect(() => loadPmd("hello\n")).toThrow(PmdFileError);
+    expect(() => loadPmd(read("minimal").replace("%PMD-0.1", "%PMD-0.2"))).toThrow(/0\.2/);
+    expect(() => loadPmd("%PMD-0.1\n%PMD:body\nx\n%PMD:meta\ntitle: a\n%PMD:end\n")).toThrow(
+      /order/,
+    );
+  });
+
+  it("opens a CR or BOM file but refuses to overwrite it", () => {
+    const crlf = read("minimal").replace(/\n/g, "\r\n");
+    expect(loadPmd(crlf).conditions.cr).toBe(true);
+    expect(() => savePmd(crlf, editorTree(crlf))).toThrow(PmdFileError);
+    const bom = `﻿${read("minimal")}`;
+    expect(loadPmd(bom).conditions.bom).toBe(true);
+    expect(() => savePmd(bom, editorTree(bom))).toThrow(PmdFileError);
+  });
+});
+
+describe("PMD save with no edit", () => {
+  for (const name of SAMPLES) {
+    it(`${name}.pmd comes back byte-identical`, () => {
+      const text = read(name);
+      const saved = savePmd(text, editorTree(text));
+      expect(saved.text).toBe(text);
+      expect(saved.changed).toBe(false);
+      expect(saved.notices).toEqual([]);
+    });
+  }
+});
+
+describe("PMD save with an edit", () => {
+  it("rewrites only the edited paragraph", () => {
+    for (const name of SAMPLES) {
+      const text = read(name);
+      const tree = editorTree(text);
+      const p = tree.children.find((c) => c.type === "paragraph");
+      if (!p || p.type !== "paragraph") continue;
+      p.children.push({ type: "text", value: " Added *star* :x 1. y" });
+      const saved = savePmd(text, tree);
+      const diff = changedLines(text, saved.text);
+      expect(diff).toHaveLength(1);
+      expect(diff[0]).toContain("Added \\*star\\* \\:x 1. y");
+    }
+  });
+
+  it("keeps a directive's marker lines and siblings byte for byte", () => {
+    const text = read("report");
+    const tree = editorTree(text);
+    // The paragraph inside `::: note` (flattened between its marker lines).
+    const idx = tree.children.findIndex((c) => c.type === "html" && c.value === "::: note");
+    const note = tree.children[idx + 1];
+    if (note.type !== "paragraph") throw new Error("expected the note's paragraph");
+    note.children = [{ type: "text", value: "Figures are final." }];
+    const saved = savePmd(text, tree);
+    expect(changedLines(text, saved.text)).toEqual(["Figures are final."]);
+    expect(saved.text).toContain("::: note\nFigures are final.\n:::");
+  });
+
+  it("never merges two blocks when the block between them is deleted", () => {
+    const text = file("First.\n\n# Heading\nSecond.");
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("First.\n\nSecond.");
+  });
+
+  it("edits one list item and leaves the others' bytes alone", () => {
+    const text = file("1. one\n1. two\n1. three");
+    const tree = editorTree(text);
+    const list = tree.children[0];
+    if (list.type !== "list") throw new Error("list");
+    const para = list.children[1].children[0];
+    if (para.type !== "paragraph") throw new Error("para");
+    para.children = [{ type: "text", value: "TWO" }];
+    expect(bodyOf(savePmd(text, tree).text)).toBe("1. one\n1. TWO\n1. three");
+  });
+
+  it("renumbers the first item when the first item is deleted", () => {
+    const text = file("1. one\n2. two\n3. three");
+    const tree = editorTree(text);
+    const list = tree.children[0];
+    if (list.type !== "list") throw new Error("list");
+    list.children.splice(0, 1);
+    expect(bodyOf(savePmd(text, tree).text)).toBe("1. two\n3. three");
+  });
+
+  it("escapes new prose that would read as a directive or a marker", () => {
+    const text = file("Start.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [{ type: "text", value: "::: note" }] });
+    tree.children.push({ type: "paragraph", children: [{ type: "text", value: "%PMD:end" }] });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("Start.\n\n\\::: note\n\n\\%PMD:end");
+    expect(loadPmd(saved.text).tree.children).toHaveLength(3);
+  });
+
+  it("escapes a raw block edited to hold a section marker", () => {
+    const text = file("::: table\n| a |\n|---|\n| 1 |\n:::");
+    const tree = editorTree(text);
+    tree.children[0] = {
+      type: "html",
+      value: "::: table\n| a |\n|---|\n%PMD:end\n:::",
+    } as RootContent;
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("\n\\%PMD:end\n:::\n%PMD:end\n");
+    expect(parseContainer(saved.text).ok).toBe(true);
+  });
+
+  it("refuses, rather than corrupts, a raw block edited into two blocks", () => {
+    const text = file(":: page-break");
+    const tree = editorTree(text);
+    tree.children[0] = { type: "html", value: ":: page-break\n%PMD:end" } as RootContent;
+    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
+  });
+
+  it("closes a directive whose closing line was deleted", () => {
+    const text = file("::: note\nInside.\n:::\n\nAfter.");
+    const tree = editorTree(text);
+    const closer = tree.children.findIndex((c) => c.type === "html" && c.value === ":::");
+    tree.children.splice(closer, 1);
+    const saved = savePmd(text, tree);
+    expect(saved.notices).toContainEqual({ kind: "directive-closed", count: 1 });
+    expect(bodyOf(saved.text).endsWith("\n:::")).toBe(true);
+  });
+
+  it("drops a recorded layout once the body changes, and keeps it otherwise", () => {
+    const text = file("Para.", "%PMD:layout\nlayout 1\n");
+    expect(savePmd(text, editorTree(text)).text).toBe(text);
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [{ type: "text", value: "More." }] });
+    const saved = savePmd(text, tree);
+    expect(saved.text).not.toContain("%PMD:layout");
+    expect(saved.notices).toContainEqual({ kind: "layout-dropped" });
+  });
+});
+
+describe("PMD comments after an edit", () => {
+  it("moves at= with its block and keeps a quote whose block is unchanged", () => {
+    const text = read("report");
+    const tree = editorTree(text);
+    tree.children.splice(1, 0, {
+      type: "paragraph",
+      children: [{ type: "text", value: "New lead." }],
+    });
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain(
+      '::: comment {#c1 at=5 quote="grew 12%" by="Sam Lee" date=2026-10-06}',
+    );
+    expect(saved.text).toContain(':: comment {at=10 quote="+9%" by="Sam Lee" date=2026-10-06}');
+    expect(saved.text).toContain('::: comment {at=30 by="Jane Doe" date=2026-10-07}');
+    // The reply has no anchor and is untouched.
+    expect(saved.text).toContain('::: comment {re=c1 by="Jane Doe" date=2026-10-07}');
+  });
+
+  it("makes a comment whole-document and drops a highlight when its block is deleted", () => {
+    const text = read("report");
+    const tree = editorTree(text);
+    tree.children = tree.children.filter(
+      (c) =>
+        c.type !== "table" && !(c.type === "paragraph" && /Revenue grew/.test(JSON.stringify(c))),
+    );
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain('::: comment {#c1 by="Sam Lee" date=2026-10-06}');
+    expect(saved.text).not.toContain('quote="+9%"');
+    expect(saved.notices).toContainEqual({
+      kind: "comments-remapped",
+      counts: expect.objectContaining({ madeDocumentLevel: 1, highlightsDropped: 1 }),
+    });
+  });
+
+  it("drops a quote that is no longer certain to be the first occurrence", () => {
+    const text = file("Alpha beta.", '%PMD:comments\n:: comment {at=1 quote="beta" by=A}\n');
+    const tree = editorTree(text);
+    const p = tree.children[0];
+    if (p.type !== "paragraph") throw new Error("para");
+    p.children = [{ type: "text", value: "beta Alpha beta." }];
+    expect(savePmd(text, tree).text).toContain(":: comment {at=1 by=A}");
+  });
+});
+
+describe("PMD reader: what CommonMark reads differently", () => {
+  const tree = (body: string) => parseBody(body).blocks.map((b) => b.node);
+  const json = (body: string) => JSON.stringify(tree(body));
+
+  it("keeps entities, underscores, autolinks and HTML as text", () => {
+    expect(json("Fish &amp; chips _x_ <https://a.b> <b>c</b>")).toContain(
+      "Fish &amp; chips _x_ <https://a.b> <b>c</b>",
+    );
+  });
+
+  it("reads trailing spaces as a soft break and closing #s as heading text", () => {
+    expect(json("a  \nb")).not.toContain('"break"');
+    expect(json("## Head ##")).toContain("Head ##");
+  });
+
+  it("reads 1), *** and a setext underline as text, not a list, rule or heading", () => {
+    expect(tree("1) x")[0].type).toBe("paragraph");
+    expect(tree("***")[0].type).toBe("paragraph");
+    expect(tree("Title\n---").map((n) => n.type)).toEqual(["paragraph", "thematicBreak"]);
+  });
+
+  it("closes a fence only on the same number of backticks", () => {
+    const [code] = tree("```\n````\nx\n```");
+    expect(code).toMatchObject({ type: "code", value: "````\nx" });
+  });
+
+  it("needs leading pipes for a table and ends a paragraph at a directive", () => {
+    expect(tree("a | b\n--|--").map((n) => n.type)).toEqual(["paragraph"]);
+    expect(tree("Text\n::: note\nIn\n:::").map((n) => n.type)).toEqual([
+      "paragraph",
+      "html",
+      "paragraph",
+      "html",
+    ]);
+  });
+
+  it("has no link titles and no lazy quote continuation", () => {
+    expect(json('[a](u "t")')).not.toContain('"link"');
+    expect(tree("> a\nb").map((n) => n.type)).toEqual(["blockquote", "paragraph"]);
+  });
+
+  it("decides emphasis by whitespace alone", () => {
+    expect(json('a*"b"*c')).toContain('"emphasis"');
+    expect(json("a * b * c")).not.toContain('"emphasis"');
+  });
+
+  it("carries tables the editor cannot hold, and reports rule breaks without refusing", () => {
+    const body = "| A | B |\n| ^ | C |\n|:--|--|\n| 1 | 2 |";
+    expect(tree(body)[0].type).toBe("html");
+    const r = parseBody("Para.\n  indented\n* star");
+    expect(r.issues.map((i) => i.code)).toEqual(["bad-indent", "bad-list-marker"]);
+  });
+
+  it("computes quote text as the spec defines it", () => {
+    const [p] = parseBody(
+      "Revenue grew **12%** over\nthe *Atlas* launch ![x](asset:a) :mark[here]{.y}.",
+    ).blocks;
+    expect(p.kind === "leaf" && p.text).toBe("Revenue grew 12% over the Atlas launch ￼ here.");
+  });
+});

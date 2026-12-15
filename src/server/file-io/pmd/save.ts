@@ -1,0 +1,393 @@
+/**
+ * Source-preserving save of a PMD body.
+ *
+ * `saveBody(diskBody, edited)` re-reads the body as it is on disk, finds which
+ * of its blocks the edited document still holds unchanged, writes those from
+ * their original bytes and only the rest through the writer. It keeps no state
+ * between saves, so reloads, restarts and the Hocuspocus document swap need
+ * nothing from it.
+ *
+ * Matching is by canonical equality (`canon.ts`) with a bounded diff, recursing
+ * into lists and quotes so an edit inside one item leaves its siblings' bytes
+ * alone. The output is then read back and must equal the edited document;
+ * otherwise the save escalates (blank lines everywhere, then a full rewrite)
+ * and as a last resort refuses rather than write a file that reads differently
+ * from the editor.
+ *
+ * It also returns a line map, old body line → new body line, for the comments
+ * section's `at=` attributes.
+ */
+import { diffArrays } from "diff";
+import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
+import { type ListBlock, type PmdBlock, type PmdItem, parseBody } from "./blocks.js";
+import { canonicalize, keyOf } from "./canon.js";
+import {
+  itemLines,
+  listMarker,
+  newReport,
+  quoteLines,
+  type WriteReport,
+  writeBlock,
+  writeItemBlocks,
+} from "./write.js";
+
+export interface OutLine {
+  text: string;
+  /** The body line this one was copied from, or null for written text. */
+  abs: number | null;
+}
+
+export interface SaveBodyResult {
+  body: string;
+  /** Old body line → new body line, for every line copied unchanged. */
+  lineMap: Map<number, number>;
+  /** First lines of leaf blocks written from their original bytes. */
+  verbatimStarts: Set<number>;
+  changed: boolean;
+  report: WriteReport;
+}
+
+export class PmdSaveError extends Error {
+  constructor() {
+    super(
+      "The edited document could not be written as Portable Markdown that reads back the same.",
+    );
+    this.name = "PmdSaveError";
+  }
+}
+
+/** Edit budget for one sibling diff; past it, only the ends are matched. */
+const DIFF_BUDGET = 2000;
+
+type Mode = "preserve" | "spaced" | "rewrite";
+
+interface Ctx {
+  mode: Mode;
+  report: WriteReport;
+  verbatim: Set<number>;
+}
+
+interface Entry {
+  node: RootContent;
+  disk?: PmdBlock;
+  diskCanon?: RootContent;
+  diskIndex?: number;
+  matched: boolean;
+}
+
+function written(lines: string[]): OutLine[] {
+  return lines.map((text) => ({ text, abs: null }));
+}
+
+function copied(block: { lines: { text: string; abs: number }[] }): OutLine[] {
+  return block.lines.map((l) => ({ text: l.text, abs: l.abs }));
+}
+
+function pushChange(out: Entry[], removed: number[], added: number[], ctxt: Pairing): void {
+  for (let k = 0; k < added.length; k++) {
+    const di = k < removed.length ? removed[k] : undefined;
+    const node = ctxt.newNodes[added[k]];
+    const sameType = di !== undefined && ctxt.diskCanon[di].type === node.type;
+    out.push(
+      sameType
+        ? {
+            node,
+            disk: ctxt.disk[di],
+            diskCanon: ctxt.diskCanon[di],
+            diskIndex: di,
+            matched: false,
+          }
+        : { node, matched: false },
+    );
+  }
+}
+
+interface Pairing {
+  disk: PmdBlock[];
+  diskCanon: RootContent[];
+  newNodes: RootContent[];
+}
+
+/** Bounded diff; null when the budget is exceeded. */
+function diffKeys(a: string[], b: string[]) {
+  return diffArrays(a, b, { maxEditLength: DIFF_BUDGET }) ?? null;
+}
+
+/** Fallback when the diff is over budget: match common prefix and suffix. */
+function trimEnds(a: string[], b: string[]): { prefix: number; suffix: number } {
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
+  let suffix = 0;
+  while (
+    suffix < a.length - prefix &&
+    suffix < b.length - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+  return { prefix, suffix };
+}
+
+function matchedEntry(p: Pairing, di: number, ni: number): Entry {
+  return {
+    node: p.newNodes[ni],
+    disk: p.disk[di],
+    diskCanon: p.diskCanon[di],
+    diskIndex: di,
+    matched: true,
+  };
+}
+
+function entriesFromTrim(p: Pairing, a: string[], b: string[]): Entry[] {
+  const { prefix, suffix } = trimEnds(a, b);
+  const out: Entry[] = [];
+  for (let k = 0; k < prefix; k++) out.push(matchedEntry(p, k, k));
+  const removed = Array.from({ length: a.length - prefix - suffix }, (_, k) => prefix + k);
+  const added = Array.from({ length: b.length - prefix - suffix }, (_, k) => prefix + k);
+  pushChange(out, removed, added, p);
+  for (let k = suffix; k > 0; k--) out.push(matchedEntry(p, a.length - k, b.length - k));
+  return out;
+}
+
+function entriesFromDiff(p: Pairing, changes: NonNullable<ReturnType<typeof diffKeys>>): Entry[] {
+  const out: Entry[] = [];
+  let di = 0;
+  let ni = 0;
+  let removed: number[] = [];
+  for (const ch of changes) {
+    const n = ch.count ?? ch.value.length;
+    if (ch.removed) {
+      for (let k = 0; k < n; k++) removed.push(di++);
+      continue;
+    }
+    if (ch.added) {
+      pushChange(
+        out,
+        removed,
+        Array.from({ length: n }, (_, k) => ni + k),
+        p,
+      );
+      ni += n;
+      removed = [];
+      continue;
+    }
+    removed = [];
+    for (let k = 0; k < n; k++) out.push(matchedEntry(p, di++, ni++));
+  }
+  return out;
+}
+
+function pairSiblings(p: Pairing, mode: Mode): Entry[] {
+  if (mode === "rewrite" || p.disk.length !== p.diskCanon.length) {
+    return p.newNodes.map((node) => ({ node, matched: false }));
+  }
+  const a = p.diskCanon.map(keyOf);
+  const b = p.newNodes.map(keyOf);
+  const changes = diffKeys(a, b);
+  return changes ? entriesFromDiff(p, changes) : entriesFromTrim(p, a, b);
+}
+
+/** Blank lines to write before `cur`, given the entry before it. */
+function gapBefore(prev: Entry | undefined, cur: Entry, ctx: Ctx, defaultGap: number): number {
+  if (!prev) return cur.disk && cur.diskIndex === 0 ? cur.disk.gap : 0;
+  const adjacent =
+    cur.disk !== undefined && prev.diskIndex !== undefined && cur.diskIndex === prev.diskIndex + 1;
+  if (adjacent && cur.disk)
+    return ctx.mode === "preserve" ? cur.disk.gap : Math.max(cur.disk.gap, 1);
+  return Math.max(cur.disk?.gap ?? defaultGap, ctx.mode === "preserve" ? defaultGap : 1);
+}
+
+function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
+  if (e.matched && e.disk) {
+    if (e.disk.kind === "leaf") ctx.verbatim.add(e.disk.lines[0].abs);
+    else markVerbatim(e.disk, ctx);
+    return copied(e.disk);
+  }
+  if (e.disk?.kind === "list" && e.node.type === "list") {
+    return emitList(e.disk, e.diskCanon as List, e.node, ctx);
+  }
+  if (e.disk?.kind === "quote" && e.node.type === "blockquote") {
+    return quoteOut(
+      emitSiblings(
+        e.disk.children,
+        (e.diskCanon as { children: RootContent[] }).children,
+        e.node.children,
+        ctx,
+        1,
+      ),
+    );
+  }
+  const lines = written(writeBlock(e.node as BlockContent, ctx.report));
+  // A rewritten block that took the place of a disk block keeps that block's
+  // first line as its origin, so a comment on it follows it.
+  if (e.disk && lines.length > 0) lines[0] = { ...lines[0], abs: e.disk.lines[0].abs };
+  return lines;
+}
+
+function markVerbatim(b: PmdBlock, ctx: Ctx): void {
+  if (b.kind === "leaf") ctx.verbatim.add(b.lines[0].abs);
+  if (b.kind === "quote") for (const c of b.children) markVerbatim(c, ctx);
+  if (b.kind === "list")
+    for (const it of b.items) for (const c of it.children) markVerbatim(c, ctx);
+}
+
+function quoteOut(inner: OutLine[]): OutLine[] {
+  const texts = quoteLines(inner.map((l) => l.text));
+  return inner.map((l, k) => ({ text: texts[k], abs: l.abs }));
+}
+
+function emitSiblings(
+  disk: PmdBlock[],
+  diskCanon: RootContent[],
+  newNodes: RootContent[],
+  ctx: Ctx,
+  defaultGap: number,
+): OutLine[] {
+  const entries = pairSiblings({ disk, diskCanon, newNodes }, ctx.mode);
+  const out: OutLine[] = [];
+  entries.forEach((e, k) => {
+    const lines = emitEntry(e, ctx);
+    if (lines.length === 0) return;
+    const gap =
+      out.length === 0
+        ? k === 0
+          ? gapBefore(undefined, e, ctx, 0)
+          : 0
+        : gapBefore(entries[k - 1], e, ctx, defaultGap);
+    for (let g = 0; g < gap; g++) out.push({ text: "", abs: null });
+    out.push(...lines);
+  });
+  return out;
+}
+
+// -- Lists -------------------------------------------------------------------
+
+/** Re-lay an item's content under a (possibly new) marker. */
+function layItem(marker: string, content: OutLine[]): OutLine[] {
+  const texts = itemLines(
+    marker,
+    content.map((l) => l.text),
+  );
+  if (content.length === 0) return [{ text: texts[0], abs: null }];
+  return content.map((l, k) => ({ text: texts[k], abs: l.abs }));
+}
+
+function itemContentCopy(it: PmdItem): OutLine[] {
+  const w = it.marker.length;
+  return it.lines.map((l, k) => ({
+    text: k === 0 ? l.text.slice(w) : l.text.slice(w),
+    abs: l.abs,
+  }));
+}
+
+function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx): OutLine[] {
+  const keepMarker =
+    e.disk && !(list.ordered && index === 0 && e.disk.marker !== listMarker(list, 0));
+  const marker = keepMarker && e.disk ? e.disk.marker : listMarker(list, index);
+  if (e.matched && e.disk) {
+    for (const c of e.disk.children) markVerbatim(c, ctx);
+    if (marker === e.disk.marker) return copied(e.disk);
+    return layItem(marker, itemContentCopy(e.disk));
+  }
+  if (e.disk && e.diskCanon && e.disk.children.length === e.diskCanon.children.length) {
+    const content = emitSiblings(
+      e.disk.children,
+      e.diskCanon.children,
+      e.node.children,
+      ctx,
+      e.node.spread ? 1 : 0,
+    );
+    return layItem(marker, content);
+  }
+  return layItem(marker, written(writeItemBlocks(e.node, ctx.report)));
+}
+
+interface ItemEntry {
+  node: ListItem;
+  disk?: PmdItem;
+  diskCanon?: ListItem;
+  diskIndex?: number;
+  matched: boolean;
+}
+
+function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLine[] {
+  if (disk.items.length !== diskCanon.children.length) return written(writeBlock(list, ctx.report));
+  // Items pair through the same sibling machinery, viewing each item as a block.
+  const asBlocks = disk.items.map((it) => ({
+    ...it,
+    kind: "leaf" as const,
+    node: it.node as never,
+  }));
+  const entries = pairSiblings(
+    {
+      disk: asBlocks as PmdBlock[],
+      diskCanon: diskCanon.children as never,
+      newNodes: list.children as never,
+    },
+    ctx.mode,
+  );
+  const out: OutLine[] = [];
+  entries.forEach((e, k) => {
+    const item: ItemEntry = {
+      node: e.node as unknown as ListItem,
+      disk: e.diskIndex !== undefined ? disk.items[e.diskIndex] : undefined,
+      diskCanon: e.diskCanon as unknown as ListItem,
+      diskIndex: e.diskIndex,
+      matched: e.matched,
+    };
+    if (k > 0) {
+      const gap = gapBefore(entries[k - 1], e, ctx, list.spread ? 1 : 0);
+      for (let g = 0; g < gap; g++) out.push({ text: "", abs: null });
+    }
+    out.push(...emitItem(item, list, k, ctx));
+  });
+  return out;
+}
+
+// -- Top level ---------------------------------------------------------------
+
+function trailingBlankLines(body: string): number {
+  const lines = body.split("\n");
+  let n = 0;
+  for (let k = lines.length - 1; k >= 0 && /^[ \t]*$/.test(lines[k]); k--) n++;
+  // A body ends without a newline of its own (the next marker follows), so
+  // the split's last element is the final line itself.
+  return lines.length === n ? 0 : n;
+}
+
+function attempt(diskBody: string, editedCanon: RootContent[], mode: Mode) {
+  const disk = parseBody(diskBody);
+  const diskCanon = canonicalize(disk.blocks.map((b) => b.node) as RootContent[]);
+  const ctx: Ctx = { mode, report: newReport(), verbatim: new Set() };
+  const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1);
+  const trailing = trailingBlankLines(diskBody);
+  for (let g = 0; g < trailing; g++) lines.push({ text: "", abs: null });
+  return { lines, ctx };
+}
+
+function readsBackAs(body: string, editedKeys: string[]): boolean {
+  const back = canonicalize(parseBody(body).blocks.map((b) => b.node) as RootContent[]).map(keyOf);
+  return back.length === editedKeys.length && back.every((k, i) => k === editedKeys[i]);
+}
+
+export function saveBody(diskBody: string, edited: Root): SaveBodyResult {
+  const editedCanon = canonicalize(edited.children);
+  const editedKeys = editedCanon.map(keyOf);
+  for (const mode of ["preserve", "spaced", "rewrite"] as const) {
+    const { lines, ctx } = attempt(diskBody, editedCanon, mode);
+    const body = lines.map((l) => l.text).join("\n");
+    if (!readsBackAs(body, editedKeys)) continue;
+    const lineMap = new Map<number, number>();
+    lines.forEach((l, k) => {
+      if (l.abs !== null) lineMap.set(l.abs, k + 1);
+    });
+    return {
+      body,
+      lineMap,
+      verbatimStarts: ctx.verbatim,
+      changed: body !== diskBody,
+      report: ctx.report,
+    };
+  }
+  throw new PmdSaveError();
+}

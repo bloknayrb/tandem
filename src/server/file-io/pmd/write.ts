@@ -1,0 +1,270 @@
+/**
+ * PMD writer: mdast → PMD body lines, for blocks the user or Claude changed.
+ * Unchanged blocks never come through here; `save.ts` writes them from their
+ * original source.
+ *
+ * Written by hand rather than through remark-stringify, whose output PMD reads
+ * differently: it emits character references (`&#x20;`), which PMD reads as
+ * literal text; `*` and `1)` list markers, which PMD rejects or reads as text;
+ * and it leaves `::: x`, `:name[`, `{.x}` and `%PMD:` unescaped where PMD reads
+ * them as constructs.
+ *
+ * Marks PMD has no syntax for (strikethrough and the like) are written as their
+ * text; the caller reports that once.
+ */
+import type { BlockContent, Code, Heading, List, ListItem, PhrasingContent, Table } from "mdast";
+
+export interface WriteReport {
+  /** Text whose formatting PMD cannot express was written plain. */
+  droppedMarks: boolean;
+}
+
+interface Ctx {
+  report: WriteReport;
+  inTable: boolean;
+}
+
+const ALWAYS_ESCAPE = /[\\*`[\]]/;
+
+function escapeChar(value: string, i: number, ctx: Ctx): boolean {
+  const c = value[i];
+  if (ALWAYS_ESCAPE.test(c)) return true;
+  if (c === "|") return ctx.inTable;
+  if (c === ":") {
+    // An inline directive starts at a colon not preceded by a letter, digit
+    // or colon and followed by a lowercase name (SPEC 3.3).
+    const prev = i === 0 ? "" : value[i - 1];
+    return !/[A-Za-z0-9:]/.test(prev) && /[a-z]/.test(value[i + 1] ?? "");
+  }
+  return false;
+}
+
+function escapeText(value: string, ctx: Ctx): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    out += escapeChar(value, i, ctx) ? `\\${value[i]}` : value[i];
+  }
+  return out;
+}
+
+function codeSpan(value: string): string {
+  let n = 1;
+  for (const m of value.matchAll(/`+/g)) n = Math.max(n, m[0].length + 1);
+  const fence = "`".repeat(n);
+  return `${fence}${value.replace(/\n/g, " ")}${fence}`;
+}
+
+function escapeUrl(url: string): string {
+  return url.replace(/[\\()]/g, (c) => `\\${c}`).replace(/\s/g, "%20");
+}
+
+/** `*x*` with any edge whitespace moved outside the delimiters. */
+function wrapMark(inner: string, delim: string): string {
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner) as RegExpExecArray;
+  if (m[2] === "") return inner;
+  return `${m[1]}${delim}${m[2]}${delim}${m[3]}`;
+}
+
+function writeChildren(nodes: PhrasingContent[], ctx: Ctx): string {
+  return nodes.map((n) => writeInline(n, ctx)).join("");
+}
+
+function writeInline(node: PhrasingContent, ctx: Ctx): string {
+  switch (node.type) {
+    case "text":
+      return escapeText(node.value, ctx);
+    case "emphasis":
+      return wrapMark(writeChildren(node.children, ctx), "*");
+    case "strong":
+      return wrapMark(writeChildren(node.children, ctx), "**");
+    case "inlineCode":
+      return codeSpan(node.value);
+    case "link":
+      return `[${writeChildren(node.children, ctx)}](${escapeUrl(node.url)})`;
+    case "break":
+      return ctx.inTable ? " " : "\\\n";
+    case "html":
+      return node.value;
+    case "image":
+      return `![${escapeText(node.alt ?? "", ctx)}](${escapeUrl(node.url)})`;
+    default:
+      return writeOther(node, ctx);
+  }
+}
+
+function writeOther(node: PhrasingContent, ctx: Ctx): string {
+  ctx.report.droppedMarks = true;
+  if ("children" in node) return writeChildren(node.children as PhrasingContent[], ctx);
+  if ("value" in node && typeof node.value === "string") return escapeText(node.value, ctx);
+  return "";
+}
+
+/**
+ * Escape what would start a block at the beginning of a paragraph line, and
+ * drop indentation (an indented line is an error in PMD).
+ */
+function escapeLineStart(line: string): string {
+  const t = line.replace(/^[ \t]+/, "");
+  if (/^(#{1,6}( |$)|>|- |-$|---$|\||:{2,}|%PMD:|\+ )/.test(t)) return `\\${t}`;
+  const ord = /^(\d{1,9})\.( |$)/.exec(t);
+  if (ord) return `${ord[1]}\\${t.slice(ord[1].length)}`;
+  return t;
+}
+
+function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
+  const text = writeChildren(children, ctx)
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .replace(/\n{2,}/g, "\n")
+    .replace(/^\s+|\s+$/g, "");
+  if (text === "") return [];
+  return text.split("\n").map(escapeLineStart);
+}
+
+function writeHeading(node: Heading, ctx: Ctx): string[] {
+  // A trailing attribute block (`{#id}`) is a raw run; text typed after it
+  // would turn it into heading text (SPEC 3.2), so it is always written last.
+  const attrs = node.children.filter((c) => c.type === "html" && c.value.startsWith("{"));
+  const prose = node.children.filter((c) => !attrs.includes(c));
+  let text = writeChildren(prose, ctx)
+    .replace(/\s*\n\s*/g, " ")
+    .trim();
+  text = text.replace(/\{/g, "\\{");
+  const tail = attrs.map((a) => (a as { value: string }).value).join(" ");
+  const parts = [text, tail].filter((p) => p !== "");
+  return [`${"#".repeat(node.depth)} ${parts.join(" ")}`];
+}
+
+function writeCode(node: Code): string[] {
+  const lines = node.value === "" ? [] : node.value.split("\n");
+  let n = 3;
+  while (lines.some((l) => l === "`".repeat(n))) n++;
+  const fence = "`".repeat(n);
+  const info = [node.lang, node.meta].filter((x) => x).join(" ");
+  // SPEC 3.1: a code line that begins with backslashes then `%PMD:` holds one
+  // backslash fewer, so one more is written.
+  const body = lines.map((l) => (/^\\*%PMD:/.test(l) ? `\\${l}` : l));
+  return [`${fence}${info}`, ...body, fence];
+}
+
+function prefixLines(lines: string[], first: string, rest: string): string[] {
+  return lines.map((l, k) => {
+    const p = k === 0 ? first : rest;
+    return l === "" ? p.trimEnd() : p + l;
+  });
+}
+
+function joinBlocks(groups: string[][], blank: boolean): string[] {
+  const out: string[] = [];
+  for (const g of groups) {
+    if (g.length === 0) continue;
+    if (out.length > 0 && blank) out.push("");
+    out.push(...g);
+  }
+  return out;
+}
+
+export function listMarker(list: List, index: number): string {
+  return list.ordered ? `${(list.start ?? 1) + index}. ` : "- ";
+}
+
+function writeItemContent(item: ListItem, ctx: Ctx): string[] {
+  const groups = item.children.map((c) => writeBlockCtx(c as BlockContent, ctx));
+  return joinBlocks(groups, item.spread === true);
+}
+
+/** Lay an item's content lines under its marker, indented by its width. */
+export function itemLines(marker: string, content: string[]): string[] {
+  if (content.length === 0) return [marker.trimEnd()];
+  return prefixLines(content, marker, " ".repeat(marker.length));
+}
+
+function writeList(node: List, ctx: Ctx): string[] {
+  const groups = node.children.map((item, k) =>
+    itemLines(listMarker(node, k), writeItemContent(item, ctx)),
+  );
+  return joinBlocks(groups, node.spread === true);
+}
+
+function writeTable(node: Table, ctx: Ctx): string[] {
+  const cellCtx = { ...ctx, inTable: true };
+  const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const cells = (r: Table["children"][number]) =>
+    r.children.map((c) =>
+      writeChildren(c.children, cellCtx)
+        .replace(/\s*\n\s*/g, " ")
+        .trim(),
+    );
+  const width = node.children[0]?.children.length ?? 0;
+  const align = Array.from({ length: width }, (_, k) => node.align?.[k] ?? null);
+  const delim = align.map((a) =>
+    a === "left" ? ":--" : a === "right" ? "--:" : a === "center" ? ":-:" : "--",
+  );
+  const [head, ...body] = node.children;
+  if (!head) return [];
+  return [row(cells(head)), `|${delim.join("|")}|`, ...body.map((r) => row(cells(r)))];
+}
+
+function writeQuote(children: BlockContent[], ctx: Ctx): string[] {
+  const inner = joinBlocks(
+    children.map((c) => writeBlockCtx(c, ctx)),
+    true,
+  );
+  return quoteLines(inner);
+}
+
+export function quoteLines(inner: string[]): string[] {
+  return inner.map((l) => (l === "" ? ">" : `> ${l}`));
+}
+
+function writeBlockCtx(node: BlockContent, ctx: Ctx): string[] {
+  switch (node.type) {
+    case "paragraph":
+      return writeParagraph(node.children, ctx);
+    case "heading":
+      return writeHeading(node, ctx);
+    case "code":
+      return writeCode(node);
+    case "blockquote":
+      return writeQuote(node.children as BlockContent[], ctx);
+    case "list":
+      return writeList(node, ctx);
+    case "table":
+      return writeTable(node, ctx);
+    case "thematicBreak":
+      return ["---"];
+    case "html":
+      return node.value.split("\n");
+    default:
+      return writeOtherBlock(node, ctx);
+  }
+}
+
+function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
+  ctx.report.droppedMarks = true;
+  if ((node.type as string) === "image") {
+    return writeParagraph([node as unknown as PhrasingContent], ctx);
+  }
+  if ("children" in node) {
+    return joinBlocks(
+      (node.children as BlockContent[]).map((c) => writeBlockCtx(c, ctx)),
+      true,
+    );
+  }
+  if ("value" in node && typeof node.value === "string")
+    return writeParagraph([{ type: "text", value: node.value }], ctx);
+  return [];
+}
+
+/** Write one block as PMD lines (relative to its container). */
+export function writeBlock(node: BlockContent, report: WriteReport): string[] {
+  return writeBlockCtx(node, { report, inTable: false });
+}
+
+export function newReport(): WriteReport {
+  return { droppedMarks: false };
+}
+
+/** For callers that write an item's content outside a whole-list write. */
+export function writeItemBlocks(item: ListItem, report: WriteReport): string[] {
+  return writeItemContent(item, { report, inTable: false });
+}
