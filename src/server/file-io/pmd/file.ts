@@ -30,6 +30,7 @@ export type PmdNotice =
   | { kind: "layout-dropped" }
   | { kind: "signature-kept" }
   | { kind: "marks-dropped" }
+  | { kind: "tasks-as-text" }
   | { kind: "directive-closed"; count: number }
   | { kind: "comments-remapped"; counts: CommentRemapCounts };
 
@@ -77,8 +78,22 @@ function guardMarkers(lines: string[]): string[] {
   return lines.map((l) => (l.startsWith("%PMD:") ? `\\${l}` : l));
 }
 
-function closeDirectives(body: string): { body: string; count: number } {
-  const count = parseBody(body).issues.filter((i) => i.code === "unclosed-directive").length;
+/** Directives left open at the top level, which run to the end of the body. */
+function openAtTop(body: string): number {
+  const lines = body.split("\n");
+  return parseBody(body).issues.filter(
+    (i) => i.code === "unclosed-directive" && lines[i.line - 1]?.startsWith(":"),
+  ).length;
+}
+
+/**
+ * Close the top-level directives this edit left open (one whose closing line
+ * was deleted would otherwise swallow the rest of the body). One already open
+ * on disk is carried as it is, and a directive open inside a quote or list
+ * item ends with its container, so neither gets a closer.
+ */
+function closeDirectives(body: string, diskBody: string): { body: string; count: number } {
+  const count = Math.max(0, openAtTop(body) - openAtTop(diskBody));
   return { body: count === 0 ? body : `${body}\n${Array(count).fill(":::").join("\n")}`, count };
 }
 
@@ -97,41 +112,42 @@ function openForSave(diskText: string): PmdContainer {
   return parsed.container;
 }
 
-/** Remaps the comments section to the new body; returns whether it changed. */
+/** Remaps the comments section to the new body. */
 function remapSection(
   container: PmdContainer,
   saved: SaveBodyResult,
   newBody: string,
   notices: PmdNotice[],
-): { container: PmdContainer; changed: boolean } {
+): PmdContainer {
   const comments = getSection(container, "comments");
-  if (!comments || !saved.changed) return { container, changed: false };
+  if (!comments) return container;
   const r = remapComments(comments.lines, saved.lineMap, saved.verbatimStarts, newBody);
-  if (!r.changed) return { container, changed: false };
+  if (!r.changed) return container;
   notices.push({ kind: "comments-remapped", counts: r.counts });
-  return { container: withSection(container, "comments", guardMarkers(r.lines)), changed: true };
+  return withSection(container, "comments", guardMarkers(r.lines));
 }
 
 export function savePmd(diskText: string, edited: Root): SavedPmd {
   let container = openForSave(diskText);
   const notices: PmdNotice[] = [];
 
-  const saved = saveBody(bodyText(container), edited);
-  const closed = closeDirectives(guardMarkers(saved.body.split("\n")).join("\n"));
+  const diskBody = bodyText(container);
+  const saved = saveBody(diskBody, edited);
+  if (!saved.changed) return { text: diskText, changed: false, notices };
+  const closed = closeDirectives(guardMarkers(saved.body.split("\n")).join("\n"), diskBody);
   if (closed.count > 0) notices.push({ kind: "directive-closed", count: closed.count });
   if (saved.report.droppedMarks) notices.push({ kind: "marks-dropped" });
-  container = withSection(container, "body", closed.body.split("\n"));
+  if (saved.tasksAsText) notices.push({ kind: "tasks-as-text" });
+  container = withSection(container, "body", closed.body === "" ? [] : closed.body.split("\n"));
 
-  const remapped = remapSection(container, saved, closed.body, notices);
-  container = remapped.container;
-  const commentsChanged = remapped.changed;
+  container = remapSection(container, saved, closed.body, notices);
 
-  const bodyChanged = saved.changed || closed.count > 0;
-  if ((bodyChanged || commentsChanged) && getSection(container, "layout")) {
+  // LAYOUT 10.3: the body changed, so a recorded layout is stale.
+  if (getSection(container, "layout")) {
     container = withSection(container, "layout", null);
     notices.push({ kind: "layout-dropped" });
   }
-  if (bodyChanged && getSection(container, "signature")) notices.push({ kind: "signature-kept" });
+  if (getSection(container, "signature")) notices.push({ kind: "signature-kept" });
 
   const text = serializeContainer(container);
   return { text, changed: text !== diskText, notices };

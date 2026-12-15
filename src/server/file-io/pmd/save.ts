@@ -21,6 +21,7 @@ import { diffArrays } from "diff";
 import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
 import { type ListBlock, type PmdBlock, type PmdItem, parseBody } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
+import { normalizeForPmd } from "./normalize.js";
 import {
   itemLines,
   listMarker,
@@ -45,6 +46,8 @@ export interface SaveBodyResult {
   verbatimStarts: Set<number>;
   changed: boolean;
   report: WriteReport;
+  /** Task items whose box was kept as `[x] ` / `[ ] ` text. */
+  tasksAsText: boolean;
 }
 
 export class PmdSaveError extends Error {
@@ -178,13 +181,16 @@ function entriesFromDiff(p: Pairing, changes: NonNullable<ReturnType<typeof diff
 }
 
 function pairSiblings(p: Pairing, mode: Mode): Entry[] {
-  if (mode === "rewrite" || p.disk.length !== p.diskCanon.length) {
+  if (p.disk.length !== p.diskCanon.length) {
     return p.newNodes.map((node) => ({ node, matched: false }));
   }
   const a = p.diskCanon.map(keyOf);
   const b = p.newNodes.map(keyOf);
   const changes = diffKeys(a, b);
-  return changes ? entriesFromDiff(p, changes) : entriesFromTrim(p, a, b);
+  const entries = changes ? entriesFromDiff(p, changes) : entriesFromTrim(p, a, b);
+  // Rewrite mode writes every block afresh but keeps the pairing, so each
+  // block's first line still records where it came from (comment anchors).
+  return mode === "rewrite" ? entries.map((e) => ({ ...e, matched: false })) : entries;
 }
 
 /** Blank lines to write before `cur`, given the entry before it. */
@@ -280,10 +286,20 @@ function itemContentCopy(it: PmdItem): OutLine[] {
   }));
 }
 
+/** The marker to write for an item: its own when still right, else a fresh one. */
+function itemMarker(disk: PmdItem | undefined, list: List, index: number): string {
+  if (!disk) return listMarker(list, index);
+  // A kept marker must be the list's kind (`- ` vs a number), or a list
+  // switched between bulleted and numbered would be written as two lists.
+  if (/^\d/.test(disk.marker) !== (list.ordered === true)) return listMarker(list, index);
+  // A numbered list's first marker carries its start, which may have moved.
+  if (list.ordered && index === 0 && disk.marker !== listMarker(list, 0))
+    return listMarker(list, 0);
+  return disk.marker;
+}
+
 function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx): OutLine[] {
-  const keepMarker =
-    e.disk && !(list.ordered && index === 0 && e.disk.marker !== listMarker(list, 0));
-  const marker = keepMarker && e.disk ? e.disk.marker : listMarker(list, index);
+  const marker = itemMarker(e.disk, list, index);
   if (e.matched && e.disk) {
     for (const c of e.disk.children) markVerbatim(c, ctx);
     if (marker === e.disk.marker) return copied(e.disk);
@@ -346,21 +362,25 @@ function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLi
 
 // -- Top level ---------------------------------------------------------------
 
-function trailingBlankLines(body: string): number {
+/**
+ * Blank lines to carry after the last block. A body ends without a newline of
+ * its own (the next marker follows), so the split's last element is its final
+ * line. A body of blank lines alone keeps them all while it stays empty.
+ */
+function trailingBlankLines(body: string, hasBlocks: boolean): number {
   const lines = body.split("\n");
   let n = 0;
   for (let k = lines.length - 1; k >= 0 && /^[ \t]*$/.test(lines[k]); k--) n++;
-  // A body ends without a newline of its own (the next marker follows), so
-  // the split's last element is the final line itself.
-  return lines.length === n ? 0 : n;
+  return n === lines.length && hasBlocks ? 0 : n;
 }
 
-function attempt(diskBody: string, editedCanon: RootContent[], mode: Mode) {
+/** One save attempt in one mode, before the read-back check (exported for tests). */
+export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mode) {
   const disk = parseBody(diskBody);
   const diskCanon = canonicalize(disk.blocks.map((b) => b.node) as RootContent[]);
   const ctx: Ctx = { mode, report: newReport(), verbatim: new Set() };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1);
-  const trailing = trailingBlankLines(diskBody);
+  const trailing = trailingBlankLines(diskBody, lines.length > 0);
   for (let g = 0; g < trailing; g++) lines.push({ text: "", abs: null });
   return { lines, ctx };
 }
@@ -371,22 +391,25 @@ function readsBackAs(body: string, editedKeys: string[]): boolean {
 }
 
 export function saveBody(diskBody: string, edited: Root): SaveBodyResult {
-  const editedCanon = canonicalize(edited.children);
+  const normal = normalizeForPmd(edited);
+  const editedCanon = canonicalize(normal.root.children);
   const editedKeys = editedCanon.map(keyOf);
   for (const mode of ["preserve", "spaced", "rewrite"] as const) {
-    const { lines, ctx } = attempt(diskBody, editedCanon, mode);
+    const { lines, ctx } = emitBody(diskBody, editedCanon, mode);
     const body = lines.map((l) => l.text).join("\n");
     if (!readsBackAs(body, editedKeys)) continue;
     const lineMap = new Map<number, number>();
     lines.forEach((l, k) => {
       if (l.abs !== null) lineMap.set(l.abs, k + 1);
     });
+    if (normal.report.droppedMarks) ctx.report.droppedMarks = true;
     return {
       body,
       lineMap,
       verbatimStarts: ctx.verbatim,
       changed: body !== diskBody,
       report: ctx.report,
+      tasksAsText: normal.report.tasksAsText,
     };
   }
   throw new PmdSaveError();

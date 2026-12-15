@@ -12,7 +12,16 @@
  * Marks PMD has no syntax for (strikethrough and the like) are written as their
  * text; the caller reports that once.
  */
-import type { BlockContent, Code, Heading, List, ListItem, PhrasingContent, Table } from "mdast";
+import type {
+  BlockContent,
+  Code,
+  Heading,
+  Image,
+  List,
+  ListItem,
+  PhrasingContent,
+  Table,
+} from "mdast";
 
 export interface WriteReport {
   /** Text whose formatting PMD cannot express was written plain. */
@@ -61,6 +70,17 @@ function escapeUrl(url: string): string {
   return url.replace(/[\\()]/g, (c) => `\\${c}`).replace(/\s/g, "%20");
 }
 
+/** An image as PMD source; the reader keeps it as this exact raw run. */
+export function imageSource(node: Image): string {
+  const alt = escapeText(node.alt ?? "", { report: newReport(), inTable: false });
+  return `![${alt}](${escapeUrl(node.url)})`;
+}
+
+/** A URL as it reads back once written (`escapeUrl` encodes whitespace). */
+export function pmdUrl(url: string): string {
+  return url.replace(/\s/g, "%20");
+}
+
 /** `*x*` with any edge whitespace moved outside the delimiters. */
 function wrapMark(inner: string, delim: string): string {
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner) as RegExpExecArray;
@@ -89,7 +109,7 @@ function writeInline(node: PhrasingContent, ctx: Ctx): string {
     case "html":
       return node.value;
     case "image":
-      return `![${escapeText(node.alt ?? "", ctx)}](${escapeUrl(node.url)})`;
+      return imageSource(node);
     default:
       return writeOther(node, ctx);
   }
@@ -176,7 +196,8 @@ function writeItemContent(item: ListItem, ctx: Ctx): string[] {
 
 /** Lay an item's content lines under its marker, indented by its width. */
 export function itemLines(marker: string, content: string[]): string[] {
-  if (content.length === 0) return [marker.trimEnd()];
+  // An empty item keeps its marker's trailing space: a bare `-` is a paragraph.
+  if (content.length === 0) return [marker];
   return prefixLines(content, marker, " ".repeat(marker.length));
 }
 

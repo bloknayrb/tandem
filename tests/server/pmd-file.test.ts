@@ -5,11 +5,12 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Root, RootContent } from "mdast";
+import type { List, Root, RootContent } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
+import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
 import {
   bodyText,
   looksLikePmd,
@@ -17,7 +18,7 @@ import {
   parseContainer,
 } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
-import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
+import { emitBody, PmdSaveError } from "../../src/server/file-io/pmd/save.js";
 
 const FIXTURES = path.join(__dirname, "../fixtures/pmd");
 const SAMPLES = ["minimal", "article", "report", "invoice", "form"];
@@ -308,5 +309,107 @@ describe("PMD reader: what CommonMark reads differently", () => {
       "Revenue grew **12%** over\nthe *Atlas* launch ![x](asset:a) :mark[here]{.y}.",
     ).blocks;
     expect(p.kind === "leaf" && p.text).toBe("Revenue grew 12% over the Atlas launch ￼ here.");
+  });
+});
+
+describe("PMD save of edits the editor makes that PMD writes one way", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
+
+  it("drops an empty paragraph and writes an empty list item as a marker", () => {
+    const text = file("One.\n\nTwo.\n\n- a\n- b");
+    const tree = editorTree(text);
+    tree.children.splice(1, 0, { type: "paragraph", children: [] });
+    const list = tree.children[3] as List;
+    list.children.splice(1, 0, { type: "listItem", spread: false, children: [] });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\nTwo.\n\n- a\n- \n- b");
+  });
+
+  it("writes an image as the raw run the reader keeps, dropping its title", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [{ type: "image", url: "a.png", alt: "x", title: "t" }],
+    });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\n![x](a.png)");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("leaves a directive open inside a quote alone, edited or not", () => {
+    const text = file("> ::: note\n> text\n\nAfter.");
+    expect(savePmd(text, editorTree(text))).toEqual({ text, changed: false, notices: [] });
+    const tree = editorTree(text);
+    tree.children.push(para("More."));
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("> ::: note\n> text\n\nAfter.\n\nMore.");
+  });
+
+  it("carries a top-level directive already open on disk, closing only a new one", () => {
+    const text = file("Before.\n\n::: note\nInside.");
+    const tree = editorTree(text);
+    tree.children.splice(1, 0, para("Added."));
+    expect(savePmd(text, tree).notices).not.toContainEqual(
+      expect.objectContaining({ kind: "directive-closed" }),
+    );
+  });
+
+  it("switches every marker when a list changes between bulleted and numbered", () => {
+    const text = file("- a\n- b\n- c");
+    const tree = editorTree(text);
+    (tree.children[0] as List).ordered = true;
+    (tree.children[0] as List).start = 1;
+    expect(bodyOf(savePmd(text, tree).text)).toBe("1. a\n2. b\n3. c");
+  });
+
+  it("keeps each block's origin line in rewrite mode, so comments follow", () => {
+    const body = "One.\n\nTwo.\n\nThree.";
+    const tree = editorTree(file(body));
+    tree.children[1] = para("Changed.");
+    const { lines } = emitBody(body, canonicalize(tree.children), "rewrite");
+    expect(lines.filter((l) => l.abs !== null).map((l) => l.abs)).toEqual([1, 3, 5]);
+  });
+
+  it("drops a hard break at the end of a paragraph", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [{ type: "text", value: "foo" }, { type: "break" }],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nfoo");
+  });
+
+  it("keeps a task item's box as text, and says so", () => {
+    const text = file("- a\n- b");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children[0].checked = true;
+    (tree.children[0] as List).children[1].checked = false;
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("- \\[x\\] a\n- \\[ \\] b");
+    expect(saved.notices).toContainEqual({ kind: "tasks-as-text" });
+  });
+
+  it("writes a link's URL as it reads back, and a link with no URL as its text", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "link", url: "http://x/a b", children: [{ type: "text", value: "l" }] },
+        { type: "text", value: " " },
+        { type: "link", url: "", children: [{ type: "text", value: "m" }] },
+      ],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n[l](http://x/a%20b) m");
+  });
+
+  it("leaves an empty or blank-only body unchanged with no edit", () => {
+    for (const body of ["%PMD:body\n", "%PMD:body\n\n\n"]) {
+      const text = `%PMD-0.1\n%PMD:meta\nt: x\n${body}%PMD:end\n`;
+      expect(savePmd(text, editorTree(text))).toEqual({ text, changed: false, notices: [] });
+    }
   });
 });
