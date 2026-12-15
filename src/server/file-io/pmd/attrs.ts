@@ -153,8 +153,13 @@ export function rewriteAttrBlock(
     pending.delete(item.key);
     out += source.slice(cursor, item.start);
     if (next === null || next === undefined) {
-      // Drop the item and one separating space before it.
+      // Drop the item and one separating space: the one before it, or for
+      // the block's first item the one after it.
       if (out.endsWith(" ")) out = out.slice(0, -1);
+      else if (out.endsWith("{") && source[item.end] === " ") {
+        cursor = item.end + 1;
+        continue;
+      }
     } else {
       out += `${item.key}=${formatAttrValue(next)}`;
     }

@@ -31,6 +31,8 @@ export type PmdNotice =
   | { kind: "signature-kept" }
   | { kind: "marks-dropped" }
   | { kind: "tasks-as-text" }
+  /** The file reads back with the same text in a different block structure. */
+  | { kind: "reshaped" }
   | { kind: "directive-closed"; count: number }
   | { kind: "comments-remapped"; counts: CommentRemapCounts };
 
@@ -92,6 +94,27 @@ interface Closed {
   count: number;
 }
 
+/**
+ * Top-level closers this edit deleted while keeping their directive's opening
+ * line: the ones to put back. A closer whose whole directive was deleted is
+ * not one of them.
+ */
+function deletedClosers(diskBody: string, lineMap: Map<number, number>) {
+  const open: number[] = [];
+  const out: { abs: number; text: string }[] = [];
+  for (const b of parseBody(diskBody).blocks) {
+    if (b.kind !== "leaf") continue;
+    const line = b.lines[0];
+    if (b.marker === "open") open.push(line.abs);
+    if (b.marker !== "close") continue;
+    const opener = open.pop();
+    if (!lineMap.has(line.abs) && opener !== undefined && lineMap.has(opener)) {
+      out.push({ abs: line.abs, text: line.text });
+    }
+  }
+  return out.sort((a, b) => a.abs - b.abs);
+}
+
 /** Index (0-based) to insert a closer at so it follows the content before line `at`. */
 function closerIndex(lines: string[], at: number): number {
   let k = at;
@@ -110,10 +133,7 @@ function closerIndex(lines: string[], at: number): number {
 function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
   const count = Math.max(0, openAtTop(lines.join("\n")) - openAtTop(diskBody));
   if (count === 0) return { lines, lineMap, count };
-  const deleted = parseBody(diskBody)
-    .blocks.filter((b) => b.kind === "leaf" && b.marker === "close" && !lineMap.has(b.lines[0].abs))
-    .slice(0, count)
-    .map((b) => ({ abs: b.lines[0].abs, text: b.lines[0].text }));
+  const deleted = deletedClosers(diskBody, lineMap).slice(0, count);
   const kept = [...lineMap.entries()].sort((a, b) => a[0] - b[0]);
   const inserts = deleted.map((d) => {
     const next = kept.find(([abs]) => abs > d.abs);
@@ -173,6 +193,7 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   if (closed.count > 0) notices.push({ kind: "directive-closed", count: closed.count });
   if (saved.report.droppedMarks) notices.push({ kind: "marks-dropped" });
   if (saved.tasksAsText) notices.push({ kind: "tasks-as-text" });
+  if (saved.reshaped) notices.push({ kind: "reshaped" });
   container = withSection(container, "body", closed.lines);
 
   container = remapSection(

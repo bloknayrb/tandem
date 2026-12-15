@@ -5,7 +5,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { List, Root, RootContent, Table } from "mdast";
+import type { List, Paragraph, PhrasingContent, Root, RootContent, Table } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
@@ -179,10 +179,22 @@ describe("PMD save with an edit", () => {
     expect(parseContainer(saved.text).ok).toBe(true);
   });
 
-  it("refuses, rather than corrupts, a raw block edited into two blocks", () => {
+  it("saves a raw block edited into two blocks as reshaped, marker escaped", () => {
     const text = file(":: page-break");
     const tree = editorTree(text);
     tree.children[0] = { type: "html", value: ":: page-break\n%PMD:end" } as RootContent;
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe(":: page-break\n\\%PMD:end");
+    expect(saved.notices).toContainEqual({ kind: "reshaped" });
+    expect(parseContainer(saved.text).ok).toBe(true);
+  });
+
+  it("refuses an edit whose text the file would not hold in the same place", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    // A paragraph starting with a code span of three backticks would open a
+    // code fence and swallow what follows.
+    tree.children.unshift({ type: "paragraph", children: [{ type: "inlineCode", value: "a``b" }] });
     expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
@@ -501,5 +513,95 @@ describe("PMD save, second review round", () => {
 
   it("names the actual container error", () => {
     expect(() => loadPmd("%PMD-0.1\n%PMD:meta\n%PMD:body\nx\n")).toThrow(/structure is not valid/);
+  });
+});
+
+describe("PMD save, third review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
+  const withLayout = (body: string) => file(body, "%PMD:layout\npage: a4\n");
+
+  it("leaves untouched blocks with edge whitespace byte for byte", () => {
+    const text = withLayout("Para one. \n\n#  Title");
+    expect(savePmd(text, editorTree(text))).toEqual({ text, changed: false, notices: [] });
+    const tree = editorTree(text);
+    tree.children.push(para("New."));
+    expect(bodyOf(savePmd(text, tree).text)).toBe("Para one. \n\n#  Title\n\nNew.");
+  });
+
+  it("puts back only the closer of a directive that survived", () => {
+    const text = file("::: note\nA\n:::\n\nP\n\n::: warning\nB\n:::\n\nAfter.");
+    const tree = editorTree(text);
+    // Delete the whole note (opener, A, closer) and the warning's closer.
+    const html = (v: string) => tree.children.findIndex((c) => c.type === "html" && c.value === v);
+    tree.children.splice(0, 3);
+    tree.children.splice(html(":::"), 1);
+    expect(bodyOf(savePmd(text, tree).text)).toBe("P\n\n::: warning\nB\n:::\n\nAfter.");
+  });
+
+  it("drops the space before a hard break, as the reader does", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "text", value: "foo " },
+        { type: "break" },
+        { type: "text", value: "bar" },
+      ],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nfoo\\\nbar");
+  });
+
+  it("saves text typed after a heading's attribute block, reshaped", () => {
+    const text = file("# Title {#intro}");
+    const tree = editorTree(text);
+    (tree.children[0] as { children: PhrasingContent[] }).children.push({
+      type: "text",
+      value: " more",
+    });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("# Title  more {#intro}");
+  });
+
+  it("saves two adjacent lists of the same kind as one, reshaped", () => {
+    const text = file("- a\n\nNote.\n\n- b");
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const saved = savePmd(text, tree);
+    expect(saved.notices).toContainEqual({ kind: "reshaped" });
+    expect(loadPmd(saved.text).tree.children).toHaveLength(1);
+  });
+
+  it("saves an item holding two paragraphs", () => {
+    const text = file("- a");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children[0].children.push(para("b") as Paragraph);
+    expect(() => savePmd(text, tree)).not.toThrow();
+  });
+
+  it("saves a directive run that now touches a letter", () => {
+    const text = file("see :mark[here]{.y}");
+    const tree = editorTree(text);
+    const p = tree.children[0] as { children: PhrasingContent[] };
+    p.children[0] = { type: "text", value: "see" };
+    expect(() => savePmd(text, tree)).not.toThrow();
+  });
+
+  it("drops an empty quote", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "blockquote", children: [{ type: "paragraph", children: [] }] });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.");
+  });
+
+  it("drops an attribute block's first item with its separating space", () => {
+    const text = file(
+      "Alpha beta.\n\nGamma.",
+      "%PMD:comments\n::: comment {at=3 by=A}\nHi.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    expect(savePmd(text, tree).text).toContain("::: comment {by=A}");
   });
 });

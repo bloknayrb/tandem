@@ -21,7 +21,7 @@ import { diffArrays } from "diff";
 import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
 import { type ListBlock, type PmdBlock, type PmdItem, parseBody } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { normalizeForPmd } from "./normalize.js";
+import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import {
   itemLines,
   listMarker,
@@ -48,6 +48,11 @@ export interface SaveBodyResult {
   report: WriteReport;
   /** Task items whose box was kept as `[x] ` / `[ ] ` text. */
   tasksAsText: boolean;
+  /**
+   * The file holds the edit's text in a block structure PMD reads differently
+   * (e.g. two adjacent lists read as one); the editor should reload it.
+   */
+  reshaped: boolean;
 }
 
 export class PmdSaveError extends Error {
@@ -448,7 +453,7 @@ function trailingBlankLines(body: string, hasBlocks: boolean): number {
 /** One save attempt in one mode, before the read-back check (exported for tests). */
 export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mode) {
   const disk = parseBody(diskBody);
-  const diskCanon = canonicalize(disk.blocks.map((b) => b.node) as RootContent[]);
+  const diskCanon = canonicalize(normalizeEach(disk.blocks.map((b) => b.node) as RootContent[]));
   const ctx: Ctx = { mode, report: newReport(), verbatim: new Set() };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1);
   const trailing = trailingBlankLines(diskBody, lines.length > 0);
@@ -456,32 +461,73 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   return { lines, ctx };
 }
 
-function readsBackAs(body: string, editedKeys: string[]): boolean {
-  const back = canonicalize(parseBody(body).blocks.map((b) => b.node) as RootContent[]).map(keyOf);
-  return back.length === editedKeys.length && back.every((k, i) => k === editedKeys[i]);
+/** A written body as the next save would see it: read, normalized, canonical. */
+function readBack(body: string): RootContent[] {
+  const nodes = parseBody(body).blocks.map((b) => b.node) as RootContent[];
+  return canonicalize(normalizeForPmd({ type: "root", children: nodes }).root.children);
+}
+
+function sameKeys(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((k, i) => k === b[i]);
+}
+
+interface Attempt {
+  body: string;
+  lines: OutLine[];
+  ctx: Ctx;
+}
+
+/** The first mode whose output reads back with exactly `target`'s keys. */
+function firstMatching(
+  diskBody: string,
+  editedCanon: RootContent[],
+  target: string[],
+): Attempt | null {
+  for (const mode of ["preserve", "spaced", "rewrite"] as const) {
+    const { lines, ctx } = emitBody(diskBody, editedCanon, mode);
+    const body = lines.map((l) => l.text).join("\n");
+    if (sameKeys(readBack(body).map(keyOf), target)) return { body, lines, ctx };
+  }
+  return null;
+}
+
+/**
+ * When no mode reads back exactly as edited, the writer may still have
+ * written the same text in a different block structure PMD reads its own way
+ * (two adjacent lists become one, two tight paragraphs in an item join). That
+ * is accepted, as `reshaped`, only when the text is the same in the same
+ * places; anything else is refused.
+ */
+function reshapedTarget(diskBody: string, editedCanon: RootContent[]): string[] | null {
+  const { lines } = emitBody(diskBody, editedCanon, "rewrite");
+  const back = readBack(lines.map((l) => l.text).join("\n"));
+  return textSignature(back) === textSignature(editedCanon) ? back.map(keyOf) : null;
 }
 
 export function saveBody(diskBody: string, edited: Root): SaveBodyResult {
   const normal = normalizeForPmd(edited);
   const editedCanon = canonicalize(normal.root.children);
-  const editedKeys = editedCanon.map(keyOf);
-  for (const mode of ["preserve", "spaced", "rewrite"] as const) {
-    const { lines, ctx } = emitBody(diskBody, editedCanon, mode);
-    const body = lines.map((l) => l.text).join("\n");
-    if (!readsBackAs(body, editedKeys)) continue;
-    const lineMap = new Map<number, number>();
-    lines.forEach((l, k) => {
-      if (l.abs !== null) lineMap.set(l.abs, k + 1);
-    });
-    if (normal.report.droppedMarks) ctx.report.droppedMarks = true;
-    return {
-      body,
-      lineMap,
-      verbatimStarts: ctx.verbatim,
-      changed: body !== diskBody,
-      report: ctx.report,
-      tasksAsText: normal.report.tasksAsText,
-    };
+  let reshaped = false;
+  let found = firstMatching(diskBody, editedCanon, editedCanon.map(keyOf));
+  if (!found) {
+    const target = reshapedTarget(diskBody, editedCanon);
+    if (target) found = firstMatching(diskBody, editedCanon, target);
+    reshaped = found !== null;
   }
-  throw new PmdSaveError();
+  if (!found) throw new PmdSaveError();
+  const { body, lines, ctx } = found;
+  const lineMap = new Map<number, number>();
+  lines.forEach((l, k) => {
+    if (l.abs !== null) lineMap.set(l.abs, k + 1);
+  });
+  if (normal.report.droppedMarks) ctx.report.droppedMarks = true;
+  return {
+    body,
+    lineMap,
+    verbatimStarts: ctx.verbatim,
+    changed: body !== diskBody,
+    report: ctx.report,
+    tasksAsText: normal.report.tasksAsText,
+    reshaped,
+  };
 }

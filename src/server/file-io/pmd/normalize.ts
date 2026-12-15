@@ -20,7 +20,7 @@
  * - a task item: PMD has no checkbox, so the box is kept as the text `[x] ` or
  *   `[ ] ` at the start of the item, and reported.
  */
-import type { ListItem, Nodes, Paragraph, PhrasingContent, Root } from "mdast";
+import type { ListItem, Nodes, Paragraph, PhrasingContent, Root, RootContent } from "mdast";
 import { imageSource, pmdUrl } from "./write.js";
 
 export interface NormalizeReport {
@@ -131,12 +131,31 @@ function trimEdges(nodes: PhrasingContent[]): PhrasingContent[] {
   if (first?.type === "text") out[0] = { ...first, value: first.value.trimStart() };
   const last = out[out.length - 1];
   if (last?.type === "text") out[out.length - 1] = { ...last, value: last.value.trimEnd() };
-  // A line after a hard break starts without indentation.
-  return out.map((n, k) =>
-    n.type === "text" && out[k - 1]?.type === "break"
-      ? { ...n, value: n.value.replace(/^[ \t]+/, "") }
-      : n,
+  // The reader drops spaces before a hard break, and a line after one starts
+  // without indentation.
+  return out.map((n, k) => {
+    if (n.type !== "text") return n;
+    let value = n.value;
+    if (out[k + 1]?.type === "break") value = value.replace(/[ \t]+$/, "");
+    if (out[k - 1]?.type === "break") value = value.replace(/^[ \t]+/, "");
+    return value === n.value ? n : { ...n, value };
+  });
+}
+
+/**
+ * A heading's attribute blocks (`{#id}`, raw runs) are written last, after the
+ * trimmed text and one space (`writeHeading`), since text after one would make
+ * it heading text; text typed after one moves before it.
+ */
+function headingChildren(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
+  const all = trimEdges(phrasing(nodes, "line", report));
+  const attrs = all.filter((c) => c.type === "html" && c.value.startsWith("{"));
+  if (attrs.length === 0) return all;
+  const prose = trimEdges(all.filter((c) => !attrs.includes(c)));
+  const tail: PhrasingContent[] = attrs.flatMap((a, k) =>
+    k === 0 ? [a] : [{ type: "text", value: " " }, a],
   );
+  return prose.length === 0 ? tail : [...prose, { type: "text", value: " " }, ...tail];
 }
 
 function taskAsText(item: ListItem, report: NormalizeReport): ListItem {
@@ -159,16 +178,20 @@ function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
     const children = trimEdges(phrasing(node.children, "para", report));
     return children.length === 0 ? null : ({ ...node, children } as T);
   }
-  if (node.type === "heading" || node.type === "tableCell") {
-    const place = node.type === "heading" ? "line" : "cell";
-    return { ...node, children: trimEdges(phrasing(node.children, place, report)) } as T;
+  if (node.type === "heading")
+    return { ...node, children: headingChildren(node.children, report) } as T;
+  if (node.type === "tableCell") {
+    return { ...node, children: trimEdges(phrasing(node.children, "cell", report)) } as T;
   }
   if (node.type === "listItem") {
     const item = taskAsText(node, report);
     return { ...item, children: blocks(item.children, report) } as T;
   }
   if ("children" in node) {
-    return { ...node, children: blocks(node.children as Nodes[], report) } as T;
+    const children = blocks(node.children as Nodes[], report);
+    // A quote or list left with nothing in it writes no lines at all.
+    if (children.length === 0 && (node.type === "blockquote" || node.type === "list")) return null;
+    return { ...node, children } as T;
   }
   return node;
 }
@@ -185,4 +208,45 @@ function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
 export function normalizeForPmd(root: Root): { root: Root; report: NormalizeReport } {
   const report: NormalizeReport = { droppedMarks: false, tasksAsText: false };
   return { root: { ...root, children: blocks(root.children, report) }, report };
+}
+
+/**
+ * Normalize each block on its own, keeping a block that normalization would
+ * drop, so the result lines up one-for-one with the blocks read from disk.
+ * Used for the disk side of matching: an untouched block whose source has,
+ * say, trailing whitespace must still match its normalized edited twin.
+ */
+export function normalizeEach(nodes: RootContent[]): RootContent[] {
+  const report: NormalizeReport = { droppedMarks: false, tasksAsText: false };
+  return nodes.map((n) => block(n, report) ?? n);
+}
+
+const INLINE_PARENTS = new Set([
+  "paragraph",
+  "heading",
+  "tableCell",
+  "emphasis",
+  "strong",
+  "link",
+  "delete",
+]);
+
+/** A node's text: inline content run together, blocks separated by a space. */
+function signatureOf(node: unknown): string {
+  if (!node || typeof node !== "object") return "";
+  const n = node as { type?: string; value?: unknown; children?: unknown[] };
+  // Code is marked, so text that moved into or out of a code block differs.
+  if (n.type === "code" && typeof n.value === "string") return `\u0001${n.value}\u0001`;
+  if (typeof n.value === "string") return n.value;
+  if (!Array.isArray(n.children)) return "";
+  return n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");
+}
+
+/**
+ * The words of a body, whitespace collapsed, with code blocks marked. Two
+ * bodies with the same signature hold the same text in the same places, even
+ * if their block structure differs (two lists merged into one, say).
+ */
+export function textSignature(nodes: RootContent[]): string {
+  return nodes.map(signatureOf).join(" ").replace(/\s+/g, " ").trim();
 }
