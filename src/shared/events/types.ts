@@ -31,6 +31,8 @@ export interface AnnotationAcceptedPayload {
 export interface AnnotationDismissedPayload {
   annotationId: string;
   textSnippet: string;
+  /** Present when nobody clicked Dismiss: the user's edit deleted the annotated text. */
+  reason?: "text-deleted";
 }
 
 export interface ChatMessagePayload {
@@ -176,6 +178,16 @@ function isSyntheticWake(event: TandemEvent): boolean {
   return typeof id === "string" && id.startsWith(MODE_RELEASE_WAKE_ID_PREFIX);
 }
 
+/** `annotation:dismissed`'s line; an automatic dismissal says why. */
+function dismissedLine(payload: AnnotationDismissedPayload, doc: string): string {
+  const { annotationId, textSnippet, reason } = payload;
+  const quoted = textSnippet ? ` ("${textSnippet}")` : "";
+  if (reason === "text-deleted") {
+    return `User's edit deleted the text of annotation ${annotationId}${quoted}, so it was dismissed automatically${doc}`;
+  }
+  return `User dismissed annotation ${annotationId}${quoted}${doc}`;
+}
+
 /**
  * Convert a TandemEvent into a human-readable string for the channel `content` field.
  * Claude sees this text inside `<channel source="tandem-channel">` tags.
@@ -199,8 +211,7 @@ export function formatEventContent(event: TandemEvent): string {
       return `User accepted annotation ${annotationId}${textSnippet ? ` ("${textSnippet}")` : ""}${doc}`;
     }
     case "annotation:dismissed": {
-      const { annotationId, textSnippet } = event.payload;
-      return `User dismissed annotation ${annotationId}${textSnippet ? ` ("${textSnippet}")` : ""}${doc}`;
+      return dismissedLine(event.payload, doc);
     }
     case "annotation:edited": {
       const { content } = event.payload;

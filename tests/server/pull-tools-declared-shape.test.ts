@@ -697,14 +697,22 @@ describe("A3: inbox items carry only declared keys, at every depth", () => {
       userActions: { id: "walk-action", overrides: {} },
       userResponses: {
         id: "walk-response",
-        overrides: { author: "claude", status: "dismissed", resolvedBy: "user" },
+        // `dismissReason` lives only on a dismissed record, so it is this
+        // bucket's override rather than a FIXTURE value every walk reads.
+        overrides: {
+          author: "claude",
+          status: "dismissed",
+          resolvedBy: "user",
+          dismissReason: "text-deleted",
+        },
       },
     } as const;
 
     for (const [bucket, { id, overrides }] of Object.entries(buckets)) {
       const raw = { ...withStrays, ...overrides, id };
       const reads = keysSanitizeReads(raw);
-      const unknown = [...reads].filter((k) => !(k in clean));
+      // Only `dismissReason` may come from an override alone (see its bucket).
+      const unknown = [...reads].filter((k) => !(k in clean) && k !== "dismissReason");
       expect(unknown, `${bucket}: sanitize reads a key with no FIXTURE value`).toEqual([]);
       const sanitized = sanitizeAnnotation(raw as never, () => {});
       const branchOnly = [...reads].filter((k) => !(k in sanitized)).sort();

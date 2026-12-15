@@ -13,6 +13,7 @@ import { sanitizeAnnotation } from "../../shared/sanitize";
 import { isSnapshotTruncated, snapshotContradicts } from "../../shared/snapshot";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import { isPendingReviewTarget } from "../../shared/types";
+import { SKIP_AUTO_DISMISS_META } from "../editor/extensions/annotation-auto-dismiss";
 import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
 import { revealRange } from "../editor/reveal-range";
 import type { RestoreBreak } from "../editor/utils/literal-content";
@@ -26,6 +27,11 @@ import {
   isAcceptableReplyRewrite,
   isUnverifiableTarget,
 } from "./annotation-context-menu";
+import {
+  restoredFromReplyAccept,
+  revertedToPending,
+  withoutResolutionProvenance,
+} from "./resolution-provenance";
 
 /** Why undo refused, permanently. See `onUndoFailed`. */
 export type UndoDeclineReason = "truncated-snapshot" | "block-structure";
@@ -309,9 +315,10 @@ function applyAsBlocks(
     editor
       .chain()
       .focus()
-      // Claude wrote this text; without the tag `Authorship.onTransaction` stamps
-      // it as the user's (#1388). Inside the chain so it tags the same transaction.
+      // Claude wrote this text, or `Authorship.onTransaction` stamps it the
+      // user's (#1388). An accept is not the user deleting text (auto-dismiss).
       .setMeta(AUTHORSHIP_ORIGIN_META, "claude")
+      .setMeta(SKIP_AUTO_DISMISS_META, true)
       .command(({ tr }) => {
         tr.replace(from, to, new Slice(Fragment.from(nodes), 1, 1));
         return true;
@@ -484,11 +491,11 @@ export function applySuggestion(
     let chain = editor
       .chain()
       .focus()
-      // Claude wrote this text; without the tag `Authorship.onTransaction`
-      // stamps it as the user's, which is #1388. The tag must live INSIDE the
-      // chain — a chain batches every step into one transaction, and a
-      // separate dispatch would tag a different one.
+      // Claude wrote this text, or `Authorship.onTransaction` stamps it the
+      // user's (#1388); tagged INSIDE the chain, which is one transaction.
+      // An accept is not the user deleting text (auto-dismiss).
       .setMeta(AUTHORSHIP_ORIGIN_META, "claude")
+      .setMeta(SKIP_AUTO_DISMISS_META, true)
       .deleteRange({ from: resolved.from, to: resolved.to });
     // An empty suggestion is a deletion. Inserting `[]` would not be a clean
     // no-op — `createNodeFromContent` gates its array branch on a non-empty
@@ -633,76 +640,11 @@ export function useAnnotationReview({
   }
 
   /**
-   * The record to write when a resolution is rolled back or undone.
-   *
-   * **`resolvedBy` must not outlive the resolution it describes (#1770).** It
-   * names who performed THIS resolution, and `sanitizeAnnotation` carries the
-   * stored value through — so a plain `{ ...ann, status: "pending" }` revert
-   * leaves `resolvedBy: "claude"` on a record the USER then re-resolves, and
-   * `awareness.ts`'s `userResponses` bucket excludes `resolvedBy === "claude"`,
-   * so the user's own accept is reported to nobody, forever.
-   *
-   * Reachable, not theoretical: a user Accept concurrent with a Claude
-   * `tandem_resolveAnnotation` dismiss on the same pending record. The client
-   * passes its own pending gate before Claude's write lands, Claude's write wins
-   * the Y.Map tie, and the id is in `recentlyResolved` — so Undo is offered on a
-   * record already stamped `claude`.
-   */
-  function revertedToPending(ann: Annotation): Annotation {
-    return { ...withoutReplyAccept(ann), status: "pending" };
-  }
-
-  /**
-   * #2360: `ann` minus everything that describes a PAST resolution —
-   * `resolvedBy` (#1770) and the reply-accept provenance. Every revert and every
-   * accept write goes through it, so provenance only ever describes the
-   * acceptance it was written with: a stale `acceptedReplyId` riding into a
-   * later accept of the parent's own proposal would make Undo "restore" a prior
-   * from an unrelated accept.
-   */
-  function withoutReplyAccept(ann: Annotation): Annotation {
-    const {
-      resolvedBy: _resolvedBy,
-      acceptedReplyId: _acceptedReplyId,
-      priorSuggestedText: _priorSuggestedText,
-      ...rest
-    } = ann;
-    return rest as Annotation;
-  }
-
-  /**
-   * #2360: put back what a reply accept overwrote in the parent's
-   * `suggestedText` — the parent's own proposal, or nothing. Without it the
-   * parent keeps the reply's text after Undo: on a user's own comment, Claude's
-   * rewrite stored as though the user had proposed it. Undo's job ALONE, and
-   * applied only after undo's span compare, which reads the applied text off
-   * `suggestedText`. (The accept failure arm also reverts, but on a record that
-   * was never accepted.)
-   */
-  function restoredFromReplyAccept(ann: Annotation): Annotation {
-    // Only an ACCEPTED record's provenance describes a rewrite to undo; on a
-    // dismissed one it can only be a leftover.
-    if (ann.status !== "accepted" || ann.acceptedReplyId === undefined) return ann;
-    // Only an explicit `null` means "the parent had no proposal". An absent
-    // prior (a writer that set the id alone, or a bad-typed value sanitize
-    // dropped) says nothing, and reading it as `null` would delete a Claude
-    // parent's own suggestion; keep the applied text, the pre-#2360 outcome.
-    if (ann.priorSuggestedText === undefined) return ann;
-    const { suggestedText: _applied, ...rest } = ann;
-    return typeof ann.priorSuggestedText === "string"
-      ? ({ ...rest, suggestedText: ann.priorSuggestedText } as Annotation)
-      : (rest as Annotation);
-  }
-
-  /**
    * The accept ladder, extracted ONCE (#1626).
    *
-   * `resolveAnnotation` reads `ann.suggestedText` off the stored record, so a
-   * sibling entry point for a reply's proposal would have to re-implement every
-   * rung of this: the pending gate, `sanitizeAnnotation`, apply-before-status,
-   * the missing-editor arm and the `recentlyResolved` postamble. Each of those
-   * is a separately-earned fix (#1770, #1826, #1629), so a second copy is a
-   * second place for them to be lost. Both callers route through here.
+   * Both callers route through here: a reply's proposal would otherwise copy
+   * every rung (pending gate, sanitize, apply-before-status, missing-editor arm,
+   * `recentlyResolved`), each a separately-earned fix (#1770, #1826, #1629).
    *
    * `suggestedText` is a PARAMETER rather than read off the record, because a
    * reply's proposal supersedes the parent's. The record written on success
@@ -711,9 +653,8 @@ export function useAnnotationReview({
    * `appliedProjection(... ann.suggestedText ...)`, so a parent left holding its
    * original proposal would decline every reply-accept undo as "text changed".
    *
-   * The FAILURE arm reverts the STORED record, not the synthetic one — a failed
-   * accept must not leave the reply's text on the parent as though it had been
-   * chosen.
+   * The FAILURE arm reverts the STORED record, not the synthetic one, so a failed
+   * accept leaves no reply text on the parent as though chosen.
    */
   function applyAcceptedSuggestion(id: string, suggestedText: string, replyId?: string) {
     const y = getYdoc();
@@ -752,7 +693,7 @@ export function useAnnotationReview({
         ? {}
         : { acceptedReplyId: replyId, priorSuggestedText: stored.suggestedText ?? null };
     withBrowser(y, () =>
-      map.set(id, { ...withoutReplyAccept(ann), ...provenance, status: "accepted" }),
+      map.set(id, { ...withoutResolutionProvenance(ann), ...provenance, status: "accepted" }),
     );
 
     replacedMarks.set(id, spanMarks);
@@ -826,9 +767,9 @@ export function useAnnotationReview({
       applyAcceptedSuggestion(id, ann.suggestedText);
       return;
     }
-    // Through `withoutReplyAccept` like the accept write: provenance left on a
+    // Through `withoutResolutionProvenance` like the accept write: provenance left on a
     // pending record must not ride into this resolution, or Undo would read it.
-    withBrowser(y, () => map.set(id, { ...withoutReplyAccept(ann), status }));
+    withBrowser(y, () => map.set(id, { ...withoutResolutionProvenance(ann), status }));
 
     lastResolvedId = id;
     recentlyResolved = new Set(recentlyResolved).add(id);
@@ -1000,6 +941,7 @@ export function useAnnotationReview({
             editor
               .chain()
               .focus()
+              .setMeta(SKIP_AUTO_DISMISS_META, true)
               .command(({ tr }) => {
                 tr.replace(resolved.from, resolved.to, slice);
                 return true;
@@ -1009,6 +951,7 @@ export function useAnnotationReview({
             let chain = editor
               .chain()
               .focus()
+              .setMeta(SKIP_AUTO_DISMISS_META, true)
               .deleteRange({ from: resolved.from, to: resolved.to });
             if (restored.content.length > 0) {
               chain = chain.insertContentAt(resolved.from, restored.content);
