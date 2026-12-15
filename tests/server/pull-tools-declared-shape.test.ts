@@ -711,7 +711,8 @@ describe("A3: inbox items carry only declared keys, at every depth", () => {
     for (const [bucket, { id, overrides }] of Object.entries(buckets)) {
       const raw = { ...withStrays, ...overrides, id };
       const reads = keysSanitizeReads(raw);
-      const unknown = [...reads].filter((k) => !(k in clean) && !(k in overrides));
+      // Only `dismissReason` may come from an override alone (see its bucket).
+      const unknown = [...reads].filter((k) => !(k in clean) && k !== "dismissReason");
       expect(unknown, `${bucket}: sanitize reads a key with no FIXTURE value`).toEqual([]);
       const sanitized = sanitizeAnnotation(raw as never, () => {});
       const branchOnly = [...reads].filter((k) => !(k in sanitized)).sort();

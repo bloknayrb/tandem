@@ -3637,12 +3637,14 @@ describe("MCP tool integration — cross-block tandem_edit re-anchors the tail (
     const writes = await annotationWrites(ydoc, () =>
       client.callTool({ name: "tandem_edit", arguments: { from: 6, to: 23, newText: "XX" } }),
     );
-    // The #1765 remap refuses every candidate; the one write is the
-    // auto-dismiss of Claude's own record, whose whole text the edit removed.
-    expect(writes, "only the auto-dismiss writes").toBe(1);
+    // The #1765 remap refuses every candidate; the two writes are the
+    // auto-dismiss of Claude's own record, whose whole text the edit removed,
+    // and parking its flat range at a point (the old offsets hold other text).
+    expect(writes, "only the auto-dismiss and its park write").toBe(2);
     const rec = ydoc.getMap(Y_MAP_ANNOTATIONS).values().next().value as Annotation;
     expect(rec.status).toBe("dismissed");
     expect(rec.dismissReason).toBe("text-deleted");
+    expect(rec.range.from).toBe(rec.range.to);
   });
 
   it("leaves an annotation in an untouched later paragraph covering its own text", async () => {

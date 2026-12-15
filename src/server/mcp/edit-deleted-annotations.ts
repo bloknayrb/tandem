@@ -30,7 +30,6 @@ import { toFlatOffset } from "../../shared/positions/types.js";
 import { findRetypedSpan } from "../../shared/retype.js";
 import { sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { Annotation } from "../../shared/types.js";
-import { isPrivateForClaude } from "../annotations/claude-write-guards.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { isClaudeFacing } from "../annotations/projection.js";
 import { nextRev } from "../annotations/schema.js";
@@ -79,16 +78,11 @@ function isCandidate(ann: Annotation): boolean {
 
 /**
  * The write guard, applied again at each write after `sanitizeAnnotation` (a
- * read filter is not a write guard, ADR-027): Claude's own, Claude-facing,
- * not a local model's, and not private.
+ * read filter is not a write guard, ADR-027): Claude's own, Claude-facing
+ * (which already excludes a note and a private comment), not a local model's.
  */
 function isOwnClaudeFacing(ann: Annotation): boolean {
-  return (
-    ann.author === "claude" &&
-    isClaudeFacing(ann) &&
-    !isPrivateForClaude(ann) &&
-    !isLocalModelRecord(ann)
-  );
+  return ann.author === "claude" && isClaudeFacing(ann) && !isLocalModelRecord(ann);
 }
 
 /** The record by key, sanitized, when the guard admits it. */
@@ -129,13 +123,14 @@ export function dismissDeletedCandidates(
       );
       continue;
     }
-    // Once dismissed: the anchors of a cross-block edit died with their elements; a dead
-    // `relRange` must be stripped, never kept (the gotcha in CLAUDE.md), and
-    // the flat range parks at the edit point where the text was.
+    // Once dismissed, the flat range parks at a point where the text was, so
+    // no reader slices the text that now sits at the old offsets. A cross-block
+    // edit also killed the anchors with their elements: a dead `relRange` is
+    // stripped, never kept (the gotcha in CLAUDE.md).
     const result = store.dismissAnnotation(c.id, "text-deleted");
     if (result.kind !== "ok") continue; // a refused dismissal leaves the record untouched
     dismissed.push(c.id);
-    stripDeadAnchor(doc, map, c.id, toFlatOffset(from));
+    parkDismissed(doc, map, c.id, toFlatOffset(from));
   }
   return dismissed.length > 0 ? { dismissedAnnotations: dismissed } : {};
 }
@@ -168,17 +163,20 @@ function reanchorRetyped(
   withMcp(doc, () => map.set(id, next));
 }
 
-function stripDeadAnchor(doc: Y.Doc, map: Y.Map<unknown>, id: string, at: FlatOffset): void {
+function parkDismissed(doc: Y.Doc, map: Y.Map<unknown>, id: string, at: FlatOffset): void {
   const raw = guardedRecord(map, id);
-  if (!raw?.relRange) return;
-  const liveFrom = relPosToFlatOffset(doc, raw.relRange.fromRel);
-  const liveTo = relPosToFlatOffset(doc, raw.relRange.toRel);
-  if (liveFrom !== null && liveTo !== null) return;
-  const { relRange: _dead, ...rest } = raw;
+  if (!raw) return;
+  const liveFrom = raw.relRange ? relPosToFlatOffset(doc, raw.relRange.fromRel) : null;
+  const liveTo = raw.relRange ? relPosToFlatOffset(doc, raw.relRange.toRel) : null;
+  const alive = liveFrom !== null && liveTo !== null;
+  const { relRange: _rel, ...rest } = raw;
+  // A collapsed but resolvable anchor keeps its point; a dead one is dropped
+  // and the point is the edit's own `from`.
+  const point = alive ? toFlatOffset(liveFrom) : at;
   // Critical Rule 4: the parked point is validated like any range. A point the
   // edited document cannot hold keeps the stored range rather than a guessed one.
-  const parked = anchoredRange(doc, at, at, undefined, { allowEmpty: true });
-  const next: Annotation = { ...rest, rev: nextRev(raw) };
+  const parked = anchoredRange(doc, point, point, undefined, { allowEmpty: true });
+  const next: Annotation = { ...(alive ? raw : rest), rev: nextRev(raw) };
   if (parked.ok) next.range = parked.range;
   withMcp(doc, () => map.set(id, next));
 }

@@ -111,6 +111,9 @@ export interface Remembered {
 /** How many past anchors a memo keeps; a longer undo walk loses the oldest. */
 const MAX_RELS = 8;
 
+/** How many records a tab remembers at once. */
+const MAX_MEMOS = 16;
+
 /** `memo` with `rel` added in front (a new text starts a new memo). */
 export function remembered(
   memo: Remembered | undefined,
@@ -264,6 +267,20 @@ function findIn(
     : { from: toFlatOffset(region.from + at), to: toFlatOffset(region.from + at + text.length) };
 }
 
+/** How far (flat characters) past the text's own length `findNear` looks. */
+const NEAR_SLACK = 16;
+
+/**
+ * `text` close to flat offset `near` (a block split or a heading prefix
+ * shifts it by a few characters), nearest first.
+ */
+export function findNear(doc: PmNode, text: string, near: number): DocumentRange | null {
+  const flat = pmDocFlatText(doc);
+  const from = Math.max(0, near - text.length - NEAR_SLACK);
+  const to = Math.min(flat.length, near + 2 * text.length + NEAR_SLACK);
+  return findIn(flat, text, { from: toFlatOffset(from), to: toFlatOffset(to) }, near);
+}
+
 /** The first inserted range holding `text` whole. */
 function movedTo(
   flat: string,
@@ -356,6 +373,8 @@ export interface UndoCandidate {
   rel: RelativeRange;
   /** No text is left inside its anchor. */
   collapsed: boolean;
+  /** Its stored flat `range.from`: where to look for text an undo rebuilt. */
+  near: number;
   /** Its `textSnapshot`, when whole. */
   snapshot?: string;
 }
@@ -384,7 +403,13 @@ export function planUndoDeletion(
     // (a move's anchor need not collapse cleanly when its copy is removed).
     const collapsed = !live || !hasContent(doc, live.from, live.to);
     const whole = ann.textSnapshot !== undefined && !ann.textSnapshotTruncated;
-    out.push({ id: key, rel, collapsed, ...(whole ? { snapshot: ann.textSnapshot } : {}) });
+    out.push({
+      id: key,
+      rel,
+      collapsed,
+      near: ann.range.from,
+      ...(whole ? { snapshot: ann.textSnapshot } : {}),
+    });
   });
   return out;
 }
@@ -407,32 +432,56 @@ function liveSpan(ydoc: Y.Doc, doc: PmNode, rel: RelativeRange | undefined) {
 }
 
 /**
- * Dismiss, unless the Yjs diff kept the anchors open (then the text is still
- * there). `at`: where the text was, flat, when the caller knows it.
+ * Dismiss. `text` is the deleted text, which the local path passes because
+ * its steps already decided: the Yjs anchors can still cover a character the
+ * diff kept (typing "b" over "beta" keeps the "b" item), so only an anchor
+ * still reading the whole `text` means it is there. Without `text` (the undo
+ * path) an anchor holding any content means it is there. `at`: where the
+ * text was, flat, when the caller knows it.
  */
-function writeDismiss(ydoc: Y.Doc, doc: PmNode, id: string, at?: number): boolean {
+function writeDismiss(
+  ydoc: Y.Doc,
+  doc: PmNode,
+  id: string,
+  opts: { at?: number; text?: string } = {},
+): boolean {
   const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
   const raw = map.get(id) as Annotation | undefined;
   if (!raw) return false;
   const ann = sanitizeAnnotation(raw, quiet);
   if (ann.status !== "pending") return false;
   const live = liveSpan(ydoc, doc, ann.relRange);
-  if (live && hasContent(doc, live.from, live.to)) return false;
-  // A whole-block deletion kills the anchor: strip a dead relRange, never
-  // keep it (it blocks lazy re-attachment), and park the flat range at a point
-  // where the text was, so no reader slices whatever text moved into the old
-  // offsets. This tab's memo has its own copy of the anchor.
+  const covers = live !== null && hasContent(doc, live.from, live.to);
+  if (covers && (opts.text === undefined || spanText(doc, live) === opts.text)) return false;
+  // Park the flat range at a point where the text was, so no reader slices
+  // whatever text now sits at the old offsets. Keep the anchor only while it
+  // resolves to a bare point; a dead one is stripped, never kept (it blocks
+  // lazy re-attachment), and so is one left covering other text. This tab's
+  // memo has its own copy of the anchor.
   const { relRange: _rel, ...rest } = withoutResolutionProvenance(ann);
-  const point = toFlatOffset(at ?? Math.min(ann.range.from, pmDocFlatText(doc).length));
+  const point = toFlatOffset(
+    opts.at ??
+      (live
+        ? pmPosToFlatOffset(doc, live.from)
+        : Math.min(ann.range.from, pmDocFlatText(doc).length)),
+  );
   const next: Annotation = {
-    ...(live
-      ? { ...rest, relRange: ann.relRange }
-      : { ...rest, range: { from: point, to: point } }),
+    ...rest,
+    ...(live && !covers ? { relRange: ann.relRange } : {}),
+    range: { from: point, to: point },
     status: "dismissed",
     dismissReason: "text-deleted",
   };
   withBrowser(ydoc, () => map.set(id, next));
   return true;
+}
+
+/** The flat text of a PM span. */
+function spanText(doc: PmNode, span: { from: number; to: number }): string {
+  return pmDocFlatText(doc).slice(
+    pmPosToFlatOffset(doc, toPmPos(span.from)),
+    pmPosToFlatOffset(doc, toPmPos(span.to)),
+  );
 }
 
 /** Back to pending over `range`, with an anchor every replica can resolve. */
@@ -493,8 +542,16 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     if (!ydoc) return [];
     const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);
     const memory = new Map<string, Remembered>();
+    // Most recent last; the oldest is forgotten past MAX_MEMOS, which bounds
+    // the per-keystroke retype scan.
     const remember = (id: string, rel: RelativeRange, text: string) => {
-      memory.set(id, remembered(memory.get(id), rel, text));
+      const next = remembered(memory.get(id), rel, text);
+      memory.delete(id);
+      memory.set(id, next);
+      for (const oldest of memory.keys()) {
+        if (memory.size <= MAX_MEMOS) break;
+        memory.delete(oldest);
+      }
     };
     let view: EditorView | null = null;
     let lastDeleteSet: DeleteSet | null = null;
@@ -539,7 +596,12 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
             // re-anchors it to the text that comes back instead of dismissing.
             const prev = unchanged ? writeKeep(ydoc, doc, step) : null;
             if (prev) remember(step.id, prev, step.text);
-          } else if (writeDismiss(ydoc, doc, step.id, unchanged ? step.at : undefined)) {
+          } else if (
+            writeDismiss(ydoc, doc, step.id, {
+              text: step.text,
+              ...(unchanged ? { at: step.at } : {}),
+            })
+          ) {
             remember(step.id, step.rel, step.text);
           }
         }
@@ -552,6 +614,37 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
           if (span) writeRestore(ydoc, id, span);
         }
       });
+    };
+
+    /** One record whose start an undo or redo deleted. */
+    const onUndoCandidate = (
+      doc: PmNode,
+      { id, rel, collapsed, near, snapshot }: UndoCandidate,
+    ) => {
+      const memo = memory.get(id);
+      // Undoing a move takes the copy away and brings the original back:
+      // follow the text, don't dismiss it.
+      const back = memo ? findUndone(ydoc, doc, memo) : null;
+      if (memo && back) {
+        if (writeKeep(ydoc, doc, { id, range: back, text: memo.text })) {
+          remember(id, rel, memo.text);
+        }
+        return;
+      }
+      // Only a record whose text this tab knows (its memo, or a whole
+      // snapshot) is dismissed: a redo must be able to bring it back.
+      const text = memo?.text ?? snapshot;
+      if (!collapsed || text === undefined) return;
+      // y-prosemirror rebuilds the items of a block an Enter, a join or a
+      // heading change touched (#1764), so undoing one deletes the items an
+      // anchor sat on while the text itself stays: find it where it was.
+      const kept = findNear(doc, text, near);
+      if (kept) {
+        const prev = writeKeep(ydoc, doc, { id, range: kept, text });
+        if (prev) remember(id, prev, text);
+        return;
+      }
+      if (writeDismiss(ydoc, doc, id)) remember(id, rel, text);
     };
 
     const onUndo = (newState: EditorState) => {
@@ -571,28 +664,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
           if (span) writeRestore(ydoc, id, span);
         }
         if (!ds) return;
-        for (const { id, rel, collapsed, snapshot } of planUndoDeletion(
-          ydoc,
-          annotations,
-          doc,
-          ds,
-        )) {
-          const memo = memory.get(id);
-          // Undoing a move takes the copy away and brings the original back:
-          // follow the text, don't dismiss it.
-          const back = memo ? findUndone(ydoc, doc, memo) : null;
-          if (memo && back) {
-            if (writeKeep(ydoc, doc, { id, range: back, text: memo.text })) {
-              remember(id, rel, memo.text);
-            }
-            continue;
-          }
-          // Only a record whose text this tab knows (its memo, or a whole
-          // snapshot) is dismissed: a redo must be able to bring it back.
-          const text = memo?.text ?? snapshot;
-          if (!collapsed || text === undefined || !writeDismiss(ydoc, doc, id)) continue;
-          remember(id, rel, text);
-        }
+        for (const c of planUndoDeletion(ydoc, annotations, doc, ds)) onUndoCandidate(doc, c);
       });
     };
 

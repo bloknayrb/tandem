@@ -77,6 +77,8 @@ describe("tandem_edit auto-dismiss", () => {
     expect(rec.status).toBe("dismissed");
     expect(rec.dismissReason).toBe("text-deleted");
     expect(rec.resolvedBy).toBe("claude");
+    // Parked at a point: the old offsets now hold other text.
+    expect(rec.range.from).toBe(rec.range.to);
     expect(JSON.stringify(res)).toContain("c1");
   });
 

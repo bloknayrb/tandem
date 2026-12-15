@@ -445,4 +445,31 @@ describe("auto-dismiss on deleted text", () => {
     await settle();
     expect(env.get("a1").dismissReason).toBe("text-deleted");
   });
+  it("dismisses when the typed text shares the first character (the diff keeps it)", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    env.editor.commands.insertContentAt(pmRangeOf(env.editor, "beta"), "b");
+    await settle();
+    const rec = env.get("a1");
+    expect(rec.dismissReason).toBe("text-deleted");
+    expect(rec.range.from).toBe(rec.range.to);
+  });
+
+  it("Ctrl+Z of an Enter does not dismiss a record put on the text after it", async () => {
+    const env = boundEditor("abcdef\n");
+    const { from } = pmRangeOf(env.editor, "def");
+    const um = undoManager(env.editor);
+    env.editor.chain().setTextSelection(from).splitBlock().run();
+    await settle();
+    um.stopCapturing();
+    seed(env, "a1", "def");
+    um.undo();
+    await settle();
+    expect(pmDocFlatText(env.editor.state.doc)).toContain("abcdef");
+    const rec = env.get("a1");
+    expect(rec.status).toBe("pending");
+    const resolved =
+      rec.relRange && relRangeToPmPositions(env.ydoc, env.editor.state.doc, rec.relRange);
+    expect(resolved && env.editor.state.doc.textBetween(resolved.from, resolved.to)).toBe("def");
+  });
 });
