@@ -600,13 +600,32 @@ describe("auto-dismiss on deleted text", () => {
   it("a cut and a paste elsewhere brings the record back on the pasted text", async () => {
     const env = boundEditor("Alpha beta gamma.\n\nSecond line here.\n");
     seed(env, "a1", "beta");
-    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    const cut = pmRangeOf(env.editor, "beta");
+    env.editor.view.dispatch(
+      env.editor.state.tr.delete(cut.from, cut.to).setMeta("uiEvent", "cut"),
+    );
     await settle();
     expect(env.get("a1").status).toBe("dismissed");
-    env.editor.commands.insertContentAt(pmRangeOf(env.editor, "here").from, "beta ");
+    const at = pmRangeOf(env.editor, "here").from;
+    env.editor.view.dispatch(
+      env.editor.state.tr.insertText("beta ", at).setMeta("uiEvent", "paste"),
+    );
     await settle();
     expect(env.get("a1").status).toBe("pending");
     expect(anchoredText(env, "a1")).toBe("beta");
+  });
+
+  it("a paste of the same text after a plain delete does not bring the record back", async () => {
+    const env = boundEditor("Alpha beta gamma.\n\nSecond line here.\n");
+    seed(env, "a1", "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    const at = pmRangeOf(env.editor, "here").from;
+    env.editor.view.dispatch(
+      env.editor.state.tr.insertText("beta ", at).setMeta("uiEvent", "paste"),
+    );
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
   });
 
   it("never reopens a record Claude dismissed, by retype or Ctrl+Z", async () => {

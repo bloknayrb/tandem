@@ -272,6 +272,8 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     };
     // Local batches left in which a dismissed record's retype is looked for.
     const retypeLeft = new Map<string, number>();
+    // Records a cut (not a plain delete) dismissed: a paste may bring them back.
+    const cutIds = new Set<string>();
     let view: EditorView | null = null;
     let lastUndo: { ds: DeleteSet; since: number } | null = null;
     const onYTransaction = (tr: Y.Transaction) => {
@@ -324,10 +326,11 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     /** One planned step of a `local` batch, written once the dispatch is done. */
     const applyStep = (
       doc: PmNode,
-      unchanged: boolean,
+      batch: { unchanged: boolean; cut: boolean },
       step: AutoDismissStep,
       t: { from: number; to: number } | undefined,
     ) => {
+      const { unchanged } = batch;
       if (step.kind === "seen") {
         // Typing into the text ends a Backspace run: its start is no longer
         // what the record held.
@@ -347,6 +350,8 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         const alts = [run, step.snapshot].filter((x): x is string => x !== undefined);
         remember(step.id, step.rel, step.text, alts);
         retypeLeft.set(step.id, RETYPE_WINDOW);
+        if (batch.cut) cutIds.add(step.id);
+        else cutIds.delete(step.id);
       }
     };
 
@@ -357,15 +362,20 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       // A retype is looked for only for a while after the dismissal, so a
       // session's later keystrokes stop paying a whole-document read for it.
       for (const [id, left] of retypeLeft) {
-        if (left <= 1 || !memory.has(id)) retypeLeft.delete(id);
-        else retypeLeft.set(id, left - 1);
+        if (left > 1 && memory.has(id)) retypeLeft.set(id, left - 1);
+        else {
+          retypeLeft.delete(id);
+          cutIds.delete(id);
+        }
       }
+      const cut = trs.some((tr) => tr.getMeta("uiEvent") === "cut");
+      const paste = trs.some((tr) => tr.getMeta("uiEvent") === "paste");
       const inserted = retypeLeft.size > 0 ? insertedFlatRanges(trs, newState.doc) : [];
       if (steps.length === 0 && inserted.length === 0) return;
       const keeps = new Map<AutoDismissStep, { from: number; to: number }>();
       for (const st of steps) if (st.kind === "keep") keeps.set(st, track(newState.doc, st.range));
       later(newState.doc, (doc, unchanged) => {
-        for (const step of steps) applyStep(doc, unchanged, step, keeps.get(step));
+        for (const step of steps) applyStep(doc, { unchanged, cut }, step, keeps.get(step));
         if (!unchanged || inserted.length === 0) return;
         let flat: string | undefined;
         for (const id of retypeLeft.keys()) {
@@ -374,7 +384,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
             continue;
           }
           flat ??= pmDocFlatText(doc);
-          const span = findRetype(ydoc, doc, flat, memo, inserted);
+          const span = findRetype(ydoc, doc, flat, memo, inserted, paste && cutIds.has(id));
           if (span) writeRestore(ydoc, id, span);
         }
       });
@@ -457,6 +467,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
               seen.clear();
               tracked.clear();
               retypeLeft.clear();
+              cutIds.clear();
             },
           };
         },

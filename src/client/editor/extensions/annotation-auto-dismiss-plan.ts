@@ -485,6 +485,7 @@ export function findRetype(
   flat: string,
   memo: Remembered,
   inserted: readonly DocumentRange[],
+  pasteOfCut = false,
 ): DocumentRange | null {
   if (inserted.length === 0) return null;
   // Only the widest text: the first character typed back is not "f" restored,
@@ -505,11 +506,20 @@ export function findRetype(
       }
     }
   }
-  // Pasted back elsewhere (a cut and a paste, as a drag keeps it): the whole
-  // text inside one inserted range. Typing inserts a character at a time, so
-  // only a paste of two or more characters can match here.
-  // Only an insertion that IS the text (give or take surrounding whitespace)
-  // counts, never text that merely contains it ("art" inside "start").
+  return pasteOfCut ? findPasted(flat, texts, inserted) : null;
+}
+
+/**
+ * Pasted back elsewhere, as a drag keeps it: only for a record a CUT
+ * dismissed, in a paste, and only an insertion that IS the text (give or take
+ * surrounding whitespace), never one containing it. An IME commit,
+ * autocomplete or a paste after a plain delete is not this.
+ */
+function findPasted(
+  flat: string,
+  texts: readonly string[],
+  inserted: readonly DocumentRange[],
+): DocumentRange | null {
   for (const text of texts) {
     if (text.length < 2) continue;
     for (const r of inserted) {

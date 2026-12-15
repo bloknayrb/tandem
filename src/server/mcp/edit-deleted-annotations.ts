@@ -168,10 +168,11 @@ function parkDismissed(doc: Y.Doc, map: Y.Map<unknown>, id: string, at: FlatOffs
   if (!raw) return;
   const liveFrom = raw.relRange ? relPosToFlatOffset(doc, raw.relRange.fromRel) : null;
   const liveTo = raw.relRange ? relPosToFlatOffset(doc, raw.relRange.toRel) : null;
-  const alive = liveFrom !== null && liveTo !== null;
+  const alive = liveFrom !== null && liveTo !== null && liveFrom === liveTo;
   const { relRange: _rel, ...rest } = raw;
-  // A collapsed but resolvable anchor keeps its point; a dead one is dropped
-  // and the point is the edit's own `from`.
+  // A collapsed, resolvable anchor keeps its point; a dead one, or one still
+  // spanning text, is dropped (as the editor's dismissal does) and the point
+  // is the edit's own `from`.
   const point = alive ? toFlatOffset(liveFrom) : at;
   // Critical Rule 4: the parked point is validated like any range. A point the
   // edited document cannot hold keeps the stored range rather than a guessed one.
