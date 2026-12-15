@@ -306,7 +306,7 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
     </div>
     <label
       data-testid="settings-modal-margin-hide-with-panel-toggle"
-      style={`display: flex; align-items: center; gap: var(--tandem-space-2); cursor: ${marginHideDisabled ? "default" : "pointer"}; font-size: var(--tandem-text-sm); color: ${marginHideDisabled ? "var(--tandem-fg-subtle)" : "var(--tandem-fg)"}; min-height: var(--tandem-space-5); margin-top: var(--tandem-space-2); padding-left: var(--tandem-space-5);`}
+      style={`display: flex; align-items: center; gap: var(--tandem-space-2); cursor: ${marginHideDisabled ? "default" : "pointer"}; font-size: var(--tandem-text-sm); color: var(--tandem-fg); min-height: var(--tandem-space-5); margin-top: var(--tandem-space-2); padding-left: var(--tandem-space-5);`}
     >
       <input
         type="checkbox"
@@ -316,7 +316,9 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
           onUpdate({ hideMarginWithRightPanel: (e.target as HTMLInputElement).checked })}
         style="accent-color: var(--tandem-accent); {disabledControlStyle(marginHideDisabled)}"
       />
-      <span>Hide margins while the side panel is open</span>
+      <!-- Fades with its checkbox (the same 0.5 as disabledControlStyle); a colour
+           change alone read as nearly normal text in the desktop test. -->
+      <span style={`opacity: ${marginHideDisabled ? 0.5 : 1};`}>Hide margins while the side panel is open</span>
     </label>
     <div
       data-testid="settings-modal-margin-hide-with-panel-hint"
