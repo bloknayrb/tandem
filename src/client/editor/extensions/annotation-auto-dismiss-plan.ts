@@ -181,7 +181,11 @@ export function survives(
 function touchedBlocks(oldDoc: PmNode, newDoc: PmNode): [number, number] | null {
   const start = oldDoc.content.findDiffStart(newDoc.content);
   if (start === null) return null;
-  const end = oldDoc.content.findDiffEnd(newDoc.content)?.a ?? oldDoc.content.size;
+  const diffEnd = oldDoc.content.findDiffEnd(newDoc.content);
+  // The two scans overlap where identical blocks repeat, and the change can
+  // then sit anywhere among them: judge every block rather than guess.
+  if (!diffEnd || diffEnd.a < start || diffEnd.b < start) return [0, oldDoc.childCount];
+  const end = diffEnd.a;
   const index = (pos: number) =>
     oldDoc.resolve(Math.min(Math.max(pos, 0), oldDoc.content.size)).index(0);
   return [Math.max(0, index(Math.min(start, end)) - 1), index(Math.max(start, end)) + 1];
@@ -398,8 +402,13 @@ const MAX_REBUILT_TRIES = 8;
 export function undoneRegion(oldDoc: PmNode, newDoc: PmNode): DocumentRange | null {
   const start = newDoc.content.findDiffStart(oldDoc.content);
   if (start === null) return null;
-  const end = newDoc.content.findDiffEnd(oldDoc.content)?.a ?? newDoc.content.size;
   const size = newDoc.content.size;
+  const diffEnd = newDoc.content.findDiffEnd(oldDoc.content);
+  // Overlapping scans (repeated identical blocks): the whole document.
+  if (!diffEnd || diffEnd.a < start || diffEnd.b < start) {
+    return { from: toFlatOffset(0), to: pmPosToFlatOffset(newDoc, toPmPos(size)) };
+  }
+  const end = diffEnd.a;
   const lo = newDoc.resolve(Math.min(Math.max(Math.min(start, end), 0), size));
   const hi = newDoc.resolve(Math.min(Math.max(start, end), size));
   const from = lo.depth > 0 ? lo.before(1) : lo.pos;
@@ -499,10 +508,16 @@ export function findRetype(
   // Pasted back elsewhere (a cut and a paste, as a drag keeps it): the whole
   // text inside one inserted range. Typing inserts a character at a time, so
   // only a paste of two or more characters can match here.
+  // Only an insertion that IS the text (give or take surrounding whitespace)
+  // counts, never text that merely contains it ("art" inside "start").
   for (const text of texts) {
     if (text.length < 2) continue;
-    const pasted = movedTo(flat, text, inserted);
-    if (pasted) return pasted;
+    for (const r of inserted) {
+      const slice = flat.slice(r.from, r.to);
+      if (slice.trim() !== text) continue;
+      const from = r.from + slice.indexOf(text);
+      return { from: toFlatOffset(from), to: toFlatOffset(from + text.length) };
+    }
   }
   return null;
 }

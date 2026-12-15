@@ -80,6 +80,13 @@ import {
   undoneRegion,
 } from "./annotation-auto-dismiss-plan";
 
+/**
+ * How many of the user's edits after a dismissal may still type (or paste) its
+ * text back. Ctrl+Z is not limited: it works from the memo for as long as it
+ * is kept.
+ */
+const RETYPE_WINDOW = 50;
+
 export const autoDismissPluginKey = new PluginKey("tandemAnnotationAutoDismiss");
 
 /** What one transaction batch is, for this feature. */
@@ -263,6 +270,8 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         if (!live || touchesSpan(maps, live.from, live.to)) seen.delete(id);
       }
     };
+    // Local batches left in which a dismissed record's retype is looked for.
+    const retypeLeft = new Map<string, number>();
     let view: EditorView | null = null;
     let lastUndo: { ds: DeleteSet; since: number } | null = null;
     const onYTransaction = (tr: Y.Transaction) => {
@@ -337,6 +346,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         seen.delete(step.id);
         const alts = [run, step.snapshot].filter((x): x is string => x !== undefined);
         remember(step.id, step.rel, step.text, alts);
+        retypeLeft.set(step.id, RETYPE_WINDOW);
       }
     };
 
@@ -344,7 +354,13 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       const steps = planLocalDeletion(ydoc, annotations, trs, oldState.doc, newState.doc);
       if (seen.size > 0) endRuns(trs, oldState.doc, steps);
       if (memory.size > 0) prune();
-      const inserted = memory.size > 0 ? insertedFlatRanges(trs, newState.doc) : [];
+      // A retype is looked for only for a while after the dismissal, so a
+      // session's later keystrokes stop paying a whole-document read for it.
+      for (const [id, left] of retypeLeft) {
+        if (left <= 1 || !memory.has(id)) retypeLeft.delete(id);
+        else retypeLeft.set(id, left - 1);
+      }
+      const inserted = retypeLeft.size > 0 ? insertedFlatRanges(trs, newState.doc) : [];
       if (steps.length === 0 && inserted.length === 0) return;
       const keeps = new Map<AutoDismissStep, { from: number; to: number }>();
       for (const st of steps) if (st.kind === "keep") keeps.set(st, track(newState.doc, st.range));
@@ -352,8 +368,11 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         for (const step of steps) applyStep(doc, unchanged, step, keeps.get(step));
         if (!unchanged || inserted.length === 0) return;
         let flat: string | undefined;
-        for (const [id, memo] of memory) {
-          if (steps.some((s) => s.id === id) || !isTextDeleted(annotations.get(id))) continue;
+        for (const id of retypeLeft.keys()) {
+          const memo = memory.get(id);
+          if (!memo || steps.some((s) => s.id === id) || !isTextDeleted(annotations.get(id))) {
+            continue;
+          }
           flat ??= pmDocFlatText(doc);
           const span = findRetype(ydoc, doc, flat, memo, inserted);
           if (span) writeRestore(ydoc, id, span);
@@ -437,6 +456,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
               memory.clear();
               seen.clear();
               tracked.clear();
+              retypeLeft.clear();
             },
           };
         },

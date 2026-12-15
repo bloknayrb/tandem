@@ -41,6 +41,15 @@ describe("findRetypedSpan", () => {
     expect(findRetypedSpan("beta", "Beta")).toBeNull();
     expect(findRetypedSpan("", "anything")).toBeNull();
   });
+
+  it("counts only a copy on word boundaries", () => {
+    expect(findRetypedSpan("art", "Start a war")).toBeNull();
+    expect(findRetypedSpan("cat", "concatenate")).toBeNull();
+    expect(findRetypedSpan("art", "Start an art class")).toBe(9);
+    // An edge that is not a word character needs no boundary.
+    expect(findRetypedSpan(" beta", "alpha beta")).toBe(5);
+    expect(findRetypedSpan("beta,", "beta,gamma")).toBe(0);
+  });
 });
 
 describe("dismissReason through sanitize", () => {

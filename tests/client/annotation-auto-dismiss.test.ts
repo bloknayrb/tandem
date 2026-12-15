@@ -656,13 +656,46 @@ describe("auto-dismiss on deleted text", () => {
     expect(env.get("a1").status).toBe("dismissed");
   });
 
+  it("dismisses when the replacement holds the text only inside a longer word", async () => {
+    const env = boundEditor("The art of war.\n");
+    seed(env, "a1", "art");
+    const r = pmRangeOf(env.editor, "art");
+    env.editor.view.dispatch(env.editor.state.tr.insertText("parts", r.from, r.to));
+    await settle();
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
+  });
+
+  it("a later paste that merely contains the text does not bring the record back", async () => {
+    const env = boundEditor("Alpha beta gamma.\n\nSecond line here.\n");
+    seed(env, "a1", "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    env.editor.commands.insertContentAt(pmRangeOf(env.editor, "here").from, "alphabetagamma ");
+    await settle();
+    env.editor.commands.insertContentAt(pmRangeOf(env.editor, "here").from, "the beta test ");
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
+  });
+
+  it("dismisses a record in a deleted copy among repeated identical paragraphs", async () => {
+    const env = boundEditor("Start.\n\nSame.\n\nSame.\n\nSame.\n\nSame.\n\nSame.\n\nEnd.\n");
+    seed(env, "a1", "Same");
+    const doc = env.editor.state.doc;
+    // Delete the first three "Same." paragraphs in one edit.
+    const from = doc.child(0).nodeSize;
+    const to = from + doc.child(1).nodeSize * 3;
+    env.editor.view.dispatch(env.editor.state.tr.delete(from, to));
+    await settle();
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
+  });
+
   it("keeps a moved record when a second dispatch lands in the same tick", async () => {
     const env = boundEditor("Alpha beta gamma.\n");
     seed(env, "a1", "beta");
     const r = pmRangeOf(env.editor, "beta");
-    // The replacement repeats the word with a new character on each side, so
-    // the Yjs diff cannot keep the old items: only the planned keep anchors it.
-    env.editor.view.dispatch(env.editor.state.tr.insertText("xbetay", r.from - 1, r.to + 1));
+    // The replacement repeats the word between new words, so the Yjs diff
+    // cannot keep the old items: only the planned keep anchors it.
+    env.editor.view.dispatch(env.editor.state.tr.insertText("x beta y", r.from - 1, r.to + 1));
     env.editor.view.dispatch(env.editor.state.tr.insertText("Big ", 1));
     await settle();
     expect(env.get("a1").status).toBe("pending");
