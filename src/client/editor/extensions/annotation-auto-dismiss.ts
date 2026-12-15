@@ -68,16 +68,24 @@ export const autoDismissPluginKey = new PluginKey("tandemAnnotationAutoDismiss")
 export type ChangeKind = "local" | "undo" | "other";
 
 /**
+ * Set on a programmatic rewrite that is not the user deleting text: accepting
+ * a suggestion and undoing that accept replace the span on the user's behalf,
+ * and must not dismiss the other annotations on it.
+ */
+export const SKIP_AUTO_DISMISS_META = "tandemSkipAutoDismiss";
+
+/**
  * `local`: every doc-changing transaction is the user's own edit (no y-sync
  * meta). `undo`: every one is this tab's undo/redo, which y-sync marks
- * `isUndoRedoOperation`. Anything else, including a batch mixing the two, is
- * `other` and does nothing.
+ * `isUndoRedoOperation`. Anything else, including a batch mixing the two or
+ * one carrying {@link SKIP_AUTO_DISMISS_META}, is `other` and does nothing.
  */
 export function classifyTransactions(trs: readonly Transaction[]): ChangeKind {
   let local = false;
   let undo = false;
   for (const tr of trs) {
     if (!tr.docChanged) continue;
+    if (tr.getMeta(SKIP_AUTO_DISMISS_META)) return "other";
     const meta = tr.getMeta(ySyncPluginKey) as
       | { isChangeOrigin?: boolean; isUndoRedoOperation?: boolean }
       | undefined;
@@ -101,7 +109,7 @@ export type AutoDismissStep =
   /** The edit deleted the record's whole text: dismiss it. */
   | { kind: "dismiss"; id: string; rel: RelativeRange; text: string }
   /** The edit replaced the text with itself: keep it, anchored to the new copy. */
-  | { kind: "keep"; id: string; range: DocumentRange };
+  | { kind: "keep"; id: string; range: DocumentRange; text: string };
 
 function deletesSomething(trs: readonly Transaction[]): boolean {
   for (const tr of trs) {
@@ -186,14 +194,21 @@ export function planLocalDeletion(
     // Whatever this batch inserted where the text was lies between the two
     // ends mapped outward. Failing that, the identical text inserted anywhere
     // else by the same batch is the text moved (a drag), not deleted.
+    // Where the text recurs in the replacement, the copy nearest where it sat
+    // keeps it (positions before the edit are unchanged by it).
     newFlat ??= pmDocFlatText(newDoc);
     const kept =
-      findIn(newFlat, text, {
-        from: pmPosToFlatOffset(newDoc, toPmPos(mapping.map(live.from, -1))),
-        to: pmPosToFlatOffset(newDoc, toPmPos(mapping.map(live.to, 1))),
-      }) ?? movedTo(newFlat, text, (inserted ??= insertedFlatRanges(trs, newDoc)));
+      findIn(
+        newFlat,
+        text,
+        {
+          from: pmPosToFlatOffset(newDoc, toPmPos(mapping.map(live.from, -1))),
+          to: pmPosToFlatOffset(newDoc, toPmPos(mapping.map(live.to, 1))),
+        },
+        pmPosToFlatOffset(oldDoc, live.from),
+      ) ?? movedTo(newFlat, text, (inserted ??= insertedFlatRanges(trs, newDoc)));
     if (kept) {
-      steps.push({ kind: "keep", id: key, range: kept });
+      steps.push({ kind: "keep", id: key, range: kept, text });
       return;
     }
     steps.push({ kind: "dismiss", id: key, rel, text });
@@ -201,9 +216,18 @@ export function planLocalDeletion(
   return steps;
 }
 
-/** Where `text` sits inside `region` of `flat`, as a flat range. */
-function findIn(flat: string, text: string, region: DocumentRange): DocumentRange | null {
-  const at = findRetypedSpan(text, flat.slice(region.from, region.to));
+/** Where `text` sits inside `region` of `flat` (nearest `near`, if given), as a flat range. */
+function findIn(
+  flat: string,
+  text: string,
+  region: DocumentRange,
+  near?: number,
+): DocumentRange | null {
+  const at = findRetypedSpan(
+    text,
+    flat.slice(region.from, region.to),
+    near === undefined ? undefined : near - region.from,
+  );
   return at === null
     ? null
     : { from: toFlatOffset(region.from + at), to: toFlatOffset(region.from + at + text.length) };
@@ -246,6 +270,7 @@ export function insertedFlatRanges(trs: readonly Transaction[], newDoc: PmNode):
 export function findRetype(
   ydoc: Y.Doc,
   doc: PmNode,
+  flat: string,
   memo: Remembered,
   inserted: readonly DocumentRange[],
 ): DocumentRange | null {
@@ -253,7 +278,6 @@ export function findRetype(
   const at = relRangeToPmPositions(ydoc, doc, memo.rel);
   if (!at || at.from !== at.to) return null;
   const p = pmPosToFlatOffset(doc, at.from);
-  const flat = pmDocFlatText(doc);
   const n = memo.text.length;
   for (const start of [p, p - n]) {
     if (start < 0) continue;
@@ -302,8 +326,8 @@ export function planUndoDeletion(
   annotations: Y.Map<unknown>,
   doc: PmNode,
   ds: DeleteSet,
-): Array<{ id: string; rel: RelativeRange }> {
-  const out: Array<{ id: string; rel: RelativeRange }> = [];
+): Array<{ id: string; rel: RelativeRange; snapshot?: string }> {
+  const out: Array<{ id: string; rel: RelativeRange; snapshot?: string }> = [];
   annotations.forEach((value, key) => {
     const raw = value as Partial<Annotation> | undefined;
     if (!raw || raw.status !== "pending" || !raw.relRange) return;
@@ -312,9 +336,16 @@ export function planUndoDeletion(
     if (ann.status !== "pending" || !rel || !startDeletedIn(ds, rel)) return;
     const live = relRangeToPmPositions(ydoc, doc, rel);
     if (live && live.from < live.to) return; // some of it is still there
-    out.push({ id: key, rel });
+    const whole = ann.textSnapshot !== undefined && !ann.textSnapshotTruncated;
+    out.push({ id: key, rel, ...(whole ? { snapshot: ann.textSnapshot } : {}) });
   });
   return out;
+}
+
+/** A record this feature dismissed (raw read: no sanitize on the hot path). */
+function isTextDeleted(value: unknown): boolean {
+  const raw = value as Partial<Annotation> | undefined;
+  return raw?.status === "dismissed" && raw.dismissReason === "text-deleted";
 }
 
 // ---------------------------------------------------------------------------
@@ -337,8 +368,11 @@ function writeDismiss(ydoc: Y.Doc, doc: PmNode, id: string): boolean {
   if (ann.status !== "pending") return false;
   const live = liveSpan(ydoc, doc, ann.relRange);
   if (live && live.from < live.to) return false;
+  // A whole-block deletion kills the anchor: strip a dead relRange, never
+  // keep it (it blocks lazy re-attachment). This tab's memo has its own copy.
+  const { relRange: _rel, ...rest } = withoutResolutionProvenance(ann);
   const next: Annotation = {
-    ...withoutResolutionProvenance(ann),
+    ...(live ? { ...rest, relRange: ann.relRange } : rest),
     status: "dismissed",
     dismissReason: "text-deleted",
   };
@@ -360,19 +394,22 @@ function writeRestore(ydoc: Y.Doc, id: string, range: DocumentRange): void {
 }
 
 /** Re-anchor a pending record onto the identical text that replaced it. */
-function writeKeep(ydoc: Y.Doc, doc: PmNode, id: string, range: DocumentRange): void {
+function writeKeep(
+  ydoc: Y.Doc,
+  doc: PmNode,
+  step: { id: string; range: DocumentRange; text: string },
+): void {
+  const { id, range } = step;
   const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
   const raw = map.get(id) as Annotation | undefined;
   if (!raw) return;
   const ann = sanitizeAnnotation(raw, quiet);
   if (ann.status !== "pending") return;
   const live = liveSpan(ydoc, doc, ann.relRange);
-  if (
-    live &&
-    pmPosToFlatOffset(doc, live.from) === range.from &&
-    pmPosToFlatOffset(doc, live.to) === range.to
-  ) {
-    return; // the Yjs diff left the anchors where they were
+  if (live && live.from < live.to) {
+    const from = pmPosToFlatOffset(doc, live.from);
+    // The Yjs diff left the anchors on a copy of the text: that copy is right.
+    if (pmDocFlatText(doc).slice(from, pmPosToFlatOffset(doc, live.to)) === step.text) return;
   }
   const relRange = anchorFlatRange(ydoc, range.from, range.to);
   const { relRange: _old, ...rest } = ann;
@@ -416,22 +453,36 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       });
     };
 
+    /**
+     * Forget records that can no longer come back: removed, accepted, or
+     * dismissed by hand. A restored (pending) one stays, for a redo.
+     */
+    const prune = () => {
+      for (const id of memory.keys()) {
+        const raw = annotations.get(id) as Partial<Annotation> | undefined;
+        if (!raw || (raw.status !== "pending" && !isTextDeleted(raw))) memory.delete(id);
+      }
+    };
+
     const onLocal = (trs: readonly Transaction[], oldState: EditorState, newState: EditorState) => {
       const steps = planLocalDeletion(ydoc, annotations, trs, oldState.doc, newState.doc);
+      if (memory.size > 0) prune();
       const inserted = memory.size > 0 ? insertedFlatRanges(trs, newState.doc) : [];
       if (steps.length === 0 && inserted.length === 0) return;
       later(newState.doc, (doc, unchanged) => {
         for (const step of steps) {
           if (step.kind === "keep") {
-            if (unchanged) writeKeep(ydoc, doc, step.id, step.range);
+            if (unchanged) writeKeep(ydoc, doc, step);
           } else if (writeDismiss(ydoc, doc, step.id)) {
             memory.set(step.id, { rel: step.rel, text: step.text });
           }
         }
-        if (!unchanged) return;
+        if (!unchanged || inserted.length === 0) return;
+        let flat: string | undefined;
         for (const [id, memo] of memory) {
-          if (steps.some((s) => s.id === id)) continue;
-          const span = findRetype(ydoc, doc, memo, inserted);
+          if (steps.some((s) => s.id === id) || !isTextDeleted(annotations.get(id))) continue;
+          flat ??= pmDocFlatText(doc);
+          const span = findRetype(ydoc, doc, flat, memo, inserted);
           if (span) writeRestore(ydoc, id, span);
         }
       });
@@ -444,6 +495,7 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
       // `afterTransaction`, so only the former has seen it by now.
       const ds = lastDeleteSet;
       later(newState.doc, (doc) => {
+        prune();
         for (const [id, memo] of memory) {
           // Read against the current doc, so a later batch in the same tick
           // cannot make the span stale. The memo stays: a redo deletes the
@@ -452,11 +504,12 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
           if (span) writeRestore(ydoc, id, span);
         }
         if (!ds) return;
-        for (const { id, rel } of planUndoDeletion(ydoc, annotations, doc, ds)) {
-          const memo = memory.get(id);
-          if (!writeDismiss(ydoc, doc, id)) continue;
-          // Only a record whose text this tab knows can be restored later.
-          if (memo) memory.set(id, { rel, text: memo.text });
+        for (const { id, rel, snapshot } of planUndoDeletion(ydoc, annotations, doc, ds)) {
+          // Only a record whose text this tab knows (its memo, or a whole
+          // snapshot) is dismissed: a redo must be able to bring it back.
+          const text = memory.get(id)?.text ?? snapshot;
+          if (text === undefined || !writeDismiss(ydoc, doc, id)) continue;
+          memory.set(id, { rel, text });
         }
       });
     };
@@ -477,9 +530,10 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         },
         appendTransaction(trs, oldState, newState) {
           // A later round sees only what another plugin appended, against an
-          // intermediate state the Y.Doc never held; the first round already
-          // judged the user's edit against the state Y does hold.
-          if (trs.some((tr) => tr.getMeta("appendedTransaction"))) return null;
+          // intermediate state the Y.Doc never held; the first round (the root
+          // plus whatever earlier plugins appended in it, e.g. a paste rule)
+          // already judged the user's edit against the state Y does hold.
+          if (trs.every((tr) => tr.getMeta("appendedTransaction"))) return null;
           const kind = classifyTransactions(trs);
           if (kind === "local") onLocal(trs, oldState, newState);
           else if (kind === "undo") onUndo(newState);

@@ -724,8 +724,8 @@ export function registerDocumentTools(server: McpServer): void {
       "tandem_editList for new block structure); a newline in it is refused with INVALID_ARGUMENT in a " +
       "plain-text (.txt) document and otherwise stays a literal line break inside the same " +
       "block (a heading saves it as a space). An edit that removes the whole text of one of your own " +
-      "pending annotations dismisses it (dismissReason: text-deleted) unless newText puts the same " +
-      "text back at the same place; the result lists them in dismissedAnnotations. Returns " +
+      "pending annotations dismisses it (dismissReason: text-deleted) unless newText still contains " +
+      "that text, which keeps it; the result lists dismissed ids in dismissedAnnotations. Returns " +
       "READ_ONLY on a read-only document and EMPTY_DOCUMENT on an empty one.",
     {
       // `.int()` here rather than `.nonnegative()`: `validateRange` owns the bounds (and answers

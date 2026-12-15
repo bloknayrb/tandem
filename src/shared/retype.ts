@@ -6,19 +6,21 @@
  * cannot judge the same replacement differently.
  *
  * `deleted` is the annotated text as it stood before the edit, `inserted` the
- * text the edit put in its place. With `at` (the annotation's offset inside the
- * replaced span, which `tandem_edit` knows exactly), the text must reappear at
- * that offset; without it (an editor transaction, whose replaced span need not
- * line up with the annotation), the first occurrence counts. Returns the offset
- * in `inserted` where the retyped text starts, or `null`.
+ * text the edit put in its place. The identical text anywhere in `inserted`
+ * counts: "The quick fox" replaced by "A quick fox" has not deleted "fox".
+ * With `at` (where the annotation sat inside the replaced span), the
+ * occurrence nearest `at` is the one returned, so text that recurs in the
+ * replacement keeps the annotation on its own copy; the earlier one wins a tie.
+ * Returns the offset in `inserted` where the retyped text starts, or `null`.
  *
  * An empty `deleted` never matches: there was no text to put back.
  */
 export function findRetypedSpan(deleted: string, inserted: string, at?: number): number | null {
   if (deleted.length === 0) return null;
-  if (at !== undefined) {
-    return inserted.slice(at, at + deleted.length) === deleted ? at : null;
+  let best: number | null = null;
+  for (let i = inserted.indexOf(deleted); i !== -1; i = inserted.indexOf(deleted, i + 1)) {
+    if (at === undefined) return i;
+    if (best === null || Math.abs(i - at) < Math.abs(best - at)) best = i;
   }
-  const i = inserted.indexOf(deleted);
-  return i === -1 ? null : i;
+  return best;
 }

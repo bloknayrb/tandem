@@ -34,7 +34,10 @@ describe("findRetypedSpan", () => {
   it("finds the exact text, at an offset when given one", () => {
     expect(findRetypedSpan("beta", "beta delta")).toBe(0);
     expect(findRetypedSpan("beta", "x beta", 2)).toBe(2);
-    expect(findRetypedSpan("beta", "x beta", 0)).toBeNull();
+    // Shifted, not deleted: the nearest occurrence to `at` counts.
+    expect(findRetypedSpan("beta", "x beta", 0)).toBe(2);
+    expect(findRetypedSpan("the", "the cat and the dog", 12)).toBe(12);
+    expect(findRetypedSpan("the", "the cat and the dog", 3)).toBe(0);
     expect(findRetypedSpan("beta", "Beta")).toBeNull();
     expect(findRetypedSpan("", "anything")).toBeNull();
   });

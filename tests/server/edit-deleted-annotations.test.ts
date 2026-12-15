@@ -115,4 +115,15 @@ describe("tandem_edit auto-dismiss", () => {
       expect(relPosToFlatOffset(ydoc, rec.relRange.fromRel)).not.toBeNull();
     }
   });
+  it("keeps a record whose text is still in the replacement at a shifted offset", async () => {
+    // The same predicate as the editor's: "fox" was not deleted.
+    const ydoc = setupMarkdownDoc(`ed-${++seq}`, "The quick fox.\n");
+    seed(ydoc, "c1", "fox");
+    const res = await edit(ydoc, "The quick fox", "A quick fox");
+    const rec = get(ydoc, "c1");
+    expect(rec.status).toBe("pending");
+    expect(JSON.stringify(res)).not.toContain("dismissedAnnotations");
+    const from = rec.relRange && relPosToFlatOffset(ydoc, rec.relRange.fromRel);
+    expect(from).toBe(extractText(ydoc).indexOf("fox"));
+  });
 });

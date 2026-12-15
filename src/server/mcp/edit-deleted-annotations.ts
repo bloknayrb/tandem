@@ -31,6 +31,7 @@ import { findRetypedSpan } from "../../shared/retype.js";
 import type { Annotation } from "../../shared/types.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { isClaudeFacing } from "../annotations/projection.js";
+import { nextRev } from "../annotations/schema.js";
 import { isLocalModelRecord } from "../models/local-period.js";
 import { anchoredRange, describeRangeFailure, relPosToFlatOffset } from "../positions.js";
 import { collectAnnotations } from "./annotations.js";
@@ -142,7 +143,7 @@ function reanchorRetyped(
     );
     return;
   }
-  const next: Annotation = { ...raw, range: anchored.range };
+  const next: Annotation = { ...raw, range: anchored.range, rev: nextRev(raw) };
   if (anchored.relRange) next.relRange = anchored.relRange;
   else delete next.relRange;
   withMcp(doc, () => map.set(id, next));
@@ -155,5 +156,10 @@ function stripDeadAnchor(doc: Y.Doc, map: Y.Map<unknown>, id: string, at: FlatOf
   const liveTo = relPosToFlatOffset(doc, raw.relRange.toRel);
   if (liveFrom !== null && liveTo !== null) return;
   const { relRange: _dead, ...rest } = raw;
-  withMcp(doc, () => map.set(id, { ...rest, range: { from: at, to: at } }));
+  // Critical Rule 4: the parked point is validated like any range. A point the
+  // edited document cannot hold keeps the stored range rather than a guessed one.
+  const parked = anchoredRange(doc, at, at, undefined, { allowEmpty: true });
+  const next: Annotation = { ...rest, rev: nextRev(raw) };
+  if (parked.ok) next.range = parked.range;
+  withMcp(doc, () => map.set(id, next));
 }

@@ -1,15 +1,20 @@
 // @vitest-environment happy-dom
 
-import { Editor } from "@tiptap/core";
+import { type AnyExtension, Editor, Extension } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
+import { Plugin } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
-import { AnnotationAutoDismiss } from "../../src/client/editor/extensions/annotation-auto-dismiss";
+import {
+  AnnotationAutoDismiss,
+  SKIP_AUTO_DISMISS_META,
+} from "../../src/client/editor/extensions/annotation-auto-dismiss";
 import {
   flatOffsetToPmPos,
   pmDocFlatText,
+  pmPosToFlatOffset,
   relRangeToPmPositions,
 } from "../../src/client/positions";
 import { loadMarkdown } from "../../src/server/file-io/markdown";
@@ -30,12 +35,13 @@ afterEach(() => {
   for (const e of live.splice(0)) e.destroy();
 });
 
-function boundEditor(markdown: string) {
+function boundEditor(markdown: string, extra: AnyExtension[] = []) {
   const ydoc = new Y.Doc();
   loadMarkdown(ydoc, markdown);
   const editor = new Editor({
     extensions: [
       ...buildSchemaExtensions(),
+      ...extra,
       Collaboration.configure({ document: ydoc }),
       AnnotationAutoDismiss.configure({ ydoc }),
     ],
@@ -84,6 +90,30 @@ function pmRangeOf(editor: Editor, text: string): { from: number; to: number } {
     to: flatOffsetToPmPos(editor.state.doc, off(from + text.length)),
   };
 }
+
+/**
+ * A plugin registered BEFORE auto-dismiss that appends a doc-changing
+ * transaction in the first round, as Tiptap's paste rules do: bold the first
+ * character once per user edit.
+ */
+const appendCalls: string[] = [];
+const appendMarkOnChange = Extension.create({
+  name: "testAppendMark",
+  // Ahead of auto-dismiss, like Tiptap's core PasteRules plugin.
+  priority: 1000,
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction(trs, _old, state) {
+          if (!trs.some((tr) => tr.docChanged && !tr.getMeta("appendedTransaction"))) return null;
+          const bold = state.schema.marks.bold;
+          appendCalls.push(Object.keys(state.schema.marks).join(","));
+          return bold ? state.tr.addMark(1, 2, bold.create()) : null;
+        },
+      }),
+    ];
+  },
+});
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -279,5 +309,59 @@ describe("auto-dismiss on deleted text", () => {
     await settle();
     expect(env.get("done").dismissReason).toBeUndefined();
     expect(env.get("loose").status).toBe("pending");
+  });
+  it("keeps a record on its own copy when the replacement repeats its text", async () => {
+    const env = boundEditor("the cat and the dog\n");
+    const flat = pmDocFlatText(env.editor.state.doc);
+    const second = flat.indexOf("the", 1);
+    const range = { from: off(second), to: off(second + 3) };
+    const relRange = anchorFlatRange(env.ydoc, range.from, range.to);
+    env.map.set("a1", {
+      id: "a1",
+      author: "user",
+      type: "highlight",
+      audience: "private",
+      range,
+      relRange,
+      content: "",
+      status: "pending",
+      timestamp: 1,
+      textSnapshot: "the",
+    } as Annotation);
+    env.editor.commands.insertContentAt(
+      pmRangeOf(env.editor, "the cat and the dog"),
+      "the cat and the dog!",
+    );
+    await settle();
+    const rec = env.get("a1");
+    expect(rec.status).toBe("pending");
+    const resolved =
+      rec.relRange && relRangeToPmPositions(env.ydoc, env.editor.state.doc, rec.relRange);
+    // Still on the SECOND "the", not moved onto the first.
+    const doc = env.editor.state.doc;
+    expect(resolved && pmPosToFlatOffset(doc, resolved.from)).toBe(
+      pmDocFlatText(doc).indexOf("the", 1),
+    );
+  });
+
+  it("leaves records alone when an accept (or its undo) rewrites their span", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    env.editor
+      .chain()
+      .setMeta(SKIP_AUTO_DISMISS_META, true)
+      .insertContentAt(pmRangeOf(env.editor, "beta"), "delta")
+      .run();
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+  });
+
+  it("still judges the user's edit when another plugin appends a transaction (a paste rule)", async () => {
+    const env = boundEditor("Alpha beta gamma.\n", [appendMarkOnChange]);
+    seed(env, "a1", "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    expect(appendCalls, "the test plugin never appended").not.toEqual([]);
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
   });
 });
