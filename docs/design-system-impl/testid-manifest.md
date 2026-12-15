@@ -386,7 +386,10 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 - `settings-modal-solo-rail-hidden-toggle`,
   `settings-modal-dwell-time-slider`,
   `settings-modal-selection-toolbar-toggle`,
-  `settings-modal-margin-view-toggle`,
+  `settings-modal-margin-view-toggle` + `settings-modal-margin-view-hint` (on the
+  Editor tab since the margin settings moved there, inside `settings-margin-annotations`),
+  `settings-modal-margin-hide-with-panel-{toggle,hint}` (hide both margins while the
+  right panel is pinned open; greyed while margin view is off),
   `settings-modal-cowork-suspense-fallback`,
   `settings-modal-open-integration-wizard`,
   `settings-modal-working-directory-ignored` (#1822 item 4a — the last launch

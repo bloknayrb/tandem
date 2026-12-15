@@ -45,7 +45,7 @@ test.afterEach(async () => {
   cleanupFixtureDir(tmpDir);
 });
 
-async function openSettingsAndGotoCowork(page: import("@playwright/test").Page): Promise<void> {
+async function openSettingsAndGotoEditor(page: import("@playwright/test").Page): Promise<void> {
   await openSettingsViaBrandMenu(page);
   const modal = page.locator("[data-testid='settings-modal']");
   await expect(modal).toBeVisible({ timeout: 2_000 });
@@ -57,7 +57,19 @@ async function openSettingsAndGotoCowork(page: import("@playwright/test").Page):
   if (await hamburger.isVisible()) {
     await hamburger.click();
   }
-  await page.locator("[data-testid='settings-modal-tab-claude-code']").click();
+  // The margin settings live on the Editor tab (moved from AI Assistant).
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
+}
+
+/** Set "Hide margins while the side panel is open". Margin view must be on
+ *  (the checkbox is disabled while it is off). */
+async function setHideWithPanel(page: Page, enabled: boolean): Promise<void> {
+  await openSettingsAndGotoEditor(page);
+  const input = page.locator("[data-testid='settings-modal-margin-hide-with-panel-toggle'] input");
+  await expect(input).toBeEnabled();
+  if ((await input.isChecked()) !== enabled) await input.click();
+  await expect(input).toBeChecked({ checked: enabled });
+  await page.keyboard.press("Escape");
 }
 
 /**
@@ -80,7 +92,7 @@ async function setMarginView(
   enabled: boolean,
 ): Promise<void> {
   if (enabled) await closeBothRails(page);
-  await openSettingsAndGotoCowork(page);
+  await openSettingsAndGotoEditor(page);
   const toggleInput = page.locator("[data-testid='settings-modal-margin-view-toggle'] input");
   if ((await toggleInput.isChecked()) !== enabled) {
     await toggleInput.click();
@@ -181,7 +193,7 @@ test("toggle state persists across reload", async ({ page }) => {
   await page.reload();
   await expect(page.locator(".tandem-editor")).toBeVisible({ timeout: 10_000 });
 
-  await openSettingsAndGotoCowork(page);
+  await openSettingsAndGotoEditor(page);
   const reloadedToggleInput = page.locator(
     "[data-testid='settings-modal'] [data-testid='settings-modal-margin-view-toggle'] input",
   );
@@ -641,16 +653,13 @@ test("INVARIANT 1: editor-stage element survives off→on→off→on toggle cycl
 });
 
 /**
- * #892 — margin visibility is DECOUPLED from rail state. Opening a rail no
- * longer hides that side's margin column: the left rail is the OUTLINE (nothing
- * to do with annotations), so hiding the left-margin notes when the outline
- * opens was semantically arbitrary — a leftover geometric hack from the
- * absolute-positioning layout. With the grid, the `1fr` gutters + the narrow
- * threshold handle space, so a rail opening with room to spare leaves both
- * margins in place. Tested one rail at a time to stay clear of the both-rails
- * narrow threshold at this viewport (threshold ≈ 544 + railWidth + 480).
+ * Shared setup for the rail tests below: a comment (right side) and a note
+ * (left side), margin view on, both rails closed, at 1600px — one rail open
+ * stays clear of the narrow threshold there (≈ 544 + railWidth + 480). With
+ * Stage C-1 empty-collapse the left column only mounts when a pending note
+ * exists, so the note is what makes the left half of each assertion real.
  */
-test("opening a rail keeps both margin columns (#892 decoupling)", async ({ page }) => {
+async function openWithBothMarginSides(page: Page) {
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
   await mcp.callTool("tandem_comment", {
     from: TITLE_FROM,
@@ -662,35 +671,100 @@ test("opening a rail keeps both margin columns (#892 decoupling)", async ({ page
   await page.goto("/");
   await expect(page.locator(".tandem-editor")).toContainText(TITLE_TEXT, { timeout: 10_000 });
   await expect(page.locator("[data-annotation-id]").first()).toBeVisible({ timeout: 15_000 });
-
   await setMarginView(page, true);
-  // Give the LEFT side content too (a note): with Stage C-1 empty-collapse the
-  // left column only mounts when a pending note exists, so #892 rail-decoupling
-  // is only observable on the left once a note is present. Without this the
-  // "left stays mounted when the left rail opens" assertion would be vacuous.
   await seedNoteViaPopup(page, "left-side note");
   const leftCol = page.locator("[data-testid='margin-column-left']");
   const rightCol = page.locator("[data-testid='margin-column-right']");
-  const leftHandle = page.locator(`[data-testid='${RAIL_HANDLE_TESTID.left}']`);
-  const rightHandle = page.locator(`[data-testid='${RAIL_HANDLE_TESTID.right}']`);
   await expect(leftCol).toHaveCount(1);
   await expect(rightCol).toHaveCount(1);
+  return {
+    leftCol,
+    rightCol,
+    leftHandle: page.locator(`[data-testid='${RAIL_HANDLE_TESTID.left}']`),
+    rightHandle: page.locator(`[data-testid='${RAIL_HANDLE_TESTID.right}']`),
+  };
+}
 
-  // Open the LEFT rail (outline) → it must actually open (handle appears), and
-  // BOTH margins stay (Bryan's complaint: the outline must not hide notes).
+/**
+ * #892 — the LEFT rail is the OUTLINE (nothing to do with annotations), so
+ * opening it never hides a margin: hiding the left-margin notes when the
+ * outline opens was a leftover geometric hack from the absolute-positioning
+ * layout. The `1fr` gutters + the narrow threshold handle space.
+ */
+test("opening the outline keeps both margin columns (#892 decoupling)", async ({ page }) => {
+  const { leftCol, rightCol, leftHandle } = await openWithBothMarginSides(page);
   await page.keyboard.press("Alt+Shift+ArrowLeft");
   await expect(leftHandle).toHaveCount(1, { timeout: 3_000 });
   await expect(leftCol).toHaveCount(1);
   await expect(rightCol).toHaveCount(1);
+});
 
-  // Close the left rail, then open the RIGHT rail alone → both margins still
-  // stay (one rail at a time keeps us under the narrow threshold).
-  await page.keyboard.press("Alt+Shift+ArrowLeft");
-  await expect(leftHandle).toHaveCount(0, { timeout: 3_000 });
+/**
+ * `hideMarginWithRightPanel` (default on): pinning the right panel (Annotations
+ * or Chat) hides BOTH margins, so the cards show in one place at a time, and
+ * closing it brings them back. Unticking the option restores #892's behaviour
+ * on the right: the pinned panel and both margins coexist.
+ */
+test("pinning the right panel hides both margins by default; unticking keeps them", async ({
+  page,
+}) => {
+  const { leftCol, rightCol, rightHandle } = await openWithBothMarginSides(page);
+
+  await page.keyboard.press("Alt+Shift+ArrowRight");
+  await expect(rightHandle).toHaveCount(1, { timeout: 3_000 });
+  await expect(leftCol).toHaveCount(0);
+  await expect(rightCol).toHaveCount(0);
+  // Both tracks give their width back (no phantom reserve while hidden).
+  await expect.poll(async () => (await marginTracks(page)).right).toBe("0px");
+  expect((await marginTracks(page)).left).toBe("0px");
+
+  // Close it → both margins return.
+  await page.keyboard.press("Alt+Shift+ArrowRight");
+  await expect(rightHandle).toHaveCount(0, { timeout: 3_000 });
+  await expect(leftCol).toHaveCount(1);
+  await expect(rightCol).toHaveCount(1);
+
+  // Untick the option, pin the panel again → both margins stay.
+  await setHideWithPanel(page, false);
   await page.keyboard.press("Alt+Shift+ArrowRight");
   await expect(rightHandle).toHaveCount(1, { timeout: 3_000 });
   await expect(leftCol).toHaveCount(1);
   await expect(rightCol).toHaveCount(1);
+});
+
+/**
+ * Only the PINNED panel counts: a right panel revealed by hovering the
+ * collapsed edge floats over the editor (`railFloat.right`), so the margins
+ * stay put underneath it.
+ */
+test("a hover-revealed right panel does not hide the margins", async ({ page }) => {
+  const { leftCol, rightCol } = await openWithBothMarginSides(page);
+  const shell = page.locator(".rail-shell-right");
+  // Wait for the collapsed shell to settle at its 14px rest width before
+  // hovering (see `collapseRightRail` in rail-float-reveal.spec.ts for why a
+  // mid-transition hover never arms the float).
+  await expect(shell).toHaveCSS("width", "14px");
+  await shell.hover();
+  await expect(page.locator("[data-testid='rail-float-right']")).toHaveCount(1);
+  await expect(leftCol).toHaveCount(1);
+  await expect(rightCol).toHaveCount(1);
+});
+
+/** The option only means something while margin view is on, so it greys out. */
+test("the hide-with-panel option is disabled while margin view is off", async ({ page }) => {
+  await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
+  await page.goto("/");
+  await expect(page.locator(".tandem-editor")).toContainText(TITLE_TEXT, { timeout: 10_000 });
+  await openSettingsAndGotoEditor(page);
+  const marginInput = page.locator("[data-testid='settings-modal-margin-view-toggle'] input");
+  const hideInput = page.locator(
+    "[data-testid='settings-modal-margin-hide-with-panel-toggle'] input",
+  );
+  await expect(marginInput).not.toBeChecked();
+  await expect(hideInput).toBeDisabled();
+  await expect(hideInput).toBeChecked(); // default on, shown even while greyed
+  await marginInput.click();
+  await expect(hideInput).toBeEnabled();
 });
 
 /**
@@ -842,7 +916,7 @@ async function marginTracks(
   });
 }
 
-test("Stage A: tracks reserve only while margins render, rail-independent", async ({ page }) => {
+test("Stage A: tracks reserve only while margins render, outline-independent", async ({ page }) => {
   await mcp.callTool("tandem_open", { filePath: path.join(tmpDir, "sample.md") });
   await mcp.callTool("tandem_comment", {
     from: TITLE_FROM,
@@ -1764,11 +1838,15 @@ test("elastic width: a wide viewport with rails closed grows the margin track pa
   expect(bubbleWidth).toBeGreaterThan(240);
 
   // Re-opening a rail takes the surplus back, so the track returns toward base.
-  await page.keyboard.press("Alt+Shift+ArrowRight");
+  // The LEFT rail (outline): the pinned right rail would hide both margins
+  // outright (`hideMarginWithRightPanel`, on by default), and then this would
+  // pass by proving the track went to 0 rather than that it shrank.
+  await page.keyboard.press("Alt+Shift+ArrowLeft");
   await expect
     .poll(async () => (await tracks())[3], {
       timeout: 8_000,
       message: "opening a rail should shrink the margin track back toward its base",
     })
     .toBeLessThan(grown[3]);
+  expect((await tracks())[3]).toBeGreaterThanOrEqual(272);
 });

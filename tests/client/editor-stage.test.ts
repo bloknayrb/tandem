@@ -9,6 +9,7 @@ import {
   marginModeThresholds,
   marginReserveMaxPx,
   marginReservePx,
+  marginViewActive,
   narrowThresholdPx,
   nextMarginMode,
   nextNarrowSticky,
@@ -176,6 +177,24 @@ describe("nextMarginMode — continuum bands + hysteresis + multi-band clamp", (
       expect(docxOn).toBe(narrowWide);
     }
   });
+});
+
+describe("marginViewActive — the pinned right panel hides both margins", () => {
+  it.each<{ marginView: boolean; hide: boolean; rightPinned: boolean; expected: boolean }>([
+    { marginView: true, hide: true, rightPinned: true, expected: false },
+    { marginView: true, hide: true, rightPinned: false, expected: true },
+    { marginView: true, hide: false, rightPinned: true, expected: true },
+    { marginView: true, hide: false, rightPinned: false, expected: true },
+    { marginView: false, hide: true, rightPinned: true, expected: false },
+    { marginView: false, hide: true, rightPinned: false, expected: false },
+    { marginView: false, hide: false, rightPinned: true, expected: false },
+    { marginView: false, hide: false, rightPinned: false, expected: false },
+  ])(
+    "marginView=$marginView hide=$hide rightPinned=$rightPinned → $expected",
+    ({ marginView, hide, rightPinned, expected }) => {
+      expect(marginViewActive(marginView, hide, rightPinned)).toBe(expected);
+    },
+  );
 });
 
 describe("resolveBaseMode — docx full|off cliff vs non-docx continuum", () => {

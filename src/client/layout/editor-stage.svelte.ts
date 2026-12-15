@@ -205,6 +205,21 @@ export function nextMarginMode(
 }
 
 /**
+ * The user's margin intent after the right-panel rule: margin view is on, and
+ * not suppressed by the pinned right panel (`hideMarginWithRightPanel`). The
+ * right-rail input is the PINNED state only — a hover-revealed or reveal-open
+ * panel floats over the editor and leaves the margins in place. The left rail
+ * (the outline) never hides margins (#892). Pure for unit-testability.
+ */
+export function marginViewActive(
+  marginView: boolean,
+  hideWithRightRail: boolean,
+  rightRailVisible: boolean,
+): boolean {
+  return marginView && !(hideWithRightRail && rightRailVisible);
+}
+
+/**
  * Base (pre-presence) per-tab mode. docx clamps to the legacy `full | off`
  * cliff keyed on whether the width permits full margins (`widthMode === "full"`,
  * which flips at the same `narrowThresholdPx` boundary the old `narrowSticky`
@@ -331,11 +346,15 @@ export interface CreateEditorStageModelOpts {
   getFormat: () => string | undefined;
   /** `settings.marginView` — the user's on/off intent. */
   getMarginView: () => boolean;
+  /** `settings.hideMarginWithRightPanel` — hide both margins while the right
+   *  rail is pinned open (see `marginViewActive`). */
+  getHideWithRightRail: () => boolean;
   /** `settings.editorMeasure` — the reading-measure preset (→ ch width / `100%`). */
   getEditorMeasure: () => EditorMeasure;
-  /** Rail visibility per side. Feeds the mode-threshold width budget only
-   *  (open rails shrink the editor); since #892 it no longer hides the margin
-   *  on that side. */
+  /** PINNED rail visibility per side (never hover-float). Feeds the
+   *  mode-threshold width budget (open rails shrink the editor). Since #892 a
+   *  rail no longer hides the margin on its own side; the right rail hides
+   *  BOTH margins only through `getHideWithRightRail`. */
   getLeftRailVisible: () => boolean;
   getRightRailVisible: () => boolean;
   /** Live viewport width (drives the mode continuum thresholds). */
@@ -410,7 +429,10 @@ export function createEditorStageModel(opts: CreateEditorStageModelOpts): Editor
   const isDocx = $derived(opts.getFormat() === "docx");
 
   // docx keeps the legacy full↔off cliff; non-docx gets the width continuum.
-  const baseMode = $derived(resolveBaseMode(isDocx, opts.getMarginView(), widthMode));
+  const marginOn = $derived(
+    marginViewActive(opts.getMarginView(), opts.getHideWithRightRail(), opts.getRightRailVisible()),
+  );
+  const baseMode = $derived(resolveBaseMode(isDocx, marginOn, widthMode));
 
   // Presence-collapse (non-docx only; cleave-locks F1 amendment, Bryan
   // 2026-05-28): a side with no pending annotation to render collapses to `off`

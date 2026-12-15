@@ -157,6 +157,10 @@ const measureRg = createRadioGroup<EditorMeasure>(
   () => readOnly,
 );
 
+// The hide-with-panel option only means something while margin view is on, so
+// it greys out (and refuses input) while margin view is off.
+const marginHideDisabled = $derived(readOnly || !settings.marginView);
+
 const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasure)?.hint ?? "");
 </script>
 
@@ -271,6 +275,56 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
     </div>
     <div style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);">
       Each file type uses this font; files with no specific choice fall back to the Editor Font above.
+    </div>
+  </div>
+
+  <!-- Margin annotations (#649). Moved here from the AI Assistant tab: the
+       margin view is a property of the document surface. The testids keep
+       their historical "settings-modal-" prefix (Critical Rule 7). -->
+  <div data-testid="settings-margin-annotations" style="margin-top: var(--tandem-space-5);">
+    <div style={sectionLabelStyle}>Margin Annotations</div>
+    <label
+      data-testid="settings-modal-margin-view-toggle"
+      style="display: flex; align-items: center; gap: var(--tandem-space-2); cursor: pointer; font-size: var(--tandem-text-sm); color: var(--tandem-fg); min-height: var(--tandem-space-5);"
+    >
+      <input
+        type="checkbox"
+        checked={settings.marginView}
+        disabled={readOnly}
+        onchange={(e) => onUpdate({ marginView: (e.target as HTMLInputElement).checked })}
+        style="accent-color: var(--tandem-accent); {disabledControlStyle(readOnly)}"
+      />
+      <span>Margin annotation view (Word-style)</span>
+    </label>
+    <div
+      data-testid="settings-modal-margin-view-hint"
+      style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);"
+    >
+      Cards sit beside the text they reference. They shrink when space is tight —
+      click one, or its chevron, to expand it.
+    </div>
+    <label
+      data-testid="settings-modal-margin-hide-with-panel-toggle"
+      style={`display: flex; align-items: center; gap: var(--tandem-space-2); cursor: ${marginHideDisabled ? "default" : "pointer"}; font-size: var(--tandem-text-sm); color: ${settings.marginView ? "var(--tandem-fg)" : "var(--tandem-fg-subtle)"}; min-height: var(--tandem-space-5); margin-top: var(--tandem-space-2); padding-left: var(--tandem-space-5);`}
+    >
+      <input
+        type="checkbox"
+        checked={settings.hideMarginWithRightPanel}
+        disabled={marginHideDisabled}
+        onchange={(e) =>
+          onUpdate({ hideMarginWithRightPanel: (e.target as HTMLInputElement).checked })}
+        style="accent-color: var(--tandem-accent); {disabledControlStyle(marginHideDisabled)}"
+      />
+      <span>Hide margins while the side panel is open</span>
+    </label>
+    <div
+      data-testid="settings-modal-margin-hide-with-panel-hint"
+      style={`font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1); padding-left: var(--tandem-space-5); ${settings.marginView ? "" : "opacity: 0.6;"}`}
+    >
+      While the side panel is pinned open, on Annotations or Chat, both margins step
+      aside; your annotations stay in the panel's Annotations tab. Close the panel to
+      bring the margins back. A panel that slides out over the editor without being
+      pinned leaves them in place.
     </div>
   </div>
 
