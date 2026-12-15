@@ -28,7 +28,9 @@ import { withMcp } from "../../shared/origins.js";
 import type { FlatOffset } from "../../shared/positions/types.js";
 import { toFlatOffset } from "../../shared/positions/types.js";
 import { findRetypedSpan } from "../../shared/retype.js";
+import { sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { Annotation } from "../../shared/types.js";
+import { isPrivateForClaude } from "../annotations/claude-write-guards.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { isClaudeFacing } from "../annotations/projection.js";
 import { nextRev } from "../annotations/schema.js";
@@ -72,12 +74,29 @@ export function captureDeletionCandidates(
 }
 
 function isCandidate(ann: Annotation): boolean {
+  return ann.status === "pending" && isOwnClaudeFacing(ann);
+}
+
+/**
+ * The write guard, applied again at each write after `sanitizeAnnotation` (a
+ * read filter is not a write guard, ADR-027): Claude's own, Claude-facing,
+ * not a local model's, and not private.
+ */
+function isOwnClaudeFacing(ann: Annotation): boolean {
   return (
     ann.author === "claude" &&
-    ann.status === "pending" &&
     isClaudeFacing(ann) &&
+    !isPrivateForClaude(ann) &&
     !isLocalModelRecord(ann)
   );
+}
+
+/** The record by key, sanitized, when the guard admits it. */
+function guardedRecord(map: Y.Map<unknown>, id: string): Annotation | null {
+  const raw = map.get(id) as Annotation | undefined;
+  if (!raw) return null;
+  const ann = sanitizeAnnotation(raw, () => {});
+  return isOwnClaudeFacing(ann) ? ann : null;
 }
 
 /**
@@ -128,8 +147,8 @@ function reanchorRetyped(
   from: FlatOffset,
   to: FlatOffset,
 ): void {
-  const raw = map.get(id) as Annotation | undefined;
-  if (!raw) return;
+  const raw = guardedRecord(map, id);
+  if (raw?.status !== "pending") return;
   const live = raw.relRange
     ? [relPosToFlatOffset(doc, raw.relRange.fromRel), relPosToFlatOffset(doc, raw.relRange.toRel)]
     : [null, null];
@@ -150,7 +169,7 @@ function reanchorRetyped(
 }
 
 function stripDeadAnchor(doc: Y.Doc, map: Y.Map<unknown>, id: string, at: FlatOffset): void {
-  const raw = map.get(id) as Annotation | undefined;
+  const raw = guardedRecord(map, id);
   if (!raw?.relRange) return;
   const liveFrom = relPosToFlatOffset(doc, raw.relRange.fromRel);
   const liveTo = relPosToFlatOffset(doc, raw.relRange.toRel);

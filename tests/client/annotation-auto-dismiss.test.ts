@@ -364,4 +364,85 @@ describe("auto-dismiss on deleted text", () => {
     expect(appendCalls, "the test plugin never appended").not.toEqual([]);
     expect(env.get("a1").dismissReason).toBe("text-deleted");
   });
+  it("Ctrl+Z after a move follows the text back instead of dismissing", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta", { textSnapshot: "beta" });
+    const r = pmRangeOf(env.editor, "beta");
+    const end = pmRangeOf(env.editor, ".").from;
+    env.editor.chain().insertContentAt(end, " beta").deleteRange(r).run();
+    await settle();
+    const um = undoManager(env.editor);
+    um.stopCapturing();
+    um.undo();
+
+    await settle();
+    const rec = env.get("a1");
+    expect(rec.status).toBe("pending");
+    const doc = env.editor.state.doc;
+    const resolved = rec.relRange && relRangeToPmPositions(env.ydoc, doc, rec.relRange);
+    expect(resolved && pmPosToFlatOffset(doc, resolved.from)).toBe(6);
+    expect(resolved && doc.textBetween(resolved.from, resolved.to)).toBe("beta");
+  });
+
+  it("undoing back past a retype and the deletion restores the record", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    const { from } = pmRangeOf(env.editor, "beta");
+    const um = undoManager(env.editor);
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    um.stopCapturing();
+    for (const [i, ch] of [..."beta"].entries()) {
+      env.editor.commands.insertContentAt(from + i, ch);
+      await settle();
+    }
+    expect(env.get("a1").status).toBe("pending");
+    um.stopCapturing();
+    um.undo(); // takes the retyped text away
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
+    um.undo(); // brings the original text back
+    await settle();
+    expect(pmDocFlatText(env.editor.state.doc)).toContain("Alpha beta gamma");
+    expect(env.get("a1").status).toBe("pending");
+  });
+
+  it("parks a whole-block deletion's record at a point and strips its dead anchor", async () => {
+    const env = boundEditor("First para.\n\nSecond para.\n");
+    seed(env, "a1", "First para.");
+    const doc = env.editor.state.doc;
+    env.editor.commands.deleteRange({ from: 0, to: doc.child(0).nodeSize });
+    await settle();
+    const rec = env.get("a1");
+    expect(rec.dismissReason).toBe("text-deleted");
+    expect(rec.range.from).toBe(rec.range.to);
+    if (rec.relRange) {
+      // Kept only while it still resolves.
+      expect(relRangeToPmPositions(env.ydoc, env.editor.state.doc, rec.relRange)).not.toBeNull();
+    }
+  });
+
+  it("dismisses a two-block record once its text is deleted block by block", async () => {
+    const env = boundEditor("abc\n\ndef\n");
+    const flat = pmDocFlatText(env.editor.state.doc);
+    const range = { from: off(flat.indexOf("abc")), to: off(flat.indexOf("def") + 3) };
+    const relRange = anchorFlatRange(env.ydoc, range.from, range.to);
+    env.map.set("a1", {
+      id: "a1",
+      author: "user",
+      type: "highlight",
+      audience: "private",
+      range,
+      relRange,
+      content: "",
+      status: "pending",
+      timestamp: 1,
+    } as Annotation);
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "abc"));
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "def"));
+    await settle();
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
+  });
 });
