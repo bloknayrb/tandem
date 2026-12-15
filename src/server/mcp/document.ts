@@ -7,7 +7,6 @@ import {
   CTRL_ROOM,
   TANDEM_MODE_DEFAULT,
   Y_MAP_ANNOTATIONS,
-  Y_MAP_AUTHORSHIP,
   Y_MAP_AWARENESS,
   Y_MAP_CLAUDE,
   Y_MAP_MODE,
@@ -16,13 +15,12 @@ import {
 import { flattenHeadingText, headingPrefix } from "../../shared/offsets.js";
 import { withMcp } from "../../shared/origins.js";
 import { isPlaintextFormat } from "../../shared/plaintext-format.js";
-import type { DocumentRange, FlatOffset, RelativeRange } from "../../shared/positions/types.js";
+import type { DocumentRange, RelativeRange } from "../../shared/positions/types.js";
 import { isTopLevel, sameTextblock } from "../../shared/positions/types.js";
 import { childrenOf, elementAtPath, resolveToTextblock } from "../../shared/positions/ydoc.js";
 import { snapshotContradicts } from "../../shared/snapshot.js";
-import type { Annotation, AuthorshipRange, ClaudeAwareness } from "../../shared/types.js";
+import type { Annotation, ClaudeAwareness } from "../../shared/types.js";
 import { TandemModeSchema, ToolErrorCodeSchema, toFlatOffset } from "../../shared/types.js";
-import { generateAuthorshipId } from "../../shared/utils.js";
 import { docHash } from "../annotations/doc-hash.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import {
@@ -50,7 +48,7 @@ import { presenceStamp } from "../sessions/ownership.js";
 import { STATUS_NOT_SHOWN_WARNING } from "../sessions/ownership-refusal.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
 import { collectAnnotations } from "./annotations.js";
-import { stampClaudeAuthorshipWholeDoc } from "./authorship-stamp.js";
+import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
 import { convertToMarkdown } from "./convert.js";
 // Document model (pure logic)
@@ -82,6 +80,7 @@ import {
   saveDocumentToDisk,
   toDocListEntry,
 } from "./document-service.js";
+import { captureDeletionCandidates, dismissDeletedCandidates } from "./edit-deleted-annotations.js";
 import {
   MAX_APPEND_CONTENT_BYTES,
   type ParsedArgument,
@@ -354,52 +353,6 @@ export function getSection(
 
   if (!inSection) return { found: false };
   return { found: true, text: lines.join("\n") };
-}
-
-/**
- * Anchor a flat range and record it as Claude-authored, in one place.
- *
- * Both `tandem_edit` and `tandem_editList` need this, and the entry shape — in
- * particular `relRange` being present only when the anchor is FULL — is the kind
- * of detail that goes quietly wrong when it is written twice.
- *
- * Deliberately not `stampClaudeAuthorshipWholeDoc`: that walks top level only,
- * keys entries `claude-block-${i}` by fragment index and has no end bound, so a
- * mid-document write would re-key every later block.
- */
-function stampClaudeRange(doc: Y.Doc, from: FlatOffset, to: FlatOffset): void {
-  if (to <= from) return;
-  // No hoisted `text` opt, deliberately: `tandem_edit` holds only its PRE-edit text and the comment
-  // at the call site requires the stamp to read post-edit state. A same-length replacement ("2024"
-  // → "2025") would defeat the length guard, so nothing would catch the mistake. This is a single
-  // call, not a loop — let it materialize.
-  const anchored = anchoredRange(doc, from, to);
-  // Skipping stays the behaviour, and the one case worth naming is benign: an
-  // edit whose `newText` ends on a lone high surrogate fails the surrogate check
-  // and loses its authorship stamp. The edit itself already landed, so a missing
-  // overlay entry is a cosmetic loss, not a corrupt document (#1752).
-  //
-  // The skip is still LOGGED, because that argument covers `surrogate` only.
-  // `out-of-bounds` or `non-integer` here would mean the caller derived
-  // `from + newText.length` against a document state that is not the one it just
-  // wrote — a coordinate bug, not a cosmetic one.
-  if (!anchored.ok) {
-    console.error(
-      `[document] Authorship stamp skipped: range [${from}, ${to}] — ${describeRangeFailure(anchored)}`,
-    );
-    return;
-  }
-  const authorshipMap = doc.getMap(Y_MAP_AUTHORSHIP);
-  const rangeId = generateAuthorshipId("claude");
-  withMcp(doc, () => {
-    authorshipMap.set(rangeId, {
-      id: rangeId,
-      author: "claude",
-      range: anchored.range,
-      relRange: anchored.fullyAnchored ? anchored.relRange : undefined,
-      timestamp: Date.now(),
-    } satisfies AuthorshipRange);
-  });
 }
 
 /**
@@ -770,7 +723,9 @@ export function registerDocumentTools(server: McpServer): void {
       "before the newline that precedes a heading. newText is inserted literally, never parsed as Markdown, except inside raw markdown source such as [^1], which it joins (use tandem_appendContent or " +
       "tandem_editList for new block structure); a newline in it is refused with INVALID_ARGUMENT in a " +
       "plain-text (.txt) document and otherwise stays a literal line break inside the same " +
-      "block (a heading saves it as a space). Returns " +
+      "block (a heading saves it as a space). An edit that removes the whole text of one of your own " +
+      "pending annotations dismisses it (dismissReason: text-deleted) unless newText still contains " +
+      "that text as a separate token, which keeps it; the result lists dismissed ids in dismissedAnnotations. Returns " +
       "READ_ONLY on a read-only document and EMPTY_DOCUMENT on an empty one.",
     {
       // `.int()` here rather than `.nonnegative()`: `validateRange` owns the bounds (and answers
@@ -947,6 +902,8 @@ export function registerDocumentTools(server: McpServer): void {
                 );
               }
 
+              // Auto-dismiss (Claude's own records only): read before any write.
+              const deletion = captureDeletionCandidates(r.doc, r.filePath, from, to);
               // Every rejection below MUST precede the first `withMcp` — Y.js does not
               // roll back a transaction on throw, so a late bail is a partial commit.
               if (sameTextblock(startPos, endPos)) {
@@ -1105,7 +1062,21 @@ export function registerDocumentTools(server: McpServer): void {
                 stampClaudeRange(r.doc, from, toFlatOffset(from + newText.length));
               }
 
-              return mcpSuccess({ edited: true, from, to, newTextLength: newText.length });
+              const dismissed = dismissDeletedCandidates(
+                r.doc,
+                r.filePath,
+                r.docId,
+                deletion,
+                from,
+                newText,
+              );
+              return mcpSuccess({
+                edited: true,
+                from,
+                to,
+                newTextLength: newText.length,
+                ...dismissed,
+              });
             }),
         ),
     ),

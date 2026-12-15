@@ -25,6 +25,7 @@ import {
 import type { PmRangeResult } from "../shared/positions/index";
 import type { DocumentRange, FlatOffset, PmPos, RelativeRange } from "../shared/positions/types";
 import { toFlatOffset, toPmPos } from "../shared/positions/types";
+import { anchorFlatRange } from "../shared/positions/ydoc";
 import type { Annotation } from "../shared/types";
 
 // ---------------------------------------------------------------------------
@@ -532,4 +533,22 @@ export function pmSelectionToFlat(
     from: pmPosToFlatOffset(pmDoc, selection.from),
     to: pmPosToFlatOffset(pmDoc, selection.to),
   };
+}
+
+/**
+ * The `range` a browser-created annotation is written with, plus a `relRange`
+ * minted at creation so its anchor follows later edits from the first
+ * keystroke. Without one the record rode on its flat offsets until a server
+ * read attached an anchor, which with Claude idle could be never; and the
+ * auto-dismiss on deleted text (`annotation-auto-dismiss.ts`) only judges
+ * records with a live anchor.
+ */
+export function anchoredFields(
+  ydoc: Y.Doc,
+  from: number,
+  to: number,
+): { range: DocumentRange; relRange?: RelativeRange } {
+  const range = { from: toFlatOffset(from), to: toFlatOffset(to) };
+  const relRange = anchorFlatRange(ydoc, range.from, range.to);
+  return relRange ? { range, relRange } : { range };
 }

@@ -4,6 +4,7 @@ import { withBrowser } from "../../../shared/origins";
 import { atMapKey, sanitizeAnnotation } from "../../../shared/sanitize";
 import type { Annotation, HighlightColor } from "../../../shared/types";
 import { generateAnnotationId } from "../../../shared/utils";
+import { anchoredFields } from "../../positions";
 
 /**
  * Why a highlight was not removed. `changed`: the server's copy no longer
@@ -147,7 +148,7 @@ function addHighlight(
     author: "user" as const,
     type: "highlight" as const,
     audience: "private" as const,
-    range: { from: range.from, to: range.to },
+    ...anchoredFields(ydoc, range.from, range.to),
     content: "",
     status: "pending" as const,
     timestamp: Date.now(),

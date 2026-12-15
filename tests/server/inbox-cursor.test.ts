@@ -639,6 +639,24 @@ describe("per-reader ledger semantics", () => {
     claudeComment(doc, "c_undo", { status: "dismissed" });
     expect(ids(await poll({ cursor: c })).userResponses).toEqual(["c_undo:dismissed"]);
   });
+
+  it("text deleted → poll → Ctrl+Z → dismiss by hand → poll reports the hand dismissal", async () => {
+    const doc = openDoc("cur-text-deleted", { active: true });
+    claudeComment(doc, "c_td");
+    let c = (await poll({ cursor: "start" })).cursor;
+    claudeComment(doc, "c_td", { status: "dismissed", dismissReason: "text-deleted" });
+    const auto = await poll({ cursor: c });
+    expect(auto.userResponses.map((a) => [a.id, a.dismissReason])).toEqual([
+      ["c_td", "text-deleted"],
+    ]);
+    c = auto.cursor;
+    // The restore writes no event and no editedAt.
+    claudeComment(doc, "c_td", { status: "pending" });
+    c = (await poll({ cursor: c })).cursor;
+    claudeComment(doc, "c_td", { status: "dismissed" });
+    const byHand = await poll({ cursor: c });
+    expect(byHand.userResponses.map((a) => [a.id, a.dismissReason])).toEqual([["c_td", undefined]]);
+  });
 });
 
 describe("an item another reader was handed is not lost when this reader's mark passes it while it does not qualify", () => {

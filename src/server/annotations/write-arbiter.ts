@@ -47,7 +47,7 @@
  * garbage-collects the content of a replaced item):
  *
  * - The governing groups — the DECISION (`status`, `resolvedBy`,
- *   `acceptedReplyId`, `priorSuggestedText`) and the IDENTITY (`type`,
+ *   `dismissReason`, `acceptedReplyId`, `priorSuggestedText`) and the IDENTITY (`type`,
  *   `audience`, `promotedFrom`, `author`, `color`) — decide who owns the
  *   CONTENT (`content`,
  *   `suggestedText`, `editedAt`). If exactly one side changed a governing

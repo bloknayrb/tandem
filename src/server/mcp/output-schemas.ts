@@ -110,6 +110,13 @@ const annotationBaseShape = {
     .enum(["user", "claude"])
     .optional()
     .describe("Who resolved this record; absent means the user"),
+  // Declared, like `resolvedBy`: the sanitize allowlist carries it to every read.
+  dismissReason: z
+    .enum(["text-deleted"])
+    .optional()
+    .describe(
+      "Set while dismissed automatically: 'text-deleted' means the annotated text was deleted",
+    ),
   // #2360. Declared because the sanitize allowlist carries them to every read.
   acceptedReplyId: z
     .string()

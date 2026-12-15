@@ -120,9 +120,14 @@ export function truncate(text: string | undefined, max: number): string {
  * because Claude may still dismiss a user's comment, and that must not read as
  * the user's own act. Shared by the pill and the card's aria-label so the two
  * cannot disagree. (The status filter's labels are static and say
- * "Dismissed/resolved" by hand.)
+ * "Dismissed/resolved" by hand; an auto-dismissed record files under it.)
  */
-export function displayStatus(ann: Pick<Annotation, "author" | "status" | "resolvedBy">): string {
+export function displayStatus(
+  ann: Pick<Annotation, "author" | "status" | "resolvedBy" | "dismissReason">,
+): string {
+  // Nobody clicked Dismiss: the annotated text was deleted. Checked first, so a
+  // user's own comment whose text went reads this, not "resolved".
+  if (ann.status === "dismissed" && ann.dismissReason === "text-deleted") return "text deleted";
   if (ann.author === "user" && ann.status === "dismissed" && ann.resolvedBy !== "claude") {
     return "resolved";
   }

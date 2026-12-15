@@ -1,9 +1,11 @@
 import * as Y from "yjs";
 import { Y_MAP_AUTHORSHIP } from "../../shared/constants.js";
 import { withMcp } from "../../shared/origins.js";
+import type { FlatOffset } from "../../shared/positions/types.js";
 import { anchorWholeBlock, childrenOf } from "../../shared/positions/ydoc.js";
 import type { AuthorshipRange } from "../../shared/types.js";
-import { describeRangeFailure, validateFlatRange } from "../positions.js";
+import { generateAuthorshipId } from "../../shared/utils.js";
+import { anchoredRange, describeRangeFailure, validateFlatRange } from "../positions.js";
 import { extractText, getElementTextLength, getHeadingPrefixLength } from "./document-model.js";
 
 /**
@@ -152,5 +154,52 @@ export function stampClaudeAuthorshipWholeDoc(doc: Y.Doc, startIndex = 0): void 
     for (const { key, entry } of entries) {
       authorshipMap.set(key, entry);
     }
+  });
+}
+
+/**
+ * Anchor a flat range and record it as Claude-authored, in one place.
+ *
+ * Both `tandem_edit` and `tandem_editList` need this, and the entry shape — in
+ * particular `relRange` being present only when the anchor is FULL — is the kind
+ * of detail that goes quietly wrong when it is written twice.
+ *
+ * Deliberately not `stampClaudeAuthorshipWholeDoc`: that walks top level only,
+ * keys entries `claude-block-${i}` by fragment index and has no end bound, so a
+ * mid-document write would re-key every later block. (Moved here from
+ * `document.ts`, its only caller, for the file-size ratchet.)
+ */
+export function stampClaudeRange(doc: Y.Doc, from: FlatOffset, to: FlatOffset): void {
+  if (to <= from) return;
+  // No hoisted `text` opt, deliberately: `tandem_edit` holds only its PRE-edit text and the comment
+  // at the call site requires the stamp to read post-edit state. A same-length replacement ("2024"
+  // → "2025") would defeat the length guard, so nothing would catch the mistake. This is a single
+  // call, not a loop — let it materialize.
+  const anchored = anchoredRange(doc, from, to);
+  // Skipping stays the behaviour, and the one case worth naming is benign: an
+  // edit whose `newText` ends on a lone high surrogate fails the surrogate check
+  // and loses its authorship stamp. The edit itself already landed, so a missing
+  // overlay entry is a cosmetic loss, not a corrupt document (#1752).
+  //
+  // The skip is still LOGGED, because that argument covers `surrogate` only.
+  // `out-of-bounds` or `non-integer` here would mean the caller derived
+  // `from + newText.length` against a document state that is not the one it just
+  // wrote — a coordinate bug, not a cosmetic one.
+  if (!anchored.ok) {
+    console.error(
+      `[document] Authorship stamp skipped: range [${from}, ${to}] — ${describeRangeFailure(anchored)}`,
+    );
+    return;
+  }
+  const authorshipMap = doc.getMap(Y_MAP_AUTHORSHIP);
+  const rangeId = generateAuthorshipId("claude");
+  withMcp(doc, () => {
+    authorshipMap.set(rangeId, {
+      id: rangeId,
+      author: "claude",
+      range: anchored.range,
+      relRange: anchored.fullyAnchored ? anchored.relRange : undefined,
+      timestamp: Date.now(),
+    } satisfies AuthorshipRange);
   });
 }

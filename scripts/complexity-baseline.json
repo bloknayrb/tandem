@@ -187,7 +187,7 @@
     "src/server/sessions/ownership.ts|Function 'replyGate'": 30,
     "src/server/sessions/ownership.ts|Method 'chatScopeOf'": 18,
     "src/server/sessions/ownership.ts|Method 'claim'": 17,
-    "src/shared/events/types.ts|Function 'formatEventContent'": 23,
+    "src/shared/events/types.ts|Function 'formatEventContent'": 22,
     "src/shared/integrations/claude-code-entry.ts|Function 'classifyClaudeCodeTandemEntry'": 24,
     "src/shared/integrations/detect-claude-cli.ts|Function 'resolveClaudeLaunchUnguarded'": 41,
     "src/shared/sanitize.ts|Function 'sanitizeAnnotation'": 38,

@@ -170,6 +170,13 @@
               "claude"
             ]
           },
+          "dismissReason": {
+            "type": "string",
+            "enum": [
+              "text-deleted"
+            ],
+            "description": "Set while dismissed automatically: 'text-deleted' means the annotated text was deleted"
+          },
           "acceptedReplyId": {
             "description": "Set while accepted: the reply whose replacement was applied",
             "type": "string"
@@ -372,6 +379,13 @@
               "user",
               "claude"
             ]
+          },
+          "dismissReason": {
+            "type": "string",
+            "enum": [
+              "text-deleted"
+            ],
+            "description": "Set while dismissed automatically: 'text-deleted' means the annotated text was deleted"
           },
           "acceptedReplyId": {
             "description": "Set while accepted: the reply whose replacement was applied",
