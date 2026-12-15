@@ -343,6 +343,8 @@ Replace the text in `[from, to)` with `newText`, inserted literally and never pa
 { "edited": true, "from": 42, "to": 67, "newTextLength": 31 }
 ```
 
+**An edit that deletes the whole text of your own pending annotation dismisses it.** The record turns `dismissed` with `dismissReason: "text-deleted"`, and the result lists its id in `dismissedAnnotations` (absent when nothing was dismissed). Only your own annotations are touched, never the user's or a local model's, and only when the edit removes all of their text: a partial edit leaves them pending. Putting the identical text back at the same place keeps them. The same happens when the user deletes an annotation's text in the editor (any annotation, any author), and you are told through `annotation:dismissed`, whose `reason` is `"text-deleted"`; the user's Ctrl+Z returns the annotation to pending, with no event.
+
 **Errors:** `INVALID_RANGE`, `READ_ONLY` (read-only document), `INVALID_ARGUMENT` (`newText` contains a line break in a plaintext document — see below, or a `textSnapshot` on a point insertion), and — only when `textSnapshot` is supplied — `RANGE_MOVED` (the text shifted; the error carries the relocated `resolvedFrom` / `resolvedTo`) or `RANGE_GONE` (the text was deleted)
 
 An `INVALID_RANGE` carries `details.reason`, a closed enum you can branch on rather than parse:
@@ -660,7 +662,7 @@ Convert a `.docx` document to an editable Markdown file. Writes the `.md` file t
 
 ## Annotation Tools
 
-Annotations are metadata stored in `Y.Map('annotations')` on the shared document -- they don't modify the document text itself. Each annotation has an `id`, `author` (claude/user/import), `type`, `range`, `content`, `status` (pending/accepted/dismissed), and `timestamp`. The `import` author is used for Word comments extracted from `.docx` files on open.
+Annotations are metadata stored in `Y.Map('annotations')` on the shared document -- they don't modify the document text itself. Each annotation has an `id`, `author` (claude/user/import), `type`, `range`, `content`, `status` (pending/accepted/dismissed), and `timestamp`. A dismissed one may carry `dismissReason: "text-deleted"`: nobody pressed Dismiss, an edit deleted its whole text. The `import` author is used for Word comments extracted from `.docx` files on open.
 
 ### tandem_comment
 

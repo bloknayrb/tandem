@@ -43,10 +43,14 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { Mapping } from "@tiptap/pm/transform";
+import { Mapping, type StepMap } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import type * as Y from "yjs";
+import * as Y from "yjs";
+
+/** Yjs exports no name for a transaction's delete set. */
+type DeleteSet = Y.Transaction["deleteSet"];
+
 import { Y_MAP_ANNOTATIONS } from "../../../shared/constants";
 import { withBrowser } from "../../../shared/origins";
 import type { DocumentRange, RelativeRange } from "../../../shared/positions/types";
@@ -112,10 +116,34 @@ function deletesSomething(trs: readonly Transaction[]): boolean {
   return false;
 }
 
-function combinedMapping(trs: readonly Transaction[]): Mapping {
-  const mapping = new Mapping();
-  for (const tr of trs) for (const map of tr.mapping.maps) mapping.appendMap(map);
-  return mapping;
+/**
+ * Whether any character of `[from, to)` survives the batch. Decided by
+ * coverage rather than by mapping the two ends: a step's map ignores `assoc`
+ * at its own boundaries, so typing over exactly the selected text maps the
+ * ends apart (to either side of the new text) although every old character
+ * is gone.
+ */
+export function survives(maps: readonly StepMap[], from: number, to: number): boolean {
+  let pieces: Array<[number, number]> = [[from, to]];
+  for (const map of maps) {
+    const deleted: Array<[number, number]> = [];
+    map.forEach((oldStart, oldEnd) => {
+      if (oldEnd > oldStart) deleted.push([oldStart, oldEnd]);
+    });
+    const next: Array<[number, number]> = [];
+    for (const [a, b] of pieces) {
+      let start = a;
+      for (const [ds, de] of deleted) {
+        if (de <= start || ds >= b) continue;
+        if (ds > start) next.push([start, ds]);
+        start = Math.max(start, de);
+      }
+      if (start < b) next.push([start, b]);
+    }
+    pieces = next.map(([a, b]) => [map.map(a, 1), map.map(b, -1)]);
+    if (pieces.length === 0) return false;
+  }
+  return pieces.some(([a, b]) => a < b);
 }
 
 /**
@@ -130,9 +158,11 @@ export function planLocalDeletion(
   newDoc: PmNode,
 ): AutoDismissStep[] {
   if (annotations.size === 0 || !deletesSomething(trs)) return [];
-  const mapping = combinedMapping(trs);
+  const maps = trs.flatMap((tr) => tr.mapping.maps);
+  const mapping = new Mapping(maps);
   let oldFlat: string | undefined;
   let newFlat: string | undefined;
+  let inserted: DocumentRange[] | undefined;
   const steps: AutoDismissStep[] = [];
   annotations.forEach((value, key) => {
     // Cheap raw pre-filter before the sanitize allocation: this runs on every
@@ -146,33 +176,50 @@ export function planLocalDeletion(
     // Unresolvable or already collapsed before this edit: not ours to judge
     // (decision 7, and the reviewer's "earlier remote deletion" case).
     if (!live || live.from >= live.to) return;
-    const from = mapping.mapResult(live.from, 1).pos;
-    const to = mapping.mapResult(live.to, -1).pos;
-    if (from < to) return; // some of the text survived
+    if (survives(maps, live.from, live.to)) return; // some of the text survived
     oldFlat ??= pmDocFlatText(oldDoc);
     const text = oldFlat.slice(
       pmPosToFlatOffset(oldDoc, live.from),
       pmPosToFlatOffset(oldDoc, live.to),
     );
     if (text.length === 0) return;
-    // Whatever this batch inserted where the text was sits between the two
-    // mapped ends (`to` stuck left, `from` stuck right).
+    // Whatever this batch inserted where the text was lies between the two
+    // ends mapped outward. Failing that, the identical text inserted anywhere
+    // else by the same batch is the text moved (a drag), not deleted.
     newFlat ??= pmDocFlatText(newDoc);
-    const regionStart = pmPosToFlatOffset(newDoc, toPmPos(to));
-    const region = newFlat.slice(regionStart, pmPosToFlatOffset(newDoc, toPmPos(from)));
-    const at = findRetypedSpan(text, region);
-    if (at !== null) {
-      const start = regionStart + at;
-      steps.push({
-        kind: "keep",
-        id: key,
-        range: { from: toFlatOffset(start), to: toFlatOffset(start + text.length) },
-      });
+    const kept =
+      findIn(newFlat, text, {
+        from: pmPosToFlatOffset(newDoc, toPmPos(mapping.map(live.from, -1))),
+        to: pmPosToFlatOffset(newDoc, toPmPos(mapping.map(live.to, 1))),
+      }) ?? movedTo(newFlat, text, (inserted ??= insertedFlatRanges(trs, newDoc)));
+    if (kept) {
+      steps.push({ kind: "keep", id: key, range: kept });
       return;
     }
     steps.push({ kind: "dismiss", id: key, rel, text });
   });
   return steps;
+}
+
+/** Where `text` sits inside `region` of `flat`, as a flat range. */
+function findIn(flat: string, text: string, region: DocumentRange): DocumentRange | null {
+  const at = findRetypedSpan(text, flat.slice(region.from, region.to));
+  return at === null
+    ? null
+    : { from: toFlatOffset(region.from + at), to: toFlatOffset(region.from + at + text.length) };
+}
+
+/** The first inserted range holding `text` whole. */
+function movedTo(
+  flat: string,
+  text: string,
+  inserted: readonly DocumentRange[],
+): DocumentRange | null {
+  for (const r of inserted) {
+    const found = findIn(flat, text, r);
+    if (found) return found;
+  }
+  return null;
 }
 
 /** Flat ranges, in `newDoc`, that a `local` batch inserted. */
@@ -226,6 +273,48 @@ export function findUndone(ydoc: Y.Doc, doc: PmNode, memo: Remembered): Document
     to: pmPosToFlatOffset(doc, at.to),
   };
   return pmDocFlatText(doc).slice(span.from, span.to) === memo.text ? span : null;
+}
+
+/**
+ * Whether the character a record's start anchor points at was deleted by the
+ * Yjs transaction whose delete set is `ds`. An undo or redo applies exact Yjs
+ * operations (no diff), and y-sync renders it into ProseMirror as one
+ * whole-document replace, so the steps say nothing; this does. A record whose
+ * text went earlier points at a character deleted then, not in `ds`, so it is
+ * not judged again.
+ */
+export function startDeletedIn(ds: DeleteSet, rel: RelativeRange): boolean {
+  try {
+    const item = Y.createRelativePositionFromJSON(rel.fromRel).item;
+    return item !== null && Y.isDeleted(ds, item);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * For an `undo` batch: the pending records whose whole text this undo or redo
+ * removed, read AFTER the Y.Doc and the view caught up (both already hold the
+ * post-undo state when `appendTransaction` runs).
+ */
+export function planUndoDeletion(
+  ydoc: Y.Doc,
+  annotations: Y.Map<unknown>,
+  doc: PmNode,
+  ds: DeleteSet,
+): Array<{ id: string; rel: RelativeRange }> {
+  const out: Array<{ id: string; rel: RelativeRange }> = [];
+  annotations.forEach((value, key) => {
+    const raw = value as Partial<Annotation> | undefined;
+    if (!raw || raw.status !== "pending" || !raw.relRange) return;
+    const ann = sanitizeAnnotation(raw as Annotation, () => {});
+    const rel = ann.relRange;
+    if (ann.status !== "pending" || !rel || !startDeletedIn(ds, rel)) return;
+    const live = relRangeToPmPositions(ydoc, doc, rel);
+    if (live && live.from < live.to) return; // some of it is still there
+    out.push({ id: key, rel });
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -308,6 +397,10 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
     const annotations = ydoc.getMap(Y_MAP_ANNOTATIONS);
     const memory = new Map<string, Remembered>();
     let view: EditorView | null = null;
+    let lastDeleteSet: DeleteSet | null = null;
+    const onYTransaction = (tr: Y.Transaction) => {
+      lastDeleteSet = tr.deleteSet;
+    };
 
     /**
      * Runs `fn` after the dispatch with the editor's CURRENT doc, which the
@@ -339,23 +432,31 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         for (const [id, memo] of memory) {
           if (steps.some((s) => s.id === id)) continue;
           const span = findRetype(ydoc, doc, memo, inserted);
-          if (!span) continue;
-          memory.delete(id);
-          writeRestore(ydoc, id, span);
+          if (span) writeRestore(ydoc, id, span);
         }
       });
     };
 
     const onUndo = (newState: EditorState) => {
-      if (memory.size === 0) return;
+      // The undo's own Yjs transaction is the latest one: y-sync renders it into
+      // ProseMirror synchronously from the Y observer, which Yjs calls after
+      // `beforeObserverCalls` (delete set already sorted) and before
+      // `afterTransaction`, so only the former has seen it by now.
+      const ds = lastDeleteSet;
       later(newState.doc, (doc) => {
         for (const [id, memo] of memory) {
           // Read against the current doc, so a later batch in the same tick
-          // cannot make the span stale.
+          // cannot make the span stale. The memo stays: a redo deletes the
+          // text again and dismisses it again, and a further undo restores it.
           const span = findUndone(ydoc, doc, memo);
-          if (!span) continue;
-          memory.delete(id);
-          writeRestore(ydoc, id, span);
+          if (span) writeRestore(ydoc, id, span);
+        }
+        if (!ds) return;
+        for (const { id, rel } of planUndoDeletion(ydoc, annotations, doc, ds)) {
+          const memo = memory.get(id);
+          if (!writeDismiss(ydoc, doc, id)) continue;
+          // Only a record whose text this tab knows can be restored later.
+          if (memo) memory.set(id, { rel, text: memo.text });
         }
       });
     };
@@ -365,14 +466,20 @@ export const AnnotationAutoDismiss = Extension.create<{ ydoc: Y.Doc | null }>({
         key: autoDismissPluginKey,
         view(v) {
           view = v;
+          ydoc.on("beforeObserverCalls", onYTransaction);
           return {
             destroy() {
+              ydoc.off("beforeObserverCalls", onYTransaction);
               view = null;
               memory.clear();
             },
           };
         },
         appendTransaction(trs, oldState, newState) {
+          // A later round sees only what another plugin appended, against an
+          // intermediate state the Y.Doc never held; the first round already
+          // judged the user's edit against the state Y does hold.
+          if (trs.some((tr) => tr.getMeta("appendedTransaction"))) return null;
           const kind = classifyTransactions(trs);
           if (kind === "local") onLocal(trs, oldState, newState);
           else if (kind === "undo") onUndo(newState);

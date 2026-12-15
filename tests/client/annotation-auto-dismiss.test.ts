@@ -147,7 +147,35 @@ describe("auto-dismiss on deleted text", () => {
     const r = pmRangeOf(env.editor, "beta");
     env.editor.commands.insertContentAt(r, "beta");
     await settle();
-    expect(env.get("a1").status).toBe("pending");
+    const rec = env.get("a1");
+    expect(rec.status).toBe("pending");
+    const resolved =
+      rec.relRange && relRangeToPmPositions(env.ydoc, env.editor.state.doc, rec.relRange);
+    expect(resolved && env.editor.state.doc.textBetween(resolved.from, resolved.to)).toBe("beta");
+  });
+
+  it("dismisses when the user types different text over exactly the annotated text", async () => {
+    // A step's map ignores assoc at its own boundaries, so the two ends map
+    // apart around the new text; coverage, not the ends, has to decide.
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    env.editor.commands.insertContentAt(pmRangeOf(env.editor, "beta"), "X");
+    await settle();
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
+  });
+
+  it("keeps a record whose text one edit moved elsewhere (a drag)", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    const r = pmRangeOf(env.editor, "beta");
+    const end = pmRangeOf(env.editor, ".").from;
+    env.editor.chain().insertContentAt(end, " beta").deleteRange(r).run();
+    await settle();
+    const rec = env.get("a1");
+    expect(rec.status).toBe("pending");
+    const resolved =
+      rec.relRange && relRangeToPmPositions(env.ydoc, env.editor.state.doc, rec.relRange);
+    expect(resolved && env.editor.state.doc.textBetween(resolved.from, resolved.to)).toBe("beta");
   });
 
   it("ignores a deletion that arrives from elsewhere, and a later keystroke beside it", async () => {
@@ -191,6 +219,39 @@ describe("auto-dismiss on deleted text", () => {
     live.push(other);
     const resolved = rec.relRange && relRangeToPmPositions(replica, other.state.doc, rec.relRange);
     expect(resolved && other.state.doc.textBetween(resolved.from, resolved.to)).toBe("beta");
+  });
+
+  it("a redo deletes the text again and dismisses again; a further undo restores", async () => {
+    const env = boundEditor("Alpha beta gamma.\n");
+    seed(env, "a1", "beta");
+    env.editor.commands.deleteRange(pmRangeOf(env.editor, "beta"));
+    await settle();
+    const um = undoManager(env.editor);
+    um.stopCapturing();
+    um.undo();
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    um.redo();
+    await settle();
+    expect(env.get("a1").status).toBe("dismissed");
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
+    um.undo();
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+  });
+
+  it("dismisses when Ctrl+Z removes typed text an annotation was then put on", async () => {
+    const env = boundEditor("Alpha gamma.\n");
+    const at = pmRangeOf(env.editor, "gamma").from;
+    env.editor.commands.insertContentAt(at, "beta ");
+    await settle();
+    const um = undoManager(env.editor);
+    um.stopCapturing();
+    seed(env, "a1", "beta");
+    um.undo();
+    await settle();
+    expect(pmDocFlatText(env.editor.state.doc)).not.toContain("beta");
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
   });
 
   it("restores it when the user types the same text back where it was", async () => {

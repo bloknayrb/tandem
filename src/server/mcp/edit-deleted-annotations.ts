@@ -109,12 +109,13 @@ export function dismissDeletedCandidates(
       );
       continue;
     }
-    // The anchors of a cross-block edit died with their elements; a dead
+    // Once dismissed: the anchors of a cross-block edit died with their elements; a dead
     // `relRange` must be stripped, never kept (the gotcha in CLAUDE.md), and
     // the flat range parks at the edit point where the text was.
-    stripDeadAnchor(doc, map, c.id, toFlatOffset(from));
     const result = store.dismissAnnotation(c.id, "text-deleted");
-    if (result.kind === "ok") dismissed.push(c.id);
+    if (result.kind !== "ok") continue; // a refused dismissal leaves the record untouched
+    dismissed.push(c.id);
+    stripDeadAnchor(doc, map, c.id, toFlatOffset(from));
   }
   return dismissed.length > 0 ? { dismissedAnnotations: dismissed } : {};
 }
