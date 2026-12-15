@@ -472,4 +472,99 @@ describe("auto-dismiss on deleted text", () => {
       rec.relRange && relRangeToPmPositions(env.ydoc, env.editor.state.doc, rec.relRange);
     expect(resolved && env.editor.state.doc.textBetween(resolved.from, resolved.to)).toBe("def");
   });
+
+  /** Backspace `text` away one character at a time, from its end. */
+  async function backspaceAway(env: ReturnType<typeof boundEditor>, text: string) {
+    const { from, to } = pmRangeOf(env.editor, text);
+    for (let end = to; end > from; end--) {
+      env.editor.commands.deleteRange({ from: end - 1, to: end });
+      await settle();
+    }
+  }
+
+  function anchoredText(env: ReturnType<typeof boundEditor>, id: string): string | null {
+    const rec = env.get(id);
+    const resolved =
+      rec.relRange && relRangeToPmPositions(env.ydoc, env.editor.state.doc, rec.relRange);
+    return resolved ? env.editor.state.doc.textBetween(resolved.from, resolved.to) : null;
+  }
+
+  it("Ctrl+Z restores the whole text after a keystroke-by-keystroke deletion", async () => {
+    const env = boundEditor("The quick fox jumps.\n");
+    seed(env, "a1", "fox");
+    await backspaceAway(env, "fox");
+    expect(env.get("a1").dismissReason).toBe("text-deleted");
+    const um = undoManager(env.editor);
+    um.undo();
+    await settle();
+    expect(pmDocFlatText(env.editor.state.doc)).toContain("quick fox jumps");
+    expect(env.get("a1").status).toBe("pending");
+    expect(anchoredText(env, "a1")).toBe("fox");
+  });
+
+  it("retyping the whole word after a keystroke-by-keystroke deletion restores it on the word", async () => {
+    const env = boundEditor("The quick fox jumps.\n");
+    seed(env, "a1", "fox");
+    const { from } = pmRangeOf(env.editor, "fox");
+    await backspaceAway(env, "fox");
+    expect(env.get("a1").status).toBe("dismissed");
+    env.editor.commands.insertContentAt(from, "f");
+    await settle();
+    // One character of three is not the text back.
+    expect(env.get("a1").status).toBe("dismissed");
+    env.editor.commands.insertContentAt(from + 1, "o");
+    await settle();
+    env.editor.commands.insertContentAt(from + 2, "x");
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    expect(anchoredText(env, "a1")).toBe("fox");
+  });
+
+  it("an undo that takes the text away does not re-anchor onto an older copy of it", async () => {
+    const env = boundEditor("The cat sat.\n");
+    const um = undoManager(env.editor);
+    um.stopCapturing();
+    const end = pmRangeOf(env.editor, "sat.").to;
+    env.editor.commands.insertContentAt(end, " The cat ran.");
+    await settle();
+    um.stopCapturing();
+    // Claude's comment on the second "cat", with a whole snapshot.
+    const flat = pmDocFlatText(env.editor.state.doc);
+    const second = flat.indexOf("cat", flat.indexOf("cat") + 1);
+    const range = { from: off(second), to: off(second + 3) };
+    const relRange = anchorFlatRange(env.ydoc, range.from, range.to);
+    env.map.set("c1", {
+      id: "c1",
+      author: "claude",
+      type: "comment",
+      audience: "outbound",
+      range,
+      relRange,
+      content: "Which cat?",
+      status: "pending",
+      timestamp: 1,
+      textSnapshot: "cat",
+    } as Annotation);
+    um.undo();
+    await settle();
+    expect(pmDocFlatText(env.editor.state.doc)).not.toContain("ran");
+    expect(env.get("c1").status).toBe("dismissed");
+    expect(env.get("c1").dismissReason).toBe("text-deleted");
+  });
+
+  it("Ctrl+Z of an Enter finds the text by its live anchor when the stored range is stale", async () => {
+    const env = boundEditor("abcdef\n");
+    const um = undoManager(env.editor);
+    const { from } = pmRangeOf(env.editor, "def");
+    env.editor.chain().setTextSelection(from).splitBlock().run();
+    await settle();
+    um.stopCapturing();
+    seed(env, "a1", "def");
+    // Browser edits never refresh the stored flat range: make it far off.
+    env.map.set("a1", { ...env.get("a1"), range: { from: off(400), to: off(403) } });
+    um.undo();
+    await settle();
+    expect(env.get("a1").status).toBe("pending");
+    expect(anchoredText(env, "a1")).toBe("def");
+  });
 });

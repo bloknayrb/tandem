@@ -194,10 +194,9 @@ function ledgerKey(documentId: string, itemId: string): string {
  * `status: "pending"` without touching it (`useAnnotationReview.svelte.ts`). So
  * accept → poll → undo → dismiss → poll returned `userResponses: []`: the
  * dismissal was never reported, because the id had already been surfaced at a
- * newer-or-equal `editedAt`. Appending the status makes the dismissed record a
- * fresh key.
- *
- * Not `rev`: neither the client's resolve nor its undo write bumps it.
+ * newer-or-equal `editedAt`. Appending the status, and a dismissal's reason
+ * (text deleted, Ctrl+Z, then dismissed by hand), makes it a fresh key. Not
+ * `rev`: neither the client's resolve nor its undo write bumps it.
  *
  * Claude-authored only. A user COMMENT keeps the bare-id key — its bucket is
  * `userActions`, whose whole re-surface rule is the `editedAt` comparison, and
@@ -209,10 +208,11 @@ function ledgerKey(documentId: string, itemId: string): string {
  */
 function inboxLedgerKey(
   documentId: string,
-  ann: Pick<Annotation, "id" | "author" | "status">,
+  ann: Pick<Annotation, "id" | "author" | "status" | "dismissReason">,
 ): string {
   const base = ledgerKey(documentId, ann.id);
-  return ann.author === "claude" ? `${base}#${ann.status}` : base;
+  const why = ann.status === "dismissed" && ann.dismissReason ? `:${ann.dismissReason}` : "";
+  return ann.author === "claude" ? `${base}#${ann.status}${why}` : base;
 }
 
 /**
