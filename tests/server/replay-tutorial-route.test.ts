@@ -1,0 +1,306 @@
+/**
+ * `POST /api/replay-tutorial` — Settings > Replay tutorial restores the
+ * ORIGINAL welcome text (#2605).
+ *
+ * The bug class: Replay reopening the user's edited `welcome.md` instead of
+ * the text Tandem shipped. These cases pin that the route leaves the pristine
+ * bytes on disk and in the document, keeps the user's copy in Version history
+ * (refusing when it cannot), takes no file or text from the caller, and resets
+ * the tutorial seeds.
+ *
+ * `TANDEM_DATA_DIR` points `resolveWelcomeSamplePath()` at a per-test tmp dir,
+ * so no case touches the repo's tracked `sample/welcome.md`. Under vitest there
+ * is no build define, so the pristine text is that tracked file, read-only.
+ */
+
+import fsSync from "fs";
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock(import("../../src/server/platform"), async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/server/platform")>();
+  const osMod = await import("os");
+  const pathMod = await import("path");
+  const cryptoMod = await import("crypto");
+  const appDataDir = pathMod.join(osMod.tmpdir(), `tandem-test-replay-${cryptoMod.randomUUID()}`);
+  process.env.TANDEM_APP_DATA_DIR = appDataDir;
+  return { ...original, SESSION_DIR: pathMod.join(appDataDir, "sessions") };
+});
+vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/server/file-watcher")>()),
+  watchFile: vi.fn(),
+  suppressNextChange: vi.fn(),
+  recordSelfWrite: vi.fn(),
+}));
+vi.mock(import("../../src/server/notifications.js"), () => ({ pushNotification: vi.fn() }));
+vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
+  setRestrictiveAcl: vi.fn().mockResolvedValue(undefined),
+}));
+
+import type { Request, Response } from "express";
+import { markDirty } from "../../src/server/documents/dirty.js";
+import { openFromDisk } from "../../src/server/documents/open.js";
+import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
+import {
+  _resetDocBackupGateForTests,
+  docBackupSnapshotPath,
+  docBackupsRoot,
+  listDocBackups,
+} from "../../src/server/file-io/doc-backup.js";
+import { getAdapter } from "../../src/server/file-io/index.js";
+import { extractText } from "../../src/server/mcp/document-model.js";
+import { getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { handleReplayTutorial } from "../../src/server/mcp/routes/replay-tutorial.js";
+import { TUTORIAL_ANNOTATIONS } from "../../src/server/mcp/tutorial-annotations.js";
+import { resolveAppDataDir } from "../../src/server/platform.js";
+import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
+import { withMcp } from "../../src/shared/origins.js";
+import type { Annotation } from "../../src/shared/types.js";
+import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
+import { makeMarkdownDoc } from "../helpers/ydoc-factory.js";
+
+const PRISTINE = fsSync.readFileSync(
+  path.join(import.meta.dirname, "..", "..", "sample", "welcome.md"),
+  "utf8",
+);
+const EDITED = `${PRISTINE.replace("simplify onboarding", "streamline onboarding")}\nMy own line.\n`;
+
+let tmpDir: string;
+let welcome: string;
+const originalDataDir = process.env.TANDEM_DATA_DIR;
+
+beforeEach(async () => {
+  for (const id of [...getOpenDocs().keys()]) removeDoc(id);
+  setActiveDocId(null);
+  _resetDocBackupGateForTests();
+  vi.clearAllMocks();
+  tmpDir = fsSync.realpathSync.native(await fs.mkdtemp(path.join(os.tmpdir(), "tandem-replay-")));
+  process.env.TANDEM_DATA_DIR = tmpDir;
+  welcome = path.join(tmpDir, "sample", "welcome.md");
+  await fs.rm(docBackupsRoot(resolveAppDataDir()), { recursive: true, force: true });
+});
+
+afterEach(async () => {
+  if (originalDataDir === undefined) delete process.env.TANDEM_DATA_DIR;
+  else process.env.TANDEM_DATA_DIR = originalDataDir;
+  await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+});
+
+afterAll(async () => {
+  await teardownFileAppDataDir();
+});
+
+function mockRes(): Response & { _status: number; _json: unknown } {
+  const res = {
+    _status: 200,
+    _json: undefined as unknown,
+    status(code: number) {
+      this._status = code;
+      return this;
+    },
+    json(body: unknown) {
+      this._json = body;
+      return this;
+    },
+  };
+  return res as unknown as Response & { _status: number; _json: unknown };
+}
+
+const req = (headers: Record<string, string> = { origin: "http://127.0.0.1:5173" }): Request =>
+  ({
+    headers,
+    socket: { remoteAddress: "127.0.0.1" },
+    query: {},
+    body: undefined,
+  }) as unknown as Request;
+
+async function writeWelcome(content: string): Promise<void> {
+  await fs.mkdir(path.dirname(welcome), { recursive: true });
+  await fs.writeFile(welcome, content);
+}
+
+async function replay(r: Request = req()) {
+  const res = mockRes();
+  await handleReplayTutorial(r, res);
+  return res;
+}
+
+type ReplayData = { documentId: string; resetSeedIds: string[] };
+const dataOf = (res: { _json: unknown }) => (res._json as { data: ReplayData }).data;
+
+/** The document's text compared as text, through the same parser on both sides. */
+function pristineText(): string {
+  const doc = makeMarkdownDoc(PRISTINE);
+  try {
+    return extractText(doc);
+  } finally {
+    doc.destroy();
+  }
+}
+
+function seeds(id: string): Annotation[] {
+  const map = getOrCreateDocument(id).getMap(Y_MAP_ANNOTATIONS);
+  return TUTORIAL_ANNOTATIONS.map((d) => map.get(d.id) as Annotation);
+}
+
+async function giveEdits(id: string, edited: string): Promise<void> {
+  const doc = getOrCreateDocument(id);
+  const adapter = getAdapter("md");
+  const prepared = await adapter.parse(edited);
+  withMcp(doc, () => adapter.apply(doc, prepared, { fileName: "welcome.md" }));
+  markDirty(id);
+}
+
+describe("gates (CSRF: the route reads no body, so a simple POST reaches it)", () => {
+  it.each([
+    ["a foreign origin", { origin: "https://evil.example", "content-type": "text/plain" }],
+    ["no origin", { "content-type": "text/plain" }],
+  ])("refuses %s with 403 and leaves welcome.md untouched", async (_label, headers) => {
+    await writeWelcome(EDITED);
+    const before = await fs.stat(welcome);
+
+    const res = await replay(req(headers));
+
+    expect(res._status).toBe(403);
+    expect(await fs.readFile(welcome, "utf8")).toBe(EDITED);
+    expect((await fs.stat(welcome)).mtimeMs).toBe(before.mtimeMs);
+    expect(getOpenDocs().size).toBe(0);
+  });
+
+  it("refuses a non-loopback caller", async () => {
+    await writeWelcome(EDITED);
+    const r = req();
+    (r as unknown as { socket: { remoteAddress: string } }).socket.remoteAddress = "192.168.1.9";
+    const res = await replay(r);
+    expect(res._status).toBe(403);
+    expect(await fs.readFile(welcome, "utf8")).toBe(EDITED);
+  });
+});
+
+describe("restoring the original text", () => {
+  it("restores an edited welcome.md that was not open, and keeps the user's copy in Version history", async () => {
+    await writeWelcome(EDITED);
+
+    const res = await replay();
+
+    expect(res._status).toBe(200);
+    const { documentId, resetSeedIds } = dataOf(res);
+    expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
+    expect(extractText(getOrCreateDocument(documentId))).toBe(pristineText());
+    expect(resetSeedIds.sort()).toEqual(TUTORIAL_ANNOTATIONS.map((d) => d.id).sort());
+
+    const backups = await listDocBackups(welcome, resolveAppDataDir());
+    const disk = backups.filter((b) => b.kind === "disk");
+    expect(disk).toHaveLength(1);
+    const kept = await fs.readFile(
+      docBackupSnapshotPath(welcome, resolveAppDataDir(), disk[0]!.name)!,
+      "utf8",
+    );
+    expect(kept).toBe(EDITED);
+  });
+
+  it("resets accepted and dismissed seeds to pending", async () => {
+    await writeWelcome(PRISTINE);
+    const opened = await openFromDisk(welcome);
+    const map = getOrCreateDocument(opened.documentId).getMap(Y_MAP_ANNOTATIONS);
+    for (const id of ["tutorial-suggest-1", "tutorial-comment-1"]) {
+      const rec = map.get(id) as Annotation;
+      map.set(id, { ...rec, status: "accepted", rev: (rec.rev ?? 1) + 1 } as Annotation);
+    }
+
+    const res = await replay();
+
+    expect(res._status).toBe(200);
+    for (const seed of seeds(opened.documentId)) expect(seed.status, seed.id).toBe("pending");
+  });
+
+  it("keeps unsaved edits in Version history before discarding them", async () => {
+    await writeWelcome(EDITED);
+    const opened = await openFromDisk(welcome);
+    await giveEdits(opened.documentId, `${EDITED}\nTyped, not saved.\n`);
+
+    const res = await replay();
+
+    expect(res._status).toBe(200);
+    const unsaved = (await listDocBackups(welcome, resolveAppDataDir())).filter(
+      (b) => b.kind === "unsaved",
+    );
+    expect(unsaved).toHaveLength(1);
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe(pristineText());
+  });
+
+  it("does not write a file that already holds the original text, even with unsaved edits (a read-only npm dir)", async () => {
+    await writeWelcome(PRISTINE);
+    const opened = await openFromDisk(welcome);
+    await giveEdits(opened.documentId, EDITED);
+    const before = await fs.stat(welcome);
+
+    const res = await replay();
+
+    expect(res._status).toBe(200);
+    const after = await fs.stat(welcome);
+    // An atomic write renames a new file into place: a new inode.
+    expect(after.ino).toBe(before.ino);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe(pristineText());
+    const kinds = (await listDocBackups(welcome, resolveAppDataDir())).map((b) => b.kind);
+    expect(kinds).toEqual(["unsaved"]);
+  });
+
+  it("refuses with 409 and changes nothing when the user's copy cannot be backed up", async () => {
+    await writeWelcome(EDITED);
+    // The backups root is a FILE, so no snapshot can be written under it.
+    const root = docBackupsRoot(resolveAppDataDir());
+    await fs.mkdir(path.dirname(root), { recursive: true });
+    await fs.writeFile(root, "not a directory");
+    try {
+      const res = await replay();
+
+      expect(res._status).toBe(409);
+      expect((res._json as { error: string }).error).toBe("BACKUP_FAILED");
+      expect(await fs.readFile(welcome, "utf8")).toBe(EDITED);
+    } finally {
+      await fs.rm(root, { force: true });
+    }
+  });
+});
+
+describe("a missing welcome.md", () => {
+  it("is recreated from the original text", async () => {
+    const res = await replay();
+
+    expect(res._status).toBe(200);
+    expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
+    expect(dataOf(res).resetSeedIds).toHaveLength(TUTORIAL_ANNOTATIONS.length);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "is not created through a dangling symbolic link",
+    async () => {
+      const target = path.join(tmpDir, "elsewhere", "CLAUDE.md");
+      await fs.mkdir(path.dirname(welcome), { recursive: true });
+      await fs.symlink(target, welcome);
+
+      const res = await replay();
+
+      expect(res._status).not.toBe(200);
+      expect(fsSync.existsSync(target)).toBe(false);
+    },
+  );
+
+  it("is restored when the file was deleted under an open tab", async () => {
+    await writeWelcome(EDITED);
+    const opened = await openFromDisk(welcome);
+    await fs.rm(welcome);
+
+    const res = await replay();
+
+    expect(res._status).toBe(200);
+    expect(dataOf(res).documentId).toBe(opened.documentId);
+    expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
+    expect(extractText(getOrCreateDocument(opened.documentId))).toBe(pristineText());
+  });
+});

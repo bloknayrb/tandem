@@ -86,6 +86,7 @@ import {
 } from "../../src/server/documents/open.js";
 import { getActiveDocEpoch, getActiveDocId } from "../../src/server/documents/registry.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
+import { restoreWelcomeDocument } from "../../src/server/documents/reload-family.js";
 import { MAX_DOCX_PART_BYTES } from "../../src/server/file-io/docx-size-gate.js";
 import { watchFile } from "../../src/server/file-watcher.js";
 import { extractText, restoreOpenDocuments } from "../../src/server/mcp/document.js";
@@ -496,32 +497,53 @@ describe("tutorial seeds across a reopen (#1696)", () => {
     return { filePath, resolved, documentId: first.documentId };
   }
 
-  // Settings > Replay tutorial opens welcome.md with `force: true`; its step-0
-  // effect has nothing to show without seeds, so the tombstone guard must not
-  // swallow the explicit replay.
-  it("Replay tutorial (force) brings deleted seeds back when welcome.md was closed", async () => {
+  // A `force` open is an ordinary open for the seeds (#2605 review): once
+  // Settings > Replay tutorial moved to its own route, Claude's
+  // `tandem_open force` would have been the only caller of the old force-path
+  // replay, overturning the user's deletes (#1696's class).
+  it("a force open does not bring deleted seeds back when welcome.md was closed", async () => {
     const { filePath, resolved, documentId } = await openWelcomeAndDeleteSeeds();
     await closeStore(docHash(resolved));
     expect((await closeDocumentById(documentId)).success).toBe(true);
 
-    const replayed = await openFromDisk(filePath, { force: true });
-    const map = getOrCreateDocument(replayed.documentId).getMap(Y_MAP_ANNOTATIONS);
+    const reopened = await openFromDisk(filePath, { force: true });
+    const map = getOrCreateDocument(reopened.documentId).getMap(Y_MAP_ANNOTATIONS);
     for (const { id } of TUTORIAL_ANNOTATIONS) {
-      expect(map.has(id), `replay re-injects ${id}`).toBe(true);
+      expect(map.has(id), `force keeps ${id} deleted`).toBe(false);
     }
-    await expectReplaySurvivesWithoutSession(filePath, resolved, replayed.documentId);
   });
 
-  it("Replay tutorial (force) brings deleted seeds back when welcome.md is still open", async () => {
-    const { filePath, resolved } = await openWelcomeAndDeleteSeeds();
+  it("a force open does not bring deleted seeds back when welcome.md is still open", async () => {
+    const { filePath } = await openWelcomeAndDeleteSeeds();
 
-    const replayed = await openFromDisk(filePath, { force: true });
-    expect(replayed.kind).toBe("force-reloaded");
-    const map = getOrCreateDocument(replayed.documentId).getMap(Y_MAP_ANNOTATIONS);
+    const reopened = await openFromDisk(filePath, { force: true });
+    expect(reopened.kind).toBe("force-reloaded");
+    const map = getOrCreateDocument(reopened.documentId).getMap(Y_MAP_ANNOTATIONS);
     for (const { id } of TUTORIAL_ANNOTATIONS) {
-      expect(map.has(id), `replay re-injects ${id}`).toBe(true);
+      expect(map.has(id), `force keeps ${id} deleted`).toBe(false);
     }
-    await expectReplaySurvivesWithoutSession(filePath, resolved, replayed.documentId);
+  });
+
+  // Settings > Replay tutorial (#2605) restores the original text and resets
+  // every seed, past the tombstones the deletes left.
+  it("Replay tutorial restores the original text and brings deleted seeds back, durably", async () => {
+    const { filePath, resolved, documentId } = await openWelcomeAndDeleteSeeds();
+    const pristine = await fs.readFile(
+      path.join(import.meta.dirname, "..", "..", "sample", "welcome.md"),
+      "utf8",
+    );
+    expect(await fs.readFile(resolved, "utf8"), "control: the copy differs").not.toBe(pristine);
+
+    const { resetSeedIds } = await restoreWelcomeDocument(documentId, pristine, {
+      diskMatches: false,
+    });
+    expect(resetSeedIds.sort()).toEqual(TUTORIAL_ANNOTATIONS.map((d) => d.id).sort());
+    expect(await fs.readFile(resolved, "utf8")).toBe(pristine);
+    const map = getOrCreateDocument(documentId).getMap(Y_MAP_ANNOTATIONS);
+    for (const { id } of TUTORIAL_ANNOTATIONS) {
+      expect(map.has(id), `replay re-creates ${id}`).toBe(true);
+    }
+    await expectReplaySurvivesWithoutSession(filePath, resolved, documentId);
   });
 
   /**
@@ -1136,6 +1158,10 @@ describe("toWireResult keeps the payload the wire sites already ship", () => {
     await fs.writeFile(filePath, "# Restored\n");
     const first = await openFromDisk(filePath);
     expect(first.kind, "control: the first open is fresh").toBe("fresh");
+    // `saveSession` creates SESSION_DIR once per process and then trusts it,
+    // while this file's `beforeEach` deletes it; an earlier case that saved a
+    // session (Replay tutorial's does) leaves the memo set. Recreate it.
+    await fs.mkdir(SESSION_DIR, { recursive: true });
     // Under the path the open settled on, as the product's own autosave does.
     await saveSession(first.filePath, "md", getOrCreateDocument(first.documentId));
 

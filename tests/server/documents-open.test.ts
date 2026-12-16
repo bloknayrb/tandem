@@ -150,6 +150,8 @@ describe("the redirect invariant (Unit 6)", () => {
     "server/mcp/docx-apply.ts": ["restoreDocumentFromBackup"],
     "server/mcp/routes/document-reload.ts": ["reloadDocumentFromMarkdown"],
     "server/mcp/routes/external-conflict.ts": ["resolveExternalConflict"],
+    // Settings > Replay tutorial (#2605): restores welcome.md's original text.
+    "server/mcp/routes/replay-tutorial.ts": ["restoreWelcomeDocument"],
     // Unit 7a removed the fifth row. `document-service.ts` reached into
     // file-opener through three dynamic imports whose only purpose was
     // breaking the cycle its own static import created; with the pipeline,

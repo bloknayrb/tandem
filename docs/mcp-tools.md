@@ -1371,6 +1371,7 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET /api/document/raw` | Raw document bytes. | loopback-only by hand |
 | `POST /api/document/reload` | Reload the document from disk. | origin + loopback |
 | `GET /api/backups` · `POST /api/backups/restore` · `POST /api/backups/acknowledge` | List / restore snapshots (the Version history); dismiss the kept-edits banner. | origin + loopback on the POSTs; list scrubs paths |
+| `POST /api/replay-tutorial` | Settings → Replay tutorial (#2605): writes the shipped `welcome.md` text (baked into the server bundle) over the welcome document `welcomePath` names, recreating it if missing, opens it and resets the tutorial seeds to pending. Takes no body. The user's copy is snapshotted first and unsaved edits kept; `409 BACKUP_FAILED` if either can't be, with nothing changed. Answers the open result plus `resetSeedIds`. | origin + loopback |
 | `GET /api/document/compare` | The compare view: the document as the next save would write it, beside the file on disk (`against=disk`) or a backup by name; the file read capped at 2 MB, the document at 2M characters (`truncated`). `.md`/`.txt` only (ADR-057 PR 4). | loopback-only by hand |
 | `POST /api/external-conflict/resolve` | Answer the keep-vs-reload banner. Keep snapshots the version on disk first; Reload keeps the unsaved edits first, answering `409 BACKUP_FAILED` when it can't (then `discardUnsavedEdits: true`, a strict boolean valid only with Reload) (ADR-057 PR 3). | origin + loopback |
 | `POST /api/read-only-file/resolve` | Answer the read-only-file prompt (#2273): `overwrite` (POSIX only) or `dismiss`, naming the prompt's `documentId` and `detectedAt`. | origin + loopback |
@@ -1436,7 +1437,7 @@ Returns app metadata for the client's About panel and version indicator. Sensiti
 | `bindPort` | number | no | Present only when the server was given an explicit bind port |
 | `changelogPath` | string | no | Absolute path to `CHANGELOG.md`; present only when the file exists. Drives the changelog auto-open on upgrade. |
 | `workflowsPath` | string | no | Absolute path to the bundled `docs/workflows.md`; present only when the file exists |
-| `welcomePath` | string | no | Absolute path to `sample/welcome.md`; present only when the file exists |
+| `welcomePath` | string | no | Absolute path to the welcome document (`sample/welcome.md`) that first run opens and `POST /api/replay-tutorial` restores; reported even when the file is missing, since Replay recreates it |
 | `licensePath` | string | no | Absolute path to the license text: `LICENSE.txt` in the desktop bundle, otherwise the bare `LICENSE` of a dev checkout or the npm package. Present only when one exists. Settings offers to open it only when the path has an openable extension, because `/api/open` refuses an extensionless file. |
 | `storagePath` | string | yes | Absolute path to session storage directory |
 | `tokenRotatedAt` | number \| null | yes | Auth token file mtime in epoch ms; `null` if token file absent or unreadable. **Omitted entirely** — not `null` — when `TANDEM_AUTH_TOKEN` supplied the running token, because the file is then not this server's source (#1946). |

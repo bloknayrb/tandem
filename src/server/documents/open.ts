@@ -115,12 +115,7 @@ import {
   sourceFileChanged,
 } from "../session/manager.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
-import {
-  annotationsById,
-  persistEnvelopeNow,
-  repairClonedAnchors,
-  wireAnnotationStore,
-} from "./annotation-wiring.js";
+import { annotationsById, repairClonedAnchors, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
 import { flagExternalConflict } from "./conflict.js";
 import { markDirty, registerDirtyObserver } from "./dirty.js";
@@ -380,8 +375,7 @@ export async function openFromDisk(
     /**
      * Keep the document's unsaved edits as a backup before a force-reload
      * discards them, and report the backup here (ADR-057). Passed by
-     * `tandem_open` alone, so `/api/open` (the browser, Replay tutorial) is
-     * unchanged. A backup that cannot be kept throws `BACKUP_FAILED` before
+     * `tandem_open` alone, so `/api/open` (the browser) is unchanged. A backup that cannot be kept throws `BACKUP_FAILED` before
      * anything is reloaded.
      */
     keepUnsavedEdits?: UnsavedEditsHolder;
@@ -552,17 +546,6 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
             });
           },
         );
-        // Settings > Replay tutorial force-opens welcome.md. The reload keeps every seed still in
-        // the map (and the merge above then persists it, a map-only record), but a seed the user
-        // DELETED is gone and nothing else re-creates it, so replay here, past any tombstone those
-        // deletions left (#1696). A re-created tombstoned seed is persisted, or the envelope's
-        // tombstone deletes it again on the first reopen that has no session file to carry it.
-        if (
-          isWelcomeDoc(resolved) &&
-          injectTutorialAnnotations(doc, resolved, { replay: true }) > 0
-        ) {
-          await persistEnvelopeNow(existingId, doc, resolved);
-        }
       } catch (err) {
         // Before the swap nothing was discarded, but a backup may have been kept.
         if (!swap?.fired)
@@ -717,17 +700,10 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   // Inject tutorial annotations whenever the sample welcome document is opened,
   // regardless of whether TANDEM_NO_SAMPLE skipped the server startup auto-open.
   // After finalizeDocOpen, which seeds the tombstone ledger the injector reads (#1696).
-  // `force` on a doc that was not open lands here, and is Settings > Replay
-  // tutorial's request to bring deleted seeds back, so it replays past the
-  // tombstones.
-  // A replay that re-created a tombstoned seed is persisted, as in the
-  // force-reload branch above.
-  if (
-    isWelcomeDoc(resolved) &&
-    injectTutorialAnnotations(doc, resolved, { replay: options?.force === true }) > 0
-  ) {
-    await persistEnvelopeNow(id, doc, resolved);
-  }
+  // A `force` open is no exception: a seed the user deleted stays deleted, whoever
+  // force-opens. Bringing seeds back is Settings > Replay tutorial's own route
+  // (`routes/replay-tutorial.ts`, #2605), which resets them after restoring the text.
+  if (isWelcomeDoc(resolved)) injectTutorialAnnotations(doc, resolved);
 
   return {
     ...buildResult(doc, {

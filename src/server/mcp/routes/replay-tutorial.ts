@@ -1,0 +1,105 @@
+/**
+ * POST /api/replay-tutorial — Settings > Replay tutorial (#2605).
+ *
+ * Puts the ORIGINAL welcome text back into `welcome.md`, opens it, and resets
+ * the tutorial seeds to pending, so the tutorial can be done again from the
+ * start. The user's copy is kept in Version history first, and the route
+ * refuses (`BACKUP_FAILED`, file untouched) if it cannot be.
+ *
+ * **It takes nothing from the caller.** No path, no text, no body: the file is
+ * always `resolveWelcomeSamplePath()` (the first-run open's resolver) and the
+ * text is `pristineWelcomeText()` (baked into the bundle). So it adds no
+ * caller-named write destination (#1654's class) and no create branch to
+ * `openFromDisk` (#1666's bound): the one file it may create is created here.
+ *
+ * **Gates: origin allowlist, then loopback, before anything else (#1121 F6).**
+ * A route that reads no body is reachable by a `text/plain` POST, a simple
+ * request that no CORS preflight stops, from any page open in a browser on
+ * this computer. `assertOriginAllowlisted` (which refuses a missing Origin) is
+ * the only thing that keeps such a page from resetting the user's welcome.md,
+ * so it must never become an "if present" check;
+ * `tests/server/replay-tutorial-route.test.ts` pins both refusals.
+ */
+
+import fs from "node:fs/promises";
+import path from "node:path";
+
+import type { Request, Response } from "express";
+import { API_REPLAY_TUTORIAL } from "../../../shared/api-paths.js";
+import { rejectUnsafeWindowsPrefix } from "../../../shared/windows-path-safety.js";
+import { openFromDisk, toWireResult } from "../../documents/open.js";
+import { restoreWelcomeDocument } from "../../documents/reload-family.js";
+import {
+  assertLoopbackForMutation,
+  assertOriginAllowlisted,
+} from "../../integrations/api-routes.js";
+import { resolveWelcomeSamplePath } from "../../sample-path.js";
+import { applyUserOpenDefault } from "../../sessions/ownership.js";
+import { pristineWelcomeText } from "../../welcome-pristine.js";
+import { sendApiError, sendEditorBackupFailed } from "./_shared.js";
+
+export async function handleReplayTutorial(req: Request, res: Response): Promise<void> {
+  if (assertOriginAllowlisted(req, res, API_REPLAY_TUTORIAL)) return;
+  if (assertLoopbackForMutation(req, res)) return;
+
+  const target = resolveWelcomeSamplePath();
+  // Before ANY filesystem call: a UNC or device path would reach the network
+  // or a device on the first `lstat` (#1609's class). Only reachable through a
+  // hostile `TANDEM_DATA_DIR`, but this route writes.
+  if (rejectUnsafeWindowsPrefix(target) !== null) {
+    res
+      .status(400)
+      .json({ error: "INVALID_PATH", message: "The welcome document's path is not usable." });
+    return;
+  }
+
+  const pristine = pristineWelcomeText();
+  try {
+    await createIfMissing(target, pristine);
+    // The user's own open: same ownership default as `POST /api/open`, and it
+    // makes welcome.md the active tab. Id and path come from this result, which
+    // is canonical (realpath, long names); never re-derived from `target`.
+    const opened = await openFromDisk(target);
+    applyUserOpenDefault(opened.documentId);
+    const onDisk = await fs.readFile(opened.filePath, "utf8");
+    const { resetSeedIds } = await restoreWelcomeDocument(opened.documentId, pristine, {
+      diskMatches: onDisk === pristine,
+    });
+    res.json({ data: { ...toWireResult(opened), resetSeedIds } });
+  } catch (err) {
+    if (
+      sendEditorBackupFailed(
+        res,
+        err,
+        "Couldn't keep a copy of your welcome.md first, so nothing was changed. " +
+          "Tandem's backup folder may be full or not writable.",
+      )
+    ) {
+      return;
+    }
+    sendApiError(res, err);
+  }
+}
+
+/**
+ * Create `welcome.md` from the pristine text when nothing is at its path (the
+ * user deleted it). `lstat`, not `stat`: a symbolic link there, even a dangling
+ * one, is not "missing", and is left to the open path to accept or refuse.
+ * Only the `sample` leaf is made, never its parent (`TANDEM_DATA_DIR` or the
+ * package root), and the write is `wx`, so a file or link that appears in
+ * between is refused rather than written through.
+ */
+async function createIfMissing(target: string, pristine: string): Promise<void> {
+  try {
+    await fs.lstat(target);
+    return;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  try {
+    await fs.mkdir(path.dirname(target));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  }
+  await fs.writeFile(target, pristine, { encoding: "utf8", flag: "wx" });
+}
