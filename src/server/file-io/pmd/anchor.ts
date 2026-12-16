@@ -60,7 +60,11 @@ function indexed(b: PmdBlock, raw?: IndexedBlock["raw"]): IndexedBlock {
   const kind = kindOf(b);
   const text = passageText(b);
   const source = b.lines.map((l) => l.text).join("\n");
-  return { start: b.lines[0].abs, kind, key: `${kind}\u0000${text ?? source}`, text, raw };
+  // An image, form field or page reference reads as U+FFFC in passage text, so
+  // two blocks holding different ones would share a key: those are keyed by
+  // source, as is a block with no passage text.
+  const byText = text !== undefined && text !== "" && !text.includes("\ufffc");
+  return { start: b.lines[0].abs, kind, key: `${kind}\u0000${byText ? text : source}`, text, raw };
 }
 
 export function indexBody(body: string): BodyIndex {
@@ -82,18 +86,21 @@ export function indexBody(body: string): BodyIndex {
     ix.byKey.set(e.key, e);
     return e;
   };
-  const visit = (blocks: PmdBlock[], raw?: { start: number; list: IndexedBlock[] }) => {
+  type Raw = { start: number; list: IndexedBlock[]; own?: PmdBlock };
+  const visit = (blocks: PmdBlock[], raw?: Raw) => {
     for (const b of blocks) {
       const e = add(b, raw && { start: raw.start, pos: raw.list.length });
       if (raw) raw.list.push(e);
-      const innerTable = raw !== undefined && b.kind === "leaf" && b.cells !== undefined;
-      if (e.text !== undefined && !innerTable) ix.passages.push(e);
+      // The directive's own table (its first) is its passage text already.
+      if (e.text !== undefined && b !== raw?.own) ix.passages.push(e);
       if (b.kind === "quote") visit(b.children, raw);
       if (b.kind === "list") for (const it of b.items) visit(it.children, raw);
       if (b.kind === "leaf" && b.inner) {
         const list: IndexedBlock[] = [];
         ix.rawInner.set(e.start, list);
-        visit(b.inner, { start: e.start, list });
+        // The same choice as the reader's (`parseDirective` in blocks.ts).
+        const own = b.inner.find((c) => c.kind === "leaf" && c.cells !== undefined);
+        visit(b.inner, { start: e.start, list, own });
       }
     }
   };
@@ -127,7 +134,7 @@ export function uniqueHolder(ix: BodyIndex, quote: string): IndexedBlock | undef
 const WORD = /[\p{L}\p{N}]/u;
 
 /** Do two characters join into one word, so an edit between them changes the quoted word? */
-function joins(a: string | undefined, b: string | undefined): boolean {
+export function joins(a: string | undefined, b: string | undefined): boolean {
   return a !== undefined && b !== undefined && WORD.test(a) && WORD.test(b);
 }
 
@@ -140,17 +147,16 @@ function joins(a: string | undefined, b: string | undefined): boolean {
  */
 function mappedStart(t0: string, t1: string, quote: string, i: number, p: number, s: number) {
   const end = i + quote.length;
-  const same = p + s === t0.length && t0.length === t1.length;
   // The edge is judged on both texts: a character added or removed next to it.
   if (end <= p) {
     const last = quote[quote.length - 1];
     const runsIn = joins(last, t1[end]) || joins(last, t0[end]);
-    return end === p && !same && runsIn ? -1 : i;
+    return end === p && runsIn ? -1 : i;
   }
   if (i >= t0.length - s) {
     const j = i + t1.length - t0.length;
     const runsIn = joins(t1[j - 1], quote[0]) || joins(t0[i - 1], quote[0]);
-    return i === t0.length - s && !same && runsIn ? -1 : j;
+    return i === t0.length - s && runsIn ? -1 : j;
   }
   return -1;
 }

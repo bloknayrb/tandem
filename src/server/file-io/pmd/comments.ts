@@ -23,6 +23,7 @@ import {
   type BodyIndex,
   type IndexedBlock,
   indexBody,
+  joins,
   quoteSurvives,
   uniqueHolder,
 } from "./anchor.js";
@@ -217,20 +218,32 @@ function sideAgrees(was: string, i: number, now: string, k: number, step: 1 | -1
   return n;
 }
 
+/** Is the character beside a quote's edge different now, and joined to the quote in either text? */
+function edgeRunsIn(was: string | undefined, now: string | undefined, edge: string): boolean {
+  return was !== now && (joins(was, edge) || joins(now, edge));
+}
+
 /**
  * Is the new holder still `b`'s passage, rather than another block that has
- * just gained the same words? The text beside the quote must agree on both
- * sides as far as both texts go, and some of it must match, unless the holder
- * is a block the save wrote from no disk block (a split's second half).
+ * just gained the same words, or the same block with an edit run into the
+ * quote mid-word ("12%" now inside "112%")? No edit may change a character
+ * joined to the quote's edge; the text beside the quote must agree on at
+ * least one side, up to `LED_CONTEXT` characters or where a text ends; and
+ * some of it must match, unless the holder is a block the save wrote from no
+ * disk block (a split's second half).
  */
 function contextHeld(was: string, now: IndexedBlock, quote: string, ctx: LineContext): boolean {
   const text = now.text as string;
   const i = was.indexOf(quote);
   const k = text.indexOf(quote);
+  const end = i + quote.length;
+  const kEnd = k + quote.length;
+  if (edgeRunsIn(was[i - 1], text[k - 1], quote[0])) return false;
+  if (edgeRunsIn(was[end], text[kEnd], quote[quote.length - 1])) return false;
   const left = sideAgrees(was, i - 1, text, k - 1, -1);
-  const right = sideAgrees(was, i + quote.length, text, k + quote.length, 1);
-  if (left === -1 || right === -1) return false;
-  return left + right > 0 || !hasDiskOrigin(now.start, ctx);
+  const right = sideAgrees(was, end, text, kEnd, 1);
+  if (left === -1 && right === -1) return false;
+  return Math.max(left, 0) + Math.max(right, 0) > 0 || !hasDiskOrigin(now.start, ctx);
 }
 
 /** Was a block on disk written to start at `start` in the new body? */
@@ -242,24 +255,18 @@ function hasDiskOrigin(start: number, ctx: LineContext): boolean {
 /**
  * Step 4: the quote is long enough to mean something and occurs exactly once
  * in the whole disk body (in `b`) and exactly once in the whole new body, and
- * the block holding it now is `b`'s paired block or still has the text that
- * stood beside it in `b`: it holds the passage the comment named. This finds
+ * the block holding it now still has the text that stood beside it in `b`
+ * (`contextHeld`): it holds the passage the comment named. This finds
  * the half of a split paragraph that kept it, and the paragraph two were
  * merged into.
  */
-function quoteLed(
-  b: IndexedBlock,
-  quote: string,
-  paired: IndexedBlock | undefined,
-  ctx: LineContext,
-): IndexedBlock | undefined {
+function quoteLed(b: IndexedBlock, quote: string, ctx: LineContext): IndexedBlock | undefined {
   if (quote.length < MIN_LED_QUOTE) return undefined;
   const was = uniqueHolder(ctx.disk, quote);
   // A quote in a raw table's cells is held by the directive, not its inner table.
   if (was === undefined || (was.start !== b.start && was.start !== b.raw?.start)) return undefined;
   const now = uniqueHolder(ctx.now, quote);
   if (now === undefined) return undefined;
-  if (now.start === paired?.start) return now;
   return contextHeld(b.text as string, now, quote, ctx) ? now : undefined;
 }
 
@@ -284,7 +291,7 @@ function resolveTarget(
     quote === undefined ||
     (paired?.text !== undefined && quoteSurvives(b.text as string, paired.text, quote));
   if (paired && intact) return { start: paired.start, keepQuote: true };
-  const led = quote === undefined ? undefined : quoteLed(b, quote, paired, ctx);
+  const led = quote === undefined ? undefined : quoteLed(b, quote, ctx);
   if (led) return { start: led.start, keepQuote: true };
   return paired ? { start: paired.start, keepQuote: false } : null;
 }

@@ -7,7 +7,7 @@ import type { Root } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
-import { quoteSurvives } from "../../src/server/file-io/pmd/anchor.js";
+import { indexBody, quoteSurvives, uniqueHolder } from "../../src/server/file-io/pmd/anchor.js";
 import { bodyText, parseContainer } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { verifyWritten } from "../../src/server/file-io/pmd/gate.js";
@@ -166,6 +166,32 @@ describe("PMD comment anchoring, cloud review of PR 1b", () => {
 
   it("drops a quote when a letter joined to its end is deleted", () => {
     expect(quoteSurvives("the cats sat", "the cat sat", "cat")).toBe(false);
+  });
+});
+
+describe("PMD comment anchoring, second cloud review of PR 1b", () => {
+  it("drops a highlight an edit ran into mid-word, even when its quote is unique", () => {
+    const text = file("Costs up 12% now.", ':: comment {#h at=1 quote="12%"}');
+    const saved = savePmd(text, treeOf("Costs up 112% now."));
+    expect(commentsOf(saved.text)).toEqual([]);
+  });
+
+  it("drops a comment's quote when a letter joined to it is deleted", () => {
+    const text = file("The cats sat.", '::: comment {#c at=1 quote="cats" by=A}\nNote.\n:::');
+    const saved = savePmd(text, treeOf("The cat sat."));
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c at=1 by=A}");
+  });
+
+  it("does not move a comment on a deleted image onto a different image", () => {
+    const text = file("Intro.\n\n![chart](a.png)", "::: comment {#c at=3 by=A}\nNote.\n:::");
+    const saved = savePmd(text, treeOf("![logo](b.png)\n\nIntro."));
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c by=A}");
+  });
+
+  it("counts a raw table directive's second table when judging whether a quote is unique", () => {
+    const body =
+      "Q3 total here.\n\n::: table {#t}\n| A |\n|---|\n| x |\n\n| B |\n|---|\n| Q3 total |\n:::";
+    expect(uniqueHolder(indexBody(body), "Q3 total")).toBeUndefined();
   });
 });
 

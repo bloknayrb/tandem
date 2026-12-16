@@ -491,5 +491,7 @@ describe("PMD comment remap, property test", () => {
     expect(failures.slice(0, 10)).toEqual([]);
     // The generator must mostly produce saves, or the oracle checks nothing.
     expect(saves).toBeGreaterThan(900);
-  });
+    // 1000 full save round trips: well past the default per-test timeout on a
+    // loaded runner, so the budget is this test's own.
+  }, 120_000);
 });

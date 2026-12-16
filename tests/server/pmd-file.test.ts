@@ -1897,7 +1897,8 @@ describe("PMD save, twenty-sixth review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe(">quote\n\n01. item\n\n```js\ncode\n```\n\nNew.");
     // Copied, not rewritten: the untouched blocks keep their disk bytes.
     const body = bodyOf(text);
-    expect([...saveBody(body, tree).verbatimStarts].sort()).toEqual([1, 3, 5]);
+    const { lineMap } = saveBody(body, tree);
+    expect([1, 3, 5].map((l) => lineMap.get(l))).toEqual([1, 3, 5]);
   });
 
   it("keeps a quote's trailing blank line when a block inside it is edited", () => {

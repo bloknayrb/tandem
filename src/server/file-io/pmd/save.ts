@@ -53,8 +53,6 @@ export interface SaveBodyResult {
   body: string;
   /** Old body line → new body line, for every line copied unchanged. */
   lineMap: Map<number, number>;
-  /** First lines of leaf blocks written from their original bytes. */
-  verbatimStarts: Set<number>;
   changed: boolean;
   report: WriteReport;
   /** Task items whose box was kept as `[x] ` / `[ ] ` text. */
@@ -82,7 +80,6 @@ export class PmdSaveError extends Error {
 interface Ctx {
   mode: Mode;
   report: WriteReport;
-  verbatim: Set<number>;
 }
 
 function written(lines: string[]): OutLine[] {
@@ -130,8 +127,6 @@ function gapBefore(prev: Entry | undefined, cur: Entry, ctx: Ctx, defaultGap: nu
  */
 function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
   if (e.matched && e.disk) {
-    if (e.disk.kind === "leaf") ctx.verbatim.add(e.disk.lines[0].abs);
-    else markVerbatim(e.disk, ctx);
     return copied(e.disk);
   }
   if (e.disk?.kind === "list" && e.node.type === "list" && e.diskCanon?.type === "list") {
@@ -174,13 +169,6 @@ function keepOrigin(
   if (noOrigin) return [{ ...lines[0], stray: true }, ...lines.slice(1)];
   if (!disk) return lines;
   return [{ ...lines[0], abs: disk.lines[0].abs }, ...lines.slice(1)];
-}
-
-function markVerbatim(b: PmdBlock, ctx: Ctx): void {
-  if (b.kind === "leaf") ctx.verbatim.add(b.lines[0].abs);
-  if (b.kind === "quote") for (const c of b.children) markVerbatim(c, ctx);
-  if (b.kind === "list")
-    for (const it of b.items) for (const c of it.children) markVerbatim(c, ctx);
 }
 
 /**
@@ -330,7 +318,6 @@ function countsUp(disk: ListBlock): boolean {
 function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, counting: boolean): OutLine[] {
   const marker = itemMarker(e.disk, list, index, counting);
   if (e.matched && e.disk) {
-    for (const c of e.disk.children) markVerbatim(c, ctx);
     if (marker === e.disk.marker) return copied(e.disk);
     return layItem(marker, itemContentCopy(e.disk));
   }
@@ -417,7 +404,7 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   const disk = parseBody(diskBody);
   const diskCanon = canonicalize(normalizeEach(disk.blocks.map((b) => b.node) as RootContent[]));
   const diskLines = diskBody.split("\n");
-  const ctx: Ctx = { mode, report: newReport(), verbatim: new Set() };
+  const ctx: Ctx = { mode, report: newReport() };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1).map((l) =>
     // A kept blank line (in the body or a list item) holding spaces or tabs
     // on disk is written as it was.
@@ -566,7 +553,6 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   return {
     body,
     lineMap,
-    verbatimStarts: ctx.verbatim,
     changed: body !== diskBody,
     report: ctx.report,
     tasksAsText: normal.report.tasksAsText,
