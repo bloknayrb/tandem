@@ -20,7 +20,7 @@
  * - a task item: PMD has no checkbox, so the box is kept as the text `[x] ` or
  *   `[ ] ` at the start of the item, and reported.
  */
-import type { ListItem, Nodes, Paragraph, PhrasingContent, Root, RootContent } from "mdast";
+import type { Code, ListItem, Nodes, Paragraph, PhrasingContent, Root, RootContent } from "mdast";
 import { parseAttrBlock } from "./attrs.js";
 import { parseInlines } from "./inlines.js";
 import {
@@ -42,7 +42,8 @@ export interface NormalizeReport {
 /** Where phrasing sits: a paragraph keeps line breaks; a heading or table cell is one line. */
 type Place = "para" | "line" | "cell";
 
-function cleanText(value: string, place: Place): string {
+function cleanText(raw: string, place: Place): string {
+  const value = lfOnly(raw);
   if (place !== "para") return replaceBreakRuns(value, isAnySpace, " ");
   return replaceBreakRuns(value, isLineSpace, "\n");
 }
@@ -98,7 +99,7 @@ function hoistEdges(mark: PhrasingContent & { children: PhrasingContent[] }): Ph
 }
 
 function inlineCode(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {
-  const v = value.replace(/\n/g, " ");
+  const v = value.replace(/\r\n?|\n/g, " ");
   if (v === "") return [];
   // A code span cannot start or end with a backtick (it would join the fence),
   // and a `|` in one would split a table cell: such code is written as text.
@@ -126,7 +127,8 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
  * one, or a directive edited until it no longer parses, becomes its text.
  * A heading's own attribute block is placed by `headingChildren`.
  */
-function rawRun(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {
+function rawRun(source: string, place: Place, report: NormalizeReport): PhrasingContent[] {
+  const value = lfOnly(source);
   if (place === "line" && value.startsWith("{")) return [{ type: "html", value }];
   // Touching raw runs (`![a](x)![b](y)`) are one run in the editor, which
   // marks raw text alike and so merges neighbours: it stays raw if it reads
@@ -284,6 +286,39 @@ function needsBlank(children: Nodes[]): boolean {
   );
 }
 
+/**
+ * A code block as its fence can hold it. Line ends are LF (a carriage return
+ * would make the file one Tandem refuses to overwrite). The reader takes the
+ * language up to the first space and the fence from the leading backticks, so
+ * a language's own leading backticks are dropped and anything after a space
+ * in it goes to the meta; meta with no language would be read as the
+ * language, so it is dropped.
+ */
+function code(node: Code, report: NormalizeReport): Code {
+  const value = lfOnly(node.value);
+  let lang = (node.lang ?? "").replace(/^`+/, "");
+  let meta = node.meta ?? null;
+  const space = lang.search(/\s/);
+  if (space !== -1) {
+    const rest = lang.slice(space).trim();
+    lang = lang.slice(0, space);
+    meta = [rest, meta].filter((x) => x).join(" ") || null;
+  }
+  if (meta !== null) meta = meta.replace(/\s+/g, " ").trim() || null;
+  if (!lang && meta) {
+    report.droppedMarks = true;
+    meta = null;
+  }
+  if (lang !== (node.lang ?? "")) report.droppedMarks = true;
+  const out = { ...node, value, lang: lang || null, meta };
+  return out;
+}
+
+/** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */
+function lfOnly(s: string): string {
+  return s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
+}
+
 function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "paragraph") {
     const children = trimEdges(phrasing(node.children, "para", report));
@@ -295,11 +330,7 @@ function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
     return { ...node, children: trimEdges(phrasing(node.children, "cell", report), true) } as T;
   }
   if (node.type === "listItem") return listItem(node, report) as T;
-  if (node.type === "code" && !node.lang && node.meta) {
-    // Meta with no language would be written where the language goes.
-    report.droppedMarks = true;
-    return { ...node, meta: null } as T;
-  }
+  if (node.type === "code") return code(node, report) as T;
   return "children" in node ? (container(node, report) as T | null) : node;
 }
 

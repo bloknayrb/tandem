@@ -338,6 +338,8 @@ function markVerbatim(b: PmdBlock, ctx: Ctx): void {
  * one block of a quote leaves its other lines byte for byte.
  */
 function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
+  // A quote left with nothing in it is a lone `>`, as `writeQuote` writes one.
+  if (inner.length === 0) return [{ text: ">", abs: null }];
   const texts = quoteLines(inner.map((l) => l.text));
   const original = new Map(disk.lines.map((l) => [l.abs, l.text]));
   return inner.map((l, k) => {

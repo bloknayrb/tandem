@@ -363,5 +363,9 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   if (getSection(container, "signature")) notices.push({ kind: "signature-kept" });
 
   const text = serializeContainer(container);
+  // A carriage return would make the file one Tandem refuses to overwrite
+  // (`unsafe-on-disk`); normalization removes every one it can reach, and
+  // this refuses the save rather than write one that slipped past.
+  if (text.includes("\r")) throw new PmdSaveError();
   return { text, changed: text !== diskText, notices };
 }

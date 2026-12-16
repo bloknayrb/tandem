@@ -42,18 +42,28 @@ interface Ctx {
   inTable: boolean;
   /** In heading text a `{` could start an attribute block (SPEC 3.2). */
   inHeading?: boolean;
-  /** In a paragraph: a raw run's line ends are marked (`RAW_BREAK`). */
-  inParagraph?: boolean;
+  /** In a paragraph: a raw run's line ends are written as this marker (`rawBreakFor`). */
+  rawBreak?: string;
 }
 
 /**
- * Stands for a line end inside a raw run while a paragraph is written, so the
- * line-start escape and whitespace tidying leave the run's later lines byte
- * for byte (the reader lets a run span lines such as `2. second`). A private
- * use character, which text never needs; restored before the lines are
- * returned.
+ * A character to stand for a line end inside a raw run while a paragraph is
+ * written, so the line-start escape and whitespace tidying leave the run's
+ * later lines byte for byte (the reader lets a run span lines such as
+ * `2. second`). It is restored before the lines are returned, so it must not
+ * occur in the paragraph itself: the first private-use character that does
+ * not is taken (text may hold one, an icon-font glyph say).
  */
-const RAW_BREAK = "\uE000";
+function rawBreakFor(children: PhrasingContent[]): string {
+  const all = JSON.stringify(children);
+  for (let c = 0xe000; c <= 0xf8ff; c++) {
+    const ch = String.fromCharCode(c);
+    if (!all.includes(ch)) return ch;
+  }
+  // 6,400 distinct private-use characters in one paragraph: no marker left,
+  // so raw runs are written as-is (a later line may then be escaped).
+  return "\n";
+}
 
 const ALWAYS_ESCAPE = /[\\*`[\]]/;
 
@@ -179,7 +189,7 @@ function writeInline(node: PhrasingContent, ctx: Ctx): string {
     case "break":
       return ctx.inTable ? " " : "\\\n";
     case "html":
-      return ctx.inParagraph ? node.value.split("\n").join(RAW_BREAK) : node.value;
+      return ctx.rawBreak ? node.value.split("\n").join(ctx.rawBreak) : node.value;
     case "image":
       return imageSource(node, ctx.inTable);
     default:
@@ -207,14 +217,15 @@ function escapeLineStart(line: string): string {
 }
 
 function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
+  const rawBreak = rawBreakFor(children);
   // Only spaces, tabs and line ends: the reader keeps a no-break space at a
   // block's edge.
   const text = trimBy(
-    replaceBreakRuns(writeChildren(children, { ...ctx, inParagraph: true }), isLineSpace, "\n"),
+    replaceBreakRuns(writeChildren(children, { ...ctx, rawBreak }), isLineSpace, "\n"),
     isLineSpace,
   );
   if (text === "") return [];
-  return text.split("\n").flatMap((line) => escapeLineStart(line).split(RAW_BREAK));
+  return text.split("\n").flatMap((line) => escapeLineStart(line).split(rawBreak));
 }
 
 function writeHeading(node: Heading, ctx: Ctx): string[] {

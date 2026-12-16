@@ -1267,3 +1267,50 @@ describe("PMD save, thirteenth review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe(">first\n>\n> second, edited");
   });
 });
+
+describe("PMD save, fourteenth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("saves a paragraph holding U+E000 beside a multi-line raw run", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "text", value: "Status \uE000 ok " },
+        { type: "html", value: ":abbr[first\n2. second]" },
+      ],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe(
+      "One.\n\nStatus \uE000 ok :abbr[first\n2. second]",
+    );
+  });
+
+  it("writes line feeds, never carriage returns", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push(para("a\r\nb"));
+    tree.children.push({ type: "code", lang: null, meta: null, value: "x\r\ny" });
+    const out = savePmd(text, tree).text;
+    expect(out).not.toContain("\r");
+    expect(bodyOf(out)).toBe("One.\n\na\nb\n\n```\nx\ny\n```");
+  });
+
+  it("saves a code block whose language holds a space or leading backticks", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "code", lang: "c sharp", meta: null, value: "x" });
+    tree.children.push({ type: "code", lang: "``js", meta: null, value: "y" });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```c sharp\nx\n```\n\n```js\ny\n```");
+  });
+
+  it("keeps a disk quote the user emptied as a lone >", () => {
+    const text = file("> note\n\nEnd.");
+    const tree = editorTree(text);
+    (tree.children[0] as { children: RootContent[] }).children = [
+      { type: "paragraph", children: [] },
+    ];
+    expect(bodyOf(savePmd(text, tree).text)).toBe(">\n\nEnd.");
+  });
+});
