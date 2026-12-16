@@ -439,11 +439,13 @@ is what makes the Worker's revoke reach it, on both the matched path and the
 1. Read the order: `npx wrangler@4.130.0 kv key get "order:live:<txn_id>"
    --remote --namespace-id <LEDGER_KV id>`.
    - `"refunded": true`, whether a full record or a refund tombstone (empty
-     `licenseId`): the order was refunded or charged back, so no key. The one
-     exception is the key "Restore by hand" (§7) has you sign for a reversed
-     order whose record is a tombstone: follow that section instead, and leave
-     that key unindexed (a later full adjustment of the order raises an
-     `-unmatched` notice, whose step 4 covers it).
+     `licenseId`): the order was refunded or charged back, so no key, unless
+     your support records show the order was **restored by hand** (§7): a
+     restored tombstone keeps `"refunded": true` on purpose. For a restored
+     order, including the key "Restore by hand" itself has you sign, go on
+     with the type rule for "No record" below. A later full adjustment of it
+     finds the tombstone, revokes every indexed key and raises an
+     `-unmatched` notice.
    - A record with `"refunded": false`: use its `type`, and its `email`
      unless erased (below).
    - No record: use type `grandfathered` if the buyer's Paddle email is in
@@ -458,8 +460,8 @@ is what makes the Worker's revoke reach it, on both the matched path and the
      --key "<path to your offline copy of the signing key>"
    ```
 
-   If it exits non-zero, stop: don't index or send the key. Note the printed
-   `licenseId`. With no `--expires` the script writes
+   If it exits non-zero, stop: don't index or send the key. Note the
+   license's `id` from the printed metadata (the `licenseId` used below). With no `--expires` the script writes
    `{"updateWindowEnd":null,"status":"<type>","version":"1.0"}`, the same
    value the Worker derives from a record, which is the value step 5 records
    and "Restore by hand" (§7) re-`PUT`s. (This holds while the script's hard-coded `version` matches the
@@ -485,9 +487,12 @@ is what makes the Worker's revoke reach it, on both the matched path and the
 
    If the write fails, don't send the key: tombstone it (§7, "Revoking
    updates") and start again.
-4. Read `order:live:<txn_id>` again. A full refund that landed between step 1
-   and step 3 revoked the order's other keys but not this one: if it now reads
-   `"refunded": true`, tombstone the new `licenseId` and don't send it.
+4. Wait about a minute after step 3's write (the Worker's own listing of the
+   index lags by up to about 60 s, so a refund in that window can still miss
+   the entry), then read `order:live:<txn_id>` again. If it differs from step
+   1's read in any way (for example `"refunded"` is now `true`), a refund or
+   another event landed meanwhile: tombstone the new `licenseId`, don't send
+   it, and work out from Paddle what happened before starting again.
 5. Record it in your support records, where you record every deliberate
    revocation (§7): the date, the `txn_id`, the new `licenseId`, "hand-signed,
    indexed (§2a)" and its value as step 2 wrote it. This is how you tell it
@@ -500,9 +505,10 @@ no index entry, and may carry a value step 2 would not write (`commercial`,
 an `--expires` window, or one extended by hand, §3b). If your support records
 list one, first read its `LICENSE_KV` value and record it verbatim, as
 `-unmatched` step 4 does for an unindexed key; "Restore by hand" re-`PUT`s
-that recorded value. Then write its entry with step 3. If the order already
-reads `"refunded": true`, write the entry and also tombstone the key (§7,
-"Revoking updates"), so a later restore of the order covers it.
+that recorded value. Then write its entry with step 3. If the order reads
+`"refunded": true` and your support records do **not** show it restored by
+hand (§7), also tombstone the key (§7, "Revoking updates"), so a later
+restore of the order covers it; a restored order's key stays live.
 
 The buyer may now hold two working keys for one order, as after a double mint,
 and a refund revokes both. A key you give the same buyer for some **other**
@@ -1402,7 +1408,8 @@ failures that matter most, because they produce **no ledger record at all**:
    later refund revokes every one listed; a refund that landed within about a
    minute of the double mint may have missed the second (KV `list()` is
    eventually consistent), so tombstone any listed license that is still live on
-   a refunded order (§7).
+   a refunded order (§7), unless your support records show the order was
+   restored by hand (§7), whose keys are meant to be live.
 
 5. **Acknowledge a failure that can never resolve itself.** The delivery check
    (§3.5b) alerts on a failed notification until the Worker has a record of
@@ -1990,10 +1997,17 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
      hand" below; for one whose value reads `hand-issued`, the value your
      support records hold, §2a step 5) instead of minting a second
      key, and rewrite the record from it rather than deleting it: from the
-     Worker's key (empty value) if there is one, otherwise from the
-     hand-signed key's id with the buyer's Paddle email and `"lines": 1` (a
-     record with no `lines` makes every later full refund a `refund-partial`
-     notice that revokes nothing). Only when
+     Worker's key (empty value) if there is one. With only a hand-signed key,
+     rewrite it only if the value your support records hold for that key is
+     `{"updateWindowEnd":null,"status":"personal"|"grandfathered","version":"1.0"}`,
+     and write it in full:
+     `{"orderId":"<txn_id>","licenseId":"<that id>","email":"<the buyer's Paddle email>","type":"<its status>","createdAt":"<now, ISO 8601>","updateWindowEnd":null,"emailSent":true,"refunded":false,"version":"1.0","lines":1}`
+     (a record with no `lines` makes every later full refund a
+     `refund-partial` notice that revokes nothing, and the Worker rejects any
+     other `type`). For any other value (`commercial`, a window), leave the
+     tombstone in place and note in your support records that the order was
+     restored by hand, because a replay re-drives a record and would write
+     the derived value over the key's own. Only when
      the list is empty, delete the
      tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
      --remote --namespace-id <LEDGER_KV id>`) and replay the purchase's
@@ -2120,7 +2134,10 @@ revoked)", write what `scripts/sign-license.ts` would have:
 with `"updateWindowEnd":null` (unquoted) for a key with no `expiresAt`, the
 fields taken from the `expiresAt`, `type` and `version` step 4 recorded.
 If the procedure revoked nothing, nothing was ever
-issued, so hand-sign the buyer a license instead (§1a/§2). Do step 3 in
+issued, so hand-sign the buyer a license instead, through §2a (which indexes
+it). Either way, note in your support records that this order was **restored
+by hand**: the tombstone still reads `"refunded": true`, and §2a and §5b read
+that note to tell it from a real refund. Do step 3 in
 either case, so a replay of the revoking event cannot revoke again. A late
 approved full refund that arrives after you restore will revoke again; watch
 for it after any reversal.
