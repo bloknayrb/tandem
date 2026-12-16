@@ -404,6 +404,7 @@ describe("reduce-motion guard coverage across src/client (#1530)", () => {
       "--morph-cascade",
       "--morph-p1",
       "--morph-p2",
+      "--proximity-fade",
     ]);
   });
 

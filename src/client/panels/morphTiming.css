@@ -32,6 +32,10 @@
   --morph-p1: 340ms; /* width + border-radius (stage 1) */
   --morph-p2: 480ms; /* height / max-height (stage 2) */
   --morph-cascade: 200ms; /* opened-body row reveal */
+  /* Selection popup proximity fade (Toolbar.svelte): short enough to track the
+     mouse, long enough that a jump reads as a fade rather than a blink. Keep
+     SELECTION_POPUP_FADE_ARM_MS (selection-toolbar.ts) at or above it. */
+  --proximity-fade: 120ms;
 }
 
 /*
@@ -55,6 +59,7 @@
     --morph-p1: 0ms;
     --morph-p2: 0ms;
     --morph-cascade: 0ms;
+    --proximity-fade: 0ms;
   }
 }
 
@@ -64,4 +69,5 @@ body.tandem-reduce-motion {
   --morph-p1: 0ms;
   --morph-p2: 0ms;
   --morph-cascade: 0ms;
+  --proximity-fade: 0ms;
 }

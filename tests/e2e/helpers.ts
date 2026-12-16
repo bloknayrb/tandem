@@ -747,3 +747,43 @@ export async function resetLocalModelState(tag: string): Promise<void> {
     );
   }
 }
+
+/**
+ * Drag-select the first paragraph, releasing the pointer at `releaseX`
+ * (default: up to 220px into the line, so the drag stays on it).
+ *
+ * The popup's horizontal origin is the raw `pointerup` clientX (Toolbar.svelte's
+ * `onPointerUp` sets `pointerAnchorX = e.clientX`), NOT where the text ends — so
+ * releasing past the end of the line is what makes the anchor, and therefore the
+ * `maxLeft` clamp, controllable from a test instead of a function of whatever
+ * width the fixture's prose happens to render at.
+ */
+export async function dragSelectFirstLine(
+  page: Page,
+  editor: Locator,
+  releaseX?: number,
+): Promise<void> {
+  // The FIRST line box, not the element box. At a narrow viewport the paragraph
+  // wraps, and the element box's vertical centre then lands in the gap between
+  // the two lines — the drag selects nothing and every assertion downstream goes
+  // vacuous. Measured: at 620px this paragraph is 51px tall over two lines.
+  const box = await editor
+    .locator("p")
+    .first()
+    .evaluate((el) => {
+      // A Range over the contents, NOT el.getClientRects() — a block element
+      // reports one border-box rect however many lines it wraps to, so the
+      // "first line" read off the element IS the whole paragraph, and at a
+      // narrow viewport its vertical centre lands in the gap between two lines
+      // where the drag selects nothing.
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const line = range.getClientRects()[0];
+      return { x: line.x, y: line.y, width: line.width, height: line.height };
+    });
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(releaseX ?? box.x + Math.min(box.width - 4, 220), y, { steps: 8 });
+  await page.mouse.up();
+}
