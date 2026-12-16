@@ -186,20 +186,27 @@ describe("PMD save with an edit", () => {
     expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
-  it("refuses a raw block edited so part of it would read as text", () => {
+  it("saves a raw block edited so part of it would read as text as a paragraph", () => {
     const text = file(":: page-break");
     const tree = editorTree(text);
     tree.children[0] = { type: "html", value: ":: page-break\n%PMD:end" } as RootContent;
-    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
+    const saved = savePmd(text, tree);
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(parseContainer(saved.text).ok).toBe(true);
+    const back = loadPmd(saved.text).tree.children;
+    expect(back.map((c) => c.type)).toEqual(["paragraph"]);
   });
 
-  it("refuses an edit whose text the file would not hold in the same place", () => {
+  it("saves a raw block edited to a bare fence as text, not a code block", () => {
     const text = file("One.");
     const tree = editorTree(text);
-    // A raw block edited to a bare fence would open a code block and
-    // swallow what follows.
+    // Written raw, a bare fence would open a code block and swallow what follows.
     tree.children.unshift({ type: "html", value: "```" } as RootContent);
-    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
+    const saved = savePmd(text, tree);
+    expect(loadPmd(saved.text).tree.children.map((c) => c.type)).toEqual([
+      "paragraph",
+      "paragraph",
+    ]);
   });
 
   it("puts a deleted directive closer back where it was", () => {
@@ -1675,5 +1682,32 @@ describe("PMD save, twenty-first review round", () => {
 
   it("names the supported version in the unsupported-version message", () => {
     expect(() => loadPmd("%PMD-0.9\n%PMD:end\n")).toThrow(/Tandem reads 0\.1\./);
+  });
+});
+
+describe("PMD save, twenty-second review round", () => {
+  it("saves a raw indented line the user un-indented, as a paragraph", () => {
+    const text = file("One.\n\n  note text");
+    const tree = editorTree(text);
+    expect(tree.children[1].type).toBe("html");
+    tree.children[1] = { type: "html", value: "note text" } as RootContent;
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\nnote text");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("saves a raw * item line the user made a - item, as its text", () => {
+    const text = file("One.\n\n* item");
+    const tree = editorTree(text);
+    tree.children[1] = { type: "html", value: "- item" } as RootContent;
+    const back = loadPmd(savePmd(text, tree).text).tree.children[1];
+    expect(back).toMatchObject({ type: "paragraph", children: [{ value: "- item" }] });
+  });
+
+  it("drops a raw block the user emptied", () => {
+    const text = file("One.\n\n:: page-break\n\nTwo.");
+    const tree = editorTree(text);
+    tree.children[1] = { type: "html", value: "  " } as RootContent;
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nTwo.");
   });
 });

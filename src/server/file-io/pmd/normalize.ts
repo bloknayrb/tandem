@@ -31,6 +31,7 @@ import type {
   Table,
 } from "mdast";
 import { parseAttrBlock } from "./attrs.js";
+import { parseBody } from "./blocks.js";
 import { parseInlines } from "./inlines.js";
 import {
   type CharTest,
@@ -352,7 +353,27 @@ function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "listItem") return listItem(node, report) as T;
   if (node.type === "code") return code(node, report) as T;
   if (node.type === "table") return table(node, report) as T;
+  if (node.type === "html") return rawBlock(node.value, report) as T | null;
   return "children" in node ? (container(node, report) as T | null) : node;
+}
+
+/**
+ * A raw block (directive marker, `table` directive, a line PMD reads as
+ * raw) is written as it is, so it stays raw only if it reads back as that one
+ * raw block. One the user edited until it no longer does (an indent fixed,
+ * `* item` made `- item`) becomes a paragraph of its text; an emptied one
+ * goes, as an empty paragraph does.
+ */
+function rawBlock(source: string, report: NormalizeReport): Nodes | null {
+  const value = lfOnly(source);
+  if (value.trim() === "") return null;
+  const back = parseBody(value).blocks;
+  const node = back[0]?.node;
+  if (back.length === 1 && node?.type === "html" && node.value === value) {
+    return { type: "html", value };
+  }
+  report.droppedMarks = true;
+  return block({ type: "paragraph", children: [{ type: "text", value }] }, report);
 }
 
 /**
