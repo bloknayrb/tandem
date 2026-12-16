@@ -445,9 +445,11 @@ is what makes the Worker's revoke reach it, on both the matched path and the
      your support records hold a **current "restored by hand" note** for it:
      one "Restore by hand" (§7) wrote for a tombstone, which keeps
      `"refunded": true` on purpose. The note is current
-     only while Paddle shows no full refund, credit or chargeback on the
-     transaction created after it; once one exists, the order is refunded
-     after all, so mark the note superseded. With a current note, including
+     only while it is not marked superseded and Paddle shows no full refund,
+     credit or chargeback on the transaction **approved** after it (one
+     created earlier and still pending at the restore counts once it is
+     approved); once one exists, the order is refunded after all, so mark
+     the note superseded. With a current note, including
      for the key "Restore by hand" itself has you sign, go on
      with the type rule for "No record" below. A later full adjustment of it
      finds the tombstone, revokes every indexed key and raises an
@@ -2035,10 +2037,11 @@ written a refund tombstone at `order:live:<txn_id>` (`refunded: true`, empty
 `licenseId`), so no later purchase event can mint for this order, and has
 revoked every license it found under `txnlic:live:<txn_id>:`.
 
-**First, a restored order.** If your support records hold a "restored by
-hand" note for this order and Paddle shows no full refund, credit or
-chargeback created after the note, this notice is a repeat for an older
-adjustment (see below), and the sweep revoked the restored keys wrongly.
+**First, a restored order.** If your support records hold a **current**
+"restored by hand" note for this order (§2a step 1: not superseded, and no
+full adjustment approved after it), and the notice's `<adj_id>` is the
+adjustment that restore already dealt with, this notice is a repeat for it
+(see below), and the sweep revoked the restored keys wrongly.
 Skip steps 1 to 5: re-`PUT` the keys the sweep revoked as "Restore by hand"
 does, re-put this event's completion marker as in its step 3 so a replay
 cannot revoke again, keep the note, and delete the notice.
@@ -2060,8 +2063,8 @@ cannot revoke again, keep the note, and delete the notice.
      rewrite it only if the value your support records hold for that key is
      `{"updateWindowEnd":null,"status":"personal"|"grandfathered","version":"1.0"}`,
      and write it in full:
-     `{"orderId":"<txn_id>","licenseId":"<that id>","email":"<the buyer's Paddle email, or "" if your erasure log lists them>","type":"<its status>","createdAt":"<now, ISO 8601>","updateWindowEnd":null,"emailSent":true,"refunded":false,"version":"1.0","lines":1}`
-     (without `lines`, a full refund Paddle sends as top-level `partial`
+     `{"orderId":"<txn_id>","licenseId":"<that id>","email":"<the buyer's Paddle email>","type":"<its status>","createdAt":"<now, ISO 8601>","updateWindowEnd":null,"emailSent":true,"refunded":false,"version":"1.0","lines":1}`
+     (with `"email":""` instead if your erasure log lists the buyer; without `lines`, a full refund Paddle sends as top-level `partial`
      with full items, as the dashboard does, leaves a `refund-partial`
      notice that revokes nothing; and the Worker rejects any other `type`). For any other value (`commercial`, a window), leave the
      tombstone in place and note in your support records that the order was
@@ -2177,7 +2180,10 @@ For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 
 If the record is a **tombstone** (empty `licenseId` and `email`: a full refund
 or chargeback arrived with no ledger record), **skip step 1: leave the
-tombstone exactly as it is.** Setting `refunded: false` on a record with an
+tombstone exactly as it is.** Before re-`PUT`ting anything, note in your
+support records that this order was **restored by hand** (§2a step 1), so a
+reconcile or §2a run in the meantime treats its keys as meant to be live.
+Setting `refunded: false` on a record with an
 empty `licenseId` makes a later purchase replay re-drive with an empty
 license id and email, and a later refund revoke without an alert. Check
 whether the `-unmatched` procedure revoked a license: one issued by hand (its
@@ -2202,10 +2208,9 @@ with `"updateWindowEnd":null` (unquoted) for a key with no `expiresAt`, the
 fields taken from the `expiresAt`, `type` and `version` step 4 recorded.
 If the procedure revoked nothing, nothing was ever
 issued, so hand-sign the buyer a license instead, through §2a (which indexes
-it), after the note below. In either case, **first** note in your support
-records that this order was **restored by hand**: the tombstone still reads
-`"refunded": true`, and §2a and §5b read that note to tell it from a real
-refund. Do step 3 in
+it), after the note above. The note matters because the tombstone still
+reads `"refunded": true`, and §2a and §5b read it to tell the order from a
+real refund. Do step 3 in
 either case, so a replay of the revoking event cannot revoke again. A late
 approved full refund that arrives after you restore will revoke again; watch
 for it after any reversal.
