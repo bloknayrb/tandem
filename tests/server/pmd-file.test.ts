@@ -192,9 +192,9 @@ describe("PMD save with an edit", () => {
   it("refuses an edit whose text the file would not hold in the same place", () => {
     const text = file("One.");
     const tree = editorTree(text);
-    // A paragraph starting with a code span of three backticks would open a
-    // code fence and swallow what follows.
-    tree.children.unshift({ type: "paragraph", children: [{ type: "inlineCode", value: "a``b" }] });
+    // A raw block edited to a bare fence would open a code block and
+    // swallow what follows.
+    tree.children.unshift({ type: "html", value: "```" } as RootContent);
     expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
@@ -603,5 +603,96 @@ describe("PMD save, third review round", () => {
     const tree = editorTree(text);
     tree.children.splice(1, 1);
     expect(savePmd(text, tree).text).toContain("::: comment {by=A}");
+  });
+});
+
+describe("PMD save, fourth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
+
+  it("never puts a closer back inside a list", () => {
+    const text = file("::: note\nIntro\n:::\n\n- old item");
+    const tree = editorTree(text);
+    const closer = tree.children.findIndex((c) => c.type === "html" && c.value === ":::");
+    tree.children.splice(closer, 1);
+    const list = tree.children[tree.children.length - 1] as List;
+    list.children.unshift({
+      type: "listItem",
+      spread: false,
+      children: [para("new") as Paragraph],
+    });
+    const saved = savePmd(text, tree);
+    const lists = loadPmd(saved.text).tree.children.filter((c) => c.type === "list");
+    expect(lists).toHaveLength(1);
+    expect((lists[0] as List).children).toHaveLength(2);
+  });
+
+  it("matches emphasis in linear time on a run of closers with no opener", () => {
+    const body = "a* ".repeat(100_000);
+    const t0 = performance.now();
+    parseBody(body);
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
+  it("still pairs emphasis after a failed search", () => {
+    const t = (src: string) => JSON.stringify(parseBody(src).blocks[0].node);
+    expect(t("a* *b* c*")).toContain('"type":"emphasis"');
+  });
+
+  it("writes inline code holding a double backtick as text", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [{ type: "inlineCode", value: "a``b" }] });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\na\\`\\`b");
+  });
+
+  it("pairs equally similar blocks in order", () => {
+    const text = file(
+      "TBD\n\nTBD\n\nEnd.",
+      "%PMD:comments\n::: comment {at=1 by=A}\nOn the first.\n:::\n::: comment {at=3 by=B}\nOn the second.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(0, 2, para("TBD."), para("TBD!"), para("Extra"));
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("::: comment {at=1 by=A}");
+    expect(out).toContain("::: comment {at=3 by=B}");
+  });
+
+  it("keeps a comment on a paragraph turned into a heading", () => {
+    const text = file(
+      "One.\n\nTitle words",
+      '%PMD:comments\n:: comment {at=3 quote="words" by=A}\n',
+    );
+    const tree = editorTree(text);
+    tree.children[1] = {
+      type: "heading",
+      depth: 2,
+      children: [{ type: "text", value: "Title words" }],
+    };
+    expect(savePmd(text, tree).text).toContain(':: comment {at=3 quote="words" by=A}');
+  });
+
+  it("saves an image with a pipe in a table cell", () => {
+    const text = file("| h |\n|---|\n| x |");
+    const tree = editorTree(text);
+    (tree.children[0] as Table).children[1].children[0].children = [
+      { type: "image", url: "u|v", alt: "a|b" },
+    ];
+    expect(() => savePmd(text, tree)).not.toThrow();
+  });
+
+  it("keeps remapping comments past a comment whose text looks like an opener", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n::: comment {at=1 by=A}\n::: note see above\n:::\n::: comment {at=3 by=B}\nHi.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.unshift(para("Zero."));
+    expect(savePmd(text, tree).text).toContain("::: comment {at=5 by=B}");
+  });
+
+  it("does not start a table at a delimiter row with no header row", () => {
+    const blocks = parseBody("Some text\n|---|\n|x|").blocks;
+    expect(blocks.map((b) => b.node.type)).toEqual(["paragraph"]);
   });
 });

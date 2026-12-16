@@ -67,7 +67,9 @@ function inlineCode(value: string, place: Place, report: NormalizeReport): Phras
   if (v === "") return [];
   // A code span cannot start or end with a backtick (it would join the fence),
   // and a `|` in one would split a table cell: such code is written as text.
-  if (/^`|`$/.test(v) || (place === "cell" && v.includes("|"))) {
+  // A run of two backticks inside needs a fence of three, which at the start
+  // of a line would open a code block: such code is written as text too.
+  if (/^`|`$|``/.test(v) || (place === "cell" && v.includes("|"))) {
     report.droppedMarks = true;
     return [{ type: "text", value: v }];
   }
@@ -94,7 +96,7 @@ function one(n: PhrasingContent, place: Place, report: NormalizeReport): Phrasin
       return inlineCode(n.value, place, report);
     case "image":
       if (n.title) report.droppedMarks = true;
-      return [{ type: "html", value: imageSource(n) }];
+      return [{ type: "html", value: imageSource(n, place === "cell") }];
     case "link":
       return link(n, place, report);
     case "emphasis":

@@ -285,15 +285,37 @@ function ruleOfThreeBlocks(opener: Delim, closer: Delim): boolean {
   return !(opener.orig % 3 === 0 && closer.orig % 3 === 0);
 }
 
-function findOpener(items: Item[], closerIdx: number): number {
+/**
+ * Lowest index worth searching for an opener, per closer kind (its length
+ * mod 3 and whether it can open, which is all the rule of three reads). A
+ * failed search raises it, as CommonMark's openers_bottom does, so a run of
+ * closers with no opener is linear rather than quadratic.
+ */
+type Floors = Map<string, number>;
+
+function floorKey(closer: Delim): string {
+  return `${closer.orig % 3}|${closer.canOpen}`;
+}
+
+function findOpener(items: Item[], closerIdx: number, floors: Floors): number {
   const closer = items[closerIdx] as Delim;
-  for (let k = closerIdx - 1; k >= 0; k--) {
+  const floor = floors.get(floorKey(closer)) ?? 0;
+  for (let k = closerIdx - 1; k >= floor; k--) {
     const it = items[k];
     if (it.kind !== "delim" || !it.canOpen || it.count === 0) continue;
     if (ruleOfThreeBlocks(it, closer)) continue;
     return k;
   }
+  floors.set(floorKey(closer), closerIdx);
   return -1;
+}
+
+/** Keep floors valid after `wrap` replaced items o+1..c-1 with one leaf. */
+function shiftFloors(floors: Floors, o: number, c: number): void {
+  for (const [key, f] of floors) {
+    if (f > c) floors.set(key, f - (c - o - 2));
+    else if (f > o) floors.set(key, o);
+  }
 }
 
 function delimToText(d: Delim): Leaf {
@@ -319,6 +341,7 @@ function wrap(items: Item[], o: number, c: number): number {
 }
 
 function processEmphasis(items: Item[]): void {
+  const floors: Floors = new Map();
   let c = 0;
   while (c < items.length) {
     const it = items[c];
@@ -326,11 +349,12 @@ function processEmphasis(items: Item[]): void {
       c++;
       continue;
     }
-    const o = findOpener(items, c);
+    const o = findOpener(items, c, floors);
     if (o === -1) {
       c++;
       continue;
     }
+    shiftFloors(floors, o, c);
     c = wrap(items, o, c);
   }
 }

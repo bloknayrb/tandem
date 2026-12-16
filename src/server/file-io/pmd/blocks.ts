@@ -120,7 +120,7 @@ function directiveAttrsOk(attrSrc: string | undefined): boolean {
   return block !== null && block.end === attrSrc.length;
 }
 
-function isDirectiveOpen(text: string): RegExpExecArray | null {
+export function isDirectiveOpen(text: string): RegExpExecArray | null {
   const m = DIRECTIVE_OPEN.exec(text);
   return m && directiveAttrsOk(m[2]) ? m : null;
 }
@@ -153,11 +153,11 @@ function tableExtent(lines: SrcLine[], i: number): number {
   if (known !== undefined) return known;
   let end = i;
   while (end < lines.length && lines[end].text.startsWith("|")) end++;
-  // From the end back: a table starting at k needs a delimiter row at or after k.
+  // A table starting at k needs a delimiter row after k: one header row at least.
   let sawDelimiter = false;
   for (let k = end - 1; k >= i; k--) {
-    if (!sawDelimiter && isDelimiterLine(lines[k].text)) sawDelimiter = true;
     memo.set(k, sawDelimiter ? end : -1);
+    if (!sawDelimiter && isDelimiterLine(lines[k].text)) sawDelimiter = true;
   }
   return memo.get(i) as number;
 }

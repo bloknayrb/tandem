@@ -128,15 +128,18 @@ const PAIR_MIN_SIMILARITY = 0.5;
 /**
  * Which removed disk block each added block replaces, if any. A block that
  * replaces one keeps its first line as origin, so comments on it follow it;
- * pairing the wrong two would move comments onto the wrong block, so a lone
- * one-for-one replacement pairs by type and anything else by similar text
+ * pairing the wrong two would move comments onto the wrong block, so only a
+ * lone one-for-one replacement pairs blindly and anything else by similar text
  * (in order), and blocks left unpaired are new or deleted.
  */
 function pairChange(removed: number[], added: number[], p: Pairing): (number | undefined)[] {
-  const sameType = (di: number, ni: number) => p.diskCanon[di].type === p.newNodes[ni].type;
-  if (removed.length === 1 && added.length === 1) {
-    return [sameType(removed[0], added[0]) ? removed[0] : undefined];
-  }
+  // Same type, or paragraph ↔ heading (a paragraph made a heading is still it).
+  const textual = (t: string) => (t === "heading" ? "paragraph" : t);
+  const sameType = (di: number, ni: number) =>
+    textual(p.diskCanon[di].type) === textual(p.newNodes[ni].type);
+  // A lone one-for-one replacement can only be that block, whatever its type
+  // (a paragraph turned into a heading keeps its comments).
+  if (removed.length === 1 && added.length === 1) return [removed[0]];
   if (removed.length * added.length > PAIR_BUDGET) return added.map(() => undefined);
   let from = 0;
   return added.map((ni) => {
@@ -145,7 +148,8 @@ function pairChange(removed: number[], added: number[], p: Pairing): (number | u
     for (let k = from; k < removed.length; k++) {
       if (!sameType(removed[k], ni)) continue;
       const score = similarity(p.diskCanon[removed[k]], p.newNodes[ni]);
-      if (score >= bestScore) {
+      // Strictly greater: a tie goes to the earliest removed block, in order.
+      if (score > bestScore || (best === undefined && score === bestScore)) {
         bestScore = score;
         best = k;
       }

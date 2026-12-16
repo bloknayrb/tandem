@@ -15,7 +15,7 @@
  * never comment text or authors: a save notice can reach Claude.
  */
 import { attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
-import { type PmdBlock, parseBody } from "./blocks.js";
+import { isDirectiveOpen, type PmdBlock, parseBody } from "./blocks.js";
 
 export interface CommentRemapCounts {
   moved: number;
@@ -31,7 +31,6 @@ export interface CommentRemapResult {
 }
 
 const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
-const ANY_OPEN = /^::: [a-z][a-z0-9-]*(?: |$)/;
 const CLOSER = /^:{3,}$/;
 
 /** Passage texts of the innermost block starting on each body line. */
@@ -114,7 +113,8 @@ export function remapComments(
   for (const line of lines) {
     const isComment = depth === 0 && COMMENT_LINE.test(line);
     const next = isComment ? remapLine(line, ctx) : line;
-    if (ANY_OPEN.test(line)) depth++;
+    // The same opener test as the body reader, so depth cannot drift.
+    if (isDirectiveOpen(line)) depth++;
     else if (CLOSER.test(line)) depth = Math.max(0, depth - 1);
     if (next !== null) out.push(next);
   }

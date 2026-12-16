@@ -71,9 +71,10 @@ function escapeUrl(url: string): string {
 }
 
 /** An image as PMD source; the reader keeps it as this exact raw run. */
-export function imageSource(node: Image): string {
-  const alt = escapeText(node.alt ?? "", { report: newReport(), inTable: false });
-  return `![${alt}](${escapeUrl(node.url)})`;
+export function imageSource(node: Image, inTable = false): string {
+  const alt = escapeText(node.alt ?? "", { report: newReport(), inTable });
+  const url = inTable ? escapeUrl(node.url).replace(/\|/g, "%7C") : escapeUrl(node.url);
+  return `![${alt}](${url})`;
 }
 
 /** A URL as it reads back once written (`escapeUrl` encodes whitespace). */
@@ -109,7 +110,7 @@ function writeInline(node: PhrasingContent, ctx: Ctx): string {
     case "html":
       return node.value;
     case "image":
-      return imageSource(node);
+      return imageSource(node, ctx.inTable);
     default:
       return writeOther(node, ctx);
   }

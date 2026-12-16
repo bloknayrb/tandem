@@ -13,6 +13,7 @@
  */
 import type { Root } from "mdast";
 import { type PmdIssue, parseBody } from "./blocks.js";
+import { keyOf } from "./canon.js";
 import { type CommentRemapCounts, remapComments } from "./comments.js";
 import {
   bodyText,
@@ -130,25 +131,60 @@ function closerIndex(lines: string[], at: number): number {
  * disk is carried as it is, and one open inside a quote or list item ends with
  * its container, so neither gets a closer.
  */
-function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
-  const count = Math.max(0, openAtTop(lines.join("\n")) - openAtTop(diskBody));
-  if (count === 0) return { lines, lineMap, count };
-  const deleted = deletedClosers(diskBody, lineMap).slice(0, count);
-  const kept = [...lineMap.entries()].sort((a, b) => a[0] - b[0]);
-  const inserts = deleted.map((d) => {
-    const next = kept.find(([abs]) => abs > d.abs);
-    return { at: next ? closerIndex(lines, next[1] - 1) : lines.length, text: d.text };
-  });
-  for (let k = deleted.length; k < count; k++) inserts.push({ at: lines.length, text: ":::" });
+interface Insert {
+  at: number;
+  text: string;
+}
+
+function applyInserts(lines: string[], lineMap: Map<number, number>, inserts: Insert[]) {
   const out = [...lines];
   // Insert from the bottom so earlier indexes stay valid.
-  inserts.sort((a, b) => b.at - a.at);
-  for (const ins of inserts) out.splice(ins.at, 0, ins.text);
+  for (const ins of [...inserts].sort((a, b) => b.at - a.at)) out.splice(ins.at, 0, ins.text);
   const shifted = new Map<number, number>();
   for (const [abs, line] of lineMap) {
     shifted.set(abs, line + inserts.filter((ins) => ins.at < line).length);
   }
-  return { lines: out, lineMap: shifted, count };
+  // Where each inserted line ended up (1-based): sorted, the j-th moved down by j.
+  const ats = inserts.map((i) => i.at).sort((a, b) => a - b);
+  const inserted = new Set(ats.map((a, j) => a + j + 1));
+  return { lines: out, lineMap: shifted, inserted };
+}
+
+/** Block keys of a body, leaving out the closers at the given (1-based) lines. */
+function keysWithout(body: string, skip: Set<number>): string[] {
+  return parseBody(body)
+    .blocks.filter((b) => !(b.kind === "leaf" && b.marker === "close" && skip.has(b.lines[0].abs)))
+    .map((b) => keyOf(b.node));
+}
+
+function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
+  const count = Math.max(0, openAtTop(lines.join("\n")) - openAtTop(diskBody));
+  if (count === 0) return { lines, lineMap, count };
+  const deleted = deletedClosers(diskBody, lineMap).slice(0, count);
+  // A closer goes back only before a line that starts a top-level block, never
+  // inside a list or quote; a closer with no such line goes at the end.
+  const topStarts = new Set(parseBody(lines.join("\n")).blocks.map((b) => b.lines[0].abs));
+  const kept = [...lineMap.entries()]
+    .filter(([, line]) => topStarts.has(line))
+    .sort((a, b) => a[0] - b[0]);
+  const inserts: Insert[] = deleted.map((d) => {
+    const next = kept.find(([abs]) => abs > d.abs);
+    return { at: next ? closerIndex(lines, next[1] - 1) : lines.length, text: d.text };
+  });
+  for (let k = deleted.length; k < count; k++) inserts.push({ at: lines.length, text: ":::" });
+  const placed = applyInserts(lines, lineMap, inserts);
+  // The closers must not change how anything else reads; if they would, they
+  // all go at the end instead, where a directive's content is flattened alike.
+  const before = keysWithout(lines.join("\n"), new Set()).join("\n");
+  if (keysWithout(placed.lines.join("\n"), placed.inserted).join("\n") === before) {
+    return { lines: placed.lines, lineMap: placed.lineMap, count };
+  }
+  const atEnd = applyInserts(
+    lines,
+    lineMap,
+    inserts.map((ins) => ({ ...ins, at: lines.length })),
+  );
+  return { lines: atEnd.lines, lineMap: atEnd.lineMap, count };
 }
 
 export interface SavedPmd {
