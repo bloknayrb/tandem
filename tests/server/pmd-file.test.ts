@@ -11,6 +11,7 @@ import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
+import { remapComments } from "../../src/server/file-io/pmd/comments.js";
 import {
   bodyText,
   looksLikePmd,
@@ -914,5 +915,70 @@ describe("PMD save, seventh review round", () => {
     );
     const body = bodyOf(savePmd(text, tree).text);
     expect(body.indexOf(":::\n")).toBeLessThan(body.indexOf("::::\n"));
+  });
+});
+
+describe("PMD save, eighth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("removes the closer of a deleted nested directive's opener", () => {
+    const text = file("::: warning\n::: note\nA\n:::\nB\n:::");
+    const tree = editorTree(text);
+    const opener = tree.children.findIndex((c) => c.type === "html" && c.value === "::: note");
+    tree.children.splice(opener, 1);
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("::: warning\n\nA\n\nB\n:::");
+    expect(saved.notices).toContainEqual({ kind: "directive-unwrapped", count: 1 });
+  });
+
+  it("numbers a bulleted list made numbered with an item added", () => {
+    const text = file("- a\n- b\n- c");
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    list.ordered = true;
+    list.start = 1;
+    list.children.push({ type: "listItem", spread: false, children: [para("d")] });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("1. a\n2. b\n3. c\n4. d");
+  });
+
+  it("keeps a quote on a block rewritten with the same text", () => {
+    // A fallback save mode copies no block verbatim: every block is rewritten.
+    const body = "See the cat and the dog.\n\nOther.";
+    const r = remapComments(
+      [':: comment {at=1 quote="the" by=A}'],
+      new Map([
+        [1, 1],
+        [3, 3],
+      ]),
+      new Set(),
+      body,
+      body,
+    );
+    expect(r.lines).toEqual([':: comment {at=1 quote="the" by=A}']);
+  });
+
+  it("leaves a comment whose at is not a line number as written", () => {
+    const text = file("One.\n\nTwo.", "%PMD:comments\n:: comment {#h1 at=7a by=A}\n");
+    const tree = editorTree(text);
+    tree.children[1] = para("Two, edited.");
+    expect(savePmd(text, tree).text).toContain(":: comment {#h1 at=7a by=A}");
+  });
+
+  it("opens and saves a paragraph holding a long run of spaces in linear time", () => {
+    const text = file(`a${" ".repeat(200_000)}b`);
+    const t0 = performance.now();
+    const tree = editorTree(text);
+    tree.children.push(para(`c${" ".repeat(200_000)}d`));
+    savePmd(text, tree);
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+
+  it("does not pair one-letter blocks with different text", () => {
+    const text = file("- A\n- B\n- C", '%PMD:comments\n:: comment {#h at=1 quote="A" by=A}\n');
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    list.children.splice(0, 2, { type: "listItem", spread: false, children: [para("D")] });
+    expect(savePmd(text, tree).text).not.toContain("at=1");
   });
 });

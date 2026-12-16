@@ -14,8 +14,10 @@ export const PMD_SUPPORTED_VERSION = "0.1";
 
 /**
  * The commit of github.com/portable-markdown/spec this implementation and the
- * vendored samples in tests/fixtures/pmd/ follow. The scheduled spec check
- * compares it with the spec's main branch and opens a PR that moves it.
+ * vendored samples in tests/fixtures/pmd/ follow. A scheduled Claude task kept
+ * outside this repository (not a GitHub workflow) compares it with the spec's
+ * main branch on weekdays and opens a "PMD spec:" PR that moves it; it never
+ * merges one.
  */
 export const PMD_SPEC_COMMIT = "1fa55577c59695bc06ca04a2650899ab105724d3";
 

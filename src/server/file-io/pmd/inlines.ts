@@ -17,6 +17,7 @@
  */
 import type { PhrasingContent } from "mdast";
 import { parseAttrBlock } from "./attrs.js";
+import { isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
 
 export const OBJECT_CHAR = "￼";
 const HARD_BREAK_SENTINEL = "\u0000";
@@ -162,7 +163,7 @@ interface Scan {
 function flush(st: Scan): void {
   // Spaces before a soft break are dropped here, once, rather than at each
   // break: trimming the buffer per line made a paragraph quadratic.
-  if (st.buf.length > 0) st.items.push(textLeaf(st.buf.replace(/[ \t]+\n/g, "\n")));
+  if (st.buf.length > 0) st.items.push(textLeaf(trimLineEnds(st.buf)));
   st.buf = "";
 }
 
@@ -174,7 +175,7 @@ function push(st: Scan, leaf: Leaf): void {
 function scanBackslash(st: Scan): void {
   const next = st.s[st.i + 1];
   if (next === "\n") {
-    st.buf = st.buf.replace(/[ \t]+$/, "");
+    st.buf = trimEndBy(st.buf, isSpaceOrTab);
     push(st, { kind: "node", node: { type: "break" }, text: HARD_BREAK_SENTINEL });
     st.i += 2;
     while (st.s[st.i] === " " || st.s[st.i] === "\t") st.i++;

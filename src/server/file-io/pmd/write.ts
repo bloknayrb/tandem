@@ -22,6 +22,7 @@ import type {
   PhrasingContent,
   Table,
 } from "mdast";
+import { isAnySpace, isLineSpace, isSpaceOrTab, replaceBreakRuns, trimBy } from "./space.js";
 
 export interface WriteReport {
   /** Text whose formatting PMD cannot express was written plain. */
@@ -157,12 +158,12 @@ function escapeLineStart(line: string): string {
 }
 
 function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
-  const text = writeChildren(children, ctx)
-    .replace(/[ \t]*\n[ \t]*/g, "\n")
-    .replace(/\n{2,}/g, "\n")
-    // Only spaces, tabs and line ends: the reader keeps a no-break space at
-    // a block's edge.
-    .replace(/^[ \t\n]+|[ \t\n]+$/g, "");
+  // Only spaces, tabs and line ends: the reader keeps a no-break space at a
+  // block's edge.
+  const text = trimBy(
+    replaceBreakRuns(writeChildren(children, ctx), isLineSpace, "\n"),
+    isLineSpace,
+  );
   if (text === "") return [];
   return text.split("\n").map(escapeLineStart);
 }
@@ -172,9 +173,10 @@ function writeHeading(node: Heading, ctx: Ctx): string[] {
   // would turn it into heading text (SPEC 3.2), so it is always written last.
   const attrs = node.children.filter((c) => c.type === "html" && c.value.startsWith("{"));
   const prose = node.children.filter((c) => !attrs.includes(c));
-  const text = writeChildren(prose, { ...ctx, inHeading: true })
-    .replace(/[ \t]*\n[ \t]*/g, " ")
-    .replace(/^[ \t]+|[ \t]+$/g, "");
+  const text = trimBy(
+    replaceBreakRuns(writeChildren(prose, { ...ctx, inHeading: true }), isLineSpace, " "),
+    isSpaceOrTab,
+  );
   const tail = attrs.map((a) => (a as { value: string }).value).join(" ");
   const parts = [text, tail].filter((p) => p !== "");
   return [`${"#".repeat(node.depth)} ${parts.join(" ")}`];
@@ -247,9 +249,7 @@ function writeTable(node: Table, ctx: Ctx): string[] {
   const cells = (r: Table["children"][number]) =>
     r.children.map((c) =>
       escapeDelimiterCell(
-        writeChildren(c.children, cellCtx)
-          .replace(/\s*\n\s*/g, " ")
-          .trim(),
+        replaceBreakRuns(writeChildren(c.children, cellCtx), isAnySpace, " ").trim(),
       ),
     );
   const width = node.children[0]?.children.length ?? 0;

@@ -21,6 +21,15 @@
  *   `[ ] ` at the start of the item, and reported.
  */
 import type { ListItem, Nodes, Paragraph, PhrasingContent, Root, RootContent } from "mdast";
+import {
+  type CharTest,
+  isAnySpace,
+  isLineSpace,
+  isSpaceOrTab,
+  replaceBreakRuns,
+  trimEndBy,
+  trimStartBy,
+} from "./space.js";
 import { imageSource, pmdUrl } from "./write.js";
 
 export interface NormalizeReport {
@@ -32,8 +41,8 @@ export interface NormalizeReport {
 type Place = "para" | "line" | "cell";
 
 function cleanText(value: string, place: Place): string {
-  if (place !== "para") return value.replace(/\s*\n\s*/g, " ");
-  return value.replace(/[ \t]*\n[ \t]*/g, "\n").replace(/\n{2,}/g, "\n");
+  if (place !== "para") return replaceBreakRuns(value, isAnySpace, " ");
+  return replaceBreakRuns(value, isLineSpace, "\n");
 }
 
 /** Edge whitespace of a mark is written outside its delimiters (`wrapMark`). */
@@ -161,34 +170,28 @@ function phrasing(
  * whitespace (a no-break space) at its edges, since the reader strips only
  * spaces and tabs there; a table cell's text is trimmed whole (`table.ts`).
  */
-function edgeSpace(cell: boolean): RegExp {
-  return cell ? /\s/ : /[ \t\n]/;
-}
-
-function isEdgeBlank(n: PhrasingContent, ws: RegExp): boolean {
+function isEdgeBlank(n: PhrasingContent, ws: CharTest): boolean {
   if (n.type === "break") return true;
-  return n.type === "text" && [...n.value].every((c) => ws.test(c));
+  return n.type === "text" && trimStartBy(n.value, ws) === "";
 }
 
 /** Edge whitespace and hard breaks of a block are not written (`writeParagraph` trims). */
 function trimEdges(nodes: PhrasingContent[], cell = false): PhrasingContent[] {
-  const ws = edgeSpace(cell);
-  const lead = new RegExp(`^${ws.source}+`);
-  const tail = new RegExp(`${ws.source}+$`);
+  const ws = cell ? isAnySpace : isLineSpace;
   const out = [...nodes];
   while (out.length > 0 && isEdgeBlank(out[0], ws)) out.shift();
   while (out.length > 0 && isEdgeBlank(out[out.length - 1], ws)) out.pop();
   const first = out[0];
-  if (first?.type === "text") out[0] = { ...first, value: first.value.replace(lead, "") };
+  if (first?.type === "text") out[0] = { ...first, value: trimStartBy(first.value, ws) };
   const last = out[out.length - 1];
-  if (last?.type === "text") out[out.length - 1] = { ...last, value: last.value.replace(tail, "") };
+  if (last?.type === "text") out[out.length - 1] = { ...last, value: trimEndBy(last.value, ws) };
   // The reader drops spaces before a hard break, and a line after one starts
   // without indentation.
   return out.map((n, k) => {
     if (n.type !== "text") return n;
     let value = n.value;
-    if (out[k + 1]?.type === "break") value = value.replace(/[ \t]+$/, "");
-    if (out[k - 1]?.type === "break") value = value.replace(/^[ \t]+/, "");
+    if (out[k + 1]?.type === "break") value = trimEndBy(value, isSpaceOrTab);
+    if (out[k - 1]?.type === "break") value = trimStartBy(value, isSpaceOrTab);
     return value === n.value ? n : { ...n, value };
   });
 }

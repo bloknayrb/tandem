@@ -35,6 +35,8 @@ export type PmdNotice =
   /** The file reads back with the same text in a different block structure. */
   | { kind: "reshaped" }
   | { kind: "directive-closed"; count: number }
+  /** Closers of nested directives whose opening line was deleted were removed. */
+  | { kind: "directive-unwrapped"; count: number }
   | { kind: "comments-remapped"; counts: CommentRemapCounts };
 
 export class PmdFileError extends Error {
@@ -95,18 +97,56 @@ interface Closed {
   count: number;
 }
 
+/** Does the disk line `abs` still hold `text` in the new body? */
+function survivesIn(lineMap: Map<number, number>, lines: string[]) {
+  // A closer replaced by a paragraph is paired with it but is gone.
+  return (abs: number, text: string) => {
+    const at = lineMap.get(abs);
+    return at !== undefined && lines[at - 1] === text;
+  };
+}
+
+/**
+ * Remove the closer of a nested directive whose opening line this edit
+ * deleted. Left in place it would close the directive around it early, moving
+ * what follows out of that directive; removed, the deleted directive's content
+ * stays where it was, inside the outer one. A closer of such a directive at
+ * the top level closes nothing and stays as written.
+ */
+function dropOrphanClosers(
+  lines: string[],
+  diskBody: string,
+  lineMap: Map<number, number>,
+): Closed {
+  const survives = survivesIn(lineMap, lines);
+  const open: { abs: number; text: string }[] = [];
+  const drop: number[] = [];
+  for (const b of parseBody(diskBody).blocks) {
+    if (b.kind !== "leaf") continue;
+    const line = b.lines[0];
+    if (b.marker === "open") open.push(line);
+    if (b.marker !== "close") continue;
+    const opener = open.pop();
+    const outer = open[open.length - 1];
+    if (!opener || survives(opener.abs, opener.text) || !survives(line.abs, line.text)) continue;
+    if (outer && survives(outer.abs, outer.text)) drop.push(line.abs);
+  }
+  if (drop.length === 0) return { lines, lineMap, count: 0 };
+  // Each becomes a blank line, which still ends the block before it as the
+  // closer did, so no two blocks run together; no line moves.
+  const gone = new Set(drop.map((abs) => lineMap.get(abs) as number));
+  const out = lines.map((l, k) => (gone.has(k + 1) ? "" : l));
+  const kept = new Map([...lineMap].filter(([, line]) => !gone.has(line)));
+  return { lines: out, lineMap: kept, count: drop.length };
+}
+
 /**
  * Top-level closers this edit deleted while keeping their directive's opening
  * line: the ones to put back. A closer whose whole directive was deleted is
  * not one of them.
  */
 function deletedClosers(diskBody: string, lineMap: Map<number, number>, lines: string[]) {
-  // A line counts as still there only if its origin maps to the same text: a
-  // closer replaced by a paragraph is paired with it but is gone.
-  const survives = (abs: number, text: string) => {
-    const at = lineMap.get(abs);
-    return at !== undefined && lines[at - 1] === text;
-  };
+  const survives = survivesIn(lineMap, lines);
   const open: { abs: number; text: string }[] = [];
   const out: { abs: number; text: string }[] = [];
   for (const b of parseBody(diskBody).blocks) {
@@ -217,12 +257,18 @@ function openForSave(diskText: string): PmdContainer {
 function remapSection(
   container: PmdContainer,
   saved: SaveBodyResult,
-  newBody: string,
+  bodies: { old: string; new: string },
   notices: PmdNotice[],
 ): PmdContainer {
   const comments = getSection(container, "comments");
   if (!comments) return container;
-  const r = remapComments(comments.lines, saved.lineMap, saved.verbatimStarts, newBody);
+  const r = remapComments(
+    comments.lines,
+    saved.lineMap,
+    saved.verbatimStarts,
+    bodies.new,
+    bodies.old,
+  );
   if (!r.changed) return container;
   notices.push({ kind: "comments-remapped", counts: r.counts });
   return withSection(container, "comments", guardMarkers(r.lines));
@@ -236,7 +282,9 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   const saved = saveBody(diskBody, edited);
   if (!saved.changed) return { text: diskText, changed: false, notices };
   const bodyLines = saved.body === "" ? [] : guardMarkers(saved.body.split("\n"));
-  const closed = closeDirectives(bodyLines, diskBody, saved.lineMap);
+  const unwrapped = dropOrphanClosers(bodyLines, diskBody, saved.lineMap);
+  if (unwrapped.count > 0) notices.push({ kind: "directive-unwrapped", count: unwrapped.count });
+  const closed = closeDirectives(unwrapped.lines, diskBody, unwrapped.lineMap);
   if (closed.count > 0) notices.push({ kind: "directive-closed", count: closed.count });
   if (saved.report.droppedMarks) notices.push({ kind: "marks-dropped" });
   if (saved.tasksAsText) notices.push({ kind: "tasks-as-text" });
@@ -246,7 +294,7 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   container = remapSection(
     container,
     { ...saved, lineMap: closed.lineMap },
-    closed.lines.join("\n"),
+    { old: diskBody, new: closed.lines.join("\n") },
     notices,
   );
 

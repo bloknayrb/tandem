@@ -109,8 +109,10 @@ function bigrams(s: string): Map<string, number> {
 
 /** Dice similarity of two blocks' text, 0..1. */
 function similarity(a: RootContent, b: RootContent): number {
-  const x = bigrams(plainText(a));
-  const y = bigrams(plainText(b));
+  const ta = plainText(a);
+  const tb = plainText(b);
+  const x = bigrams(ta);
+  const y = bigrams(tb);
   let shared = 0;
   let total = 0;
   for (const [g, c] of x) {
@@ -118,7 +120,9 @@ function similarity(a: RootContent, b: RootContent): number {
     total += c;
   }
   for (const c of y.values()) total += c;
-  return total === 0 ? 1 : (2 * shared) / total;
+  // Texts under two characters have no bigrams: only equal ones are alike.
+  if (total === 0) return ta === tb ? 1 : 0;
+  return (2 * shared) / total;
 }
 
 /** Most removed × added comparisons one change group may make. */
@@ -393,8 +397,10 @@ function itemMarker(
   return disk.marker;
 }
 
-/** Did the list on disk number its items start, start + 1, …? */
+/** Did the list on disk number its items start, start + 1, …, or have no numbers? */
 function countsUp(disk: ListBlock): boolean {
+  // A bulleted list made numbered is numbered afresh.
+  if (!disk.node.ordered) return true;
   const nums = disk.items.map((it) => Number.parseInt(it.marker, 10));
   return nums.every((n, k) => n === nums[0] + k);
 }

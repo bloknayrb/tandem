@@ -61,6 +61,8 @@ interface LineContext {
   lineMap: Map<number, number>;
   verbatimStarts: Set<number>;
   texts: Map<number, string[]>;
+  /** Passage texts of the disk body, by its line numbers. */
+  oldTexts: Map<number, string[]>;
   counts: CommentRemapCounts;
   /** Ids of the highlights this remap removed. */
   droppedIds: Set<string>;
@@ -83,12 +85,36 @@ function orphanReplies(out: string[], topLevel: number[], ctx: LineContext): voi
   });
 }
 
+/**
+ * Does the block now at `newAt` read exactly as the one at `at` did? Then the
+ * quote's first occurrence is the same passage, even if the block was written
+ * afresh (a fallback save mode rewrites every block).
+ */
+function sameText(ctx: LineContext, at: number, newAt: number): boolean {
+  const before = ctx.oldTexts.get(at);
+  const after = ctx.texts.get(newAt);
+  return (
+    before !== undefined &&
+    after !== undefined &&
+    before.length === after.length &&
+    before.every((t, k) => t === after[k])
+  );
+}
+
+/** Is `quote` still certain to name the same passage of the block now at `newAt`? */
+function quoteStillFirst(ctx: LineContext, quote: string, at: number, newAt: number): boolean {
+  if (ctx.verbatimStarts.has(at) || sameText(ctx, at, newAt)) return true;
+  return occurrences(ctx.texts.get(newAt) ?? [], quote) === 1;
+}
+
 /** The rewritten line, or null to remove it. */
 function remapLine(line: string, ctx: LineContext): string | null {
   const brace = line.indexOf("{");
   const block = brace === -1 ? null : parseAttrBlock(line, brace);
   const atRaw = block ? attrValue(block, "at") : undefined;
-  if (!block || atRaw === undefined) return line;
+  // An `at` that is not a line number names no block this save can move or
+  // remove: the comment is left as written.
+  if (!block || atRaw === undefined || !/^\d+$/.test(atRaw)) return line;
   const at = Number(atRaw);
   const quote = attrValue(block, "quote");
   const newAt = ctx.lineMap.get(at);
@@ -107,12 +133,9 @@ function remapLine(line: string, ctx: LineContext): string | null {
     set.at = String(newAt);
     ctx.counts.moved++;
   }
-  if (quote !== undefined && !ctx.verbatimStarts.has(at)) {
-    const texts = ctx.texts.get(newAt) ?? [];
-    if (occurrences(texts, quote) !== 1) {
-      set.quote = null;
-      ctx.counts.quoteDropped++;
-    }
+  if (quote !== undefined && !quoteStillFirst(ctx, quote, at, newAt)) {
+    set.quote = null;
+    ctx.counts.quoteDropped++;
   }
   return Object.keys(set).length === 0 ? line : rewriteAttrBlock(line, block, set);
 }
@@ -122,11 +145,13 @@ export function remapComments(
   lineMap: Map<number, number>,
   verbatimStarts: Set<number>,
   newBody: string,
+  oldBody: string,
 ): CommentRemapResult {
   const ctx: LineContext = {
     lineMap,
     verbatimStarts,
     texts: textIndex(newBody),
+    oldTexts: textIndex(oldBody),
     counts: { moved: 0, quoteDropped: 0, madeDocumentLevel: 0, highlightsDropped: 0 },
     droppedIds: new Set(),
   };
