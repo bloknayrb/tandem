@@ -419,7 +419,9 @@ keeps running; it simply stops being offered new updates.
 > if it can't.
 
 Same KV requirement as §1a: the script writes the update entitlement and exits
-non-zero if it can't. Don't deliver a key it refused to entitle.
+non-zero if it can't. Don't deliver a key it refused to entitle. For a buyer
+with a Paddle order, follow §2a instead, which also indexes the key under the
+order so a refund revokes it.
 
 ### 2a. A key you sign by hand for a Paddle order
 
@@ -517,7 +519,8 @@ list one, first read its `LICENSE_KV` value and record it, following
 `-unmatched` step 4's second step exactly (if it already reads `revoked`,
 keep any earlier record and never record the tombstone as its value);
 "Restore by hand" re-`PUT`s that recorded value. Then write its entry with
-step 4. If the order reads
+step 4 and do step 5's wait and checks; if a refund landed meanwhile,
+tombstone the key as below. If the order reads
 `"refunded": true` and your support records do **not** show it restored by
 hand (§7), also tombstone the key (§7, "Revoking updates"), so a later
 restore of the order covers it; a restored order's key stays live.
@@ -816,7 +819,8 @@ namespaces, and its secrets.
       empty `licenseId`). Either the adjustment's webhook beat
       `transaction.completed`, or no purchase will ever write a record:
       `issue()` writes none on its dropped and ignored paths, and a license
-      issued by hand (§1a) has none. The Worker **fails closed at once**, on
+      issued by hand (§1a) has none (one indexed under its order, §2a, is
+      still swept with the index). The Worker **fails closed at once**, on
       every such path, through one function (`revokeUnmatched`): it writes
       the refund tombstone (or keeps the one it found), revokes every
       license in the `txnlic:` index (one `issue()` minted between the read
@@ -841,8 +845,10 @@ namespaces, and its secrets.
         on Paddle's retry timing;
       - a sale `issue()` dropped or ignored never mints, so the tombstone is
         harmless;
-      - a license issued by hand (§1a) is untouched by it; you revoke that
-        license by hand;
+      - a license issued by hand and not indexed under the order (§1a, or
+        one signed before §2a existed) is untouched by it; you revoke that
+        license by hand. One indexed under it (§2a) is revoked with the
+        index;
       - a genuinely partial refund of a multi-line order (unreachable while
         there is one price) wrongly blocks the buyer. You are alerted, and
         you undo the tombstone and mint by hand (§7).
@@ -1425,8 +1431,9 @@ failures that matter most, because they produce **no ledger record at all**:
 
 5. **Acknowledge a failure that can never resolve itself.** The delivery check
    (§3.5b) alerts on a failed notification until the Worker has a record of
-   recovering it, and some never will: a sale you fulfilled by hand (§1a or
-   §2), or a replay that `issue()` answered `ignored` (for example a $0 order
+   recovering it, and some never will: a sale you fulfilled by hand (§2a,
+   which indexes the key under the order; never plain §1a or §2 for a Paddle
+   order), or a replay that `issue()` answered `ignored` (for example a $0 order
    from an address you then chose not to list, when its first delivery failed
    with a `500` and only a later one was ignored; an ignored notice replies
    `200` on its own and never reaches the failed list. Then the event sits in
@@ -1963,11 +1970,14 @@ For any revocation you decide on, when the order has a ledger record. With
 none (a license issued by hand): first write a refund tombstone at
 `order:live:<txn_id>` with the command in "What a refund through Paddle does
 to the key" above, so a later purchase retry or replay cannot mint a fresh
-key; then, for a key indexed under the order (§2a), tombstone it as in step 2
-below and note it in its support record; for a key not indexed, use the
-"issued by hand and not indexed" case of step 4 of "An `-unmatched` notice"
-below, which records the key's value before tombstoning it. With no
-`txn_id` at all, only the key itself. A `-partial` notice comes here only through "What a refund
+key. Wait about a minute (a purchase already running can still write its
+record and `txnlic:` key), then re-read the record: a non-empty `licenseId`
+means a purchase overwrote the tombstone, so follow the three steps below
+instead. Otherwise list `txnlic:live:<txn_id>:` and tombstone every listed
+id, noting each `hand-issued` one in its support record; for a hand-issued
+key not in the list, use the "issued by hand and not indexed" case of step
+4 of "An `-unmatched` notice" below, which records the key's value before
+tombstoning it. With no `txn_id` at all, only the key itself. A `-partial` notice comes here only through "What a refund
 through Paddle does to the key" above, which first rules out a missing
 record and a tombstone. All three steps, because the ledger flag is what
 stops a replayed `transaction.completed` from re-driving the order

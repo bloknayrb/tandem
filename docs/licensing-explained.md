@@ -712,10 +712,11 @@ Worth stating plainly, because they look like bugs:
 - **A refund does not stop the software running.** It can't — activation is
   air-gapped by design. Consumer law obliges returning money, not technical
   revocability. What a full refund or a chargeback stops is updates: the Worker tombstones that
-  key's update entitlement. A key issued by hand is not one the Worker can
-  reach, so the operator has to tombstone it; the Worker's `-unmatched` notice
-  prompts that only when the order has no ledger record of its own, or only a
-  refund tombstone. A partial refund changes nothing automatically; the
+  key's update entitlement. A key issued by hand for an order reaches the
+  Worker only if the operator indexed it under that order (ops §2a, #2733);
+  one that is not indexed the operator has to tombstone, and the Worker's
+  `-unmatched` notice prompts that only when the order has no ledger record of
+  its own, or only a refund tombstone. A partial refund changes nothing automatically; the
   buyer keeps the license and the operator gets a notice (decided 2026-10-18).
 - **Nothing counts devices or people.** `LICENSE` sets no per-key limit either,
   and customer copy states no device or person count: how a key is used is left
