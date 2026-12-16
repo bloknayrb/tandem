@@ -51,7 +51,7 @@ A copy-paste template lives at [.env.example](../.env.example) in the repo root.
 | Variable | Default | Description |
 |---|---|---|
 | `TANDEM_APP_DATA_DIR` | platform default (see below) | Override the app-data root that holds sessions, durable annotations, `license.json` and `trial.json`. It does not move the auth token, which stays where the note under [App-data directories](#app-data-directories) says. Pointing it somewhere new presents a fresh trial and an apparently-unlicensed device — the license is still on disk under the old root. |
-| `TANDEM_DATA_DIR` | repo-relative | Override the project-relative data dir used to locate `sample/welcome.md`: both the first-run auto-open and Settings' Replay tutorial open `<TANDEM_DATA_DIR>/sample/welcome.md` (one resolver, `src/server/sample-path.ts`). The desktop app sets it to its app-data dir. Distinct from `TANDEM_APP_DATA_DIR`; most users don't need this. |
+| `TANDEM_DATA_DIR` | repo-relative | Override the project-relative data dir used to locate `sample/welcome.md`: the first-run auto-open opens `<TANDEM_DATA_DIR>/sample/welcome.md`, and Settings' Replay tutorial restores (or recreates) and opens it (one resolver, `src/server/sample-path.ts`). The desktop app sets it to its app-data dir. Distinct from `TANDEM_APP_DATA_DIR`; most users don't need this. |
 | `TANDEM_ANNOTATION_STORE` | unset | Set to `off` to disable durable annotation persistence (annotations then live only in session files). |
 
 ### Crash reporting and licensing

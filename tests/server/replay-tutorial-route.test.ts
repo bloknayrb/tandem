@@ -38,7 +38,11 @@ vi.mock(import("../../src/server/notifications.js"), () => ({ pushNotification: 
 // A session save that fails must not fail the replay (the text is restored, the envelope kept).
 const sessionSave = vi.hoisted(() => ({ fail: false }));
 // A read-only directory (an npm package dir): the OS refuses the document write.
-const docWrite = vi.hoisted(() => ({ refuse: false }));
+const docWrite = vi.hoisted(() => ({
+  refuse: false,
+  // Runs once right after welcome.md is written: between the write and the reload's swap.
+  afterWrite: undefined as undefined | (() => Promise<void>),
+}));
 vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -47,7 +51,10 @@ vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
       if (docWrite.refuse && String(args[0]).endsWith("welcome.md")) {
         throw Object.assign(new Error("read-only"), { code: "EACCES" });
       }
-      return actual.atomicWrite(...args);
+      await actual.atomicWrite(...args);
+      const hook = docWrite.afterWrite;
+      docWrite.afterWrite = undefined;
+      if (hook && String(args[0]).endsWith("welcome.md")) await hook();
     },
   };
 });
@@ -72,7 +79,6 @@ vi.mock(import("../../src/server/file-io/doc-backup.js"), async (importOriginal)
     markSnapshotNewest: async (...args: Parameters<typeof actual.markSnapshotNewest>) => {
       const hook = midRestore.hook;
       midRestore.hook = undefined;
-      midRestore.keepHook = undefined;
       if (hook) await hook();
       return actual.markSnapshotNewest(...args);
     },
@@ -133,6 +139,8 @@ beforeEach(async () => {
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   setActiveDocId(null);
   midRestore.hook = undefined;
+  midRestore.keepHook = undefined;
+  docWrite.afterWrite = undefined;
   _resetDocBackupGateForTests();
   vi.clearAllMocks();
   tmpDir = fsSync.realpathSync.native(await fs.mkdtemp(path.join(os.tmpdir(), "tandem-replay-")));
@@ -456,6 +464,27 @@ describe("guards below the route", () => {
     expect(await fs.readFile(lookalike, "utf8")).toBe("Not the tutorial.\n");
   });
 
+  it("does not recreate or save a welcome tab closed after the write", async () => {
+    await writeWelcome(EDITED);
+    const opened = await openFromDisk(welcome);
+    const id = opened.documentId;
+    await giveEdits(id, `${EDITED}Unsaved.\n`);
+    // Typing after the write makes the swap keep edits (file I/O), and the tab closes meanwhile.
+    docWrite.afterWrite = async () => {
+      await giveEdits(id, `${EDITED}Unsaved.\nTyped after the write.\n`);
+      midRestore.keepHook = async () => {
+        removeDoc(id);
+      };
+    };
+
+    const res = await replay();
+
+    expect(res._status).toBe(404);
+    expect((res._json as { error: string }).error).toBe("NO_DOCUMENT");
+    expect(getOpenDocs().has(id)).toBe(false);
+    expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
+  });
+
   it("refuses a document that is not open", () => {
     expect(() => assertReplaceable("no-such-doc")).toThrow(
       expect.objectContaining({ code: "NO_DOCUMENT" }),
@@ -512,6 +541,17 @@ describe("a missing welcome.md", () => {
     expect(res._status).toBe(409);
     await expect(fs.lstat(path.dirname(welcome))).rejects.toMatchObject({ code: "ENOENT" });
     expect(extractText(getOrCreateDocument(opened.documentId))).not.toBe(pristineText());
+  });
+
+  it("answers a readable NOT_FOUND, creating nothing, when the folder above sample is missing", async () => {
+    const gone = path.join(tmpDir, "no-such-dir");
+    process.env.TANDEM_DATA_DIR = gone;
+
+    const res = await replay();
+
+    expect(res._status).toBe(404);
+    expect((res._json as { error: string }).error).toBe("NOT_FOUND");
+    expect(fsSync.existsSync(gone)).toBe(false);
   });
 
   it("is recreated from the original text", async () => {

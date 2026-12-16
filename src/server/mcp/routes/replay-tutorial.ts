@@ -39,7 +39,7 @@ import {
 import { resolveWelcomeSamplePath } from "../../sample-path.js";
 import { applyUserOpenDefault } from "../../sessions/ownership.js";
 import { pristineWelcomeText } from "../../welcome-pristine.js";
-import { getOrCreateDocument } from "../../yjs/provider.js";
+import { getDocument } from "../../yjs/provider.js";
 import { extractText } from "../document-model.js";
 import { getOpenDocs } from "../document-service.js";
 import { sendApiError, sendEditorBackupFailed } from "./_shared.js";
@@ -93,7 +93,9 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
  */
 function describeRestored(opened: OpenFileResult) {
   const { warnings: _replaced, ...wire } = opened;
-  const length = extractText(getOrCreateDocument(opened.documentId)).length;
+  const doc = getDocument(opened.documentId); // never recreate a document closed meanwhile
+  if (doc === undefined) return opened;
+  const length = extractText(doc).length;
   return {
     ...wire,
     tokenEstimate: Math.ceil(length / 4),
@@ -166,9 +168,33 @@ async function createIfMissing(target: string, pristine: string): Promise<void> 
   }
   refuseIfOpen(target);
   try {
-    await fs.mkdir(path.dirname(target));
+    await fs.mkdir(path.dirname(target)).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== "EEXIST") throw err;
+    });
+    await fs.writeFile(target, pristine, { encoding: "utf8", flag: "wx" });
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    throw recreateFailure(err);
   }
-  await fs.writeFile(target, pristine, { encoding: "utf8", flag: "wx" });
+}
+
+/**
+ * A readable, path-free refusal for the two ways recreating welcome.md fails on an ordinary
+ * install: the folder above `sample` is missing (only the leaf is ever made, never
+ * `TANDEM_DATA_DIR` or the package root), or it is not writable. Anything else is rethrown.
+ */
+function recreateFailure(err: unknown): unknown {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (code === "ENOENT") {
+    return Object.assign(
+      new Error("welcome.md can't be recreated: the folder that should hold it is missing."),
+      { code: "NOT_FOUND" },
+    );
+  }
+  if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
+    return Object.assign(
+      new Error("welcome.md can't be recreated: Tandem can't write to the folder that holds it."),
+      { code: "PERMISSION_DENIED" },
+    );
+  }
+  return err;
 }

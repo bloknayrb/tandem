@@ -380,7 +380,8 @@ export async function restoreDocumentFromBackup(
  * when nothing was written the source file's mtime is unchanged, and a session saved before the
  * reset would otherwise restore the resolved seeds after a crash.
  *
- * Same coded errors as `restoreDocumentFromBackup`, plus `BACKUP_FAILED`.
+ * Same coded errors as `restoreDocumentFromBackup` (`CONFLICT`: the file changed or was deleted
+ * during the replay), plus `BACKUP_FAILED`, and `NO_DOCUMENT` when the tab closed after the write.
  */
 export async function restoreWelcomeDocument(
   id: string,
@@ -400,7 +401,15 @@ export async function restoreWelcomeDocument(
     requireDiskSnapshot: true,
     sameTextOnDiskOk: true,
   });
-  const doc = getOrCreateDocument(id);
+  // The awaits since the write leave room for `POST /api/close` (not queued). A closed tab's Y.Doc
+  // must not be recreated empty and saved as its session; the restored text is on disk.
+  const doc = getOpenDocs().has(id) ? getDocument(id) : undefined;
+  if (doc === undefined) {
+    throw Object.assign(
+      new Error("welcome.md was closed during the replay. Its original text is restored on disk."),
+      { code: "NO_DOCUMENT" },
+    );
+  }
   const resetSeedIds = resetTutorialAnnotations(doc, existing.filePath);
   await Promise.all([
     persistEnvelopeNow(id, doc, existing.filePath),
