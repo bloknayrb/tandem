@@ -504,6 +504,7 @@ review-only-dismiss
 review-only-live
 save-indicator
 saved-indicator
+selection-popup
 send-to-claude-btn-{*}
 session-delete
 session-delete-cancel
