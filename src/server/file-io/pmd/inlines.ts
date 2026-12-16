@@ -254,11 +254,14 @@ function scanLink(st: Scan): boolean {
     st.i = target.end;
     return true;
   }
-  push(st, {
-    kind: "node",
-    node: { type: "link", url: target.url, title: null, children: inner.nodes as never },
-    text: inner.rawText,
-  });
+  const node: PhrasingContent = {
+    type: "link",
+    url: target.url,
+    title: null,
+    children: inner.nodes as never,
+  };
+  // The link and the emphasis in it count toward the cap of emphasis around it.
+  push(st, { kind: "node", node, text: inner.rawText, nest: nestOf(node) });
   st.i = target.end;
   return true;
 }
@@ -411,6 +414,13 @@ function delimToText(d: Delim): Leaf {
   return textLeaf("*".repeat(d.count));
 }
 
+/** Levels of emphasis and links a parsed node holds, itself included (SPEC 5). */
+function nestOf(node: PhrasingContent): number {
+  const own = node.type === "emphasis" || node.type === "strong" || node.type === "link" ? 1 : 0;
+  const kids = "children" in node ? (node.children as PhrasingContent[]) : [];
+  return own + kids.reduce((m, k) => Math.max(m, nestOf(k)), 0);
+}
+
 /** The deepest emphasis nesting among the cells between o and c. */
 function innerNest(o: Cell, c: Cell): number {
   let max = 0;
@@ -471,8 +481,12 @@ function processEmphasis(items: Item[], depth: number): Item[] {
     }
     // SPEC 5: emphasis nests at most 32 deep (with the links around it);
     // an opener that would go deeper stays text, and the closer looks on.
+    // Every opener further left spans at least as much nesting, so none can
+    // pair with this closer either: it moves the floor past itself, as an
+    // unmatched closer does, which keeps the walk linear.
     if (depth + innerNest(o, c) + 1 > MAX_NESTING) {
-      (o.it as Delim).canOpen = false;
+      floors.set(floorKey(it), c.pos);
+      c = c.next;
       continue;
     }
     shiftFloors(floors, o.pos, c.pos);

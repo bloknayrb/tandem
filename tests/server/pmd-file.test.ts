@@ -2402,3 +2402,26 @@ describe("PMD save, thirty-eighth review round", () => {
     expect(r.conditions.cr).toBe(true);
   });
 });
+
+describe("PMD save, thirty-ninth review round", () => {
+  function nesting(n: unknown): number {
+    const node = n as { type?: string; children?: unknown[] };
+    const own = ["strong", "emphasis", "link"].includes(node.type ?? "") ? 1 : 0;
+    return own + Math.max(0, ...(node.children ?? []).map(nesting));
+  }
+
+  // Quadratic before the fix (about 19 s at this size); linear now (well
+  // under a second), so the default timeout separates the two.
+  it("parses many openers past the nesting cap in linear time", { timeout: 5000 }, () => {
+    const n = 50_000;
+    const r = parseInlines(`${" *a".repeat(n)}x${"a* ".repeat(n)}`);
+    expect(Math.max(...r.nodes.map(nesting))).toBeLessThanOrEqual(32);
+  });
+
+  it("counts a link and the emphasis in it toward the cap of emphasis around it", () => {
+    const r = parseInlines(
+      `${"*".repeat(64)}[${"*".repeat(62)}a${"*".repeat(62)}](u)${"*".repeat(64)}`,
+    );
+    expect(Math.max(...r.nodes.map(nesting))).toBeLessThanOrEqual(32);
+  });
+});
