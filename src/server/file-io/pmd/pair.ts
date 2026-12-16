@@ -237,9 +237,13 @@ function pairMoved(p: Pairing, diskKeys: string[], entries: Entry[]): Entry[] {
   diskKeys.forEach((key, di) => {
     // A directive's marker line is structure, not text a comment is on: a
     // closer gone from its place is deleted (and put back), not moved.
+    // (A list item viewed as a block carries its list marker in `marker` too.)
     const b = p.disk[di];
-    if (used.has(di) || (b.kind === "leaf" && b.marker !== undefined)) return;
-    spare.set(key, [...(spare.get(key) ?? []), di]);
+    const directive = b.kind === "leaf" && ["open", "close", "leaf"].includes(b.marker ?? "");
+    if (used.has(di) || directive) return;
+    const list = spare.get(key) ?? [];
+    list.push(di);
+    spare.set(key, list);
   });
   const loose = new Map<string, number>();
   for (const e of entries) {

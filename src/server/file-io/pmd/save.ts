@@ -42,6 +42,11 @@ export interface OutLine {
   text: string;
   /** The body line this one was copied from, or null for written text. */
   abs: number | null;
+  /**
+   * First line of a block the pairing left without an origin (`noOrigin`):
+   * a container around it does not stamp its own origin there either.
+   */
+  stray?: boolean;
 }
 
 export interface SaveBodyResult {
@@ -147,8 +152,7 @@ function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
     const lines = [...keepOrigin(inner, e.disk), ...quoteTail(e.disk, ctx)];
     return keepOrigin(quoteOut(lines, e.disk), e.disk);
   }
-  const origin = e.noOrigin ? undefined : e.disk;
-  return keepOrigin(written(writeBlock(e.node as BlockContent, ctx.report)), origin);
+  return keepOrigin(written(writeBlock(e.node as BlockContent, ctx.report)), e.disk, e.noOrigin);
 }
 
 /**
@@ -157,8 +161,16 @@ function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
  * already carries an origin anywhere is left alone: that line is where the
  * comment goes.
  */
-function keepOrigin(lines: OutLine[], disk: { lines: { abs: number }[] } | undefined): OutLine[] {
-  if (!disk || lines.length === 0 || lines.some((l) => l.abs !== null)) return lines;
+function keepOrigin(
+  lines: OutLine[],
+  disk: { lines: { abs: number }[] } | undefined,
+  noOrigin = false,
+): OutLine[] {
+  if (lines.length === 0 || lines.some((l) => l.abs !== null) || lines[0].stray) return lines;
+  // A block paired by kind alone with unrelated text takes no origin, and
+  // marks its first line so the containers around it take none there either.
+  if (noOrigin) return [{ ...lines[0], stray: true }, ...lines.slice(1)];
+  if (!disk) return lines;
   return [{ ...lines[0], abs: disk.lines[0].abs }, ...lines.slice(1)];
 }
 
@@ -196,7 +208,7 @@ function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
     // A blank line kept from disk keeps any spaces or tabs after its `>`.
     const blank = l.text === "" && was !== undefined && /^>[ \t]*$/.test(was);
     const same = blank || (was !== undefined && was.slice(1).replace(/^ /, "") === l.text);
-    return { text: same ? (was as string) : texts[k], abs: l.abs };
+    return { ...l, text: same ? (was as string) : texts[k] };
   });
 }
 
@@ -262,7 +274,7 @@ function layItem(marker: string, content: OutLine[]): OutLine[] {
     content.map((l) => l.text),
   );
   if (content.length === 0) return [{ text: texts[0], abs: null }];
-  return content.map((l, k) => ({ text: texts[k], abs: l.abs }));
+  return content.map((l, k) => ({ ...l, text: texts[k] }));
 }
 
 function itemContentCopy(it: PmdItem): OutLine[] {
@@ -328,9 +340,10 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, counting: b
       ctx,
       e.node.spread ? 1 : 0,
     );
-    return keepOrigin(layItem(marker, content), e.disk);
+    return keepOrigin(layItem(marker, content), e.disk, e.noOrigin);
   }
-  return keepOrigin(layItem(marker, written(writeItemBlocks(e.node, ctx.report))), e.disk);
+  const fresh = written(writeItemBlocks(e.node, ctx.report));
+  return keepOrigin(layItem(marker, fresh), e.disk, e.noOrigin);
 }
 
 interface ItemEntry {
@@ -339,6 +352,7 @@ interface ItemEntry {
   diskCanon?: ListItem;
   diskIndex?: number;
   matched: boolean;
+  noOrigin?: boolean;
 }
 
 function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLine[] {
@@ -366,6 +380,7 @@ function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLi
       diskCanon: e.diskCanon as unknown as ListItem,
       diskIndex: e.diskIndex,
       matched: e.matched,
+      noOrigin: e.noOrigin,
     };
     if (k > 0) {
       const gap = gapBefore(entries[k - 1], e, ctx, list.spread ? 1 : 0);

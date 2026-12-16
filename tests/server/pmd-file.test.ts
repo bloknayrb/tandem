@@ -2513,3 +2513,51 @@ describe("PMD save, forty-third review round", () => {
     expect(textSignature(code.children)).not.toBe(textSignature([para("x")]));
   });
 });
+
+describe("PMD save, forty-fourth review round", () => {
+  const para = (value: string): Paragraph => ({
+    type: "paragraph",
+    children: [{ type: "text", value }],
+  });
+
+  it("keeps a highlight on a list item moved unchanged", () => {
+    const text = file(
+      "- One\n- Two\n- Three",
+      '%PMD:comments\n:: comment {#h at=3 quote="Three"}\n',
+    );
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    list.children.unshift(list.children.pop() as List["children"][number]);
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("- Three\n- One\n- Two");
+    expect(saved.text).toContain(':: comment {#h at=1 quote="Three"}');
+  });
+
+  it("does not move a comment onto a list item retyped with unrelated text", () => {
+    const text = file("- foo bar baz\n- Two", "%PMD:comments\n::: comment {at=1 by=A}\nHi.\n:::\n");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children[0].children = [para("Quarterly totals follow.")];
+    expect(savePmd(text, tree).text).toContain("::: comment {by=A}");
+  });
+
+  it("does not move a comment onto a quote's paragraph retyped with unrelated text", () => {
+    const text = file(
+      "> foo bar baz\n\nTwo.",
+      "%PMD:comments\n::: comment {at=1 by=A}\nHi.\n:::\n",
+    );
+    const tree = editorTree(text);
+    (tree.children[0] as { children: RootContent[] }).children[0] = para(
+      "Quarterly totals follow.",
+    );
+    expect(savePmd(text, tree).text).toContain("::: comment {by=A}");
+  });
+
+  it("puts a deleted closer back inside a quote before the quote's blank line", () => {
+    const text = file("> ::: note\n> inside\n> :::\n>\n> after");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: RootContent[] };
+    const k = quote.children.findIndex((c) => c.type === "html" && c.value === ":::");
+    quote.children.splice(k, 1);
+    expect(bodyOf(savePmd(text, tree).text)).toBe("> ::: note\n> inside\n> :::\n>\n> after");
+  });
+});

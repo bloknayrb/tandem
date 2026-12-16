@@ -265,12 +265,19 @@ function deletedClosers(diskBody: string, lineMap: Map<number, number>, lines: s
 }
 
 /** Index (0-based) to insert a closer at so it follows the content before line `at`. */
-function closerIndex(lines: string[], at: number): number {
+function closerIndex(lines: string[], at: number, blank = /^[ \t]*$/): number {
   let k = at;
   // The reader's blank test: a no-break space alone is a paragraph.
-  while (k > 0 && /^[ \t]*$/.test(lines[k - 1])) k--;
+  while (k > 0 && blank.test(lines[k - 1])) k--;
   return k;
 }
+
+/**
+ * A blank line inside a quote or a list item as its container writes it:
+ * `>` prefixes and indentation around nothing. The lines stepped over lie
+ * between two siblings of one container, so they are that container's gap.
+ */
+const NESTED_BLANK = /^[ \t>]*$/;
 
 /** A line to insert before index `at`; inserts are listed in source order. */
 interface Insert {
@@ -404,7 +411,8 @@ function nestedCloserInserts(lines: string[], diskBody: string, lineMap: Map<num
         .map((s) => lineMap.get(s.lines[0].abs))
         .find((l) => l !== undefined);
       if (next !== undefined) {
-        out.push({ at: closerIndex(lines, next - 1), text: prefixOf(opener) + b.lines[0].text });
+        const at = closerIndex(lines, next - 1, NESTED_BLANK);
+        out.push({ at, text: prefixOf(opener) + b.lines[0].text });
       }
     });
   };
