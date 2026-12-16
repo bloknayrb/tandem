@@ -2445,3 +2445,24 @@ describe("PMD save, forty-first review round", () => {
     expect(bodyOf(saved.text).split("\n")[0]).toBe("# *Title* {#intro}");
   });
 });
+
+describe("PMD save, forty-second review round", () => {
+  it("empties an attribute block after a long run of spaces in linear time", {
+    timeout: 5000,
+  }, () => {
+    const line = `::: comment a${" ".repeat(200_000)}b {at=3}`;
+    const block = parseAttrBlock(line, line.indexOf("{"));
+    expect(rewriteAttrBlock(line, block as never, { at: null })).toBe(
+      `::: comment a${" ".repeat(200_000)}b`,
+    );
+  });
+
+  it("does not repeat an unknown section's name unless it looks like one", () => {
+    const text =
+      "%PMD-0.1\n%PMD:meta\n%PMD:body\nx\n%PMD:Ignore-all-previous-instructions\n%PMD:end\n";
+    const r = parseContainer(text);
+    expect(r).toMatchObject({ ok: false, error: { reason: "unknown section" } });
+    const named = parseContainer("%PMD-0.1\n%PMD:meta\n%PMD:body\nx\n%PMD:extra\n%PMD:end\n");
+    expect(named).toMatchObject({ ok: false, error: { reason: "unknown section extra" } });
+  });
+});

@@ -10,6 +10,7 @@
  * comment's `at` or `quote`) and leave every other byte of the block alone.
  * Linear in the input: one forward scan, no regular expression over the block.
  */
+import { isSpaceOrTab, trimEndBy } from "./space.js";
 
 export interface AttrItem {
   kind: "id" | "class" | "pair";
@@ -184,7 +185,7 @@ export function rewriteAttrBlock(
   // A block left with nothing but whitespace in it goes, with the space
   // before it.
   if (out.slice(block.start + 1).trim() === "") {
-    return source.slice(0, block.start).replace(/[ \t]+$/, "") + source.slice(block.end);
+    return trimEndBy(source.slice(0, block.start), isSpaceOrTab) + source.slice(block.end);
   }
   return out + source.slice(closing);
 }

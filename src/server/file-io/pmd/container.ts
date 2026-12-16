@@ -132,7 +132,10 @@ function splitSections(
     const name = sectionNameOf(line);
     if (name === "end") return { sections, endIndex: i };
     if (!(ORDER as readonly string[]).includes(name)) {
-      return { code: "bad-container", line: i + 1, reason: `unknown section ${name}` };
+      // The name is file text, perhaps from a section that never reaches a
+      // reader (comments): it is named only when it looks like a section name.
+      const shown = /^[a-z-]{1,32}$/.test(name) ? ` ${name}` : "";
+      return { code: "bad-container", line: i + 1, reason: `unknown section${shown}` };
     }
     sections.push({ name: name as SectionName, marker: line, lines: [], line: i + 1 });
   }
