@@ -279,6 +279,39 @@ describe("PMD comment anchoring, fourth cloud review of PR 1b", () => {
   });
 });
 
+describe("PMD comment anchoring, fifth cloud review of PR 1b", () => {
+  it("does not move a highlight onto a new paragraph typed elsewhere with its words", () => {
+    const text = file("Costs: Q3 total\n\nOther.", ':: comment {#h at=1 quote="Q3 total"}');
+    const saved = savePmd(text, treeOf("Other.\n\nQ3 total pending."));
+    expect(commentsOf(saved.text)).toEqual([]);
+  });
+
+  it("does not move a caption's comment when a caption is deleted and another added", () => {
+    const table = "| A |\n|---|\n| x |";
+    const text = file(
+      `::: table {#t}\nFirst caption\n\nSecond caption\n\n${table}\n:::`,
+      "::: comment {#c at=2 by=A}\nNote.\n:::",
+    );
+    const saved = savePmd(
+      text,
+      treeOf(`::: table {#t}\nSecond caption\n\nThird caption\n\n${table}\n:::`),
+    );
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c by=A}");
+  });
+
+  it("follows a quote into a paragraph moved and edited, when the text beside it is kept", () => {
+    const text = file(
+      "Intro here.\n\nMiddle text.\n\nThe revenue MK5 team grew.",
+      ':: comment {#h at=5 quote="MK5"}',
+    );
+    const saved = savePmd(
+      text,
+      treeOf("Plan: the revenue MK5 team grew.\n\nIntro here.\n\nMiddle text."),
+    );
+    expect(commentsOf(saved.text)).toEqual([':: comment {#h at=1 quote="MK5"}']);
+  });
+});
+
 describe("PMD save, final gate on the written bytes", () => {
   it("saves a file that already had an open directive on disk", () => {
     const text = file("Intro with a typo teh.\n\n::: note\nOpen note.");

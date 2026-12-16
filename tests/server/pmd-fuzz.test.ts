@@ -390,12 +390,6 @@ function judge(
     const there = passageAt(ctx.body, Number(out.at));
     if (ontoOldText(c, out, there, ctx)) return;
     if (out.quote !== undefined) {
-      // A block deleted and a new one typed in its place cannot be told from
-      // a block reworded in place: a quote that holds there is accepted.
-      const ontoNew = [...ctx.final.values()].some(
-        (b) => !ctx.diskUids.has(b.uid) && passage(b).text === there,
-      );
-      if (!alive && ontoNew && there?.includes(out.quote)) return;
       if (!alive || there !== exp?.text) o.wrong.push(`${c.id}: quote kept on the wrong block`);
       else if (there.indexOf(out.quote) !== exp.prefix + c.offset)
         o.wrong.push(`${c.id}: quote names another passage`);

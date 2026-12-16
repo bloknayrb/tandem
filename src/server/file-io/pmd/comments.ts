@@ -178,13 +178,18 @@ function exactSurvivor(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefi
   return ctx.now.byKey.get(b.key);
 }
 
+/** Does `now` hold the blocks of `was`, unchanged but for the one at `pos`? */
+function editedInPlace(was: IndexedBlock[], now: IndexedBlock[], pos: number): boolean {
+  return was.length === now.length && was.every((w, x) => x === pos || w.key === now[x].key);
+}
+
 /**
  * The block the save paired `b` with: the one written where `b`'s first line
  * went (copied, rewritten in place or moved). A block paired by kind alone
  * with unrelated text keeps no origin, so it is not found here. A block
  * inside a raw table follows its directive, to the block of the same kind at
- * the same place in the directive's new content while the directive holds as
- * many blocks, and otherwise to the block with its unchanged text.
+ * the same place in the directive's new content while nothing else in it
+ * changed, and otherwise to the block with its unchanged text.
  */
 function pairedTarget(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefined {
   if (b.raw) {
@@ -192,12 +197,13 @@ function pairedTarget(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefin
     const list = to === undefined ? undefined : ctx.now.rawInner.get(to);
     if (!list) return undefined;
     const was = ctx.disk.rawInner.get(b.raw.start) ?? [];
-    // With as many inner blocks as before, a place is still the same block.
-    // Otherwise one was added or removed and places shifted: only the block
-    // whose text is unchanged, once in each directive, is the same one.
-    if (list.length === was.length) {
+    // A place is still the same block when nothing else in the directive
+    // changed (this block edited in place). Otherwise blocks may have been
+    // added or removed and places shifted: only the block whose text is
+    // unchanged, once in each directive, is the same one.
+    if (editedInPlace(was, list, b.raw.pos)) {
       const inner = list[b.raw.pos];
-      return inner?.kind === b.kind ? inner : undefined;
+      return inner.kind === b.kind ? inner : undefined;
     }
     const same = (l: IndexedBlock[]) => l.filter((c) => c.key === b.key);
     const now = same(list);
@@ -230,53 +236,128 @@ function sideAgrees(was: string, i: number, now: string, k: number, step: 1 | -1
   return n;
 }
 
+/**
+ * Does `now` have, beside the quote on one side, all of `was`'s text there
+ * up to `LED_CONTEXT` characters (fewer only where `was` itself ends)?
+ */
+function keepsContext(was: string, i: number, now: string, k: number, step: 1 | -1): boolean {
+  for (let x = 0; x < LED_CONTEXT; x++) {
+    const a = was[i + step * x];
+    if (a === undefined) return true;
+    if (now[k + step * x] !== a) return false;
+  }
+  return true;
+}
+
 /** Is the character beside a quote's edge different now, and joined to the quote in either text? */
 function edgeRunsIn(was: string | undefined, now: string | undefined, edge: string): boolean {
   return was !== now && (joins(was, edge) || joins(now, edge));
 }
 
+/** The disk block the save wrote to start at `start` in the new body, if any. */
+function originOf(start: number, ctx: LineContext): number | undefined {
+  for (const from of ctx.disk.starts.keys()) if (ctx.lineMap.get(from) === start) return from;
+  return undefined;
+}
+
+/**
+ * Was `was` merged into the block the disk block at `from` went to: `from` is
+ * a passage beside it, or beyond passages that, like `was`, were all merged
+ * away (no block was written where any of them went)?
+ */
+function mergedInto(was: IndexedBlock, from: number, ctx: LineContext): boolean {
+  const list = ctx.disk.passages;
+  const a = list.indexOf(was);
+  const z = list.findIndex((p) => p.start === from);
+  if (a === -1 || z === -1) return false;
+  const [lo, hi] = a < z ? [a, z] : [z, a];
+  return list.slice(lo + 1, hi).every((p) => ctx.lineMap.get(p.start) === undefined);
+}
+
+/**
+ * Is `now` (written from no disk block) a piece of `was` split apart: the
+ * nearest block on either side that has a disk origin, past other pieces
+ * with none, is where `was` went?
+ */
+function splitFrom(was: IndexedBlock, now: IndexedBlock, ctx: LineContext): boolean {
+  const list = ctx.now.passages;
+  const at = list.indexOf(now);
+  return ([-1, 1] as const).some((d) => {
+    for (let x = at + d; x >= 0 && x < list.length; x += d) {
+      const from = originOf(list[x].start, ctx);
+      if (from !== undefined) return from === was.start;
+    }
+    return false;
+  });
+}
+
+/**
+ * How the block holding the quote now came from `was` (the disk block that
+ * held it): the same block, written where `was` went; a block `was` was
+ * merged into; a block written from no disk block next to the one `was` went
+ * to, past other such blocks (a piece of a split); or one written from no disk block elsewhere
+ * ("moved": `was` moved, or new text). A block written from another disk
+ * block (null) is that block, which has gained the same words.
+ */
+function relation(
+  was: IndexedBlock,
+  now: IndexedBlock,
+  ctx: LineContext,
+): "same" | "merged" | "split" | "moved" | null {
+  const from = originOf(now.start, ctx);
+  if (from === was.start) return "same";
+  if (from !== undefined) return mergedInto(was, from, ctx) ? "merged" : null;
+  return splitFrom(was, now, ctx) ? "split" : "moved";
+}
+
 /**
  * Is the new holder still `b`'s passage, rather than another block that has
- * just gained the same words, or the same block with an edit run into the
- * quote mid-word ("12%" now inside "112%")? No edit may change a character
- * joined to the quote's edge, and some text beside the quote must match, up
- * to `LED_CONTEXT` characters. Without any, only two holders still qualify:
- * a block the save wrote from no disk block (a split's second half) where no
- * side disagrees, and, for a quote that was the whole of `b`, the block `b`
- * was merged into.
+ * gained the same words, or the same block with an edit run into the quote
+ * mid-word ("12%" now inside "112%")? It must have come from `b` (`relation`);
+ * no edit may change a character joined to the quote's edge; and some text
+ * beside the quote must match, up to `LED_CONTEXT` characters. Without any,
+ * a split's second half still holds it where no side disagrees (the text ends
+ * there), and a quote that was the whole of `b` is held by the block `b` was
+ * merged into, at its end.
  */
-function contextHeld(was: string, now: IndexedBlock, quote: string, ctx: LineContext): boolean {
+function contextHeld(
+  was: IndexedBlock,
+  now: IndexedBlock,
+  quote: string,
+  ctx: LineContext,
+  wasText: string,
+): boolean {
+  const how = relation(was, now, ctx);
   const text = now.text as string;
-  const i = was.indexOf(quote);
+  const i = wasText.indexOf(quote);
   const k = text.indexOf(quote);
   const end = i + quote.length;
   const kEnd = k + quote.length;
-  if (edgeRunsIn(was[i - 1], text[k - 1], quote[0])) return false;
-  if (edgeRunsIn(was[end], text[kEnd], quote[quote.length - 1])) return false;
-  // The quote was all of `b`, so no text of `b`'s is left to check it
-  // against: only a paragraph merged into the one before it, which ends the
-  // holder and keeps that block's origin, still holds it.
-  if (i === 0 && end === was.length) return kEnd === text.length && hasDiskOrigin(now.start, ctx);
-  const left = sideAgrees(was, i - 1, text, k - 1, -1);
-  const right = sideAgrees(was, end, text, kEnd, 1);
+  if (edgeRunsIn(wasText[i - 1], text[k - 1], quote[0])) return false;
+  if (edgeRunsIn(wasText[end], text[kEnd], quote[quote.length - 1])) return false;
+  if (i === 0 && end === wasText.length) return how === "merged" && kEnd === text.length;
+  const left = sideAgrees(wasText, i - 1, text, k - 1, -1);
+  const right = sideAgrees(wasText, end, text, kEnd, 1);
+  // A block away from where `b` went ("moved", or another disk block's): `b`
+  // moved, perhaps into another block, or new text has the same words. Only
+  // `b`'s own text beside the quote, whole on both sides, tells them apart.
+  if (how === "moved" || how === null) {
+    return (
+      keepsContext(wasText, i - 1, text, k - 1, -1) && keepsContext(wasText, end, text, kEnd, 1)
+    );
+  }
   if (left > 0 || right > 0) return true;
-  // Nothing beside the quote matches. A split's second half (no disk origin)
-  // still holds it when neither side disagrees: the text ends there.
-  return left === 0 && right === 0 && !hasDiskOrigin(now.start, ctx);
-}
-
-/** Was a block on disk written to start at `start` in the new body? */
-function hasDiskOrigin(start: number, ctx: LineContext): boolean {
-  for (const from of ctx.disk.starts.keys()) if (ctx.lineMap.get(from) === start) return true;
-  return false;
+  // Nothing beside it matches, but nothing disagrees: the text ends there, in
+  // `b` itself or in the other half of its split.
+  return (how === "same" || how === "split") && left === 0 && right === 0;
 }
 
 /**
  * Step 4: the quote is long enough to mean something and occurs exactly once
  * in the whole disk body (in `b`) and exactly once in the whole new body, and
- * the block holding it now still has the text that stood beside it in `b`
- * (`contextHeld`): it holds the passage the comment named. This finds
- * the half of a split paragraph that kept it, and the paragraph two were
+ * the block holding it now came from `b` and still has the text that stood
+ * beside it (`contextHeld`): it holds the passage the comment named. This
+ * finds the half of a split paragraph that kept it, and the paragraph two were
  * merged into.
  */
 function quoteLed(b: IndexedBlock, quote: string, ctx: LineContext): IndexedBlock | undefined {
@@ -285,7 +366,7 @@ function quoteLed(b: IndexedBlock, quote: string, ctx: LineContext): IndexedBloc
   // A quote in a raw table's cells is held by the directive, not its inner table.
   if (was === undefined || (was.start !== b.start && was.start !== b.raw?.start)) return undefined;
   const now = uniqueHolder(ctx.now, quote);
-  if (now === undefined || !contextHeld(b.text as string, now, quote, ctx)) return undefined;
+  if (now === undefined || !contextHeld(was, now, quote, ctx, b.text as string)) return undefined;
   // And back from a directive to its inner table, for a comment on that table.
   if (!b.raw) return now;
   return (
