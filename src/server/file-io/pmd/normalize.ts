@@ -20,7 +20,16 @@
  * - a task item: PMD has no checkbox, so the box is kept as the text `[x] ` or
  *   `[ ] ` at the start of the item, and reported.
  */
-import type { Code, ListItem, Nodes, Paragraph, PhrasingContent, Root, RootContent } from "mdast";
+import type {
+  Code,
+  ListItem,
+  Nodes,
+  Paragraph,
+  PhrasingContent,
+  Root,
+  RootContent,
+  Table,
+} from "mdast";
 import { parseAttrBlock } from "./attrs.js";
 import { parseInlines } from "./inlines.js";
 import {
@@ -342,7 +351,20 @@ function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   }
   if (node.type === "listItem") return listItem(node, report) as T;
   if (node.type === "code") return code(node, report) as T;
+  if (node.type === "table") return table(node, report) as T;
   return "children" in node ? (container(node, report) as T | null) : node;
+}
+
+/**
+ * A table's alignment, one entry per column as the writer writes and the
+ * reader reads it: a table made in the editor carries none (`[]`), which
+ * reads back as `null` per column.
+ */
+function table(node: Table, report: NormalizeReport): Nodes | null {
+  const width = node.children[0]?.children.length ?? 0;
+  const align = Array.from({ length: width }, (_, k) => node.align?.[k] ?? null);
+  const out = container(node, report) as Table | null;
+  return out && { ...out, align };
 }
 
 function listItem(node: ListItem, report: NormalizeReport): ListItem {

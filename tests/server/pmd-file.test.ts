@@ -1634,3 +1634,46 @@ describe("PMD save, twentieth review round", () => {
     expect(savePmd(text, tree).notices).toContainEqual({ kind: "duplicate-ids", count: 1 });
   });
 });
+
+describe("PMD save, twenty-first review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps a fence info string split at a tab when another block is edited", () => {
+    const text = file("```js\ttitle\nx\n```\n\nOne.");
+    const tree = editorTree(text);
+    tree.children[1] = para("One, edited.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("```js\ttitle\nx\n```\n\nOne, edited.");
+  });
+
+  it("saves a table made in the editor (no alignment) without a reshaped notice", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    const cell = (value: string) => ({
+      type: "tableCell",
+      children: [{ type: "text", value }],
+    });
+    tree.children.push({
+      type: "table",
+      align: [],
+      children: [
+        { type: "tableRow", children: [cell("a"), cell("b")] },
+        { type: "tableRow", children: [cell("1"), cell("2")] },
+      ],
+    } as Table);
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\n| a | b |\n|--|--|\n| 1 | 2 |");
+    expect(saved.notices).not.toContainEqual({ kind: "reshaped" });
+  });
+
+  it("moves a comment whose at names a kept blank line with that line", () => {
+    const text = file("One.\n\nTwo.", "%PMD:comments\n::: comment {at=2 by=A}\nHi.\n:::\n");
+    const tree = editorTree(text);
+    tree.children.unshift(para("Zero."));
+    expect(savePmd(text, tree).text).toContain("::: comment {at=4 by=A}");
+  });
+
+  it("names the supported version in the unsupported-version message", () => {
+    expect(() => loadPmd("%PMD-0.9\n%PMD:end\n")).toThrow(/Tandem reads 0\.1\./);
+  });
+});

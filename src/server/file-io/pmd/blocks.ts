@@ -227,7 +227,8 @@ function parseFence(ctx: Ctx, gap: number): LeafBlock {
   }
   if (ctx.i >= ctx.lines.length) ctx.issues.push({ line: open.abs, code: "unclosed-fence" });
   else ctx.i++;
-  const space = info.indexOf(" ");
+  // Split at any whitespace, as the editor's mapping and `normalize` do.
+  const space = info.search(/\s/);
   const lang = info ? (space === -1 ? info : info.slice(0, space)) : null;
   const meta = space === -1 ? null : info.slice(space + 1).trim() || null;
   const node: BlockContent = { type: "code", lang, meta, value: body.join("\n") };

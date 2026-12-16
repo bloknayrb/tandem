@@ -14,7 +14,7 @@
  * with no text), removed with its block. What this reports is counts only,
  * never comment text or authors: a save notice can reach Claude.
  */
-import { attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
+import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
 import { isDirectiveOpen, type PmdBlock, parseBody } from "./blocks.js";
 
 export interface CommentRemapCounts {
@@ -125,6 +125,14 @@ function sameText(ctx: LineContext, at: number, newAt: number): boolean {
   );
 }
 
+/** An `at` naming a kept non-start line, moved with it; otherwise as written. */
+function followLine(line: string, block: AttrBlock, at: number, ctx: LineContext): string {
+  const newAt = ctx.lineMap.get(at);
+  if (newAt === undefined || newAt === at) return line;
+  ctx.counts.moved++;
+  return rewriteAttrBlock(line, block, { at: String(newAt) });
+}
+
 /** Is `quote` still certain to name the same passage of the block now at `newAt`? */
 function quoteStillFirst(ctx: LineContext, quote: string, at: number, newAt: number): boolean {
   if (ctx.verbatimStarts.has(at) || sameText(ctx, at, newAt)) return true;
@@ -136,12 +144,13 @@ function remapLine(line: string, ctx: LineContext): string | null {
   const brace = line.indexOf("{");
   const block = brace === -1 ? null : parseAttrBlock(line, brace);
   const atRaw = block ? attrValue(block, "at") : undefined;
-  // An `at` that is not a line number, or names a line where no block began
-  // on disk (a blank line, one past the end, a stale value), names no block
-  // this save can move or remove: the comment is left as written.
+  // An `at` that is not a line number is left as written.
   if (!block || atRaw === undefined || !/^\d+$/.test(atRaw)) return line;
   const at = Number(atRaw);
-  if (!ctx.oldStarts.has(at)) return line;
+  // One naming a line where no block began on disk (a blank line, a stale
+  // value) names no block this save can remove, but follows its line where
+  // the line was kept, so it does not drift onto another block.
+  if (!ctx.oldStarts.has(at)) return followLine(line, block, at, ctx);
   const quote = attrValue(block, "quote");
   const newAt = ctx.lineMap.get(at);
   if (newAt === undefined) {

@@ -24,6 +24,7 @@ import { type CommentRemapCounts, remapComments } from "./comments.js";
 import {
   bodyText,
   getSection,
+  PMD_SUPPORTED_VERSION,
   type PmdConditions,
   type PmdContainer,
   type PmdContainerError,
@@ -65,7 +66,7 @@ function describe(d: PmdFileError["detail"]): string {
     case "not-pmd":
       return "This is not a Portable Markdown file: its first line is not a %PMD- header.";
     case "unsupported-version":
-      return `This file is written for Portable Markdown ${d.version}; Tandem reads 0.1.`;
+      return `This file is written for Portable Markdown ${d.version}; Tandem reads ${PMD_SUPPORTED_VERSION}.`;
     case "bad-container":
       return `This Portable Markdown file's structure is not valid (line ${d.line}: ${d.reason}).`;
     case "unsafe-on-disk":
