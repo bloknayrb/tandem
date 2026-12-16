@@ -46,6 +46,13 @@ import { posix as posixPath, resolve, win32 as win32Path } from "node:path";
 import { isAppTranslocatedPath } from "../../shared/integrations/app-translocation.js";
 import { isValidNodeBinary } from "../../shared/integrations/node-binary-name.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
+import { isRecordableSystemNode } from "./system-node-version.js";
+
+export {
+  isRecordableSystemNode,
+  meetsSystemNodeFloor,
+  SYSTEM_NODE_MIN_VERSION,
+} from "./system-node-version.js";
 
 /** The pre-existing behaviour, and the fallback whenever an absolute path
  *  cannot be produced or would not validate. Never emit something the
@@ -234,13 +241,6 @@ export function isRecordedPathAbsolute(command: string): boolean {
 // only boot, `tandem setup`, `tandem rotate-token` and the wizard's apply run
 // it — never the doctor, so never `tandem_diagnostics` (Bryan, 2026-11-06).
 
-/**
- * The oldest Node the bridge entry may name: `package.json`'s `engines.node`.
- * `tests/server/integrations/system-node.test.ts` pins it to that field and to
- * doctor's `MIN_NODE_VERSION`, so the three cannot drift apart.
- */
-export const SYSTEM_NODE_MIN_VERSION = "22.12.0";
-
 /** How long one `--version` run may take before the candidate is skipped. */
 export const SYSTEM_NODE_VERSION_TIMEOUT_MS = 2000;
 
@@ -341,6 +341,8 @@ export interface SystemNodeDeps {
   ownerStat?: (p: string) => OwnerStat;
   /** The current uid. Defaults to `process.getuid()`. */
   uid?: number;
+  /** The moment the end-of-life skip compares against (ADR-059). Defaults to now. */
+  now?: Date;
 }
 
 /** Directories no recorded Node or bridge script may live under: per-boot or
@@ -550,30 +552,6 @@ export function screenedRealPath(p: string, deps: SystemNodeDeps = {}): string |
     pending = [...restarted.rest, ...pending];
   }
   return current;
-}
-
-/** Parse `v22.12.0` (with any suffix) into a comparable triplet, or null. */
-export function parseNodeVersionTriplet(out: string): [number, number, number] | null {
-  const m = /^v(\d+)\.(\d+)\.(\d+)/.exec(out.trim());
-  if (!m) return null;
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
-}
-
-/** Is `out` (a `node --version` stdout) at least {@link SYSTEM_NODE_MIN_VERSION}? */
-const SYSTEM_NODE_FLOOR = parseNodeVersionTriplet(`v${SYSTEM_NODE_MIN_VERSION}`) as [
-  number,
-  number,
-  number,
-];
-
-export function meetsSystemNodeFloor(out: string): boolean {
-  const have = parseNodeVersionTriplet(out);
-  const floor = SYSTEM_NODE_FLOOR;
-  if (have === null) return false;
-  for (let i = 0; i < 3; i++) {
-    if (have[i] !== floor[i]) return have[i] > floor[i];
-  }
-  return true;
 }
 
 /**
@@ -832,7 +810,7 @@ export function findSystemNode(
   for (const candidate of iterateSystemNodeCandidates(deps)) {
     if (probes++ >= SYSTEM_NODE_MAX_PROBES) break;
     const out = deps.runVersion(candidate);
-    if (out !== null && meetsSystemNodeFloor(out)) return candidate;
+    if (out !== null && isRecordableSystemNode(out, deps.now)) return candidate;
   }
   return null;
 }
@@ -840,11 +818,14 @@ export function findSystemNode(
 let inFlight: { key: string; promise: Promise<string | null> } | undefined;
 
 /**
- * The first Node on Tandem's `PATH` that is durable and at least
- * {@link SYSTEM_NODE_MIN_VERSION}, by its real path; null if none qualifies.
+ * The first Node on Tandem's `PATH` that is durable and recordable
+ * ({@link isRecordableSystemNode}: at least {@link SYSTEM_NODE_MIN_VERSION}, a
+ * released build, not end-of-life), by its real path; null if none qualifies.
  * The only production probe. Memoized per process when called without `deps`
  * ({@link peekSystemNode} reads the memo), keyed by `PATH`, so a Node
- * installed while Tandem runs is picked up at the next start. Concurrent
+ * installed while Tandem runs is picked up at the next start. A Node whose
+ * line reaches end of life while Tandem runs is likewise kept until then: the
+ * memo holds the pick made at start. Concurrent
  * default-argument callers share one walk.
  */
 export function findSystemNodeAsync(deps?: SystemNodeDeps): Promise<string | null> {
@@ -871,7 +852,7 @@ async function findSystemNodeAsyncUncached(deps?: SystemNodeDeps): Promise<strin
   for (const candidate of iterateSystemNodeCandidates(deps)) {
     if (probes++ >= SYSTEM_NODE_MAX_PROBES) break;
     const out = await run(candidate);
-    if (out !== null && meetsSystemNodeFloor(out)) {
+    if (out !== null && isRecordableSystemNode(out, deps?.now)) {
       found = candidate;
       break;
     }

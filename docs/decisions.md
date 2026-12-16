@@ -73,6 +73,7 @@ The Status column repeats the first status line a record states; a dash means th
 | ADR-056 | The Non-Loopback Bind Ships Dark | Accepted | [Read](#adr-056-the-non-loopback-bind-ships-dark) |
 | ADR-057 | Undo, Not Ask: Keep Unsaved Edits a Claude Action Discards | Accepted | [Read](#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards) |
 | ADR-058 | Checks Over Prose; Review Tiered by Risk | Accepted | [Read](#adr-058-checks-over-prose-review-tiered-by-risk) |
+| ADR-059 | End-of-Life Node Lines: Warn, Rotate Yearly, Red Only as a Backstop | Accepted | [Read](#adr-059-end-of-life-node-lines-warn-rotate-yearly-red-only-as-a-backstop) |
 
 ## ADR-001: Tiptap over ProseMirror Direct
 **Decision:** Use Tiptap instead of raw ProseMirror.
@@ -4363,6 +4364,25 @@ Bryan chose (2026-11-27) to adopt the checks, the bug-class discipline and coloc
 - **Measured load behaviour** (spike #2602, [docs/spikes/nested-claude-md-loading.md](spikes/nested-claude-md-loading.md), Claude Code 2.1.332, headless, Linux; re-measured 2026-11-28 for files two levels below D). `D/CLAUDE.md` is loaded by a Read, Edit or Write of a file under D at any depth measured (Write even for a new file), by a single-file read through Bash (`cat`, `sed -n`, `head`), by a subagent's own read (into the subagent's context), and by a session started inside D. **Residuals, where it is not loaded:** a write through Bash (`sed -i`, a heredoc, `git apply`, a codemod); Grep, Glob and multi-file Bash searches; and a parent session whose subagent did the reading, which sees only what the subagent's report repeats. The root therefore tells Claude to edit files under such a directory through the Read/Edit/Write tools. This is observed behaviour on one build, not documented behaviour.
 - **Budget: measure, then ratchet.** `tests/docs/claude-md-budget.test.ts` holds a word-count ceiling for every `CLAUDE.md` in the repository (listed by `tests/docs/claude-md-files.ts` from git), each set to the file's size when this amendment landed. A file with no entry fails; a file more than 50 words under its ceiling fails until the ceiling is lowered, so the budget only goes down; a raise is recorded as a ceiling above the `measured` size it was set from and must carry a written reason. The test cannot tell a raise that also moves `measured`, so that case is left to review of the table's diff. A test that asserts no instruction file makes some claim scans every `CLAUDE.md`, so a moved claim cannot pass vacuously.
 - **The open-findings bullet stays in the root, intact, by decision.** Shrinking it to counts and a pointer would reverse the deliberate choice to keep the register's summary in front of every session, and `tests/docs/security-findings-claims.test.ts` parses that exact bullet.
+
+## ADR-059: End-of-Life Node Lines: Warn, Rotate Yearly, Red Only as a Backstop
+
+**Status:** Accepted (2026-12-16)
+
+**Context.** The #2728 review found that nothing in Tandem noticed a Node line reaching end of life. `tandem doctor` compared a Node only with the newest security release on its line, so a 22.x user would pass forever after Node 22's end of life (2027-04-30). The bundled desktop Node, pinned at 22.24.0, would go unsupported with nothing red: `scripts/ci/node-sidecar-pin.mjs` says "cannot evaluate" only after nine quiet months, and the required `check` accepts that answer. Setup's system-Node walk recorded any Node at 22.12.0 or newer in Claude Code's bridge entry, end-of-life lines and prereleases included. From Node 27, Node ships one major a year, every line becomes LTS, and one line ends every April 30. Moving the bundled Node off 22 raises the desktop app's minimum macOS from 11.0 to 13.5, because Node 24 and 26 need it.
+
+**Decision** (Bryan, 2026-12-16, picked from options):
+
+- **One table.** `src/shared/node-eol.json` holds each line's `start`, `lts` and `end` dates, copied from nodejs/Release's `schedule.json`. A line is past end of life from the first moment (UTC) of its `end` date.
+- **Doctor warns, never fails.** The `node-security` check warns on a prerelease Node and on a Node whose line is past end of life, naming the date and the next supported LTS line. The install still runs, so this matches the 2026-12-13 call that doctor's security checks are advisory.
+- **Setup skips them.** The system-Node walk refuses a prerelease or end-of-life Node and keeps walking; with none left the bridge falls back to the bundled or running Node, which keeps the floor alone.
+- **The bundled Node rotates yearly, on a dated issue.** Each Q1, before the April 30 end of life, a dated issue moves `DEFAULT_NODE_VERSION` to a supported LTS line, and closing it files the next one. The first rotation (#2742, due 2027-03-31) moves the desktop to Node 26 and its minimum macOS to 13.5 (Bryan, 2026-12-16), so Macs on 11.0 to 13.4 keep the version they have.
+- **`check` goes red only as a backstop.** `evaluatePinEol` makes a pin on an end-of-life line BEHIND in every run, `--pin-only` included, so a missed rotation turns the required `check` red from the end-of-life date. It reads the committed table and no network, so an outage cannot hide it.
+- **The table is checked against Node's schedule in the advisory job only.** `checkEolTable` goes red when Node moves a date or starts a line the table lacks, and says "cannot evaluate" when the schedule cannot be read. It stays out of `--pin-only` so a third-party repository can never turn `check` red.
+
+**Alternatives considered.** A dated red with only a 90-day advisory heads-up (forces the macOS decision under a red build); dropping a line's floor at end of life with no dates in the product (a user who never updates Tandem is never told, and the fallback it leans on ends with Node 27's removal of odd lines); refusing end-of-life Node outright (breaks working npm installs on a calendar date).
+
+**Consequences.** Every rotation is a planned PR. On the morning a line ends, any branch still pinned to it is red until rotated, which is the intent. A wrong clock on a user's machine only moves a warning or the walk's choice between already-screened Nodes. The table is one more hand-kept file, checked by CI.
 
 ## Related
 
