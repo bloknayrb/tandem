@@ -65,15 +65,17 @@ export function replaceBreakRuns(s: string, test: CharTest, sep: string): string
 }
 
 /**
- * The first private-use character (U+E000 to U+F8FF) that `s` does not hold,
- * or null when it holds them all. One pass over `s`, so linear in its length.
+ * A character `s` does not hold, to stand in for something in band: the first
+ * private-use one (U+E000 to U+F8FF) free, else the first free code unit from
+ * U+0100 up that is not a surrogate, or null when `s` holds every one. One
+ * pass over `s`, so linear in its length.
  */
-export function absentPrivateUse(s: string): string | null {
+export function absentMarkChar(s: string): string | null {
   const present = new Set<number>();
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c >= 0xe000 && c <= 0xf8ff) present.add(c);
-  }
+  for (let i = 0; i < s.length; i++) present.add(s.charCodeAt(i));
   for (let c = 0xe000; c <= 0xf8ff; c++) if (!present.has(c)) return String.fromCharCode(c);
+  for (let c = 0x100; c <= 0xfffd; c++) {
+    if ((c < 0xd800 || c > 0xdfff) && !present.has(c)) return String.fromCharCode(c);
+  }
   return null;
 }

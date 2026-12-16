@@ -20,6 +20,7 @@ import {
   parseContainer,
 } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
+import { parseInlines } from "../../src/server/file-io/pmd/inlines.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
 import { parseTableLines } from "../../src/server/file-io/pmd/table.js";
@@ -2155,5 +2156,39 @@ describe("PMD save, thirty-second review round", () => {
       blocks = blocks[0].children;
     }
     expect(depth).toBe(32);
+  });
+});
+
+describe("PMD save, thirty-third review round", () => {
+  const deepNotes = (n: number) =>
+    `${Array(n).fill("::: note").join("\n")}\nx\n${Array(n).fill(":::").join("\n")}`;
+
+  it("keeps a directive refused for depth raw through its own closer", () => {
+    const r = parseBody(deepNotes(33));
+    expect(r.issues.map((i) => i.code)).toEqual(["too-deep"]);
+    const markers = r.blocks.filter((b) => b.kind === "leaf" && b.marker !== undefined);
+    expect(markers.filter((b) => b.kind === "leaf" && b.marker === "open")).toHaveLength(32);
+    expect(markers.filter((b) => b.kind === "leaf" && b.marker === "close")).toHaveLength(32);
+    // The refused one is one raw block: its opener, its content, its closer.
+    const refused = r.blocks.find((b) => b.lines[0].abs === 33);
+    expect(refused?.lines.map((l) => l.text)).toEqual(["::: note", "x", ":::"]);
+  });
+
+  it("saves an edit elsewhere in a body holding too-deep content, unchanged and unreshaped", () => {
+    for (const deep of [`${"> ".repeat(33)}text`, deepNotes(33)]) {
+      const text = file(`One.\n\n${deep}`);
+      const tree = editorTree(text);
+      tree.children[0] = { type: "paragraph", children: [{ type: "text", value: "One!" }] };
+      const saved = savePmd(text, tree);
+      expect(bodyOf(saved.text)).toBe(`One!\n\n${deep}`);
+      expect(saved.notices).toEqual([]);
+    }
+  });
+
+  it("picks a hard-break mark the source does not hold even when it holds every private-use character", () => {
+    let pua = "";
+    for (let c = 0xe000; c <= 0xf8ff; c++) pua += String.fromCharCode(c);
+    const r = parseInlines(`a\u0000b ${pua}`);
+    expect(r.text.includes("\n")).toBe(false);
   });
 });

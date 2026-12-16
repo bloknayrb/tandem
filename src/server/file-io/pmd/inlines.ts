@@ -17,7 +17,7 @@
  */
 import type { PhrasingContent } from "mdast";
 import { parseAttrBlock } from "./attrs.js";
-import { absentPrivateUse, isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
+import { absentMarkChar, isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
 
 export const OBJECT_CHAR = "\uFFFC";
 /**
@@ -482,7 +482,7 @@ function parseInlinesAt(s: string, depth: number): RawInlineResult {
 /** Parse a run of PMD inline source (lines joined by `\n`). */
 export function parseInlines(source: string): InlineResult {
   runCache.clear();
-  hardBreakMark = absentPrivateUse(source) ?? "\u0000";
+  hardBreakMark = absentMarkChar(source) ?? "\u0000";
   try {
     const r = parseInlinesAt(source, 0);
     return { nodes: r.nodes, text: normalizePassageText(r.rawText, hardBreakMark) };

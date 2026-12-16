@@ -23,7 +23,7 @@ import type {
   Table,
 } from "mdast";
 import {
-  absentPrivateUse,
+  absentMarkChar,
   isAnySpace,
   isLineSpace,
   isSpaceOrTab,
@@ -53,12 +53,13 @@ interface Ctx {
  * later lines byte for byte (the reader lets a run span lines such as
  * `2. second`). It is restored before the lines are returned, so it must not
  * occur in the paragraph itself: the first private-use character that does
- * not is taken (text may hold one, an icon-font glyph say).
+ * not is taken (text may hold one, an icon-font glyph say), else another
+ * absent character.
  */
 function rawBreakFor(children: PhrasingContent[]): string {
-  const mark = absentPrivateUse(JSON.stringify(children));
+  const mark = absentMarkChar(JSON.stringify(children));
   if (mark !== null) return mark;
-  // 6,400 distinct private-use characters in one paragraph: no marker left,
+  // Every BMP character in one paragraph: no marker left,
   // so raw runs are written as-is (a later line may then be escaped).
   return "\n";
 }

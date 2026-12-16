@@ -623,7 +623,8 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
 /** A written body as the next save would see it: read, normalized, canonical. */
 function readBack(body: string): RootContent[] {
   const nodes = parseBody(body).blocks.map((b) => b.node) as RootContent[];
-  return canonicalize(normalizeForPmd({ type: "root", children: nodes }).root.children);
+  // Read from the written body, so its raw blocks are kept as read.
+  return canonicalize(normalizeForPmd({ type: "root", children: nodes }, "all").root.children);
 }
 
 function sameKeys(a: string[], b: string[]): boolean {
@@ -729,7 +730,7 @@ function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count
 
 export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
-  const normal = normalizeForPmd(edited);
+  const normal = normalizeForPmd(edited, rawSources(diskBody));
   const editedCanon = canonicalize(normal.root.children);
   let reshaped = false;
   let found = firstMatching(diskBody, editedCanon, editedCanon.map(keyOf));

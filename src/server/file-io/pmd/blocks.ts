@@ -393,6 +393,30 @@ function collectIds(blocks: PmdBlock[]): string[] {
   return blocks.flatMap((b) => b.ids ?? []);
 }
 
+/**
+ * A directive refused for depth, kept raw through its matching closer, so
+ * that closer does not end the directive around it early.
+ */
+function rawDirective(ctx: Ctx, gap: number): LeafBlock {
+  const start = ctx.i;
+  ctx.issues.push({ line: ctx.lines[start].abs, code: "too-deep" });
+  let open = 0;
+  for (; ctx.i < ctx.lines.length; ctx.i++) {
+    const t = ctx.lines[ctx.i].text;
+    if (isDirectiveOpen(t)) open++;
+    else if (CLOSER.test(t) && --open === 0) {
+      ctx.i++;
+      break;
+    }
+  }
+  const lines = ctx.lines.slice(start, ctx.i);
+  return leaf(lines, gap, rawNode(lines));
+}
+
+function tooDeep(ctx: Ctx, gap: number, t: string): LeafBlock {
+  return isDirectiveOpen(t) ? rawDirective(ctx, gap) : rawLine(ctx, gap, "too-deep");
+}
+
 function opensContainer(t: string): boolean {
   return t.startsWith(">") || t.startsWith("- ") || ORDERED.test(t) || isDirectiveOpen(t) !== null;
 }
@@ -401,7 +425,7 @@ function parseOne(ctx: Ctx, gap: number): PmdBlock[] {
   const t = ctx.lines[ctx.i].text;
   // SPEC 5: containers nest at most 32 deep. Inside 32 of them a block is
   // still read, but a 33rd container is not opened.
-  if (ctx.depth >= MAX_DEPTH && opensContainer(t)) return [rawLine(ctx, gap, "too-deep")];
+  if (ctx.depth >= MAX_DEPTH && opensContainer(t)) return [tooDeep(ctx, gap, t)];
   if (/^[ \t]/.test(t)) return [rawLine(ctx, gap, "bad-indent")];
   if (/^[*+] /.test(t)) return [rawLine(ctx, gap, "bad-list-marker")];
   if (HEADING.test(t)) {

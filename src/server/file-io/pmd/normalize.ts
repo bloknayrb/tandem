@@ -49,6 +49,12 @@ export interface NormalizeReport {
   tasksAsText: boolean;
   /** A raw block now reads as other blocks: the editor should reload. */
   reparsed: boolean;
+  /**
+   * Raw block sources the disk body holds: kept raw as they are. Read alone,
+   * one may parse as other blocks (a line refused as too deep is a quote at
+   * the top level), which is no edit of the user's.
+   */
+  diskRaw?: Set<string> | "all";
 }
 
 /** Where phrasing sits: a paragraph keeps line breaks; a heading or table cell is one line. */
@@ -406,6 +412,7 @@ function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
 function rawBlock(source: string, report: NormalizeReport): Nodes | Nodes[] | null {
   const value = lfOnly(source);
   if (value.trim() === "") return null;
+  if (report.diskRaw === "all" || report.diskRaw?.has(value)) return { type: "html", value };
   const parsed = parseBody(value);
   const back = parsed.blocks;
   const node = back[0]?.node;
@@ -469,8 +476,16 @@ function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
   return out;
 }
 
-export function normalizeForPmd(root: Root): { root: Root; report: NormalizeReport } {
-  const report: NormalizeReport = { droppedMarks: false, tasksAsText: false, reparsed: false };
+export function normalizeForPmd(
+  root: Root,
+  diskRaw?: Set<string> | "all",
+): { root: Root; report: NormalizeReport } {
+  const report: NormalizeReport = {
+    droppedMarks: false,
+    tasksAsText: false,
+    reparsed: false,
+    diskRaw,
+  };
   return { root: { ...root, children: blocks(root.children, report) }, report };
 }
 
@@ -481,7 +496,13 @@ export function normalizeForPmd(root: Root): { root: Root; report: NormalizeRepo
  * say, trailing whitespace must still match its normalized edited twin.
  */
 export function normalizeEach(nodes: RootContent[]): RootContent[] {
-  const report: NormalizeReport = { droppedMarks: false, tasksAsText: false, reparsed: false };
+  // Read from disk, so every raw block in them is one the disk holds.
+  const report: NormalizeReport = {
+    droppedMarks: false,
+    tasksAsText: false,
+    reparsed: false,
+    diskRaw: "all",
+  };
   return nodes.map((n) => block(n, report) ?? n);
 }
 
