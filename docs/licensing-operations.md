@@ -522,7 +522,8 @@ is what makes the Worker's revoke reach it, on both the matched path and the
 A key signed for an order **before this subsection existed (2026-12-16)** has
 no index entry, and may carry a value step 2 would not write (`commercial`,
 an `--expires` window, or one extended by hand, §3b). If your support records
-list one, first read its `LICENSE_KV` value and record it, following
+list one, first read the order as in step 1 (and note the transaction's
+adjustments in Paddle), then read the key's `LICENSE_KV` value and record it, following
 `-unmatched` step 4's second step exactly (if it already reads `revoked`,
 keep any earlier record and never record the tombstone as its value);
 "Restore by hand" re-`PUT`s that recorded value. Then write its entry with
@@ -1974,8 +1975,9 @@ record and re-`PUT` their entitlement.
 
 ### Revoke by hand
 
-For any revocation you decide on. For a key with no `txn_id` at all, tombstone only the key itself, as in "Revoking
-updates" above. For a Paddle order with no record (a license issued by
+For any revocation you decide on. For a key with no `txn_id` at all, use
+the "issued by hand and not indexed" case of step 4 of "An `-unmatched`
+notice" below, which records the key's value before tombstoning it. For a Paddle order with no record (a license issued by
 hand): first write a refund tombstone at
 `order:live:<txn_id>` with the command in "What a refund through Paddle does
 to the key" above, so a later purchase retry or replay cannot mint a fresh
@@ -1989,7 +1991,9 @@ key not in the list, use the "issued by hand and not indexed" case of step
 4 of "An `-unmatched` notice" below, which records the key's value before
 tombstoning it.
 
-With a ledger record, do all three steps below. A `-partial` notice comes here only through "What a refund
+With a ledger record, do all three steps below, and also revoke any
+hand-signed key of the order that is not in the index (one signed before
+§2a and not yet backfilled), through that same step 4 case. A `-partial` notice comes here only through "What a refund
 through Paddle does to the key" above, which first rules out a missing
 record and a tombstone. All three steps, because the ledger flag is what
 stops a replayed `transaction.completed` from re-driving the order
@@ -2112,7 +2116,8 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
    note, mark the note superseded (§2a step 1): the order is refunded again.
    If the notice is only a repeat for an adjustment older than the note
    (below), the sweep revoked the restored keys wrongly: re-`PUT` them as
-   "Restore by hand" does, and keep the note.
+   "Restore by hand" does, re-put that repeat event's completion marker as
+   in its step 3 so a replay cannot revoke again, and keep the note.
 6. Delete the `notice:live:<stage>:<adj_id>` key.
 
 A second `-unmatched` notice for the same transaction after this one is
