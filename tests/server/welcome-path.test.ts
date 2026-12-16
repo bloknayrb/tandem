@@ -106,9 +106,9 @@ const ALLOWED: ReadonlyArray<{ file: string; snippet: string; why: string }> = [
     why: "the resolver itself",
   },
   {
-    file: "src/server/documents/open.ts",
-    snippet: 'resolved.endsWith(path.join("sample", "welcome.md"))',
-    why: "isWelcomeDoc's suffix test, which matches either copy",
+    file: "src/server/mcp/tutorial-annotations.ts",
+    snippet: 'filePath.endsWith(path.join("sample", "welcome.md"))',
+    why: "injectTutorialSeedsIfWelcome's suffix test, which matches either copy",
   },
   {
     file: "src/server/mcp/server.ts",

@@ -135,5 +135,40 @@ describe("restartTutorial (replay re-arm)", () => {
       });
       dispose();
     });
+
+    it("a reset that arrived before the route answered is seen, so the next accept ticks", () => {
+      const dispose = $effect.root(() => {
+        // Mid-checklist, nothing reviewed: the WebSocket reset has already landed, so the
+        // restart changes no state the effects read and neither re-runs.
+        const m = mount([seed("pending")], new Set());
+        flushSync();
+        m.tut.restartTutorial([SEED]);
+        flushSync();
+        expect(m.tut.reviewed).toBe(false);
+        m.setAnnotations([seed("accepted")]);
+        m.setResolved(new Set([SEED]));
+        flushSync();
+        expect(m.tut.reviewed).toBe(true);
+      });
+      dispose();
+    });
+
+    it("Claude resolving the reset seed, or its text being deleted, does not tick it", () => {
+      for (const after of [
+        { ...seed("accepted"), resolvedBy: "claude" },
+        { ...seed("dismissed"), dismissReason: "text-deleted" },
+      ] as Annotation[]) {
+        const dispose = $effect.root(() => {
+          const m = mount([seed("accepted")], new Set([SEED]));
+          m.tut.restartTutorial([SEED]);
+          m.setAnnotations([seed("pending")]);
+          flushSync();
+          m.setAnnotations([after]);
+          flushSync();
+          expect(m.tut.reviewed).toBe(false);
+        });
+        dispose();
+      }
+    });
   });
 });

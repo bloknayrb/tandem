@@ -190,7 +190,12 @@ describe("restoring the original text", () => {
     const { documentId, resetSeedIds } = dataOf(res);
     expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
     expect(extractText(getOrCreateDocument(documentId))).toBe(pristineText());
-    expect(resetSeedIds.sort()).toEqual(TUTORIAL_ANNOTATIONS.map((d) => d.id).sort());
+    expect(resetSeedIds.sort()).toEqual(
+      // The open injected every seed; the user's own are theirs and stay as they are.
+      TUTORIAL_ANNOTATIONS.filter((d) => d.author !== "user")
+        .map((d) => d.id)
+        .sort(),
+    );
 
     const backups = await listDocBackups(welcome, resolveAppDataDir());
     const disk = backups.filter((b) => b.kind === "disk");
@@ -250,7 +255,41 @@ describe("restoring the original text", () => {
     expect(kinds).toEqual(["unsaved"]);
   });
 
-  it("refuses with 409 and changes nothing when the user's copy cannot be backed up", async () => {
+  it("treats the original text saved with CRLF line endings and a BOM as unchanged: no write, no backup", async () => {
+    await writeWelcome(`\uFEFF${PRISTINE.replace(/\n/g, "\r\n")}`);
+    const before = await fs.stat(welcome);
+
+    const res = await replay();
+
+    expect(res._status).toBe(200);
+    expect((await fs.stat(welcome)).ino).toBe(before.ino);
+    expect(await listDocBackups(welcome, resolveAppDataDir())).toEqual([]);
+  });
+
+  it("leaves the user's own tutorial seeds as they made them, and resets Claude's", async () => {
+    await writeWelcome(PRISTINE);
+    const opened = await openFromDisk(welcome);
+    const map = getOrCreateDocument(opened.documentId).getMap(Y_MAP_ANNOTATIONS);
+    const userSeeds = TUTORIAL_ANNOTATIONS.filter((d) => d.author === "user").map((d) => d.id);
+    expect(userSeeds.length).toBeGreaterThan(0);
+    for (const id of userSeeds) {
+      const rec = map.get(id) as Annotation;
+      map.set(id, { ...rec, content: "My own words", rev: (rec.rev ?? 1) + 1 } as Annotation);
+    }
+    const claude = "tutorial-suggest-1";
+    const rec = map.get(claude) as Annotation;
+    map.set(claude, { ...rec, status: "accepted", rev: (rec.rev ?? 1) + 1 } as Annotation);
+
+    const { resetSeedIds } = dataOf(await replay());
+
+    for (const id of userSeeds) {
+      expect((map.get(id) as Annotation).content, id).toBe("My own words");
+      expect(resetSeedIds).not.toContain(id);
+    }
+    expect((map.get(claude) as Annotation).status).toBe("pending");
+  });
+
+  it("refuses with 409 and leaves the text unchanged when the user's copy cannot be backed up", async () => {
     await writeWelcome(EDITED);
     // The backups root is a FILE, so no snapshot can be written under it.
     const root = docBackupsRoot(resolveAppDataDir());
@@ -274,7 +313,9 @@ describe("a missing welcome.md", () => {
 
     expect(res._status).toBe(200);
     expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
-    expect(dataOf(res).resetSeedIds).toHaveLength(TUTORIAL_ANNOTATIONS.length);
+    expect(dataOf(res).resetSeedIds).toHaveLength(
+      TUTORIAL_ANNOTATIONS.filter((d) => d.author !== "user").length,
+    );
   });
 
   it.skipIf(process.platform === "win32")(

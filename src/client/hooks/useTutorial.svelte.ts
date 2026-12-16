@@ -221,8 +221,17 @@ export function createTutorial(
     for (const id of resolved) {
       if (resetNotYetSeen(id)) continue;
       if (awaitingReset.has(id)) {
-        // Reset, seen pending since: ticks when resolved again.
-        if (live.get(id)?.status !== "pending") {
+        // Reset, seen pending since: its id is still in the set from the resolve before the
+        // replay, so the set cannot tell a new resolve apart. Read the record instead: only a
+        // user's resolve of it on this tab ticks, not Claude's, not the text-deleted dismiss,
+        // and not a record this tab no longer holds.
+        const seed = live.get(id);
+        if (
+          seed !== undefined &&
+          seed.status !== "pending" &&
+          seed.resolvedBy !== "claude" &&
+          seed.dismissReason !== "text-deleted"
+        ) {
           reviewed = true;
           return;
         }
@@ -358,6 +367,9 @@ export function createTutorial(
     coworkDone = false;
     armedAt = Date.now();
     resolvedAtArm = new Set(getRecentlyResolved());
+    // The reset usually reaches this tab over the WebSocket before the route answers, and then
+    // nothing above re-runs to see it; record what this tab already holds.
+    notePending(getAnnotations());
   };
 
   return {

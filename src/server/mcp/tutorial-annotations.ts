@@ -1,3 +1,4 @@
+import path from "path";
 import * as Y from "yjs";
 
 import { TUTORIAL_ANNOTATION_PREFIX, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
@@ -61,6 +62,12 @@ export const TUTORIAL_ANNOTATIONS: readonly TutorialAnnotationDef[] = [
   },
 ];
 
+/** `injectTutorialAnnotations`, on the sample welcome document only. */
+export function injectTutorialSeedsIfWelcome(doc: Y.Doc, filePath: string): void {
+  if (filePath.endsWith(path.join("sample", "welcome.md")))
+    injectTutorialAnnotations(doc, filePath);
+}
+
 /**
  * Idempotent — skips a seed already in the Y.Map, and a seed the user deleted:
  * an id tombstoned in the ledger for `filePath` is not re-created (#1696). Call
@@ -78,8 +85,8 @@ export const TUTORIAL_ANNOTATIONS: readonly TutorialAnnotationDef[] = [
  * map-only record — so it is durable from then on, despite the `withInternal`
  * write below.
  *
- * Settings > Replay tutorial does not come through here: it resets every seed
- * past its tombstone with `resetTutorialAnnotations` (#2605). A `force` open is
+ * Settings > Replay tutorial does not come through here: it resets Claude's seeds
+ * past their tombstones with `resetTutorialAnnotations` (#2605). A `force` open is
  * an ordinary open here, so Claude's `tandem_open force` cannot overturn a
  * user's delete.
  */
@@ -181,8 +188,11 @@ function mintSeed(
 
 /**
  * Settings > Replay tutorial's reset (#2605): after the route has put the original welcome text
- * back, every seed is minted fresh and `pending` again, so the checklist's review steps can be
- * done a second time. A seed the user accepted, dismissed or deleted all come back alike.
+ * back, Claude's seeds are minted fresh and `pending` again, so the checklist's review steps can
+ * be done a second time. One the user accepted, dismissed or deleted comes back alike.
+ *
+ * - The user's own seeds (the note and the highlight, #1725) are re-minted only when gone: one
+ *   still in the map may hold text the user wrote, which nothing else keeps (ADR-027).
  *
  * - The new `rev` is above both the stored record and any tombstone, so the next merge reads it
  *   as the newest record rather than restoring the resolved one or deleting it again (#1696).
@@ -212,6 +222,9 @@ export function resetTutorialAnnotations(doc: Y.Doc, filePath: string): string[]
         console.error(`[tutorial] ${def.id} holds a record that is not the seed — left alone`);
         continue;
       }
+      // The user's own seeds (the note and the highlight, #1725) are theirs to have rewritten:
+      // a replay brings one back only when it is gone (ADR-027; nothing else keeps that text).
+      if (stored !== undefined && def.author === "user") continue;
       const rev = Math.max(finiteRev(stored), finiteRev(deleted.get(def.id))) + 1;
       const annotation = mintSeed(doc, def, fullText, rev);
       if (annotation === undefined) continue;

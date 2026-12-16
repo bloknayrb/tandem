@@ -2,7 +2,7 @@
  * The reload family: replacing the content of an ALREADY-open document.
  *
  * Everything that OPENS a document moved to `documents/open.ts` in ADR-034
- * Unit 7a. What is left here are the three entries that take a document which
+ * Unit 7a. What is left here are the four entries that take a document which
  * is already in the registry and swap its content out from under itself:
  *
  *   - `reloadDocumentFromMarkdown` — from a user-supplied markdown string
@@ -11,6 +11,8 @@
  *     `routes/backups.ts` and `mcp/docx-apply.ts`.
  *   - `resolveExternalConflict` — keep-or-reload after an external write, via
  *     `routes/external-conflict.ts`.
+ *   - `restoreWelcomeDocument` — the original welcome text, via
+ *     `routes/replay-tutorial.ts` (Settings > Replay tutorial, #2605).
  *
  * They are grouped by what they do, not by where they were written: each one
  * decides what the on-disk truth is and makes the Y.Doc match it.
@@ -34,7 +36,7 @@
  * The write-and-reload core the backup restore and Replay tutorial share lives in
  * `replace-content.ts`, which only this module imports.
  *
- * `tests/server/documents-open.test.ts` names the four modules that may import
+ * `tests/server/documents-open.test.ts` names the five modules that may import
  * this one and the symbols each may take, so a fifth consumer is a test failure
  * rather than a quiet regrowth.
  */
@@ -366,9 +368,10 @@ export async function restoreDocumentFromBackup(
  * the bytes written here are not themselves a backup:
  *  - the user's saved copy MUST land in Version history first: a snapshot that fails or hits the
  *    size cap refuses with `BACKUP_FAILED` and writes nothing (`requireDiskSnapshot`);
- *  - when the disk already holds `pristine` (`diskMatches`: a read-only npm package dir whose
- *    autosave failed, or a retry after a write that landed), the file is not written at all and
- *    the document is reloaded from it.
+ *  - when the disk already holds `pristine`, line endings and a BOM aside (a read-only npm package
+ *    dir whose autosave failed, or a retry after a write that landed), the file is not written at
+ *    all and the document is reloaded from it (`skipWriteIfOnDisk`, decided after the edits are
+ *    kept).
  * Unsaved edits are always kept first (ADR-057), as actor `user`: the user asked for this, so no
  * Claude notice and no kept-edits banner.
  *
@@ -382,14 +385,13 @@ export async function restoreDocumentFromBackup(
 export async function restoreWelcomeDocument(
   id: string,
   pristine: string,
-  opts: { diskMatches: boolean },
 ): Promise<{ resetSeedIds: string[]; unsavedEditsKept?: KeptBackup }> {
   const existing = assertReplaceable(id);
-  const { unsavedEditsKept } = await replaceContentAndReload(id, existing, pristine, {
+  const { written, unsavedEditsKept } = await replaceContentAndReload(id, existing, pristine, {
     keepUnsavedEdits: true,
     actor: "user",
     requireDiskSnapshot: true,
-    skipWrite: opts.diskMatches,
+    skipWriteIfOnDisk: true,
   });
   const doc = getOrCreateDocument(id);
   const resetSeedIds = resetTutorialAnnotations(doc, existing.filePath);
@@ -399,7 +401,7 @@ export async function restoreWelcomeDocument(
       console.error("[Tandem] Replay tutorial: session save failed for %s:", id, err),
     ),
   ]);
-  const keptSomewhere = !opts.diskMatches || unsavedEditsKept !== undefined;
+  const keptSomewhere = written || unsavedEditsKept !== undefined;
   pushNotification({
     id: generateNotificationId(),
     type: "file-reloaded",

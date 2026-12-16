@@ -61,17 +61,14 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
     // is canonical (realpath, long names); never re-derived from `target`.
     const opened = await openFromDisk(target);
     applyUserOpenDefault(opened.documentId);
-    const onDisk = await fs.readFile(opened.filePath, "utf8");
-    const { resetSeedIds } = await restoreWelcomeDocument(opened.documentId, pristine, {
-      diskMatches: onDisk === pristine,
-    });
+    const { resetSeedIds } = await restoreWelcomeDocument(opened.documentId, pristine);
     res.json({ data: { ...toWireResult(opened), resetSeedIds } });
   } catch (err) {
     if (
       sendEditorBackupFailed(
         res,
         err,
-        "Couldn't keep a copy of your welcome.md first, so nothing was changed. " +
+        "Couldn't keep a copy of your welcome.md first, so its text was left unchanged. " +
           "Tandem's backup folder may be full or not writable.",
       )
     ) {

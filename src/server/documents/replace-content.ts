@@ -6,6 +6,7 @@
  * (coded errors, notifications) are documented there.
  */
 
+import fs from "fs/promises";
 import path from "path";
 import { Y_MAP_DOCUMENT_META, Y_MAP_SAVED_AT_VERSION } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
@@ -15,6 +16,7 @@ import {
   snapshotBeforeFirstWrite,
 } from "../file-io/doc-backup.js";
 import { atomicWrite, atomicWriteBuffer } from "../file-io/index.js";
+import { stripBom, toLf } from "../file-io/line-endings.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
 import { resolveAppDataDir } from "../platform.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
@@ -86,8 +88,13 @@ export interface ReplaceOptions {
    * backup, where a failed snapshot would lose the user's saved copy for good (#2605).
    */
   requireDiskSnapshot?: boolean;
-  /** The disk already holds `content`: reload from it, writing and snapshotting nothing. */
-  skipWrite?: boolean;
+  /**
+   * When the file already holds `content` (line endings and a BOM aside), reload from it, writing
+   * and snapshotting nothing. Decided here, after the unsaved edits are kept, never by the caller
+   * ahead of time: an autosave landing in between would otherwise put edits on disk that the
+   * reload discards with no backup (#2605 review).
+   */
+  skipWriteIfOnDisk?: boolean;
 }
 
 /**
@@ -101,7 +108,7 @@ export async function replaceContentAndReload(
   existing: OpenDoc,
   content: string | Buffer,
   opts: ReplaceOptions,
-): Promise<{ unsavedEditsKept?: KeptBackup }> {
+): Promise<{ written: boolean; unsavedEditsKept?: KeptBackup }> {
   const { actor, protect } = opts;
   const appDataDir = resolveAppDataDir();
   const isDocx = existing.format === "docx";
@@ -116,46 +123,13 @@ export async function replaceContentAndReload(
   const checked = await assertRestoreFits(restoreDoc, existing, content);
   const editsBefore = keepEdits ? unsavedEditsOf(id, restoreDoc, existing) : null;
   const incoming = typeof content === "string" ? content : undefined;
-  const keptBefore =
-    editsBefore !== null
-      ? await keepUnsavedEdits(existing.filePath, editsBefore, incoming, protect, actor)
-      : undefined;
+  const keptBefore = await keepIfAny(existing.filePath, editsBefore, incoming, opts);
 
-  if (!opts.skipWrite) {
-    // Preserve the CURRENT on-disk bytes before overwriting them, so a restore is itself
-    // reversible. Every restore, not only the run's first overwrite (ADR-057): after a Claude
-    // force-open the bytes on disk can be an external version an earlier autosave's once-per-run
-    // snapshot never saw, and a restore picked by name from the Version history is undone from
-    // that list. A backup restore proceeds whatever the outcome (the bytes it writes are a
-    // backup); `requireDiskSnapshot` refuses instead.
-    const outcome = await snapshotBeforeFirstWrite(existing.filePath, {
-      appDataDir,
-      documentId: id,
-      ignoreRunGate: true,
-      ...(protect !== undefined ? { protect } : {}),
-    });
-    if (opts.requireDiskSnapshot && (outcome === "failed" || outcome === "skipped-size-cap")) {
-      throw reportKeptBackupOnFailure(
-        Object.assign(
-          new Error(
-            `Couldn't keep a backup of ${path.basename(existing.filePath)}, so it was left unchanged.`,
-          ),
-          { code: "BACKUP_FAILED" },
-        ),
-        id,
-        existing.filePath,
-        "restore",
-        keptBefore,
-        { actor },
-      );
-    }
-  }
+  const skipWrite = await skipsWrite(existing.filePath, content, opts);
+  if (!skipWrite) await snapshotDiskBytes(id, existing, appDataDir, opts, keptBefore);
   // The edits were kept before that disk snapshot; make them the newest backup again, so they list
   // first. The reported time is the one the listing will show.
-  if (keptBefore) {
-    const markedAt = await markSnapshotNewest(existing.filePath, appDataDir, keptBefore.name);
-    if (markedAt !== undefined) keptBefore.timestamp = markedAt;
-  }
+  if (keptBefore) await markKeptNewest(existing.filePath, appDataDir, keptBefore);
   const swap = keepEdits ? captureAtSwap(id, existing) : undefined;
   // Whether anything the edits lived in has changed yet: the file once the write lands, the
   // document once the swap runs. A failure before either discards nothing, so it reports no backup.
@@ -186,7 +160,7 @@ export async function replaceContentAndReload(
   );
   let fileWritten = false;
   try {
-    if (!opts.skipWrite) {
+    if (!skipWrite) {
       // Inner try/finally wrapping exactly the suppress/write/record triple (#1749). On POSIX this
       // write is a tmp+rename that replaces the inode, so without the re-arm the restore would
       // kill this document's own watcher; and without the `finally` a throw from the write would
@@ -217,42 +191,26 @@ export async function replaceContentAndReload(
     // finds them seen. (The Version history's own keeps were never unseen.) Best-effort: the
     // restore does not depend on it.
     if (opts.acknowledge !== undefined) {
-      const name = opts.acknowledge;
-      await acknowledgeKeptEdits(existing.filePath, appDataDir, [name]).catch((ackErr: unknown) =>
-        console.error("[Restore] could not mark %s as seen:", name, ackErr),
-      );
+      await acknowledgeBestEffort(existing.filePath, appDataDir, opts.acknowledge);
     }
     // The early reloadInProgress check above closes the common case, but a watcher reload can still
     // start during the awaits since that check. A silent skip here would report success while the
     // Y.Doc still holds pre-restore content — surface it as the same coded error instead.
     // `checked`: the check above stands for this reload, which must not refuse now that the file is
     // written (#2621 review), so it swaps in what that check parsed rather than parsing again
-    // (#2610 review). With `skipWrite` the disk already holds `content`, so the same holds.
+    // (#2610 review). When the write was skipped the disk already holds `content`, so the same holds.
     // A Y.Doc swapped in by a connecting tab is the same "not reloaded" (#2610 review).
-    const reloaded = await reloadFromDisk(id, existing.filePath, existing.format, {
+    await reloadOrThrow(id, existing, {
       atSwap: swap?.capture,
       checked: { source: content, prepared: checked, written: true },
-    }).catch(falseIfReplaced);
-    if (!reloaded) {
-      throw Object.assign(
-        new Error(
-          "A concurrent reload interrupted the restore. The backup bytes are on disk — retry to reload the document.",
-        ),
-        { code: "RELOAD_IN_PROGRESS" },
-      );
-    }
-  } catch (err) {
-    // Nothing changed yet (the write itself failed): rethrow as is, without
-    // telling anyone their edits may be gone.
-    if (!fileWritten && !swap?.fired) throw err;
-    // A failure after the swap: edits typed during the awaits were read at the
-    // swap but not yet kept, and they are gone from the document now.
-    const kept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
-      incoming,
-      protect,
-      actor,
     });
-    throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", kept, { actor });
+  } catch (err) {
+    throw await failureAfterWrite(err, id, existing.filePath, fileWritten, swap, {
+      editsBefore,
+      keptBefore,
+      incoming,
+      opts,
+    });
   }
 
   // The restored bytes are the new saved baseline. Without this, the autosave external-modification
@@ -262,14 +220,140 @@ export async function replaceContentAndReload(
   const meta = doc.getMap(Y_MAP_DOCUMENT_META);
   withInternal(doc, () => meta.set(Y_MAP_SAVED_AT_VERSION, Date.now()));
 
-  const unsavedEditsKept = keepEdits
-    ? await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
-        incoming,
-        protect,
-        actor,
-      })
-    : undefined;
-  return unsavedEditsKept ? { unsavedEditsKept } : {};
+  if (!keepEdits) return { written: !skipWrite };
+  const unsavedEditsKept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
+    incoming,
+    protect,
+    actor,
+  });
+  return unsavedEditsKept ? { written: !skipWrite, unsavedEditsKept } : { written: !skipWrite };
+}
+
+/** `skipWriteIfOnDisk`: whether the file already holds `content`. An unreadable file does not. */
+async function skipsWrite(
+  filePath: string,
+  content: string | Buffer,
+  opts: ReplaceOptions,
+): Promise<boolean> {
+  if (opts.skipWriteIfOnDisk !== true || typeof content !== "string") return false;
+  const onDisk = await fs.readFile(filePath, "utf8").catch(() => undefined);
+  return onDisk !== undefined && toLf(stripBom(onDisk)) === toLf(content);
+}
+
+/** The error a failed write or reload throws, naming any backup the edits are in. */
+async function failureAfterWrite(
+  err: unknown,
+  id: string,
+  filePath: string,
+  fileWritten: boolean,
+  swap: ReturnType<typeof captureAtSwap> | undefined,
+  kept: {
+    editsBefore: string | null;
+    keptBefore: KeptBackup | undefined;
+    incoming: string | undefined;
+    opts: ReplaceOptions;
+  },
+): Promise<unknown> {
+  // Nothing changed yet (the write itself failed): rethrow as is, without
+  // telling anyone their edits may be gone.
+  if (!fileWritten && !swap?.fired) return err;
+  // A failure after the swap: edits typed during the awaits were read at the
+  // swap but not yet kept, and they are gone from the document now.
+  const { protect, actor } = kept.opts;
+  const after = await keptAfterSwap(filePath, swap, kept.editsBefore, kept.keptBefore, {
+    incoming: kept.incoming,
+    protect,
+    actor,
+  });
+  return reportKeptBackupOnFailure(err, id, filePath, "restore", after, { actor });
+}
+
+/** Keep the unsaved edits read before the restore (none: nothing to keep). */
+async function keepIfAny(
+  filePath: string,
+  edits: string | null,
+  incoming: string | undefined,
+  opts: ReplaceOptions,
+): Promise<KeptBackup | undefined> {
+  if (edits === null) return undefined;
+  return keepUnsavedEdits(filePath, edits, incoming, opts.protect, opts.actor);
+}
+
+/**
+ * Preserve the CURRENT on-disk bytes before they are overwritten, so a restore is itself
+ * reversible. Every restore, not only the run's first overwrite (ADR-057): after a Claude
+ * force-open the bytes on disk can be an external version an earlier autosave's once-per-run
+ * snapshot never saw, and a restore picked by name from the Version history is undone from that
+ * list. A backup restore proceeds whatever the outcome (the bytes it writes are a backup);
+ * `requireDiskSnapshot` refuses instead.
+ */
+async function snapshotDiskBytes(
+  id: string,
+  existing: OpenDoc,
+  appDataDir: string,
+  opts: ReplaceOptions,
+  keptBefore: KeptBackup | undefined,
+): Promise<void> {
+  const { protect, actor } = opts;
+  const outcome = await snapshotBeforeFirstWrite(existing.filePath, {
+    appDataDir,
+    documentId: id,
+    ignoreRunGate: true,
+    ...(protect !== undefined ? { protect } : {}),
+  });
+  if (!opts.requireDiskSnapshot || (outcome !== "failed" && outcome !== "skipped-size-cap")) return;
+  throw reportKeptBackupOnFailure(
+    Object.assign(
+      new Error(
+        `Couldn't keep a backup of ${path.basename(existing.filePath)}, so it was left unchanged.`,
+      ),
+      { code: "BACKUP_FAILED" },
+    ),
+    id,
+    existing.filePath,
+    "restore",
+    keptBefore,
+    { actor },
+  );
+}
+
+/** Make kept edits the newest backup again; the reported time is the one the listing shows. */
+async function markKeptNewest(
+  filePath: string,
+  appDataDir: string,
+  kept: KeptBackup,
+): Promise<void> {
+  const markedAt = await markSnapshotNewest(filePath, appDataDir, kept.name);
+  if (markedAt !== undefined) kept.timestamp = markedAt;
+}
+
+/** Mark a kept-edits backup seen. Best-effort: the restore does not depend on it. */
+async function acknowledgeBestEffort(filePath: string, appDataDir: string, name: string) {
+  await acknowledgeKeptEdits(filePath, appDataDir, [name]).catch((ackErr: unknown) =>
+    console.error("[Restore] could not mark %s as seen:", name, ackErr),
+  );
+}
+
+/**
+ * `reloadFromDisk`, with a skipped reload (a concurrent one, or a Y.Doc swapped in by a
+ * connecting tab) thrown as `RELOAD_IN_PROGRESS` rather than reported as success.
+ */
+async function reloadOrThrow(
+  id: string,
+  existing: OpenDoc,
+  options: Parameters<typeof reloadFromDisk>[3],
+): Promise<void> {
+  const reloaded = await reloadFromDisk(id, existing.filePath, existing.format, options).catch(
+    falseIfReplaced,
+  );
+  if (!reloaded) {
+    throw Object.assign(
+      new Error(
+        "A concurrent reload interrupted the restore. The backup bytes are on disk — retry to reload the document.",
+      ),
+      { code: "RELOAD_IN_PROGRESS" },
+    );
+  }
 }
 
 /** Run a synchronous fit check; a refusal is rethrown as `report` words it. */

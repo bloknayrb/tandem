@@ -101,7 +101,7 @@ import { isDarkDocx, supportedExtensions } from "../file-io/docx-flag.js";
 import { getAdapter, type Prepared } from "../file-io/index.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { detectFormat, docIdFromPath, extractText } from "../mcp/document-model.js";
-import { injectTutorialAnnotations } from "../mcp/tutorial-annotations.js";
+import { injectTutorialSeedsIfWelcome } from "../mcp/tutorial-annotations.js";
 import { anchoredRange, relPosToFlatOffset, storedRangeStillMatches } from "../positions.js";
 import {
   decodeSessionToScratchDoc,
@@ -375,8 +375,8 @@ export async function openFromDisk(
     /**
      * Keep the document's unsaved edits as a backup before a force-reload
      * discards them, and report the backup here (ADR-057). Passed by
-     * `tandem_open` alone, so `/api/open` (the browser) is unchanged. A backup that cannot be kept throws `BACKUP_FAILED` before
-     * anything is reloaded.
+     * `tandem_open` alone, so `/api/open` (the browser) is unchanged. A backup
+     * that cannot be kept throws `BACKUP_FAILED` before anything is reloaded.
      */
     keepUnsavedEdits?: UnsavedEditsHolder;
   },
@@ -546,6 +546,8 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
             });
           },
         );
+        // A seed skipped earlier for missing text is added once a force reload brings it back.
+        injectTutorialSeedsIfWelcome(doc, resolved);
       } catch (err) {
         // Before the swap nothing was discarded, but a backup may have been kept.
         if (!swap?.fired)
@@ -703,7 +705,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
   // A `force` open is no exception: a seed the user deleted stays deleted, whoever
   // force-opens. Bringing seeds back is Settings > Replay tutorial's own route
   // (`routes/replay-tutorial.ts`, #2605), which resets them after restoring the text.
-  if (isWelcomeDoc(resolved)) injectTutorialAnnotations(doc, resolved);
+  injectTutorialSeedsIfWelcome(doc, resolved);
 
   return {
     ...buildResult(doc, {
@@ -1269,10 +1271,6 @@ function cloneFallbackIntoDoc(
 }
 
 /** The bundled tutorial document, the only file tutorial seeds are injected into. */
-function isWelcomeDoc(resolved: string): boolean {
-  return resolved.endsWith(path.join("sample", "welcome.md"));
-}
-
 /**
  * Site (b) of the fallback-anchor repair (#1800), as an anchor overlay (#1863).
  *

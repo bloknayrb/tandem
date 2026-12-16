@@ -534,9 +534,7 @@ describe("tutorial seeds across a reopen (#1696)", () => {
     );
     expect(await fs.readFile(resolved, "utf8"), "control: the copy differs").not.toBe(pristine);
 
-    const { resetSeedIds } = await restoreWelcomeDocument(documentId, pristine, {
-      diskMatches: false,
-    });
+    const { resetSeedIds } = await restoreWelcomeDocument(documentId, pristine);
     expect(resetSeedIds.sort()).toEqual(TUTORIAL_ANNOTATIONS.map((d) => d.id).sort());
     expect(await fs.readFile(resolved, "utf8")).toBe(pristine);
     const map = getOrCreateDocument(documentId).getMap(Y_MAP_ANNOTATIONS);

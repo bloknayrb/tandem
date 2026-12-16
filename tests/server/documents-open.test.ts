@@ -15,7 +15,7 @@
  *     which drives every entry point through this same seam.)
  *   - **The redirect invariant.** No module under `src/` may reach
  *     `documents/reload-family.ts` outside a written-down exception list —
- *     four modules today, each with the symbols it may take. That is Unit 6's
+ *     five modules today, each with the symbols it may take. That is Unit 6's
  *     actual deliverable, and nothing else observes it: a new route importing
  *     `openFromDisk` would work perfectly and quietly put the seam back to
  *     zero production consumers.

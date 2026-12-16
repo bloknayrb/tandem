@@ -89,8 +89,11 @@ describe("resetTutorialAnnotations: Settings > Replay tutorial (#2605)", () => {
       const map = getAnnotationsMap(doc);
       expect(map.has("tutorial-comment-1"), "control: a plain inject keeps the delete").toBe(false);
 
+      // The user's own seeds are still in the map, so only Claude's are reset.
       expect(resetTutorialAnnotations(doc, p).sort()).toEqual(
-        TUTORIAL_ANNOTATIONS.map((d) => d.id).sort(),
+        TUTORIAL_ANNOTATIONS.filter((d) => d.author !== "user")
+          .map((d) => d.id)
+          .sort(),
       );
       const seed = map.get("tutorial-comment-1") as Annotation | undefined;
       expect(seed?.status).toBe("pending");
@@ -156,7 +159,7 @@ describe("resetTutorialAnnotations: Settings > Replay tutorial (#2605)", () => {
 
       const reset = resetTutorialAnnotations(doc, p);
       expect(reset).not.toContain("tutorial-comment-1");
-      expect(reset).toHaveLength(TUTORIAL_ANNOTATIONS.length - 1);
+      expect(reset).toEqual(["tutorial-suggest-1"]); // the impostor and the user's seeds stay
       expect(map.get("tutorial-comment-1")).toEqual(impostor);
       expect(map.get("user-own-1")).toEqual(own);
     } finally {
