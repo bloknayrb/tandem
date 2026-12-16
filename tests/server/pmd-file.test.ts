@@ -1915,3 +1915,33 @@ describe("PMD save, twenty-sixth review round", () => {
     expect(remapped(saved.notices)?.counts).toMatchObject({ madeDocumentLevel: 1 });
   });
 });
+
+describe("PMD save, twenty-seventh review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps a comment's at on a trailing blank line when another block is edited", () => {
+    const text = file("para\n\n", "%PMD:comments\n::: comment {at=3 by=A}\nHi.\n:::\n");
+    const tree = editorTree(text);
+    tree.children[0] = para("para2");
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("::: comment {at=3 by=A}");
+    expect(saved.notices.some((n) => n.kind === "comments-remapped")).toBe(false);
+  });
+
+  it("keeps a code language given with leading whitespace", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "code", lang: " js", meta: null, value: "x" });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\n```js\nx\n```");
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("reads nested emphasis without empty text nodes", () => {
+    const strong = (loadPmd(file("**a *b* c**")).tree.children[0] as Paragraph).children[0] as {
+      children: PhrasingContent[];
+    };
+    expect(strong.children.map((c) => c.type)).toEqual(["text", "emphasis", "text"]);
+  });
+});

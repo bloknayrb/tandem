@@ -385,6 +385,8 @@ function wrap(o: Cell, c: Cell): void {
   const use = opener.count >= 2 && closer.count >= 2 ? 2 : 1;
   const inner: Leaf[] = [];
   for (let k = o.next; k !== null && k !== c; k = k.next) {
+    // A delimiter used up by an inner pair leaves nothing, as at the top level.
+    if (k.it.kind === "delim" && k.it.count === 0) continue;
     inner.push(k.it.kind === "delim" ? delimToText(k.it) : k.it);
   }
   const children = inner.map((it) => it.node);

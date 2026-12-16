@@ -611,7 +611,9 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   const trailing = trailingBlankLines(diskBody, disk.blocks, lines.length > 0);
   // Trailing blank lines are kept as written (spaces and tabs included).
   for (let g = 0; g < trailing; g++) {
-    lines.push({ text: diskLines[diskLines.length - trailing + g], abs: null });
+    // With their disk line numbers, so a comment naming one keeps its `at`.
+    const abs = diskLines.length - trailing + g + 1;
+    lines.push({ text: diskLines[abs - 1], abs });
   }
   return { lines, ctx };
 }

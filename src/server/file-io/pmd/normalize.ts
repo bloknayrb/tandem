@@ -340,7 +340,8 @@ function needsBlank(children: Nodes[]): boolean {
  */
 function code(node: Code, report: NormalizeReport): Code {
   const value = lfOnly(node.value);
-  let lang = (node.lang ?? "").replace(/^`+/, "");
+  // Edge whitespace is trimmed, as the reader trims the info string.
+  let lang = (node.lang ?? "").replace(/^`+/, "").trim();
   let meta = node.meta ?? null;
   const space = lang.search(/\s/);
   if (space !== -1) {
@@ -352,7 +353,11 @@ function code(node: Code, report: NormalizeReport): Code {
   if (!lang) meta = null;
   // Text moved from the language into meta is kept; stripped backticks,
   // collapsed whitespace and meta with no language to carry it are lost.
-  const info = (x: (string | null | undefined)[]) => x.filter((v) => v).join(" ");
+  const info = (x: (string | null | undefined)[]) =>
+    x
+      .map((v) => v?.trim())
+      .filter((v) => v)
+      .join(" ");
   if (info([lang, meta]) !== info([node.lang, node.meta])) report.droppedMarks = true;
   const out = { ...node, value, lang: lang || null, meta };
   return out;
