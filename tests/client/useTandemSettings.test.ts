@@ -330,6 +330,7 @@ describe("useTandemSettings — updateSettings write path", () => {
     degradedBannerDelayMs: 30000,
     sidecarRetryStrategy: "exponential",
     marginView: false,
+    hideMarginWithRightPanel: true,
     showComments: true,
     showHighlights: true,
     showNotes: true,

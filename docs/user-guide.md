@@ -336,7 +336,7 @@ Annotations are how feedback — yours and your AI's — shows up in the documen
 
 ![Comment cards in the right margin, each anchored beside the underlined passage it refers to](screenshots/11-margin-annotations.png)
 
-The shot above shows the optional **margin view** (Settings → AI Assistant), where cards sit beside the text they reference rather than in the side panel.
+The shot above shows the optional **margin view** (Settings → Editor), where cards sit beside the text they reference rather than in the side panel.
 
 ### Highlight
 
@@ -397,7 +397,7 @@ Annotations can be reviewed without leaving the keyboard:
 | `Ctrl+Shift+Enter` | Dismiss the selected annotation (or the first pending one) |
 | `Escape` | Deselect the current annotation |
 
-You can also enable the **margin view** (Settings → AI Assistant → "Margin annotation view") to see annotation cards beside the text they reference, in addition to the side panel list.
+You can also enable the **margin view** (Settings → Editor → "Margin annotation view") to see annotation cards beside the text they reference. By default the margins step aside while the side panel is pinned open, so the cards show in one place at a time: close the panel to bring them back, or untick **Hide margins while the side panel is open** to see both. A panel that slides out over the editor without being pinned (on hover, or when Tandem opens the chat for you) leaves the margins in place, and opening the outline on the left never hides them.
 
 The margin adapts on two independent axes, and it helps to know which one you are seeing. **When the window is narrow**, the whole margin steps down — from full-width cards, to a narrow track showing a one-line teaser without the action row, to a bare tick mark, to nothing at all. **When cards are crowded** — too many anchored too close together — individual cards shrink to a one-line summary but **keep** their Accept/Dismiss buttons, so a shrunken card in a full-width margin is still actionable.
 
@@ -551,12 +551,12 @@ Everything lives in one modal, opened with `Ctrl+,` or from the brand menu:
 | Tab | What's in it |
 |-----|--------------|
 | **Appearance** | Theme (Light / Warm / Dark / System, plus **Use Warm when system is light**), which panel opens by default, text size, accent hue, spacing density, which decorations are shown (authorship, comments, highlights, notes), reduce motion, the optional formatting bar, reveal-rails-on-hover, uniform tab width, and the scroll pill |
-| **Editor** | Reading measure, editor font, default font by file type, default save folder, smart typography, spellcheck, raw-markdown view, and source-view line wrap — see [Editor settings](#editor-settings) below |
+| **Editor** | Reading measure, editor font, default font by file type, the margin annotation view, default save folder, smart typography, spellcheck, raw-markdown view, and source-view line wrap — see [Editor settings](#editor-settings) below |
 | **Network** | Connection details, start-at-login (desktop app only), **Restart server**, and an **Advanced** section with the port, **Show degraded banner after** (how long the connection can be down before the [connection banner](#server-unavailable-or-weve-lost-the-connection-to-the-tandem-server) appears), the reconnect strategy and token rotation |
 | **Accessibility** | High contrast, and pattern fills for annotations (**Reduce motion** lives under Appearance) |
 | **Collaboration** | Your display name, and whether the side panel hides itself in Solo mode |
 | **Notifications** | Reply notifications, what they say, the taskbar flash or tab-title count, whether a visible Tandem window counts as the one you're using (**I keep Tandem visible beside other apps**), and the reply sound and its volume — see [Reply Notifications](#reply-notifications) |
-| **AI Assistant** | **Selection Sensitivity**, **Show floating selection toolbar**, the margin annotation view, **Claude working directory**, **Tandem's Claude** (when it starts and how long it runs), **Real-time updates** (how a session you started yourself hears about your comments as they happen, including the Tandem plugin's install commands with a Copy button), and the integration wizard — see [AI Assistant settings](#ai-assistant-settings) below |
+| **AI Assistant** | **Selection Sensitivity**, **Show floating selection toolbar**, **Claude working directory**, **Tandem's Claude** (when it starts and how long it runs), **Real-time updates** (how a session you started yourself hears about your comments as they happen, including the Tandem plugin's install commands with a Copy button), and the integration wizard — see [AI Assistant settings](#ai-assistant-settings) below |
 | **Models** | Your local models, who answers your chat, and whether local models may comment and suggest changes: see [Local models](#local-models) |
 | **Shortcuts** | A **Customizable** section with click-to-record remapping (20 app-level shortcuts), per-row reset and a reset-all, followed by read-only **(fixed)** sections — text formatting, undo/redo, heading levels, tab jumps and the help key are not remappable |
 | **License** | License status — this version of Tandem doesn't require a license — a field to activate a key you've been sent, a **Buy a license** link, and, once a license is installed, **Remove license**, which asks first and deletes it from this device only |
@@ -569,6 +569,7 @@ Most of what shapes the reading surface lives here.
 - **Reading measure** — The line length of the text: Narrow (58 characters), Comfortable (68), Wide (82), or Full (fills the editor). A fixed measure keeps lines readable no matter which panels are open. The formatting bar's **Display** menu sets it too.
 - **Editor font** — Sans-serif, Serif, or Monospace for the document text.
 - **Default font by file type** — Overrides the editor font per format (`.md`, `.html`, `.txt`). Anything you don't set falls back to the editor font; **Reset to defaults** clears every override at once.
+- **Margin annotations** — **Margin annotation view (Word-style)** shows annotation cards beside the text they refer to; see [Keyboard Review](#keyboard-review). Off by default. Under it, **Hide margins while the side panel is open** (on by default) hides both margins while the Annotations or Chat panel is pinned open; a panel that slides out over the editor without being pinned doesn't count. It is greyed out while the margin view is off. (The margin view used to sit under AI Assistant.)
 - **Default save folder** — Where **Save As** puts new files. Leave it empty to fall back to your AI's working directory, then your home folder. In the desktop app a **Choose…** button opens a native folder picker; in the browser you type the path, and browser Save As is a download that ignores this setting.
 - **Smart typography** — Converts straight quotes, dashes, and `...` to typographic characters as you type. Opt-in.
 - **Spellcheck** — Shows the browser's spelling underlines. On by default; turn it off here.
@@ -579,7 +580,6 @@ Most of what shapes the reading surface lives here.
 
 - **Selection Sensitivity** — How long you must hold a selection still before your AI notices it, from 0.5 to 3 seconds (1 second by default).
 - **Show floating selection toolbar** — The [selection popup](#selection-popup) that appears over selected text. On by default. With it off, `Ctrl+Alt+M` (comment on selection) also stops working, and Tandem tells you so when you press it.
-- **Margin annotation view (Word-style)** — Shows annotation cards beside the text they refer to; see [Keyboard Review](#keyboard-review).
 - **Claude working directory** — The folder Claude launches in. Empty means your home folder. Type a path and click **Save**, use **Choose folder…** in the desktop app, or **Reset to default**.
 - **Tandem's Claude** — the Claude Code session Tandem runs in the background to answer your chat and comments (see [Tandem's Claude in chat](#tandems-claude-in-chat)):
   - *When should it start?* **Start automatically** (the default — when Tandem starts), **Wait until I click Start** (from the status bar or the chat panel), or **Off** (Tandem doesn't run its own Claude; choosing Off stops it now).

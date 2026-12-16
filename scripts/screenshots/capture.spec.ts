@@ -1040,7 +1040,7 @@ test("11-margin-annotations", async ({ page }) => {
   await setRailVisible(page, "left", false);
   await setRailVisible(page, "right", false);
 
-  await openSettingsTab(page, "claude-code");
+  await openSettingsTab(page, "editor");
   const marginToggle = page.locator("[data-testid='settings-modal-margin-view-toggle'] input");
   if (!(await marginToggle.isChecked())) await marginToggle.click();
   await expect(marginToggle).toBeChecked();

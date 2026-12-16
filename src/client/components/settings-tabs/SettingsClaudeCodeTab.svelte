@@ -403,27 +403,6 @@ function handleReset() {
   <span>Show floating selection toolbar</span>
 </label>
 
-<label
-  data-testid="settings-modal-margin-view-toggle"
-  style="display: flex; align-items: center; gap: var(--tandem-space-2); cursor: pointer; font-size: 12px; color: var(--tandem-fg); min-height: 24px;"
->
-  <input
-    type="checkbox"
-    checked={ctx.settings.marginView}
-    disabled={ctx.readOnly}
-    onchange={(e) => ctx.onUpdate({ marginView: (e.target as HTMLInputElement).checked })}
-    style="accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly)}"
-  />
-  <span>Margin annotation view (Word-style)</span>
-</label>
-<div
-  data-testid="settings-modal-margin-view-hint"
-  style="font-size: 10px; color: var(--tandem-fg-subtle);"
->
-  Cards sit beside the text they reference. They shrink when space is tight —
-  click one, or its chevron, to expand it.
-</div>
-
 {#if wdLoaded && !hasIntegration && lastLoadError}
   <div
     role="alert"
