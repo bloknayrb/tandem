@@ -443,9 +443,10 @@ is what makes the Worker's revoke reach it, on both the matched path and the
    - `"refunded": true`, whether a full record or a refund tombstone (empty
      `licenseId`): the order was refunded or charged back, so no key, unless
      your support records hold a **current "restored by hand" note** for it:
-     one "Restore by hand" (§7) wrote, or "Revoke by hand" wrote for a
-     tombstone it put on an order that was not refunded (a leaked key, say).
-     Such a tombstone keeps `"refunded": true` on purpose. The note is current
+     one "Restore by hand" (§7) wrote, or "Revoke by hand" wrote for an
+     order that was not refunded (a leaked key, say), whether it marked a
+     full record or wrote a tombstone. Such a record keeps `"refunded": true`
+     on purpose. The note is current
      only while Paddle shows no full refund, credit or chargeback on the
      transaction created after it; once one exists, the order is refunded
      after all, so mark the note superseded. With a current note, including
@@ -1988,9 +1989,13 @@ index, as in the next sentences. Otherwise list `txnlic:live:<txn_id>:` and tomb
 id, noting each `hand-issued` one in its support record; for a hand-issued
 key not in the list, use the "issued by hand and not indexed" case of step
 4 of "An `-unmatched` notice" below, which records the key's value before
-tombstoning it. If the order was not refunded (you revoked a leaked key,
-say), write a "restored by hand" note for it (§2a step 1), so a replacement
-can still be signed. A `-partial` notice comes here only through "What a refund
+tombstoning it.
+
+**Revoking for a reason other than a refund** (a leaked key, say), on
+either path: mark every key you revoke "revoked for another reason" in your
+support records, so no restore turns it back on, and write a "restored by
+hand" note for the order (§2a step 1), so a replacement can still be signed
+through §2a. A `-partial` notice comes here only through "What a refund
 through Paddle does to the key" above, which first rules out a missing
 record and a tombstone. All three steps, because the ledger flag is what
 stops a replayed `transaction.completed` from re-driving the order
@@ -2126,8 +2131,9 @@ For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 
 1. Set `"refunded": false` in `order:live:<txn_id>`, as above.
 2. Re-`PUT` the live entitlement for the ledger's `licenseId` and every
-   `licenseId` under `txnlic:live:<txn_id>:`. For an id whose `txnlic:` value
-   reads `hand-issued` (§2a), write the value your support records hold for
+   `licenseId` under `txnlic:live:<txn_id>:`, except any your support
+   records mark "revoked for another reason" ("Revoke by hand"), which stay
+   revoked. For an id whose `txnlic:` value reads `hand-issued` (§2a), write the value your support records hold for
    it, verbatim, unless they mark it "aborted, never sent" or revoked for
    another reason: leave that one revoked. If the recorded value is "absent"
    or "unknown (already revoked)" (a key backfilled under §2a), write what
@@ -2166,7 +2172,8 @@ empty `licenseId` makes a later purchase replay re-drive with an empty
 license id and email, and a later refund revoke without an alert. Check
 whether the `-unmatched` procedure revoked a license: one issued by hand (its
 step 4) or one under `txnlic:live:<txn_id>:` (its step 3). If it did, re-`PUT`
-its live entitlement: for a key under `txnlic:` whose value reads
+its live entitlement, except a key your support records mark "revoked for
+another reason", which stays revoked: for a key under `txnlic:` whose value reads
 `hand-issued` (§2a), the value your support records hold for it (leave it
 revoked if they mark it "aborted, never sent" or revoked for another reason); for any
 other key under `txnlic:`, as in step 2's template
