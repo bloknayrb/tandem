@@ -499,7 +499,10 @@ is what makes the Worker's revoke reach it, on both the matched path and the
    refund or a purchase event landed meanwhile: abort, and work out from
    Paddle what happened before starting again. Other changes, such as
    `emailSent` turning `true` when a Paddle retry finally sends the
-   automated email, are harmless.
+   automated email, are harmless. Also open the transaction in Paddle and
+   check that no adjustment was created since step 1: for an order restored
+   by hand the record is a tombstone, which a late refund rewrites
+   unchanged, so the re-read alone can't see it. If one was, abort.
 
    **To abort:** tombstone the new `licenseId` (§7, "Revoking updates"),
    don't send it, and mark its support record "aborted, never sent: leave
@@ -1956,11 +1959,15 @@ record and re-`PUT` their entitlement.
 
 ### Revoke by hand
 
-For any revocation you decide on, when the order has a ledger record (with
-none, as for a license issued by hand, use the "issued by hand and not
-indexed" case of step 4
-of "An `-unmatched` notice" below, which records the key's value before
-tombstoning it). A `-partial` notice comes here only through "What a refund
+For any revocation you decide on, when the order has a ledger record. With
+none (a license issued by hand): first write a refund tombstone at
+`order:live:<txn_id>` with the command in "What a refund through Paddle does
+to the key" above, so a later purchase retry or replay cannot mint a fresh
+key; then, for a key indexed under the order (§2a), tombstone it as in step 2
+below and note it in its support record; for a key not indexed, use the
+"issued by hand and not indexed" case of step 4 of "An `-unmatched` notice"
+below, which records the key's value before tombstoning it. With no
+`txn_id` at all, only the key itself. A `-partial` notice comes here only through "What a refund
 through Paddle does to the key" above, which first rules out a missing
 record and a tombstone. All three steps, because the ledger flag is what
 stops a replayed `transaction.completed` from re-driving the order
@@ -2005,7 +2012,9 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
      was minted and then revoked by the Worker's sweep, so re-`PUT` its live
      entitlement (as for a `txnlic:` key on a tombstone, in "Restore by
      hand" below; for one whose value reads `hand-issued`, the value your
-     support records hold, §2a step 3) instead of minting a second
+     support records hold, §2a step 3, as "Restore by hand" step 2 reads it,
+     and leave revoked one they mark "aborted, never sent" or revoked for
+     another reason, never using it as the record's `licenseId`) instead of minting a second
      key, and rewrite the record from it rather than deleting it: from the
      Worker's key (empty value) if there is one. With only a hand-signed key,
      rewrite it only if the value your support records hold for that key is
@@ -2093,7 +2102,10 @@ For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
    `licenseId` under `txnlic:live:<txn_id>:`. For an id whose `txnlic:` value
    reads `hand-issued` (§2a), write the value your support records hold for
    it, verbatim, unless they mark it "aborted, never sent" or revoked for
-   another reason: leave that one revoked. For every other id the value is fully derivable from
+   another reason: leave that one revoked. If the recorded value is "absent"
+   or "unknown (already revoked)" (a key backfilled under §2a), write what
+   `scripts/sign-license.ts` would have, from the recorded `expiresAt`,
+   `type` and `version`, as the tombstone paragraph below describes. For every other id the value is fully derivable from
    the record (`entitlementValue`): `status` is the record's `type`,
    `personal` or `grandfathered`, and `version` is the record's `version`
    (`"1.0"` when the record has none, i.e. it predates 2026-11-02):
@@ -2147,9 +2159,10 @@ with `"updateWindowEnd":null` (unquoted) for a key with no `expiresAt`, the
 fields taken from the `expiresAt`, `type` and `version` step 4 recorded.
 If the procedure revoked nothing, nothing was ever
 issued, so hand-sign the buyer a license instead, through §2a (which indexes
-it). Either way, note in your support records that this order was **restored
-by hand**: the tombstone still reads `"refunded": true`, and §2a and §5b read
-that note to tell it from a real refund. Do step 3 in
+it), after the note below. In either case, **first** note in your support
+records that this order was **restored by hand**: the tombstone still reads
+`"refunded": true`, and §2a and §5b read that note to tell it from a real
+refund. Do step 3 in
 either case, so a replay of the revoking event cannot revoke again. A late
 approved full refund that arrives after you restore will revoke again; watch
 for it after any reversal.
