@@ -35,6 +35,18 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   recordSelfWrite: vi.fn(),
 }));
 vi.mock(import("../../src/server/notifications.js"), () => ({ pushNotification: vi.fn() }));
+// A session save that fails must not fail the replay (the text is restored, the envelope kept).
+const sessionSave = vi.hoisted(() => ({ fail: false }));
+vi.mock(import("../../src/server/session/manager.js"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    saveSession: async (...args: Parameters<typeof actual.saveSession>) => {
+      if (sessionSave.fail) throw new Error("disk full");
+      return actual.saveSession(...args);
+    },
+  };
+});
 vi.mock(import("../../src/server/integrations/acl-win.js"), () => ({
   setRestrictiveAcl: vi.fn().mockResolvedValue(undefined),
 }));
@@ -253,6 +265,23 @@ describe("restoring the original text", () => {
     expect(extractText(getOrCreateDocument(opened.documentId))).toBe(pristineText());
     const kinds = (await listDocBackups(welcome, resolveAppDataDir())).map((b) => b.kind);
     expect(kinds).toEqual(["unsaved"]);
+  });
+
+  it("still answers 200 when the session file cannot be saved", async () => {
+    await writeWelcome(EDITED);
+    sessionSave.fail = true;
+    const errors = vi.spyOn(console, "error");
+    try {
+      const res = await replay();
+      expect(res._status).toBe(200);
+      expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
+      expect(errors.mock.calls.some((c) => String(c[0]).includes("session save failed"))).toBe(
+        true,
+      );
+    } finally {
+      sessionSave.fail = false;
+      errors.mockRestore();
+    }
   });
 
   it("treats the original text saved with CRLF line endings and a BOM as unchanged: no write, no backup", async () => {
