@@ -81,6 +81,8 @@ interface LineContext {
   oldStarts: Set<number>;
   /** How many lines the disk body has: an `at` past them named no line. */
   oldLineCount: number;
+  /** How many lines the new body has. */
+  newLineCount: number;
   counts: CommentRemapCounts;
   /** Ids of the highlights this remap removed. */
   droppedIds: Set<string>;
@@ -166,6 +168,23 @@ function quoteStillFirst(ctx: LineContext, quote: string, at: number, newAt: num
 }
 
 /** The rewritten line, or null to remove it. */
+/**
+ * An `at` naming no line of the disk body (0, past the end) named nothing: it
+ * is left as written while it still names nothing, and otherwise goes as a
+ * deleted line's does, so it does not come to name a block it never meant.
+ * `undefined` means the line number is in range.
+ */
+function outOfRange(
+  line: string,
+  block: AttrBlock,
+  at: number,
+  ctx: LineContext,
+): string | null | undefined {
+  if (at < 1) return line;
+  if (at <= ctx.oldLineCount) return undefined;
+  return at > ctx.newLineCount ? line : goneWithLine(line, block, ctx);
+}
+
 function remapLine(line: string, ctx: LineContext): string | null {
   const brace = line.indexOf("{");
   const block = brace === -1 ? null : parseAttrBlock(line, brace);
@@ -173,8 +192,8 @@ function remapLine(line: string, ctx: LineContext): string | null {
   // An `at` that is not a line number is left as written.
   if (!block || atRaw === undefined || !/^\d+$/.test(atRaw)) return line;
   const at = Number(atRaw);
-  // One naming no line of the disk body (0, past the end) is left as written.
-  if (at < 1 || at > ctx.oldLineCount) return line;
+  const outside = outOfRange(line, block, at, ctx);
+  if (outside !== undefined) return outside;
   const newAt = ctx.lineMap.get(at);
   // One naming a kept line where no block began follows that line; one whose
   // line is gone, start or not, goes with it (below), so neither drifts.
@@ -209,6 +228,7 @@ export function remapComments(
     oldTexts: textIndex(oldBody),
     oldStarts: blockStarts(oldBody),
     oldLineCount: lineCount(oldBody),
+    newLineCount: lineCount(newBody),
     counts: { moved: 0, quoteDropped: 0, madeDocumentLevel: 0, highlightsDropped: 0 },
     droppedIds: new Set(),
   };

@@ -330,9 +330,11 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
     .sort((a, b) => a[0] - b[0]);
   const inserts: Insert[] = deleted.map((d) => {
     const next = kept.find(([abs]) => abs > d.abs);
-    return { at: next ? closerIndex(lines, next[1] - 1) : lines.length, text: d.text };
+    return { at: closerIndex(lines, next ? next[1] - 1 : lines.length), text: d.text };
   });
-  for (let k = deleted.length; k < count; k++) inserts.push({ at: lines.length, text: ":::" });
+  // At the end of the body a closer goes before its trailing blank lines.
+  const end = closerIndex(lines, lines.length);
+  for (let k = deleted.length; k < count; k++) inserts.push({ at: end, text: ":::" });
   const placed = applyInserts(lines, lineMap, inserts);
   // The closers must not change how anything else reads; if they would, they
   // all go at the end instead, where a directive's content is flattened alike.
@@ -343,7 +345,7 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
   const atEnd = applyInserts(
     lines,
     lineMap,
-    inserts.map((ins) => ({ ...ins, at: lines.length })),
+    inserts.map((ins) => ({ ...ins, at: closerIndex(lines, lines.length) })),
   );
   // Even there a closer can change what reads (one after an unclosed fence
   // is a line of its code): then the save is refused rather than written.
@@ -355,21 +357,30 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
 
 /**
  * Closers inside quotes and list items this edit deleted while their opener
- * survives and now runs to the end of its container: each goes back, as its
- * disk line, before the first surviving sibling that followed it on disk, so
+ * survives and now runs to the end of its container: each goes back, laid out
+ * in its container, before the first surviving sibling that followed it on disk, so
  * those siblings do not move into the directive. With no such sibling the
  * directive ends with its container as before, and nothing goes back.
  */
 function nestedCloserInserts(lines: string[], diskBody: string, lineMap: Map<number, number>) {
   const body = lines.join("\n");
-  const survives = survivesIn(lineMap, relativeLines(body));
+  const rel = relativeLines(body);
+  const survives = survivesIn(lineMap, rel);
   const openNow = new Set(
     parseBody(body)
       .issues.filter((i) => i.code === "unclosed-directive")
       .map((i) => i.line),
   );
-  const diskLines = diskBody.split("\n");
   const out: Insert[] = [];
+  // The closer goes in its container as the new body lays it out: the opener
+  // line's prefix (`> `, an item's indent, any marker made spaces), then
+  // the closer's own text, since an item renumbered wider indents deeper.
+  const prefixOf = (opener: SrcLine) => {
+    const at = lineMap.get(opener.abs) as number;
+    const full = lines[at - 1] ?? "";
+    const inner = rel.get(at) ?? full;
+    return full.slice(0, full.length - inner.length).replace(/[^\s>]/g, " ");
+  };
   const restorable = (closer: SrcLine, opener: SrcLine | undefined) => {
     if (!opener || survives(closer.abs, closer.text) || !survives(opener.abs, opener.text)) {
       return false;
@@ -386,13 +397,13 @@ function nestedCloserInserts(lines: string[], diskBody: string, lineMap: Map<num
       if (b.marker === "open") open.push(b.lines[0]);
       if (b.marker !== "close") return;
       const opener = open.pop();
-      if (!nested || !restorable(b.lines[0], opener)) return;
+      if (!nested || !opener || !restorable(b.lines[0], opener)) return;
       const next = blocks
         .slice(k + 1)
         .map((s) => lineMap.get(s.lines[0].abs))
         .find((l) => l !== undefined);
       if (next !== undefined) {
-        out.push({ at: closerIndex(lines, next - 1), text: diskLines[b.lines[0].abs - 1] });
+        out.push({ at: closerIndex(lines, next - 1), text: prefixOf(opener) + b.lines[0].text });
       }
     });
   };
@@ -520,6 +531,11 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   const closed = closeNestedDirectives(top.lines, diskBody, top.lineMap);
   const closedCount = top.count + closed.count;
   if (closedCount > 0) notices.push({ kind: "directive-closed", count: closedCount });
+  // Putting a closer back can undo the whole edit: then nothing is written.
+  if (closed.lines.join("\n") === diskBody) {
+    notices.push(...lossNotices(saved));
+    return { text: diskText, changed: false, notices };
+  }
   notices.push(...lossNotices(saved));
   if (saved.reshaped || unwrapped.reshaped) notices.push({ kind: "reshaped" });
   // Not refused: the user made the copy. Reported only for ids this save duplicated.

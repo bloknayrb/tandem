@@ -1751,3 +1751,55 @@ describe("PMD save, twenty-third review round", () => {
     expect(savePmd(text, tree).text).toContain("::: comment {at=99 by=A}");
   });
 });
+
+describe("PMD save, twenty-fourth review round", () => {
+  const dropCloser = (tree: Root) => {
+    const closer = tree.children.findIndex((c) => c.type === "html" && c.value === ":::");
+    tree.children.splice(closer, 1);
+  };
+
+  it("writes nothing when putting back a deleted closer undoes the whole edit", () => {
+    const text = file("::: note\nInside.\n:::\n\nAfter.", "%PMD:layout\nlayout 1\n");
+    const tree = editorTree(text);
+    dropCloser(tree);
+    const saved = savePmd(text, tree);
+    expect(saved.changed).toBe(false);
+    expect(saved.text).toBe(text);
+    expect(saved.notices).not.toContainEqual({ kind: "layout-dropped" });
+  });
+
+  it("puts a closer back at the end of the body before its trailing blank line", () => {
+    const text = file("Para.\n\n::: note\nInside.\n:::\n");
+    const tree = editorTree(text);
+    dropCloser(tree);
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe(bodyOf(text));
+  });
+
+  it("puts back a nested closer inside an item renumbered wider in the same save", () => {
+    const text = file("9. ::: note\n   warning\n   :::\n\n   more text");
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    const item = list.children[0];
+    item.children = item.children.filter(
+      (c, k) => !(k > 0 && c.type === "html" && (c as { value: string }).value === ":::"),
+    ) as typeof item.children;
+    list.children.unshift({
+      type: "listItem",
+      spread: false,
+      children: [{ type: "paragraph", children: [{ type: "text", value: "New." }] }],
+    });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toMatch(/10\. ::: note\n {4}warning\n {4}:::\n(\n)? {4}more text$/);
+    expect(saved.notices).toContainEqual({ kind: "directive-closed", count: 1 });
+  });
+
+  it("makes a comment document-level when an at past the old end comes to name a line", () => {
+    const text = file("One.", "%PMD:comments\n::: comment {at=3 by=A}\nHi.\n:::\n");
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [{ type: "text", value: "Two." }] });
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("::: comment {by=A}");
+    expect(out).not.toContain("at=3");
+  });
+});
