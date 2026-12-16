@@ -14,9 +14,13 @@ import {
  *
  * What this owns: the pointer tracking and the two values the popup renders,
  * `opacity` (written as `--popup-proximity`) and `ghost` (click-through). What
- * it does not: every "never faded while in use" rule (focus inside, composer
- * open, a menu open, high contrast) is CSS in `selection-popup-fade.css`, so it
- * holds whatever this computes.
+ * it does not: the other "never faded while in use" rules (composer open, a
+ * menu open, high contrast) are CSS in `selection-popup-fade.css`, so they hold
+ * whatever this computes. KEYBOARD focus inside the popup is held here, because
+ * CSS cannot tell it from mouse focus: `:focus-within` matches a clicked
+ * trigger, and Chromium carries `:focus-visible` onto the Display trigger when
+ * its menu hands focus back after a mouse pick (both kept a mouse user's popup
+ * solid for the rest of its appearance).
  *
  * The popup stays solid until the mouse actually MOVES after an appearance or a
  * selection change, so a keyboard selection made with the mouse parked far away
@@ -34,7 +38,7 @@ export function createSelectionProximityFade(opts: {
   el: () => HTMLElement | null;
   /** Whether the popup is showing. Tracked. */
   showing: () => boolean;
-  /** True while CSS pins the popup solid for long stretches (the composer), to skip the layout read. Untracked. */
+  /** True while CSS pins the popup solid for long stretches (the composer), to skip the layout read. Tracked: unpinning re-measures. */
   pinned: () => boolean;
   /** Changes whenever the popup is repositioned without resizing. Tracked. */
   position: () => unknown;
@@ -42,11 +46,17 @@ export function createSelectionProximityFade(opts: {
   let opacity = $state(1);
   let ghost = $state(false);
   let armTimer: ReturnType<typeof setTimeout> | undefined;
-  // The pointer's last known point. Kept across `reset()` so a no-motion
-  // pointermove right after one is still recognised as no motion; `tracking`
-  // is what a reset clears (the fade waits for the next real movement).
+  // The pointer's last known point. Only known while a popup is mounted (the
+  // listener lives with it), so after `reset()` it is null or stale and the
+  // next pointermove cannot be told apart from a no-motion one an engine sends
+  // after a layout change. `settled` is false until that first event has been
+  // taken as the new baseline; only movement AFTER it starts `tracking`.
   let pointer: { x: number; y: number } | null = null;
+  let settled = false;
   let tracking = false;
+  // Whether the last input was a key rather than a pointer press. Document-level
+  // and kept across mounts, like the browser's own focus-visible heuristic.
+  let keyboardLast = false;
   let selFrom = -1;
   let selTo = -1;
   // The live effect's rAF scheduler, so a resize or reposition can ask for a
@@ -78,6 +88,7 @@ export function createSelectionProximityFade(opts: {
 
   function reset() {
     clearArm();
+    settled = false;
     tracking = false;
     opacity = 1;
     ghost = false;
@@ -95,8 +106,15 @@ export function createSelectionProximityFade(opts: {
     // popup back to opaque on its way out.
     reset();
     let frame = 0;
+    const keyboardHeld = () => keyboardLast && el.contains(document.activeElement);
+    const hold = () => {
+      clearArm();
+      opacity = 1;
+      ghost = false;
+    };
     const recompute = () => {
       frame = 0;
+      if (keyboardHeld()) return hold();
       if (!tracking || !pointer || opts.pinned()) return;
       const distance = rectDistance(pointer.x, pointer.y, el.getBoundingClientRect());
       set(proximityFade(distance, SELECTION_POPUP_FADE_NEAR_PX, SELECTION_POPUP_FADE_FAR_PX));
@@ -106,27 +124,54 @@ export function createSelectionProximityFade(opts: {
       // Engines can send a pointermove with no motion after layout changes under
       // a still cursor. Only real movement starts or updates the fade, or a
       // keyboard user's popup could vanish with nobody touching the mouse.
-      if (e.clientX === pointer?.x && e.clientY === pointer?.y) return;
+      if (settled && e.clientX === pointer?.x && e.clientY === pointer?.y) return;
       pointer = { x: e.clientX, y: e.clientY };
+      if (!settled) {
+        settled = true;
+        return;
+      }
       tracking = true;
       schedule?.();
     };
     schedule = () => {
       if (!frame) frame = requestAnimationFrame(recompute);
     };
+    const onKeyDown = () => {
+      keyboardLast = true;
+    };
+    const onPointerDown = () => {
+      keyboardLast = false;
+    };
+    // Focus arriving by keyboard holds the popup solid at once, with no pointer
+    // movement needed; focus leaving re-measures against the last pointer.
+    const onFocusIn = () => {
+      if (keyboardHeld()) hold();
+    };
+    const onFocusOut = () => schedule?.();
     // Capture phase, so a descendant's stopPropagation cannot freeze the fade.
-    document.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
+    const listen = { capture: true, passive: true };
+    document.addEventListener("pointermove", onPointerMove, listen);
+    document.addEventListener("keydown", onKeyDown, listen);
+    document.addEventListener("pointerdown", onPointerDown, listen);
+    el.addEventListener("focusin", onFocusIn);
+    el.addEventListener("focusout", onFocusOut);
     return () => {
       cancelAnimationFrame(frame);
       schedule = null;
-      document.removeEventListener("pointermove", onPointerMove, { capture: true });
+      document.removeEventListener("pointermove", onPointerMove, listen);
+      document.removeEventListener("keydown", onKeyDown, listen);
+      document.removeEventListener("pointerdown", onPointerDown, listen);
+      el.removeEventListener("focusin", onFocusIn);
+      el.removeEventListener("focusout", onFocusOut);
     };
   });
 
   // A reposition (viewport resize, selection extend) moves the popup without
-  // resizing it.
+  // resizing it, and closing the composer ends a stretch in which recompute
+  // skipped, so the values it left behind are re-measured either way.
   $effect(() => {
     opts.position();
+    opts.pinned();
     schedule?.();
   });
 

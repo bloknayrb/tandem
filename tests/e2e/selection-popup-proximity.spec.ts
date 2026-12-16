@@ -135,24 +135,32 @@ test("an invisible popup does not take clicks aimed at the text under it", async
   const annotate = page.locator("[data-testid='popup-annotate-btn']");
   const a = await annotate.boundingBox();
   if (!a) throw new Error("annotate button has no box");
-  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  // Wait in-page, frame by frame, until the fade has actually recomputed (the
-  // opacity is back above the hit-test floor), then read the class in that
-  // same frame: reading it before the recompute would pass vacuously.
-  const afterFlick = await popup.evaluate(async (el, minOpacity) => {
-    const start = performance.now();
+  // The probe is installed in the page BEFORE the move and times from the
+  // pointermove itself, so no Playwright round-trip sits inside the 150 ms
+  // window. It waits frame by frame until the fade has actually recomputed
+  // (opacity back above the hit-test floor), then reads the class in that same
+  // frame: reading it before the recompute would pass vacuously.
+  const probe = popup.evaluate(async (el, minOpacity) => {
+    const moved = await new Promise<number>((resolve) =>
+      document.addEventListener("pointermove", () => resolve(performance.now()), {
+        capture: true,
+        once: true,
+      }),
+    );
     for (let i = 0; i < 30; i++) {
       await new Promise((r) => requestAnimationFrame(r));
       const v = Number.parseFloat(getComputedStyle(el).getPropertyValue("--popup-proximity"));
       if (v > minOpacity) {
         return {
           ghost: el.classList.contains("is-proximity-ghost"),
-          ms: performance.now() - start,
+          ms: performance.now() - moved,
         };
       }
     }
-    return { ghost: null, ms: performance.now() - start };
+    return { ghost: null, ms: performance.now() - moved };
   }, HIT_TEST_MIN_OPACITY);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  const afterFlick = await probe;
   expect(afterFlick.ms).toBeLessThan(SELECTION_POPUP_FADE_ARM_MS);
   expect(afterFlick.ghost).toBe(true);
   // …and it re-arms once the fade-in has had time to paint.
@@ -166,7 +174,11 @@ test("stays solid while keyboard focus is inside it, wherever the mouse is", asy
   await moveFar(page, popup);
   await expect.poll(() => opacity(popup)).toBe(0);
 
+  // Real keyboard focus (a programmatic focus alone is not held): put focus on
+  // the annotate button, then Shift+Tab to the control before it.
   await page.locator("[data-testid='popup-annotate-btn']").focus();
+  await page.keyboard.press("Shift+Tab");
+  expect(await popup.evaluate((el) => el.contains(document.activeElement))).toBe(true);
   await expect.poll(() => opacity(popup)).toBe(1);
   expect(await popup.evaluate((el) => getComputedStyle(el).pointerEvents)).not.toBe("none");
 });
@@ -191,7 +203,7 @@ test("stays solid while a menu it owns is open", async ({ page }) => {
   await popup.locator("[data-testid='display-menu-trigger']").click();
   await expect(popup.locator("[aria-expanded='true']")).toHaveCount(1);
   // Take focus out of the popup if the menu moved it in, so it is the open
-  // menu, not :focus-within, that holds the popup solid here.
+  // menu, not keyboard focus, that holds the popup solid here.
   await page.evaluate(() => {
     const active = document.activeElement as HTMLElement | null;
     if (active && document.querySelector(".selection-popup")?.contains(active)) active.blur();
@@ -213,4 +225,22 @@ test("a keyboard extend after a mouse fade brings the popup back", async ({ page
   await page.keyboard.press("Shift+ArrowLeft");
   await expect.poll(() => opacity(popup)).toBe(1);
   await expect(popup).not.toHaveClass(/is-proximity-ghost/);
+});
+
+test("a menu used with the mouse does not keep the popup solid after it closes", async ({
+  page,
+}) => {
+  const editor = await openDoc(page);
+  const popup = await dragSelect(page, editor);
+  await popup.locator("[data-testid='display-menu-trigger']").click();
+  const menu = popup.locator("[data-testid='display-menu']");
+  await expect(menu).toBeVisible();
+  // Re-pick the option already chosen, so nothing about the page changes.
+  await menu.locator("[data-testid^='display-menu-text-size-'][aria-checked='true']").click();
+  await expect(popup.locator("[aria-expanded='true']")).toHaveCount(0);
+  // Closing the menu hands focus back to its trigger, inside the popup.
+  expect(await popup.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+  await moveFar(page, popup);
+  await expect.poll(() => opacity(popup)).toBe(0);
 });
