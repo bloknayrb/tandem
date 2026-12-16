@@ -22,7 +22,15 @@ import type {
   PhrasingContent,
   Table,
 } from "mdast";
-import { isAnySpace, isLineSpace, isSpaceOrTab, replaceBreakRuns, trimBy } from "./space.js";
+import {
+  isAnySpace,
+  isLineSpace,
+  isSpaceOrTab,
+  replaceBreakRuns,
+  trimBy,
+  trimEndBy,
+  trimStartBy,
+} from "./space.js";
 
 export interface WriteReport {
   /** Text whose formatting PMD cannot express was written plain. */
@@ -83,11 +91,38 @@ export function pmdUrl(url: string): string {
   return url.replace(/\s/g, "%20");
 }
 
+/**
+ * Do the written parts end in a `!` that no backslash escapes? An even run of
+ * backslashes before it escapes only itself. Reads back from the end of the
+ * parts only (a joined string would be flattened at every check), so checking
+ * before every link stays linear in the paragraph.
+ */
+function endsWithBareBang(parts: string[]): boolean {
+  let p = parts.length - 1;
+  while (p >= 0 && parts[p] === "") p--;
+  if (p < 0 || !parts[p].endsWith("!")) return false;
+  let slashes = 0;
+  let k = parts[p].length - 2;
+  while (p >= 0) {
+    const part = parts[p];
+    while (k >= 0 && part[k] === "\\") {
+      slashes++;
+      k--;
+    }
+    if (k >= 0) break;
+    p--;
+    k = p >= 0 ? parts[p].length - 1 : -1;
+  }
+  return slashes % 2 === 0;
+}
+
 /** `*x*` with any edge whitespace moved outside the delimiters. */
 function wrapMark(inner: string, delim: string): string {
-  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner) as RegExpExecArray;
-  if (m[2] === "") return inner;
-  return `${m[1]}${delim}${m[2]}${delim}${m[3]}`;
+  const end = trimEndBy(inner, isAnySpace).length;
+  const core = trimStartBy(inner.slice(0, end), isAnySpace);
+  if (core === "") return inner;
+  const start = end - core.length;
+  return `${inner.slice(0, start)}${delim}${core}${delim}${inner.slice(end)}`;
 }
 
 /**
@@ -96,12 +131,15 @@ function wrapMark(inner: string, delim: string): string {
  * directive would become its attribute block.
  */
 function writeChildren(nodes: PhrasingContent[], ctx: Ctx): string {
-  let out = "";
+  const out: string[] = [];
   nodes.forEach((n, k) => {
     let w = writeInline(n, ctx);
     const prev = nodes[k - 1];
-    // An even run of backslashes before the `!` escapes only itself.
-    if (n.type === "link" && /(^|[^\\])(\\\\)*!$/.test(out)) out = `${out.slice(0, -1)}\\!`;
+    if (n.type === "link" && endsWithBareBang(out)) {
+      let p = out.length - 1;
+      while (out[p] === "") p--;
+      out[p] = `${out[p].slice(0, -1)}\\!`;
+    }
     if (
       n.type === "text" &&
       prev?.type === "html" &&
@@ -110,9 +148,9 @@ function writeChildren(nodes: PhrasingContent[], ctx: Ctx): string {
     ) {
       w = `\\${w}`;
     }
-    out += w;
+    out.push(w);
   });
-  return out;
+  return out.join("");
 }
 
 function writeInline(node: PhrasingContent, ctx: Ctx): string {

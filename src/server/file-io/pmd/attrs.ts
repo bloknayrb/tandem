@@ -36,7 +36,9 @@ function isSpace(c: string | undefined): boolean {
   return c === " " || c === "\t";
 }
 
+/** An attribute block sits on one line (SPEC 3.2), so a line end ends a bare value. */
 function isBareValueChar(c: string): boolean {
+  if (c === "\n" || c === "\r") return false;
   return c !== " " && c !== "\t" && c !== '"' && c !== "'" && c !== "{" && c !== "}";
 }
 

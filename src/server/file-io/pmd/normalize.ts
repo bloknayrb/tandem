@@ -21,6 +21,7 @@
  *   `[ ] ` at the start of the item, and reported.
  */
 import type { ListItem, Nodes, Paragraph, PhrasingContent, Root, RootContent } from "mdast";
+import { parseInlines } from "./inlines.js";
 import {
   type CharTest,
   isAnySpace,
@@ -58,13 +59,16 @@ function splitEdgeSpace(
 ): void {
   const first = kids[0];
   if (first?.type === "text") {
-    const ws = /^\s*/.exec(first.value)?.[0] ?? "";
+    const ws = first.value.slice(
+      0,
+      first.value.length - trimStartBy(first.value, isAnySpace).length,
+    );
     if (ws) lead.push({ type: "text", value: ws });
     kids[0] = { ...first, value: first.value.slice(ws.length) };
   }
   const last = kids[kids.length - 1];
   if (last?.type === "text") {
-    const ws = /\s*$/.exec(last.value)?.[0] ?? "";
+    const ws = last.value.slice(trimEndBy(last.value, isAnySpace).length);
     if (ws) tail.unshift({ type: "text", value: ws });
     kids[kids.length - 1] = { ...last, value: last.value.slice(0, last.value.length - ws.length) };
   }
@@ -114,6 +118,23 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
   return [{ ...n, url, title: null, children }];
 }
 
+/**
+ * A raw run (directive, image, attribute block) is written as it is, so it
+ * stays raw only if it reads back as one raw run. One that no longer does,
+ * such as a heading's `{#id}` left in a paragraph when the heading was made
+ * one, or a directive edited until it no longer parses, becomes its text.
+ * A heading's own attribute block is placed by `headingChildren`.
+ */
+function rawRun(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {
+  if (place === "line" && value.startsWith("{")) return [{ type: "html", value }];
+  const back = parseInlines(value).nodes;
+  if (back.length === 1 && back[0].type === "html" && back[0].value === value) {
+    return [{ type: "html", value }];
+  }
+  report.droppedMarks = true;
+  return [{ type: "text", value }];
+}
+
 /** An image with no URL has no PMD form (the reader needs a target): its alt text stays. */
 function image(n: PhrasingContent & { type: "image" }, place: Place, report: NormalizeReport) {
   if (n.title || n.url === "") report.droppedMarks = true;
@@ -128,7 +149,7 @@ function one(n: PhrasingContent, place: Place, report: NormalizeReport): Phrasin
     case "break":
       return place === "para" ? [n] : [{ type: "text", value: " " }];
     case "html":
-      return [n];
+      return rawRun(n.value, place, report);
     case "inlineCode":
       return inlineCode(n.value, place, report);
     case "image":

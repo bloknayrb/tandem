@@ -324,24 +324,37 @@ function floorKey(closer: Delim): string {
   return `${closer.orig % 3}|${closer.canOpen}`;
 }
 
-function findOpener(items: Item[], closerIdx: number, floors: Floors): number {
-  const closer = items[closerIdx] as Delim;
+/**
+ * The items as a linked list during emphasis processing, so wrapping a run in
+ * one node never shifts the items after it (splicing an array did, which made
+ * a paragraph of many emphasis pairs quadratic). `pos` is the item's original
+ * index, which floors compare against; a wrapped run's node takes its
+ * opener's.
+ */
+interface Cell {
+  it: Item;
+  pos: number;
+  prev: Cell | null;
+  next: Cell | null;
+}
+
+function findOpener(closerCell: Cell, floors: Floors): Cell | null {
+  const closer = closerCell.it as Delim;
   const floor = floors.get(floorKey(closer)) ?? 0;
-  for (let k = closerIdx - 1; k >= floor; k--) {
-    const it = items[k];
+  for (let k = closerCell.prev; k !== null && k.pos >= floor; k = k.prev) {
+    const it = k.it;
     if (it.kind !== "delim" || !it.canOpen || it.count === 0) continue;
     if (ruleOfThreeBlocks(it, closer)) continue;
     return k;
   }
-  floors.set(floorKey(closer), closerIdx);
-  return -1;
+  floors.set(floorKey(closer), closerCell.pos);
+  return null;
 }
 
-/** Keep floors valid after `wrap` replaced items o+1..c-1 with one leaf. */
+/** Keep floors valid after `wrap` replaced the items between o and c with one node. */
 function shiftFloors(floors: Floors, o: number, c: number): void {
   for (const [key, f] of floors) {
-    if (f > c) floors.set(key, f - (c - o - 2));
-    else if (f > o) floors.set(key, o);
+    if (f > o && f <= c) floors.set(key, o);
   }
 }
 
@@ -349,12 +362,15 @@ function delimToText(d: Delim): Leaf {
   return textLeaf("*".repeat(d.count));
 }
 
-/** Wrap items (o, c) exclusive into one emphasis/strong; returns new closer index. */
-function wrap(items: Item[], o: number, c: number): number {
-  const opener = items[o] as Delim;
-  const closer = items[c] as Delim;
+/** Wrap the cells between o and c (exclusive) into one emphasis/strong. */
+function wrap(o: Cell, c: Cell): void {
+  const opener = o.it as Delim;
+  const closer = c.it as Delim;
   const use = opener.count >= 2 && closer.count >= 2 ? 2 : 1;
-  const inner = items.slice(o + 1, c).map((it) => (it.kind === "delim" ? delimToText(it) : it));
+  const inner: Leaf[] = [];
+  for (let k = o.next; k !== null && k !== c; k = k.next) {
+    inner.push(k.it.kind === "delim" ? delimToText(k.it) : k.it);
+  }
   const children = inner.map((it) => it.node);
   const node: PhrasingContent =
     use === 2
@@ -363,27 +379,38 @@ function wrap(items: Item[], o: number, c: number): number {
   const leaf: Leaf = { kind: "node", node, text: inner.map((it) => it.text).join("") };
   opener.count -= use;
   closer.count -= use;
-  items.splice(o + 1, c - o - 1, leaf);
-  return o + 2;
+  const cell: Cell = { it: leaf, pos: o.pos, prev: o, next: c };
+  o.next = cell;
+  c.prev = cell;
 }
 
-function processEmphasis(items: Item[]): void {
+function processEmphasis(items: Item[]): Item[] {
+  if (items.length === 0) return items;
+  const cells: Cell[] = items.map((it, pos) => ({ it, pos, prev: null, next: null }));
+  cells.forEach((cell, k) => {
+    cell.prev = cells[k - 1] ?? null;
+    cell.next = cells[k + 1] ?? null;
+  });
   const floors: Floors = new Map();
-  let c = 0;
-  while (c < items.length) {
-    const it = items[c];
+  let c: Cell | null = cells[0];
+  while (c !== null) {
+    const it: Item = c.it;
     if (it.kind !== "delim" || !it.canClose || it.count === 0) {
-      c++;
+      c = c.next;
       continue;
     }
-    const o = findOpener(items, c, floors);
-    if (o === -1) {
-      c++;
+    const o = findOpener(c, floors);
+    if (o === null) {
+      c = c.next;
       continue;
     }
-    shiftFloors(floors, o, c);
-    c = wrap(items, o, c);
+    shiftFloors(floors, o.pos, c.pos);
+    // The closer stays current: what is left of it may close another opener.
+    wrap(o, c);
   }
+  const out: Item[] = [];
+  for (let k: Cell | null = cells[0]; k !== null; k = k.next) out.push(k.it);
+  return out;
 }
 
 function mergeText(items: Leaf[]): Leaf[] {
@@ -417,9 +444,9 @@ function parseInlinesAt(s: string, depth: number): RawInlineResult {
   const st: Scan = { s, i: 0, items: [], buf: "", depth };
   while (st.i < s.length) scanOne(st);
   flush(st);
-  processEmphasis(st.items);
+  const items = processEmphasis(st.items);
   const leaves = mergeText(
-    st.items
+    items
       .map((it) => (it.kind === "delim" ? (it.count > 0 ? delimToText(it) : null) : it))
       .filter((it): it is Leaf => it !== null),
   );

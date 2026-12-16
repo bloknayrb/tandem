@@ -9,6 +9,7 @@ import type { List, Paragraph, PhrasingContent, Root, RootContent, Table } from 
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
+import { parseAttrBlock } from "../../src/server/file-io/pmd/attrs.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
 import { remapComments } from "../../src/server/file-io/pmd/comments.js";
@@ -19,7 +20,9 @@ import {
   parseContainer,
 } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
+import { normalizeForPmd } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError } from "../../src/server/file-io/pmd/save.js";
+import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 
 const FIXTURES = path.join(__dirname, "../fixtures/pmd");
 const SAMPLES = ["minimal", "article", "report", "invoice", "form"];
@@ -980,5 +983,88 @@ describe("PMD save, eighth review round", () => {
     const list = tree.children[0] as List;
     list.children.splice(0, 2, { type: "listItem", spread: false, children: [para("D")] });
     expect(savePmd(text, tree).text).not.toContain("at=1");
+  });
+});
+
+describe("PMD save, ninth review round", () => {
+  it("reports a reshape when an unwrapped closer sat between two lists", () => {
+    const text = file("::: outer\n::: inner\n- a\n:::\n- b\n:::");
+    const tree = editorTree(text);
+    const opener = tree.children.findIndex((c) => c.type === "html" && c.value === "::: inner");
+    tree.children.splice(opener, 1);
+    const saved = savePmd(text, tree);
+    expect(saved.notices).toContainEqual({ kind: "directive-unwrapped", count: 1 });
+    expect(saved.notices).toContainEqual({ kind: "reshaped" });
+  });
+
+  it("saves a heading made a paragraph with its attribute block as text", () => {
+    const text = file("## Intro {#intro}\n\nBody.");
+    const tree = editorTree(text);
+    const h = tree.children[0] as { children: PhrasingContent[] };
+    tree.children[0] = { type: "paragraph", children: h.children } as Paragraph;
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("Intro {#intro}\n\nBody.");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("parses many emphasis pairs in linear time", () => {
+    const body = "*a`b`* ".repeat(100_000);
+    const t0 = performance.now();
+    parseBody(body);
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+
+  it("normalizes and writes emphasis around a long run of spaces in linear time", () => {
+    const root: Root = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "emphasis", children: [{ type: "text", value: `a${" ".repeat(200_000)}b` }] },
+          ],
+        },
+      ],
+    };
+    const t0 = performance.now();
+    const { root: norm } = normalizeForPmd(root);
+    writeBlock(norm.children[0] as Paragraph, newReport());
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+
+  it("writes a paragraph of many links in linear time", () => {
+    const children = Array.from({ length: 100_000 }, (_, k) =>
+      k % 2 === 0
+        ? ({ type: "text", value: " x " } as PhrasingContent)
+        : ({ type: "link", url: "u", children: [{ type: "text", value: "y" }] } as PhrasingContent),
+    );
+    const t0 = performance.now();
+    writeBlock({ type: "paragraph", children }, newReport());
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+
+  it("escapes a ! split from its backslashes across text nodes before a link", () => {
+    const lines = writeBlock(
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: "a\\" },
+          { type: "text", value: "!" },
+          { type: "link", url: "u", children: [{ type: "text", value: "x" }] },
+        ],
+      },
+      newReport(),
+    );
+    expect(lines).toEqual(["a\\\\\\![x](u)"]);
+  });
+
+  it("does not read an attribute block across a line end", () => {
+    expect(parseAttrBlock("{id=a\nmore}", 0)).toBeNull();
+    expect(parseAttrBlock("{id=a}", 0)).not.toBeNull();
+  });
+
+  it("keeps a paragraph unchanged when saved with no edit after round 9", () => {
+    const text = file("Some *em* and **strong** text.");
+    expect(savePmd(text, editorTree(text)).changed).toBe(false);
   });
 });

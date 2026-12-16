@@ -15,6 +15,12 @@ import * as Y from "yjs";
 import { withInternal } from "../../../shared/origins.js";
 import { mdastToYDoc, yDocToMdast } from "../mdast-ydoc.js";
 
+/**
+ * Drop unist `position` fields at every depth. Safe by name because the input
+ * is mdast from the PMD reader or the Y.Doc mapping: no node there carries
+ * user data under a key called `position` (attribute values live inside raw
+ * `html` strings, never as object keys).
+ */
 function stripPositions(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripPositions);
   if (value === null || typeof value !== "object") return value;

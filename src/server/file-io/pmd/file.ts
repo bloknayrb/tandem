@@ -95,6 +95,8 @@ interface Closed {
   lines: string[];
   lineMap: Map<number, number>;
   count: number;
+  /** The change reads back as the same text in a different block structure. */
+  reshaped?: boolean;
 }
 
 /** Does the disk line `abs` still hold `text` in the new body? */
@@ -137,7 +139,14 @@ function dropOrphanClosers(
   const gone = new Set(drop.map((abs) => lineMap.get(abs) as number));
   const out = lines.map((l, k) => (gone.has(k + 1) ? "" : l));
   const kept = new Map([...lineMap].filter(([, line]) => !gone.has(line)));
-  return { lines: out, lineMap: kept, count: drop.length };
+  // A blank line does not end a list, so two lists either side of the closer
+  // now read as one: the text is the same, in another block structure.
+  const before = parseBody(lines.join("\n"))
+    .blocks.filter((b) => !(b.kind === "leaf" && gone.has(b.lines[0].abs)))
+    .map((b) => keyOf(b.node));
+  const after = parseBody(out.join("\n")).blocks.map((b) => keyOf(b.node));
+  const reshaped = before.join("\n") !== after.join("\n");
+  return { lines: out, lineMap: kept, count: drop.length, reshaped };
 }
 
 /**
@@ -288,7 +297,7 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   if (closed.count > 0) notices.push({ kind: "directive-closed", count: closed.count });
   if (saved.report.droppedMarks) notices.push({ kind: "marks-dropped" });
   if (saved.tasksAsText) notices.push({ kind: "tasks-as-text" });
-  if (saved.reshaped) notices.push({ kind: "reshaped" });
+  if (saved.reshaped || unwrapped.reshaped) notices.push({ kind: "reshaped" });
   container = withSection(container, "body", closed.lines);
 
   container = remapSection(
