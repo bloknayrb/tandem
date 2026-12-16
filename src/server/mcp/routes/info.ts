@@ -137,7 +137,8 @@ export function makeInfoHandler(deps: InfoHandlerDeps): Handler {
     }
 
     // These four are absolute and unscrubbed on purpose — see the accepted
-    // residual in the handler docstring above. Include whenever the file exists.
+    // residual in the handler docstring above. Included whenever the file exists, except
+    // welcomePath, sent even when the file is missing because Replay recreates it (#2605).
     if (deps.changelogPath !== undefined) {
       body.changelogPath = deps.changelogPath;
     }

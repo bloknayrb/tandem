@@ -94,8 +94,8 @@ export interface ReplaceOptions {
    * (nothing of the user's is on disk to keep, so `requireDiskSnapshot` is met), and if the OS then
    * refuses the write (a read-only npm package directory), reload anyway: the disk holds the text.
    * Decided here, after the unsaved edits are kept, never by the caller ahead of time (#2605).
-   * The write itself always runs, so an autosave landing after this check is overwritten, never
-   * reloaded as if it were `content`; edits it saved are kept at the swap.
+   * An autosave landing after this check is never overwritten: every restore re-reads the disk
+   * just before its write and refuses (CONFLICT) if the bytes it read have changed.
    */
   sameTextOnDiskOk?: boolean;
 }
@@ -128,7 +128,9 @@ export async function replaceContentAndReload(
   const incoming = typeof content === "string" ? content : undefined;
   const keptBefore = await keepIfAny(existing.filePath, editsBefore, incoming, opts);
 
-  const sameOnDisk = await holdsSameText(existing.filePath, content, opts);
+  // The bytes on disk now: the write below must replace exactly these (`assertDiskUnchanged`).
+  const diskBefore = await fs.readFile(existing.filePath).catch(() => undefined);
+  const sameOnDisk = holdsSameText(diskBefore, content, opts);
   const diskKept = sameOnDisk
     ? false
     : await snapshotDiskBytes(id, existing, appDataDir, opts, keptBefore);
@@ -162,7 +164,7 @@ export async function replaceContentAndReload(
   refitOrReport(
     () => {
       assertReloadFits(getOrCreateDocument(id), checked, fileName);
-      if (sameOnDisk) assertStillSameText(existing.filePath, content, fileName);
+      if (diskBefore !== undefined) assertDiskUnchanged(existing.filePath, diskBefore, fileName);
     },
     (e) => reportKeptBackupOnFailure(e, id, existing.filePath, "restore", keptBefore, { actor }),
   );
@@ -240,14 +242,15 @@ export async function replaceContentAndReload(
 }
 
 /** `sameTextOnDiskOk`: whether the file already holds `content`. An unreadable file does not. */
-async function holdsSameText(
-  filePath: string,
+function holdsSameText(
+  onDisk: Buffer | undefined,
   content: string | Buffer,
   opts: ReplaceOptions,
-): Promise<boolean> {
-  if (opts.sameTextOnDiskOk !== true || typeof content !== "string") return false;
-  const onDisk = await fs.readFile(filePath, "utf8").catch(() => undefined);
-  return onDisk !== undefined && toLf(stripBom(onDisk)) === toLf(content);
+): boolean {
+  if (opts.sameTextOnDiskOk !== true || typeof content !== "string" || onDisk === undefined) {
+    return false;
+  }
+  return toLf(stripBom(onDisk.toString("utf8"))) === toLf(content);
 }
 
 /** Errnos an OS gives for a file or directory it will not let this user write. */
@@ -410,20 +413,20 @@ function goneDuringRestore(fileName: string): Error {
 }
 
 /**
- * No disk snapshot was taken because the file held `content` already. An autosave in the awaits
- * since may have written newer edits and marked the document clean, so the swap would keep
- * nothing: re-read synchronously (nothing interleaves before the write starts) and refuse if the
- * file changed. The file keeps what the autosave wrote.
+ * The bytes this restore read (and backed up, or found to be `content` already) are still the ones
+ * on disk. An autosave in the awaits since may have written newer edits and marked the document
+ * clean, so neither backup nor the swap would hold them: re-read synchronously (nothing interleaves
+ * before the write starts) and refuse if they changed. The file keeps what the autosave wrote.
  */
-function assertStillSameText(filePath: string, content: string | Buffer, fileName: string): void {
-  let onDisk: string;
+function assertDiskUnchanged(filePath: string, before: Buffer, fileName: string): void {
+  let onDisk: Buffer;
   try {
-    onDisk = fsSync.readFileSync(filePath, "utf8");
+    onDisk = fsSync.readFileSync(filePath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     throw code === "ENOENT" || code === "ENOTDIR" ? goneDuringRestore(fileName) : err;
   }
-  if (toLf(stripBom(onDisk)) === toLf(content as string)) return;
+  if (onDisk.equals(before)) return;
   throw Object.assign(
     new Error(
       `${fileName} was saved while it was being restored, so it was left as saved. Try again.`,

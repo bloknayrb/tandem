@@ -323,6 +323,20 @@ describe("restoring the original text", () => {
     expect(await fs.readFile(welcome, "utf8")).toBe(autosaved);
   });
 
+  it("refuses, leaving the autosaved file alone, when an autosave lands after an edited copy was backed up", async () => {
+    await writeWelcome(EDITED);
+    const opened = await openFromDisk(welcome);
+    await giveEdits(opened.documentId, `${EDITED}Unsaved.\n`);
+    const autosaved = `${EDITED}Unsaved.\nTyped during the replay.\n`;
+    midRestore.hook = () => fs.writeFile(welcome, autosaved);
+
+    const res = await replay();
+
+    expect(res._status).toBe(409);
+    expect((res._json as { error: string }).error).toBe("CONFLICT");
+    expect(await fs.readFile(welcome, "utf8")).toBe(autosaved);
+  });
+
   it("accepts a refused write when the file already holds the original text (a read-only npm dir)", async () => {
     await writeWelcome(PRISTINE);
     docWrite.refuse = true;
@@ -428,6 +442,18 @@ describe("guards below the route", () => {
     });
     expect(await fs.readFile(other, "utf8")).toBe("My notes.\n");
     expect(getOrCreateDocument(opened.documentId).getMap(Y_MAP_ANNOTATIONS).size).toBe(0);
+  });
+
+  it("does not take a folder merely ending in 'sample' for the welcome document", async () => {
+    const lookalike = path.join(tmpDir, "mysample", "welcome.md");
+    await fs.mkdir(path.dirname(lookalike), { recursive: true });
+    await fs.writeFile(lookalike, "Not the tutorial.\n");
+    const opened = await openFromDisk(lookalike);
+
+    await expect(restoreWelcomeDocument(opened.documentId, PRISTINE)).rejects.toMatchObject({
+      code: "INVALID_PATH",
+    });
+    expect(await fs.readFile(lookalike, "utf8")).toBe("Not the tutorial.\n");
   });
 
   it("refuses a document that is not open", () => {

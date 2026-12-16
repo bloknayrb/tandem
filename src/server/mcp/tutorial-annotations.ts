@@ -70,7 +70,10 @@ export function injectTutorialSeedsIfWelcome(doc: Y.Doc, filePath: string): void
 
 /** Whether `filePath` is the welcome document, the only one that carries tutorial seeds. */
 export function isWelcomeDocPath(filePath: string): boolean {
-  return filePath.endsWith(path.join("sample", "welcome.md"));
+  // Whole components, never a bare suffix (`mysample/welcome.md` is not it): this guards a write.
+  return (
+    path.basename(filePath) === "welcome.md" && path.basename(path.dirname(filePath)) === "sample"
+  );
 }
 
 /**

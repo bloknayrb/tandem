@@ -106,11 +106,6 @@ const ALLOWED: ReadonlyArray<{ file: string; snippet: string; why: string }> = [
     why: "the resolver itself",
   },
   {
-    file: "src/server/mcp/tutorial-annotations.ts",
-    snippet: 'filePath.endsWith(path.join("sample", "welcome.md"))',
-    why: "injectTutorialSeedsIfWelcome's suffix test, which matches either copy",
-  },
-  {
     file: "src/server/mcp/server.ts",
     snippet: 'findRepoFile(__dirname, "sample/welcome.md")',
     why: "BUNDLED_WELCOME_PATH, used only for the drift-nudge exclusion list",
