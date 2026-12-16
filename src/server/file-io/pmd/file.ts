@@ -151,7 +151,7 @@ type Survives = (abs: number, text: string) => boolean;
 /**
  * Collect into `drop` the closers, within one container's blocks and the
  * containers inside them, whose nested directive lost its opening line while
- * the directive around it kept its own. Each container pairs its own markers.
+ * some directive around it kept its own. Each container pairs its own markers.
  */
 function orphanClosers(blocks: PmdBlock[], survives: Survives, drop: number[]): void {
   const open: SrcLine[] = [];
@@ -163,9 +163,10 @@ function orphanClosers(blocks: PmdBlock[], survives: Survives, drop: number[]): 
     if (b.marker === "open") open.push(line);
     if (b.marker !== "close") continue;
     const opener = open.pop();
-    const outer = open[open.length - 1];
     if (!opener || survives(opener.abs, opener.text) || !survives(line.abs, line.text)) continue;
-    if (outer && survives(outer.abs, outer.text)) drop.push(line.abs);
+    // Any surviving directive around it, not only the nearest (which this edit
+    // may have deleted too), would be closed early by this closer.
+    if (open.some((o) => survives(o.abs, o.text))) drop.push(line.abs);
   }
 }
 

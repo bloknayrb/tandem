@@ -243,6 +243,15 @@ function scanLink(st: Scan): boolean {
   const target = matchTarget(st.s, close + 1);
   if (!target) return false;
   const inner = parseInlinesAt(st.s.slice(st.i + 1, close), st.depth + 1);
+  // A link with no visible text has nothing for the editor's link mark to sit
+  // on, so the editor would lose it: it is carried as a raw run instead.
+  const blank = inner.nodes.every((n) => n.type === "text" && n.value.trim() === "");
+  if (blank) {
+    const value = st.s.slice(st.i, target.end);
+    push(st, { kind: "node", node: { type: "html", value }, text: inner.rawText });
+    st.i = target.end;
+    return true;
+  }
   push(st, {
     kind: "node",
     node: { type: "link", url: target.url, title: null, children: inner.nodes as never },

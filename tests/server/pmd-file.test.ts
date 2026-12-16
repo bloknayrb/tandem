@@ -1493,3 +1493,45 @@ describe("PMD save, seventeenth review round", () => {
     expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
   });
 });
+
+describe("PMD save, eighteenth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps a paragraph that is only an empty-text link on a save with no edit", () => {
+    const text = file("Intro\n\n[](#top)\n\nMore");
+    const saved = savePmd(text, editorTree(text));
+    expect(saved.changed).toBe(false);
+    const tree = editorTree(text);
+    tree.children[0] = para("Intro, edited.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("Intro, edited.\n\n[](#top)\n\nMore");
+  });
+
+  it("leaves leading whitespace-only lines alone on a save with no edit", () => {
+    const text = file("  \n# Title\n\nText", "%PMD:layout\nx: 1\n");
+    const saved = savePmd(text, editorTree(text));
+    expect(saved.changed).toBe(false);
+    expect(saved.text).toBe(text);
+  });
+
+  it("drops the closers of two deleted nested openers inside a surviving one", () => {
+    const text = file("::: a\n::: b\n::: c\nx\n:::\ny\n:::\nz\n:::");
+    const tree = editorTree(text);
+    tree.children = tree.children.filter(
+      (c) => !(c.type === "html" && (c.value === "::: b" || c.value === "::: c")),
+    );
+    // Both orphan closers go (left blank), so `y` and `z` stay inside `a`.
+    expect(bodyOf(savePmd(text, tree).text)).toBe("::: a\n\nx\n\ny\n\nz\n:::");
+  });
+
+  it("keeps a quote's untouched gap lines and an item's whitespace gap line", () => {
+    const quote = file("> p1\n> \n> p2\n> \n> p3");
+    const qt = editorTree(quote);
+    (qt.children[0] as { children: RootContent[] }).children[2] = para("p3, edited");
+    expect(bodyOf(savePmd(quote, qt).text)).toBe("> p1\n> \n> p2\n> \n> p3, edited");
+    const item = file("- a\n  \n  b\n\n  c");
+    const it2 = editorTree(item);
+    (it2.children[0] as List).children[0].children[2] = para("c, edited");
+    expect(bodyOf(savePmd(item, it2).text)).toBe("- a\n  \n  b\n\n  c, edited");
+  });
+});

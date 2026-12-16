@@ -73,8 +73,6 @@ interface Ctx {
   mode: Mode;
   report: WriteReport;
   verbatim: Set<number>;
-  /** The disk body's lines, for gap lines kept as written. */
-  diskLines: string[];
 }
 
 interface Entry {
@@ -399,18 +397,18 @@ function emitSiblings(
 }
 
 /**
- * The blank lines before `cur`. Between two copied blocks whose disk gap is
- * kept, a line holding only spaces or tabs is kept as written, so untouched
- * parts of the file keep their bytes; any other gap line is empty.
+ * The blank lines before `cur`. Where the disk gap before it is kept, each
+ * carries its disk line, so a quote keeps its `> ` and the body keeps a line
+ * of spaces or tabs as written (`emitBody`); any other gap line is new.
+ * Rewrite mode carries none: there an origin marks a block's first line only.
  */
 function gapLines(prev: Entry | undefined, cur: Entry, gap: number, ctx: Ctx): OutLine[] {
-  const asWritten = prev?.matched === true && cur.matched && keepsDiskGap(prev, cur) === gap;
-  const start = asWritten && cur.disk ? cur.disk.lines[0].abs - gap : 0;
+  const kept = prev
+    ? keepsDiskGap(prev, cur) === gap
+    : cur.diskIndex === 0 && cur.disk?.gap === gap && sameKind(cur);
+  const start = kept && cur.disk && ctx.mode !== "rewrite" ? cur.disk.lines[0].abs - gap : null;
   const out: OutLine[] = [];
-  for (let g = 0; g < gap; g++) {
-    const disk = asWritten ? (ctx.diskLines[start - 1 + g] ?? "") : "";
-    out.push({ text: /^[ \t]*$/.test(disk) ? disk : "", abs: null });
-  }
+  for (let g = 0; g < gap; g++) out.push({ text: "", abs: start === null ? null : start + g });
   return out;
 }
 
@@ -561,8 +559,14 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   const disk = parseBody(diskBody);
   const diskCanon = canonicalize(normalizeEach(disk.blocks.map((b) => b.node) as RootContent[]));
   const diskLines = diskBody.split("\n");
-  const ctx: Ctx = { mode, report: newReport(), verbatim: new Set(), diskLines };
-  const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1);
+  const ctx: Ctx = { mode, report: newReport(), verbatim: new Set() };
+  const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1).map((l) =>
+    // A kept blank line (in the body or a list item) holding spaces or tabs
+    // on disk is written as it was.
+    l.text === "" && l.abs !== null && /^[ \t]+$/.test(diskLines[l.abs - 1] ?? "")
+      ? { ...l, text: diskLines[l.abs - 1] }
+      : l,
+  );
   const trailing = trailingBlankLines(diskBody, disk.blocks, lines.length > 0);
   // Trailing blank lines are kept as written (spaces and tabs included).
   for (let g = 0; g < trailing; g++) {
