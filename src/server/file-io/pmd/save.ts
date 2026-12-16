@@ -306,16 +306,25 @@ function gapBefore(prev: Entry | undefined, cur: Entry, ctx: Ctx, defaultGap: nu
   return Math.max(cur.disk?.gap ?? 1, 1);
 }
 
+/**
+ * One entry's lines. A disk list or quote is recursed into only when its
+ * canonical form is still that kind: canonicalize's per-block stand-in is not,
+ * and that block is written afresh.
+ */
 function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
   if (e.matched && e.disk) {
     if (e.disk.kind === "leaf") ctx.verbatim.add(e.disk.lines[0].abs);
     else markVerbatim(e.disk, ctx);
     return copied(e.disk);
   }
-  if (e.disk?.kind === "list" && e.node.type === "list") {
+  if (e.disk?.kind === "list" && e.node.type === "list" && e.diskCanon?.type === "list") {
     return keepOrigin(emitList(e.disk, e.diskCanon as List, e.node, ctx), e.disk);
   }
-  if (e.disk?.kind === "quote" && e.node.type === "blockquote") {
+  if (
+    e.disk?.kind === "quote" &&
+    e.node.type === "blockquote" &&
+    e.diskCanon?.type === "blockquote"
+  ) {
     const inner = emitSiblings(
       e.disk.children,
       (e.diskCanon as { children: RootContent[] }).children,

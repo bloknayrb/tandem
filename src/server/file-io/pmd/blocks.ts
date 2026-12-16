@@ -86,11 +86,12 @@ export interface ParseBodyResult {
 }
 
 const MAX_DEPTH = 32;
-const HEADING = /^(#{1,6}) (.*)$/;
+// `[^\n]` rather than `.`, which stops at U+2028 and U+2029 (pasted text holds them).
+const HEADING = /^(#{1,6}) ([^\n]*)$/;
 const ORDERED = /^(\d{1,9})\. /;
 const CLOSER = /^:{3,}$/;
-const DIRECTIVE_OPEN = /^::: ([a-z][a-z0-9-]*)(?: (\{.*))?$/;
-const LEAF_DIRECTIVE = /^:: ([a-z][a-z0-9-]*)(?: (\{.*))?$/;
+const DIRECTIVE_OPEN = /^::: ([a-z][a-z0-9-]*)(?: (\{[^\n]*))?$/;
+const LEAF_DIRECTIVE = /^:: ([a-z][a-z0-9-]*)(?: (\{[^\n]*))?$/;
 
 interface Ctx {
   lines: SrcLine[];

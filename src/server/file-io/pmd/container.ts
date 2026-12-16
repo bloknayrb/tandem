@@ -102,7 +102,7 @@ function checkOrder(sections: PmdSection[], endLine: number): PmdContainerError 
       return {
         code: "bad-container",
         line: s.line ?? endLine,
-        reason: `section ${s.name} out of order`,
+        reason: repeated ? `section ${s.name} repeated` : `section ${s.name} out of order`,
       };
     }
     rank = r;

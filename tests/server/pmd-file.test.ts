@@ -1389,3 +1389,53 @@ describe("PMD save, fifteenth review round", () => {
     expect(savePmd(text, tree).notices).toContainEqual({ kind: "duplicate-ids", count: 2 });
   });
 });
+
+describe("PMD save, sixteenth review round", () => {
+  it("reads and saves a heading holding a line or paragraph separator", () => {
+    const text = file("## Intro Part 2\n\nOne.");
+    expect(loadPmd(text).tree.children[0].type).toBe("heading");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "heading",
+      depth: 3,
+      children: [{ type: "text", value: "A B" }],
+    } as RootContent);
+    expect(bodyOf(savePmd(text, tree).text)).toBe("## Intro Part 2\n\nOne.\n\n### A B");
+  });
+
+  it("does not count a reply that loses its at as made document-level", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n::: comment {#c1 at=1 by=A}\nHi.\n:::\n::: comment {re=c1 at=3 by=B}\nReply.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const n = savePmd(text, tree).notices.find((x) => x.kind === "comments-remapped");
+    expect(n).toMatchObject({ counts: { madeDocumentLevel: 0 } });
+  });
+
+  it("escapes a colon at the end of one text node before a name in the next", () => {
+    // Through a save the Y.Doc round trip joins the two; the writer must not
+    // rely on that.
+    const lines = writeBlock(
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: "see :" },
+          { type: "text", value: "note{k=v}" },
+        ],
+      },
+      newReport(),
+    );
+    expect(lines).toEqual(["see \\:note{k=v}"]);
+  });
+
+  it("reads a literal NUL in a paragraph as text, not a hard break", () => {
+    expect(parseBody("a \u0000 b").blocks[0]).toMatchObject({ text: "a \u0000 b" });
+  });
+
+  it("names a repeated section as repeated", () => {
+    const text = file("One.", "%PMD:comments\n%PMD:comments\n");
+    expect(() => loadPmd(text)).toThrow(/section comments repeated/);
+  });
+});

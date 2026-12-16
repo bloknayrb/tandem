@@ -151,8 +151,27 @@ function wrapMark(inner: string, delim: string): string {
  * before a link would make it an image, and a `{` right after an inline
  * directive would become its attribute block.
  */
-function writeChildren(nodes: PhrasingContent[], ctx: Ctx): string {
+/**
+ * Adjacent text nodes (left when a mark PMD has no form for was dropped) as
+ * one, so an escape that depends on the next character (a colon before a
+ * lowercase name) sees across the seam.
+ */
+function joinText(nodes: PhrasingContent[]): PhrasingContent[] {
+  const out: PhrasingContent[] = [];
+  for (const n of nodes) {
+    const prev = out[out.length - 1];
+    if (prev?.type === "text" && n.type === "text") {
+      out[out.length - 1] = { type: "text", value: prev.value + n.value };
+    } else {
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
   const out: string[] = [];
+  const nodes = joinText(children);
   nodes.forEach((n, k) => {
     let w = writeInline(n, ctx);
     const prev = nodes[k - 1];

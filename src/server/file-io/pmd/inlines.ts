@@ -20,7 +20,21 @@ import { parseAttrBlock } from "./attrs.js";
 import { isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
 
 export const OBJECT_CHAR = "\uFFFC";
-const HARD_BREAK_SENTINEL = "\u0000";
+/**
+ * Stands for a hard break in passage text until normalization makes it a line
+ * feed. It must not occur in the source itself, or a literal one would read
+ * as a break: `parseInlines` takes the first private-use character the source
+ * lacks.
+ */
+let hardBreakMark = "\u0000";
+
+function absentMark(source: string): string {
+  for (let c = 0xe000; c <= 0xf8ff; c++) {
+    const ch = String.fromCharCode(c);
+    if (!source.includes(ch)) return ch;
+  }
+  return "\u0000";
+}
 const MAX_NESTING = 32;
 const OBJECT_DIRECTIVES = new Set(["field", "check", "choice", "page"]);
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
@@ -176,7 +190,7 @@ function scanBackslash(st: Scan): void {
   const next = st.s[st.i + 1];
   if (next === "\n") {
     st.buf = trimEndBy(st.buf, isSpaceOrTab);
-    push(st, { kind: "node", node: { type: "break" }, text: HARD_BREAK_SENTINEL });
+    push(st, { kind: "node", node: { type: "break" }, text: hardBreakMark });
     st.i += 2;
     while (st.s[st.i] === " " || st.s[st.i] === "\t") st.i++;
     return;
@@ -426,13 +440,21 @@ function mergeText(items: Leaf[]): Leaf[] {
   return out;
 }
 
-/** SPEC 2.4 text normalization: collapse whitespace, hard break → U+000A. */
-export function normalizePassageText(raw: string): string {
+/** SPEC 2.4 text normalization: collapse whitespace, hard break (`mark`) → U+000A. */
+function normalizePassageText(raw: string, mark: string): string {
   return raw
     .replace(/[ \t\n]+/g, " ")
-    .replace(/ ?\u0000 ?/g, HARD_BREAK_SENTINEL)
+    .split(mark)
+    .map((part, k, all) => {
+      let p = part;
+      if (k > 0 && p.startsWith(" ")) p = p.slice(1);
+      if (k < all.length - 1 && p.endsWith(" ")) p = p.slice(0, -1);
+      return p;
+    })
+    .join(mark)
     .trim()
-    .replace(/\u0000/g, "\n");
+    .split(mark)
+    .join("\n");
 }
 
 interface RawInlineResult {
@@ -456,9 +478,10 @@ function parseInlinesAt(s: string, depth: number): RawInlineResult {
 /** Parse a run of PMD inline source (lines joined by `\n`). */
 export function parseInlines(source: string): InlineResult {
   runCache.clear();
+  hardBreakMark = absentMark(source);
   try {
     const r = parseInlinesAt(source, 0);
-    return { nodes: r.nodes, text: normalizePassageText(r.rawText) };
+    return { nodes: r.nodes, text: normalizePassageText(r.rawText, hardBreakMark) };
   } finally {
     runCache.clear();
   }
