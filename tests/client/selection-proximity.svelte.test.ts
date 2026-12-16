@@ -1,3 +1,4 @@
+import type { Transaction } from "@tiptap/pm/state";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSelectionProximityFade } from "../../src/client/editor/toolbar/selection-proximity.svelte";
@@ -19,6 +20,11 @@ import { createSelectionProximityFade } from "../../src/client/editor/toolbar/se
  */
 
 let frames: FrameRequestCallback[] = [];
+/** `noteSelection` resets on a microtask (it runs inside Tiptap's handler). */
+async function flushMicrotasks() {
+  await Promise.resolve();
+  flushSync();
+}
 function flushFrames() {
   const run = frames;
   frames = [];
@@ -51,7 +57,6 @@ function mount() {
     $effect.root(() => {
       fade = createSelectionProximityFade({
         el: () => el,
-        showing: () => true,
         pinned: () => false,
         position: () => 0,
       });
@@ -106,5 +111,43 @@ describe("selection popup proximity fade", () => {
     button.focus();
     move(520, 500);
     expect(fade.opacity).toBe(0);
+  });
+
+  it("does not count a shortcut pressed while mouse-placed focus sits inside", () => {
+    const { button, fade } = mount();
+    move(500, 500);
+    document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" }));
+    button.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
+    move(520, 500);
+    expect(fade.opacity).toBe(0);
+  });
+
+  it("holds the popup while a menu it owns is open, wherever the mouse is", () => {
+    const { button, fade } = mount();
+    move(500, 500);
+    button.setAttribute("aria-expanded", "true");
+    move(520, 500);
+    expect(fade.opacity).toBe(1);
+    expect(fade.ghost).toBe(false);
+    button.setAttribute("aria-expanded", "false");
+    move(540, 500);
+    expect(fade.opacity).toBe(0);
+  });
+
+  it("ignores a collaborator's selection remap but not this tab's own undo", async () => {
+    const { fade } = mount();
+    move(500, 500);
+    move(520, 500);
+    expect(fade.opacity).toBe(0);
+    const tr = (meta: object) => ({ getMeta: () => meta }) as unknown as Transaction;
+
+    fade.noteSelection(3, 9, tr({ isChangeOrigin: true }));
+    await flushMicrotasks();
+    expect(fade.opacity).toBe(0);
+
+    fade.noteSelection(4, 9, tr({ isChangeOrigin: true, isUndoRedoOperation: true }));
+    await flushMicrotasks();
+    expect(fade.opacity).toBe(1);
   });
 });

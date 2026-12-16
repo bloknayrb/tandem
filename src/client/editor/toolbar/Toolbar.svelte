@@ -340,8 +340,7 @@ const showPopup = $derived(
     dwellSatisfied,
 );
 const fade = createSelectionProximityFade({
-  el: () => toolbarEl,
-  showing: () => showPopup,
+  el: () => (showPopup ? toolbarEl : null),
   pinned: () => annotateMode,
   position: () => popupPositionStyle,
 });
@@ -369,7 +368,7 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
   const { from, to } = ed.state.selection;
   const next = from !== to;
   hasSelection = next;
-  fade.noteSelection(from, to, !!tr?.getMeta(ySyncPluginKey));
+  fade.noteSelection(from, to, tr);
   if (!next) {
     selectionPosition = null;
     lastPlacement = undefined;
@@ -1098,6 +1097,7 @@ function handleComposerKeyDown(e: KeyboardEvent) {
     bind:this={toolbarEl}
     role="toolbar"
     aria-label="Selection tools"
+    data-testid="selection-popup"
     class="tandem-floating-pill selection-popup"
     class:is-annotate={annotateMode}
     class:is-below={selectionPosition.placement === "below"}

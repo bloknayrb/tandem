@@ -1,3 +1,5 @@
+import type { Transaction } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { createCoalescingTick } from "../../utils/coalescing-tick";
 import { HIT_TEST_MIN_OPACITY, isHoverPointer, proximityFade, rectDistance } from "../proximity";
 import {
@@ -33,11 +35,22 @@ import {
  * path, never inside a reaction, and neither effect reads `opacity` or `ghost`,
  * so they cannot loop.
  */
+/**
+ * Is this selection change someone else's? A y-sync transaction that is not
+ * this tab's own undo or redo restores the selection at positions a
+ * collaborator's or Claude's edit shifted (the same split as
+ * `annotation-auto-dismiss.ts`' `classifyTransactions`).
+ */
+function isRemoteSelectionChange(tr: Transaction | undefined): boolean {
+  const meta = tr?.getMeta(ySyncPluginKey) as
+    | { isChangeOrigin?: boolean; isUndoRedoOperation?: boolean }
+    | undefined;
+  return meta?.isChangeOrigin === true && meta.isUndoRedoOperation !== true;
+}
+
 export function createSelectionProximityFade(opts: {
-  /** The popup element, `null` while unmounted. Tracked. */
+  /** The popup element while it is showing, else `null`. Tracked. */
   el: () => HTMLElement | null;
-  /** Whether the popup is showing. Tracked. */
-  showing: () => boolean;
   /** True while CSS pins the popup solid for long stretches (the composer), to skip the layout read. Tracked: unpinning re-measures. */
   pinned: () => boolean;
   /** Changes whenever the popup is repositioned without resizing. Tracked. */
@@ -55,7 +68,9 @@ export function createSelectionProximityFade(opts: {
   let settled = false;
   let tracking = false;
   // Whether the last input was a key rather than a pointer press. Document-level
-  // and kept across mounts, like the browser's own focus-visible heuristic.
+  // and kept across mounts, like the browser's own focus-visible heuristic. It
+  // is read only when focus ARRIVES in the popup (`focusByKey`), so a shortcut
+  // pressed while a mouse-placed focus sits inside does not count.
   let keyboardLast = false;
   let selFrom = -1;
   let selTo = -1;
@@ -100,13 +115,18 @@ export function createSelectionProximityFade(opts: {
 
   $effect(() => {
     const el = opts.el();
-    if (!opts.showing() || !el) return;
+    if (!el) return;
     // A fresh mount starts solid. Done here rather than in the teardown so a
     // future leaving transition on the popup's `{#if}` would not snap a faded
     // popup back to opaque on its way out.
     reset();
     let frame = 0;
-    const keyboardHeld = () => keyboardLast && el.contains(document.activeElement);
+    let focusByKey = false;
+    const keyboardHeld = () => focusByKey && el.contains(document.activeElement);
+    // A menu the popup owns overflows its box, so distance from the box alone
+    // would fade (and ghost) the popup while the mouse is on the menu's lower
+    // items, and it would snap invisible the moment an item is picked.
+    const menuOpen = () => el.querySelector('[aria-expanded="true"]') !== null;
     const hold = () => {
       clearArm();
       opacity = 1;
@@ -114,7 +134,7 @@ export function createSelectionProximityFade(opts: {
     };
     const recompute = () => {
       frame = 0;
-      if (keyboardHeld()) return hold();
+      if (keyboardHeld() || menuOpen()) return hold();
       if (!tracking || !pointer || opts.pinned()) return;
       const distance = rectDistance(pointer.x, pointer.y, el.getBoundingClientRect());
       set(proximityFade(distance, SELECTION_POPUP_FADE_NEAR_PX, SELECTION_POPUP_FADE_FAR_PX));
@@ -145,6 +165,7 @@ export function createSelectionProximityFade(opts: {
     // Focus arriving by keyboard holds the popup solid at once, with no pointer
     // movement needed; focus leaving re-measures against the last pointer.
     const onFocusIn = () => {
+      focusByKey = keyboardLast;
       if (keyboardHeld()) hold();
     };
     const onFocusOut = () => schedule?.();
@@ -157,6 +178,7 @@ export function createSelectionProximityFade(opts: {
     el.addEventListener("focusout", onFocusOut);
     return () => {
       cancelAnimationFrame(frame);
+      clearArm();
       schedule = null;
       document.removeEventListener("pointermove", onPointerMove, listen);
       document.removeEventListener("keydown", onKeyDown, listen);
@@ -184,19 +206,19 @@ export function createSelectionProximityFade(opts: {
     },
     /**
      * Report the editor selection. A changed non-empty selection the USER made
-     * counts as a fresh appearance. `remote` is true when a collaborator's or
-     * Claude's edit moved the numbers (a y-sync transaction restores the
-     * selection at shifted positions): that is not the user acting, so a popup
-     * they faded out stays faded rather than popping back over their reading.
+     * counts as a fresh appearance. A change carried by `tr` that a
+     * collaborator's or Claude's edit caused (`isRemoteSelectionChange`) is not
+     * the user acting, so a popup they faded out stays faded rather than
+     * popping back over their reading.
      */
-    noteSelection(from: number, to: number, remote: boolean) {
+    noteSelection(from: number, to: number, tr?: Transaction) {
       if (from === to) {
         selFrom = -1;
         selTo = -1;
       } else if (from !== selFrom || to !== selTo) {
         selFrom = from;
         selTo = to;
-        if (!remote) resetSoon();
+        if (!isRemoteSelectionChange(tr)) resetSoon();
       }
     },
     /** The popup resized under a still pointer (entrance unroll, morph): re-measure. */
