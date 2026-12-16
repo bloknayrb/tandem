@@ -2352,3 +2352,53 @@ describe("PMD save, thirty-seventh review round", () => {
     expect(saved.notices.find((n) => n.kind === "comments-remapped")).toBeUndefined();
   });
 });
+
+describe("PMD save, thirty-eighth review round", () => {
+  const para = (value: string): Paragraph => ({
+    type: "paragraph",
+    children: [{ type: "text", value }],
+  });
+
+  it("drops a quote whose first occurrence the edit removed", () => {
+    const text = file(
+      "One.\n\ncat sat. cat ran.",
+      '%PMD:comments\n::: comment {at=3 quote="cat" by=A}\nNote.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children[1] = para("cat ran.");
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("::: comment {at=3 by=A}");
+  });
+
+  it("keeps a quote that was and still is its block's one occurrence", () => {
+    const text = file(
+      "One.\n\nThe cat sat.",
+      '%PMD:comments\n::: comment {at=3 quote="cat" by=A}\nNote.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children[1] = para("The cat sat down.");
+    expect(savePmd(text, tree).text).toContain('::: comment {at=3 quote="cat" by=A}');
+  });
+
+  it("saves a numbered list whose next number would pass nine digits", () => {
+    const text = file("999999999. a");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.push({
+      type: "listItem",
+      spread: false,
+      children: [para("b")],
+    });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("999999998. a\n999999999. b");
+    expect(saved.notices).toContainEqual({ kind: "reshaped" });
+  });
+
+  it("keeps a lone carriage return as a character, not a line end", () => {
+    const r = parseContainer(
+      "%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\nfoo\r# bar\nTwo.\n%PMD:end\n",
+    );
+    if (!r.ok) throw new Error("not a container");
+    expect(bodyText(r.container)).toBe("foo\r# bar\nTwo.");
+    expect(r.conditions.cr).toBe(true);
+  });
+});

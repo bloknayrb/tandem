@@ -197,7 +197,13 @@ function quoteStillFirst(
   // Bytes copied or text unchanged prove it only while a block still starts
   // there: a reshape can merge the copied lines into a larger block.
   if (sameStart && (ctx.verbatimStarts.has(at) || sameText(ctx, at, newAt))) return true;
-  return occurrences(ctx.texts.get(newAt) ?? [], quote) === 1;
+  // Otherwise only a passage that was the block's one occurrence and still
+  // is one: where the disk block had it twice, the first may be the one the
+  // edit removed, and the one left a different passage.
+  return (
+    occurrences(ctx.oldTexts.get(at) ?? [], quote) === 1 &&
+    occurrences(ctx.texts.get(newAt) ?? [], quote) === 1
+  );
 }
 
 /**

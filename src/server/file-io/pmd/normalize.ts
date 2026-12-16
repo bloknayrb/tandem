@@ -22,6 +22,7 @@
  */
 import type {
   Code,
+  List,
   ListItem,
   Nodes,
   Paragraph,
@@ -456,6 +457,21 @@ function listItem(node: ListItem, report: NormalizeReport): ListItem {
   return { ...item, children, spread };
 }
 
+/** The largest item number a list marker can carry (`ORDERED` in blocks.ts). */
+const MAX_ITEM_NUMBER = 999_999_999;
+
+/**
+ * A numbered list whose last item would pass nine digits reads back as a
+ * paragraph, so it is renumbered to end at the largest number a marker holds,
+ * and the editor told to reload. `undefined` when the start can stay.
+ */
+function fitListStart(node: List, items: number, report: NormalizeReport): number | undefined {
+  const start = node.start ?? 1;
+  if (!node.ordered || start + items - 1 <= MAX_ITEM_NUMBER) return undefined;
+  report.reparsed = true;
+  return Math.max(0, MAX_ITEM_NUMBER - (items - 1));
+}
+
 function container(node: Nodes & { children: unknown[] }, report: NormalizeReport): Nodes | null {
   const children = blocks(node.children as Nodes[], report);
   // A list left with no items writes no lines at all. An empty quote stays:
@@ -467,7 +483,8 @@ function container(node: Nodes & { children: unknown[] }, report: NormalizeRepor
     // is written with no blank line, so it reads back tight.
     const looseItem = children.some((c) => (c as ListItem).spread === true);
     const spread = looseItem || (children.length > 1 && node.spread === true);
-    return { ...node, children, spread } as Nodes;
+    const start = fitListStart(node as List, children.length, report);
+    return { ...node, children, spread, ...(start === undefined ? {} : { start }) } as Nodes;
   }
   return { ...node, children } as Nodes;
 }

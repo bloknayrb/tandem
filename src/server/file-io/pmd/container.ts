@@ -145,7 +145,10 @@ export function parseContainer(input: string): ParseContainerResult {
   const bom = input.startsWith("\uFEFF");
   const cr = input.includes("\r");
   let text = bom ? input.slice(1) : input;
-  if (cr) text = text.replace(/\r\n?/g, "\n");
+  // A CRLF line end (Git's autocrlf) reads as LF. A lone CR is no line end:
+  // splitting there would renumber every later line, so it stays a character
+  // (the file is still refused for overwrite, as `cr` reports).
+  if (cr) text = text.replace(/\r\n/g, "\n");
   const lines = text.split("\n");
   const header = HEADER.exec(lines[0]);
   if (!header) return { ok: false, error: { code: "not-pmd" } };
