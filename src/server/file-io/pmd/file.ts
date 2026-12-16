@@ -295,6 +295,29 @@ function keysWithout(body: string, skip: Set<number>): string[] {
 }
 
 /**
+ * Where the closers with no deleted one to put back go. A closer closes the
+ * innermost open directive, so one at the end would close a directive the
+ * file already held open, not a new one opened above it: those new ones are
+ * closed just before the first carried opener instead, and any others (inside
+ * a carried directive) at the end of the body, before its trailing blank lines.
+ * An opener above it whose deleted closer goes back there (`restored`, as
+ * insert indexes) is already closed.
+ */
+function bareCloserPlaces(
+  lines: string[],
+  open: { now: number[]; carried: number[] },
+  bare: number,
+  restored: number[],
+): number[] {
+  const first = Math.min(...open.carried);
+  const before = closerIndex(lines, Number.isFinite(first) ? first - 1 : lines.length);
+  const above =
+    open.now.filter((l) => l < first).length - restored.filter((at) => at <= before).length;
+  const end = closerIndex(lines, lines.length);
+  return Array.from({ length: Math.max(0, bare) }, (_, k) => (k < above ? before : end));
+}
+
+/**
  * Put back the top-level directive closers this edit deleted. A deleted
  * closer would otherwise leave its directive open to the end of the body,
  * swallowing everything after it, so it goes back where it was: before the
@@ -302,26 +325,6 @@ function keysWithout(body: string, skip: Set<number>): string[] {
  * disk is carried as it is, and one open inside a quote or list item ends with
  * its container, so neither gets a closer.
  */
-/**
- * Where the closers with no deleted one to put back go. A closer closes the
- * innermost open directive, so one at the end would close a directive the
- * file already held open, not a new one opened above it: those new ones are
- * closed just before the first carried opener instead, and any others (inside
- * a carried directive) at the end of the body, before its trailing blank lines.
- */
-function bareCloserPlaces(
-  lines: string[],
-  openNow: number[],
-  carried: number[],
-  bare: number,
-): number[] {
-  const first = Math.min(...carried);
-  const above = openNow.filter((l) => l < first).length;
-  const before = closerIndex(lines, Number.isFinite(first) ? first - 1 : lines.length);
-  const end = closerIndex(lines, lines.length);
-  return Array.from({ length: Math.max(0, bare) }, (_, k) => (k < above ? before : end));
-}
-
 function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
   // Only a directive open on disk that is still open now offsets one this
   // edit left open: one whose opening line was deleted, or that the edit
@@ -343,7 +346,9 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
     const next = kept.find(([abs]) => abs > d.abs);
     return { at: closerIndex(lines, next ? next[1] - 1 : lines.length), text: d.text };
   });
-  for (const at of bareCloserPlaces(lines, openNow, carried, count - deleted.length)) {
+  const restored = inserts.map((ins) => ins.at);
+  const bare = count - deleted.length;
+  for (const at of bareCloserPlaces(lines, { now: openNow, carried }, bare, restored)) {
     inserts.push({ at, text: ":::" });
   }
   const placed = applyInserts(lines, lineMap, inserts);

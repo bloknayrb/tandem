@@ -29,6 +29,7 @@ import {
 } from "./anchor.js";
 import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
 import { isDirectiveOpen } from "./blocks.js";
+import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
 
 export interface CommentRemapCounts {
   moved: number;
@@ -180,6 +181,15 @@ function exactSurvivor(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefi
   return ctx.now.byKey.get(b.key);
 }
 
+/**
+ * Is `now`, in `b`'s place in its raw table, still `b` rewritten rather than
+ * retyped: as in body pairing (`PAIR_MIN_SAME_KIND`), some text in common.
+ */
+function sameSlot(b: IndexedBlock, now: IndexedBlock): boolean {
+  if (now.key === b.key) return true;
+  return textSimilarity(b.text ?? b.key, now.text ?? now.key) >= PAIR_MIN_SAME_KIND;
+}
+
 /** Does `now` hold the blocks of `was`, unchanged but for the one at `pos`? */
 function editedInPlace(was: IndexedBlock[], now: IndexedBlock[], pos: number): boolean {
   return was.length === now.length && was.every((w, x) => x === pos || w.key === now[x].key);
@@ -205,7 +215,7 @@ function pairedTarget(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefin
     // unchanged, once in each directive, is the same one.
     if (editedInPlace(was, list, b.raw.pos)) {
       const inner = list[b.raw.pos];
-      return inner.kind === b.kind ? inner : undefined;
+      return inner.kind === b.kind && sameSlot(b, inner) ? inner : undefined;
     }
     const same = (l: IndexedBlock[]) => l.filter((c) => c.key === b.key);
     const now = same(list);

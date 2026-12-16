@@ -382,6 +382,34 @@ describe("PMD comment anchoring, seventh cloud review of PR 1b", () => {
   });
 });
 
+describe("PMD comment anchoring, eighth cloud review of PR 1b", () => {
+  it("closes a new directive at the end when the one above has its deleted closer put back", () => {
+    const text = file("::: tip\nX\n:::\n\n::: note\nOpen.");
+    const saved = savePmd(text, treeOf("::: tip\nX\n\n::: note\nOpen.\n\n::: warn\nY"));
+    expect(bodyOf(saved.text)).toMatch(/^::: tip\n[\s\S]*X\n:::\n\n::: note\n/);
+  });
+
+  it("does not keep an unquoted comment on a table caption that was retyped", () => {
+    const table = "| A |\n|---|\n| x |";
+    const text = file(
+      `::: table {#t}\nFirst caption\n\n${table}\n:::`,
+      "::: comment {#c at=2 by=A}\nNote.\n:::",
+    );
+    const saved = savePmd(text, treeOf(`::: table {#t}\nTotally unrelated words\n\n${table}\n:::`));
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c by=A}");
+  });
+
+  it("keeps an unquoted comment on a table caption that was edited", () => {
+    const table = "| A |\n|---|\n| x |";
+    const text = file(
+      `::: table {#t}\nFirst caption here\n\n${table}\n:::`,
+      "::: comment {#c at=2 by=A}\nNote.\n:::",
+    );
+    const saved = savePmd(text, treeOf(`::: table {#t}\nFirst caption there\n\n${table}\n:::`));
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c at=2 by=A}");
+  });
+});
+
 describe("PMD save, final gate on the written bytes", () => {
   it("saves a file that already had an open directive on disk", () => {
     const text = file("Intro with a typo teh.\n\n::: note\nOpen note.");

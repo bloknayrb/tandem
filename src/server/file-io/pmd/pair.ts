@@ -44,8 +44,11 @@ function bigrams(s: string): Map<string, number> {
 
 /** Dice similarity of two blocks' text, 0..1. */
 function similarity(a: RootContent, b: RootContent): number {
-  const ta = plainText(a);
-  const tb = plainText(b);
+  return textSimilarity(plainText(a), plainText(b));
+}
+
+/** Dice similarity of two texts' character bigrams, 0 to 1. */
+export function textSimilarity(ta: string, tb: string): number {
   const x = bigrams(ta);
   const y = bigrams(tb);
   let shared = 0;
@@ -68,7 +71,7 @@ const PAIR_MIN_SIMILARITY = 0.5;
  * its origin: a paragraph retyped in place keeps its comments, an unrelated
  * one does not (it still takes the deleted one's place in the layout).
  */
-const PAIR_MIN_SAME_KIND = 0.2;
+export const PAIR_MIN_SAME_KIND = 0.2;
 
 /**
  * Is this pairing by kind alone, a leaf whose text has nothing left of the
