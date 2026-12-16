@@ -1,0 +1,53 @@
+/* Selection popup proximity fade (selection-proximity.svelte.ts, Bryan
+ * 2026-12-15). Global rather than scoped so Toolbar.svelte stays under its size
+ * ceiling; `.selection-popup` exists only in Toolbar.svelte. The opacity
+ * TRANSITION stays in Toolbar.svelte's scoped rule, because that rule's
+ * `transition` list would outrank one declared here.
+ *
+ * The fade is written as a custom property, not an inline `opacity`, so the
+ * in-use and high-contrast rules below win on specificity without `!important`.
+ */
+
+.selection-popup {
+  opacity: var(--popup-proximity, 1);
+}
+
+/* Fully faded: click-through, so a click on the text under an invisible popup
+   reaches the text instead of an invisible control (they all act on
+   mousedown), and the transparent gaps between the capsules stop swallowing
+   clicks. Declared BEFORE the in-use rules so they re-enable hit-testing. */
+.selection-popup.is-proximity-ghost {
+  pointer-events: none;
+}
+
+/* Never faded while in use: keyboard focus inside it, or the comment composer
+   open (which also covers a composer forced open by a comment request). */
+.selection-popup.is-annotate,
+.selection-popup:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* …or a menu it owns is open (heading, link editor, Decorations, Display,
+   highlight). FormattingBar's precedent: keyed on `aria-expanded`, not on an
+   enumerated list of popovers. Its own rule, so a browser without `:has()`
+   drops only this one and an open dropdown merely fades with the popup. */
+.selection-popup:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* `forced-colors` remaps colours but never alpha, so the fade would survive
+   into Windows high contrast and leave invisible, clickable controls (the
+   ScrollPill precedent). Doubled class so it beats the ghost rule. The in-app
+   high-contrast toggle asks for the same persistent affordances. */
+@media (forced-colors: active) {
+  .selection-popup.selection-popup {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+html[data-high-contrast="true"] .selection-popup {
+  opacity: 1;
+  pointer-events: auto;
+}

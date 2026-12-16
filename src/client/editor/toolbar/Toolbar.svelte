@@ -33,11 +33,13 @@ import { escapeIsClaimed, modalDialogOpen } from "../../utils/escape-owner";
 import { AI_OFF_TITLE } from "../../utils/license-ui";
 import {
   type AnnotationComposerIntent,
+  composerSendHint,
   defaultAnnotationIntent,
   resolveAnnotationSubmission,
 } from "./annotation-composer-intent";
 import FormattingToolbar from "./FormattingToolbar.svelte";
 import { clearHighlight, type RemoveHighlights, toggleHighlight } from "./highlight-toggle";
+import { createSelectionProximityFade } from "./selection-proximity.svelte";
 import {
   attachSelectionToolbarListener,
   computeSelectionToolbarPosition,
@@ -49,6 +51,7 @@ import {
 import "../../panels/morphTiming.css";
 // Shared toolbar resting metrics (.tandem-toolbar-ctl / .tandem-toolbar-sep).
 import "./toolbar-chrome.css";
+import "./selection-popup-fade.css";
 
 interface Props {
   editor: TiptapEditor | null;
@@ -297,22 +300,7 @@ function armDwell(from: number, to: number, byPointer: boolean) {
   }, DWELL_MS);
 }
 
-// Platform-correct modifier glyph for the commit button's hint. Not a
-// remappable shortcut id: Mac uses the symbol glyphs, Windows/Linux the
-// spelled-out modifier + the ⏎ key.
-//
-// Only ONE glyph now, where there used to be two. Ctrl/Cmd+Enter commits to
-// whatever the audience toggle is set to (`resolveAnnotationSubmission` reads
-// `annotationIntent`), so a single unconditional chip on the commit button is
-// accurate in both audiences — it no longer has to change with the intent.
-//
-// Alt+Enter still forces a note regardless of the toggle, and its rendered
-// chip is deliberately gone: it used to be the ONLY affordance for the private
-// path, and the toggle is now a one-click replacement for it. It survives as a
-// power-user bypass named in the Self segment's tooltip, not as a second chip
-// competing for room in a footer that has to hold the toggle as well.
-const isMac = isMacPlatform();
-const sendHintKbd = isMac ? "⌘⏎" : "Ctrl+⏎";
+const sendHintKbd = composerSendHint(isMacPlatform());
 
 // A26 morph (#798). The popup's two content blocks are ALWAYS mounted (so the
 // unfurl has a "from" value and so focus/draft handlers never race a swap-mount);
@@ -351,6 +339,12 @@ const showPopup = $derived(
     selectionPosition !== null &&
     dwellSatisfied,
 );
+const fade = createSelectionProximityFade({
+  el: () => toolbarEl,
+  showing: () => showPopup,
+  pinned: () => annotateMode,
+  position: () => popupPositionStyle,
+});
 const annotationTextTrimmed = $derived(annotationText.trim());
 // The licence refuses the AI (#1521): the composer defaults to a private note
 // and the outbound segment is disabled. Derived, never an `$effect` rewriting
@@ -375,6 +369,7 @@ function updateSelectionAffordance(ed: TiptapEditor) {
   const { from, to } = ed.state.selection;
   const next = from !== to;
   hasSelection = next;
+  fade.noteSelection(from, to);
   if (!next) {
     selectionPosition = null;
     lastPlacement = undefined;
@@ -659,6 +654,7 @@ $effect(() => {
     // only when it would otherwise overhang — an anchor with room to spare has
     // `maxLeft > anchorX` at every width, so its `left` never moves at all and
     // `updateSelectionAffordance`'s own dedup drops the write.
+    fade.remeasure(); // a popup growing under a still pointer re-measures its fade
     if (entering) {
       if (el.scrollWidth > toolbarWidth) {
         toolbarWidth = el.scrollWidth;
@@ -1105,7 +1101,9 @@ function handleComposerKeyDown(e: KeyboardEvent) {
     class="tandem-floating-pill selection-popup"
     class:is-annotate={annotateMode}
     class:is-below={selectionPosition.placement === "below"}
+    class:is-proximity-ghost={fade.ghost}
     style={popupPositionStyle}
+    style:--popup-proximity={fade.opacity}
     in:popupEnter={{ reduceMotion }}
   >
     <!-- A26 morph (#798): BOTH blocks are always mounted; the inactive one is
@@ -1461,7 +1459,8 @@ function handleComposerKeyDown(e: KeyboardEvent) {
       border-radius var(--morph-p1) var(--tandem-ease-out),
       background-color var(--morph-p1) var(--tandem-ease-out),
       border-color var(--morph-p1) var(--tandem-ease-out),
-      box-shadow var(--morph-p1) var(--tandem-ease-out);
+      box-shadow var(--morph-p1) var(--tandem-ease-out),
+      opacity var(--proximity-fade) linear; /* selection-popup-fade.css */
   }
   /* r-5, not r-4: the design system's `components-inputs` annotation popup is
      the reference for this surface and carries a 16px corner. 16 is off the

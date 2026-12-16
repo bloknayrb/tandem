@@ -1,0 +1,150 @@
+import { HIT_TEST_MIN_OPACITY, isHoverPointer, proximityFade, rectDistance } from "../proximity";
+import {
+  SELECTION_POPUP_FADE_ARM_MS,
+  SELECTION_POPUP_FADE_FAR_PX,
+  SELECTION_POPUP_FADE_NEAR_PX,
+} from "./selection-toolbar";
+
+/**
+ * Proximity fade for the selection popup (Bryan 2026-12-15). The popup fades
+ * out as the mouse moves away from it and comes back as the mouse returns, so
+ * the text under it can be read without dismissing it. Lifetime is unchanged:
+ * only opacity and, while fully faded, hit-testing change.
+ *
+ * What this owns: the pointer tracking and the two values the popup renders,
+ * `opacity` (written as `--popup-proximity`) and `ghost` (click-through). What
+ * it does not: every "never faded while in use" rule (focus inside, composer
+ * open, a menu open, high contrast) is CSS in `selection-popup-fade.css`, so it
+ * holds whatever this computes.
+ *
+ * The popup stays solid until the mouse actually MOVES after an appearance or a
+ * selection change, so a keyboard selection made with the mouse parked far away
+ * shows a solid popup, and so does the end of a shift+click or shift+arrow
+ * extend (those keep the popup mounted, so the mount-time reset alone would
+ * leave whatever opacity the last mouse move left).
+ *
+ * Must be called during component initialisation: it creates two `$effect`s.
+ * Every state write happens in a DOM listener, a rAF, a timer or the selection
+ * path, never inside a reaction, and neither effect reads `opacity` or `ghost`,
+ * so they cannot loop.
+ */
+export function createSelectionProximityFade(opts: {
+  /** The popup element, `null` while unmounted. Tracked. */
+  el: () => HTMLElement | null;
+  /** Whether the popup is showing. Tracked. */
+  showing: () => boolean;
+  /** True while CSS pins the popup solid for long stretches (the composer), to skip the layout read. Untracked. */
+  pinned: () => boolean;
+  /** Changes whenever the popup is repositioned without resizing. Tracked. */
+  position: () => unknown;
+}) {
+  let opacity = $state(1);
+  let ghost = $state(false);
+  let armTimer: ReturnType<typeof setTimeout> | undefined;
+  let pointer: { x: number; y: number } | null = null;
+  let selFrom = -1;
+  let selTo = -1;
+  // The live effect's rAF scheduler, so a resize or reposition can ask for a
+  // recompute against the pointer's last known point. Null while unmounted.
+  let schedule: (() => void) | null = null;
+
+  function clearArm() {
+    clearTimeout(armTimer);
+    armTimer = undefined;
+  }
+
+  function set(next: number) {
+    // Quantized so a resting jitter of a pixel does not flush Svelte every frame.
+    const value = Math.round(next * 100) / 100;
+    if (value < HIT_TEST_MIN_OPACITY) {
+      clearArm();
+      ghost = true;
+    } else if (ghost && armTimer === undefined) {
+      // Coming back from fully faded: stay click-through for one fade-in, so a
+      // fast flick-and-click aimed at the text that was visible reaches the text
+      // instead of an invisible control (they all act on mousedown).
+      armTimer = setTimeout(() => {
+        armTimer = undefined;
+        ghost = false;
+      }, SELECTION_POPUP_FADE_ARM_MS);
+    }
+    opacity = value;
+  }
+
+  function reset() {
+    clearArm();
+    pointer = null;
+    opacity = 1;
+    ghost = false;
+  }
+
+  $effect(() => {
+    const el = opts.el();
+    if (!opts.showing() || !el) return;
+    // A fresh mount starts solid. Done here rather than in the teardown so a
+    // future leaving transition on the popup's `{#if}` would not snap a faded
+    // popup back to opaque on its way out.
+    reset();
+    let frame = 0;
+    const recompute = () => {
+      frame = 0;
+      if (!pointer || opts.pinned()) return;
+      const distance = rectDistance(pointer.x, pointer.y, el.getBoundingClientRect());
+      set(proximityFade(distance, SELECTION_POPUP_FADE_NEAR_PX, SELECTION_POPUP_FADE_FAR_PX));
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!isHoverPointer(e.pointerType)) return;
+      // Engines can send a pointermove with no motion after layout changes under
+      // a still cursor. Only real movement starts or updates the fade, or a
+      // keyboard user's popup could vanish with nobody touching the mouse.
+      if (e.clientX === pointer?.x && e.clientY === pointer?.y) return;
+      pointer = { x: e.clientX, y: e.clientY };
+      schedule?.();
+    };
+    schedule = () => {
+      if (!frame) frame = requestAnimationFrame(recompute);
+    };
+    // Capture phase, so a descendant's stopPropagation cannot freeze the fade.
+    document.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      schedule = null;
+      document.removeEventListener("pointermove", onPointerMove, { capture: true });
+    };
+  });
+
+  // A reposition (viewport resize, selection extend) moves the popup without
+  // resizing it.
+  $effect(() => {
+    opts.position();
+    schedule?.();
+  });
+
+  return {
+    get opacity() {
+      return opacity;
+    },
+    get ghost() {
+      return ghost;
+    },
+    /**
+     * Report the editor selection. A changed non-empty selection counts as a
+     * fresh appearance. Called from the Tiptap `selectionUpdate` path, which
+     * already writes the popup's other `$state` there.
+     */
+    noteSelection(from: number, to: number) {
+      if (from === to) {
+        selFrom = -1;
+        selTo = -1;
+      } else if (from !== selFrom || to !== selTo) {
+        selFrom = from;
+        selTo = to;
+        reset();
+      }
+    },
+    /** The popup resized under a still pointer (entrance unroll, morph): re-measure. */
+    remeasure() {
+      schedule?.();
+    },
+  };
+}
