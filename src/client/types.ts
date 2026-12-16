@@ -211,8 +211,9 @@ export interface AppInfoData {
   changelogPath?: string;
   /** Absolute path to docs/workflows.md on the server host. Undefined if not found at startup. */
   workflowsPath?: string;
-  /** Absolute path to sample/welcome.md on the server host. Undefined if not found at startup.
-   *  Consumed by the "Replay tutorial" affordance to reopen the welcome doc. */
+  /** Absolute path to sample/welcome.md on the server host, sent even when the file is missing
+   *  (#2605). Its presence shows the "Replay tutorial" button, which calls
+   *  `POST /api/replay-tutorial`; never force-open this path, which reopens the edited copy. */
   welcomePath?: string;
   /** Absolute path to the licence text on the server host: `LICENSE.txt` in the desktop
    *  bundle, the bare `LICENSE` in a dev or npm tree. Undefined if not found at startup. */

@@ -1,4 +1,5 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 
 export const SELECTION_TOOLBAR_MIN_TOP = 48;
 export const SELECTION_TOOLBAR_EDGE_GAP = 8;
@@ -47,6 +48,20 @@ export const SELECTION_TOOLBAR_FLIP_HYSTERESIS = 4;
 // in a short browser window. Accepted deliberately: overlapping a selection is
 // recoverable, clipping the submit buttons off-screen is not.
 export const SELECTION_POPUP_HEIGHT_RESERVE = 240;
+
+// Proximity fade (Bryan 2026-12-15): the popup is fully opaque while the mouse is
+// within NEAR px of its edge and fully invisible beyond FAR px, smoothstep
+// between (`proximityFade` in ../proximity.ts, wired up in
+// selection-proximity.svelte.ts). Bryan picked "all the way to
+// invisible" and these tighter radii over a 32/220 px, 15%-floor mock-up.
+export const SELECTION_POPUP_FADE_NEAR_PX = 16;
+export const SELECTION_POPUP_FADE_FAR_PX = 120;
+// After a fully faded popup starts to come back, it stays click-through for this
+// long, about one opacity transition (`--proximity-fade`). A fast flick onto an
+// invisible popup followed by a click is aimed at the text the user can see,
+// and every popup control acts on mousedown, so without this window that click
+// would run an invisible Bold or swatch instead.
+export const SELECTION_POPUP_FADE_ARM_MS = 150;
 
 export type SelectionToolbarPlacement = "above" | "below";
 
@@ -172,7 +187,7 @@ export function computeSelectionToolbarPosition({
 
 export function attachSelectionToolbarListener(
   editor: Pick<TiptapEditor, "on" | "off">,
-  onSelectionUpdate: () => void,
+  onSelectionUpdate: (props: { transaction: Transaction }) => void,
 ): () => void {
   editor.on("selectionUpdate", onSelectionUpdate);
   return () => editor.off("selectionUpdate", onSelectionUpdate);

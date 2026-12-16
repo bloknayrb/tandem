@@ -212,8 +212,9 @@ export interface TandemSettings {
   // auto-reconnect ON (the stale-tab generation-gate recovery depends on it);
   // they only change the timing. Consumed in yjsSync via `backoffOptionsFor`.
   sidecarRetryStrategy: SidecarRetryStrategy;
-  // #649: opt-in Word-style margin annotation view (PR 1 — minimum viable; collision resolution in PR 2; narrow-layout fallback in PR 3)
+  // #649: opt-in Word-style margin view; the next field hides it while the right panel is PINNED.
   marginView: boolean;
+  hideMarginWithRightPanel: boolean;
   // #596 → 1.13: per-annotation-type display toggles (split from the old single
   // showAnnotationDecorations). When false, suppresses that type's inline marks
   // in the editor; side-panel cards stay. Display-only — `showNotes:false` hides
@@ -337,7 +338,7 @@ function prefersReducedMotion(): boolean {
 const DEFAULTS: TandemSettings = {
   leftPanelVisible: false,
   rightPanelVisible: true,
-  schemaVersion: 21,
+  schemaVersion: 22,
   primaryTab: "annotations",
   panelOrder: "chat-editor-annotations",
   editorMeasure: "comfortable",
@@ -361,6 +362,7 @@ const DEFAULTS: TandemSettings = {
   degradedBannerDelayMs: 30000,
   sidecarRetryStrategy: "exponential",
   marginView: false,
+  hideMarginWithRightPanel: true,
   showComments: true,
   showHighlights: true,
   showNotes: true,
@@ -601,11 +603,11 @@ function parseFontByExtension(raw: unknown): Partial<Record<string, EditorFont>>
  * v20→v21: introduce the chat-reply notification fields (#2168) —
  *   `chatNotifications: true`, `chatNotificationContent: "document"`,
  *   `chatAttentionFlash: true`, `chatSound: "chime"`, `chatSoundVolume: 60`,
- *   `chatSeenWhenVisible: false` — in one combined bump. Pure version bump — do NOT set the fields here;
- *   `normalizeKnownFields` fills each missing one with its default and
- *   preserves explicit values.
+ *   `chatSeenWhenVisible: false` — in one combined bump.
+ * v21→v22: introduce `hideMarginWithRightPanel: true`. Both pure bumps — do NOT set fields
+ *   here; `normalizeKnownFields` fills each missing default and keeps explicit values.
  */
-export const CURRENT_SCHEMA_VERSION = 21;
+export const CURRENT_SCHEMA_VERSION = 22;
 
 /**
  * Closed string-enum fields whose unknown value from a newer client is coerced
@@ -722,6 +724,7 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
         ? parsed.sidecarRetryStrategy
         : DEFAULTS.sidecarRetryStrategy,
     marginView: parsed.marginView === true,
+    hideMarginWithRightPanel: parsed.hideMarginWithRightPanel !== false, // absent → true
     showComments: parsed.showComments === false ? false : DEFAULTS.showComments,
     showHighlights: parsed.showHighlights === false ? false : DEFAULTS.showHighlights,
     showNotes: parsed.showNotes === false ? false : DEFAULTS.showNotes,
@@ -983,12 +986,9 @@ export function loadSettings(): TandemSettings {
         delete next.defaultMode;
         parsed = next;
       }
-      if (parsed.schemaVersion === 20) {
-        // v20→v21: introduce the chat-reply notification fields (#2168),
-        // `chatSeenWhenVisible` included. Pure version bump — do NOT set them
-        // here (that would clobber an explicit override); normalizeKnownFields
-        // fills the defaults.
-        parsed = { ...parsed, schemaVersion: 21 };
+      if ([20, 21].includes(parsed.schemaVersion as number)) {
+        // v20→v21 (#2168) + v21→v22: pure bumps, in one step for the complexity ceiling.
+        parsed = { ...parsed, schemaVersion: 22 };
       }
       // Forward-compat: an on-disk version newer than what we can migrate
       // is loaded defensively and never written back. `_readOnly: true`

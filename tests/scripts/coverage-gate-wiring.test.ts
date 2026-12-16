@@ -68,6 +68,7 @@ const GATED = [
   "src/server/documents/dirty.ts",
   "src/server/documents/open.ts",
   "src/server/documents/reload-family.ts",
+  "src/server/documents/replace-content.ts",
   "src/server/documents/watcher.ts",
   "src/server/annotations/lifecycle.ts",
   "src/server/annotations/projection.ts",

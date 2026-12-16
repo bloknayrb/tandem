@@ -63,8 +63,15 @@ import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
 import * as currency from "./doctor-entry-currency.js";
-import NODE_SECURITY_FLOOR_DATA from "./node-security-floors.json";
+import {
+  evaluateNodeSecurity,
+  isOlderTriplet,
+  type ParsedNodeVersion,
+  parseNodeVersion,
+} from "./node-security.js";
 import { nodeVersionError } from "./node-version.js";
+
+export { evaluateNodeSecurity, NODE_SECURITY_FLOORS } from "./node-security.js";
 
 // Moved to `src/shared/claude-config-read.ts` (#2358 PR 3a) so the launcher can
 // share it; re-exported so doctor's importers and tests are unchanged.
@@ -233,39 +240,7 @@ class Recorder {
  */
 export const MIN_NODE_VERSION = SYSTEM_NODE_MIN_VERSION;
 
-interface ParsedNodeVersion {
-  major: number;
-  minor: number;
-  patch: number;
-}
-
-/**
- * Prefix-anchored only (no trailing `$`): a nightly/RC `process.version`
- * looks like `v25.0.0-nightly20250101abcdef` or `v23.0.0-rc.1`, and the
- * numeric triplet at the front is all a floor comparison needs — the suffix
- * is noise, not a parse failure. Minor/patch are optional and default to 0,
- * so a bare `v22` still resolves (not a real `process.version` shape, but
- * defensive: the predecessor's major-only `Number.parseInt` accepted it, and
- * this must not narrow what parses without saying so).
- */
-function parseNodeVersion(version: string): ParsedNodeVersion | null {
-  const match = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(version);
-  if (!match) return null;
-  return {
-    major: Number(match[1]),
-    minor: match[2] === undefined ? 0 : Number(match[2]),
-    patch: match[3] === undefined ? 0 : Number(match[3]),
-  };
-}
-
 const MIN_NODE_PARSED = parseNodeVersion(MIN_NODE_VERSION) as ParsedNodeVersion;
-
-/** `a < b` on major, then minor, then patch. Nothing in it is Node-specific. */
-function isOlderTriplet(a: ParsedNodeVersion, b: ParsedNodeVersion): boolean {
-  if (a.major !== b.major) return a.major < b.major;
-  if (a.minor !== b.minor) return a.minor < b.minor;
-  return a.patch < b.patch;
-}
 
 function isBelowFloor(v: ParsedNodeVersion): boolean {
   return isOlderTriplet(v, MIN_NODE_PARSED);
@@ -374,57 +349,8 @@ function checkNodeVersion(r: Recorder): void {
 
 // ── Check: Node.js security release ─────────────────────────────────
 
-/**
- * The newest known security floor per release line, for the npm global install
- * (the desktop app ships its own Node); separate from the build floor
- * {@link MIN_NODE_VERSION}. Imported from `node-security-floors.json` so tsup
- * inlines it, and so `scripts/ci/node-sidecar-pin.mjs` reads the same file and
- * goes red in its advisory job (not `check`) when a floor trails nodejs.org's
- * newest security release on its line (#2305). Each floor names its own release:
- * one release need not fix every line. Ascending, one per major (wiring-pinned):
- * {@link evaluateNodeSecurity} takes the first floor whose major is >= the
- * running one, so an unlisted line (odd, end-of-life, pre-22) gets the next one up.
- */
-export const NODE_SECURITY_FLOORS: ReadonlyArray<{ version: string; release: string }> =
-  NODE_SECURITY_FLOOR_DATA;
-
-const SECURITY_FLOORS = NODE_SECURITY_FLOORS.map((floor) => ({
-  ...floor,
-  parsed: parseNodeVersion(floor.version) as ParsedNodeVersion,
-}));
-
-/** Warn, never fail: the install runs. An unreadable version is `node-version`'s to fail. */
-export function evaluateNodeSecurity(version: string): {
-  status: "pass" | "warn";
-  message: string;
-  fix?: string;
-} {
-  const parsed = parseNodeVersion(version);
-  if (!parsed) {
-    return { status: "pass", message: `Node.js ${version} — version unreadable; see node-version` };
-  }
-  // The first known line at or above this one: the same line, or the next line up.
-  const floor = SECURITY_FLOORS.find((f) => f.parsed.major >= parsed.major);
-  if (!floor) {
-    return {
-      status: "pass",
-      message: `Node.js ${version} is on a newer line than any Node.js security release doctor knows`,
-    };
-  }
-  const fixedOn = `the ${floor.release} (fixed on the ${floor.parsed.major}.x line in ${floor.version})`;
-  const fix = `Upgrade to Node.js ${floor.version} or later from https://nodejs.org`;
-  if (floor.parsed.major !== parsed.major) {
-    const message = `Node.js ${version} — this release line has no fix doctor knows of; newest known is ${fixedOn}`;
-    return { status: "warn", message, fix };
-  }
-  if (isOlderTriplet(parsed, floor.parsed)) {
-    return { status: "warn", message: `Node.js ${version} — unpatched against ${fixedOn}`, fix };
-  }
-  return { status: "pass", message: `Node.js ${version} includes ${fixedOn}` };
-}
-
-function checkNodeSecurity(r: Recorder): void {
-  const result = evaluateNodeSecurity(process.version);
+function checkNodeSecurity(r: Recorder, now?: Date): void {
+  const result = evaluateNodeSecurity(process.version, now, isBundledSidecarNode(process.execPath));
   if (result.status === "pass") r.pass(result.message);
   else r.warn(result.message, result.fix);
 }
@@ -1406,10 +1332,10 @@ async function reportDirectHttpEntry(
       message,
       "When Tandem last looked, it found no Node 22.12 or newer it can record for this entry, " +
         "so it stays as it is. " +
-        "Tandem skips a Node that is older, belongs to a version manager's shim, sits in a " +
+        "Tandem skips a Node that is older, a prerelease or past its end of life, belongs to a version manager's shim, sits in a " +
         "temporary or removable location, is owned by another user, or on Windows is installed " +
         "anywhere but Program Files or your user folder (or through a folder named in 8.3 short " +
-        "form, such as C:\\PROGRA~1). Install Node 22.12 or newer where " +
+        "form, such as C:\\PROGRA~1). Install a supported Node 22.12 or newer where " +
         "Tandem's PATH can see it (for an npm install, on the PATH of the shell you start " +
         `Tandem from), then restart Tandem. ${desktopPathAside()} ${DIRECT_HTTP_OWNERSHIP_COST}`,
     );
@@ -3901,6 +3827,11 @@ export interface RunDoctorOptions {
   /** MCP HTTP port to probe. Defaults to {@link DEFAULT_MCP_PORT}. */
   mcpPort?: number;
   /**
+   * The moment the Node end-of-life check compares against (ADR-059). Test
+   * seam; production uses the current time.
+   */
+  now?: Date;
+  /**
    * Vite dev-server port to probe. Defaults to {@link VITE_DEV_PORT}. Same
    * seam as wsPort/mcpPort: lets tests stand up a fake Vite on an ephemeral
    * port instead of contending for the real :5173 (which a running
@@ -3968,7 +3899,7 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   const cliAvailable = makeCliAvailability();
 
   await r.check("node-version", () => checkNodeVersion(r));
-  await r.check("node-security", () => checkNodeSecurity(r));
+  await r.check("node-security", () => checkNodeSecurity(r, opts.now));
   await r.check("node-modules", () => checkNodeModules(r, repo, cwd));
   if (repo === "unreadable") {
     // A package.json we cannot read also disables npm-staleness and

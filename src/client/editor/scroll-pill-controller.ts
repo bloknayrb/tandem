@@ -19,6 +19,7 @@
  */
 
 import { motionOff } from "../panels/cardMotion.js";
+import { isHoverPointer } from "./proximity.js";
 import {
   clampThumbTop,
   composeOpacity,
@@ -271,7 +272,7 @@ export function attachScrollPill(
     // Touch never produces hover, and a finger lifted after a touch-scroll
     // sends no further moves and no `pointerout` — the pill would stay stuck at
     // whatever opacity that gesture left behind.
-    if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+    if (!isHoverPointer(e.pointerType)) return;
     // Nothing is painted on a document that does not overflow, so skip both the
     // ancestor walk and the frame. This is the common case for short notes, and
     // without it every mouse move anywhere in the app schedules a no-op frame.
@@ -305,7 +306,7 @@ export function attachScrollPill(
       if (e.pointerId === drag.pointerId) endDrag();
       return;
     }
-    if (e.pointerType !== "mouse" && e.pointerType !== "pen") markPointerAway();
+    if (!isHoverPointer(e.pointerType)) markPointerAway();
   }
 
   // ---- drag --------------------------------------------------------------

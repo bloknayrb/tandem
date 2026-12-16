@@ -7,6 +7,8 @@
  * elapsed times are passed in.
  */
 
+import { proximityFade, rectDistance } from "./proximity";
+
 /** Floor for the thumb so a very long document still leaves a grabbable target. */
 export const MIN_THUMB_PX = 36;
 
@@ -17,14 +19,11 @@ export const NEAR_PX = 48;
 export const FAR_PX = 260;
 
 /**
- * Opacity below which the thumb stops accepting pointer events entirely.
- *
- * A thumb painted at 1% alpha that still swallows clicks is a mystery hit zone
- * over the document's right edge. The proximity ramp guarantees the pill is
- * well past this by the time a cursor could reach it, so the gate never costs
- * a reachable interaction.
+ * Opacity below which the thumb stops accepting pointer events entirely. The
+ * proximity ramp guarantees the pill is well past this by the time a cursor
+ * could reach it, so the gate never costs a reachable interaction.
  */
-export const HIT_TEST_MIN_OPACITY = 0.02;
+export { HIT_TEST_MIN_OPACITY } from "./proximity";
 
 /** Full-strength window after a scroll, before the flash starts decaying. */
 export const FLASH_HOLD_MS = 650;
@@ -155,30 +154,8 @@ export function clampThumbTop(
   return travel <= 0 ? 0 : clamp(thumbTop, 0, travel);
 }
 
-export interface Rect {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
-/**
- * Euclidean distance from a point to the nearest point of a rect. Zero when the
- * point is inside. This — not distance-to-center — is what makes the fade feel
- * right: a tall thumb should light up when you approach its flank, not only
- * when you approach its midpoint.
- */
-export function rectDistance(px: number, py: number, rect: Rect): number {
-  const dx = Math.max(rect.left - px, 0, px - rect.right);
-  const dy = Math.max(rect.top - py, 0, py - rect.bottom);
-  return Math.hypot(dx, dy);
-}
-
-/** Smoothstep, for a falloff without a hard edge at either end of the ramp. */
-function smoothstep(t: number): number {
-  const x = clamp(t, 0, 1);
-  return x * x * (3 - 2 * x);
-}
+export type { Rect } from "./proximity";
+export { rectDistance };
 
 /**
  * Opacity for a given cursor distance: fully opaque at or inside
@@ -195,10 +172,7 @@ function smoothstep(t: number): number {
  * `Infinity` (pointer has left the window) is a valid input and yields 0.
  */
 export function proximityOpacity(distance: number): number {
-  if (!Number.isFinite(distance)) return 0;
-  if (distance <= NEAR_PX) return 1;
-  if (distance >= FAR_PX) return 0;
-  return 1 - smoothstep((distance - NEAR_PX) / (FAR_PX - NEAR_PX));
+  return proximityFade(distance, NEAR_PX, FAR_PX);
 }
 
 /**

@@ -29,3 +29,12 @@ export const E2E_APP_DATA_DIR = "/tmp/tandem-e2e-data";
  * (`exit 1`) while the config still points at the old dir.
  */
 export const E2E_APP_DATA_BASENAME = "tandem-e2e-data";
+
+/**
+ * The E2E server's `TANDEM_DATA_DIR`: the base `resolveWelcomeSamplePath()`
+ * puts `sample/welcome.md` under (#2605). Without it the server resolves the
+ * welcome document to the repo's own tracked `sample/welcome.md`, which the
+ * Replay tutorial spec would overwrite. Inside the app-data dir, so the
+ * launcher's per-run wipe clears it; the spec creates it.
+ */
+export const E2E_DATA_DIR = `${E2E_APP_DATA_DIR}/sample-base`;

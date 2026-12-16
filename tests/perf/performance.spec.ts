@@ -221,6 +221,10 @@ test.describe("v1.0 performance gate", () => {
           JSON.stringify({
             schemaVersion: CURRENT_SCHEMA_VERSION,
             marginView: true,
+            // The right rail stays at its shipping default (open), and a pinned
+            // right panel hides both margins unless this is off. Off is a
+            // setting a user can choose, so the configuration stays real.
+            hideMarginWithRightPanel: false,
             primaryTab: "annotations",
           }),
         ] as const,

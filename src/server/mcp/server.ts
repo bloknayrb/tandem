@@ -51,7 +51,7 @@ import {
 } from "../models/own-window.js";
 import { ownershipEnabled } from "../ownership-flag.js";
 import { isTauriSidecar, resolveAppDataDir, SESSION_DIR } from "../platform.js";
-import { existingWelcomeSamplePath, resolveWelcomeSamplePath } from "../sample-path.js";
+import { resolveWelcomeSamplePath } from "../sample-path.js";
 import { runWithMcpContext } from "../sessions/context.js";
 import { sessionIdForLog } from "../sessions/log-id.js";
 import {
@@ -226,9 +226,8 @@ export function resolveBundledDocDirs(): string[] {
 
 const CHANGELOG_PATH: string | undefined = findRepoFile(__dirname, "CHANGELOG.md");
 const WORKFLOWS_PATH: string | undefined = findRepoFile(__dirname, "docs/workflows.md");
-// The bundled (resource-dir) copy, ONLY for `resolveBundledDocDirs`' exclusion list. Never
-// opened: Replay tutorial's `welcomePath` and the first-run auto-open both use
-// `resolveWelcomeSamplePath()` (#2605), the app-data copy on desktop.
+// The bundled (resource-dir) copy, ONLY for `resolveBundledDocDirs`' exclusion list. Never opened:
+// Replay tutorial and the first-run auto-open use `resolveWelcomeSamplePath()` (#2605).
 const BUNDLED_WELCOME_PATH: string | undefined = findRepoFile(__dirname, "sample/welcome.md");
 const LICENSE_PATH: string | undefined = findLicensePath(__dirname);
 
@@ -1418,8 +1417,9 @@ export async function startMcpServerHttp(
       tokenFileIsAuthoritative,
       changelogPath: CHANGELOG_PATH,
       workflowsPath: WORKFLOWS_PATH,
-      // First-run auto-open's resolver (#2605); sent only if it exists, else Replay is hidden.
-      welcomePath: existingWelcomeSamplePath,
+      // First-run auto-open's resolver (#2605). Always sent: Replay restores the file from the
+      // pristine text baked into this bundle, recreating it when it is missing.
+      welcomePath: resolveWelcomeSamplePath,
       licensePath: LICENSE_PATH,
       transport: "http",
       bindHost: host,

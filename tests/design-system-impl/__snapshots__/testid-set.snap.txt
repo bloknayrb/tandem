@@ -504,6 +504,7 @@ review-only-dismiss
 review-only-live
 save-indicator
 saved-indicator
+selection-popup
 send-to-claude-btn-{*}
 session-delete
 session-delete-cancel
@@ -522,6 +523,7 @@ settings-default-save-folder
 settings-default-save-folder-input
 settings-default-save-folder-pick
 settings-default-save-folder-reset
+settings-margin-annotations
 settings-modal
 settings-modal-app-info-footer
 settings-modal-changelog-error
@@ -534,6 +536,8 @@ settings-modal-cowork-suspense-fallback
 settings-modal-display-name
 settings-modal-dwell-time-slider
 settings-modal-license-error
+settings-modal-margin-hide-with-panel-hint
+settings-modal-margin-hide-with-panel-toggle
 settings-modal-margin-view-hint
 settings-modal-margin-view-toggle
 settings-modal-mcp-status

@@ -149,6 +149,12 @@ const CASES: ControlCase[] = [
     innerInput: true,
   },
   {
+    name: "EditorSettings margin-view checkbox",
+    component: EditorSettings,
+    testid: "settings-modal-margin-view-toggle",
+    innerInput: true,
+  },
+  {
     name: "AccessibilitySettings high-contrast checkbox",
     component: AccessibilitySettings,
     testid: "high-contrast-toggle",
@@ -267,6 +273,46 @@ describe("settings read-only UI — controls disabled and writes blocked", () =>
       }
     });
   }
+});
+
+// The hide-with-panel checkbox has a second gate the table above can't express:
+// it is greyed (natively disabled) whenever margin view is off, so the
+// "enabled when not readOnly" row would fail against the default settings.
+describe("EditorSettings hide-margins-with-panel checkbox", () => {
+  const TESTID = "settings-modal-margin-hide-with-panel-toggle";
+  function renderWith(readOnly: boolean, marginView: boolean) {
+    const ctx = makeCtx(readOnly);
+    ctx.settings = { ...ctx.settings, marginView };
+    const { container } = render(EditorSettings, { props: ctx });
+    const input = byTestId(container, TESTID)?.querySelector<HTMLInputElement>("input");
+    expect(input, `${TESTID} inner input not found`).toBeTruthy();
+    return { ctx, input: input as HTMLInputElement };
+  }
+
+  it("defaults to checked", () => {
+    expect(renderWith(false, true).input.checked).toBe(true);
+  });
+
+  it("is enabled and writes while margin view is on", () => {
+    const { ctx, input } = renderWith(false, true);
+    expect(input.disabled).toBe(false);
+    input.click();
+    expect(ctx.onUpdate).toHaveBeenCalledWith({ hideMarginWithRightPanel: false });
+  });
+
+  it("is greyed and inert while margin view is off", () => {
+    const { ctx, input } = renderWith(false, false);
+    expect(input.disabled).toBe(true);
+    input.click();
+    expect(ctx.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("is disabled when settings are read-only, even with margin view on", () => {
+    const { ctx, input } = renderWith(true, true);
+    expect(input.disabled).toBe(true);
+    input.click();
+    expect(ctx.onUpdate).not.toHaveBeenCalled();
+  });
 });
 
 describe("settings-readonly-banner (modal-level)", () => {

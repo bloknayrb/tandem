@@ -2,7 +2,7 @@
  * The reload family: replacing the content of an ALREADY-open document.
  *
  * Everything that OPENS a document moved to `documents/open.ts` in ADR-034
- * Unit 7a. What is left here are the three entries that take a document which
+ * Unit 7a. What is left here are the four entries that take a document which
  * is already in the registry and swap its content out from under itself:
  *
  *   - `reloadDocumentFromMarkdown` — from a user-supplied markdown string
@@ -11,6 +11,8 @@
  *     `routes/backups.ts` and `mcp/docx-apply.ts`.
  *   - `resolveExternalConflict` — keep-or-reload after an external write, via
  *     `routes/external-conflict.ts`.
+ *   - `restoreWelcomeDocument` — the original welcome text, via
+ *     `routes/replay-tutorial.ts` (Settings > Replay tutorial, #2605).
  *
  * They are grouped by what they do, not by where they were written: each one
  * decides what the on-disk truth is and makes the Y.Doc match it.
@@ -31,7 +33,10 @@
  *   - **Not `open.ts`.** Replacing the content of an already-open document is
  *     the opposite of opening one; merging them would undo Unit 7a.
  *
- * `tests/server/documents-open.test.ts` names the four modules that may import
+ * The write-and-reload core the backup restore and Replay tutorial share lives in
+ * `replace-content.ts`, which only this module imports.
+ *
+ * `tests/server/documents-open.test.ts` names the five modules that may import
  * this one and the symbols each may take, so a fifth consumer is a test failure
  * rather than a quiet regrowth.
  */
@@ -46,23 +51,23 @@ import {
 import { withInternal } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import {
-  acknowledgeKeptEdits,
   docBackupSnapshotPath,
   docxSidecarBackupPath,
-  markSnapshotNewest,
   snapshotBeforeFirstWrite,
   snapshotKind,
 } from "../file-io/doc-backup.js";
-import { atomicWrite, atomicWriteBuffer, type Prepared } from "../file-io/index.js";
+import type { Prepared } from "../file-io/index.js";
 import { restoreBom } from "../file-io/line-endings.js";
-import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
 import { canSaveToDisk, saveDocumentToDiskRetryingLock } from "../mcp/document-service.js";
+import { isWelcomeDocPath, resetTutorialAnnotations } from "../mcp/tutorial-annotations.js";
 import { pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
+import { saveSession } from "../session/manager.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
-import { wireAnnotationStore } from "./annotation-wiring.js";
+import { persistEnvelopeNow, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
 import { readPendingConflict } from "./conflict.js";
+import { isDirty } from "./dirty.js";
 import { readDocxSidecarBytes } from "./docx-sidecar-read.js";
 import {
   captureAtSwap,
@@ -77,12 +82,8 @@ import {
 import { clearAndReload } from "./populate.js";
 import { broadcastOpenDocs, getOpenDocs } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
-import {
-  assertDiskVersionFits,
-  assertReloadFits,
-  assertRestoreFits,
-  readSnapshotWithinSizeLimit,
-} from "./sync-state-cap.js";
+import { assertReplaceable, replaceContentAndReload } from "./replace-content.js";
+import { assertDiskVersionFits, readSnapshotWithinSizeLimit } from "./sync-state-cap.js";
 import {
   acquireReloadGuard,
   flagIfChangedSince,
@@ -223,11 +224,6 @@ export async function reloadDocumentFromMarkdown(id: string, markdown: string): 
   }
 }
 
-/** Formats restorable from pre-overwrite doc-backups. .docx joined .md/.txt once
- *  the binary save path also snapshots before overwriting; the snapshot module
- *  is format-agnostic (raw bytes), so a .docx snapshot restores byte-identical. */
-const RESTORE_FORMATS = new Set(["md", "txt", "docx"]);
-
 export interface RestoreBackupResult {
   message: string;
   /** Absolute path of the snapshot file the content was restored from. */
@@ -289,34 +285,7 @@ export async function restoreDocumentFromBackup(
   },
 ): Promise<RestoreBackupResult> {
   const actor: KeepActor = opts?.actor ?? "claude";
-  const existing = getOpenDocs().get(id);
-  if (!existing) {
-    throw Object.assign(new Error("Document is not open."), { code: "NO_DOCUMENT" });
-  }
-  if (existing.source !== "file") {
-    throw Object.assign(new Error("Uploaded documents and scratchpads have no on-disk backups."), {
-      code: "INVALID_PATH",
-    });
-  }
-  if (!RESTORE_FORMATS.has(existing.format)) {
-    throw Object.assign(
-      new Error(
-        `Backup snapshots exist only for .md/.txt/.docx documents (this is ${existing.format}).`,
-      ),
-      { code: "UNSUPPORTED_FORMAT" },
-    );
-  }
-  if (existing.readOnly) {
-    throw Object.assign(new Error("Document is read-only."), { code: "READ_ONLY" });
-  }
-  // Check the guard BEFORE writing to disk — if a file-watcher reload is
-  // mid-flight, reloadFromDisk below would silently skip and leave the Y.Doc
-  // holding pre-restore content while disk holds the snapshot bytes.
-  if (isReloadInProgress(id)) {
-    throw Object.assign(new Error("A reload is already in progress for this document."), {
-      code: "RELOAD_IN_PROGRESS",
-    });
-  }
+  const existing = assertReplaceable(id);
 
   const appDataDir = resolveAppDataDir();
   // .docx snapshots are raw ZIP bytes — a utf-8 round-trip would corrupt them,
@@ -354,154 +323,16 @@ export async function restoreDocumentFromBackup(
     throw err;
   }
 
-  const keepEdits = opts?.keepUnsavedEdits === true;
-  // ADR-057: keep the unsaved edits this restore would discard FIRST, so every refusal
-  // (`BACKUP_FAILED`: the serializer, a failed write, the size cap) comes before anything is
-  // written or pruned — the disk snapshot below included. Edits typed during the awaits below are
-  // read again at the reload's swap.
-  const restoreDoc = getOrCreateDocument(id);
-  // #1310 / #1982: refuse a backup that cannot be loaded BEFORE anything is
-  // kept or written (#2621 review), so a refusal leaves no backup behind.
-  const checked = await assertRestoreFits(restoreDoc, existing, content);
-  const editsBefore = keepEdits ? unsavedEditsOf(id, restoreDoc, existing) : null;
-  const incoming = typeof content === "string" ? content : undefined;
-  // The snapshot being restored is protected from both kinds' prunes: it is
-  // the version this restore writes back, and pruning it would leave that
-  // version on disk alone, for the next overwrite to destroy.
-  const protect = useSidecar ? undefined : backupName;
-  const keptBefore =
-    editsBefore !== null
-      ? await keepUnsavedEdits(existing.filePath, editsBefore, incoming, protect, actor)
-      : undefined;
-
-  // Preserve the CURRENT on-disk bytes before overwriting them, so a restore is itself reversible
-  // (never throws — a skip or snapshot failure must not block the restore). Every restore, not only
-  // the run's first overwrite (ADR-057): after a Claude force-open the bytes on disk can be an
-  // external version an earlier autosave's once-per-run snapshot never saw, and a restore picked by
-  // name from the Version history is undone from that list.
-  await snapshotBeforeFirstWrite(existing.filePath, {
-    appDataDir,
-    documentId: id,
-    ignoreRunGate: true,
-    ...(protect !== undefined ? { protect } : {}),
+  const { unsavedEditsKept } = await replaceContentAndReload(id, existing, content, {
+    keepUnsavedEdits: opts?.keepUnsavedEdits === true,
+    actor,
+    // The snapshot being restored is protected from both kinds' prunes: it is
+    // the version this restore writes back, and pruning it would leave that
+    // version on disk alone, for the next overwrite to destroy.
+    ...(useSidecar ? {} : { protect: backupName }),
+    // Kept edits a banner may be pointing at are in the file now, whoever restored them.
+    ...(snapshotKind(backupName) === "unsaved" && !useSidecar ? { acknowledge: backupName } : {}),
   });
-  // The edits were kept before that disk snapshot; make them the newest backup again, so they list
-  // first. The reported time is the one the listing will show.
-  if (keptBefore) {
-    const markedAt = await markSnapshotNewest(existing.filePath, appDataDir, keptBefore.name);
-    if (markedAt !== undefined) keptBefore.timestamp = markedAt;
-  }
-  const swap = keepEdits ? captureAtSwap(id, existing) : undefined;
-  // Whether anything the edits lived in has changed yet: the file once the write lands, the
-  // document once the swap runs. A failure before either discards nothing, so it reports no backup.
-  // The awaits above (the backups) are long enough for the tab to be closed —
-  // `POST /api/close` is not queued. Writing now would overwrite the file of a document no longer
-  // open and recreate its Y.Doc in `reloadFromDisk`; refuse instead, naming any backup already kept
-  // (the close may have dropped the edits it holds).
-  if (getOpenDocs().get(id) !== existing) {
-    throw reportKeptBackupOnFailure(
-      Object.assign(new Error("Document was closed while it was being restored."), {
-        code: "NO_DOCUMENT",
-      }),
-      id,
-      existing.filePath,
-      "restore",
-      keptBefore,
-      { actor },
-    );
-  }
-  // #1310: validate again just BEFORE the write, never in the reload below: that runs after the
-  // bytes are committed, so a refusal there leaves them on disk under the pre-restore Y.Doc with a
-  // stale `savedAtVersion`, and the autosave external-modification guard misfires. The backups'
-  // awaits may have grown the document. Synchronous, on the first check's parse (#2610 review).
-  const fileName = path.basename(existing.filePath);
-  refitOrReport(
-    () => assertReloadFits(getOrCreateDocument(id), checked, fileName),
-    (e) => reportKeptBackupOnFailure(e, id, existing.filePath, "restore", keptBefore, { actor }),
-  );
-  let fileWritten = false;
-  try {
-    // Inner try/finally wrapping exactly the suppress/write/record triple (#1749). On POSIX this
-    // write is a tmp+rename that replaces the inode, so without the re-arm the restore would kill
-    // this document's own watcher; and without the `finally` a throw from the write would leave the
-    // arrival counter armed for 2 s on a live watcher, swallowing the next external atomic save.
-    // The two arms are one triple, so one `try` covers both.
-    try {
-      suppressNextChange(existing.filePath);
-      if (isDocx) {
-        // atomicWriteBuffer preserves the ZIP byte-for-byte; reloadFromDisk below
-        // re-parses it and re-injects Word comments idempotently via adapter.apply.
-        await atomicWriteBuffer(existing.filePath, content as Buffer);
-      } else {
-        await atomicWrite(existing.filePath, content as string);
-      }
-      fileWritten = true;
-      // Content backstop for the watcher: the restore write's own `change`-event echo can leak past
-      // the single suppressNextChange (NTFS fires ~2 events). The direct reloadFromDisk below does
-      // the intended re-anchor; this stops the leaked echo from triggering a SECOND, spurious
-      // reload + "file changed" toast. It MUST stay ahead of `rearmWatch`: the re-arm clears the
-      // suppression counter, so this fingerprint is the only layer left.
-      recordSelfWrite(existing.filePath, content);
-    } finally {
-      rearmWatch(existing.filePath);
-    }
-    // Kept edits a banner may be pointing at are in the file now, whoever restored them, and stay
-    // there if the reload below fails. Before any notice goes out, so a client re-reading on it
-    // finds them seen. (The Version history's own keeps were never unseen.) Best-effort: the
-    // restore does not depend on it.
-    if (snapshotKind(backupName) === "unsaved" && !useSidecar) {
-      await acknowledgeKeptEdits(existing.filePath, appDataDir, [backupName]).catch(
-        (ackErr: unknown) =>
-          console.error("[Restore] could not mark %s as seen:", backupName, ackErr),
-      );
-    }
-    // The early reloadInProgress check above closes the common case, but a watcher reload can still
-    // start during the awaits since that check. A silent skip here would report success while the
-    // Y.Doc still holds pre-restore content — surface it as the same coded error instead.
-    // `checked`: the check above stands for this reload, which must not refuse now that the file is
-    // written (#2621 review), so it swaps in what that check parsed rather than parsing again
-    // (#2610 review).
-    // A Y.Doc swapped in by a connecting tab is the same "not reloaded" (#2610 review).
-    const reloaded = await reloadFromDisk(id, existing.filePath, existing.format, {
-      atSwap: swap?.capture,
-      checked: { source: content, prepared: checked, written: true },
-    }).catch(falseIfReplaced);
-    if (!reloaded) {
-      throw Object.assign(
-        new Error(
-          "A concurrent reload interrupted the restore. The backup bytes are on disk — retry to reload the document.",
-        ),
-        { code: "RELOAD_IN_PROGRESS" },
-      );
-    }
-  } catch (err) {
-    // Nothing changed yet (the write itself failed): rethrow as is, without
-    // telling anyone their edits may be gone.
-    if (!fileWritten && !swap?.fired) throw err;
-    // A failure after the swap: edits typed during the awaits were read at the
-    // swap but not yet kept, and they are gone from the document now.
-    const kept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
-      incoming,
-      protect,
-      actor,
-    });
-    throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", kept, { actor });
-  }
-
-  // The restored bytes are the new saved baseline. Without this, the autosave external-modification
-  // guard (file mtime > savedAtVersion) would treat the restore write as a foreign edit and skip
-  // every subsequent autosave. Same withInternal-tagged metadata write as initSavedBaseline.
-  const doc = getOrCreateDocument(id);
-  const meta = doc.getMap(Y_MAP_DOCUMENT_META);
-  withInternal(doc, () => meta.set(Y_MAP_SAVED_AT_VERSION, Date.now()));
-
-  const unsavedEditsKept = keepEdits
-    ? await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
-        incoming,
-        protect,
-        actor,
-      })
-    : undefined;
 
   if (unsavedEditsKept && actor === "claude") {
     // The kept-edits notice replaces the plain one: it says the same thing and
@@ -527,6 +358,81 @@ export async function restoreDocumentFromBackup(
     filePath: existing.filePath,
     ...(unsavedEditsKept ? { unsavedEditsKept } : {}),
   };
+}
+
+/**
+ * Settings > Replay tutorial (#2605): put the ORIGINAL welcome text back into the open
+ * `welcome.md` (`id`) and reset the tutorial seeds. The route (`routes/replay-tutorial.ts`) owns
+ * which file and which text; this owns the write, the reload and the reset.
+ *
+ * The write goes through the same core as a backup restore, with two differences, both because
+ * the bytes written here are not themselves a backup:
+ *  - the user's saved copy MUST land in Version history first: a snapshot that fails or hits the
+ *    size cap refuses with `BACKUP_FAILED` and writes nothing (`requireDiskSnapshot`);
+ *  - when the disk already holds `pristine` byte for byte, there is no copy of the
+ *    user's to keep, and a write the OS refuses (a read-only npm package dir) is accepted
+ *    (`sameTextOnDiskOk`, decided after the edits are kept).
+ * Unsaved edits are always kept first (ADR-057), as actor `user`: the user asked for this, so no
+ * Claude notice and no kept-edits banner.
+ *
+ * Then every seed is reset to pending (`resetTutorialAnnotations`). That write is `withInternal`,
+ * which the durable store skips, so the envelope is persisted now, and so is the session file:
+ * when nothing was written the source file's mtime is unchanged, and a session saved before the
+ * reset would otherwise restore the resolved seeds after a crash.
+ *
+ * Same coded errors as `restoreDocumentFromBackup` (`CONFLICT`: the file changed or was deleted
+ * during the replay), plus `BACKUP_FAILED`, and `NO_DOCUMENT` when the tab closed after the write.
+ */
+export async function restoreWelcomeDocument(
+  id: string,
+  pristine: string,
+): Promise<{ resetSeedIds: string[]; unsavedEditsKept?: KeptBackup }> {
+  const existing = assertReplaceable(id);
+  // Tutorial seeds go only on sample/welcome.md (src/server/CLAUDE.md); never write pristine text
+  // or seeds into another document, whoever calls this.
+  if (!isWelcomeDocPath(existing.filePath)) {
+    throw Object.assign(new Error("Only the welcome document can be restored this way."), {
+      code: "INVALID_PATH",
+    });
+  }
+  const { diskKept, unsavedEditsKept } = await replaceContentAndReload(id, existing, pristine, {
+    keepUnsavedEdits: true,
+    actor: "user",
+    requireDiskSnapshot: true,
+    sameTextOnDiskOk: true,
+  });
+  // The awaits since the write leave room for `POST /api/close` (not queued). A closed tab's Y.Doc
+  // must not be recreated empty and saved as its session; the restored text is on disk.
+  const doc = getOpenDocs().has(id) ? getDocument(id) : undefined;
+  if (doc === undefined) {
+    throw Object.assign(
+      new Error("welcome.md was closed during the replay. Its original text is restored on disk."),
+      { code: "NO_DOCUMENT" },
+    );
+  }
+  const resetSeedIds = resetTutorialAnnotations(doc, existing.filePath);
+  await Promise.all([
+    persistEnvelopeNow(id, doc, existing.filePath),
+    saveSession(existing.filePath, existing.format, doc, {
+      dirty: isDirty(id),
+      conflict: readPendingConflict(doc),
+    }).catch((err: unknown) =>
+      console.error("[Tandem] Replay tutorial: session save failed for %s:", id, err),
+    ),
+  ]);
+  const keptSomewhere = diskKept || unsavedEditsKept !== undefined;
+  pushNotification({
+    id: generateNotificationId(),
+    type: "file-reloaded",
+    severity: "info",
+    message: keptSomewhere
+      ? "Restored the original welcome text. Your copy is in Version history."
+      : "Restored the original welcome text.",
+    documentId: id,
+    dedupKey: `replay-tutorial:${id}`,
+    timestamp: Date.now(),
+  });
+  return unsavedEditsKept ? { resetSeedIds, unsavedEditsKept } : { resetSeedIds };
 }
 
 /** What a resolve did beyond clearing the conflict (ADR-057, PR 3). */
@@ -807,18 +713,4 @@ export async function resolveExternalConflict(
     timestamp: Date.now(),
   });
   return unsavedEditsKept ? { unsavedEditsKept } : {};
-}
-
-/** Run a synchronous fit check; a refusal is rethrown as `report` words it. */
-function refitOrReport(check: () => void, report: (err: unknown) => unknown): void {
-  try {
-    check();
-  } catch (err) {
-    throw report(err);
-  }
-}
-
-function falseIfReplaced(err: unknown): false {
-  if ((err as { code?: unknown } | null)?.code === "RELOAD_IN_PROGRESS") return false;
-  throw err;
 }

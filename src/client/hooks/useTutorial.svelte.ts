@@ -34,9 +34,10 @@ export interface TutorialState {
   dismissTutorial: () => void;
   completeCowork: () => void;
   /** Re-arm the checklist for replay: clears the completed flag and every tick.
-   *  The caller must also (re)open welcome.md so the basename gate re-activates
-   *  and the server re-injects the seed annotations. */
-  restartTutorial: () => void;
+   *  The caller must first have run `POST /api/replay-tutorial` (#2605), which
+   *  opens welcome.md (so the basename gate re-activates) and resets the seeds
+   *  to pending; `resetSeedIds` is that route's answer. */
+  restartTutorial: (resetSeedIds?: readonly string[]) => void;
 }
 
 function clearCompleted(): void {
@@ -158,6 +159,32 @@ export function createTutorial(
   // is every resolve the user made earlier in this page load. Plain `let`, like
   // `armedAt`.
   let resolvedAtArm: ReadonlySet<string> = new Set();
+  // Seeds a replay reset to pending (#2605), and which of them this hook has
+  // since SEEN pending. Until a reset seed is seen pending, the state on this
+  // tab is the pre-reset one: the route's HTTP answer can beat the WebSocket
+  // update carrying the reset, and a seed accepted earlier in this page load is
+  // still in `recentlyResolved`. So neither the accept from before the replay
+  // nor the stale accepted record may tick "Accept or dismiss". Plain values,
+  // like `armedAt`; `seenPending` only grows between restarts, so the order in
+  // which the two effects below record into it does not matter.
+  let awaitingReset: ReadonlySet<string> = new Set();
+  const seenPending = new Set<string>();
+  const notePending = (annotations: readonly Annotation[]): void => {
+    if (seenPending.size === awaitingReset.size) return; // nothing left to see (or no replay)
+    for (const a of annotations) {
+      if (a.status === "pending" && awaitingReset.has(a.id)) seenPending.add(a.id);
+    }
+  };
+  const resetNotYetSeen = (id: string): boolean => awaitingReset.has(id) && !seenPending.has(id);
+  // A reset seed that a user resolved again since it was seen pending (on this tab or another
+  // window of theirs: the record carries no tab): not Claude, not the text-deleted
+  // dismiss, and not a re-created note or highlight, which is the user's own (#2360).
+  const resolvedByUserAgain = (seed: Annotation | undefined): boolean =>
+    seed !== undefined &&
+    seed.author !== "user" &&
+    seed.status !== "pending" &&
+    seed.resolvedBy !== "claude" &&
+    seed.dismissReason !== "text-deleted";
   const coworkSkipped = readCoworkOnboardingSkipped();
 
   const isWelcome = $derived(getActiveTabFileName() === "welcome.md");
@@ -185,8 +212,9 @@ export function createTutorial(
   // "Accept or dismiss a comment from Claude": the user resolved an annotation.
   // `useAnnotationReview`'s `recentlyResolved` is that signal: every Accept or
   // Dismiss the user makes (card, keyboard, bulk, reply suggestion) adds to it,
-  // and nothing else does — not Claude's `tandem_resolveAnnotation`, not the
-  // already-resolved seeds a replay keeps. The set is App-level, not
+  // and nothing else does — not Claude's `tandem_resolveAnnotation`. A seed a
+  // replay reset (#2605) ticks only once it has been seen pending and is
+  // resolved again, so the accept from before the replay does not count. The set is App-level, not
   // per-document, and an entry leaves it only through the Undo paths, so a resolve made
   // on another tab earlier in this page load ticks this once welcome.md is
   // active. It is also page-load state: after a reload it starts empty.
@@ -196,8 +224,22 @@ export function createTutorial(
     // subscribe to (and re-map) every annotation change before any resolve.
     const resolved = getRecentlyResolved();
     if (resolved.size === 0) return;
-    const live = new Map(getAnnotations().map((a) => [a.id, a]));
+    const annotations = getAnnotations();
+    notePending(annotations);
+    const live = new Map(annotations.map((a) => [a.id, a]));
     for (const id of resolved) {
+      if (resetNotYetSeen(id)) continue;
+      if (awaitingReset.has(id)) {
+        // Reset, seen pending since: its id is still in the set from the resolve before the
+        // replay, so the set cannot tell a new resolve apart. Read the record instead: only a
+        // user's resolve of it on this tab ticks, not Claude's, not the text-deleted dismiss,
+        // and not a record this tab no longer holds.
+        if (resolvedByUserAgain(live.get(id))) {
+          reviewed = true;
+          return;
+        }
+        continue;
+      }
       // The user resolving their OWN comment (#2360) is not reviewing Claude's.
       // Keyed on user + dismissed, the only state Resolve produces, so a user's
       // ACCEPT of a Claude reply rewrite on their own comment still ticks. An id
@@ -213,9 +255,11 @@ export function createTutorial(
   });
 
   // Nothing left to review: welcome.md's Claude seeds are all resolved, at
-  // least one of them by the user. A replay keeps resolved seeds (#2269) and
-  // the injector skips ids already in the map, so without this a replay — or a
-  // reload without saved progress — leaves an item no action can tick. The old
+  // least one of them by the user. The injector skips ids already in the map,
+  // so without this a reload without saved progress leaves an item no action
+  // can tick. After a replay (which resets the seeds, #2605) it waits until
+  // every reset seed has been seen pending, so the pre-reset state this tab may
+  // still hold when the route answers cannot tick it at once. The old
   // card counted resolved seeds the same way. Claude's resolves are stamped
   // `resolvedBy: "claude"` (#1770); a user's resolve of a pending record has no
   // stamp. Residuals: seeds Claude resolved before #1770 carry no stamp and
@@ -223,11 +267,14 @@ export function createTutorial(
   // (× still closes the checklist).
   $effect(() => {
     if (!tutorialActive || reviewed) return;
-    const seeds = getAnnotations().filter(
+    const annotations = getAnnotations();
+    notePending(annotations);
+    const seeds = annotations.filter(
       (a) => a.id.startsWith(TUTORIAL_ANNOTATION_PREFIX) && isReviewTarget(a),
     );
     if (
       seeds.length > 0 &&
+      !seeds.some((a) => resetNotYetSeen(a.id)) &&
       seeds.every((a) => a.status !== "pending") &&
       // A seed whose text the user deleted was not reviewed either.
       seeds.some((a) => a.resolvedBy !== "claude" && a.dismissReason !== "text-deleted")
@@ -311,7 +358,9 @@ export function createTutorial(
     coworkDone = true;
   };
 
-  const restartTutorial = () => {
+  const restartTutorial = (resetSeedIds: readonly string[] = []) => {
+    awaitingReset = new Set(resetSeedIds);
+    seenPending.clear();
     clearCompleted();
     clearProgress();
     completed = false;
@@ -321,6 +370,9 @@ export function createTutorial(
     coworkDone = false;
     armedAt = Date.now();
     resolvedAtArm = new Set(getRecentlyResolved());
+    // The reset usually reaches this tab over the WebSocket before the route answers, and then
+    // nothing above re-runs to see it; record what this tab already holds.
+    notePending(getAnnotations());
   };
 
   return {

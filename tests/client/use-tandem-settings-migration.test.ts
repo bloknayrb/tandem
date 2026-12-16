@@ -756,6 +756,7 @@ describe("loadSettings — migration chain", () => {
       degradedBannerDelayMs: 60000,
       sidecarRetryStrategy: "constant-2s" as const, // non-default (default exponential)
       marginView: true, // #649 — the canonical "resets on update" field
+      hideMarginWithRightPanel: false, // non-default (default true); field added at v22
       smartTypography: true, // A4 — non-default (default false)
       spellcheck: false, // A5 — non-default (default true)
       uniformTabWidth: false, // non-default (default true)
@@ -788,6 +789,7 @@ describe("loadSettings — migration chain", () => {
     expect(s.degradedBannerDelayMs).toBe(60000);
     expect(s.sidecarRetryStrategy).toBe("constant-2s");
     expect(s.marginView).toBe(true);
+    expect(s.hideMarginWithRightPanel).toBe(false);
     expect(s.smartTypography).toBe(true);
     expect(s.spellcheck).toBe(false);
     expect(s.uniformTabWidth).toBe(false);
@@ -1063,6 +1065,25 @@ describe("loadSettings — migration chain", () => {
     expect(s.chatSound).toBe("none");
     expect(s.chatSoundVolume).toBe(0);
     expect(s.chatSeenWhenVisible).toBe(true);
+  });
+
+  it("v21→v22: hideMarginWithRightPanel defaults to true when absent", () => {
+    writeRaw({ schemaVersion: 21, marginView: true });
+    const s = loadSettings();
+    expect(s.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(s.hideMarginWithRightPanel).toBe(true);
+    expect(s.marginView).toBe(true);
+    expect(s._readOnly).toBeUndefined();
+  });
+
+  it("v21→v22: an explicit hideMarginWithRightPanel=false survives the bump", () => {
+    writeRaw({ schemaVersion: 21, hideMarginWithRightPanel: false });
+    expect(loadSettings().hideMarginWithRightPanel).toBe(false);
+  });
+
+  it("hideMarginWithRightPanel reads anything but a literal false as true", () => {
+    writeRaw({ schemaVersion: CURRENT_SCHEMA_VERSION, hideMarginWithRightPanel: "no" });
+    expect(loadSettings().hideMarginWithRightPanel).toBe(true);
   });
 
   it("chatSeenWhenVisible accepts only a literal true", () => {
