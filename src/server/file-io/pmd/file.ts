@@ -516,7 +516,9 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   const saved = saveBody(diskBody, edited);
   if (!saved.changed) {
     // Nothing to write, but a mark the user added that PMD cannot hold is
-    // still lost (the file never gets it), so they are told.
+    // still lost (the file never gets it), so they are told, as they are of
+    // a table closer put back.
+    if (saved.rawClosed > 0) notices.push({ kind: "directive-closed", count: saved.rawClosed });
     notices.push(...lossNotices(saved));
     return { text: diskText, changed: false, notices };
   }
@@ -529,7 +531,7 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   if (unwrapped.count > 0) notices.push({ kind: "directive-unwrapped", count: unwrapped.count });
   const top = closeDirectives(unwrapped.lines, diskBody, unwrapped.lineMap);
   const closed = closeNestedDirectives(top.lines, diskBody, top.lineMap);
-  const closedCount = top.count + closed.count;
+  const closedCount = saved.rawClosed + top.count + closed.count;
   if (closedCount > 0) notices.push({ kind: "directive-closed", count: closedCount });
   // Putting a closer back can undo the whole edit: then nothing is written.
   // The closer notice stays: the editor still lacks the closer the file kept,

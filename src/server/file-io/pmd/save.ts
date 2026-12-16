@@ -19,7 +19,13 @@
  */
 import { diffArrays } from "diff";
 import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
-import { type ListBlock, type PmdBlock, type PmdItem, parseBody } from "./blocks.js";
+import {
+  isDirectiveOpen,
+  type ListBlock,
+  type PmdBlock,
+  type PmdItem,
+  parseBody,
+} from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import {
@@ -53,6 +59,8 @@ export interface SaveBodyResult {
    * (e.g. two adjacent lists read as one); the editor should reload it.
    */
   reshaped: boolean;
+  /** `table` directives (raw blocks) whose deleted closer was put back. */
+  rawClosed: number;
 }
 
 export class PmdSaveError extends Error {
@@ -340,7 +348,7 @@ function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
       ctx,
       1,
     );
-    return keepOrigin(quoteOut(inner, e.disk), e.disk);
+    return keepOrigin(quoteOut([...inner, ...quoteTail(e.disk, ctx)], e.disk), e.disk);
   }
   return keepOrigin(written(writeBlock(e.node as BlockContent, ctx.report)), e.disk);
 }
@@ -364,6 +372,18 @@ function markVerbatim(b: PmdBlock, ctx: Ctx): void {
 }
 
 /**
+ * The blank `>` lines a disk quote holds after its last block, which no child
+ * block carries: kept (with their disk lines) so an edit inside the quote
+ * leaves them, except in rewrite mode, which writes every block afresh.
+ */
+function quoteTail(disk: PmdBlock, ctx: Ctx): OutLine[] {
+  if (disk.kind !== "quote" || ctx.mode === "rewrite" || disk.children.length === 0) return [];
+  const last = disk.children[disk.children.length - 1].lines;
+  const end = last[last.length - 1].abs;
+  return disk.lines.filter((l) => l.abs > end).map((l) => ({ text: "", abs: l.abs }));
+}
+
+/**
  * Prefix a quote's inner lines with `>`. A line copied from disk keeps its
  * own prefix as written (`>text`, `> ` with a trailing space), so an edit to
  * one block of a quote leaves its other lines byte for byte.
@@ -380,6 +400,15 @@ function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
   });
 }
 
+/** The fence a copied code block never closed on disk, if it has one. */
+function openFence(e: Entry): string | undefined {
+  if (!e.matched || e.disk?.kind !== "leaf" || e.disk.node.type !== "code") return undefined;
+  const lines = e.disk.lines;
+  const fence = /^`+/.exec(lines[0].text)?.[0];
+  if (fence === undefined) return undefined;
+  return lines.length > 1 && lines[lines.length - 1].text === fence ? undefined : fence;
+}
+
 function emitSiblings(
   disk: PmdBlock[],
   diskCanon: RootContent[],
@@ -392,6 +421,10 @@ function emitSiblings(
   entries.forEach((e, k) => {
     const lines = emitEntry(e, ctx);
     if (lines.length === 0) return;
+    // A code block copied with its fence unclosed (it ran to the end of its
+    // container on disk) gets its closing fence once something follows it.
+    const fence = k < entries.length - 1 ? openFence(e) : undefined;
+    if (fence !== undefined) lines.push({ text: fence, abs: null });
     const gap =
       out.length === 0
         ? k === 0
@@ -643,7 +676,55 @@ function dropsInWrittenBlock(edited: Root, diskBody: string): boolean {
   });
 }
 
-export function saveBody(diskBody: string, edited: Root): SaveBodyResult {
+/** Raw block sources anywhere in a body, as the reader gives them. */
+function rawSources(body: string): Set<string> {
+  const out = new Set<string>();
+  const visit = (blocks: PmdBlock[]) => {
+    for (const b of blocks) {
+      if (b.kind === "leaf" && b.node.type === "html") out.add(b.node.value);
+      if (b.kind === "quote") visit(b.children);
+      if (b.kind === "list") for (const it of b.items) visit(it.children);
+    }
+  };
+  visit(parseBody(body).blocks);
+  return out;
+}
+
+/**
+ * A `table` directive, carried as one raw block, that the user edited until it
+ * lost its closer would run to the end of its container on read-back and
+ * swallow what follows, so no mode could save it. One the disk does not hold
+ * open as written gets its closer back, as a deleted `:::` marker line does.
+ */
+function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count: number } {
+  const disk = rawSources(diskBody);
+  let count = 0;
+  const fix = (node: RootContent): RootContent => {
+    if (node.type === "html") {
+      const value = node.value.replace(/\r\n?/g, "\n");
+      const issues = parseBody(value).issues;
+      const table = isDirectiveOpen(value.split("\n")[0])?.[1] === "table";
+      const open = issues.some((i) => i.line === 1 && i.code === "unclosed-directive");
+      if (!table || !open || disk.has(value)) {
+        return node;
+      }
+      count++;
+      return { ...node, value: `${value}\n:::` };
+    }
+    if (
+      "children" in node &&
+      (node.type === "blockquote" || node.type === "list" || node.type === "listItem")
+    ) {
+      return { ...node, children: (node.children as RootContent[]).map(fix) } as RootContent;
+    }
+    return node;
+  };
+  const root = { ...edited, children: edited.children.map(fix) };
+  return { root, count };
+}
+
+export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
+  const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const normal = normalizeForPmd(edited);
   const editedCanon = canonicalize(normal.root.children);
   let reshaped = false;
@@ -670,5 +751,6 @@ export function saveBody(diskBody: string, edited: Root): SaveBodyResult {
     report: ctx.report,
     tasksAsText: normal.report.tasksAsText,
     reshaped,
+    rawClosed,
   };
 }

@@ -21,7 +21,7 @@ import {
 } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
-import { emitBody, PmdSaveError } from "../../src/server/file-io/pmd/save.js";
+import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 
 const FIXTURES = path.join(__dirname, "../fixtures/pmd");
@@ -1599,7 +1599,10 @@ describe("PMD save, twentieth review round", () => {
     const text = file("para\n\n::: table\n|a|\n|-|\n|b|\n:::");
     const tree = editorTree(text);
     tree.children[1] = { type: "html", value: "::: table\n|a|\n|-|\n|b|" } as RootContent;
-    expect(bodyOf(savePmd(text, tree).text)).toBe("para\n\n::: table\n|a|\n|-|\n|b|");
+    // Since round 26 the deleted closer goes back, as a `:::` marker's does.
+    const saved = savePmd(text, tree);
+    expect(saved.changed).toBe(false);
+    expect(saved.notices).toContainEqual({ kind: "directive-closed", count: 1 });
   });
 
   it("does not move a deleted block's highlight onto an unrelated block pasted in its place", () => {
@@ -1843,5 +1846,72 @@ describe("PMD save, twenty-fifth review round", () => {
     const saved = savePmd(text, tree);
     expect(bodyOf(saved.text)).toBe("here");
     expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+});
+
+describe("PMD save, twenty-sixth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const remapped = (notices: { kind: string }[]) =>
+    notices.find((n) => n.kind === "comments-remapped") as
+      | { counts: Record<string, number> }
+      | undefined;
+
+  it("puts back the closer of a table directive the user deleted", () => {
+    const text = file("::: table\n| a |\n|---|\n| b |\n:::\n\nafter");
+    const tree = editorTree(text);
+    const raw = tree.children[0] as { value: string };
+    raw.value = raw.value.replace(/\n:::$/, "").replace("| b |", "| c |");
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("::: table\n| a |\n|---|\n| c |\n:::\n\nafter");
+    expect(saved.notices).toContainEqual({ kind: "directive-closed", count: 1 });
+  });
+
+  it("writes nothing but says so when only a table directive's closer was deleted", () => {
+    const text = file("::: table\n| a |\n|---|\n| b |\n:::\n\nafter");
+    const tree = editorTree(text);
+    const raw = tree.children[0] as { value: string };
+    raw.value = raw.value.replace(/\n:::$/, "");
+    const saved = savePmd(text, tree);
+    expect(saved.changed).toBe(false);
+    expect(saved.notices).toEqual([{ kind: "directive-closed", count: 1 }]);
+  });
+
+  it("closes a copied unclosed fence instead of rewriting the body when a block follows", () => {
+    const text = file(">quote\n\n01. item\n\n```js\ncode");
+    const tree = editorTree(text);
+    tree.children.push(para("New."));
+    expect(bodyOf(savePmd(text, tree).text)).toBe(">quote\n\n01. item\n\n```js\ncode\n```\n\nNew.");
+    // Copied, not rewritten: the untouched blocks keep their disk bytes.
+    const body = bodyOf(text);
+    expect([...saveBody(body, tree).verbatimStarts].sort()).toEqual([1, 3, 5]);
+  });
+
+  it("keeps a quote's trailing blank line when a block inside it is edited", () => {
+    const text = file("> a\n>\n\nnext");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: Paragraph[] };
+    quote.children[0] = para("b");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("> b\n>\n\nnext");
+  });
+
+  it("counts a reply that keeps its at when its highlight is dropped", () => {
+    const text = file(
+      "One.\n\nTwo.\n\nThree.",
+      '%PMD:comments\n:: comment {#h at=3 quote="Two"}\n::: comment {re=h at=1 by=A}\nHi.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const n = remapped(savePmd(text, tree).notices);
+    expect(n?.counts).toMatchObject({ highlightsDropped: 1, repliesDetached: 1 });
+  });
+
+  it("keeps a highlight on a blank line between blocks, without its at, when that gap is rewritten", () => {
+    const text = file("# A\n\npara", '%PMD:comments\n:: comment {#x at=2 quote="p"}\n');
+    const tree = editorTree(text);
+    tree.children[0] = para("A");
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain(':: comment {#x quote="p"}');
+    expect(remapped(saved.notices)?.counts).toMatchObject({ madeDocumentLevel: 1 });
   });
 });

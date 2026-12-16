@@ -22,6 +22,8 @@ export interface CommentRemapCounts {
   quoteDropped: number;
   madeDocumentLevel: number;
   highlightsDropped: number;
+  /** Replies to a dropped highlight that kept an `at`, now top-level comments. */
+  repliesDetached: number;
 }
 
 export interface CommentRemapResult {
@@ -104,8 +106,9 @@ interface TopLevel {
 /**
  * A reply (`re=`) to a highlight this remap dropped would name an id that no
  * longer exists, so it loses its `re`: with no `at` it becomes a
- * whole-document comment, counted here: a reply is never counted when it
- * loses its `at`, since it stays in its thread.
+ * whole-document comment, and with one a comment on that block, each
+ * counted here: a reply is never counted when it loses its `at`, since it
+ * stays in its thread.
  */
 function orphanReplies(out: string[], topLevel: TopLevel[], ctx: LineContext): void {
   if (ctx.droppedIds.size === 0) return;
@@ -116,8 +119,10 @@ function orphanReplies(out: string[], topLevel: TopLevel[], ctx: LineContext): v
     const re = block ? attrValue(block, "re") : undefined;
     if (!block || re === undefined || !ctx.droppedIds.has(re)) return;
     out[k] = rewriteAttrBlock(line, block, { re: null });
-    // One that still names a block with `at` stays on that block.
+    // One that still names a block with `at` stays on that block, as a
+    // comment of its own.
     if (attrValue(block, "at") === undefined) ctx.counts.madeDocumentLevel++;
+    else ctx.counts.repliesDetached++;
   });
 }
 
@@ -191,10 +196,19 @@ function outOfRange(
   if (at < 1) return line;
   if (at <= ctx.oldLineCount) return undefined;
   if (at > ctx.newLineCount) return line;
-  // A highlight never named a passage, so nothing of it is lost by keeping
-  // it with its anchor dropped: its replies keep their thread.
-  if (line.startsWith(":: ")) return rewriteAttrBlock(line, block, { at: null });
-  return goneWithLine(line, block, ctx);
+  return unanchor(line, block, ctx);
+}
+
+/**
+ * An `at` that named no block on disk (past the end, or a line between
+ * blocks) has nowhere to follow: a comment becomes document-level, and a
+ * highlight, which never named a passage, keeps everything but its `at`, so
+ * its replies keep their thread.
+ */
+function unanchor(line: string, block: AttrBlock, ctx: LineContext): string | null {
+  if (!line.startsWith(":: ")) return goneWithLine(line, block, ctx);
+  ctx.counts.madeDocumentLevel++;
+  return rewriteAttrBlock(line, block, { at: null });
 }
 
 /**
@@ -226,7 +240,9 @@ function remapLine(line: string, ctx: LineContext): string | null {
   }
   const start = anchorStart(at, ctx);
   const startAt = ctx.lineMap.get(start);
-  if (startAt === undefined) return goneWithLine(line, block, ctx);
+  if (startAt === undefined) {
+    return ctx.oldOwners.has(at) ? goneWithLine(line, block, ctx) : unanchor(line, block, ctx);
+  }
   const quote = attrValue(block, "quote");
   const set: Record<string, string | null> = {};
   if (startAt !== at) {
@@ -257,7 +273,13 @@ export function remapComments(
     oldOwners: disk.owners,
     oldLineCount: lineCount(oldBody),
     newLineCount: lineCount(newBody),
-    counts: { moved: 0, quoteDropped: 0, madeDocumentLevel: 0, highlightsDropped: 0 },
+    counts: {
+      moved: 0,
+      quoteDropped: 0,
+      madeDocumentLevel: 0,
+      highlightsDropped: 0,
+      repliesDetached: 0,
+    },
     droppedIds: new Set(),
   };
   const out: string[] = [];
