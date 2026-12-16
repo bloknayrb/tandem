@@ -42,7 +42,7 @@ import {
   trimEndBy,
   trimStartBy,
 } from "./space.js";
-import { blankLinkSource, imageSource, pmdUrl } from "./write.js";
+import { blankLinkSource, imageSource, newReport, pmdUrl, writeBlock } from "./write.js";
 
 export interface NormalizeReport {
   droppedMarks: boolean;
@@ -273,7 +273,26 @@ function headingChildren(nodes: PhrasingContent[], report: NormalizeReport): Phr
   const tail: PhrasingContent[] = attrs.flatMap((a, k) =>
     k === 0 ? [a] : [{ type: "text", value: " " }, a],
   );
-  return prose.length === 0 ? tail : [...prose, { type: "text", value: " " }, ...tail];
+  const out: PhrasingContent[] =
+    prose.length === 0 ? tail : [...prose, { type: "text", value: " " }, ...tail];
+  if (attrsReadBack(out, attrs)) return out;
+  // The reader takes the first ` {` on the line, and one inside a code span
+  // or raw run (written unescaped) would hide the attribute block: it is
+  // written as text instead.
+  report.droppedMarks = true;
+  return all.map(
+    (c): PhrasingContent =>
+      attrs.includes(c) ? { type: "text", value: (c as { value: string }).value } : c,
+  );
+}
+
+/** Does the heading, as written, still read its attribute block back? */
+function attrsReadBack(children: PhrasingContent[], attrs: PhrasingContent[]): boolean {
+  const line = writeBlock({ type: "heading", depth: 1, children }, newReport())[0] ?? "";
+  const node = parseBody(line).blocks[0]?.node;
+  const last = node?.type === "heading" ? node.children[node.children.length - 1] : undefined;
+  const want = attrs.map((a) => (a as { value: string }).value).join(" ");
+  return last?.type === "html" && last.value === want;
 }
 
 function taskAsText(item: ListItem, report: NormalizeReport): ListItem {

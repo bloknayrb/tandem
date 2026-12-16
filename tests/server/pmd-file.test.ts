@@ -1711,3 +1711,43 @@ describe("PMD save, twenty-second review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nTwo.");
   });
 });
+
+describe("PMD save, twenty-third review round", () => {
+  it("saves a heading whose code span holds ` {` before its attribute block", () => {
+    const text = file("## The block {#if}");
+    const tree = editorTree(text);
+    tree.children[0] = {
+      type: "heading",
+      depth: 2,
+      children: [
+        { type: "text", value: "The " },
+        { type: "inlineCode", value: "if {" },
+        { type: "text", value: " block " },
+        { type: "html", value: "{#if}" },
+      ],
+    } as RootContent;
+    const saved = savePmd(text, tree);
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    const back = loadPmd(saved.text).tree.children[0];
+    expect(back.type).toBe("heading");
+  });
+
+  it("makes a comment document-level when the non-start line it names is deleted", () => {
+    const text = file(
+      "```\na\nb\n```\n\nP\n\nQ",
+      "%PMD:comments\n::: comment {at=3 by=A}\nHi.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(0, 1);
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("::: comment {by=A}");
+    expect(out).not.toContain("at=3");
+  });
+
+  it("leaves an at past the end of the disk body as written", () => {
+    const text = file("One.", "%PMD:comments\n::: comment {at=99 by=A}\nHi.\n:::\n");
+    const tree = editorTree(text);
+    tree.children.unshift({ type: "paragraph", children: [{ type: "text", value: "Zero." }] });
+    expect(savePmd(text, tree).text).toContain("::: comment {at=99 by=A}");
+  });
+});

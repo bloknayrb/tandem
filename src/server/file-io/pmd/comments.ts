@@ -77,8 +77,10 @@ interface LineContext {
   texts: Map<number, string[]>;
   /** Passage texts of the disk body, by its line numbers. */
   oldTexts: Map<number, string[]>;
-  /** Lines a block started on in the disk body: the only `at` values remapped. */
+  /** Lines a block started on in the disk body. */
   oldStarts: Set<number>;
+  /** How many lines the disk body has: an `at` past them named no line. */
+  oldLineCount: number;
   counts: CommentRemapCounts;
   /** Ids of the highlights this remap removed. */
   droppedIds: Set<string>;
@@ -125,10 +127,34 @@ function sameText(ctx: LineContext, at: number, newAt: number): boolean {
   );
 }
 
-/** An `at` naming a kept non-start line, moved with it; otherwise as written. */
-function followLine(line: string, block: AttrBlock, at: number, ctx: LineContext): string {
-  const newAt = ctx.lineMap.get(at);
-  if (newAt === undefined || newAt === at) return line;
+function lineCount(body: string): number {
+  return body === "" ? 0 : body.split("\n").length;
+}
+
+/**
+ * A comment whose line this save deleted: a highlight goes with it, and a
+ * comment becomes document-level (a reply stays in its parent's thread).
+ */
+function goneWithLine(line: string, block: AttrBlock, ctx: LineContext): string | null {
+  if (line.startsWith(":: ")) {
+    ctx.counts.highlightsDropped++;
+    const id = attrId(block);
+    if (id !== undefined) ctx.droppedIds.add(id);
+    return null;
+  }
+  if (attrValue(block, "re") === undefined) ctx.counts.madeDocumentLevel++;
+  return rewriteAttrBlock(line, block, { at: null, quote: null });
+}
+
+/** An `at` naming a kept line where no block began, moved with it. */
+function followLine(
+  line: string,
+  block: AttrBlock,
+  newAt: number,
+  at: number,
+  ctx: LineContext,
+): string {
+  if (newAt === at) return line;
   ctx.counts.moved++;
   return rewriteAttrBlock(line, block, { at: String(newAt) });
 }
@@ -147,23 +173,16 @@ function remapLine(line: string, ctx: LineContext): string | null {
   // An `at` that is not a line number is left as written.
   if (!block || atRaw === undefined || !/^\d+$/.test(atRaw)) return line;
   const at = Number(atRaw);
-  // One naming a line where no block began on disk (a blank line, a stale
-  // value) names no block this save can remove, but follows its line where
-  // the line was kept, so it does not drift onto another block.
-  if (!ctx.oldStarts.has(at)) return followLine(line, block, at, ctx);
-  const quote = attrValue(block, "quote");
+  // One naming no line of the disk body (0, past the end) is left as written.
+  if (at < 1 || at > ctx.oldLineCount) return line;
   const newAt = ctx.lineMap.get(at);
-  if (newAt === undefined) {
-    if (line.startsWith(":: ")) {
-      ctx.counts.highlightsDropped++;
-      const id = attrId(block);
-      if (id !== undefined) ctx.droppedIds.add(id);
-      return null;
-    }
-    // A reply stays in its parent's thread, so it is not made document-level.
-    if (attrValue(block, "re") === undefined) ctx.counts.madeDocumentLevel++;
-    return rewriteAttrBlock(line, block, { at: null, quote: null });
+  // One naming a kept line where no block began follows that line; one whose
+  // line is gone, start or not, goes with it (below), so neither drifts.
+  if (!ctx.oldStarts.has(at) && newAt !== undefined) {
+    return followLine(line, block, newAt, at, ctx);
   }
+  if (newAt === undefined) return goneWithLine(line, block, ctx);
+  const quote = attrValue(block, "quote");
   const set: Record<string, string | null> = {};
   if (newAt !== at) {
     set.at = String(newAt);
@@ -189,6 +208,7 @@ export function remapComments(
     texts: textIndex(newBody),
     oldTexts: textIndex(oldBody),
     oldStarts: blockStarts(oldBody),
+    oldLineCount: lineCount(oldBody),
     counts: { moved: 0, quoteDropped: 0, madeDocumentLevel: 0, highlightsDropped: 0 },
     droppedIds: new Set(),
   };
