@@ -42,7 +42,18 @@ interface Ctx {
   inTable: boolean;
   /** In heading text a `{` could start an attribute block (SPEC 3.2). */
   inHeading?: boolean;
+  /** In a paragraph: a raw run's line ends are marked (`RAW_BREAK`). */
+  inParagraph?: boolean;
 }
+
+/**
+ * Stands for a line end inside a raw run while a paragraph is written, so the
+ * line-start escape and whitespace tidying leave the run's later lines byte
+ * for byte (the reader lets a run span lines such as `2. second`). A private
+ * use character, which text never needs; restored before the lines are
+ * returned.
+ */
+const RAW_BREAK = "\uE000";
 
 const ALWAYS_ESCAPE = /[\\*`[\]]/;
 
@@ -168,7 +179,7 @@ function writeInline(node: PhrasingContent, ctx: Ctx): string {
     case "break":
       return ctx.inTable ? " " : "\\\n";
     case "html":
-      return node.value;
+      return ctx.inParagraph ? node.value.split("\n").join(RAW_BREAK) : node.value;
     case "image":
       return imageSource(node, ctx.inTable);
     default:
@@ -199,11 +210,11 @@ function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
   // Only spaces, tabs and line ends: the reader keeps a no-break space at a
   // block's edge.
   const text = trimBy(
-    replaceBreakRuns(writeChildren(children, ctx), isLineSpace, "\n"),
+    replaceBreakRuns(writeChildren(children, { ...ctx, inParagraph: true }), isLineSpace, "\n"),
     isLineSpace,
   );
   if (text === "") return [];
-  return text.split("\n").map(escapeLineStart);
+  return text.split("\n").flatMap((line) => escapeLineStart(line).split(RAW_BREAK));
 }
 
 function writeHeading(node: Heading, ctx: Ctx): string[] {

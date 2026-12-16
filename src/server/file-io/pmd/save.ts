@@ -309,7 +309,7 @@ function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
       ctx,
       1,
     );
-    return keepOrigin(quoteOut(inner), e.disk);
+    return keepOrigin(quoteOut(inner, e.disk), e.disk);
   }
   return keepOrigin(written(writeBlock(e.node as BlockContent, ctx.report)), e.disk);
 }
@@ -332,9 +332,19 @@ function markVerbatim(b: PmdBlock, ctx: Ctx): void {
     for (const it of b.items) for (const c of it.children) markVerbatim(c, ctx);
 }
 
-function quoteOut(inner: OutLine[]): OutLine[] {
+/**
+ * Prefix a quote's inner lines with `>`. A line copied from disk keeps its
+ * own prefix as written (`>text`, `> ` with a trailing space), so an edit to
+ * one block of a quote leaves its other lines byte for byte.
+ */
+function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
   const texts = quoteLines(inner.map((l) => l.text));
-  return inner.map((l, k) => ({ text: texts[k], abs: l.abs }));
+  const original = new Map(disk.lines.map((l) => [l.abs, l.text]));
+  return inner.map((l, k) => {
+    const was = l.abs === null ? undefined : original.get(l.abs);
+    const same = was !== undefined && was.slice(1).replace(/^ /, "") === l.text;
+    return { text: same ? (was as string) : texts[k], abs: l.abs };
+  });
 }
 
 function emitSiblings(

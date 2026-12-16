@@ -8,7 +8,7 @@
  * raw by the caller. Cell texts are computed either way, because a comment can
  * quote a passage in any table's cell (SPEC 2.4).
  */
-import type { AlignType, Table, TableCell, TableRow } from "mdast";
+import type { AlignType, PhrasingContent, Table, TableCell, TableRow } from "mdast";
 import { attrId, parseAttrBlock } from "./attrs.js";
 import { parseInlines } from "./inlines.js";
 
@@ -35,8 +35,10 @@ function splitRow(line: string): Row {
   let cur = "";
   for (let i = 1; i < line.length; i++) {
     const c = line[i];
-    if (c === "\\" && line[i + 1] === "|") {
-      cur += "\\|";
+    // A backslash escapes the character after it, so in `\\|` the pipe is a
+    // cell boundary and only an unescaped `\|` is a literal pipe.
+    if (c === "\\" && i + 1 < line.length) {
+      cur += c + line[i + 1];
       i++;
       continue;
     }
@@ -92,11 +94,24 @@ function fitsEditorTable(t: PmdTable): boolean {
   if (t.delimiterAt !== 1) return false;
   const width = t.rows[1].cells.length;
   return t.rows.every(
-    (r) =>
-      r.trailer === "" &&
-      r.cells.length === width &&
-      !r.cells.some((c) => c.includes("`") && c.includes("\\|")),
+    (r) => r.trailer === "" && r.cells.length === width && !r.cells.some(pipeInCode),
   );
+}
+
+/**
+ * Does a cell hold a code span with a pipe in it? The editor's code cannot
+ * hold one in a table (normalization writes it as text), so such a table is
+ * carried raw. A backtick and an escaped pipe elsewhere in the cell are fine.
+ */
+function pipeInCode(cell: string): boolean {
+  if (!cell.includes("`") || !cell.includes("|")) return false;
+  const visit = (nodes: PhrasingContent[]): boolean =>
+    nodes.some(
+      (n) =>
+        (n.type === "inlineCode" && n.value.includes("|")) ||
+        ("children" in n && visit(n.children as PhrasingContent[])),
+    );
+  return visit(parseInlines(cell.trim()).nodes);
 }
 
 /** An mdast table, or null when the caller must carry the table raw. */

@@ -11,7 +11,7 @@
  * is dropped once the body or comments change (LAYOUT 10.3: a program that
  * changes another section records the layout again or takes it out).
  */
-import type { Root } from "mdast";
+import type { Root, RootContent } from "mdast";
 import { isDirectiveOpen, type PmdBlock, type PmdIssue, parseBody } from "./blocks.js";
 import { keyOf } from "./canon.js";
 import { type CommentRemapCounts, remapComments } from "./comments.js";
@@ -25,7 +25,8 @@ import {
   serializeContainer,
   withSection,
 } from "./container.js";
-import { type SaveBodyResult, saveBody } from "./save.js";
+import { textSignature } from "./normalize.js";
+import { PmdSaveError, type SaveBodyResult, saveBody } from "./save.js";
 
 export type PmdNotice =
   | { kind: "layout-dropped" }
@@ -152,12 +153,17 @@ function dropOrphanClosers(
   const out = lines.map((l, k) => (gone.has(k + 1) ? "" : l));
   const kept = new Map([...lineMap].filter(([, line]) => !gone.has(line)));
   // A blank line does not end a list, so two lists either side of the closer
-  // now read as one: the text is the same, in another block structure.
-  const before = parseBody(lines.join("\n"))
-    .blocks.filter((b) => !(b.kind === "leaf" && gone.has(b.lines[0].abs)))
-    .map((b) => keyOf(b.node));
-  const after = parseBody(out.join("\n")).blocks.map((b) => keyOf(b.node));
-  const reshaped = before.join("\n") !== after.join("\n");
+  // now read as one: the text is the same, in another block structure. If
+  // the text itself would read differently (an indented raw line joining the
+  // list item above it), the save is refused rather than written.
+  const before = parseBody(lines.join("\n")).blocks.filter(
+    (b) => !(b.kind === "leaf" && gone.has(b.lines[0].abs)),
+  );
+  const after = parseBody(out.join("\n")).blocks;
+  const nodes = (bs: PmdBlock[]) => bs.map((b) => b.node) as RootContent[];
+  if (textSignature(nodes(before)) !== textSignature(nodes(after))) throw new PmdSaveError();
+  const reshaped =
+    before.map((b) => keyOf(b.node)).join("\n") !== after.map((b) => keyOf(b.node)).join("\n");
   return { lines: out, lineMap: kept, count: drop.length, reshaped };
 }
 

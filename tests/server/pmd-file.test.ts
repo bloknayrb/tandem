@@ -1221,3 +1221,49 @@ describe("PMD save, twelfth review round", () => {
     expect(textSignature([para("a"), para("b")])).toBe(textSignature([para("a b")]));
   });
 });
+
+describe("PMD save, thirteenth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("saves a table cell holding code and an escaped pipe", () => {
+    const text = file("| a | b |\n|---|---|\n| x | y |");
+    const tree = editorTree(text);
+    const table = tree.children[0] as Table;
+    table.children[1].children[0].children = [
+      { type: "inlineCode", value: "a" },
+      { type: "text", value: " or |" },
+    ];
+    expect(bodyOf(savePmd(text, tree).text)).toBe("| a | b |\n|--|--|\n| `a` or \\| | y |");
+  });
+
+  it("keeps a raw run's later lines unescaped when its paragraph is edited", () => {
+    const text = file("Intro :abbr[first\n2. second] end.");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children[0] = { type: "text", value: "Intro, edited, " };
+    expect(bodyOf(savePmd(text, tree).text)).toBe("Intro, edited, :abbr[first\n2. second] end.");
+  });
+
+  it("splits a row at a pipe after an escaped backslash", () => {
+    const tree = loadPmd(file("| a | b |\n|---|---|\n|C:\\\\|x|")).tree;
+    const table = tree.children[0] as Table;
+    expect(table.children[1].children).toHaveLength(2);
+  });
+
+  it("refuses a save whose unwrapped closer would move a raw line into a list item", () => {
+    const text = file("::: outer\n::: inner\n- a\n:::\n  b\n:::");
+    const tree = editorTree(text);
+    const opener = tree.children.findIndex((c) => c.type === "html" && c.value === "::: inner");
+    tree.children.splice(opener, 1);
+    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
+  });
+
+  it("keeps a quote's unedited lines as written", () => {
+    const text = file(">first\n>\n>second");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: RootContent[] };
+    quote.children[1] = para("second, edited");
+    expect(bodyOf(savePmd(text, tree).text)).toBe(">first\n>\n> second, edited");
+  });
+});
