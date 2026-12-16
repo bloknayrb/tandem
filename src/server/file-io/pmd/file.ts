@@ -302,16 +302,35 @@ function keysWithout(body: string, skip: Set<number>): string[] {
  * disk is carried as it is, and one open inside a quote or list item ends with
  * its container, so neither gets a closer.
  */
+/**
+ * Where the closers with no deleted one to put back go. A closer closes the
+ * innermost open directive, so one at the end would close a directive the
+ * file already held open, not a new one opened above it: those new ones are
+ * closed just before the first carried opener instead, and any others (inside
+ * a carried directive) at the end of the body, before its trailing blank lines.
+ */
+function bareCloserPlaces(
+  lines: string[],
+  openNow: number[],
+  carried: number[],
+  bare: number,
+): number[] {
+  const first = Math.min(...carried);
+  const above = openNow.filter((l) => l < first).length;
+  const before = closerIndex(lines, Number.isFinite(first) ? first - 1 : lines.length);
+  const end = closerIndex(lines, lines.length);
+  return Array.from({ length: Math.max(0, bare) }, (_, k) => (k < above ? before : end));
+}
+
 function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
   // Only a directive open on disk that is still open now offsets one this
   // edit left open: one whose opening line was deleted, or that the edit
   // closed (a pasted `:::`), does not.
   const openNow = openersAtTop(lines.join("\n"));
-  const stillOpen = openersAtTop(diskBody).filter((l) => {
-    const at = lineMap.get(l);
-    return at !== undefined && openNow.includes(at);
-  }).length;
-  const count = Math.max(0, openNow.length - stillOpen);
+  const carried = openersAtTop(diskBody)
+    .map((l) => lineMap.get(l))
+    .filter((at): at is number => at !== undefined && openNow.includes(at));
+  const count = Math.max(0, openNow.length - carried.length);
   if (count === 0) return { lines, lineMap, count };
   const deleted = deletedClosers(diskBody, lineMap, lines).slice(0, count);
   // A closer goes back only before a line that starts a top-level block, never
@@ -324,9 +343,9 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
     const next = kept.find(([abs]) => abs > d.abs);
     return { at: closerIndex(lines, next ? next[1] - 1 : lines.length), text: d.text };
   });
-  // At the end of the body a closer goes before its trailing blank lines.
-  const end = closerIndex(lines, lines.length);
-  for (let k = deleted.length; k < count; k++) inserts.push({ at: end, text: ":::" });
+  for (const at of bareCloserPlaces(lines, openNow, carried, count - deleted.length)) {
+    inserts.push({ at, text: ":::" });
+  }
   const placed = applyInserts(lines, lineMap, inserts);
   // The closers must not change how anything else reads; if they would, they
   // all go at the end instead, where a directive's content is flattened alike.

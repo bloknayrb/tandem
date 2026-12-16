@@ -343,6 +343,45 @@ describe("PMD comment anchoring, sixth cloud review of PR 1b", () => {
   });
 });
 
+describe("PMD comment anchoring, seventh cloud review of PR 1b", () => {
+  it("does not move a highlight onto the next paragraph while its own is still there", () => {
+    const text = file(
+      "Costs up 12% this year.\n\nSales were flat.",
+      ':: comment {#h at=1 quote="12%"}',
+    );
+    const saved = savePmd(
+      text,
+      treeOf("Costs up 15% this year.\n\nSales were flat, so up 12% this year too"),
+    );
+    expect(commentsOf(saved.text)).toEqual([]);
+  });
+
+  it("keeps a whole-paragraph highlight merged into the start of a longer next paragraph", () => {
+    const long = "Beta two there, with a much longer sentence following it.";
+    const text = file(`Alpha one here.\n\n${long}`, ':: comment {#h at=1 quote="Alpha one here."}');
+    const saved = savePmd(text, treeOf(`Alpha one here. ${long}`));
+    expect(commentsOf(saved.text)).toEqual([':: comment {#h at=1 quote="Alpha one here."}']);
+  });
+
+  it("does not move an end-of-paragraph highlight onto new text that runs on past it", () => {
+    const text = file(
+      "Intro.\n\nFinal: the plan is approved.\n\nOutro here.",
+      ':: comment {#h at=3 quote="approved."}',
+    );
+    const saved = savePmd(
+      text,
+      treeOf("Note: the plan is approved. by Sam\n\nIntro.\n\nOutro here."),
+    );
+    expect(commentsOf(saved.text)).toEqual([]);
+  });
+
+  it("saves a new directive typed above one the file already held open", () => {
+    const text = file("Intro.\n\n::: note\nOpen note.");
+    const saved = savePmd(text, treeOf("::: tip\nNew.\n\nIntro.\n\n::: note\nOpen note."));
+    expect(bodyOf(saved.text)).toMatch(/:::\n\n::: note\nOpen note\.$/);
+  });
+});
+
 describe("PMD save, final gate on the written bytes", () => {
   it("saves a file that already had an open directive on disk", () => {
     const text = file("Intro with a typo teh.\n\n::: note\nOpen note.");

@@ -239,15 +239,38 @@ function sideAgrees(was: string, i: number, now: string, k: number, step: 1 | -1
 }
 
 /**
- * Does `now` have, beside the quote on one side, all of `was`'s text there
- * up to `LED_CONTEXT` characters (fewer only where `was` itself ends)?
+ * Does `now` have, beside the quote on one side, all of `was`'s text there,
+ * up to `limit` characters (fewer only where `was` itself ends)? "open":
+ * yes, but `was` ends there and `now` runs on, so that side told nothing.
  */
-function keepsContext(was: string, i: number, now: string, k: number, step: 1 | -1): boolean {
-  for (let x = 0; x < LED_CONTEXT; x++) {
+function keepsContext(
+  was: string,
+  i: number,
+  now: string,
+  k: number,
+  step: 1 | -1,
+  limit = LED_CONTEXT,
+): boolean | "open" {
+  for (let x = 0; x < limit; x++) {
     const a = was[i + step * x];
-    if (a === undefined) return true;
+    if (a === undefined) return now[k + step * x] === undefined || "open";
     if (now[k + step * x] !== a) return false;
   }
+  return true;
+}
+
+/**
+ * A holder away from where `b` went keeps `b`'s text on both sides of the
+ * quote. Where `b` ended on one side and the holder runs on, that side tells
+ * new text with the same words from `b` apart by nothing, so the other side
+ * must keep twice as much.
+ */
+function keepsBothSides(was: string, i: number, end: number, now: string, k: number, kEnd: number) {
+  const left = keepsContext(was, i - 1, now, k - 1, -1);
+  const right = keepsContext(was, end, now, kEnd, 1);
+  if (left === false || right === false) return false;
+  if (left === "open") return keepsContext(was, end, now, kEnd, 1, 2 * LED_CONTEXT) === true;
+  if (right === "open") return keepsContext(was, i - 1, now, k - 1, -1, 2 * LED_CONTEXT) === true;
   return true;
 }
 
@@ -275,6 +298,8 @@ function originOf(start: number, ctx: LineContext): number | undefined {
  * away (no block was written where any of them went)?
  */
 function mergedInto(was: IndexedBlock, from: number, ctx: LineContext): boolean {
+  // `was` itself must be gone: one written somewhere is not merged anywhere.
+  if (ctx.lineMap.get(was.start) !== undefined) return false;
   const list = ctx.disk.passages;
   const a = list.indexOf(was);
   const z = list.findIndex((p) => p.start === from);
@@ -330,7 +355,7 @@ function relation(
  * beside the quote must match, up to `LED_CONTEXT` characters. Without any,
  * a split's second half still holds it where no side disagrees (the text ends
  * there), and a quote that was the whole of `b` is held by the block `b` was
- * merged into, at its end.
+ * merged into, at either end of it.
  */
 function contextHeld(
   was: IndexedBlock,
@@ -347,21 +372,33 @@ function contextHeld(
   const kEnd = k + quote.length;
   if (edgeRunsIn(wasText[i - 1], text[k - 1], quote[0])) return false;
   if (edgeRunsIn(wasText[end], text[kEnd], quote[quote.length - 1])) return false;
-  if (i === 0 && end === wasText.length) return how === "merged" && kEnd === text.length;
-  const left = sideAgrees(wasText, i - 1, text, k - 1, -1);
-  const right = sideAgrees(wasText, end, text, kEnd, 1);
+  // A whole-block quote: the block it was merged into holds it at one end.
+  if (i === 0 && end === wasText.length) {
+    return how === "merged" && (k === 0 || kEnd === text.length);
+  }
   // A block away from where `b` went ("moved", or another disk block's): `b`
   // moved, perhaps into another block, or new text has the same words. Only
   // `b`'s own text beside the quote, whole on both sides, tells them apart.
   if (how === "moved" || how === null) {
-    return (
-      keepsContext(wasText, i - 1, text, k - 1, -1) && keepsContext(wasText, end, text, kEnd, 1)
-    );
+    return keepsBothSides(wasText, i, end, text, k, kEnd);
   }
+  const left = sideAgrees(wasText, i - 1, text, k - 1, -1);
+  const right = sideAgrees(wasText, end, text, kEnd, 1);
+  return relatedHeld(how, left, right);
+}
+
+/**
+ * For a holder that came from `b` (the same block, one it was merged into, or
+ * a piece of its split), given how far each side of the quote agrees
+ * (`sideAgrees`): does it still hold the passage?
+ */
+function relatedHeld(how: "same" | "merged" | "split", left: number, right: number): boolean {
+  // A merge keeps `b`'s text beside the quote: nothing there may disagree.
+  if (how === "merged" && (left === -1 || right === -1)) return false;
   if (left > 0 || right > 0) return true;
   // Nothing beside it matches, but nothing disagrees: the text ends there, in
   // `b` itself or in the other half of its split.
-  return (how === "same" || how === "split") && left === 0 && right === 0;
+  return how !== "merged" && left === 0 && right === 0;
 }
 
 /**
