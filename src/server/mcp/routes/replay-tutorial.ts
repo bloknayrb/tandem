@@ -27,8 +27,9 @@ import path from "node:path";
 
 import type { Request, Response } from "express";
 import { API_REPLAY_TUTORIAL } from "../../../shared/api-paths.js";
+import { CHARS_PER_PAGE } from "../../../shared/constants.js";
 import { rejectUnsafeWindowsPrefix } from "../../../shared/windows-path-safety.js";
-import { openFromDisk, toWireResult } from "../../documents/open.js";
+import { type OpenFileResult, openFromDisk, toWireResult } from "../../documents/open.js";
 import { restoreWelcomeDocument } from "../../documents/reload-family.js";
 import { expandShortNames } from "../../file-io/short-names.js";
 import {
@@ -38,6 +39,8 @@ import {
 import { resolveWelcomeSamplePath } from "../../sample-path.js";
 import { applyUserOpenDefault } from "../../sessions/ownership.js";
 import { pristineWelcomeText } from "../../welcome-pristine.js";
+import { getOrCreateDocument } from "../../yjs/provider.js";
+import { extractText } from "../document-model.js";
 import { getOpenDocs } from "../document-service.js";
 import { sendApiError, sendEditorBackupFailed } from "./_shared.js";
 
@@ -67,10 +70,7 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
     const opened = await openFromDisk(target);
     applyUserOpenDefault(opened.documentId);
     const { resetSeedIds } = await restoreWelcomeDocument(opened.documentId, pristine);
-    // Describe the document as restored (estimates, warnings), not as it was opened. Describe-only:
-    // the replay has happened, so a failure here (the tab closed meanwhile) must not answer as one.
-    const restored = await openFromDisk(opened.filePath).catch(() => opened);
-    res.json({ data: { ...toWireResult(restored), resetSeedIds } });
+    res.json({ data: { ...describeRestored(toWireResult(opened)), resetSeedIds } });
   } catch (err) {
     if (
       sendEditorBackupFailed(
@@ -84,6 +84,21 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
     }
     sendApiError(res, err);
   }
+}
+
+/**
+ * The open result with its estimates re-measured on the restored text (the size warnings described
+ * the copy it replaced, and the pristine text is far below them). Built from the Y.Doc, never a
+ * second `openFromDisk`: that would activate the tab again, or reopen one closed meanwhile.
+ */
+function describeRestored(opened: OpenFileResult) {
+  const { warnings: _replaced, ...wire } = opened;
+  const length = extractText(getOrCreateDocument(opened.documentId)).length;
+  return {
+    ...wire,
+    tokenEstimate: Math.ceil(length / 4),
+    pageEstimate: Math.ceil(length / CHARS_PER_PAGE),
+  };
 }
 
 /**

@@ -53,14 +53,26 @@ vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
 });
 // An autosave landing in the restore's awaits: runs once while the kept edits are marked newest,
 // after the "disk already holds the original" check and before the write.
-const midRestore = vi.hoisted(() => ({ hook: undefined as undefined | (() => Promise<void>) }));
+const midRestore = vi.hoisted(() => ({
+  hook: undefined as undefined | (() => Promise<void>),
+  // Runs once as the unsaved edits are kept: before the disk snapshot.
+  keepHook: undefined as undefined | (() => Promise<void>),
+}));
 vi.mock(import("../../src/server/file-io/doc-backup.js"), async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
+    snapshotUnsavedEdits: async (...args: Parameters<typeof actual.snapshotUnsavedEdits>) => {
+      const hook = midRestore.keepHook;
+      midRestore.keepHook = undefined;
+      const result = await actual.snapshotUnsavedEdits(...args);
+      if (hook) await hook();
+      return result;
+    },
     markSnapshotNewest: async (...args: Parameters<typeof actual.markSnapshotNewest>) => {
       const hook = midRestore.hook;
       midRestore.hook = undefined;
+      midRestore.keepHook = undefined;
       if (hook) await hook();
       return actual.markSnapshotNewest(...args);
     },
@@ -84,6 +96,8 @@ import type { Request, Response } from "express";
 import { markDirty } from "../../src/server/documents/dirty.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
+import { restoreWelcomeDocument } from "../../src/server/documents/reload-family.js";
+import { assertReplaceable } from "../../src/server/documents/replace-content.js";
 import {
   _resetDocBackupGateForTests,
   docBackupSnapshotPath,
@@ -93,6 +107,7 @@ import {
 import { getAdapter } from "../../src/server/file-io/index.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
+import { sendEditorBackupFailed } from "../../src/server/mcp/routes/_shared.js";
 import { handleReplayTutorial } from "../../src/server/mcp/routes/replay-tutorial.js";
 import { TUTORIAL_ANNOTATIONS } from "../../src/server/mcp/tutorial-annotations.js";
 import { pushNotification } from "../../src/server/notifications.js";
@@ -402,7 +417,53 @@ describe("restoring the original text", () => {
   });
 });
 
+describe("guards below the route", () => {
+  it("refuses to restore a document that is not welcome.md, writing nothing", async () => {
+    const other = path.join(tmpDir, "notes.md");
+    await fs.writeFile(other, "My notes.\n");
+    const opened = await openFromDisk(other);
+
+    await expect(restoreWelcomeDocument(opened.documentId, PRISTINE)).rejects.toMatchObject({
+      code: "INVALID_PATH",
+    });
+    expect(await fs.readFile(other, "utf8")).toBe("My notes.\n");
+    expect(getOrCreateDocument(opened.documentId).getMap(Y_MAP_ANNOTATIONS).size).toBe(0);
+  });
+
+  it("refuses a document that is not open", () => {
+    expect(() => assertReplaceable("no-such-doc")).toThrow(
+      expect.objectContaining({ code: "NO_DOCUMENT" }),
+    );
+  });
+
+  it("carries the kept-edits sentence through the fixed BACKUP_FAILED message", () => {
+    const res = mockRes();
+    const err = Object.assign(new Error("x"), {
+      code: "BACKUP_FAILED",
+      keptBackupNote: "Your unsaved edits are in Version history.",
+    });
+    expect(sendEditorBackupFailed(res, err, "Couldn't keep a copy.")).toBe(true);
+    expect((res._json as { message: string }).message).toBe(
+      "Couldn't keep a copy. Your unsaved edits are in Version history.",
+    );
+  });
+});
+
 describe("a missing welcome.md", () => {
+  it("is refused, writing nothing, when it is deleted during the replay", async () => {
+    await writeWelcome(EDITED);
+    const opened = await openFromDisk(welcome);
+    await giveEdits(opened.documentId, `${EDITED}Unsaved.\n`);
+    midRestore.keepHook = () => fs.rm(welcome);
+
+    const res = await replay();
+
+    expect(res._status).toBe(409);
+    expect((res._json as { error: string }).error).toBe("CONFLICT");
+    await expect(fs.lstat(welcome)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(extractText(getOrCreateDocument(opened.documentId))).not.toBe(pristineText());
+  });
+
   it("is refused, not recreated, while its tab is still open", async () => {
     await writeWelcome(EDITED);
     const opened = await openFromDisk(welcome);

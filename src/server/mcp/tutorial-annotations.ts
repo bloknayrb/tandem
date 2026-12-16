@@ -3,6 +3,7 @@ import * as Y from "yjs";
 
 import { TUTORIAL_ANNOTATION_PREFIX, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
+import { type RawAnnotation, sanitizeAnnotation } from "../../shared/sanitize.js";
 import type { Annotation, AnnotationType, HighlightColor } from "../../shared/types.js";
 import { toFlatOffset } from "../../shared/types.js";
 import { docHash } from "../annotations/doc-hash.js";
@@ -64,8 +65,12 @@ export const TUTORIAL_ANNOTATIONS: readonly TutorialAnnotationDef[] = [
 
 /** `injectTutorialAnnotations`, on the sample welcome document only. */
 export function injectTutorialSeedsIfWelcome(doc: Y.Doc, filePath: string): void {
-  if (filePath.endsWith(path.join("sample", "welcome.md")))
-    injectTutorialAnnotations(doc, filePath);
+  if (isWelcomeDocPath(filePath)) injectTutorialAnnotations(doc, filePath);
+}
+
+/** Whether `filePath` is the welcome document, the only one that carries tutorial seeds. */
+export function isWelcomeDocPath(filePath: string): boolean {
+  return filePath.endsWith(path.join("sample", "welcome.md"));
 }
 
 /**
@@ -239,6 +244,13 @@ export function resetTutorialAnnotations(doc: Y.Doc, filePath: string): string[]
 /** Whether a stored record is the seed `def` describes: same author and type. */
 function isSeedRecord(stored: unknown, def: TutorialAnnotationDef): boolean {
   if (typeof stored !== "object" || stored === null) return false;
-  const rec = stored as { author?: unknown; type?: unknown };
+  // Sanitized, as every reader sees it: an older install's record may still carry a legacy type
+  // (`suggestion`, `flag`) that sanitize normalizes only on read.
+  let rec: Annotation;
+  try {
+    rec = sanitizeAnnotation(stored as RawAnnotation, () => {});
+  } catch {
+    return false;
+  }
   return rec.author === def.author && rec.type === def.type;
 }

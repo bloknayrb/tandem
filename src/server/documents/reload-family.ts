@@ -59,7 +59,7 @@ import {
 import type { Prepared } from "../file-io/index.js";
 import { restoreBom } from "../file-io/line-endings.js";
 import { canSaveToDisk, saveDocumentToDiskRetryingLock } from "../mcp/document-service.js";
-import { resetTutorialAnnotations } from "../mcp/tutorial-annotations.js";
+import { isWelcomeDocPath, resetTutorialAnnotations } from "../mcp/tutorial-annotations.js";
 import { pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
 import { saveSession } from "../session/manager.js";
@@ -387,6 +387,13 @@ export async function restoreWelcomeDocument(
   pristine: string,
 ): Promise<{ resetSeedIds: string[]; unsavedEditsKept?: KeptBackup }> {
   const existing = assertReplaceable(id);
+  // Tutorial seeds go only on sample/welcome.md (src/server/CLAUDE.md); never write pristine text
+  // or seeds into another document, whoever calls this.
+  if (!isWelcomeDocPath(existing.filePath)) {
+    throw Object.assign(new Error("Only the welcome document can be restored this way."), {
+      code: "INVALID_PATH",
+    });
+  }
   const { diskKept, unsavedEditsKept } = await replaceContentAndReload(id, existing, pristine, {
     keepUnsavedEdits: true,
     actor: "user",

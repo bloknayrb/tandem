@@ -329,6 +329,17 @@ async function snapshotDiskBytes(
     quiet: opts.requireDiskSnapshot === true,
     ...(protect !== undefined ? { protect } : {}),
   });
+  // The file is gone, so the open tab may hold the only copy of its text; never write under it.
+  if (opts.requireDiskSnapshot && outcome === "skipped-no-source") {
+    throw reportKeptBackupOnFailure(
+      goneDuringRestore(path.basename(existing.filePath)),
+      id,
+      existing.filePath,
+      "restore",
+      keptBefore,
+      { actor },
+    );
+  }
   if (!opts.requireDiskSnapshot || (outcome !== "failed" && outcome !== "skipped-size-cap")) {
     // Whether the bytes on disk are now in a backup (not when the file was already gone).
     return outcome === "written" || outcome === "skipped-identical";
@@ -387,7 +398,16 @@ async function reloadOrThrow(
   }
 }
 
-/** Run a synchronous fit check; a refusal is rethrown as `report` words it. */
+/** The file was deleted while it was being restored: its tab may hold the only copy. */
+function goneDuringRestore(fileName: string): Error {
+  return Object.assign(
+    new Error(
+      `${fileName} was deleted while it was being restored, so nothing was written. Keep a copy ` +
+        "of its tab's text if you want it, close the tab, then try again.",
+    ),
+    { code: "CONFLICT" },
+  );
+}
 
 /**
  * No disk snapshot was taken because the file held `content` already. An autosave in the awaits
@@ -396,13 +416,14 @@ async function reloadOrThrow(
  * file changed. The file keeps what the autosave wrote.
  */
 function assertStillSameText(filePath: string, content: string | Buffer, fileName: string): void {
-  let onDisk: string | undefined;
+  let onDisk: string;
   try {
     onDisk = fsSync.readFileSync(filePath, "utf8");
-  } catch {
-    onDisk = undefined;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    throw code === "ENOENT" || code === "ENOTDIR" ? goneDuringRestore(fileName) : err;
   }
-  if (onDisk !== undefined && toLf(stripBom(onDisk)) === toLf(content as string)) return;
+  if (toLf(stripBom(onDisk)) === toLf(content as string)) return;
   throw Object.assign(
     new Error(
       `${fileName} was saved while it was being restored, so it was left as saved. Try again.`,
@@ -411,6 +432,7 @@ function assertStillSameText(filePath: string, content: string | Buffer, fileNam
   );
 }
 
+/** Run a synchronous fit check; a refusal is rethrown as `report` words it. */
 function refitOrReport(check: () => void, report: (err: unknown) => unknown): void {
   try {
     check();
