@@ -2192,3 +2192,60 @@ describe("PMD save, thirty-third review round", () => {
     expect(r.text.includes("\n")).toBe(false);
   });
 });
+
+describe("PMD save, thirty-fourth review round", () => {
+  it("saves bold text whose space sits before a hard break inside the bold", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        {
+          type: "strong",
+          children: [
+            { type: "text", value: "Hello " },
+            { type: "break" },
+            { type: "text", value: "world" },
+          ],
+        },
+      ],
+    });
+    const back = loadPmd(savePmd(text, tree).text).tree.children[1] as Paragraph;
+    expect(back.children[0]).toMatchObject({ type: "strong" });
+  });
+
+  it("saves link text indented after a hard break inside the link", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        {
+          type: "link",
+          url: "u",
+          title: null,
+          children: [
+            { type: "text", value: "a" },
+            { type: "break" },
+            { type: "text", value: "   b" },
+          ],
+        },
+      ],
+    });
+    expect(() => savePmd(text, tree)).not.toThrow();
+  });
+
+  it("reports an id an inline directive's copy duplicated", () => {
+    const text = file("Name: :field[Name]{#name}");
+    const tree = editorTree(text);
+    tree.children.push(structuredClone(tree.children[0]));
+    expect(savePmd(text, tree).notices).toContainEqual({ kind: "duplicate-ids", count: 1 });
+  });
+
+  it("keeps a too-deep directive raw past a `:::` line in its fenced code", () => {
+    const deep = `${Array(33).fill("::: note").join("\n")}\n\`\`\`\n:::\n\`\`\`\n${Array(33).fill(":::").join("\n")}`;
+    const r = parseBody(deep);
+    const refused = r.blocks.find((b) => b.lines[0].abs === 33);
+    expect(refused?.lines.map((l) => l.text)).toEqual(["::: note", "```", ":::", "```", ":::"]);
+  });
+});

@@ -184,7 +184,7 @@ function image(n: PhrasingContent & { type: "image" }, place: Place, report: Nor
   if (n.title || n.url === "") report.droppedMarks = true;
   if (n.url === "") return n.alt ? [{ type: "text" as const, value: cleanText(n.alt, place) }] : [];
   // An alt is one line wherever it sits: a line end in it is a space.
-  const alt = n.alt ? lfOnly(n.alt).replace(/[ \t]*\n[ \t]*/g, " ") : n.alt;
+  const alt = n.alt ? replaceBreakRuns(lfOnly(n.alt), isLineSpace, " ") : n.alt;
   return [{ type: "html" as const, value: imageSource({ ...n, alt }, place === "cell") }];
 }
 
@@ -220,7 +220,9 @@ function phrasing(
   place: Place,
   report: NormalizeReport,
 ): PhrasingContent[] {
-  const out = nodes.flatMap((n) => one(n, place, report));
+  const flat = nodes.flatMap((n) => one(n, place, report));
+  // At every level, inside marks too, since a mark can span a hard break.
+  const out = place === "para" ? trimAroundBreaks(flat) : flat;
   // An inline directive only starts at a `:` that does not follow a letter,
   // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
   return out.map((n, k) => {
@@ -252,13 +254,16 @@ function trimEdges(nodes: PhrasingContent[], cell = false): PhrasingContent[] {
   if (first?.type === "text") out[0] = { ...first, value: trimStartBy(first.value, ws) };
   const last = out[out.length - 1];
   if (last?.type === "text") out[out.length - 1] = { ...last, value: trimEndBy(last.value, ws) };
-  // The reader drops spaces before a hard break, and a line after one starts
-  // without indentation.
-  return out.map((n, k) => {
+  return trimAroundBreaks(out);
+}
+
+/** The reader drops spaces before a hard break, and a line after one starts without indentation. */
+function trimAroundBreaks(nodes: PhrasingContent[]): PhrasingContent[] {
+  return nodes.map((n, k) => {
     if (n.type !== "text") return n;
     let value = n.value;
-    if (out[k + 1]?.type === "break") value = trimEndBy(value, isSpaceOrTab);
-    if (out[k - 1]?.type === "break") value = trimStartBy(value, isSpaceOrTab);
+    if (nodes[k + 1]?.type === "break") value = trimEndBy(value, isSpaceOrTab);
+    if (nodes[k - 1]?.type === "break") value = trimStartBy(value, isSpaceOrTab);
     return value === n.value ? n : { ...n, value };
   });
 }

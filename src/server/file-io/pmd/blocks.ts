@@ -139,6 +139,21 @@ function directiveIds(text: string): string[] {
   return id ? [id] : [];
 }
 
+/**
+ * Ids declared by inline directives (`:field[Name]{#name}`) anywhere in a
+ * node: their attribute block is the run's trailing `{...}`.
+ */
+function inlineDirectiveIds(node: unknown): string[] {
+  const n = node as { type?: string; value?: string; children?: unknown[] };
+  if (n.type === "html" && typeof n.value === "string" && /^:[a-z]/.test(n.value)) {
+    const at = n.value.lastIndexOf("{");
+    const block = at === -1 ? null : parseAttrBlock(n.value, at);
+    const id = block && block.end === n.value.length ? attrId(block) : undefined;
+    return id ? [id] : [];
+  }
+  return Array.isArray(n.children) ? n.children.flatMap(inlineDirectiveIds) : [];
+}
+
 function isFenceStart(text: string): boolean {
   return text.startsWith("```");
 }
@@ -243,7 +258,8 @@ function parseParagraph(ctx: Ctx, gap: number): LeafBlock {
   }
   const lines = ctx.lines.slice(start, ctx.i);
   const inl = parseInlines(lines.map((l) => l.text).join("\n"));
-  return leaf(lines, gap, { type: "paragraph", children: inl.nodes }, { text: inl.text });
+  const node: BlockContent = { type: "paragraph", children: inl.nodes };
+  return leaf(lines, gap, node, { text: inl.text, ids: inlineDirectiveIds(node) });
 }
 
 function parseTable(ctx: Ctx, gap: number, end: number): LeafBlock {
@@ -251,7 +267,8 @@ function parseTable(ctx: Ctx, gap: number, end: number): LeafBlock {
   ctx.i = end;
   const table: PmdTable = parseTableLines(lines.map((l) => l.text));
   const node = tableToMdast(table) ?? rawNode(lines);
-  return leaf(lines, gap, node, { cells: table.cellTexts, ids: table.ids });
+  const ids = [...table.ids, ...inlineDirectiveIds(node)];
+  return leaf(lines, gap, node, { cells: table.cellTexts, ids });
 }
 
 function rawLine(ctx: Ctx, gap: number, code?: PmdIssue["code"]): LeafBlock {
@@ -401,9 +418,14 @@ function rawDirective(ctx: Ctx, gap: number): LeafBlock {
   const start = ctx.i;
   ctx.issues.push({ line: ctx.lines[start].abs, code: "too-deep" });
   let open = 0;
+  // A `:::` line inside fenced code is code, as `parseFence` reads it.
+  let fence: string | null = null;
   for (; ctx.i < ctx.lines.length; ctx.i++) {
     const t = ctx.lines[ctx.i].text;
-    if (isDirectiveOpen(t)) open++;
+    if (fence !== null) {
+      if (t === fence) fence = null;
+    } else if (isFenceStart(t)) fence = /^`+/.exec(t)?.[0] ?? "```";
+    else if (isDirectiveOpen(t)) open++;
     else if (CLOSER.test(t) && --open === 0) {
       ctx.i++;
       break;
@@ -430,7 +452,8 @@ function parseOne(ctx: Ctx, gap: number): PmdBlock[] {
   if (/^[*+] /.test(t)) return [rawLine(ctx, gap, "bad-list-marker")];
   if (HEADING.test(t)) {
     const h = parseHeading(t);
-    return [leaf([ctx.lines[ctx.i++]], gap, h.node, { text: h.text, ids: h.ids })];
+    const ids = [...h.ids, ...inlineDirectiveIds(h.node)];
+    return [leaf([ctx.lines[ctx.i++]], gap, h.node, { text: h.text, ids })];
   }
   if (isFenceStart(t)) return [parseFence(ctx, gap)];
   if (t.startsWith(">")) return [parseQuote(ctx, gap)];
