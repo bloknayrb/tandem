@@ -66,6 +66,8 @@ export interface SaveBodyResult {
   reshaped: boolean;
   /** `table` directives (raw blocks) whose deleted closer was put back. */
   rawClosed: number;
+  /** The edit as verified: the canonical nodes the body read back as. */
+  verified: RootContent[];
 }
 
 export class PmdSaveError extends Error {
@@ -434,7 +436,8 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
 }
 
 /** A written body as the next save would see it: read, normalized, canonical. */
-function readBack(body: string): RootContent[] {
+/** A body as the save's read-back sees it: canonical nodes, normalized. */
+export function readBack(body: string): RootContent[] {
   const nodes = parseBody(body).blocks.map((b) => b.node) as RootContent[];
   // Read from the written body, so its raw blocks are kept as read.
   return canonicalize(normalizeForPmd({ type: "root", children: nodes }, "all").root.children);
@@ -570,5 +573,6 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
     tasksAsText: normal.report.tasksAsText,
     reshaped: reshaped || normal.report.reparsed,
     rawClosed,
+    verified: editedCanon,
   };
 }

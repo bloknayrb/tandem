@@ -54,6 +54,12 @@ export interface LeafBlock extends BlockBase {
   cells?: string[];
   /** Is this a directive marker line, and which side. */
   marker?: "open" | "close" | "leaf";
+  /**
+   * A raw `table` directive's content, parsed. Only the comment index walks
+   * it (an `at` may name the inner table's first line); every other walker
+   * treats the directive as the one raw block it is.
+   */
+  inner?: PmdBlock[];
 }
 
 export interface ListBlock extends BlockBase {
@@ -375,6 +381,7 @@ function parseDirective(ctx: Ctx, gap: number, name: string): PmdBlock[] {
       leaf(lines, gap, rawNode(lines), {
         cells: tableBlock?.cells,
         ids: [...directiveIds(open.text), ...collectIds(children)],
+        inner: children,
       }),
     ];
   }

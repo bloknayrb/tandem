@@ -1,0 +1,185 @@
+/**
+ * PMD comment anchoring (PR 1b): each Fable repro and each reviewer scenario
+ * as a named example, plus the final gate on the written bytes. The property
+ * test beside it (pmd-fuzz.test.ts) covers the general case.
+ */
+import type { Root } from "mdast";
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
+import { quoteSurvives } from "../../src/server/file-io/pmd/anchor.js";
+import { bodyText, parseContainer } from "../../src/server/file-io/pmd/container.js";
+import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
+import { verifyWritten } from "../../src/server/file-io/pmd/gate.js";
+import { PmdSaveError, readBack } from "../../src/server/file-io/pmd/save.js";
+
+function file(body: string, comments = ""): string {
+  const section = comments ? `%PMD:comments\n${comments}\n` : "";
+  return `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n${section}%PMD:end\n`;
+}
+
+function editorTree(text: string): Root {
+  const doc = new Y.Doc();
+  mdastToYDoc(doc, loadPmd(text).tree);
+  return yDocToMdast(doc);
+}
+
+function treeOf(body: string): Root {
+  return editorTree(file(body));
+}
+
+function commentsOf(text: string): string[] {
+  const r = parseContainer(text);
+  if (!r.ok) throw new Error("not a container");
+  return r.container.sections.find((s) => s.name === "comments")?.lines ?? [];
+}
+
+function bodyOf(text: string): string {
+  const r = parseContainer(text);
+  if (!r.ok) throw new Error("not a container");
+  return bodyText(r.container);
+}
+
+describe("PMD comment anchoring, Fable's repros", () => {
+  it("keeps a comment on its paragraph when another is duplicated and it is moved", () => {
+    const text = file(
+      "First para about costs.\n\nSecond para about sales.\n\nThird.",
+      "::: comment {#c at=3 by=A}\nNote.\n:::",
+    );
+    const saved = savePmd(
+      text,
+      treeOf(
+        "First para about costs.\n\nFirst para about costs.\n\nThird.\n\nSecond para about sales.",
+      ),
+    );
+    expect(bodyOf(saved.text).split("\n")[6]).toBe("Second para about sales.");
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c at=7 by=A}");
+  });
+
+  it("keeps a highlight on the second half of a paragraph split with Enter", () => {
+    const text = file("Alpha one here. Beta two there.", ':: comment {#h at=1 quote="Beta two"}');
+    const saved = savePmd(text, treeOf("Alpha one here.\n\nBeta two there."));
+    expect(commentsOf(saved.text)).toEqual([':: comment {#h at=3 quote="Beta two"}']);
+  });
+
+  it("moves a comment on the second of two merged paragraphs onto the merged one", () => {
+    const text = file(
+      "Alpha one here.\n\nBeta two there.",
+      '::: comment {#c at=3 quote="Beta two" by=A}\nNote.\n:::',
+    );
+    const saved = savePmd(text, treeOf("Alpha one here. Beta two there."));
+    expect(commentsOf(saved.text)[0]).toBe('::: comment {#c at=1 quote="Beta two" by=A}');
+  });
+
+  it("does not move a quote onto an edited twin holding the same words", () => {
+    const text = file(
+      "Costs up 12% this year.\n\nSales up 12% too.",
+      '::: comment {#c at=1 quote="up 12%" by=A}\nNote.\n:::',
+    );
+    const saved = savePmd(text, treeOf("Sales up 12% too, says Sam."));
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c by=A}");
+  });
+
+  it("keeps a comment on a raw table's inner table when a cell is edited", () => {
+    const body = "Intro.\n\n::: table {#t}\n| A | B |\n|---|---|\n| 12% | x |\n:::";
+    const text = file(body, "::: comment {#c at=4 by=A}\nNote.\n:::");
+    const tree = editorTree(text);
+    const raw = tree.children[1] as { value: string };
+    raw.value = raw.value.replace("12%", "13%");
+    const saved = savePmd(text, tree);
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c at=4 by=A}");
+  });
+});
+
+describe("PMD comment anchoring, reviewer scenarios", () => {
+  it("drops a quote an edit ran into mid-word", () => {
+    expect(quoteSurvives("Costs up 12% now.", "Costs up 112% now.", "12%")).toBe(false);
+  });
+
+  it("keeps a quote when a sentence is appended after it", () => {
+    expect(quoteSurvives("Costs rose.", "Costs rose. Sales fell.", "rose.")).toBe(true);
+  });
+
+  it("drops a quote when a copy of its words is typed beside it", () => {
+    expect(quoteSurvives("sales sales up", "sales first sales sales up, says Sam", "sales")).toBe(
+      false,
+    );
+  });
+
+  it("drops a quote when the text cannot say which of two copies was deleted", () => {
+    expect(quoteSurvives("cat sat. cat ran.", "cat ran.", "cat")).toBe(false);
+  });
+
+  it("keeps a quote on the half of a split that holds it, as the paired half has lost it", () => {
+    const text = file(
+      "Alpha one here. Beta two there.",
+      '::: comment {#c at=1 quote="Beta two" by=A}\nNote.\n:::',
+    );
+    const saved = savePmd(text, treeOf("Alpha one here.\n\nBeta two there."));
+    expect(commentsOf(saved.text)[0]).toBe('::: comment {#c at=3 quote="Beta two" by=A}');
+  });
+
+  it("keeps a paragraph's comment when an unrelated paragraph sharing words is pasted before it", () => {
+    const text = file(
+      "Team growth plan for the year.\n\nBudget costs up.",
+      "::: comment {#c at=1 by=A}\nNote.\n:::",
+    );
+    const saved = savePmd(
+      text,
+      treeOf("Growth plan for the team, next quarter.\n\nTeam growth plan for the year, revised."),
+    );
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c at=3 by=A}");
+  });
+});
+
+describe("PMD save, final gate on the written bytes", () => {
+  it("saves a file that already had an open directive on disk", () => {
+    const text = file("Intro with a typo teh.\n\n::: note\nOpen note.");
+    const saved = savePmd(text, treeOf("Intro with a typo the.\n\n::: note\nOpen note."));
+    expect(bodyOf(saved.text)).toBe("Intro with a typo the.\n\n::: note\nOpen note.");
+  });
+
+  it("refuses a body whose closer splits a paragraph the edit held whole", () => {
+    const body = "a\n:::\nb";
+    const container = parseContainer(file(body));
+    if (!container.ok) throw new Error("not a container");
+    expect(() =>
+      verifyWritten(file(body), {
+        container: container.container,
+        diskBody: "a b",
+        lineMap: new Map(),
+        verified: readBack("a\nb"),
+        reshaped: false,
+      }),
+    ).toThrow(PmdSaveError);
+  });
+
+  it("refuses text that does not read back as the container written", () => {
+    const container = parseContainer(file("One."));
+    if (!container.ok) throw new Error("not a container");
+    expect(() =>
+      verifyWritten(file("Two."), {
+        container: container.container,
+        diskBody: "One.",
+        lineMap: new Map([[1, 1]]),
+        verified: readBack("One."),
+        reshaped: false,
+      }),
+    ).toThrow(PmdSaveError);
+  });
+
+  it("refuses a directive left open to the end that the disk did not hold open", () => {
+    const body = "One.\n\n::: note\nTwo.";
+    const container = parseContainer(file(body));
+    if (!container.ok) throw new Error("not a container");
+    expect(() =>
+      verifyWritten(file(body), {
+        container: container.container,
+        diskBody: "One.",
+        lineMap: new Map([[1, 1]]),
+        verified: readBack(body),
+        reshaped: false,
+      }),
+    ).toThrow(PmdSaveError);
+  });
+});

@@ -34,6 +34,7 @@ import {
   serializeContainer,
   withSection,
 } from "./container.js";
+import { openersAtTop, verifyWritten } from "./gate.js";
 import { textSignature } from "./normalize.js";
 import { PmdSaveError, type SaveBodyResult, saveBody } from "./save.js";
 
@@ -96,25 +97,6 @@ export function loadPmd(text: string): LoadedPmd {
 /** Escape any content line that would read as a section marker (SPEC 2). */
 function guardMarkers(lines: string[]): string[] {
   return lines.map((l) => (l.startsWith("%PMD:") ? `\\${l}` : l));
-}
-
-/**
- * Opening lines (1-based) of directives left open at the top level, which run
- * to the end of the body. A `table` directive is one raw block with no closer
- * marker to put back, so it is carried as it is and not counted.
- */
-function openersAtTop(body: string): number[] {
-  const lines = body.split("\n");
-  return parseBody(body)
-    .issues.filter((i) => {
-      const text = lines[i.line - 1] ?? "";
-      return i.code === "unclosed-directive" && text.startsWith(":") && !isTableOpener(text);
-    })
-    .map((i) => i.line);
-}
-
-function isTableOpener(text: string): boolean {
-  return isDirectiveOpen(text)?.[1] === "table";
 }
 
 interface Closed {
@@ -499,13 +481,7 @@ function remapSection(
 ): PmdContainer {
   const comments = getSection(container, "comments");
   if (!comments) return container;
-  const r = remapComments(
-    comments.lines,
-    saved.lineMap,
-    saved.verbatimStarts,
-    bodies.new,
-    bodies.old,
-  );
+  const r = remapComments(comments.lines, saved.lineMap, bodies.new, bodies.old);
   if (!r.changed) return container;
   // A reply that lost its `at` stays in its thread and is not counted, so a
   // change made only of those has nothing to report.
@@ -578,9 +554,16 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   if (getSection(container, "signature")) notices.push({ kind: "signature-kept" });
 
   const text = serializeContainer(container);
-  // A carriage return would make the file one Tandem refuses to overwrite
-  // (`unsafe-on-disk`); normalization removes every one it can reach, and
-  // this refuses the save rather than write one that slipped past.
-  if (text.includes("\r")) throw new PmdSaveError();
+  // The closer passes, the comment remap and the serializer all ran after
+  // the body was verified, so the exact text is checked again. Among other
+  // things this refuses a carriage return that slipped past normalization,
+  // which would make the file one Tandem refuses to overwrite.
+  verifyWritten(text, {
+    container,
+    diskBody,
+    lineMap: closed.lineMap,
+    verified: saved.verified,
+    reshaped: saved.reshaped || unwrapped.reshaped === true,
+  });
   return { text, changed: text !== diskText, notices };
 }

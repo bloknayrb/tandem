@@ -967,7 +967,6 @@ describe("PMD save, eighth review round", () => {
         [1, 1],
         [3, 3],
       ]),
-      new Set(),
       body,
       body,
     );
@@ -1818,7 +1817,7 @@ describe("PMD save, twenty-fourth review round", () => {
 });
 
 describe("PMD save, twenty-fifth review round", () => {
-  it("keeps a highlight on a later line of a paragraph rewritten by an edit", () => {
+  it("keeps a highlight on a later line of a paragraph rewritten by an edit, without its broken anchor", () => {
     const text = file(
       "One.\n\nfirst line\ncontinuation here\nlast line",
       '%PMD:comments\n:: comment {#h1 at=4 quote="continuation"}\n::: comment {re=h1 by=A}\nYes.\n:::\n',
@@ -1828,7 +1827,10 @@ describe("PMD save, twenty-fifth review round", () => {
     const first = para.children[0] as { value: string };
     first.value = first.value.replace("first", "First");
     const out = savePmd(text, tree).text;
-    expect(out).toContain(':: comment {#h1 at=3 quote="continuation"}');
+    // SPEC 2.4: `at` names the block starting on that line, so line 4 named
+    // none. It is never snapped onto the block holding it (PR 1b): the
+    // highlight stays, whole-document, and its reply keeps its thread.
+    expect(out).toContain(":: comment {#h1}");
     expect(out).toContain("re=h1");
   });
 
@@ -2298,7 +2300,6 @@ describe("PMD save, thirty-sixth review round", () => {
         [2, 2],
         [3, 3],
       ]),
-      new Set(),
       "::: tip\nFigures are unaudited.\n:::",
       "::: note\nFigures are unaudited.\n:::",
     );

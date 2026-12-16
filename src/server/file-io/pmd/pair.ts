@@ -106,15 +106,15 @@ function pairChange(removed: number[], added: number[], p: Pairing): (number | u
       sameType(di, ni) || similarity(p.diskCanon[di], p.newNodes[ni]) >= PAIR_MIN_SIMILARITY;
     return [alike ? di : undefined];
   }
+  if (removed.length * added.length <= PAIR_BUDGET) return bestPairs(removed, added, p, sameType);
   // Past the budget each added block looks only a few removed blocks ahead of
   // the last pair, which still pairs a run of blocks edited in place (a
   // replace-all) one for one, in linear time.
-  const window = removed.length * added.length > PAIR_BUDGET ? PAIR_WINDOW : removed.length;
   let from = 0;
   return added.map((ni) => {
     let best: number | undefined;
     let bestScore = PAIR_MIN_SIMILARITY;
-    for (let k = from; k < Math.min(removed.length, from + window); k++) {
+    for (let k = from; k < Math.min(removed.length, from + PAIR_WINDOW); k++) {
       if (!sameType(removed[k], ni)) continue;
       const score = similarity(p.diskCanon[removed[k]], p.newNodes[ni]);
       // Strictly greater: a tie goes to the earliest removed block, in order.
@@ -127,6 +127,38 @@ function pairChange(removed: number[], added: number[], p: Pairing): (number | u
     from = best + 1;
     return removed[best];
   });
+}
+
+/**
+ * Within the budget, the most alike pairs are taken first, keeping order (no
+ * two pairs cross), so a block edited in place is not lost to an unrelated
+ * block pasted before it that happens to share some words (a copy of
+ * another paragraph, say). Ties go to the earliest blocks.
+ */
+function bestPairs(
+  removed: number[],
+  added: number[],
+  p: Pairing,
+  sameType: (di: number, ni: number) => boolean,
+): (number | undefined)[] {
+  const cands: { k: number; j: number; score: number }[] = [];
+  removed.forEach((di, k) => {
+    added.forEach((ni, j) => {
+      if (!sameType(di, ni)) return;
+      const score = similarity(p.diskCanon[di], p.newNodes[ni]);
+      if (score >= PAIR_MIN_SIMILARITY) cands.push({ k, j, score });
+    });
+  });
+  cands.sort((x, y) => y.score - x.score || x.k - y.k || x.j - y.j);
+  const out: (number | undefined)[] = added.map(() => undefined);
+  const taken: { k: number; j: number }[] = [];
+  for (const c of cands) {
+    const clash = taken.some((t) => t.k === c.k || t.j === c.j || t.k < c.k !== t.j < c.j);
+    if (clash) continue;
+    taken.push(c);
+    out[c.j] = removed[c.k];
+  }
+  return out;
 }
 
 function pushChange(out: Entry[], removed: number[], added: number[], ctxt: Pairing): void {
