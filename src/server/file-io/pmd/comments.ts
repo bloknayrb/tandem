@@ -176,11 +176,12 @@ function followLine(
 
 /** Is `quote` still certain to name the same passage of the block now at `newAt`? */
 function quoteStillFirst(ctx: LineContext, quote: string, at: number, newAt: number): boolean {
+  // An empty quote names no passage, so no rewrite can make it ambiguous.
+  if (quote === "") return true;
   if (ctx.verbatimStarts.has(at) || sameText(ctx, at, newAt)) return true;
   return occurrences(ctx.texts.get(newAt) ?? [], quote) === 1;
 }
 
-/** The rewritten line, or null to remove it. */
 /**
  * An `at` naming no line of the disk body (0, past the end) named nothing: it
  * is left as written while it still names nothing, and otherwise loses its
@@ -222,6 +223,7 @@ function anchorStart(at: number, ctx: LineContext): number {
   return owner !== undefined && ctx.lineMap.has(owner) ? owner : at;
 }
 
+/** The rewritten line, or null to remove it. */
 function remapLine(line: string, ctx: LineContext): string | null {
   const brace = line.indexOf("{");
   const block = brace === -1 ? null : parseAttrBlock(line, brace);

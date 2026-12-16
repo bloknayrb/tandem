@@ -1945,3 +1945,44 @@ describe("PMD save, twenty-seventh review round", () => {
     expect(strong.children.map((c) => c.type)).toEqual(["text", "emphasis", "text"]);
   });
 });
+
+describe("PMD save, twenty-eighth review round", () => {
+  it("saves a heading image whose alt holds a line break", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "heading",
+      depth: 1,
+      children: [
+        { type: "text", value: "Title " },
+        { type: "image", url: "x.png", alt: "a\nb", title: null },
+      ],
+    } as RootContent);
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n# Title ![a b](x.png)");
+  });
+
+  it("saves a raw run holding a line break in a table cell", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    const cell = (children: PhrasingContent[]) => ({ type: "tableCell", children });
+    tree.children.push({
+      type: "table",
+      align: [],
+      children: [
+        { type: "tableRow", children: [cell([{ type: "text", value: "h" }])] },
+        { type: "tableRow", children: [cell([{ type: "html", value: "![a\nb](x.png)" }])] },
+      ],
+    } as unknown as Table);
+    expect(bodyOf(savePmd(text, tree).text)).toContain("![a b](x.png)");
+  });
+
+  it("keeps an empty quote when its block is written afresh", () => {
+    const text = file(
+      "One.\n\nfoo bar",
+      '%PMD:comments\n::: comment {at=3 quote="" by=A}\nHi.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children[1] = { type: "paragraph", children: [{ type: "text", value: "foo baz" }] };
+    expect(savePmd(text, tree).text).toContain('::: comment {at=3 quote="" by=A}');
+  });
+});
