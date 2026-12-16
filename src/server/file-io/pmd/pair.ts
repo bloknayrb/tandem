@@ -130,10 +130,11 @@ function pairChange(removed: number[], added: number[], p: Pairing): (number | u
 }
 
 /**
- * Within the budget, the most alike pairs are taken first, keeping order (no
- * two pairs cross), so a block edited in place is not lost to an unrelated
- * block pasted before it that happens to share some words (a copy of
- * another paragraph, say). Ties go to the earliest blocks.
+ * Within the budget, the set of pairs that keeps order (no two cross) with
+ * the highest total similarity, so a block edited in place is not lost to an
+ * unrelated block pasted before it that happens to share some words (a copy
+ * of another paragraph, say), and one strong cross pair cannot block two
+ * diagonal ones. Ties go to the earliest blocks.
  */
 function bestPairs(
   removed: number[],
@@ -141,22 +142,38 @@ function bestPairs(
   p: Pairing,
   sameType: (di: number, ni: number) => boolean,
 ): (number | undefined)[] {
-  const cands: { k: number; j: number; score: number }[] = [];
-  removed.forEach((di, k) => {
-    added.forEach((ni, j) => {
-      if (!sameType(di, ni)) return;
-      const score = similarity(p.diskCanon[di], p.newNodes[ni]);
-      if (score >= PAIR_MIN_SIMILARITY) cands.push({ k, j, score });
-    });
-  });
-  cands.sort((x, y) => y.score - x.score || x.k - y.k || x.j - y.j);
+  const n = removed.length;
+  const m = added.length;
+  const score: number[][] = removed.map((di) =>
+    added.map((ni) => {
+      if (!sameType(di, ni)) return -1;
+      const s = similarity(p.diskCanon[di], p.newNodes[ni]);
+      return s >= PAIR_MIN_SIMILARITY ? s : -1;
+    }),
+  );
+  // best[k][j]: the highest total for removed[k..] against added[j..].
+  const best = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let k = n - 1; k >= 0; k--) {
+    for (let j = m - 1; j >= 0; j--) {
+      const skip = Math.max(best[k + 1][j], best[k][j + 1]);
+      const s = score[k][j];
+      best[k][j] = s < 0 ? skip : Math.max(skip, s + best[k + 1][j + 1]);
+    }
+  }
   const out: (number | undefined)[] = added.map(() => undefined);
-  const taken: { k: number; j: number }[] = [];
-  for (const c of cands) {
-    const clash = taken.some((t) => t.k === c.k || t.j === c.j || t.k < c.k !== t.j < c.j);
-    if (clash) continue;
-    taken.push(c);
-    out[c.j] = removed[c.k];
+  let k = 0;
+  let j = 0;
+  while (k < n && j < m) {
+    const s = score[k][j];
+    if (s >= 0 && s + best[k + 1][j + 1] === best[k][j]) {
+      out[j] = removed[k];
+      k++;
+      j++;
+    } else if (best[k + 1][j] === best[k][j]) {
+      k++;
+    } else {
+      j++;
+    }
   }
   return out;
 }

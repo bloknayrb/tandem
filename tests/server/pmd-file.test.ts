@@ -1894,11 +1894,12 @@ describe("PMD save, twenty-sixth review round", () => {
     const text = file(">quote\n\n01. item\n\n```js\ncode");
     const tree = editorTree(text);
     tree.children.push(para("New."));
+    // Copied, not rewritten: the untouched blocks keep their disk bytes
+    // (`>quote` and `01.` are not what a rewrite writes).
     expect(bodyOf(savePmd(text, tree).text)).toBe(">quote\n\n01. item\n\n```js\ncode\n```\n\nNew.");
-    // Copied, not rewritten: the untouched blocks keep their disk bytes.
-    const body = bodyOf(text);
-    const { lineMap } = saveBody(body, tree);
-    expect([1, 3, 5].map((l) => lineMap.get(l))).toEqual([1, 3, 5]);
+    // And the fence's lines are carried over, its last line included.
+    const { lineMap } = saveBody(bodyOf(text), tree);
+    expect([1, 3, 5, 6].map((l) => lineMap.get(l))).toEqual([1, 3, 5, 6]);
   });
 
   it("keeps a quote's trailing blank line when a block inside it is edited", () => {

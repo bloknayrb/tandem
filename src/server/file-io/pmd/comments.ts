@@ -183,13 +183,25 @@ function exactSurvivor(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefi
  * went (copied, rewritten in place or moved). A block paired by kind alone
  * with unrelated text keeps no origin, so it is not found here. A block
  * inside a raw table follows its directive, to the block of the same kind at
- * the same place in the directive's new content.
+ * the same place in the directive's new content while the directive holds as
+ * many blocks, and otherwise to the block with its unchanged text.
  */
 function pairedTarget(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefined {
   if (b.raw) {
     const to = ctx.lineMap.get(b.raw.start);
-    const inner = to === undefined ? undefined : ctx.now.rawInner.get(to)?.[b.raw.pos];
-    return inner?.kind === b.kind ? inner : undefined;
+    const list = to === undefined ? undefined : ctx.now.rawInner.get(to);
+    if (!list) return undefined;
+    const was = ctx.disk.rawInner.get(b.raw.start) ?? [];
+    // With as many inner blocks as before, a place is still the same block.
+    // Otherwise one was added or removed and places shifted: only the block
+    // whose text is unchanged, once in each directive, is the same one.
+    if (list.length === was.length) {
+      const inner = list[b.raw.pos];
+      return inner?.kind === b.kind ? inner : undefined;
+    }
+    const same = (l: IndexedBlock[]) => l.filter((c) => c.key === b.key);
+    const now = same(list);
+    return now.length === 1 && same(was).length === 1 ? now[0] : undefined;
   }
   const to = ctx.lineMap.get(b.start);
   if (to === undefined) return undefined;
@@ -230,7 +242,7 @@ function edgeRunsIn(was: string | undefined, now: string | undefined, edge: stri
  * joined to the quote's edge; the text beside the quote must agree on at
  * least one side, up to `LED_CONTEXT` characters or where a text ends; and
  * some of it must match, unless the holder is a block the save wrote from no
- * disk block (a split's second half).
+ * disk block (a split's second half) or the quote was the whole of `b`.
  */
 function contextHeld(was: string, now: IndexedBlock, quote: string, ctx: LineContext): boolean {
   const text = now.text as string;
@@ -240,6 +252,10 @@ function contextHeld(was: string, now: IndexedBlock, quote: string, ctx: LineCon
   const kEnd = k + quote.length;
   if (edgeRunsIn(was[i - 1], text[k - 1], quote[0])) return false;
   if (edgeRunsIn(was[end], text[kEnd], quote[quote.length - 1])) return false;
+  // The quote was all of `b`: the holder has the whole passage, so there is
+  // no other text of `b`'s to check it against (a paragraph merged into the
+  // one before it).
+  if (i === 0 && end === was.length) return true;
   const left = sideAgrees(was, i - 1, text, k - 1, -1);
   const right = sideAgrees(was, end, text, kEnd, 1);
   if (left === -1 && right === -1) return false;
@@ -266,8 +282,12 @@ function quoteLed(b: IndexedBlock, quote: string, ctx: LineContext): IndexedBloc
   // A quote in a raw table's cells is held by the directive, not its inner table.
   if (was === undefined || (was.start !== b.start && was.start !== b.raw?.start)) return undefined;
   const now = uniqueHolder(ctx.now, quote);
-  if (now === undefined) return undefined;
-  return contextHeld(b.text as string, now, quote, ctx) ? now : undefined;
+  if (now === undefined || !contextHeld(b.text as string, now, quote, ctx)) return undefined;
+  // And back from a directive to its inner table, for a comment on that table.
+  if (!b.raw) return now;
+  return (
+    ctx.now.rawInner.get(now.start)?.find((c) => c.kind === b.kind && c.text === now.text) ?? now
+  );
 }
 
 interface Target {

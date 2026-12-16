@@ -195,6 +195,51 @@ describe("PMD comment anchoring, second cloud review of PR 1b", () => {
   });
 });
 
+describe("PMD comment anchoring, third cloud review of PR 1b", () => {
+  it("keeps a highlight on a whole paragraph merged into the one before it", () => {
+    const text = file(
+      "Alpha one here.\n\nBeta two there.",
+      ':: comment {#h at=3 quote="Beta two there."}',
+    );
+    const saved = savePmd(text, treeOf("Alpha one here. Beta two there."));
+    expect(commentsOf(saved.text)).toEqual([':: comment {#h at=1 quote="Beta two there."}']);
+  });
+
+  it("does not move a caption's comment onto the next caption when it is deleted", () => {
+    const body = "::: table {#t}\nFirst caption\n\nSecond caption\n\n| A |\n|---|\n| x |\n:::";
+    const text = file(body, "::: comment {#c at=2 by=A}\nNote.\n:::");
+    const saved = savePmd(text, treeOf(body.replace("First caption\n\n", "")));
+    expect(commentsOf(saved.text)[0]).toBe("::: comment {#c by=A}");
+  });
+
+  it("pairs two edited paragraphs in place when one strong cross match would block both", () => {
+    const a = "Rivers carry silt down to the delta every spring.";
+    const b = "Mountains hold snow until the summer thaw arrives.";
+    const a2 = "Rivers carry gravel and stones to the sea every autumn.";
+    const b2 = "Rivers carry silt down to the delta until the summer thaw arrives.";
+    const text = file(
+      `${a}\n\n${b}`,
+      "::: comment {#a at=1 by=A}\nOn a.\n:::\n::: comment {#b at=3 by=A}\nOn b.\n:::",
+    );
+    const saved = savePmd(text, treeOf(`${a2}\n\n${b2}`));
+    expect(commentsOf(saved.text).filter((l) => l.startsWith("::: comment"))).toEqual([
+      "::: comment {#a at=1 by=A}",
+      "::: comment {#b at=3 by=A}",
+    ]);
+  });
+
+  it("keeps a quoted comment on a raw table's inner table, not its opener", () => {
+    // Edits on both sides of the quote (so it is found again by its text),
+    // the right one far enough away that the text beside the quote agrees.
+    const body =
+      "::: table {#t}\n| Item | Sum |\n|---|---|\n| Q3 total | 1200000 |\n| Q4 total | 13 |\n:::";
+    const text = file(body, '::: comment {#c at=2 quote="Q3 total" by=A}\nNote.\n:::');
+    const edited = body.replace("| Sum |", "| Total |").replace("| 13 |", "| 14 |");
+    const saved = savePmd(text, treeOf(edited));
+    expect(commentsOf(saved.text)[0]).toBe('::: comment {#c at=2 quote="Q3 total" by=A}');
+  });
+});
+
 describe("PMD save, final gate on the written bytes", () => {
   it("saves a file that already had an open directive on disk", () => {
     const text = file("Intro with a typo teh.\n\n::: note\nOpen note.");
