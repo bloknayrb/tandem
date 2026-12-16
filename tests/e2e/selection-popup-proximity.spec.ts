@@ -135,26 +135,33 @@ test("an invisible popup does not take clicks aimed at the text under it", async
   const annotate = page.locator("[data-testid='popup-annotate-btn']");
   const a = await annotate.boundingBox();
   if (!a) throw new Error("annotate button has no box");
-  // The probe is installed in the page BEFORE the move, so no Playwright
-  // round-trip sits inside the 150 ms window. From the pointermove it waits
+  // The probe is installed in the page, and that install awaited, BEFORE the
+  // move: the move cannot outrun it, and no Playwright round-trip sits inside
+  // the 150 ms window. From the pointermove it waits
   // frame by frame until the fade has actually recomputed (opacity back above
   // the hit-test floor), then reads the class in that same frame: reading it
   // before the recompute would pass vacuously. No wall-clock bound: the first
   // frame past the floor is the moment the arm window starts, whatever a
   // loaded runner's frame time is.
-  const probe = popup.evaluate(async (el, minOpacity) => {
-    await new Promise((resolve) =>
-      document.addEventListener("pointermove", resolve, { capture: true, once: true }),
-    );
-    for (let i = 0; i < 30; i++) {
-      await new Promise((r) => requestAnimationFrame(r));
-      const v = Number.parseFloat(getComputedStyle(el).getPropertyValue("--popup-proximity"));
-      if (v > minOpacity) return el.classList.contains("is-proximity-ghost");
-    }
-    return null;
+  await popup.evaluate((el, minOpacity) => {
+    const w = window as unknown as { __flickProbe?: Promise<boolean | null> };
+    w.__flickProbe = new Promise((resolve) => {
+      const onMove = async () => {
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => requestAnimationFrame(r));
+          const v = Number.parseFloat(getComputedStyle(el).getPropertyValue("--popup-proximity"));
+          if (v > minOpacity) return resolve(el.classList.contains("is-proximity-ghost"));
+        }
+        resolve(null);
+      };
+      document.addEventListener("pointermove", onMove, { capture: true, once: true });
+    });
   }, HIT_TEST_MIN_OPACITY);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  expect(await probe).toBe(true);
+  const ghostAtFirstVisibleFrame = await page.evaluate(
+    () => (window as unknown as { __flickProbe?: Promise<boolean | null> }).__flickProbe,
+  );
+  expect(ghostAtFirstVisibleFrame).toBe(true);
   // …and it re-arms once the fade-in has had time to paint.
   await page.waitForTimeout(SELECTION_POPUP_FADE_ARM_MS + 100);
   await expect(popup).not.toHaveClass(/is-proximity-ghost/);

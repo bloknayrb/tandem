@@ -31,9 +31,10 @@ import {
  * leave whatever opacity the last mouse move left).
  *
  * Must be called during component initialisation: it creates two `$effect`s.
- * Every state write happens in a DOM listener, a rAF, a timer or the selection
- * path, never inside a reaction, and neither effect reads `opacity` or `ghost`,
- * so they cannot loop.
+ * State is written in DOM listeners, rAFs, a timer and the selection path, and
+ * once inside a reaction: the mount effect's synchronous `reset()`. That is
+ * safe only because no effect here (nor `opts.el`) reads `opacity` or `ghost`;
+ * adding such a read would make the mount effect invalidate itself.
  */
 /**
  * Is this selection change someone else's? A y-sync transaction that is not
