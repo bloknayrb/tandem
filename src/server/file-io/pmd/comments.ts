@@ -71,11 +71,12 @@ interface LineContext {
  * A reply (`re=`) to a highlight this remap dropped would name an id that no
  * longer exists, so it loses its `re` and becomes a whole-document comment.
  */
-function orphanReplies(out: string[], ctx: LineContext): void {
+function orphanReplies(out: string[], topLevel: number[], ctx: LineContext): void {
   if (ctx.droppedIds.size === 0) return;
-  out.forEach((line, k) => {
-    if (!COMMENT_LINE.test(line)) return;
-    const block = parseAttrBlock(line, line.indexOf("{"));
+  topLevel.forEach((k) => {
+    const line = out[k];
+    const brace = line.indexOf("{");
+    const block = brace === -1 ? null : parseAttrBlock(line, brace);
     const re = block ? attrValue(block, "re") : undefined;
     if (!block || re === undefined || !ctx.droppedIds.has(re)) return;
     out[k] = rewriteAttrBlock(line, block, { re: null });
@@ -132,6 +133,8 @@ export function remapComments(
   const out: string[] = [];
   let depth = 0;
   let fence: string | null = null;
+  /** Indexes in `out` of top-level comment lines: the only ones rewritten. */
+  const topLevel: number[] = [];
   for (const line of lines) {
     // A fenced code block in a comment's text is code: nothing in it opens or
     // closes a directive, as in the body reader.
@@ -147,12 +150,13 @@ export function remapComments(
     }
     const isComment = depth === 0 && COMMENT_LINE.test(line);
     const next = isComment ? remapLine(line, ctx) : line;
+    if (isComment && next !== null) topLevel.push(out.length);
     // The same opener test as the body reader, so depth cannot drift.
     if (isDirectiveOpen(line)) depth++;
     else if (CLOSER.test(line)) depth = Math.max(0, depth - 1);
     if (next !== null) out.push(next);
   }
-  orphanReplies(out, ctx);
+  orphanReplies(out, topLevel, ctx);
   const changed = out.length !== lines.length || out.some((l, k) => l !== lines[k]);
   return { lines: out, changed, counts: ctx.counts };
 }

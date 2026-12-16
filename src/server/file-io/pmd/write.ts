@@ -99,7 +99,8 @@ function writeChildren(nodes: PhrasingContent[], ctx: Ctx): string {
   nodes.forEach((n, k) => {
     let w = writeInline(n, ctx);
     const prev = nodes[k - 1];
-    if (n.type === "link" && /(^|[^\\])!$/.test(out)) out = `${out.slice(0, -1)}\\!`;
+    // An even run of backslashes before the `!` escapes only itself.
+    if (n.type === "link" && /(^|[^\\])(\\\\)*!$/.test(out)) out = `${out.slice(0, -1)}\\!`;
     if (
       n.type === "text" &&
       prev?.type === "html" &&

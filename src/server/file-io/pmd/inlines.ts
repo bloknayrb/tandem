@@ -62,14 +62,18 @@ function runEnd(s: string, i: number, ch: string): number {
 
 /** Find a closing backtick run of exactly n backticks after `from`. */
 /**
- * Start positions of every backtick run in `s`, by run length, built once per
- * string. Without it each unmatched run rescanned the rest of the input,
- * which a paragraph of runs of growing length made quadratic.
+ * Start positions of every backtick run, by run length, built once per string
+ * for the duration of one `parseInlines` call (which clears it). Without it
+ * each unmatched run rescanned the rest of the input, which a paragraph of
+ * runs of growing length made quadratic. It holds every string parsed in the
+ * call, outer paragraph and link or directive text alike, so returning to the
+ * outer string after an inner one costs nothing.
  */
-let runCache: { s: string; runs: Map<number, number[]> } | null = null;
+const runCache = new Map<string, Map<number, number[]>>();
 
 function backtickRuns(s: string): Map<number, number[]> {
-  if (runCache?.s === s) return runCache.runs;
+  const cached = runCache.get(s);
+  if (cached) return cached;
   const runs = new Map<number, number[]>();
   for (let k = s.indexOf("`"); k !== -1; ) {
     const e = runEnd(s, k, "`");
@@ -78,7 +82,7 @@ function backtickRuns(s: string): Map<number, number[]> {
     runs.set(e - k, list);
     k = s.indexOf("`", e);
   }
-  runCache = { s, runs };
+  runCache.set(s, runs);
   return runs;
 }
 
@@ -424,6 +428,11 @@ function parseInlinesAt(s: string, depth: number): RawInlineResult {
 
 /** Parse a run of PMD inline source (lines joined by `\n`). */
 export function parseInlines(source: string): InlineResult {
-  const r = parseInlinesAt(source, 0);
-  return { nodes: r.nodes, text: normalizePassageText(r.rawText) };
+  runCache.clear();
+  try {
+    const r = parseInlinesAt(source, 0);
+    return { nodes: r.nodes, text: normalizePassageText(r.rawText) };
+  } finally {
+    runCache.clear();
+  }
 }

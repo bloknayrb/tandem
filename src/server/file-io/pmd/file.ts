@@ -100,16 +100,22 @@ interface Closed {
  * line: the ones to put back. A closer whose whole directive was deleted is
  * not one of them.
  */
-function deletedClosers(diskBody: string, lineMap: Map<number, number>) {
-  const open: number[] = [];
+function deletedClosers(diskBody: string, lineMap: Map<number, number>, lines: string[]) {
+  // A line counts as still there only if its origin maps to the same text: a
+  // closer replaced by a paragraph is paired with it but is gone.
+  const survives = (abs: number, text: string) => {
+    const at = lineMap.get(abs);
+    return at !== undefined && lines[at - 1] === text;
+  };
+  const open: { abs: number; text: string }[] = [];
   const out: { abs: number; text: string }[] = [];
   for (const b of parseBody(diskBody).blocks) {
     if (b.kind !== "leaf") continue;
     const line = b.lines[0];
-    if (b.marker === "open") open.push(line.abs);
+    if (b.marker === "open") open.push(line);
     if (b.marker !== "close") continue;
     const opener = open.pop();
-    if (!lineMap.has(line.abs) && opener !== undefined && lineMap.has(opener)) {
+    if (!survives(line.abs, line.text) && opener && survives(opener.abs, opener.text)) {
       out.push({ abs: line.abs, text: line.text });
     }
   }
@@ -160,7 +166,7 @@ function keysWithout(body: string, skip: Set<number>): string[] {
 function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
   const count = Math.max(0, openAtTop(lines.join("\n")) - openAtTop(diskBody));
   if (count === 0) return { lines, lineMap, count };
-  const deleted = deletedClosers(diskBody, lineMap).slice(0, count);
+  const deleted = deletedClosers(diskBody, lineMap, lines).slice(0, count);
   // A closer goes back only before a line that starts a top-level block, never
   // inside a list or quote; a closer with no such line goes at the end.
   const topStarts = new Set(parseBody(lines.join("\n")).blocks.map((b) => b.lines[0].abs));

@@ -37,29 +37,50 @@ function cleanText(value: string, place: Place): string {
 }
 
 /** Edge whitespace of a mark is written outside its delimiters (`wrapMark`). */
-function hoistEdges(mark: PhrasingContent & { children: PhrasingContent[] }): PhrasingContent[] {
-  const kids = [...mark.children];
-  let lead = "";
-  let tail = "";
+function isSpaceOrBreak(n: PhrasingContent): boolean {
+  return n.type === "break" || (n.type === "text" && /^\s*$/.test(n.value));
+}
+
+/** Move the edge whitespace of a mark's first and last text out to lead / tail. */
+function splitEdgeSpace(
+  kids: PhrasingContent[],
+  lead: PhrasingContent[],
+  tail: PhrasingContent[],
+): void {
   const first = kids[0];
   if (first?.type === "text") {
-    lead = /^\s*/.exec(first.value)?.[0] ?? "";
-    kids[0] = { ...first, value: first.value.slice(lead.length) };
+    const ws = /^\s*/.exec(first.value)?.[0] ?? "";
+    if (ws) lead.push({ type: "text", value: ws });
+    kids[0] = { ...first, value: first.value.slice(ws.length) };
   }
   const last = kids[kids.length - 1];
   if (last?.type === "text") {
-    tail = /\s*$/.exec(last.value)?.[0] ?? "";
-    kids[kids.length - 1] = {
-      ...last,
-      value: last.value.slice(0, last.value.length - tail.length),
-    };
+    const ws = /\s*$/.exec(last.value)?.[0] ?? "";
+    if (ws) tail.unshift({ type: "text", value: ws });
+    kids[kids.length - 1] = { ...last, value: last.value.slice(0, last.value.length - ws.length) };
   }
+}
+
+/**
+ * Whitespace and hard breaks at a mark's edges are written outside its
+ * delimiters (`wrapMark`), so they are moved out here too: a break left
+ * inside would put its `\` against the closing `*`, escaping it.
+ */
+function hoistEdges(mark: PhrasingContent & { children: PhrasingContent[] }): PhrasingContent[] {
+  const kids = [...mark.children];
+  const lead: PhrasingContent[] = [];
+  const tail: PhrasingContent[] = [];
+  while (kids.length > 0 && isSpaceOrBreak(kids[0])) lead.push(kids.shift() as PhrasingContent);
+  while (kids.length > 0 && isSpaceOrBreak(kids[kids.length - 1])) {
+    tail.unshift(kids.pop() as PhrasingContent);
+  }
+  splitEdgeSpace(kids, lead, tail);
   const inner = kids.filter((k) => !(k.type === "text" && k.value === ""));
-  const out: PhrasingContent[] = [];
-  if (lead) out.push({ type: "text", value: lead });
-  if (inner.length > 0) out.push({ ...mark, children: inner } as PhrasingContent);
-  if (tail) out.push({ type: "text", value: tail });
-  return out;
+  return [
+    ...lead,
+    ...(inner.length > 0 ? [{ ...mark, children: inner } as PhrasingContent] : []),
+    ...tail,
+  ];
 }
 
 function inlineCode(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {

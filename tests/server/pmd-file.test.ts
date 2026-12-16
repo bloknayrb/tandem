@@ -791,3 +791,61 @@ describe("PMD save, fifth review round", () => {
     expect(() => loadPmd(text)).toThrow(/line 5: section body out of order/);
   });
 });
+
+describe("PMD save, sixth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
+
+  it("saves bold text ending in a hard break", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "strong", children: [{ type: "text", value: "Name:" }, { type: "break" }] },
+        { type: "text", value: "rest" },
+      ],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n**Name:**\\\nrest");
+  });
+
+  it("does not move later blocks into a note whose closer was replaced", () => {
+    const text = file("::: note\nText.\n:::\n\nAfter.");
+    const tree = editorTree(text);
+    const closer = tree.children.findIndex((c) => c.type === "html" && c.value === ":::");
+    tree.children[closer] = para("New.");
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(body.endsWith("After.")).toBe(true);
+    expect(body.indexOf(":::\n")).toBeLessThan(body.indexOf("After."));
+  });
+
+  it("parses many links holding code in linear time", () => {
+    const body = "[`a`](u) ".repeat(50_000);
+    const t0 = performance.now();
+    parseBody(body);
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+
+  it("leaves a fenced example reply line in a comment's text alone", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n:: comment {#h1 at=3 by=A}\n::: comment {by=B}\n```\n:: comment {re=h1}\n```\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    expect(savePmd(text, tree).text).toContain("```\n:: comment {re=h1}\n```");
+  });
+
+  it("escapes a ! after an escaped backslash before a link", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "text", value: "a\\!" },
+        { type: "link", url: "u", children: [{ type: "text", value: "x" }] },
+      ],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\na\\\\\\![x](u)");
+  });
+});
