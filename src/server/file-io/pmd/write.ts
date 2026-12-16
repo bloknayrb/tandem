@@ -89,8 +89,28 @@ function wrapMark(inner: string, delim: string): string {
   return `${m[1]}${delim}${m[2]}${delim}${m[3]}`;
 }
 
+/**
+ * Join written siblings, escaping where two would run together: a `!` right
+ * before a link would make it an image, and a `{` right after an inline
+ * directive would become its attribute block.
+ */
 function writeChildren(nodes: PhrasingContent[], ctx: Ctx): string {
-  return nodes.map((n) => writeInline(n, ctx)).join("");
+  let out = "";
+  nodes.forEach((n, k) => {
+    let w = writeInline(n, ctx);
+    const prev = nodes[k - 1];
+    if (n.type === "link" && /(^|[^\\])!$/.test(out)) out = `${out.slice(0, -1)}\\!`;
+    if (
+      n.type === "text" &&
+      prev?.type === "html" &&
+      prev.value.startsWith(":") &&
+      w.startsWith("{")
+    ) {
+      w = `\\${w}`;
+    }
+    out += w;
+  });
+  return out;
 }
 
 function writeInline(node: PhrasingContent, ctx: Ctx): string {
@@ -162,7 +182,9 @@ function writeCode(node: Code): string[] {
   let n = 3;
   while (lines.some((l) => l === "`".repeat(n))) n++;
   const fence = "`".repeat(n);
-  const info = [node.lang, node.meta].filter((x) => x).join(" ");
+  // Meta without a language would be read as the language: it is dropped in
+  // normalization, so only a language leads the info string.
+  const info = node.lang ? [node.lang, node.meta].filter((x) => x).join(" ") : "";
   // SPEC 3.1: a code line that begins with backslashes then `%PMD:` holds one
   // backslash fewer, so one more is written.
   const body = lines.map((l) => (/^\\*%PMD:/.test(l) ? `\\${l}` : l));
@@ -171,8 +193,10 @@ function writeCode(node: Code): string[] {
 
 function prefixLines(lines: string[], first: string, rest: string): string[] {
   return lines.map((l, k) => {
-    const p = k === 0 ? first : rest;
-    return l === "" ? p.trimEnd() : p + l;
+    // A list marker keeps its trailing space even on an empty first line: a
+    // bare `-` or `1.` is a paragraph, not an item.
+    if (k === 0) return first + l;
+    return l === "" ? rest.trimEnd() : rest + l;
   });
 }
 
@@ -209,14 +233,21 @@ function writeList(node: List, ctx: Ctx): string[] {
   return joinBlocks(groups, node.spread === true);
 }
 
+/** A cell of dashes (`-`, `:-:`) would make its row read as the delimiter row. */
+function escapeDelimiterCell(cell: string): string {
+  return /^:?-+:?$/.test(cell) ? `\\${cell}` : cell;
+}
+
 function writeTable(node: Table, ctx: Ctx): string[] {
   const cellCtx = { ...ctx, inTable: true };
   const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
   const cells = (r: Table["children"][number]) =>
     r.children.map((c) =>
-      writeChildren(c.children, cellCtx)
-        .replace(/\s*\n\s*/g, " ")
-        .trim(),
+      escapeDelimiterCell(
+        writeChildren(c.children, cellCtx)
+          .replace(/\s*\n\s*/g, " ")
+          .trim(),
+      ),
     );
   const width = node.children[0]?.children.length ?? 0;
   const align = Array.from({ length: width }, (_, k) => node.align?.[k] ?? null);

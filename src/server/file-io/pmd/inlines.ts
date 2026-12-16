@@ -61,16 +61,39 @@ function runEnd(s: string, i: number, ch: string): number {
 }
 
 /** Find a closing backtick run of exactly n backticks after `from`. */
-function findCodeClose(s: string, from: number, n: number): number {
-  let j = from;
-  while (j < s.length) {
-    const k = s.indexOf("`", j);
-    if (k === -1) return -1;
+/**
+ * Start positions of every backtick run in `s`, by run length, built once per
+ * string. Without it each unmatched run rescanned the rest of the input,
+ * which a paragraph of runs of growing length made quadratic.
+ */
+let runCache: { s: string; runs: Map<number, number[]> } | null = null;
+
+function backtickRuns(s: string): Map<number, number[]> {
+  if (runCache?.s === s) return runCache.runs;
+  const runs = new Map<number, number[]>();
+  for (let k = s.indexOf("`"); k !== -1; ) {
     const e = runEnd(s, k, "`");
-    if (e - k === n) return k;
-    j = e;
+    const list = runs.get(e - k) ?? [];
+    list.push(k);
+    runs.set(e - k, list);
+    k = s.indexOf("`", e);
   }
-  return -1;
+  runCache = { s, runs };
+  return runs;
+}
+
+/** Start of the first backtick run of exactly `n` at or after `from`, or -1. */
+function findCodeClose(s: string, from: number, n: number): number {
+  const list = backtickRuns(s).get(n);
+  if (!list) return -1;
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < list.length ? list[lo] : -1;
 }
 
 /**

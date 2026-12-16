@@ -117,7 +117,16 @@ function phrasing(
   place: Place,
   report: NormalizeReport,
 ): PhrasingContent[] {
-  return nodes.flatMap((n) => one(n, place, report));
+  const out = nodes.flatMap((n) => one(n, place, report));
+  // An inline directive only starts at a `:` that does not follow a letter,
+  // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
+  return out.map((n, k) => {
+    const prev = out[k - 1];
+    const glued = prev?.type === "text" && /[A-Za-z0-9:]$/.test(prev.value);
+    if (n.type !== "html" || !n.value.startsWith(":") || !glued) return n;
+    report.droppedMarks = true;
+    return { type: "text", value: n.value };
+  });
 }
 
 function isEdgeBlank(n: PhrasingContent): boolean {
@@ -189,6 +198,11 @@ function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
     const item = taskAsText(node, report);
     return { ...item, children: blocks(item.children, report) } as T;
   }
+  if (node.type === "code" && !node.lang && node.meta) {
+    // Meta with no language would be written where the language goes.
+    report.droppedMarks = true;
+    return { ...node, meta: null } as T;
+  }
   if ("children" in node) {
     const children = blocks(node.children as Nodes[], report);
     // A quote or list left with nothing in it writes no lines at all.
@@ -237,8 +251,13 @@ const INLINE_PARENTS = new Set([
 function signatureOf(node: unknown): string {
   if (!node || typeof node !== "object") return "";
   const n = node as { type?: string; value?: unknown; children?: unknown[] };
-  // Code is marked, so text that moved into or out of a code block differs.
-  if (n.type === "code" && typeof n.value === "string") return `\u0001${n.value}\u0001`;
+  // Code and raw runs are marked, so text that moved into or out of a code
+  // block, or a raw run (a directive, a form field) read back as plain text,
+  // differs.
+  if (n.type === "code" && typeof n.value === "string") {
+    return `\u0001${(n as { lang?: string }).lang ?? ""}\u0002${n.value}\u0001`;
+  }
+  if (n.type === "html" && typeof n.value === "string") return `\u0003${n.value}\u0003`;
   if (typeof n.value === "string") return n.value;
   if (!Array.isArray(n.children)) return "";
   return n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");

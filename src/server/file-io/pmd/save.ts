@@ -367,19 +367,32 @@ function itemContentCopy(it: PmdItem): OutLine[] {
 }
 
 /** The marker to write for an item: its own when still right, else a fresh one. */
-function itemMarker(disk: PmdItem | undefined, list: List, index: number): string {
+function itemMarker(
+  disk: PmdItem | undefined,
+  list: List,
+  index: number,
+  counting: boolean,
+): string {
   if (!disk) return listMarker(list, index);
   // A kept marker must be the list's kind (`- ` vs a number), or a list
   // switched between bulleted and numbered would be written as two lists.
   if (/^\d/.test(disk.marker) !== (list.ordered === true)) return listMarker(list, index);
-  // A numbered list's first marker carries its start, which may have moved.
-  if (list.ordered && index === 0 && disk.marker !== listMarker(list, 0))
-    return listMarker(list, 0);
+  if (!list.ordered) return disk.marker;
+  // A list that counted up on disk is renumbered after an insert or delete;
+  // one written in another style (all `1.`) keeps its numbers, except the
+  // first, which carries the start.
+  if (counting || index === 0) return listMarker(list, index);
   return disk.marker;
 }
 
-function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx): OutLine[] {
-  const marker = itemMarker(e.disk, list, index);
+/** Did the list on disk number its items start, start + 1, …? */
+function countsUp(disk: ListBlock): boolean {
+  const nums = disk.items.map((it) => Number.parseInt(it.marker, 10));
+  return nums.every((n, k) => n === nums[0] + k);
+}
+
+function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, counting: boolean): OutLine[] {
+  const marker = itemMarker(e.disk, list, index, counting);
   if (e.matched && e.disk) {
     for (const c of e.disk.children) markVerbatim(c, ctx);
     if (marker === e.disk.marker) return copied(e.disk);
@@ -422,6 +435,7 @@ function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLi
     },
     ctx.mode,
   );
+  const counting = countsUp(disk);
   const out: OutLine[] = [];
   entries.forEach((e, k) => {
     const item: ItemEntry = {
@@ -435,7 +449,7 @@ function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLi
       const gap = gapBefore(entries[k - 1], e, ctx, list.spread ? 1 : 0);
       for (let g = 0; g < gap; g++) out.push({ text: "", abs: null });
     }
-    out.push(...emitItem(item, list, k, ctx));
+    out.push(...emitItem(item, list, k, ctx, counting));
   });
   return out;
 }

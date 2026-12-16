@@ -14,7 +14,7 @@
  * with no text), removed with its block. What this reports is counts only,
  * never comment text or authors: a save notice can reach Claude.
  */
-import { attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
+import { attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
 import { isDirectiveOpen, type PmdBlock, parseBody } from "./blocks.js";
 
 export interface CommentRemapCounts {
@@ -62,9 +62,27 @@ interface LineContext {
   verbatimStarts: Set<number>;
   texts: Map<number, string[]>;
   counts: CommentRemapCounts;
+  /** Ids of the highlights this remap removed. */
+  droppedIds: Set<string>;
 }
 
 /** The rewritten line, or null to remove it. */
+/**
+ * A reply (`re=`) to a highlight this remap dropped would name an id that no
+ * longer exists, so it loses its `re` and becomes a whole-document comment.
+ */
+function orphanReplies(out: string[], ctx: LineContext): void {
+  if (ctx.droppedIds.size === 0) return;
+  out.forEach((line, k) => {
+    if (!COMMENT_LINE.test(line)) return;
+    const block = parseAttrBlock(line, line.indexOf("{"));
+    const re = block ? attrValue(block, "re") : undefined;
+    if (!block || re === undefined || !ctx.droppedIds.has(re)) return;
+    out[k] = rewriteAttrBlock(line, block, { re: null });
+    ctx.counts.madeDocumentLevel++;
+  });
+}
+
 function remapLine(line: string, ctx: LineContext): string | null {
   const brace = line.indexOf("{");
   const block = brace === -1 ? null : parseAttrBlock(line, brace);
@@ -76,6 +94,8 @@ function remapLine(line: string, ctx: LineContext): string | null {
   if (newAt === undefined) {
     if (line.startsWith(":: ")) {
       ctx.counts.highlightsDropped++;
+      const id = attrId(block);
+      if (id !== undefined) ctx.droppedIds.add(id);
       return null;
     }
     ctx.counts.madeDocumentLevel++;
@@ -107,10 +127,24 @@ export function remapComments(
     verbatimStarts,
     texts: textIndex(newBody),
     counts: { moved: 0, quoteDropped: 0, madeDocumentLevel: 0, highlightsDropped: 0 },
+    droppedIds: new Set(),
   };
   const out: string[] = [];
   let depth = 0;
+  let fence: string | null = null;
   for (const line of lines) {
+    // A fenced code block in a comment's text is code: nothing in it opens or
+    // closes a directive, as in the body reader.
+    if (fence !== null) {
+      if (line === fence) fence = null;
+      out.push(line);
+      continue;
+    }
+    if (line.startsWith("```")) {
+      fence = /^`+/.exec(line)?.[0] ?? "```";
+      out.push(line);
+      continue;
+    }
     const isComment = depth === 0 && COMMENT_LINE.test(line);
     const next = isComment ? remapLine(line, ctx) : line;
     // The same opener test as the body reader, so depth cannot drift.
@@ -118,6 +152,7 @@ export function remapComments(
     else if (CLOSER.test(line)) depth = Math.max(0, depth - 1);
     if (next !== null) out.push(next);
   }
+  orphanReplies(out, ctx);
   const changed = out.length !== lines.length || out.some((l, k) => l !== lines[k]);
   return { lines: out, changed, counts: ctx.counts };
 }

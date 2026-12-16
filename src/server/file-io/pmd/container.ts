@@ -40,6 +40,8 @@ export interface PmdSection {
   marker: string;
   /** The section's content lines, without their line feeds. */
   lines: string[];
+  /** Line number of the marker in the file read (absent for a new section). */
+  line?: number;
 }
 
 export interface PmdContainer {
@@ -95,7 +97,11 @@ function checkOrder(sections: PmdSection[], endLine: number): PmdContainerError 
     const r = ORDER.indexOf(s.name);
     const repeated = seen.has(s.name) && !REPEATABLE.has(s.name);
     if (r < rank || repeated) {
-      return { code: "bad-container", line: endLine, reason: `section ${s.name} out of order` };
+      return {
+        code: "bad-container",
+        line: s.line ?? endLine,
+        reason: `section ${s.name} out of order`,
+      };
     }
     rank = r;
     seen.add(s.name);
@@ -126,7 +132,7 @@ function splitSections(
     if (!(ORDER as readonly string[]).includes(name)) {
       return { code: "bad-container", line: i + 1, reason: `unknown section ${name}` };
     }
-    sections.push({ name: name as SectionName, marker: line, lines: [] });
+    sections.push({ name: name as SectionName, marker: line, lines: [], line: i + 1 });
   }
   return { code: "bad-container", line: lines.length, reason: "no %PMD:end" };
 }

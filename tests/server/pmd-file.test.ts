@@ -133,13 +133,17 @@ describe("PMD save with an edit", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("1. one\n1. TWO\n1. three");
   });
 
-  it("renumbers the first item when the first item is deleted", () => {
+  it("renumbers a counting list after a delete, and keeps an all-1 list's style", () => {
     const text = file("1. one\n2. two\n3. three");
     const tree = editorTree(text);
     const list = tree.children[0];
     if (list.type !== "list") throw new Error("list");
     list.children.splice(0, 1);
-    expect(bodyOf(savePmd(text, tree).text)).toBe("1. two\n3. three");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("1. two\n2. three");
+    const ones = file("1. one\n1. two\n1. three");
+    const t2 = editorTree(ones);
+    (t2.children[0] as List).children.splice(1, 1);
+    expect(bodyOf(savePmd(ones, t2).text)).toBe("1. one\n1. three");
   });
 
   it("escapes new prose that would read as a directive or a marker", () => {
@@ -179,14 +183,11 @@ describe("PMD save with an edit", () => {
     expect(parseContainer(saved.text).ok).toBe(true);
   });
 
-  it("saves a raw block edited into two blocks as reshaped, marker escaped", () => {
+  it("refuses a raw block edited so part of it would read as text", () => {
     const text = file(":: page-break");
     const tree = editorTree(text);
     tree.children[0] = { type: "html", value: ":: page-break\n%PMD:end" } as RootContent;
-    const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe(":: page-break\n\\%PMD:end");
-    expect(saved.notices).toContainEqual({ kind: "reshaped" });
-    expect(parseContainer(saved.text).ok).toBe(true);
+    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
   it("refuses an edit whose text the file would not hold in the same place", () => {
@@ -694,5 +695,99 @@ describe("PMD save, fourth review round", () => {
   it("does not start a table at a delimiter row with no header row", () => {
     const blocks = parseBody("Some text\n|---|\n|x|").blocks;
     expect(blocks.map((b) => b.node.type)).toEqual(["paragraph"]);
+  });
+});
+
+describe("PMD save, fifth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
+
+  it("keeps a directive that now touches a letter as text, and says so", () => {
+    const text = file("Fill :field{name=x} here");
+    const tree = editorTree(text);
+    const p = tree.children[0] as { children: PhrasingContent[] };
+    p.children[0] = { type: "text", value: "Fill" };
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("Fill:field{name=x} here");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("escapes a { typed right after an inline directive", () => {
+    const text = file("See :mark[x] now");
+    const tree = editorTree(text);
+    const p = tree.children[0] as { children: PhrasingContent[] };
+    p.children[2] = { type: "text", value: "{y} now" };
+    expect(bodyOf(savePmd(text, tree).text)).toBe("See :mark[x]\\{y} now");
+  });
+
+  it("escapes a ! right before a link", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "text", value: "Wow!" },
+        { type: "link", url: "u", children: [{ type: "text", value: "click" }] },
+      ],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nWow\\![click](u)");
+  });
+
+  it("ignores directive lines inside a fenced block in a comment", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n::: comment {at=1 by=A}\n```\n::: note\n```\n:::\n::: comment {at=3 by=B}\nHi.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.unshift(para("Zero."));
+    expect(savePmd(text, tree).text).toContain("::: comment {at=5 by=B}");
+  });
+
+  it("turns replies to a dropped highlight into whole-document comments", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n:: comment {#h1 at=3 by=A}\n::: comment {re=h1 by=B}\nAgreed.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const out = savePmd(text, tree).text;
+    expect(out).not.toContain("#h1");
+    expect(out).toContain("::: comment {by=B}");
+  });
+
+  it("saves an edited item whose content starts on the line after its marker", () => {
+    const text = file("- \n  foo\n- bar");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    (item.children[0] as Paragraph).children = [{ type: "text", value: "foo2" }];
+    expect(() => savePmd(text, tree)).not.toThrow();
+  });
+
+  it("escapes a header cell of dashes", () => {
+    const text = file("| h | i |\n|---|---|\n| x | y |");
+    const tree = editorTree(text);
+    const head = (tree.children[0] as Table).children[0];
+    head.children[0].children = [{ type: "text", value: "-" }];
+    head.children[1].children = [{ type: "text", value: ":-:" }];
+    expect(bodyOf(savePmd(text, tree).text).split("\n")[0]).toBe("| \\- | \\:-: |");
+  });
+
+  it("drops meta from a code block with no language", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "code", lang: null, meta: "title=x", value: "x" });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```\nx\n```");
+  });
+
+  it("finds code spans in linear time over runs of growing length", () => {
+    const body = Array.from({ length: 1400 }, (_, k) => "`".repeat(k + 1)).join("a");
+    const t0 = performance.now();
+    parseBody(body);
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
+  it("reports the line of the section out of order", () => {
+    const text = "%PMD-0.1\n%PMD:meta\nt: x\n%PMD:style\n%PMD:body\nx\n%PMD:end\n";
+    expect(() => loadPmd(text)).toThrow(/line 5: section body out of order/);
   });
 });
