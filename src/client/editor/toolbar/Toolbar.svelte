@@ -25,7 +25,7 @@ import { licenseStore } from "../../hooks/useLicense.svelte";
 import type { DisplayPrefsUpdate, EditorMeasure, TextSize } from "../../hooks/useTandemSettings";
 import { heldInSoloOnCreate } from "../../panels/annotation-actions";
 import { ENTER_POPUP_MS, motionOff, popupEnter, registerFlySource } from "../../panels/cardMotion";
-import { pmPosToFlatOffset } from "../../positions";
+import { anchoredFields, pmPosToFlatOffset } from "../../positions";
 import DecorationsMenu from "../../shell/DecorationsMenu.svelte";
 import DisplayMenu from "../../shell/DisplayMenu.svelte";
 import { onOutsideEvent } from "../../utils/dismiss-outside";
@@ -895,7 +895,7 @@ function createAnnotation(
     author: "user" as const,
     type,
     audience,
-    range: { from: flatFrom, to: flatTo },
+    ...anchoredFields(ydoc, flatFrom, flatTo),
     content,
     status: "pending" as const,
     timestamp: Date.now(),

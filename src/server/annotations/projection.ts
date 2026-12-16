@@ -400,7 +400,11 @@ export function acceptedPayload(ann: ChannelEligible): AnnotationAcceptedPayload
 }
 
 export function dismissedPayload(ann: ChannelEligible): AnnotationDismissedPayload {
-  return { annotationId: ann.id, textSnippet: ann.textSnapshot ?? "" };
+  return {
+    annotationId: ann.id,
+    textSnippet: ann.textSnapshot ?? "",
+    ...(ann.dismissReason === "text-deleted" ? { reason: "text-deleted" as const } : {}),
+  };
 }
 
 export function replyPayload(

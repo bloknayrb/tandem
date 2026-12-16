@@ -98,7 +98,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/panels/useAnnotationReview.svelte.ts": {
-      "lines": 1198,
+      "lines": 1141,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/shell/TitleBar.svelte": {
@@ -114,7 +114,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/lifecycle.ts": {
-      "lines": 1827,
+      "lines": 1773,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/store.ts": {
@@ -214,7 +214,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document.ts": {
-      "lines": 1971,
+      "lines": 1942,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/server.ts": {
@@ -250,7 +250,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/types.ts": {
-      "lines": 939,
+      "lines": 853,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     }
   }

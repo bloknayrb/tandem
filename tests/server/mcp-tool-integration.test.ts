@@ -3591,11 +3591,13 @@ describe("MCP tool integration — cross-block tandem_edit re-anchors the tail (
 
   it("refuses to relocate an annotation SPANNING the join, leaving it degraded", async () => {
     // The second measured shape: partially overwritten, so there is no correct
-    // destination and any placement would be a guess.
+    // destination and any placement would be a guess. It runs on past the
+    // edit's end (to "epsilon"): a record wholly inside the replaced span is
+    // auto-dismissed instead (the spec below), so it must keep some text here.
     const ydoc = setupDoc("x-block-3", FIXTURE);
     await client.callTool({
       name: "tandem_comment",
-      arguments: { from: 11, to: 23, text: "spans the join" },
+      arguments: { from: 11, to: 31, text: "spans the join" },
     });
 
     const writes = await annotationWrites(ydoc, () =>
@@ -3625,7 +3627,7 @@ describe("MCP tool integration — cross-block tandem_edit re-anchors the tail (
     expect(extractText(ydoc).slice(annRange(anns[0]).from, annRange(anns[0]).to)).toBe("zeta");
   });
 
-  it("writes nothing when every annotation lies inside the replaced span", async () => {
+  it("relocates nothing inside the replaced span: Claude's own record there is dismissed", async () => {
     const ydoc = setupDoc("x-block-5", FIXTURE);
     await client.callTool({
       name: "tandem_comment",
@@ -3635,7 +3637,14 @@ describe("MCP tool integration — cross-block tandem_edit re-anchors the tail (
     const writes = await annotationWrites(ydoc, () =>
       client.callTool({ name: "tandem_edit", arguments: { from: 6, to: 23, newText: "XX" } }),
     );
-    expect(writes, "every candidate refuses").toBe(0);
+    // The #1765 remap refuses every candidate; the two writes are the
+    // auto-dismiss of Claude's own record, whose whole text the edit removed,
+    // and parking its flat range at a point (the old offsets hold other text).
+    expect(writes, "only the auto-dismiss and its park write").toBe(2);
+    const rec = ydoc.getMap(Y_MAP_ANNOTATIONS).values().next().value as Annotation;
+    expect(rec.status).toBe("dismissed");
+    expect(rec.dismissReason).toBe("text-deleted");
+    expect(rec.range.from).toBe(rec.range.to);
   });
 
   it("leaves an annotation in an untouched later paragraph covering its own text", async () => {

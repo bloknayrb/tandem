@@ -19,6 +19,7 @@ import { installContextMenu } from "./context-menu/install";
 import { buildSchemaExtensions } from "./editor-extensions";
 import { makeEditorProps } from "./editor-props";
 import { AnnotationExtension, annotationPluginKey } from "./extensions/annotation";
+import { AnnotationAutoDismiss } from "./extensions/annotation-auto-dismiss";
 import { AnnotationPingExtension } from "./extensions/annotationPing";
 import { AuthorshipExtension } from "./extensions/authorship";
 import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
@@ -160,6 +161,9 @@ $effect(() => {
         },
       }),
       AnnotationExtension.configure({ ydoc }),
+      // Dismisses an annotation whose whole text the user's own edit deleted,
+      // and restores it on this tab's Ctrl+Z (annotation-auto-dismiss.ts).
+      AnnotationAutoDismiss.configure({ ydoc }),
       // A4 (#798) gutter ping on annotation arrival — owns its own ephemeral
       // node-decoration set, independent of AnnotationExtension's perf-tuned
       // inline-decoration plugin (see annotationPing.ts).

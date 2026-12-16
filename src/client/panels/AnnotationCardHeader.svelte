@@ -120,8 +120,10 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
       <span
         class="ach-status"
         class:is-accepted={annotation.status === "accepted"}
-        class:is-resolved={statusWord === "resolved"}
-        class:is-rejected={annotation.status !== "accepted" && statusWord !== "resolved"}
+        class:is-resolved={statusWord === "resolved" || statusWord === "text deleted"}
+        class:is-rejected={annotation.status !== "accepted" &&
+          statusWord !== "resolved" &&
+          statusWord !== "text deleted"}
       >
         {statusWord}
       </span>

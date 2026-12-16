@@ -92,6 +92,18 @@ export type SanitizationEvent =
 export type OnLossy = (event: SanitizationEvent) => void;
 
 /**
+ * `dismissReason` (auto-dismiss on deleted text), kept ONLY on a dismissed
+ * record, so a path that copies a whole record into a new status (an edit, a
+ * merge, a remap) cannot carry a stale reason with it. Status is read first:
+ * the reason is not consulted at all on any other record.
+ */
+function dismissReasonField(ann: RawAnnotation): { dismissReason?: "text-deleted" } {
+  return ann.status === "dismissed" && ann.dismissReason === "text-deleted"
+    ? { dismissReason: "text-deleted" }
+    : {};
+}
+
+/**
  * Normalize a legacy annotation into the unified shape.
  * - `suggestion` → `comment` with `suggestedText` + `content` (parsed from JSON)
  * - `question` → `comment` (directedAt removed per ADR-027)
@@ -209,6 +221,10 @@ export function sanitizeAnnotation(
     ...(ann.resolvedBy === "user" || ann.resolvedBy === "claude"
       ? { resolvedBy: ann.resolvedBy }
       : {}),
+    // Auto-dismissal's reason, allowlisted like `resolvedBy`. Kept ONLY on a
+    // dismissed record, so a server path that copies a whole record into a new
+    // status (an edit, a merge, a remap) cannot carry a stale reason with it.
+    ...dismissReasonField(ann),
     // #2360: undo reads both off the SANITIZED record to give a reply-accepted
     // parent back its own proposal (or none). Stripped here, undo would leave
     // Claude's rewrite in the parent's `suggestedText` — on a user's comment,

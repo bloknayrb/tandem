@@ -229,7 +229,8 @@ export function createTutorial(
     if (
       seeds.length > 0 &&
       seeds.every((a) => a.status !== "pending") &&
-      seeds.some((a) => a.resolvedBy !== "claude")
+      // A seed whose text the user deleted was not reviewed either.
+      seeds.some((a) => a.resolvedBy !== "claude" && a.dismissReason !== "text-deleted")
     ) {
       reviewed = true;
     }
