@@ -3578,7 +3578,20 @@ describe("evaluateNodeSecurity on end-of-life and prerelease Node (ADR-059)", ()
     expect(after.fix).toBe("Upgrade to Node.js 24 or later from https://nodejs.org");
   });
 
-  it("names no line when the table knows no supported LTS line above the running one", () => {
+  it("names the newest supported LTS line below when no higher line is LTS yet", () => {
+    // 25.x ended 2026-06-01; 26.x became LTS only on 2026-10-28.
+    const outcome = evaluateNodeSecurity("v25.9.0", new Date("2026-07-01T00:00:00Z"));
+    expect(outcome.fix).toBe("Upgrade to Node.js 24 or later from https://nodejs.org");
+  });
+
+  it("tells a desktop user on the bundled Node to update Tandem, not to install Node", () => {
+    const outcome = evaluateNodeSecurity("v22.24.0", new Date("2027-05-01T00:00:00Z"), true);
+    expect(outcome.status).toBe("warn");
+    expect(outcome.message).toContain("bundled with Tandem");
+    expect(outcome.fix).toBe("Update Tandem to the latest version");
+  });
+
+  it("names no line when the table knows no supported LTS line at all", () => {
     const outcome = evaluateNodeSecurity("v26.15.0", new Date("2030-05-01T00:00:00Z"));
     expect(outcome.status).toBe("warn");
     expect(outcome.fix).toBe("Upgrade to a supported Node.js LTS line from https://nodejs.org");

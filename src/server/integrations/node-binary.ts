@@ -51,7 +51,6 @@ import { isRecordableSystemNode, SYSTEM_NODE_MIN_VERSION } from "./system-node-v
 export {
   isRecordableSystemNode,
   meetsSystemNodeFloor,
-  parseNodeVersionTriplet,
   SYSTEM_NODE_MIN_VERSION,
 } from "./system-node-version.js";
 

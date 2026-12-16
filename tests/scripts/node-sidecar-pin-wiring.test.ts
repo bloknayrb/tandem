@@ -643,6 +643,20 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       );
     });
 
+    it("an index outage still runs the table check in the full run", async () => {
+      const schedule = scheduleOf(EOL_TABLE);
+      (schedule.v22 as { end: string }).end = "2027-03-31";
+      const code = await mainAt({
+        pinned: "22.23.2",
+        floors: [floor("22.23.2")],
+        load: async () => {
+          throw new Error("simulated network failure");
+        },
+        loadSchedule: async () => schedule,
+      });
+      expect(code).toBe(EXIT_BEHIND);
+    });
+
     it("an unreadable schedule makes the full run CANNOT_EVALUATE, never OK or BEHIND", async () => {
       const code = await mainAt({
         pinned: "22.23.2",

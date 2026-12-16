@@ -51,17 +51,23 @@ export function isNodeLinePastEol(major: number, now: Date = new Date()): boolea
 }
 
 /**
- * The lowest line above `major` that is LTS at `now` and not past end of life:
- * the line to tell someone on an EOL or prerelease Node to move to. Undefined
- * when the table names none (it is out of date; CI says so).
+ * The line to tell someone on an EOL or prerelease Node to move to: the lowest
+ * line above `major` that is LTS at `now` and not past end of life, or, when no
+ * higher line is LTS yet (25.x between its end and 26's LTS date), the newest
+ * supported LTS line below it. Undefined when the table names none (it is out
+ * of date; CI says so).
  */
 export function nextSupportedLtsLine(major: number, now: Date = new Date()): number | undefined {
   const t = now.getTime();
-  return Object.entries(LINES)
-    .map(([key, line]) => ({ major: Number(key), line }))
+  const supported = Object.entries(LINES)
     .filter(
-      ({ major: m, line }) =>
-        m > major && line.lts !== undefined && dayStart(line.lts) <= t && t < dayStart(line.end),
+      ([, line]) => line.lts !== undefined && dayStart(line.lts) <= t && t < dayStart(line.end),
     )
-    .sort((a, b) => a.major - b.major)[0]?.major;
+    .map(([key]) => Number(key));
+  const above = supported.filter((m) => m > major);
+  return above.length > 0
+    ? Math.min(...above)
+    : supported.length > 0
+      ? Math.max(...supported)
+      : undefined;
 }

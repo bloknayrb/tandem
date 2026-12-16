@@ -472,6 +472,18 @@ export async function main({
         return null;
       });
   const pinEolCode = pinEol?.code ?? EXIT_OK;
+  /** The full run's table check; EXIT_OK under --pin-only, which never starts the fetch. */
+  const checkScheduleDrift = async () => {
+    if (schedulePromise === null) return EXIT_OK;
+    const schedule = await schedulePromise;
+    if (schedule === null) return EXIT_CANNOT_EVALUATE;
+    const table = checkEolTable({ table: eol, schedule, now });
+    for (const finding of table.findings) report(finding.code, finding.message);
+    if (table.findings.length === 0) {
+      report(EXIT_OK, "The Node end-of-life table matches Node's schedule.");
+    }
+    return table.code;
+  };
   let index;
   try {
     index = await load();
@@ -480,7 +492,8 @@ export async function main({
     // reported success would make this gate mute itself the first time
     // nodejs.org hiccuped.
     console.error(`::warning::node-sidecar-pin: could not read the release index: ${err.message}`);
-    return worstCode([EXIT_CANNOT_EVALUATE, pinEolCode]);
+    // The table check needs only Node's schedule, so an index outage must not hide it.
+    return worstCode([EXIT_CANNOT_EVALUATE, pinEolCode, await checkScheduleDrift()]);
   }
 
   const pin = evaluatePin({ pinned, index, now });
@@ -497,14 +510,7 @@ export async function main({
     );
   }
 
-  const schedule = await schedulePromise;
-  if (schedule === null) return worstCode([pinCode, security.code, EXIT_CANNOT_EVALUATE]);
-  const table = checkEolTable({ table: eol, schedule, now });
-  for (const finding of table.findings) report(finding.code, finding.message);
-  if (table.findings.length === 0)
-    report(EXIT_OK, "The Node end-of-life table matches Node's schedule.");
-
-  return worstCode([pinCode, security.code, table.code]);
+  return worstCode([pinCode, security.code, await checkScheduleDrift()]);
 }
 
 // Only run when invoked as a script, so the wiring test can import the exports.

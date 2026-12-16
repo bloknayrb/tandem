@@ -350,7 +350,7 @@ function checkNodeVersion(r: Recorder): void {
 // ── Check: Node.js security release ─────────────────────────────────
 
 function checkNodeSecurity(r: Recorder, now?: Date): void {
-  const result = evaluateNodeSecurity(process.version, now);
+  const result = evaluateNodeSecurity(process.version, now, isBundledSidecarNode(process.execPath));
   if (result.status === "pass") r.pass(result.message);
   else r.warn(result.message, result.fix);
 }

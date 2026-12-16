@@ -54,7 +54,8 @@ export function isOlderTriplet(a: ParsedNodeVersion, b: ParsedNodeVersion): bool
  * newest security release on its line (#2305). Each floor names its own release:
  * one release need not fix every line. Ascending, one per major (wiring-pinned):
  * {@link evaluateNodeSecurity} takes the first floor whose major is >= the
- * running one, so an unlisted line (odd, end-of-life, pre-22) gets the next one up.
+ * running one, so a line the end-of-life table does not list (21, or pre-20)
+ * gets the next one up; a listed line past end of life is warned about first.
  */
 export const NODE_SECURITY_FLOORS: ReadonlyArray<{ version: string; release: string }> =
   NODE_SECURITY_FLOOR_DATA;
@@ -75,6 +76,7 @@ const SECURITY_FLOORS = NODE_SECURITY_FLOORS.map((floor) => ({
 export function evaluateNodeSecurity(
   version: string,
   now: Date = new Date(),
+  bundled = false,
 ): {
   status: "pass" | "warn";
   message: string;
@@ -93,6 +95,15 @@ export function evaluateNodeSecurity(
   }
   if (isNodeLinePastEol(parsed.major, now)) {
     const next = nextSupportedLtsLine(parsed.major, now);
+    // The desktop app runs its own bundled Node: a Node download changes
+    // nothing there, a Tandem update does (the yearly rotation moves it).
+    if (bundled) {
+      return {
+        status: "warn",
+        message: `Node.js ${version} (bundled with Tandem) — the ${parsed.major}.x line reached end of life on ${nodeLineEndOfLife(parsed.major)} and gets no more security fixes`,
+        fix: "Update Tandem to the latest version",
+      };
+    }
     return {
       status: "warn",
       message: `Node.js ${version} — the ${parsed.major}.x line reached end of life on ${nodeLineEndOfLife(parsed.major)} and gets no more security fixes`,
