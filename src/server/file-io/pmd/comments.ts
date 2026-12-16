@@ -70,7 +70,8 @@ interface LineContext {
 
 /**
  * A reply (`re=`) to a highlight this remap dropped would name an id that no
- * longer exists, so it loses its `re` and becomes a whole-document comment.
+ * longer exists, so it loses its `re`: with no `at` it becomes a
+ * whole-document comment.
  */
 function orphanReplies(out: string[], topLevel: number[], ctx: LineContext): void {
   if (ctx.droppedIds.size === 0) return;
@@ -81,7 +82,8 @@ function orphanReplies(out: string[], topLevel: number[], ctx: LineContext): voi
     const re = block ? attrValue(block, "re") : undefined;
     if (!block || re === undefined || !ctx.droppedIds.has(re)) return;
     out[k] = rewriteAttrBlock(line, block, { re: null });
-    ctx.counts.madeDocumentLevel++;
+    // One that still names a block with `at` stays on that block.
+    if (attrValue(block, "at") === undefined) ctx.counts.madeDocumentLevel++;
   });
 }
 

@@ -305,7 +305,8 @@ function writeQuote(children: BlockContent[], ctx: Ctx): string[] {
     children.map((c) => writeBlockCtx(c, ctx)),
     true,
   );
-  return quoteLines(inner);
+  // A quote with nothing in it is a lone `>`, as the reader reads one.
+  return inner.length === 0 ? [">"] : quoteLines(inner);
 }
 
 export function quoteLines(inner: string[]): string[] {

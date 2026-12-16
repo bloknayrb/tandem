@@ -89,9 +89,16 @@ function readItem(s: string, i: number): AttrItem | null {
   return { kind: "pair", key: s.slice(i, keyEnd), value: v.value, start: i, end: v.end };
 }
 
-function violatesUniqueness(items: AttrItem[], item: AttrItem): boolean {
-  if (item.kind === "id") return items.some((x) => x.kind === "id");
-  if (item.kind === "pair") return items.some((x) => x.kind === "pair" && x.key === item.key);
+/**
+ * One id and each key once per block. `seen` holds the keys read so far, and
+ * `#` for an id (not a key character), so the check is constant time: a scan
+ * of the earlier items made a long block quadratic.
+ */
+function violatesUniqueness(seen: Set<string>, item: AttrItem): boolean {
+  if (item.kind === "class") return false;
+  const key = item.kind === "id" ? "#" : item.key;
+  if (seen.has(key)) return true;
+  seen.add(key);
   return false;
 }
 
@@ -102,12 +109,13 @@ function violatesUniqueness(items: AttrItem[], item: AttrItem): boolean {
 export function parseAttrBlock(s: string, start: number): AttrBlock | null {
   if (s[start] !== "{") return null;
   const items: AttrItem[] = [];
+  const seen = new Set<string>();
   let i = start + 1;
   while (i < s.length) {
     while (isSpace(s[i])) i++;
     if (s[i] === "}") return { items, start, end: i + 1 };
     const item = readItem(s, i);
-    if (!item || violatesUniqueness(items, item)) return null;
+    if (!item || violatesUniqueness(seen, item)) return null;
     items.push(item);
     i = item.end;
     if (!isSpace(s[i]) && s[i] !== "}") return null;

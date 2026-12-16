@@ -593,11 +593,11 @@ describe("PMD save, third review round", () => {
     expect(() => savePmd(text, tree)).not.toThrow();
   });
 
-  it("drops an empty quote", () => {
+  it("writes an empty quote as a lone >", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({ type: "blockquote", children: [{ type: "paragraph", children: [] }] });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n>");
   });
 
   it("drops an attribute block's first item with its separating space", () => {
@@ -1066,5 +1066,65 @@ describe("PMD save, ninth review round", () => {
   it("keeps a paragraph unchanged when saved with no edit after round 9", () => {
     const text = file("Some *em* and **strong** text.");
     expect(savePmd(text, editorTree(text)).changed).toBe(false);
+  });
+});
+
+describe("PMD save, tenth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps touching images and directives raw in an untouched paragraph", () => {
+    const text = file("See ![a](x.png)![b](y.png) here.\n\n:field{#a}:field{#b}\n\nEnd.");
+    const tree = editorTree(text);
+    tree.children[2] = para("End, edited.");
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe(
+      "See ![a](x.png)![b](y.png) here.\n\n:field{#a}:field{#b}\n\nEnd, edited.",
+    );
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("parses a long attribute block in linear time", () => {
+    const line = `:a{${Array.from({ length: 150_000 }, (_, k) => `k${k}=1`).join(" ")}`;
+    const t0 = performance.now();
+    parseBody(line);
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+
+  it("puts back a deleted closer when the edit also removes a directive open on disk", () => {
+    const text = file("::: note\np1\n:::\n\np2\n\n::: tip\np3");
+    const tree = editorTree(text);
+    tree.children = tree.children.filter(
+      (c) => !(c.type === "html" && (c.value === ":::" || c.value === "::: tip")),
+    );
+    const saved = savePmd(text, tree);
+    const body = bodyOf(saved.text);
+    expect(body.indexOf(":::\n")).toBeLessThan(body.indexOf("p2"));
+    expect(saved.notices).toContainEqual({ kind: "directive-closed", count: 1 });
+  });
+
+  it("keeps an empty quote already on disk", () => {
+    const text = file("Intro.\n\n>\n\nOutro.\n\n- >\n- b");
+    const tree = editorTree(text);
+    tree.children[0] = para("Intro, edited.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("Intro, edited.\n\n>\n\nOutro.\n\n- >\n- b");
+  });
+
+  it("reports an id the edit declared twice", () => {
+    const text = file("# Intro {#intro}\n\nBody.");
+    const tree = editorTree(text);
+    tree.children.push(structuredClone(tree.children[0]));
+    expect(savePmd(text, tree).notices).toContainEqual({ kind: "duplicate-ids", count: 1 });
+  });
+
+  it("does not count a reply that keeps its at as made document-level", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n:: comment {#h1 at=3 by=A}\n::: comment {re=h1 at=1 by=B}\nReply.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const n = savePmd(text, tree).notices.find((x) => x.kind === "comments-remapped");
+    expect(n).toMatchObject({ counts: { highlightsDropped: 1, madeDocumentLevel: 0 } });
   });
 });

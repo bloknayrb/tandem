@@ -12,7 +12,7 @@
  * changes another section records the layout again or takes it out).
  */
 import type { Root } from "mdast";
-import { type PmdIssue, parseBody } from "./blocks.js";
+import { type PmdBlock, type PmdIssue, parseBody } from "./blocks.js";
 import { keyOf } from "./canon.js";
 import { type CommentRemapCounts, remapComments } from "./comments.js";
 import {
@@ -37,6 +37,8 @@ export type PmdNotice =
   | { kind: "directive-closed"; count: number }
   /** Closers of nested directives whose opening line was deleted were removed. */
   | { kind: "directive-unwrapped"; count: number }
+  /** The body now declares an id more than once (e.g. a heading pasted with its `{#id}`). */
+  | { kind: "duplicate-ids"; count: number }
   | { kind: "comments-remapped"; counts: CommentRemapCounts };
 
 export class PmdFileError extends Error {
@@ -83,12 +85,12 @@ function guardMarkers(lines: string[]): string[] {
   return lines.map((l) => (l.startsWith("%PMD:") ? `\\${l}` : l));
 }
 
-/** Directives left open at the top level, which run to the end of the body. */
-function openAtTop(body: string): number {
+/** Opening lines (1-based) of directives left open at the top level, which run to the end of the body. */
+function openersAtTop(body: string): number[] {
   const lines = body.split("\n");
-  return parseBody(body).issues.filter(
-    (i) => i.code === "unclosed-directive" && lines[i.line - 1]?.startsWith(":"),
-  ).length;
+  return parseBody(body)
+    .issues.filter((i) => i.code === "unclosed-directive" && lines[i.line - 1]?.startsWith(":"))
+    .map((i) => i.line);
 }
 
 interface Closed {
@@ -218,7 +220,12 @@ function keysWithout(body: string, skip: Set<number>): string[] {
  * its container, so neither gets a closer.
  */
 function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
-  const count = Math.max(0, openAtTop(lines.join("\n")) - openAtTop(diskBody));
+  // A directive open on disk whose opening line this edit deleted is no longer
+  // open, so it does not offset one this edit left open.
+  const survives = survivesIn(lineMap, lines);
+  const diskLines = diskBody.split("\n");
+  const stillOpen = openersAtTop(diskBody).filter((l) => survives(l, diskLines[l - 1])).length;
+  const count = Math.max(0, openersAtTop(lines.join("\n")).length - stillOpen);
   if (count === 0) return { lines, lineMap, count };
   const deleted = deletedClosers(diskBody, lineMap, lines).slice(0, count);
   // A closer goes back only before a line that starts a top-level block, never
@@ -262,6 +269,28 @@ function openForSave(diskText: string): PmdContainer {
   return parsed.container;
 }
 
+/** Every id the body's blocks declare, nested ones included. */
+function declaredIds(body: string): string[] {
+  const out: string[] = [];
+  const visit = (blocks: PmdBlock[]) => {
+    for (const b of blocks) {
+      out.push(...(b.ids ?? []));
+      if (b.kind === "quote") visit(b.children);
+      if (b.kind === "list") for (const it of b.items) visit(it.children);
+    }
+  };
+  visit(parseBody(body).blocks);
+  return out;
+}
+
+/** How many ids a body declares more than once. */
+function duplicateIds(body: string): number {
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const id of declaredIds(body)) (seen.has(id) ? dup : seen).add(id);
+  return dup.size;
+}
+
 /** Remaps the comments section to the new body. */
 function remapSection(
   container: PmdContainer,
@@ -298,6 +327,9 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   if (saved.report.droppedMarks) notices.push({ kind: "marks-dropped" });
   if (saved.tasksAsText) notices.push({ kind: "tasks-as-text" });
   if (saved.reshaped || unwrapped.reshaped) notices.push({ kind: "reshaped" });
+  // Not refused: the user made the copy. Reported only when this save adds one.
+  const dups = duplicateIds(closed.lines.join("\n"));
+  if (dups > duplicateIds(diskBody)) notices.push({ kind: "duplicate-ids", count: dups });
   container = withSection(container, "body", closed.lines);
 
   container = remapSection(

@@ -41,7 +41,7 @@ interface BlockBase {
   lines: SrcLine[];
   /** Blank lines between the previous sibling (or container start) and this. */
   gap: number;
-  /** Ids this block declares, for duplicate and link checks. */
+  /** Ids this block declares, for the save's duplicate-id notice. */
   ids?: string[];
 }
 

@@ -120,15 +120,23 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
 
 /**
  * A raw run (directive, image, attribute block) is written as it is, so it
- * stays raw only if it reads back as one raw run. One that no longer does,
+ * stays raw only if it reads back as raw. One that no longer does,
  * such as a heading's `{#id}` left in a paragraph when the heading was made
  * one, or a directive edited until it no longer parses, becomes its text.
  * A heading's own attribute block is placed by `headingChildren`.
  */
 function rawRun(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {
   if (place === "line" && value.startsWith("{")) return [{ type: "html", value }];
+  // Touching raw runs (`![a](x)![b](y)`) are one run in the editor, which
+  // marks raw text alike and so merges neighbours: it stays raw if it reads
+  // back as raw runs alone that join to the same text.
   const back = parseInlines(value).nodes;
-  if (back.length === 1 && back[0].type === "html" && back[0].value === value) {
+  const raw = back.every((n) => n.type === "html");
+  if (
+    back.length > 0 &&
+    raw &&
+    back.map((n) => (n as { value: string }).value).join("") === value
+  ) {
     return [{ type: "html", value }];
   }
   report.droppedMarks = true;
@@ -291,8 +299,10 @@ function listItem(node: ListItem, report: NormalizeReport): ListItem {
 
 function container(node: Nodes & { children: unknown[] }, report: NormalizeReport): Nodes | null {
   const children = blocks(node.children as Nodes[], report);
-  // A quote or list left with nothing in it writes no lines at all.
-  if (children.length === 0 && (node.type === "blockquote" || node.type === "list")) return null;
+  // A list left with no items writes no lines at all. An empty quote stays:
+  // it is a lone `>`, which a file can hold (the editor gives it an empty
+  // paragraph, dropped above, so both sides agree).
+  if (children.length === 0 && node.type === "list") return null;
   // A loose item makes its list loose too.
   if (node.type === "list" && !node.spread && children.some((c) => (c as ListItem).spread)) {
     return { ...node, children, spread: true } as Nodes;
