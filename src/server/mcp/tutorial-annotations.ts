@@ -231,7 +231,14 @@ export function resetTutorialAnnotations(doc: Y.Doc, filePath: string): string[]
         console.error(`[tutorial] ${def.id} holds a record that is not the seed — left alone`);
         continue;
       }
-      if (action === "keep") continue;
+      if (action === "keep") {
+        // The user's own seed keeps what they made of it, but the text under it was just replaced
+        // with the shipped text, so its range is re-anchored on that text: the reload's remap can
+        // leave a kept offset beside it (seen on Windows, 2026-12-16).
+        const moved = reanchored(doc, def, stored as Annotation, fullText);
+        if (moved !== undefined) map.set(def.id, moved);
+        continue;
+      }
       const rev = Math.max(finiteRev(stored), finiteRev(deleted.get(def.id))) + 1;
       const annotation = mintSeed(doc, def, fullText, rev);
       if (annotation === undefined) continue;
@@ -244,6 +251,25 @@ export function resetTutorialAnnotations(doc: Y.Doc, filePath: string): string[]
 }
 
 /** Whether a stored record is the seed `def` describes: same author and type. */
+/** A kept user seed with its range (and anchor) moved onto its target text, or undefined. */
+function reanchored(
+  doc: Y.Doc,
+  def: TutorialAnnotationDef,
+  stored: Annotation,
+  fullText: string,
+): Annotation | undefined {
+  const fresh = mintSeed(doc, def, fullText, finiteRev(stored) + 1);
+  if (fresh === undefined) return undefined;
+  const { relRange: _stale, ...rest } = stored;
+  return {
+    ...rest,
+    range: fresh.range,
+    ...(fresh.relRange !== undefined ? { relRange: fresh.relRange } : {}),
+    textSnapshot: def.targetText,
+    rev: fresh.rev,
+  } as Annotation;
+}
+
 /**
  * What a replay does with the record under a seed's key. The user's own seeds (the note and the
  * highlight, #1725) are theirs to have rewritten, so one is brought back only when it is gone

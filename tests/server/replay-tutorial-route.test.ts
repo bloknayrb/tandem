@@ -442,6 +442,25 @@ describe("restoring the original text", () => {
     expect((map.get(claude) as Annotation).status).toBe("pending");
   });
 
+  it("re-anchors a kept user seed that holds a stale offset on its shipped text", async () => {
+    await writeWelcome(PRISTINE);
+    const opened = await openFromDisk(welcome);
+    const doc = getOrCreateDocument(opened.documentId);
+    const map = doc.getMap(Y_MAP_ANNOTATIONS);
+    const highlight = TUTORIAL_ANNOTATIONS.find((d) => d.type === "highlight");
+    if (!highlight) throw new Error("no highlight seed");
+    const { relRange: _drop, ...stored } = map.get(highlight.id) as Annotation;
+    const stale = { from: stored.range.from - 4, to: stored.range.to - 4 };
+    map.set(highlight.id, { ...stored, range: stale, content: "Mine" } as Annotation);
+
+    expect((await replay())._status).toBe(200);
+
+    const after = map.get(highlight.id) as Annotation;
+    expect(extractText(doc).slice(after.range.from, after.range.to)).toBe(highlight.targetText);
+    expect(after.content).toBe("Mine");
+    expect(after.relRange).toBeDefined();
+  });
+
   it("refuses with 409 and leaves the text unchanged when the user's copy cannot be backed up", async () => {
     await writeWelcome(EDITED);
     // The backups root is a FILE, so no snapshot can be written under it.
