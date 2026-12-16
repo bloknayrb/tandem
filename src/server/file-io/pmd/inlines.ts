@@ -60,7 +60,6 @@ function runEnd(s: string, i: number, ch: string): number {
   return j;
 }
 
-/** Find a closing backtick run of exactly n backticks after `from`. */
 /**
  * Start positions of every backtick run, by run length, built once per string
  * for the duration of one `parseInlines` call (which clears it). Without it

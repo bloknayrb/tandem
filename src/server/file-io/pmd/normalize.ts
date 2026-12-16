@@ -105,6 +105,13 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
   return [{ ...n, url, title: null, children }];
 }
 
+/** An image with no URL has no PMD form (the reader needs a target): its alt text stays. */
+function image(n: PhrasingContent & { type: "image" }, place: Place, report: NormalizeReport) {
+  if (n.title || n.url === "") report.droppedMarks = true;
+  if (n.url === "") return n.alt ? [{ type: "text" as const, value: cleanText(n.alt, place) }] : [];
+  return [{ type: "html" as const, value: imageSource(n, place === "cell") }];
+}
+
 function one(n: PhrasingContent, place: Place, report: NormalizeReport): PhrasingContent[] {
   switch (n.type) {
     case "text":
@@ -116,8 +123,7 @@ function one(n: PhrasingContent, place: Place, report: NormalizeReport): Phrasin
     case "inlineCode":
       return inlineCode(n.value, place, report);
     case "image":
-      if (n.title) report.droppedMarks = true;
-      return [{ type: "html", value: imageSource(n, place === "cell") }];
+      return image(n, place, report);
     case "link":
       return link(n, place, report);
     case "emphasis":
@@ -150,19 +156,32 @@ function phrasing(
   });
 }
 
-function isEdgeBlank(n: PhrasingContent): boolean {
-  return n.type === "break" || (n.type === "text" && n.value.trim() === "");
+/**
+ * Whitespace a block edge loses. A paragraph or heading keeps other Unicode
+ * whitespace (a no-break space) at its edges, since the reader strips only
+ * spaces and tabs there; a table cell's text is trimmed whole (`table.ts`).
+ */
+function edgeSpace(cell: boolean): RegExp {
+  return cell ? /\s/ : /[ \t\n]/;
+}
+
+function isEdgeBlank(n: PhrasingContent, ws: RegExp): boolean {
+  if (n.type === "break") return true;
+  return n.type === "text" && [...n.value].every((c) => ws.test(c));
 }
 
 /** Edge whitespace and hard breaks of a block are not written (`writeParagraph` trims). */
-function trimEdges(nodes: PhrasingContent[]): PhrasingContent[] {
+function trimEdges(nodes: PhrasingContent[], cell = false): PhrasingContent[] {
+  const ws = edgeSpace(cell);
+  const lead = new RegExp(`^${ws.source}+`);
+  const tail = new RegExp(`${ws.source}+$`);
   const out = [...nodes];
-  while (out.length > 0 && isEdgeBlank(out[0])) out.shift();
-  while (out.length > 0 && isEdgeBlank(out[out.length - 1])) out.pop();
+  while (out.length > 0 && isEdgeBlank(out[0], ws)) out.shift();
+  while (out.length > 0 && isEdgeBlank(out[out.length - 1], ws)) out.pop();
   const first = out[0];
-  if (first?.type === "text") out[0] = { ...first, value: first.value.trimStart() };
+  if (first?.type === "text") out[0] = { ...first, value: first.value.replace(lead, "") };
   const last = out[out.length - 1];
-  if (last?.type === "text") out[out.length - 1] = { ...last, value: last.value.trimEnd() };
+  if (last?.type === "text") out[out.length - 1] = { ...last, value: last.value.replace(tail, "") };
   // The reader drops spaces before a hard break, and a line after one starts
   // without indentation.
   return out.map((n, k) => {
@@ -205,6 +224,22 @@ function taskAsText(item: ListItem, report: NormalizeReport): ListItem {
   return { ...item, checked: null, children };
 }
 
+/**
+ * A numbered line that does not start at 1 cannot interrupt a paragraph
+ * (`startsBlock` in blocks.ts), so a nested list like that after an item's paragraph needs a
+ * blank line before it, which makes the item (and its list) loose.
+ */
+function needsBlank(children: Nodes[]): boolean {
+  return children.some(
+    (c, k) =>
+      k > 0 &&
+      c.type === "list" &&
+      c.ordered === true &&
+      (c.start ?? 1) !== 1 &&
+      children[k - 1].type === "paragraph",
+  );
+}
+
 function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "paragraph") {
     const children = trimEdges(phrasing(node.children, "para", report));
@@ -213,24 +248,32 @@ function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "heading")
     return { ...node, children: headingChildren(node.children, report) } as T;
   if (node.type === "tableCell") {
-    return { ...node, children: trimEdges(phrasing(node.children, "cell", report)) } as T;
+    return { ...node, children: trimEdges(phrasing(node.children, "cell", report), true) } as T;
   }
-  if (node.type === "listItem") {
-    const item = taskAsText(node, report);
-    return { ...item, children: blocks(item.children, report) } as T;
-  }
+  if (node.type === "listItem") return listItem(node, report) as T;
   if (node.type === "code" && !node.lang && node.meta) {
     // Meta with no language would be written where the language goes.
     report.droppedMarks = true;
     return { ...node, meta: null } as T;
   }
-  if ("children" in node) {
-    const children = blocks(node.children as Nodes[], report);
-    // A quote or list left with nothing in it writes no lines at all.
-    if (children.length === 0 && (node.type === "blockquote" || node.type === "list")) return null;
-    return { ...node, children } as T;
+  return "children" in node ? (container(node, report) as T | null) : node;
+}
+
+function listItem(node: ListItem, report: NormalizeReport): ListItem {
+  const item = taskAsText(node, report);
+  const children = blocks(item.children, report);
+  return { ...item, children, spread: item.spread || needsBlank(children) };
+}
+
+function container(node: Nodes & { children: unknown[] }, report: NormalizeReport): Nodes | null {
+  const children = blocks(node.children as Nodes[], report);
+  // A quote or list left with nothing in it writes no lines at all.
+  if (children.length === 0 && (node.type === "blockquote" || node.type === "list")) return null;
+  // A loose item makes its list loose too.
+  if (node.type === "list" && !node.spread && children.some((c) => (c as ListItem).spread)) {
+    return { ...node, children, spread: true } as Nodes;
   }
-  return node;
+  return { ...node, children } as Nodes;
 }
 
 function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {

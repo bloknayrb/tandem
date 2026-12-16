@@ -849,3 +849,70 @@ describe("PMD save, sixth review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\na\\\\\\![x](u)");
   });
 });
+
+describe("PMD save, seventh review round", () => {
+  const text1 = (value: string) => ({ type: "text", value }) as PhrasingContent;
+  const para = (value: string) => ({ type: "paragraph", children: [text1(value)] }) as Paragraph;
+
+  it("writes an image with no URL as its alt text", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [text1("See "), { type: "image", url: "", alt: "chart" }],
+    });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\nSee chart");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("saves a nested numbered list that starts past 1 under an item's text", () => {
+    const text = file("- x");
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    list.children[0].children.push({
+      type: "list",
+      ordered: true,
+      start: 2,
+      spread: false,
+      children: [{ type: "listItem", spread: false, children: [para("b")] }],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("- x\n\n  2. b");
+  });
+
+  it("keeps a no-break space at the edge of a paragraph and a heading", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push(para("  Indented "));
+    tree.children.push({ type: "heading", depth: 2, children: [text1(" Title ")] });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\n  Indented \n\n##  Title ");
+    expect(saved.notices).toEqual([]);
+  });
+
+  it("keeps a highlight on an item rewritten whole", () => {
+    const text = file("- a\n  >", '%PMD:comments\n:: comment {#h at=1 quote="a" by=A}\n');
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    list.children[0].children = [para("a b")];
+    expect(savePmd(text, tree).text).toContain(':: comment {#h at=1 quote="a" by=A}');
+  });
+
+  it("numbers an item added to an all-1 list in that style", () => {
+    const text = file("1. a\n1. b\n1. c");
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    list.children.splice(1, 0, { type: "listItem", spread: false, children: [para("new")] });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("1. a\n1. new\n1. b\n1. c");
+  });
+
+  it("puts two deleted closers back in their order", () => {
+    const text = file("::: note\n::: tip\nIn.\n:::\n::::\n\nAfter.");
+    const tree = editorTree(text);
+    tree.children = tree.children.filter(
+      (c) => !(c.type === "html" && (c.value === ":::" || c.value === "::::")),
+    );
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(body.indexOf(":::\n")).toBeLessThan(body.indexOf("::::\n"));
+  });
+});

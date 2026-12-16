@@ -134,7 +134,6 @@ function isFenceStart(text: string): boolean {
   return text.startsWith("```");
 }
 
-/** Lines from `i` form a table: pipe rows down to a delimiter row. */
 /**
  * End of the table starting at line `i`, or -1. Asked at every paragraph line,
  * so each run of `|` lines is scanned once and the answer kept for every line

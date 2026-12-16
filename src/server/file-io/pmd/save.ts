@@ -290,24 +290,30 @@ function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
     return copied(e.disk);
   }
   if (e.disk?.kind === "list" && e.node.type === "list") {
-    return emitList(e.disk, e.diskCanon as List, e.node, ctx);
+    return keepOrigin(emitList(e.disk, e.diskCanon as List, e.node, ctx), e.disk);
   }
   if (e.disk?.kind === "quote" && e.node.type === "blockquote") {
-    return quoteOut(
-      emitSiblings(
-        e.disk.children,
-        (e.diskCanon as { children: RootContent[] }).children,
-        e.node.children,
-        ctx,
-        1,
-      ),
+    const inner = emitSiblings(
+      e.disk.children,
+      (e.diskCanon as { children: RootContent[] }).children,
+      e.node.children,
+      ctx,
+      1,
     );
+    return keepOrigin(quoteOut(inner), e.disk);
   }
-  const lines = written(writeBlock(e.node as BlockContent, ctx.report));
-  // A rewritten block that took the place of a disk block keeps that block's
-  // first line as its origin, so a comment on it follows it.
-  if (e.disk && lines.length > 0) lines[0] = { ...lines[0], abs: e.disk.lines[0].abs };
-  return lines;
+  return keepOrigin(written(writeBlock(e.node as BlockContent, ctx.report)), e.disk);
+}
+
+/**
+ * A block written wholly afresh in place of a disk block (or item) keeps that
+ * block's first line as its origin, so a comment on it follows it. Output that
+ * already carries an origin anywhere is left alone: that line is where the
+ * comment goes.
+ */
+function keepOrigin(lines: OutLine[], disk: { lines: { abs: number }[] } | undefined): OutLine[] {
+  if (!disk || lines.length === 0 || lines.some((l) => l.abs !== null)) return lines;
+  return [{ ...lines[0], abs: disk.lines[0].abs }, ...lines.slice(1)];
 }
 
 function markVerbatim(b: PmdBlock, ctx: Ctx): void {
@@ -360,8 +366,8 @@ function layItem(marker: string, content: OutLine[]): OutLine[] {
 
 function itemContentCopy(it: PmdItem): OutLine[] {
   const w = it.marker.length;
-  return it.lines.map((l, k) => ({
-    text: k === 0 ? l.text.slice(w) : l.text.slice(w),
+  return it.lines.map((l) => ({
+    text: l.text.slice(w),
     abs: l.abs,
   }));
 }
@@ -373,7 +379,9 @@ function itemMarker(
   index: number,
   counting: boolean,
 ): string {
-  if (!disk) return listMarker(list, index);
+  // A new item in a list that did not count up on disk (all `1.`) takes the
+  // first item's number, keeping that style.
+  if (!disk) return list.ordered && !counting ? listMarker(list, 0) : listMarker(list, index);
   // A kept marker must be the list's kind (`- ` vs a number), or a list
   // switched between bulleted and numbered would be written as two lists.
   if (/^\d/.test(disk.marker) !== (list.ordered === true)) return listMarker(list, index);
@@ -406,9 +414,9 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, counting: b
       ctx,
       e.node.spread ? 1 : 0,
     );
-    return layItem(marker, content);
+    return keepOrigin(layItem(marker, content), e.disk);
   }
-  return layItem(marker, written(writeItemBlocks(e.node, ctx.report)));
+  return keepOrigin(layItem(marker, written(writeItemBlocks(e.node, ctx.report))), e.disk);
 }
 
 interface ItemEntry {

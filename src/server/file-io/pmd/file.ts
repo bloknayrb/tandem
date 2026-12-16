@@ -129,14 +129,7 @@ function closerIndex(lines: string[], at: number): number {
   return k;
 }
 
-/**
- * Put back the top-level directive closers this edit deleted. A deleted
- * closer would otherwise leave its directive open to the end of the body,
- * swallowing everything after it, so it goes back where it was: before the
- * first surviving line that followed it on disk. A directive already open on
- * disk is carried as it is, and one open inside a quote or list item ends with
- * its container, so neither gets a closer.
- */
+/** A line to insert before index `at`; inserts are listed in source order. */
 interface Insert {
   at: number;
   text: string;
@@ -144,8 +137,12 @@ interface Insert {
 
 function applyInserts(lines: string[], lineMap: Map<number, number>, inserts: Insert[]) {
   const out = [...lines];
-  // Insert from the bottom so earlier indexes stay valid.
-  for (const ins of [...inserts].sort((a, b) => b.at - a.at)) out.splice(ins.at, 0, ins.text);
+  // Insert from the bottom so earlier indexes stay valid; of inserts at one
+  // index the last in source order goes in first, so they keep that order.
+  const order = inserts
+    .map((ins, k) => ({ ins, k }))
+    .sort((a, b) => b.ins.at - a.ins.at || b.k - a.k);
+  for (const { ins } of order) out.splice(ins.at, 0, ins.text);
   const shifted = new Map<number, number>();
   for (const [abs, line] of lineMap) {
     shifted.set(abs, line + inserts.filter((ins) => ins.at < line).length);
@@ -163,6 +160,14 @@ function keysWithout(body: string, skip: Set<number>): string[] {
     .map((b) => keyOf(b.node));
 }
 
+/**
+ * Put back the top-level directive closers this edit deleted. A deleted
+ * closer would otherwise leave its directive open to the end of the body,
+ * swallowing everything after it, so it goes back where it was: before the
+ * first surviving line that followed it on disk. A directive already open on
+ * disk is carried as it is, and one open inside a quote or list item ends with
+ * its container, so neither gets a closer.
+ */
 function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
   const count = Math.max(0, openAtTop(lines.join("\n")) - openAtTop(diskBody));
   if (count === 0) return { lines, lineMap, count };

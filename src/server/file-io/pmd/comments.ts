@@ -66,7 +66,6 @@ interface LineContext {
   droppedIds: Set<string>;
 }
 
-/** The rewritten line, or null to remove it. */
 /**
  * A reply (`re=`) to a highlight this remap dropped would name an id that no
  * longer exists, so it loses its `re` and becomes a whole-document comment.
@@ -84,6 +83,7 @@ function orphanReplies(out: string[], topLevel: number[], ctx: LineContext): voi
   });
 }
 
+/** The rewritten line, or null to remove it. */
 function remapLine(line: string, ctx: LineContext): string | null {
   const brace = line.indexOf("{");
   const block = brace === -1 ? null : parseAttrBlock(line, brace);

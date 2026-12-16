@@ -160,7 +160,9 @@ function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
   const text = writeChildren(children, ctx)
     .replace(/[ \t]*\n[ \t]*/g, "\n")
     .replace(/\n{2,}/g, "\n")
-    .replace(/^\s+|\s+$/g, "");
+    // Only spaces, tabs and line ends: the reader keeps a no-break space at
+    // a block's edge.
+    .replace(/^[ \t\n]+|[ \t\n]+$/g, "");
   if (text === "") return [];
   return text.split("\n").map(escapeLineStart);
 }
@@ -171,8 +173,8 @@ function writeHeading(node: Heading, ctx: Ctx): string[] {
   const attrs = node.children.filter((c) => c.type === "html" && c.value.startsWith("{"));
   const prose = node.children.filter((c) => !attrs.includes(c));
   const text = writeChildren(prose, { ...ctx, inHeading: true })
-    .replace(/\s*\n\s*/g, " ")
-    .trim();
+    .replace(/[ \t]*\n[ \t]*/g, " ")
+    .replace(/^[ \t]+|[ \t]+$/g, "");
   const tail = attrs.map((a) => (a as { value: string }).value).join(" ");
   const parts = [text, tail].filter((p) => p !== "");
   return [`${"#".repeat(node.depth)} ${parts.join(" ")}`];

@@ -12,6 +12,7 @@
  */
 import type { Nodes, Root, RootContent } from "mdast";
 import * as Y from "yjs";
+import { withInternal } from "../../../shared/origins.js";
 import { mdastToYDoc, yDocToMdast } from "../mdast-ydoc.js";
 
 function stripPositions(value: unknown): unknown {
@@ -33,7 +34,8 @@ export function keyOf(node: Nodes): string {
 function roundTrip(children: RootContent[]): RootContent[] {
   const doc = new Y.Doc();
   try {
-    mdastToYDoc(doc, { type: "root", children } as Root);
+    // A scratch doc no one observes, but every Y.Doc write is origin-tagged.
+    withInternal(doc, () => mdastToYDoc(doc, { type: "root", children } as Root));
     return yDocToMdast(doc).children;
   } finally {
     doc.destroy();
