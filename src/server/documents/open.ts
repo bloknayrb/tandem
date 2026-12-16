@@ -1270,7 +1270,6 @@ function cloneFallbackIntoDoc(
   return annotationsById(doc.getMap(Y_MAP_ANNOTATIONS), resolved);
 }
 
-/** The bundled tutorial document, the only file tutorial seeds are injected into. */
 /**
  * Site (b) of the fallback-anchor repair (#1800), as an anchor overlay (#1863).
  *

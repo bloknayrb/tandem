@@ -528,6 +528,8 @@ export async function snapshotBeforeFirstWrite(
      * version being restored, leaving it on disk alone for the next overwrite.
      */
     protect?: string;
+    /** No failure toast: the caller refuses on failure and says so itself (#2605). */
+    quiet?: boolean;
   },
 ): Promise<SnapshotOutcome> {
   const maxTotalBytes = opts.maxTotalBytes ?? MAX_DOC_BACKUP_BYTES;
@@ -632,13 +634,11 @@ export async function snapshotBeforeFirstWrite(
     // every retry; the user-facing notification only once per path until a
     // snapshot succeeds (a 60s autosave would otherwise re-toast each minute).
     console.error("[DocBackup] Snapshot failed for %s (save proceeds):", filePath, err);
-    if (!failureNotifiedPaths.has(pathKey)) {
+    if (!opts.quiet && !failureNotifiedPaths.has(pathKey)) {
       failureNotifiedPaths.add(pathKey);
-      // Worth telling the user about even though the save itself is fine: a
-      // silently-absent safety net is worse than a noisy one, because the
-      // whole point of snapshots is that you find out you needed one later.
-      // But the sentence must not claim the save succeeded — this runs
-      // BEFORE the write, which can still fail and raise its own toast.
+      // Worth telling the user about even though the save itself is fine: a silently-absent
+      // safety net is worse than a noisy one, because you find out you needed a snapshot later.
+      // The sentence must not claim the save succeeded: the write, after this, can still fail.
       const cause = describeSnapshotFailure(err);
       pushNotification({
         id: generateNotificationId(),
@@ -646,7 +646,7 @@ export async function snapshotBeforeFirstWrite(
         severity: "warning",
         message:
           `Couldn't store a backup copy of "${path.basename(filePath)}". ` +
-          `Saving is unaffected.${cause ? ` ${cause}` : ""}`,
+          ["Saving is unaffected.", cause].filter(Boolean).join(" "),
         documentId: opts.documentId,
         dedupKey: `doc-backup:${pathKey}`,
         errorCode: (err as NodeJS.ErrnoException | undefined)?.code,

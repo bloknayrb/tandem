@@ -368,10 +368,9 @@ export async function restoreDocumentFromBackup(
  * the bytes written here are not themselves a backup:
  *  - the user's saved copy MUST land in Version history first: a snapshot that fails or hits the
  *    size cap refuses with `BACKUP_FAILED` and writes nothing (`requireDiskSnapshot`);
- *  - when the disk already holds `pristine`, line endings and a BOM aside (a read-only npm package
- *    dir whose autosave failed, or a retry after a write that landed), the file is not written at
- *    all and the document is reloaded from it (`skipWriteIfOnDisk`, decided after the edits are
- *    kept).
+ *  - when the disk already holds `pristine`, line endings and a BOM aside, there is no copy of the
+ *    user's to keep, and a write the OS refuses (a read-only npm package dir) is accepted
+ *    (`sameTextOnDiskOk`, decided after the edits are kept).
  * Unsaved edits are always kept first (ADR-057), as actor `user`: the user asked for this, so no
  * Claude notice and no kept-edits banner.
  *
@@ -387,11 +386,11 @@ export async function restoreWelcomeDocument(
   pristine: string,
 ): Promise<{ resetSeedIds: string[]; unsavedEditsKept?: KeptBackup }> {
   const existing = assertReplaceable(id);
-  const { written, unsavedEditsKept } = await replaceContentAndReload(id, existing, pristine, {
+  const { diskKept, unsavedEditsKept } = await replaceContentAndReload(id, existing, pristine, {
     keepUnsavedEdits: true,
     actor: "user",
     requireDiskSnapshot: true,
-    skipWriteIfOnDisk: true,
+    sameTextOnDiskOk: true,
   });
   const doc = getOrCreateDocument(id);
   const resetSeedIds = resetTutorialAnnotations(doc, existing.filePath);
@@ -401,7 +400,7 @@ export async function restoreWelcomeDocument(
       console.error("[Tandem] Replay tutorial: session save failed for %s:", id, err),
     ),
   ]);
-  const keptSomewhere = written || unsavedEditsKept !== undefined;
+  const keptSomewhere = diskKept || unsavedEditsKept !== undefined;
   pushNotification({
     id: generateNotificationId(),
     type: "file-reloaded",

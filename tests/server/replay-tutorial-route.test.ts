@@ -37,6 +37,20 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 vi.mock(import("../../src/server/notifications.js"), () => ({ pushNotification: vi.fn() }));
 // A session save that fails must not fail the replay (the text is restored, the envelope kept).
 const sessionSave = vi.hoisted(() => ({ fail: false }));
+// A read-only directory (an npm package dir): the OS refuses the document write.
+const docWrite = vi.hoisted(() => ({ refuse: false }));
+vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    atomicWrite: async (...args: Parameters<typeof actual.atomicWrite>) => {
+      if (docWrite.refuse && String(args[0]).endsWith("welcome.md")) {
+        throw Object.assign(new Error("read-only"), { code: "EACCES" });
+      }
+      return actual.atomicWrite(...args);
+    },
+  };
+});
 vi.mock(import("../../src/server/session/manager.js"), async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -66,6 +80,7 @@ import { extractText } from "../../src/server/mcp/document-model.js";
 import { getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { handleReplayTutorial } from "../../src/server/mcp/routes/replay-tutorial.js";
 import { TUTORIAL_ANNOTATIONS } from "../../src/server/mcp/tutorial-annotations.js";
+import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir } from "../../src/server/platform.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { Y_MAP_ANNOTATIONS } from "../../src/shared/constants.js";
@@ -249,22 +264,42 @@ describe("restoring the original text", () => {
     expect(extractText(getOrCreateDocument(opened.documentId))).toBe(pristineText());
   });
 
-  it("does not write a file that already holds the original text, even with unsaved edits (a read-only npm dir)", async () => {
+  it("keeps no copy of a file that already holds the original text, and keeps the unsaved edits", async () => {
     await writeWelcome(PRISTINE);
     const opened = await openFromDisk(welcome);
     await giveEdits(opened.documentId, EDITED);
-    const before = await fs.stat(welcome);
 
     const res = await replay();
 
     expect(res._status).toBe(200);
-    const after = await fs.stat(welcome);
-    // An atomic write renames a new file into place: a new inode.
-    expect(after.ino).toBe(before.ino);
-    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
     expect(extractText(getOrCreateDocument(opened.documentId))).toBe(pristineText());
     const kinds = (await listDocBackups(welcome, resolveAppDataDir())).map((b) => b.kind);
     expect(kinds).toEqual(["unsaved"]);
+  });
+
+  it("accepts a refused write when the file already holds the original text (a read-only npm dir)", async () => {
+    await writeWelcome(PRISTINE);
+    docWrite.refuse = true;
+    try {
+      const res = await replay();
+      expect(res._status).toBe(200);
+      expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
+    } finally {
+      docWrite.refuse = false;
+    }
+  });
+
+  it("does not accept a refused write over an edited copy", async () => {
+    await writeWelcome(EDITED);
+    docWrite.refuse = true;
+    try {
+      const res = await replay();
+      expect(res._status).not.toBe(200);
+      expect(await fs.readFile(welcome, "utf8")).toBe(EDITED);
+    } finally {
+      docWrite.refuse = false;
+    }
   });
 
   it("still answers 200 when the session file cannot be saved", async () => {
@@ -286,12 +321,10 @@ describe("restoring the original text", () => {
 
   it("treats the original text saved with CRLF line endings and a BOM as unchanged: no write, no backup", async () => {
     await writeWelcome(`\uFEFF${PRISTINE.replace(/\n/g, "\r\n")}`);
-    const before = await fs.stat(welcome);
 
     const res = await replay();
 
     expect(res._status).toBe(200);
-    expect((await fs.stat(welcome)).ino).toBe(before.ino);
     expect(await listDocBackups(welcome, resolveAppDataDir())).toEqual([]);
   });
 
@@ -330,6 +363,9 @@ describe("restoring the original text", () => {
       expect(res._status).toBe(409);
       expect((res._json as { error: string }).error).toBe("BACKUP_FAILED");
       expect(await fs.readFile(welcome, "utf8")).toBe(EDITED);
+      // No "Saving is unaffected" toast contradicting the refusal.
+      const messages = vi.mocked(pushNotification).mock.calls.map((c) => c[0].message);
+      expect(messages.some((m) => m.includes("Saving is unaffected"))).toBe(false);
     } finally {
       await fs.rm(root, { force: true });
     }
@@ -337,6 +373,18 @@ describe("restoring the original text", () => {
 });
 
 describe("a missing welcome.md", () => {
+  it("is refused, not recreated, while its tab is still open", async () => {
+    await writeWelcome(EDITED);
+    const opened = await openFromDisk(welcome);
+    await fs.rm(welcome);
+
+    const res = await replay();
+
+    expect(res._status).toBe(409);
+    await expect(fs.lstat(welcome)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(extractText(getOrCreateDocument(opened.documentId))).not.toBe(pristineText());
+  });
+
   it("is recreated from the original text", async () => {
     const res = await replay();
 
@@ -360,17 +408,4 @@ describe("a missing welcome.md", () => {
       expect(fsSync.existsSync(target)).toBe(false);
     },
   );
-
-  it("is restored when the file was deleted under an open tab", async () => {
-    await writeWelcome(EDITED);
-    const opened = await openFromDisk(welcome);
-    await fs.rm(welcome);
-
-    const res = await replay();
-
-    expect(res._status).toBe(200);
-    expect(dataOf(res).documentId).toBe(opened.documentId);
-    expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
-    expect(extractText(getOrCreateDocument(opened.documentId))).toBe(pristineText());
-  });
 });

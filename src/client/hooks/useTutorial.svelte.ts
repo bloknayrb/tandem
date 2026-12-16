@@ -176,6 +176,14 @@ export function createTutorial(
     }
   };
   const resetNotYetSeen = (id: string): boolean => awaitingReset.has(id) && !seenPending.has(id);
+  // A reset seed that the user, on this tab, resolved again: not Claude, not the text-deleted
+  // dismiss, and not a re-created note or highlight, which is the user's own (#2360).
+  const resolvedByUserAgain = (seed: Annotation | undefined): boolean =>
+    seed !== undefined &&
+    seed.author !== "user" &&
+    seed.status !== "pending" &&
+    seed.resolvedBy !== "claude" &&
+    seed.dismissReason !== "text-deleted";
   const coworkSkipped = readCoworkOnboardingSkipped();
 
   const isWelcome = $derived(getActiveTabFileName() === "welcome.md");
@@ -225,13 +233,7 @@ export function createTutorial(
         // replay, so the set cannot tell a new resolve apart. Read the record instead: only a
         // user's resolve of it on this tab ticks, not Claude's, not the text-deleted dismiss,
         // and not a record this tab no longer holds.
-        const seed = live.get(id);
-        if (
-          seed !== undefined &&
-          seed.status !== "pending" &&
-          seed.resolvedBy !== "claude" &&
-          seed.dismissReason !== "text-deleted"
-        ) {
+        if (resolvedByUserAgain(live.get(id))) {
           reviewed = true;
           return;
         }

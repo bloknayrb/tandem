@@ -89,12 +89,14 @@ export interface ReplaceOptions {
    */
   requireDiskSnapshot?: boolean;
   /**
-   * When the file already holds `content` (line endings and a BOM aside), reload from it, writing
-   * and snapshotting nothing. Decided here, after the unsaved edits are kept, never by the caller
-   * ahead of time: an autosave landing in between would otherwise put edits on disk that the
-   * reload discards with no backup (#2605 review).
+   * When the file already holds `content` (line endings and a BOM aside), take no disk snapshot
+   * (nothing of the user's is on disk to keep, so `requireDiskSnapshot` is met), and if the OS then
+   * refuses the write (a read-only npm package directory), reload anyway: the disk holds the text.
+   * Decided here, after the unsaved edits are kept, never by the caller ahead of time (#2605).
+   * The write itself always runs, so an autosave landing after this check is overwritten, never
+   * reloaded as if it were `content`; edits it saved are kept at the swap.
    */
-  skipWriteIfOnDisk?: boolean;
+  sameTextOnDiskOk?: boolean;
 }
 
 /**
@@ -108,7 +110,7 @@ export async function replaceContentAndReload(
   existing: OpenDoc,
   content: string | Buffer,
   opts: ReplaceOptions,
-): Promise<{ written: boolean; unsavedEditsKept?: KeptBackup }> {
+): Promise<{ diskKept: boolean; unsavedEditsKept?: KeptBackup }> {
   const { actor, protect } = opts;
   const appDataDir = resolveAppDataDir();
   const isDocx = existing.format === "docx";
@@ -125,8 +127,10 @@ export async function replaceContentAndReload(
   const incoming = typeof content === "string" ? content : undefined;
   const keptBefore = await keepIfAny(existing.filePath, editsBefore, incoming, opts);
 
-  const skipWrite = await skipsWrite(existing.filePath, content, opts);
-  if (!skipWrite) await snapshotDiskBytes(id, existing, appDataDir, opts, keptBefore);
+  const sameOnDisk = await holdsSameText(existing.filePath, content, opts);
+  const diskKept = sameOnDisk
+    ? false
+    : await snapshotDiskBytes(id, existing, appDataDir, opts, keptBefore);
   // The edits were kept before that disk snapshot; make them the newest backup again, so they list
   // first. The reported time is the one the listing will show.
   if (keptBefore) await markKeptNewest(existing.filePath, appDataDir, keptBefore);
@@ -160,12 +164,12 @@ export async function replaceContentAndReload(
   );
   let fileWritten = false;
   try {
-    if (!skipWrite) {
-      // Inner try/finally wrapping exactly the suppress/write/record triple (#1749). On POSIX this
-      // write is a tmp+rename that replaces the inode, so without the re-arm the restore would
-      // kill this document's own watcher; and without the `finally` a throw from the write would
-      // leave the arrival counter armed for 2 s on a live watcher, swallowing the next external
-      // atomic save. The two arms are one triple, so one `try` covers both.
+    // Inner try/finally wrapping exactly the suppress/write/record triple (#1749). On POSIX this
+    // write is a tmp+rename that replaces the inode, so without the re-arm the restore would
+    // kill this document's own watcher; and without the `finally` a throw from the write would
+    // leave the arrival counter armed for 2 s on a live watcher, swallowing the next external
+    // atomic save. The two arms are one triple, so one `try` covers both.
+    try {
       try {
         suppressNextChange(existing.filePath);
         if (isDocx) {
@@ -185,6 +189,8 @@ export async function replaceContentAndReload(
       } finally {
         rearmWatch(existing.filePath);
       }
+    } catch (writeErr) {
+      rethrowUnlessSameText(writeErr, sameOnDisk);
     }
     // Kept edits a banner may be pointing at are in the file now, whoever restored them, and stay
     // there if the reload below fails. Before any notice goes out, so a client re-reading on it
@@ -198,7 +204,7 @@ export async function replaceContentAndReload(
     // Y.Doc still holds pre-restore content — surface it as the same coded error instead.
     // `checked`: the check above stands for this reload, which must not refuse now that the file is
     // written (#2621 review), so it swaps in what that check parsed rather than parsing again
-    // (#2610 review). When the write was skipped the disk already holds `content`, so the same holds.
+    // (#2610 review). When a refused write was accepted the disk already holds `content`, so the same holds.
     // A Y.Doc swapped in by a connecting tab is the same "not reloaded" (#2610 review).
     await reloadOrThrow(id, existing, {
       atSwap: swap?.capture,
@@ -220,24 +226,40 @@ export async function replaceContentAndReload(
   const meta = doc.getMap(Y_MAP_DOCUMENT_META);
   withInternal(doc, () => meta.set(Y_MAP_SAVED_AT_VERSION, Date.now()));
 
-  if (!keepEdits) return { written: !skipWrite };
+  if (!keepEdits) return { diskKept };
   const unsavedEditsKept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
     incoming,
     protect,
     actor,
   });
-  return unsavedEditsKept ? { written: !skipWrite, unsavedEditsKept } : { written: !skipWrite };
+  return unsavedEditsKept ? { diskKept, unsavedEditsKept } : { diskKept };
 }
 
-/** `skipWriteIfOnDisk`: whether the file already holds `content`. An unreadable file does not. */
-async function skipsWrite(
+/** `sameTextOnDiskOk`: whether the file already holds `content`. An unreadable file does not. */
+async function holdsSameText(
   filePath: string,
   content: string | Buffer,
   opts: ReplaceOptions,
 ): Promise<boolean> {
-  if (opts.skipWriteIfOnDisk !== true || typeof content !== "string") return false;
+  if (opts.sameTextOnDiskOk !== true || typeof content !== "string") return false;
   const onDisk = await fs.readFile(filePath, "utf8").catch(() => undefined);
   return onDisk !== undefined && toLf(stripBom(onDisk)) === toLf(content);
+}
+
+/** Errnos an OS gives for a file or directory it will not let this user write. */
+const WRITE_REFUSED = new Set(["EACCES", "EPERM", "EROFS"]);
+
+/**
+ * A refused write of text the file already holds is not a failure (`sameTextOnDiskOk`: the npm
+ * package directory can be read-only). Anything else is rethrown.
+ */
+function rethrowUnlessSameText(err: unknown, sameOnDisk: boolean): void {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (sameOnDisk && code !== undefined && WRITE_REFUSED.has(code)) {
+    console.error("[Tandem] the file already holds the text and is not writable; reloading it");
+    return;
+  }
+  throw err;
 }
 
 /** The error a failed write or reload throws, naming any backup the edits are in. */
@@ -293,15 +315,20 @@ async function snapshotDiskBytes(
   appDataDir: string,
   opts: ReplaceOptions,
   keptBefore: KeptBackup | undefined,
-): Promise<void> {
+): Promise<boolean> {
   const { protect, actor } = opts;
   const outcome = await snapshotBeforeFirstWrite(existing.filePath, {
     appDataDir,
     documentId: id,
     ignoreRunGate: true,
+    // A refusing caller says so itself; the snapshot's own "Saving is unaffected" would contradict it.
+    quiet: opts.requireDiskSnapshot === true,
     ...(protect !== undefined ? { protect } : {}),
   });
-  if (!opts.requireDiskSnapshot || (outcome !== "failed" && outcome !== "skipped-size-cap")) return;
+  if (!opts.requireDiskSnapshot || (outcome !== "failed" && outcome !== "skipped-size-cap")) {
+    // Whether the bytes on disk are now in a backup (not when the file was already gone).
+    return outcome === "written" || outcome === "skipped-identical";
+  }
   throw reportKeptBackupOnFailure(
     Object.assign(
       new Error(
@@ -349,7 +376,7 @@ async function reloadOrThrow(
   if (!reloaded) {
     throw Object.assign(
       new Error(
-        "A concurrent reload interrupted the restore. The backup bytes are on disk — retry to reload the document.",
+        "A concurrent reload interrupted the restore. The restored file is on disk — retry to reload the document.",
       ),
       { code: "RELOAD_IN_PROGRESS" },
     );

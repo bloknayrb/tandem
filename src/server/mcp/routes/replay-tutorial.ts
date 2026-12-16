@@ -36,6 +36,7 @@ import {
 import { resolveWelcomeSamplePath } from "../../sample-path.js";
 import { applyUserOpenDefault } from "../../sessions/ownership.js";
 import { pristineWelcomeText } from "../../welcome-pristine.js";
+import { getOpenDocs } from "../document-service.js";
 import { sendApiError, sendEditorBackupFailed } from "./_shared.js";
 
 export async function handleReplayTutorial(req: Request, res: Response): Promise<void> {
@@ -62,7 +63,9 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
     const opened = await openFromDisk(target);
     applyUserOpenDefault(opened.documentId);
     const { resetSeedIds } = await restoreWelcomeDocument(opened.documentId, pristine);
-    res.json({ data: { ...toWireResult(opened), resetSeedIds } });
+    // Describe the document as restored (estimates, warnings), not as it was opened.
+    const restored = await openFromDisk(opened.filePath);
+    res.json({ data: { ...toWireResult(restored), resetSeedIds } });
   } catch (err) {
     if (
       sendEditorBackupFailed(
@@ -75,6 +78,28 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
       return;
     }
     sendApiError(res, err);
+  }
+}
+
+/**
+ * A welcome.md deleted on disk while its tab is open: the tab holds the user's only copy, and a
+ * file created under it would make that copy look saved and clean, so the restore would keep
+ * nothing. Refuse; once the tab is closed, Replay recreates the file.
+ */
+async function refuseIfOpen(target: string): Promise<void> {
+  const dir = await fs.realpath(path.dirname(target)).catch(() => undefined);
+  if (dir === undefined) return; // no directory, so nothing in it can be open
+  const canonical = path.join(dir, path.basename(target));
+  for (const doc of getOpenDocs().values()) {
+    if (doc.filePath === canonical || doc.filePath === target) {
+      throw Object.assign(
+        new Error(
+          "welcome.md was deleted while its tab was open. Close the tab (keep a copy of its text " +
+            "if you want it), then replay the tutorial.",
+        ),
+        { code: "CONFLICT" },
+      );
+    }
   }
 }
 
@@ -93,6 +118,7 @@ async function createIfMissing(target: string, pristine: string): Promise<void> 
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
+  await refuseIfOpen(target);
   try {
     await fs.mkdir(path.dirname(target));
   } catch (err) {
