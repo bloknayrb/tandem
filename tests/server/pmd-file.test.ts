@@ -2280,3 +2280,46 @@ describe("PMD save, thirty-fifth review round", () => {
     expect(parseInlines(" word").text).toBe(" word");
   });
 });
+
+describe("PMD save, thirty-sixth review round", () => {
+  it("leaves a quote on a directive opener as written when the opener is rewritten", () => {
+    const line = ':: comment {at=1 quote="unaudited" by=A}';
+    const r = remapComments(
+      [line],
+      new Map([
+        [1, 1],
+        [2, 2],
+        [3, 3],
+      ]),
+      new Set(),
+      "::: tip\nFigures are unaudited.\n:::",
+      "::: note\nFigures are unaudited.\n:::",
+    );
+    expect(r.lines).toEqual([line]);
+    expect(r.counts.highlightsDropped).toBe(0);
+  });
+
+  it("saves a loose list that lost an item without reshaping it", () => {
+    const text = file("- a\n\n- b");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.pop();
+    const saved = savePmd(text, tree);
+    expect(saved.notices).not.toContainEqual({ kind: "reshaped" });
+    expect(bodyOf(saved.text)).toBe("- a");
+  });
+
+  it("saves a loose item that lost a paragraph without reshaping it", () => {
+    const text = file("- a\n\n  b\n- c");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children[0].children.pop();
+    const saved = savePmd(text, tree);
+    expect(saved.notices).not.toContainEqual({ kind: "reshaped" });
+    // The list keeps the blank line between its items, so it stays loose.
+    expect(bodyOf(saved.text)).toBe("- a\n\n- c");
+  });
+
+  it("names the file's last line when the end marker is missing", () => {
+    const r = parseContainer("%PMD-0.1\n%PMD:meta\n%PMD:body\n");
+    expect(r).toMatchObject({ ok: false, error: { line: 3 } });
+  });
+});

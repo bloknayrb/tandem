@@ -450,7 +450,10 @@ function table(node: Table, report: NormalizeReport): Nodes | null {
 function listItem(node: ListItem, report: NormalizeReport): ListItem {
   const item = taskAsText(node, report);
   const children = blocks(item.children, report);
-  return { ...item, children, spread: item.spread || needsBlank(children) };
+  // An item of one block is written with no blank line inside it, so it reads
+  // back tight whatever it was before (`hasInnerBlank` in blocks.ts).
+  const spread = children.length > 1 && (item.spread === true || needsBlank(children));
+  return { ...item, children, spread };
 }
 
 function container(node: Nodes & { children: unknown[] }, report: NormalizeReport): Nodes | null {
@@ -459,9 +462,12 @@ function container(node: Nodes & { children: unknown[] }, report: NormalizeRepor
   // it is a lone `>`, which a file can hold (the editor gives it an empty
   // paragraph, dropped above, so both sides agree).
   if (children.length === 0 && node.type === "list") return null;
-  // A loose item makes its list loose too.
-  if (node.type === "list" && !node.spread && children.some((c) => (c as ListItem).spread)) {
-    return { ...node, children, spread: true } as Nodes;
+  if (node.type === "list") {
+    // A loose item makes its list loose too, and a list of one tight item
+    // is written with no blank line, so it reads back tight.
+    const looseItem = children.some((c) => (c as ListItem).spread === true);
+    const spread = looseItem || (children.length > 1 && node.spread === true);
+    return { ...node, children, spread } as Nodes;
   }
   return { ...node, children } as Nodes;
 }

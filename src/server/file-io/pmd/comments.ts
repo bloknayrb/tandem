@@ -291,7 +291,13 @@ function moveTo(
   ctx: LineContext,
 ): string | null {
   const quote = attrValue(block, "quote");
-  const lost = quote !== undefined && !quoteStillFirst(ctx, quote, start, startAt, sameStart);
+  // SPEC 2.4: a quote needs a paragraph, a heading or a table. One on any
+  // other block (a directive opener, code) never named a passage this can
+  // find again, so it is left as written, as the checker's `bad-comment`.
+  const lost =
+    quote !== undefined &&
+    ctx.oldTexts.has(start) &&
+    !quoteStillFirst(ctx, quote, start, startAt, sameStart);
   // A highlight is its quote (SPEC 2.4: a leaf comment is a highlight when
   // it has one), so one whose passage cannot be found again goes rather
   // than come to cover a whole block, perhaps one pasted in its place.

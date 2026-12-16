@@ -136,7 +136,9 @@ function splitSections(
     }
     sections.push({ name: name as SectionName, marker: line, lines: [], line: i + 1 });
   }
-  return { code: "bad-container", line: lines.length, reason: "no %PMD:end" };
+  // A final line end leaves an empty last element that is no line of the file.
+  const last = lines.length - (lines.length > 1 && lines[lines.length - 1] === "" ? 1 : 0);
+  return { code: "bad-container", line: last, reason: "no %PMD:end" };
 }
 
 export function parseContainer(input: string): ParseContainerResult {
