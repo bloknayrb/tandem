@@ -2249,3 +2249,34 @@ describe("PMD save, thirty-fourth review round", () => {
     expect(refused?.lines.map((l) => l.text)).toEqual(["::: note", "```", ":::", "```", ":::"]);
   });
 });
+
+describe("PMD save, thirty-fifth review round", () => {
+  function strongDepth(n: unknown): number {
+    const node = n as { type?: string; children?: unknown[] };
+    const inner = Math.max(0, ...(node.children ?? []).map(strongDepth));
+    return inner + (node.type === "strong" || node.type === "emphasis" ? 1 : 0);
+  }
+
+  it("caps deeply nested emphasis at 32 levels without overflowing the stack", () => {
+    const stars = "*".repeat(20000);
+    const r = parseInlines(`${stars}a${stars}`);
+    expect(Math.max(...r.nodes.map(strongDepth))).toBeLessThanOrEqual(32);
+    expect(r.text).toContain("a");
+  });
+
+  it("finds an inline directive's id past a quoted `{` in its attributes", () => {
+    const text = file('Name: :field[Name]{title="a{b" #name}');
+    const tree = editorTree(text);
+    tree.children.push(structuredClone(tree.children[0]));
+    expect(savePmd(text, tree).notices).toContainEqual({ kind: "duplicate-ids", count: 1 });
+  });
+
+  it("collects inline directive ids from the cells of a table that stays raw", () => {
+    const t = parseTableLines(["| a | b |", "| :field[X]{#x} | d |", "| --- | --- |", "| e | f |"]);
+    expect(t.ids).toContain("x");
+  });
+
+  it("keeps a leading no-break space in a passage's text", () => {
+    expect(parseInlines(" word").text).toBe(" word");
+  });
+});

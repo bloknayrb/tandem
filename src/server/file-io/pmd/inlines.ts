@@ -16,7 +16,7 @@
  * (SPEC 5) and by the line it scans.
  */
 import type { PhrasingContent } from "mdast";
-import { parseAttrBlock } from "./attrs.js";
+import { attrId, parseAttrBlock } from "./attrs.js";
 import { absentMarkChar, isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
 
 export const OBJECT_CHAR = "\uFFFC";
@@ -44,6 +44,8 @@ interface Leaf {
   kind: "node";
   node: PhrasingContent;
   text: string;
+  /** Emphasis levels this node holds, itself included (SPEC 5 caps them). */
+  nest?: number;
 }
 type Item = Delim | Leaf;
 
@@ -266,6 +268,30 @@ function directiveStartsHere(s: string, i: number): boolean {
   return !/[A-Za-z0-9:]/.test(prev);
 }
 
+/** The `#id` of an inline directive's source (`:name[content]{attrs}`), if it has one. */
+function directiveId(value: string): string | undefined {
+  const m = /^:([a-z][a-z0-9-]*)/.exec(value);
+  if (!m) return undefined;
+  let j = 1 + m[1].length;
+  if (value[j] === "[") {
+    const close = matchBracket(value, j);
+    if (close === -1) return undefined;
+    j = close + 1;
+  }
+  const attrs = value[j] === "{" ? parseAttrBlock(value, j) : null;
+  return attrs ? attrId(attrs) : undefined;
+}
+
+/** Ids declared by inline directives anywhere in these nodes. */
+export function inlineDirectiveIds(node: unknown): string[] {
+  const n = node as { type?: string; value?: string; children?: unknown[] };
+  if (n.type === "html" && typeof n.value === "string") {
+    const id = directiveId(n.value);
+    return id ? [id] : [];
+  }
+  return Array.isArray(n.children) ? n.children.flatMap(inlineDirectiveIds) : [];
+}
+
 /** Try `:name[content]{attrs}`, `:name[content]` or `:name{attrs}` at st.i. */
 function scanDirective(st: Scan): boolean {
   const s = st.s;
@@ -378,6 +404,15 @@ function delimToText(d: Delim): Leaf {
   return textLeaf("*".repeat(d.count));
 }
 
+/** The deepest emphasis nesting among the cells between o and c. */
+function innerNest(o: Cell, c: Cell): number {
+  let max = 0;
+  for (let k = o.next; k !== null && k !== c; k = k.next) {
+    if (k.it.kind === "node") max = Math.max(max, k.it.nest ?? 0);
+  }
+  return max;
+}
+
 /** Wrap the cells between o and c (exclusive) into one emphasis/strong. */
 function wrap(o: Cell, c: Cell): void {
   const opener = o.it as Delim;
@@ -394,7 +429,12 @@ function wrap(o: Cell, c: Cell): void {
     use === 2
       ? { type: "strong", children: children as never }
       : { type: "emphasis", children: children as never };
-  const leaf: Leaf = { kind: "node", node, text: inner.map((it) => it.text).join("") };
+  const leaf: Leaf = {
+    kind: "node",
+    node,
+    text: inner.map((it) => it.text).join(""),
+    nest: innerNest(o, c) + 1,
+  };
   opener.count -= use;
   closer.count -= use;
   const cell: Cell = { it: leaf, pos: o.pos, prev: o, next: c };
@@ -402,7 +442,7 @@ function wrap(o: Cell, c: Cell): void {
   c.prev = cell;
 }
 
-function processEmphasis(items: Item[]): Item[] {
+function processEmphasis(items: Item[], depth: number): Item[] {
   if (items.length === 0) return items;
   const cells: Cell[] = items.map((it, pos) => ({ it, pos, prev: null, next: null }));
   cells.forEach((cell, k) => {
@@ -420,6 +460,12 @@ function processEmphasis(items: Item[]): Item[] {
     const o = findOpener(c, floors);
     if (o === null) {
       c = c.next;
+      continue;
+    }
+    // SPEC 5: emphasis nests at most 32 deep (with the links around it);
+    // an opener that would go deeper stays text, and the closer looks on.
+    if (depth + innerNest(o, c) + 1 > MAX_NESTING) {
+      (o.it as Delim).canOpen = false;
       continue;
     }
     shiftFloors(floors, o.pos, c.pos);
@@ -456,7 +502,7 @@ function normalizePassageText(raw: string, mark: string): string {
       return p;
     })
     .join(mark)
-    .trim()
+    .replace(/^[ \t\n]+|[ \t\n]+$/g, "")
     .split(mark)
     .join("\n");
 }
@@ -470,7 +516,7 @@ function parseInlinesAt(s: string, depth: number): RawInlineResult {
   const st: Scan = { s, i: 0, items: [], buf: "", depth };
   while (st.i < s.length) scanOne(st);
   flush(st);
-  const items = processEmphasis(st.items);
+  const items = processEmphasis(st.items, depth);
   const leaves = mergeText(
     items
       .map((it) => (it.kind === "delim" ? (it.count > 0 ? delimToText(it) : null) : it))

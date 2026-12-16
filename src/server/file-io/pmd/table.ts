@@ -10,7 +10,7 @@
  */
 import type { AlignType, PhrasingContent, Table, TableCell, TableRow } from "mdast";
 import { attrId, parseAttrBlock } from "./attrs.js";
-import { parseInlines } from "./inlines.js";
+import { inlineDirectiveIds, parseInlines } from "./inlines.js";
 
 interface Row {
   cells: string[];
@@ -73,10 +73,15 @@ export function parseTableLines(lines: string[]): PmdTable {
   const rows = lines.map(splitRow);
   // After at least one header row, as `tableExtent` finds a table.
   const delimiterAt = rows.findIndex((r, k) => k > 0 && isDelimiterRow(r));
-  const cellTexts = rows
+  const cells = rows
     .filter((_, k) => k !== delimiterAt)
-    .flatMap((r) => r.cells.map((c) => parseInlines(c.trim()).text));
-  const ids = rows.map(rowAttrId).filter((id): id is string => id !== undefined);
+    .flatMap((r) => r.cells.map((c) => parseInlines(c.trim())));
+  const cellTexts = cells.map((c) => c.text);
+  // Inline directive ids in the cells count whether or not the table renders.
+  const ids = [
+    ...rows.map(rowAttrId).filter((id): id is string => id !== undefined),
+    ...cells.flatMap((c) => inlineDirectiveIds({ children: c.nodes })),
+  ];
   return { rows, delimiterAt, cellTexts, ids };
 }
 

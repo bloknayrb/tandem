@@ -22,7 +22,7 @@
  */
 import type { BlockContent, Heading, List, ListItem } from "mdast";
 import { attrId, parseAttrBlock } from "./attrs.js";
-import { parseInlines } from "./inlines.js";
+import { inlineDirectiveIds, parseInlines } from "./inlines.js";
 import { isDelimiterLine, type PmdTable, parseTableLines, tableToMdast } from "./table.js";
 
 export interface SrcLine {
@@ -139,21 +139,6 @@ function directiveIds(text: string): string[] {
   return id ? [id] : [];
 }
 
-/**
- * Ids declared by inline directives (`:field[Name]{#name}`) anywhere in a
- * node: their attribute block is the run's trailing `{...}`.
- */
-function inlineDirectiveIds(node: unknown): string[] {
-  const n = node as { type?: string; value?: string; children?: unknown[] };
-  if (n.type === "html" && typeof n.value === "string" && /^:[a-z]/.test(n.value)) {
-    const at = n.value.lastIndexOf("{");
-    const block = at === -1 ? null : parseAttrBlock(n.value, at);
-    const id = block && block.end === n.value.length ? attrId(block) : undefined;
-    return id ? [id] : [];
-  }
-  return Array.isArray(n.children) ? n.children.flatMap(inlineDirectiveIds) : [];
-}
-
 function isFenceStart(text: string): boolean {
   return text.startsWith("```");
 }
@@ -267,8 +252,7 @@ function parseTable(ctx: Ctx, gap: number, end: number): LeafBlock {
   ctx.i = end;
   const table: PmdTable = parseTableLines(lines.map((l) => l.text));
   const node = tableToMdast(table) ?? rawNode(lines);
-  const ids = [...table.ids, ...inlineDirectiveIds(node)];
-  return leaf(lines, gap, node, { cells: table.cellTexts, ids });
+  return leaf(lines, gap, node, { cells: table.cellTexts, ids: table.ids });
 }
 
 function rawLine(ctx: Ctx, gap: number, code?: PmdIssue["code"]): LeafBlock {
