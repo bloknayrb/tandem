@@ -442,9 +442,14 @@ is what makes the Worker's revoke reach it, on both the matched path and the
    --remote --namespace-id <LEDGER_KV id>`.
    - `"refunded": true`, whether a full record or a refund tombstone (empty
      `licenseId`): the order was refunded or charged back, so no key, unless
-     your support records show the order was **restored by hand** (§7): a
-     restored tombstone keeps `"refunded": true` on purpose. For a restored
-     order, including the key "Restore by hand" itself has you sign, go on
+     your support records hold a **current "restored by hand" note** for it:
+     one "Restore by hand" (§7) wrote, or "Revoke by hand" wrote for a
+     tombstone it put on an order that was not refunded (a leaked key, say).
+     Such a tombstone keeps `"refunded": true` on purpose. The note is current
+     only while Paddle shows no full refund, credit or chargeback on the
+     transaction created after it; once one exists, the order is refunded
+     after all, so mark the note superseded. With a current note, including
+     for the key "Restore by hand" itself has you sign, go on
      with the type rule for "No record" below. A later full adjustment of it
      finds the tombstone, revokes every indexed key and raises an
      `-unmatched` notice.
@@ -468,8 +473,9 @@ is what makes the Worker's revoke reach it, on both the matched path and the
    value the Worker derives from a record, which is the value step 3 records
    and "Restore by hand" (§7) re-`PUT`s. (This holds while the script's hard-coded `version` matches the
    Worker's `LICENSE_VERSION`, both `"1.0"`; if either changes, recheck it.)
-   For a restored tombstone (empty `licenseId`), use the buyer's Paddle
-   email. If a full record's `email` is `""` (the buyer had it erased, §7
+   For a restored tombstone (empty `licenseId`) or no record, use the
+   buyer's Paddle email, unless your erasure log lists them: then use the
+   address they wrote from and tell them the new key file carries it. If a full record's `email` is `""` (the buyer had it erased, §7
    "Erase by hand"), the script still needs one: use the address the buyer
    wrote from, and tell them the new key file carries it.
 3. Record it in your support records **before** you touch the index, where
@@ -522,8 +528,8 @@ keep any earlier record and never record the tombstone as its value);
 "Restore by hand" re-`PUT`s that recorded value. Then write its entry with
 step 4 and do step 5's wait and checks; if a refund landed meanwhile,
 tombstone the key as below. If the order reads
-`"refunded": true` and your support records do **not** show it restored by
-hand (§7), also tombstone the key (§7, "Revoking updates"), so a later
+`"refunded": true` and your support records hold no current "restored by
+hand" note for it (§2a step 1), also tombstone the key (§7, "Revoking updates"), so a later
 restore of the order covers it; a restored order's key stays live.
 
 The buyer may now hold two working keys for one order, as after a double mint,
@@ -1427,8 +1433,9 @@ failures that matter most, because they produce **no ledger record at all**:
    later refund revokes every one listed; a refund that landed within about a
    minute of the double mint may have missed the second (KV `list()` is
    eventually consistent), so tombstone any listed license that is still live on
-   a refunded order (§7), unless your support records show the order was
-   restored by hand (§7), whose keys are meant to be live.
+   a refunded order (§7), unless your support records hold a current
+   "restored by hand" note for it (§2a step 1), whose keys are meant to be
+   live.
 
 5. **Acknowledge a failure that can never resolve itself.** The delivery check
    (§3.5b) alerts on a failed notification until the Worker has a record of
@@ -1967,18 +1974,23 @@ record and re-`PUT` their entitlement.
 
 ### Revoke by hand
 
-For any revocation you decide on, when the order has a ledger record. With
-none (a license issued by hand): first write a refund tombstone at
+For any revocation you decide on, when the order has a ledger record. For a
+key with no `txn_id` at all, tombstone only the key itself, as in "Revoking
+updates" above. For a Paddle order with no record (a license issued by
+hand): first write a refund tombstone at
 `order:live:<txn_id>` with the command in "What a refund through Paddle does
 to the key" above, so a later purchase retry or replay cannot mint a fresh
 key. Wait about a minute (a purchase already running can still write its
 record and `txnlic:` key), then re-read the record: a non-empty `licenseId`
 means a purchase overwrote the tombstone, so follow the three steps below
-instead. Otherwise list `txnlic:live:<txn_id>:` and tombstone every listed
+instead, and also revoke any hand-signed key of the order that is not in the
+index, as in the next sentences. Otherwise list `txnlic:live:<txn_id>:` and tombstone every listed
 id, noting each `hand-issued` one in its support record; for a hand-issued
 key not in the list, use the "issued by hand and not indexed" case of step
 4 of "An `-unmatched` notice" below, which records the key's value before
-tombstoning it. With no `txn_id` at all, only the key itself. A `-partial` notice comes here only through "What a refund
+tombstoning it. If the order was not refunded (you revoked a leaked key,
+say), write a "restored by hand" note for it (§2a step 1), so a replacement
+can still be signed. A `-partial` notice comes here only through "What a refund
 through Paddle does to the key" above, which first rules out a missing
 record and a tombstone. All three steps, because the ledger flag is what
 stops a replayed `transaction.completed` from re-driving the order
@@ -2096,7 +2108,9 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
    - **A sale `issue()` dropped or ignored** (a `notice:live:dropped:` record,
      or nothing at all), with an empty `txnlic:` list: no license was
      minted, so nothing more to revoke.
-5. Delete the `notice:live:<stage>:<adj_id>` key.
+5. If your support records hold a "restored by hand" note for this order,
+   mark it superseded (§2a step 1): the order is refunded again.
+6. Delete the `notice:live:<stage>:<adj_id>` key.
 
 A second `-unmatched` notice for the same transaction after this one is
 expected: a later approved event for the same adjustment (same `notice:` key),
@@ -2623,7 +2637,7 @@ can wait until sales are open, but not past the flip.
 | Deploy issuance Worker | `cd infra/license-issuance-worker && npx wrangler@4.130.0 deploy` |
 | Read an order's ledger record | `npx wrangler@4.130.0 kv key get "order:live:<txn_id>" --remote --namespace-id <LEDGER_KV>` |
 | List open notices (§5b) | `npx wrangler@4.130.0 kv key list --prefix "notice:live:" --remote --namespace-id <LEDGER_KV>` |
-| List a transaction's licenses (>1 with an empty value = double mint; `hand-issued` = §2a) | `npx wrangler@4.130.0 kv key list --prefix "txnlic:live:<txn_id>:" --remote --namespace-id <LEDGER_KV>` |
+| List a transaction's licenses (read each value before counting a double mint: §5b step 4) | `npx wrangler@4.130.0 kv key list --prefix "txnlic:live:<txn_id>:" --remote --namespace-id <LEDGER_KV>` |
 | Read an entitlement | `npx wrangler@4.130.0 kv key get "<licenseId>" --remote --namespace-id <LICENSE_KV>` |
 | **Prove a license gets updates** | `curl -H "X-Tandem-License-Id: <licenseId>" https://<endpoint>/latest.json -i` (expect 200, not 204) |
 | Revoke updates (tombstone, never delete — §7) | `npx wrangler@4.130.0 kv key put "<licenseId>" '{"updateWindowEnd":null,"status":"revoked"}' --remote --namespace-id <LICENSE_KV>` |
