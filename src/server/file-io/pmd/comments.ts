@@ -84,7 +84,7 @@ interface LineContext {
   droppedIds: Set<string>;
 }
 
-/** A top-level comment line's index in the output, and whether it was written with `at`. */
+/** A top-level comment line's index in the output. */
 interface TopLevel {
   k: number;
 }

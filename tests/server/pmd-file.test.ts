@@ -175,16 +175,15 @@ describe("PMD save with an edit", () => {
     expect(bodyOf(saved.text)).toBe("Start.\n\n## Set \\{x} to `f{y}`");
   });
 
-  it("escapes a raw block edited to hold a section marker", () => {
+  it("refuses a raw block edited to hold a section marker", () => {
     const text = file("::: table\n| a |\n|---|\n| 1 |\n:::");
     const tree = editorTree(text);
     tree.children[0] = {
       type: "html",
       value: "::: table\n| a |\n|---|\n%PMD:end\n:::",
     } as RootContent;
-    const saved = savePmd(text, tree);
-    expect(saved.text).toContain("\n\\%PMD:end\n:::\n%PMD:end\n");
-    expect(parseContainer(saved.text).ok).toBe(true);
+    // Escaping the line would change raw text the read-back already judged.
+    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
   it("refuses a raw block edited so part of it would read as text", () => {
@@ -1437,5 +1436,60 @@ describe("PMD save, sixteenth review round", () => {
   it("names a repeated section as repeated", () => {
     const text = file("One.", "%PMD:comments\n%PMD:comments\n");
     expect(() => loadPmd(text)).toThrow(/section comments repeated/);
+  });
+});
+
+describe("PMD save, seventeenth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps zero-padded numbers on the items of a list the user did not touch", () => {
+    const text = file("01. one\n02. two\n03. three");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children[1].children = [para("TWO")];
+    expect(bodyOf(savePmd(text, tree).text)).toBe("01. one\n02. TWO\n03. three");
+  });
+
+  it("refuses a raw run whose line would read as a section marker", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [{ type: "html", value: ":abbr[x\n%PMD:x]" }],
+    });
+    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
+  });
+
+  it("puts back a deleted closer when the same edit closes a directive left open on disk", () => {
+    const text = file("::: b\ny\n:::\n\n::: a\nx");
+    const tree = editorTree(text);
+    const k = tree.children.findIndex((c, i) => i > 0 && c.type === "html" && c.value === ":::");
+    tree.children.splice(k, 1);
+    tree.children.push({ type: "html", value: ":::" } as RootContent);
+    const saved = savePmd(text, tree);
+    expect(saved.notices).toContainEqual({ kind: "directive-closed", count: 1 });
+    const top = parseBody(bodyOf(saved.text)).blocks.filter((b) => b.kind === "leaf" && b.marker);
+    expect(top.map((b) => [b.lines[0].text, (b as { marker?: string }).marker])).toEqual([
+      ["::: b", "open"],
+      [":::", "close"],
+      ["::: a", "open"],
+      [":::", "close"],
+    ]);
+  });
+
+  it("keeps a whitespace-only gap line between untouched blocks", () => {
+    const text = file("A\n  \nB\n\nC\n\t");
+    const tree = editorTree(text);
+    tree.children[2] = para("C, edited.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("A\n  \nB\n\nC, edited.\n\t");
+  });
+
+  it("raises no marks-dropped when a code language's words move to meta", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "code", lang: "js title=x", meta: null, value: "x" });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\n```js title=x\nx\n```");
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
   });
 });

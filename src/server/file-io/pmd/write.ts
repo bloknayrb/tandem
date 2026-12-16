@@ -23,6 +23,7 @@ import type {
   Table,
 } from "mdast";
 import {
+  absentPrivateUse,
   isAnySpace,
   isLineSpace,
   isSpaceOrTab,
@@ -55,11 +56,8 @@ interface Ctx {
  * not is taken (text may hold one, an icon-font glyph say).
  */
 function rawBreakFor(children: PhrasingContent[]): string {
-  const all = JSON.stringify(children);
-  for (let c = 0xe000; c <= 0xf8ff; c++) {
-    const ch = String.fromCharCode(c);
-    if (!all.includes(ch)) return ch;
-  }
+  const mark = absentPrivateUse(JSON.stringify(children));
+  if (mark !== null) return mark;
   // 6,400 distinct private-use characters in one paragraph: no marker left,
   // so raw runs are written as-is (a later line may then be escaped).
   return "\n";
@@ -147,11 +145,6 @@ function wrapMark(inner: string, delim: string): string {
 }
 
 /**
- * Join written siblings, escaping where two would run together: a `!` right
- * before a link would make it an image, and a `{` right after an inline
- * directive would become its attribute block.
- */
-/**
  * Adjacent text nodes (left when a mark PMD has no form for was dropped) as
  * one, so an escape that depends on the next character (a colon before a
  * lowercase name) sees across the seam.
@@ -169,6 +162,11 @@ function joinText(nodes: PhrasingContent[]): PhrasingContent[] {
   return out;
 }
 
+/**
+ * Join written siblings, escaping where two would run together: a `!` right
+ * before a link would make it an image, and a `{` right after an inline
+ * directive would become its attribute block.
+ */
 function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
   const out: string[] = [];
   const nodes = joinText(children);

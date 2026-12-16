@@ -73,6 +73,8 @@ interface Ctx {
   mode: Mode;
   report: WriteReport;
   verbatim: Set<number>;
+  /** The disk body's lines, for gap lines kept as written. */
+  diskLines: string[];
 }
 
 interface Entry {
@@ -390,9 +392,25 @@ function emitSiblings(
           ? gapBefore(undefined, e, ctx, 0)
           : 0
         : gapBefore(entries[k - 1], e, ctx, defaultGap);
-    for (let g = 0; g < gap; g++) out.push({ text: "", abs: null });
+    out.push(...gapLines(entries[k - 1], e, gap, ctx));
     out.push(...lines);
   });
+  return out;
+}
+
+/**
+ * The blank lines before `cur`. Between two copied blocks whose disk gap is
+ * kept, a line holding only spaces or tabs is kept as written, so untouched
+ * parts of the file keep their bytes; any other gap line is empty.
+ */
+function gapLines(prev: Entry | undefined, cur: Entry, gap: number, ctx: Ctx): OutLine[] {
+  const asWritten = prev?.matched === true && cur.matched && keepsDiskGap(prev, cur) === gap;
+  const start = asWritten && cur.disk ? cur.disk.lines[0].abs - gap : 0;
+  const out: OutLine[] = [];
+  for (let g = 0; g < gap; g++) {
+    const disk = asWritten ? (ctx.diskLines[start - 1 + g] ?? "") : "";
+    out.push({ text: /^[ \t]*$/.test(disk) ? disk : "", abs: null });
+  }
   return out;
 }
 
@@ -433,8 +451,19 @@ function itemMarker(
   // A list that counted up on disk is renumbered after an insert or delete;
   // one written in another style (all `1.`) keeps its numbers, except the
   // first, which carries the start.
-  if (counting || index === 0) return listMarker(list, index);
+  if (counting || index === 0) return numberLike(disk.marker, listMarker(list, index));
   return disk.marker;
+}
+
+/**
+ * A fresh number marker written in the disk marker's style: zero-padded to
+ * its width when it was (`01. `), so an item whose number is unchanged keeps
+ * its marker byte for byte.
+ */
+function numberLike(diskMarker: string, fresh: string): string {
+  const digits = diskMarker.slice(0, -2);
+  if (!digits.startsWith("0")) return fresh;
+  return `${fresh.slice(0, -2).padStart(digits.length, "0")}. `;
 }
 
 /** Did the list on disk number its items start, start + 1, …, or have no numbers? */
@@ -531,10 +560,14 @@ function trailingBlankLines(body: string, diskBlocks: PmdBlock[], hasBlocks: boo
 export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mode) {
   const disk = parseBody(diskBody);
   const diskCanon = canonicalize(normalizeEach(disk.blocks.map((b) => b.node) as RootContent[]));
-  const ctx: Ctx = { mode, report: newReport(), verbatim: new Set() };
+  const diskLines = diskBody.split("\n");
+  const ctx: Ctx = { mode, report: newReport(), verbatim: new Set(), diskLines };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1);
   const trailing = trailingBlankLines(diskBody, disk.blocks, lines.length > 0);
-  for (let g = 0; g < trailing; g++) lines.push({ text: "", abs: null });
+  // Trailing blank lines are kept as written (spaces and tabs included).
+  for (let g = 0; g < trailing; g++) {
+    lines.push({ text: diskLines[diskLines.length - trailing + g], abs: null });
+  }
   return { lines, ctx };
 }
 

@@ -295,12 +295,15 @@ function keysWithout(body: string, skip: Set<number>): string[] {
  * its container, so neither gets a closer.
  */
 function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
-  // A directive open on disk whose opening line this edit deleted is no longer
-  // open, so it does not offset one this edit left open.
-  const survives = survivesIn(lineMap, relativeLines(lines.join("\n")));
-  const diskLines = diskBody.split("\n");
-  const stillOpen = openersAtTop(diskBody).filter((l) => survives(l, diskLines[l - 1])).length;
-  const count = Math.max(0, openersAtTop(lines.join("\n")).length - stillOpen);
+  // Only a directive open on disk that is still open now offsets one this
+  // edit left open: one whose opening line was deleted, or that the edit
+  // closed (a pasted `:::`), does not.
+  const openNow = openersAtTop(lines.join("\n"));
+  const stillOpen = openersAtTop(diskBody).filter((l) => {
+    const at = lineMap.get(l);
+    return at !== undefined && openNow.includes(at);
+  }).length;
+  const count = Math.max(0, openNow.length - stillOpen);
   if (count === 0) return { lines, lineMap, count };
   const deleted = deletedClosers(diskBody, lineMap, lines).slice(0, count);
   // A closer goes back only before a line that starts a top-level block, never
@@ -394,7 +397,11 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   const diskBody = bodyText(container);
   const saved = saveBody(diskBody, edited);
   if (!saved.changed) return { text: diskText, changed: false, notices };
-  const bodyLines = saved.body === "" ? [] : guardMarkers(saved.body.split("\n"));
+  const bodyLines = saved.body === "" ? [] : saved.body.split("\n");
+  // The writer escapes a `%PMD:` line start in text and code. One left in raw
+  // text (a raw block or run) cannot be escaped without changing that text,
+  // which the read-back has already judged, so the save is refused.
+  if (bodyLines.some((l) => l.startsWith("%PMD:"))) throw new PmdSaveError();
   const unwrapped = dropOrphanClosers(bodyLines, diskBody, saved.lineMap);
   if (unwrapped.count > 0) notices.push({ kind: "directive-unwrapped", count: unwrapped.count });
   const closed = closeDirectives(unwrapped.lines, diskBody, unwrapped.lineMap);

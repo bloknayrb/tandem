@@ -311,11 +311,11 @@ function code(node: Code, report: NormalizeReport): Code {
     meta = [rest, meta].filter((x) => x).join(" ") || null;
   }
   if (meta !== null) meta = meta.replace(/\s+/g, " ").trim() || null;
-  if (!lang && meta) {
-    report.droppedMarks = true;
-    meta = null;
-  }
-  if (lang !== (node.lang ?? "")) report.droppedMarks = true;
+  if (!lang) meta = null;
+  // Text moved from the language into meta is kept; stripped backticks,
+  // collapsed whitespace and meta with no language to carry it are lost.
+  const info = (x: (string | null | undefined)[]) => x.filter((v) => v).join(" ");
+  if (info([lang, meta]) !== info([node.lang, node.meta])) report.droppedMarks = true;
   const out = { ...node, value, lang: lang || null, meta };
   return out;
 }

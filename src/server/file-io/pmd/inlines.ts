@@ -17,7 +17,7 @@
  */
 import type { PhrasingContent } from "mdast";
 import { parseAttrBlock } from "./attrs.js";
-import { isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
+import { absentPrivateUse, isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
 
 export const OBJECT_CHAR = "\uFFFC";
 /**
@@ -28,13 +28,6 @@ export const OBJECT_CHAR = "\uFFFC";
  */
 let hardBreakMark = "\u0000";
 
-function absentMark(source: string): string {
-  for (let c = 0xe000; c <= 0xf8ff; c++) {
-    const ch = String.fromCharCode(c);
-    if (!source.includes(ch)) return ch;
-  }
-  return "\u0000";
-}
 const MAX_NESTING = 32;
 const OBJECT_DIRECTIVES = new Set(["field", "check", "choice", "page"]);
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
@@ -478,7 +471,7 @@ function parseInlinesAt(s: string, depth: number): RawInlineResult {
 /** Parse a run of PMD inline source (lines joined by `\n`). */
 export function parseInlines(source: string): InlineResult {
   runCache.clear();
-  hardBreakMark = absentMark(source);
+  hardBreakMark = absentPrivateUse(source) ?? "\u0000";
   try {
     const r = parseInlinesAt(source, 0);
     return { nodes: r.nodes, text: normalizePassageText(r.rawText, hardBreakMark) };
