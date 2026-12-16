@@ -274,11 +274,39 @@ function trimAroundBreaks(nodes: PhrasingContent[]): PhrasingContent[] {
  * trimmed text and one space (`writeHeading`), since text after one would make
  * it heading text; text typed after one moves before it.
  */
+const isAttrRun = (c: PhrasingContent) => c.type === "html" && c.value.startsWith("{");
+
+/**
+ * Lift `{` raw runs out of the marks around them to the heading's top level
+ * (an attribute block must end the line, so inside `*…*` it would read as
+ * text). A mark left empty goes. `moved` says whether anything moved.
+ */
+function liftAttrRuns(nodes: PhrasingContent[]): { nodes: PhrasingContent[]; moved: boolean } {
+  const lifted: PhrasingContent[] = [];
+  const strip = (list: PhrasingContent[]): PhrasingContent[] =>
+    list.flatMap((c): PhrasingContent[] => {
+      if (!("children" in c)) return [c];
+      const kids = (c.children as PhrasingContent[]).filter((k) => {
+        if (!isAttrRun(k)) return true;
+        lifted.push(k);
+        return false;
+      });
+      const inner = strip(kids);
+      return inner.length === 0 ? [] : [{ ...c, children: inner } as PhrasingContent];
+    });
+  const out = strip(nodes);
+  return { nodes: [...out, ...lifted], moved: lifted.length > 0 };
+}
+
 function headingChildren(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
+  let base = phrasing(nodes, "line", report);
+  const lift = liftAttrRuns(base);
+  // Normalized again, so edge space the lift left inside a mark moves out.
+  if (lift.moved) base = phrasing(lift.nodes, "line", report);
   // A heading reads one attribute block, ending the line: the first run
   // that parses whole is kept; any other `{` run is its text.
   let kept = false;
-  const all = trimEdges(phrasing(nodes, "line", report)).map((c): PhrasingContent => {
+  const all = trimEdges(base).map((c): PhrasingContent => {
     if (c.type !== "html" || !c.value.startsWith("{")) return c;
     if (!kept && parseAttrBlock(c.value, 0)?.end === c.value.length) {
       kept = true;

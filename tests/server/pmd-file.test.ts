@@ -2434,3 +2434,14 @@ describe("PMD save, fortieth review round", () => {
     expect(r.nodes.some((n) => n.type === "html")).toBe(true);
   });
 });
+
+describe("PMD save, forty-first review round", () => {
+  it("saves a heading with an id after the whole heading is made italic", () => {
+    const text = file("# Title {#intro}\n\nBody.");
+    const tree = editorTree(text);
+    const h = tree.children[0] as { children: PhrasingContent[] };
+    h.children = [{ type: "emphasis", children: h.children }];
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text).split("\n")[0]).toBe("# *Title* {#intro}");
+  });
+});
