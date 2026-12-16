@@ -69,6 +69,8 @@ interface LineContext {
   counts: CommentRemapCounts;
   /** Ids of the highlights this remap removed. */
   droppedIds: Set<string>;
+  /** New block start to the disk block written there, built on first use. */
+  origins?: Map<number, number>;
 }
 
 /** A top-level comment line's index in the output. */
@@ -256,8 +258,15 @@ function edgeRunsIn(was: string | undefined, now: string | undefined, edge: stri
 
 /** The disk block the save wrote to start at `start` in the new body, if any. */
 function originOf(start: number, ctx: LineContext): number | undefined {
-  for (const from of ctx.disk.starts.keys()) if (ctx.lineMap.get(from) === start) return from;
-  return undefined;
+  if (!ctx.origins) {
+    // Built once per save: a lookup per call scanned every disk block.
+    ctx.origins = new Map();
+    for (const from of ctx.disk.starts.keys()) {
+      const to = ctx.lineMap.get(from);
+      if (to !== undefined && !ctx.origins.has(to)) ctx.origins.set(to, from);
+    }
+  }
+  return ctx.origins.get(start);
 }
 
 /**
@@ -275,11 +284,13 @@ function mergedInto(was: IndexedBlock, from: number, ctx: LineContext): boolean 
 }
 
 /**
- * Is `now` (written from no disk block) a piece of `was` split apart: the
- * nearest block on either side that has a disk origin, past other pieces
- * with none, is where `was` went?
+ * Is `now` (written from no disk block) a piece of `was` split apart: its
+ * text is part of `was`'s, and the nearest block on either side that has a
+ * disk origin, past other pieces with none, is where `was` went?
  */
 function splitFrom(was: IndexedBlock, now: IndexedBlock, ctx: LineContext): boolean {
+  const piece = now.text?.trim();
+  if (!piece || !was.text?.includes(piece)) return false;
   const list = ctx.now.passages;
   const at = list.indexOf(now);
   return ([-1, 1] as const).some((d) => {
@@ -295,7 +306,8 @@ function splitFrom(was: IndexedBlock, now: IndexedBlock, ctx: LineContext): bool
  * How the block holding the quote now came from `was` (the disk block that
  * held it): the same block, written where `was` went; a block `was` was
  * merged into; a block written from no disk block next to the one `was` went
- * to, past other such blocks (a piece of a split); or one written from no disk block elsewhere
+ * to, past other such blocks, holding part of `was`'s text (a piece of a
+ * split); or one written from no disk block elsewhere
  * ("moved": `was` moved, or new text). A block written from another disk
  * block (null) is that block, which has gained the same words.
  */

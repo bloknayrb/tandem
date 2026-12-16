@@ -177,6 +177,23 @@ function copyIn(t: string, quote: string, own: number, from: number, to: number)
 }
 
 /**
+ * The lengths of the longest shared start (`p`) and shared end (`s`). Text
+ * only added, all after the old text or all before it, is read as added
+ * there (typed at the end, or a paragraph merged on), even where it could
+ * also be read as typed inside, so the other end counts as unshared.
+ */
+function sharedEnds(t0: string, t1: string): { p: number; s: number } {
+  const min = Math.min(t0.length, t1.length);
+  let p = 0;
+  while (p < min && t0[p] === t1[p]) p++;
+  let s = 0;
+  while (s < min && t0[t0.length - 1 - s] === t1[t1.length - 1 - s]) s++;
+  if (t1.length > t0.length && p === t0.length) return { p, s: 0 };
+  if (t1.length > t0.length && s === t0.length) return { p: 0, s };
+  return { p, s };
+}
+
+/**
  * Does the passage `quote` names in `t0` (its first occurrence) survive in
  * `t1`, still as its first occurrence there? Linear, with no edit budget.
  *
@@ -186,7 +203,8 @@ function copyIn(t: string, quote: string, own: number, from: number, to: number)
  * in that undecided stretch loses it. A copy of the quoted characters inside
  * the edited stretch (one typed or deleted beside it) makes which copy is
  * the passage a guess, so that loses it too. So does an edit on both sides
- * of it; the quote-led step can still find it when it is unique.
+ * of it; the quote-led step can still find it when it is unique. Text only
+ * added at one end is read as added there.
  */
 export function quoteSurvives(t0: string, t1: string, quote: string): boolean {
   if (quote === "") return true;
@@ -195,10 +213,7 @@ export function quoteSurvives(t0: string, t1: string, quote: string): boolean {
   // Unchanged text: the passage is where it was.
   if (t0 === t1) return true;
   const min = Math.min(t0.length, t1.length);
-  let p = 0;
-  while (p < min && t0[p] === t1[p]) p++;
-  let s = 0;
-  while (s < min && t0[t0.length - 1 - s] === t1[t1.length - 1 - s]) s++;
+  const { p, s } = sharedEnds(t0, t1);
   // Shared end once the shared start is taken, and shared start once the
   // shared end is: the edit may sit anywhere between the two readings.
   const sA = Math.min(s, min - p);

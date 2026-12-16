@@ -312,6 +312,37 @@ describe("PMD comment anchoring, fifth cloud review of PR 1b", () => {
   });
 });
 
+describe("PMD comment anchoring, sixth cloud review of PR 1b", () => {
+  it("keeps a whole-paragraph quote when text is added after it ending in the same letters", () => {
+    expect(
+      quoteSurvives("Alpha one here.", "Alpha one here. Beta two there.", "Alpha one here."),
+    ).toBe(true);
+    expect(quoteSurvives("Costs up.", "Costs up. More up.", "Costs up.")).toBe(true);
+    expect(quoteSurvives("Sales up.", "Now: Sales up.", "Sales up.")).toBe(true);
+  });
+
+  it("keeps a whole-paragraph highlight when the next paragraph is merged into it", () => {
+    const text = file(
+      "Alpha one here.\n\nBeta two there.",
+      ':: comment {#h at=1 quote="Alpha one here."}',
+    );
+    const saved = savePmd(text, treeOf("Alpha one here. Beta two there."));
+    expect(commentsOf(saved.text)).toEqual([':: comment {#h at=1 quote="Alpha one here."}']);
+  });
+
+  it("does not move a highlight onto a new paragraph typed after its edited one", () => {
+    const text = file("Costs up 12% now.", ':: comment {#h at=1 quote="12%"}');
+    const saved = savePmd(text, treeOf("Costs up 15% now.\n\nSales 12% now."));
+    expect(commentsOf(saved.text)).toEqual([]);
+  });
+
+  it("still follows a quote into the second half of a split paragraph", () => {
+    const text = file("Costs up. Sales 12% now.", ':: comment {#h at=1 quote="12%"}');
+    const saved = savePmd(text, treeOf("Costs up.\n\nSales 12% now."));
+    expect(commentsOf(saved.text)).toEqual([':: comment {#h at=3 quote="12%"}']);
+  });
+});
+
 describe("PMD save, final gate on the written bytes", () => {
   it("saves a file that already had an open directive on disk", () => {
     const text = file("Intro with a typo teh.\n\n::: note\nOpen note.");
