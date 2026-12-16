@@ -754,7 +754,7 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
     changed: body !== diskBody,
     report: ctx.report,
     tasksAsText: normal.report.tasksAsText,
-    reshaped,
+    reshaped: reshaped || normal.report.reparsed,
     rawClosed,
   };
 }

@@ -47,6 +47,8 @@ import { blankLinkSource, imageSource, newReport, pmdUrl, writeBlock } from "./w
 export interface NormalizeReport {
   droppedMarks: boolean;
   tasksAsText: boolean;
+  /** A raw block now reads as other blocks: the editor should reload. */
+  reparsed: boolean;
 }
 
 /** Where phrasing sits: a paragraph keeps line breaks; a heading or table cell is one line. */
@@ -349,7 +351,9 @@ function code(node: Code, report: NormalizeReport): Code {
     lang = lang.slice(0, space);
     meta = [rest, meta].filter((x) => x).join(" ") || null;
   }
-  if (meta !== null) meta = meta.replace(/\s+/g, " ").trim() || null;
+  // The reader keeps inner meta whitespace and the writer writes it back, so
+  // only line ends (a fence info string is one line) and edges change.
+  if (meta !== null) meta = meta.replace(/[\r\n]/g, " ").trim() || null;
   if (!lang) meta = null;
   // Text moved from the language into meta is kept; stripped backticks,
   // collapsed whitespace and meta with no language to carry it are lost.
@@ -381,24 +385,38 @@ function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "listItem") return listItem(node, report) as T;
   if (node.type === "code") return code(node, report) as T;
   if (node.type === "table") return table(node, report) as T;
-  if (node.type === "html") return rawBlock(node.value, report) as T | null;
+  if (node.type === "html") {
+    const raw = rawBlock(node.value, report);
+    // One node per input here (the disk side lines up one for one); a raw
+    // block reparsed as several is spread by `blocks`.
+    return (Array.isArray(raw) ? (raw[0] ?? null) : raw) as T | null;
+  }
   return "children" in node ? (container(node, report) as T | null) : node;
 }
 
 /**
  * A raw block (directive marker, `table` directive, a line PMD reads as
  * raw) is written as it is, so it stays raw only if it reads back as that one
- * raw block. One the user edited until it no longer does (an indent fixed,
- * `* item` made `- item`) becomes a paragraph of its text; an emptied one
- * goes, as an empty paragraph does.
+ * raw block. One the user edited until it reads cleanly as other blocks (a
+ * row attribute deleted so a table fits the editor, `* item` made `- item`)
+ * becomes those blocks; one that reads as nothing clean becomes a paragraph
+ * of its text; an emptied one goes, as an empty paragraph does.
  */
-function rawBlock(source: string, report: NormalizeReport): Nodes | null {
+function rawBlock(source: string, report: NormalizeReport): Nodes | Nodes[] | null {
   const value = lfOnly(source);
   if (value.trim() === "") return null;
-  const back = parseBody(value).blocks;
+  const parsed = parseBody(value);
+  const back = parsed.blocks;
   const node = back[0]?.node;
   if (back.length === 1 && node?.type === "html" && node.value === value) {
     return { type: "html", value };
+  }
+  if (parsed.issues.length === 0 && back.length > 0) {
+    report.reparsed = true;
+    return blocks(
+      back.map((b) => b.node as Nodes),
+      report,
+    );
   }
   report.droppedMarks = true;
   return block({ type: "paragraph", children: [{ type: "text", value }] }, report);
@@ -438,6 +456,12 @@ function container(node: Nodes & { children: unknown[] }, report: NormalizeRepor
 function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
   const out: T[] = [];
   for (const n of nodes) {
+    if (n.type === "html") {
+      const raw = rawBlock(n.value, report);
+      if (Array.isArray(raw)) out.push(...(raw as T[]));
+      else if (raw) out.push(raw as T);
+      continue;
+    }
     const b = block(n, report);
     if (b) out.push(b);
   }
@@ -445,7 +469,7 @@ function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
 }
 
 export function normalizeForPmd(root: Root): { root: Root; report: NormalizeReport } {
-  const report: NormalizeReport = { droppedMarks: false, tasksAsText: false };
+  const report: NormalizeReport = { droppedMarks: false, tasksAsText: false, reparsed: false };
   return { root: { ...root, children: blocks(root.children, report) }, report };
 }
 
@@ -456,7 +480,7 @@ export function normalizeForPmd(root: Root): { root: Root; report: NormalizeRepo
  * say, trailing whitespace must still match its normalized edited twin.
  */
 export function normalizeEach(nodes: RootContent[]): RootContent[] {
-  const report: NormalizeReport = { droppedMarks: false, tasksAsText: false };
+  const report: NormalizeReport = { droppedMarks: false, tasksAsText: false, reparsed: false };
   return nodes.map((n) => block(n, report) ?? n);
 }
 

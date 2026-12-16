@@ -187,15 +187,17 @@ describe("PMD save with an edit", () => {
     expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
-  it("saves a raw block edited so part of it would read as text as a paragraph", () => {
+  it("saves a raw block edited so part of it would read as text as those blocks", () => {
     const text = file(":: page-break");
     const tree = editorTree(text);
     tree.children[0] = { type: "html", value: ":: page-break\n%PMD:end" } as RootContent;
     const saved = savePmd(text, tree);
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    // Since round 30 a raw block that reads cleanly as other blocks becomes
+    // them; the `%PMD:end` line is escaped as text, never a section marker.
+    expect(saved.notices).toContainEqual({ kind: "reshaped" });
     expect(parseContainer(saved.text).ok).toBe(true);
     const back = loadPmd(saved.text).tree.children;
-    expect(back.map((c) => c.type)).toEqual(["paragraph"]);
+    expect(back.map((c) => c.type)).toEqual(["html", "paragraph"]);
   });
 
   it("saves a raw block edited to a bare fence as text, not a code block", () => {
@@ -266,12 +268,15 @@ describe("PMD comments after an edit", () => {
   });
 
   it("drops a quote that is no longer certain to be the first occurrence", () => {
-    const text = file("Alpha beta.", '%PMD:comments\n:: comment {at=1 quote="beta" by=A}\n');
+    const text = file(
+      "Alpha beta.",
+      '%PMD:comments\n::: comment {at=1 quote="beta" by=A}\nHi.\n:::\n',
+    );
     const tree = editorTree(text);
     const p = tree.children[0];
     if (p.type !== "paragraph") throw new Error("para");
     p.children = [{ type: "text", value: "beta Alpha beta." }];
-    expect(savePmd(text, tree).text).toContain(":: comment {at=1 by=A}");
+    expect(savePmd(text, tree).text).toContain("::: comment {at=1 by=A}");
   });
 });
 
@@ -1697,15 +1702,16 @@ describe("PMD save, twenty-second review round", () => {
     tree.children[1] = { type: "html", value: "note text" } as RootContent;
     const saved = savePmd(text, tree);
     expect(bodyOf(saved.text)).toBe("One.\n\nnote text");
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(saved.notices).toContainEqual({ kind: "reshaped" });
   });
 
-  it("saves a raw * item line the user made a - item, as its text", () => {
+  it("saves a raw * item line the user made a - item, as a list", () => {
     const text = file("One.\n\n* item");
     const tree = editorTree(text);
     tree.children[1] = { type: "html", value: "- item" } as RootContent;
-    const back = loadPmd(savePmd(text, tree).text).tree.children[1];
-    expect(back).toMatchObject({ type: "paragraph", children: [{ value: "- item" }] });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("One.\n\n- item");
+    expect(loadPmd(saved.text).tree.children[1].type).toBe("list");
   });
 
   it("drops a raw block the user emptied", () => {
@@ -1990,7 +1996,10 @@ describe("PMD save, twenty-eighth review round", () => {
 
 describe("PMD save, twenty-ninth review round", () => {
   it("re-checks a quote when a reshape merges its copied block into a larger one", () => {
-    const text = file("- Pay the x fee", '%PMD:comments\n:: comment {#h at=1 quote="x" by=A}\n');
+    const text = file(
+      "- Pay the x fee",
+      '%PMD:comments\n::: comment {#h at=1 quote="x" by=A}\nHi.\n:::\n',
+    );
     const tree = editorTree(text);
     const item = (tree.children[0] as List).children[0];
     item.children.unshift({
@@ -2000,7 +2009,7 @@ describe("PMD save, twenty-ninth review round", () => {
     const saved = savePmd(text, tree);
     expect(bodyOf(saved.text)).toBe("- Note x first\n  Pay the x fee");
     // The merged paragraph holds two `x`, so the quote no longer names one.
-    expect(saved.text).toContain(":: comment {#h at=1 by=A}");
+    expect(saved.text).toContain("::: comment {#h at=1 by=A}");
   });
 
   it("finds a table's delimiter row only after a header row", () => {
@@ -2015,5 +2024,49 @@ describe("PMD save, twenty-ninth review round", () => {
     const quote = tree.children[0] as { children: Paragraph[] };
     quote.children[0] = { type: "paragraph", children: [{ type: "text", value: "a2" }] };
     expect(bodyOf(savePmd(text, tree).text)).toBe("> a2\n>   \n> b");
+  });
+});
+
+describe("PMD save, thirtieth review round", () => {
+  it("saves a raw table whose row attribute the user deleted as a table", () => {
+    const text = file("| a | b |\n|---|---|\n| 1 | 2 | {#r1}");
+    const tree = editorTree(text);
+    expect(tree.children[0].type).toBe("html");
+    tree.children[0] = { type: "html", value: "| a | b |\n|---|---|\n| 1 | 2 |" } as RootContent;
+    const saved = savePmd(text, tree);
+    expect(loadPmd(saved.text).tree.children[0].type).toBe("table");
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("drops a highlight whose passage is gone from a block pasted in its place", () => {
+    const text = file(
+      "One.\n\nfoo bar baz\n\nThree.",
+      '%PMD:comments\n:: comment {#h at=3 quote="foo"}\n::: comment {re=h by=A}\nHi.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children[1] = {
+      type: "paragraph",
+      children: [{ type: "text", value: "Completely different sentence." }],
+    };
+    const out = savePmd(text, tree).text;
+    expect(out).not.toContain(":: comment {#h");
+    expect(out).not.toContain("re=h");
+  });
+
+  it("puts a closer back after a paragraph holding only a no-break space", () => {
+    const text = file("::: note\nWarning.\n\n\u00a0\n:::\n\nAfter.");
+    const tree = editorTree(text);
+    const closer = tree.children.findIndex((c) => c.type === "html" && c.value === ":::");
+    tree.children.splice(closer, 1);
+    expect(bodyOf(savePmd(text, tree).text)).toBe(bodyOf(text));
+  });
+
+  it("keeps inner whitespace in a code block's meta when its content is edited", () => {
+    const text = file('```js title="a  b"\nx\n```');
+    const tree = editorTree(text);
+    (tree.children[0] as { value: string }).value = "y";
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe('```js title="a  b"\ny\n```');
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
   });
 });

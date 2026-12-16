@@ -272,14 +272,29 @@ function remapLine(line: string, ctx: LineContext): string | null {
   if (anchor === undefined) {
     return ctx.oldOwners.has(at) ? goneWithLine(line, block, ctx) : unanchor(line, block, ctx);
   }
-  const { start, startAt, sameStart } = anchor;
+  return moveTo(line, block, at, anchor, ctx);
+}
+
+/** A comment on a surviving block, moved to where that block now starts. */
+function moveTo(
+  line: string,
+  block: AttrBlock,
+  at: number,
+  { start, startAt, sameStart }: { start: number; startAt: number; sameStart: boolean },
+  ctx: LineContext,
+): string | null {
   const quote = attrValue(block, "quote");
+  const lost = quote !== undefined && !quoteStillFirst(ctx, quote, start, startAt, sameStart);
+  // A highlight is its quote (SPEC 2.4: a leaf comment is a highlight when
+  // it has one), so one whose passage cannot be found again goes rather
+  // than come to cover a whole block, perhaps one pasted in its place.
+  if (lost && line.startsWith(":: ")) return goneWithLine(line, block, ctx);
   const set: Record<string, string | null> = {};
   if (startAt !== at) {
     set.at = String(startAt);
     ctx.counts.moved++;
   }
-  if (quote !== undefined && !quoteStillFirst(ctx, quote, start, startAt, sameStart)) {
+  if (lost) {
     set.quote = null;
     ctx.counts.quoteDropped++;
   }

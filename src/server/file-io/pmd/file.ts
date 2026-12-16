@@ -267,7 +267,8 @@ function deletedClosers(diskBody: string, lineMap: Map<number, number>, lines: s
 /** Index (0-based) to insert a closer at so it follows the content before line `at`. */
 function closerIndex(lines: string[], at: number): number {
   let k = at;
-  while (k > 0 && lines[k - 1].trim() === "") k--;
+  // The reader's blank test: a no-break space alone is a paragraph.
+  while (k > 0 && /^[ \t]*$/.test(lines[k - 1])) k--;
   return k;
 }
 
