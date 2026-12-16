@@ -32,6 +32,7 @@ import {
 import { extractText } from "../../src/server/mcp/document-model.js";
 import {
   injectTutorialAnnotations,
+  resetTutorialAnnotations,
   TUTORIAL_ANNOTATIONS,
 } from "../../src/server/mcp/tutorial-annotations.js";
 import { type SanitizationEvent, sanitizeAnnotation } from "../../src/shared/sanitize.js";
@@ -62,7 +63,7 @@ describe("tutorial-annotations tombstone guard (#1696)", () => {
     recordTombstone(docHash(p), "tutorial-comment-1", 1);
     const doc = makeMarkdownDoc(readFileSync(FIXTURE_PATH, "utf8"));
     try {
-      expect(injectTutorialAnnotations(doc, p), "a skipped seed is not a re-creation").toBe(0);
+      injectTutorialAnnotations(doc, p);
       const map = getAnnotationsMap(doc);
       expect(map.has("tutorial-comment-1")).toBe(false);
       const others = TUTORIAL_ANNOTATIONS.map((d) => d.id).filter(
@@ -76,24 +77,91 @@ describe("tutorial-annotations tombstone guard (#1696)", () => {
       doc.destroy();
     }
   });
+});
 
-  it("replay re-creates a tombstoned seed at a rev above its tombstone", () => {
+describe("resetTutorialAnnotations: Settings > Replay tutorial (#2605)", () => {
+  it("brings back a tombstoned seed at a rev above its tombstone", () => {
     const p = freshWelcomePath();
     recordTombstone(docHash(p), "tutorial-comment-1", 1);
     const doc = makeMarkdownDoc(readFileSync(FIXTURE_PATH, "utf8"));
     try {
-      // The count of re-created TOMBSTONED seeds, which the open path uses to
-      // decide whether to persist the replay: one tombstone, so one.
-      expect(injectTutorialAnnotations(doc, p, { replay: true })).toBe(1);
+      injectTutorialAnnotations(doc, p);
       const map = getAnnotationsMap(doc);
+      expect(map.has("tutorial-comment-1"), "control: a plain inject keeps the delete").toBe(false);
+
+      // The user's own seeds are still in the map, so only Claude's are reset.
+      expect(resetTutorialAnnotations(doc, p).sort()).toEqual(
+        TUTORIAL_ANNOTATIONS.filter((d) => d.author !== "user")
+          .map((d) => d.id)
+          .sort(),
+      );
       const seed = map.get("tutorial-comment-1") as Annotation | undefined;
-      expect(seed, "replay brings the deleted seed back").toBeDefined();
-      // The tombstone sits at rev 2. A seed at rev 1 would lose every later
-      // merge (`stone.rev > record.rev` deletes it); rev 3 is a resurrection.
+      expect(seed?.status).toBe("pending");
+      // A seed at or below its tombstone's rev loses every later merge.
       const [stone] = getTombstones(docHash(p));
       expect(seed!.rev).toBeGreaterThan(stone!.rev);
-      // An untombstoned seed keeps the ordinary first rev.
-      expect((map.get("tutorial-highlight-1") as Annotation).rev).toBe(1);
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  it("turns an accepted seed back to pending, above its stored rev, with no resolution stamps", () => {
+    const p = freshWelcomePath();
+    const doc = makeMarkdownDoc(readFileSync(FIXTURE_PATH, "utf8"));
+    try {
+      injectTutorialAnnotations(doc, p);
+      const map = getAnnotationsMap(doc);
+      const before = map.get("tutorial-suggest-1") as Annotation;
+      map.set("tutorial-suggest-1", {
+        ...before,
+        status: "accepted",
+        rev: 7,
+        resolvedBy: "user",
+      } as Annotation);
+      map.set("tutorial-comment-1", {
+        ...(map.get("tutorial-comment-1") as Annotation),
+        status: "dismissed",
+        rev: 3,
+      } as Annotation);
+
+      resetTutorialAnnotations(doc, p);
+      const suggest = map.get("tutorial-suggest-1") as Annotation & { resolvedBy?: string };
+      expect(suggest.status).toBe("pending");
+      expect(suggest.rev).toBe(8);
+      expect(suggest.resolvedBy).toBeUndefined();
+      expect(suggest.suggestedText).toBe("streamline onboarding");
+      const comment = map.get("tutorial-comment-1") as Annotation;
+      expect(comment.status).toBe("pending");
+      expect(comment.rev).toBe(4);
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  it("leaves a record that is not the seed alone, and keeps non-seed records", () => {
+    const p = freshWelcomePath();
+    const doc = makeMarkdownDoc(readFileSync(FIXTURE_PATH, "utf8"));
+    try {
+      injectTutorialAnnotations(doc, p);
+      const map = getAnnotationsMap(doc);
+      // A browser can write any key: a user's own note stored under a seed id.
+      const impostor = {
+        ...(map.get("tutorial-comment-1") as Annotation),
+        author: "user",
+        type: "note",
+        audience: "private",
+        content: "mine",
+        rev: 2,
+      } as Annotation;
+      map.set("tutorial-comment-1", impostor);
+      const own = { ...impostor, id: "user-own-1", content: "also mine" } as Annotation;
+      map.set("user-own-1", own);
+
+      const reset = resetTutorialAnnotations(doc, p);
+      expect(reset).not.toContain("tutorial-comment-1");
+      expect(reset).toEqual(["tutorial-suggest-1"]); // the impostor and the user's seeds stay
+      expect(map.get("tutorial-comment-1")).toEqual(impostor);
+      expect(map.get("user-own-1")).toEqual(own);
     } finally {
       doc.destroy();
     }

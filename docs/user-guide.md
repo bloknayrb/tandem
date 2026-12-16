@@ -597,7 +597,7 @@ The bottom of the settings sidebar holds a few links that aren't settings:
 
 - **Changelog** — Opens the release notes, read-only.
 - **View license** — Opens Tandem's licence text (desktop app).
-- **Replay tutorial** — Reopens `welcome.md` and runs the first-launch tutorial again.
+- **Replay tutorial** — Puts `welcome.md` back to the text Tandem shipped, opens it, and runs the first-launch tutorial again, with Claude's tutorial comments waiting for review once more. Your edited copy is kept first in Version history (command palette: "Version history: restore a backup…"); if it can't be kept, the text is left as it is. Your own tutorial note and highlight are left as you made them; one you deleted comes back.
 - **Report a bug** — Opens a new GitHub issue in your browser, with diagnostics filled in where Tandem can gather them.
 - **Connection status** — A dot and label for the editor's connection to the Tandem server: **MCP connected**, **Reconnecting…** or **MCP offline**. (It doesn't tell you whether an AI is connected; the status bar does.)
 

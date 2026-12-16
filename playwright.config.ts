@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
-import { E2E_APP_DATA_DIR } from "./scripts/e2e-paths";
+import { E2E_APP_DATA_DIR, E2E_DATA_DIR } from "./scripts/e2e-paths";
 import { E2E_MCP_PORT, E2E_VITE_PORT, E2E_WS_PORT } from "./scripts/test-ports";
 import { TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV } from "./src/shared/constants";
 import { MODELS_DEV_ORIGIN_ENV } from "./src/shared/models/contract";
@@ -177,6 +177,10 @@ export default defineConfig({
         // spec opens it explicitly via tandem_open, and openFileByPath injects
         // tutorial annotations idempotently whenever the sample doc is opened.
         TANDEM_NO_SAMPLE: "1",
+        // Where the welcome document lives (#2605): the Replay tutorial spec
+        // restores it, and without this it would resolve to the repo's
+        // tracked sample/welcome.md.
+        TANDEM_DATA_DIR: E2E_DATA_DIR,
         // #1123 part B, R10.3: the E2E client is the Vite page on the harness
         // port, not Tandem's own window, so the Models specs need the
         // development allowance naming

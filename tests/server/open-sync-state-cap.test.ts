@@ -858,7 +858,7 @@ describe("reloads that would grow an open document past the limit are refused", 
     try {
       await expect(restoreDocumentFromBackup(opened.documentId, name)).rejects.toMatchObject({
         code: "RELOAD_IN_PROGRESS",
-        message: expect.stringContaining("The backup bytes are on disk"),
+        message: expect.stringContaining("The restored file is on disk"),
       });
     } finally {
       statSpy.mockRestore();

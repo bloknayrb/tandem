@@ -401,7 +401,10 @@ export const ERROR_LABELS = [
  * whether it answered.
  */
 export function sendEditorBackupFailed(res: Response, err: unknown, message: string): boolean {
-  if ((err as { code?: unknown } | null)?.code !== "BACKUP_FAILED") return false;
-  res.status(409).json({ error: "BACKUP_FAILED", message });
+  const e = err as { code?: unknown; keptBackupNote?: unknown } | null;
+  if (e?.code !== "BACKUP_FAILED") return false;
+  // The fixed message replaces the error's own, so carry the kept-edits sentence over (#2605).
+  const note = typeof e.keptBackupNote === "string" ? ` ${e.keptBackupNote}` : "";
+  res.status(409).json({ error: "BACKUP_FAILED", message: message + note });
   return true;
 }

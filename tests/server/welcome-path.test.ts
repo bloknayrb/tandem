@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findRepoFile } from "../../src/server/mcp/server.js";
 import {
-  existingWelcomeSamplePath,
+  packageWelcomeSamplePath,
   resolveWelcomeSamplePath,
 } from "../../src/server/sample-path.js";
 
@@ -64,11 +64,11 @@ describe("resolveWelcomeSamplePath", () => {
     expect(resolveWelcomeSamplePath()).toBe(expected);
   });
 
-  it("existingWelcomeSamplePath is undefined when the resolved file is absent, so Replay stays hidden", () => {
-    process.env.TANDEM_DATA_DIR = join(REPO_ROOT, "test-app-data-2605-absent");
-    expect(existingWelcomeSamplePath()).toBeUndefined();
-    delete process.env.TANDEM_DATA_DIR;
-    expect(existingWelcomeSamplePath()).toBe(join(REPO_ROOT, "sample", "welcome.md"));
+  it("packageWelcomeSamplePath is the package root's copy, whatever TANDEM_DATA_DIR says", () => {
+    const expected = join(REPO_ROOT, "sample", "welcome.md");
+    expect(packageWelcomeSamplePath()).toBe(expected);
+    process.env.TANDEM_DATA_DIR = join(REPO_ROOT, "test-app-data-2605");
+    expect(packageWelcomeSamplePath()).toBe(expected);
   });
 });
 
@@ -106,11 +106,6 @@ const ALLOWED: ReadonlyArray<{ file: string; snippet: string; why: string }> = [
     why: "the resolver itself",
   },
   {
-    file: "src/server/documents/open.ts",
-    snippet: 'resolved.endsWith(path.join("sample", "welcome.md"))',
-    why: "isWelcomeDoc's suffix test, which matches either copy",
-  },
-  {
     file: "src/server/mcp/server.ts",
     snippet: 'findRepoFile(__dirname, "sample/welcome.md")',
     why: "BUNDLED_WELCOME_PATH, used only for the drift-nudge exclusion list",
@@ -142,9 +137,9 @@ describe("the welcome path has one source (#2605)", () => {
     expect(index).toMatch(/openFromDisk\(samplePath\)/);
 
     const server = readFileSync(join(SERVER_DIR, "mcp", "server.ts"), "utf8");
-    // Passed as a getter, not called: /api/info reads it per request, so the
-    // existence check is not frozen at boot (#2605 review).
-    expect(server).toMatch(/welcomePath: existingWelcomeSamplePath,/);
+    // Passed as a getter, not called: /api/info reads it per request. Reported
+    // whether or not the file exists, since Replay recreates a missing one.
+    expect(server).toMatch(/welcomePath: resolveWelcomeSamplePath,/);
     // The bundled copy must never be what Replay opens.
     expect(server).not.toMatch(/welcomePath:\s*BUNDLED_WELCOME_PATH/);
   });

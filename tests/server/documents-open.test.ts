@@ -15,7 +15,7 @@
  *     which drives every entry point through this same seam.)
  *   - **The redirect invariant.** No module under `src/` may reach
  *     `documents/reload-family.ts` outside a written-down exception list —
- *     four modules today, each with the symbols it may take. That is Unit 6's
+ *     five modules today, each with the symbols it may take. That is Unit 6's
  *     actual deliverable, and nothing else observes it: a new route importing
  *     `openFromDisk` would work perfectly and quietly put the seam back to
  *     zero production consumers.
@@ -150,6 +150,8 @@ describe("the redirect invariant (Unit 6)", () => {
     "server/mcp/docx-apply.ts": ["restoreDocumentFromBackup"],
     "server/mcp/routes/document-reload.ts": ["reloadDocumentFromMarkdown"],
     "server/mcp/routes/external-conflict.ts": ["resolveExternalConflict"],
+    // Settings > Replay tutorial (#2605): restores welcome.md's original text.
+    "server/mcp/routes/replay-tutorial.ts": ["restoreWelcomeDocument"],
     // Unit 7a removed the fifth row. `document-service.ts` reached into
     // file-opener through three dynamic imports whose only purpose was
     // breaking the cycle its own static import created; with the pipeline,

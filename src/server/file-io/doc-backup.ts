@@ -491,6 +491,28 @@ export type SnapshotOutcome =
   | "skipped-size-cap"
   | "failed";
 
+/** The size-cap warning, once per run; a quiet caller's refusal says so itself instead. */
+function noticeSizeCapOnce(): void {
+  if (sizeCapNotified) return;
+  sizeCapNotified = true;
+  pushNotification({
+    id: generateNotificationId(),
+    type: "general-error",
+    severity: "warning",
+    // Past tense on the observation, future on the consequence, and the consequence is the
+    // load-bearing half: the latch plus `dedupKey` fire this EXACTLY ONCE per run, while the cap is
+    // re-checked on every snapshot, so every document touched afterwards is overwritten with no
+    // pre-write copy. A fully past-tense "a backup was skipped" read as a resolved one-off and
+    // invited a dismiss. See `TandemNotification.severity`.
+    message:
+      "A document backup was skipped: the backup folder had reached its size limit. " +
+      "Further backups will be skipped until it shrinks, so documents may be " +
+      "overwritten without a snapshot. Older backups are removed automatically after 30 days.",
+    dedupKey: "doc-backup:size-cap",
+    timestamp: Date.now(),
+  });
+}
+
 /**
  * Snapshot the current on-disk bytes of `filePath` before Tandem's first
  * overwrite of that path this server run. Never throws — the caller is mid
@@ -528,6 +550,8 @@ export async function snapshotBeforeFirstWrite(
      * version being restored, leaving it on disk alone for the next overwrite.
      */
     protect?: string;
+    /** No failure or size-cap toast: the caller refuses and says so itself (#2605). */
+    quiet?: boolean;
   },
 ): Promise<SnapshotOutcome> {
   const maxTotalBytes = opts.maxTotalBytes ?? MAX_DOC_BACKUP_BYTES;
@@ -583,30 +607,8 @@ export async function snapshotBeforeFirstWrite(
     }
 
     if ((await totalTreeBytes(root)) + original.length > maxTotalBytes) {
-      snapshottedPaths.add(pathKey);
-      if (!sizeCapNotified) {
-        sizeCapNotified = true;
-        pushNotification({
-          id: generateNotificationId(),
-          type: "general-error",
-          severity: "warning",
-          // Past tense on the observation, future on the consequence — and the
-          // consequence is the load-bearing half. `sizeCapNotified` latches for
-          // the process and the `dedupKey` dedupes on top, so this fires EXACTLY
-          // ONCE per run, while the cap is re-checked on every snapshot: every
-          // document touched afterwards is overwritten with no pre-write copy.
-          // An earlier draft past-tensed the whole sentence and reported that as
-          // a singular "a backup was skipped", which reads as a resolved one-off
-          // and invites a dismiss. See `TandemNotification.severity`: past tense
-          // for what happened, future for what remains true.
-          message:
-            "A document backup was skipped: the backup folder had reached its size limit. " +
-            "Further backups will be skipped until it shrinks, so documents may be " +
-            "overwritten without a snapshot. Older backups are removed automatically after 30 days.",
-          dedupKey: "doc-backup:size-cap",
-          timestamp: Date.now(),
-        });
-      }
+      snapshottedPaths.add(pathKey); // a deliberate skip sets the gate, quiet or not
+      if (!opts.quiet) noticeSizeCapOnce();
       console.error(
         `[DocBackup] Size cap reached (${maxTotalBytes} bytes) — skipping snapshot of ${filePath}`,
       );
@@ -632,13 +634,11 @@ export async function snapshotBeforeFirstWrite(
     // every retry; the user-facing notification only once per path until a
     // snapshot succeeds (a 60s autosave would otherwise re-toast each minute).
     console.error("[DocBackup] Snapshot failed for %s (save proceeds):", filePath, err);
-    if (!failureNotifiedPaths.has(pathKey)) {
+    if (!opts.quiet && !failureNotifiedPaths.has(pathKey)) {
       failureNotifiedPaths.add(pathKey);
-      // Worth telling the user about even though the save itself is fine: a
-      // silently-absent safety net is worse than a noisy one, because the
-      // whole point of snapshots is that you find out you needed one later.
-      // But the sentence must not claim the save succeeded — this runs
-      // BEFORE the write, which can still fail and raise its own toast.
+      // Worth telling the user about even though the save itself is fine: a silently-absent
+      // safety net is worse than a noisy one, because you find out you needed a snapshot later.
+      // The sentence must not claim the save succeeded: the write, after this, can still fail.
       const cause = describeSnapshotFailure(err);
       pushNotification({
         id: generateNotificationId(),
@@ -646,7 +646,7 @@ export async function snapshotBeforeFirstWrite(
         severity: "warning",
         message:
           `Couldn't store a backup copy of "${path.basename(filePath)}". ` +
-          `Saving is unaffected.${cause ? ` ${cause}` : ""}`,
+          ["Saving is unaffected.", cause].filter(Boolean).join(" "),
         documentId: opts.documentId,
         dedupKey: `doc-backup:${pathKey}`,
         errorCode: (err as NodeJS.ErrnoException | undefined)?.code,

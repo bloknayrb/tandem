@@ -87,7 +87,7 @@
  * re-arms the wrong path while satisfying a presence-only check.
  *
  * Likewise the second-argument equality unwraps `as` / `<T>` / parens on EITHER
- * side. `documents/reload-family.ts:301`/`:303` is the live instance requiring
+ * side. `documents/replace-content.ts`'s `replaceContentAndReload` is the live instance requiring
  * it: the two write arms pass `content as Buffer` and `content as string` while
  * the single `recordSelfWrite` that serves both passes a bare `content`. A
  * naked equality is RED on correct code at two of the five `required` rows —
@@ -154,11 +154,12 @@ const CENSUS: Acknowledged[] = [
       "the watcher reload IS this write's designed completion; a re-arm discards the pending event",
   },
   {
-    file: "server/documents/reload-family.ts",
-    key: "restoreDocumentFromBackup",
+    file: "server/documents/replace-content.ts",
+    key: "replaceContentAndReload",
     count: 2,
     rearm: "required",
-    reason: "the two arms of one restore triple (docx buffer, text) — one try/finally covers both",
+    reason:
+      "the two arms of one restore triple (docx buffer, text) — one try/finally covers both; the shared core of a backup restore and Replay tutorial (#2605)",
   },
   {
     file: "server/mcp/annotations.ts",
