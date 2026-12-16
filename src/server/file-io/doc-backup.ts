@@ -491,8 +491,9 @@ export type SnapshotOutcome =
   | "skipped-size-cap"
   | "failed";
 
-/** The size-cap warning, once per run. */
-function noticeSizeCapOnce(): void {
+/** A loud caller at the size cap: close the run gate for the path, warn once per run. */
+function onSizeCap(pathKey: string): void {
+  snapshottedPaths.add(pathKey);
   if (sizeCapNotified) return;
   sizeCapNotified = true;
   pushNotification({
@@ -607,8 +608,7 @@ export async function snapshotBeforeFirstWrite(
     }
 
     if ((await totalTreeBytes(root)) + original.length > maxTotalBytes) {
-      snapshottedPaths.add(pathKey);
-      if (!opts.quiet) noticeSizeCapOnce();
+      if (!opts.quiet) onSizeCap(pathKey);
       console.error(
         `[DocBackup] Size cap reached (${maxTotalBytes} bytes) — skipping snapshot of ${filePath}`,
       );

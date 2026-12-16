@@ -6,6 +6,7 @@
  * (coded errors, notifications) are documented there.
  */
 
+import fsSync from "fs";
 import fs from "fs/promises";
 import path from "path";
 import { Y_MAP_DOCUMENT_META, Y_MAP_SAVED_AT_VERSION } from "../../shared/constants.js";
@@ -159,7 +160,10 @@ export async function replaceContentAndReload(
   // awaits may have grown the document. Synchronous, on the first check's parse (#2610 review).
   const fileName = path.basename(existing.filePath);
   refitOrReport(
-    () => assertReloadFits(getOrCreateDocument(id), checked, fileName),
+    () => {
+      assertReloadFits(getOrCreateDocument(id), checked, fileName);
+      if (sameOnDisk) assertStillSameText(existing.filePath, content, fileName);
+    },
     (e) => reportKeptBackupOnFailure(e, id, existing.filePath, "restore", keptBefore, { actor }),
   );
   let fileWritten = false;
@@ -384,6 +388,29 @@ async function reloadOrThrow(
 }
 
 /** Run a synchronous fit check; a refusal is rethrown as `report` words it. */
+
+/**
+ * No disk snapshot was taken because the file held `content` already. An autosave in the awaits
+ * since may have written newer edits and marked the document clean, so the swap would keep
+ * nothing: re-read synchronously (nothing interleaves before the write starts) and refuse if the
+ * file changed. The file keeps what the autosave wrote.
+ */
+function assertStillSameText(filePath: string, content: string | Buffer, fileName: string): void {
+  let onDisk: string | undefined;
+  try {
+    onDisk = fsSync.readFileSync(filePath, "utf8");
+  } catch {
+    onDisk = undefined;
+  }
+  if (onDisk !== undefined && toLf(stripBom(onDisk)) === toLf(content as string)) return;
+  throw Object.assign(
+    new Error(
+      `${fileName} was saved while it was being restored, so it was left as saved. Try again.`,
+    ),
+    { code: "CONFLICT" },
+  );
+}
+
 function refitOrReport(check: () => void, report: (err: unknown) => unknown): void {
   try {
     check();

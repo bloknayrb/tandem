@@ -67,8 +67,9 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
     const opened = await openFromDisk(target);
     applyUserOpenDefault(opened.documentId);
     const { resetSeedIds } = await restoreWelcomeDocument(opened.documentId, pristine);
-    // Describe the document as restored (estimates, warnings), not as it was opened.
-    const restored = await openFromDisk(opened.filePath);
+    // Describe the document as restored (estimates, warnings), not as it was opened. Describe-only:
+    // the replay has happened, so a failure here (the tab closed meanwhile) must not answer as one.
+    const restored = await openFromDisk(opened.filePath).catch(() => opened);
     res.json({ data: { ...toWireResult(restored), resetSeedIds } });
   } catch (err) {
     if (

@@ -33,7 +33,7 @@ describe("__WELCOME_PRISTINE__ (#2605)", () => {
       readFileSync(join(REPO, "sample", "welcome.md"), "utf8").replace(/\r\n/g, "\n"),
     );
     expect(text).not.toContain("\r");
-    expect(text.startsWith("﻿")).toBe(false);
+    expect(text.startsWith("\uFEFF")).toBe(false);
   });
 
   it("only the replay route imports welcome-pristine, so no define-less bundle reaches it", () => {

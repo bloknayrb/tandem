@@ -51,6 +51,21 @@ vi.mock(import("../../src/server/file-io/index.js"), async (importOriginal) => {
     },
   };
 });
+// An autosave landing in the restore's awaits: runs once while the kept edits are marked newest,
+// after the "disk already holds the original" check and before the write.
+const midRestore = vi.hoisted(() => ({ hook: undefined as undefined | (() => Promise<void>) }));
+vi.mock(import("../../src/server/file-io/doc-backup.js"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    markSnapshotNewest: async (...args: Parameters<typeof actual.markSnapshotNewest>) => {
+      const hook = midRestore.hook;
+      midRestore.hook = undefined;
+      if (hook) await hook();
+      return actual.markSnapshotNewest(...args);
+    },
+  };
+});
 vi.mock(import("../../src/server/session/manager.js"), async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -102,6 +117,7 @@ const originalDataDir = process.env.TANDEM_DATA_DIR;
 beforeEach(async () => {
   for (const id of [...getOpenDocs().keys()]) removeDoc(id);
   setActiveDocId(null);
+  midRestore.hook = undefined;
   _resetDocBackupGateForTests();
   vi.clearAllMocks();
   tmpDir = fsSync.realpathSync.native(await fs.mkdtemp(path.join(os.tmpdir(), "tandem-replay-")));
@@ -276,6 +292,20 @@ describe("restoring the original text", () => {
     expect(extractText(getOrCreateDocument(opened.documentId))).toBe(pristineText());
     const kinds = (await listDocBackups(welcome, resolveAppDataDir())).map((b) => b.kind);
     expect(kinds).toEqual(["unsaved"]);
+  });
+
+  it("refuses, leaving the autosaved file alone, when an autosave lands after the no-backup check", async () => {
+    await writeWelcome(PRISTINE);
+    const opened = await openFromDisk(welcome);
+    await giveEdits(opened.documentId, EDITED);
+    const autosaved = `${EDITED}Typed during the replay.\n`;
+    midRestore.hook = () => fs.writeFile(welcome, autosaved);
+
+    const res = await replay();
+
+    expect(res._status).toBe(409);
+    expect((res._json as { error: string }).error).toBe("CONFLICT");
+    expect(await fs.readFile(welcome, "utf8")).toBe(autosaved);
   });
 
   it("accepts a refused write when the file already holds the original text (a read-only npm dir)", async () => {

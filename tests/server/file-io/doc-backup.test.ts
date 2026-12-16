@@ -193,12 +193,8 @@ describe("doc-backup", () => {
       expect(quiet).toBe("skipped-size-cap");
       expect(pushNotificationMock).not.toHaveBeenCalled();
 
-      // A later save that really overwrites without a snapshot still warns.
-      const loud = await snapshotBeforeFirstWrite(otherPath, {
-        appDataDir,
-        maxTotalBytes: 15,
-        ignoreRunGate: true,
-      });
+      // A later autosave (no ignoreRunGate) that really overwrites without a snapshot still warns.
+      const loud = await snapshotBeforeFirstWrite(otherPath, { appDataDir, maxTotalBytes: 15 });
       expect(loud).toBe("skipped-size-cap");
       expect(pushNotificationMock).toHaveBeenCalledTimes(1);
       expect(pushNotificationMock.mock.calls[0][0]).toMatchObject({

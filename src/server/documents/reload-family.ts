@@ -67,6 +67,7 @@ import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { persistEnvelopeNow, wireAnnotationStore } from "./annotation-wiring.js";
 import { ensureAutoSave } from "./autosave.js";
 import { readPendingConflict } from "./conflict.js";
+import { isDirty } from "./dirty.js";
 import { readDocxSidecarBytes } from "./docx-sidecar-read.js";
 import {
   captureAtSwap,
@@ -396,7 +397,10 @@ export async function restoreWelcomeDocument(
   const resetSeedIds = resetTutorialAnnotations(doc, existing.filePath);
   await Promise.all([
     persistEnvelopeNow(id, doc, existing.filePath),
-    saveSession(existing.filePath, existing.format, doc).catch((err: unknown) =>
+    saveSession(existing.filePath, existing.format, doc, {
+      dirty: isDirty(id),
+      conflict: readPendingConflict(doc),
+    }).catch((err: unknown) =>
       console.error("[Tandem] Replay tutorial: session save failed for %s:", id, err),
     ),
   ]);
