@@ -239,10 +239,11 @@ function edgeRunsIn(was: string | undefined, now: string | undefined, edge: stri
  * Is the new holder still `b`'s passage, rather than another block that has
  * just gained the same words, or the same block with an edit run into the
  * quote mid-word ("12%" now inside "112%")? No edit may change a character
- * joined to the quote's edge; the text beside the quote must agree on at
- * least one side, up to `LED_CONTEXT` characters or where a text ends; and
- * some of it must match, unless the holder is a block the save wrote from no
- * disk block (a split's second half) or the quote was the whole of `b`.
+ * joined to the quote's edge, and some text beside the quote must match, up
+ * to `LED_CONTEXT` characters. Without any, only two holders still qualify:
+ * a block the save wrote from no disk block (a split's second half) where no
+ * side disagrees, and, for a quote that was the whole of `b`, the block `b`
+ * was merged into.
  */
 function contextHeld(was: string, now: IndexedBlock, quote: string, ctx: LineContext): boolean {
   const text = now.text as string;
@@ -252,14 +253,16 @@ function contextHeld(was: string, now: IndexedBlock, quote: string, ctx: LineCon
   const kEnd = k + quote.length;
   if (edgeRunsIn(was[i - 1], text[k - 1], quote[0])) return false;
   if (edgeRunsIn(was[end], text[kEnd], quote[quote.length - 1])) return false;
-  // The quote was all of `b`: the holder has the whole passage, so there is
-  // no other text of `b`'s to check it against (a paragraph merged into the
-  // one before it).
-  if (i === 0 && end === was.length) return true;
+  // The quote was all of `b`, so no text of `b`'s is left to check it
+  // against: only a paragraph merged into the one before it, which ends the
+  // holder and keeps that block's origin, still holds it.
+  if (i === 0 && end === was.length) return kEnd === text.length && hasDiskOrigin(now.start, ctx);
   const left = sideAgrees(was, i - 1, text, k - 1, -1);
   const right = sideAgrees(was, end, text, kEnd, 1);
-  if (left === -1 && right === -1) return false;
-  return Math.max(left, 0) + Math.max(right, 0) > 0 || !hasDiskOrigin(now.start, ctx);
+  if (left > 0 || right > 0) return true;
+  // Nothing beside the quote matches. A split's second half (no disk origin)
+  // still holds it when neither side disagrees: the text ends there.
+  return left === 0 && right === 0 && !hasDiskOrigin(now.start, ctx);
 }
 
 /** Was a block on disk written to start at `start` in the new body? */

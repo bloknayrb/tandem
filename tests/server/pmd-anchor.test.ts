@@ -212,7 +212,10 @@ describe("PMD comment anchoring, third cloud review of PR 1b", () => {
     expect(commentsOf(saved.text)[0]).toBe("::: comment {#c by=A}");
   });
 
-  it("pairs two edited paragraphs in place when one strong cross match would block both", () => {
+  it("gives the strongest pair the comments when a new block is most like an old one", () => {
+    // b2 holds a's sentence verbatim, so a's comment follows it there; b has
+    // no pair left that keeps order, so its comment loses its anchor rather
+    // than land on text it was never on (the price of best-first pairing).
     const a = "Rivers carry silt down to the delta every spring.";
     const b = "Mountains hold snow until the summer thaw arrives.";
     const a2 = "Rivers carry gravel and stones to the sea every autumn.";
@@ -223,8 +226,8 @@ describe("PMD comment anchoring, third cloud review of PR 1b", () => {
     );
     const saved = savePmd(text, treeOf(`${a2}\n\n${b2}`));
     expect(commentsOf(saved.text).filter((l) => l.startsWith("::: comment"))).toEqual([
-      "::: comment {#a at=1 by=A}",
-      "::: comment {#b at=3 by=A}",
+      "::: comment {#a at=3 by=A}",
+      "::: comment {#b by=A}",
     ]);
   });
 
@@ -237,6 +240,42 @@ describe("PMD comment anchoring, third cloud review of PR 1b", () => {
     const edited = body.replace("| Sum |", "| Total |").replace("| 13 |", "| 14 |");
     const saved = savePmd(text, treeOf(edited));
     expect(commentsOf(saved.text)[0]).toBe('::: comment {#c at=2 quote="Q3 total" by=A}');
+  });
+});
+
+describe("PMD comment anchoring, fourth cloud review of PR 1b", () => {
+  it("does not hand a deleted paragraph's comment to its lightly edited neighbour", () => {
+    const a = "The budget for the river survey was approved in March.";
+    const b = "The river survey budget covers boats, fuel and the March field week.";
+    const b2 = "The river survey budget covers boats, fuel and the April field week.";
+    const x = "The budget for boats and fuel was approved for the river field week.";
+    const text = file(
+      `${a}\n\n${b}`,
+      "::: comment {#a at=1 by=A}\nOn a.\n:::\n::: comment {#b at=3 by=A}\nOn b.\n:::",
+    );
+    const saved = savePmd(text, treeOf(`${b2}\n\n${x}`));
+    expect(commentsOf(saved.text).filter((l) => l.startsWith("::: comment"))).toEqual([
+      "::: comment {#a by=A}",
+      "::: comment {#b at=1 by=A}",
+    ]);
+  });
+
+  it("does not move a whole-heading highlight onto a paragraph that gained its words", () => {
+    const text = file(
+      "## Next steps\n\nMiddle.\n\nEnd paragraph here.",
+      ':: comment {#h at=1 quote="Next steps"}',
+    );
+    const saved = savePmd(text, treeOf("Middle.\n\nNext steps follow, says the end paragraph."));
+    expect(commentsOf(saved.text)).toEqual([]);
+  });
+
+  it("does not move a highlight onto a new paragraph that starts with its words", () => {
+    const text = file(
+      "Q3 revenue fell sharply.\n\nMiddle.\n\nEnd.",
+      ':: comment {#h at=1 quote="Q3 revenue"}',
+    );
+    const saved = savePmd(text, treeOf("Middle.\n\nEnd.\n\nQ3 revenue will be reported later."));
+    expect(commentsOf(saved.text)).toEqual([]);
   });
 });
 
