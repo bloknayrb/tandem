@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +14,8 @@ import { fileURLToPath } from "node:url";
  * - `TANDEM_DATA_DIR` set (trimmed, non-empty): the app-data copy, which the
  *   Tauri shell copies there if absent. No fallback to the bundled copy when
  *   that file is missing: opening the bundled copy writable is the bug. The
- *   caller's open then fails with ENOENT, which both callers already report.
+ *   first-run open then fails with ENOENT, which it reports; Replay
+ *   (`routes/replay-tutorial.ts`) recreates the file from the pristine text.
  * - Unset: the package root (`../..` from this module, the same anchor
  *   `index.ts` uses for `projectRoot`), which is the repo root in dev and the
  *   package root in the npm install and the bundle.
@@ -24,18 +24,25 @@ import { fileURLToPath } from "node:url";
  */
 export function resolveWelcomeSamplePath(): string {
   const dataDir = process.env.TANDEM_DATA_DIR?.trim();
-  const base = dataDir
-    ? dataDir
-    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  return path.join(base, "sample", "welcome.md");
+  return welcomeUnder(dataDir ? dataDir : packageRoot());
 }
 
 /**
- * `resolveWelcomeSamplePath()` when that file exists, else undefined. This is
- * `/api/info`'s `welcomePath`: Settings hides "Replay tutorial" when it is
- * absent, so a missing app-data copy must not be reported as present (#2605).
+ * The package root's own `sample/welcome.md`: the repo's file in dev, the
+ * package's in an npm install, the sidecar bundle's in the desktop app. Only
+ * `welcome-pristine.ts` reads it, as the pristine text's fallback when the
+ * build-time define is absent (tsx, vitest). Never opened as a document by
+ * this name: when `TANDEM_DATA_DIR` is unset `resolveWelcomeSamplePath()`
+ * returns the same path, and that is the one opened.
  */
-export function existingWelcomeSamplePath(): string | undefined {
-  const p = resolveWelcomeSamplePath();
-  return existsSync(p) ? p : undefined;
+export function packageWelcomeSamplePath(): string {
+  return welcomeUnder(packageRoot());
+}
+
+function packageRoot(): string {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+}
+
+function welcomeUnder(base: string): string {
+  return path.join(base, "sample", "welcome.md");
 }

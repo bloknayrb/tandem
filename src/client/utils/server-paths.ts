@@ -9,9 +9,10 @@
  * SettingsModal closes itself on success while the SettingsAboutTab keeps
  * the modal open after opening documentation.
  */
-import { API_OPEN } from "../../shared/api-paths";
+import { API_OPEN, API_REPLAY_TUTORIAL } from "../../shared/api-paths";
 import { CLIENT_EXTENSIONS } from "../../shared/constants";
 import { API_BASE } from "./fileUpload";
+import { responseErrorMessage } from "./response-error";
 
 export type OpenServerPathResult = { ok: true } | { ok: false; error: string };
 
@@ -34,9 +35,9 @@ export async function openServerPath(
   filePath: string,
   options: {
     readOnly?: boolean;
-    /** Force-reload from disk, clearing existing doc state (annotations,
-     *  awareness, content). Used by "Replay tutorial" so the welcome doc
-     *  re-seeds fresh. */
+    /** Force-reload from disk, discarding unsaved edits. Annotations are kept
+     *  and re-anchored (#2269). No client caller passes it since Replay
+     *  tutorial moved to its own route (#2605). */
     force?: boolean;
     notFoundMessage?: string;
     failureMessage?: string;
@@ -68,6 +69,39 @@ export async function openServerPath(
     return { ok: true };
   } catch (err) {
     console.warn("[tandem] openServerPath failed:", err);
+    return { ok: false, error: "Server unavailable." };
+  }
+}
+
+export type ReplayTutorialResult =
+  | { ok: true; resetSeedIds: string[] }
+  | { ok: false; error: string };
+
+/**
+ * Settings > Replay tutorial (#2605): `POST /api/replay-tutorial`, which puts
+ * welcome.md's original text back (the user's copy goes to Version history),
+ * opens it, and resets the tutorial seeds to pending. The server picks the
+ * file; nothing is sent.
+ */
+export async function replayTutorial(): Promise<ReplayTutorialResult> {
+  try {
+    const res = await fetch(`${API_BASE}${API_REPLAY_TUTORIAL}`, { method: "POST" });
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: await responseErrorMessage(res, "Couldn't restart the tutorial."),
+      };
+    }
+    const data = (await res.json().catch(() => null)) as {
+      data?: { resetSeedIds?: unknown };
+    } | null;
+    const ids = data?.data?.resetSeedIds;
+    return {
+      ok: true,
+      resetSeedIds: Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [],
+    };
+  } catch (err) {
+    console.warn("[tandem] replayTutorial failed:", err);
     return { ok: false, error: "Server unavailable." };
   }
 }

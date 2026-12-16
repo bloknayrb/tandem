@@ -33,10 +33,9 @@ export interface InfoHandlerDeps {
    */
   workflowsPath?: string;
   /**
-   * Absolute path to sample/welcome.md on disk. Undefined if the file does not
-   * exist (e.g. stripped production builds). A getter is read per request, so
-   * the existence check is never frozen at boot (#2605).
-   * Consumed by the "Replay tutorial" affordance to reopen the welcome doc.
+   * Absolute path of the welcome.md Replay tutorial restores (#2605). It need not
+   * exist yet: the route recreates it. A getter is read per request, so the
+   * app-data location is never frozen at boot. Its presence shows the button.
    */
   welcomePath?: string | (() => string | undefined);
   /**
@@ -138,7 +137,8 @@ export function makeInfoHandler(deps: InfoHandlerDeps): Handler {
     }
 
     // These four are absolute and unscrubbed on purpose — see the accepted
-    // residual in the handler docstring above. Include whenever the file exists.
+    // residual in the handler docstring above. Included whenever the file exists, except
+    // welcomePath, sent even when the file is missing because Replay recreates it (#2605).
     if (deps.changelogPath !== undefined) {
       body.changelogPath = deps.changelogPath;
     }

@@ -31,6 +31,7 @@ import {
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
   API_RENAME,
+  API_REPLAY_TUTORIAL,
   API_ROTATE_TOKEN,
   API_SAVE,
   API_SCRATCHPAD,
@@ -76,6 +77,7 @@ import {
 import { handleResolveReadOnlyFile } from "./routes/read-only-file.js";
 import { handleRemoveAnnotation } from "./routes/remove-annotation.js";
 import { handleRename } from "./routes/rename.js";
+import { handleReplayTutorial } from "./routes/replay-tutorial.js";
 import { makeRotateTokenHandler } from "./routes/rotate-token.js";
 import { handleSave } from "./routes/save.js";
 import { handleScratchpad } from "./routes/scratchpad.js";
@@ -530,6 +532,10 @@ export function registerApiRoutes(
   // The kept-edits banner's Dismiss (ADR-057 PR 2). Same gates, in the handler.
   app.options(API_BACKUPS_ACKNOWLEDGE, mw);
   app.post(API_BACKUPS_ACKNOWLEDGE, mw, largeBody, handleAcknowledgeKeptEdits);
+  // Settings > Replay tutorial (#2605). Takes no body, so it parses none. Same
+  // gates as restore, in the handler.
+  app.options(API_REPLAY_TUTORIAL, mw);
+  app.post(API_REPLAY_TUTORIAL, mw, handleReplayTutorial);
 
   // External-conflict resolution (#1069, all formats since #1238). Gated on
   // origin allowlist + loopback inside the handler (#1121 F6).

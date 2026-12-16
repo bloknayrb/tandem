@@ -56,6 +56,14 @@
       "floors": { "statements": 95.5, "lines": 95, "branches": 87, "functions": 100 }
     },
     {
+      "path": "src/server/documents/replace-content.ts",
+      "unit": "7",
+      "suite": "tests/server/replay-tutorial-route.test.ts",
+      "minStatements": 107,
+      "observed": { "statements": 97.19, "lines": 96.87, "branches": 91.89, "functions": 100 },
+      "floors": { "statements": 97, "lines": 96.5, "branches": 91.5, "functions": 100 }
+    },
+    {
       "path": "src/server/documents/watcher.ts",
       "unit": "7",
       "suite": "tests/server/reload-from-disk-persistence.test.ts",
