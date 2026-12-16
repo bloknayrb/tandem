@@ -276,6 +276,19 @@ function pairSiblings(p: Pairing, mode: Mode): Entry[] {
   return mode === "rewrite" ? entries.map((e) => ({ ...e, matched: false })) : entries;
 }
 
+/** True when an entry is copied, or rewritten as the same kind of block. */
+function sameKind(e: Entry): boolean {
+  return e.matched || e.diskCanon?.type === e.node.type;
+}
+
+/** The disk gap before `cur`, if both it and `prev` keep their disk kind and order. */
+function keepsDiskGap(prev: Entry, cur: Entry): number | undefined {
+  if (!cur.disk || prev.diskIndex === undefined || cur.diskIndex !== prev.diskIndex + 1) {
+    return undefined;
+  }
+  return sameKind(prev) && sameKind(cur) ? cur.disk.gap : undefined;
+}
+
 /**
  * Blank lines to write before `cur`, given the entry before it. `defaultGap`
  * is 0 between the items and blocks of a tight list: there the fallback modes
@@ -283,10 +296,11 @@ function pairSiblings(p: Pairing, mode: Mode): Entry[] {
  */
 function gapBefore(prev: Entry | undefined, cur: Entry, ctx: Ctx, defaultGap: number): number {
   if (!prev) return cur.disk && cur.diskIndex === 0 ? cur.disk.gap : 0;
-  const adjacent =
-    cur.disk !== undefined && prev.diskIndex !== undefined && cur.diskIndex === prev.diskIndex + 1;
   if (ctx.mode === "preserve") {
-    return adjacent && cur.disk ? cur.disk.gap : Math.max(cur.disk?.gap ?? defaultGap, defaultGap);
+    // A disk gap (even 0) is kept only between blocks whose kind is unchanged:
+    // a heading turned paragraph next to a gap-0 line would merge with it.
+    const diskGap = keepsDiskGap(prev, cur);
+    return diskGap ?? Math.max(cur.disk?.gap ?? defaultGap, defaultGap);
   }
   if (defaultGap === 0) return 0;
   return Math.max(cur.disk?.gap ?? 1, 1);
@@ -558,6 +572,23 @@ function reshapedTarget(diskBody: string, editedCanon: RootContent[]): string[] 
   return textSignature(back) === textSignature(editedCanon) ? back.map(keyOf) : null;
 }
 
+/**
+ * Did normalizing drop marks in a top-level block that is not on disk as it
+ * now reads? A block on disk whose code span normalizes to text normalizes
+ * so on disk too and is copied as it was, so nothing in it was lost. A block
+ * holding an edit is judged whole, so its untouched parts count with it.
+ */
+function dropsInWrittenBlock(edited: Root, diskBody: string): boolean {
+  const diskNodes = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
+  const diskKeys = new Set(canonicalize(normalizeEach(diskNodes)).map(keyOf));
+  return edited.children.some((child) => {
+    const one = normalizeForPmd({ type: "root", children: [child] });
+    if (!one.report.droppedMarks) return false;
+    const out = canonicalize(one.root.children);
+    return out.length === 0 || out.some((n) => !diskKeys.has(keyOf(n)));
+  });
+}
+
 export function saveBody(diskBody: string, edited: Root): SaveBodyResult {
   const normal = normalizeForPmd(edited);
   const editedCanon = canonicalize(normal.root.children);
@@ -574,7 +605,9 @@ export function saveBody(diskBody: string, edited: Root): SaveBodyResult {
   lines.forEach((l, k) => {
     if (l.abs !== null) lineMap.set(l.abs, k + 1);
   });
-  if (normal.report.droppedMarks) ctx.report.droppedMarks = true;
+  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody)) {
+    ctx.report.droppedMarks = true;
+  }
   return {
     body,
     lineMap,

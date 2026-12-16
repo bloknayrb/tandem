@@ -130,6 +130,12 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
 function rawRun(source: string, place: Place, report: NormalizeReport): PhrasingContent[] {
   const value = lfOnly(source);
   if (place === "line" && value.startsWith("{")) return [{ type: "html", value }];
+  // Written verbatim, an unescaped pipe in a table cell would split the row;
+  // as text it is escaped. (A backslash escapes the character after it.)
+  if (place === "cell" && value.replace(/\\./g, "").includes("|")) {
+    report.droppedMarks = true;
+    return [{ type: "text", value }];
+  }
   // Touching raw runs (`![a](x)![b](y)`) are one run in the editor, which
   // marks raw text alike and so merges neighbours: it stays raw if it reads
   // back as raw runs alone that join to the same text.

@@ -155,10 +155,12 @@ export function parseContainer(input: string): ParseContainerResult {
   if ("code" in split) return { ok: false, error: split };
   const orderError = checkOrder(split.sections, split.endIndex + 1);
   if (orderError) return { ok: false, error: orderError };
-  // After `%PMD:end` there must be exactly the one newline, i.e. one empty
-  // string left by the split.
+  // The end line must be exactly `%PMD:end` (a save writes it so, which
+  // would change a line the user never touched), and after it there must be
+  // exactly the one newline, i.e. one empty string left by the split.
   const tail = lines.slice(split.endIndex + 1);
-  const unterminated = !(tail.length === 1 && tail[0] === "");
+  const exactEnd = lines[split.endIndex] === "%PMD:end";
+  const unterminated = !(exactEnd && tail.length === 1 && tail[0] === "");
   return {
     ok: true,
     container: { header: lines[0], version, sections: split.sections },

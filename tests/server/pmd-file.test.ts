@@ -1314,3 +1314,78 @@ describe("PMD save, fourteenth review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe(">\n\nEnd.");
   });
 });
+
+describe("PMD save, fifteenth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps the rest of the file as written when a heading next to a gap-0 line changes kind", () => {
+    const text = file("# Title\nIntro text\n\n::: note\nIn.\n:::\n\n# Other\nMore text");
+    const tree = editorTree(text);
+    tree.children[0] = para("Title");
+    expect(bodyOf(savePmd(text, tree).text)).toBe(
+      "Title\n\nIntro text\n\n::: note\nIn.\n:::\n\n# Other\nMore text",
+    );
+  });
+
+  it("removes the closer of a deleted nested directive inside a quote", () => {
+    const text = file("> ::: note\n> ::: tip\n> inner\n> :::\n> after\n> :::");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: RootContent[] };
+    const k = quote.children.findIndex((c) => c.type === "html" && c.value === "::: tip");
+    quote.children.splice(k, 1);
+    const saved = savePmd(text, tree);
+    // The tip's closer goes, so `after` stays inside the note, closed last.
+    expect(bodyOf(saved.text)).toBe("> ::: note\n>\n> inner\n>\n> after\n> :::");
+    expect(saved.notices).toContainEqual({ kind: "directive-unwrapped", count: 1 });
+  });
+
+  it("writes a raw run holding a pipe in a table cell as escaped text", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    const cell = (children: PhrasingContent[]) => ({ type: "tableCell", children });
+    tree.children.push({
+      type: "table",
+      align: [null, null],
+      children: [
+        {
+          type: "tableRow",
+          children: [cell([{ type: "text", value: "a" }]), cell([{ type: "text", value: "b" }])],
+        },
+        {
+          type: "tableRow",
+          children: [
+            cell([{ type: "html", value: "![chart](a.png?x=1|2)" }]),
+            cell([{ type: "text", value: "c" }]),
+          ],
+        },
+      ],
+    } as Table);
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toContain("| !\\[chart\\](a.png?x=1\\|2) | c |");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("raises no marks-dropped for a disk code span copied as it was", () => {
+    const text = file("x ```a``b``` y\n\nOne.");
+    const tree = editorTree(text);
+    tree.children[1] = para("One, edited.");
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("x ```a``b``` y\n\nOne, edited.");
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("will not overwrite a file whose end line has trailing text", () => {
+    const text = file("One.").replace("%PMD:end\n", "%PMD:end \n");
+    const parsed = parseContainer(text);
+    expect(parsed.ok && parsed.conditions.unterminated).toBe(true);
+    expect(() => savePmd(text, editorTree(text))).toThrow(PmdFileError);
+  });
+
+  it("counts ids declared on directive lines as duplicates", () => {
+    const text = file("::: figure {#fig1}\nA\n:::\n\n:: embed {#e1}");
+    const tree = editorTree(text);
+    tree.children.push(...structuredClone(tree.children));
+    expect(savePmd(text, tree).notices).toContainEqual({ kind: "duplicate-ids", count: 2 });
+  });
+});

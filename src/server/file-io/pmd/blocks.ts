@@ -130,6 +130,14 @@ function isLeafDirective(text: string): boolean {
   return m !== null && directiveAttrsOk(m[2]);
 }
 
+/** The id a directive marker line's attribute block declares, as a list. */
+function directiveIds(text: string): string[] {
+  const src = (DIRECTIVE_OPEN.exec(text) ?? LEAF_DIRECTIVE.exec(text))?.[2];
+  const block = src === undefined ? null : parseAttrBlock(src, 0);
+  const id = block ? attrId(block) : undefined;
+  return id ? [id] : [];
+}
+
 function isFenceStart(text: string): boolean {
   return text.startsWith("```");
 }
@@ -361,11 +369,16 @@ function parseDirective(ctx: Ctx, gap: number, name: string): PmdBlock[] {
       | LeafBlock
       | undefined;
     return [
-      leaf(lines, gap, rawNode(lines), { cells: tableBlock?.cells, ids: collectIds(children) }),
+      leaf(lines, gap, rawNode(lines), {
+        cells: tableBlock?.cells,
+        ids: [...directiveIds(open.text), ...collectIds(children)],
+      }),
     ];
   }
   ctx.i = end;
-  const out: PmdBlock[] = [leaf([open], gap, rawNode([open]), { marker: "open" })];
+  const out: PmdBlock[] = [
+    leaf([open], gap, rawNode([open]), { marker: "open", ids: directiveIds(open.text) }),
+  ];
   out.push(...children);
   if (closeLine) {
     const lastGap = inner.closeGap ?? 0;
@@ -394,7 +407,7 @@ function parseOne(ctx: Ctx, gap: number): PmdBlock[] {
   if (t === "---") return [leaf([ctx.lines[ctx.i++]], gap, { type: "thematicBreak" })];
   const open = isDirectiveOpen(t);
   if (open) return parseDirective(ctx, gap, open[1]);
-  if (isLeafDirective(t)) return [{ ...rawLine(ctx, gap), marker: "leaf" }];
+  if (isLeafDirective(t)) return [{ ...rawLine(ctx, gap), marker: "leaf", ids: directiveIds(t) }];
   if (CLOSER.test(t)) return [rawLine(ctx, gap)];
   const tableEnd = tableExtent(ctx.lines, ctx.i);
   if (tableEnd !== -1) return [parseTable(ctx, gap, tableEnd)];

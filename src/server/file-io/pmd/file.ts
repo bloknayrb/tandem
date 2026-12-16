@@ -12,7 +12,13 @@
  * changes another section records the layout again or takes it out).
  */
 import type { Root, RootContent } from "mdast";
-import { isDirectiveOpen, type PmdBlock, type PmdIssue, parseBody } from "./blocks.js";
+import {
+  isDirectiveOpen,
+  type PmdBlock,
+  type PmdIssue,
+  parseBody,
+  type SrcLine,
+} from "./blocks.js";
 import { keyOf } from "./canon.js";
 import { type CommentRemapCounts, remapComments } from "./comments.js";
 import {
@@ -105,38 +111,53 @@ interface Closed {
 const CLOSER = /^:{3,}$/;
 
 /**
- * Does the disk marker line `abs` (holding `text`) survive in the new body?
- * It does if its origin maps to a line of the same kind: an opener edited
- * into another opener (`::: note` to `::: tip`) still opens, while a closer
- * replaced by a paragraph is paired with it but is gone.
+ * Each line of a body that a leaf block holds, by line number, as its
+ * container sees it: a line inside a quote or list item without the `> ` or
+ * indent before it.
  */
-function survivesIn(lineMap: Map<number, number>, lines: string[]) {
+function relativeLines(body: string): Map<number, string> {
+  const out = new Map<number, string>();
+  const visit = (blocks: PmdBlock[]) => {
+    for (const b of blocks) {
+      if (b.kind === "quote") visit(b.children);
+      else if (b.kind === "list") for (const it of b.items) visit(it.children);
+      else for (const l of b.lines) out.set(l.abs, l.text);
+    }
+  };
+  visit(parseBody(body).blocks);
+  return out;
+}
+
+/**
+ * Does the disk marker line `abs` (holding `text`) survive in the new body,
+ * whose lines as their containers see them are `rel`? It does if its origin
+ * maps to a line of the same kind: an opener edited into another opener
+ * (`::: note` to `::: tip`) still opens, while a closer replaced by a
+ * paragraph is paired with it but is gone.
+ */
+function survivesIn(lineMap: Map<number, number>, rel: Map<number, string>) {
   return (abs: number, text: string) => {
     const at = lineMap.get(abs);
     if (at === undefined) return false;
-    const now = lines[at - 1] ?? "";
+    const now = rel.get(at) ?? "";
     if (CLOSER.test(text)) return CLOSER.test(now);
     if (isDirectiveOpen(text)) return isDirectiveOpen(now) !== null;
     return now === text;
   };
 }
 
+type Survives = (abs: number, text: string) => boolean;
+
 /**
- * Remove the closer of a nested directive whose opening line this edit
- * deleted. Left in place it would close the directive around it early, moving
- * what follows out of that directive; removed, the deleted directive's content
- * stays where it was, inside the outer one. A closer of such a directive at
- * the top level closes nothing and stays as written.
+ * Collect into `drop` the closers, within one container's blocks and the
+ * containers inside them, whose nested directive lost its opening line while
+ * the directive around it kept its own. Each container pairs its own markers.
  */
-function dropOrphanClosers(
-  lines: string[],
-  diskBody: string,
-  lineMap: Map<number, number>,
-): Closed {
-  const survives = survivesIn(lineMap, lines);
-  const open: { abs: number; text: string }[] = [];
-  const drop: number[] = [];
-  for (const b of parseBody(diskBody).blocks) {
+function orphanClosers(blocks: PmdBlock[], survives: Survives, drop: number[]): void {
+  const open: SrcLine[] = [];
+  for (const b of blocks) {
+    if (b.kind === "quote") orphanClosers(b.children, survives, drop);
+    if (b.kind === "list") for (const it of b.items) orphanClosers(it.children, survives, drop);
     if (b.kind !== "leaf") continue;
     const line = b.lines[0];
     if (b.marker === "open") open.push(line);
@@ -146,24 +167,62 @@ function dropOrphanClosers(
     if (!opener || survives(opener.abs, opener.text) || !survives(line.abs, line.text)) continue;
     if (outer && survives(outer.abs, outer.text)) drop.push(line.abs);
   }
+}
+
+/** A body's blocks as mdast, leaving out the leaf blocks starting at `gone` lines. */
+function nodesWithout(blocks: PmdBlock[], gone: Set<number>): RootContent[] {
+  const out: RootContent[] = [];
+  for (const b of blocks) {
+    if (b.kind === "leaf") {
+      if (!gone.has(b.lines[0].abs)) out.push(b.node);
+    } else if (b.kind === "quote") {
+      out.push({ ...b.node, children: nodesWithout(b.children, gone) } as RootContent);
+    } else {
+      const children = b.items.map((it) => ({
+        ...it.node,
+        children: nodesWithout(it.children, gone),
+      }));
+      out.push({ ...b.node, children } as RootContent);
+    }
+  }
+  return out;
+}
+
+/**
+ * Remove the closer of a nested directive whose opening line this edit
+ * deleted, at the top level and inside quotes and list items alike. Left in
+ * place it would close the directive around it early, moving what follows out
+ * of that directive; removed, the deleted directive's content stays where it
+ * was, inside the outer one. A closer of such a directive at the top of its
+ * container closes nothing and stays as written.
+ */
+function dropOrphanClosers(
+  lines: string[],
+  diskBody: string,
+  lineMap: Map<number, number>,
+): Closed {
+  const rel = relativeLines(lines.join("\n"));
+  const drop: number[] = [];
+  orphanClosers(parseBody(diskBody).blocks, survivesIn(lineMap, rel), drop);
   if (drop.length === 0) return { lines, lineMap, count: 0 };
-  // Each becomes a blank line, which still ends the block before it as the
-  // closer did, so no two blocks run together; no line moves.
+  // Each becomes a blank line in its container (a bare `>` in a quote), which
+  // still ends the block before it as the closer did, so no two blocks run
+  // together; no line moves.
   const gone = new Set(drop.map((abs) => lineMap.get(abs) as number));
-  const out = lines.map((l, k) => (gone.has(k + 1) ? "" : l));
+  const out = lines.map((l, k) => {
+    if (!gone.has(k + 1)) return l;
+    const inner = rel.get(k + 1) ?? l;
+    return l.slice(0, l.length - inner.length).trimEnd();
+  });
   const kept = new Map([...lineMap].filter(([, line]) => !gone.has(line)));
   // A blank line does not end a list, so two lists either side of the closer
   // now read as one: the text is the same, in another block structure. If
   // the text itself would read differently (an indented raw line joining the
   // list item above it), the save is refused rather than written.
-  const before = parseBody(lines.join("\n")).blocks.filter(
-    (b) => !(b.kind === "leaf" && gone.has(b.lines[0].abs)),
-  );
-  const after = parseBody(out.join("\n")).blocks;
-  const nodes = (bs: PmdBlock[]) => bs.map((b) => b.node) as RootContent[];
-  if (textSignature(nodes(before)) !== textSignature(nodes(after))) throw new PmdSaveError();
-  const reshaped =
-    before.map((b) => keyOf(b.node)).join("\n") !== after.map((b) => keyOf(b.node)).join("\n");
+  const before = nodesWithout(parseBody(lines.join("\n")).blocks, gone);
+  const after = parseBody(out.join("\n")).blocks.map((b) => b.node) as RootContent[];
+  if (textSignature(before) !== textSignature(after)) throw new PmdSaveError();
+  const reshaped = before.map(keyOf).join("\n") !== after.map(keyOf).join("\n");
   return { lines: out, lineMap: kept, count: drop.length, reshaped };
 }
 
@@ -173,7 +232,7 @@ function dropOrphanClosers(
  * not one of them.
  */
 function deletedClosers(diskBody: string, lineMap: Map<number, number>, lines: string[]) {
-  const survives = survivesIn(lineMap, lines);
+  const survives = survivesIn(lineMap, relativeLines(lines.join("\n")));
   const open: { abs: number; text: string }[] = [];
   const out: { abs: number; text: string }[] = [];
   for (const b of parseBody(diskBody).blocks) {
@@ -238,7 +297,7 @@ function keysWithout(body: string, skip: Set<number>): string[] {
 function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number, number>): Closed {
   // A directive open on disk whose opening line this edit deleted is no longer
   // open, so it does not offset one this edit left open.
-  const survives = survivesIn(lineMap, lines);
+  const survives = survivesIn(lineMap, relativeLines(lines.join("\n")));
   const diskLines = diskBody.split("\n");
   const stillOpen = openersAtTop(diskBody).filter((l) => survives(l, diskLines[l - 1])).length;
   const count = Math.max(0, openersAtTop(lines.join("\n")).length - stillOpen);
