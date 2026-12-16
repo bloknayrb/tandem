@@ -497,7 +497,11 @@ function remapSection(
     bodies.old,
   );
   if (!r.changed) return container;
-  notices.push({ kind: "comments-remapped", counts: r.counts });
+  // A reply that lost its `at` stays in its thread and is not counted, so a
+  // change made only of those has nothing to report.
+  if (Object.values(r.counts).some((n) => n > 0)) {
+    notices.push({ kind: "comments-remapped", counts: r.counts });
+  }
   return withSection(container, "comments", guardMarkers(r.lines));
 }
 

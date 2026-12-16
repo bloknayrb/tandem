@@ -1423,8 +1423,10 @@ describe("PMD save, sixteenth review round", () => {
     );
     const tree = editorTree(text);
     tree.children.splice(1, 1);
-    const n = savePmd(text, tree).notices.find((x) => x.kind === "comments-remapped");
-    expect(n).toMatchObject({ counts: { madeDocumentLevel: 0 } });
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("::: comment {re=c1 by=B}");
+    // Nothing counted, so no notice (round 37).
+    expect(saved.notices.find((x) => x.kind === "comments-remapped")).toBeUndefined();
   });
 
   it("escapes a colon at the end of one text node before a name in the next", () => {
@@ -2321,5 +2323,32 @@ describe("PMD save, thirty-sixth review round", () => {
   it("names the file's last line when the end marker is missing", () => {
     const r = parseContainer("%PMD-0.1\n%PMD:meta\n%PMD:body\n");
     expect(r).toMatchObject({ ok: false, error: { line: 3 } });
+  });
+});
+
+describe("PMD save, thirty-seventh review round", () => {
+  it("keeps a comment on a quote ending in a blank `>` line whose content was rewritten", () => {
+    const text = file(
+      "> Hello world\n>\n\nOther.",
+      "%PMD:comments\n::: comment {at=1 by=A}\nNote.\n:::\n",
+    );
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: RootContent[] };
+    quote.children[0] = { type: "code", lang: null, meta: null, value: "zzz qqq" };
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("::: comment {at=1 by=A}");
+    expect(saved.notices.find((n) => n.kind === "comments-remapped")).toBeUndefined();
+  });
+
+  it("raises no comments notice when only a reply lost its line", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n::: comment {#c1 by=A}\nHi.\n:::\n:: comment {re=c1 at=3 by=B}\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain(":: comment {re=c1 by=B}");
+    expect(saved.notices.find((n) => n.kind === "comments-remapped")).toBeUndefined();
   });
 });

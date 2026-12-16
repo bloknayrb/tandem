@@ -274,7 +274,14 @@ function directiveId(value: string): string | undefined {
   if (!m) return undefined;
   let j = 1 + m[1].length;
   if (value[j] === "[") {
-    const close = matchBracket(value, j);
+    // Called after a parse, so it empties the run cache it fills, as
+    // `parseInlines` does.
+    let close: number;
+    try {
+      close = matchBracket(value, j);
+    } finally {
+      runCache.clear();
+    }
     if (close === -1) return undefined;
     j = close + 1;
   }

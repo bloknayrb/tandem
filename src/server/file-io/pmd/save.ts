@@ -348,7 +348,10 @@ function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
       ctx,
       1,
     );
-    return keepOrigin(quoteOut([...inner, ...quoteTail(e.disk, ctx)], e.disk), e.disk);
+    // The origin goes on the inner lines before the kept blank `>` tail,
+    // whose own disk lines would otherwise read as one already present.
+    const lines = [...keepOrigin(inner, e.disk), ...quoteTail(e.disk, ctx)];
+    return keepOrigin(quoteOut(lines, e.disk), e.disk);
   }
   return keepOrigin(written(writeBlock(e.node as BlockContent, ctx.report)), e.disk);
 }
