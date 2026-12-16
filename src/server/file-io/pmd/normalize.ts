@@ -344,7 +344,7 @@ function needsBlank(children: Nodes[]): boolean {
 function code(node: Code, report: NormalizeReport): Code {
   const value = lfOnly(node.value);
   // Edge whitespace is trimmed, as the reader trims the info string.
-  let lang = (node.lang ?? "").replace(/^`+/, "").trim();
+  let lang = (node.lang ?? "").trim().replace(/^`+/, "").trim();
   let meta = node.meta ?? null;
   const space = lang.search(/\s/);
   if (space !== -1) {

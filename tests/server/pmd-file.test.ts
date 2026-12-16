@@ -762,7 +762,7 @@ describe("PMD save, fifth review round", () => {
   it("turns replies to a dropped highlight into whole-document comments", () => {
     const text = file(
       "One.\n\nTwo.",
-      "%PMD:comments\n:: comment {#h1 at=3 by=A}\n::: comment {re=h1 by=B}\nAgreed.\n:::\n",
+      '%PMD:comments\n:: comment {#h1 at=3 quote="Two" by=A}\n::: comment {re=h1 by=B}\nAgreed.\n:::\n',
     );
     const tree = editorTree(text);
     tree.children.splice(1, 1);
@@ -1132,7 +1132,7 @@ describe("PMD save, tenth review round", () => {
   it("does not count a reply that keeps its at as made document-level", () => {
     const text = file(
       "One.\n\nTwo.",
-      "%PMD:comments\n:: comment {#h1 at=3 by=A}\n::: comment {re=h1 at=1 by=B}\nReply.\n:::\n",
+      '%PMD:comments\n:: comment {#h1 at=3 quote="Two" by=A}\n::: comment {re=h1 at=1 by=B}\nReply.\n:::\n',
     );
     const tree = editorTree(text);
     tree.children.splice(1, 1);
@@ -1175,7 +1175,7 @@ describe("PMD save, eleventh review round", () => {
   it("counts a reply made whole-document once", () => {
     const text = file(
       "One.\n\nTwo.",
-      "%PMD:comments\n:: comment {#h1 at=3 by=A}\n::: comment {re=h1 at=3 by=B}\nReply.\n:::\n",
+      '%PMD:comments\n:: comment {#h1 at=3 quote="Two" by=A}\n::: comment {re=h1 at=3 by=B}\nReply.\n:::\n',
     );
     const tree = editorTree(text);
     tree.children.splice(1, 1);
@@ -2111,5 +2111,49 @@ describe("PMD save, thirty-first review round", () => {
     expect(rewriteAttrBlock(b, parseAttrBlock(b, b.indexOf("{")) as never, { at: null })).toBe(
       "::: comment {#c}",
     );
+  });
+});
+
+describe("PMD save, thirty-second review round", () => {
+  it("saves a code block whose language is a space then a backtick", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "code", lang: " `js", meta: null, value: "x" });
+    tree.children.push({ type: "paragraph", children: [{ type: "text", value: "After." }] });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```js\nx\n```\n\nAfter.");
+  });
+
+  it("makes a leaf comment with no quote document-level when its block is deleted", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      '%PMD:comments\n:: comment {#k1 at=3 by="Sam"}\n::: comment {re=k1 by=B}\nHi.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const out = savePmd(text, tree).text;
+    expect(out).toContain(':: comment {#k1 by="Sam"}');
+    expect(out).toContain("re=k1");
+  });
+
+  it("removes an attribute block left holding only whitespace", () => {
+    const a = "::: comment { at=3 }";
+    expect(rewriteAttrBlock(a, parseAttrBlock(a, a.indexOf("{")) as never, { at: null })).toBe(
+      "::: comment",
+    );
+  });
+
+  it("reads a paragraph inside 32 quotes but not a 33rd quote", () => {
+    const at32 = parseBody(`${"> ".repeat(32)}text`);
+    expect(at32.issues).toEqual([]);
+    const at33 = parseBody(`${"> ".repeat(33)}text`);
+    expect(at33.issues.map((i) => i.code)).toEqual(["too-deep"]);
+    // 32 quote blocks are built; the 33rd `>` is raw text inside the 32nd.
+    let depth = 0;
+    let blocks = at33.blocks;
+    while (blocks[0]?.kind === "quote") {
+      depth++;
+      blocks = blocks[0].children;
+    }
+    expect(depth).toBe(32);
   });
 });

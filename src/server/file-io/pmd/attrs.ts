@@ -181,7 +181,10 @@ export function rewriteAttrBlock(
     if (value === null) continue;
     out += `${out.endsWith("{") ? "" : " "}${key}=${formatAttrValue(value)}`;
   }
-  // A block left with nothing in it goes, with the space before it.
-  if (out.endsWith("{")) return out.slice(0, -1).replace(/[ \t]+$/, "") + source.slice(block.end);
+  // A block left with nothing but whitespace in it goes, with the space
+  // before it.
+  if (out.slice(block.start + 1).trim() === "") {
+    return source.slice(0, block.start).replace(/[ \t]+$/, "") + source.slice(block.end);
+  }
   return out + source.slice(closing);
 }

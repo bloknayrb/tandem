@@ -149,12 +149,19 @@ function lineCount(body: string): number {
   return body === "" ? 0 : body.split("\n").length;
 }
 
+/** SPEC 2.4: a comment with no content (a leaf) is a highlight when it has a quote. */
+function isHighlight(line: string, block: AttrBlock): boolean {
+  return line.startsWith(":: ") && attrValue(block, "quote") !== undefined;
+}
+
 /**
  * A comment whose line this save deleted: a highlight goes with it, and a
- * comment becomes document-level (a reply stays in its parent's thread).
+ * comment (a leaf with no quote included) becomes document-level (a reply
+ * stays in its parent's thread).
  */
+
 function goneWithLine(line: string, block: AttrBlock, ctx: LineContext): string | null {
-  if (line.startsWith(":: ")) {
+  if (isHighlight(line, block)) {
     ctx.counts.highlightsDropped++;
     const id = attrId(block);
     if (id !== undefined) ctx.droppedIds.add(id);
@@ -218,7 +225,7 @@ function outOfRange(
  * its replies keep their thread.
  */
 function unanchor(line: string, block: AttrBlock, ctx: LineContext): string | null {
-  if (!line.startsWith(":: ")) return goneWithLine(line, block, ctx);
+  if (!isHighlight(line, block)) return goneWithLine(line, block, ctx);
   ctx.counts.madeDocumentLevel++;
   return rewriteAttrBlock(line, block, { at: null });
 }
@@ -288,7 +295,7 @@ function moveTo(
   // A highlight is its quote (SPEC 2.4: a leaf comment is a highlight when
   // it has one), so one whose passage cannot be found again goes rather
   // than come to cover a whole block, perhaps one pasted in its place.
-  if (lost && line.startsWith(":: ")) return goneWithLine(line, block, ctx);
+  if (lost && isHighlight(line, block)) return goneWithLine(line, block, ctx);
   const set: Record<string, string | null> = {};
   if (startAt !== at) {
     set.at = String(startAt);

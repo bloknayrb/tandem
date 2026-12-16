@@ -393,9 +393,15 @@ function collectIds(blocks: PmdBlock[]): string[] {
   return blocks.flatMap((b) => b.ids ?? []);
 }
 
+function opensContainer(t: string): boolean {
+  return t.startsWith(">") || t.startsWith("- ") || ORDERED.test(t) || isDirectiveOpen(t) !== null;
+}
+
 function parseOne(ctx: Ctx, gap: number): PmdBlock[] {
   const t = ctx.lines[ctx.i].text;
-  if (ctx.depth > MAX_DEPTH) return [rawLine(ctx, gap, "too-deep")];
+  // SPEC 5: containers nest at most 32 deep. Inside 32 of them a block is
+  // still read, but a 33rd container is not opened.
+  if (ctx.depth >= MAX_DEPTH && opensContainer(t)) return [rawLine(ctx, gap, "too-deep")];
   if (/^[ \t]/.test(t)) return [rawLine(ctx, gap, "bad-indent")];
   if (/^[*+] /.test(t)) return [rawLine(ctx, gap, "bad-list-marker")];
   if (HEADING.test(t)) {
