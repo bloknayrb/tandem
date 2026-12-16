@@ -177,7 +177,9 @@ function rawRun(source: string, place: Place, report: NormalizeReport): Phrasing
 function image(n: PhrasingContent & { type: "image" }, place: Place, report: NormalizeReport) {
   if (n.title || n.url === "") report.droppedMarks = true;
   if (n.url === "") return n.alt ? [{ type: "text" as const, value: cleanText(n.alt, place) }] : [];
-  return [{ type: "html" as const, value: imageSource(n, place === "cell") }];
+  // An alt is one line wherever it sits: a line end in it is a space.
+  const alt = n.alt ? lfOnly(n.alt).replace(/[ \t]*\n[ \t]*/g, " ") : n.alt;
+  return [{ type: "html" as const, value: imageSource({ ...n, alt }, place === "cell") }];
 }
 
 function one(n: PhrasingContent, place: Place, report: NormalizeReport): PhrasingContent[] {
@@ -322,14 +324,13 @@ function taskAsText(item: ListItem, report: NormalizeReport): ListItem {
  * blank line before it, which makes the item (and its list) loose.
  */
 function needsBlank(children: Nodes[]): boolean {
-  return children.some(
-    (c, k) =>
-      k > 0 &&
-      c.type === "list" &&
-      c.ordered === true &&
-      (c.start ?? 1) !== 1 &&
-      children[k - 1].type === "paragraph",
-  );
+  return children.some((c, k) => {
+    if (k === 0) return false;
+    const prev = children[k - 1].type;
+    // Two tables with no blank line between them read as one.
+    if (c.type === "table" && prev === "table") return true;
+    return c.type === "list" && c.ordered === true && (c.start ?? 1) !== 1 && prev === "paragraph";
+  });
 }
 
 /**

@@ -9,7 +9,7 @@ import type { List, Paragraph, PhrasingContent, Root, RootContent, Table } from 
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
-import { parseAttrBlock } from "../../src/server/file-io/pmd/attrs.js";
+import { parseAttrBlock, rewriteAttrBlock } from "../../src/server/file-io/pmd/attrs.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
 import { remapComments } from "../../src/server/file-io/pmd/comments.js";
@@ -2068,5 +2068,48 @@ describe("PMD save, thirtieth review round", () => {
     const saved = savePmd(text, tree);
     expect(bodyOf(saved.text)).toBe('```js title="a  b"\ny\n```');
     expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+  });
+});
+
+describe("PMD save, thirty-first review round", () => {
+  const cell = (value: string) => ({ type: "tableCell", children: [{ type: "text", value }] });
+  const table2 = (h: string, v: string) =>
+    ({
+      type: "table",
+      align: [],
+      children: [
+        { type: "tableRow", children: [cell(h), cell(`${h}2`)] },
+        { type: "tableRow", children: [cell(v), cell(`${v}2`)] },
+      ],
+    }) as unknown as Table;
+
+  it("saves a paragraph image whose alt holds a line break and a list marker", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [{ type: "image", url: "u.png", alt: "Chart\n- Q3", title: null }],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n![Chart - Q3](u.png)");
+  });
+
+  it("saves two tables in one tight list item", () => {
+    const text = file("- a");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children = [table2("a", "1"), table2("c", "3")] as typeof item.children;
+    const back = loadPmd(savePmd(text, tree).text).tree.children[0] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual(["table", "table"]);
+  });
+
+  it("removes an attribute block left empty, and a tab before a removed item", () => {
+    const a = "::: comment {at=12}";
+    expect(rewriteAttrBlock(a, parseAttrBlock(a, a.indexOf("{")) as never, { at: null })).toBe(
+      "::: comment",
+    );
+    const b = "::: comment {#c\tat=3}";
+    expect(rewriteAttrBlock(b, parseAttrBlock(b, b.indexOf("{")) as never, { at: null })).toBe(
+      "::: comment {#c}",
+    );
   });
 });

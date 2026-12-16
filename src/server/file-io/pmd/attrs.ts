@@ -165,8 +165,8 @@ export function rewriteAttrBlock(
     if (next === null || next === undefined) {
       // Drop the item and one separating space: the one before it, or for
       // the block's first item the one after it.
-      if (out.endsWith(" ")) out = out.slice(0, -1);
-      else if (out.endsWith("{") && source[item.end] === " ") {
+      if (/[ \t]$/.test(out)) out = out.slice(0, -1);
+      else if (out.endsWith("{") && /[ \t]/.test(source[item.end] ?? "")) {
         cursor = item.end + 1;
         continue;
       }
@@ -181,5 +181,7 @@ export function rewriteAttrBlock(
     if (value === null) continue;
     out += `${out.endsWith("{") ? "" : " "}${key}=${formatAttrValue(value)}`;
   }
+  // A block left with nothing in it goes, with the space before it.
+  if (out.endsWith("{")) return out.slice(0, -1).replace(/[ \t]+$/, "") + source.slice(block.end);
   return out + source.slice(closing);
 }
