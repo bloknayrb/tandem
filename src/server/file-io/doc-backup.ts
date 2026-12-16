@@ -491,6 +491,28 @@ export type SnapshotOutcome =
   | "skipped-size-cap"
   | "failed";
 
+/** The size-cap warning, once per run. */
+function noticeSizeCapOnce(): void {
+  if (sizeCapNotified) return;
+  sizeCapNotified = true;
+  pushNotification({
+    id: generateNotificationId(),
+    type: "general-error",
+    severity: "warning",
+    // Past tense on the observation, future on the consequence, and the consequence is the
+    // load-bearing half: the latch plus `dedupKey` fire this EXACTLY ONCE per run, while the cap is
+    // re-checked on every snapshot, so every document touched afterwards is overwritten with no
+    // pre-write copy. A fully past-tense "a backup was skipped" read as a resolved one-off and
+    // invited a dismiss. See `TandemNotification.severity`.
+    message:
+      "A document backup was skipped: the backup folder had reached its size limit. " +
+      "Further backups will be skipped until it shrinks, so documents may be " +
+      "overwritten without a snapshot. Older backups are removed automatically after 30 days.",
+    dedupKey: "doc-backup:size-cap",
+    timestamp: Date.now(),
+  });
+}
+
 /**
  * Snapshot the current on-disk bytes of `filePath` before Tandem's first
  * overwrite of that path this server run. Never throws — the caller is mid
@@ -528,7 +550,7 @@ export async function snapshotBeforeFirstWrite(
      * version being restored, leaving it on disk alone for the next overwrite.
      */
     protect?: string;
-    /** No failure toast: the caller refuses on failure and says so itself (#2605). */
+    /** No failure or size-cap toast: the caller refuses and says so itself (#2605). */
     quiet?: boolean;
   },
 ): Promise<SnapshotOutcome> {
@@ -586,29 +608,7 @@ export async function snapshotBeforeFirstWrite(
 
     if ((await totalTreeBytes(root)) + original.length > maxTotalBytes) {
       snapshottedPaths.add(pathKey);
-      if (!sizeCapNotified) {
-        sizeCapNotified = true;
-        pushNotification({
-          id: generateNotificationId(),
-          type: "general-error",
-          severity: "warning",
-          // Past tense on the observation, future on the consequence — and the
-          // consequence is the load-bearing half. `sizeCapNotified` latches for
-          // the process and the `dedupKey` dedupes on top, so this fires EXACTLY
-          // ONCE per run, while the cap is re-checked on every snapshot: every
-          // document touched afterwards is overwritten with no pre-write copy.
-          // An earlier draft past-tensed the whole sentence and reported that as
-          // a singular "a backup was skipped", which reads as a resolved one-off
-          // and invites a dismiss. See `TandemNotification.severity`: past tense
-          // for what happened, future for what remains true.
-          message:
-            "A document backup was skipped: the backup folder had reached its size limit. " +
-            "Further backups will be skipped until it shrinks, so documents may be " +
-            "overwritten without a snapshot. Older backups are removed automatically after 30 days.",
-          dedupKey: "doc-backup:size-cap",
-          timestamp: Date.now(),
-        });
-      }
+      if (!opts.quiet) noticeSizeCapOnce();
       console.error(
         `[DocBackup] Size cap reached (${maxTotalBytes} bytes) — skipping snapshot of ${filePath}`,
       );

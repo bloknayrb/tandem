@@ -21,6 +21,7 @@
  * `tests/server/replay-tutorial-route.test.ts` pins both refusals.
  */
 
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -29,6 +30,7 @@ import { API_REPLAY_TUTORIAL } from "../../../shared/api-paths.js";
 import { rejectUnsafeWindowsPrefix } from "../../../shared/windows-path-safety.js";
 import { openFromDisk, toWireResult } from "../../documents/open.js";
 import { restoreWelcomeDocument } from "../../documents/reload-family.js";
+import { expandShortNames } from "../../file-io/short-names.js";
 import {
   assertLoopbackForMutation,
   assertOriginAllowlisted,
@@ -54,8 +56,10 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
     return;
   }
 
-  const pristine = pristineWelcomeText();
   try {
+    // Inside the try: without the build define it reads the package's file, and
+    // a missing one must answer as JSON, not Express's HTML 500.
+    const pristine = pristineWelcomeText();
     await createIfMissing(target, pristine);
     // The user's own open: same ownership default as `POST /api/open`, and it
     // makes welcome.md the active tab. Id and path come from this result, which
@@ -84,14 +88,13 @@ export async function handleReplayTutorial(req: Request, res: Response): Promise
 /**
  * A welcome.md deleted on disk while its tab is open: the tab holds the user's only copy, and a
  * file created under it would make that copy look saved and clean, so the restore would keep
- * nothing. Refuse; once the tab is closed, Replay recreates the file.
+ * nothing. Refuse; once the tab is closed, Replay recreates the file. This holds when the whole
+ * `sample` folder (or more) was deleted too, so it never returns early on a missing directory.
  */
-async function refuseIfOpen(target: string): Promise<void> {
-  const dir = await fs.realpath(path.dirname(target)).catch(() => undefined);
-  if (dir === undefined) return; // no directory, so nothing in it can be open
-  const canonical = path.join(dir, path.basename(target));
+function refuseIfOpen(target: string): void {
+  const spellings = new Set([target, path.resolve(target), canonicalMissing(target)]);
   for (const doc of getOpenDocs().values()) {
-    if (doc.filePath === canonical || doc.filePath === target) {
+    if (spellings.has(doc.filePath)) {
       throw Object.assign(
         new Error(
           "welcome.md was deleted while its tab was open. Close the tab (keep a copy of its text " +
@@ -100,6 +103,33 @@ async function refuseIfOpen(target: string): Promise<void> {
         { code: "CONFLICT" },
       );
     }
+  }
+}
+
+/**
+ * The key the open path gave a now-missing file, rebuilt the way `resolveOpenTarget` built it:
+ * Node's JS realpath (never the native one, which turns a mapped or `subst` drive into another
+ * string) of the nearest ancestor that still exists, the missing tail as typed, then 8.3 short
+ * names expanded. Falls back to `path.resolve` when nothing above it resolves.
+ */
+function canonicalMissing(target: string): string {
+  let dir = path.resolve(target);
+  let tail = "";
+  for (;;) {
+    const parent = path.dirname(dir);
+    if (parent === dir) return path.resolve(target);
+    tail = tail === "" ? path.basename(dir) : path.join(path.basename(dir), tail);
+    dir = parent;
+    let real: string;
+    try {
+      real = fsSync.realpathSync(dir);
+    } catch {
+      continue;
+    }
+    if (rejectUnsafeWindowsPrefix(real) !== null) return path.resolve(target);
+    const joined = path.join(real, tail);
+    const expanded = expandShortNames(joined, { allowMissingTail: true });
+    return expanded.failed === undefined ? expanded.path : joined;
   }
 }
 
@@ -118,7 +148,7 @@ async function createIfMissing(target: string, pristine: string): Promise<void> 
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
-  await refuseIfOpen(target);
+  refuseIfOpen(target);
   try {
     await fs.mkdir(path.dirname(target));
   } catch (err) {

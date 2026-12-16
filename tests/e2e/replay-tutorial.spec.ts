@@ -19,7 +19,10 @@ import {
  * tracked `sample/welcome.md`, which this spec would overwrite.
  */
 
-const PRISTINE = readFileSync(path.join(process.cwd(), "sample", "welcome.md"), "utf8");
+const PRISTINE = readFileSync(path.join(process.cwd(), "sample", "welcome.md"), "utf8").replace(
+  /\r\n/g,
+  "\n",
+);
 const welcomePath = path.join(E2E_DATA_DIR, "sample", "welcome.md");
 const MY_LINE = "A line the user wrote into welcome.md.";
 

@@ -178,6 +178,34 @@ describe("doc-backup", () => {
       });
     });
 
+    it("a quiet caller at the size cap gets no toast and leaves the run's one notice unspent (#2605)", async () => {
+      writeFileSync(docPath, "0123456789");
+      const otherPath = join(root, "docs", "other.md");
+      writeFileSync(otherPath, "0123456789");
+      await snapshotBeforeFirstWrite(docPath, { appDataDir, maxTotalBytes: 15 });
+
+      const quiet = await snapshotBeforeFirstWrite(otherPath, {
+        appDataDir,
+        maxTotalBytes: 15,
+        ignoreRunGate: true,
+        quiet: true,
+      });
+      expect(quiet).toBe("skipped-size-cap");
+      expect(pushNotificationMock).not.toHaveBeenCalled();
+
+      // A later save that really overwrites without a snapshot still warns.
+      const loud = await snapshotBeforeFirstWrite(otherPath, {
+        appDataDir,
+        maxTotalBytes: 15,
+        ignoreRunGate: true,
+      });
+      expect(loud).toBe("skipped-size-cap");
+      expect(pushNotificationMock).toHaveBeenCalledTimes(1);
+      expect(pushNotificationMock.mock.calls[0][0]).toMatchObject({
+        dedupKey: "doc-backup:size-cap",
+      });
+    });
+
     it("returns failed (never throws), notifies once, and retries on the next save", async () => {
       writeFileSync(docPath, "original content\n");
       // A FILE at the doc-backups root makes every mkdir of a subdir fail.

@@ -385,6 +385,18 @@ describe("a missing welcome.md", () => {
     expect(extractText(getOrCreateDocument(opened.documentId))).not.toBe(pristineText());
   });
 
+  it("is refused while its tab is open even when the whole sample folder was deleted", async () => {
+    await writeWelcome(EDITED);
+    const opened = await openFromDisk(welcome);
+    await fs.rm(path.dirname(welcome), { recursive: true });
+
+    const res = await replay();
+
+    expect(res._status).toBe(409);
+    await expect(fs.lstat(path.dirname(welcome))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(extractText(getOrCreateDocument(opened.documentId))).not.toBe(pristineText());
+  });
+
   it("is recreated from the original text", async () => {
     const res = await replay();
 
