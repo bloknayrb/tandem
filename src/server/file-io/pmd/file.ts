@@ -70,7 +70,7 @@ function describe(d: PmdFileError["detail"]): string {
     case "bad-container":
       return `This Portable Markdown file's structure is not valid (line ${d.line}: ${d.reason}).`;
     case "unsafe-on-disk":
-      return "This Portable Markdown file has a byte-order mark, carriage returns or no end marker, so Tandem will not overwrite it.";
+      return "This Portable Markdown file has a byte-order mark or carriage returns, or does not end with exactly `%PMD:end` and one line end, so Tandem will not overwrite it.";
   }
 }
 

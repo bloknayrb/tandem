@@ -71,7 +71,8 @@ function rowAttrId(row: Row): string | undefined {
 
 export function parseTableLines(lines: string[]): PmdTable {
   const rows = lines.map(splitRow);
-  const delimiterAt = rows.findIndex(isDelimiterRow);
+  // After at least one header row, as `tableExtent` finds a table.
+  const delimiterAt = rows.findIndex((r, k) => k > 0 && isDelimiterRow(r));
   const cellTexts = rows
     .filter((_, k) => k !== delimiterAt)
     .flatMap((r) => r.cells.map((c) => parseInlines(c.trim()).text));

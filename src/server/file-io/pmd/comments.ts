@@ -89,6 +89,9 @@ interface LineContext {
   oldStarts: Set<number>;
   /** For each disk body line in a block, the start of the innermost one. */
   oldOwners: Map<number, number>;
+  /** Lines a block starts on in the new body, and each line's innermost block. */
+  newStarts: Set<number>;
+  newOwners: Map<number, number>;
   /** How many lines the disk body has: an `at` past them named no line. */
   oldLineCount: number;
   /** How many lines the new body has. */
@@ -175,10 +178,18 @@ function followLine(
 }
 
 /** Is `quote` still certain to name the same passage of the block now at `newAt`? */
-function quoteStillFirst(ctx: LineContext, quote: string, at: number, newAt: number): boolean {
+function quoteStillFirst(
+  ctx: LineContext,
+  quote: string,
+  at: number,
+  newAt: number,
+  sameStart: boolean,
+): boolean {
   // An empty quote names no passage, so no rewrite can make it ambiguous.
   if (quote === "") return true;
-  if (ctx.verbatimStarts.has(at) || sameText(ctx, at, newAt)) return true;
+  // Bytes copied or text unchanged prove it only while a block still starts
+  // there: a reshape can merge the copied lines into a larger block.
+  if (sameStart && (ctx.verbatimStarts.has(at) || sameText(ctx, at, newAt))) return true;
   return occurrences(ctx.texts.get(newAt) ?? [], quote) === 1;
 }
 
@@ -223,6 +234,23 @@ function anchorStart(at: number, ctx: LineContext): number {
   return owner !== undefined && ctx.lineMap.has(owner) ? owner : at;
 }
 
+/**
+ * Where the block a comment is about now starts, or undefined if it is gone.
+ * Where a reshape merged its line into a larger block, the comment is about
+ * the block that now holds that line (`sameStart` false).
+ */
+function newAnchor(
+  at: number,
+  ctx: LineContext,
+): { start: number; startAt: number; sameStart: boolean } | undefined {
+  const start = anchorStart(at, ctx);
+  const copiedTo = ctx.lineMap.get(start);
+  if (copiedTo === undefined) return undefined;
+  const sameStart = ctx.newStarts.has(copiedTo);
+  const startAt = sameStart ? copiedTo : (ctx.newOwners.get(copiedTo) ?? copiedTo);
+  return { start, startAt, sameStart };
+}
+
 /** The rewritten line, or null to remove it. */
 function remapLine(line: string, ctx: LineContext): string | null {
   const brace = line.indexOf("{");
@@ -240,18 +268,18 @@ function remapLine(line: string, ctx: LineContext): string | null {
   if (!ctx.oldStarts.has(at) && newAt !== undefined) {
     return followLine(line, block, newAt, at, ctx);
   }
-  const start = anchorStart(at, ctx);
-  const startAt = ctx.lineMap.get(start);
-  if (startAt === undefined) {
+  const anchor = newAnchor(at, ctx);
+  if (anchor === undefined) {
     return ctx.oldOwners.has(at) ? goneWithLine(line, block, ctx) : unanchor(line, block, ctx);
   }
+  const { start, startAt, sameStart } = anchor;
   const quote = attrValue(block, "quote");
   const set: Record<string, string | null> = {};
   if (startAt !== at) {
     set.at = String(startAt);
     ctx.counts.moved++;
   }
-  if (quote !== undefined && !quoteStillFirst(ctx, quote, start, startAt)) {
+  if (quote !== undefined && !quoteStillFirst(ctx, quote, start, startAt, sameStart)) {
     set.quote = null;
     ctx.counts.quoteDropped++;
   }
@@ -266,6 +294,7 @@ export function remapComments(
   oldBody: string,
 ): CommentRemapResult {
   const disk = blockStarts(oldBody);
+  const now = blockStarts(newBody);
   const ctx: LineContext = {
     lineMap,
     verbatimStarts,
@@ -273,6 +302,8 @@ export function remapComments(
     oldTexts: textIndex(oldBody),
     oldStarts: disk.starts,
     oldOwners: disk.owners,
+    newStarts: now.starts,
+    newOwners: now.owners,
     oldLineCount: lineCount(oldBody),
     newLineCount: lineCount(newBody),
     counts: {

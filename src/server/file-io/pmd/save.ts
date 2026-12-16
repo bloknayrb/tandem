@@ -395,7 +395,9 @@ function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
   const original = new Map(disk.lines.map((l) => [l.abs, l.text]));
   return inner.map((l, k) => {
     const was = l.abs === null ? undefined : original.get(l.abs);
-    const same = was !== undefined && was.slice(1).replace(/^ /, "") === l.text;
+    // A blank line kept from disk keeps any spaces or tabs after its `>`.
+    const blank = l.text === "" && was !== undefined && /^>[ \t]*$/.test(was);
+    const same = blank || (was !== undefined && was.slice(1).replace(/^ /, "") === l.text);
     return { text: same ? (was as string) : texts[k], abs: l.abs };
   });
 }

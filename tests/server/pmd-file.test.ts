@@ -22,6 +22,7 @@ import {
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
+import { parseTableLines } from "../../src/server/file-io/pmd/table.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 
 const FIXTURES = path.join(__dirname, "../fixtures/pmd");
@@ -1984,5 +1985,35 @@ describe("PMD save, twenty-eighth review round", () => {
     const tree = editorTree(text);
     tree.children[1] = { type: "paragraph", children: [{ type: "text", value: "foo baz" }] };
     expect(savePmd(text, tree).text).toContain('::: comment {at=3 quote="" by=A}');
+  });
+});
+
+describe("PMD save, twenty-ninth review round", () => {
+  it("re-checks a quote when a reshape merges its copied block into a larger one", () => {
+    const text = file("- Pay the x fee", '%PMD:comments\n:: comment {#h at=1 quote="x" by=A}\n');
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children.unshift({
+      type: "paragraph",
+      children: [{ type: "text", value: "Note x first" }],
+    });
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("- Note x first\n  Pay the x fee");
+    // The merged paragraph holds two `x`, so the quote no longer names one.
+    expect(saved.text).toContain(":: comment {#h at=1 by=A}");
+  });
+
+  it("finds a table's delimiter row only after a header row", () => {
+    const t = parseTableLines(["| - |", "|---|", "| 1 |"]);
+    expect(t.delimiterAt).toBe(1);
+    expect(t.cellTexts).toEqual(["-", "1"]);
+  });
+
+  it("keeps a blank quote line's spaces when another block of the quote is edited", () => {
+    const text = file("> a\n>   \n> b");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: Paragraph[] };
+    quote.children[0] = { type: "paragraph", children: [{ type: "text", value: "a2" }] };
+    expect(bodyOf(savePmd(text, tree).text)).toBe("> a2\n>   \n> b");
   });
 });
