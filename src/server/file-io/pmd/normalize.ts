@@ -125,7 +125,11 @@ function inlineCode(value: string, place: Place, report: NormalizeReport): Phras
 function link(n: PhrasingContent & { type: "link" }, place: Place, report: NormalizeReport) {
   if (n.title) report.droppedMarks = true;
   const children = phrasing(n.children, place, report);
-  if (n.url === "") return children;
+  // PMD has no link with no target, so the mark is lost and the user told.
+  if (n.url === "") {
+    report.droppedMarks = true;
+    return children;
+  }
   // Blank text reads back as a raw run (the reader's form), so it is one.
   if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
     const text = children.map((c) => (c as { value: string }).value).join("");

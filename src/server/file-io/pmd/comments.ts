@@ -33,18 +33,24 @@ export interface CommentRemapResult {
 const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
 const CLOSER = /^:{3,}$/;
 
-/** Every line a block (at any depth) starts on. */
-function blockStarts(body: string): Set<number> {
+/**
+ * Every line a block (at any depth) starts on, and for every line of a block
+ * the start of the innermost block holding it.
+ */
+function blockStarts(body: string): { starts: Set<number>; owners: Map<number, number> } {
   const starts = new Set<number>();
+  const owners = new Map<number, number>();
   const visit = (blocks: PmdBlock[]) => {
     for (const b of blocks) {
       starts.add(b.lines[0].abs);
+      // Children are visited after, so the innermost block wins.
+      for (const l of b.lines) owners.set(l.abs, b.lines[0].abs);
       if (b.kind === "quote") visit(b.children);
       if (b.kind === "list") for (const it of b.items) visit(it.children);
     }
   };
   visit(parseBody(body).blocks);
-  return starts;
+  return { starts, owners };
 }
 
 /** Passage texts of the innermost block starting on each body line. */
@@ -79,6 +85,8 @@ interface LineContext {
   oldTexts: Map<number, string[]>;
   /** Lines a block started on in the disk body. */
   oldStarts: Set<number>;
+  /** For each disk body line in a block, the start of the innermost one. */
+  oldOwners: Map<number, number>;
   /** How many lines the disk body has: an `at` past them named no line. */
   oldLineCount: number;
   /** How many lines the new body has. */
@@ -170,8 +178,8 @@ function quoteStillFirst(ctx: LineContext, quote: string, at: number, newAt: num
 /** The rewritten line, or null to remove it. */
 /**
  * An `at` naming no line of the disk body (0, past the end) named nothing: it
- * is left as written while it still names nothing, and otherwise goes as a
- * deleted line's does, so it does not come to name a block it never meant.
+ * is left as written while it still names nothing, and otherwise loses its
+ * anchor, so it does not come to name a block it never meant.
  * `undefined` means the line number is in range.
  */
 function outOfRange(
@@ -182,7 +190,22 @@ function outOfRange(
 ): string | null | undefined {
   if (at < 1) return line;
   if (at <= ctx.oldLineCount) return undefined;
-  return at > ctx.newLineCount ? line : goneWithLine(line, block, ctx);
+  if (at > ctx.newLineCount) return line;
+  // A highlight never named a passage, so nothing of it is lost by keeping
+  // it with its anchor dropped: its replies keep their thread.
+  if (line.startsWith(":: ")) return rewriteAttrBlock(line, block, { at: null });
+  return goneWithLine(line, block, ctx);
+}
+
+/**
+ * The disk line whose block a comment is about: `at` itself when a block
+ * starts there, or, for a line inside a block that is gone from the line map
+ * because the block was written afresh, that block's start if it survived.
+ */
+function anchorStart(at: number, ctx: LineContext): number {
+  if (ctx.oldStarts.has(at)) return at;
+  const owner = ctx.oldOwners.get(at);
+  return owner !== undefined && ctx.lineMap.has(owner) ? owner : at;
 }
 
 function remapLine(line: string, ctx: LineContext): string | null {
@@ -196,18 +219,21 @@ function remapLine(line: string, ctx: LineContext): string | null {
   if (outside !== undefined) return outside;
   const newAt = ctx.lineMap.get(at);
   // One naming a kept line where no block began follows that line; one whose
-  // line is gone, start or not, goes with it (below), so neither drifts.
+  // line is gone, start or not, goes with it (below) unless the block holding
+  // that line survived, written afresh, so neither drifts.
   if (!ctx.oldStarts.has(at) && newAt !== undefined) {
     return followLine(line, block, newAt, at, ctx);
   }
-  if (newAt === undefined) return goneWithLine(line, block, ctx);
+  const start = anchorStart(at, ctx);
+  const startAt = ctx.lineMap.get(start);
+  if (startAt === undefined) return goneWithLine(line, block, ctx);
   const quote = attrValue(block, "quote");
   const set: Record<string, string | null> = {};
-  if (newAt !== at) {
-    set.at = String(newAt);
+  if (startAt !== at) {
+    set.at = String(startAt);
     ctx.counts.moved++;
   }
-  if (quote !== undefined && !quoteStillFirst(ctx, quote, at, newAt)) {
+  if (quote !== undefined && !quoteStillFirst(ctx, quote, start, startAt)) {
     set.quote = null;
     ctx.counts.quoteDropped++;
   }
@@ -221,12 +247,14 @@ export function remapComments(
   newBody: string,
   oldBody: string,
 ): CommentRemapResult {
+  const disk = blockStarts(oldBody);
   const ctx: LineContext = {
     lineMap,
     verbatimStarts,
     texts: textIndex(newBody),
     oldTexts: textIndex(oldBody),
-    oldStarts: blockStarts(oldBody),
+    oldStarts: disk.starts,
+    oldOwners: disk.owners,
     oldLineCount: lineCount(oldBody),
     newLineCount: lineCount(newBody),
     counts: { moved: 0, quoteDropped: 0, madeDocumentLevel: 0, highlightsDropped: 0 },

@@ -532,6 +532,8 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   const closedCount = top.count + closed.count;
   if (closedCount > 0) notices.push({ kind: "directive-closed", count: closedCount });
   // Putting a closer back can undo the whole edit: then nothing is written.
+  // The closer notice stays: the editor still lacks the closer the file kept,
+  // and it is the only word on why that deletion did not reach the file.
   if (closed.lines.join("\n") === diskBody) {
     notices.push(...lossNotices(saved));
     return { text: diskText, changed: false, notices };

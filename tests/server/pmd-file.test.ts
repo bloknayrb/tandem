@@ -1765,7 +1765,7 @@ describe("PMD save, twenty-fourth review round", () => {
     const saved = savePmd(text, tree);
     expect(saved.changed).toBe(false);
     expect(saved.text).toBe(text);
-    expect(saved.notices).not.toContainEqual({ kind: "layout-dropped" });
+    expect(saved.notices).toEqual([{ kind: "directive-closed", count: 1 }]);
   });
 
   it("puts a closer back at the end of the body before its trailing blank line", () => {
@@ -1801,5 +1801,45 @@ describe("PMD save, twenty-fourth review round", () => {
     const out = savePmd(text, tree).text;
     expect(out).toContain("::: comment {by=A}");
     expect(out).not.toContain("at=3");
+  });
+});
+
+describe("PMD save, twenty-fifth review round", () => {
+  it("keeps a highlight on a later line of a paragraph rewritten by an edit", () => {
+    const text = file(
+      "One.\n\nfirst line\ncontinuation here\nlast line",
+      '%PMD:comments\n:: comment {#h1 at=4 quote="continuation"}\n::: comment {re=h1 by=A}\nYes.\n:::\n',
+    );
+    const tree = editorTree(text);
+    const para = tree.children[1] as Paragraph;
+    const first = para.children[0] as { value: string };
+    first.value = first.value.replace("first", "First");
+    const out = savePmd(text, tree).text;
+    expect(out).toContain(':: comment {#h1 at=3 quote="continuation"}');
+    expect(out).toContain("re=h1");
+  });
+
+  it("keeps a highlight whose at past the old end comes to name a line, without its at", () => {
+    const text = file(
+      "One.",
+      '%PMD:comments\n:: comment {#h1 at=3 quote="x"}\n::: comment {re=h1 by=A}\nYes.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [{ type: "text", value: "Two." }] });
+    const out = savePmd(text, tree).text;
+    expect(out).toContain(':: comment {#h1 quote="x"}');
+    expect(out).toContain("re=h1");
+  });
+
+  it("reports a dropped mark for a link with an empty target", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children[0] = {
+      type: "paragraph",
+      children: [{ type: "link", url: "", title: null, children: [{ type: "text", value: "here" }] }],
+    } as Paragraph;
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("here");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
   });
 });
