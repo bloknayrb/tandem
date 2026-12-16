@@ -370,11 +370,34 @@ function signatureOf(node: unknown): string {
   if (n.type === "html" && typeof n.value === "string") return `\u0003${n.value}\u0003`;
   if (typeof n.value === "string") return n.value;
   if (!Array.isArray(n.children)) return "";
-  return n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");
+  const inner = n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");
+  return `${markOf(n)}${inner}${markOf(n)}`;
 }
 
 /**
- * The words of a body, whitespace collapsed, with code blocks marked. Two
+ * Marks that must survive a reshape: emphasis, strong, a link and its URL, a
+ * heading and its depth. Only how blocks are split or joined may differ.
+ * Bulleted vs numbered is left out: whether two touching lists of different
+ * kinds join is the reader's call, the same kind of change as any list merge.
+ */
+function markOf(n: { type?: string }): string {
+  switch (n.type) {
+    case "emphasis":
+      return "\u0004e";
+    case "strong":
+      return "\u0004s";
+    case "link":
+      return `\u0005${(n as { url?: string }).url ?? ""}\u0005`;
+    case "heading":
+      return `\u0006${(n as { depth?: number }).depth ?? 0}`;
+    default:
+      return "";
+  }
+}
+
+/**
+ * The words of a body, whitespace collapsed, with code blocks, raw runs and
+ * inline marks (`markOf`) marked. Two
  * bodies with the same signature hold the same text in the same places, even
  * if their block structure differs (two lists merged into one, say).
  */

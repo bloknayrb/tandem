@@ -33,6 +33,20 @@ export interface CommentRemapResult {
 const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
 const CLOSER = /^:{3,}$/;
 
+/** Every line a block (at any depth) starts on. */
+function blockStarts(body: string): Set<number> {
+  const starts = new Set<number>();
+  const visit = (blocks: PmdBlock[]) => {
+    for (const b of blocks) {
+      starts.add(b.lines[0].abs);
+      if (b.kind === "quote") visit(b.children);
+      if (b.kind === "list") for (const it of b.items) visit(it.children);
+    }
+  };
+  visit(parseBody(body).blocks);
+  return starts;
+}
+
 /** Passage texts of the innermost block starting on each body line. */
 function textIndex(body: string): Map<number, string[]> {
   const index = new Map<number, string[]>();
@@ -63,6 +77,8 @@ interface LineContext {
   texts: Map<number, string[]>;
   /** Passage texts of the disk body, by its line numbers. */
   oldTexts: Map<number, string[]>;
+  /** Lines a block started on in the disk body: the only `at` values remapped. */
+  oldStarts: Set<number>;
   counts: CommentRemapCounts;
   /** Ids of the highlights this remap removed. */
   droppedIds: Set<string>;
@@ -126,10 +142,12 @@ function remapLine(line: string, ctx: LineContext): string | null {
   const brace = line.indexOf("{");
   const block = brace === -1 ? null : parseAttrBlock(line, brace);
   const atRaw = block ? attrValue(block, "at") : undefined;
-  // An `at` that is not a line number names no block this save can move or
-  // remove: the comment is left as written.
+  // An `at` that is not a line number, or names a line where no block began
+  // on disk (a blank line, one past the end, a stale value), names no block
+  // this save can move or remove: the comment is left as written.
   if (!block || atRaw === undefined || !/^\d+$/.test(atRaw)) return line;
   const at = Number(atRaw);
+  if (!ctx.oldStarts.has(at)) return line;
   const quote = attrValue(block, "quote");
   const newAt = ctx.lineMap.get(at);
   if (newAt === undefined) {
@@ -166,6 +184,7 @@ export function remapComments(
     verbatimStarts,
     texts: textIndex(newBody),
     oldTexts: textIndex(oldBody),
+    oldStarts: blockStarts(oldBody),
     counts: { moved: 0, quoteDropped: 0, madeDocumentLevel: 0, highlightsDropped: 0 },
     droppedIds: new Set(),
   };

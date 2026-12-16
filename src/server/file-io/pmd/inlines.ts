@@ -19,7 +19,7 @@ import type { PhrasingContent } from "mdast";
 import { parseAttrBlock } from "./attrs.js";
 import { isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
 
-export const OBJECT_CHAR = "￼";
+export const OBJECT_CHAR = "\uFFFC";
 const HARD_BREAK_SENTINEL = "\u0000";
 const MAX_NESTING = 32;
 const OBJECT_DIRECTIVES = new Set(["field", "check", "choice", "page"]);

@@ -86,7 +86,7 @@ function sectionNameOf(marker: string): string {
 
 /** Is this the first line of a PMD file? Cheap: reads the header only. */
 export function looksLikePmd(text: string): boolean {
-  const start = text.startsWith("﻿") ? 1 : 0;
+  const start = text.startsWith("\uFEFF") ? 1 : 0;
   const nl = text.indexOf("\n", start);
   const first = text.slice(start, nl === -1 ? text.length : nl).replace(/\r$/, "");
   return HEADER.test(first);
@@ -140,7 +140,7 @@ function splitSections(
 }
 
 export function parseContainer(input: string): ParseContainerResult {
-  const bom = input.startsWith("﻿");
+  const bom = input.startsWith("\uFEFF");
   const cr = input.includes("\r");
   let text = bom ? input.slice(1) : input;
   if (cr) text = text.replace(/\r\n?/g, "\n");

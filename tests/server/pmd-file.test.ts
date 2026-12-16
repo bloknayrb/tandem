@@ -20,7 +20,7 @@ import {
   parseContainer,
 } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
-import { normalizeForPmd } from "../../src/server/file-io/pmd/normalize.js";
+import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError } from "../../src/server/file-io/pmd/save.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 
@@ -1169,5 +1169,55 @@ describe("PMD save, eleventh review round", () => {
     tree.children.splice(1, 1);
     const n = savePmd(text, tree).notices.find((x) => x.kind === "comments-remapped");
     expect(n).toMatchObject({ counts: { highlightsDropped: 1, madeDocumentLevel: 1 } });
+  });
+});
+
+describe("PMD save, twelfth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps a nested directive whose opener was edited, not deleted", () => {
+    const text = file("::: warning\n::: note\na\n:::\nb\n:::\n\nc");
+    const tree = editorTree(text);
+    const opener = tree.children.find((c) => c.type === "html" && c.value === "::: note");
+    (opener as { value: string }).value = "::: tip";
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("::: warning\n::: tip\na\n:::\nb\n:::\n\nc");
+    expect(saved.notices.map((n) => n.kind)).not.toContain("directive-unwrapped");
+    expect(saved.notices.map((n) => n.kind)).not.toContain("directive-closed");
+  });
+
+  it("leaves a comment whose at names no block on disk as written", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n:: comment {#h1 at=999 by=A}\n:: comment {#h2 at=2 by=A}\n",
+    );
+    const tree = editorTree(text);
+    tree.children[1] = para("Two, edited.");
+    const out = savePmd(text, tree).text;
+    expect(out).toContain(":: comment {#h1 at=999 by=A}");
+    expect(out).toContain(":: comment {#h2 at=2 by=A}");
+  });
+
+  it("tells a mark or link target apart in the text signature", () => {
+    const plain: RootContent[] = [para("a b")];
+    const em: RootContent[] = [
+      {
+        type: "paragraph",
+        children: [
+          { type: "text", value: "a " },
+          { type: "emphasis", children: [{ type: "text", value: "b" }] },
+        ],
+      },
+    ];
+    const link = (url: string): RootContent[] => [
+      {
+        type: "paragraph",
+        children: [{ type: "link", url, children: [{ type: "text", value: "a b" }] }],
+      },
+    ];
+    expect(textSignature(plain)).not.toBe(textSignature(em));
+    expect(textSignature(link("x"))).not.toBe(textSignature(link("y")));
+    expect(textSignature([para("a"), para("b")])).toBe(textSignature([para("a b")]));
   });
 });

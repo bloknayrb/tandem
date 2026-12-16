@@ -12,7 +12,7 @@
  * changes another section records the layout again or takes it out).
  */
 import type { Root } from "mdast";
-import { type PmdBlock, type PmdIssue, parseBody } from "./blocks.js";
+import { isDirectiveOpen, type PmdBlock, type PmdIssue, parseBody } from "./blocks.js";
 import { keyOf } from "./canon.js";
 import { type CommentRemapCounts, remapComments } from "./comments.js";
 import {
@@ -101,12 +101,22 @@ interface Closed {
   reshaped?: boolean;
 }
 
-/** Does the disk line `abs` still hold `text` in the new body? */
+const CLOSER = /^:{3,}$/;
+
+/**
+ * Does the disk marker line `abs` (holding `text`) survive in the new body?
+ * It does if its origin maps to a line of the same kind: an opener edited
+ * into another opener (`::: note` to `::: tip`) still opens, while a closer
+ * replaced by a paragraph is paired with it but is gone.
+ */
 function survivesIn(lineMap: Map<number, number>, lines: string[]) {
-  // A closer replaced by a paragraph is paired with it but is gone.
   return (abs: number, text: string) => {
     const at = lineMap.get(abs);
-    return at !== undefined && lines[at - 1] === text;
+    if (at === undefined) return false;
+    const now = lines[at - 1] ?? "";
+    if (CLOSER.test(text)) return CLOSER.test(now);
+    if (isDirectiveOpen(text)) return isDirectiveOpen(now) !== null;
+    return now === text;
   };
 }
 
