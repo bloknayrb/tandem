@@ -390,8 +390,14 @@ function parseDirective(ctx: Ctx, gap: number, name: string): PmdBlock[] {
   return out;
 }
 
+/** Ids the blocks declare, at any depth (a quote or list holds its blocks' ids). */
 function collectIds(blocks: PmdBlock[]): string[] {
-  return blocks.flatMap((b) => b.ids ?? []);
+  return blocks.flatMap((b): string[] => {
+    if (b.kind === "quote") return [...(b.ids ?? []), ...collectIds(b.children)];
+    if (b.kind === "list")
+      return [...(b.ids ?? []), ...b.items.flatMap((it) => collectIds(it.children))];
+    return b.ids ?? [];
+  });
 }
 
 /**

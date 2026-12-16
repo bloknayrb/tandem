@@ -1923,7 +1923,11 @@ describe("PMD save, twenty-sixth review round", () => {
     tree.children[0] = para("A");
     const saved = savePmd(text, tree);
     expect(saved.text).toContain(":: comment {#x}");
-    expect(remapped(saved.notices)?.counts).toMatchObject({ madeDocumentLevel: 1 });
+    // Its `at` named no block on disk, so the edit did not break it (round 45).
+    expect(remapped(saved.notices)?.counts).toMatchObject({
+      madeDocumentLevel: 0,
+      brokenAnchorsCleared: 1,
+    });
   });
 });
 
@@ -2559,5 +2563,29 @@ describe("PMD save, forty-fourth review round", () => {
     const k = quote.children.findIndex((c) => c.type === "html" && c.value === ":::");
     quote.children.splice(k, 1);
     expect(bodyOf(savePmd(text, tree).text)).toBe("> ::: note\n> inside\n> :::\n>\n> after");
+  });
+});
+
+describe("PMD save, forty-fifth review round", () => {
+  it("counts an id declared inside a quote in a table directive", () => {
+    const text = file("::: table\n> # Heading {#x}\n:::\n\n# Other {#y}");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "heading",
+      depth: 1,
+      children: [
+        { type: "text", value: "Again " },
+        { type: "html", value: "{#x}" },
+      ],
+    } as RootContent);
+    expect(savePmd(text, tree).notices).toContainEqual({ kind: "duplicate-ids", count: 1 });
+  });
+
+  it("counts an at past the old end as a broken anchor cleared, not this edit's doing", () => {
+    const text = file("One.", "%PMD:comments\n::: comment {at=3 by=A}\nHi.\n:::\n");
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [{ type: "text", value: "Two." }] });
+    const n = savePmd(text, tree).notices.find((x) => x.kind === "comments-remapped");
+    expect(n).toMatchObject({ counts: { madeDocumentLevel: 0, brokenAnchorsCleared: 1 } });
   });
 });

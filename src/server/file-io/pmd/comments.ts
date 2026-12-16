@@ -24,6 +24,12 @@ export interface CommentRemapCounts {
   highlightsDropped: number;
   /** Replies to a dropped highlight that kept an `at`, now top-level comments. */
   repliesDetached: number;
+  /**
+   * Comments whose `at` named no block on disk (past the end, a line between
+   * blocks) and lost it: broken before this edit, so not counted as made
+   * document-level by it.
+   */
+  brokenAnchorsCleared: number;
 }
 
 export interface CommentRemapResult {
@@ -227,13 +233,14 @@ function outOfRange(
 /**
  * An `at` that named no block on disk (past the end, or a line between
  * blocks) has nowhere to follow: a comment becomes document-level, and so
- * does a highlight, which never named a passage. It loses its `quote` with
+ * does a highlight, which never named a passage, each counted as a broken
+ * anchor cleared rather than as this edit's doing. It loses its `quote` with
  * its `at` (SPEC 2.4: a quote is a passage of the block `at` names) but
  * keeps its id, so its replies keep their thread.
  */
 function unanchor(line: string, block: AttrBlock, ctx: LineContext): string | null {
-  if (!isHighlight(line, block)) return goneWithLine(line, block, ctx);
-  ctx.counts.madeDocumentLevel++;
+  // A reply stays in its thread and is not counted (as in `goneWithLine`).
+  if (attrValue(block, "re") === undefined) ctx.counts.brokenAnchorsCleared++;
   return rewriteAttrBlock(line, block, { at: null, quote: null });
 }
 
@@ -347,6 +354,7 @@ export function remapComments(
       madeDocumentLevel: 0,
       highlightsDropped: 0,
       repliesDetached: 0,
+      brokenAnchorsCleared: 0,
     },
     droppedIds: new Set(),
   };

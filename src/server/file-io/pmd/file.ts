@@ -1,5 +1,7 @@
 /**
- * Read and write a whole PMD file: the entry points the format adapter uses.
+ * Read and write a whole PMD file: the entry points for opening and saving
+ * `.pmd` (the editor's format adapter calls them from the PR that wires
+ * `.pmd` in; until then only the tests do).
  *
  * `loadPmd` returns the body as mdast for the editor and nothing else: the
  * other sections (meta, style, assets, layout, form, comments, signature) never
