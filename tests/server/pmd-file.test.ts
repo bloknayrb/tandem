@@ -1836,7 +1836,9 @@ describe("PMD save, twenty-fifth review round", () => {
     const tree = editorTree(text);
     tree.children[0] = {
       type: "paragraph",
-      children: [{ type: "link", url: "", title: null, children: [{ type: "text", value: "here" }] }],
+      children: [
+        { type: "link", url: "", title: null, children: [{ type: "text", value: "here" }] },
+      ],
     } as Paragraph;
     const saved = savePmd(text, tree);
     expect(bodyOf(saved.text)).toBe("here");
