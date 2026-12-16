@@ -435,7 +435,6 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   return { lines, ctx };
 }
 
-/** A written body as the next save would see it: read, normalized, canonical. */
 /** A body as the save's read-back sees it: canonical nodes, normalized. */
 export function readBack(body: string): RootContent[] {
   const nodes = parseBody(body).blocks.map((b) => b.node) as RootContent[];

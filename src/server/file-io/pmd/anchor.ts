@@ -35,7 +35,11 @@ export interface BodyIndex {
   byKey: Map<string, IndexedBlock>;
   /** A raw table directive's start line to its inner blocks, in order. */
   rawInner: Map<number, IndexedBlock[]>;
-  /** Blocks with passage text, each passage counted once (not a raw table's inner copy). */
+  /**
+   * Blocks with passage text, each passage counted once: inside a raw table
+   * directive its inner blocks count (a caption is a passage), except the
+   * inner table, whose cells are the directive's own passage text.
+   */
   passages: IndexedBlock[];
   lineCount: number;
 }
@@ -82,7 +86,8 @@ export function indexBody(body: string): BodyIndex {
     for (const b of blocks) {
       const e = add(b, raw && { start: raw.start, pos: raw.list.length });
       if (raw) raw.list.push(e);
-      else if (e.text !== undefined) ix.passages.push(e);
+      const innerTable = raw !== undefined && b.kind === "leaf" && b.cells !== undefined;
+      if (e.text !== undefined && !innerTable) ix.passages.push(e);
       if (b.kind === "quote") visit(b.children, raw);
       if (b.kind === "list") for (const it of b.items) visit(it.children, raw);
       if (b.kind === "leaf" && b.inner) {
@@ -136,12 +141,16 @@ function joins(a: string | undefined, b: string | undefined): boolean {
 function mappedStart(t0: string, t1: string, quote: string, i: number, p: number, s: number) {
   const end = i + quote.length;
   const same = p + s === t0.length && t0.length === t1.length;
+  // The edge is judged on both texts: a character added or removed next to it.
   if (end <= p) {
-    return end === p && !same && joins(quote[quote.length - 1], t1[end]) ? -1 : i;
+    const last = quote[quote.length - 1];
+    const runsIn = joins(last, t1[end]) || joins(last, t0[end]);
+    return end === p && !same && runsIn ? -1 : i;
   }
   if (i >= t0.length - s) {
     const j = i + t1.length - t0.length;
-    return i === t0.length - s && !same && joins(t1[j - 1], quote[0]) ? -1 : j;
+    const runsIn = joins(t1[j - 1], quote[0]) || joins(t0[i - 1], quote[0]);
+    return i === t0.length - s && !same && runsIn ? -1 : j;
   }
   return -1;
 }
@@ -177,6 +186,8 @@ export function quoteSurvives(t0: string, t1: string, quote: string): boolean {
   if (quote === "") return true;
   const i = t0.indexOf(quote);
   if (i === -1) return false;
+  // Unchanged text: the passage is where it was.
+  if (t0 === t1) return true;
   const min = Math.min(t0.length, t1.length);
   let p = 0;
   while (p < min && t0[p] === t1[p]) p++;

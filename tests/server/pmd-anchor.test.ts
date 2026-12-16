@@ -132,6 +132,43 @@ describe("PMD comment anchoring, reviewer scenarios", () => {
   });
 });
 
+describe("PMD comment anchoring, cloud review of PR 1b", () => {
+  it("keeps a highlight on an unchanged heading whose text appears twice", () => {
+    const body = "## Summary\n\nText a.\n\n## Summary\n\nText b.";
+    const text = file(body, ':: comment {#h at=1 quote="Summary"}');
+    const saved = savePmd(text, treeOf("## Summary\n\nText a.\n\n## Summary\n\nText b, changed."));
+    expect(commentsOf(saved.text)).toEqual([':: comment {#h at=1 quote="Summary"}']);
+  });
+
+  it("keeps a quote whose block is unchanged when another holds the same words", () => {
+    expect(quoteSurvives("Costs up 12%.", "Costs up 12%.", "12%")).toBe(true);
+  });
+
+  it("does not move a highlight onto another paragraph that has just gained its words", () => {
+    const text = file(
+      "Costs up 12% this year.\n\nSales were flat.",
+      ':: comment {#h at=1 quote="12%"}',
+    );
+    const saved = savePmd(text, treeOf("Costs up 15% this year.\n\nSales up 12% now."));
+    expect(commentsOf(saved.text).some((l) => l.includes("at=3"))).toBe(false);
+  });
+
+  it("counts a raw table's caption when judging whether a quote is unique", () => {
+    const body =
+      "Revenue by region grew.\n\n::: table {#t}\nRevenue by region\n\n| A | B |\n|---|---|\n| 1 | x |\n:::";
+    const text = file(body, '::: comment {#c at=4 quote="Revenue by region" by=A}\nNote.\n:::');
+    const tree = editorTree(text);
+    const raw = tree.children[1] as { value: string };
+    raw.value = raw.value.replace("Revenue by region\n", "Sales by region\n");
+    const saved = savePmd(text, tree);
+    expect(commentsOf(saved.text)[0]).not.toContain("at=1");
+  });
+
+  it("drops a quote when a letter joined to its end is deleted", () => {
+    expect(quoteSurvives("the cats sat", "the cat sat", "cat")).toBe(false);
+  });
+});
+
 describe("PMD save, final gate on the written bytes", () => {
   it("saves a file that already had an open directive on disk", () => {
     const text = file("Intro with a typo teh.\n\n::: note\nOpen note.");

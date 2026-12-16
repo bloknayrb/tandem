@@ -196,15 +196,71 @@ function pairedTarget(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefin
   return ctx.now.starts.get(to) ?? ctx.now.starts.get(ctx.now.owners.get(to) ?? -1);
 }
 
+/** Characters of `b`'s own text on each side of the quote that the new holder is checked against. */
+const LED_CONTEXT = 8;
+
+/**
+ * Characters beside the quote (at `i` in `was`, `k` in `now`) that agree, on
+ * one side, up to `LED_CONTEXT`; -1 if they disagree before either text ends
+ * there. A side where one text ends agrees: that is where a split cut it, or
+ * where the block it was merged into begins.
+ */
+function sideAgrees(was: string, i: number, now: string, k: number, step: 1 | -1): number {
+  let n = 0;
+  for (let x = 0; x < LED_CONTEXT; x++) {
+    const a = was[i + step * x];
+    const c = now[k + step * x];
+    if (a === undefined || c === undefined) return n;
+    if (a !== c) return -1;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Is the new holder still `b`'s passage, rather than another block that has
+ * just gained the same words? The text beside the quote must agree on both
+ * sides as far as both texts go, and some of it must match, unless the holder
+ * is a block the save wrote from no disk block (a split's second half).
+ */
+function contextHeld(was: string, now: IndexedBlock, quote: string, ctx: LineContext): boolean {
+  const text = now.text as string;
+  const i = was.indexOf(quote);
+  const k = text.indexOf(quote);
+  const left = sideAgrees(was, i - 1, text, k - 1, -1);
+  const right = sideAgrees(was, i + quote.length, text, k + quote.length, 1);
+  if (left === -1 || right === -1) return false;
+  return left + right > 0 || !hasDiskOrigin(now.start, ctx);
+}
+
+/** Was a block on disk written to start at `start` in the new body? */
+function hasDiskOrigin(start: number, ctx: LineContext): boolean {
+  for (const from of ctx.disk.starts.keys()) if (ctx.lineMap.get(from) === start) return true;
+  return false;
+}
+
 /**
  * Step 4: the quote is long enough to mean something and occurs exactly once
- * in the whole disk body (in `b`) and exactly once in the whole new body: the
- * block holding it now holds the passage the comment named. This finds the
- * half of a split paragraph that kept it, and the paragraph two were merged into.
+ * in the whole disk body (in `b`) and exactly once in the whole new body, and
+ * the block holding it now is `b`'s paired block or still has the text that
+ * stood beside it in `b`: it holds the passage the comment named. This finds
+ * the half of a split paragraph that kept it, and the paragraph two were
+ * merged into.
  */
-function quoteLed(quote: string, ctx: LineContext): IndexedBlock | undefined {
-  if (quote.length < MIN_LED_QUOTE || uniqueHolder(ctx.disk, quote) === undefined) return undefined;
-  return uniqueHolder(ctx.now, quote);
+function quoteLed(
+  b: IndexedBlock,
+  quote: string,
+  paired: IndexedBlock | undefined,
+  ctx: LineContext,
+): IndexedBlock | undefined {
+  if (quote.length < MIN_LED_QUOTE) return undefined;
+  const was = uniqueHolder(ctx.disk, quote);
+  // A quote in a raw table's cells is held by the directive, not its inner table.
+  if (was === undefined || (was.start !== b.start && was.start !== b.raw?.start)) return undefined;
+  const now = uniqueHolder(ctx.now, quote);
+  if (now === undefined) return undefined;
+  if (now.start === paired?.start) return now;
+  return contextHeld(b.text as string, now, quote, ctx) ? now : undefined;
 }
 
 interface Target {
@@ -228,7 +284,7 @@ function resolveTarget(
     quote === undefined ||
     (paired?.text !== undefined && quoteSurvives(b.text as string, paired.text, quote));
   if (paired && intact) return { start: paired.start, keepQuote: true };
-  const led = quote === undefined ? undefined : quoteLed(quote, ctx);
+  const led = quote === undefined ? undefined : quoteLed(b, quote, paired, ctx);
   if (led) return { start: led.start, keepQuote: true };
   return paired ? { start: paired.start, keepQuote: false } : null;
 }
@@ -298,7 +354,12 @@ function validIn(ix: BodyIndex, block: AttrBlock): boolean {
  * rule above; the comment is made whole-document (a highlight dropped) and
  * counted, so no invalid anchor is written.
  */
-function checkResult(input: string, output: string | null, ctx: LineContext): string | null {
+function checkResult(
+  input: string,
+  output: string | null,
+  ctx: LineContext,
+  countsBefore: CommentRemapCounts,
+): string | null {
   if (output === null) return null;
   const before = attrsOf(input);
   const after = attrsOf(output);
@@ -308,6 +369,8 @@ function checkResult(input: string, output: string | null, ctx: LineContext): st
     attrValue(after, "quote") === undefined &&
     attrValue(after, "at") !== undefined;
   if (validIn(ctx.now, after) && !lostQuote) return output;
+  // Count only the repaired outcome, not the one the remap had counted.
+  Object.assign(ctx.counts, countsBefore);
   ctx.counts.invariantRepairs++;
   return goneWithLine(input, before, ctx);
 }
@@ -380,7 +443,8 @@ function scanSection(lines: string[], ctx: LineContext): Scanned {
 
 function remapTopLevel(line: string, r: Scanned, ctx: LineContext): void {
   r.inputs.push(line);
-  const next = checkResult(line, remapLine(line, ctx), ctx);
+  const countsBefore = { ...ctx.counts };
+  const next = checkResult(line, remapLine(line, ctx), ctx, countsBefore);
   if (next === null) return;
   r.topLevel.push({ k: r.out.length });
   r.out.push(next);
