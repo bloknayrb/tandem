@@ -44,7 +44,10 @@ export type PmdNotice =
   | { kind: "directive-closed"; count: number }
   /** Closers of nested directives whose opening line was deleted were removed. */
   | { kind: "directive-unwrapped"; count: number }
-  /** The body now declares an id more than once (e.g. a heading pasted with its `{#id}`). */
+  /**
+   * This save made `count` ids declared more than once that were not before
+   * (e.g. a heading pasted with its `{#id}`).
+   */
   | { kind: "duplicate-ids"; count: number }
   | { kind: "comments-remapped"; counts: CommentRemapCounts };
 
@@ -92,12 +95,23 @@ function guardMarkers(lines: string[]): string[] {
   return lines.map((l) => (l.startsWith("%PMD:") ? `\\${l}` : l));
 }
 
-/** Opening lines (1-based) of directives left open at the top level, which run to the end of the body. */
+/**
+ * Opening lines (1-based) of directives left open at the top level, which run
+ * to the end of the body. A `table` directive is one raw block with no closer
+ * marker to put back, so it is carried as it is and not counted.
+ */
 function openersAtTop(body: string): number[] {
   const lines = body.split("\n");
   return parseBody(body)
-    .issues.filter((i) => i.code === "unclosed-directive" && lines[i.line - 1]?.startsWith(":"))
+    .issues.filter((i) => {
+      const text = lines[i.line - 1] ?? "";
+      return i.code === "unclosed-directive" && text.startsWith(":") && !isTableOpener(text);
+    })
     .map((i) => i.line);
+}
+
+function isTableOpener(text: string): boolean {
+  return isDirectiveOpen(text)?.[1] === "table";
 }
 
 interface Closed {
@@ -338,6 +352,84 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
   return { lines: atEnd.lines, lineMap: atEnd.lineMap, count };
 }
 
+/**
+ * Closers inside quotes and list items this edit deleted while their opener
+ * survives and now runs to the end of its container: each goes back, as its
+ * disk line, before the first surviving sibling that followed it on disk, so
+ * those siblings do not move into the directive. With no such sibling the
+ * directive ends with its container as before, and nothing goes back.
+ */
+function nestedCloserInserts(lines: string[], diskBody: string, lineMap: Map<number, number>) {
+  const body = lines.join("\n");
+  const survives = survivesIn(lineMap, relativeLines(body));
+  const openNow = new Set(
+    parseBody(body)
+      .issues.filter((i) => i.code === "unclosed-directive")
+      .map((i) => i.line),
+  );
+  const diskLines = diskBody.split("\n");
+  const out: Insert[] = [];
+  const restorable = (closer: SrcLine, opener: SrcLine | undefined) => {
+    if (!opener || survives(closer.abs, closer.text) || !survives(opener.abs, opener.text)) {
+      return false;
+    }
+    const at = lineMap.get(opener.abs);
+    return at !== undefined && openNow.has(at);
+  };
+  const visit = (blocks: PmdBlock[], nested: boolean) => {
+    const open: SrcLine[] = [];
+    blocks.forEach((b, k) => {
+      if (b.kind === "quote") visit(b.children, true);
+      if (b.kind === "list") for (const it of b.items) visit(it.children, true);
+      if (b.kind !== "leaf") return;
+      if (b.marker === "open") open.push(b.lines[0]);
+      if (b.marker !== "close") return;
+      const opener = open.pop();
+      if (!nested || !restorable(b.lines[0], opener)) return;
+      const next = blocks
+        .slice(k + 1)
+        .map((s) => lineMap.get(s.lines[0].abs))
+        .find((l) => l !== undefined);
+      if (next !== undefined) {
+        out.push({ at: closerIndex(lines, next - 1), text: diskLines[b.lines[0].abs - 1] });
+      }
+    });
+  };
+  visit(parseBody(diskBody).blocks, false);
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** Leaf blocks at any depth that start on one of `at` and are closer markers. */
+function closersAt(blocks: PmdBlock[], at: Set<number>): number {
+  let n = 0;
+  for (const b of blocks) {
+    if (b.kind === "quote") n += closersAt(b.children, at);
+    else if (b.kind === "list") for (const it of b.items) n += closersAt(it.children, at);
+    else if (b.marker === "close" && at.has(b.lines[0].abs)) n++;
+  }
+  return n;
+}
+
+/**
+ * Put back the closers inside quotes and list items this edit deleted
+ * (`nestedCloserInserts`). Each must read as a closer where it lands and
+ * change nothing else; if one would not, the save is refused.
+ */
+function closeNestedDirectives(
+  lines: string[],
+  diskBody: string,
+  lineMap: Map<number, number>,
+): Closed {
+  const inserts = nestedCloserInserts(lines, diskBody, lineMap);
+  if (inserts.length === 0) return { lines, lineMap, count: 0 };
+  const placed = applyInserts(lines, lineMap, inserts);
+  const before = parseBody(lines.join("\n")).blocks.map((b) => b.node) as RootContent[];
+  const after = parseBody(placed.lines.join("\n")).blocks;
+  const same = textSignature(before) === textSignature(nodesWithout(after, placed.inserted));
+  if (!same || closersAt(after, placed.inserted) !== inserts.length) throw new PmdSaveError();
+  return { lines: placed.lines, lineMap: placed.lineMap, count: inserts.length };
+}
+
 export interface SavedPmd {
   text: string;
   changed: boolean;
@@ -367,12 +459,12 @@ function declaredIds(body: string): string[] {
   return out;
 }
 
-/** How many ids a body declares more than once. */
-function duplicateIds(body: string): number {
+/** The ids a body declares more than once. */
+function duplicateIds(body: string): Set<string> {
   const seen = new Set<string>();
   const dup = new Set<string>();
   for (const id of declaredIds(body)) (seen.has(id) ? dup : seen).add(id);
-  return dup.size;
+  return dup;
 }
 
 /** Remaps the comments section to the new body. */
@@ -396,13 +488,26 @@ function remapSection(
   return withSection(container, "comments", guardMarkers(r.lines));
 }
 
+/** What the written body could not keep of the edit. */
+function lossNotices(saved: SaveBodyResult): PmdNotice[] {
+  const out: PmdNotice[] = [];
+  if (saved.report.droppedMarks) out.push({ kind: "marks-dropped" });
+  if (saved.tasksAsText) out.push({ kind: "tasks-as-text" });
+  return out;
+}
+
 export function savePmd(diskText: string, edited: Root): SavedPmd {
   let container = openForSave(diskText);
   const notices: PmdNotice[] = [];
 
   const diskBody = bodyText(container);
   const saved = saveBody(diskBody, edited);
-  if (!saved.changed) return { text: diskText, changed: false, notices };
+  if (!saved.changed) {
+    // Nothing to write, but a mark the user added that PMD cannot hold is
+    // still lost (the file never gets it), so they are told.
+    notices.push(...lossNotices(saved));
+    return { text: diskText, changed: false, notices };
+  }
   const bodyLines = saved.body === "" ? [] : saved.body.split("\n");
   // The writer escapes a `%PMD:` line start in text and code. One left in raw
   // text (a raw block or run) cannot be escaped without changing that text,
@@ -410,14 +515,16 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   if (bodyLines.some((l) => l.startsWith("%PMD:"))) throw new PmdSaveError();
   const unwrapped = dropOrphanClosers(bodyLines, diskBody, saved.lineMap);
   if (unwrapped.count > 0) notices.push({ kind: "directive-unwrapped", count: unwrapped.count });
-  const closed = closeDirectives(unwrapped.lines, diskBody, unwrapped.lineMap);
-  if (closed.count > 0) notices.push({ kind: "directive-closed", count: closed.count });
-  if (saved.report.droppedMarks) notices.push({ kind: "marks-dropped" });
-  if (saved.tasksAsText) notices.push({ kind: "tasks-as-text" });
+  const top = closeDirectives(unwrapped.lines, diskBody, unwrapped.lineMap);
+  const closed = closeNestedDirectives(top.lines, diskBody, top.lineMap);
+  const closedCount = top.count + closed.count;
+  if (closedCount > 0) notices.push({ kind: "directive-closed", count: closedCount });
+  notices.push(...lossNotices(saved));
   if (saved.reshaped || unwrapped.reshaped) notices.push({ kind: "reshaped" });
-  // Not refused: the user made the copy. Reported only when this save adds one.
-  const dups = duplicateIds(closed.lines.join("\n"));
-  if (dups > duplicateIds(diskBody)) notices.push({ kind: "duplicate-ids", count: dups });
+  // Not refused: the user made the copy. Reported only for ids this save duplicated.
+  const onDisk = duplicateIds(diskBody);
+  const added = [...duplicateIds(closed.lines.join("\n"))].filter((id) => !onDisk.has(id));
+  if (added.length > 0) notices.push({ kind: "duplicate-ids", count: added.length });
   container = withSection(container, "body", closed.lines);
 
   container = remapSection(

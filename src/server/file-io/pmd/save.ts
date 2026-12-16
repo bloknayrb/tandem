@@ -134,18 +134,26 @@ const PAIR_WINDOW = 8;
 /**
  * Which removed disk block each added block replaces, if any. A block that
  * replaces one keeps its first line as origin, so comments on it follow it;
- * pairing the wrong two would move comments onto the wrong block, so only a
- * lone one-for-one replacement pairs blindly and anything else by similar text
- * (in order), and blocks left unpaired are new or deleted.
+ * pairing the wrong two would move comments onto the wrong block, so blocks
+ * pair only when of a kind and alike in text (in order), or as a lone
+ * one-for-one replacement of a kind or alike, and blocks left unpaired are new
+ * or deleted.
  */
 function pairChange(removed: number[], added: number[], p: Pairing): (number | undefined)[] {
   // Same type, or paragraph ↔ heading (a paragraph made a heading is still it).
   const textual = (t: string) => (t === "heading" ? "paragraph" : t);
   const sameType = (di: number, ni: number) =>
     textual(p.diskCanon[di].type) === textual(p.newNodes[ni].type);
-  // A lone one-for-one replacement can only be that block, whatever its type
-  // (a paragraph turned into a heading keeps its comments).
-  if (removed.length === 1 && added.length === 1) return [removed[0]];
+  // A lone one-for-one replacement is that block when it is the same kind or
+  // its text is still alike (a paragraph made a list item); an unrelated block
+  // pasted in place of a deleted one is new, so comments on the deleted one
+  // do not move onto it.
+  if (removed.length === 1 && added.length === 1) {
+    const [di, ni] = [removed[0], added[0]];
+    const alike =
+      sameType(di, ni) || similarity(p.diskCanon[di], p.newNodes[ni]) >= PAIR_MIN_SIMILARITY;
+    return [alike ? di : undefined];
+  }
   // Past the budget each added block looks only a few removed blocks ahead of
   // the last pair, which still pairs a run of blocks edited in place (a
   // replace-all) one for one, in linear time.
@@ -619,19 +627,19 @@ function reshapedTarget(diskBody: string, editedCanon: RootContent[]): string[] 
 }
 
 /**
- * Did normalizing drop marks in a top-level block that is not on disk as it
- * now reads? A block on disk whose code span normalizes to text normalizes
- * so on disk too and is copied as it was, so nothing in it was lost. A block
- * holding an edit is judged whole, so its untouched parts count with it.
+ * Did normalizing drop marks from a top-level block the editor holds other
+ * than as read from disk? A disk code span that normalizes to text is read so
+ * from disk too and is not the user's loss; a mark PMD cannot hold that the
+ * user added (strikethrough on unchanged text) is, even when the bytes written
+ * end up the same. Blocks are compared before normalization, as the editor
+ * holds them; a block holding an edit is judged whole.
  */
 function dropsInWrittenBlock(edited: Root, diskBody: string): boolean {
   const diskNodes = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
-  const diskKeys = new Set(canonicalize(normalizeEach(diskNodes)).map(keyOf));
+  const diskKeys = new Set(canonicalize(diskNodes).map(keyOf));
   return edited.children.some((child) => {
-    const one = normalizeForPmd({ type: "root", children: [child] });
-    if (!one.report.droppedMarks) return false;
-    const out = canonicalize(one.root.children);
-    return out.length === 0 || out.some((n) => !diskKeys.has(keyOf(n)));
+    if (!normalizeForPmd({ type: "root", children: [child] }).report.droppedMarks) return false;
+    return canonicalize([child]).some((n) => !diskKeys.has(keyOf(n)));
   });
 }
 

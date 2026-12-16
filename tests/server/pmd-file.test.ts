@@ -1574,3 +1574,63 @@ describe("PMD save, nineteenth review round", () => {
     expect(bodyOf(savePmd(quoted, qt).text)).toBe("> - a\n> \n> - b\n> \n> - C");
   });
 });
+
+describe("PMD save, twentieth review round", () => {
+  it("reports a strikethrough added to unchanged text, though nothing is written", () => {
+    const text = file("a b");
+    const tree = editorTree(text);
+    (tree.children[0] as Paragraph).children = [
+      { type: "text", value: "a " },
+      { type: "delete", children: [{ type: "text", value: "b" }] },
+    ];
+    const saved = savePmd(text, tree);
+    expect(saved.changed).toBe(false);
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("saves a table directive whose closer the user removed at the end of the body", () => {
+    const text = file("para\n\n::: table\n|a|\n|-|\n|b|\n:::");
+    const tree = editorTree(text);
+    tree.children[1] = { type: "html", value: "::: table\n|a|\n|-|\n|b|" } as RootContent;
+    expect(bodyOf(savePmd(text, tree).text)).toBe("para\n\n::: table\n|a|\n|-|\n|b|");
+  });
+
+  it("does not move a deleted block's highlight onto an unrelated block pasted in its place", () => {
+    const text = file(
+      "One.\n\nfoo bar baz\n\nThree.",
+      '%PMD:comments\n:: comment {#h at=3 quote="foo" by=A}\n',
+    );
+    const tree = editorTree(text);
+    tree.children[1] = { type: "code", lang: null, meta: null, value: "x = 1" };
+    const saved = savePmd(text, tree);
+    expect(saved.text).not.toContain(":: comment {#h");
+  });
+
+  it("puts back a closer deleted inside a list item before the text that followed it", () => {
+    const text = file("- ::: note\n  warning\n  :::\n\n  more text");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children = item.children.filter(
+      (c, k) => !(k > 0 && c.type === "html" && (c as { value: string }).value === ":::"),
+    ) as typeof item.children;
+    const saved = savePmd(text, tree);
+    const out = bodyOf(saved.text);
+    expect(out).toMatch(/warning\n {2}:::\n(\n)? {2}more text$/);
+    expect(saved.notices).toContainEqual({ kind: "directive-closed", count: 1 });
+  });
+
+  it("reports an id newly duplicated even when another duplicate was resolved", () => {
+    const text = file("# A {#a}\n\n# A2 {#a}\n\n# B {#b}");
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    tree.children.push({
+      type: "heading",
+      depth: 1,
+      children: [
+        { type: "text", value: "B2 " },
+        { type: "html", value: "{#b}" },
+      ],
+    } as RootContent);
+    expect(savePmd(text, tree).notices).toContainEqual({ kind: "duplicate-ids", count: 1 });
+  });
+});
