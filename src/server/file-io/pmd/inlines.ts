@@ -31,7 +31,8 @@ let hardBreakMark = "\u0000";
 const MAX_NESTING = 32;
 const OBJECT_DIRECTIVES = new Set(["field", "check", "choice", "page"]);
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
-const DIRECTIVE_NAME = /^[a-z][a-z0-9-]*/;
+/** A directive name, matched where it starts (no length limit, as in blocks.ts). */
+const DIRECTIVE_NAME = /[a-z][a-z0-9-]*/y;
 
 interface Delim {
   kind: "delim";
@@ -306,7 +307,8 @@ export function inlineDirectiveIds(node: unknown): string[] {
 function scanDirective(st: Scan): boolean {
   const s = st.s;
   if (!directiveStartsHere(s, st.i)) return false;
-  const m = DIRECTIVE_NAME.exec(s.slice(st.i + 1, st.i + 65));
+  DIRECTIVE_NAME.lastIndex = st.i + 1;
+  const m = DIRECTIVE_NAME.exec(s);
   if (!m) return false;
   const name = m[0];
   let j = st.i + 1 + name.length;

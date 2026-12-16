@@ -1832,7 +1832,7 @@ describe("PMD save, twenty-fifth review round", () => {
     expect(out).toContain("re=h1");
   });
 
-  it("keeps a highlight whose at past the old end comes to name a line, without its at", () => {
+  it("keeps a highlight whose at past the old end comes to name a line, without its at or quote", () => {
     const text = file(
       "One.",
       '%PMD:comments\n:: comment {#h1 at=3 quote="x"}\n::: comment {re=h1 by=A}\nYes.\n:::\n',
@@ -1840,7 +1840,8 @@ describe("PMD save, twenty-fifth review round", () => {
     const tree = editorTree(text);
     tree.children.push({ type: "paragraph", children: [{ type: "text", value: "Two." }] });
     const out = savePmd(text, tree).text;
-    expect(out).toContain(':: comment {#h1 quote="x"}');
+    // SPEC 2.4: a quote is a passage of the block `at` names (round 40).
+    expect(out).toContain(":: comment {#h1}");
     expect(out).toContain("re=h1");
   });
 
@@ -1916,12 +1917,12 @@ describe("PMD save, twenty-sixth review round", () => {
     expect(n?.counts).toMatchObject({ highlightsDropped: 1, repliesDetached: 1 });
   });
 
-  it("keeps a highlight on a blank line between blocks, without its at, when that gap is rewritten", () => {
+  it("keeps a highlight on a blank line between blocks, without its at or quote, when that gap is rewritten", () => {
     const text = file("# A\n\npara", '%PMD:comments\n:: comment {#x at=2 quote="p"}\n');
     const tree = editorTree(text);
     tree.children[0] = para("A");
     const saved = savePmd(text, tree);
-    expect(saved.text).toContain(':: comment {#x quote="p"}');
+    expect(saved.text).toContain(":: comment {#x}");
     expect(remapped(saved.notices)?.counts).toMatchObject({ madeDocumentLevel: 1 });
   });
 });
@@ -2423,5 +2424,13 @@ describe("PMD save, thirty-ninth review round", () => {
       `${"*".repeat(64)}[${"*".repeat(62)}a${"*".repeat(62)}](u)${"*".repeat(64)}`,
     );
     expect(Math.max(...r.nodes.map(nesting))).toBeLessThanOrEqual(32);
+  });
+});
+
+describe("PMD save, fortieth review round", () => {
+  it("reads an inline directive whose name is longer than 64 characters", () => {
+    const name = "a".repeat(65);
+    const r = parseInlines(`See :${name}[x]{#id} here.`);
+    expect(r.nodes.some((n) => n.type === "html")).toBe(true);
   });
 });

@@ -226,14 +226,15 @@ function outOfRange(
 
 /**
  * An `at` that named no block on disk (past the end, or a line between
- * blocks) has nowhere to follow: a comment becomes document-level, and a
- * highlight, which never named a passage, keeps everything but its `at`, so
- * its replies keep their thread.
+ * blocks) has nowhere to follow: a comment becomes document-level, and so
+ * does a highlight, which never named a passage. It loses its `quote` with
+ * its `at` (SPEC 2.4: a quote is a passage of the block `at` names) but
+ * keeps its id, so its replies keep their thread.
  */
 function unanchor(line: string, block: AttrBlock, ctx: LineContext): string | null {
   if (!isHighlight(line, block)) return goneWithLine(line, block, ctx);
   ctx.counts.madeDocumentLevel++;
-  return rewriteAttrBlock(line, block, { at: null });
+  return rewriteAttrBlock(line, block, { at: null, quote: null });
 }
 
 /**
