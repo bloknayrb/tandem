@@ -47,6 +47,20 @@
  * security release, on every PR, until the pin is bumped. The floors stay
  * advisory: `--pin-only` skips them, so a stale floor shows only in this job
  * (Bryan's decision on #2728, 2026-12-13).
+ *
+ * **End-of-life lines (ADR-059).** `src/shared/node-eol.json` holds each Node
+ * line's start, LTS and end-of-life dates. Two checks read it:
+ *
+ *   - `evaluatePinEol`, in every run including `--pin-only`: a pin on a line
+ *     past its end-of-life date is BEHIND. It is the backstop to the yearly
+ *     rotation issue, so a missed rotation turns the required `check` red on
+ *     the EOL date instead of passing quietly for the nine months
+ *     `LINE_STALE_MONTHS` waits. It needs no network, so it runs before the
+ *     fetch and a nodejs.org outage cannot hide it.
+ *   - `checkEolTable`, in the full run only: compares the table with nodejs/
+ *     Release's `schedule.json`, and is BEHIND when Node moved a date or a line
+ *     the table lacks has started. Kept out of `--pin-only` so an edit to a
+ *     third-party repository can never turn `check` red.
  */
 
 import { readFileSync } from "node:fs";
@@ -265,6 +279,134 @@ export function checkSecurityFloors({ floors, index }) {
   return { code: worstCode(findings.map((f) => f.code)), findings };
 }
 
+/** The table `src/shared/node-eol.ts` imports, resolved from this script. */
+export const EOL_TABLE_PATH = fileURLToPath(
+  new URL("../../src/shared/node-eol.json", import.meta.url),
+);
+
+export const NODE_SCHEDULE_URL =
+  "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json";
+
+/** The end-of-life table, the same file `src/shared/node-eol.ts` imports for doctor and setup. */
+export function loadEolTable(file = EOL_TABLE_PATH) {
+  return JSON.parse(readFileSync(file, "utf-8"));
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const dayStart = (date) => Date.parse(`${date}T00:00:00Z`);
+
+/**
+ * BEHIND when the pinned line is past its end-of-life date in `eol`, else null.
+ * A line `eol` lacks is not known to be over (the drift check names a missing
+ * line). The same rule as `isNodeLinePastEol` in `src/shared/node-eol.ts` (past
+ * from the first moment of the `end` date, UTC), which a plain `.mjs` cannot
+ * import; the wiring test runs both over the table's boundaries.
+ */
+export function evaluatePinEol({ pinned, eol, now = new Date() }) {
+  const major = pinned.split(".")[0];
+  const end =
+    eol !== null && typeof eol === "object" && Object.hasOwn(eol, major)
+      ? eol[major]?.end
+      : undefined;
+  if (typeof end !== "string" || !DATE_RE.test(end)) return null;
+  if (now.getTime() < dayStart(end)) return null;
+  return {
+    code: EXIT_BEHIND,
+    message:
+      `Bundled Node is pinned at ${pinned}, on the ${major}.x line, which reached end of life on ${end}. ` +
+      "Move DEFAULT_NODE_VERSION (and its hashes and NODE_MIN_MACOS) in scripts/node-sidecar-version.mjs " +
+      "to a supported LTS line: this is the yearly rotation (ADR-059).",
+  };
+}
+
+/**
+ * Compare the end-of-life table with nodejs/Release's `schedule.json`. Reads
+ * only `start`, `lts`, `alpha` and `end`, and only keys shaped `v<major>`, and
+ * prints only validated majors and dates (a fetched string never reaches the
+ * log, where a newline and `::` would be a workflow command).
+ */
+export function checkEolTable({ table, schedule, now = new Date() }) {
+  const fix = "Update src/shared/node-eol.json from nodejs/Release's schedule.json.";
+  if (schedule === null || typeof schedule !== "object" || Array.isArray(schedule)) {
+    const finding = {
+      code: EXIT_CANNOT_EVALUATE,
+      message: "Node's schedule.json is not an object — cannot check the end-of-life table.",
+    };
+    return { code: finding.code, findings: [finding] };
+  }
+  if (table === null || typeof table !== "object" || Object.keys(table).length === 0) {
+    const finding = {
+      code: EXIT_BEHIND,
+      message: `The end-of-life table is empty or not an object. ${fix}`,
+    };
+    return { code: finding.code, findings: [finding] };
+  }
+  const findings = [];
+  for (const major of Object.keys(table).sort((a, b) => Number(a) - Number(b))) {
+    if (!/^\d+$/.test(major)) {
+      findings.push({
+        code: EXIT_BEHIND,
+        message: `The end-of-life table has a key that is not a Node major. ${fix}`,
+      });
+      continue;
+    }
+    const ours = table[major];
+    const theirs = Object.hasOwn(schedule, `v${major}`) ? schedule[`v${major}`] : undefined;
+    if (theirs === null || typeof theirs !== "object") {
+      findings.push({
+        code: EXIT_CANNOT_EVALUATE,
+        message: `Node's schedule.json has no v${major} entry — cannot check line ${major}.`,
+      });
+      continue;
+    }
+    for (const field of ["start", "lts", "end"]) {
+      const want = theirs[field];
+      const have = ours?.[field];
+      if (want === undefined && have === undefined) continue;
+      if (want !== undefined && (typeof want !== "string" || !DATE_RE.test(want))) {
+        findings.push({
+          code: EXIT_CANNOT_EVALUATE,
+          message: `Node's schedule.json v${major}.${field} is not a date — cannot check it.`,
+        });
+      } else if (want !== have) {
+        findings.push({
+          code: EXIT_BEHIND,
+          message: `Line ${major}'s ${field} date is ${typeof have === "string" && DATE_RE.test(have) ? have : "missing or malformed"} in the end-of-life table but ${want ?? "absent"} in Node's schedule. ${fix}`,
+        });
+      }
+    }
+  }
+  // Only a line newer than every table entry can be missing: older lines the
+  // table never listed (21, odd lines before 23) are past end of life already.
+  const newestListed = Math.max(
+    ...Object.keys(table)
+      .filter((k) => /^\d+$/.test(k))
+      .map(Number),
+  );
+  for (const key of Object.keys(schedule)) {
+    const m = /^v(\d+)$/.exec(key);
+    if (!m || Number(m[1]) <= newestListed) continue;
+    const entry = schedule[key];
+    const begun = ["alpha", "start"]
+      .map((f) => entry?.[f])
+      .filter((d) => typeof d === "string" && DATE_RE.test(d))
+      .some((d) => dayStart(d) <= now.getTime());
+    if (begun) {
+      findings.push({
+        code: EXIT_BEHIND,
+        message: `Node's line ${m[1]} has started, and the end-of-life table has no entry for it. ${fix}`,
+      });
+    }
+  }
+  return { code: worstCode(findings.map((f) => f.code)), findings };
+}
+
+async function fetchSchedule(url = NODE_SCHEDULE_URL) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} from Node's schedule.json`);
+  return await resp.json();
+}
+
 async function fetchIndex(url = NODE_INDEX_URL) {
   const resp = await fetch(url);
   if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
@@ -272,16 +414,41 @@ async function fetchIndex(url = NODE_INDEX_URL) {
 }
 
 /**
- * @param {{ pinned?: string, floors?: Array<{ version: string }>, load?: () => Promise<any>, loadFloors?: () => any, pinOnly?: boolean }} [options]
- * `pinOnly` checks the pin alone and never reads the floors (the live run inside `check`).
+ * @param {{ pinned?: string, floors?: Array<{ version: string }>, load?: () => Promise<any>, loadFloors?: () => any, eol?: Record<string, { start: string, lts?: string, end: string }>, loadEol?: () => any, loadSchedule?: () => Promise<any>, now?: Date, pinOnly?: boolean }} [options]
+ * `pinOnly` checks the pin alone (its line's end of life, then its security
+ * releases) and never reads the floors or Node's schedule (the live run inside `check`).
  */
 export async function main({
   pinned = DEFAULT_NODE_VERSION,
   floors,
   load = fetchIndex,
   loadFloors = loadSecurityFloors,
+  eol,
+  loadEol = loadEolTable,
+  loadSchedule = fetchSchedule,
+  now = new Date(),
   pinOnly = false,
 } = {}) {
+  const report = (code, message) => {
+    if (code === EXIT_BEHIND) console.error(`::error::${message}`);
+    else if (code === EXIT_CANNOT_EVALUATE) console.error(`::warning::${message}`);
+    else console.log(message);
+  };
+
+  if (eol === undefined) {
+    try {
+      eol = loadEol();
+    } catch (err) {
+      console.error(
+        `::error::node-sidecar-pin: could not read the Node end-of-life table (${EOL_TABLE_PATH}): ${err.message}`,
+      );
+      return EXIT_BEHIND;
+    }
+  }
+  // Before the fetch: it needs no network, so an outage cannot hide it.
+  const pinEol = evaluatePinEol({ pinned, eol, now });
+  if (pinEol !== null) report(pinEol.code, pinEol.message);
+
   if (!pinOnly && floors === undefined) {
     // Read here, not as a default parameter: a missing or unparseable file must
     // end as a named ::error:: verdict, not an unhandled rejection.
@@ -294,6 +461,17 @@ export async function main({
       return EXIT_BEHIND;
     }
   }
+  // Started now, awaited after the index: the two fetches are independent.
+  // Never started under --pin-only.
+  const schedulePromise = pinOnly
+    ? null
+    : loadSchedule().catch((err) => {
+        console.error(
+          `::warning::node-sidecar-pin: could not read Node's schedule.json: ${err.message}`,
+        );
+        return null;
+      });
+  const pinEolCode = pinEol?.code ?? EXIT_OK;
   let index;
   try {
     index = await load();
@@ -302,18 +480,13 @@ export async function main({
     // reported success would make this gate mute itself the first time
     // nodejs.org hiccuped.
     console.error(`::warning::node-sidecar-pin: could not read the release index: ${err.message}`);
-    return EXIT_CANNOT_EVALUATE;
+    return worstCode([EXIT_CANNOT_EVALUATE, pinEolCode]);
   }
 
-  const report = (code, message) => {
-    if (code === EXIT_BEHIND) console.error(`::error::${message}`);
-    else if (code === EXIT_CANNOT_EVALUATE) console.error(`::warning::${message}`);
-    else console.log(message);
-  };
-
-  const pin = evaluatePin({ pinned, index });
+  const pin = evaluatePin({ pinned, index, now });
   report(pin.code, pin.message);
-  if (pinOnly) return pin.code;
+  const pinCode = worstCode([pin.code, pinEolCode]);
+  if (pinOnly) return pinCode;
 
   const security = checkSecurityFloors({ floors, index });
   for (const finding of security.findings) report(finding.code, finding.message);
@@ -324,7 +497,14 @@ export async function main({
     );
   }
 
-  return worstCode([pin.code, security.code]);
+  const schedule = await schedulePromise;
+  if (schedule === null) return worstCode([pinCode, security.code, EXIT_CANNOT_EVALUATE]);
+  const table = checkEolTable({ table: eol, schedule, now });
+  for (const finding of table.findings) report(finding.code, finding.message);
+  if (table.findings.length === 0)
+    report(EXIT_OK, "The Node end-of-life table matches Node's schedule.");
+
+  return worstCode([pinCode, security.code, table.code]);
 }
 
 // Only run when invoked as a script, so the wiring test can import the exports.

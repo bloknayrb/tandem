@@ -5,19 +5,36 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
+  checkEolTable,
   checkSecurityFloors,
   compareVersions,
   EXIT_BEHIND,
   EXIT_CANNOT_EVALUATE,
   EXIT_OK,
   evaluatePin,
+  evaluatePinEol,
+  loadEolTable,
   loadSecurityFloors,
   main,
 } from "../../scripts/ci/node-sidecar-pin.mjs";
 import { DEFAULT_NODE_VERSION, NODE_ARCHIVE_SHA256 } from "../../scripts/node-sidecar-version.mjs";
 import { NODE_SECURITY_FLOORS } from "../../src/cli/doctor.js";
+import { isNodeLinePastEol } from "../../src/shared/node-eol.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+/**
+ * Every injected `main()` run happens at this fixed moment, against the real
+ * end-of-life table and a schedule that agrees with it, so neither the pin's
+ * line reaching end of life (22.x on 2027-04-30) nor a network fetch of
+ * Node's schedule can move a verdict below (ADR-059).
+ */
+const NOW = new Date("2026-12-16T12:00:00Z");
+const EOL_TABLE = loadEolTable() as Record<string, { start: string; lts?: string; end: string }>;
+const scheduleOf = (table: typeof EOL_TABLE) =>
+  Object.fromEntries(Object.entries(table).map(([k, v]) => [`v${k}`, { ...v }]));
+const mainAt = (opts: Parameters<typeof main>[0] = {}) =>
+  main({ now: NOW, eol: EOL_TABLE, loadSchedule: async () => scheduleOf(EOL_TABLE), ...opts });
 
 /**
  * #1747 — the bundled Node sidecar was pinned at 22.17.0 (2025-06-24) for
@@ -328,7 +345,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
     it("checks only the pin with pinOnly: a stale floor does not change the code", async () => {
       let floorsRead = false;
       const index = [entry("v22.99.0", "2026-08-01", true), entry("v26.99.0", "2026-08-01", true)];
-      const code = await main({
+      const code = await mainAt({
         pinned: "22.99.0",
         pinOnly: true,
         loadFloors: () => {
@@ -341,13 +358,13 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       expect(floorsRead).toBe(false);
       // The same index with floors checked is BEHIND, so the OK above is pinOnly's doing.
       expect(
-        await main({ pinned: "22.99.0", floors: [floor("22.1.0")], load: async () => index }),
+        await mainAt({ pinned: "22.99.0", floors: [floor("22.1.0")], load: async () => index }),
       ).toBe(EXIT_BEHIND);
     });
 
     it("turns an unreadable floors file into a BEHIND verdict, not a rejection", async () => {
       let fetched = false;
-      const code = await main({
+      const code = await mainAt({
         loadFloors: () => {
           throw new SyntaxError("Unexpected end of JSON input");
         },
@@ -399,7 +416,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
     // function. windows-acl-proof-wiring.test.ts carries the same pair for the
     // same reason.
     it("returns CANNOT_EVALUATE when the index cannot be read", async () => {
-      const code = await main({
+      const code = await mainAt({
         pinned: "22.23.2",
         floors: [floor("22.23.2")],
         load: async () => {
@@ -410,12 +427,12 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
     });
 
     describe("combines the pin and the floors worst-first: BEHIND > CANNOT_EVALUATE > OK", () => {
-      const now = Date.now();
+      const now = NOW.getTime();
       const recent = new Date(now - 7 * 86_400_000).toISOString().slice(0, 10);
       const longAgo = new Date(now - 400 * 86_400_000).toISOString().slice(0, 10);
 
       it("pin OK with a floor behind is BEHIND", async () => {
-        const code = await main({
+        const code = await mainAt({
           pinned: "22.23.2",
           floors: [floor("22.23.0")],
           load: async () => [entry("v22.23.2", recent, true), entry("v22.23.0", recent, true)],
@@ -424,7 +441,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       });
 
       it("pin unevaluable (line gone quiet) with a floor behind is BEHIND", async () => {
-        const code = await main({
+        const code = await mainAt({
           pinned: "22.23.2",
           floors: [floor("22.23.0")],
           load: async () => [entry("v22.23.2", longAgo, true), entry("v22.23.0", longAgo, true)],
@@ -433,7 +450,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       });
 
       it("pin OK with an unevaluable floor line is CANNOT_EVALUATE", async () => {
-        const code = await main({
+        const code = await mainAt({
           pinned: "22.23.2",
           floors: [floor("22.23.2"), floor("24.1.0")],
           load: async () => [entry("v22.23.2", recent, true)],
@@ -442,7 +459,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       });
 
       it("pin BEHIND with floors current is BEHIND", async () => {
-        const code = await main({
+        const code = await mainAt({
           pinned: "22.23.0",
           floors: [floor("22.23.2")],
           load: async () => [entry("v22.23.2", recent, true), entry("v22.23.0", recent, true)],
@@ -451,7 +468,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       });
 
       it("both current is OK", async () => {
-        const code = await main({
+        const code = await mainAt({
           pinned: "22.23.2",
           floors: [floor("22.23.2")],
           load: async () => [entry("v22.23.2", recent, true)],
@@ -462,7 +479,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
 
     it("defaults to the pinned constant rather than some other version", async () => {
       let seen: unknown;
-      await main({
+      await mainAt({
         floors: [floor("22.23.2")],
         load: async () => {
           seen = true;
@@ -473,7 +490,7 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       // Drive it against an index that is AHEAD of the pin: this can only come
       // back BEHIND if main() really passed DEFAULT_NODE_VERSION through. The
       // floors are injected and current, so the BEHIND is the pin's alone.
-      const code = await main({
+      const code = await mainAt({
         floors: [floor("22.99.0")],
         load: async () => [
           entry("v22.99.0", "2026-08-01", true),
@@ -502,13 +519,140 @@ describe("the bundled Node pin is checked for drift (#1747)", () => {
       // security release until it is bumped. `--pin-only` keeps doctor's
       // security floors (#2305) out of it: a stale floor is reported only by the
       // advisory `node-sidecar-pin` job (Bryan's decision on #2728).
-      expect([EXIT_OK, EXIT_CANNOT_EVALUATE]).toContain(result.status);
+      // ADR-059: from the pinned line's end-of-life date this exits 1 on purpose,
+      // the backstop to the yearly rotation issue; the stderr says why.
+      expect([EXIT_OK, EXIT_CANNOT_EVALUATE], result.stderr).toContain(result.status);
       if (result.status === EXIT_OK) {
         expect(result.stdout).toContain(`Bundled Node ${DEFAULT_NODE_VERSION} is current`);
         expect(result.stdout).not.toContain("tandem doctor's security floors");
       } else {
         expect(result.stderr).toContain("::warning::");
       }
+    });
+  });
+
+  describe("end-of-life lines (ADR-059)", () => {
+    const at = (iso: string) => new Date(iso);
+
+    it("the table is the one src/shared/node-eol.ts reads, and names the pin's line", () => {
+      const major = DEFAULT_NODE_VERSION.split(".")[0] as string;
+      expect(EOL_TABLE[major]?.end).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    });
+
+    it("a pin is BEHIND from the first moment of its line's end-of-life date", () => {
+      const eol = { "22": { start: "2024-04-24", end: "2027-04-30" } };
+      expect(
+        evaluatePinEol({ pinned: "22.24.0", eol, now: at("2027-04-29T23:59:59Z") }),
+      ).toBeNull();
+      const verdict = evaluatePinEol({ pinned: "22.24.0", eol, now: at("2027-04-30T00:00:00Z") });
+      expect(verdict?.code).toBe(EXIT_BEHIND);
+      expect(verdict?.message).toContain("end of life on 2027-04-30");
+    });
+
+    it("agrees with src/shared/node-eol.ts at every line's end-of-life boundary", () => {
+      for (const [major, { end }] of Object.entries(EOL_TABLE)) {
+        for (const now of [
+          new Date(Date.parse(`${end}T00:00:00Z`) - 1),
+          new Date(`${end}T00:00:00Z`),
+        ]) {
+          const ci = evaluatePinEol({ pinned: `${major}.0.0`, eol: EOL_TABLE, now }) !== null;
+          expect(ci, `${major} at ${now.toISOString()}`).toBe(
+            isNodeLinePastEol(Number(major), now),
+          );
+        }
+      }
+    });
+
+    it("a line the table lacks is not called over", () => {
+      expect(
+        evaluatePinEol({ pinned: "28.1.0", eol: EOL_TABLE, now: at("2040-01-01") }),
+      ).toBeNull();
+    });
+
+    it("an EOL pin is BEHIND under pinOnly even when nodejs.org cannot be reached", async () => {
+      let scheduleRead = false;
+      const code = await mainAt({
+        pinned: "22.24.0",
+        pinOnly: true,
+        now: at("2027-05-01T00:00:00Z"),
+        load: async () => {
+          throw new Error("simulated network failure");
+        },
+        loadSchedule: async () => {
+          scheduleRead = true;
+          return {};
+        },
+      });
+      expect(code).toBe(EXIT_BEHIND);
+      expect(scheduleRead).toBe(false);
+    });
+
+    it("an unreadable table is a BEHIND verdict, not a rejection", async () => {
+      const code = await main({
+        pinOnly: true,
+        loadEol: () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+        load: async () => [],
+      });
+      expect(code).toBe(EXIT_BEHIND);
+    });
+
+    it("the real table matches a schedule built from it", () => {
+      const result = checkEolTable({ table: EOL_TABLE, schedule: scheduleOf(EOL_TABLE), now: NOW });
+      expect(result.findings).toEqual([]);
+      expect(result.code).toBe(EXIT_OK);
+    });
+
+    it("a moved date is BEHIND and names the line and field", () => {
+      const schedule = scheduleOf(EOL_TABLE);
+      (schedule.v22 as { end: string }).end = "2027-03-31";
+      const result = checkEolTable({ table: EOL_TABLE, schedule, now: NOW });
+      expect(result.code).toBe(EXIT_BEHIND);
+      expect(result.findings[0]?.message).toContain("Line 22's end date is 2027-04-30");
+    });
+
+    it("a started line the table lacks is BEHIND; one not yet started, or an old one, is not", () => {
+      const schedule = {
+        ...scheduleOf(EOL_TABLE),
+        v21: { start: "2023-10-17", end: "2024-06-01" },
+        v28: { alpha: "2027-10-26", start: "2028-04-20", end: "2031-04-30" },
+      };
+      expect(checkEolTable({ table: EOL_TABLE, schedule, now: NOW }).code).toBe(EXIT_OK);
+      const later = checkEolTable({ table: EOL_TABLE, schedule, now: at("2027-11-01") });
+      expect(later.code).toBe(EXIT_BEHIND);
+      expect(later.findings.map((f: { message: string }) => f.message).join()).toContain(
+        "line 28 has started",
+      );
+    });
+
+    it("a missing entry or a malformed date cannot be evaluated, and is never printed", () => {
+      const schedule = scheduleOf(EOL_TABLE);
+      delete schedule.v24;
+      (schedule.v26 as { end: string }).end = "2029-04-30\n::error::forged";
+      const result = checkEolTable({ table: EOL_TABLE, schedule, now: NOW });
+      expect(result.code).toBe(EXIT_CANNOT_EVALUATE);
+      const text = result.findings.map((f: { message: string }) => f.message).join("\n");
+      expect(text).toContain("no v24 entry");
+      expect(text).not.toContain("forged");
+    });
+
+    it("a schedule that is not an object cannot be evaluated", () => {
+      expect(checkEolTable({ table: EOL_TABLE, schedule: [], now: NOW }).code).toBe(
+        EXIT_CANNOT_EVALUATE,
+      );
+    });
+
+    it("an unreadable schedule makes the full run CANNOT_EVALUATE, never OK or BEHIND", async () => {
+      const code = await mainAt({
+        pinned: "22.23.2",
+        floors: [floor("22.23.2")],
+        load: async () => [entry("v22.23.2", "2026-12-01", true)],
+        loadSchedule: async () => {
+          throw new Error("simulated network failure");
+        },
+      });
+      expect(code).toBe(EXIT_CANNOT_EVALUATE);
     });
   });
 

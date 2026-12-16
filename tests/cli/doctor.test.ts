@@ -3519,7 +3519,10 @@ describe("isNodeVersionSupported / MIN_NODE_VERSION drift guard", () => {
 describe("evaluateNodeSecurity (newest known security floor per line, #2305)", () => {
   // Exact literals, like DEFAULT_NODE_VERSION's pin: a floor bump edits these
   // lines deliberately. tests/scripts/node-sidecar-pin-wiring.test.ts checks the
-  // floors against nodejs.org.
+  // floors against nodejs.org. A fixed `now` keeps the end-of-life branch
+  // (ADR-059) from moving these cases as the calendar does.
+  const NOW = new Date("2026-12-16T12:00:00Z");
+
   it.each([
     ["v22.23.5", "22.24.0"],
     ["v22.12.0", "22.24.0"],
@@ -3527,7 +3530,7 @@ describe("evaluateNodeSecurity (newest known security floor per line, #2305)", (
     ["v24.23.0", "24.24.0"],
     ["v26.14.0", "26.15.0"],
   ])("warns on unpatched %s and names its own line's fix, %s", (version, fixed) => {
-    const outcome = evaluateNodeSecurity(version);
+    const outcome = evaluateNodeSecurity(version, NOW);
     expect(outcome.status).toBe("warn");
     expect(outcome.message).toContain("unpatched");
     expect(outcome.message).toContain(fixed);
@@ -3537,21 +3540,56 @@ describe("evaluateNodeSecurity (newest known security floor per line, #2305)", (
   it.each(["v22.24.0", "v22.100.0", "v24.24.0", "v24.25.0", "v26.15.0", "v27.0.0", "garbage"])(
     "passes %s (patched, a newer line, or unreadable — node-version fails that one)",
     (version) => {
-      expect(evaluateNodeSecurity(version).status).toBe("pass");
+      expect(evaluateNodeSecurity(version, NOW).status).toBe("pass");
+    },
+  );
+});
+
+describe("evaluateNodeSecurity on end-of-life and prerelease Node (ADR-059)", () => {
+  const NOW = new Date("2026-12-16T12:00:00Z");
+
+  it("still points a line neither the floors nor the end-of-life table list at the next fixed line", () => {
+    // 21.x: not in the table, so not known to be end-of-life (node-version fails it anyway).
+    const outcome = evaluateNodeSecurity("v21.7.3", NOW);
+    expect(outcome.status).toBe("warn");
+    expect(outcome.message).toContain("no fix");
+    expect(outcome.fix).toContain("22.24.0");
+  });
+
+  it.each([
+    ["v20.19.0", "2026-04-30", "22"],
+    ["v23.11.0", "2025-06-01", "24"],
+    ["v25.9.0", "2026-06-01", "26"],
+  ])(
+    "warns that %s is past end of life (%s) and names the next LTS line, %s",
+    (version, end, next) => {
+      const outcome = evaluateNodeSecurity(version, NOW);
+      expect(outcome.status).toBe("warn");
+      expect(outcome.message).toContain(`reached end of life on ${end}`);
+      expect(outcome.fix).toBe(`Upgrade to Node.js ${next} or later from https://nodejs.org`);
     },
   );
 
-  it.each([
-    ["v20.19.0", "22.24.0"],
-    ["v23.11.0", "24.24.0"],
-    ["v25.9.0", "26.15.0"],
-  ])(
-    "warns on %s, a line that received no fix, and points at the next fixed line, %s",
-    (version, fixed) => {
-      const outcome = evaluateNodeSecurity(version);
+  it("passes a patched 22.x up to the last moment before its end-of-life date, then warns", () => {
+    expect(evaluateNodeSecurity("v22.24.0", new Date("2027-04-29T23:59:59Z")).status).toBe("pass");
+    const after = evaluateNodeSecurity("v22.24.0", new Date("2027-04-30T00:00:00Z"));
+    expect(after.status).toBe("warn");
+    expect(after.message).toContain("22.x line reached end of life on 2027-04-30");
+    expect(after.fix).toBe("Upgrade to Node.js 24 or later from https://nodejs.org");
+  });
+
+  it("names no line when the table knows no supported LTS line above the running one", () => {
+    const outcome = evaluateNodeSecurity("v26.15.0", new Date("2030-05-01T00:00:00Z"));
+    expect(outcome.status).toBe("warn");
+    expect(outcome.fix).toBe("Upgrade to a supported Node.js LTS line from https://nodejs.org");
+  });
+
+  it.each(["v27.0.0-alpha.1", "v26.0.0-rc.2", "v25.0.0-nightly20250101abcdef"])(
+    "warns on the prerelease build %s",
+    (version) => {
+      const outcome = evaluateNodeSecurity(version, NOW);
       expect(outcome.status).toBe("warn");
-      expect(outcome.message).toContain("no fix");
-      expect(outcome.fix).toContain(fixed);
+      expect(outcome.message).toContain("prerelease");
     },
   );
 });
@@ -3581,15 +3619,18 @@ describe("checkNodeVersion wiring (via runDoctor(), not the pure evaluator)", ()
   }
 
   it("runDoctor reports an unpatched runtime under node-security as a warn", async () => {
+    // A fixed clock: on the real one, 24.x goes end-of-life on 2028-04-30
+    // and this would test the EOL branch instead of the floor.
+    const now = new Date("2026-12-16T12:00:00Z");
     setNodeVersion("v24.2.0");
-    const report = await runDoctor();
+    const report = await runDoctor({ now });
     const result = report.results.find((r) => r.check === "node-security");
     expect(result?.status).toBe("warn");
     expect(result?.fix).toContain("24.24.0");
     // A warn, not a fail: the same environment on a patched Node must report
     // the same failure count, so an unpatched runtime never moves the exit code.
     setNodeVersion("v24.24.0");
-    const patched = await runDoctor();
+    const patched = await runDoctor({ now });
     expect(patched.results.find((r) => r.check === "node-security")?.status).toBe("pass");
     expect(report.failures).toBe(patched.failures);
   });

@@ -17,6 +17,7 @@ import {
   findSystemNodeAsync,
   isAppImageMountPath,
   isDurableNodeRealPath,
+  isRecordableSystemNode,
   isUnderWindowsInstallRoot,
   isWalkablePathEntry,
   type LinkStat,
@@ -46,6 +47,12 @@ const link = (): LinkStat => ({ isSymbolicLink: () => true, isFile: () => false 
 
 afterEach(() => _resetSystemNodeCacheForTests());
 
+/**
+ * Every walk runs at this fixed moment, so a fixture's Node line reaching end
+ * of life on the real calendar (22.x on 2027-04-30) never changes a verdict.
+ */
+const WALK_NOW = new Date("2026-12-16T12:00:00Z");
+
 describe("the floor is engines.node", () => {
   it("matches package.json and doctor's MIN_NODE_VERSION", () => {
     const pkg = JSON.parse(readFileSync(resolve(__dirname, "../../../package.json"), "utf-8"));
@@ -63,6 +70,28 @@ describe("the floor is engines.node", () => {
     ["", false],
   ])("%s → %s", (out, ok) => {
     expect(meetsSystemNodeFloor(`${out}\n`)).toBe(ok);
+  });
+});
+
+describe("isRecordableSystemNode (ADR-059): the floor, a released build, not end-of-life", () => {
+  it.each([
+    ["v22.12.0", true],
+    ["v24.1.0", true],
+    ["v26.15.0", true],
+    ["v22.11.9", false],
+    ["v23.11.0", false],
+    ["v25.9.0", false],
+    ["v27.0.0-alpha.1", false],
+    ["v26.0.0-rc.1", false],
+    ["v25.0.0-nightly20250101abcdef", false],
+    ["node", false],
+  ])("%s → %s", (out, ok) => {
+    expect(isRecordableSystemNode(`${out}\n`, WALK_NOW)).toBe(ok);
+  });
+
+  it("refuses a 22.x from the first moment of its end-of-life date", () => {
+    expect(isRecordableSystemNode("v22.24.0\n", new Date("2027-04-29T23:59:59Z"))).toBe(true);
+    expect(isRecordableSystemNode("v22.24.0\n", new Date("2027-04-30T00:00:00Z"))).toBe(false);
   });
 });
 
@@ -185,6 +214,31 @@ describe.skipIf(ON_WINDOWS)("the PATH walk on a real filesystem (POSIX)", () => 
     scratchRoots: [],
     env: {},
     runVersion,
+    now: WALK_NOW,
+  });
+
+  it("skips an end-of-life Node earlier on PATH for a supported one later (ADR-059)", () => {
+    const eol = makeNode(join(root, "eol"));
+    const good = makeNode(join(root, "good"));
+    const versions = new Map([
+      [eol, "v25.9.0\n"],
+      [good, "v24.1.0\n"],
+    ]);
+    expect(findSystemNode(deps(`${root}/eol:${root}/good`, (p) => versions.get(p) ?? null))).toBe(
+      good,
+    );
+  });
+
+  it("the async walk reads the injected clock, not the real one", async () => {
+    const n = makeNode(join(root, "n22"));
+    const walkAt = (now: Date) =>
+      findSystemNodeAsync({
+        ...deps(`${root}/n22`, () => null),
+        runVersionAsync: async () => "v22.24.0",
+        now,
+      });
+    expect(await walkAt(new Date("2027-04-29T12:00:00Z"))).toBe(n);
+    expect(await walkAt(new Date("2027-05-01T12:00:00Z"))).toBeNull();
   });
 
   it("picks the first qualifying Node, skipping one below the floor", () => {
@@ -263,6 +317,7 @@ describe.skipIf(ON_WINDOWS)("the PATH walk on a real filesystem (POSIX)", () => 
         platform: "linux",
         scratchRoots: [],
         env: {},
+        now: WALK_NOW,
       }),
     ).toBe(join(fast, "node"));
     expect(Date.now() - started).toBeLessThan(8000);
@@ -288,7 +343,13 @@ describe.skipIf(ON_WINDOWS)("the PATH walk on a real filesystem (POSIX)", () => 
     vi.stubEnv("TANDEM_AUTH_TOKEN", "x".repeat(40));
     try {
       expect(
-        await findSystemNodeAsync({ pathVar: n, platform: "linux", scratchRoots: [], env: {} }),
+        await findSystemNodeAsync({
+          pathVar: n,
+          platform: "linux",
+          scratchRoots: [],
+          env: {},
+          now: WALK_NOW,
+        }),
       ).toBe(join(n, "node"));
     } finally {
       vi.unstubAllEnvs();
@@ -397,13 +458,13 @@ describe("version managers that delete old versions: record their stable link (B
     return prefix;
   };
   const walk = (pathVar: string) =>
-    findSystemNodeAsync({ pathVar, platform: "linux", scratchRoots: [], env: {} });
+    findSystemNodeAsync({ pathVar, platform: "linux", scratchRoots: [], env: {}, now: WALK_NOW });
 
   // POSIX-only, like the real-filesystem walk above.
   it.skipIf(ON_WINDOWS)(
     "Homebrew: records <prefix>/opt/node/bin/node, not the Cellar version directory",
     async () => {
-      const prefix = brew(["23.1.0"], "23.1.0");
+      const prefix = brew(["24.1.0"], "24.1.0");
       expect(await walk(join(prefix, "bin"))).toBe(join(prefix, "opt", "node", "bin", "node"));
     },
   );
@@ -411,14 +472,14 @@ describe("version managers that delete old versions: record their stable link (B
   it.skipIf(ON_WINDOWS)(
     "Homebrew: keeps the real path when no opt link exists, or it names another version",
     async () => {
-      const none = brew(["23.1.0"], null);
+      const none = brew(["24.1.0"], null);
       expect(await walk(join(none, "bin"))).toBe(
-        join(none, "Cellar", "node", "23.1.0", "bin", "node"),
+        join(none, "Cellar", "node", "24.1.0", "bin", "node"),
       );
       rmSync(none, { recursive: true, force: true });
-      const other = brew(["22.12.0", "23.1.0"], "22.12.0");
+      const other = brew(["22.12.0", "24.1.0"], "22.12.0");
       expect(await walk(join(other, "bin"))).toBe(
-        join(other, "Cellar", "node", "23.1.0", "bin", "node"),
+        join(other, "Cellar", "node", "24.1.0", "bin", "node"),
       );
     },
   );
