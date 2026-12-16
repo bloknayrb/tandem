@@ -2071,15 +2071,14 @@ const viewport = createViewportWidth();
 // Editor stage model (Phase 3.5): owns the horizontal grid layout — a content
 // reading-measure track flanked by per-side margin-annotation tracks, centered
 // by `1fr` gutters. Replaces the old `editorMaxWidth` / global
-// `MARGIN_VIEW_RESERVE_PX` cascade so the margin reserve is taken PER SIDE,
-// only where a margin actually renders (opening a rail that hides one margin
-// no longer subtracts phantom width from the content). Per-side
-// rail-replaces-margin (#683) and the narrow auto-hide threshold + hysteresis
-// live in the model; the threshold reads persisted-at-mount rail widths (not
-// the live drag width) so it stays stable mid-drag. The grid is non-docx only.
+// `MARGIN_VIEW_RESERVE_PX` cascade so the margin reserve is taken PER SIDE, only
+// where a margin renders. The pinned-right-rail hide and the narrow auto-hide
+// threshold + hysteresis live in the model; the threshold reads persisted-at-mount
+// rail widths (not the live drag width) so it stays stable mid-drag. Non-docx only.
 const editorStage = createEditorStageModel({
   getFormat: () => activeTab?.format,
   getMarginView: () => settingsState.settings.marginView,
+  getHideWithRightRail: () => settingsState.settings.hideMarginWithRightPanel,
   getEditorMeasure: () => settingsState.settings.editorMeasure,
   getLeftRailVisible: () => effectiveLeftVisible,
   getRightRailVisible: () => effectiveRightVisible,

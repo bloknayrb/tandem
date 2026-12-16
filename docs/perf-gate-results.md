@@ -38,6 +38,7 @@ comparison knows what changed:
 | Premise | Value | Where it is set |
 |---|---|---|
 | Margin view | **forced ON** (default is off) | seeded into `tandem:settings` by the spec |
+| Hide margins while the side panel is open | **forced OFF** (default is on, which would hide the margins behind the open right rail) | seeded into `tandem:settings` by the spec |
 | Right rail tab | **Annotations**, seeded explicitly as `primaryTab` — see below | seeded into `tandem:settings` by the spec |
 | Right rail | shipped default, 300px (`PANEL_DEFAULT_WIDTH`) | not overridden |
 | Viewport | **1600 × 900** | `use.viewport` in `tests/perf/playwright.config.ts` |
