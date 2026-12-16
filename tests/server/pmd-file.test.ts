@@ -1535,3 +1535,42 @@ describe("PMD save, eighteenth review round", () => {
     expect(bodyOf(savePmd(item, it2).text)).toBe("- a\n  \n  b\n\n  c, edited");
   });
 });
+
+describe("PMD save, nineteenth review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("saves a link whose text is only a space", () => {
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "paragraph",
+      children: [
+        { type: "text", value: "a" },
+        { type: "link", url: "https://x", children: [{ type: "text", value: " " }] },
+        { type: "text", value: "b" },
+      ],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\na[ ](https://x)b");
+  });
+
+  it("escapes a ! typed before a blank-text link carried raw", () => {
+    const text = file("see [ ](x)");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children[0] = { type: "text", value: "Look!" };
+    expect(bodyOf(savePmd(text, tree).text)).toBe("Look\\![ ](x)");
+  });
+
+  it("keeps the whitespace and quote prefixes of blank lines between untouched items", () => {
+    const plain = file("- a\n  \n- b\n  \n- c");
+    const pt = editorTree(plain);
+    (pt.children[0] as List).children[2].children = [para("C")];
+    expect(bodyOf(savePmd(plain, pt).text)).toBe("- a\n  \n- b\n  \n- C");
+    const quoted = file("> - a\n> \n> - b\n> \n> - c");
+    const qt = editorTree(quoted);
+    const list = (qt.children[0] as { children: RootContent[] }).children[0] as List;
+    list.children[2].children = [para("C")];
+    expect(bodyOf(savePmd(quoted, qt).text)).toBe("> - a\n> \n> - b\n> \n> - C");
+  });
+});

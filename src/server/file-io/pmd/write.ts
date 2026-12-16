@@ -105,6 +105,16 @@ export function imageSource(node: Image, inTable = false): string {
   return `![${alt}](${url})`;
 }
 
+/**
+ * A link with no visible text (`text` is blank) as PMD source: the reader
+ * keeps it as this exact raw run, since the editor's link mark has nothing to
+ * sit on.
+ */
+export function blankLinkSource(url: string, text: string, inTable = false): string {
+  const target = inTable ? escapeUrl(url).replace(/\|/g, "%7C") : escapeUrl(url);
+  return `[${text.replace(/\s/g, " ")}](${target})`;
+}
+
 /** A URL as it reads back once written (`escapeUrl` encodes whitespace). */
 export function pmdUrl(url: string): string {
   return url.replace(/\s/g, "%20");
@@ -173,7 +183,10 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
   nodes.forEach((n, k) => {
     let w = writeInline(n, ctx);
     const prev = nodes[k - 1];
-    if (n.type === "link" && endsWithBareBang(out)) {
+    // A `!` before a link, or before a raw run that starts as one, would
+    // make it an image.
+    const linkLike = n.type === "link" || (n.type === "html" && n.value.startsWith("["));
+    if (linkLike && endsWithBareBang(out)) {
       let p = out.length - 1;
       while (out[p] === "") p--;
       out[p] = `${out[p].slice(0, -1)}\\!`;

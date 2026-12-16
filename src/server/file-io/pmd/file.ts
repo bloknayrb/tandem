@@ -330,6 +330,11 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
     lineMap,
     inserts.map((ins) => ({ ...ins, at: lines.length })),
   );
+  // Even there a closer can change what reads (one after an unclosed fence
+  // is a line of its code): then the save is refused rather than written.
+  if (keysWithout(atEnd.lines.join("\n"), atEnd.inserted).join("\n") !== before) {
+    throw new PmdSaveError();
+  }
   return { lines: atEnd.lines, lineMap: atEnd.lineMap, count };
 }
 

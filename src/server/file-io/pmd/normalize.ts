@@ -32,7 +32,7 @@ import {
   trimEndBy,
   trimStartBy,
 } from "./space.js";
-import { imageSource, pmdUrl } from "./write.js";
+import { blankLinkSource, imageSource, pmdUrl } from "./write.js";
 
 export interface NormalizeReport {
   droppedMarks: boolean;
@@ -116,6 +116,11 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
   if (n.title) report.droppedMarks = true;
   const children = phrasing(n.children, place, report);
   if (n.url === "") return children;
+  // Blank text reads back as a raw run (the reader's form), so it is one.
+  if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
+    const text = children.map((c) => (c as { value: string }).value).join("");
+    return [{ type: "html" as const, value: blankLinkSource(n.url, text, place === "cell") }];
+  }
   const url = place === "cell" ? pmdUrl(n.url).replace(/\|/g, "%7C") : pmdUrl(n.url);
   return [{ ...n, url, title: null, children }];
 }

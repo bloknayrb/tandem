@@ -528,7 +528,7 @@ function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLi
     };
     if (k > 0) {
       const gap = gapBefore(entries[k - 1], e, ctx, list.spread ? 1 : 0);
-      for (let g = 0; g < gap; g++) out.push({ text: "", abs: null });
+      out.push(...gapLines(entries[k - 1], e, gap, ctx));
     }
     out.push(...emitItem(item, list, k, ctx, counting));
   });
