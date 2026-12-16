@@ -1128,3 +1128,46 @@ describe("PMD save, tenth review round", () => {
     expect(n).toMatchObject({ counts: { highlightsDropped: 1, madeDocumentLevel: 0 } });
   });
 });
+
+describe("PMD save, eleventh review round", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("leaves a body ending in an unclosed fence and blank lines unchanged", () => {
+    const text = file("Intro.\n\n```\ncode\n");
+    expect(savePmd(text, editorTree(text)).changed).toBe(false);
+    const tree = editorTree(text);
+    tree.children[0] = para("Intro, edited.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("Intro, edited.\n\n```\ncode\n");
+  });
+
+  it("saves a heading holding two attribute runs with the second as text", () => {
+    const text = file("# A {#a}\n\n# B {#b}");
+    const tree = editorTree(text);
+    const [a, b] = tree.children as { children: PhrasingContent[] }[];
+    tree.children = [{ type: "heading", depth: 1, children: [...a.children, ...b.children] }];
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("# A B \\{#b} {#a}");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("keeps highlights on a long run of paragraphs edited in place", () => {
+    const n = 25;
+    const body = Array.from({ length: n }, (_, k) => `Paragraph number ${k} here.`).join("\n\n");
+    const text = file(body, "%PMD:comments\n:: comment {#h at=21 by=A}\n");
+    const tree = editorTree(text);
+    tree.children = tree.children.map((_, k) => para(`Paragraph number ${k} here, edited.`));
+    expect(savePmd(text, tree).text).toContain(":: comment {#h at=21 by=A}");
+  });
+
+  it("counts a reply made whole-document once", () => {
+    const text = file(
+      "One.\n\nTwo.",
+      "%PMD:comments\n:: comment {#h1 at=3 by=A}\n::: comment {re=h1 at=3 by=B}\nReply.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const n = savePmd(text, tree).notices.find((x) => x.kind === "comments-remapped");
+    expect(n).toMatchObject({ counts: { highlightsDropped: 1, madeDocumentLevel: 1 } });
+  });
+});

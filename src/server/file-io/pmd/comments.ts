@@ -68,14 +68,26 @@ interface LineContext {
   droppedIds: Set<string>;
 }
 
+function hasAt(line: string): boolean {
+  const brace = line.indexOf("{");
+  const block = brace === -1 ? null : parseAttrBlock(line, brace);
+  return block !== null && attrValue(block, "at") !== undefined;
+}
+
+/** A top-level comment line's index in the output, and whether it was written with `at`. */
+interface TopLevel {
+  k: number;
+  hadAt: boolean;
+}
+
 /**
  * A reply (`re=`) to a highlight this remap dropped would name an id that no
  * longer exists, so it loses its `re`: with no `at` it becomes a
- * whole-document comment.
+ * whole-document comment. One whose `at` this remap removed was counted then.
  */
-function orphanReplies(out: string[], topLevel: number[], ctx: LineContext): void {
+function orphanReplies(out: string[], topLevel: TopLevel[], ctx: LineContext): void {
   if (ctx.droppedIds.size === 0) return;
-  topLevel.forEach((k) => {
+  topLevel.forEach(({ k, hadAt }) => {
     const line = out[k];
     const brace = line.indexOf("{");
     const block = brace === -1 ? null : parseAttrBlock(line, brace);
@@ -83,7 +95,7 @@ function orphanReplies(out: string[], topLevel: number[], ctx: LineContext): voi
     if (!block || re === undefined || !ctx.droppedIds.has(re)) return;
     out[k] = rewriteAttrBlock(line, block, { re: null });
     // One that still names a block with `at` stays on that block.
-    if (attrValue(block, "at") === undefined) ctx.counts.madeDocumentLevel++;
+    if (!hadAt) ctx.counts.madeDocumentLevel++;
   });
 }
 
@@ -161,7 +173,7 @@ export function remapComments(
   let depth = 0;
   let fence: string | null = null;
   /** Indexes in `out` of top-level comment lines: the only ones rewritten. */
-  const topLevel: number[] = [];
+  const topLevel: TopLevel[] = [];
   for (const line of lines) {
     // A fenced code block in a comment's text is code: nothing in it opens or
     // closes a directive, as in the body reader.
@@ -177,7 +189,7 @@ export function remapComments(
     }
     const isComment = depth === 0 && COMMENT_LINE.test(line);
     const next = isComment ? remapLine(line, ctx) : line;
-    if (isComment && next !== null) topLevel.push(out.length);
+    if (isComment && next !== null) topLevel.push({ k: out.length, hadAt: hasAt(line) });
     // The same opener test as the body reader, so depth cannot drift.
     if (isDirectiveOpen(line)) depth++;
     else if (CLOSER.test(line)) depth = Math.max(0, depth - 1);

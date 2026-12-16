@@ -21,6 +21,7 @@
  *   `[ ] ` at the start of the item, and reported.
  */
 import type { ListItem, Nodes, Paragraph, PhrasingContent, Root, RootContent } from "mdast";
+import { parseAttrBlock } from "./attrs.js";
 import { parseInlines } from "./inlines.js";
 import {
   type CharTest,
@@ -231,7 +232,18 @@ function trimEdges(nodes: PhrasingContent[], cell = false): PhrasingContent[] {
  * it heading text; text typed after one moves before it.
  */
 function headingChildren(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
-  const all = trimEdges(phrasing(nodes, "line", report));
+  // A heading reads one attribute block, ending the line: the first run
+  // that parses whole is kept; any other `{` run is its text.
+  let kept = false;
+  const all = trimEdges(phrasing(nodes, "line", report)).map((c): PhrasingContent => {
+    if (c.type !== "html" || !c.value.startsWith("{")) return c;
+    if (!kept && parseAttrBlock(c.value, 0)?.end === c.value.length) {
+      kept = true;
+      return c;
+    }
+    report.droppedMarks = true;
+    return { type: "text", value: c.value };
+  });
   const attrs = all.filter((c) => c.type === "html" && c.value.startsWith("{"));
   if (attrs.length === 0) return all;
   const prose = trimEdges(all.filter((c) => !attrs.includes(c)));

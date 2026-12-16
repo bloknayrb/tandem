@@ -128,6 +128,8 @@ function similarity(a: RootContent, b: RootContent): number {
 /** Most removed × added comparisons one change group may make. */
 const PAIR_BUDGET = 400;
 const PAIR_MIN_SIMILARITY = 0.5;
+/** Removed blocks each added block is compared with once over budget. */
+const PAIR_WINDOW = 8;
 
 /**
  * Which removed disk block each added block replaces, if any. A block that
@@ -144,12 +146,15 @@ function pairChange(removed: number[], added: number[], p: Pairing): (number | u
   // A lone one-for-one replacement can only be that block, whatever its type
   // (a paragraph turned into a heading keeps its comments).
   if (removed.length === 1 && added.length === 1) return [removed[0]];
-  if (removed.length * added.length > PAIR_BUDGET) return added.map(() => undefined);
+  // Past the budget each added block looks only a few removed blocks ahead of
+  // the last pair, which still pairs a run of blocks edited in place (a
+  // replace-all) one for one, in linear time.
+  const window = removed.length * added.length > PAIR_BUDGET ? PAIR_WINDOW : removed.length;
   let from = 0;
   return added.map((ni) => {
     let best: number | undefined;
     let bestScore = PAIR_MIN_SIMILARITY;
-    for (let k = from; k < removed.length; k++) {
+    for (let k = from; k < Math.min(removed.length, from + window); k++) {
       if (!sameType(removed[k], ni)) continue;
       const score = similarity(p.diskCanon[removed[k]], p.newNodes[ni]);
       // Strictly greater: a tie goes to the earliest removed block, in order.
@@ -474,12 +479,17 @@ function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLi
  * Blank lines to carry after the last block. A body ends without a newline of
  * its own (the next marker follows), so the split's last element is its final
  * line. A body of blank lines alone keeps them all while it stays empty.
+ * Blank lines the last block holds (an unclosed fence runs to the end of the
+ * body, blank lines and all) are written with it, so they are not counted.
  */
-function trailingBlankLines(body: string, hasBlocks: boolean): number {
+function trailingBlankLines(body: string, diskBlocks: PmdBlock[], hasBlocks: boolean): number {
   const lines = body.split("\n");
   let n = 0;
   for (let k = lines.length - 1; k >= 0 && /^[ \t]*$/.test(lines[k]); k--) n++;
-  return n === lines.length && hasBlocks ? 0 : n;
+  if (n === lines.length) return hasBlocks ? 0 : n;
+  const last = diskBlocks[diskBlocks.length - 1];
+  const end = last ? last.lines[last.lines.length - 1].abs : 0;
+  return Math.min(n, lines.length - end);
 }
 
 /** One save attempt in one mode, before the read-back check (exported for tests). */
@@ -488,7 +498,7 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   const diskCanon = canonicalize(normalizeEach(disk.blocks.map((b) => b.node) as RootContent[]));
   const ctx: Ctx = { mode, report: newReport(), verbatim: new Set() };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1);
-  const trailing = trailingBlankLines(diskBody, lines.length > 0);
+  const trailing = trailingBlankLines(diskBody, disk.blocks, lines.length > 0);
   for (let g = 0; g < trailing; g++) lines.push({ text: "", abs: null });
   return { lines, ctx };
 }
