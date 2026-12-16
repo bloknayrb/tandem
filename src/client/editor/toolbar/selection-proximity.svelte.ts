@@ -1,3 +1,4 @@
+import { createCoalescingTick } from "../../utils/coalescing-tick";
 import { HIT_TEST_MIN_OPACITY, isHoverPointer, proximityFade, rectDistance } from "../proximity";
 import {
   SELECTION_POPUP_FADE_ARM_MS,
@@ -41,7 +42,11 @@ export function createSelectionProximityFade(opts: {
   let opacity = $state(1);
   let ghost = $state(false);
   let armTimer: ReturnType<typeof setTimeout> | undefined;
+  // The pointer's last known point. Kept across `reset()` so a no-motion
+  // pointermove right after one is still recognised as no motion; `tracking`
+  // is what a reset clears (the fade waits for the next real movement).
   let pointer: { x: number; y: number } | null = null;
+  let tracking = false;
   let selFrom = -1;
   let selTo = -1;
   // The live effect's rAF scheduler, so a resize or reposition can ask for a
@@ -73,10 +78,14 @@ export function createSelectionProximityFade(opts: {
 
   function reset() {
     clearArm();
-    pointer = null;
+    tracking = false;
     opacity = 1;
     ghost = false;
   }
+  // The selection path runs inside Tiptap's `selectionUpdate`, where a
+  // synchronous `$state` write is forbidden (src/client/CLAUDE.md), so a reset
+  // asked for there lands on the next microtask.
+  const resetSoon = createCoalescingTick(reset);
 
   $effect(() => {
     const el = opts.el();
@@ -88,7 +97,7 @@ export function createSelectionProximityFade(opts: {
     let frame = 0;
     const recompute = () => {
       frame = 0;
-      if (!pointer || opts.pinned()) return;
+      if (!tracking || !pointer || opts.pinned()) return;
       const distance = rectDistance(pointer.x, pointer.y, el.getBoundingClientRect());
       set(proximityFade(distance, SELECTION_POPUP_FADE_NEAR_PX, SELECTION_POPUP_FADE_FAR_PX));
     };
@@ -99,6 +108,7 @@ export function createSelectionProximityFade(opts: {
       // keyboard user's popup could vanish with nobody touching the mouse.
       if (e.clientX === pointer?.x && e.clientY === pointer?.y) return;
       pointer = { x: e.clientX, y: e.clientY };
+      tracking = true;
       schedule?.();
     };
     schedule = () => {
@@ -128,18 +138,20 @@ export function createSelectionProximityFade(opts: {
       return ghost;
     },
     /**
-     * Report the editor selection. A changed non-empty selection counts as a
-     * fresh appearance. Called from the Tiptap `selectionUpdate` path, which
-     * already writes the popup's other `$state` there.
+     * Report the editor selection. A changed non-empty selection the USER made
+     * counts as a fresh appearance. `remote` is true when a collaborator's or
+     * Claude's edit moved the numbers (a y-sync transaction restores the
+     * selection at shifted positions): that is not the user acting, so a popup
+     * they faded out stays faded rather than popping back over their reading.
      */
-    noteSelection(from: number, to: number) {
+    noteSelection(from: number, to: number, remote: boolean) {
       if (from === to) {
         selFrom = -1;
         selTo = -1;
       } else if (from !== selFrom || to !== selTo) {
         selFrom = from;
         selTo = to;
-        reset();
+        if (!remote) resetSoon();
       }
     },
     /** The popup resized under a still pointer (entrance unroll, morph): re-measure. */

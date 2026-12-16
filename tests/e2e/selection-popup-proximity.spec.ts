@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import path from "path";
+import { HIT_TEST_MIN_OPACITY } from "../../src/client/editor/proximity";
 import {
   SELECTION_POPUP_FADE_ARM_MS,
   SELECTION_POPUP_FADE_FAR_PX,
@@ -135,10 +136,25 @@ test("an invisible popup does not take clicks aimed at the text under it", async
   const a = await annotate.boundingBox();
   if (!a) throw new Error("annotate button has no box");
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  const ghostRightAfterFlick = await popup.evaluate((el) =>
-    el.classList.contains("is-proximity-ghost"),
-  );
-  expect(ghostRightAfterFlick).toBe(true);
+  // Wait in-page, frame by frame, until the fade has actually recomputed (the
+  // opacity is back above the hit-test floor), then read the class in that
+  // same frame: reading it before the recompute would pass vacuously.
+  const afterFlick = await popup.evaluate(async (el, minOpacity) => {
+    const start = performance.now();
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const v = Number.parseFloat(getComputedStyle(el).getPropertyValue("--popup-proximity"));
+      if (v > minOpacity) {
+        return {
+          ghost: el.classList.contains("is-proximity-ghost"),
+          ms: performance.now() - start,
+        };
+      }
+    }
+    return { ghost: null, ms: performance.now() - start };
+  }, HIT_TEST_MIN_OPACITY);
+  expect(afterFlick.ms).toBeLessThan(SELECTION_POPUP_FADE_ARM_MS);
+  expect(afterFlick.ghost).toBe(true);
   // …and it re-arms once the fade-in has had time to paint.
   await page.waitForTimeout(SELECTION_POPUP_FADE_ARM_MS + 100);
   await expect(popup).not.toHaveClass(/is-proximity-ghost/);

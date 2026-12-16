@@ -365,11 +365,11 @@ let pendingAffordanceFrame = 0;
 let affordanceRetryCount = 0;
 const MAX_AFFORDANCE_RETRIES = 3;
 
-function updateSelectionAffordance(ed: TiptapEditor) {
+function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
   const { from, to } = ed.state.selection;
   const next = from !== to;
   hasSelection = next;
-  fade.noteSelection(from, to);
+  fade.noteSelection(from, to, !!tr?.getMeta(ySyncPluginKey));
   if (!next) {
     selectionPosition = null;
     lastPlacement = undefined;
@@ -500,8 +500,8 @@ $effect(() => {
   if (!editor) return;
   const ed = editor;
 
-  function onSelectionUpdate() {
-    updateSelectionAffordance(ed);
+  function onSelectionUpdate(props?: { transaction?: Transaction }) {
+    updateSelectionAffordance(ed, props?.transaction);
   }
 
   // "Wait until the selection gesture finishes" + cursor-origin unroll (#798,
