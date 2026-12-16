@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { claudeDesktopConfigPath } from "../../src/shared/integrations/client-config-paths.js";
+import { nextSupportedLtsLine } from "../../src/shared/node-eol.js";
 
 /**
  * #2358 PR 2b, Bryan's decision 2 (2026-11-06): `tandem_diagnostics` never
@@ -110,7 +111,14 @@ const fixtureRoot = join(
 const nodeDir = join(fixtureRoot, "nodebin");
 mkdirSync(nodeDir, { recursive: true });
 const fakeNode = join(nodeDir, "node");
-writeFileSync(fakeNode, "#!/bin/sh\necho v22.12.0\n");
+// The walk below runs on the real clock and refuses a Node whose line is past
+// end of life (ADR-059), so the fake Node reports a line that is a supported
+// LTS today, not a fixed 22.x that stops qualifying on 2027-04-30.
+const supportedLine = nextSupportedLtsLine(21, new Date());
+if (supportedLine === undefined) {
+  throw new Error("src/shared/node-eol.json names no supported LTS line today; update it");
+}
+writeFileSync(fakeNode, `#!/bin/sh\necho v${supportedLine}.99.0\n`);
 chmodSync(fakeNode, 0o755);
 const home = join(root, "home");
 mkdirSync(home);
