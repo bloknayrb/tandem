@@ -46,7 +46,7 @@ import { posix as posixPath, resolve, win32 as win32Path } from "node:path";
 import { isAppTranslocatedPath } from "../../shared/integrations/app-translocation.js";
 import { isValidNodeBinary } from "../../shared/integrations/node-binary-name.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
-import { isRecordableSystemNode, SYSTEM_NODE_MIN_VERSION } from "./system-node-version.js";
+import { isRecordableSystemNode } from "./system-node-version.js";
 
 export {
   isRecordableSystemNode,
