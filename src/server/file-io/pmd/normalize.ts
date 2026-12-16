@@ -583,6 +583,8 @@ function signatureOf(node: unknown): string {
     return `\u0001${(n as { lang?: string }).lang ?? ""}\u0002${n.value}\u0001`;
   }
   if (n.type === "html" && typeof n.value === "string") return `\u0003${n.value}\u0003`;
+  // A code span too: the same characters as plain text are a lost mark.
+  if (n.type === "inlineCode" && typeof n.value === "string") return `\u0007${n.value}\u0007`;
   if (typeof n.value === "string") return n.value;
   if (!Array.isArray(n.children)) return "";
   const inner = n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");

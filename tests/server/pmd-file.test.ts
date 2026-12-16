@@ -397,7 +397,7 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
   it("keeps each block's origin line in rewrite mode, so comments follow", () => {
     const body = "One.\n\nTwo.\n\nThree.";
     const tree = editorTree(file(body));
-    tree.children[1] = para("Changed.");
+    tree.children[1] = para("Two, changed.");
     const { lines } = emitBody(body, canonicalize(tree.children), "rewrite");
     expect(lines.filter((l) => l.abs !== null).map((l) => l.abs)).toEqual([1, 3, 5]);
   });
@@ -2464,5 +2464,52 @@ describe("PMD save, forty-second review round", () => {
     expect(r).toMatchObject({ ok: false, error: { reason: "unknown section" } });
     const named = parseContainer("%PMD-0.1\n%PMD:meta\n%PMD:body\nx\n%PMD:extra\n%PMD:end\n");
     expect(named).toMatchObject({ ok: false, error: { reason: "unknown section extra" } });
+  });
+});
+
+describe("PMD save, forty-third review round", () => {
+  const para = (value: string): Paragraph => ({
+    type: "paragraph",
+    children: [{ type: "text", value }],
+  });
+
+  it("keeps a highlight on a block moved unchanged", () => {
+    const text = file(
+      "One.\n\nTwo.\n\nThree.",
+      '%PMD:comments\n:: comment {#h at=1 quote="One"}\n',
+    );
+    const tree = editorTree(text);
+    tree.children.push(tree.children.shift() as RootContent);
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("Two.\n\nThree.\n\nOne.");
+    expect(saved.text).toContain(':: comment {#h at=5 quote="One"}');
+  });
+
+  it("does not move a comment onto an unrelated paragraph pasted in place", () => {
+    const text = file(
+      "One.\n\nfoo bar baz\n\nThree.",
+      "%PMD:comments\n::: comment {at=3 by=A}\nHi.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children[1] = para("Quarterly totals follow.");
+    expect(savePmd(text, tree).text).toContain("::: comment {by=A}");
+  });
+
+  it("keeps a comment on a paragraph retyped with text in common", () => {
+    const text = file(
+      "One.\n\nThe cat sat.\n\nThree.",
+      "%PMD:comments\n::: comment {at=3 by=A}\nHi.\n:::\n",
+    );
+    const tree = editorTree(text);
+    tree.children[1] = para("The cat sat down on the mat.");
+    expect(savePmd(text, tree).text).toContain("::: comment {at=3 by=A}");
+  });
+
+  it("tells a code span from plain text in the text signature", () => {
+    const code: Root = {
+      type: "root",
+      children: [{ type: "paragraph", children: [{ type: "inlineCode", value: "x" }] }],
+    };
+    expect(textSignature(code.children)).not.toBe(textSignature([para("x")]));
   });
 });
