@@ -468,9 +468,10 @@ is what makes the Worker's revoke reach it, on both the matched path and the
    value the Worker derives from a record, which is the value step 3 records
    and "Restore by hand" (§7) re-`PUT`s. (This holds while the script's hard-coded `version` matches the
    Worker's `LICENSE_VERSION`, both `"1.0"`; if either changes, recheck it.)
-   If the record's `email` is `""` (the buyer had it erased, §7 "Erase by
-   hand"), the script still needs one: use the address the buyer wrote from,
-   and tell them the new key file carries it.
+   For a restored tombstone (empty `licenseId`), use the buyer's Paddle
+   email. If a full record's `email` is `""` (the buyer had it erased, §7
+   "Erase by hand"), the script still needs one: use the address the buyer
+   wrote from, and tell them the new key file carries it.
 3. Record it in your support records **before** you touch the index, where
    you record every deliberate revocation (§7): the date, the `txn_id`, the
    new `licenseId`, "hand-signed, indexed (§2a)" and its value as step 2
@@ -2037,11 +2038,13 @@ revoked every license it found under `txnlic:live:<txn_id>:`.
      tombstone in place and note in your support records that the order was
      restored by hand, because a replay re-drives a record and would write
      the derived value over the key's own. Only when
-     the list is empty, delete the
+     the list is empty, or holds only `hand-issued` keys your support records
+     mark "aborted, never sent" or revoked for another reason (those stay
+     revoked), delete the
      tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
      --remote --namespace-id <LEDGER_KV id>`) and replay the purchase's
-     `transaction.completed` (§5b) so the Worker mints, or mint by hand
-     (§1a). If the purchase already arrived and re-drove as `duplicate`, its
+     `transaction.completed` (§5b) so the Worker mints, or sign one by hand
+     through §2a (which indexes it). If the purchase already arrived and re-drove as `duplicate`, its
      `evt:live:<event_id>` marker answers a replay within 4 days; delete that
      key first. Then delete the notice and stop.
 2. Check the tombstone: read `order:live:<txn_id>` and confirm `refunded` is
@@ -2620,7 +2623,7 @@ can wait until sales are open, but not past the flip.
 | Deploy issuance Worker | `cd infra/license-issuance-worker && npx wrangler@4.130.0 deploy` |
 | Read an order's ledger record | `npx wrangler@4.130.0 kv key get "order:live:<txn_id>" --remote --namespace-id <LEDGER_KV>` |
 | List open notices (§5b) | `npx wrangler@4.130.0 kv key list --prefix "notice:live:" --remote --namespace-id <LEDGER_KV>` |
-| List a transaction's licenses (>1 = double mint) | `npx wrangler@4.130.0 kv key list --prefix "txnlic:live:<txn_id>:" --remote --namespace-id <LEDGER_KV>` |
+| List a transaction's licenses (>1 with an empty value = double mint; `hand-issued` = §2a) | `npx wrangler@4.130.0 kv key list --prefix "txnlic:live:<txn_id>:" --remote --namespace-id <LEDGER_KV>` |
 | Read an entitlement | `npx wrangler@4.130.0 kv key get "<licenseId>" --remote --namespace-id <LICENSE_KV>` |
 | **Prove a license gets updates** | `curl -H "X-Tandem-License-Id: <licenseId>" https://<endpoint>/latest.json -i` (expect 200, not 204) |
 | Revoke updates (tombstone, never delete — §7) | `npx wrangler@4.130.0 kv key put "<licenseId>" '{"updateWindowEnd":null,"status":"revoked"}' --remote --namespace-id <LICENSE_KV>` |
