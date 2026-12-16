@@ -102,13 +102,17 @@ import type { Request, Response } from "express";
 import { markDirty } from "../../src/server/documents/dirty.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
-import { restoreWelcomeDocument } from "../../src/server/documents/reload-family.js";
+import {
+  restoreDocumentFromBackup,
+  restoreWelcomeDocument,
+} from "../../src/server/documents/reload-family.js";
 import { assertReplaceable } from "../../src/server/documents/replace-content.js";
 import {
   _resetDocBackupGateForTests,
   docBackupSnapshotPath,
   docBackupsRoot,
   listDocBackups,
+  snapshotBeforeFirstWrite,
 } from "../../src/server/file-io/doc-backup.js";
 import { getAdapter } from "../../src/server/file-io/index.js";
 import { extractText } from "../../src/server/mcp/document-model.js";
@@ -386,13 +390,33 @@ describe("restoring the original text", () => {
     }
   });
 
-  it("treats the original text saved with CRLF line endings and a BOM as unchanged: no write, no backup", async () => {
-    await writeWelcome(`\uFEFF${PRISTINE.replace(/\n/g, "\r\n")}`);
+  it("backs up the original text saved with CRLF line endings and a BOM: those bytes are the user's", async () => {
+    const crlf = `\uFEFF${PRISTINE.replace(/\n/g, "\r\n")}`;
+    await writeWelcome(crlf);
 
     const res = await replay();
 
     expect(res._status).toBe(200);
-    expect(await listDocBackups(welcome, resolveAppDataDir())).toEqual([]);
+    expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
+    const [backup] = await listDocBackups(welcome, resolveAppDataDir());
+    expect(backup?.kind).toBe("disk");
+  });
+
+  it("re-mints a pre-#1725 Claude highlight under the highlight seed's key as the user's", async () => {
+    await writeWelcome(PRISTINE);
+    const opened = await openFromDisk(welcome);
+    const doc = getOrCreateDocument(opened.documentId);
+    const map = doc.getMap(Y_MAP_ANNOTATIONS);
+    const highlight = TUTORIAL_ANNOTATIONS.find((d) => d.type === "highlight");
+    if (!highlight) throw new Error("no highlight seed");
+    const stored = map.get(highlight.id) as Annotation;
+    withMcp(doc, () => map.set(highlight.id, { ...stored, author: "claude" }));
+
+    const res = await replay();
+
+    expect(res._status).toBe(200);
+    expect(dataOf(res).resetSeedIds).toContain(highlight.id);
+    expect((map.get(highlight.id) as Annotation).author).toBe("user");
   });
 
   it("leaves the user's own tutorial seeds as they made them, and resets Claude's", async () => {
@@ -483,6 +507,25 @@ describe("guards below the route", () => {
     expect((res._json as { error: string }).error).toBe("NO_DOCUMENT");
     expect(getOpenDocs().has(id)).toBe(false);
     expect(await fs.readFile(welcome, "utf8")).toBe(PRISTINE);
+  });
+
+  it("a backup restore still writes the backup back over a file deleted mid-restore", async () => {
+    const notes = path.join(tmpDir, "notes.md");
+    await fs.writeFile(notes, "Backed up.\n");
+    await snapshotBeforeFirstWrite(notes, { appDataDir: resolveAppDataDir(), ignoreRunGate: true });
+    const [backup] = await listDocBackups(notes, resolveAppDataDir());
+    if (!backup) throw new Error("no backup");
+    await fs.writeFile(notes, "Edited.\n");
+    const opened = await openFromDisk(notes);
+    await giveEdits(opened.documentId, "Edited, unsaved.\n");
+    midRestore.hook = () => fs.rm(notes); // as the kept edits are marked newest
+
+    await restoreDocumentFromBackup(opened.documentId, backup.name, {
+      keepUnsavedEdits: true,
+      actor: "user",
+    });
+
+    expect(await fs.readFile(notes, "utf8")).toBe("Backed up.\n");
   });
 
   it("refuses a document that is not open", () => {

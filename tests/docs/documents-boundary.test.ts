@@ -558,7 +558,6 @@ const FAN_OUT = [
   // one move function each, and nothing else.
   "server/documents/replace-content.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/replace-content.ts -> server/file-io/index.ts (value) x1",
-  "server/documents/replace-content.ts -> server/file-io/line-endings.ts (value) x1",
   "server/documents/replace-content.ts -> server/file-watcher.ts (value) x1",
   "server/documents/replace-content.ts -> server/platform.ts (value) x1",
   "server/documents/replace-content.ts -> server/yjs/provider.ts (value) x1",

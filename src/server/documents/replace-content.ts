@@ -17,7 +17,6 @@ import {
   snapshotBeforeFirstWrite,
 } from "../file-io/doc-backup.js";
 import { atomicWrite, atomicWriteBuffer } from "../file-io/index.js";
-import { stripBom, toLf } from "../file-io/line-endings.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange } from "../file-watcher.js";
 import { resolveAppDataDir } from "../platform.js";
 import { getOrCreateDocument } from "../yjs/provider.js";
@@ -90,12 +89,12 @@ export interface ReplaceOptions {
    */
   requireDiskSnapshot?: boolean;
   /**
-   * When the file already holds `content` (line endings and a BOM aside), take no disk snapshot
+   * When the file already holds `content` byte for byte, take no disk snapshot
    * (nothing of the user's is on disk to keep, so `requireDiskSnapshot` is met), and if the OS then
    * refuses the write (a read-only npm package directory), reload anyway: the disk holds the text.
    * Decided here, after the unsaved edits are kept, never by the caller ahead of time (#2605).
-   * An autosave landing after this check is never overwritten: every restore re-reads the disk
-   * just before its write and refuses (CONFLICT) if the bytes it read have changed.
+   * An autosave landing after this check is never overwritten: every restore re-stats the file
+   * just before its write and refuses (CONFLICT) if it has changed since it was read.
    */
   sameTextOnDiskOk?: boolean;
 }
@@ -128,9 +127,10 @@ export async function replaceContentAndReload(
   const incoming = typeof content === "string" ? content : undefined;
   const keptBefore = await keepIfAny(existing.filePath, editsBefore, incoming, opts);
 
-  // The bytes on disk now: the write below must replace exactly these (`assertDiskUnchanged`).
-  const diskBefore = await fs.readFile(existing.filePath).catch(() => undefined);
-  const sameOnDisk = holdsSameText(diskBefore, content, opts);
+  // The file as it is now: the write below must replace exactly this (`assertDiskUnchanged`).
+  // Stat before the read, so a write landing between the two is caught as a change.
+  const statBefore = await fs.stat(existing.filePath).catch(() => undefined);
+  const sameOnDisk = await holdsSameText(existing.filePath, content, opts);
   const diskKept = sameOnDisk
     ? false
     : await snapshotDiskBytes(id, existing, appDataDir, opts, keptBefore);
@@ -164,7 +164,9 @@ export async function replaceContentAndReload(
   refitOrReport(
     () => {
       assertReloadFits(getOrCreateDocument(id), checked, fileName);
-      if (diskBefore !== undefined) assertDiskUnchanged(existing.filePath, diskBefore, fileName);
+      if (statBefore !== undefined) {
+        assertDiskUnchanged(existing.filePath, statBefore, fileName, opts.requireDiskSnapshot);
+      }
     },
     (e) => reportKeptBackupOnFailure(e, id, existing.filePath, "restore", keptBefore, { actor }),
   );
@@ -241,16 +243,18 @@ export async function replaceContentAndReload(
   return unsavedEditsKept ? { diskKept, unsavedEditsKept } : { diskKept };
 }
 
-/** `sameTextOnDiskOk`: whether the file already holds `content`. An unreadable file does not. */
-function holdsSameText(
-  onDisk: Buffer | undefined,
+/**
+ * `sameTextOnDiskOk`: whether the file already holds exactly `content`, byte for byte. A copy that
+ * differs only by a BOM or line endings is still the user's bytes, so it is backed up first.
+ */
+async function holdsSameText(
+  filePath: string,
   content: string | Buffer,
   opts: ReplaceOptions,
-): boolean {
-  if (opts.sameTextOnDiskOk !== true || typeof content !== "string" || onDisk === undefined) {
-    return false;
-  }
-  return toLf(stripBom(onDisk.toString("utf8"))) === toLf(content);
+): Promise<boolean> {
+  if (opts.sameTextOnDiskOk !== true || typeof content !== "string") return false;
+  const onDisk = await fs.readFile(filePath).catch(() => undefined);
+  return onDisk !== undefined && onDisk.equals(Buffer.from(content, "utf8"));
 }
 
 /** Errnos an OS gives for a file or directory it will not let this user write. */
@@ -413,20 +417,29 @@ function goneDuringRestore(fileName: string): Error {
 }
 
 /**
- * The bytes this restore read (and backed up, or found to be `content` already) are still the ones
- * on disk. An autosave in the awaits since may have written newer edits and marked the document
- * clean, so neither backup nor the swap would hold them: re-read synchronously (nothing interleaves
- * before the write starts) and refuse if they changed. The file keeps what the autosave wrote.
+ * The file this restore saw (and backed up, or found to hold `content` already) is still the one on
+ * disk. An autosave in the awaits since may have written newer edits and marked the document clean,
+ * so neither backup nor the swap would hold them: stat synchronously (nothing interleaves before
+ * the write starts; an atomic save changes size, mtime or inode) and refuse if it changed. The file
+ * keeps what the autosave wrote. A deleted file refuses only for `refuseIfGone` (Replay, whose tab
+ * may hold the only copy); a backup restore writes the backup back as it always has.
  */
-function assertDiskUnchanged(filePath: string, before: Buffer, fileName: string): void {
-  let onDisk: Buffer;
+function assertDiskUnchanged(
+  filePath: string,
+  before: fsSync.Stats,
+  fileName: string,
+  refuseIfGone: boolean | undefined,
+): void {
+  let now: fsSync.Stats;
   try {
-    onDisk = fsSync.readFileSync(filePath);
+    now = fsSync.statSync(filePath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    throw code === "ENOENT" || code === "ENOTDIR" ? goneDuringRestore(fileName) : err;
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw err;
+    if (refuseIfGone) throw goneDuringRestore(fileName);
+    return;
   }
-  if (onDisk.equals(before)) return;
+  if (now.size === before.size && now.mtimeMs === before.mtimeMs && now.ino === before.ino) return;
   throw Object.assign(
     new Error(
       `${fileName} was saved while it was being restored, so it was left as saved. Try again.`,

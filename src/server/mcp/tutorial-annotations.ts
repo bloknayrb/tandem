@@ -226,13 +226,12 @@ export function resetTutorialAnnotations(doc: Y.Doc, filePath: string): string[]
   withInternal(doc, () => {
     for (const def of TUTORIAL_ANNOTATIONS) {
       const stored: unknown = map.get(def.id);
-      if (stored !== undefined && !isSeedRecord(stored, def)) {
+      const action = resetAction(stored, def);
+      if (action === "impostor") {
         console.error(`[tutorial] ${def.id} holds a record that is not the seed — left alone`);
         continue;
       }
-      // The user's own seeds (the note and the highlight, #1725) are theirs to have rewritten:
-      // a replay brings one back only when it is gone (ADR-027; nothing else keeps that text).
-      if (stored !== undefined && def.author === "user") continue;
+      if (action === "keep") continue;
       const rev = Math.max(finiteRev(stored), finiteRev(deleted.get(def.id))) + 1;
       const annotation = mintSeed(doc, def, fullText, rev);
       if (annotation === undefined) continue;
@@ -245,6 +244,25 @@ export function resetTutorialAnnotations(doc: Y.Doc, filePath: string): string[]
 }
 
 /** Whether a stored record is the seed `def` describes: same author and type. */
+/**
+ * What a replay does with the record under a seed's key. The user's own seeds (the note and the
+ * highlight, #1725) are theirs to have rewritten, so one is brought back only when it is gone
+ * (ADR-027; nothing else keeps that text). The one exception is a pre-#1725 install's Claude
+ * highlight under the highlight seed's key: that is the legacy seed, re-minted as the user's.
+ */
+function resetAction(stored: unknown, def: TutorialAnnotationDef): "mint" | "keep" | "impostor" {
+  if (stored === undefined) return "mint";
+  if (def.author === "user" && def.type === "highlight" && isLegacyClaudeHighlight(stored)) {
+    return "mint";
+  }
+  if (!isSeedRecord(stored, def)) return "impostor";
+  return def.author === "user" ? "keep" : "mint";
+}
+
+function isLegacyClaudeHighlight(stored: unknown): boolean {
+  return isSeedRecord(stored, { author: "claude", type: "highlight" } as TutorialAnnotationDef);
+}
+
 function isSeedRecord(stored: unknown, def: TutorialAnnotationDef): boolean {
   if (typeof stored !== "object" || stored === null) return false;
   // Sanitized, as every reader sees it: an older install's record may still carry a legacy type

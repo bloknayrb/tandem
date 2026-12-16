@@ -369,7 +369,7 @@ export async function restoreDocumentFromBackup(
  * the bytes written here are not themselves a backup:
  *  - the user's saved copy MUST land in Version history first: a snapshot that fails or hits the
  *    size cap refuses with `BACKUP_FAILED` and writes nothing (`requireDiskSnapshot`);
- *  - when the disk already holds `pristine`, line endings and a BOM aside, there is no copy of the
+ *  - when the disk already holds `pristine` byte for byte, there is no copy of the
  *    user's to keep, and a write the OS refuses (a read-only npm package dir) is accepted
  *    (`sameTextOnDiskOk`, decided after the edits are kept).
  * Unsaved edits are always kept first (ADR-057), as actor `user`: the user asked for this, so no
