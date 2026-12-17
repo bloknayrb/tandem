@@ -557,6 +557,9 @@ function duplicateKeys(x) {
 export function additionsOnly(xa, na, xb, nb, allowed) {
   if (na.raw === nb.raw) return true;
   if (na.openTag !== nb.openTag) return false;
+  // The element's own closing tag must be byte-identical too.
+  if (xa.slice(na.innerEnd ?? na.end, na.end) !== xb.slice(nb.innerEnd ?? nb.end, nb.end))
+    return false;
   const A = elemChildren(xa, na),
     B = elemChildren(xb, nb);
   const ops = align(A, B);
@@ -598,7 +601,7 @@ const IDS = /\bw14:(paraId|textId)=(["'])([0-9A-Fa-f]{8})\2/g;
 function idCounts(entries) {
   const seen = new Map();
   for (const { name, data } of entries)
-    if (name.endsWith(".xml"))
+    if (/\.xml$/i.test(name))
       for (const m of data.toString("utf8").matchAll(IDS)) {
         if (m[1] === "textId" && m[3] === "77777777") continue; // Word's placeholder value
         const k = `${m[1]}:${m[3].toUpperCase()}`;

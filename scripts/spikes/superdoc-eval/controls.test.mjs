@@ -1475,3 +1475,98 @@ test("the CLI removes a stale output on refusal and names no entry on a bad zip"
   assert.doesNotMatch(r.stderr + r.stdout, /Acme/);
   rmSync(dir, { recursive: true, force: true });
 });
+
+// --- Controls added for the PR 2757 review, round 15 --------------------------
+
+test("a CDATA opener inside a comment does not swallow real markup", () => {
+  const raw = `<w:document ${W}><w:body><!-- <![CDATA[ --><w:p><w:r><w:t>Acme Corp</w:t></w:r></w:p><w:p><w:r><w:t><![CDATA[x]]></w:t></w:r></w:p></w:body></w:document>`;
+  const x = scrubOne("word/document.xml", raw);
+  assert.doesNotMatch(x, /Acme/);
+  assert.match(x, /<w:t>Xxxx Xxxx<\/w:t>/);
+  assert.equal(leakCount(one("word/document.xml", x)), 0);
+});
+
+test("the CLI refuses to scrub a file onto itself and keeps it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scrub-"));
+  const script = fileURLToPath(new URL("./scrub.mjs", import.meta.url));
+  const f = join(dir, "client.docx");
+  writeFileSync(f, orig);
+  const r = spawnSync(process.execPath, [script, f, f], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.ok(existsSync(f));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("a UTF-16 rels part stays refused after a media rename", () => {
+  const rels = Buffer.from(
+    '\ufeff<Relationships><Relationship Id="r" Target="https://acme.example" TargetMode="External"/></Relationships>',
+    "utf16le",
+  );
+  const { summary } = scrubDocx(
+    writeZip([
+      ...parts(body(BASE)).filter((e) => e.name !== "word/_rels/document.xml.rels"),
+      { name: "word/_rels/document.xml.rels", data: rels },
+      { name: "word/media/AcmeLogo.png", data: Buffer.from("x") },
+    ]),
+  );
+  assert.ok(summary.flagged.includes("word/_rels/document.xml.rels: not UTF-8, not scrubbed"));
+  assert.ok(leakCount([{ name: "word/_rels/document.xml.rels", data: rels }]) > 0);
+});
+
+test("hover tooltips, control names, custom schema elements and macro names are scrubbed", () => {
+  const raw = `<w:document ${W}><w:body><a:rPr><a:hlinkMouseOver r:id="" tooltip="Acme v. Roe"/></a:rPr><w:customXml w:element="AcmeMatter"/><w:control w:name="AcmeClientPicker"/><w:entryMacro w:val="AcmeFill"/></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", raw)), 4);
+  assert.doesNotMatch(scrubOne("word/document.xml", raw), /Acme/);
+});
+
+test("a field or payload element holding a child element is counted", () => {
+  const raw = `<w:document ${W}><w:body><w:r><w:instrText> HYPERLINK "https://acme.example/deal"<w:tab/></w:instrText></w:r></w:body></w:document>`;
+  assert.ok(leakCount(one("word/document.xml", raw)) > 0);
+  const { summary } = scrubDocx(
+    writeZip([
+      ...parts(body(BASE)).filter((e) => e.name !== "word/document.xml"),
+      { name: "word/document.xml", data: Buffer.from(raw) },
+    ]),
+  );
+  assert.ok(summary.leakedTextNodes > 0);
+});
+
+test("part names not shaped like Word's are counted and never printed", () => {
+  const { summary } = scrubDocx(
+    writeZip([
+      ...parts(body(BASE)),
+      { name: "word/activeX/AcmeClientPicker.bin", data: Buffer.from("x") },
+      { name: "word/embeddings/Microsoft_AcmeMergerModel.xlsx", data: Buffer.from("x") },
+    ]),
+  );
+  assert.ok(summary.leakedTextNodes > 0);
+  assert.doesNotMatch(JSON.stringify(summary), /Acme/);
+  // Word's own embedding names stay generic.
+  assert.equal(
+    leakCount([
+      { name: "word/embeddings/Microsoft_Excel_Worksheet1.xlsx", data: Buffer.from("x") },
+    ]),
+    0,
+  );
+});
+
+test("edit mode: a changed closing tag on an allowed part fails", () => {
+  const s2 = `<w:settings ${W}><w:rsids><w:rsid w:val="00A1"/><w:rsid w:val="00B2"/></w:rsids ></w:settings>`;
+  assert.deepEqual(
+    compareDocx(orig, docx(BASE, { "word/settings.xml": s2 }), { exceptions: "edit" }).partsChanged,
+    ["word/settings.xml"],
+  );
+});
+
+test("duplicate ids are counted in upper-case .XML parts too", () => {
+  const hdr = (ps) => `<w:hdr ${W}>${ps}</w:hdr>`;
+  const a = writeZip([
+    ...parts(body(BASE)),
+    { name: "word/Header1.XML", data: Buffer.from(hdr("")) },
+  ]);
+  const b = writeZip([
+    ...parts(body(BASE)),
+    { name: "word/Header1.XML", data: Buffer.from(hdr(P("10000002", "Dup"))) },
+  ]);
+  assert.ok(compareDocx(a, b).newDuplicateIds.length > 0);
+});

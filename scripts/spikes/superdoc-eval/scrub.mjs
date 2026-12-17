@@ -2,7 +2,7 @@
 // link targets with placeholders, keeping structure, runs and text lengths.
 // Engine-free. Usage: node scrub.mjs <in.docx> <out.docx>
 // Prints a JSON summary only (counts and flags), never document text.
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readZip, writeZip } from "./zip.mjs";
@@ -265,7 +265,7 @@ const ATTR_RULES = [
     scrubInstr,
   ],
   [
-    /<([\w.-]+:cNvPr|[\w.-]+:docPr|a:hlinkClick|a:hlinkHover)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /<([\w.-]+:cNvPr|[\w.-]+:docPr|a:hlinkClick|a:hlinkHover|a:hlinkMouseOver)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     /(\s(?:descr|title|name|tooltip|invalidUrl)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ],
@@ -292,6 +292,13 @@ const ATTR_RULES = [
     scrubChars,
   ],
   [/<w:attr\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars], // smartTagPr / customXmlPr properties
+  [
+    /<(w:customXml|w:smartTag)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:w:element|w:uri)=)(["'])([\s\S]*?)\2/g,
+    scrubChars,
+  ], // custom schema element names
+  [/<w:control\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:name)=)(["'])([\s\S]*?)\2/g, scrubChars],
+  [/<(w:entryMacro|w:exitMacro)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
   [
     /<(w:connectString|w:query|w:udl|w:table|w:src|w:mailSubject)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     W_VAL,
@@ -408,11 +415,11 @@ const PLACEHOLDER = { png: PNG_1PX, jpg: JPG_1PX, jpeg: JPG_1PX, gif: GIF_1PX };
  *  would still change. */
 /** Remove every match, repeating until none is left, so a removal can't join
  *  two halves into a new match (`<!<!---->--`). */
-function removeAll(s, re) {
+function removeAll(s, re, fn = () => "") {
   let prev;
   do {
     prev = s;
-    s = s.replace(re, "");
+    s = s.replace(re, fn);
   } while (s !== prev);
   return s;
 }
@@ -424,11 +431,11 @@ function normalizeXml(x) {
     // Only the XML declaration survives in the prolog: other processing
     // instructions (InfoPath's mso-infoPathSolution) carry paths and names.
     removeAll(head, /<!--[\s\S]*?-->|<\?(?!xml\s)[\s\S]*?\?>/g) +
-    removeAll(
-      rest.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_m, t) =>
-        t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
-      ),
-      /<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g,
+    // One left-to-right pass, so whichever construct opens first wins (a
+    // "<![CDATA[" inside a comment is comment text). CDATA becomes escaped
+    // text, which can't open anything; repeated until nothing changes.
+    removeAll(rest, /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>/g, (_m, t) =>
+      t === undefined ? "" : t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
     )
       .replace(/<\/([^\s>]+)\s+>/g, "</$1>")
       .replace(/<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g, (tag) =>
@@ -441,7 +448,36 @@ function normalizeXml(x) {
 // be a client's name. Any name not shaped like Word's own is renamed.
 const MEDIA_DIR = /(^|\/)(media|embeddings)\//i;
 const GENERIC_MEDIA =
-  /^(?:image|media|hdphoto|oleObject|package|m|Microsoft_[A-Za-z_]+?)\d*\.[A-Za-z0-9]{1,5}$/;
+  /^(?:image|media|hdphoto|oleObject|package|m|Microsoft_(?:Excel_(?:Worksheet|Chart|Binary_Worksheet|Macro-Enabled_Worksheet|97-2003_Worksheet)|Word_(?:Document|Macro-Enabled_Document|97_-_2003_Document)|PowerPoint_(?:Presentation|Slide|Macro-Enabled_Presentation|97-2003_Presentation)|Visio_Drawing))\d*\.[A-Za-z0-9]{1,5}$/;
+// Every other part must be named the way Word names parts: each path segment,
+// less its digits and extensions, is one of these. Any other name may be a
+// client's, so it is counted as a leak and never printed.
+const WORD_PART_WORDS = new Set(
+  (
+    "word docprops customxml _rels media embeddings charts theme glossary diagrams fonts activex " +
+    "printersettings webextensions ink drawings document styles styleswitheffects settings " +
+    "websettings fonttable numbering footnotes endnotes comments commentsextended commentsids " +
+    "commentsextensible people header footer item itemprops core app custom thumbnail chart " +
+    "colors style drawing data layout quickstyle image oleobject package vbaproject vbadata " +
+    "customizations attachedtoolbars webextension taskpanes font hdphoto intelligence"
+  ).split(" "),
+);
+const wordShaped = (name) =>
+  name.split("/").every(
+    (seg, i, all) =>
+      (seg === "" && i === all.length - 1) ||
+      seg === "[Content_Types].xml" ||
+      seg === ".rels" ||
+      GENERIC_MEDIA.test(seg) ||
+      WORD_PART_WORDS.has(
+        seg
+          .replace(/(\.[A-Za-z0-9]+)+$/, "")
+          .replace(/\d+$/, "")
+          .toLowerCase(),
+      ),
+  );
+/** A part name safe to print: Word's own shape, or only its position. */
+const logName = (name, i) => (wordShaped(name) ? name : `part ${i}`);
 const safeDecode = (s) => {
   try {
     return decodeURIComponent(s);
@@ -485,6 +521,7 @@ function renameMedia(entries) {
   };
   return entries.map(({ name, data }) => {
     let x = null;
+    if (notUtf8(data)) return { name, data }; // refused later, never re-encoded
     if (/\.rels$/i.test(name)) {
       // word/_rels/document.xml.rels describes word/document.xml.
       const src = name.replace(/(^|\/)_rels\/([^/]*)\.rels$/i, "$1$2");
@@ -563,6 +600,8 @@ const STRUCTURAL_TEXT = new Set(
     "w:instrText w:delInstrText w:fldData"
   ).split(" "),
 );
+const STRUCTURAL_SCRUBBED =
+  /<(w:instrText|w:delInstrText|w:fldData|[\w.-]+:formatCode|vt:filetime|vt:date)(\s(?:[^>"'/]|"[^"]*"|'[^']*')*)?>([\s\S]*?)<\/\1>/g;
 const NUMERIC_STRUCTURAL = new Set(CUSTOM_NUMBERS.split("|"));
 /** Fail closed: any letter or digit other than a placeholder, in any element
  *  not known as structural, counts. "true" and "false" are enumerations. */
@@ -579,7 +618,11 @@ export function leakCount(entries) {
   const bookmarks = allBookmarks(entries); // fields may refer to a bookmark in another part
   let n = 0;
   for (const e of entries) {
-    if (nonGenericMedia(e.name)) n++; // a producer's file name, possibly a client's
+    if (nonGenericMedia(e.name) || !wordShaped(e.name)) n++; // a producer's name, possibly a client's
+    if (/\.rels$/i.test(e.name) && notUtf8(e.data)) {
+      n++;
+      continue;
+    }
     if (/\.rels$/i.test(e.name)) {
       const raw = e.data.toString("utf8");
       const r = normalizeXml(raw);
@@ -610,6 +653,9 @@ export function leakCount(entries) {
     if (normalizeXml(x) !== x) n++;
     n += oddPrefixes(x).length;
     if (/<!DOCTYPE/i.test(x)) n++; // OOXML forbids DTDs; their identifiers are never read
+    // Elements scrubbed by their own text-only patterns: a child element
+    // stops those patterns matching, so any child counts.
+    for (const m of x.matchAll(STRUCTURAL_SCRUBBED)) if (m[3].includes("<")) n++;
     for (const m of x.matchAll(FORMAT_ELEMS)) if (scrubFormat(m[4]) !== m[4]) n++;
     // Fail closed: any other element's text with a real word in it (two or more
     // letters that aren't placeholders) counts, whatever its prefix or part.
@@ -643,16 +689,16 @@ export function scrubDocx(buf) {
   const summary = { textNodes: 0, attrs: 0, externalTargets: 0, mediaReplaced: 0, flagged: [] };
   const entries = renameMedia(readZip(buf));
   const bookmarks = allBookmarks(entries);
-  const out = entries.map(({ name, data }) => {
+  const out = entries.map(({ name, data }, i) => {
     if (/\.(xml|rels)$/i.test(name) && notUtf8(data)) {
-      summary.flagged.push(`${name}: not UTF-8, not scrubbed`);
+      summary.flagged.push(`${logName(name, i)}: not UTF-8, not scrubbed`);
       return { name, data };
     }
     if (/\.(xml|rels)$/i.test(name)) {
       let x = normalizeXml(data.toString("utf8"));
-      if (/<!DOCTYPE/i.test(x)) summary.flagged.push(`${name}: DOCTYPE, not scrubbed`);
+      if (/<!DOCTYPE/i.test(x)) summary.flagged.push(`${logName(name, i)}: DOCTYPE, not scrubbed`);
       if (oddPrefixes(x).length)
-        summary.flagged.push(`${name}: non-standard namespace prefix, not scrubbed`);
+        summary.flagged.push(`${logName(name, i)}: non-standard namespace prefix, not scrubbed`);
       x = x.replace(TEXT_ELEMS, (_m, open, _t, _a, body, close) => {
         summary.textNodes++;
         return open + scrubChars(body) + close;
@@ -681,11 +727,13 @@ export function scrubDocx(buf) {
         return rel.replace(/\bTarget=(["']).*?\1/, 'Target="https://example.com/x"');
       });
       if (isCustomData(name)) {
-        summary.flagged.push(`${name}: custom XML text and attributes scrubbed by letter only`);
+        summary.flagged.push(
+          `${logName(name, i)}: custom XML text and attributes scrubbed by letter only`,
+        );
         x = x.replace(/>([^<]+)</g, (_m, t) => `>${scrubChars(t)}<`);
       }
       if (/^word\/charts\//.test(name))
-        summary.flagged.push(`${name}: chart caches scrubbed; check`);
+        summary.flagged.push(`${logName(name, i)}: chart caches scrubbed; check`);
       return { name, data: Buffer.from(x, "utf8") };
     }
     const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase();
@@ -695,7 +743,7 @@ export function scrubDocx(buf) {
     }
     if (/^word\/fonts\//.test(name)) return { name, data }; // embedded fonts carry no document text
     if (name.endsWith("/") && data.length === 0) return { name, data }; // a directory entry
-    summary.flagged.push(`${name}: binary not scrubbed`);
+    summary.flagged.push(`${logName(name, i)}: binary not scrubbed`);
     return { name, data };
   });
   summary.leakedTextNodes = leakCount(out);
@@ -708,11 +756,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error("usage: node scrub.mjs <in.docx> <out.docx>");
     process.exit(1);
   }
+  let input;
+  try {
+    input = readFileSync(inp);
+  } catch {
+    console.error("scrub: the input could not be read");
+    process.exit(2);
+  }
+  // Never scrub in place: the original must survive a refusal.
+  if (existsSync(outp) && realpathSync(outp) === realpathSync(inp)) {
+    console.error("scrub: the output path is the input file");
+    process.exit(1);
+  }
   // Never leave an earlier run's output where this run's refusal would be.
   rmSync(outp, { force: true });
   let result;
   try {
-    result = scrubDocx(readFileSync(inp));
+    result = scrubDocx(input);
   } catch {
     // Error messages can name zip entries; print none of them.
     console.error("scrub: the input could not be read as a .docx");
