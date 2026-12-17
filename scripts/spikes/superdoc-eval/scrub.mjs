@@ -75,12 +75,10 @@ export function scrubDocx(buf) {
             : `${m[4]}https://example.com/x${m[6]}`;
         },
       );
-      if (/^customXml\//.test(name) && !/itemProps|_rels/.test(name))
-        summary.flagged.push(`${name}: custom XML scrubbed by letter only`),
-          (x = scrubChars(x.replace(/<[^>]+>/g, (t) => `\u0000${t}\u0000`)).replace(
-            /\u0000(<[^>]+>)\u0000/g,
-            "$1",
-          ));
+      if (/^customXml\//.test(name) && !/itemProps|_rels/.test(name)) {
+        summary.flagged.push(`${name}: custom XML text scrubbed by letter only`);
+        x = x.replace(/>([^<]+)</g, (_m, t) => `>${scrubChars(t)}<`);
+      }
       return { name, data: Buffer.from(x, "utf8") };
     }
     if (/^word\/media\/.+\.png$/i.test(name)) {

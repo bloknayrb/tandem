@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compareDocx, gate2Pass, paragraphDetail } from "./ooxml-compare.mjs";
+import { leakCount, scrubDocx } from "./scrub.mjs";
 import { readZip, writeZip } from "./zip.mjs";
 
 const W =
@@ -167,7 +168,6 @@ test("paragraph detail: clean edit vs. damaged edit", () => {
   assert.deepEqual(bad.newRunsForeignRPr, ["<w:rPr><w:i/></w:rPr>"]);
 });
 
-import { leakCount, scrubDocx } from "./scrub.mjs";
 test("scrub: text, names and links replaced; structure kept; leak check sees a miss", () => {
   const doc = body([
     P("1", "Secret &amp; Client 42", ""),
@@ -188,4 +188,15 @@ test("scrub: text, names and links replaced; structure kept; leak check sees a m
   // structure kept: same element skeleton once text is removed
   const skel = (x) => x.replace(/>[^<]*</g, "><").replace(/="[^"]*"/g, '=""');
   assert.equal(skel(out["word/document.xml"]), skel(doc));
+});
+
+test("scrub: custom XML text scrubbed, tags kept", () => {
+  const src = writeZip([
+    ...parts(body(BASE)),
+    { name: "customXml/item1.xml", data: Buffer.from("<root><Client>Acme 7</Client></root>") },
+  ]);
+  const out = readZip(scrubDocx(src).buf)
+    .find((e) => e.name === "customXml/item1.xml")
+    .data.toString("utf8");
+  assert.equal(out, "<root><Client>Xxxx 0</Client></root>");
 });

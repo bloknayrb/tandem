@@ -220,7 +220,7 @@ export function paragraphDetail(aRaw, bRaw) {
   const contiguous =
     changedIdx.length === 0 || changedIdx.at(-1) - changedIdx[0] + 1 === changedIdx.length;
   const pPr = (nodes) => nodes.find((n) => n.tag === "w:pPr")?.raw ?? null;
-  const markers = (nodes, x) =>
+  const markers = (nodes) =>
     nodes
       .filter(
         (n) => MARKERS.has(n.tag) || /<w:fldChar|<w:instrText|<w:commentReference/.test(n.raw),
