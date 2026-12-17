@@ -29,7 +29,6 @@ import {
 } from "./inline-spans.js";
 import { absentMarkChar, isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
 
-
 export const OBJECT_CHAR = "\uFFFC";
 /**
  * Stands for a hard break in passage text until normalization makes it a line
