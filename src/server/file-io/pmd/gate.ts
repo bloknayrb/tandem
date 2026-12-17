@@ -15,7 +15,7 @@
  *   did not already hold open (one the file already had is carried as it is).
  */
 import type { RootContent } from "mdast";
-import { isDirectiveOpen, parseBody } from "./blocks.js";
+import { isCloserLine, isDirectiveOpen, parseBody } from "./blocks.js";
 import { keyOf } from "./canon.js";
 import { bodyText, type PmdContainer, parseContainer } from "./container.js";
 import { textSignature } from "./normalize.js";
@@ -35,17 +35,17 @@ export function openersAtTop(body: string): number[] {
   return parseBody(body)
     .issues.filter((i) => {
       const text = lines[i.line - 1] ?? "";
-      return i.code === "unclosed-directive" && text.startsWith(":") && !isTableOpener(text);
+      return (
+        i.code === "unclosed-directive" && isDirectiveOpen(text) !== null && !isTableOpener(text)
+      );
     })
     .map((i) => i.line);
 }
 
-const CLOSER = /^:{3,}$/;
-
 /** The nodes with every directive closer taken out, at any depth. */
 function withoutClosers(nodes: RootContent[]): RootContent[] {
   return nodes
-    .filter((n) => !(n.type === "html" && CLOSER.test(n.value)))
+    .filter((n) => !(n.type === "html" && isCloserLine(n.value)))
     .map((n) =>
       "children" in n && (n.type === "blockquote" || n.type === "list" || n.type === "listItem")
         ? ({ ...n, children: withoutClosers(n.children as RootContent[]) } as RootContent)

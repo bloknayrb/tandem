@@ -281,30 +281,56 @@ describe("PMD comments after an edit", () => {
   });
 });
 
-describe("PMD reader: what CommonMark reads differently", () => {
+describe("PMD reader: the body read as CommonMark (spec 6c9d3d0)", () => {
   const tree = (body: string) => parseBody(body).blocks.map((b) => b.node);
   const json = (body: string) => JSON.stringify(tree(body));
 
-  it("keeps entities, underscores, autolinks and HTML as text", () => {
-    expect(json("Fish &amp; chips _x_ <https://a.b> <b>c</b>")).toContain(
-      "Fish &amp; chips _x_ <https://a.b> <b>c</b>",
+  it("reads characters by name and number, underscores, addresses and HTML", () => {
+    const r = parseBody("Fish &amp; chips _x_ <https://a.b> <b>c</b>");
+    expect(JSON.stringify(r.blocks[0].node)).toBe(
+      JSON.stringify({
+        type: "paragraph",
+        children: [
+          { type: "text", value: "Fish & chips " },
+          { type: "emphasis", children: [{ type: "text", value: "x" }] },
+          { type: "text", value: " " },
+          {
+            type: "link",
+            url: "https://a.b",
+            title: null,
+            children: [{ type: "text", value: "https://a.b" }],
+          },
+          { type: "text", value: " " },
+          { type: "html", value: "<b>" },
+          { type: "text", value: "c" },
+          { type: "html", value: "</b>" },
+        ],
+      }),
     );
+    // HTML is kept as written, and makes the file not valid (SPEC 4).
+    expect(r.issues).toEqual([{ line: 1, code: "raw-html" }]);
   });
 
-  it("reads trailing spaces as a soft break and closing #s as heading text", () => {
-    expect(json("a  \nb")).not.toContain('"break"');
-    expect(json("## Head ##")).toContain("Head ##");
+  it("reads two trailing spaces as a hard break and drops a heading's closing #s", () => {
+    expect(json("a  \nb")).toContain('"break"');
+    expect(json("## Head ##")).toContain('"Head"');
+    expect(json("## Head \\##")).toContain('"Head ##"');
   });
 
-  it("reads 1), *** and a setext underline as text, not a list, rule or heading", () => {
-    expect(tree("1) x")[0].type).toBe("paragraph");
-    expect(tree("***")[0].type).toBe("paragraph");
-    expect(tree("Title\n---").map((n) => n.type)).toEqual(["paragraph", "thematicBreak"]);
+  it("reads 1), *** and a setext underline as a list, a rule and a heading", () => {
+    expect(tree("1) x")[0].type).toBe("list");
+    expect(tree("***")[0].type).toBe("thematicBreak");
+    expect(tree("Title\n---")).toEqual([
+      { type: "heading", depth: 2, children: [{ type: "text", value: "Title" }] },
+    ]);
   });
 
-  it("closes a fence only on the same number of backticks", () => {
-    const [code] = tree("```\n````\nx\n```");
-    expect(code).toMatchObject({ type: "code", value: "````\nx" });
+  it("closes a fence on a line of at least as many backticks or tildes", () => {
+    expect(tree("```\nx\n````\ny")).toEqual([
+      { type: "code", lang: null, meta: null, value: "x" },
+      { type: "paragraph", children: [{ type: "text", value: "y" }] },
+    ]);
+    expect(tree("~~~ js\nx\n~~~")[0]).toMatchObject({ type: "code", lang: "js", value: "x" });
   });
 
   it("needs leading pipes for a table and ends a paragraph at a directive", () => {
@@ -317,21 +343,25 @@ describe("PMD reader: what CommonMark reads differently", () => {
     ]);
   });
 
-  it("has no link titles and no lazy quote continuation", () => {
-    expect(json('[a](u "t")')).not.toContain('"link"');
-    expect(tree("> a\nb").map((n) => n.type)).toEqual(["blockquote", "paragraph"]);
+  it("reads link titles and lazy quote lines", () => {
+    expect(tree('[a](u "t")')[0]).toMatchObject({
+      children: [{ type: "link", url: "u", title: "t" }],
+    });
+    expect(tree("> a\nb").map((n) => n.type)).toEqual(["blockquote"]);
   });
 
-  it("decides emphasis by whitespace alone", () => {
-    expect(json('a*"b"*c')).toContain('"emphasis"');
+  it("decides emphasis by whitespace and punctuation", () => {
+    expect(json('a*"b"*c')).not.toContain('"emphasis"');
     expect(json("a * b * c")).not.toContain('"emphasis"');
+    expect(json("snake_case_name")).not.toContain('"emphasis"');
   });
 
-  it("carries tables the editor cannot hold, and reports rule breaks without refusing", () => {
+  it("carries tables the editor cannot hold, and reads indented lines and * bullets", () => {
     const body = "| A | B |\n| ^ | C |\n|:--|--|\n| 1 | 2 |";
     expect(tree(body)[0].type).toBe("html");
     const r = parseBody("Para.\n  indented\n* star");
-    expect(r.issues.map((i) => i.code)).toEqual(["bad-indent", "bad-list-marker"]);
+    expect(r.issues).toEqual([]);
+    expect(r.blocks.map((b) => b.node.type)).toEqual(["paragraph", "list"]);
   });
 
   it("computes quote text as the spec defines it", () => {
@@ -579,6 +609,7 @@ describe("PMD save, third review round", () => {
       value: " more",
     });
     const saved = savePmd(text, tree);
+    // The heading's text ends before the spaces that precede its attribute block.
     expect(bodyOf(saved.text)).toBe("# Title  more {#intro}");
   });
 
@@ -1697,8 +1728,8 @@ describe("PMD save, twenty-first review round", () => {
 });
 
 describe("PMD save, twenty-second review round", () => {
-  it("saves a raw indented line the user un-indented, as a paragraph", () => {
-    const text = file("One.\n\n  note text");
+  it("saves a raw HTML block the user made plain text, as a paragraph", () => {
+    const text = file("One.\n\n<div>note</div>");
     const tree = editorTree(text);
     expect(tree.children[1].type).toBe("html");
     tree.children[1] = { type: "html", value: "note text" } as RootContent;
@@ -1707,8 +1738,8 @@ describe("PMD save, twenty-second review round", () => {
     expect(saved.notices).toContainEqual({ kind: "reshaped" });
   });
 
-  it("saves a raw * item line the user made a - item, as a list", () => {
-    const text = file("One.\n\n* item");
+  it("saves a raw HTML block the user made a - item, as a list", () => {
+    const text = file("One.\n\n<div>item</div>");
     const tree = editorTree(text);
     tree.children[1] = { type: "html", value: "- item" } as RootContent;
     const saved = savePmd(text, tree);

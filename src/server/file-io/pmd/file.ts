@@ -15,6 +15,7 @@
  */
 import type { Root, RootContent } from "mdast";
 import {
+  isCloserLine,
   isDirectiveOpen,
   type PmdBlock,
   type PmdIssue,
@@ -112,8 +113,6 @@ interface Closed {
   reshaped?: boolean;
 }
 
-const CLOSER = /^:{3,}$/;
-
 /**
  * Each line of a body that a leaf block holds, by line number, as its
  * container sees it: a line inside a quote or list item without the `> ` or
@@ -144,7 +143,7 @@ function survivesIn(lineMap: Map<number, number>, rel: Map<number, string>) {
     const at = lineMap.get(abs);
     if (at === undefined) return false;
     const now = rel.get(at) ?? "";
-    if (CLOSER.test(text)) return CLOSER.test(now);
+    if (isCloserLine(text)) return isCloserLine(now);
     if (isDirectiveOpen(text)) return isDirectiveOpen(now) !== null;
     return now === text;
   };

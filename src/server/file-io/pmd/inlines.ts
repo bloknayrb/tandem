@@ -1,23 +1,34 @@
 /**
- * PMD inline parser (SPEC 3.3), written by hand because micromark cannot be
- * configured into PMD's rules: PMD has no entities, no `_` emphasis, no
- * autolinks, no HTML, no link titles, and decides whether a `*` run opens or
- * closes by whitespace alone (CommonMark also looks at punctuation).
+ * PMD inline reader (SPEC 3.3): CommonMark 0.31.2's inlines, with inline
+ * directives added and reference links left as text (SPEC 3.6). Written by
+ * hand so that PMD's directives and its passage text sit in the same pass.
  *
- * Output is mdast phrasing content in the shapes `mdastToYDoc` takes. Images
- * and inline directives become `html` nodes holding their exact source, which
- * Tandem stores as a raw run (ADR-042) and writes back byte for byte.
+ * Output is mdast phrasing content in the shapes `mdastToYDoc` takes. Images,
+ * inline directives and HTML become `html` nodes holding their exact source,
+ * which Tandem stores as a raw run (ADR-042) and writes back byte for byte.
  *
  * Alongside the nodes it computes the passage text SPEC 2.4 defines for
  * comment quotes: markup removed, whitespace collapsed, a hard break as U+000A
- * and an image, form field or page reference as U+FFFC.
+ * and an image, form field or page reference as U+FFFC. HTML is markup, so it
+ * adds nothing; a character written by name or number adds itself.
  *
  * Linear apart from bracket matching, which is bounded by nesting depth 32
  * (SPEC 5) and by the line it scans.
  */
 import type { PhrasingContent } from "mdast";
 import { attrId, parseAttrBlock } from "./attrs.js";
+import { ASCII_PUNCT, matchEntity } from "./entities.js";
+import { clearHtmlCache, matchAutolink, matchInlineHtml } from "./html.js";
+import {
+  clearSpanCache,
+  codeSpanValue,
+  findCodeClose,
+  matchBracket,
+  matchTarget,
+  runEnd,
+} from "./inline-spans.js";
 import { absentMarkChar, isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
+
 
 export const OBJECT_CHAR = "\uFFFC";
 /**
@@ -30,12 +41,15 @@ let hardBreakMark = "\u0000";
 
 const MAX_NESTING = 32;
 const OBJECT_DIRECTIVES = new Set(["field", "check", "choice", "page"]);
-const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 /** A directive name, matched where it starts (no length limit, as in blocks.ts). */
 const DIRECTIVE_NAME = /[a-z][a-z0-9-]*/y;
+/** Unicode whitespace and punctuation as SPEC 3.3 counts them for emphasis. */
+const UNICODE_WS = /^[\t\n\f\r\p{Zs}]$/u;
+const UNICODE_PUNCT = /^[\p{P}\p{S}]$/u;
 
 interface Delim {
   kind: "delim";
+  ch: "*" | "_";
   count: number;
   orig: number;
   canOpen: boolean;
@@ -54,112 +68,34 @@ export interface InlineResult {
   nodes: PhrasingContent[];
   /** SPEC 2.4 passage text, already normalized. */
   text: string;
+  /** Offsets in the source where HTML starts (SPEC 4, `raw-html`). */
+  html: number[];
 }
 
+/** The start and the end of the text count as whitespace. */
 function isWs(c: string | undefined): boolean {
-  return c === undefined || /\s/.test(c);
+  return c === undefined || UNICODE_WS.test(c);
+}
+
+function isPunct(c: string | undefined): boolean {
+  return c !== undefined && UNICODE_PUNCT.test(c);
+}
+
+function charBefore(s: string, i: number): string | undefined {
+  if (i <= 0) return undefined;
+  const cp = s.codePointAt(i - 1) as number;
+  if (cp >= 0xdc00 && cp <= 0xdfff && i >= 2)
+    return String.fromCodePoint(s.codePointAt(i - 2) as number);
+  return s[i - 1];
+}
+
+function charAt(s: string, i: number): string | undefined {
+  if (i >= s.length) return undefined;
+  return String.fromCodePoint(s.codePointAt(i) as number);
 }
 
 function textLeaf(value: string): Leaf {
   return { kind: "node", node: { type: "text", value }, text: value };
-}
-
-/** End of a backtick run starting at i. */
-function runEnd(s: string, i: number, ch: string): number {
-  let j = i;
-  while (s[j] === ch) j++;
-  return j;
-}
-
-/**
- * Start positions of every backtick run, by run length, built once per string
- * for the duration of one `parseInlines` call (which clears it). Without it
- * each unmatched run rescanned the rest of the input, which a paragraph of
- * runs of growing length made quadratic. It holds every string parsed in the
- * call, outer paragraph and link or directive text alike, so returning to the
- * outer string after an inner one costs nothing.
- */
-const runCache = new Map<string, Map<number, number[]>>();
-
-function backtickRuns(s: string): Map<number, number[]> {
-  const cached = runCache.get(s);
-  if (cached) return cached;
-  const runs = new Map<number, number[]>();
-  for (let k = s.indexOf("`"); k !== -1; ) {
-    const e = runEnd(s, k, "`");
-    const list = runs.get(e - k) ?? [];
-    list.push(k);
-    runs.set(e - k, list);
-    k = s.indexOf("`", e);
-  }
-  runCache.set(s, runs);
-  return runs;
-}
-
-/** Start of the first backtick run of exactly `n` at or after `from`, or -1. */
-function findCodeClose(s: string, from: number, n: number): number {
-  const list = backtickRuns(s).get(n);
-  if (!list) return -1;
-  let lo = 0;
-  let hi = list.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (list[mid] < from) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo < list.length ? list[lo] : -1;
-}
-
-/**
- * Index of the `]` matching the `[` at `open`, skipping escapes and code
- * spans; -1 if none, or if brackets nest past the limit.
- */
-export function matchBracket(s: string, open: number): number {
-  let depth = 0;
-  let i = open;
-  while (i < s.length) {
-    const c = s[i];
-    if (c === "\\") {
-      i += 2;
-      continue;
-    }
-    if (c === "`") {
-      const e = runEnd(s, i, "`");
-      const close = findCodeClose(s, e, e - i);
-      i = close === -1 ? e : close + (e - i);
-      continue;
-    }
-    if (c === "[") depth++;
-    if (c === "]") depth--;
-    if (depth > MAX_NESTING) return -1;
-    if (depth === 0) return i;
-    i++;
-  }
-  return -1;
-}
-
-/** Parse `(target)` at `open`: no whitespace, balanced parens ≤ 8 deep. */
-export function matchTarget(s: string, open: number): { url: string; end: number } | null {
-  if (s[open] !== "(") return null;
-  let depth = 1;
-  let url = "";
-  let i = open + 1;
-  while (i < s.length) {
-    const c = s[i];
-    if (c === "\\" && ASCII_PUNCT.test(s[i + 1] ?? "")) {
-      url += s[i + 1];
-      i += 2;
-      continue;
-    }
-    if (/\s/.test(c)) return null;
-    if (c === "(") depth++;
-    if (c === ")") depth--;
-    if (depth > 9) return null;
-    if (depth === 0) return url.length > 0 ? { url, end: i + 1 } : null;
-    url += c;
-    i++;
-  }
-  return null;
 }
 
 interface Scan {
@@ -168,6 +104,10 @@ interface Scan {
   items: Item[];
   buf: string;
   depth: number;
+  /** Offset of `s` in the source `parseInlines` was given. */
+  base: number;
+  /** Offsets of HTML found, shared by the nested scans of one parse. */
+  html: number[];
 }
 
 function flush(st: Scan): void {
@@ -209,22 +149,27 @@ function scanBacktick(st: Scan): void {
     st.i = e;
     return;
   }
-  const value = st.s.slice(e, close).replace(/\n/g, " ");
+  const value = codeSpanValue(st.s.slice(e, close));
   push(st, { kind: "node", node: { type: "inlineCode", value }, text: value });
   st.i = close + n;
 }
 
-function scanStar(st: Scan): void {
-  const e = runEnd(st.s, st.i, "*");
-  const before = st.i === 0 ? undefined : st.s[st.i - 1];
-  const after = st.s[e];
+/** A run of `*` or `_`, and whether it can open or close (SPEC 3.3, Emphasis). */
+function scanDelim(st: Scan, ch: "*" | "_"): void {
+  const e = runEnd(st.s, st.i, ch);
+  const before = charBefore(st.s, st.i);
+  const after = charAt(st.s, e);
+  const left = !isWs(after) && (!isPunct(after) || isWs(before) || isPunct(before));
+  const right = !isWs(before) && (!isPunct(before) || isWs(after) || isPunct(after));
+  const under = ch === "_";
   flush(st);
   st.items.push({
     kind: "delim",
+    ch,
     count: e - st.i,
     orig: e - st.i,
-    canOpen: !isWs(after),
-    canClose: !isWs(before),
+    canOpen: under ? left && (!right || isPunct(before)) : left,
+    canClose: under ? right && (!left || isPunct(after)) : right,
   });
   st.i = e;
 }
@@ -240,12 +185,22 @@ function scanImage(st: Scan): boolean {
   return true;
 }
 
+/** Does any of these nodes hold a link? A link holds no link (SPEC 3.3). */
+function holdsLink(nodes: PhrasingContent[]): boolean {
+  return nodes.some(
+    (n) => n.type === "link" || ("children" in n && holdsLink(n.children as PhrasingContent[])),
+  );
+}
+
 function scanLink(st: Scan): boolean {
   const close = matchBracket(st.s, st.i);
   if (close === -1) return false;
   const target = matchTarget(st.s, close + 1);
   if (!target) return false;
-  const inner = parseInlinesAt(st.s.slice(st.i + 1, close), st.depth + 1);
+  const inner = parseInlinesAt(st.s.slice(st.i + 1, close), st.depth + 1, st, st.i + 1);
+  // Of two links one in the other, the inner one is the link: the outer
+  // bracket is text, and the scan goes on inside it.
+  if (holdsLink(inner.nodes)) return false;
   // A link with no visible text has nothing for the editor's link mark to sit
   // on, so the editor would lose it: it is carried as a raw run instead.
   const blank = inner.nodes.every((n) => n.type === "text" && n.value.trim() === "");
@@ -258,7 +213,7 @@ function scanLink(st: Scan): boolean {
   const node: PhrasingContent = {
     type: "link",
     url: target.url,
-    title: null,
+    title: target.title,
     children: inner.nodes as never,
   };
   // The link and the emphasis in it count toward the cap of emphasis around it.
@@ -284,7 +239,8 @@ function directiveId(value: string): string | undefined {
     try {
       close = matchBracket(value, j);
     } finally {
-      runCache.clear();
+      clearSpanCache();
+      clearHtmlCache();
     }
     if (close === -1) return undefined;
     j = close + 1;
@@ -326,17 +282,55 @@ function scanDirective(st: Scan): boolean {
   const text = OBJECT_DIRECTIVES.has(name)
     ? OBJECT_CHAR
     : content !== null
-      ? parseInlinesAt(content, st.depth + 1).rawText
+      ? parseInlinesAt(content, st.depth + 1, st, j - 1 - content.length).rawText
       : "";
   push(st, { kind: "node", node: { type: "html", value }, text });
   st.i = j;
   return true;
 }
 
+/** A line end: a hard break after two spaces or more, else a soft one. */
 function scanSoftBreak(st: Scan): void {
-  st.buf += "\n";
+  // Read from the source: asking the growing buffer would flatten it at every line.
+  if (st.s[st.i - 1] === " " && st.s[st.i - 2] === " " && st.buf.length >= 2) {
+    st.buf = trimEndBy(st.buf, isSpaceOrTab);
+    push(st, { kind: "node", node: { type: "break" }, text: hardBreakMark });
+  } else {
+    st.buf += "\n";
+  }
   st.i++;
   while (st.s[st.i] === " " || st.s[st.i] === "\t") st.i++;
+}
+
+/** A character written by name or number: text that opens and closes nothing. */
+function scanEntity(st: Scan): boolean {
+  const ent = matchEntity(st.s, st.i);
+  if (!ent) return false;
+  push(st, textLeaf(ent.value));
+  st.i = ent.end;
+  return true;
+}
+
+/** An address between `<` and `>` (a link), or HTML (a raw run). */
+function scanAngle(st: Scan): boolean {
+  const auto = matchAutolink(st.s, st.i);
+  if (auto) {
+    const node: PhrasingContent = {
+      type: "link",
+      url: auto.url,
+      title: null,
+      children: [{ type: "text", value: auto.text }],
+    };
+    push(st, { kind: "node", node, text: auto.text, nest: 1 });
+    st.i = auto.end;
+    return true;
+  }
+  const end = matchInlineHtml(st.s, st.i);
+  if (end === -1) return false;
+  st.html.push(st.base + st.i);
+  push(st, { kind: "node", node: { type: "html", value: st.s.slice(st.i, end) }, text: "" });
+  st.i = end;
+  return true;
 }
 
 function tryConstruct(st: Scan, c: string): boolean {
@@ -351,8 +345,10 @@ function scanOne(st: Scan): void {
   const c = st.s[st.i];
   if (c === "\\") return scanBackslash(st);
   if (c === "`") return scanBacktick(st);
-  if (c === "*") return scanStar(st);
+  if (c === "*" || c === "_") return scanDelim(st, c);
   if (c === "\n") return scanSoftBreak(st);
+  if (c === "&" && scanEntity(st)) return;
+  if (c === "<" && scanAngle(st)) return;
   if (tryConstruct(st, c)) return;
   st.buf += c;
   st.i++;
@@ -375,7 +371,7 @@ function ruleOfThreeBlocks(opener: Delim, closer: Delim): boolean {
 type Floors = Map<string, number>;
 
 function floorKey(closer: Delim): string {
-  return `${closer.orig % 3}|${closer.canOpen}`;
+  return `${closer.ch}|${closer.orig % 3}|${closer.canOpen}`;
 }
 
 /**
@@ -397,7 +393,7 @@ function findOpener(closerCell: Cell, floors: Floors): Cell | null {
   const floor = floors.get(floorKey(closer)) ?? 0;
   for (let k = closerCell.prev; k !== null && k.pos >= floor; k = k.prev) {
     const it = k.it;
-    if (it.kind !== "delim" || !it.canOpen || it.count === 0) continue;
+    if (it.kind !== "delim" || !it.canOpen || it.count === 0 || it.ch !== closer.ch) continue;
     if (ruleOfThreeBlocks(it, closer)) continue;
     return k;
   }
@@ -413,7 +409,7 @@ function shiftFloors(floors: Floors, o: number, c: number): void {
 }
 
 function delimToText(d: Delim): Leaf {
-  return textLeaf("*".repeat(d.count));
+  return textLeaf(d.ch.repeat(d.count));
 }
 
 /** Levels of emphasis and links a parsed node holds, itself included (SPEC 5). */
@@ -533,10 +529,18 @@ function normalizePassageText(raw: string, mark: string): string {
 interface RawInlineResult {
   nodes: PhrasingContent[];
   rawText: string;
+  html: number[];
 }
 
-function parseInlinesAt(s: string, depth: number): RawInlineResult {
-  const st: Scan = { s, i: 0, items: [], buf: "", depth };
+function parseInlinesAt(
+  s: string,
+  depth: number,
+  outer: Scan | null = null,
+  offset = 0,
+): RawInlineResult {
+  const base = outer ? outer.base + offset : 0;
+  const html = outer ? outer.html : [];
+  const st: Scan = { s, i: 0, items: [], buf: "", depth, base, html };
   while (st.i < s.length) scanOne(st);
   flush(st);
   const items = processEmphasis(st.items, depth);
@@ -545,17 +549,26 @@ function parseInlinesAt(s: string, depth: number): RawInlineResult {
       .map((it) => (it.kind === "delim" ? (it.count > 0 ? delimToText(it) : null) : it))
       .filter((it): it is Leaf => it !== null),
   );
-  return { nodes: leaves.map((l) => l.node), rawText: leaves.map((l) => l.text).join("") };
+  return {
+    nodes: leaves.map((l) => l.node),
+    rawText: leaves.map((l) => l.text).join(""),
+    html,
+  };
 }
 
 /** Parse a run of PMD inline source (lines joined by `\n`). */
 export function parseInlines(source: string): InlineResult {
-  runCache.clear();
+  clearSpanCache();
+  clearHtmlCache();
   hardBreakMark = absentMarkChar(source) ?? "\u0000";
   try {
     const r = parseInlinesAt(source, 0);
-    return { nodes: r.nodes, text: normalizePassageText(r.rawText, hardBreakMark) };
+    // A link's text is scanned once for its own sake and again where its
+    // outer bracket turned out to be text: each offset counts once.
+    const html = [...new Set(r.html)].sort((x, y) => x - y);
+    return { nodes: r.nodes, text: normalizePassageText(r.rawText, hardBreakMark), html };
   } finally {
-    runCache.clear();
+    clearSpanCache();
+    clearHtmlCache();
   }
 }

@@ -15,7 +15,8 @@
  *   cell): plain text, reported;
  * - an image: the raw `![alt](url)` run the reader keeps images as (its title
  *   is dropped, reported as dropped formatting);
- * - a link: no title (PMD links have none), whitespace in the URL written as
+ * - a link: its title kept on one line (one holding a blank line cannot be
+ *   written, so it is dropped and reported), whitespace in the URL written as
  *   `%20`, and a link with no URL becomes its text;
  * - a task item: PMD has no checkbox, so the box is kept as the text `[x] ` or
  *   `[ ] ` at the start of the item, and reported.
@@ -131,8 +132,21 @@ function inlineCode(value: string, place: Place, report: NormalizeReport): Phras
   return [{ type: "inlineCode", value: v }];
 }
 
+/**
+ * A link's title as the writer writes it: a line end in it, with the spaces
+ * around it, is one space; a title with a blank line cannot be written.
+ */
+function linkTitle(title: string | null | undefined, report: NormalizeReport): string | null {
+  if (!title) return null;
+  if (/\n[ \t]*\n/.test(title)) {
+    report.droppedMarks = true;
+    return null;
+  }
+  return title.replace(/[ \t]*\n[ \t]*/g, " ") || null;
+}
+
 function link(n: PhrasingContent & { type: "link" }, place: Place, report: NormalizeReport) {
-  if (n.title) report.droppedMarks = true;
+  const title = linkTitle(n.title, report);
   const children = phrasing(n.children, place, report);
   // PMD has no link with no target, so the mark is lost and the user told.
   if (n.url === "") {
@@ -145,7 +159,7 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
     return [{ type: "html" as const, value: blankLinkSource(n.url, text, place === "cell") }];
   }
   const url = place === "cell" ? pmdUrl(n.url).replace(/\|/g, "%7C") : pmdUrl(n.url);
-  return [{ ...n, url, title: null, children }];
+  return [{ ...n, url, title, children }];
 }
 
 /**
@@ -453,7 +467,10 @@ function rawBlock(source: string, report: NormalizeReport): Nodes | Nodes[] | nu
   if (back.length === 1 && node?.type === "html" && node.value === value) {
     return { type: "html", value };
   }
-  if (parsed.issues.length === 0 && back.length > 0) {
+  // HTML reads (as a raw block or run) but makes the file not valid PMD; it
+  // still reads back, so it does not stop the reparse.
+  const blocking = parsed.issues.filter((i) => i.code !== "raw-html");
+  if (blocking.length === 0 && back.length > 0) {
     report.reparsed = true;
     return blocks(
       back.map((b) => b.node as Nodes),
@@ -588,6 +605,16 @@ function signatureOf(node: unknown): string {
   if (typeof n.value === "string") return n.value;
   if (!Array.isArray(n.children)) return "";
   const inner = n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");
+  return wrapSignature(n, inner);
+}
+
+/**
+ * A list item and a quote bound their content, so a paragraph that moved
+ * into or out of one (an un-indented line joining the item above) differs;
+ * any other node is wrapped in its marks.
+ */
+function wrapSignature(n: { type?: string }, inner: string): string {
+  if (n.type === "listItem" || n.type === "blockquote") return `\u000e${inner}\u000f`;
   return `${markOf(n)}${inner}${markOf(n)}`;
 }
 
@@ -603,8 +630,10 @@ function markOf(n: { type?: string }): string {
       return "\u0004e";
     case "strong":
       return "\u0004s";
-    case "link":
-      return `\u0005${(n as { url?: string }).url ?? ""}\u0005`;
+    case "link": {
+      const l = n as { url?: string; title?: string | null };
+      return `\u0005${l.url ?? ""}\u0007${l.title ?? ""}\u0005`;
+    }
     case "heading":
       return `\u0006${(n as { depth?: number }).depth ?? 0}`;
     default:

@@ -28,7 +28,7 @@ import {
   uniqueHolder,
 } from "./anchor.js";
 import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
-import { isDirectiveOpen } from "./blocks.js";
+import { parseBody } from "./blocks.js";
 import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
 
 export interface CommentRemapCounts {
@@ -59,7 +59,6 @@ export interface CommentRemapResult {
 }
 
 const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
-const CLOSER = /^:{3,}$/;
 
 /** How many comments (replies included) a comments section holds. */
 export function countComments(lines: readonly string[]): number {
@@ -599,23 +598,31 @@ interface Scanned {
 /** One pass over the section, remapping each top-level comment line. */
 function scanSection(lines: string[], ctx: LineContext): Scanned {
   const r: Scanned = { out: [], topLevel: [], inputs: [] };
-  let depth = 0;
-  let fence: string | null = null;
-  for (const line of lines) {
-    // A fenced code block in a comment's text is code: nothing in it opens or
-    // closes a directive, as in the body reader.
-    if (fence !== null || line.startsWith("```")) {
-      fence = fence === null ? (/^`+/.exec(line)?.[0] ?? "```") : line === fence ? null : fence;
-      r.out.push(line);
-      continue;
-    }
-    if (depth === 0 && COMMENT_LINE.test(line)) remapTopLevel(line, r, ctx);
+  const top = topLevelCommentLines(lines);
+  lines.forEach((line, k) => {
+    if (top.has(k + 1)) remapTopLevel(line, r, ctx);
     else r.out.push(line);
-    // The same opener test as the body reader, so depth cannot drift.
-    if (isDirectiveOpen(line)) depth++;
-    else if (CLOSER.test(line)) depth = Math.max(0, depth - 1);
-  }
+  });
   return r;
+}
+
+/**
+ * The lines (1-based) of the comments that sit at the section's top level,
+ * read as the body reader reads a body: a comment line inside a code block,
+ * or inside another directive, is that block's text, so directive depth
+ * cannot drift from the reader's.
+ */
+function topLevelCommentLines(lines: string[]): Set<number> {
+  const out = new Set<number>();
+  let depth = 0;
+  for (const b of parseBody(lines.join("\n")).blocks) {
+    if (b.kind !== "leaf") continue;
+    const first = b.lines[0];
+    if (depth === 0 && COMMENT_LINE.test(first.text)) out.add(first.abs);
+    if (b.marker === "open") depth++;
+    else if (b.marker === "close") depth = Math.max(0, depth - 1);
+  }
+  return out;
 }
 
 function remapTopLevel(line: string, r: Scanned, ctx: LineContext): void {

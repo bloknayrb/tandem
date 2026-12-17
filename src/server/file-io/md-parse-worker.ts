@@ -121,7 +121,8 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
     }
     const payload: PmdLoadPayload = {
       tree: loaded.tree,
-      issueCount: loaded.issues.length,
+      // Lines, not issues: one line can hold two (raw HTML inside an unclosed directive).
+      issueCount: new Set(loaded.issues.map((i) => i.line)).size,
       conditions: loaded.conditions,
     };
     return capped(JSON.stringify(payload), message.maxReplyChars);

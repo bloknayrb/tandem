@@ -125,7 +125,7 @@ function gapBefore(prev: Entry | undefined, cur: Entry, ctx: Ctx, defaultGap: nu
  * canonical form is still that kind: canonicalize's per-block stand-in is not,
  * and that block is written afresh.
  */
-function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
+function emitEntry(e: Entry, ctx: Ctx, listAvoid?: string): OutLine[] {
   if (e.matched && e.disk) {
     return copied(e.disk);
   }
@@ -149,7 +149,25 @@ function emitEntry(e: Entry, ctx: Ctx): OutLine[] {
     const lines = [...keepOrigin(inner, e.disk), ...quoteTail(e.disk, ctx)];
     return keepOrigin(quoteOut(lines, e.disk), e.disk);
   }
-  return keepOrigin(written(writeBlock(e.node as BlockContent, ctx.report)), e.disk, e.noOrigin);
+  const fresh = writeBlock(e.node as BlockContent, ctx.report, listAvoid);
+  return keepOrigin(written(fresh), e.disk, e.noOrigin);
+}
+
+/**
+ * The bullet or delimiter of the list a sibling's lines start with, when
+ * `node` is a list of the same kind: a list written after it must use
+ * another, or the two read as one.
+ */
+function listAvoidAfter(
+  prev: OutLine[] | undefined,
+  prevNode: RootContent | undefined,
+  node: RootContent,
+) {
+  if (node.type !== "list" || prevNode?.type !== "list" || prevNode.ordered !== node.ordered) {
+    return undefined;
+  }
+  const m = /^ {0,3}(?:([-+*])|\d{1,9}([.)]))/.exec(prev?.[0]?.text ?? "");
+  return m ? (m[1] ?? m[2]) : undefined;
 }
 
 /**
@@ -220,9 +238,11 @@ function emitSiblings(
 ): OutLine[] {
   const entries = pairSiblings({ disk, diskCanon, newNodes }, ctx.mode);
   const out: OutLine[] = [];
+  let prev: OutLine[] | undefined;
   entries.forEach((e, k) => {
-    const lines = emitEntry(e, ctx);
+    const lines = emitEntry(e, ctx, listAvoidAfter(prev, entries[k - 1]?.node, e.node));
     if (lines.length === 0) return;
+    prev = lines;
     // A code block copied with its fence unclosed (it ran to the end of its
     // container on disk) gets its closing fence once something follows it.
     const fence = k < entries.length - 1 ? openFence(e) : undefined;
@@ -257,22 +277,45 @@ function gapLines(prev: Entry | undefined, cur: Entry, gap: number, ctx: Ctx): O
 
 // -- Lists -------------------------------------------------------------------
 
-/** Re-lay an item's content under a (possibly new) marker. */
-function layItem(marker: string, content: OutLine[]): OutLine[] {
+/**
+ * Re-lay an item's content under a (possibly new) marker, indented to
+ * `width` columns: the disk item's content column when its marker is kept
+ * (a `-` alone on its line, or `-` and a tab, sets a column the marker's
+ * length does not give), else the fresh marker's length.
+ */
+function layItem(marker: string, content: OutLine[], width = marker.length): OutLine[] {
   const texts = itemLines(
     marker,
     content.map((l) => l.text),
+    width,
   );
   if (content.length === 0) return [{ text: texts[0], abs: null }];
   return content.map((l, k) => ({ ...l, text: texts[k] }));
 }
 
+/** An item's lines as its content sees them, partial tabs resolved. */
 function itemContentCopy(it: PmdItem): OutLine[] {
-  const w = it.marker.length;
-  return it.lines.map((l) => ({
-    text: l.text.slice(w),
-    abs: l.abs,
-  }));
+  return it.content.map((l) => ({ text: l.text, abs: l.abs }));
+}
+
+/** The width to indent an item's content under `marker`. */
+function itemWidth(marker: string, disk: PmdItem | undefined): number {
+  return disk && marker === disk.marker ? disk.contentCol : marker.length;
+}
+
+/** A list marker's parts: indent, number (or bullet), delimiter, spacing. */
+const MARKER_RE = /^( {0,3})(\d{1,9}|[-+*])([.)]?)([ \t]*)$/;
+
+/**
+ * A fresh marker in the disk list's style. CommonMark starts a new list at a
+ * different bullet character or number delimiter, so a fresh `- ` in a `*`
+ * list, or `3. ` in a `1)` list, would split the list in two.
+ */
+function styled(fresh: string, disk: ListBlock | undefined): string {
+  const first = disk?.items[0]?.marker.match(MARKER_RE);
+  if (!first) return fresh;
+  if (!disk?.node.ordered) return fresh.replace("-", first[2]);
+  return first[3] === ")" ? fresh.replace(".", ")") : fresh;
 }
 
 /** The marker to write for an item: its own when still right, else a fresh one. */
@@ -281,18 +324,20 @@ function itemMarker(
   list: List,
   index: number,
   counting: boolean,
+  diskList?: ListBlock,
 ): string {
+  const fresh = (k: number) => styled(listMarker(list, k), diskList);
   // A new item in a list that did not count up on disk (all `1.`) takes the
   // first item's number, keeping that style.
-  if (!disk) return list.ordered && !counting ? listMarker(list, 0) : listMarker(list, index);
+  if (!disk) return list.ordered && !counting ? fresh(0) : fresh(index);
   // A kept marker must be the list's kind (`- ` vs a number), or a list
   // switched between bulleted and numbered would be written as two lists.
-  if (/^\d/.test(disk.marker) !== (list.ordered === true)) return listMarker(list, index);
+  if (/^ *\d/.test(disk.marker) !== (list.ordered === true)) return listMarker(list, index);
   if (!list.ordered) return disk.marker;
   // A list that counted up on disk is renumbered after an insert or delete;
   // one written in another style (all `1.`) keeps its numbers, except the
   // first, which carries the start.
-  if (counting || index === 0) return numberLike(disk.marker, listMarker(list, index));
+  if (counting || index === 0) return numberLike(disk.marker, fresh(index));
   return disk.marker;
 }
 
@@ -302,24 +347,32 @@ function itemMarker(
  * its marker byte for byte.
  */
 function numberLike(diskMarker: string, fresh: string): string {
-  const digits = diskMarker.slice(0, -2);
-  if (!digits.startsWith("0")) return fresh;
-  return `${fresh.slice(0, -2).padStart(digits.length, "0")}. `;
+  const disk = diskMarker.match(MARKER_RE);
+  const made = fresh.match(MARKER_RE);
+  if (!disk || !made) return fresh;
+  const [, indent, digits, , space] = disk;
+  const number = digits.startsWith("0") ? made[2].padStart(digits.length, "0") : made[2];
+  const out = `${indent}${number}${made[3]}${space}`;
+  // A different number keeps the disk's spacing only while the content
+  // column stays put and is the marker's length (a tab sets its own column).
+  if (space.includes("\t")) return out === diskMarker ? out : `${indent}${number}${made[3]} `;
+  return out.length === diskMarker.length || space === "" ? out : `${indent}${number}${made[3]} `;
 }
 
 /** Did the list on disk number its items start, start + 1, …, or have no numbers? */
 function countsUp(disk: ListBlock): boolean {
   // A bulleted list made numbered is numbered afresh.
   if (!disk.node.ordered) return true;
-  const nums = disk.items.map((it) => Number.parseInt(it.marker, 10));
+  const nums = disk.items.map((it) => Number.parseInt(it.marker.trimStart(), 10));
   return nums.every((n, k) => n === nums[0] + k);
 }
 
-function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, counting: boolean): OutLine[] {
-  const marker = itemMarker(e.disk, list, index, counting);
+function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt): OutLine[] {
+  const marker = itemMarker(e.disk, list, index, at.counting, at.disk);
+  const width = itemWidth(marker, e.disk);
   if (e.matched && e.disk) {
     if (marker === e.disk.marker) return copied(e.disk);
-    return layItem(marker, itemContentCopy(e.disk));
+    return layItem(marker, itemContentCopy(e.disk), width);
   }
   if (e.disk && e.diskCanon && e.disk.children.length === e.diskCanon.children.length) {
     const content = emitSiblings(
@@ -329,10 +382,16 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, counting: b
       ctx,
       e.node.spread ? 1 : 0,
     );
-    return keepOrigin(layItem(marker, content), e.disk, e.noOrigin);
+    return keepOrigin(layItem(marker, content, width), e.disk, e.noOrigin);
   }
   const fresh = written(writeItemBlocks(e.node, ctx.report));
-  return keepOrigin(layItem(marker, fresh), e.disk, e.noOrigin);
+  return keepOrigin(layItem(marker, fresh, width), e.disk, e.noOrigin);
+}
+
+/** What an item needs of its list on disk. */
+interface ListAt {
+  counting: boolean;
+  disk: ListBlock;
 }
 
 interface ItemEntry {
@@ -375,7 +434,7 @@ function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLi
       const gap = gapBefore(entries[k - 1], e, ctx, list.spread ? 1 : 0);
       out.push(...gapLines(entries[k - 1], e, gap, ctx));
     }
-    out.push(...emitItem(item, list, k, ctx, counting));
+    out.push(...emitItem(item, list, k, ctx, { counting, disk }));
   });
   return out;
 }
