@@ -815,7 +815,8 @@ describe("createDocumentWorkspace — the close funnel", () => {
     const refused = () => new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
     const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: refused });
     h.confirmReplies.push(true);
-    expect(await h.ws.closeTabAndRecord("p")).toBe(false);
+    // True: a refusal is not the user's Cancel, so a bulk close goes on.
+    expect(await h.ws.closeTabAndRecord("p")).toBe(true);
     expect(h.calls.closeTab).toEqual(["p"]);
     expect(h.stack).toEqual([]);
     expect(h.calls.log).not.toContain("onTabClosed:p");
@@ -828,8 +829,28 @@ describe("createDocumentWorkspace — the close funnel", () => {
     const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
     const refused = () => new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
     const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: refused });
-    expect(await h.ws.closeTabAndRecord("p")).toBe(false);
+    await h.ws.closeTabAndRecord("p");
     expect(h.stack).toEqual([]);
+    h.dispose();
+  });
+
+  it("keeps a .pmd tab's state when its close is answered with anything but success", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    const gone = () => new Response(JSON.stringify({ error: "NOT_FOUND" }), { status: 404 });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: gone });
+    await h.ws.closeTabAndRecord("p");
+    expect(h.stack).toEqual([]);
+    expect(h.calls.log).not.toContain("onTabClosed:p");
+    h.dispose();
+  });
+
+  it("a refused .pmd close does not stop Close Others", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    const refused = () => new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
+    const tabs = [tab({ id: "a" }), pmd, tab({ id: "c" }), tab({ id: "d" })];
+    const h = harness({ tabs, activeTabId: "a", closeResponse: refused });
+    await h.ws.closeOtherTabs("a");
+    expect(h.calls.closeTab).toEqual(["p", "c", "d"]);
     h.dispose();
   });
 

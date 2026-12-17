@@ -31,7 +31,7 @@ import type { FormatAdapter, LoadIssue, Prepared } from "./types.js";
 export function decodePmd(content: string | Buffer): string {
   if (typeof content === "string") return content;
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(content);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
   } catch {
     throw pmdFormatError("This Portable Markdown file is not valid UTF-8 text.");
   }

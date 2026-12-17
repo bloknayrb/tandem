@@ -55,8 +55,10 @@ interface CloseSteps {
 
 /**
  * Close a tab and drop its local state. A close the server can refuse is
- * awaited first, and a refusal keeps the tab whole and active again (false,
- * as a cancelled close); any other close drops the state before it lands.
+ * awaited first, and a refusal keeps the tab whole and active again; any other
+ * close drops the state before it lands. True either way: false is the user's
+ * Cancel alone, and a bulk close stops on it, so one refused tab must not
+ * stop the rest.
  */
 export async function closeAndDrop(
   tab: Pick<OpenTab, "format" | "fileName">,
@@ -71,27 +73,26 @@ export async function closeAndDrop(
   }
   const closed = await report();
   if (!steps.alive()) return closed;
-  if (!closed) {
-    if (wasActive) steps.reactivate();
-    return false;
-  }
-  steps.drop();
+  if (closed) steps.drop();
+  else if (wasActive) steps.reactivate();
   return true;
 }
 
 /**
  * Say what the server did with a close, where the user needs to know: it kept
  * the unsaved edits in Version history, or it refused the close because it
- * could not keep them (`409 BACKUP_FAILED`, `routes/close.ts`). False only
- * for that refusal: the document is still open.
+ * could not keep them (`409 BACKUP_FAILED`, `routes/close.ts`). True only when
+ * the close landed (or no request was made): a failed request or any refusal
+ * may leave the document open, so its local state must stay.
  */
 export async function reportCloseResult(
   closing: Promise<Response | null> | undefined,
   fileName: string,
   notify: Notify,
 ): Promise<boolean> {
+  if (closing === undefined) return true;
   const res = await closing;
-  if (!res) return true;
+  if (!res) return false;
   const body = (await res.json().catch(() => null)) as {
     error?: string;
     data?: { unsavedEditsKept?: boolean };
@@ -105,5 +106,5 @@ export async function reportCloseResult(
     );
     return false;
   }
-  return true;
+  return res.ok;
 }

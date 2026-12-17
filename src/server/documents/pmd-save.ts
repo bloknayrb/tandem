@@ -191,6 +191,12 @@ function unchangedSince(
   return null;
 }
 
+/** A read's rejection: null for a file that is gone, otherwise rethrown. */
+function nullIfMissing(err: unknown): null {
+  if (isMissing(err)) return null;
+  throw err;
+}
+
 /** Merge the edit into the `.pmd` on disk and write it (see the header for the order). */
 export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome> {
   const { id, doc, docState } = input;
@@ -198,8 +204,9 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   const edited = yDocToMdast(doc);
   const generation = contentGeneration(doc);
 
-  // 2. The disk bytes.
-  const diskBytes = await readRegularFile(docState.filePath);
+  // 2. The disk bytes. Gone since the caller's stat: an external change, as in 3.
+  const diskBytes = await readRegularFile(docState.filePath).catch(nullIfMissing);
+  if (diskBytes === null) return { kind: "skipped", skipCode: "FILE_MODIFIED" };
   let diskText: string;
   try {
     diskText = decodePmd(diskBytes);

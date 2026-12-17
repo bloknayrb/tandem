@@ -292,6 +292,9 @@ const FAN_IN = [
   // reload, which keeps the instance.
   "server/local-model/collaborator.ts -> server/documents/content-generation.ts (value) x1",
   "server/local-model/collaborator.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/close-keep.ts -> server/documents/dirty.ts (value) x1",
+  "server/mcp/close-keep.ts -> server/documents/keep-unsaved.ts (value) x1",
+  "server/mcp/close-keep.ts -> server/documents/registry.ts (type) x1",
   "server/mcp/convert.ts -> server/documents/open.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/dirty.ts (value) x1",
   // x2: document-service.ts both imports from the registry AND re-exports

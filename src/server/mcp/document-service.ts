@@ -44,8 +44,6 @@ import {
 } from "../documents/dirty.js";
 import {
   type KeptBackup,
-  keepUnsavedEdits,
-  notifyUnsavedEditsKept,
   reportKeptBackupOnFailure,
   unsavedEditsOf,
 } from "../documents/keep-unsaved.js";
@@ -112,6 +110,7 @@ import {
 import { addStartupNotice, beginStartupRestore, endStartupRestore } from "../startup-notices.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { carriedOverCandidates } from "./chat-handled.js";
+import { closeKeepActor, keepOnClose, keepsEditsOnClose, notifyCloseKept } from "./close-keep.js";
 
 // --- Multi-document state (ADR-033: moved to src/server/documents/registry.ts) ---
 //
@@ -126,7 +125,6 @@ import {
   docCount,
   getActiveDocId,
   getOpenDocs,
-  type OpenDoc,
   updateDocumentWhenReady,
 } from "../documents/registry.js";
 
@@ -223,15 +221,6 @@ function adapterCanSave(format: string, isBinary: boolean): boolean {
   if (format === "pmd") return true;
   const adapter = getAdapter(format);
   return Boolean(isBinary ? adapter.saveBinary : adapter.save);
-}
-
-/**
- * Does this close keep the unsaved edits first? When the caller asked, and always
- * for a file of an explicit-save format (`.pmd`) with edits not yet saved into it.
- */
-function keepsEditsOnClose(asked: boolean | undefined, id: string, docState: OpenDoc): boolean {
-  if (asked === true) return true;
-  return docState.source === "file" && EXPLICIT_SAVE_FORMATS.has(docState.format) && isDirty(id);
 }
 
 /**
@@ -1847,7 +1836,7 @@ export async function closeDocumentById(
         // sink. The cost is a backup, and a notice, for a dirty flag over text
         // that already matches disk — harmless, and the byte-identical skip
         // keeps a repeat from writing again.
-        if (edits !== null) unsavedEditsKept = await keepUnsavedEdits(docState.filePath, edits);
+        if (edits !== null) unsavedEditsKept = await keepOnClose(docState.filePath, edits, opts);
       } catch (err) {
         // A failed snapshot, the size cap, or edits the serializer could not
         // write: all `BACKUP_FAILED`, the code the skill keys on.
@@ -1867,6 +1856,7 @@ export async function closeDocumentById(
         docState.filePath,
         "close",
         unsavedEditsKept,
+        { actor: closeKeepActor(opts) },
       ) as Error;
       return { success: false, error: err.message };
     }
@@ -2016,7 +2006,7 @@ export async function closeDocumentById(
     stopAutoSave();
   }
 
-  if (unsavedEditsKept) notifyUnsavedEditsKept(safeId, closedPath, "close", unsavedEditsKept);
+  if (unsavedEditsKept) notifyCloseKept(safeId, closedPath, unsavedEditsKept, opts);
   return {
     success: true,
     closedPath,

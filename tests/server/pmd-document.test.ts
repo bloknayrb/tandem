@@ -32,6 +32,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 }));
 
 import { openFromDisk } from "../../src/server/documents/open.js";
+import { savePmdToDisk } from "../../src/server/documents/pmd-save.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
 import { replaceContentAndReload } from "../../src/server/documents/replace-content.js";
 import {
@@ -39,11 +40,12 @@ import {
   releaseReloadGuard,
   reloadFromDisk,
 } from "../../src/server/documents/watcher.js";
+import { keptEditsNotice, listDocBackups } from "../../src/server/file-io/doc-backup.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
-import { saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
+import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
-import { SESSION_DIR } from "../../src/server/platform.js";
+import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { loadSession, saveSession } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
@@ -225,6 +227,42 @@ describe(".pmd open, edit and Save", () => {
     const result = await saveDocumentToDisk(opened.documentId, "mcp");
     expect(result.status).toBe("skipped");
     await expect(fs.access(p)).rejects.toThrow();
+  });
+
+  it("refuses to save a file that starts with a byte-order mark, and leaves it as it was", async () => {
+    const bom = `\uFEFF${FILE}`;
+    const p = await writeFixture("bom.pmd", bom);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.errorCode).toBe("PMD_DISK_INVALID");
+    expect(await fs.readFile(p, "utf-8")).toBe(bom);
+  });
+
+  it("the editor's close of a dirty .pmd keeps the edits as the user's own, not Claude's", async () => {
+    const p = await writeFixture("closed.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    resetForTesting();
+    const result = await closeDocumentById(opened.documentId);
+    expect(result.success).toBe(true);
+    expect(getBuffer().some((n) => n.type === "unsaved-edits-kept")).toBe(false);
+    const appData = resolveAppDataDir();
+    const backups = await listDocBackups(p, appData);
+    expect(backups.some((b) => b.kind === "unsaved")).toBe(true);
+    expect(await keptEditsNotice(p, appData, backups)).toBeNull();
+  });
+
+  it("a save whose file vanished before it was read is skipped, never an error", async () => {
+    const p = await writeFixture("vanished.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const docState = getOpenDocs().get(opened.documentId);
+    if (!docState) throw new Error("not open");
+    await fs.rm(p);
+    const doc = getOrCreateDocument(opened.documentId);
+    const r = await savePmdToDisk({ id: opened.documentId, doc, docState, rawConflict: undefined });
+    expect(r).toMatchObject({ kind: "skipped", skipCode: "FILE_MODIFIED" });
   });
 
   it("a restore that fails after keeping the edits says they were kept", async () => {
