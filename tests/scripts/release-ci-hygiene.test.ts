@@ -397,15 +397,36 @@ describe("#1949 the accepted signing-job exposure keeps its tracked bound", () =
     expect(load("publish.yml").jobs?.publish?.environment).toBe("npm");
   });
 
-  it("build-tauri's Rust cache shares no key with any other job (bound item 5)", () => {
-    // A `shared-key`, `key` or `prefix-key` is the only way this step could
-    // restore a cache a pull-request run wrote, which voids the acceptance.
-    // Pin the whole `with` so any added key input fails here.
-    const caches = (jobOf("tauri-release.yml", "build-tauri").steps ?? []).filter((step) =>
-      step.uses?.startsWith("Swatinem/rust-cache@"),
+  it("build-tauri restores no build cache (bound item 5)", () => {
+    // A tag build restores default-branch caches, and any code running in a
+    // master-push CI job can save an entry under a predictable key. So the
+    // signing job restores no compiled output at all. setup-node's npm cache
+    // is the one exception: it holds tarballs `npm ci` checks against the
+    // lockfile's integrity hashes.
+    const steps = jobOf("tauri-release.yml", "build-tauri").steps ?? [];
+    const caches = steps.filter(
+      (step) =>
+        step.uses?.startsWith("Swatinem/rust-cache@") ||
+        step.uses?.startsWith("actions/cache@") ||
+        step.uses?.startsWith("actions/cache/"),
     );
-    expect(caches).toHaveLength(1);
-    expect(caches[0]?.with).toEqual({ workspaces: "./src-tauri -> target" });
+    expect(caches).toEqual([]);
+    const nodeCaches = steps
+      .filter((step) => step.uses?.startsWith("actions/setup-node@"))
+      .map((step) => step.with?.cache);
+    expect(nodeCaches).toEqual(["npm"]);
+  });
+
+  it("no release step interpolates github.ref into a script body", () => {
+    // A tag name may hold a quote; inside a script it becomes code. The ref
+    // goes through `env:` instead.
+    for (const file of ["tauri-release.yml", "publish.yml"]) {
+      for (const { job, step } of stepsOf(file)) {
+        expect(step.run ?? "", `${file} ${job} ${step.name ?? step.uses}`).not.toMatch(
+          /\$\{\{\s*github\.(ref|ref_name|head_ref)\s*\}\}/,
+        );
+      }
+    }
   });
 
   it("both lockfiles the bound relies on are committed", () => {
