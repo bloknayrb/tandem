@@ -8,14 +8,28 @@
  * twin. This rewrites only those two attributes, in place, and leaves every
  * other byte of the section alone (comment text, authors, dates, ids, `re`).
  *
- * Outcomes per comment: unchanged; `at` moved; `quote` dropped (the block was
- * rewritten and the passage is no longer certain to be the first occurrence);
- * made whole-document (its block is gone); or, for a highlight (a leaf comment
- * with no text), removed with its block. What this reports is counts only,
+ * Each comment's block is found again by one ordered rule (`resolveTarget`):
+ * the block that survived text-identical and unique; else the block the save
+ * paired it with, while the quote survives there; else the one block holding
+ * a unique quote (a split or a merge); else the paired block without the
+ * quote (a highlight, which is its quote, is dropped); else none, and the
+ * comment becomes whole-document (a highlight is dropped). Every result is
+ * then checked against the new body (`checkResult`); a failure is a bug,
+ * repaired and counted, never written. What this reports is counts only,
  * never comment text or authors: a save notice can reach Claude.
  */
+
+import {
+  type BodyIndex,
+  type IndexedBlock,
+  indexBody,
+  joins,
+  quoteSurvives,
+  uniqueHolder,
+} from "./anchor.js";
 import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
-import { isDirectiveOpen, type PmdBlock, parseBody } from "./blocks.js";
+import { isDirectiveOpen } from "./blocks.js";
+import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
 
 export interface CommentRemapCounts {
   moved: number;
@@ -30,6 +44,12 @@ export interface CommentRemapCounts {
    * document-level by it.
    */
   brokenAnchorsCleared: number;
+  /**
+   * Results that failed the check against the new body, repaired (made
+   * whole-document, or a highlight dropped). Always 0 unless the remap has a
+   * bug; the fuzz test holds it there.
+   */
+  invariantRepairs: number;
 }
 
 export interface CommentRemapResult {
@@ -40,76 +60,28 @@ export interface CommentRemapResult {
 
 const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
 const CLOSER = /^:{3,}$/;
-
-/**
- * Every line a block (at any depth) starts on, and for every line of a block
- * the start of the innermost block holding it.
- */
-function blockStarts(body: string): { starts: Set<number>; owners: Map<number, number> } {
-  const starts = new Set<number>();
-  const owners = new Map<number, number>();
-  const visit = (blocks: PmdBlock[]) => {
-    for (const b of blocks) {
-      starts.add(b.lines[0].abs);
-      // Children are visited after, so the innermost block wins.
-      for (const l of b.lines) owners.set(l.abs, b.lines[0].abs);
-      if (b.kind === "quote") visit(b.children);
-      if (b.kind === "list") for (const it of b.items) visit(it.children);
-    }
-  };
-  visit(parseBody(body).blocks);
-  return { starts, owners };
-}
-
-/** Passage texts of the innermost block starting on each body line. */
-function textIndex(body: string): Map<number, string[]> {
-  const index = new Map<number, string[]>();
-  const visit = (blocks: PmdBlock[]) => {
-    for (const b of blocks) {
-      if (b.kind === "leaf" && (b.text !== undefined || b.cells !== undefined)) {
-        index.set(b.lines[0].abs, b.cells ?? [b.text as string]);
-      }
-      if (b.kind === "quote") visit(b.children);
-      if (b.kind === "list") for (const it of b.items) visit(it.children);
-    }
-  };
-  visit(parseBody(body).blocks);
-  return index;
-}
-
-function occurrences(texts: string[], quote: string): number {
-  let n = 0;
-  for (const t of texts) {
-    for (let i = t.indexOf(quote); i !== -1 && n < 2; i = t.indexOf(quote, i + 1)) n++;
-  }
-  return n;
-}
+/** A quote shorter than this is too common to find again by its text alone. */
+const MIN_LED_QUOTE = 3;
 
 interface LineContext {
   lineMap: Map<number, number>;
-  verbatimStarts: Set<number>;
-  texts: Map<number, string[]>;
-  /** Passage texts of the disk body, by its line numbers. */
-  oldTexts: Map<number, string[]>;
-  /** Lines a block started on in the disk body. */
-  oldStarts: Set<number>;
-  /** For each disk body line in a block, the start of the innermost one. */
-  oldOwners: Map<number, number>;
-  /** Lines a block starts on in the new body, and each line's innermost block. */
-  newStarts: Set<number>;
-  newOwners: Map<number, number>;
-  /** How many lines the disk body has: an `at` past them named no line. */
-  oldLineCount: number;
-  /** How many lines the new body has. */
-  newLineCount: number;
+  disk: BodyIndex;
+  now: BodyIndex;
   counts: CommentRemapCounts;
   /** Ids of the highlights this remap removed. */
   droppedIds: Set<string>;
+  /** New block start to the disk block written there, built on first use. */
+  origins?: Map<number, number>;
 }
 
 /** A top-level comment line's index in the output. */
 interface TopLevel {
   k: number;
+}
+
+function attrsOf(line: string): AttrBlock | null {
+  const brace = line.indexOf("{");
+  return brace === -1 ? null : parseAttrBlock(line, brace);
 }
 
 /**
@@ -123,8 +95,7 @@ function orphanReplies(out: string[], topLevel: TopLevel[], ctx: LineContext): v
   if (ctx.droppedIds.size === 0) return;
   topLevel.forEach(({ k }) => {
     const line = out[k];
-    const brace = line.indexOf("{");
-    const block = brace === -1 ? null : parseAttrBlock(line, brace);
+    const block = attrsOf(line);
     const re = block ? attrValue(block, "re") : undefined;
     if (!block || re === undefined || !ctx.droppedIds.has(re)) return;
     out[k] = rewriteAttrBlock(line, block, { re: null });
@@ -135,37 +106,16 @@ function orphanReplies(out: string[], topLevel: TopLevel[], ctx: LineContext): v
   });
 }
 
-/**
- * Does the block now at `newAt` read exactly as the one at `at` did? Then the
- * quote's first occurrence is the same passage, even if the block was written
- * afresh (a fallback save mode rewrites every block).
- */
-function sameText(ctx: LineContext, at: number, newAt: number): boolean {
-  const before = ctx.oldTexts.get(at);
-  const after = ctx.texts.get(newAt);
-  return (
-    before !== undefined &&
-    after !== undefined &&
-    before.length === after.length &&
-    before.every((t, k) => t === after[k])
-  );
-}
-
-function lineCount(body: string): number {
-  return body === "" ? 0 : body.split("\n").length;
-}
-
 /** SPEC 2.4: a comment with no content (a leaf) is a highlight when it has a quote. */
 function isHighlight(line: string, block: AttrBlock): boolean {
   return line.startsWith(":: ") && attrValue(block, "quote") !== undefined;
 }
 
 /**
- * A comment whose line this save deleted: a highlight goes with it, and a
- * comment (a leaf with no quote included) becomes document-level (a reply
- * stays in its parent's thread).
+ * A comment whose block is gone: a highlight goes with it, and a comment (a
+ * leaf with no quote included) becomes document-level (a reply stays in its
+ * parent's thread).
  */
-
 function goneWithLine(line: string, block: AttrBlock, ctx: LineContext): string | null {
   if (isHighlight(line, block)) {
     ctx.counts.highlightsDropped++;
@@ -175,41 +125,6 @@ function goneWithLine(line: string, block: AttrBlock, ctx: LineContext): string 
   }
   if (attrValue(block, "re") === undefined) ctx.counts.madeDocumentLevel++;
   return rewriteAttrBlock(line, block, { at: null, quote: null });
-}
-
-/** An `at` naming a kept line where no block began, moved with it. */
-function followLine(
-  line: string,
-  block: AttrBlock,
-  newAt: number,
-  at: number,
-  ctx: LineContext,
-): string {
-  if (newAt === at) return line;
-  ctx.counts.moved++;
-  return rewriteAttrBlock(line, block, { at: String(newAt) });
-}
-
-/** Is `quote` still certain to name the same passage of the block now at `newAt`? */
-function quoteStillFirst(
-  ctx: LineContext,
-  quote: string,
-  at: number,
-  newAt: number,
-  sameStart: boolean,
-): boolean {
-  // An empty quote names no passage, so no rewrite can make it ambiguous.
-  if (quote === "") return true;
-  // Bytes copied or text unchanged prove it only while a block still starts
-  // there: a reshape can merge the copied lines into a larger block.
-  if (sameStart && (ctx.verbatimStarts.has(at) || sameText(ctx, at, newAt))) return true;
-  // Otherwise only a passage that was the block's one occurrence and still
-  // is one: where the disk block had it twice, the first may be the one the
-  // edit removed, and the one left a different passage.
-  return (
-    occurrences(ctx.oldTexts.get(at) ?? [], quote) === 1 &&
-    occurrences(ctx.texts.get(newAt) ?? [], quote) === 1
-  );
 }
 
 /**
@@ -225,8 +140,8 @@ function outOfRange(
   ctx: LineContext,
 ): string | null | undefined {
   if (at < 1) return line;
-  if (at <= ctx.oldLineCount) return undefined;
-  if (at > ctx.newLineCount) return line;
+  if (at <= ctx.disk.lineCount) return undefined;
+  if (at > ctx.now.lineCount) return line;
   return unanchor(line, block, ctx);
 }
 
@@ -245,80 +160,328 @@ function unanchor(line: string, block: AttrBlock, ctx: LineContext): string | nu
 }
 
 /**
- * The disk line whose block a comment is about: `at` itself when a block
- * starts there, or, for a line inside a block that is gone from the line map
- * because the block was written afresh, that block's start if it survived.
+ * An `at` on a line where no block starts names no block (SPEC 2.4), so it is
+ * never snapped onto the block holding that line: it follows its line while
+ * the line is kept, and is otherwise cleared as broken (a highlight kept,
+ * whole-document, rather than deleted for an anchor it never had).
  */
-function anchorStart(at: number, ctx: LineContext): number {
-  if (ctx.oldStarts.has(at)) return at;
-  const owner = ctx.oldOwners.get(at);
-  return owner !== undefined && ctx.lineMap.has(owner) ? owner : at;
+function brokenAnchor(line: string, block: AttrBlock, at: number, ctx: LineContext) {
+  const newAt = ctx.lineMap.get(at);
+  if (newAt !== undefined) {
+    if (newAt === at) return line;
+    ctx.counts.moved++;
+    return rewriteAttrBlock(line, block, { at: String(newAt) });
+  }
+  return unanchor(line, block, ctx);
+}
+
+/** Step 2: the block survived text-identical, and its text is unique in both bodies. */
+function exactSurvivor(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefined {
+  if (ctx.disk.keyCount.get(b.key) !== 1 || ctx.now.keyCount.get(b.key) !== 1) return undefined;
+  return ctx.now.byKey.get(b.key);
 }
 
 /**
- * Where the block a comment is about now starts, or undefined if it is gone.
- * Where a reshape merged its line into a larger block, the comment is about
- * the block that now holds that line (`sameStart` false).
+ * Is `now`, in `b`'s place in its raw table, still `b` rewritten rather than
+ * retyped: as in body pairing (`PAIR_MIN_SAME_KIND`), some text in common.
  */
-function newAnchor(
-  at: number,
-  ctx: LineContext,
-): { start: number; startAt: number; sameStart: boolean } | undefined {
-  const start = anchorStart(at, ctx);
-  const copiedTo = ctx.lineMap.get(start);
-  if (copiedTo === undefined) return undefined;
-  const sameStart = ctx.newStarts.has(copiedTo);
-  const startAt = sameStart ? copiedTo : (ctx.newOwners.get(copiedTo) ?? copiedTo);
-  return { start, startAt, sameStart };
+function sameSlot(b: IndexedBlock, now: IndexedBlock): boolean {
+  if (now.key === b.key) return true;
+  return textSimilarity(b.text ?? b.key, now.text ?? now.key) >= PAIR_MIN_SAME_KIND;
 }
 
-/** The rewritten line, or null to remove it. */
-function remapLine(line: string, ctx: LineContext): string | null {
-  const brace = line.indexOf("{");
-  const block = brace === -1 ? null : parseAttrBlock(line, brace);
-  const atRaw = block ? attrValue(block, "at") : undefined;
-  // An `at` that is not a line number is left as written.
-  if (!block || atRaw === undefined || !/^\d+$/.test(atRaw)) return line;
-  const at = Number(atRaw);
-  const outside = outOfRange(line, block, at, ctx);
-  if (outside !== undefined) return outside;
-  const newAt = ctx.lineMap.get(at);
-  // One naming a kept line where no block began follows that line; one whose
-  // line is gone, start or not, goes with it (below) unless the block holding
-  // that line survived, written afresh, so neither drifts.
-  if (!ctx.oldStarts.has(at) && newAt !== undefined) {
-    return followLine(line, block, newAt, at, ctx);
-  }
-  const anchor = newAnchor(at, ctx);
-  if (anchor === undefined) {
-    return ctx.oldOwners.has(at) ? goneWithLine(line, block, ctx) : unanchor(line, block, ctx);
-  }
-  return moveTo(line, block, at, anchor, ctx);
+/** Does `now` hold the blocks of `was`, unchanged but for the one at `pos`? */
+function editedInPlace(was: IndexedBlock[], now: IndexedBlock[], pos: number): boolean {
+  return was.length === now.length && was.every((w, x) => x === pos || w.key === now[x].key);
 }
 
-/** A comment on a surviving block, moved to where that block now starts. */
-function moveTo(
-  line: string,
-  block: AttrBlock,
-  at: number,
-  { start, startAt, sameStart }: { start: number; startAt: number; sameStart: boolean },
+/**
+ * The block the save paired `b` with: the one written where `b`'s first line
+ * went (copied, rewritten in place or moved). A block paired by kind alone
+ * with unrelated text keeps no origin, so it is not found here. A block
+ * inside a raw table follows its directive, to the block of the same kind at
+ * the same place in the directive's new content while nothing else in it
+ * changed, and otherwise to the block with its unchanged text.
+ */
+function pairedTarget(b: IndexedBlock, ctx: LineContext): IndexedBlock | undefined {
+  if (b.raw) {
+    const to = ctx.lineMap.get(b.raw.start);
+    const list = to === undefined ? undefined : ctx.now.rawInner.get(to);
+    if (!list) return undefined;
+    const was = ctx.disk.rawInner.get(b.raw.start) ?? [];
+    // A place is still the same block when nothing else in the directive
+    // changed (this block edited in place). Otherwise blocks may have been
+    // added or removed and places shifted: only the block whose text is
+    // unchanged, once in each directive, is the same one.
+    if (editedInPlace(was, list, b.raw.pos)) {
+      const inner = list[b.raw.pos];
+      return inner.kind === b.kind && sameSlot(b, inner) ? inner : undefined;
+    }
+    const same = (l: IndexedBlock[]) => l.filter((c) => c.key === b.key);
+    const now = same(list);
+    return now.length === 1 && same(was).length === 1 ? now[0] : undefined;
+  }
+  const to = ctx.lineMap.get(b.start);
+  if (to === undefined) return undefined;
+  // A reshape can merge the line into a larger block: then it is that block.
+  return ctx.now.starts.get(to) ?? ctx.now.starts.get(ctx.now.owners.get(to) ?? -1);
+}
+
+/** Characters of `b`'s own text on each side of the quote that the new holder is checked against. */
+const LED_CONTEXT = 8;
+
+/**
+ * Characters beside the quote (at `i` in `was`, `k` in `now`) that agree, on
+ * one side, up to `LED_CONTEXT`; -1 if they disagree before either text ends
+ * there. A side where one text ends agrees: that is where a split cut it, or
+ * where the block it was merged into begins.
+ */
+function sideAgrees(was: string, i: number, now: string, k: number, step: 1 | -1): number {
+  let n = 0;
+  for (let x = 0; x < LED_CONTEXT; x++) {
+    const a = was[i + step * x];
+    const c = now[k + step * x];
+    if (a === undefined || c === undefined) return n;
+    if (a !== c) return -1;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Does `now` have, beside the quote on one side, all of `was`'s text there,
+ * up to `limit` characters (fewer only where `was` itself ends)? "open":
+ * yes, but `was` ends there and `now` runs on, so that side told nothing.
+ */
+function keepsContext(
+  was: string,
+  i: number,
+  now: string,
+  k: number,
+  step: 1 | -1,
+  limit = LED_CONTEXT,
+): boolean | "open" {
+  for (let x = 0; x < limit; x++) {
+    const a = was[i + step * x];
+    if (a === undefined) return now[k + step * x] === undefined || "open";
+    if (now[k + step * x] !== a) return false;
+  }
+  return true;
+}
+
+/**
+ * A holder away from where `b` went keeps `b`'s text on both sides of the
+ * quote. Where `b` ended on one side and the holder runs on, that side tells
+ * new text with the same words from `b` apart by nothing, so the other side
+ * must keep twice as much.
+ */
+function keepsBothSides(was: string, i: number, end: number, now: string, k: number, kEnd: number) {
+  const left = keepsContext(was, i - 1, now, k - 1, -1);
+  const right = keepsContext(was, end, now, kEnd, 1);
+  if (left === false || right === false) return false;
+  if (left === "open") return keepsContext(was, end, now, kEnd, 1, 2 * LED_CONTEXT) === true;
+  if (right === "open") return keepsContext(was, i - 1, now, k - 1, -1, 2 * LED_CONTEXT) === true;
+  return true;
+}
+
+/** Is the character beside a quote's edge different now, and joined to the quote in either text? */
+function edgeRunsIn(was: string | undefined, now: string | undefined, edge: string): boolean {
+  return was !== now && (joins(was, edge) || joins(now, edge));
+}
+
+/** The disk block the save wrote to start at `start` in the new body, if any. */
+function originOf(start: number, ctx: LineContext): number | undefined {
+  if (!ctx.origins) {
+    // Built once per save: a lookup per call scanned every disk block.
+    ctx.origins = new Map();
+    for (const from of ctx.disk.starts.keys()) {
+      const to = ctx.lineMap.get(from);
+      if (to !== undefined && !ctx.origins.has(to)) ctx.origins.set(to, from);
+    }
+  }
+  return ctx.origins.get(start);
+}
+
+/**
+ * Was `was` merged into the block the disk block at `from` went to: `from` is
+ * a passage beside it, or beyond passages that, like `was`, were all merged
+ * away (no block was written where any of them went)?
+ */
+function mergedInto(was: IndexedBlock, from: number, ctx: LineContext): boolean {
+  // `was` itself must be gone: one written somewhere is not merged anywhere.
+  if (ctx.lineMap.get(was.start) !== undefined) return false;
+  const list = ctx.disk.passages;
+  const a = list.indexOf(was);
+  const z = list.findIndex((p) => p.start === from);
+  if (a === -1 || z === -1) return false;
+  const [lo, hi] = a < z ? [a, z] : [z, a];
+  return list.slice(lo + 1, hi).every((p) => ctx.lineMap.get(p.start) === undefined);
+}
+
+/**
+ * Is `now` (written from no disk block) a piece of `was` split apart: its
+ * text is part of `was`'s, and the nearest block on either side that has a
+ * disk origin, past other pieces with none, is where `was` went?
+ */
+function splitFrom(was: IndexedBlock, now: IndexedBlock, ctx: LineContext): boolean {
+  const piece = now.text?.trim();
+  if (!piece || !was.text?.includes(piece)) return false;
+  const list = ctx.now.passages;
+  const at = list.indexOf(now);
+  return ([-1, 1] as const).some((d) => {
+    for (let x = at + d; x >= 0 && x < list.length; x += d) {
+      const from = originOf(list[x].start, ctx);
+      if (from !== undefined) return from === was.start;
+    }
+    return false;
+  });
+}
+
+/**
+ * How the block holding the quote now came from `was` (the disk block that
+ * held it): the same block, written where `was` went; a block `was` was
+ * merged into; a block written from no disk block next to the one `was` went
+ * to, past other such blocks, holding part of `was`'s text (a piece of a
+ * split); or one written from no disk block elsewhere
+ * ("moved": `was` moved, or new text). A block written from another disk
+ * block (null) is that block, which has gained the same words.
+ */
+function relation(
+  was: IndexedBlock,
+  now: IndexedBlock,
   ctx: LineContext,
-): string | null {
+): "same" | "merged" | "split" | "moved" | null {
+  const from = originOf(now.start, ctx);
+  if (from === was.start) return "same";
+  if (from !== undefined) return mergedInto(was, from, ctx) ? "merged" : null;
+  return splitFrom(was, now, ctx) ? "split" : "moved";
+}
+
+/**
+ * Is the new holder still `b`'s passage, rather than another block that has
+ * gained the same words, or the same block with an edit run into the quote
+ * mid-word ("12%" now inside "112%")? It must have come from `b` (`relation`);
+ * no edit may change a character joined to the quote's edge; and some text
+ * beside the quote must match, up to `LED_CONTEXT` characters. Without any,
+ * a split's second half still holds it where no side disagrees (the text ends
+ * there), and a quote that was the whole of `b` is held by the block `b` was
+ * merged into, at either end of it.
+ */
+function contextHeld(
+  was: IndexedBlock,
+  now: IndexedBlock,
+  quote: string,
+  ctx: LineContext,
+  wasText: string,
+): boolean {
+  const how = relation(was, now, ctx);
+  const text = now.text as string;
+  const i = wasText.indexOf(quote);
+  const k = text.indexOf(quote);
+  const end = i + quote.length;
+  const kEnd = k + quote.length;
+  if (edgeRunsIn(wasText[i - 1], text[k - 1], quote[0])) return false;
+  if (edgeRunsIn(wasText[end], text[kEnd], quote[quote.length - 1])) return false;
+  // A whole-block quote: the block it was merged into holds it at one end.
+  if (i === 0 && end === wasText.length) {
+    return how === "merged" && (k === 0 || kEnd === text.length);
+  }
+  // A block away from where `b` went ("moved", or another disk block's): `b`
+  // moved, perhaps into another block, or new text has the same words. Only
+  // `b`'s own text beside the quote, whole on both sides, tells them apart.
+  if (how === "moved" || how === null) {
+    return keepsBothSides(wasText, i, end, text, k, kEnd);
+  }
+  const left = sideAgrees(wasText, i - 1, text, k - 1, -1);
+  const right = sideAgrees(wasText, end, text, kEnd, 1);
+  return relatedHeld(how, left, right);
+}
+
+/**
+ * For a holder that came from `b` (the same block, one it was merged into, or
+ * a piece of its split), given how far each side of the quote agrees
+ * (`sideAgrees`): does it still hold the passage?
+ */
+function relatedHeld(how: "same" | "merged" | "split", left: number, right: number): boolean {
+  // A merge keeps `b`'s text beside the quote: nothing there may disagree.
+  if (how === "merged" && (left === -1 || right === -1)) return false;
+  if (left > 0 || right > 0) return true;
+  // Nothing beside it matches, but nothing disagrees: the text ends there, in
+  // `b` itself or in the other half of its split.
+  return how !== "merged" && left === 0 && right === 0;
+}
+
+/**
+ * Step 4: the quote is long enough to mean something and occurs exactly once
+ * in the whole disk body (in `b`) and exactly once in the whole new body, and
+ * the block holding it now came from `b` and still has the text that stood
+ * beside it (`contextHeld`): it holds the passage the comment named. This
+ * finds the half of a split paragraph that kept it, and the paragraph two were
+ * merged into.
+ */
+function quoteLed(b: IndexedBlock, quote: string, ctx: LineContext): IndexedBlock | undefined {
+  if (quote.length < MIN_LED_QUOTE) return undefined;
+  const was = uniqueHolder(ctx.disk, quote);
+  // A quote in a raw table's cells is held by the directive, not its inner table.
+  if (was === undefined || (was.start !== b.start && was.start !== b.raw?.start)) return undefined;
+  const now = uniqueHolder(ctx.now, quote);
+  if (now === undefined || !contextHeld(was, now, quote, ctx, b.text as string)) return undefined;
+  // And back from a directive to its inner table, for a comment on that table.
+  if (!b.raw) return now;
+  return (
+    ctx.now.rawInner.get(now.start)?.find((c) => c.kind === b.kind && c.text === now.text) ?? now
+  );
+}
+
+interface Target {
+  start: number;
+  keepQuote: boolean;
+}
+
+/**
+ * Where the comment on disk block `b` goes, by the ordered rule; `quote` is
+ * undefined when there is none to judge. Null: no block holds it any more.
+ */
+function resolveTarget(
+  b: IndexedBlock,
+  quote: string | undefined,
+  ctx: LineContext,
+): Target | null {
+  const exact = exactSurvivor(b, ctx);
+  if (exact) return { start: exact.start, keepQuote: true };
+  const paired = pairedTarget(b, ctx);
+  const intact =
+    quote === undefined ||
+    (paired?.text !== undefined && quoteSurvives(b.text as string, paired.text, quote));
+  if (paired && intact) return { start: paired.start, keepQuote: true };
+  const led = quote === undefined ? undefined : quoteLed(b, quote, ctx);
+  if (led) return { start: led.start, keepQuote: true };
+  return paired ? { start: paired.start, keepQuote: false } : null;
+}
+
+/**
+ * The quote this remap judges: one in the passage text of the block `at`
+ * names. Any other (on a block with no passage text, or one the block never
+ * held) named no passage this can find again, so it is left as written, as
+ * the checker's `bad-comment`.
+ */
+function judgedQuote(b: IndexedBlock, block: AttrBlock): string | undefined {
   const quote = attrValue(block, "quote");
-  // SPEC 2.4: a quote needs a paragraph, a heading or a table. One on any
-  // other block (a directive opener, code) never named a passage this can
-  // find again, so it is left as written, as the checker's `bad-comment`.
-  const lost =
-    quote !== undefined &&
-    ctx.oldTexts.has(start) &&
-    !quoteStillFirst(ctx, quote, start, startAt, sameStart);
-  // A highlight is its quote (SPEC 2.4: a leaf comment is a highlight when
-  // it has one), so one whose passage cannot be found again goes rather
-  // than come to cover a whole block, perhaps one pasted in its place.
+  return quote !== undefined && b.text?.includes(quote) ? quote : undefined;
+}
+
+/** The comment on disk block `b`, rewritten for where it goes. */
+function moveComment(line: string, block: AttrBlock, b: IndexedBlock, ctx: LineContext) {
+  const quote = judgedQuote(b, block);
+  const target = resolveTarget(b, quote, ctx);
+  if (target === null) return goneWithLine(line, block, ctx);
+  const lost = quote !== undefined && !target.keepQuote;
+  // A highlight is its quote (SPEC 2.4), so one whose passage cannot be found
+  // again goes rather than come to cover a whole block.
   if (lost && isHighlight(line, block)) return goneWithLine(line, block, ctx);
   const set: Record<string, string | null> = {};
-  if (startAt !== at) {
-    set.at = String(startAt);
+  if (target.start !== b.start) {
+    set.at = String(target.start);
     ctx.counts.moved++;
   }
   if (lost) {
@@ -328,63 +491,155 @@ function moveTo(
   return Object.keys(set).length === 0 ? line : rewriteAttrBlock(line, block, set);
 }
 
-export function remapComments(
-  lines: string[],
-  lineMap: Map<number, number>,
-  verbatimStarts: Set<number>,
-  newBody: string,
-  oldBody: string,
-): CommentRemapResult {
-  const disk = blockStarts(oldBody);
-  const now = blockStarts(newBody);
-  const ctx: LineContext = {
-    lineMap,
-    verbatimStarts,
-    texts: textIndex(newBody),
-    oldTexts: textIndex(oldBody),
-    oldStarts: disk.starts,
-    oldOwners: disk.owners,
-    newStarts: now.starts,
-    newOwners: now.owners,
-    oldLineCount: lineCount(oldBody),
-    newLineCount: lineCount(newBody),
-    counts: {
-      moved: 0,
-      quoteDropped: 0,
-      madeDocumentLevel: 0,
-      highlightsDropped: 0,
-      repliesDetached: 0,
-      brokenAnchorsCleared: 0,
-    },
-    droppedIds: new Set(),
+/** The rewritten line, or null to remove it. */
+function remapLine(line: string, ctx: LineContext): string | null {
+  const block = attrsOf(line);
+  const atRaw = block ? attrValue(block, "at") : undefined;
+  // An `at` that is not a line number is left as written.
+  if (!block || atRaw === undefined || !/^\d+$/.test(atRaw)) return line;
+  const at = Number(atRaw);
+  const outside = outOfRange(line, block, at, ctx);
+  if (outside !== undefined) return outside;
+  const b = ctx.disk.starts.get(at);
+  return b ? moveComment(line, block, b, ctx) : brokenAnchor(line, block, at, ctx);
+}
+
+/**
+ * Is a comment valid against a body (SPEC 2.4)? `at`, if any, is a line where
+ * a block starts (judged on the innermost one), and a quote is in that
+ * block's passage text, which only a paragraph, heading or table has.
+ */
+function validIn(ix: BodyIndex, block: AttrBlock): boolean {
+  const atRaw = attrValue(block, "at");
+  if (atRaw === undefined) return true;
+  const b = /^\d+$/.test(atRaw) ? ix.starts.get(Number(atRaw)) : undefined;
+  if (!b) return false;
+  const quote = attrValue(block, "quote");
+  return quote === undefined || (b.text?.includes(quote) ?? false);
+}
+
+/**
+ * The post-condition: a comment valid on disk is valid in the new body, and a
+ * highlight never keeps an `at` without its quote. A failure is a bug in the
+ * rule above; the comment is made whole-document (a highlight dropped) and
+ * counted, so no invalid anchor is written.
+ */
+function checkResult(
+  input: string,
+  output: string | null,
+  ctx: LineContext,
+  countsBefore: CommentRemapCounts,
+): string | null {
+  if (output === null) return null;
+  const before = attrsOf(input);
+  const after = attrsOf(output);
+  if (!before || !after || !validIn(ctx.disk, before)) return output;
+  const lostQuote =
+    isHighlight(input, before) &&
+    attrValue(after, "quote") === undefined &&
+    attrValue(after, "at") !== undefined;
+  if (validIn(ctx.now, after) && !lostQuote) return output;
+  // Count only the repaired outcome, not the one the remap had counted.
+  Object.assign(ctx.counts, countsBefore);
+  ctx.counts.invariantRepairs++;
+  return goneWithLine(input, before, ctx);
+}
+
+/**
+ * The other half of the post-condition: a `re` that named a comment on disk
+ * still names one. `orphanReplies` makes this hold; a failure is counted and
+ * repaired like the others.
+ */
+function checkReplies(
+  out: string[],
+  topLevel: TopLevel[],
+  inputs: string[],
+  ctx: LineContext,
+): void {
+  const idsIn = (lines: string[]) =>
+    new Set(lines.map((l) => attrsOf(l)).flatMap((b) => (b ? [attrId(b)] : [])));
+  const before = idsIn(inputs);
+  const after = idsIn(topLevel.map((t) => out[t.k]));
+  for (const { k } of topLevel) {
+    const block = attrsOf(out[k]);
+    const re = block ? attrValue(block, "re") : undefined;
+    if (!block || re === undefined || after.has(re) || !before.has(re)) continue;
+    ctx.counts.invariantRepairs++;
+    out[k] = rewriteAttrBlock(out[k], block, { re: null });
+  }
+}
+
+function newCounts(): CommentRemapCounts {
+  return {
+    moved: 0,
+    quoteDropped: 0,
+    madeDocumentLevel: 0,
+    highlightsDropped: 0,
+    repliesDetached: 0,
+    brokenAnchorsCleared: 0,
+    invariantRepairs: 0,
   };
-  const out: string[] = [];
+}
+
+interface Scanned {
+  out: string[];
+  /** Top-level comment lines kept: the only ones rewritten. */
+  topLevel: TopLevel[];
+  /** Every top-level comment line as it was on disk, removed ones included. */
+  inputs: string[];
+}
+
+/** One pass over the section, remapping each top-level comment line. */
+function scanSection(lines: string[], ctx: LineContext): Scanned {
+  const r: Scanned = { out: [], topLevel: [], inputs: [] };
   let depth = 0;
   let fence: string | null = null;
-  /** Indexes in `out` of top-level comment lines: the only ones rewritten. */
-  const topLevel: TopLevel[] = [];
   for (const line of lines) {
     // A fenced code block in a comment's text is code: nothing in it opens or
     // closes a directive, as in the body reader.
-    if (fence !== null) {
-      if (line === fence) fence = null;
-      out.push(line);
+    if (fence !== null || line.startsWith("```")) {
+      fence = fence === null ? (/^`+/.exec(line)?.[0] ?? "```") : line === fence ? null : fence;
+      r.out.push(line);
       continue;
     }
-    if (line.startsWith("```")) {
-      fence = /^`+/.exec(line)?.[0] ?? "```";
-      out.push(line);
-      continue;
-    }
-    const isComment = depth === 0 && COMMENT_LINE.test(line);
-    const next = isComment ? remapLine(line, ctx) : line;
-    if (isComment && next !== null) topLevel.push({ k: out.length });
+    if (depth === 0 && COMMENT_LINE.test(line)) remapTopLevel(line, r, ctx);
+    else r.out.push(line);
     // The same opener test as the body reader, so depth cannot drift.
     if (isDirectiveOpen(line)) depth++;
     else if (CLOSER.test(line)) depth = Math.max(0, depth - 1);
-    if (next !== null) out.push(next);
   }
+  return r;
+}
+
+function remapTopLevel(line: string, r: Scanned, ctx: LineContext): void {
+  r.inputs.push(line);
+  const countsBefore = { ...ctx.counts };
+  const next = checkResult(line, remapLine(line, ctx), ctx, countsBefore);
+  if (next === null) return;
+  r.topLevel.push({ k: r.out.length });
+  r.out.push(next);
+}
+
+export function remapComments(
+  lines: string[],
+  lineMap: Map<number, number>,
+  newBody: string,
+  oldBody: string,
+): CommentRemapResult {
+  const ctx: LineContext = {
+    lineMap,
+    disk: indexBody(oldBody),
+    now: indexBody(newBody),
+    counts: newCounts(),
+    droppedIds: new Set(),
+  };
+  const { out, topLevel, inputs } = scanSection(lines, ctx);
   orphanReplies(out, topLevel, ctx);
+  checkReplies(out, topLevel, inputs, ctx);
+  // Counts and nothing else: a log line can reach `tandem_diagnostics`.
+  if (ctx.counts.invariantRepairs > 0) {
+    console.warn(`[pmd] comment remap repaired ${ctx.counts.invariantRepairs} anchor(s)`);
+  }
   const changed = out.length !== lines.length || out.some((l, k) => l !== lines[k]);
   return { lines: out, changed, counts: ctx.counts };
 }
