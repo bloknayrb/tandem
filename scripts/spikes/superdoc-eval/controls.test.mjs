@@ -1936,3 +1936,31 @@ test("edit mode: an original already out of schema order is not blamed on the ed
     [],
   );
 });
+
+// --- Controls added for the PR 2757 review, round 21 --------------------------
+
+test('"ids" mode: an existing id moved, re-quoted or re-spaced fails', () => {
+  const doc = (p) => body([p]);
+  const ids = (a, b) =>
+    compareDocx(
+      docx([], { "word/document.xml": doc(a) }),
+      docx([], { "word/document.xml": doc(b) }),
+      {
+        exceptions: "ids",
+      },
+    ).idsAddedParts;
+  const orig = '<w:p w14:paraId="0A1B2C3D" w:rsidR="00A1"><w:r><w:t>x</w:t></w:r></w:p>';
+  for (const saved of [
+    '<w:p w:rsidR="00A1" w14:paraId="0A1B2C3D"><w:r><w:t>x</w:t></w:r></w:p>',
+    "<w:p w14:paraId='0A1B2C3D' w:rsidR=\"00A1\"><w:r><w:t>x</w:t></w:r></w:p>",
+    '<w:p\tw14:paraId="0A1B2C3D" w:rsidR="00A1"><w:r><w:t>x</w:t></w:r></w:p>',
+  ])
+    assert.deepEqual(ids(orig, saved), [], saved);
+  assert.deepEqual(
+    ids(
+      '<w:p w:rsidR="00A1"><w:r><w:t>x</w:t></w:r></w:p>',
+      '<w:p w:rsidR="00A1" w14:paraId="0A1B2C3D"><w:r><w:t>x</w:t></w:r></w:p>',
+    ),
+    ["word/document.xml"],
+  );
+});

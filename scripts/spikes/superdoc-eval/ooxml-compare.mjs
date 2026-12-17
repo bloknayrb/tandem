@@ -707,7 +707,6 @@ function onlyIdsAdded(xa, xb) {
   const ta = xa.match(OPEN_TAGS) ?? [],
     tb = xb.match(OPEN_TAGS) ?? [];
   if (ta.length !== tb.length) return false;
-  const ID_ONLY = /\sw14:(?:paraId|textId)=(["'])[^"']*\1/g;
   for (let k = 0; k < ta.length; k++) {
     for (const name of ["w14:paraId", "w14:textId"]) {
       const va = attr(ta[k], name),
@@ -717,8 +716,19 @@ function onlyIdsAdded(xa, xb) {
       if (va === null && vb !== null)
         if (!/^<w:(p|tr)[\s>]/.test(tb[k]) || !/^[0-7][0-9A-Fa-f]{7}$/.test(vb)) return false;
     }
-    // Below the root (ta[0]) only ids may be added.
-    if (k > 0 && ta[k].replace(ID_ONLY, "") !== tb[k].replace(ID_ONLY, "")) return false;
+    // Byte for byte, the saved tag is the original plus new attributes only:
+    // strip the id-mode attributes the original lacked, put back the original
+    // mc:Ignorable (its new value is checked below), and compare. An existing
+    // id that moved, was re-quoted or re-spaced fails here.
+    const had = (name) => attr(ta[k], name) !== null;
+    const ignA = /\smc:Ignorable=(["'])[^"']*\1/.exec(ta[k])?.[0];
+    const back = tb[k].replace(ID_MODE_ATTRS, (m) => {
+      const name = /^\s([^=]+)=/.exec(m)[1];
+      // Below the root only ids may be added; declarations only on the root.
+      if (!had(name)) return k === 0 || name.startsWith("w14:") ? "" : m;
+      return name === "mc:Ignorable" && k === 0 && ignA !== undefined ? ignA : m;
+    });
+    if (back !== ta[k]) return false;
   }
   const ra = ta[0] ?? "",
     rb = tb[0] ?? "";
