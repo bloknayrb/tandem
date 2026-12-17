@@ -1035,8 +1035,8 @@ describe("createDocumentWorkspace — the close funnel", () => {
 
   // #1824 item H: before this fix the three bulk-close loops had no `break`,
   // so Cancel on one dirty tab still prompted for (and closed) the rest of
-  // the batch. Cancel must abort the whole remaining batch.
-  it("Cancel on the 2nd of 3 dirty tabs aborts the rest of the bulk close", async () => {
+  // the batch. Cancel must stop asking: no later dirty tab prompts or closes.
+  it("Cancel on the 2nd of 3 dirty tabs skips the rest that ask", async () => {
     const h = harness({
       tabs: [tab({ id: "keep" }), tab({ id: "a" }), tab({ id: "b" }), tab({ id: "c" })],
       activeTabId: "keep",
@@ -1141,8 +1141,8 @@ describe("createDocumentWorkspace — the close funnel", () => {
     h.ws.updateSourceDraft("ghost", "half-typed", true);
     flushSync();
 
-    // `true`, not `false`: `false` means "the user cancelled" and
-    // `closeEachUntilCancelled` breaks on it.
+    // `true`, not `false`: `false` means "the user cancelled", after which a
+    // bulk close skips every tab that asks.
     expect(await h.ws.closeTabAndRecord("ghost")).toBe(true);
 
     expect(h.calls.closeTab).toEqual([]);
@@ -1168,7 +1168,7 @@ describe("createDocumentWorkspace — the close funnel", () => {
     // `orderedTabs` is what the bulk closes iterate and `getTabs()` is what the
     // funnel resolves against; only the harness lets them diverge, which is
     // what makes the guard reachable at all. Returning `false` for the ghost
-    // would `break` the batch there and leave "c" open.
+    // would read as a Cancel and skip any later tab that asks.
     const h = harness({
       tabs: [keep, a, c],
       orderedTabs: [keep, a, tab({ id: "ghost" }), c],

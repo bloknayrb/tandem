@@ -427,11 +427,11 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
 
   // #1824 item H: resolves `false` (cancelled) rather than silently returning
   // when a confirm is declined, so a bulk-close loop can tell "closed" from
-  // "the user stopped the batch here" and abort instead of prompting for the
-  // rest. Every other early return must answer `true`: `false` is reserved for
-  // the user's Cancel and `closeEachUntilCancelled` breaks on it, so `false`
-  // for an id that never resolved (#1708 item 7), or for a tab that went away
-  // while its dialog was open, would silently truncate a bulk close.
+  // "the user stopped asking here" and skip the rest that ask (closeQuietFirst).
+  // Every other early return must answer `true`: `false` is reserved for the
+  // user's Cancel, so `false` for an id that never resolved (#1708 item 7), or
+  // for a tab that went away while its dialog was open, would skip later
+  // dirty tabs without a question.
   function closeTabAndRecord(tabId: string): Promise<boolean> {
     const pending = inflightCloses.get(tabId);
     if (pending) return pending;

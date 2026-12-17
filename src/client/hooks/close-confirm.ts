@@ -97,8 +97,8 @@ interface CloseSteps {
  * closed: a file Tandem can't save into has no Save either); any other
  * refusal keeps the tab whole and active again. A close that cannot be
  * refused drops the state before it lands. True either way: false is the
- * user's Cancel alone, and a bulk close stops on it, so one refused tab must
- * not stop the rest.
+ * user's Cancel alone, and a bulk close stops asking after it, so one refused
+ * tab must not stop the rest.
  */
 export async function closeAndDrop(
   tab: Pick<OpenTab, "format" | "fileName">,
