@@ -497,14 +497,11 @@ function onlyIdsAdded(xa, xb) {
   }
   const ra = ta[0] ?? "",
     rb = tb[0] ?? "";
-  for (const [name, uri] of [
-    ["xmlns:w14", W14_URI],
-    ["xmlns:mc", MC_URI],
-  ]) {
-    const va = attr(ra, name),
-      vb = attr(rb, name);
-    if (va !== null ? vb !== va : vb !== null && vb !== uri) return false;
-  }
+  // An existing declaration must survive unchanged; an added one must carry
+  // the standard URI (compared as a plain string).
+  const declOk = (va, vb, uri) => (va !== null ? vb === va : vb === null || vb === uri);
+  if (!declOk(attr(ra, "xmlns:w14"), attr(rb, "xmlns:w14"), W14_URI)) return false;
+  if (!declOk(attr(ra, "xmlns:mc"), attr(rb, "xmlns:mc"), MC_URI)) return false;
   const ia = attr(ra, "mc:Ignorable"),
     ib = attr(rb, "mc:Ignorable");
   if (ia !== ib) {
