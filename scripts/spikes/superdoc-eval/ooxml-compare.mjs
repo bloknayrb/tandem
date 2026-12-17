@@ -1,0 +1,380 @@
+// Outside-in comparison of two .docx files (original vs saved), for the
+// SuperDoc evaluation (eval-plan.md Gate 2/3). Engine-free: it reads only the
+// two files' bytes. Byte-exact throughout; nothing is normalised.
+import { readZip } from "./zip.mjs";
+
+// ---------------------------------------------------------------- XML scan
+/** Child nodes of the element whose content spans [from,to). Text between
+ *  elements is kept as {tag:"#text"} so whitespace changes are visible. */
+export function children(xml, from, to) {
+  const out = [];
+  let i = from,
+    depth = 0,
+    elStart = -1,
+    tag = null,
+    textStart = from;
+  const flushText = (end) => {
+    if (depth === 0 && end > textStart)
+      out.push({ tag: "#text", start: textStart, end, raw: xml.slice(textStart, end) });
+  };
+  while (i < to) {
+    if (xml[i] !== "<") {
+      i++;
+      continue;
+    }
+    let close;
+    if (xml.startsWith("<!--", i)) close = xml.indexOf("-->", i) + 3;
+    else if (xml.startsWith("<?", i)) close = xml.indexOf("?>", i) + 2;
+    else if (xml.startsWith("<![CDATA[", i)) close = xml.indexOf("]]>", i) + 3;
+    if (close !== undefined) {
+      if (close < 3) throw new Error(`unterminated markup at ${i}`);
+      if (depth === 0) {
+        flushText(i);
+        out.push({ tag: "#other", start: i, end: close, raw: xml.slice(i, close) });
+        textStart = close;
+      }
+      i = close;
+      continue;
+    }
+    const gt = tagEnd(xml, i);
+    if (xml[i + 1] === "/") {
+      depth--;
+      if (depth === 0) {
+        out.push(mk(xml, tag, elStart, gt + 1));
+        textStart = gt + 1;
+      }
+      if (depth < 0) throw new Error(`unbalanced end tag at ${i}`);
+    } else {
+      const name = /^<([^\s/>]+)/.exec(xml.slice(i, Math.min(gt + 1, i + 200)))[1];
+      const selfClose = xml[gt - 1] === "/";
+      if (depth === 0) {
+        flushText(i);
+        elStart = i;
+        tag = name;
+      }
+      if (selfClose) {
+        if (depth === 0) {
+          out.push(mk(xml, name, i, gt + 1));
+          textStart = gt + 1;
+        }
+      } else depth++;
+    }
+    i = gt + 1;
+  }
+  if (depth !== 0) throw new Error("unbalanced element content");
+  flushText(to);
+  return out;
+}
+function tagEnd(xml, i) {
+  let q = null;
+  for (let j = i + 1; j < xml.length; j++) {
+    const c = xml[j];
+    if (q) {
+      if (c === q) q = null;
+    } else if (c === '"' || c === "'") q = c;
+    else if (c === ">") return j;
+  }
+  throw new Error(`unterminated tag at ${i}`);
+}
+function mk(xml, tag, start, end) {
+  const node = { tag, start, end, raw: xml.slice(start, end) };
+  const openEnd = tagEnd(xml, start);
+  node.openTag = xml.slice(start, openEnd + 1);
+  node.selfClosing = xml[openEnd - 1] === "/";
+  if (!node.selfClosing) {
+    node.innerStart = openEnd + 1;
+    node.innerEnd = xml.lastIndexOf("</", end - 1);
+  }
+  return node;
+}
+export const elemChildren = (xml, node) =>
+  node.selfClosing ? [] : children(xml, node.innerStart, node.innerEnd);
+/** The document's root element. */
+export function root(xml) {
+  const top = children(xml, 0, xml.length).filter((n) => !n.tag.startsWith("#"));
+  if (top.length !== 1) throw new Error("expected one root element");
+  return top[0];
+}
+
+// ---------------------------------------------------------------- LCS align
+/** Byte-exact LCS over raw strings. Returns ops in order:
+ *  {op:"same",a,b} | {op:"del",a} | {op:"ins",b}. */
+export function align(A, B) {
+  const n = A.length,
+    m = B.length;
+  if (n * m > 25_000_000) throw new Error(`alignment too large (${n}x${m})`);
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      dp[i][j] =
+        A[i].raw === B[j].raw ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const ops = [];
+  let i = 0,
+    j = 0;
+  while (i < n && j < m) {
+    if (A[i].raw === B[j].raw) ops.push({ op: "same", a: i++, b: j++ });
+    else if (dp[i + 1][j] >= dp[i][j + 1]) ops.push({ op: "del", a: i++ });
+    else ops.push({ op: "ins", b: j++ });
+  }
+  while (i < n) ops.push({ op: "del", a: i++ });
+  while (j < m) ops.push({ op: "ins", b: j++ });
+  return ops;
+}
+
+// ---------------------------------------------------------------- body diff
+const CONTAINERS = new Set([
+  "w:tbl",
+  "w:tr",
+  "w:tc",
+  "w:sdt",
+  "w:sdtContent",
+  "w:customXml",
+  "w:smartTag",
+]);
+
+/** Diff two lists of sibling nodes. Unmatched del/ins runs between anchors are
+ *  paired positionally when tags agree ("mod"); containers are descended so a
+ *  change inside one table cell does not hide damage in another. */
+function diffList(xa, A, xb, B, path, out) {
+  const ops = align(A, B);
+  let k = 0;
+  while (k < ops.length) {
+    if (ops[k].op === "same") {
+      k++;
+      continue;
+    }
+    const dels = [],
+      inss = [];
+    while (k < ops.length && ops[k].op !== "same")
+      (ops[k].op === "del" ? dels : inss).push(ops[k++]);
+    const pairs = Math.min(dels.length, inss.length);
+    for (let p = 0; p < Math.max(dels.length, inss.length); p++) {
+      const a = p < dels.length ? A[dels[p].a] : null;
+      const b = p < inss.length ? B[inss[p].b] : null;
+      const label = (n, idx) => `${path}/${n.tag}[${idx}]`;
+      if (p < pairs && a.tag === b.tag) {
+        const at = `${path}/${a.tag}[a${dels[p].a},b${inss[p].b}]`;
+        if (CONTAINERS.has(a.tag) && a.openTag === b.openTag)
+          diffList(xa, elemChildren(xa, a), xb, elemChildren(xb, b), at, out);
+        else out.push({ kind: "mod", path: at, tag: a.tag, a: a.raw, b: b.raw });
+      } else {
+        if (a) out.push({ kind: "del", path: label(a, dels[p].a), tag: a.tag, a: a.raw });
+        if (b) out.push({ kind: "ins", path: label(b, inss[p].b), tag: b.tag, b: b.raw });
+      }
+    }
+  }
+}
+
+export function diffDocumentXml(xa, xb) {
+  const ra = root(xa),
+    rb = root(xb);
+  const ba = elemChildren(xa, ra).find((n) => n.tag === "w:body");
+  const bb = elemChildren(xb, rb).find((n) => n.tag === "w:body");
+  if (!ba || !bb) throw new Error("w:body not found");
+  const outsideSame =
+    xa.slice(0, ba.innerStart) === xb.slice(0, bb.innerStart) &&
+    xa.slice(ba.innerEnd) === xb.slice(bb.innerEnd);
+  const changes = [];
+  diffList(xa, elemChildren(xa, ba), xb, elemChildren(xb, bb), "body", changes);
+  const lastA = elemChildren(xa, ba)
+    .filter((n) => n.tag === "w:sectPr")
+    .at(-1);
+  const lastB = elemChildren(xb, bb)
+    .filter((n) => n.tag === "w:sectPr")
+    .at(-1);
+  return {
+    outsideBodySame: outsideSame,
+    finalSectPrSame: (lastA?.raw ?? null) === (lastB?.raw ?? null),
+    changes,
+  };
+}
+
+// ---------------------------------------------------------------- paragraph detail
+const attr = (openTag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(openTag)?.[1] ?? null;
+const textOf = (raw) =>
+  [...raw.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>/g)]
+    .map((m) => (m[1] !== undefined ? m[1] : m[0] === "<w:tab/>" ? "\t" : "\n"))
+    .join("");
+const MARKERS = new Set([
+  "w:bookmarkStart",
+  "w:bookmarkEnd",
+  "w:commentRangeStart",
+  "w:commentRangeEnd",
+  "w:permStart",
+  "w:permEnd",
+  "w:moveFromRangeStart",
+  "w:moveFromRangeEnd",
+  "w:moveToRangeStart",
+  "w:moveToRangeEnd",
+]);
+
+/** Within one modified paragraph: is everything outside one contiguous edited
+ *  block byte-identical, and do new runs reuse existing run properties? */
+export function paragraphDetail(aRaw, bRaw) {
+  const pa = root(aRaw),
+    pb = root(bRaw);
+  const A = elemChildren(aRaw, pa),
+    B = elemChildren(bRaw, pb);
+  const ops = align(A, B);
+  const changedIdx = ops.map((o, i) => (o.op === "same" ? -1 : i)).filter((i) => i >= 0);
+  const contiguous =
+    changedIdx.length === 0 || changedIdx.at(-1) - changedIdx[0] + 1 === changedIdx.length;
+  const pPr = (nodes) => nodes.find((n) => n.tag === "w:pPr")?.raw ?? null;
+  const markers = (nodes, x) =>
+    nodes
+      .filter(
+        (n) => MARKERS.has(n.tag) || /<w:fldChar|<w:instrText|<w:commentReference/.test(n.raw),
+      )
+      .map((n) => n.raw)
+      .sort();
+  const rPrs = (nodes) =>
+    new Set(
+      nodes
+        .filter((n) => n.tag === "w:r")
+        .map((n) => /<w:rPr>[\s\S]*?<\/w:rPr>|<w:rPr\/>/.exec(n.raw)?.[0] ?? ""),
+    );
+  const origRPr = rPrs(A);
+  const newRunsForeignRPr = ops
+    .filter((o) => o.op === "ins" && B[o.b].tag === "w:r")
+    .map((o) => /<w:rPr>[\s\S]*?<\/w:rPr>|<w:rPr\/>/.exec(B[o.b].raw)?.[0] ?? "")
+    .filter((r) => !origRPr.has(r));
+  return {
+    openTagSame: pa.openTag === pb.openTag,
+    paraIdSame: attr(pa.openTag, "w14:paraId") === attr(pb.openTag, "w14:paraId"),
+    pPrSame: pPr(A) === pPr(B),
+    changedBlockContiguous: contiguous,
+    markersSame: JSON.stringify(markers(A)) === JSON.stringify(markers(B)),
+    newRunsForeignRPr,
+    textBefore: textOf(aRaw),
+    textAfter: textOf(bRaw),
+  };
+}
+
+// ---------------------------------------------------------------- parts
+const ADDITIONS_ALLOWED = {
+  "word/settings.xml": new Set(["w:rsid"]),
+  "word/numbering.xml": new Set(["w:num", "w:abstractNum"]),
+  "[Content_Types].xml": new Set(["Override", "Default"]),
+  "word/_rels/document.xml.rels": new Set(["Relationship"]),
+  "word/styles.xml": new Set(["w:style"]),
+};
+/** a→b differs only by added child elements whose tags are allowed. */
+export function additionsOnly(xa, na, xb, nb, allowed) {
+  if (na.raw === nb.raw) return true;
+  if (na.openTag !== nb.openTag) return false;
+  const A = elemChildren(xa, na),
+    B = elemChildren(xb, nb);
+  const ops = align(A, B);
+  for (let k = 0; k < ops.length; k++) {
+    const o = ops[k];
+    if (o.op === "same") continue;
+    if (
+      o.op === "ins" &&
+      (B[o.b].tag === "#text" ? /^\s*$/.test(B[o.b].raw) : allowed.has(B[o.b].tag))
+    )
+      continue;
+    if (
+      o.op === "del" &&
+      ops[k + 1]?.op === "ins" &&
+      A[o.a].tag === B[ops[k + 1].b].tag &&
+      !A[o.a].tag.startsWith("#") &&
+      additionsOnly(xa, A[o.a], xb, B[ops[k + 1].b], allowed)
+    ) {
+      k++;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+const IDS = /\bw14:(paraId|textId)="([0-9A-Fa-f]{8})"/g;
+function dupIds(entries) {
+  const seen = new Map();
+  for (const { name, data } of entries)
+    if (name.endsWith(".xml"))
+      for (const m of data.toString("utf8").matchAll(IDS)) {
+        if (m[1] === "textId" && m[2] === "77777777") continue; // Word's placeholder value
+        const k = `${m[1]}:${m[2].toUpperCase()}`;
+        seen.set(k, (seen.get(k) ?? 0) + 1);
+      }
+  return [...seen]
+    .filter(([, c]) => c > 1)
+    .map(([k]) => k)
+    .sort();
+}
+
+const TIMESTAMP_PARTS = new Set(["docProps/core.xml", "docProps/app.xml"]);
+
+/** Compare two .docx buffers. `exceptions` is "none" (Gate 2) or "edit" (Gate 3). */
+export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
+  const ea = readZip(bufA),
+    eb = readZip(bufB);
+  const ma = new Map(ea.map((e) => [e.name, e.data])),
+    mb = new Map(eb.map((e) => [e.name, e.data]));
+  const r = {
+    partsMissing: [],
+    partsAdded: [],
+    partsChanged: [],
+    partsChangedAllowed: [],
+    document: null,
+    orderChanged:
+      ea.map((e) => e.name).join() !==
+      eb
+        .map((e) => e.name)
+        .filter((n) => ma.has(n))
+        .join(),
+    newDuplicateIds: [],
+  };
+  for (const n of ma.keys()) if (!mb.has(n)) r.partsMissing.push(n);
+  for (const n of mb.keys()) if (!ma.has(n)) r.partsAdded.push(n);
+  for (const [n, a] of ma) {
+    const b = mb.get(n);
+    if (!b || a.equals(b)) continue;
+    if (n === "word/document.xml") {
+      r.document = diffDocumentXml(a.toString("utf8"), b.toString("utf8"));
+      continue;
+    }
+    if (TIMESTAMP_PARTS.has(n)) {
+      const strip = (buf) =>
+        buf
+          .toString("utf8")
+          .replace(
+            /<dcterms:modified\b[^>]*>[^<]*<\/dcterms:modified>|<TotalTime>[^<]*<\/TotalTime>/g,
+            "",
+          );
+      if (strip(a) === strip(b)) {
+        r.partsChangedAllowed.push(n);
+        continue;
+      }
+    }
+    const allowed =
+      exceptions === "edit"
+        ? (ADDITIONS_ALLOWED[n] ??
+          (/^word\/_rels\/|_rels\//.test(n) ? new Set(["Relationship"]) : null))
+        : null;
+    if (allowed) {
+      const xa = a.toString("utf8"),
+        xb = b.toString("utf8");
+      if (additionsOnly(xa, root(xa), xb, root(xb), allowed)) {
+        r.partsChangedAllowed.push(n);
+        continue;
+      }
+    }
+    r.partsChanged.push(n);
+  }
+  const before = new Set(dupIds(ea));
+  r.newDuplicateIds = dupIds(eb).filter((k) => !before.has(k));
+  return r;
+}
+
+/** Gate 2 verdict: nothing but timestamps changed. */
+export function gate2Pass(r) {
+  return (
+    r.partsMissing.length === 0 &&
+    r.partsAdded.length === 0 &&
+    r.partsChanged.length === 0 &&
+    r.document === null &&
+    r.newDuplicateIds.length === 0
+  );
+}
