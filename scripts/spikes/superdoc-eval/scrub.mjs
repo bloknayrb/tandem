@@ -58,8 +58,9 @@ const TEXT_ELEMS = new RegExp(`(<(${TEXT_NAMES})(\\s[^>]*)?>)([^<]*)(</\\2>)`, "
 // bookmarks the document defines. Every other token is scrubbed.
 const FIELD_KEYWORDS = new Set(
   (
-    "ADDRESSBLOCK ADVANCE ASK AUTHOR AUTONUM AUTONUMLGL AUTONUMOUT AUTOTEXT AUTOTEXTLIST " +
+    "ADDIN ADDRESSBLOCK ADVANCE ASK AUTHOR AUTONUM AUTONUMLGL AUTONUMOUT AUTOTEXT AUTOTEXTLIST " +
     "BARCODE BIBLIOGRAPHY BIDIOUTLINE CITATION COMMENTS COMPARE CREATEDATE DATABASE DATE " +
+    "DDE DDEAUTO GLOSSARY IMPORT " +
     "DOCPROPERTY DOCVARIABLE EDITTIME EMBED EQ FILENAME FILESIZE FILLIN FORMCHECKBOX " +
     "FORMDROPDOWN FORMTEXT GOTOBUTTON GREETINGLINE HYPERLINK IF INCLUDEPICTURE INCLUDETEXT " +
     "INDEX INFO KEYWORDS LASTSAVEDBY LINK LISTNUM MACROBUTTON MERGEFIELD MERGEREC MERGESEQ " +
@@ -88,9 +89,10 @@ const FORMULA_WORDS = new Set(
     "PRODUCT ROUND SIGN SUM TRUE"
   ).split(" "),
 );
-// Fields whose first argument names a style or a document property, kept so the
-// field still resolves (style names are not scrubbed in styles.xml).
-const NAMED_ARG = new Set(["STYLEREF", "DOCPROPERTY"]);
+// Fields whose first argument is an identifier, kept so the field still
+// resolves: a style or a document property name, a SEQ sequence name (Table
+// and Chart must stay distinct) or an add-in's field type (ZOTERO_ITEM).
+const NAMED_ARG = new Set(["STYLEREF", "DOCPROPERTY", "SEQ", "ADDIN"]);
 /** [start,end) ranges of `instr` to scrub. */
 function fieldScrubRanges(instr, bookmarks) {
   const ranges = [];
@@ -102,15 +104,21 @@ function fieldScrubRanges(instr, bookmarks) {
     const v = unquote(tok);
     const i = index++;
     if (i === 0 && tok.startsWith("=")) keyword = "=";
-    if (keyword === "=") {
-      // Formula: keep function names, ABOVE/LEFT/..., operators; scrub other words.
-      for (const w of tok.matchAll(/[\p{L}\p{M}\p{N}]+/gu))
-        if (!FORMULA_WORDS.has(w[0].toUpperCase()) && !bookmarks.has(w[0]))
+    const isSwitch = /^\\[A-Za-z*#@!]$/.test(tok);
+    if (keyword === "=" && !isSwitch && prevSwitch === null) {
+      // Formula: keep function names, ABOVE/LEFT/..., cell references (A1,
+      // B12) and bookmark names (with underscores); scrub other words.
+      for (const w of tok.matchAll(/[\p{L}\p{M}\p{N}_]+/gu))
+        if (
+          !FORMULA_WORDS.has(w[0].toUpperCase()) &&
+          !bookmarks.has(w[0]) &&
+          !/^[A-Za-z]{1,2}\d+$/.test(w[0])
+        )
           ranges.push([m.index + w.index, m.index + w.index + w[0].length]);
       continue;
     }
     let keep;
-    if (/^\\[A-Za-z*#@!]$/.test(tok)) {
+    if (isSwitch) {
       // A real switch: a backslash and one switch character (\h, \o, \*, \@, \#).
       keep = true;
       prevSwitch = tok.slice(1);
@@ -124,6 +132,7 @@ function fieldScrubRanges(instr, bookmarks) {
         (prevSwitch === "*" && FORMAT_WORDS.has(v.toUpperCase())) ||
         (prevSwitch === "@" && DATE_PICTURE.test(v)) ||
         (prevSwitch === "t" && keyword === "TOC") ||
+        (prevSwitch === "c" && keyword === "TOC") ||
         (prevSwitch !== null && /^\d{1,2}(-\d{1,2})?$/.test(v));
       prevSwitch = null;
     }
@@ -243,6 +252,17 @@ const ATTR_RULES = [
 ];
 // A text form field is either <w:textInput/> or <w:textInput>…</w:textInput>;
 // the lazy match must not run from a self-closing one into a later field.
+const FIXED_DATE = "2000-01-01T00:00:00Z";
+// Dates are replaced whole by a fixed valid date, not scrubbed by character.
+const DATE_ELEMS = /(<(vt:filetime|vt:date)(\s[^>]*)?>)([^<]*)(<\/\2>)/g;
+const DATE_ATTR = [/<w:date\b[^>]*>/g, /(\s(?:w:fullDate)=)(["'])(.*?)\2/g, () => FIXED_DATE];
+// Building-block names, descriptions and categories, only in the glossary part
+// (elsewhere w:name is a form-field name, which is kept).
+const GLOSSARY_ATTR = [/<(w:name|w:description)\b[^>]*>/g, W_VAL, scrubChars];
+// w:fldData is a base64 payload (EndNote keeps whole citation records there).
+// It is replaced by zero bytes of the same decoded length.
+const FLD_DATA = /(<w:fldData(?:\s[^>]*)?>)([^<]*)(<\/w:fldData>)/g;
+const zeroFldData = (b64) => Buffer.alloc(Buffer.from(b64, "base64").length).toString("base64");
 const TEXT_INPUT = /<w:textInput\b(?:[^>]*\/>|[^>]*>[\s\S]*?<\/w:textInput>)/g;
 const TEXT_INPUT_DEFAULT = [/<w:default\b[^>]*>/g, W_VAL, scrubChars];
 // customXml data parts: every attribute value except namespace declarations.
@@ -262,6 +282,8 @@ function eachAttrRule(name, x, bookmarks, onValue) {
   for (const rule of ATTR_RULES) x = applyRule(x, rule, bookmarks, onValue);
   x = x.replace(TEXT_INPUT, (blk) => applyRule(blk, TEXT_INPUT_DEFAULT, bookmarks, onValue));
   if (isCustomData(name)) x = applyRule(x, CUSTOM_ATTRS, bookmarks, onValue);
+  x = applyRule(x, DATE_ATTR, bookmarks, onValue);
+  if (/^word\/glossary\//i.test(name)) x = applyRule(x, GLOSSARY_ATTR, bookmarks, onValue);
   return x;
 }
 const allBookmarks = (entries) => {
@@ -304,6 +326,8 @@ export function leakCount(entries) {
     if (!/\.xml$/i.test(e.name)) continue;
     const x = e.data.toString("utf8");
     for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
+    for (const m of x.matchAll(DATE_ELEMS)) if (m[4] !== FIXED_DATE) n++;
+    for (const m of x.matchAll(FLD_DATA)) if (Buffer.from(m[2], "base64").some((c) => c !== 0)) n++;
     for (const m of x.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>|<!--([\s\S]*?)-->/g))
       if (leaks(m[1] ?? m[2])) n++;
     for (const f of fields(x)) {
@@ -332,6 +356,9 @@ export function scrubDocx(buf) {
         return open + scrubChars(body) + close;
       });
       x = scrubFields(x, bookmarks);
+      x = x
+        .replace(DATE_ELEMS, (_m, open, _t, _a, _v, close) => open + FIXED_DATE + close)
+        .replace(FLD_DATA, (_m, open, v, close) => open + zeroFldData(v) + close);
       // Text hidden in CDATA sections and comments.
       x = x
         .replace(/(<!\[CDATA\[)([\s\S]*?)(\]\]>)/g, (_m, o, t, c) => o + scrubChars(t) + c)

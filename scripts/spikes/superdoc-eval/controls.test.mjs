@@ -430,10 +430,14 @@ test("an inserted paragraph beside an edited one is paired by paraId", () => {
 
 test("a container that differs only outside its children is still reported", () => {
   const b = [...BASE];
-  b[2] = b[2].replace("</w:tr></w:tbl>", "</w:tr>\n</w:tbl>");
+  // Only the closing tag differs: no child changes, so the fallback must fire.
+  b[2] = b[2].replace("</w:tr></w:tbl>", "</w:tr></w:tbl >");
   const r = compareDocx(orig, docx(b));
   assert.ok(!gate2Pass(r));
-  assert.ok(r.document.changes.length >= 1);
+  assert.deepEqual(
+    r.document.changes.map((c) => [c.kind, c.tag]),
+    [["mod", "w:tbl"]],
+  );
 });
 
 test('Gate 2 "ids" mode: added paragraph ids pass; anything else, or a lost id, fails', () => {
@@ -763,4 +767,79 @@ test("custom XML keeps xsi: and xml: attributes", () => {
     .find((e) => e.name === "customXml/item1.xml")
     .data.toString("utf8");
   assert.match(out, /xsi:nil="true" xml:space="preserve" owner="Xxxx"/);
+});
+
+// --- Controls added for the PR 2757 review, round 6 ---------------------------
+
+const fieldDoc = (instr, extra = "") =>
+  scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body>${extra}<w:r><w:instrText>${instr}</w:instrText></w:r></w:body></w:document>`,
+  );
+
+test("w:fldData payloads are zeroed and leak-checked", () => {
+  const payload = Buffer.from("<EndNote>Acme v. Roe</EndNote>").toString("base64");
+  const raw = `<w:document ${W}><w:body><w:r><w:fldChar w:fldCharType="begin"><w:fldData xml:space="preserve">${payload}</w:fldData></w:fldChar></w:r></w:body></w:document>`;
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(raw) }]), 1);
+  const x = scrubOne("word/document.xml", raw);
+  const out = /<w:fldData[^>]*>([^<]*)</.exec(x)[1];
+  assert.equal(Buffer.from(out, "base64").length, Buffer.from(payload, "base64").length);
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(x) }]), 0);
+});
+
+test("formula fields keep cell references, switches and underscored bookmark names", () => {
+  assert.match(fieldDoc(" = SUM(A1:A3) \\* MERGEFORMAT "), / = SUM\(A1:A3\) \\\* MERGEFORMAT /);
+  assert.match(
+    fieldDoc(" = Unit_Price * 2 ", '<w:bookmarkStart w:id="1" w:name="Unit_Price"/>'),
+    / = Unit_Price \* 0 /,
+  );
+});
+
+test("dates in custom properties and date controls, and glossary names, are replaced", () => {
+  const custom =
+    '<Properties xmlns:vt="v"><property name="ClosingDate"><vt:filetime>2027-03-01T00:00:00Z</vt:filetime></property></Properties>';
+  const doc = `<w:document ${W}><w:body><w:sdtPr><w:date w:fullDate="2027-03-01T00:00:00Z"/></w:sdtPr></w:body></w:document>`;
+  const gloss = `<w:glossaryDocument ${W}><w:docParts><w:docPart><w:docPartPr><w:name w:val="Acme Signature Block"/><w:category><w:name w:val="Acme"/></w:category><w:description w:val="For Acme"/></w:docPartPr></w:docPart></w:docParts></w:glossaryDocument>`;
+  const src = [
+    ...parts(doc),
+    { name: "docProps/custom.xml", data: Buffer.from(custom) },
+    { name: "word/glossary/document.xml", data: Buffer.from(gloss) },
+  ];
+  assert.equal(leakCount(src), 5);
+  const { buf, summary } = scrubDocx(writeZip(src));
+  const all = readZip(buf)
+    .map((e) => e.data.toString("utf8"))
+    .join("");
+  assert.doesNotMatch(all, /2027|Acme/);
+  assert.match(all, /<vt:filetime>2000-01-01T00:00:00Z<\/vt:filetime>/);
+  assert.equal(summary.leakedTextNodes, 0);
+});
+
+test("paragraph scan ignores tab stops in w:pPr and text inside a drawing", () => {
+  const a =
+    '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>Hello</w:t></w:r><w:r><w:drawing><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent></w:drawing></w:r></w:p>';
+  assert.equal(paragraphDetail(a, a).textBefore, "Hello\uFFFC");
+  const b = a.replace("</w:tabs>", '<w:tab w:val="left" w:pos="1440"/></w:tabs>');
+  const d = paragraphDetail(a, b);
+  assert.ok(d.markersSame && !d.pPrSame);
+});
+
+test("SEQ names, TOC \\c names and ADDIN field types are kept", () => {
+  assert.match(fieldDoc(" SEQ Table \\* ARABIC "), / SEQ Table /);
+  assert.match(fieldDoc(' TOC \\c "Figure" '), /\\c "Figure"/);
+  const z = fieldDoc(' ADDIN ZOTERO_ITEM CSL_CITATION {"title":"Acme"} ');
+  assert.match(z, / ADDIN ZOTERO_ITEM /);
+  assert.doesNotMatch(z, /Acme/);
+});
+
+test("edit exceptions: two sibling containers each gaining an allowed child pass", () => {
+  const s1 = `<w:settings ${W}><w:rsids><w:rsid w:val="00A1"/></w:rsids><w:rsids><w:rsid w:val="00C1"/></w:rsids></w:settings>`;
+  const s2 = `<w:settings ${W}><w:rsids><w:rsid w:val="00A1"/><w:rsid w:val="00A2"/></w:rsids><w:rsids><w:rsid w:val="00C1"/><w:rsid w:val="00C2"/></w:rsids></w:settings>`;
+  const r = compareDocx(
+    docx(BASE, { "word/settings.xml": s1 }),
+    docx(BASE, { "word/settings.xml": s2 }),
+    { exceptions: "edit" },
+  );
+  assert.deepEqual(r.partsChanged, []);
+  assert.deepEqual(r.partsChangedAllowed, ["word/settings.xml"]);
 });

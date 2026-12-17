@@ -327,10 +327,33 @@ const PARA_SCAN = new RegExp(
 );
 /** One pass over a paragraph: its text (a tab as \t, a break as \n, other
  *  inline objects as U+FFFC) and its markers, each at its text offset. */
+// Property elements hold no paragraph content (w:pPr's tab stops are not
+// tabs), and a drawing's or picture's inner text box is not this paragraph's
+// text: it counts as one object.
+const SKIP_IN_SCAN = new Set(["w:pPr", "w:rPr", "w:pPrChange", "w:rPrChange"]);
+const ATOMIC_IN_SCAN = new Set(["w:drawing", "w:pict", "w:object"]);
+function flattenPara(xml, nodes) {
+  let out = "";
+  for (const n of nodes) {
+    if (SKIP_IN_SCAN.has(n.tag)) continue;
+    if (ATOMIC_IN_SCAN.has(n.tag)) out += `<${n.tag}/>`;
+    else if (
+      n.selfClosing ||
+      n.tag.startsWith("#") ||
+      n.tag === "w:t" ||
+      n.tag === "w:instrText" ||
+      n.tag === "w:fldChar"
+    )
+      out += n.raw;
+    else out += flattenPara(xml, elemChildren(xml, n));
+  }
+  return out;
+}
 function scanPara(raw) {
+  const flat = flattenPara(raw, elemChildren(raw, root(raw)));
   let text = "";
   const markers = [];
-  for (const m of raw.matchAll(PARA_SCAN)) {
+  for (const m of flat.matchAll(PARA_SCAN)) {
     if (m[1] !== undefined) text += m[1];
     else if (m[2])
       text += m[2] === "w:tab" ? "\t" : m[2] === "w:br" || m[2] === "w:cr" ? "\n" : "\uFFFC";
@@ -450,25 +473,35 @@ export function additionsOnly(xa, na, xb, nb, allowed) {
   const A = elemChildren(xa, na),
     B = elemChildren(xb, nb);
   const ops = align(A, B);
-  for (let k = 0; k < ops.length; k++) {
-    const o = ops[k];
-    if (o.op === "same") continue;
-    if (
-      o.op === "ins" &&
-      (B[o.b].tag === "#text" ? /^\s*$/.test(B[o.b].raw) : allowed.has(B[o.b].tag))
-    )
-      continue;
-    if (
-      o.op === "del" &&
-      ops[k + 1]?.op === "ins" &&
-      A[o.a].tag === B[ops[k + 1].b].tag &&
-      !A[o.a].tag.startsWith("#") &&
-      additionsOnly(xa, A[o.a], xb, B[ops[k + 1].b], allowed)
-    ) {
+  let k = 0;
+  while (k < ops.length) {
+    if (ops[k].op === "same") {
       k++;
       continue;
     }
-    return false;
+    // One run of dels and inss between matches: every del must pair with an
+    // ins of the same tag that differs from it only by allowed additions;
+    // every unpaired ins must itself be allowed.
+    const dels = [],
+      inss = [];
+    while (k < ops.length && ops[k].op !== "same")
+      (ops[k].op === "del" ? dels : inss).push(ops[k++]);
+    const used = new Set();
+    for (const d of dels) {
+      const a = A[d.a];
+      if (a.tag.startsWith("#")) return false;
+      const hit = inss.find(
+        (i) => !used.has(i) && B[i.b].tag === a.tag && additionsOnly(xa, a, xb, B[i.b], allowed),
+      );
+      if (!hit) return false;
+      used.add(hit);
+    }
+    for (const i of inss)
+      if (
+        !used.has(i) &&
+        !(B[i.b].tag === "#text" ? /^\s*$/.test(B[i.b].raw) : allowed.has(B[i.b].tag))
+      )
+        return false;
   }
   return true;
 }
