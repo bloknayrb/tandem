@@ -514,7 +514,11 @@ export function listMarker(list: List, index: number, char = listChar(list)): st
  */
 export function listChar(list: List, avoid = ""): string {
   const options = list.ordered ? [".", ")"] : ["-", "*", "+"];
-  return options.find((c) => !avoid.includes(c)) ?? options[0];
+  // With every option taken, at least differ from the list just before
+  // (`avoid` lists it first), which the new list would otherwise join.
+  return (
+    options.find((c) => !avoid.includes(c)) ?? options.find((c) => c !== avoid[0]) ?? options[0]
+  );
 }
 
 /** Sibling blocks written in order, each list told the marker of a list just before it. */

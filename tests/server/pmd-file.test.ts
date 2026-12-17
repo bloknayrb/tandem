@@ -3186,3 +3186,27 @@ describe("PMD save, spec 6c9d3d0 review round 8", () => {
       expect(back.children).toMatchObject([{ type: "emphasis" }, { type: "strong" }]);
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 9", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("reports HTML in an image description and an object directive's content", () => {
+    expect(parseBody("See ![<b>logo</b>](a.png).").issues).toEqual([{ line: 1, code: "raw-html" }]);
+    expect(parseBody(":field[<i>x</i>]{#f}").issues).toEqual([{ line: 1, code: "raw-html" }]);
+  });
+
+  it("writes a new list between a `.` list and a `)` list apart from the first", () => {
+    const text = file("1. a\n\n1) b");
+    const tree = editorTree(text);
+    tree.children.splice(1, 0, {
+      type: "list",
+      ordered: true,
+      start: 1,
+      spread: false,
+      children: [{ type: "listItem", spread: false, children: [para("new")] }],
+    } as List);
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(body.startsWith("1. a\n\n1) new")).toBe(true);
+  });
+});

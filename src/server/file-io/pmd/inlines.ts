@@ -202,9 +202,16 @@ function scanImage(st: Scan): boolean {
   const target = matchTarget(st.s, close + 1);
   if (!target) return false;
   const value = st.s.slice(st.i, target.end);
+  // The description is kept raw, but HTML in it still makes the file not valid.
+  collectHtml(st, st.s.slice(st.i + 2, close), st.i + 2);
   push(st, { kind: "node", node: { type: "html", value }, text: OBJECT_CHAR });
   st.i = target.end;
   return true;
+}
+
+/** Read text kept raw (an image description, an object directive's content) only for the HTML in it. */
+function collectHtml(st: Scan, text: string, at: number): void {
+  if (text.includes("<")) parseInlinesAt(text, st.depth + 1, st, at, BRACKETS);
 }
 
 /**
@@ -318,6 +325,7 @@ function scanDirective(st: Scan): boolean {
   if (attrs) j = attrs.end;
   if (content === null && !attrs) return false;
   const value = s.slice(st.i, j);
+  if (OBJECT_DIRECTIVES.has(name) && content !== null) collectHtml(st, content, contentAt);
   const text = OBJECT_DIRECTIVES.has(name)
     ? OBJECT_CHAR
     : content !== null
