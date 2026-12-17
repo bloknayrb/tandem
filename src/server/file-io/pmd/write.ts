@@ -236,7 +236,11 @@ function flanks(before: string | undefined, after: string | undefined): boolean 
 }
 
 function lastChar(s: string): string | undefined {
-  return s === "" ? undefined : String.fromCodePoint(s.codePointAt(s.length - 1) as number);
+  if (s === "") return undefined;
+  // A surrogate pair is one character: take both halves.
+  const pair = s.length > 1 && /[\uDC00-\uDFFF]/.test(s[s.length - 1]);
+  const at = pair && /[\uD800-\uDBFF]/.test(s[s.length - 2]) ? s.length - 2 : s.length - 1;
+  return String.fromCodePoint(s.codePointAt(at) as number);
 }
 
 function firstChar(s: string): string | undefined {
@@ -283,12 +287,15 @@ function markFlanks(w: string, tail: string, next: string | undefined): boolean 
   const end = w.lastIndexOf("*");
   let close = end;
   while (close > open && w[close] === "*") close--;
-  const before = lead === 0 ? lastChar(tail) : w[lead - 1];
-  const after = end === w.length - 1 ? next : w[end + 1];
+  // Characters are judged whole, as the reader does: an emoji is one.
+  const before = lead === 0 ? lastChar(tail) : lastChar(w.slice(0, lead));
+  const after = end === w.length - 1 ? next : firstChar(w.slice(end + 1));
   // A run that touches a neighbour's run (`*a***b**`) is one run with it.
   const joinsBefore = lead === 0 && /(^|[^\\])\*$/.test(tail);
   const joinsAfter = end === w.length - 1 && next === "*";
-  return !joinsBefore && !joinsAfter && flanks(before, w[open]) && flanks(after, w[close]);
+  const inside = firstChar(w.slice(open));
+  const insideEnd = lastChar(w.slice(0, close + 1));
+  return !joinsBefore && !joinsAfter && flanks(before, inside) && flanks(after, insideEnd);
 }
 
 /**
@@ -483,9 +490,14 @@ function paragraphLines(children: PhrasingContent[], ctx: Ctx): string[] {
     isLineSpace,
   );
   if (text === "") return [];
-  const lines = text.split("\n").flatMap((line) => escapeLineStart(line).split(rawBreak));
-  // Two spaces at the end of a line would be a hard break.
-  return lines.map((l, k) => (k < lines.length - 1 ? trimEndBy(l, isSpaceOrTab) : l));
+  // Two spaces at the end of a line would be a hard break. Only the text's
+  // own line ends are trimmed: a raw run's inner lines (split at
+  // `rawBreak`) are kept byte for byte.
+  const lines = text.split("\n");
+  return lines.flatMap((line, k) => {
+    const end = k < lines.length - 1 ? trimEndBy(line, isSpaceOrTab) : line;
+    return escapeLineStart(end).split(rawBreak);
+  });
 }
 
 /** A heading's text: a run of `#` at its end (after a space, or alone) would close the heading. */
@@ -565,7 +577,8 @@ function prefixLines(lines: string[], first: string, rest: string): string[] {
  */
 export function needsBlank(prev: BlockContent | undefined, next: BlockContent): boolean {
   if (!prev) return false;
-  if (prev.type === "html" && prev.value.startsWith("<")) return true;
+  // The reader keeps up to three columns of indent in a block's value.
+  if (prev.type === "html" && /^ {0,3}</.test(prev.value)) return true;
   if (prev.type === next.type && (next.type === "table" || next.type === "blockquote")) return true;
   if (prev.type !== "paragraph" && prev.type !== "list" && prev.type !== "blockquote") return false;
   return continuesParagraph(next);

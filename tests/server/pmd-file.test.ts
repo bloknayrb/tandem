@@ -2972,3 +2972,54 @@ describe("PMD save, spec 6c9d3d0 review round 4", () => {
     expect(savePmd(text, tree).text).toContain('::: comment {#c at=1 quote="_draft_ note" by=A}');
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 5", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("judges emphasis around an emoji after a letter as the reader does", () => {
+    const report = newReport();
+    const lines = writeBlock(
+      {
+        type: "heading",
+        depth: 1,
+        children: [
+          { type: "text", value: "v2" },
+          { type: "emphasis", children: [{ type: "text", value: "🚀" }] },
+        ],
+      },
+      report,
+    );
+    // `v2*🚀*` holds no emphasis (U+1F680 is a symbol, after a letter), so
+    // the mark is written as its text and the loss reported.
+    expect(lines).toEqual(["# v2🚀"]);
+    expect(report.droppedMarks).toBe(true);
+  });
+
+  it("keeps a raw run's inner line ends when its paragraph is written afresh", () => {
+    const text = file("See :note[first  \nsecond] here.\n\nOther.");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children.push({ type: "text", value: " More." });
+    expect(bodyOf(savePmd(text, tree).text)).toBe(
+      "See :note[first  \nsecond] here. More.\n\nOther.",
+    );
+  });
+
+  it("parts a block from an indented HTML block before it in a tight item", () => {
+    const text = file("- a\n   <div>");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children[0].children.push(para("b"));
+    const back = loadPmd(savePmd(text, tree).text).tree.children[0] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual([
+      "paragraph",
+      "html",
+      "paragraph",
+    ]);
+  });
+
+  it("ends an HTML block in a directive at a closer indented by a tab in an item", () => {
+    const { issues } = parseBody("- ::: note\n  <div>\n  \t:::\n  after");
+    expect(issues.filter((i) => i.code === "unclosed-directive")).toEqual([]);
+  });
+});

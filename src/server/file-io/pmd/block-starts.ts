@@ -42,9 +42,12 @@ export function isLeafDirective(text: string): RegExpExecArray | null {
   return m && directiveAttrsOk(m[2]) ? m : null;
 }
 
-/** A line that closes a directive: three or more colons, up to three spaces before them. */
-export function isCloserLine(text: string): boolean {
-  const t = unindented(text);
+/**
+ * A line that closes a directive: three or more colons, up to three columns
+ * of space before them (counted from column `col`, where the text starts).
+ */
+export function isCloserLine(text: string, col = 0): boolean {
+  const t = unindented(text, col);
   return t !== null && CLOSER.test(t);
 }
 

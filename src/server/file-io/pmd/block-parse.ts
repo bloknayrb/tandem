@@ -600,7 +600,7 @@ function feedTip(ctx: Ctx, tip: PLeaf): boolean {
 function feedHtml(ctx: Ctx, tip: PLeaf): boolean {
   const v = ctx.v;
   // In a directive, a block of HTML ends before the directive's closing line.
-  if (cont(ctx).kind === "directive" && isCloserLine(v.text)) {
+  if (cont(ctx).kind === "directive" && isCloserLine(v.text, v.col)) {
     closeLeaf(ctx.st, tip);
     return false;
   }
