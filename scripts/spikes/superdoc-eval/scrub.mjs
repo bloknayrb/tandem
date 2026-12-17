@@ -38,6 +38,31 @@ export const scrubChars = (s) =>
       return seg.replace(/[\p{L}\p{M}\p{N}]/gu, placeholder);
     })
     .join("");
+/** A name another part points to (a VML shape id, a building block, a person)
+ *  gets a placeholder of the same length that no other name in the file gets:
+ *  "Text Box 2" and "Text Box 3" must not both become "Xxxx Xxx 0". Variants
+ *  differ only in the case of their x/X letters, so they stay placeholders. A
+ *  value that is already placeholders only is kept, so the transform is
+ *  idempotent and doubles as the leak check. */
+const uniqueName = (v, ctx) => {
+  if (!leaks(v)) return v;
+  const t = (ctx.names ??= { map: new Map(), taken: new Set() });
+  let p = t.map.get(v);
+  if (p !== undefined) return p;
+  const base = scrubChars(v);
+  const letters = [...base].flatMap((c, i) => (c === "x" || c === "X" ? [i] : []));
+  p = base;
+  for (let n = 1; t.taken.has(p) && n < 2 ** Math.min(letters.length, 20); n++) {
+    const a = [...base];
+    letters.forEach((i, b) => {
+      if ((n >> b) & 1) a[i] = a[i] === "x" ? "X" : "x";
+    });
+    p = a.join("");
+  }
+  t.map.set(v, p);
+  t.taken.add(p);
+  return p;
+};
 /** True if `s` still holds a letter or digit other than the placeholders. */
 const leaks = (s) =>
   s
@@ -243,10 +268,12 @@ const PERSON_ATTRS = /(\s(?:[\w.-]+:)?(?:author|initials|userId|providerId)=)(["
 // Numbering level text: letters are free text ("Article %1"), but %N is the
 // level placeholder and must survive.
 const scrubLvlText = (v) =>
-  v
-    .split(/(%\d)/)
-    .map((seg, i) => (i % 2 ? seg : scrubChars(seg)))
-    .join("");
+  [...v].length === 1 // a bullet glyph ("o" in Courier New), not text
+    ? v
+    : v
+        .split(/(%\d)/)
+        .map((seg, i) => (i % 2 ? seg : scrubChars(seg)))
+        .join("");
 const W_VAL = /(\s(?:w:val)=)(["'])([\s\S]*?)\2/g;
 // A number format's codes (0, #, d, mmm, [Red], the -409 locale of [$x-409]) are
 // structure; its quoted ("units", &quot;units&quot;), backslash-escaped and
@@ -286,7 +313,7 @@ const ATTR_RULES = [
   [/<w:docVar\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
   // Building-block references (sdt placeholders, docPartObj); scrubbed with the
   // same mapping as the glossary's w:name, so the link still resolves.
-  [/<(w:docPart|w:docPartCategory)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
+  [/<(w:docPart|w:docPartCategory)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, uniqueName],
   [/<(w:tblCaption|w:tblDescription)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars], // table alt text
   [
     /<(w:comboBox|w:dropDownList)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
@@ -358,9 +385,9 @@ const ATTR_RULES = [
   [
     /<v:[A-Za-z]+\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     /(\sstyle=)(["'])([\s\S]*?)\2/g,
-    (v) =>
+    (v, ctx) =>
       v.replace(/(mso-next-textbox:\s*#)([^;]*)/g, (_m, p, id) =>
-        /^_x0000_/.test(id) ? p + id : p + scrubChars(id),
+        /^_x0000_/.test(id) ? p + id : p + uniqueName(id, ctx),
       ),
   ],
   // A VML shape's id is its user-visible name ("Text Box 2"), except Word's
@@ -368,7 +395,7 @@ const ATTR_RULES = [
   [
     /<v:[A-Za-z]+\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     /(\s(?:id)=)(["'])([\s\S]*?)\2/g,
-    (v) => (/^_x0000_/.test(v) ? v : scrubChars(v)),
+    (v, ctx) => (/^_x0000_/.test(v) ? v : uniqueName(v, ctx)),
   ],
 ];
 // A text form field is either <w:textInput/> or <w:textInput>…</w:textInput>;
@@ -383,7 +410,7 @@ const DATE_ATTR = [
 ];
 // Building-block names, descriptions and categories, only in the glossary part
 // (elsewhere w:name is a form-field name, which is kept).
-const GLOSSARY_ATTR = [/<(w:name|w:description)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars];
+const GLOSSARY_ATTR = [/<(w:name|w:description)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, uniqueName];
 // w:fldData is a base64 payload (EndNote keeps whole citation records there).
 // It is replaced by zero bytes of the same decoded length.
 const FLD_DATA = /(<w:fldData(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(<\/w:fldData>)/g;
@@ -738,7 +765,7 @@ export function leakCount(entries) {
       const joined = f.nodes.map((nd) => x.slice(nd.bodyStart, nd.bodyEnd)).join("");
       if (scrubInstr(joined, bookmarks) !== joined) n++;
     }
-    for (const m of x.matchAll(PERSON_ATTRS)) if (leaks(m[3])) n++;
+    for (const m of x.matchAll(PERSON_ATTRS)) if (uniqueName(m[3], bookmarks) !== m[3]) n++;
     eachAttrRule(e.name, x, bookmarks, (v, scrubbed) => {
       if (scrubbed !== v) n++;
       return v;
@@ -769,8 +796,12 @@ export function scrubDocx(buf) {
       if (/<!DOCTYPE/i.test(x)) summary.flagged.push(`${logName(name, i)}: DOCTYPE, not scrubbed`);
       if (oddPrefixes(x).length)
         summary.flagged.push(`${logName(name, i)}: non-standard namespace prefix, not scrubbed`);
-      x = x.replace(TEXT_ELEMS, (_m, open, _t, _a, body, close) => {
+      x = x.replace(TEXT_ELEMS, (_m, open, t, _a, body, close) => {
         summary.textNodes++;
+        // A chart cache number in exponent form (1.5E-2) would scrub to an
+        // invalid double (0.0X-0); it becomes 0.
+        if (/^(?:c:v|cx:v|cx:pt)$/.test(t) && /^\s*-?[\d.]+[eE][-+]?\d+\s*$/.test(body))
+          return `${open}0${close}`;
         return open + scrubChars(body) + close;
       });
       x = scrubFields(x, bookmarks);
@@ -787,7 +818,7 @@ export function scrubDocx(buf) {
         .replace(FORMAT_ELEMS, (_m, open, _t, _a, v, close) => open + scrubFormat(v) + close);
       x = x.replace(PERSON_ATTRS, (_m, pre, q, v) => {
         summary.attrs++;
-        return pre + q + scrubChars(v) + q;
+        return pre + q + uniqueName(v, bookmarks) + q; // distinct people stay distinct
       });
       x = eachAttrRule(name, x, bookmarks, (_v, scrubbed) => {
         summary.attrs++;
@@ -857,7 +888,12 @@ if (process.argv[1] && isMain()) {
     process.exit(1);
   }
   // Never leave an earlier run's output where this run's refusal would be.
-  rmSync(outp, { force: true });
+  try {
+    rmSync(outp, { force: true });
+  } catch {
+    console.error("scrub: the output path could not be cleared (a directory?)");
+    process.exit(2);
+  }
   let input;
   try {
     input = readFileSync(inp);

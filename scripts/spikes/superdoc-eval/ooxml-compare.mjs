@@ -577,6 +577,16 @@ function duplicateKeys(x) {
       seen.add(k);
     }
   }
+  // A style's display name must stay unique too: a copy of "Normal" would
+  // shadow the original in Word's style list.
+  const names = new Set();
+  for (const m of x.matchAll(/<w:style\b[\s\S]*?<\/w:style>/g)) {
+    const v = /<w:name\b[^>]*\sw:val=(["'])(.*?)\1/.exec(m[0])?.[2];
+    if (v === undefined) continue;
+    const k = `w:style w:name=${v.toLowerCase()}`;
+    if (names.has(k)) out.add(k);
+    names.add(k);
+  }
   return out;
 }
 
@@ -655,7 +665,10 @@ export function additionsOnly(xa, na, xb, nb, allowed) {
       if (
         !(B[i.b].tag === "#text"
           ? addsElement && /^\s*$/.test(B[i.b].raw)
-          : allowed.get(B[i.b].tag) === nb.tag)
+          : allowed.get(B[i.b].tag) === nb.tag &&
+            // An added style may not become a default (it would restyle
+            // untouched text).
+            !(B[i.b].tag === "w:style" && /\sw:default=/.test(B[i.b].openTag)))
       )
         return false;
   }
@@ -890,8 +903,9 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
  *  passes the schema validator (README, Gate 2); gate2NeedsManualChecks says
  *  when. w14NotIgnorableParts lists the parts most likely to fail those. */
 export const gate2NeedsManualChecks = (r) => (r.idsAddedParts ?? []).length > 0;
-export function gate2Pass(r) {
+export function gate2Pass(r, { manualChecksPassed = false } = {}) {
   return (
+    (!gate2NeedsManualChecks(r) || manualChecksPassed) &&
     r.duplicateEntryNames.length === 0 &&
     r.partsMissing.length === 0 &&
     r.partsAdded.length === 0 &&

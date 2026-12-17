@@ -451,7 +451,7 @@ test('Gate 2 "ids" mode: added paragraph ids pass; anything else, or a lost id, 
   const plain = docx(BASE.map(noIds));
   const withIds = docx(BASE);
   const r = compareDocx(plain, withIds, { exceptions: "ids" });
-  assert.ok(gate2Pass(r), JSON.stringify(r));
+  assert.ok(gate2Pass(r, { manualChecksPassed: true }), JSON.stringify(r));
   assert.deepEqual(r.idsAddedParts, ["word/document.xml"]);
   assert.deepEqual(r.w14NotIgnorableParts, ["word/document.xml"]);
   assert.ok(!gate2Pass(compareDocx(plain, withIds)));
@@ -586,7 +586,9 @@ const idDoc = (root, ps) =>
   `<?xml version="1.0"?>\n<w:document ${root}><w:body>${ps.join("")}</w:body></w:document>`;
 const p0 = (t, ids = "") => `<w:p${ids}><w:r><w:t>${t}</w:t></w:r></w:p>`;
 const idsPass = (a, b) =>
-  gate2Pass(compareDocx(writeZip(parts(a)), writeZip(parts(b)), { exceptions: "ids" }));
+  gate2Pass(compareDocx(writeZip(parts(a)), writeZip(parts(b)), { exceptions: "ids" }), {
+    manualChecksPassed: true,
+  });
 
 test('"ids" mode: a moved, swapped or changed id fails', () => {
   const a = idDoc(W, [p0("one", ' w14:paraId="0000000A" w14:textId="0000000B"'), p0("two")]);
@@ -619,11 +621,11 @@ test('"ids" mode: adding w14 with mc:Ignorable passes and is not flagged', () =>
     p0("one", ' w14:paraId="0000000A"'),
   ]);
   const r = compareDocx(writeZip(parts(a)), writeZip(parts(good)), { exceptions: "ids" });
-  assert.ok(gate2Pass(r), JSON.stringify(r));
+  assert.ok(gate2Pass(r, { manualChecksPassed: true }), JSON.stringify(r));
   assert.deepEqual(r.w14NotIgnorableParts, []);
   const risky = idDoc(W, [p0("one", ' w14:paraId="0000000A"')]);
   const r2 = compareDocx(writeZip(parts(a)), writeZip(parts(risky)), { exceptions: "ids" });
-  assert.ok(gate2Pass(r2));
+  assert.ok(gate2Pass(r2, { manualChecksPassed: true }));
   assert.deepEqual(r2.w14NotIgnorableParts, ["word/document.xml"]);
   const unbound = idDoc(`${W} mc:Ignorable="w14"`, [p0("one", ' w14:paraId="0000000A"')]);
   assert.ok(!idsPass(a, unbound));
@@ -1022,7 +1024,15 @@ test("a container's closing-tag change is reported alongside its child changes",
 
 // --- Controls added for the PR 2757 review, round 9 ---------------------------
 import { spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1631,7 +1641,9 @@ test('"ids" mode: any added id needs the Word and validator checks', () => {
       exceptions: "ids",
     },
   );
-  assert.ok(gate2Pass(r) && gate2NeedsManualChecks(r));
+  assert.ok(
+    !gate2Pass(r) && gate2Pass(r, { manualChecksPassed: true }) && gate2NeedsManualChecks(r),
+  );
   assert.ok(
     !gate2NeedsManualChecks(
       compareDocx(writeZip(parts(a)), writeZip(parts(a)), { exceptions: "ids" }),
@@ -1903,12 +1915,14 @@ test("text or an unknown attribute in a relationship part is counted", () => {
   );
 });
 
-test("a linked VML text box's next-box reference is scrubbed like the id", () => {
-  const doc = `<w:document ${W} xmlns:v="urn:schemas-microsoft-com:vml"><w:body><v:shape id="Acme Box 1"><v:textbox style="mso-next-textbox:#Acme Box 2"/></v:shape></w:body></w:document>`;
-  assert.equal(leakCount(one("word/document.xml", doc)), 2);
+test("a linked VML text box keeps its chain, and distinct ids stay distinct", () => {
+  const doc = `<w:document ${W} xmlns:v="urn:schemas-microsoft-com:vml"><w:body><v:shape id="Text Box 2"><v:textbox style="mso-next-textbox:#Text Box 3"/></v:shape><v:shape id="Text Box 3"><v:textbox/></v:shape></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", doc)), 3);
   const out = scrubOne("word/document.xml", doc);
-  assert.match(out, /mso-next-textbox:#Xxxx Xxx 0"/);
-  assert.match(out, /id="Xxxx Xxx 0"/);
+  const [id2, id3] = [...out.matchAll(/<v:shape id="([^"]*)"/g)].map((m) => m[1]);
+  assert.notEqual(id2, id3);
+  assert.equal(/mso-next-textbox:#([^"]*)"/.exec(out)[1], id3);
+  assert.equal(leakCount(one("word/document.xml", out)), 0);
 });
 
 test("edit mode: two siblings that swap places fail even with allowed additions", () => {
@@ -1963,4 +1977,92 @@ test('"ids" mode: an existing id moved, re-quoted or re-spaced fails', () => {
     ),
     ["word/document.xml"],
   );
+});
+
+// --- Controls added for the PR 2757 review, round 22 --------------------------
+
+test("distinct building-block names and people keep distinct placeholders", () => {
+  const doc = `<w:document ${W}><w:body><w:docPart w:val="Clause 1"/><w:docPart w:val="Clause 2"/><w:ins w:author="Jane Roe"/><w:ins w:author="John Doe"/></w:body></w:document>`;
+  const out = scrubOne("word/document.xml", doc);
+  const parts2 = [...out.matchAll(/w:docPart w:val="([^"]*)"/g)].map((m) => m[1]);
+  const people = [...out.matchAll(/w:author="([^"]*)"/g)].map((m) => m[1]);
+  assert.notEqual(parts2[0], parts2[1]);
+  assert.notEqual(people[0], people[1]);
+  assert.equal(leakCount(one("word/document.xml", out)), 0);
+});
+
+test("a chart cache number in exponent form scrubs to a valid number", () => {
+  const out = scrubOne(
+    "word/charts/chart1.xml",
+    "<c:chartSpace><c:numCache><c:pt><c:v>1.4999999999999999E-2</c:v></c:pt></c:numCache></c:chartSpace>",
+  );
+  assert.match(out, /<c:v>0<\/c:v>/);
+});
+
+// styles.xml is not in the base package, so it is added to both sides.
+const stylesChanged = (a, b) => {
+  const z = (x) =>
+    writeZip([...parts(body(BASE)), { name: "word/styles.xml", data: Buffer.from(x) }]);
+  return compareDocx(z(a), z(b), { exceptions: "edit" }).partsChanged;
+};
+
+test("edit mode: an added default style or a copied style name fails", () => {
+  const st = (extra) =>
+    `<w:styles ${W}><w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${extra}</w:styles>`;
+  const a = st("");
+  assert.deepEqual(
+    stylesChanged(
+      a,
+      st(
+        '<w:style w:type="paragraph" w:default="1" w:styleId="SDNormal"><w:name w:val="SD"/></w:style>',
+      ),
+    ),
+    ["word/styles.xml"],
+  );
+  assert.deepEqual(
+    stylesChanged(
+      a,
+      st('<w:style w:type="paragraph" w:styleId="N2"><w:name w:val="normal"/></w:style>'),
+    ),
+    ["word/styles.xml"],
+  );
+  assert.deepEqual(
+    stylesChanged(
+      a,
+      st('<w:style w:type="character" w:styleId="Em"><w:name w:val="Emphasis"/></w:style>'),
+    ),
+    [],
+  );
+});
+
+test('"ids" mode: gate2Pass needs the manual checks to have passed', () => {
+  const withIds = [...BASE];
+  const plain = BASE.map((p) => p.replace(/ w14:paraId="\w+"/g, ""));
+  const r = compareDocx(docx(plain), docx(withIds), { exceptions: "ids" });
+  assert.ok(gate2NeedsManualChecks(r));
+  assert.ok(!gate2Pass(r));
+  assert.ok(gate2Pass(r, { manualChecksPassed: true }));
+});
+
+test("a single-character bullet is kept; longer level text is scrubbed", () => {
+  const n = `<w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="1"><w:lvlText w:val="o"/></w:lvl><w:lvl w:ilvl="2"><w:lvlText w:val="Article %1."/></w:lvl></w:abstractNum></w:numbering>`;
+  const out = scrubOne("word/numbering.xml", n);
+  assert.match(out, /w:lvlText w:val="o"/);
+  assert.match(out, /w:lvlText w:val="Xxxxxxx %1\."/);
+});
+
+test("the CLI refuses a directory as the output path with exit 2", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scrub-dir-"));
+  try {
+    const inp = join(dir, "in.docx");
+    writeFileSync(inp, orig);
+    const outDir = join(dir, "out");
+    mkdirSync(outDir);
+    writeFileSync(join(outDir, "keep"), "x");
+    const r = spawnSync(process.execPath, [SCRIPT, inp, outDir], { encoding: "utf8" });
+    assert.equal(r.status, 2, r.stderr);
+    assert.doesNotMatch(r.stderr, /at .*\(/); // no stack trace
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
