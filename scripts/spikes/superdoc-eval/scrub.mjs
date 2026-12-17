@@ -49,7 +49,14 @@ const leaks = (s) =>
 // ">" (legal XML), which must not end the tag early.
 // Elements whose text content is scrubbed whole. The leak check reads the same list.
 const TEXT_NAMES =
-  "w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|cp:contentStatus|dc:identifier|cp:version|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr|vt:bstr|vt:i1|vt:i2|vt:i4|vt:i8|vt:int|vt:ui1|vt:ui2|vt:ui4|vt:ui8|vt:uint|vt:r4|vt:r8|vt:decimal|vt:cy|c:f|cx:f|cx:v|cx:pt";
+  "w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|cp:contentStatus|dc:identifier|cp:version|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr|vt:bstr|c:f|cx:f|cx:v|cx:pt";
+// Numeric property values are private data in docProps/custom.xml, but
+// structural counts elsewhere (app.xml HeadingPairs), so they are scrubbed
+// only in custom.xml.
+const CUSTOM_NUMBERS =
+  "vt:i1|vt:i2|vt:i4|vt:i8|vt:int|vt:ui1|vt:ui2|vt:ui4|vt:ui8|vt:uint|vt:r4|vt:r8|vt:decimal|vt:cy";
+const CUSTOM_NUM_ELEMS = new RegExp(`(<(${CUSTOM_NUMBERS})(\\s[^>]*)?>)([^<]*)(</\\2>)`, "g");
+const isCustomProps = (name) => /^docprops\/custom\.xml$/i.test(name);
 const TEXT_ELEMS = new RegExp(
   `(<(${TEXT_NAMES})(\\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(</\\2>)`,
   "g",
@@ -134,7 +141,9 @@ function fieldScrubRanges(instr, bookmarks) {
       if (i === 0 && FIELD_KEYWORDS.has(v.toUpperCase())) keyword = v.toUpperCase();
       keep =
         (i === 0 && keyword !== null) ||
-        (i === 1 && NAMED_ARG.has(keyword)) ||
+        (i === 1 &&
+          NAMED_ARG.has(keyword) &&
+          (keyword !== "ADDIN" || /^[A-Za-z][\w.]*$/.test(v))) ||
         !/[\p{L}\p{M}\p{N}]/u.test(v) ||
         bookmarks.has(v) ||
         (prevSwitch === "*" && FORMAT_WORDS.has(v.toUpperCase())) ||
@@ -345,19 +354,39 @@ const GIF_1PX = Buffer.from(
 const PLACEHOLDER = { png: PNG_1PX, jpg: JPG_1PX, jpeg: JPG_1PX, gif: GIF_1PX };
 
 const TEXT_NAME_SET = new Set(TEXT_NAMES.split("|"));
-const LEAF_TEXT = /<([^\s/>!?]+)(?:[^>"']|"[^"]*"|'[^']*')*>([^<]+)<\/\1>/g;
+// Every text node, with the element that holds it (mixed content included).
+const XML_TOKENS =
+  /<(\/?)([^\s/>!?]+)(?:[^>"']|"[^"]*"|'[^']*')*?(\/?)>|<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!(?:[^>"']|"[^"]*"|'[^']*')*>|([^<]+)/g;
+function* textNodes(x) {
+  const stack = [];
+  for (const m of x.matchAll(XML_TOKENS)) {
+    if (m[4] !== undefined) yield { owner: stack.at(-1) ?? "", text: m[4] };
+    else if (m[2] && !m[3]) {
+      if (m[1]) stack.pop();
+      else stack.push(m[2]);
+    }
+  }
+}
 // Elements whose text is structural (enumerations, numbers, dates, app
-// metadata), and field instructions, which the field check covers.
+// metadata), and field instructions and payloads, which their own checks cover.
 const STRUCTURAL_TEXT = new Set(
   (
     "Application AppVersion DocSecurity ScaleCrop LinksUpToDate SharedDoc HyperlinksChanged " +
     "Pages Words Characters Lines Paragraphs CharactersWithSpaces TotalTime cp:revision " +
     "dcterms:created dcterms:modified cp:lastPrinted dc:language wp:align wp:posOffset " +
-    "wp14:pctWidth wp14:pctHeight c:formatCode w:instrText w:delInstrText w:fldData"
+    "wp14:pctWidth wp14:pctHeight c:formatCode vt:bool vt:filetime vt:date o:LockedField " +
+    "w:instrText w:delInstrText w:fldData"
   ).split(" "),
 );
-const hasWord = (t) =>
-  /[\p{L}\p{M}]{2,}/u.test(t.replace(/&(?:amp|lt|gt|quot|apos);/g, " ").replace(/[xX]+/g, " "));
+const NUMERIC_STRUCTURAL = new Set(CUSTOM_NUMBERS.split("|"));
+/** Fail closed: any letter or digit other than a placeholder, in any element
+ *  not known as structural, counts. "true" and "false" are enumerations. */
+const unknownLeak = (owner, text, part) =>
+  !STRUCTURAL_TEXT.has(owner) &&
+  !TEXT_NAME_SET.has(owner) &&
+  !(NUMERIC_STRUCTURAL.has(owner) && !isCustomProps(part)) &&
+  !/^\s*(?:true|false)\s*$/i.test(text) &&
+  leaks(text);
 
 /** Places a letter or digit other than the x/X/0 placeholders survives: text
  *  nodes, field instructions (a scrubbed instruction must scrub to itself), and
@@ -385,8 +414,7 @@ export function leakCount(entries) {
     for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
     // Fail closed: any other element's text with a real word in it (two or more
     // letters that aren't placeholders) counts, whatever its prefix or part.
-    for (const m of x.matchAll(LEAF_TEXT))
-      if (!STRUCTURAL_TEXT.has(m[1]) && !TEXT_NAME_SET.has(m[1]) && hasWord(m[2])) n++;
+    for (const { owner, text } of textNodes(x)) if (unknownLeak(owner, text, e.name)) n++;
     for (const m of x.matchAll(DATE_ELEMS)) if (m[4] !== FIXED_DATE) n++;
     for (const m of x.matchAll(FLD_DATA)) if (Buffer.from(m[2], "base64").some((c) => c !== 0)) n++;
     for (const m of x.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>|<!--([\s\S]*?)-->/g))
@@ -428,6 +456,11 @@ export function scrubDocx(buf) {
         return open + scrubChars(body) + close;
       });
       x = scrubFields(x, bookmarks);
+      if (isCustomProps(name))
+        x = x.replace(
+          CUSTOM_NUM_ELEMS,
+          (_m, open, _t, _a, body, close) => open + scrubChars(body) + close,
+        );
       x = x
         .replace(DATE_ELEMS, (_m, open, _t, _a, _v, close) => open + FIXED_DATE + close)
         .replace(FLD_DATA, (_m, open, v, close) => open + zeroFldData(v) + close);
@@ -472,6 +505,10 @@ export function scrubDocx(buf) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , inp, outp] = process.argv;
+  if (!inp || !outp) {
+    console.error("usage: node scrub.mjs <in.docx> <out.docx>");
+    process.exit(1);
+  }
   const { buf, summary } = scrubDocx(readFileSync(inp));
   console.log(JSON.stringify(summary));
   // A file that may still hold real text is never written.

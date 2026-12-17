@@ -222,6 +222,15 @@ const CONTAINERS = new Set([
   "w:smartTag",
 ]);
 
+/** Shared prefix plus suffix length, as a fraction of the longer string. */
+function similarity(a, b) {
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let q = 0;
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  return (p + q) / Math.max(a.length, b.length, 1);
+}
+
 /** Diff two lists of sibling nodes. Unmatched del/ins runs between anchors are
  *  paired positionally when tags agree ("mod"); containers are descended so a
  *  change inside one table cell does not hide damage in another. */
@@ -257,8 +266,32 @@ function diffList(xa, A, xb, B, path, out) {
       } else restDels.push(d);
     }
     const restIns = inss.filter((x) => !usedIns.has(x));
-    for (let p = 0; p < Math.max(restDels.length, restIns.length); p++)
-      pairsOut.push([restDels[p] ?? null, restIns[p] ?? null]);
+    if (restDels.length === restIns.length)
+      for (let p = 0; p < restDels.length; p++) pairsOut.push([restDels[p], restIns[p]]);
+    else {
+      // Unequal counts with no ids to go by (non-Word producers): pair each
+      // del with its most similar ins, in order, and leave the rest unpaired.
+      let from = 0;
+      for (const d of restDels) {
+        let best = -1,
+          bestScore = 0;
+        for (let q = from; q < restIns.length; q++) {
+          const sc = similarity(A[d.a].raw, B[restIns[q].b].raw);
+          if (B[restIns[q].b].tag === A[d.a].tag && sc > bestScore) {
+            best = q;
+            bestScore = sc;
+          }
+        }
+        if (best < 0) {
+          pairsOut.push([d, null]);
+          continue;
+        }
+        for (let q = from; q < best; q++) pairsOut.push([null, restIns[q]]);
+        pairsOut.push([d, restIns[best]]);
+        from = best + 1;
+      }
+      for (let q = from; q < restIns.length; q++) pairsOut.push([null, restIns[q]]);
+    }
     for (const [d, i] of pairsOut) {
       const a = d ? A[d.a] : null;
       const b = i ? B[i.b] : null;
@@ -266,15 +299,17 @@ function diffList(xa, A, xb, B, path, out) {
       if (a && b && a.tag === b.tag) {
         const at = `${path}/${a.tag}[a${d.a},b${i.b}]`;
         const before = out.length;
-        if (CONTAINERS.has(a.tag) && a.openTag === b.openTag)
+        // A container is always descended, so a changed row or table tag can't
+        // hide damage in a sibling cell; its own tags are reported separately.
+        if (CONTAINERS.has(a.tag) && !a.selfClosing && !b.selfClosing) {
           diffList(xa, elemChildren(xa, a), xb, elemChildren(xb, b), at, out);
-        // A container can differ outside its children (its closing tag), with
-        // or without child changes.
-        if (
-          out.length === before ||
-          xa.slice(a.innerEnd ?? a.end, a.end) !== xb.slice(b.innerEnd ?? b.end, b.end)
-        )
-          out.push({ kind: "mod", path: at, tag: a.tag, a: a.raw, b: b.raw });
+          if (
+            out.length === before ||
+            a.openTag !== b.openTag ||
+            xa.slice(a.innerEnd, a.end) !== xb.slice(b.innerEnd, b.end)
+          )
+            out.push({ kind: "mod", path: at, tag: a.tag, a: a.raw, b: b.raw });
+        } else out.push({ kind: "mod", path: at, tag: a.tag, a: a.raw, b: b.raw });
       } else {
         if (a) out.push({ kind: "del", path: label(a, d.a), tag: a.tag, a: a.raw });
         if (b) out.push({ kind: "ins", path: label(b, i.b), tag: b.tag, b: b.raw });
@@ -682,7 +717,7 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
     }
     const allowed =
       exceptions === "edit"
-        ? (ADDITIONS_ALLOWED[n] ??
+        ? ((Object.hasOwn(ADDITIONS_ALLOWED, n) ? ADDITIONS_ALLOWED[n] : null) ??
           (/^word\/_rels\/|_rels\//.test(n) ? new Set(["Relationship"]) : null))
         : null;
     if (allowed) {

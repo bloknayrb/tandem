@@ -1003,3 +1003,77 @@ test("a container's closing-tag change is reported alongside its child changes",
   assert.ok(r.document.changes.some((c) => c.tag === "w:tbl" && c.kind === "mod"));
   assert.ok(r.document.changes.some((c) => c.path.includes("w:tc")));
 });
+
+// --- Controls added for the PR 2757 review, round 9 ---------------------------
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const one = (name, x) => [{ name, data: Buffer.from(x) }];
+
+test("fail closed: booleans pass; digits and mixed-content text are counted", () => {
+  const custom =
+    '<Properties><property name="x"><vt:bool>true</vt:bool></property><property name="y"><vt:filetime>2000-01-01T00:00:00Z</vt:filetime></property></Properties>';
+  assert.equal(leakCount(one("docProps/custom.xml", custom)), 0);
+  assert.equal(leakCount(one("word/document.xml", "<ns0:p><ns0:t>117</ns0:t></ns0:p>")), 1);
+  assert.equal(leakCount(one("word/document.xml", "<ns0:p>Acme<ns0:r/></ns0:p>")), 1);
+});
+
+test("an ADDIN payload glued to its type (Citavi) is scrubbed", () => {
+  const z = fieldDoc(" ADDIN CitaviPlaceholder{eyJBY21lIjoiUm9lIn0=} ");
+  assert.match(z, / ADDIN /);
+  assert.doesNotMatch(z, /eyJ|Citavi/);
+});
+
+test("numeric property values are scrubbed in custom.xml only", () => {
+  const vals = "<vt:vector><vt:i4>3</vt:i4></vt:vector>";
+  assert.match(
+    scrubOne("docProps/app.xml", `<Properties><HeadingPairs>${vals}</HeadingPairs></Properties>`),
+    /<vt:i4>3</,
+  );
+  assert.match(
+    scrubOne(
+      "docProps/custom.xml",
+      '<Properties><property name="Matter"><vt:i4>117</vt:i4></property></Properties>',
+    ),
+    /<vt:i4>000</,
+  );
+  assert.equal(leakCount(one("docProps/app.xml", `<Properties>${vals}</Properties>`)), 0);
+  assert.equal(
+    leakCount(one("docProps/custom.xml", "<Properties><vt:i4>117</vt:i4></Properties>")),
+    1,
+  );
+});
+
+test("a row whose own tag changed is still descended into its cells", () => {
+  const b = [...BASE];
+  b[2] = b[2].replace("<w:tr>", '<w:tr w:rsidR="00A1">').replace("Cell B", "Cell Q");
+  const r = compareDocx(orig, docx(b));
+  assert.ok(r.document.changes.some((c) => c.tag === "w:tr" && c.kind === "mod"));
+  assert.ok(r.document.changes.some((c) => c.path.includes("w:tc") && /Cell Q/.test(c.b ?? "")));
+});
+
+test("id-less paragraphs pair by similarity when counts differ", () => {
+  const NP = (t) => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`;
+  const a = [NP("Alpha one is a long opening paragraph"), NP("Beta two")];
+  const b = [NP("Inserted"), NP("Alpha one is a long opening paragraph, edited"), NP("Beta two")];
+  const ch = compareDocx(docx(a), docx(b)).document.changes;
+  assert.ok(ch.some((c) => c.kind === "ins" && /Inserted/.test(c.b)));
+  assert.ok(ch.some((c) => c.kind === "mod" && /edited/.test(c.b) && /Alpha/.test(c.a)));
+});
+
+test("edit mode: a part named like a prototype key does not crash", () => {
+  const a = writeZip([...parts(body(BASE)), { name: "constructor", data: Buffer.from("<a></a>") }]);
+  const b = writeZip([
+    ...parts(body(BASE)),
+    { name: "constructor", data: Buffer.from("<a><b/></a>") },
+  ]);
+  const r = compareDocx(a, b, { exceptions: "edit" });
+  assert.ok(r.partsChanged.includes("constructor"));
+});
+
+test("the scrub CLI prints usage when a path is missing", () => {
+  const script = fileURLToPath(new URL("./scrub.mjs", import.meta.url));
+  const r = spawnSync(process.execPath, [script, "in.docx"], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /usage:/);
+});
