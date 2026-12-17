@@ -1154,3 +1154,9 @@ test("quoted and escaped literals in chart number formats are scrubbed", () => {
   assert.match(x, /formatCode="0&quot; Xxxx xxxxx&quot;"/);
   assert.equal(leakCount(one("word/charts/chart1.xml", "<c:formatCode>0.00%</c:formatCode>")), 0);
 });
+
+test("nested comment fragments are removed until none is left", () => {
+  const raw = `<w:document ${W}><w:body><w:p><w:r><w:t>x<!<!---->-- Acme --></w:t></w:r></w:p></w:body></w:document>`;
+  const x = scrubOne("word/document.xml", raw);
+  assert.doesNotMatch(x, /Acme|<!--/);
+});

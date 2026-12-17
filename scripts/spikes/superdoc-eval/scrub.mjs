@@ -372,20 +372,30 @@ const TEXT_NAME_SET = new Set(TEXT_NAMES.split("|"));
  *  processing instructions after the root start are dropped, and attribute
  *  spacing around "=" is removed. The leak check counts any part that this
  *  would still change. */
+/** Remove every match, repeating until none is left, so a removal can't join
+ *  two halves into a new match (`<!<!---->--`). */
+function removeAll(s, re) {
+  let prev;
+  do {
+    prev = s;
+    s = s.replace(re, "");
+  } while (s !== prev);
+  return s;
+}
 function normalizeXml(x) {
   const root = x.search(/<[^?!]/);
   const head = root < 0 ? x : x.slice(0, root);
   const rest = root < 0 ? "" : x.slice(root);
   return (
-    head.replace(/<!--[\s\S]*?-->/g, "") +
-    rest
-      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_m, t) =>
+    removeAll(head, /<!--[\s\S]*?-->/g) +
+    removeAll(
+      rest.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_m, t) =>
         t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
-      )
-      .replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, "")
-      .replace(/<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g, (tag) =>
-        tag.replace(/("[^"]*"|'[^']*')|\s*=\s*/g, (m, q) => q ?? "="),
-      )
+      ),
+      /<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g,
+    ).replace(/<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g, (tag) =>
+      tag.replace(/("[^"]*"|'[^']*')|\s*=\s*/g, (m, q) => q ?? "="),
+    )
   );
 }
 
