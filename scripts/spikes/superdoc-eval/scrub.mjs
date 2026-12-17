@@ -3,6 +3,7 @@
 // Engine-free. Usage: node scrub.mjs <in.docx> <out.docx>
 // Prints a JSON summary only (counts and flags), never document text.
 import { readFileSync, writeFileSync } from "node:fs";
+import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readZip, writeZip } from "./zip.mjs";
 
@@ -242,13 +243,20 @@ const scrubLvlText = (v) =>
     .map((seg, i) => (i % 2 ? seg : scrubChars(seg)))
     .join("");
 const W_VAL = /(\s(?:w:val)=)(["'])(.*?)\2/g;
+// A number format's codes (0, #, d, mmm, [Red]) are structure; its quoted
+// ("units", &quot;units&quot;) and backslash-escaped literals are free text.
+const scrubFormat = (v) =>
+  v
+    .replace(/(&quot;|")([\s\S]*?)\1/g, (_m, q, t) => q + scrubChars(t) + q)
+    .replace(/\\([^\\])/g, (_m, c) => `\\${scrubChars(c)}`);
+const FORMAT_ELEMS = /(<([\w.-]+:formatCode)(\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(<\/\2>)/g;
 /** [elements, attributes, transform(value, bookmarks)]. A value is clean when
  *  its transform leaves it unchanged, which is also the leak check. */
 const ATTR_RULES = [
   [/<w:hyperlink\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:tooltip)=)(["'])(.*?)\2/g, scrubChars],
   [/<w:fldSimple\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:instr)=)(["'])(.*?)\2/g, scrubInstr],
   [
-    /<(wp:docPr|pic:cNvPr|wps:cNvPr|a:hlinkClick|a:hlinkHover)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /<([\w.-]+:cNvPr|[\w.-]+:docPr|a:hlinkClick|a:hlinkHover)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     /(\s(?:descr|title|name|tooltip)=)(["'])(.*?)\2/g,
     scrubChars,
   ],
@@ -282,6 +290,11 @@ const ATTR_RULES = [
   ], // mail merge
   [/<we:property\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:value)=)(["'])(.*?)\2/g, scrubChars], // web add-in settings
   [/<w:lvlText\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubLvlText],
+  [
+    /<[\w.-]+:numFmt\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:formatCode)=)(["'])(.*?)\2/g,
+    (v) => scrubFormat(v),
+  ], // chart number formats: only quoted and escaped literals
   [
     /<v:[A-Za-z]+\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     /(\s(?:alt|title|o:title|string|href|o:href)=)(["'])(.*?)\2/g,
@@ -354,6 +367,86 @@ const GIF_1PX = Buffer.from(
 const PLACEHOLDER = { png: PNG_1PX, jpg: JPG_1PX, jpeg: JPG_1PX, gif: GIF_1PX };
 
 const TEXT_NAME_SET = new Set(TEXT_NAMES.split("|"));
+/** Rewrite an XML part into the plain shape the patterns above expect, with
+ *  the same meaning: CDATA sections become escaped text, comments and
+ *  processing instructions after the root start are dropped, and attribute
+ *  spacing around "=" is removed. The leak check counts any part that this
+ *  would still change. */
+function normalizeXml(x) {
+  const root = x.search(/<[^?!]/);
+  const head = root < 0 ? x : x.slice(0, root);
+  const rest = root < 0 ? "" : x.slice(root);
+  return (
+    head.replace(/<!--[\s\S]*?-->/g, "") +
+    rest
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_m, t) =>
+        t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
+      )
+      .replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, "")
+      .replace(/<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g, (tag) =>
+        tag.replace(/("[^"]*"|'[^']*')|\s*=\s*/g, (m, q) => q ?? "="),
+      )
+  );
+}
+
+// Media and embedded files keep the name their producer gave them, which can
+// be a client's name. Any name not shaped like Word's own is renamed.
+const MEDIA_DIR = /(^|\/)(media|embeddings)\//i;
+const GENERIC_MEDIA =
+  /^(?:image|media|hdphoto|oleObject|package|m|Microsoft_[A-Za-z_]+?)\d*\.[A-Za-z0-9]{1,5}$/;
+const nonGenericMedia = (name) =>
+  MEDIA_DIR.test(name) && !name.endsWith("/") && !GENERIC_MEDIA.test(posix.basename(name));
+/** Renames non-generic media parts and rewrites every reference to them:
+ *  internal relationship Targets and content-type Overrides. */
+function renameMedia(entries) {
+  const renamed = new Map();
+  let k = 0;
+  for (const { name } of entries)
+    if (nonGenericMedia(name)) {
+      const ext = /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1] ?? "bin";
+      renamed.set(name, `${posix.dirname(name)}/m${++k}.${ext}`);
+    }
+  if (renamed.size === 0) return entries;
+  const lower = new Map([...renamed].map(([a, b]) => [a.toLowerCase(), b]));
+  const target = (src, t) => {
+    const abs = t.startsWith("/");
+    let full;
+    try {
+      full = decodeURIComponent(abs ? t.slice(1) : posix.join(posix.dirname(src), t));
+    } catch {
+      return null;
+    }
+    const to = lower.get(posix.normalize(full).toLowerCase());
+    if (!to) return null;
+    return abs ? `/${to}` : posix.relative(posix.dirname(src), to);
+  };
+  return entries.map(({ name, data }) => {
+    let x = null;
+    if (/\.rels$/i.test(name)) {
+      // word/_rels/document.xml.rels describes word/document.xml.
+      const src = name.replace(/(^|\/)_rels\/([^/]*)\.rels$/i, "$1$2");
+      x = normalizeXml(data.toString("utf8")).replace(
+        /<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+        (rel) =>
+          /TargetMode=["']External["']/.test(rel)
+            ? rel
+            : rel.replace(/(\sTarget=)(["'])(.*?)\2/, (m, pre, q, t) => {
+                const to = target(src, t);
+                return to ? pre + q + to + q : m;
+              }),
+      );
+    } else if (/^\[Content_Types\]\.xml$/i.test(name))
+      x = normalizeXml(data.toString("utf8")).replace(
+        /(\sPartName=)(["'])\/(.*?)\2/g,
+        (m, pre, q, t) => {
+          const to = lower.get(t.toLowerCase());
+          return to ? `${pre}${q}/${to}${q}` : m;
+        },
+      );
+    return { name: renamed.get(name) ?? name, data: x === null ? data : Buffer.from(x, "utf8") };
+  });
+}
+
 // Every text node, with the element that holds it (mixed content included).
 const XML_TOKENS =
   /<(\/?)([^\s/>!?]+)(?:[^>"']|"[^"]*"|'[^']*')*?(\/?)>|<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!(?:[^>"']|"[^"]*"|'[^']*')*>|([^<]+)/g;
@@ -374,7 +467,7 @@ const STRUCTURAL_TEXT = new Set(
     "Application AppVersion DocSecurity ScaleCrop LinksUpToDate SharedDoc HyperlinksChanged " +
     "Pages Words Characters Lines Paragraphs CharactersWithSpaces TotalTime cp:revision " +
     "dcterms:created dcterms:modified cp:lastPrinted dc:language wp:align wp:posOffset " +
-    "wp14:pctWidth wp14:pctHeight c:formatCode vt:bool vt:filetime vt:date o:LockedField " +
+    "wp14:pctWidth wp14:pctHeight c:formatCode cx:formatCode vt:bool vt:filetime vt:date o:LockedField " +
     "w:instrText w:delInstrText w:fldData"
   ).split(" "),
 );
@@ -396,22 +489,29 @@ export function leakCount(entries) {
   const bookmarks = allBookmarks(entries); // fields may refer to a bookmark in another part
   let n = 0;
   for (const e of entries) {
-    if (/\.rels$/i.test(e.name))
-      for (const rel of e.data
-        .toString("utf8")
-        .match(/<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g) ?? [])
+    if (nonGenericMedia(e.name)) n++; // a producer's file name, possibly a client's
+    if (/\.rels$/i.test(e.name)) {
+      const raw = e.data.toString("utf8");
+      const r = normalizeXml(raw);
+      if (r !== raw) n++;
+      for (const rel of r.match(/<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g) ?? [])
         if (
           /TargetMode=["']External["']/.test(rel) &&
           !/\bTarget=(["'])https:\/\/example\.com\/x\1/.test(rel)
         )
           n++;
+    }
     if (!/\.xml$/i.test(e.name)) continue;
     if (notUtf8(e.data)) {
       n++; // unreadable as UTF-8: counted as a leak, never assumed clean
       continue;
     }
     const x = e.data.toString("utf8");
+    // Comments, CDATA, stray processing instructions or spaced "=" hide text
+    // from the patterns below, so a part still holding any of them counts.
+    if (normalizeXml(x) !== x) n++;
     for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
+    for (const m of x.matchAll(FORMAT_ELEMS)) if (scrubFormat(m[4]) !== m[4]) n++;
     // Fail closed: any other element's text with a real word in it (two or more
     // letters that aren't placeholders) counts, whatever its prefix or part.
     for (const { owner, text } of textNodes(x)) if (unknownLeak(owner, text, e.name)) n++;
@@ -442,7 +542,7 @@ const notUtf8 = (data) =>
 
 export function scrubDocx(buf) {
   const summary = { textNodes: 0, attrs: 0, externalTargets: 0, mediaReplaced: 0, flagged: [] };
-  const entries = readZip(buf);
+  const entries = renameMedia(readZip(buf));
   const bookmarks = allBookmarks(entries);
   const out = entries.map(({ name, data }) => {
     if (/\.(xml|rels)$/i.test(name) && notUtf8(data)) {
@@ -450,7 +550,7 @@ export function scrubDocx(buf) {
       return { name, data };
     }
     if (/\.(xml|rels)$/i.test(name)) {
-      let x = data.toString("utf8");
+      let x = normalizeXml(data.toString("utf8"));
       x = x.replace(TEXT_ELEMS, (_m, open, _t, _a, body, close) => {
         summary.textNodes++;
         return open + scrubChars(body) + close;
@@ -463,11 +563,8 @@ export function scrubDocx(buf) {
         );
       x = x
         .replace(DATE_ELEMS, (_m, open, _t, _a, _v, close) => open + FIXED_DATE + close)
-        .replace(FLD_DATA, (_m, open, v, close) => open + zeroFldData(v) + close);
-      // Text hidden in CDATA sections and comments.
-      x = x
-        .replace(/(<!\[CDATA\[)([\s\S]*?)(\]\]>)/g, (_m, o, t, c) => o + scrubChars(t) + c)
-        .replace(/(<!--)([\s\S]*?)(-->)/g, (_m, o, t, c) => o + scrubChars(t) + c);
+        .replace(FLD_DATA, (_m, open, v, close) => open + zeroFldData(v) + close)
+        .replace(FORMAT_ELEMS, (_m, open, _t, _a, v, close) => open + scrubFormat(v) + close);
       x = x.replace(PERSON_ATTRS, (_m, pre, q, v) => {
         summary.attrs++;
         return pre + q + scrubChars(v) + q;

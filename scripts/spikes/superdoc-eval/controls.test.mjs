@@ -274,9 +274,9 @@ test("thumbnail replaced; unknown binaries flagged and exit-worthy; fonts pass",
 test("placeholder PNG is well formed (chunk CRCs and IDAT size)", () => {
   const png = readZip(
     scrubDocx(
-      writeZip([...parts(body(BASE)), { name: "word/media/a.png", data: Buffer.from("x") }]),
+      writeZip([...parts(body(BASE)), { name: "word/media/image1.png", data: Buffer.from("x") }]),
     ).buf,
-  ).find((e) => e.name === "word/media/a.png").data;
+  ).find((e) => e.name === "word/media/image1.png").data;
   let p = 8;
   let idat = Buffer.alloc(0);
   while (p < png.length) {
@@ -683,10 +683,11 @@ test("leak check covers core properties, VML links and external relationship tar
 
 test("text in CDATA sections and comments is scrubbed and leak-checked", () => {
   const raw = `<w:document ${W}><w:body><!-- Client: Acme --><w:p><w:r><w:t><![CDATA[Acme Corp]]></w:t></w:r></w:p></w:body></w:document>`;
-  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(raw) }]), 2);
+  // The comment, the CDATA text, and the part still needing normalization.
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(raw) }]), 3);
   const x = scrubOne("word/document.xml", raw);
-  assert.doesNotMatch(x, /Acme|Client/);
-  assert.match(x, /<!\[CDATA\[Xxxx Xxxx\]\]>/);
+  assert.doesNotMatch(x, /Acme|Client|<!--|CDATA/);
+  assert.match(x, /<w:t>Xxxx Xxxx<\/w:t>/);
 });
 
 test("table alt text, content-control last values and typed custom properties are scrubbed", () => {
@@ -984,9 +985,12 @@ test("glossary styles keep their names; only the glossary document is scrubbed",
 
 test("a media file with a prototype-key extension does not crash", () => {
   const { summary } = scrubDocx(
-    writeZip([...parts(body(BASE)), { name: "word/media/x.constructor", data: Buffer.from("x") }]),
+    writeZip([
+      ...parts(body(BASE)),
+      { name: "docProps/thumbnail.constructor", data: Buffer.from("x") },
+    ]),
   );
-  assert.ok(summary.flagged.includes("word/media/x.constructor: binary not scrubbed"));
+  assert.ok(summary.flagged.includes("docProps/thumbnail.constructor: binary not scrubbed"));
 });
 
 test("directory entries pass through without a flag", () => {
@@ -1076,4 +1080,77 @@ test("the scrub CLI prints usage when a path is missing", () => {
   const r = spawnSync(process.execPath, [script, "in.docx"], { encoding: "utf8" });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /usage:/);
+});
+
+// --- Controls added for the PR 2757 review, round 10 --------------------------
+
+test("text beside a comment or CDATA inside a scrubbed element is scrubbed", () => {
+  const raw = `<w:document ${W}><w:body><w:p><w:r><w:t>Acme Holdings <!--x--></w:t><w:t>Acme <![CDATA[Corp]]></w:t></w:r><w:r><w:instrText> HYPERLINK "https://acme.example"<!-- --></w:instrText></w:r></w:p></w:body></w:document>`;
+  assert.ok(leakCount(one("word/document.xml", raw)) > 0);
+  const x = scrubOne("word/document.xml", raw);
+  assert.doesNotMatch(x, /Acme|Corp|acme/);
+  assert.equal(leakCount(one("word/document.xml", x)), 0);
+});
+
+test("alt text on any DrawingML cNvPr (groups, SmartArt, chart shapes) is scrubbed", () => {
+  for (const el of ["wpg:cNvPr", "wpc:cNvPr", "dsp:cNvPr", "cdr:cNvPr"]) {
+    const raw = `<r><${el} id="0" name="" descr="Acme v. Roe chart"/></r>`;
+    assert.equal(leakCount(one("word/diagrams/drawing1.xml", raw)), 1, el);
+    assert.doesNotMatch(scrubOne("word/diagrams/drawing1.xml", raw), /Acme|Roe/);
+  }
+});
+
+test("attributes written with spaces around = are scrubbed and checked", () => {
+  const doc = `<w:document ${W}><w:body><w:ins w:id="1" w:author = "Jane Roe"><w:r><w:t>x</w:t></w:r></w:ins></w:body></w:document>`;
+  assert.ok(leakCount(one("word/document.xml", doc)) > 0);
+  assert.doesNotMatch(scrubOne("word/document.xml", doc), /Jane|Roe/);
+  const rels =
+    '<Relationships xmlns="x"><Relationship Id="r9" Target = "https://acme.example/deal" TargetMode = "External"/></Relationships>';
+  assert.ok(leakCount(one("word/_rels/document.xml.rels", rels)) > 0);
+  assert.match(
+    scrubOne("word/_rels/document.xml.rels", rels),
+    /Target="https:\/\/example\.com\/x"/,
+  );
+});
+
+test("media named by its producer is renamed, with its references", () => {
+  const rels =
+    '<Relationships xmlns="x"><Relationship Id="rId1" Target="settings.xml"/><Relationship Id="rId7" Target="media/AcmeCorp_signature.png"/></Relationships>';
+  const ct =
+    '<Types xmlns="x"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/media/AcmeCorp_signature.png" ContentType="image/png"/></Types>';
+  const src = writeZip(
+    parts(body(BASE))
+      .map((e) =>
+        e.name === "word/_rels/document.xml.rels"
+          ? { ...e, data: Buffer.from(rels) }
+          : e.name === "[Content_Types].xml"
+            ? { ...e, data: Buffer.from(ct) }
+            : e,
+      )
+      .concat([
+        { name: "word/media/AcmeCorp_signature.png", data: Buffer.from("x") },
+        { name: "word/media/image1.png", data: Buffer.from("x") },
+      ]),
+  );
+  assert.ok(leakCount(readZip(src)) > 0);
+  const { buf, summary } = scrubDocx(src);
+  assert.equal(summary.leakedTextNodes, 0);
+  const out = readZip(buf);
+  const all = out.map((e) => `${e.name}\n${e.data.toString("latin1")}`).join("\n");
+  assert.doesNotMatch(all, /Acme/);
+  assert.ok(out.some((e) => e.name === "word/media/m1.png"));
+  assert.ok(out.some((e) => e.name === "word/media/image1.png"));
+  assert.match(all, /Target="media\/m1\.png"/);
+  assert.match(all, /PartName="\/word\/media\/m1\.png"/);
+});
+
+test("quoted and escaped literals in chart number formats are scrubbed", () => {
+  const raw =
+    '<c:chartSpace><c:numFmt formatCode="0&quot; Acme units&quot;" sourceLinked="0"/><c:formatCode>#,##0" Acme units";[Red]\\R0</c:formatCode></c:chartSpace>';
+  assert.equal(leakCount(one("word/charts/chart1.xml", raw)), 2);
+  const x = scrubOne("word/charts/chart1.xml", raw);
+  assert.doesNotMatch(x, /Acme/);
+  assert.match(x, /#,##0" Xxxx xxxxx";\[Red\]\\X0/);
+  assert.match(x, /formatCode="0&quot; Xxxx xxxxx&quot;"/);
+  assert.equal(leakCount(one("word/charts/chart1.xml", "<c:formatCode>0.00%</c:formatCode>")), 0);
 });
