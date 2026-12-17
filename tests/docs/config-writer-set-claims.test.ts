@@ -352,6 +352,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // 2 writes: the docx buffer arm and the text arm of one restore triple (moved out of
   // reload-family.ts with the shared write-and-reload core, #2605).
   "src/server/documents/replace-content.ts": 2,
+  // A .pmd's explicit save: the user's own document, merged into its file.
+  "src/server/documents/pmd-save.ts": 1,
   // Not a writer: the O_NOFOLLOW sidecar READ the idiom list counts
   // conservatively (#1768), moved out of reload-family.ts (#2621 review).
   "src/server/documents/docx-sidecar-read.ts": 1,

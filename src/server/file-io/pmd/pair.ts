@@ -44,8 +44,11 @@ function bigrams(s: string): Map<string, number> {
 
 /** Dice similarity of two blocks' text, 0..1. */
 function similarity(a: RootContent, b: RootContent): number {
-  const ta = plainText(a);
-  const tb = plainText(b);
+  return textSimilarity(plainText(a), plainText(b));
+}
+
+/** Dice similarity of two texts' character bigrams, 0 to 1. */
+export function textSimilarity(ta: string, tb: string): number {
   const x = bigrams(ta);
   const y = bigrams(tb);
   let shared = 0;
@@ -68,7 +71,7 @@ const PAIR_MIN_SIMILARITY = 0.5;
  * its origin: a paragraph retyped in place keeps its comments, an unrelated
  * one does not (it still takes the deleted one's place in the layout).
  */
-const PAIR_MIN_SAME_KIND = 0.2;
+export const PAIR_MIN_SAME_KIND = 0.2;
 
 /**
  * Is this pairing by kind alone, a leaf whose text has nothing left of the
@@ -106,15 +109,15 @@ function pairChange(removed: number[], added: number[], p: Pairing): (number | u
       sameType(di, ni) || similarity(p.diskCanon[di], p.newNodes[ni]) >= PAIR_MIN_SIMILARITY;
     return [alike ? di : undefined];
   }
+  if (removed.length * added.length <= PAIR_BUDGET) return bestPairs(removed, added, p, sameType);
   // Past the budget each added block looks only a few removed blocks ahead of
   // the last pair, which still pairs a run of blocks edited in place (a
   // replace-all) one for one, in linear time.
-  const window = removed.length * added.length > PAIR_BUDGET ? PAIR_WINDOW : removed.length;
   let from = 0;
   return added.map((ni) => {
     let best: number | undefined;
     let bestScore = PAIR_MIN_SIMILARITY;
-    for (let k = from; k < Math.min(removed.length, from + window); k++) {
+    for (let k = from; k < Math.min(removed.length, from + PAIR_WINDOW); k++) {
       if (!sameType(removed[k], ni)) continue;
       const score = similarity(p.diskCanon[removed[k]], p.newNodes[ni]);
       // Strictly greater: a tie goes to the earliest removed block, in order.
@@ -127,6 +130,46 @@ function pairChange(removed: number[], added: number[], p: Pairing): (number | u
     from = best + 1;
     return removed[best];
   });
+}
+
+/**
+ * Within the budget, the most alike pairs are taken first, keeping order (no
+ * two pairs cross), so a block edited in place is not lost to an unrelated
+ * block pasted before it that happens to share some words (a copy of
+ * another paragraph, say). Ties go to the earliest blocks.
+ *
+ * Not the order-keeping set with the highest TOTAL similarity: two weak pairs
+ * outscore one near-identical pair, so deleting a paragraph, lightly editing
+ * the next and typing a new one after it would hand the deleted paragraph's
+ * comments to the edited one. The price is the reverse case, a new block more
+ * like one old block than its own edited successor is: there the strongest
+ * pair wins and the other block's comments become whole-document, which loses
+ * an anchor but never puts a comment on the wrong text.
+ */
+function bestPairs(
+  removed: number[],
+  added: number[],
+  p: Pairing,
+  sameType: (di: number, ni: number) => boolean,
+): (number | undefined)[] {
+  const cands: { k: number; j: number; score: number }[] = [];
+  removed.forEach((di, k) => {
+    added.forEach((ni, j) => {
+      if (!sameType(di, ni)) return;
+      const score = similarity(p.diskCanon[di], p.newNodes[ni]);
+      if (score >= PAIR_MIN_SIMILARITY) cands.push({ k, j, score });
+    });
+  });
+  cands.sort((x, y) => y.score - x.score || x.k - y.k || x.j - y.j);
+  const out: (number | undefined)[] = added.map(() => undefined);
+  const taken: { k: number; j: number }[] = [];
+  for (const c of cands) {
+    const clash = taken.some((t) => t.k === c.k || t.j === c.j || t.k < c.k !== t.j < c.j);
+    if (clash) continue;
+    taken.push(c);
+    out[c.j] = removed[c.k];
+  }
+  return out;
 }
 
 function pushChange(out: Entry[], removed: number[], added: number[], ctxt: Pairing): void {

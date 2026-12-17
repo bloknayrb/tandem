@@ -191,6 +191,12 @@ other seven.
    summary job and `verify-release-manifest` follow. The tag alone does NOT
    publish to npm. (`HUSKY=0` on the tag push is fine — the
    commit is already CI-green.)
+   **The `build-tauri` legs wait for Bryan's approval** (the `release`
+   environment has him as required reviewer since 2026-12-17, so a session
+   holding push access cannot run the signing job on its own). Tell him the
+   tag is pushed and ask him to approve the pending deployment on the run page
+   (Actions → the Tauri Release run → "Review deployments"); one approval
+   covers all four legs. Never approve it yourself.
 
 6b. Populate the GitHub release body from the `## [<version>]` changelog
    section — the `create-release` job's `github-script` writes only "See the
@@ -246,7 +252,10 @@ other seven.
    2 `.sig` and 2 `.dmg` (6) + Linux AppImage, `.deb`, `.rpm` and their 3 `.sig`
    (6) = 17. The 11 keys are the list `verify-release-manifest` checks.
    Publishing is the npm trigger: `.github/workflows/publish.yml` fires on
-   `release: [published]` and runs `npm publish --provenance`. It authenticates
+   `release: [published]` and runs `npm publish --provenance`. Its job also
+   waits for Bryan's approval (the `npm` environment, since 2026-12-17, which
+   also allows only `master` and `v*` tags); ask him to approve it on the
+   "Publish to npm" run page, and never approve it yourself. It authenticates
    with **npm Trusted Publishing (OIDC), not a secret** — there is no
    `NPM_TOKEN` any more; the granular token it replaced lapsed at 90 days and
    took v0.25.0's publish down after the GitHub release was already public.

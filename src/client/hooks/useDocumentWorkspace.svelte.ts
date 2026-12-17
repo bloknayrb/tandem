@@ -56,10 +56,10 @@
  */
 
 import { tick } from "svelte";
-import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META, Y_MAP_READ_ONLY_FILE } from "../../shared/constants";
 import { crossBasename } from "../../shared/cross-basename.js";
 import { isScratchpadPath, isUploadPath, scratchpadUuidFromPath } from "../../shared/paths";
 import { generateNotificationId } from "../../shared/utils";
+import { exportMarkdownCopy } from "../actions/pmd-actions.js";
 import {
   tabIdsToCloseLeft,
   tabIdsToCloseOthers,
@@ -67,6 +67,7 @@ import {
 } from "../tabs/tab-context-menu";
 import { saveExactTarget, type TargetSaveRefusal } from "../tabs/target-save.js";
 import type { OpenTab } from "../types.js";
+import { closeAndDrop, confirmCloseWithUnsavedEdits } from "./close-confirm";
 import type { ClosedTabRecord } from "./useClosedTabStack.svelte";
 import type { NotificationsState } from "./useNotifications.svelte";
 
@@ -109,7 +110,7 @@ export interface CreateDocumentWorkspaceOpts {
 
   setActiveTabId: (tabId: string) => void;
   /** `yjsSync.handleTabClose` — this module never closes a tab itself. */
-  closeTab: (tabId: string) => void;
+  closeTab: (tabId: string, discard?: boolean) => Promise<Response | null> | undefined;
 
   closedTabStack: {
     push: (record: ClosedTabRecord) => void;
@@ -486,9 +487,8 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
         scratchpadUuidToClear = uuid;
       }
     }
-    // #1021: warn before closing a tab with uncommitted markdown-source edits
-    // (mirrors the #864 scratchpad confirm above). The disk file is intact — this
-    // is loss of unsaved source-view work only.
+    // #1021: warn before closing a tab with uncommitted markdown-source edits (as the
+    // #864 scratchpad confirm above); the disk file is intact, only source-view work is lost.
     if (sourceDirtyTabs.has(tabId)) {
       const ok = await opts.confirm(
         "This document has unsaved markdown-source edits that will be lost. Close it anyway?",
@@ -496,43 +496,31 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
       if (!ok) return false;
       if (!current()) return true;
     }
-    // #2273: a document whose saves a read-only file refused never autosaves,
-    // so its unsaved edits survive a close only in the session the server
-    // keeps for them — warn before the user loses track of them. Keyed on the
-    // server's own dirty mirror as well as the prompt, so a prompt left behind
-    // by an undo-to-clean does not cry wolf.
-    const meta = tab.ydoc.getMap(Y_MAP_DOCUMENT_META);
-    if (meta.get(Y_MAP_READ_ONLY_FILE) !== undefined && meta.get(Y_MAP_DIRTY) === true) {
-      const ok = await opts.confirm(
-        `${tab.fileName} is read-only on disk, so your edits haven't been saved to it. Close it anyway? Tandem keeps the edits and reopens the file the next time it starts.`,
-      );
-      if (!ok) return false;
-    }
-    // Re-resolve after the last await: the side effects below use the LIVE
-    // record (a rename while a dialog was open changes `filePath`).
+    // #2273 (a read-only file) and `.pmd` (saves only on Save): edits not in the file.
+    if (!(await confirmCloseWithUnsavedEdits(tab, opts.confirm))) return false;
+    // Re-resolve after the last await: the side effects use the LIVE record (a rename moves it).
     const live = current();
     if (!live) return true;
-    // All confirms (whichever applied) passed — now safe to discard the
-    // scratchpad recovery copy so the next scratchpad open doesn't restore
-    // content the user just accepted losing.
-    if (scratchpadUuidToClear) {
-      opts.scratchpad.clearUnsaved(scratchpadUuidToClear);
-    }
-    if (!isUploadPath(live.filePath)) {
-      opts.closedTabStack.push({ filePath: live.filePath, closedAt: Date.now() });
-    }
-    // Drop any source-view flag + draft for the closed tab so the maps don't leak (#1021).
-    if (sourceViewTabs.has(tabId)) {
-      const next = new Set(sourceViewTabs);
-      next.delete(tabId);
-      sourceViewTabs = next;
-    }
-    clearSourceDraft(tabId);
-    // App evicts the closed tab's remembered scroll position (#1055). It stays
-    // there because it is a DOM concern; the funnel still owns the *timing*.
-    opts.onTabClosed(tabId);
-    opts.closeTab(tabId);
-    return true;
+    return closeAndDrop(live, opts.getActiveTabId() === tabId, {
+      close: (discard) => opts.closeTab(tabId, discard),
+      notify: pushWorkspaceNotification,
+      ask: opts.confirm,
+      reactivate: () => opts.getTabs().some((t) => t.id === tabId) && opts.setActiveTabId(tabId),
+      alive: () => !disposed,
+      drop: () => {
+        if (scratchpadUuidToClear) opts.scratchpad.clearUnsaved(scratchpadUuidToClear);
+        if (!isUploadPath(live.filePath)) {
+          opts.closedTabStack.push({ filePath: live.filePath, closedAt: Date.now() });
+        }
+        // Drop any source-view flag + draft for the closed tab so the maps don't leak (#1021).
+        if (sourceViewTabs.has(tabId)) {
+          sourceViewTabs = new Set([...sourceViewTabs].filter((id) => id !== tabId));
+        }
+        clearSourceDraft(tabId);
+        // App evicts its remembered scroll position (#1055), a DOM concern; the timing is ours.
+        opts.onTabClosed(tabId);
+      },
+    });
   }
 
   // Tab context-menu bulk closes (#923 Phase 2). The id lists are computed by
@@ -742,12 +730,11 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     expectedYdoc?: OpenTab["ydoc"],
   ): Promise<boolean> {
     const tab = opts.getTabs().find((candidate) => candidate.id === tabId);
-    // #1708 item 2: the one refusal in this function that said nothing, while
-    // its three siblings below all notify. Split, because the halves are
-    // different events — and the ydoc mismatch takes its OWN dedupKey rather
-    // than item 1's `save-target:tab-changed`, since the tray keeps the newer
-    // message on a shared key and the milder copy would overwrite the only one
-    // that reports lost work. No reassurance about surviving edits: `commit()`
+    // #1708 item 2: the one refusal here that said nothing, while its three siblings
+    // below all notify. Split, because the halves are different events; the ydoc
+    // mismatch takes its OWN dedupKey (not item 1's `save-target:tab-changed`): the tray
+    // keeps the newer message on a shared key, and the milder copy would overwrite the
+    // only one reporting lost work. No reassurance about surviving edits: `commit()`
     // clears the draft before `onSave`, and the remount drops it.
     if (!tab) {
       reportSaveRefusal("no-such-tab", tabId);
@@ -777,6 +764,7 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     }
 
     if (intent === "save-as") {
+      if (tab.format === "pmd") return exportMarkdownCopy(tab.id, pushWorkspaceNotification); // a .md copy
       pushWorkspaceNotification(
         "info",
         "Save As is for uploads and scratchpads; this document already saves to its file.",

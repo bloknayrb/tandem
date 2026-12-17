@@ -34,6 +34,7 @@ import {
   serializeContainer,
   withSection,
 } from "./container.js";
+import { openersAtTop, verifyWritten } from "./gate.js";
 import { textSignature } from "./normalize.js";
 import { PmdSaveError, type SaveBodyResult, saveBody } from "./save.js";
 
@@ -58,17 +59,22 @@ export class PmdFileError extends Error {
   constructor(
     readonly detail: PmdContainerError | { code: "unsafe-on-disk"; conditions: PmdConditions },
   ) {
-    super(describe(detail));
+    super(describePmdFileError(detail));
     this.name = "PmdFileError";
   }
 }
 
-function describe(d: PmdFileError["detail"]): string {
+/**
+ * The user-facing sentence for a file Tandem can't read or merge into. It can
+ * reach Claude (a refused open or save), so it echoes no file text beyond a
+ * short version number and a line number.
+ */
+export function describePmdFileError(d: PmdFileError["detail"]): string {
   switch (d.code) {
     case "not-pmd":
       return "This is not a Portable Markdown file: its first line is not a %PMD- header.";
     case "unsupported-version":
-      return `This file is written for Portable Markdown ${d.version}; Tandem reads ${PMD_SUPPORTED_VERSION}.`;
+      return `This file is written for ${d.version.length <= 9 ? `Portable Markdown ${d.version}` : "a newer Portable Markdown"}; Tandem reads ${PMD_SUPPORTED_VERSION}.`;
     case "bad-container":
       return `This Portable Markdown file's structure is not valid (line ${d.line}: ${d.reason}).`;
     case "unsafe-on-disk":
@@ -96,25 +102,6 @@ export function loadPmd(text: string): LoadedPmd {
 /** Escape any content line that would read as a section marker (SPEC 2). */
 function guardMarkers(lines: string[]): string[] {
   return lines.map((l) => (l.startsWith("%PMD:") ? `\\${l}` : l));
-}
-
-/**
- * Opening lines (1-based) of directives left open at the top level, which run
- * to the end of the body. A `table` directive is one raw block with no closer
- * marker to put back, so it is carried as it is and not counted.
- */
-function openersAtTop(body: string): number[] {
-  const lines = body.split("\n");
-  return parseBody(body)
-    .issues.filter((i) => {
-      const text = lines[i.line - 1] ?? "";
-      return i.code === "unclosed-directive" && text.startsWith(":") && !isTableOpener(text);
-    })
-    .map((i) => i.line);
-}
-
-function isTableOpener(text: string): boolean {
-  return isDirectiveOpen(text)?.[1] === "table";
 }
 
 interface Closed {
@@ -313,6 +300,29 @@ function keysWithout(body: string, skip: Set<number>): string[] {
 }
 
 /**
+ * Where the closers with no deleted one to put back go. A closer closes the
+ * innermost open directive, so one at the end would close a directive the
+ * file already held open, not a new one opened above it: those new ones are
+ * closed just before the first carried opener instead, and any others (inside
+ * a carried directive) at the end of the body, before its trailing blank lines.
+ * An opener above it whose deleted closer goes back there (`restored`, as
+ * insert indexes) is already closed.
+ */
+function bareCloserPlaces(
+  lines: string[],
+  open: { now: number[]; carried: number[] },
+  bare: number,
+  restored: number[],
+): number[] {
+  const first = Math.min(...open.carried);
+  const before = closerIndex(lines, Number.isFinite(first) ? first - 1 : lines.length);
+  const above =
+    open.now.filter((l) => l < first).length - restored.filter((at) => at <= before).length;
+  const end = closerIndex(lines, lines.length);
+  return Array.from({ length: Math.max(0, bare) }, (_, k) => (k < above ? before : end));
+}
+
+/**
  * Put back the top-level directive closers this edit deleted. A deleted
  * closer would otherwise leave its directive open to the end of the body,
  * swallowing everything after it, so it goes back where it was: before the
@@ -325,11 +335,10 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
   // edit left open: one whose opening line was deleted, or that the edit
   // closed (a pasted `:::`), does not.
   const openNow = openersAtTop(lines.join("\n"));
-  const stillOpen = openersAtTop(diskBody).filter((l) => {
-    const at = lineMap.get(l);
-    return at !== undefined && openNow.includes(at);
-  }).length;
-  const count = Math.max(0, openNow.length - stillOpen);
+  const carried = openersAtTop(diskBody)
+    .map((l) => lineMap.get(l))
+    .filter((at): at is number => at !== undefined && openNow.includes(at));
+  const count = Math.max(0, openNow.length - carried.length);
   if (count === 0) return { lines, lineMap, count };
   const deleted = deletedClosers(diskBody, lineMap, lines).slice(0, count);
   // A closer goes back only before a line that starts a top-level block, never
@@ -342,9 +351,11 @@ function closeDirectives(lines: string[], diskBody: string, lineMap: Map<number,
     const next = kept.find(([abs]) => abs > d.abs);
     return { at: closerIndex(lines, next ? next[1] - 1 : lines.length), text: d.text };
   });
-  // At the end of the body a closer goes before its trailing blank lines.
-  const end = closerIndex(lines, lines.length);
-  for (let k = deleted.length; k < count; k++) inserts.push({ at: end, text: ":::" });
+  const restored = inserts.map((ins) => ins.at);
+  const bare = count - deleted.length;
+  for (const at of bareCloserPlaces(lines, { now: openNow, carried }, bare, restored)) {
+    inserts.push({ at, text: ":::" });
+  }
   const placed = applyInserts(lines, lineMap, inserts);
   // The closers must not change how anything else reads; if they would, they
   // all go at the end instead, where a directive's content is flattened alike.
@@ -499,13 +510,7 @@ function remapSection(
 ): PmdContainer {
   const comments = getSection(container, "comments");
   if (!comments) return container;
-  const r = remapComments(
-    comments.lines,
-    saved.lineMap,
-    saved.verbatimStarts,
-    bodies.new,
-    bodies.old,
-  );
+  const r = remapComments(comments.lines, saved.lineMap, bodies.new, bodies.old);
   if (!r.changed) return container;
   // A reply that lost its `at` stays in its thread and is not counted, so a
   // change made only of those has nothing to report.
@@ -578,9 +583,16 @@ export function savePmd(diskText: string, edited: Root): SavedPmd {
   if (getSection(container, "signature")) notices.push({ kind: "signature-kept" });
 
   const text = serializeContainer(container);
-  // A carriage return would make the file one Tandem refuses to overwrite
-  // (`unsafe-on-disk`); normalization removes every one it can reach, and
-  // this refuses the save rather than write one that slipped past.
-  if (text.includes("\r")) throw new PmdSaveError();
+  // The closer passes, the comment remap and the serializer all ran after
+  // the body was verified, so the exact text is checked again. Among other
+  // things this refuses a carriage return that slipped past normalization,
+  // which would make the file one Tandem refuses to overwrite.
+  verifyWritten(text, {
+    container,
+    diskBody,
+    lineMap: closed.lineMap,
+    verified: saved.verified,
+    reshaped: saved.reshaped || unwrapped.reshaped === true,
+  });
   return { text, changed: text !== diskText, notices };
 }

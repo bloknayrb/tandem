@@ -36,10 +36,8 @@ export function detectFormat(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   switch (ext) {
     case ".md":
-    // `.markdown` is the long-form spelling, registered as an OS file
-    // association alongside `.md`. It MUST fold to "md" here — the default
-    // branch below is the plaintext fallback, which would render the syntax
-    // literally and save back through `extractText` (#1306).
+    // `.markdown` (an OS file association) MUST fold to "md": the default branch is
+    // the plaintext fallback, which renders the syntax literally (#1306).
     case ".markdown":
       return "md";
     case ".txt":
@@ -49,6 +47,8 @@ export function detectFormat(filePath: string): string {
       return "html";
     case ".docx":
       return "docx";
+    case ".pmd":
+      return "pmd";
     default:
       return "txt";
   }

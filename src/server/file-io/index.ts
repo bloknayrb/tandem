@@ -46,6 +46,7 @@ import {
 } from "./line-endings.js";
 import { loadMarkdownTree, saveMarkdown } from "./markdown.js";
 import { parseLimitError, parseMarkdownTree } from "./md-parse.js";
+import { pmdAdapter } from "./pmd-adapter.js";
 import type { FormatAdapter, LoadIssue, Prepared } from "./types.js";
 
 export {
@@ -400,7 +401,18 @@ const adapters: Record<string, FormatAdapter> = {
   md: markdownAdapter,
   other: plaintextAdapter, // covers txt, html, and any other plaintext-routed format
   docx: docxAdapter,
+  pmd: pmdAdapter,
 };
+
+/**
+ * Formats whose adapter decodes the file's bytes itself: `.docx` (a ZIP) and
+ * `.pmd` (strict UTF-8, so invalid bytes are refused rather than read as
+ * U+FFFD and written back into the sections a save keeps). Every disk read
+ * that feeds an adapter reads these as a Buffer.
+ */
+export function readsBytes(format: string): boolean {
+  return format === "docx" || format === "pmd";
+}
 
 /** Look up the adapter for a given format string. Unknown formats fall back
  * to the plaintext adapter. */

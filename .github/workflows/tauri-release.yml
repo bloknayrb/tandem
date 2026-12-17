@@ -205,15 +205,20 @@ jobs:
       # `release` environment's UI deployment-branch rule is defense in
       # depth, but enforcement lives here so the workflow refuses to mint
       # an OIDC token off a feature branch or workflow_dispatch.
+      # The ref arrives through `env:`, never as `${{ github.ref }}` inside the
+      # script: a tag name may contain a single quote, which would end the
+      # PowerShell string literal and run the rest of the name as code.
       - name: Refuse to sign outside tag builds
         if: matrix.platform == 'windows-latest'
         shell: pwsh
+        env:
+          REF: ${{ github.ref }}
         run: |
-          if (-not ('${{ github.ref }}'.StartsWith('refs/tags/v'))) {
-            Write-Host "::error::Windows signing is restricted to v* tag builds; got ref '${{ github.ref }}'"
+          if (-not $env:REF.StartsWith('refs/tags/v')) {
+            Write-Host "::error::Windows signing is restricted to v* tag builds; got ref '$env:REF'"
             exit 1
           }
-          Write-Host "Tag ref OK: ${{ github.ref }}"
+          Write-Host "Tag ref OK: $env:REF"
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -228,7 +233,9 @@ jobs:
         with:
           node-version: 22
           check-latest: true
-          cache: npm
+          # No `cache: npm`: see "No Rust cache here" below. The npm cache
+          # is restored by the same predictable key, and ~/.npm holds more
+          # than the integrity-checked tarballs `npm ci` reads.
 
       - name: Install Rust stable
         # `toolchain:` is required alongside the SHA pin -- see the note in
@@ -238,10 +245,14 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
-      - name: Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: "./src-tauri -> target"
+      # No Rust cache here, on purpose. A tag build can restore caches the
+      # default branch saved, and a cache key is just a string: any code that
+      # runs in a master-push CI job (a test runner, a dev dependency) can save
+      # an entry under this job's predictable rust-cache key with the runner's
+      # own token. That entry would then put compiled build-script output into
+      # the job holding every signing secret. Releases are rare; a cold Cargo
+      # build is the cheaper side of that trade. Pinned by
+      # tests/scripts/release-ci-hygiene.test.ts (#1949 bound 5).
 
       # --ignore-scripts closes the install-time entrypoint: dependency
       # lifecycle scripts no longer run in this job, which later logs into

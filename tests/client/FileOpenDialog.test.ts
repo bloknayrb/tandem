@@ -110,7 +110,7 @@ describe("FileOpenDialog unified (#378)", () => {
           expect.objectContaining({
             name: "Documents",
             // Exact, so the absence of docx (ADR-053: .docx ships dark) is asserted.
-            extensions: ["htm", "html", "markdown", "md", "txt"],
+            extensions: ["htm", "html", "markdown", "md", "pmd", "txt"],
           }),
         ],
       }),

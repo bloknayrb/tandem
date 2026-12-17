@@ -41,6 +41,8 @@ interface Props {
 }
 
 let { documentId, fileName, onClose, onRestored, canCompare = false }: Props = $props();
+// A `.pmd` saves only on Save, so a restore swaps its text and leaves the file alone.
+const savesOnlyOnSave = $derived(fileName.toLowerCase().endsWith(".pmd"));
 
 const open = $derived(documentId !== null);
 
@@ -283,8 +285,11 @@ async function doRestore(name: string, discardUnsavedEdits: boolean) {
       </header>
       <div class="modal-content">
         <p class="intro">
-          Restoring a version replaces the document and writes it to the file. If the document has
-          unsaved edits, they're kept as a backup first, so you can come back to them here.
+          {savesOnlyOnSave
+            ? "Restoring a version replaces the document's text; the file changes only when you press Save."
+            : "Restoring a version replaces the document and writes it to the file."}
+          If the document has unsaved edits, they're kept as a backup first, so you can come back to
+          them here.
         </p>
         {#if comparing}
           <div class="compare" data-testid="version-history-compare-view">

@@ -50,7 +50,7 @@ import { getOrCreateDocument } from "../yjs/provider.js";
 import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
-import { convertToMarkdown } from "./convert.js";
+import { convertToMarkdown, TOOL_CONVERTIBLE_FORMATS as DOCX_ONLY } from "./convert.js";
 // Document model (pure logic)
 import {
   collectBlocks,
@@ -177,6 +177,7 @@ import {
   withStructuredErrors,
 } from "./response.js";
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from "./tool-annotations.js";
+import { noCheckboxes, saveErrorCode } from "./tool-refusals.js";
 import { withTypingPresence } from "./typing-presence.js";
 
 // ElementPosition re-exported as ResolvedOffset for backward compatibility — prefer ElementPosition.
@@ -456,7 +457,7 @@ export function registerDocumentTools(server: McpServer): void {
 
   server.tool(
     "tandem_open",
-    "Open an existing file in the Tandem editor as a tab and make it the active document; returns a documentId. filePath must be fully qualified (on Windows, starting with a drive letter; anything else returns INVALID_PATH) and the file must already exist — this tool never creates one. Opening a file that is already open switches to its existing tab without reloading it; pass force=true to reload from disk. .html files open read-only (annotate them, don't edit). This does not launch, show or focus the editor window: the user sees the tab the next time they look at a running editor." +
+    "Open an existing file in the Tandem editor as a tab and make it the active document; returns a documentId. filePath must be fully qualified (on Windows, starting with a drive letter; anything else returns INVALID_PATH) and the file must already exist — this tool never creates one. Opening a file that is already open switches to its existing tab without reloading it; pass force=true to reload from disk. .html files open read-only (annotate them, don't edit). A Portable Markdown (.pmd) file opens its body text for editing; its other sections (styles, images, comments) stay in the file, and it is saved only by tandem_save. This does not launch, show or focus the editor window: the user sees the tab the next time they look at a running editor." +
       ownedDescription(OPEN_OWNERSHIP_NOTE),
     {
       filePath: z.string().describe("Absolute path to the file to open"),
@@ -464,7 +465,7 @@ export function registerDocumentTools(server: McpServer): void {
         .boolean()
         .optional()
         .describe(
-          'Reload from disk even if already open, discarding unsaved in-memory edits and the session. For an on-disk .md/.txt file, unsaved edits are first kept as a backup, named in the result as backupKept (restore it with tandem_restoreBackup); if that backup cannot be kept, nothing is reloaded and the call answers BACKUP_FAILED. Other formats keep no backup. Annotations are kept and re-anchored to the reloaded text; any whose text changed may be reported with anchor: "degraded" by tandem_getAnnotations.',
+          'Reload from disk even if already open, discarding unsaved in-memory edits and the session. For an on-disk .md/.txt/.pmd file, unsaved edits are first kept as a backup, named in the result as backupKept (restore it with tandem_restoreBackup); if that backup cannot be kept, nothing is reloaded and the call answers BACKUP_FAILED. Other formats keep no backup. Annotations are kept and re-anchored to the reloaded text; any whose text changed may be reported with anchor: "degraded" by tandem_getAnnotations.',
         ),
       authoredBy: z
         .literal("claude")
@@ -1186,15 +1187,8 @@ export function registerDocumentTools(server: McpServer): void {
                     ),
                   );
                 }
-                if (docState?.format === "docx") {
-                  return noClaim(
-                    mcpError(
-                      "FORMAT_ERROR",
-                      "Word lists have no checkbox state, so setChecked does not apply to a .docx. " +
-                        "The other ops work on this document.",
-                    ),
-                  );
-                }
+                const noBoxes = noCheckboxes(docState?.format);
+                if (noBoxes) return noClaim(mcpError("FORMAT_ERROR", noBoxes));
                 withMcp(r.doc, () => {
                   if (checked === null) target.item.removeAttribute("checked");
                   // Stored as a real boolean, matching what y-prosemirror writes when a
@@ -1349,7 +1343,8 @@ export function registerDocumentTools(server: McpServer): void {
     "tandem_save",
     "Write the document's current content back to its file on disk. Tandem snapshots the file's " +
       "original bytes before its first write each server run, so a save is reversible via " +
-      "tandem_restoreBackup. " +
+      "tandem_restoreBackup. A Portable Markdown (.pmd) file saves only when you call this, so call it " +
+      "on a .pmd only when the user asks; its `notices` say what the save changed besides the text. " +
       (docxEnabled()
         ? "On .docx this also writes shared comments back as native Word " +
           "comments and returns `fidelityWarnings` when the export downgraded anything — report those " +
@@ -1404,11 +1399,7 @@ export function registerDocumentTools(server: McpServer): void {
           const readOnly = docState?.readOnly ?? false;
 
           // `saved` reports whether the DISK file changed, so every session-only
-          // branch below answers false (#1798). It used to answer true with
-          // `sessionOnly: true` beside it, and `sessionOnly` has no readers
-          // anywhere — so the only signal an agent actually reads said the save
-          // succeeded while the file on disk was untouched, and a tab close then
-          // deleted the session. `reason` is the machine-readable why.
+          // branch below answers false (#1798); `reason` is the machine-readable why.
 
           // Uploaded files have no disk path — session-only save
           if (docState?.source === "upload") {
@@ -1473,6 +1464,7 @@ export function registerDocumentTools(server: McpServer): void {
               ...(result.unpreservedImports
                 ? { unpreservedImports: result.unpreservedImports }
                 : {}),
+              notices: result.pmdNotices, // only a `.pmd` save's, and absent when none
             });
           }
           if (result.status === "skipped") {
@@ -1529,10 +1521,9 @@ export function registerDocumentTools(server: McpServer): void {
           // is what tells them apart (`lockOrPermissionCode`). VERIFY_BLOCKED still
           // falls through to FORMAT_ERROR, carried in `details.errorCode`; giving it
           // its own wire code is #2004.
-          const code =
-            lockOrPermissionCode({ code: result.errorCode, syscall: result.errorSyscall }) ??
-            "FORMAT_ERROR";
-          return mcpError(code, result.reason ?? "Save failed", { errorCode: result.errorCode });
+          return mcpError(saveErrorCode(result), result.reason ?? "Save failed", {
+            errorCode: result.errorCode,
+          });
         },
       );
     }),
@@ -1658,7 +1649,7 @@ export function registerDocumentTools(server: McpServer): void {
 
   server.tool(
     "tandem_close",
-    "Close a document's tab (the active document when documentId is omitted); if it was the active document, another open document, if any, becomes active. Closing does not save: edits not yet written by tandem_save or autosave are discarded (unless an external-change conflict is pending, whose session is kept), and a scratchpad's content is gone. For an on-disk .md/.txt file those edits are first kept as a backup, named in the result as backupKept (restore it with tandem_restoreBackup after reopening); if that backup cannot be kept, the document stays open and the call answers BACKUP_FAILED. Annotations on an on-disk file are kept and return when it is reopened." +
+    "Close a document's tab (the active document when documentId is omitted); if it was the active document, another open document, if any, becomes active. Closing does not save: edits not yet written by tandem_save or autosave are discarded (unless an external-change conflict is pending, whose session is kept), and a scratchpad's content is gone. For an on-disk .md/.txt/.pmd file those edits are first kept as a backup, named in the result as backupKept (restore it with tandem_restoreBackup after reopening); if that backup cannot be kept, the document stays open and the call answers BACKUP_FAILED. Annotations on an on-disk file are kept and return when it is reopened." +
       ownedDescription(CLOSE_OWNERSHIP_NOTE),
     {
       documentId: z
@@ -1830,7 +1821,7 @@ export function registerDocumentTools(server: McpServer): void {
   );
 
   // `.docx`-only, so it is not registered while `.docx` ships dark (ADR-053).
-  // Its `/api/convert` twin stays mounted and is inert: it needs an open `.docx`.
+  // Its `/api/convert` twin stays mounted: the editor's Save As for a `.pmd`.
   if (docxEnabled())
     server.tool(
       "tandem_convertToMarkdown",
@@ -1861,7 +1852,7 @@ export function registerDocumentTools(server: McpServer): void {
               // user input through Map.get(id) to existing.filePath (js/path-injection).
               const safeDocId = documentId !== undefined ? path.basename(documentId) : undefined;
               try {
-                const result = await convertToMarkdown(safeDocId, outputPath);
+                const result = await convertToMarkdown(safeDocId, outputPath, DOCX_ONLY);
                 // The Markdown document this call created is the caller's.
                 await takeFreshDocument(caller, result.documentId);
                 return mcpSuccess({

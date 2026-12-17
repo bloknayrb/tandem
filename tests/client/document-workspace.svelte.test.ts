@@ -81,6 +81,8 @@ interface HarnessInit {
    */
   reopenPollMs?: number;
   reopenTimeoutMs?: number;
+  /** What `closeTab` resolves to; by default it returns nothing. */
+  closeResponse?: (discard?: boolean) => Response | Promise<Response>;
 }
 
 interface Harness {
@@ -196,10 +198,12 @@ function harness(init: HarnessInit = {}): Harness {
       calls.setActiveTabId.push(id);
       state.activeTabId = id;
     },
-    closeTab: (id) => {
-      calls.log.push(`closeTab:${id}`);
+    closeTab: (id, discard) => {
+      calls.log.push(`closeTab:${id}${discard ? ":discard" : ""}`);
       calls.closeTab.push(id);
+      if (init.closeResponse) return Promise.resolve(init.closeResponse(discard));
       state.tabs = state.tabs.filter((t) => t.id !== id);
+      return undefined;
     },
     closedTabStack: {
       push: (record) => {
@@ -803,6 +807,100 @@ describe("createDocumentWorkspace — the close funnel", () => {
     expect(h.calls.onTabClosed).toEqual([]);
     expect(h.calls.scratchpadCleared).toEqual([]);
     h.dispose();
+  });
+
+  it("keeps a dirty .pmd tab's state when the server refuses its close", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    pmd.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+    const refused = () => new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: refused });
+    h.confirmReplies.push(true, false); // close it; then not "close anyway"
+    // True: a refusal is not the user's Cancel, so a bulk close goes on.
+    expect(await h.ws.closeTabAndRecord("p")).toBe(true);
+    expect(h.calls.closeTab).toEqual(["p"]);
+    expect(h.stack).toEqual([]);
+    expect(h.calls.log).not.toContain("onTabClosed:p");
+    expect(h.calls.setActiveTabId).toEqual(["p"]);
+    h.dispose();
+  });
+
+  it("awaits a .pmd close even when the dirty mirror still reads clean", async () => {
+    // The server judges its own dirty state; the browser's mirror can lag a keystroke.
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    const refused = () => new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: refused });
+    h.confirmReplies.push(false); // not "close anyway"
+    await h.ws.closeTabAndRecord("p");
+    expect(h.stack).toEqual([]);
+    h.dispose();
+  });
+
+  it("keeps a .pmd tab's state when its close is answered with anything but success", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    const gone = () => new Response(JSON.stringify({ error: "NOT_FOUND" }), { status: 404 });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: gone });
+    await h.ws.closeTabAndRecord("p");
+    expect(h.stack).toEqual([]);
+    expect(h.calls.log).not.toContain("onTabClosed:p");
+    h.dispose();
+  });
+
+  it("after a refused .pmd close, Close anyway closes it without keeping the edits", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    const answer = (discard?: boolean) =>
+      discard
+        ? new Response(JSON.stringify({ data: {} }), { status: 200 })
+        : new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: answer });
+    h.confirmReplies.push(true); // "close anyway"
+    expect(await h.ws.closeTabAndRecord("p")).toBe(true);
+    expect(h.calls.log).toContain("closeTab:p");
+    expect(h.calls.log).toContain("closeTab:p:discard");
+    expect(h.stack.map((r) => r.filePath)).toEqual(["/docs/p.pmd"]);
+    h.dispose();
+  });
+
+  it("does not reactivate a .pmd tab that is already gone when its close is refused", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    const tabs = [tab({ id: "a" }), pmd];
+    const holder: { h?: ReturnType<typeof harness> } = {};
+    const gone = () => {
+      // Claude's close landed first: the broadcast removed the tab.
+      if (holder.h) holder.h.state.tabs = [tabs[0]];
+      return new Response(JSON.stringify({ error: "NOT_FOUND" }), { status: 404 });
+    };
+    const h = harness({ tabs, activeTabId: "p", closeResponse: gone });
+    holder.h = h;
+    await h.ws.closeTabAndRecord("p");
+    expect(h.calls.setActiveTabId).not.toContain("p");
+    h.dispose();
+  });
+
+  it("a refused .pmd close does not stop Close Others", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    const refused = () => new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
+    const tabs = [tab({ id: "a" }), pmd, tab({ id: "c" }), tab({ id: "d" })];
+    const h = harness({ tabs, activeTabId: "a", closeResponse: refused });
+    h.confirmReplies.push(false); // not "close anyway"
+    await h.ws.closeOtherTabs("a");
+    expect(h.calls.closeTab).toEqual(["p", "c", "d"]);
+    h.dispose();
+  });
+
+  it("drops nothing when the workspace is torn down while a .pmd close is in flight", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    let land: (r: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => {
+      land = resolve;
+    });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: () => pending });
+    const closing = h.ws.closeTabAndRecord("p");
+    await Promise.resolve();
+    h.dispose();
+    land(new Response(JSON.stringify({ data: {} }), { status: 200 }));
+    await closing;
+    expect(h.stack).toEqual([]);
+    expect(h.calls.log).not.toContain("onTabClosed:p");
   });
 
   it("confirms before closing a dirty tab whose read-only file refused the save (#2273)", async () => {
