@@ -2,7 +2,12 @@
 // must be classified correctly before the tool is trusted on engine output.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareDocx, gate2Pass, paragraphDetail } from "./ooxml-compare.mjs";
+import {
+  compareDocx,
+  gate2NeedsManualChecks,
+  gate2Pass,
+  paragraphDetail,
+} from "./ooxml-compare.mjs";
 import { leakCount, scrubDocx } from "./scrub.mjs";
 import { readZip, writeZip } from "./zip.mjs";
 
@@ -1017,9 +1022,9 @@ test("a container's closing-tag change is reported alongside its child changes",
 
 // --- Controls added for the PR 2757 review, round 9 ---------------------------
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const one = (name, x) => [{ name, data: Buffer.from(x) }];
@@ -1569,4 +1574,87 @@ test("duplicate ids are counted in upper-case .XML parts too", () => {
     { name: "word/Header1.XML", data: Buffer.from(hdr(P("10000002", "Dup"))) },
   ]);
   assert.ok(compareDocx(a, b).newDuplicateIds.length > 0);
+});
+
+// --- Controls added for the PR 2757 review, round 16 --------------------------
+
+const SCRIPT = fileURLToPath(new URL("./scrub.mjs", import.meta.url));
+
+test("the CLI knows the input by identity, not spelling (a hard link)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scrub-"));
+  const f = join(dir, "Client.docx");
+  writeFileSync(f, orig);
+  const alias = join(dir, "client-alias.docx");
+  linkSync(f, alias);
+  const r = spawnSync(process.execPath, [SCRIPT, f, alias], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.ok(existsSync(f) && existsSync(alias));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("an unreadable input still removes a stale output", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scrub-"));
+  const out = join(dir, "out.docx");
+  writeFileSync(out, "stale");
+  const r = spawnSync(process.execPath, [SCRIPT, join(dir, "missing.docx"), out], {
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 2);
+  assert.ok(!existsSync(out));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("the CLI runs when reached through a symlinked directory", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scrub-"));
+  const link = join(dir, "tools");
+  symlinkSync(dirname(SCRIPT), link, "dir");
+  const r = spawnSync(process.execPath, [join(link, "scrub.mjs"), "only-one-arg"], {
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /usage:/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('"ids" mode: text that looks like an id attribute still counts as a change', () => {
+  const a = idDoc(W, [p0("Total")]);
+  assert.ok(!idsPass(a, idDoc(W, [p0('Total w14:textId="0000000A"')])));
+});
+
+test('"ids" mode: any added id needs the Word and validator checks', () => {
+  const a = idDoc(W, [p0("one")]);
+  const r = compareDocx(
+    writeZip(parts(a)),
+    writeZip(parts(idDoc(W, [p0("one", ' w14:paraId="0000000A"')]))),
+    {
+      exceptions: "ids",
+    },
+  );
+  assert.ok(gate2Pass(r) && gate2NeedsManualChecks(r));
+  assert.ok(
+    !gate2NeedsManualChecks(
+      compareDocx(writeZip(parts(a)), writeZip(parts(a)), { exceptions: "ids" }),
+    ),
+  );
+});
+
+test("app-property names are structural only in docProps/app.xml", () => {
+  assert.equal(leakCount(one("docProps/app.xml", "<Properties><Lines>12</Lines></Properties>")), 0);
+  assert.equal(
+    leakCount(one("word/webextensions/webextension1.xml", "<r><Lines>Acme Holdings</Lines></r>")),
+    1,
+  );
+});
+
+test("sensitivity labels, chartEx parts and glossary media are Word's own", () => {
+  assert.equal(leakCount([{ name: "docMetadata/LabelInfo.xml", data: Buffer.from("<r/>") }]), 0);
+  assert.equal(leakCount([{ name: "word/charts/chartEx1.xml", data: Buffer.from("<r/>") }]), 0);
+  const { summary } = scrubDocx(
+    writeZip([
+      ...parts(body(BASE)),
+      { name: "word/glossary/media/image1.png", data: Buffer.from("x") },
+    ]),
+  );
+  assert.deepEqual(summary.flagged, []);
+  assert.equal(summary.mediaReplaced, 1);
 });

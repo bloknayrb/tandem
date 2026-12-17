@@ -634,7 +634,10 @@ const OPEN_TAGS = /<[^/!?](?:[^>"']|"[^"]*"|'[^']*')*>/g;
  *  w14 declaration (correct URI) and its listing in mc:Ignorable. Every
  *  original paraId and textId stays on its own element, unchanged. */
 function onlyIdsAdded(xa, xb) {
-  if (xa.replace(ID_MODE_ATTRS, "") !== xb.replace(ID_MODE_ATTRS, "")) return false;
+  // Ids are stripped from start tags only: text that looks like an id
+  // attribute is content and must still compare.
+  const strip = (x) => x.replace(OPEN_TAGS, (t) => t.replace(ID_MODE_ATTRS, ""));
+  if (strip(xa) !== strip(xb)) return false;
   const ta = xa.match(OPEN_TAGS) ?? [],
     tb = xb.match(OPEN_TAGS) ?? [];
   if (ta.length !== tb.length) return false;
@@ -801,9 +804,12 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
   return r;
 }
 
-/** Gate 2 verdict: nothing but timestamps (and, under "ids", paragraph ids)
- *  changed. Under "ids" a pass still needs the Word-open and validator checks
- *  on every part in w14NotIgnorableParts. */
+/** Gate 2 verdict on the bytes: nothing but timestamps (and, under "ids",
+ *  paragraph ids) changed. Under "ids", a file with any id added (non-empty
+ *  idsAddedParts) passes only if it also opens in Word without repair and
+ *  passes the schema validator (README, Gate 2); gate2NeedsManualChecks says
+ *  when. w14NotIgnorableParts lists the parts most likely to fail those. */
+export const gate2NeedsManualChecks = (r) => (r.idsAddedParts ?? []).length > 0;
 export function gate2Pass(r) {
   return (
     r.duplicateEntryNames.length === 0 &&

@@ -2,9 +2,9 @@
 // link targets with placeholders, keeping structure, runs and text lengths.
 // Engine-free. Usage: node scrub.mjs <in.docx> <out.docx>
 // Prints a JSON summary only (counts and flags), never document text.
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { posix } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { readZip, writeZip } from "./zip.mjs";
 
 // A character reference or one of the five named entities. Numeric references
@@ -459,7 +459,8 @@ const WORD_PART_WORDS = new Set(
     "websettings fonttable numbering footnotes endnotes comments commentsextended commentsids " +
     "commentsextensible people header footer item itemprops core app custom thumbnail chart " +
     "colors style drawing data layout quickstyle image oleobject package vbaproject vbadata " +
-    "customizations attachedtoolbars webextension taskpanes font hdphoto intelligence"
+    "customizations attachedtoolbars webextension taskpanes font hdphoto intelligence " +
+    "docmetadata labelinfo chartex"
   ).split(" "),
 );
 const wordShaped = (name) =>
@@ -591,11 +592,19 @@ function* textNodes(x) {
 }
 // Elements whose text is structural (enumerations, numbers, dates, app
 // metadata), and field instructions and payloads, which their own checks cover.
-const STRUCTURAL_TEXT = new Set(
+// App and core property names are structural only in their own parts.
+const APP_STRUCTURAL = new Set(
   (
     "Application AppVersion DocSecurity ScaleCrop LinksUpToDate SharedDoc HyperlinksChanged " +
-    "Pages Words Characters Lines Paragraphs CharactersWithSpaces TotalTime cp:revision " +
-    "dcterms:created dcterms:modified cp:lastPrinted dc:language wp:align wp:posOffset " +
+    "Pages Words Characters Lines Paragraphs CharactersWithSpaces TotalTime"
+  ).split(" "),
+);
+const CORE_STRUCTURAL = new Set(
+  "cp:revision dcterms:created dcterms:modified cp:lastPrinted dc:language".split(" "),
+);
+const STRUCTURAL_TEXT = new Set(
+  (
+    "wp:align wp:posOffset " +
     "wp14:pctWidth wp14:pctHeight wp14:pctPosHOffset wp14:pctPosVOffset c:formatCode cx:formatCode vt:bool vt:filetime vt:date o:LockedField " +
     "w:instrText w:delInstrText w:fldData"
   ).split(" "),
@@ -607,6 +616,8 @@ const NUMERIC_STRUCTURAL = new Set(CUSTOM_NUMBERS.split("|"));
  *  not known as structural, counts. "true" and "false" are enumerations. */
 const unknownLeak = (owner, text, part) =>
   !STRUCTURAL_TEXT.has(owner) &&
+  !(APP_STRUCTURAL.has(owner) && /^docprops\/app\.xml$/i.test(part)) &&
+  !(CORE_STRUCTURAL.has(owner) && /^docprops\/core\.xml$/i.test(part)) &&
   !(NUMERIC_STRUCTURAL.has(owner) && !isCustomProps(part)) &&
   !/^\s*(?:true|false)\s*$/i.test(text) &&
   leaks(text);
@@ -737,7 +748,11 @@ export function scrubDocx(buf) {
       return { name, data: Buffer.from(x, "utf8") };
     }
     const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase();
-    if (/^(word\/media|docProps\/thumbnail)/.test(name) && ext && Object.hasOwn(PLACEHOLDER, ext)) {
+    if (
+      (MEDIA_DIR.test(name) || /^docProps\/thumbnail/i.test(name)) &&
+      ext &&
+      Object.hasOwn(PLACEHOLDER, ext)
+    ) {
       summary.mediaReplaced++;
       return { name, data: PLACEHOLDER[ext] };
     }
@@ -750,12 +765,38 @@ export function scrubDocx(buf) {
   return { buf: writeZip(out), summary };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Run as a script, also through a symlink, junction or subst drive. */
+const isMain = () => {
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+/** Same file by identity, not spelling (case, 8.3 short names, links). */
+const sameFile = (a, b) => {
+  try {
+    const x = statSync(a, { bigint: true }),
+      y = statSync(b, { bigint: true });
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+};
+
+if (process.argv[1] && isMain()) {
   const [, , inp, outp] = process.argv;
   if (!inp || !outp) {
     console.error("usage: node scrub.mjs <in.docx> <out.docx>");
     process.exit(1);
   }
+  // Never scrub in place: the original must survive a refusal.
+  if (existsSync(outp) && sameFile(outp, inp)) {
+    console.error("scrub: the output path is the input file");
+    process.exit(1);
+  }
+  // Never leave an earlier run's output where this run's refusal would be.
+  rmSync(outp, { force: true });
   let input;
   try {
     input = readFileSync(inp);
@@ -763,13 +804,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error("scrub: the input could not be read");
     process.exit(2);
   }
-  // Never scrub in place: the original must survive a refusal.
-  if (existsSync(outp) && realpathSync(outp) === realpathSync(inp)) {
-    console.error("scrub: the output path is the input file");
-    process.exit(1);
-  }
-  // Never leave an earlier run's output where this run's refusal would be.
-  rmSync(outp, { force: true });
   let result;
   try {
     result = scrubDocx(input);

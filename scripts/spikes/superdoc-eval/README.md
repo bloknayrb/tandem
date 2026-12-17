@@ -19,7 +19,7 @@ These tools support the December 2026 re-evaluation of SuperDoc as Tandem's `.do
 These criteria were fixed before any engine run, and Bryan confirmed them on 2026-12-17. Results are kept private, outside the repo. Only the criteria live here, so anyone judging the gates can find them.
 
 - **Gate 0 (controls):** `controls.test.mjs` passes. Every hand-made pair is classified correctly before either tool is trusted on engine output.
-- **Gate 2 (save with no edits):** the parts list is the same, and every part is byte-identical except the `docProps/core.xml` and `docProps/app.xml` timestamps (`compareDocx`, `gate2Pass`). On 2026-12-17 Bryan also allowed an `ids` mode: added `w14:paraId`/`w14:textId` values on `w:p` or `w:tr`, plus the matching namespace declarations. A file passes in that mode only if it also opens in Word without repair and passes the OOXML schema validator.
+- **Gate 2 (save with no edits):** the parts list is the same, and every part is byte-identical except the `docProps/core.xml` and `docProps/app.xml` timestamps (`compareDocx`, `gate2Pass`). On 2026-12-17 Bryan also allowed an `ids` mode: added `w14:paraId`/`w14:textId` values on `w:p` or `w:tr`, plus the matching namespace declarations. A file passes in that mode only if it also opens in Word without repair and passes the OOXML schema validator (`gate2NeedsManualChecks` is true whenever an id was added).
 - **Gate 3 (edits):**
   - Outside the edit, everything is byte-identical: untargeted body elements, untouched cells or paragraphs inside an edited container, and the final `w:sectPr`. Inside an edited paragraph, everything outside the span counts too, including `w:pPr` and `w:rPr` (`paragraphDetail`).
   - The edited paragraph keeps its `w14:paraId`, and new ids are unique.
