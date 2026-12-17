@@ -297,10 +297,25 @@ const ATTR_RULES = [
     /(\s(?:w:element|w:uri)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ], // custom schema element names
+  [
+    /<[\w.-]+:ocxPr\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:[\w.-]+:)?value=)(["'])([\s\S]*?)\2/g,
+    scrubChars,
+  ], // ActiveX property-bag values (captions, text); the property names are kept
+  [
+    /<(w15:sectionTitle|w:placeholder)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:w15:val|w:val)=)(["'])([\s\S]*?)\2/g,
+    scrubChars,
+  ],
+  [
+    /<[\w.-]+:prSet\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:phldrT|custT)=)(["'])([\s\S]*?)\2/g,
+    scrubChars,
+  ], // SmartArt placeholder prompts
   [/<w:control\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:name)=)(["'])([\s\S]*?)\2/g, scrubChars],
   [/<(w:entryMacro|w:exitMacro)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
   [
-    /<(w:connectString|w:query|w:udl|w:table|w:src|w:mailSubject)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /<(w:connectString|w:query|w:udl|w:table|w:src|w:mailSubject|w:addressFieldName)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     W_VAL,
     scrubChars,
   ], // mail merge
@@ -460,7 +475,7 @@ const WORD_PART_WORDS = new Set(
     "commentsextensible people header footer item itemprops core app custom thumbnail chart " +
     "colors style drawing data layout quickstyle image oleobject package vbaproject vbadata " +
     "customizations attachedtoolbars webextension taskpanes font hdphoto intelligence " +
-    "docmetadata labelinfo chartex"
+    "docmetadata labelinfo chartex themeoverride vbaprojectsignature keymapcustomizations"
   ).split(" "),
 );
 const wordShaped = (name) =>
@@ -522,7 +537,7 @@ function renameMedia(entries) {
   };
   return entries.map(({ name, data }) => {
     let x = null;
-    if (notUtf8(data)) return { name, data }; // refused later, never re-encoded
+    if (notUtf8(data)) return { name: renamed.get(name) ?? name, data }; // refused later, never re-encoded
     if (/\.rels$/i.test(name)) {
       // word/_rels/document.xml.rels describes word/document.xml.
       const src = name.replace(/(^|\/)_rels\/([^/]*)\.rels$/i, "$1$2");
@@ -644,8 +659,14 @@ export function leakCount(entries) {
           !/\bTarget=(["'])https:\/\/example\.com\/x\1/.test(rel)
         )
           n++;
-        // An internal link into media must name a generic part.
-        else if (nonGenericMedia(/\sTarget=(["'])([\s\S]*?)\1/.exec(rel)?.[2] ?? "")) n++;
+        // An internal link must name a Word-shaped part (a generic one in media).
+        else if (!/TargetMode=["']External["']/.test(rel)) {
+          const t = /\sTarget=(["'])([\s\S]*?)\1/.exec(rel)?.[2] ?? "";
+          const segs = safeDecode(t)
+            .split("/")
+            .filter((s) => s !== "" && s !== "." && s !== "..");
+          if (nonGenericMedia(t) || !wordShaped(segs.join("/"))) n++;
+        }
       n += oddPrefixes(r).length;
     }
     if (/^\[Content_Types\]\.xml$/i.test(e.name))
@@ -735,7 +756,7 @@ export function scrubDocx(buf) {
       x = x.replace(/<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, (rel) => {
         if (!/TargetMode=["']External["']/.test(rel)) return rel;
         summary.externalTargets++;
-        return rel.replace(/\bTarget=(["']).*?\1/, 'Target="https://example.com/x"');
+        return rel.replace(/\bTarget=(["'])[\s\S]*?\1/, 'Target="https://example.com/x"');
       });
       if (isCustomData(name)) {
         summary.flagged.push(

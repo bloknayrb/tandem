@@ -1607,7 +1607,8 @@ test("an unreadable input still removes a stale output", () => {
 test("the CLI runs when reached through a symlinked directory", () => {
   const dir = mkdtempSync(join(tmpdir(), "scrub-"));
   const link = join(dir, "tools");
-  symlinkSync(dirname(SCRIPT), link, "dir");
+  // A junction needs no privilege on Windows; elsewhere the type is ignored.
+  symlinkSync(dirname(SCRIPT), link, process.platform === "win32" ? "junction" : "dir");
   const r = spawnSync(process.execPath, [join(link, "scrub.mjs"), "only-one-arg"], {
     encoding: "utf8",
   });
@@ -1657,4 +1658,51 @@ test("sensitivity labels, chartEx parts and glossary media are Word's own", () =
   );
   assert.deepEqual(summary.flagged, []);
   assert.equal(summary.mediaReplaced, 1);
+});
+
+// --- Controls added for the PR 2757 review, round 17 --------------------------
+
+test("ActiveX values, section titles, placeholders, address fields and diagram prompts are scrubbed", () => {
+  const ax = '<ax:ocx><ax:ocxPr ax:name="Caption" ax:value="Acme Corp approve"/></ax:ocx>';
+  assert.equal(leakCount(one("word/activeX/activeX1.xml", ax)), 1);
+  assert.doesNotMatch(scrubOne("word/activeX/activeX1.xml", ax), /Acme/);
+  assert.match(scrubOne("word/activeX/activeX1.xml", ax), /ax:name="Caption"/);
+  const doc = `<w:document ${W}><w:body><w15:sectionTitle w15:val="Acme parties"/><w:customXmlPr><w:placeholder w:val="Acme name"/></w:customXmlPr></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", doc)), 2);
+  assert.doesNotMatch(scrubOne("word/document.xml", doc), /Acme/);
+  const st = `<w:settings ${W}><w:mailMerge><w:addressFieldName w:val="AcmeClient"/></w:mailMerge></w:settings>`;
+  assert.doesNotMatch(scrubOne("word/settings.xml", st), /Acme/);
+  const dgm = '<dgm:dataModel><dgm:prSet phldrT="Acme step"/></dgm:dataModel>';
+  assert.doesNotMatch(scrubOne("word/diagrams/data1.xml", dgm), /Acme/);
+});
+
+test("a marker moved across tracked-deleted text is caught", () => {
+  const a = '<w:p><w:r><w:t>a</w:t></w:r><w:bookmarkStart w:id="1"/><w:r><w:t>bc</w:t></w:r></w:p>';
+  const b =
+    '<w:p><w:bookmarkStart w:id="1"/><w:del><w:r><w:delText>a</w:delText></w:r></w:del><w:r><w:t>bc</w:t></w:r></w:p>';
+  assert.ok(!paragraphDetail(a, b).markersSame);
+});
+
+test("internal relationship targets must name Word-shaped parts", () => {
+  const rels =
+    '<Relationships xmlns="x"><Relationship Id="r5" Type="t" Target="../Clients/AcmeMatter117.xml"/></Relationships>';
+  assert.equal(leakCount(one("word/_rels/document.xml.rels", rels)), 1);
+  const ok =
+    '<Relationships xmlns="x"><Relationship Id="r5" Type="t" Target="../customXml/item1.xml"/><Relationship Id="r6" Type="t" Target="theme/themeOverride1.xml"/></Relationships>';
+  assert.equal(leakCount(one("word/_rels/document.xml.rels", ok)), 0);
+});
+
+test("edit mode: an allowed element added under the wrong parent fails", () => {
+  const s2 = `<w:settings ${W}><w:docVars><w:rsid w:val="00FF"/></w:docVars><w:rsids><w:rsid w:val="00A1"/></w:rsids></w:settings>`;
+  const s1 = `<w:settings ${W}><w:docVars></w:docVars><w:rsids><w:rsid w:val="00A1"/></w:rsids></w:settings>`;
+  assert.deepEqual(
+    compareDocx(docx(BASE, { "word/settings.xml": s1 }), docx(BASE, { "word/settings.xml": s2 }), {
+      exceptions: "edit",
+    }).partsChanged,
+    ["word/settings.xml"],
+  );
+});
+
+test("an unknown exceptions value is an error", () => {
+  assert.throws(() => compareDocx(orig, orig, { exceptions: "Edit" }), /exceptions must be/);
 });

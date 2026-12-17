@@ -367,7 +367,7 @@ const MARKERS = new Set([
 const INLINE_OBJECTS =
   "w:drawing|w:pict|w:object|w:sym|w:footnoteReference|w:endnoteReference|w:br|w:tab|w:cr|w:ptab|w:noBreakHyphen|w:softHyphen|w:separator|w:continuationSeparator|w:annotationRef|w:footnoteRef|w:endnoteRef";
 const PARA_SCAN = new RegExp(
-  `<w:t(?:\\s[^>]*)?>([^<]*)</w:t>|<(${INLINE_OBJECTS})\\b[^>]*>|<(${[...MARKERS, "w:fldChar", "w:commentReference"].join("|")})\\b[^>]*>|<w:instrText(?:\\s[^>]*)?>[^<]*</w:instrText>`,
+  `<(?:w:t|w:delText|m:t)(?:\\s[^>]*)?>([^<]*)</(?:w:t|w:delText|m:t)>|<(${INLINE_OBJECTS})\\b[^>]*>|<(${[...MARKERS, "w:fldChar", "w:commentReference"].join("|")})\\b[^>]*>|<(?:w:instrText|w:delInstrText)(?:\\s[^>]*)?>[^<]*</(?:w:instrText|w:delInstrText)>`,
   "g",
 );
 /** One pass over a paragraph: its text (a tab as \t, a break as \n, other
@@ -386,7 +386,10 @@ function flattenPara(xml, nodes) {
       n.selfClosing ||
       n.tag.startsWith("#") ||
       n.tag === "w:t" ||
+      n.tag === "w:delText" ||
+      n.tag === "m:t" ||
       n.tag === "w:instrText" ||
+      n.tag === "w:delInstrText" ||
       n.tag === "w:fldChar"
     )
       out += n.raw;
@@ -518,14 +521,19 @@ export function paragraphDetail(aRaw, bRaw) {
 }
 
 // ---------------------------------------------------------------- parts
+// Each part's allowed additions, as element -> the only parent it may be
+// added under.
 const ADDITIONS_ALLOWED = {
-  "word/settings.xml": new Set(["w:rsid"]),
-  "word/numbering.xml": new Set(["w:num", "w:abstractNum"]),
-  "[Content_Types].xml": new Set(["Override"]), // for new comment parts only
+  "word/settings.xml": new Map([["w:rsid", "w:rsids"]]),
+  "word/numbering.xml": new Map([
+    ["w:num", "w:numbering"],
+    ["w:abstractNum", "w:numbering"],
+  ]),
+  "[Content_Types].xml": new Map([["Override", "Types"]]), // for new comment parts only
   // Relationships for new comment parts go in the document's rels only
   // (README.md, Gate 3), never in the package's or another part's.
-  "word/_rels/document.xml.rels": new Set(["Relationship"]),
-  "word/styles.xml": new Set(["w:style"]),
+  "word/_rels/document.xml.rels": new Map([["Relationship", "Relationships"]]),
+  "word/styles.xml": new Map([["w:style", "w:styles"]]),
 };
 // The key that must stay unique for each element an edit may add.
 const ADDITION_KEYS = [
@@ -553,7 +561,8 @@ function duplicateKeys(x) {
   return out;
 }
 
-/** a→b differs only by added child elements whose tags are allowed. */
+/** a→b differs only by added child elements whose tags are allowed under
+ *  this parent. */
 export function additionsOnly(xa, na, xb, nb, allowed) {
   if (na.raw === nb.raw) return true;
   if (na.openTag !== nb.openTag) return false;
@@ -589,7 +598,7 @@ export function additionsOnly(xa, na, xb, nb, allowed) {
     for (const i of inss)
       if (
         !used.has(i) &&
-        !(B[i.b].tag === "#text" ? /^\s*$/.test(B[i.b].raw) : allowed.has(B[i.b].tag))
+        !(B[i.b].tag === "#text" ? /^\s*$/.test(B[i.b].raw) : allowed.get(B[i.b].tag) === nb.tag)
       )
         return false;
   }
@@ -711,6 +720,10 @@ function addedEntriesValid(partName, xa, xb, names) {
 }
 
 export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
+  if (!["none", "ids", "edit"].includes(exceptions))
+    throw new Error(
+      `exceptions must be "none", "ids" or "edit", not ${JSON.stringify(exceptions)}`,
+    );
   const ea = readZip(bufA),
     eb = readZip(bufB);
   const ma = new Map(ea.map((e) => [e.name, e.data])),
