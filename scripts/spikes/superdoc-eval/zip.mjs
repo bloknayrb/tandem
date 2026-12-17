@@ -1,6 +1,8 @@
 // Minimal, dependency-free ZIP reader/writer for .docx evaluation tooling.
 // Engine-free: never imports or inspects SuperDoc. Handles stored and deflated
-// entries via the central directory; ZIP64 archives are refused.
+// entries via the central directory; ZIP64 archives are refused. Each entry's
+// CRC-32 and size are checked against the central directory, and its local
+// header must name the same file.
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 
 /** @returns {{name:string,data:Buffer}[]} entries in central-directory order */
@@ -20,19 +22,26 @@ export function readZip(buf) {
   for (let n = 0; n < count; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error("bad central directory");
     const method = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
     const csize = buf.readUInt32LE(p + 20);
+    const usize = buf.readUInt32LE(p + 24);
     const nameLen = buf.readUInt16LE(p + 28);
     const extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
     const local = buf.readUInt32LE(p + 42);
     const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
     if (buf.readUInt32LE(local) !== 0x04034b50) throw new Error(`bad local header: ${name}`);
-    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const localNameLen = buf.readUInt16LE(local + 26);
+    const localName = buf.subarray(local + 30, local + 30 + localNameLen).toString("utf8");
+    if (localName !== name) throw new Error(`local header names ${localName}, central ${name}`);
+    const start = local + 30 + localNameLen + buf.readUInt16LE(local + 28);
     const raw = buf.subarray(start, start + csize);
     let data;
     if (method === 0) data = Buffer.from(raw);
     else if (method === 8) data = inflateRawSync(raw, { maxOutputLength: 512 * 1024 * 1024 });
     else throw new Error(`unsupported compression ${method}: ${name}`);
+    if (data.length !== usize) throw new Error(`size mismatch: ${name}`);
+    if (crc32(data) !== crc) throw new Error(`CRC mismatch: ${name}`);
     out.push({ name, data });
     p += 46 + nameLen + extraLen + commentLen;
   }

@@ -184,7 +184,7 @@ test("scrub: text, names and links replaced; structure kept; leak check sees a m
   assert.match(out["word/document.xml"], /w14:paraId="1"/);
   assert.match(out["word/_rels/document.xml.rels"], /Target="https:\/\/example.com\/x"/);
   assert.equal(summary.leakedTextNodes, 0);
-  assert.equal(leakCount(readZip(src)), 2); // positive control: the unscrubbed file leaks
+  assert.equal(leakCount(readZip(src)), 3); // positive control: two text nodes and the author leak
   // structure kept: same element skeleton once text is removed
   const skel = (x) => x.replace(/>[^<]*</g, "><").replace(/="[^"]*"/g, '=""');
   assert.equal(skel(out["word/document.xml"]), skel(doc));
@@ -248,13 +248,13 @@ test("chart caches, app.xml titles and document variables are scrubbed", () => {
     scrubOne("docProps/app.xml", "<Properties><vt:lpstr>Merger Memo</vt:lpstr></Properties>"),
     /Merger/,
   );
-  assert.doesNotMatch(
-    scrubOne(
-      "word/settings.xml",
-      `<w:settings ${W}><w:docVar w:name="Client" w:val="Acme"/></w:settings>`,
-    ),
-    /Acme|Client/,
+  // The variable's value is scrubbed; its name is kept, since DOCVARIABLE fields refer to it.
+  const dv = scrubOne(
+    "word/settings.xml",
+    `<w:settings ${W}><w:docVar w:name="Client" w:val="Acme"/></w:settings>`,
   );
+  assert.doesNotMatch(dv, /Acme/);
+  assert.match(dv, /w:name="Client"/);
 });
 
 test("thumbnail replaced; unknown binaries flagged and exit-worthy; fonts pass", () => {
@@ -318,4 +318,120 @@ test("a long document with one edit is compared, not refused", () => {
   const r = compareDocx(docx(many), docx(edited));
   assert.equal(r.document.changes.length, 1);
   assert.equal(r.document.changes[0].kind, "mod");
+});
+
+// --- Controls added for the PR 2757 review, round 2 ---------------------------
+
+test("numeric references to markup characters stay escaped; bad code points don't throw", () => {
+  assert.equal(scrubChars("a&#60;b&#38;c&#34;&#x3E;"), "x&#60;x&#38;x&#34;&#x3E;");
+  assert.equal(scrubChars("&#x110000;&#99999999;"), "&#x110000;&#99999999;");
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:p><w:r><w:t>1 &#60; 2</w:t></w:r></w:p></w:body></w:document>`,
+  );
+  assert.match(x, /<w:t>0 &#60; 0<\/w:t>/);
+});
+
+test("field instructions split over runs are joined; unquoted names scrubbed; keywords kept", () => {
+  const fld = (...instr) =>
+    `<w:r><w:fldChar w:fldCharType="begin"/></w:r>${instr.map((t) => `<w:r><w:instrText xml:space="preserve">${t}</w:instrText></w:r>`).join("")}<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>shown</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:bookmarkStart w:id="1" w:name="_Ref9"/><w:p>${fld(" MERGEFIELD Client", "Name \\* MERGEFORMAT ")}${fld(" INCLUDETEXT C:\\\\Clients\\\\Acme.docx ")}${fld(' TOC \\o "1-3" \\h ')}${fld(' HYPERLINK \\l "_Ref9" \\o "Acme tip" ')}<w:r><w:delInstrText> MERGEFIELD Secret </w:delInstrText></w:r></w:p></w:body></w:document>`,
+  );
+  assert.doesNotMatch(x, /Client|Name|Acme|Secret/);
+  assert.match(x, /> MERGEFIELD Xxxxxx</);
+  assert.match(x, /\\\* MERGEFORMAT/);
+  assert.match(x, /> INCLUDETEXT /);
+  assert.match(x, /TOC \\o "1-3" \\h/);
+  assert.match(x, /\\l "_Ref9"/);
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(x) }]), 0);
+  const raw = `<w:document ${W}><w:body><w:p>${fld(" MERGEFIELD Client", "Name ")}</w:p></w:body></w:document>`;
+  // The field instruction and the shown result text.
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(raw) }]), 2);
+});
+
+test("VML, DrawingML tooltips and single-quoted attributes are scrubbed and leak-checked", () => {
+  const raw = `<w:document ${W}><w:body><v:shape id="s1" alt="Acme logo"><v:imagedata o:title="Acme"/><v:textpath string="Acme Draft"/></v:shape><a:hlinkClick r:id="rId1" tooltip="Acme site"/><w:ins w:id="2" w:author='Jane Roe'/></w:body></w:document>`;
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(raw) }]), 5);
+  const x = scrubOne("word/document.xml", raw);
+  assert.doesNotMatch(x, /Acme|Jane|Roe/);
+  assert.match(x, /w:author='Xxxx Xxx'/);
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(x) }]), 0);
+  assert.match(x, /v:shape id="s1"/);
+});
+
+test("two far-apart edits in a long document are both found", () => {
+  const many = Array.from({ length: 8000 }, (_, i) => P(String(30000000 + i), `Para ${i}`));
+  const edited = [...many];
+  edited[100] = P("30000100", "Para edited A");
+  edited[7900] = P("30007900", "Para edited B");
+  const r = compareDocx(docx(many), docx(edited));
+  assert.deepEqual(
+    r.document.changes.map((c) => [c.kind, c.path]),
+    [
+      ["mod", "body/w:p[a100,b100]"],
+      ["mod", "body/w:p[a7900,b7900]"],
+    ],
+  );
+});
+
+test("zip reader refuses a CRC mismatch, a size mismatch and a renamed local header", () => {
+  const good = writeZip([{ name: "a.xml", data: Buffer.from("<a>hello</a>") }]);
+  const cd = good.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  const crcBad = Buffer.from(good);
+  crcBad.writeUInt32LE((crcBad.readUInt32LE(cd + 16) ^ 1) >>> 0, cd + 16);
+  assert.throws(() => readZip(crcBad), /CRC mismatch/);
+  const sizeBad = Buffer.from(good);
+  sizeBad.writeUInt32LE(99, cd + 24);
+  assert.throws(() => readZip(sizeBad), /size mismatch/);
+  const nameBad = Buffer.from(good);
+  nameBad[30] = "b".charCodeAt(0); // local header's file name
+  assert.throws(() => readZip(nameBad), /local header names/);
+});
+
+test("a bookmark moved within a paragraph is caught, with or without an edit", () => {
+  const a =
+    '<w:p><w:r><w:t>Hello </w:t></w:r><w:bookmarkStart w:id="1" w:name="b"/><w:r><w:t>world</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>';
+  const moved =
+    '<w:p><w:bookmarkStart w:id="1" w:name="b"/><w:r><w:t>Hello </w:t></w:r><w:r><w:t>world</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>';
+  assert.ok(!paragraphDetail(a, moved).markersSame);
+  // An edit before the bookmark shifts it by the edit's length: allowed.
+  const shifted = a.replace("Hello ", "Hello there ");
+  assert.ok(paragraphDetail(a, shifted).markersSame);
+  // An edit before the bookmark that leaves it at its old offset has moved it.
+  const stale =
+    '<w:p><w:r><w:t>Hi wor</w:t></w:r><w:bookmarkStart w:id="1" w:name="b"/><w:r><w:t>ld</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>';
+  assert.ok(!paragraphDetail(a, stale).markersSame);
+  assert.ok(
+    paragraphDetail(
+      a,
+      '<w:p><w:r><w:t>Hi </w:t></w:r><w:bookmarkStart w:id="1" w:name="b"/><w:r><w:t>world</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>',
+    ).markersSame,
+  );
+});
+
+test("new run properties: the run's own rPr, not one inside w:rPrChange", () => {
+  const a =
+    '<w:p><w:r><w:rPr><w:b/><w:rPrChange w:id="1" w:author="x"><w:rPr/></w:rPrChange></w:rPr><w:t>A</w:t></w:r></w:p>';
+  const b = a.replace("</w:p>", "<w:r><w:rPr><w:i/></w:rPr><w:t>B</w:t></w:r></w:p>");
+  assert.deepEqual(paragraphDetail(a, b).newRunsForeignRPr, ["<w:rPr><w:i/></w:rPr>"]);
+  const same = a.replace("</w:p>", a.slice(5, -6) + "</w:p>");
+  assert.deepEqual(paragraphDetail(a, same).newRunsForeignRPr, []);
+});
+
+test("an inserted paragraph beside an edited one is paired by paraId", () => {
+  const b = [...BASE];
+  b.splice(1, 1, P("1000000A", "Inserted"), P("10000002", "Beta two edited"));
+  const r = compareDocx(orig, docx(b));
+  const kinds = r.document.changes.map((c) => `${c.kind}:${c.path}`).sort();
+  assert.deepEqual(kinds, ["ins:body/w:p[1]", "mod:body/w:p[a1,b2]"]);
+});
+
+test("a container that differs only outside its children is still reported", () => {
+  const b = [...BASE];
+  b[2] = b[2].replace("</w:tr></w:tbl>", "</w:tr>\n</w:tbl>");
+  const r = compareDocx(orig, docx(b));
+  assert.ok(!gate2Pass(r));
+  assert.ok(r.document.changes.length >= 1);
 });

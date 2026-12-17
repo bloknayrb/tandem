@@ -6,44 +6,192 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { readZip, writeZip } from "./zip.mjs";
 
-const NAMED_ENTITY = /(&(?:amp|lt|gt|quot|apos);)/;
-const decodeNumeric = (s) =>
-  s.replace(/&#(x[0-9a-fA-F]+|\d+);/g, (_m, n) =>
-    String.fromCodePoint(n[0] === "x" ? Number.parseInt(n.slice(1), 16) : Number(n)),
+// A character reference or one of the five named entities. Numeric references
+// are decoded only to decide whether they hide a letter or digit; anything else
+// is written back exactly as it was, so `&#60;` never becomes a raw `<`.
+const ENTITY = /(&(?:amp|lt|gt|quot|apos);|&#(?:x[0-9a-fA-F]+|\d+);)/;
+const refChar = (ref) => {
+  const m = /^&#(x[0-9a-fA-F]+|\d+);$/.exec(ref);
+  if (!m) return null;
+  const cp = m[1][0] === "x" ? Number.parseInt(m[1].slice(1), 16) : Number(m[1]);
+  return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : null;
+};
+// One placeholder per UTF-16 unit, so text lengths (and offsets) are kept.
+const placeholder = (c) =>
+  (/\p{L}/u.test(c) ? (c === c.toUpperCase() && c !== c.toLowerCase() ? "X" : "x") : "0").repeat(
+    c.length,
   );
-/** Letters → x/X, digits → 0. The five named XML entities are kept; numeric
- *  character references are decoded first, so they cannot smuggle text. */
+/** Letters → x/X, digits → 0, one placeholder per character. Entities are kept,
+ *  except a numeric reference to a letter or digit, which becomes its placeholder. */
 export const scrubChars = (s) =>
   s
-    .split(NAMED_ENTITY)
-    .map((seg, i) =>
-      i % 2
-        ? seg
-        : decodeNumeric(seg)
-            .replace(/\p{L}/gu, (c) =>
-              (c === c.toUpperCase() && c !== c.toLowerCase() ? "X" : "x").repeat(c.length),
-            )
-            .replace(/\p{N}/gu, (c) => "0".repeat(c.length)),
-    )
+    .split(ENTITY)
+    .map((seg, i) => {
+      if (i % 2) {
+        const c = refChar(seg);
+        return c && /[\p{L}\p{N}]/u.test(c) ? placeholder(c) : seg;
+      }
+      return seg.replace(/[\p{L}\p{N}]/gu, placeholder);
+    })
     .join("");
+/** True if `s` still holds a letter or digit other than the placeholders. */
+const leaks = (s) =>
+  s
+    .split(ENTITY)
+    .some((seg, i) =>
+      /[\p{L}\p{N}]/u.test((i % 2 ? (refChar(seg) ?? "") : seg).replace(/[xX0]/g, "")),
+    );
 
 // Elements whose text content is scrubbed whole.
 const TEXT_ELEMS =
   /(<(w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|Company|Manager|vt:lpwstr|vt:lpstr)(\s[^>]*)?>)([^<]*)(<\/\2>)/g;
-// Field instructions: only quoted strings are scrubbed, so field types and
-// bookmark targets (REF _Toc123, PAGEREF ...) keep working.
-const INSTR_TEXT = /(<w:instrText(\s[^>]*)?>)([^<]*)(<\/w:instrText>)/g;
-const scrubQuoted = (s) =>
-  s.replace(/(&quot;|")(.*?)(&quot;|")/g, (_m, a, b, c) => a + scrubChars(b) + c);
-// Person attributes, on any element (tracked changes of every kind, comments, people).
+
+// ---------------------------------------------------------------- field codes
+// A field's instruction can be split over several w:instrText runs, so each
+// field is joined from its begin to its separate (or end) and scrubbed whole.
+// Kept: the field keyword, switches, format words after \*, a date picture
+// after \@, small numbers after a switch (TOC \o "1-3", SEQ \s 1) and names of
+// bookmarks the document defines. Every other token is scrubbed.
+const FIELD_KEYWORDS = new Set(
+  (
+    "ADDRESSBLOCK ADVANCE ASK AUTHOR AUTONUM AUTONUMLGL AUTONUMOUT AUTOTEXT AUTOTEXTLIST " +
+    "BARCODE BIBLIOGRAPHY BIDIOUTLINE CITATION COMMENTS COMPARE CREATEDATE DATABASE DATE " +
+    "DOCPROPERTY DOCVARIABLE EDITTIME EMBED EQ FILENAME FILESIZE FILLIN FORMCHECKBOX " +
+    "FORMDROPDOWN FORMTEXT GOTOBUTTON GREETINGLINE HYPERLINK IF INCLUDEPICTURE INCLUDETEXT " +
+    "INDEX INFO KEYWORDS LASTSAVEDBY LINK LISTNUM MACROBUTTON MERGEFIELD MERGEREC MERGESEQ " +
+    "NEXT NEXTIF NOTEREF NUMCHARS NUMPAGES NUMWORDS PAGE PAGEREF PRINT PRINTDATE PRIVATE " +
+    "QUOTE RD REF REVNUM SAVEDATE SECTION SECTIONPAGES SEQ SET SHAPE SKIPIF STYLEREF SUBJECT " +
+    "SYMBOL TA TC TEMPLATE TIME TITLE TOA TOC USERADDRESS USERINITIALS USERNAME XE"
+  ).split(" "),
+);
+const FORMAT_WORDS = new Set(
+  (
+    "MERGEFORMAT CHARFORMAT ARABIC ALPHABETIC ROMAN UPPER LOWER CAPS FIRSTCAP CARDTEXT " +
+    "DOLLARTEXT HEX ORDTEXT ORDINAL ARABICDASH CIRCLENUM GB1 GB2 GB3 GB4"
+  ).split(" "),
+);
+const DATE_PICTURE = /^[MdyHhmsAPapw/:.,\-' ]+$/;
+const unquote = (t) =>
+  t.startsWith("&quot;") && t.endsWith("&quot;") && t.length >= 12
+    ? t.slice(6, -6)
+    : t.startsWith('"') && t.endsWith('"') && t.length >= 2
+      ? t.slice(1, -1)
+      : t;
+/** [start,end) ranges of `instr` to scrub. */
+function fieldScrubRanges(instr, bookmarks) {
+  const ranges = [];
+  let prevSwitch = null;
+  let first = true;
+  for (const m of instr.matchAll(/&quot;.*?&quot;|"[^"]*"|[^\s"]+/g)) {
+    const tok = m[0];
+    const v = unquote(tok);
+    let keep;
+    if (/^\\\S+$/.test(tok)) {
+      keep = true;
+      prevSwitch = tok.slice(1);
+    } else {
+      keep =
+        (first && FIELD_KEYWORDS.has(v.toUpperCase())) ||
+        !/[\p{L}\p{N}]/u.test(v) ||
+        bookmarks.has(v) ||
+        (prevSwitch === "*" && FORMAT_WORDS.has(v.toUpperCase())) ||
+        (prevSwitch === "@" && DATE_PICTURE.test(v)) ||
+        (prevSwitch !== null && /^\d{1,2}(-\d{1,2})?$/.test(v));
+      prevSwitch = null;
+    }
+    first = false;
+    if (!keep) ranges.push([m.index, m.index + tok.length]);
+  }
+  return ranges;
+}
+/** Scrub one instruction string (already joined). */
+export const scrubInstr = (instr, bookmarks = new Set()) => {
+  let out = "";
+  let at = 0;
+  for (const [a, b] of fieldScrubRanges(instr, bookmarks)) {
+    out += instr.slice(at, a) + scrubChars(instr.slice(a, b));
+    at = b;
+  }
+  return out + instr.slice(at);
+};
+const FIELD_PARTS =
+  /<w:fldChar\b[^>]*\bw:fldCharType=["'](begin|separate|end)["'][^>]*>|(<w:(?:del)?[iI]nstrText(?:\s[^>]*)?>)([^<]*)(<\/w:(?:del)?[iI]nstrText>)/g;
+/** Every field's instruction nodes: [{nodes:[{bodyStart,bodyEnd}]}]. */
+function fields(x) {
+  const all = [];
+  const stack = [];
+  for (const m of x.matchAll(FIELD_PARTS)) {
+    if (m[1] === "begin") {
+      const f = { nodes: [], open: true };
+      all.push(f);
+      stack.push(f);
+    } else if (m[1]) {
+      const f = stack.at(-1);
+      if (f) f.open = false;
+      if (m[1] === "end") stack.pop();
+    } else {
+      const bodyStart = m.index + m[2].length;
+      const node = { bodyStart, bodyEnd: bodyStart + m[3].length };
+      const f = stack.at(-1);
+      if (f?.open) f.nodes.push(node);
+      else all.push({ nodes: [node] }); // an instruction outside any open field
+    }
+  }
+  return all;
+}
+/** Scrub every field instruction in a part, keeping each node's slice. */
+function scrubFields(x, bookmarks) {
+  const edits = [];
+  for (const f of fields(x)) {
+    const bodies = f.nodes.map((n) => x.slice(n.bodyStart, n.bodyEnd));
+    const joined = bodies.join("");
+    const ranges = fieldScrubRanges(joined, bookmarks);
+    let base = 0;
+    f.nodes.forEach((n, k) => {
+      const len = bodies[k].length;
+      let body = "";
+      let at = 0;
+      for (const [a, b] of ranges) {
+        const s0 = Math.max(a - base, 0);
+        const s1 = Math.min(b - base, len);
+        if (s1 <= s0) continue;
+        body += bodies[k].slice(at, s0) + scrubChars(bodies[k].slice(s0, s1));
+        at = s1;
+      }
+      body += bodies[k].slice(at);
+      if (body !== bodies[k]) edits.push([n.bodyStart, n.bodyEnd, body]);
+      base += len;
+    });
+  }
+  edits.sort((p, q) => q[0] - p[0]);
+  for (const [a, b, body] of edits) x = x.slice(0, a) + body + x.slice(b);
+  return x;
+}
+const BOOKMARK_NAME = /<w:bookmarkStart\b[^>]*\bw:name=(["'])(.*?)\1/g;
+
+// ---------------------------------------------------------------- attributes
+// Both quote styles are matched. Person attributes, on any element (tracked
+// changes of every kind, comments, people).
 const PERSON_ATTRS =
-  /(\s(?:w:author|w:initials|w15:author|w15:userId|w15:providerId)=")([^"]*)(")/g;
-// Free-text attributes, only on the elements that can carry free text. Bookmark
-// names are deliberately left alone so w:hyperlink w:anchor and REF fields resolve.
-const FREE_ATTRS =
-  /(\s(?:w:tooltip|descr|title|name|w:name|w:val|w:alias|w:tag|w:instr)=")([^"]*)(")/g;
-const ATTR_ELEMS =
-  /<(w:hyperlink|wp:docPr|pic:cNvPr|w:fldSimple|w:alias|w:tag|w:ffData|w:name|w:default|w:helpText|w:statusText|w:listEntry|w:result|w:docVar)\b[^>]*>/g;
+  /(\s(?:w:author|w:initials|w15:author|w15:userId|w15:providerId)=)(["'])(.*?)\2/g;
+// Free-text attributes, only on elements that can carry free text. Names that
+// something refers back to are left alone: bookmark names (w:hyperlink w:anchor
+// and REF fields), form-field names (w:ffData/w:name, read by macros and REF)
+// and document-variable names (DOCVARIABLE fields).
+const ATTR_RULES = [
+  [/<(w:hyperlink|w:fldSimple)\b[^>]*>/g, /(\s(?:w:tooltip|w:instr)=)(["'])(.*?)\2/g],
+  [
+    /<(wp:docPr|pic:cNvPr|wps:cNvPr|a:hlinkClick|a:hlinkHover)\b[^>]*>/g,
+    /(\s(?:descr|title|name|tooltip)=)(["'])(.*?)\2/g,
+  ],
+  [
+    /<(w:alias|w:tag|w:default|w:helpText|w:statusText|w:listEntry|w:result)\b[^>]*>/g,
+    /(\s(?:w:val)=)(["'])(.*?)\2/g,
+  ],
+  [/<w:docVar\b[^>]*>/g, /(\s(?:w:val)=)(["'])(.*?)\2/g],
+  [/<v:[A-Za-z]+\b[^>]*>/g, /(\s(?:alt|title|o:title|string)=)(["'])(.*?)\2/g],
+];
+const scrubAttr = (pre, v) => (/w:instr=$/.test(pre) ? scrubInstr(v) : scrubChars(v));
 
 const PNG_1PX = Buffer.from(
   "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8ffff3f0005fe02fe0def46b80000000049454e44ae426082",
@@ -59,26 +207,37 @@ const GIF_1PX = Buffer.from(
 );
 const PLACEHOLDER = { png: PNG_1PX, jpg: JPG_1PX, jpeg: JPG_1PX, gif: GIF_1PX };
 
-/** Text nodes still holding any letter or digit other than the x/X/0 placeholders. */
+/** Places a letter or digit other than the x/X/0 placeholders survives: text
+ *  nodes, field instructions (a scrubbed instruction must scrub to itself), and
+ *  every attribute the scrubber is meant to clear. */
 export function leakCount(entries) {
   const TEXTY = /<(w:t|w:delText|a:t|m:t|c:v|vt:lpstr|vt:lpwstr)(\s[^>]*)?>([^<]*)<\//g;
-  return entries
-    .filter((e) => /\.xml$/.test(e.name))
-    .reduce(
-      (n, e) =>
-        n +
-        [...e.data.toString("utf8").matchAll(TEXTY)].filter((m) =>
-          /[\p{L}\p{N}]/u.test(
-            decodeNumeric(m[3].replace(/&(?:amp|lt|gt|quot|apos);/g, "")).replace(/[xX0]/g, ""),
-          ),
-        ).length,
-      0,
-    );
+  let n = 0;
+  for (const e of entries) {
+    if (!/\.xml$/.test(e.name)) continue;
+    const x = e.data.toString("utf8");
+    for (const m of x.matchAll(TEXTY)) if (leaks(m[3])) n++;
+    const bookmarks = new Set([...x.matchAll(BOOKMARK_NAME)].map((m) => m[2]));
+    for (const f of fields(x)) {
+      const joined = f.nodes.map((nd) => x.slice(nd.bodyStart, nd.bodyEnd)).join("");
+      if (scrubInstr(joined, bookmarks) !== joined) n++;
+    }
+    for (const m of x.matchAll(PERSON_ATTRS)) if (leaks(m[3])) n++;
+    for (const [elems, attrs] of ATTR_RULES)
+      for (const tag of x.match(elems) ?? [])
+        for (const m of tag.matchAll(attrs))
+          if (/w:instr=$/.test(m[1]) ? scrubInstr(m[3]) !== m[3] : leaks(m[3])) n++;
+  }
+  return n;
 }
 
 export function scrubDocx(buf) {
   const summary = { textNodes: 0, attrs: 0, externalTargets: 0, mediaReplaced: 0, flagged: [] };
   const entries = readZip(buf);
+  const bookmarks = new Set();
+  for (const { name, data } of entries)
+    if (/\.xml$/i.test(name))
+      for (const m of data.toString("utf8").matchAll(BOOKMARK_NAME)) bookmarks.add(m[2]);
   const out = entries.map(({ name, data }) => {
     if (/\.(xml|rels)$/i.test(name)) {
       let x = data.toString("utf8");
@@ -86,21 +245,22 @@ export function scrubDocx(buf) {
         summary.textNodes++;
         return open + scrubChars(body) + close;
       });
-      x = x.replace(INSTR_TEXT, (_m, open, _a, body, close) => open + scrubQuoted(body) + close);
-      x = x.replace(PERSON_ATTRS, (_m, pre, v, post) => {
+      x = scrubFields(x, bookmarks);
+      x = x.replace(PERSON_ATTRS, (_m, pre, q, v) => {
         summary.attrs++;
-        return pre + scrubChars(v) + post;
+        return pre + q + scrubChars(v) + q;
       });
-      x = x.replace(ATTR_ELEMS, (tag) =>
-        tag.replace(FREE_ATTRS, (_m, pre, v, post) => {
-          summary.attrs++;
-          return pre + (/w:instr="$/.test(pre) ? scrubQuoted(v) : scrubChars(v)) + post;
-        }),
-      );
+      for (const [elems, attrs] of ATTR_RULES)
+        x = x.replace(elems, (tag) =>
+          tag.replace(attrs, (_m, pre, q, v) => {
+            summary.attrs++;
+            return pre + q + scrubAttr(pre, v) + q;
+          }),
+        );
       x = x.replace(/<Relationship\b[^>]*>/g, (rel) => {
-        if (!/TargetMode="External"/.test(rel)) return rel;
+        if (!/TargetMode=["']External["']/.test(rel)) return rel;
         summary.externalTargets++;
-        return rel.replace(/\bTarget="[^"]*"/, 'Target="https://example.com/x"');
+        return rel.replace(/\bTarget=(["']).*?\1/, 'Target="https://example.com/x"');
       });
       if (/^customXml\//.test(name) && !/itemProps|_rels/.test(name)) {
         summary.flagged.push(`${name}: custom XML text scrubbed by letter only`);

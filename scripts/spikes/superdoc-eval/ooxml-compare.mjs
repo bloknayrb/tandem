@@ -125,10 +125,69 @@ export function align(A, B) {
   return [...head, ...mid, ...tail];
 }
 
+const DP_LIMIT = 25_000_000;
+/** Patience anchors: nodes whose raw text occurs exactly once on each side,
+ *  kept in increasing order on both sides (longest increasing subsequence). */
+function anchors(A, B) {
+  const count = (L) => {
+    const c = new Map();
+    L.forEach((x, i) => {
+      const e = c.get(x.raw);
+      c.set(x.raw, e ? { n: e.n + 1, i } : { n: 1, i });
+    });
+    return c;
+  };
+  const ca = count(A),
+    cb = count(B);
+  const pairs = [];
+  for (const [raw, ea] of ca) {
+    const eb = cb.get(raw);
+    if (ea.n === 1 && eb?.n === 1) pairs.push([ea.i, eb.i]);
+  }
+  pairs.sort((x, y) => x[0] - y[0]);
+  // LIS on the B index.
+  const tails = [],
+    prev = new Array(pairs.length);
+  pairs.forEach((pr, k) => {
+    let lo = 0,
+      hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pairs[tails[mid]][1] < pr[1]) lo = mid + 1;
+      else hi = mid;
+    }
+    prev[k] = lo > 0 ? tails[lo - 1] : -1;
+    tails[lo] = k;
+  });
+  const out = [];
+  for (let k = tails.at(-1) ?? -1; k >= 0; k = prev[k]) out.push(pairs[k]);
+  return out.reverse();
+}
+
 function alignDp(A, B) {
   const n = A.length,
     m = B.length;
-  if (n * m > 25_000_000) throw new Error(`alignment too large (${n}x${m})`);
+  if (n * m > DP_LIMIT) {
+    // Too large for a full table: split at unique common nodes and align the
+    // gaps between them, so far-apart edits in a long document still align.
+    const anc = anchors(A, B);
+    if (anc.length === 0) throw new Error(`alignment too large (${n}x${m}) and no anchors`);
+    const ops = [];
+    let pa = 0,
+      pb = 0;
+    for (const [i, j] of [...anc, [n, m]]) {
+      for (const o of align(A.slice(pa, i), B.slice(pb, j)))
+        ops.push({
+          op: o.op,
+          ...(o.a !== undefined ? { a: o.a + pa } : {}),
+          ...(o.b !== undefined ? { b: o.b + pb } : {}),
+        });
+      if (i < n) ops.push({ op: "same", a: i, b: j });
+      pa = i + 1;
+      pb = j + 1;
+    }
+    return ops;
+  }
   const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--)
@@ -148,6 +207,8 @@ function alignDp(A, B) {
 }
 
 // ---------------------------------------------------------------- body diff
+const attr = (openTag, name) =>
+  new RegExp(`\\s${name}=(["'])(.*?)\\1`).exec(openTag ?? "")?.[2] ?? null;
 const CONTAINERS = new Set([
   "w:tbl",
   "w:tr",
@@ -173,19 +234,43 @@ function diffList(xa, A, xb, B, path, out) {
       inss = [];
     while (k < ops.length && ops[k].op !== "same")
       (ops[k].op === "del" ? dels : inss).push(ops[k++]);
-    const pairs = Math.min(dels.length, inss.length);
-    for (let p = 0; p < Math.max(dels.length, inss.length); p++) {
-      const a = p < dels.length ? A[dels[p].a] : null;
-      const b = p < inss.length ? B[inss[p].b] : null;
+    // Pair by w14:paraId first (an inserted paragraph next to an edited one
+    // must not be compared with the wrong neighbour), then by position.
+    const pairsOut = [];
+    const usedIns = new Set();
+    const restDels = [];
+    for (const d of dels) {
+      const a = A[d.a];
+      const id = a.openTag ? attr(a.openTag, "w14:paraId") : null;
+      const hit = id
+        ? inss.find(
+            (x) =>
+              !usedIns.has(x) && B[x.b].tag === a.tag && attr(B[x.b].openTag, "w14:paraId") === id,
+          )
+        : undefined;
+      if (hit) {
+        usedIns.add(hit);
+        pairsOut.push([d, hit]);
+      } else restDels.push(d);
+    }
+    const restIns = inss.filter((x) => !usedIns.has(x));
+    for (let p = 0; p < Math.max(restDels.length, restIns.length); p++)
+      pairsOut.push([restDels[p] ?? null, restIns[p] ?? null]);
+    for (const [d, i] of pairsOut) {
+      const a = d ? A[d.a] : null;
+      const b = i ? B[i.b] : null;
       const label = (n, idx) => `${path}/${n.tag}[${idx}]`;
-      if (p < pairs && a.tag === b.tag) {
-        const at = `${path}/${a.tag}[a${dels[p].a},b${inss[p].b}]`;
+      if (a && b && a.tag === b.tag) {
+        const at = `${path}/${a.tag}[a${d.a},b${i.b}]`;
+        const before = out.length;
         if (CONTAINERS.has(a.tag) && a.openTag === b.openTag)
           diffList(xa, elemChildren(xa, a), xb, elemChildren(xb, b), at, out);
-        else out.push({ kind: "mod", path: at, tag: a.tag, a: a.raw, b: b.raw });
+        // A container whose children all match can still differ (its closing tag).
+        if (out.length === before)
+          out.push({ kind: "mod", path: at, tag: a.tag, a: a.raw, b: b.raw });
       } else {
-        if (a) out.push({ kind: "del", path: label(a, dels[p].a), tag: a.tag, a: a.raw });
-        if (b) out.push({ kind: "ins", path: label(b, inss[p].b), tag: b.tag, b: b.raw });
+        if (a) out.push({ kind: "del", path: label(a, d.a), tag: a.tag, a: a.raw });
+        if (b) out.push({ kind: "ins", path: label(b, i.b), tag: b.tag, b: b.raw });
       }
     }
   }
@@ -216,7 +301,6 @@ export function diffDocumentXml(xa, xb) {
 }
 
 // ---------------------------------------------------------------- paragraph detail
-const attr = (openTag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(openTag)?.[1] ?? null;
 const textOf = (raw) =>
   [...raw.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>/g)]
     .map((m) => (m[1] !== undefined ? m[1] : m[0] === "<w:tab/>" ? "\t" : "\n"))
@@ -234,6 +318,44 @@ const MARKERS = new Set([
   "w:moveToRangeEnd",
 ]);
 
+const MARKER_OR_TEXT = new RegExp(
+  `<w:t(?:\\s[^>]*)?>([^<]*)</w:t>|<w:tab/>|<w:br/>|<(${[...MARKERS, "w:fldChar", "w:commentReference"].join("|")})\\b[^>]*>|<w:instrText(?:\\s[^>]*)?>[^<]*</w:instrText>`,
+  "g",
+);
+/** Markers in document order, each with the text offset it sits at. */
+function markersOf(raw) {
+  const out = [];
+  let off = 0;
+  for (const m of raw.matchAll(MARKER_OR_TEXT)) {
+    if (m[1] !== undefined) off += m[1].length;
+    else if (m[0] === "<w:tab/>" || m[0] === "<w:br/>") off += 1;
+    else out.push({ raw: m[0], off });
+  }
+  return out;
+}
+/** Same markers in the same order, and each at the same place in the text:
+ *  unmoved if before the edited span, shifted by the edit's length change if
+ *  after it. A marker inside the edited span cannot be judged and fails. */
+function markersKept(ma, mb, tA, tB) {
+  if (ma.length !== mb.length) return false;
+  let pre = 0;
+  while (pre < tA.length && pre < tB.length && tA[pre] === tB[pre]) pre++;
+  let suf = 0;
+  while (
+    suf < tA.length - pre &&
+    suf < tB.length - pre &&
+    tA[tA.length - 1 - suf] === tB[tB.length - 1 - suf]
+  )
+    suf++;
+  const endA = tA.length - suf,
+    delta = tB.length - tA.length;
+  return ma.every(
+    (x, k) =>
+      x.raw === mb[k].raw &&
+      ((x.off <= pre && mb[k].off === x.off) || (x.off >= endA && mb[k].off === x.off + delta)),
+  );
+}
+
 /** Within one modified paragraph: is everything outside one contiguous edited
  *  block byte-identical, and do new runs reuse existing run properties? */
 export function paragraphDetail(aRaw, bRaw) {
@@ -246,33 +368,24 @@ export function paragraphDetail(aRaw, bRaw) {
   const contiguous =
     changedIdx.length === 0 || changedIdx.at(-1) - changedIdx[0] + 1 === changedIdx.length;
   const pPr = (nodes) => nodes.find((n) => n.tag === "w:pPr")?.raw ?? null;
-  const markers = (nodes) =>
-    nodes
-      .filter(
-        (n) => MARKERS.has(n.tag) || /<w:fldChar|<w:instrText|<w:commentReference/.test(n.raw),
-      )
-      .map((n) => n.raw)
-      .sort();
-  const rPrs = (nodes) =>
-    new Set(
-      nodes
-        .filter((n) => n.tag === "w:r")
-        .map((n) => /<w:rPr>[\s\S]*?<\/w:rPr>|<w:rPr\/>/.exec(n.raw)?.[0] ?? ""),
-    );
-  const origRPr = rPrs(A);
+  // The first w:rPr child of a run (a nested w:rPrChange holds its own w:rPr).
+  const runRPr = (xml, run) => elemChildren(xml, run).find((c) => c.tag === "w:rPr")?.raw ?? "";
+  const origRPr = new Set(A.filter((n) => n.tag === "w:r").map((n) => runRPr(aRaw, n)));
   const newRunsForeignRPr = ops
     .filter((o) => o.op === "ins" && B[o.b].tag === "w:r")
-    .map((o) => /<w:rPr>[\s\S]*?<\/w:rPr>|<w:rPr\/>/.exec(B[o.b].raw)?.[0] ?? "")
+    .map((o) => runRPr(bRaw, B[o.b]))
     .filter((r) => !origRPr.has(r));
+  const tA = textOf(aRaw),
+    tB = textOf(bRaw);
   return {
     openTagSame: pa.openTag === pb.openTag,
     paraIdSame: attr(pa.openTag, "w14:paraId") === attr(pb.openTag, "w14:paraId"),
     pPrSame: pPr(A) === pPr(B),
     changedBlockContiguous: contiguous,
-    markersSame: JSON.stringify(markers(A)) === JSON.stringify(markers(B)),
+    markersSame: markersKept(markersOf(aRaw), markersOf(bRaw), tA, tB),
     newRunsForeignRPr,
-    textBefore: textOf(aRaw),
-    textAfter: textOf(bRaw),
+    textBefore: tA,
+    textAfter: tB,
   };
 }
 
