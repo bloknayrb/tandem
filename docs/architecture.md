@@ -51,7 +51,7 @@ graph TB
     Claude <-->|MCP HTTP :3479<br/>tool calls| Tandem
     Claude <-->|stdio<br/>channel notifications| Shim
     Shim <-->|SSE + HTTP<br/>events + replies| Tandem
-    Tandem -->|fs read/write| Files["Local Files<br/>.md .markdown .txt<br/>.html .htm .docx"]
+    Tandem -->|fs read/write| Files["Local Files<br/>.md .markdown .txt .pmd<br/>.html .htm .docx"]
 ```
 
 Tandem is a single Node.js process that serves three roles simultaneously:
