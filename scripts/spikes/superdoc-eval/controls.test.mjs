@@ -353,12 +353,13 @@ test("field instructions split over runs are joined; unquoted names scrubbed; ke
 
 test("VML, DrawingML tooltips and single-quoted attributes are scrubbed and leak-checked", () => {
   const raw = `<w:document ${W}><w:body><v:shape id="s1" alt="Acme logo"><v:imagedata o:title="Acme"/><v:textpath string="Acme Draft"/></v:shape><a:hlinkClick r:id="rId1" tooltip="Acme site"/><w:ins w:id="2" w:author='Jane Roe'/></w:body></w:document>`;
-  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(raw) }]), 5);
+  // The shape id "s1" is a user-visible name too.
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(raw) }]), 6);
   const x = scrubOne("word/document.xml", raw);
   assert.doesNotMatch(x, /Acme|Jane|Roe/);
   assert.match(x, /w:author='Xxxx Xxx'/);
   assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(x) }]), 0);
-  assert.match(x, /v:shape id="s1"/);
+  assert.match(x, /v:shape id="x0"/);
 });
 
 test("two far-apart edits in a long document are both found", () => {
@@ -714,7 +715,9 @@ test("edit exceptions: an added relationship or style that reuses a key fails", 
   });
   const fresh = writeZip([
     ...parts(body(BASE), {
-      "word/_rels/document.xml.rels": rels('<Relationship Id="rId2" Target="comments.xml"/>'),
+      "word/_rels/document.xml.rels": rels(
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>',
+      ),
     }),
     { name: "word/comments.xml", data: Buffer.from(`<w:comments ${W}/>`) },
   ]);
@@ -1318,4 +1321,84 @@ test("edit mode: rels additions only in the document rels, and only to real part
       '<Relationships xmlns="x"><Relationship Id="rId1" Target="word/document.xml"/><Relationship Id="rId2" Target="word/settings.xml"/></Relationships>',
   });
   assert.deepEqual(compareDocx(orig, pkg, { exceptions: "edit" }).partsChanged, ["_rels/.rels"]);
+});
+
+// --- Controls added for the PR 2757 review, round 13 --------------------------
+
+test("custom XML attributes with non-ASCII names are scrubbed", () => {
+  const x = scrubOne("customXml/item1.xml", '<r><Mandant Straße="Hauptstraße 12, Acme GmbH"/></r>');
+  assert.doesNotMatch(x, /Acme|Haupt/);
+  assert.equal(
+    leakCount(one("customXml/item1.xml", '<r><Mandant Straße="Acme GmbH"/></r>')) > 0,
+    true,
+  );
+});
+
+test("prolog processing instructions other than the XML declaration are removed", () => {
+  const raw =
+    '<?xml version="1.0"?><?mso-infoPathSolution href="file:///C:/Users/JaneRoe/Acme.xsn"?><r><x>xx</x></r>';
+  assert.ok(leakCount(one("customXml/item1.xml", raw)) > 0);
+  const x = scrubOne("customXml/item1.xml", raw);
+  assert.doesNotMatch(x, /JaneRoe|Acme|infoPath/);
+  assert.match(x, /^<\?xml version="1\.0"\?>/);
+});
+
+test("a VML shape's user-visible id is scrubbed; Word's internal ids are kept", () => {
+  const raw = `<w:document ${W}><w:body><v:shapetype id="_x0000_t202"/><v:shape id="Acme Signature Panel" type="#_x0000_t202" o:spid="_x0000_s1026"/></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", raw)), 1);
+  const x = scrubOne("word/document.xml", raw);
+  assert.doesNotMatch(x, /Acme/);
+  assert.match(x, /id="_x0000_t202"/);
+});
+
+test("edit mode: only comment relationships and Overrides for real parts may be added", () => {
+  const rels = (extra) =>
+    `<Relationships xmlns="x"><Relationship Id="rId1" Target="settings.xml"/>${extra}</Relationships>`;
+  const ext = docx(BASE, {
+    "word/_rels/document.xml.rels": rels(
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://x.example" TargetMode="External"/>',
+    ),
+  });
+  assert.deepEqual(compareDocx(orig, ext, { exceptions: "edit" }).partsChanged, [
+    "word/_rels/document.xml.rels",
+  ]);
+  const ghost = docx(BASE, {
+    "[Content_Types].xml":
+      '<Types xmlns="x"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/ghost.xml" ContentType="x"/></Types>',
+  });
+  assert.deepEqual(compareDocx(orig, ghost, { exceptions: "edit" }).partsChanged, [
+    "[Content_Types].xml",
+  ]);
+  const caseDup = docx(BASE, {
+    "[Content_Types].xml":
+      '<Types xmlns="x"><Default Extension="xml" ContentType="application/xml"/><Default Extension="XML" ContentType="application/xml"/></Types>',
+  });
+  assert.deepEqual(compareDocx(orig, caseDup, { exceptions: "edit" }).partsChanged, [
+    "[Content_Types].xml",
+  ]);
+});
+
+test("a percent-encoded media PartName is renamed and checked", () => {
+  const ct =
+    '<Types xmlns="x"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/media/Acme%20Logo.png" ContentType="image/png"/></Types>';
+  const { buf, summary } = scrubDocx(
+    writeZip([
+      ...parts(body(BASE), { "[Content_Types].xml": ct }),
+      { name: "word/media/Acme Logo.png", data: Buffer.from("x") },
+    ]),
+  );
+  assert.equal(summary.leakedTextNodes, 0);
+  const out = readZip(buf)
+    .find((e) => e.name === "[Content_Types].xml")
+    .data.toString("utf8");
+  assert.match(out, /PartName="\/word\/media\/m1\.png"/);
+  assert.equal(leakCount(one("[Content_Types].xml", ct)), 1);
+});
+
+test("a building-block category reference is scrubbed like the glossary name", () => {
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:docPartObj><w:docPartCategory w:val="Acme Clauses"/></w:docPartObj></w:body></w:document>`,
+  );
+  assert.match(x, /w:docPartCategory w:val="Xxxx Xxxxxxx"/);
 });

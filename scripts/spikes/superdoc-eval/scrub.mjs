@@ -279,7 +279,7 @@ const ATTR_RULES = [
   [/<w:docVar\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
   // Building-block references (sdt placeholders, docPartObj); scrubbed with the
   // same mapping as the glossary's w:name, so the link still resolves.
-  [/<w:docPart\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
+  [/<(w:docPart|w:docPartCategory)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
   [/<(w:tblCaption|w:tblDescription)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars], // table alt text
   [
     /<(w:comboBox|w:dropDownList)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
@@ -319,6 +319,13 @@ const ATTR_RULES = [
     /(\s(?:alt|title|o:title|string|href|o:href)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ],
+  // A VML shape's id is its user-visible name ("Text Box 2"), except Word's
+  // internal _x0000_ ids, which shapetype references point at.
+  [
+    /<v:[A-Za-z]+\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:id)=)(["'])([\s\S]*?)\2/g,
+    (v) => (/^_x0000_/.test(v) ? v : scrubChars(v)),
+  ],
 ];
 // A text form field is either <w:textInput/> or <w:textInput>…</w:textInput>;
 // the lazy match must not run from a self-closing one into a later field.
@@ -343,7 +350,7 @@ const TEXT_INPUT_DEFAULT = [/<w:default\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, 
 // customXml data parts: every attribute value except namespace declarations.
 const CUSTOM_ATTRS = [
   /<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g,
-  /(\s(?!xmlns|xsi:|xml:)[\w:.-]+=)(["'])([\s\S]*?)\2/g,
+  /(\s(?!xmlns|xsi:|xml:)[^\s=/>"']+=)(["'])([\s\S]*?)\2/g,
   scrubChars,
 ];
 // OPC part names are case-insensitive.
@@ -405,7 +412,9 @@ function normalizeXml(x) {
   const head = root < 0 ? x : x.slice(0, root);
   const rest = root < 0 ? "" : x.slice(root);
   return (
-    removeAll(head, /<!--[\s\S]*?-->/g) +
+    // Only the XML declaration survives in the prolog: other processing
+    // instructions (InfoPath's mso-infoPathSolution) carry paths and names.
+    removeAll(head, /<!--[\s\S]*?-->|<\?(?!xml\s)[\s\S]*?\?>/g) +
     removeAll(
       rest.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_m, t) =>
         t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
@@ -484,7 +493,7 @@ function renameMedia(entries) {
       x = normalizeXml(data.toString("utf8")).replace(
         /(\sPartName=)(["'])\/([\s\S]*?)\2/g,
         (m, pre, q, t) => {
-          const to = lower.get(t.toLowerCase());
+          const to = lower.get(t.toLowerCase()) ?? lower.get(safeDecode(t).toLowerCase());
           return to ? `${pre}${q}/${to}${q}` : m;
         },
       );
@@ -576,6 +585,11 @@ export function leakCount(entries) {
         else if (nonGenericMedia(/\sTarget=(["'])([\s\S]*?)\1/.exec(rel)?.[2] ?? "")) n++;
       n += oddPrefixes(r).length;
     }
+    if (/^\[Content_Types\]\.xml$/i.test(e.name))
+      for (const m of normalizeXml(e.data.toString("utf8")).matchAll(
+        /\sPartName=(["'])\/?([\s\S]*?)\1/g,
+      ))
+        if (nonGenericMedia(m[2])) n++;
     if (!/\.xml$/i.test(e.name)) continue;
     if (notUtf8(e.data)) {
       n++; // unreadable as UTF-8: counted as a leak, never assumed clean

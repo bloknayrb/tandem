@@ -514,7 +514,7 @@ export function paragraphDetail(aRaw, bRaw) {
 const ADDITIONS_ALLOWED = {
   "word/settings.xml": new Set(["w:rsid"]),
   "word/numbering.xml": new Set(["w:num", "w:abstractNum"]),
-  "[Content_Types].xml": new Set(["Override", "Default"]),
+  "[Content_Types].xml": new Set(["Override"]), // for new comment parts only
   "word/_rels/document.xml.rels": new Set(["Relationship"]),
   "word/styles.xml": new Set(["w:style"]),
 };
@@ -534,7 +534,9 @@ function duplicateKeys(x) {
   for (const [tag, key] of ADDITION_KEYS) {
     const seen = new Set();
     for (const m of x.matchAll(new RegExp(`<${tag}\\b[^>]*\\s${key}=(["'])(.*?)\\1`, "g"))) {
-      const k = `${tag} ${key}=${m[2]}`;
+      // OPC compares part names and extensions case-insensitively.
+      const v = tag === "Override" || tag === "Default" ? m[2].toLowerCase() : m[2];
+      const k = `${tag} ${key}=${v}`;
       if (seen.has(k)) out.add(k);
       seen.add(k);
     }
@@ -664,17 +666,27 @@ function w14NotIgnorable(x) {
 
 /** Compare two .docx buffers. `exceptions` is "none" (Gate 2), "ids" (Gate 2
  *  with added paragraph ids allowed) or "edit" (Gate 3). */
-/** Every Relationship added to a rels part, if internal, names an existing part. */
-function addedTargetsExist(relsName, xa, xb, names) {
-  const REL = /<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g;
-  const before = new Set(xa.match(REL) ?? []);
-  const dir = relsName.replace(/(^|\/)_rels\/[^/]*$/, "$1");
-  for (const rel of xb.match(REL) ?? []) {
-    if (before.has(rel) || /TargetMode=["']External["']/.test(rel)) continue;
-    const t = /\sTarget=(["'])([\s\S]*?)\1/.exec(rel)?.[2];
-    if (!t) return false;
-    const full = t.startsWith("/") ? t.slice(1) : posix.normalize(posix.join(dir, t));
-    if (!names.has(full)) return false;
+// Relationship types an edit may add: the comment parts (eval-plan Gate 3).
+const COMMENT_REL = /\/(?:comments|commentsExtended|commentsIds|commentsExtensible|people)$/;
+/** Each added Relationship is an internal comment-part link to a part the saved
+ *  file has; each added Override names a part the saved file has. */
+function addedEntriesValid(partName, xa, xb, names) {
+  const ENTRY = /<(?:Relationship|Override)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+  const before = new Set(xa.match(ENTRY) ?? []);
+  const attr = (tag, k) => new RegExp(`\\s${k}=(["'])([\\s\\S]*?)\\1`).exec(tag)?.[2];
+  const dir = partName.replace(/(^|\/)_rels\/[^/]*$/, "$1");
+  for (const tag of xb.match(ENTRY) ?? []) {
+    if (before.has(tag)) continue;
+    let full;
+    if (tag.startsWith("<Override")) full = (attr(tag, "PartName") ?? "").replace(/^\//, "");
+    else {
+      if (/TargetMode=["']External["']/.test(tag)) return false;
+      if (!COMMENT_REL.test(attr(tag, "Type") ?? "")) return false;
+      const t = attr(tag, "Target");
+      if (!t) return false;
+      full = t.startsWith("/") ? t.slice(1) : posix.normalize(posix.join(dir, t));
+    }
+    if (!names.has(full.toLowerCase())) return false;
   }
   return true;
 }
@@ -756,7 +768,7 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
         // An addition must not reuse a key the part already has.
         [...duplicateKeys(xb)].every((k) => duplicateKeys(xa).has(k)) &&
         // An added relationship must point at a part the saved file has.
-        addedTargetsExist(n, xa, xb, new Set(eb.map((e) => e.name)))
+        addedEntriesValid(n, xa, xb, new Set(eb.map((e) => e.name.toLowerCase())))
       ) {
         r.partsChangedAllowed.push(n);
         continue;
