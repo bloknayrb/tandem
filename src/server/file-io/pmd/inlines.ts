@@ -107,7 +107,20 @@ interface Scan {
   base: number;
   /** Offsets of HTML found, shared by the nested scans of one parse. */
   html: number[];
+  /**
+   * The text around `s` in its source, for flanking at its edges: link text
+   * sits between `[` and `]`. Absent: the start or end of the source.
+   */
+  edges?: Edges;
 }
+
+interface Edges {
+  before?: string;
+  after?: string;
+}
+
+/** Link or directive text sits between brackets, which flanking sees. */
+const BRACKETS: Edges = { before: "[", after: "]" };
 
 function flush(st: Scan): void {
   // Spaces before a soft break are dropped here, once, rather than at each
@@ -153,11 +166,21 @@ function scanBacktick(st: Scan): void {
   st.i = close + n;
 }
 
+/** The character before `i`, or the one outside the scanned text at its start. */
+function charBeforeIn(st: Scan, i: number): string | undefined {
+  return i === 0 ? st.edges?.before : charBefore(st.s, i);
+}
+
+/** The character at `i`, or the one outside the scanned text at its end. */
+function charAtIn(st: Scan, i: number): string | undefined {
+  return i >= st.s.length ? st.edges?.after : charAt(st.s, i);
+}
+
 /** A run of `*` or `_`, and whether it can open or close (SPEC 3.3, Emphasis). */
 function scanDelim(st: Scan, ch: "*" | "_"): void {
   const e = runEnd(st.s, st.i, ch);
-  const before = charBefore(st.s, st.i);
-  const after = charAt(st.s, e);
+  const before = charBeforeIn(st, st.i);
+  const after = charAtIn(st, e);
   const left = !isWs(after) && (!isPunct(after) || isWs(before) || isPunct(before));
   const right = !isWs(before) && (!isPunct(before) || isWs(after) || isPunct(after));
   const under = ch === "_";
@@ -208,7 +231,7 @@ function scanLink(st: Scan): boolean {
   if (close === -1) return false;
   const target = matchTarget(st.s, close + 1);
   if (!target) return false;
-  const inner = parseInlinesAt(st.s.slice(st.i + 1, close), st.depth + 1, st, st.i + 1);
+  const inner = parseInlinesAt(st.s.slice(st.i + 1, close), st.depth + 1, st, st.i + 1, BRACKETS);
   // Of two links one in the other, the inner one is the link: the outer
   // bracket is text, and the scan goes on inside it.
   if (holdsLink(inner.nodes)) {
@@ -298,7 +321,7 @@ function scanDirective(st: Scan): boolean {
   const text = OBJECT_DIRECTIVES.has(name)
     ? OBJECT_CHAR
     : content !== null
-      ? parseInlinesAt(content, st.depth + 1, st, contentAt).rawText
+      ? parseInlinesAt(content, st.depth + 1, st, contentAt, BRACKETS).rawText
       : "";
   push(st, { kind: "node", node: { type: "html", value }, text });
   st.i = j;
@@ -553,10 +576,11 @@ function parseInlinesAt(
   depth: number,
   outer: Scan | null = null,
   offset = 0,
+  edges?: Edges,
 ): RawInlineResult {
   const base = outer ? outer.base + offset : 0;
   const html = outer ? outer.html : [];
-  const st: Scan = { s, i: 0, items: [], buf: "", depth, base, html };
+  const st: Scan = { s, i: 0, items: [], buf: "", depth, base, html, edges };
   while (st.i < s.length) scanOne(st);
   flush(st);
   const items = processEmphasis(st.items, depth);

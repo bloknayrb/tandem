@@ -3023,3 +3023,34 @@ describe("PMD save, spec 6c9d3d0 review round 5", () => {
     expect(issues.filter((i) => i.code === "unclosed-directive")).toEqual([]);
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 6", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("judges emphasis at the edges of link text against its brackets", () => {
+    expect(parseInlines("[**a.*](u)").nodes).toEqual([
+      { type: "link", url: "u", title: null, children: [{ type: "text", value: "**a.*" }] },
+    ]);
+  });
+
+  it("keeps a stale highlight on its edited block rather than delete it", () => {
+    const text = file(
+      "The _draft_ note here.",
+      '%PMD:comments\n:: comment {#h at=1 quote="_draft_ note" by=A}\n',
+    );
+    const tree = editorTree(text);
+    tree.children[0] = para("The draft note here, edited.");
+    expect(savePmd(text, tree).text).toContain('{#h at=1 quote="_draft_ note" by=A}');
+  });
+
+  it("keeps a quote line whose `>` follows a tab when another block is edited", () => {
+    const text = file("- > a\n  \t>\n  \t> b");
+    const tree = editorTree(text);
+    const quote = (tree.children[0] as List).children[0].children[0] as {
+      children: RootContent[];
+    };
+    quote.children[1] = para("b2");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("- > a\n  \t>\n  > b2");
+  });
+});

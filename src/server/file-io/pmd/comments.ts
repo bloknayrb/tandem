@@ -498,7 +498,11 @@ function unchanged(b: IndexedBlock, ctx: LineContext): boolean {
 
 /** The comment on disk block `b`, rewritten for where it goes. */
 function moveComment(line: string, block: AttrBlock, b: IndexedBlock, ctx: LineContext) {
-  if (staleQuote(b, block) && !unchanged(b, ctx)) return goneWithLine(line, block, ctx);
+  // A highlight is its quote and means nothing without an anchor, so a
+  // stale one follows its block as before rather than be deleted.
+  if (staleQuote(b, block) && !unchanged(b, ctx) && !isHighlight(line, block)) {
+    return goneWithLine(line, block, ctx);
+  }
   const quote = judgedQuote(b, block);
   const target = resolveTarget(b, quote, ctx);
   if (target === null) return goneWithLine(line, block, ctx);

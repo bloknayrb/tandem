@@ -256,12 +256,13 @@ function unflankedMarks(
   inners: (string | null)[],
   nodes: PhrasingContent[],
   ctx: Ctx,
+  edges?: Edges,
 ): void {
   // The text on either side of each piece, as far as flanking looks: the
   // last few characters before it (as already decided) and the first after
   // it. Kept as they go, since joining the rest per piece is quadratic.
-  const after = edgesAfter(out);
-  let tail = "";
+  const after = edgesAfter(out, edges?.after);
+  let tail = edges?.before ?? "";
   out.forEach((w, k) => {
     const inner = inners[k];
     if (inner !== null && inner !== w && !markFlanks(w, tail, after[k])) {
@@ -332,10 +333,19 @@ function isInlineDirective(n: PhrasingContent | undefined): boolean {
   return n?.type === "html" && n.value.startsWith(":");
 }
 
+/** The characters just outside a run of pieces, which flanking at its edges sees. */
+interface Edges {
+  before?: string;
+  after?: string;
+}
+
+/** Link text sits between `[` and `]`. */
+const BRACKETS: Edges = { before: "[", after: "]" };
+
 /** For each piece, the first character of all the pieces after it. */
-function edgesAfter(out: string[]): (string | undefined)[] {
+function edgesAfter(out: string[], end = ""): (string | undefined)[] {
   const res: (string | undefined)[] = new Array(out.length);
-  let head = "";
+  let head = end;
   for (let k = out.length - 1; k >= 0; k--) {
     res[k] = firstChar(head);
     if (out[k] !== "") head = (out[k] + head).slice(0, 2);
@@ -348,7 +358,7 @@ function edgesAfter(out: string[]): (string | undefined)[] {
  * before a link would make it an image, and a `{` right after an inline
  * directive would become its attribute block.
  */
-function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
+function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): string {
   const out: string[] = [];
   const inners: (string | null)[] = [];
   const nodes = joinText(children);
@@ -371,7 +381,7 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
     }
     out.push(w);
   });
-  unflankedMarks(out, inners, nodes, ctx);
+  unflankedMarks(out, inners, nodes, ctx, edges);
   return out.join("");
 }
 
@@ -386,7 +396,7 @@ function writeInline(node: PhrasingContent, ctx: Ctx): string {
     case "inlineCode":
       return codeSpan(node.value);
     case "link":
-      return `[${writeChildren(node.children, ctx)}](${escapeUrl(node.url)}${titleSource(node.title, ctx.inTable)})`;
+      return `[${writeChildren(node.children, ctx, BRACKETS)}](${escapeUrl(node.url)}${titleSource(node.title, ctx.inTable)})`;
     case "break":
       return ctx.inTable ? " " : "\\\n";
     case "html":

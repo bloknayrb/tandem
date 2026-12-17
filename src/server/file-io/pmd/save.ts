@@ -27,7 +27,7 @@ import {
   type SrcLine,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { dropColumns } from "./columns.js";
+import { dropColumns, isBlankText, leadingSpace } from "./columns.js";
 import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
@@ -224,7 +224,8 @@ function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
   return inner.map((l, k) => {
     const was = l.abs === null ? undefined : original.get(l.abs);
     // A blank line kept from disk keeps any spaces or tabs after its `>`.
-    const blank = l.text === "" && was !== undefined && /^ {0,3}>[ \t]*$/.test(was.text);
+    const at = was === undefined ? -1 : quoteMarkerAt(was);
+    const blank = l.text === "" && at >= 0 && isBlankText((was as SrcLine).text.slice(at + 1));
     const same = blank || (was !== undefined && quotedText(was) === l.text);
     return { ...l, text: same ? (was as SrcLine).text : texts[k] };
   });
@@ -232,15 +233,21 @@ function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
 
 /**
  * A quote line from disk as the reader sees what is inside it: without up to
- * three spaces, `>` and one column of space after it (a tab partly used
- * there leaves the rest as spaces). A line with no `>` is a lazy line, its
- * own text.
+ * three columns of space, `>` and one column of space after it (a tab partly
+ * used there leaves the rest as spaces). A line with no `>` there is a lazy
+ * line, its own text.
  */
 function quotedText(line: SrcLine): string {
-  const m = /^ {0,3}>/.exec(line.text);
-  if (!m) return line.text;
-  const col = (line.col ?? 0) + m[0].length;
-  return dropColumns(line.text.slice(m[0].length), col, 1);
+  const at = quoteMarkerAt(line);
+  if (at < 0) return line.text;
+  const col = (line.col ?? 0) + leadingSpace(line.text, line.col ?? 0).cols + 1;
+  return dropColumns(line.text.slice(at + 1), col, 1);
+}
+
+/** Where a line's `>` is, after up to three columns of space; -1 if none. */
+function quoteMarkerAt(line: SrcLine): number {
+  const lead = leadingSpace(line.text, line.col ?? 0);
+  return lead.cols <= 3 && line.text[lead.chars] === ">" ? lead.chars : -1;
 }
 
 /** The fence a copied code block never closed on disk, if it has one. */
