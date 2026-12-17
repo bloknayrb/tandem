@@ -27,16 +27,18 @@ export async function confirmCloseWithUnsavedEdits(
   }
   if (tab.format !== "pmd") return true;
   return ask(
-    `${tab.fileName} has edits you haven't saved into the file. Close it anyway? Tandem keeps a copy of them in Version history. To write them to the file, press Cancel, then Save.`,
+    `${tab.fileName} has edits you haven't saved into the file. Close it anyway? Tandem keeps a copy of them in Version history. To write them to the file, press Cancel, then Save. If Tandem can't save into this file, Save As writes them to a Markdown copy.`,
   );
 }
 
 /**
- * Can the server refuse this close? Only where it keeps the unsaved edits
- * first (`keepsEditsOnClose`): a dirty `.pmd`.
+ * Can the server refuse this close? Where it keeps the unsaved edits first
+ * (`keepsEditsOnClose`): a dirty `.pmd`. Judged by format alone, because the
+ * server reads its own dirty state and the browser's mirror can lag a
+ * keystroke still on its way.
  */
-function closeMayBeRefused(tab: Pick<OpenTab, "format" | "ydoc">): boolean {
-  return tab.format === "pmd" && tab.ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_DIRTY) === true;
+function closeMayBeRefused(tab: Pick<OpenTab, "format">): boolean {
+  return tab.format === "pmd";
 }
 
 interface CloseSteps {
@@ -46,6 +48,8 @@ interface CloseSteps {
   drop: () => void;
   /** Make the tab active again, after a refused close. */
   reactivate: () => void;
+  /** False once the workspace is torn down: nothing runs after the await then. */
+  alive: () => boolean;
   notify: Notify;
 }
 
@@ -55,7 +59,7 @@ interface CloseSteps {
  * as a cancelled close); any other close drops the state before it lands.
  */
 export async function closeAndDrop(
-  tab: Pick<OpenTab, "format" | "ydoc" | "fileName">,
+  tab: Pick<OpenTab, "format" | "fileName">,
   wasActive: boolean,
   steps: CloseSteps,
 ): Promise<boolean> {
@@ -65,7 +69,9 @@ export async function closeAndDrop(
     void report();
     return true;
   }
-  if (!(await report())) {
+  const closed = await report();
+  if (!steps.alive()) return closed;
+  if (!closed) {
     if (wasActive) steps.reactivate();
     return false;
   }

@@ -118,6 +118,20 @@ export function writeImportLossReport(doc: Y.Doc, prepared: Prepared): void {
   } satisfies FidelityReport);
 }
 
+/**
+ * A reload's parse notices, for `.pmd` only: they describe the file as it is
+ * read now (one Tandem can no longer save into, after an external rewrite), so
+ * a reload must say so as an open does. Other formats' issues stay silent on
+ * reload (`swapContent`).
+ */
+export function notifyReloadIssues(prepared: Prepared, filePath: string): void {
+  // Only the can't-save warning is news on a reload; the line count alone
+  // would re-toast on every external edit.
+  if (prepared.format !== "pmd" || !prepared.unsafe) return;
+  const ctx = { displayName: path.basename(filePath), dedupSource: path.resolve(filePath) };
+  for (const issue of prepared.issues) notifyIssue(issue, ctx);
+}
+
 /** Translate a single LoadIssue to a user-facing notification. */
 function notifyIssue(issue: LoadIssue, ctx: PopulateContext): void {
   switch (issue.kind) {

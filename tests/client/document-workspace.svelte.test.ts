@@ -82,7 +82,7 @@ interface HarnessInit {
   reopenPollMs?: number;
   reopenTimeoutMs?: number;
   /** What `closeTab` resolves to; by default it returns nothing. */
-  closeResponse?: () => Response;
+  closeResponse?: () => Response | Promise<Response>;
 }
 
 interface Harness {
@@ -821,6 +821,32 @@ describe("createDocumentWorkspace — the close funnel", () => {
     expect(h.calls.log).not.toContain("onTabClosed:p");
     expect(h.calls.setActiveTabId).toEqual(["p"]);
     h.dispose();
+  });
+
+  it("awaits a .pmd close even when the dirty mirror still reads clean", async () => {
+    // The server judges its own dirty state; the browser's mirror can lag a keystroke.
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    const refused = () => new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: refused });
+    expect(await h.ws.closeTabAndRecord("p")).toBe(false);
+    expect(h.stack).toEqual([]);
+    h.dispose();
+  });
+
+  it("drops nothing when the workspace is torn down while a .pmd close is in flight", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    let land: (r: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => {
+      land = resolve;
+    });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: () => pending });
+    const closing = h.ws.closeTabAndRecord("p");
+    await Promise.resolve();
+    h.dispose();
+    land(new Response(JSON.stringify({ data: {} }), { status: 200 }));
+    await closing;
+    expect(h.stack).toEqual([]);
+    expect(h.calls.log).not.toContain("onTabClosed:p");
   });
 
   it("confirms before closing a dirty tab whose read-only file refused the save (#2273)", async () => {

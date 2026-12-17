@@ -353,6 +353,7 @@ const FAN_IN = [
   "server/mcp/document-service.ts -> server/documents/open.ts (value) x1",
   // A .pmd's explicit save merges the body into the file on disk: the branch
   // of `saveDocumentToDisk` that lives beside it to keep that file in size.
+  "server/mcp/pmd-save-branch.ts -> server/documents/conflict.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/dirty.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-save.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/registry.ts (type) x1",
@@ -564,6 +565,7 @@ const FAN_OUT = [
   // one move function each, and nothing else.
   // .pmd (PR 2): the explicit save and the restore that never writes the file.
   "server/documents/pmd-restore.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/index.ts (type) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd-adapter.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/file-io/pmd/container.ts (value) x1",
   "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",

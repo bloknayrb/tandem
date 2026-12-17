@@ -50,7 +50,7 @@ import { getOrCreateDocument } from "../yjs/provider.js";
 import { collectAnnotations } from "./annotations.js";
 import { stampClaudeAuthorshipWholeDoc, stampClaudeRange } from "./authorship-stamp.js";
 import { backupKeptFields } from "./backup-kept.js";
-import { convertToMarkdown } from "./convert.js";
+import { convertToMarkdown, TOOL_CONVERTIBLE_FORMATS as DOCX_ONLY } from "./convert.js";
 // Document model (pure logic)
 import {
   collectBlocks,
@@ -1828,7 +1828,7 @@ export function registerDocumentTools(server: McpServer): void {
   );
 
   // `.docx`-only, so it is not registered while `.docx` ships dark (ADR-053).
-  // Its `/api/convert` twin stays mounted and is inert: it needs an open `.docx`.
+  // Its `/api/convert` twin stays mounted: the editor's Save As for a `.pmd`.
   if (docxEnabled())
     server.tool(
       "tandem_convertToMarkdown",
@@ -1859,7 +1859,7 @@ export function registerDocumentTools(server: McpServer): void {
               // user input through Map.get(id) to existing.filePath (js/path-injection).
               const safeDocId = documentId !== undefined ? path.basename(documentId) : undefined;
               try {
-                const result = await convertToMarkdown(safeDocId, outputPath);
+                const result = await convertToMarkdown(safeDocId, outputPath, DOCX_ONLY);
                 // The Markdown document this call created is the caller's.
                 await takeFreshDocument(caller, result.documentId);
                 return mcpSuccess({

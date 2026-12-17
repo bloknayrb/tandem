@@ -45,7 +45,7 @@ import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { flagExternalConflict, readPendingConflict } from "./conflict.js";
 import { bumpContentGeneration } from "./content-generation.js";
 import { isDirty, markClean } from "./dirty.js";
-import { reloadTargetLost, writeImportLossReport } from "./populate.js";
+import { notifyReloadIssues, reloadTargetLost, writeImportLossReport } from "./populate.js";
 import { revokeOverwriteApproval } from "./read-only-file.js";
 import { getOpenDocs } from "./registry.js";
 import { applyRemap, captureRemapInput } from "./reload-remap.js";
@@ -377,6 +377,7 @@ export async function reloadFromDisk(
       reloadPrepared,
       reloadSwap(opts, diskStat, rawConflictBeforeReload),
     );
+    notifyReloadIssues(reloadPrepared, filePath);
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
     return true;
   } finally {

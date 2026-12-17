@@ -17,8 +17,10 @@
  */
 
 import path from "node:path";
+import type * as Y from "yjs";
 import { MAX_FILE_SIZE } from "../../shared/constants.js";
 import { acknowledgeKeptEdits } from "../file-io/doc-backup.js";
+import type { Prepared } from "../file-io/index.js";
 import { looksLikePmd } from "../file-io/pmd/container.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
 import { resolveAppDataDir } from "../platform.js";
@@ -29,6 +31,7 @@ import {
   type KeptBackup,
   keepUnsavedEdits,
   keptAfterSwap,
+  reportKeptBackupOnFailure,
   unsavedEditsOf,
 } from "./keep-unsaved.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
@@ -57,6 +60,38 @@ export async function replacePmdBody(
       : await keepUnsavedEdits(existing.filePath, editsBefore, text, protect, actor);
   const swap = opts.keepUnsavedEdits ? captureAtSwap(id, existing) : undefined;
 
+  try {
+    swapBody(id, existing, doc, prepared, { atSwap: swap?.capture });
+  } catch (err) {
+    // The edits were already kept: a failed restore says where (ADR-057).
+    throw reportKeptBackupOnFailure(err, id, existing.filePath, "restore", keptBefore, { actor });
+  }
+  if (opts.acknowledge !== undefined) {
+    await acknowledgeKeptEdits(existing.filePath, resolveAppDataDir(), [opts.acknowledge]).catch(
+      (err: unknown) => console.error("[Restore] could not mark a backup as seen:", err),
+    );
+  }
+  if (!opts.keepUnsavedEdits) return { diskKept: false };
+  const unsavedEditsKept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
+    incoming: text,
+    protect,
+    actor,
+  });
+  return unsavedEditsKept ? { diskKept: false, unsavedEditsKept } : { diskKept: false };
+}
+
+/**
+ * Swap `prepared` in as the document's body, under the reload guard, if the
+ * document is still the one the restore began on.
+ */
+function swapBody(
+  id: string,
+  existing: OpenDoc,
+  doc: Y.Doc,
+  prepared: Prepared,
+  swapOpts: Parameters<typeof swapContent>[4],
+): void {
+  const fileName = path.basename(existing.filePath);
   if (getOpenDocs().get(id) !== existing || getOrCreateDocument(id) !== doc) {
     throw Object.assign(new Error("Document was closed while it was being restored."), {
       code: "NO_DOCUMENT",
@@ -73,20 +108,8 @@ export async function replacePmdBody(
     // restore's reload. No `rebaseline`: the file is untouched, so the body
     // is now unsaved work and the document stays dirty.
     assertReloadFits(doc, prepared, fileName);
-    swapContent(id, doc, existing.filePath, prepared, { atSwap: swap?.capture });
+    swapContent(id, doc, existing.filePath, prepared, swapOpts);
   } finally {
     releaseReloadGuard(id);
   }
-  if (opts.acknowledge !== undefined) {
-    await acknowledgeKeptEdits(existing.filePath, resolveAppDataDir(), [opts.acknowledge]).catch(
-      (err: unknown) => console.error("[Restore] could not mark a backup as seen:", err),
-    );
-  }
-  if (!opts.keepUnsavedEdits) return { diskKept: false };
-  const unsavedEditsKept = await keptAfterSwap(existing.filePath, swap, editsBefore, keptBefore, {
-    incoming: text,
-    protect,
-    actor,
-  });
-  return unsavedEditsKept ? { diskKept: false, unsavedEditsKept } : { diskKept: false };
 }

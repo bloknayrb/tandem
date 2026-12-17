@@ -1,4 +1,5 @@
 import { Editor } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
@@ -90,6 +91,36 @@ describe("PmdMarksExtension", () => {
       if (n.type.name === "listItem" && n.attrs.checked != null) checked.push(n.attrs.checked);
     });
     expect(checked).toEqual(expected);
+  });
+
+  it.each([
+    ["~~draft~", "~", "~~draft~~"],
+    ["==draft=", "=", "==draft=="],
+  ])(
+    "keeps typed %s%s as typed on .pmd (the plugin runs before the input rule)",
+    (typed, last, want) => {
+      const editor = makeEditor("pmd", `<p>${typed}</p>`);
+      const view = editor.view;
+      const end = view.state.doc.content.size - 1;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
+      // The same entry point a keystroke takes: the first plugin to claim it wins.
+      const handled = view.someProp("handleTextInput", (f) =>
+        f(view, end, end, last, () => view.state.tr),
+      );
+      expect(handled).toBe(true);
+      expect(editor.getText()).toBe(want);
+      expect(markNames(editor)).toEqual([]);
+    },
+  );
+
+  it("lets the same typed ~~draft~~ become strike on .md (the control)", () => {
+    const editor = makeEditor("md", "<p>~~draft~</p>");
+    const view = editor.view;
+    const end = view.state.doc.content.size - 1;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
+    view.someProp("handleTextInput", (f) => f(view, end, end, "~", () => view.state.tr));
+    expect(editor.getText()).toBe("draft");
+    expect(markNames(editor)).toContain("strike");
   });
 
   it("names its format for the toolbar", () => {

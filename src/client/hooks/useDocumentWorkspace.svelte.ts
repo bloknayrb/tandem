@@ -506,8 +506,8 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
       close: () => opts.closeTab(tabId),
       notify: pushWorkspaceNotification,
       reactivate: () => opts.setActiveTabId(tabId),
+      alive: () => !disposed,
       drop: () => {
-        // All confirms passed: discard the scratchpad recovery copy (#864).
         if (scratchpadUuidToClear) opts.scratchpad.clearUnsaved(scratchpadUuidToClear);
         if (!isUploadPath(live.filePath)) {
           opts.closedTabStack.push({ filePath: live.filePath, closedAt: Date.now() });

@@ -79,13 +79,44 @@ export function reply(message: WorkerRequest): WorkerReply {
   }
 }
 
+/**
+ * Block nodes that each become a `Y.XmlElement`, at every depth: a list of a
+ * million items is one top-level block and a million elements (#1982). Only
+ * these types are counted, so the count stays a lower bound.
+ */
+const BLOCK_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "blockquote",
+  "list",
+  "listItem",
+  "table",
+  "tableRow",
+  "tableCell",
+  "code",
+  "thematicBreak",
+]);
+
+/** How many block elements `tree` will build (the depth is already capped). */
+export function countBlocks(tree: Root): number {
+  let n = 0;
+  const stack: unknown[] = [...tree.children];
+  while (stack.length > 0) {
+    const node = stack.pop() as { type: string; children?: unknown[] };
+    if (BLOCK_TYPES.has(node.type)) n++;
+    // One push per child: spreading a million-item list would overflow the call stack.
+    if (Array.isArray(node.children)) for (const c of node.children) stack.push(c);
+  }
+  return n;
+}
+
 function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerReply {
   try {
     const loaded = loadPmd(message.text);
     if (stripPositionsAndMeasureDepth(loaded.tree) > message.maxDepth) {
       return { ok: false, reason: "parse-depth" };
     }
-    if (loaded.tree.children.length > message.maxBlocks) {
+    if (countBlocks(loaded.tree) > message.maxBlocks) {
       return { ok: false, reason: "block-count" };
     }
     const payload: PmdLoadPayload = {

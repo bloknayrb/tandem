@@ -34,10 +34,18 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
 import { replaceContentAndReload } from "../../src/server/documents/replace-content.js";
+import {
+  acquireReloadGuard,
+  releaseReloadGuard,
+  reloadFromDisk,
+} from "../../src/server/documents/watcher.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
+import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
+import { loadSession, saveSession } from "../../src/server/session/manager.js";
+import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
@@ -169,6 +177,76 @@ describe(".pmd open, edit and Save", () => {
     },
     5000,
   );
+
+  it("a reload says when the file became one Tandem can't save into", async () => {
+    const p = await writeFixture("reloaded.pmd", FILE);
+    const opened = await openFromDisk(p);
+    resetForTesting();
+    // A clean external rewrite says nothing.
+    await fs.writeFile(p, FILE.replace("A single", "One"), "utf-8");
+    expect(await reloadFromDisk(opened.documentId, p, "pmd")).toBe(true);
+    expect(getBuffer().some((n) => n.message.includes("can't save"))).toBe(false);
+    // A rewrite with Windows line endings is news.
+    await fs.writeFile(p, FILE.replace(/\n/g, "\r\n"), "utf-8");
+    expect(await reloadFromDisk(opened.documentId, p, "pmd")).toBe(true);
+    expect(getBuffer().some((n) => n.message.includes("can't save"))).toBe(true);
+  });
+
+  it("tandem_convertToMarkdown refuses a .pmd: its Markdown copy is the editor's Save As", async () => {
+    const p = await writeFixture("tool.pmd", FILE);
+    await openFromDisk(p);
+    const result = await call("tandem_convertToMarkdown");
+    expect(JSON.stringify(result)).toContain("Only .docx documents can be converted");
+    await expect(fs.access(path.join(tmpDir, "tool.md"))).rejects.toThrow();
+  });
+
+  it("a save with nothing to write still clears the session's unsaved mark", async () => {
+    const p = await writeFixture("undone.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const ydoc = getOrCreateDocument(opened.documentId);
+    // The autosave tick that saw the edit.
+    await saveSession(p, "pmd", ydoc, { dirty: true });
+    // Undo the edit by hand: the body matches the file again.
+    const text = (await call("tandem_getTextContent")).data as { text: string };
+    const at = text.text.indexOf(" edited");
+    await call("tandem_edit", { from: at, to: at + " edited".length, newText: "" });
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.status).toBe("saved");
+    expect(await fs.readFile(p, "utf-8")).toBe(FILE);
+    expect((await loadSession(p))?.dirty).not.toBe(true);
+  });
+
+  it("a save after the file was deleted is skipped, never an error", async () => {
+    const p = await writeFixture("gone.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    await fs.rm(p);
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.status).toBe("skipped");
+    await expect(fs.access(p)).rejects.toThrow();
+  });
+
+  it("a restore that fails after keeping the edits says they were kept", async () => {
+    const p = await writeFixture("note.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const existing = getOpenDocs().get(opened.documentId);
+    if (!existing) throw new Error("not open");
+    expect(acquireReloadGuard(opened.documentId)).toBe(true);
+    try {
+      const restoring = replaceContentAndReload(opened.documentId, existing, "# Older\n", {
+        keepUnsavedEdits: true,
+        actor: "claude",
+      });
+      await expect(restoring).rejects.toMatchObject({
+        code: "RELOAD_IN_PROGRESS",
+        keptBackupNote: expect.any(String),
+      });
+    } finally {
+      releaseReloadGuard(opened.documentId);
+    }
+  });
 
   it("a restore replaces the body only and never writes the file", async () => {
     const p = await writeFixture("note.pmd", FILE);

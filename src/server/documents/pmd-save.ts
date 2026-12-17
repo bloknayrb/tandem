@@ -94,6 +94,11 @@ async function readRegularFile(filePath: string): Promise<Buffer> {
   }
 }
 
+function isMissing(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 function invalidDisk(): PmdSaveRefusal {
   return new PmdSaveRefusal(
     `The file on disk is not a Portable Markdown 0.1 file Tandem can save into (it may have ` +
@@ -224,7 +229,8 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
     st = await fsp.stat(docState.filePath);
     again = await readRegularFile(docState.filePath);
   } catch (err) {
-    if (err instanceof PmdSaveRefusal) return modified;
+    // Gone, renamed or replaced while the merge ran: an external change.
+    if (err instanceof PmdSaveRefusal || isMissing(err)) return modified;
     throw err;
   }
   if (!again.equals(diskBytes)) return modified;

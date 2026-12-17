@@ -94,7 +94,13 @@ export const pmdAdapter: FormatAdapter = {
       }
       throw err;
     }
-    return { format: "pmd", tree: payload.tree as MarkdownRoot, issues: loadIssues(payload) };
+    const { bom, cr, unterminated } = payload.conditions;
+    return {
+      format: "pmd",
+      tree: payload.tree as MarkdownRoot,
+      issues: loadIssues(payload),
+      unsafe: bom || cr || unterminated,
+    };
   },
   apply(doc, prepared) {
     if (prepared.format !== "pmd") return [];

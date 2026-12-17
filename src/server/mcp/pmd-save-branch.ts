@@ -5,9 +5,11 @@
  */
 
 import type * as Y from "yjs";
-import { markCleanIfUnchanged, type snapshotDirtyVersion } from "../documents/dirty.js";
+import { readPendingConflict } from "../documents/conflict.js";
+import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
 import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
 import type { OpenDoc } from "../documents/registry.js";
+import { saveSession } from "../session/manager.js";
 import {
   EXTERNAL_CONFLICT_SKIP_REASON,
   type SaveResult,
@@ -41,6 +43,13 @@ export async function savePmdBranch(
     // Nothing written: the file already holds this text, so neither the
     // saved-at stamp nor a pending conflict is touched.
     markCleanIfUnchanged(id, dirtySnapshot);
+    // The session record still says dirty from the last autosave tick; a
+    // restart would restore it and offer to keep edits the file already has.
+    // Best effort: the next autosave tick rewrites it anyway.
+    await saveSession(docState.filePath, docState.format, doc, {
+      dirty: snapshotDirtyVersion(id) !== dirtySnapshot,
+      conflict: readPendingConflict(doc),
+    }).catch((err) => console.error("[Save] saveSession failed for", docState.filePath, err));
     return { done: { status: "saved", pmdNotices: notices } };
   }
   return { notices };

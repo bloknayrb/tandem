@@ -98,6 +98,20 @@ async function findAvailablePath(basePath: string): Promise<string> {
 const CONVERTIBLE_FORMATS: ReadonlySet<string> = new Set(["docx", "pmd"]);
 
 /**
+ * What `tandem_convertToMarkdown` converts: `.docx` only, as its description
+ * says. A `.pmd`'s Markdown copy is the editor's Save As, a user's action.
+ */
+export const TOOL_CONVERTIBLE_FORMATS: ReadonlySet<string> = new Set(["docx"]);
+
+function assertConvertible(format: string, formats = CONVERTIBLE_FORMATS): void {
+  if (formats.has(format)) return;
+  const names = [...formats].map((f) => `.${f}`).join(" and ");
+  throw Object.assign(new Error(`Only ${names} documents can be converted to Markdown.`), {
+    code: "UNSUPPORTED_FORMAT",
+  });
+}
+
+/**
  * Convert an open .docx document to Markdown, write it to disk, and open it as a new tab.
  * Shared by both the HTTP `/api/convert` endpoint and the `tandem_convertToMarkdown` MCP tool.
  *
@@ -109,6 +123,7 @@ const CONVERTIBLE_FORMATS: ReadonlySet<string> = new Set(["docx", "pmd"]);
 export async function convertToMarkdown(
   documentId?: string,
   outputPath?: string,
+  formats?: ReadonlySet<string>,
 ): Promise<ConvertResult> {
   const docState = getCurrentDoc(documentId);
   if (!docState) {
@@ -117,11 +132,7 @@ export async function convertToMarkdown(
       { code: "NO_DOCUMENT" },
     );
   }
-  if (!CONVERTIBLE_FORMATS.has(docState.format)) {
-    throw Object.assign(new Error("Only .docx and .pmd documents can be converted to Markdown."), {
-      code: "UNSUPPORTED_FORMAT",
-    });
-  }
+  assertConvertible(docState.format, formats);
 
   // Uploaded files don't have a real disk path
   if (docState.source === "upload") {
