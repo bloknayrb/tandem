@@ -75,9 +75,10 @@ const FORMAT_WORDS = new Set(
     "DOLLARTEXT HEX ORDTEXT ORDINAL ARABICDASH CIRCLENUM GB1 GB2 GB3 GB4"
   ).split(" "),
 );
-// A real date picture: runs of one date letter (M, d, y, H, h, m, s), AM/PM,
-// and punctuation or quoted literals of no letters. "Mammy" does not parse.
-const DATE_PICTURE = /^(?:M+|d+|y+|H+|h+|m+|s+|AM\/PM|am\/pm|[^A-Za-z\p{L}\p{N}])+$/u;
+// A real date picture: date letters (M, d, y, H, h, m, s), AM/PM, and
+// characters that are not letters or digits. "Mammy" does not parse. One
+// character per repetition, so no nested quantifier can backtrack.
+const DATE_PICTURE = /^(?:[MdyHhms]|AM\/PM|am\/pm|[^\p{L}\p{N}])+$/u;
 const unquote = (t) =>
   t.startsWith("&quot;") && t.endsWith("&quot;") && t.length >= 12
     ? t.slice(6, -6)
