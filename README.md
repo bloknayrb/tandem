@@ -181,6 +181,12 @@ Tandem is at v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records wha
 
 **[Browse all documentation](docs/README.md)**, grouped by what you're trying to do, with a [glossary](docs/glossary.md) of the terms the pages share.
 
+Tandem's MCP server is listed on Glama:
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/bloknayrb/tandem"><img width="380" height="200" src="https://glama.ai/mcp/servers/bloknayrb/tandem/badge" alt="Tandem MCP server"></a>
+</p>
+
 ## License
 
 Tandem is free for personal use and individual self-hosting during the public beta — every pre-1.0 release, with no time limit and nothing to activate. At v1.0 it moves to a **one-time paid license** with a **14-day free trial**: install it, use everything for 14 days, then buy once. A license key costs $45. Students can get $25 off, so $20, with a discount code: email <support@tandem.ink> from a school address to ask for one. The key licenses whichever version you run, never expires and includes all future updates, though no future update is guaranteed. Without a key, v1.0 and later stay usable as a plain editor, for the same personal use and individual self-hosting, without the AI features (such as the MCP server, the chat panel and local-model support). There is no subscription, no renewal and no paid upgrade. The run gate checks a license's signature and nothing else (`src/server/license/verifier.ts`), so the copy you have keeps running indefinitely. Beta testers who sent feedback get a free license and skip the trial once they activate it.
