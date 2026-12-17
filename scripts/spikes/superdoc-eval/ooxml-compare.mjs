@@ -266,8 +266,12 @@ function diffList(xa, A, xb, B, path, out) {
       } else restDels.push(d);
     }
     const restIns = inss.filter((x) => !usedIns.has(x));
-    if (restDels.length === restIns.length)
-      for (let p = 0; p < restDels.length; p++) pairsOut.push([restDels[p], restIns[p]]);
+    // Above this many comparisons the similarity scan is too slow; pair by
+    // position instead (the report says so through its mods).
+    const SIMILARITY_BUDGET = 1e6;
+    if (restDels.length === restIns.length || restDels.length * restIns.length > SIMILARITY_BUDGET)
+      for (let p = 0; p < Math.max(restDels.length, restIns.length); p++)
+        pairsOut.push([restDels[p] ?? null, restIns[p] ?? null]);
     else {
       // Unequal counts with no ids to go by (non-Word producers): pair each
       // del with its most similar ins, in order, and leave the rest unpaired.
@@ -296,6 +300,7 @@ function diffList(xa, A, xb, B, path, out) {
       const a = d ? A[d.a] : null;
       const b = i ? B[i.b] : null;
       const label = (n, idx) => `${path}/${n.tag}[${idx}]`;
+      if (a && b && a.raw === b.raw) continue; // identical nodes the fallback re-paired
       if (a && b && a.tag === b.tag) {
         const at = `${path}/${a.tag}[a${d.a},b${i.b}]`;
         const before = out.length;

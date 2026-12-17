@@ -6,6 +6,14 @@
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 
 /** @returns {{name:string,data:Buffer}[]} entries in central-directory order */
+// Upper half of code page 437, the zip format's default name encoding.
+const CP437_HIGH =
+  "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0";
+const decodeName = (bytes, utf8) =>
+  utf8
+    ? bytes.toString("utf8")
+    : [...bytes].map((c) => (c < 128 ? String.fromCharCode(c) : CP437_HIGH[c - 128])).join("");
+
 export function readZip(buf) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
@@ -29,10 +37,15 @@ export function readZip(buf) {
     const extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
     const local = buf.readUInt32LE(p + 42);
-    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+    // Bit 11 marks a UTF-8 name; without it the name is CP437.
+    const utf8 = (buf.readUInt16LE(p + 8) & 0x800) !== 0;
+    const name = decodeName(buf.subarray(p + 46, p + 46 + nameLen), utf8);
     if (buf.readUInt32LE(local) !== 0x04034b50) throw new Error(`bad local header: ${name}`);
     const localNameLen = buf.readUInt16LE(local + 26);
-    const localName = buf.subarray(local + 30, local + 30 + localNameLen).toString("utf8");
+    const localName = decodeName(
+      buf.subarray(local + 30, local + 30 + localNameLen),
+      (buf.readUInt16LE(local + 6) & 0x800) !== 0,
+    );
     if (localName !== name) throw new Error(`local header names ${localName}, central ${name}`);
     const start = local + 30 + localNameLen + buf.readUInt16LE(local + 28);
     const raw = buf.subarray(start, start + csize);

@@ -124,7 +124,9 @@ function fieldScrubRanges(instr, bookmarks) {
     if (keyword === "=" && !isSwitch && prevSwitch === null) {
       // Formula: keep function names, ABOVE/LEFT/..., cell references (A1,
       // B12) and bookmark names (with underscores); scrub other words.
-      for (const w of tok.matchAll(/[\p{L}\p{M}\p{N}_]+/gu))
+      // Entities (&lt; &amp;) are masked so a range never cuts into one.
+      const masked = tok.replace(/&[^;\s]*;/g, (e) => " ".repeat(e.length));
+      for (const w of masked.matchAll(/[\p{L}\p{M}\p{N}_]+/gu))
         if (
           !FORMULA_WORDS.has(w[0].toUpperCase()) &&
           !bookmarks.has(w[0]) &&
@@ -224,13 +226,12 @@ function scrubFields(x, bookmarks) {
 // Names that fields refer to and the scrubber keeps: bookmarks (REF, PAGEREF,
 // formulas) and document variables (DOCVARIABLE).
 const BOOKMARK_NAME =
-  /<(?:w:bookmarkStart|w:docVar)\b(?:[^>"']|"[^"]*"|'[^']*')*\bw:name=(["'])(.*?)\1/g;
+  /<(?:w:bookmarkStart|w:docVar)\b(?:[^>"']|"[^"]*"|'[^']*')*\bw:name=(["'])([\s\S]*?)\1/g;
 
 // ---------------------------------------------------------------- attributes
 // Both quote styles are matched. Person attributes, on any element (tracked
 // changes of every kind, comments, people).
-const PERSON_ATTRS =
-  /(\s(?:w:author|w:initials|w15:author|w15:userId|w15:providerId)=)(["'])(.*?)\2/g;
+const PERSON_ATTRS = /(\s(?:[\w.-]+:)?(?:author|initials|userId|providerId)=)(["'])([\s\S]*?)\2/g;
 // Free-text attributes, only on elements that can carry free text. Names that
 // something refers back to are left alone: bookmark names (w:hyperlink w:anchor
 // and REF fields), form-field names (w:ffData/w:name, read by macros and REF)
@@ -242,7 +243,7 @@ const scrubLvlText = (v) =>
     .split(/(%\d)/)
     .map((seg, i) => (i % 2 ? seg : scrubChars(seg)))
     .join("");
-const W_VAL = /(\s(?:w:val)=)(["'])(.*?)\2/g;
+const W_VAL = /(\s(?:w:val)=)(["'])([\s\S]*?)\2/g;
 // A number format's codes (0, #, d, mmm, [Red]) are structure; its quoted
 // ("units", &quot;units&quot;) and backslash-escaped literals are free text.
 const scrubFormat = (v) =>
@@ -253,11 +254,19 @@ const FORMAT_ELEMS = /(<([\w.-]+:formatCode)(\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([
 /** [elements, attributes, transform(value, bookmarks)]. A value is clean when
  *  its transform leaves it unchanged, which is also the leak check. */
 const ATTR_RULES = [
-  [/<w:hyperlink\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:tooltip)=)(["'])(.*?)\2/g, scrubChars],
-  [/<w:fldSimple\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:instr)=)(["'])(.*?)\2/g, scrubInstr],
+  [
+    /<w:hyperlink\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:w:tooltip)=)(["'])([\s\S]*?)\2/g,
+    scrubChars,
+  ],
+  [
+    /<w:fldSimple\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:w:instr)=)(["'])([\s\S]*?)\2/g,
+    scrubInstr,
+  ],
   [
     /<([\w.-]+:cNvPr|[\w.-]+:docPr|a:hlinkClick|a:hlinkHover)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-    /(\s(?:descr|title|name|tooltip)=)(["'])(.*?)\2/g,
+    /(\s(?:descr|title|name|tooltip)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ],
   // Free text only. Checkbox and dropdown w:default/w:result values are
@@ -274,12 +283,12 @@ const ATTR_RULES = [
   [/<(w:tblCaption|w:tblDescription)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars], // table alt text
   [
     /<(w:comboBox|w:dropDownList)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-    /(\s(?:w:lastValue)=)(["'])(.*?)\2/g,
+    /(\s(?:w:lastValue)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ],
   [
     /<w:listItem\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-    /(\s(?:w:displayText|w:value)=)(["'])(.*?)\2/g,
+    /(\s(?:w:displayText|w:value)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ],
   [/<w:attr\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars], // smartTagPr / customXmlPr properties
@@ -288,16 +297,26 @@ const ATTR_RULES = [
     W_VAL,
     scrubChars,
   ], // mail merge
-  [/<we:property\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:value)=)(["'])(.*?)\2/g, scrubChars], // web add-in settings
+  [/<we:property\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:value)=)(["'])([\s\S]*?)\2/g, scrubChars], // web add-in settings
+  [
+    /<[\w.-]+:signatureline\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:[\w.-]+:)?(?:suggestedsigner|suggestedsigner2|suggestedsigneremail|signinginstructions|addlxml)=)(["'])([\s\S]*?)\2/g,
+    scrubChars,
+  ], // VML signature line: signer name, title, email, instructions
+  [
+    /<[\w.-]+:permStart\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:[\w.-]+:)?ed=)(["'])([\s\S]*?)\2/g,
+    scrubChars,
+  ], // editing permission granted to a named user
   [/<w:lvlText\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubLvlText],
   [
     /<[\w.-]+:numFmt\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-    /(\s(?:formatCode)=)(["'])(.*?)\2/g,
+    /(\s(?:formatCode)=)(["'])([\s\S]*?)\2/g,
     (v) => scrubFormat(v),
   ], // chart number formats: only quoted and escaped literals
   [
     /<v:[A-Za-z]+\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-    /(\s(?:alt|title|o:title|string|href|o:href)=)(["'])(.*?)\2/g,
+    /(\s(?:alt|title|o:title|string|href|o:href)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ],
 ];
@@ -308,7 +327,7 @@ const FIXED_DATE = "2000-01-01T00:00:00Z";
 const DATE_ELEMS = /(<(vt:filetime|vt:date)(\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(<\/\2>)/g;
 const DATE_ATTR = [
   /<w:date\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-  /(\s(?:w:fullDate)=)(["'])(.*?)\2/g,
+  /(\s(?:w:fullDate)=)(["'])([\s\S]*?)\2/g,
   () => FIXED_DATE,
 ];
 // Building-block names, descriptions and categories, only in the glossary part
@@ -324,7 +343,7 @@ const TEXT_INPUT_DEFAULT = [/<w:default\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, 
 // customXml data parts: every attribute value except namespace declarations.
 const CUSTOM_ATTRS = [
   /<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g,
-  /(\s(?!xmlns|xsi:|xml:)[\w:.-]+=)(["'])(.*?)\2/g,
+  /(\s(?!xmlns|xsi:|xml:)[\w:.-]+=)(["'])([\s\S]*?)\2/g,
   scrubChars,
 ];
 // OPC part names are case-insensitive.
@@ -410,11 +429,16 @@ const nonGenericMedia = (name) =>
  *  internal relationship Targets and content-type Overrides. */
 function renameMedia(entries) {
   const renamed = new Map();
+  const taken = new Set(entries.map((e) => e.name.toLowerCase()));
   let k = 0;
   for (const { name } of entries)
     if (nonGenericMedia(name)) {
       const ext = /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1] ?? "bin";
-      renamed.set(name, `${posix.dirname(name)}/m${++k}.${ext}`);
+      let to;
+      do to = `${posix.dirname(name)}/m${++k}.${ext}`;
+      while (taken.has(to.toLowerCase()));
+      taken.add(to.toLowerCase());
+      renamed.set(name, to);
     }
   if (renamed.size === 0) return entries;
   const lower = new Map([...renamed].map(([a, b]) => [a.toLowerCase(), b]));
@@ -440,14 +464,14 @@ function renameMedia(entries) {
         (rel) =>
           /TargetMode=["']External["']/.test(rel)
             ? rel
-            : rel.replace(/(\sTarget=)(["'])(.*?)\2/, (m, pre, q, t) => {
+            : rel.replace(/(\sTarget=)(["'])([\s\S]*?)\2/, (m, pre, q, t) => {
                 const to = target(src, t);
                 return to ? pre + q + to + q : m;
               }),
       );
     } else if (/^\[Content_Types\]\.xml$/i.test(name))
       x = normalizeXml(data.toString("utf8")).replace(
-        /(\sPartName=)(["'])\/(.*?)\2/g,
+        /(\sPartName=)(["'])\/([\s\S]*?)\2/g,
         (m, pre, q, t) => {
           const to = lower.get(t.toLowerCase());
           return to ? `${pre}${q}/${to}${q}` : m;
@@ -455,6 +479,32 @@ function renameMedia(entries) {
       );
     return { name: renamed.get(name) ?? name, data: x === null ? data : Buffer.from(x, "utf8") };
   });
+}
+
+// The rules above name elements and attributes by Word's own prefixes. A part
+// that binds one of these namespaces to another prefix (or as the default)
+// can't be matched by them, so it is refused rather than half-scrubbed.
+const CANONICAL_PREFIX = {
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main": "w",
+  "http://schemas.microsoft.com/office/word/2010/wordml": "w14",
+  "http://schemas.microsoft.com/office/word/2012/wordml": "w15",
+  "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing": "wp",
+  "http://schemas.openxmlformats.org/drawingml/2006/main": "a",
+  "http://schemas.openxmlformats.org/drawingml/2006/picture": "pic",
+  "http://schemas.openxmlformats.org/officeDocument/2006/math": "m",
+  "urn:schemas-microsoft-com:vml": "v",
+  "urn:schemas-microsoft-com:office:office": "o",
+  "http://schemas.openxmlformats.org/package/2006/metadata/core-properties": "cp",
+  "http://purl.org/dc/elements/1.1/": "dc",
+};
+/** Namespace bindings that differ from Word's own prefix. */
+function oddPrefixes(x) {
+  const odd = [];
+  for (const m of x.matchAll(/\sxmlns(?::([\w.-]+))?=(["'])([\s\S]*?)\2/g)) {
+    const want = Object.hasOwn(CANONICAL_PREFIX, m[3]) ? CANONICAL_PREFIX[m[3]] : null;
+    if (want && m[1] !== want) odd.push(m[1] ?? "(default)");
+  }
+  return odd;
 }
 
 // Every text node, with the element that holds it (mixed content included).
@@ -520,6 +570,7 @@ export function leakCount(entries) {
     // Comments, CDATA, stray processing instructions or spaced "=" hide text
     // from the patterns below, so a part still holding any of them counts.
     if (normalizeXml(x) !== x) n++;
+    n += oddPrefixes(x).length;
     for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
     for (const m of x.matchAll(FORMAT_ELEMS)) if (scrubFormat(m[4]) !== m[4]) n++;
     // Fail closed: any other element's text with a real word in it (two or more
@@ -561,6 +612,8 @@ export function scrubDocx(buf) {
     }
     if (/\.(xml|rels)$/i.test(name)) {
       let x = normalizeXml(data.toString("utf8"));
+      if (oddPrefixes(x).length)
+        summary.flagged.push(`${name}: non-standard namespace prefix, not scrubbed`);
       x = x.replace(TEXT_ELEMS, (_m, open, _t, _a, body, close) => {
         summary.textNodes++;
         return open + scrubChars(body) + close;

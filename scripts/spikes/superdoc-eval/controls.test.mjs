@@ -910,7 +910,8 @@ test("written zip entries carry a valid DOS date (1980-01-01)", () => {
 test("fail closed: text under an unexpected prefix or element is counted", () => {
   const ns0 =
     '<ns0:document xmlns:ns0="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><ns0:body><ns0:p><ns0:r><ns0:t>Acme Corp settlement</ns0:t></ns0:r></ns0:p></ns0:body></ns0:document>';
-  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(ns0) }]), 1);
+  // The text, and the main namespace bound to a prefix other than "w".
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(ns0) }]), 2);
   const { summary } = scrubDocx(
     writeZip([
       ...parts(body(BASE)).filter((e) => e.name !== "word/document.xml"),
@@ -1159,4 +1160,88 @@ test("nested comment fragments are removed until none is left", () => {
   const raw = `<w:document ${W}><w:body><w:p><w:r><w:t>x<!<!---->-- Acme --></w:t></w:r></w:p></w:body></w:document>`;
   const x = scrubOne("word/document.xml", raw);
   assert.doesNotMatch(x, /Acme|<!--/);
+});
+
+// --- Controls added for the PR 2757 review, round 11 --------------------------
+
+test("an escaped operator in a formula field stays a valid entity", () => {
+  const x = fieldDoc(" = IF(Total &lt; 100, 1, 0) ");
+  assert.match(x, /&lt;/);
+  assert.doesNotMatch(x, /Total|&xx;/);
+});
+
+test("signature-line signers and editing-permission users are scrubbed", () => {
+  const raw = `<w:document ${W}><w:body><w:permStart w:id="1" w:ed="jroe@acme.com"/><v:shape><o:signatureline v:ext="edit" o:suggestedsigner="Jane Roe" o:suggestedsigner2="General Counsel" o:suggestedsigneremail="jane@acme.com"/></v:shape></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", raw)), 4);
+  assert.doesNotMatch(scrubOne("word/document.xml", raw), /Roe|acme|Counsel/);
+});
+
+test("attribute values with raw newlines are scrubbed and checked", () => {
+  const raw = `<w:document ${W}><w:body><wp:docPr id="1" name="Pic" descr="Acme Corp\nsettlement chart"/></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", raw)), 2); // name and descr
+  assert.doesNotMatch(scrubOne("word/document.xml", raw), /Acme|settlement/);
+});
+
+test("a Word namespace under another prefix is refused", () => {
+  const people =
+    '<ns1:people xmlns:ns1="http://schemas.microsoft.com/office/word/2012/wordml"><ns1:person ns1:author="Jane Roe"/></ns1:people>';
+  assert.ok(leakCount(one("word/people.xml", people)) > 0);
+  const { summary } = scrubDocx(
+    writeZip([...parts(body(BASE)), { name: "word/people.xml", data: Buffer.from(people) }]),
+  );
+  assert.ok(
+    summary.flagged.includes("word/people.xml: non-standard namespace prefix, not scrubbed"),
+  );
+  // Person attributes are matched under any prefix too.
+  assert.doesNotMatch(scrubOne("word/x.xml", '<r><q:c q:author="Jane Roe"/></r>'), /Jane/);
+});
+
+test("a renamed media file never takes an existing name", () => {
+  const { buf } = scrubDocx(
+    writeZip([
+      ...parts(body(BASE)),
+      { name: "word/media/m1.png", data: Buffer.from("x") },
+      { name: "word/media/AcmeLogo.png", data: Buffer.from("x") },
+    ]),
+  );
+  const names = readZip(buf).map((e) => e.name);
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(names.includes("word/media/m2.png"));
+});
+
+test("repeated identical paragraphs re-paired by the fallback are not reported", () => {
+  const NP = (t) => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`;
+  const a = ["<w:p/>", NP("One"), "<w:p/>", NP("Two"), "<w:p/>"];
+  const b = ["<w:p/>", NP("Uno"), "<w:p/>", NP("Dos"), "<w:p/>"];
+  const ch = compareDocx(docx(a), docx(b)).document.changes;
+  assert.ok(ch.every((c) => c.a !== c.b));
+});
+
+test("a zip entry name without the UTF-8 flag is read as CP437", () => {
+  // A stored one-entry archive, flags 0, with "é" as CP437 byte 0x82.
+  const name = Buffer.from([...Buffer.from("word/media/caf"), 0x82, ...Buffer.from(".png")]);
+  const data = Buffer.from("x");
+  const crc = crc32(data);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(1, 18);
+  local.writeUInt32LE(1, 22);
+  local.writeUInt16LE(name.length, 26);
+  const cen = Buffer.alloc(46);
+  cen.writeUInt32LE(0x02014b50, 0);
+  cen.writeUInt32LE(crc, 16);
+  cen.writeUInt32LE(1, 20);
+  cen.writeUInt32LE(1, 24);
+  cen.writeUInt16LE(name.length, 28);
+  const cdStart = 30 + name.length + 1;
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(46 + name.length, 12);
+  end.writeUInt32LE(cdStart, 16);
+  const zip = Buffer.concat([local, name, data, cen, name, end]);
+  assert.equal(readZip(zip)[0].name, "word/media/caf\u00e9.png");
 });
