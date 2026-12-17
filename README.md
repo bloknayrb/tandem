@@ -23,7 +23,7 @@ So I built Tandem. I tell Claude to pull something up in Tandem, and then I just
 
 If you're copying text back and forth between a chat window and the document you're writing, that's what this is for.
 
-You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. The setup wizard under [Install](#install) connects either one for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
+You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. Claude Desktop only acts when you ask it in Claude Desktop. For Claude to answer your comments as you leave them, use Claude Code: a session Tandem starts for you does this on its own, and one you start yourself needs a real-time route ([Real-time updates](#real-time-updates)). The setup wizard under [Install](#install) connects either one for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
 
 <p align="center">
   <img src="docs/screenshots/demo-walkthrough.gif" alt="A short animation of Tandem: with a paragraph selected, the user asks Claude whether it can lead with the request, Claude replies in the chat, two suggested rewrites appear as cards beside the document, and the user accepts both" width="800">
@@ -33,11 +33,13 @@ You'll need an AI client on your own computer. [Claude Code](https://claude.com/
 
 ## Who Tandem is for
 
+Tandem is for people who use Claude Code or Claude Desktop and keep their writing in Markdown or text files. You don't need to know Markdown: the editor shows formatted text with a toolbar.
+
 - You're drafting something long (an essay, a report, a proposal, a design doc) and you want a second reader for tone and structure.
-- You're reviewing what someone else wrote (a thesis chapter, a contract, a spec) and you want a faster pass.
+- You're reviewing what someone else wrote (a spec, a teammate's draft, a report) and you want a faster pass.
 - The AI wrote a draft and you have to decide what to keep.
 
-I built Tandem for one person working on their own documents. Those three are examples rather than a boundary, and the kind of document doesn't change how any of it works: a contract behaves the same as an essay. The interface is English-only for now.
+I built Tandem for one person working on their own documents. Those three are examples rather than a boundary, and the kind of document doesn't change how any of it works: a spec behaves the same as an essay. The interface is English-only for now.
 
 ## Install
 
@@ -45,7 +47,7 @@ I built Tandem for one person working on their own documents. Those three are ex
 
 ![The Tandem desktop app on Windows: its own title bar with the document tab and the Solo/Tandem toggle, the welcome document, and annotation cards in the side panel](docs/screenshots/14-desktop-window.png)
 
-Then connect your AI. Tandem opens a setup wizard the first time you run it. If [Claude Code](https://claude.com/claude-code) isn't installed it can install it for you in one click on all three platforms, and it writes the connection settings itself. You can reopen the wizard any time from **Settings → AI Assistant**. Two things before you start. **A Claude Pro or Max subscription includes Claude Code** (pay-as-you-go API billing works too). And **the Claude you use at claude.ai in a browser can't connect**, because a web page has no way to reach a file on your disk. The subscription alone doesn't do it: you need Claude Code, or Claude Desktop, installed locally as well.
+Then connect your AI. Tandem opens a setup wizard the first time you run it. If [Claude Code](https://claude.com/claude-code) isn't installed it can install it for you in one click on all three platforms, and it writes the connection settings itself. You can reopen the wizard any time from **Settings → AI Assistant**. Two things before you start. **A Claude Pro or Max subscription includes Claude Code** (pay-as-you-go API billing works too). And **the Claude you use at claude.ai in a browser can't connect**, because a web page has no way to reach a file on your disk. The subscription alone doesn't do it: you need Claude Code, or Claude Desktop, installed locally as well. If Claude Code isn't signed in yet (for example, because the wizard just installed it), Tandem asks you to sign in once by running `claude` in a terminal.
 
 Prefer a different AI? Any MCP-capable client can connect to the same endpoint. [docs/integrations.md](docs/integrations.md) covers what's supported and what's untested. Claude Desktop is set up by the same wizard on all three platforms; [Cowork](#cowork), its local agent mode, is not supported in this version.
 
@@ -92,6 +94,7 @@ Either way, the rest is the same:
 - Multiple documents open in tabs, with `.md`, `.markdown`, `.txt`, `.html` and [Portable Markdown](https://portablemarkdown.com/) `.pmd` support (HTML opens read-only, for reading and annotating; a `.pmd` saves only when you press Save, keeping the file's styles, images, comments and signatures). Markdown means CommonMark plus GitHub Flavored Markdown; `[[wikilinks]]` and `![[embeds]]` are saved as literal text, so Obsidian, Logseq and Foam vaults are not a supported input for this release.
 - Tandem snapshots a file before its first write, so you can restore the original from inside the app.
 - Word (`.docx`) files are not supported in this version. Word support wasn't reliable enough for serious work, so it has been taken out of the app for now; to bring a Word document in, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only.
+- From Google Docs, choose **File → Download → Markdown (.md)** and open that file. Tandem edits the copy, not the Google Doc.
 - A scratchpad (`Ctrl+N` on desktop; the **+** button in the tab bar in the browser build, where the browser itself owns `Ctrl+N`) for drafts you don't want to save to disk.
 - A command palette (`Ctrl+Shift+P`) with fuzzy search, ranked by how well each result matches.
 - Find and replace, including across all open tabs.
@@ -177,6 +180,12 @@ Tandem is at v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records wha
 | [CHANGELOG](CHANGELOG.md) | release notes |
 
 **[Browse all documentation](docs/README.md)**, grouped by what you're trying to do, with a [glossary](docs/glossary.md) of the terms the pages share.
+
+Tandem's MCP server is listed on Glama:
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/bloknayrb/tandem"><img width="380" height="200" src="https://glama.ai/mcp/servers/bloknayrb/tandem/badge" alt="Tandem MCP server"></a>
+</p>
 
 ## License
 
