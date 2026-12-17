@@ -454,3 +454,117 @@ test('Gate 2 "ids" mode: added paragraph ids pass; anything else, or a lost id, 
   both[1] = both[1].replace("Beta", "Beta!");
   assert.ok(!gate2Pass(compareDocx(plain, docx(both), { exceptions: "ids" })));
 });
+
+// --- Controls added for the PR 2757 review, round 3 ---------------------------
+
+test("a long document changed everywhere is reported, not refused", () => {
+  const many = Array.from({ length: 6000 }, (_, i) => P(String(40000000 + i), `Para ${i}`));
+  const all = many.map((p) => p.replace("Para", "Edit"));
+  const r = compareDocx(docx(many), docx(all));
+  assert.equal(r.document.changes.length, 6000);
+  assert.ok(r.document.changes.every((c) => c.kind === "mod"));
+});
+
+test("fields keep bookmark targets across parts and in w:fldSimple", () => {
+  const doc = `<w:document ${W}><w:body><w:bookmarkStart w:id="1" w:name="ClauseRef"/><w:fldSimple w:instr=" REF ClauseRef \\h "/></w:body></w:document>`;
+  const hdr = `<w:hdr ${W}><w:p><w:r><w:instrText> REF ClauseRef \\h </w:instrText></w:r></w:p></w:hdr>`;
+  const src = writeZip([...parts(doc), { name: "word/header1.xml", data: Buffer.from(hdr) }]);
+  const { buf, summary } = scrubDocx(src);
+  const out = Object.fromEntries(readZip(buf).map((e) => [e.name, e.data.toString("utf8")]));
+  assert.match(out["word/document.xml"], /w:instr=" REF ClauseRef \\h "/);
+  assert.match(out["word/header1.xml"], /REF ClauseRef/);
+  assert.equal(summary.leakedTextNodes, 0);
+});
+
+test("a UNC path in a field is scrubbed; only one-character switches are kept", () => {
+  const instr = " INCLUDEPICTURE \\\\acme-fs\\clients\\AcmeCorp\\logo.png \\d ";
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:r><w:instrText>${instr}</w:instrText></w:r></w:body></w:document>`,
+  );
+  assert.doesNotMatch(x, /acme|clients|logo/i);
+  assert.match(x, / \\d </);
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(x) }]), 0);
+  assert.equal(
+    leakCount([
+      { name: "word/document.xml", data: Buffer.from(`<w:instrText>${instr}</w:instrText>`) },
+    ]),
+    1,
+  );
+});
+
+test("style, property and formula arguments of fields are kept", () => {
+  const f = (t) =>
+    scrubOne(
+      "word/document.xml",
+      `<w:document ${W}><w:body><w:r><w:instrText>${t}</w:instrText></w:r></w:body></w:document>`,
+    );
+  assert.match(f(' STYLEREF "Heading 1" '), / STYLEREF "Heading 1" /);
+  assert.match(f(' TOC \\t "Heading 1,1" \\o "1-3" '), /\\t "Heading 1,1"/);
+  assert.match(f(" DOCPROPERTY Title "), / DOCPROPERTY Title /);
+  assert.match(f(" = SUM(ABOVE) "), / = SUM\(ABOVE\) /);
+  assert.match(f(" = Total*7 "), / = Xxxxx\*0 /);
+});
+
+test("form fields: text-input default scrubbed; checkbox and dropdown values kept", () => {
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:ffData><w:checkBox><w:default w:val="true"/></w:checkBox></w:ffData><w:ffData><w:ddList><w:result w:val="2"/><w:listEntry w:val="Acme"/></w:ddList></w:ffData><w:ffData><w:textInput><w:default w:val="Jane Roe"/></w:textInput></w:ffData></w:body></w:document>`,
+  );
+  assert.match(x, /<w:default w:val="true"\/>/);
+  assert.match(x, /<w:result w:val="2"\/>/);
+  assert.doesNotMatch(x, /Acme|Jane|Roe/);
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(x) }]), 0);
+});
+
+test("dropdowns, smart tags, custom XML attributes, level text, template and mail merge", () => {
+  const doc = `<w:document ${W}><w:body><w:listItem w:displayText="Acme Holdings" w:value="Acme"/><w:smartTagPr><w:attr w:name="Street" w:val="12 Main St"/></w:smartTagPr></w:body></w:document>`;
+  const num = `<w:numbering ${W}><w:lvl><w:lvlText w:val="Article %1."/></w:lvl></w:numbering>`;
+  const settings = `<w:settings ${W}><w:mailMerge><w:connectString w:val="Provider=Acme;Data Source=C:\\Acme.xlsx"/><w:query w:val="SELECT * FROM Clients"/></w:mailMerge></w:settings>`;
+  const custom = '<root xmlns:c="urn:x"><Client name="Acme" c:id="7">Acme</Client></root>';
+  const app =
+    "<Properties><Template>AcmeTemplate.dotm</Template><HyperlinkBase>https://acme.example</HyperlinkBase></Properties>";
+  const src = [
+    ...parts(doc, { "word/numbering.xml": num, "word/settings.xml": settings }),
+    { name: "customXml/item1.xml", data: Buffer.from(custom) },
+    { name: "docProps/app.xml", data: Buffer.from(app) },
+  ];
+  assert.ok(leakCount(src) >= 9);
+  const { buf, summary } = scrubDocx(writeZip(src));
+  const all = readZip(buf)
+    .map((e) => e.data.toString("utf8"))
+    .join("\n");
+  assert.doesNotMatch(all, /Acme|Main|Clients|Article/);
+  assert.match(all, /w:name="Street"/);
+  assert.match(all, /w:val="Xxxxxxx %1\."/);
+  assert.match(all, /xmlns:c="urn:x"/);
+  assert.equal(summary.leakedTextNodes, 0);
+});
+
+test("a new run inside w:ins with foreign formatting is reported", () => {
+  const a = "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>A</w:t></w:r></w:p>";
+  const b = a.replace(
+    "</w:p>",
+    '<w:ins w:id="1" w:author="x"><w:r><w:rPr><w:i/></w:rPr><w:t>B</w:t></w:r></w:ins></w:p>',
+  );
+  assert.deepEqual(paragraphDetail(a, b).newRunsForeignRPr, ["<w:rPr><w:i/></w:rPr>"]);
+});
+
+test("an added timestamp element fails Gate 2; a changed value passes", () => {
+  const noMod = docx(BASE, {
+    "docProps/core.xml": '<cp:coreProperties xmlns:cp="c" xmlns:dcterms="d"></cp:coreProperties>',
+  });
+  const withMod = docx(BASE, {
+    "docProps/core.xml":
+      '<cp:coreProperties xmlns:cp="c" xmlns:dcterms="d"><dcterms:modified>2026-12-17</dcterms:modified></cp:coreProperties>',
+  });
+  assert.ok(!gate2Pass(compareDocx(noMod, withMod)));
+});
+
+test("a third copy of an already-duplicated id, and single-quoted ids, are caught", () => {
+  const twice = [...BASE, P("10000002", "dup")];
+  const thrice = [...twice, P("10000002", "dup again")];
+  assert.deepEqual(compareDocx(docx(twice), docx(thrice)).newDuplicateIds, ["paraId:10000002"]);
+  const single = [...BASE, "<w:p w14:paraId='10000001'><w:r><w:t>x</w:t></w:r></w:p>"];
+  assert.deepEqual(compareDocx(orig, docx(single)).newDuplicateIds, ["paraId:10000001"]);
+});

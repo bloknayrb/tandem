@@ -171,7 +171,10 @@ function alignDp(A, B) {
     // Too large for a full table: split at unique common nodes and align the
     // gaps between them, so far-apart edits in a long document still align.
     const anc = anchors(A, B);
-    if (anc.length === 0) throw new Error(`alignment too large (${n}x${m}) and no anchors`);
+    // No common node at all: report the whole region as replaced. diffList
+    // then pairs the nodes by paraId or position and reports each change.
+    if (anc.length === 0)
+      return [...A.map((_, a) => ({ op: "del", a })), ...B.map((_, b) => ({ op: "ins", b }))];
     const ops = [];
     let pa = 0,
       pb = 0;
@@ -239,16 +242,16 @@ function diffList(xa, A, xb, B, path, out) {
     const pairsOut = [];
     const usedIns = new Set();
     const restDels = [];
+    const insById = new Map();
+    for (const x of inss) {
+      const id = attr(B[x.b].openTag, "w14:paraId");
+      if (id && !insById.has(`${B[x.b].tag} ${id}`)) insById.set(`${B[x.b].tag} ${id}`, x);
+    }
     for (const d of dels) {
       const a = A[d.a];
-      const id = a.openTag ? attr(a.openTag, "w14:paraId") : null;
-      const hit = id
-        ? inss.find(
-            (x) =>
-              !usedIns.has(x) && B[x.b].tag === a.tag && attr(B[x.b].openTag, "w14:paraId") === id,
-          )
-        : undefined;
-      if (hit) {
+      const id = attr(a.openTag, "w14:paraId");
+      const hit = id ? insById.get(`${a.tag} ${id}`) : undefined;
+      if (hit && !usedIns.has(hit)) {
         usedIns.add(hit);
         pairsOut.push([d, hit]);
       } else restDels.push(d);
@@ -356,6 +359,19 @@ function markersKept(ma, mb, tA, tB) {
   );
 }
 
+/** Runs at any depth (inside w:ins, w:hyperlink, w:smartTag, w:sdt …),
+ *  never inside property elements such as w:pPr or w:rPrChange. */
+const NOT_CONTENT = new Set(["w:pPr", "w:rPr", "w:rPrChange", "w:pPrChange", "#text", "#other"]);
+function runsIn(xml, nodes) {
+  const out = [];
+  for (const n of nodes) {
+    if (n.tag === "w:r") out.push(n);
+    else if (!NOT_CONTENT.has(n.tag) && !n.selfClosing)
+      out.push(...runsIn(xml, elemChildren(xml, n)));
+  }
+  return out;
+}
+
 /** Within one modified paragraph: is everything outside one contiguous edited
  *  block byte-identical, and do new runs reuse existing run properties? */
 export function paragraphDetail(aRaw, bRaw) {
@@ -370,10 +386,12 @@ export function paragraphDetail(aRaw, bRaw) {
   const pPr = (nodes) => nodes.find((n) => n.tag === "w:pPr")?.raw ?? null;
   // The first w:rPr child of a run (a nested w:rPrChange holds its own w:rPr).
   const runRPr = (xml, run) => elemChildren(xml, run).find((c) => c.tag === "w:rPr")?.raw ?? "";
-  const origRPr = new Set(A.filter((n) => n.tag === "w:r").map((n) => runRPr(aRaw, n)));
-  const newRunsForeignRPr = ops
-    .filter((o) => o.op === "ins" && B[o.b].tag === "w:r")
-    .map((o) => runRPr(bRaw, B[o.b]))
+  const origRPr = new Set(runsIn(aRaw, A).map((n) => runRPr(aRaw, n)));
+  const newRunsForeignRPr = runsIn(
+    bRaw,
+    ops.filter((o) => o.op === "ins").map((o) => B[o.b]),
+  )
+    .map((r) => runRPr(bRaw, r))
     .filter((r) => !origRPr.has(r));
   const tA = textOf(aRaw),
     tB = textOf(bRaw);
@@ -427,20 +445,18 @@ export function additionsOnly(xa, na, xb, nb, allowed) {
   return true;
 }
 
-const IDS = /\bw14:(paraId|textId)="([0-9A-Fa-f]{8})"/g;
-function dupIds(entries) {
+const IDS = /\bw14:(paraId|textId)=(["'])([0-9A-Fa-f]{8})\2/g;
+/** Count of each paraId/textId value across the package. */
+function idCounts(entries) {
   const seen = new Map();
   for (const { name, data } of entries)
     if (name.endsWith(".xml"))
       for (const m of data.toString("utf8").matchAll(IDS)) {
-        if (m[1] === "textId" && m[2] === "77777777") continue; // Word's placeholder value
-        const k = `${m[1]}:${m[2].toUpperCase()}`;
+        if (m[1] === "textId" && m[3] === "77777777") continue; // Word's placeholder value
+        const k = `${m[1]}:${m[3].toUpperCase()}`;
         seen.set(k, (seen.get(k) ?? 0) + 1);
       }
-  return [...seen]
-    .filter(([, c]) => c > 1)
-    .map(([k]) => k)
-    .sort();
+  return seen;
 }
 
 const TIMESTAMP_PARTS = new Set(["docProps/core.xml", "docProps/app.xml"]);
@@ -525,12 +541,13 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
       continue;
     }
     if (TIMESTAMP_PARTS.has(n)) {
+      // Blank the value only: the element itself must be present on both sides.
       const strip = (buf) =>
         buf
           .toString("utf8")
           .replace(
-            /<dcterms:modified\b[^>]*>[^<]*<\/dcterms:modified>|<TotalTime>[^<]*<\/TotalTime>/g,
-            "",
+            /(<dcterms:modified\b[^>]*>)[^<]*(<\/dcterms:modified>)|(<TotalTime>)[^<]*(<\/TotalTime>)/g,
+            (_m, a1, a2, b1, b2) => (a1 ? a1 + a2 : b1 + b2),
           );
       if (strip(a) === strip(b)) {
         r.partsChangedAllowed.push(n);
@@ -552,8 +569,13 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
     }
     r.partsChanged.push(n);
   }
-  const before = new Set(dupIds(ea));
-  r.newDuplicateIds = dupIds(eb).filter((k) => !before.has(k));
+  // A duplicate is new if the saved file has more copies of an id than the
+  // original did (so a third copy of an already-duplicated id counts).
+  const before = idCounts(ea);
+  r.newDuplicateIds = [...idCounts(eb)]
+    .filter(([k, c]) => c > 1 && c > (before.get(k) ?? 0))
+    .map(([k]) => k)
+    .sort();
   return r;
 }
 

@@ -44,7 +44,7 @@ const leaks = (s) =>
 
 // Elements whose text content is scrubbed whole.
 const TEXT_ELEMS =
-  /(<(w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|Company|Manager|vt:lpwstr|vt:lpstr)(\s[^>]*)?>)([^<]*)(<\/\2>)/g;
+  /(<(w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr)(\s[^>]*)?>)([^<]*)(<\/\2>)/g;
 
 // ---------------------------------------------------------------- field codes
 // A field's instruction can be split over several w:instrText runs, so each
@@ -77,29 +77,52 @@ const unquote = (t) =>
     : t.startsWith('"') && t.endsWith('"') && t.length >= 2
       ? t.slice(1, -1)
       : t;
+// Keywords and functions of "=" formula fields.
+const FORMULA_WORDS = new Set(
+  (
+    "ABOVE BELOW LEFT RIGHT ABS AND AVERAGE COUNT DEFINED FALSE IF INT MAX MIN MOD NOT OR " +
+    "PRODUCT ROUND SIGN SUM TRUE"
+  ).split(" "),
+);
+// Fields whose first argument names a style or a document property, kept so the
+// field still resolves (style names are not scrubbed in styles.xml).
+const NAMED_ARG = new Set(["STYLEREF", "DOCPROPERTY"]);
 /** [start,end) ranges of `instr` to scrub. */
 function fieldScrubRanges(instr, bookmarks) {
   const ranges = [];
   let prevSwitch = null;
-  let first = true;
+  let keyword = null;
+  let index = 0;
   for (const m of instr.matchAll(/&quot;.*?&quot;|"[^"]*"|[^\s"]+/g)) {
     const tok = m[0];
     const v = unquote(tok);
+    const i = index++;
+    if (i === 0 && tok.startsWith("=")) keyword = "=";
+    if (keyword === "=") {
+      // Formula: keep function names, ABOVE/LEFT/..., operators; scrub other words.
+      for (const w of tok.matchAll(/[\p{L}\p{N}]+/gu))
+        if (!FORMULA_WORDS.has(w[0].toUpperCase()))
+          ranges.push([m.index + w.index, m.index + w.index + w[0].length]);
+      continue;
+    }
     let keep;
-    if (/^\\\S+$/.test(tok)) {
+    if (/^\\[A-Za-z*#@!]$/.test(tok)) {
+      // A real switch: a backslash and one switch character (\h, \o, \*, \@, \#).
       keep = true;
       prevSwitch = tok.slice(1);
     } else {
+      if (i === 0 && FIELD_KEYWORDS.has(v.toUpperCase())) keyword = v.toUpperCase();
       keep =
-        (first && FIELD_KEYWORDS.has(v.toUpperCase())) ||
+        (i === 0 && keyword !== null) ||
+        (i === 1 && NAMED_ARG.has(keyword)) ||
         !/[\p{L}\p{N}]/u.test(v) ||
         bookmarks.has(v) ||
         (prevSwitch === "*" && FORMAT_WORDS.has(v.toUpperCase())) ||
         (prevSwitch === "@" && DATE_PICTURE.test(v)) ||
+        (prevSwitch === "t" && keyword === "TOC") ||
         (prevSwitch !== null && /^\d{1,2}(-\d{1,2})?$/.test(v));
       prevSwitch = null;
     }
-    first = false;
     if (!keep) ranges.push([m.index, m.index + tok.length]);
   }
   return ranges;
@@ -178,20 +201,58 @@ const PERSON_ATTRS =
 // something refers back to are left alone: bookmark names (w:hyperlink w:anchor
 // and REF fields), form-field names (w:ffData/w:name, read by macros and REF)
 // and document-variable names (DOCVARIABLE fields).
+// Numbering level text: letters are free text ("Article %1"), but %N is the
+// level placeholder and must survive.
+const scrubLvlText = (v) =>
+  v
+    .split(/(%\d)/)
+    .map((seg, i) => (i % 2 ? seg : scrubChars(seg)))
+    .join("");
+const W_VAL = /(\s(?:w:val)=)(["'])(.*?)\2/g;
+/** [elements, attributes, transform(value, bookmarks)]. A value is clean when
+ *  its transform leaves it unchanged, which is also the leak check. */
 const ATTR_RULES = [
-  [/<(w:hyperlink|w:fldSimple)\b[^>]*>/g, /(\s(?:w:tooltip|w:instr)=)(["'])(.*?)\2/g],
+  [/<w:hyperlink\b[^>]*>/g, /(\s(?:w:tooltip)=)(["'])(.*?)\2/g, scrubChars],
+  [/<w:fldSimple\b[^>]*>/g, /(\s(?:w:instr)=)(["'])(.*?)\2/g, scrubInstr],
   [
     /<(wp:docPr|pic:cNvPr|wps:cNvPr|a:hlinkClick|a:hlinkHover)\b[^>]*>/g,
     /(\s(?:descr|title|name|tooltip)=)(["'])(.*?)\2/g,
+    scrubChars,
   ],
-  [
-    /<(w:alias|w:tag|w:default|w:helpText|w:statusText|w:listEntry|w:result)\b[^>]*>/g,
-    /(\s(?:w:val)=)(["'])(.*?)\2/g,
-  ],
-  [/<w:docVar\b[^>]*>/g, /(\s(?:w:val)=)(["'])(.*?)\2/g],
-  [/<v:[A-Za-z]+\b[^>]*>/g, /(\s(?:alt|title|o:title|string)=)(["'])(.*?)\2/g],
+  // Free text only. Checkbox and dropdown w:default/w:result values are
+  // booleans and indexes; a text input's w:default is handled in TEXT_INPUT.
+  [/<(w:alias|w:tag|w:helpText|w:statusText|w:listEntry)\b[^>]*>/g, W_VAL, scrubChars],
+  [/<w:docVar\b[^>]*>/g, W_VAL, scrubChars],
+  [/<w:listItem\b[^>]*>/g, /(\s(?:w:displayText|w:value)=)(["'])(.*?)\2/g, scrubChars],
+  [/<w:attr\b[^>]*>/g, W_VAL, scrubChars], // smartTagPr / customXmlPr properties
+  [/<(w:connectString|w:query|w:udl|w:table|w:src)\b[^>]*>/g, W_VAL, scrubChars], // mail merge
+  [/<w:lvlText\b[^>]*>/g, W_VAL, scrubLvlText],
+  [/<v:[A-Za-z]+\b[^>]*>/g, /(\s(?:alt|title|o:title|string)=)(["'])(.*?)\2/g, scrubChars],
 ];
-const scrubAttr = (pre, v) => (/w:instr=$/.test(pre) ? scrubInstr(v) : scrubChars(v));
+const TEXT_INPUT = /<w:textInput\b[\s\S]*?<\/w:textInput>/g;
+const TEXT_INPUT_DEFAULT = [/<w:default\b[^>]*>/g, W_VAL, scrubChars];
+// customXml data parts: every attribute value except namespace declarations.
+const CUSTOM_ATTRS = [/<[^\s/>!?][^>]*>/g, /(\s(?!xmlns)[\w:.-]+=)(["'])(.*?)\2/g, scrubChars];
+const isCustomData = (name) => /^customXml\//.test(name) && !/itemProps|_rels/.test(name);
+/** Apply one rule; `onValue` sees each value and returns its replacement. */
+const applyRule = (x, [elems, attrs, fn], bookmarks, onValue) =>
+  x.replace(elems, (tag) =>
+    tag.replace(attrs, (_m, pre, q, v) => pre + q + onValue(v, fn(v, bookmarks)) + q),
+  );
+/** Every attribute rule that applies to a part, text inputs included. */
+function eachAttrRule(name, x, bookmarks, onValue) {
+  for (const rule of ATTR_RULES) x = applyRule(x, rule, bookmarks, onValue);
+  x = x.replace(TEXT_INPUT, (blk) => applyRule(blk, TEXT_INPUT_DEFAULT, bookmarks, onValue));
+  if (isCustomData(name)) x = applyRule(x, CUSTOM_ATTRS, bookmarks, onValue);
+  return x;
+}
+const allBookmarks = (entries) => {
+  const set = new Set();
+  for (const { name, data } of entries)
+    if (/\.xml$/i.test(name))
+      for (const m of data.toString("utf8").matchAll(BOOKMARK_NAME)) set.add(m[2]);
+  return set;
+};
 
 const PNG_1PX = Buffer.from(
   "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8ffff3f0005fe02fe0def46b80000000049454e44ae426082",
@@ -211,22 +272,24 @@ const PLACEHOLDER = { png: PNG_1PX, jpg: JPG_1PX, jpeg: JPG_1PX, gif: GIF_1PX };
  *  nodes, field instructions (a scrubbed instruction must scrub to itself), and
  *  every attribute the scrubber is meant to clear. */
 export function leakCount(entries) {
-  const TEXTY = /<(w:t|w:delText|a:t|m:t|c:v|vt:lpstr|vt:lpwstr)(\s[^>]*)?>([^<]*)<\//g;
+  const TEXTY =
+    /<(w:t|w:delText|a:t|m:t|c:v|vt:lpstr|vt:lpwstr|Template|HyperlinkBase)(\s[^>]*)?>([^<]*)<\//g;
+  const bookmarks = allBookmarks(entries); // fields may refer to a bookmark in another part
   let n = 0;
   for (const e of entries) {
     if (!/\.xml$/.test(e.name)) continue;
     const x = e.data.toString("utf8");
     for (const m of x.matchAll(TEXTY)) if (leaks(m[3])) n++;
-    const bookmarks = new Set([...x.matchAll(BOOKMARK_NAME)].map((m) => m[2]));
     for (const f of fields(x)) {
       const joined = f.nodes.map((nd) => x.slice(nd.bodyStart, nd.bodyEnd)).join("");
       if (scrubInstr(joined, bookmarks) !== joined) n++;
     }
     for (const m of x.matchAll(PERSON_ATTRS)) if (leaks(m[3])) n++;
-    for (const [elems, attrs] of ATTR_RULES)
-      for (const tag of x.match(elems) ?? [])
-        for (const m of tag.matchAll(attrs))
-          if (/w:instr=$/.test(m[1]) ? scrubInstr(m[3]) !== m[3] : leaks(m[3])) n++;
+    eachAttrRule(e.name, x, bookmarks, (v, scrubbed) => {
+      if (scrubbed !== v) n++;
+      return v;
+    });
+    if (isCustomData(e.name)) for (const m of x.matchAll(/>([^<]+)</g)) if (leaks(m[1])) n++;
   }
   return n;
 }
@@ -234,10 +297,7 @@ export function leakCount(entries) {
 export function scrubDocx(buf) {
   const summary = { textNodes: 0, attrs: 0, externalTargets: 0, mediaReplaced: 0, flagged: [] };
   const entries = readZip(buf);
-  const bookmarks = new Set();
-  for (const { name, data } of entries)
-    if (/\.xml$/i.test(name))
-      for (const m of data.toString("utf8").matchAll(BOOKMARK_NAME)) bookmarks.add(m[2]);
+  const bookmarks = allBookmarks(entries);
   const out = entries.map(({ name, data }) => {
     if (/\.(xml|rels)$/i.test(name)) {
       let x = data.toString("utf8");
@@ -250,20 +310,17 @@ export function scrubDocx(buf) {
         summary.attrs++;
         return pre + q + scrubChars(v) + q;
       });
-      for (const [elems, attrs] of ATTR_RULES)
-        x = x.replace(elems, (tag) =>
-          tag.replace(attrs, (_m, pre, q, v) => {
-            summary.attrs++;
-            return pre + q + scrubAttr(pre, v) + q;
-          }),
-        );
+      x = eachAttrRule(name, x, bookmarks, (_v, scrubbed) => {
+        summary.attrs++;
+        return scrubbed;
+      });
       x = x.replace(/<Relationship\b[^>]*>/g, (rel) => {
         if (!/TargetMode=["']External["']/.test(rel)) return rel;
         summary.externalTargets++;
         return rel.replace(/\bTarget=(["']).*?\1/, 'Target="https://example.com/x"');
       });
-      if (/^customXml\//.test(name) && !/itemProps|_rels/.test(name)) {
-        summary.flagged.push(`${name}: custom XML text scrubbed by letter only`);
+      if (isCustomData(name)) {
+        summary.flagged.push(`${name}: custom XML text and attributes scrubbed by letter only`);
         x = x.replace(/>([^<]+)</g, (_m, t) => `>${scrubChars(t)}<`);
       }
       if (/^word\/charts\//.test(name))
