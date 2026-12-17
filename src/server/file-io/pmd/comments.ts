@@ -487,9 +487,18 @@ function staleQuote(b: IndexedBlock, block: AttrBlock): boolean {
   return quote !== undefined && b.text !== undefined && !b.text.includes(quote);
 }
 
+/**
+ * Did block `b` come through this save with its text unchanged: the one
+ * block of its text in both bodies, or the block the save paired it with
+ * (which tells apart blocks of the same text)?
+ */
+function unchanged(b: IndexedBlock, ctx: LineContext): boolean {
+  return exactSurvivor(b, ctx) !== undefined || pairedTarget(b, ctx)?.key === b.key;
+}
+
 /** The comment on disk block `b`, rewritten for where it goes. */
 function moveComment(line: string, block: AttrBlock, b: IndexedBlock, ctx: LineContext) {
-  if (staleQuote(b, block) && !exactSurvivor(b, ctx)) return goneWithLine(line, block, ctx);
+  if (staleQuote(b, block) && !unchanged(b, ctx)) return goneWithLine(line, block, ctx);
   const quote = judgedQuote(b, block);
   const target = resolveTarget(b, quote, ctx);
   if (target === null) return goneWithLine(line, block, ctx);

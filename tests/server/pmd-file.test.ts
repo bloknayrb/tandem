@@ -452,7 +452,7 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
     expect(saved.notices).toContainEqual({ kind: "tasks-as-text" });
   });
 
-  it("writes a link's URL as it reads back, and a link with no URL as its text", () => {
+  it("writes a link's URL as it reads back, and a link with no URL as `<>`", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({
@@ -463,7 +463,7 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
         { type: "link", url: "", children: [{ type: "text", value: "m" }] },
       ],
     });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n[l](http://x/a%20b) m");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n[l](http://x/a%20b) [m](<>)");
   });
 
   it("leaves an empty or blank-only body unchanged with no edit", () => {
@@ -1878,7 +1878,7 @@ describe("PMD save, twenty-fifth review round", () => {
     expect(out).toContain("re=h1");
   });
 
-  it("reports a dropped mark for a link with an empty target", () => {
+  it("keeps a link with an empty target, which CommonMark reads as a link", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children[0] = {
@@ -1888,8 +1888,8 @@ describe("PMD save, twenty-fifth review round", () => {
       ],
     } as Paragraph;
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("here");
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(bodyOf(saved.text)).toBe("[here](<>)");
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
   });
 });
 
@@ -2939,5 +2939,36 @@ describe("PMD save, spec 6c9d3d0 desktop test", () => {
       children: [para("three")],
     });
     expect(bodyOf(savePmd(text, tree).text)).toBe("-   one\n-   two\n-   three");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 4", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps an item's rule when the item is renumbered", () => {
+    const text = file("1. ---\n2. b");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.unshift({
+      type: "listItem",
+      spread: false,
+      children: [para("new")],
+    });
+    const back = loadPmd(savePmd(text, tree).text).tree.children[0] as List;
+    expect(back.children.map((it) => it.children.map((c) => c.type))).toEqual([
+      ["paragraph"],
+      ["thematicBreak"],
+      ["paragraph"],
+    ]);
+  });
+
+  it("keeps a stale quote on an unchanged block whose text appears twice", () => {
+    const text = file(
+      "The _draft_ note.\n\nThe _draft_ note.\n\nOther.",
+      '%PMD:comments\n::: comment {#c at=1 quote="_draft_ note" by=A}\nHi.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children[2] = para("Other, edited.");
+    expect(savePmd(text, tree).text).toContain('::: comment {#c at=1 quote="_draft_ note" by=A}');
   });
 });

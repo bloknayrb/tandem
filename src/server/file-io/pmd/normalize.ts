@@ -156,11 +156,6 @@ function linkTitle(title: string | null | undefined, report: NormalizeReport): s
 function link(n: PhrasingContent & { type: "link" }, place: Place, report: NormalizeReport) {
   const title = linkTitle(n.title, report);
   const children = phrasing(n.children, place, report);
-  // PMD has no link with no target, so the mark is lost and the user told.
-  if (n.url === "") {
-    report.droppedMarks = true;
-    return children;
-  }
   // Blank text reads back as a raw run (the reader's form), so it is one.
   if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
     const text = children.map((c) => (c as { value: string }).value).join("");

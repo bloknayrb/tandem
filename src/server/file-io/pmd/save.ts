@@ -317,7 +317,11 @@ function layItem(marker: string, items: OutLine[], width = marker.length): OutLi
     width,
   );
   if (content.length === 0) return [{ text: texts[0], abs: null }];
-  return content.map((l, k) => ({ ...l, text: texts[k] }));
+  // A first line that would make the marker line a rule (`- ---`) goes on
+  // the line after a marker of its own: one line more than the content.
+  const lead = texts.length - content.length;
+  const head = lead === 1 ? [{ text: texts[0], abs: null }] : [];
+  return [...head, ...content.map((l, k) => ({ ...l, text: texts[k + lead] }))];
 }
 
 /** An item's lines as its content sees them, partial tabs resolved. */
