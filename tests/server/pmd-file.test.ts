@@ -3114,3 +3114,75 @@ describe("PMD save, spec 6c9d3d0 review round 7", () => {
     expect(parseBody("<pre/>\ntext").blocks.map((b) => b.node.type)).toEqual(["html"]);
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 8", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("drops an indented highlight whose block is deleted", () => {
+    const text = file(
+      "One.\n\nTwo foo.",
+      '%PMD:comments\n  :: comment {#h1 at=3 quote="foo" by=A}\n',
+    );
+    const tree = editorTree(text);
+    tree.children.pop();
+    expect(savePmd(text, tree).text).not.toContain("#h1");
+  });
+
+  it("parts a paragraph from a list whose first item starts with a rule", () => {
+    const text = file("Intro.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [
+        {
+          type: "listItem",
+          spread: false,
+          children: [
+            para("para"),
+            {
+              type: "list",
+              ordered: false,
+              spread: false,
+              children: [
+                { type: "listItem", spread: false, children: [{ type: "thematicBreak" }] },
+              ],
+            },
+          ],
+        },
+      ],
+    } as List);
+    const back = loadPmd(savePmd(text, tree).text).tree.children[1] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual(["paragraph", "list"]);
+  });
+
+  it("collects a directive's id when a tab indents its opener in an item", () => {
+    const list = parseBody("- a\n  \t::: note {#x}\n  y\n  :::").blocks[0] as {
+      items: { children: { ids?: string[] }[] }[];
+    };
+    expect(list.items[0].children.flatMap((c) => c.ids ?? [])).toContain("x");
+  });
+
+  it("sees a run across an escaped backslash in a heading as one run", () => {
+    const report = newReport();
+    const lines = writeBlock(
+      {
+        type: "heading",
+        depth: 1,
+        children: [
+          { type: "emphasis", children: [{ type: "text", value: "a\\" }] },
+          { type: "strong", children: [{ type: "text", value: "b" }] },
+        ],
+      },
+      report,
+    );
+    const back = parseBody(lines.join("\n")).blocks[0].node as { children: unknown[] };
+    // Whatever the writer chose, it reads back as written: either both marks,
+    // or the loss is reported.
+    expect(report.droppedMarks || back.children.length === 2).toBe(true);
+    if (!report.droppedMarks)
+      expect(back.children).toMatchObject([{ type: "emphasis" }, { type: "strong" }]);
+  });
+});

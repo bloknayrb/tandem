@@ -129,8 +129,9 @@ function frameSlice(frame: Line[], from: number, to: number): SrcLine[] {
 }
 
 /** The id a directive marker line's attribute block declares, as a list. */
-function directiveIds(text: string): string[] {
-  const src = (isDirectiveOpen(text) ?? isLeafDirective(text))?.[2];
+function directiveIds(line: SrcLine): string[] {
+  const col = line.col ?? 0;
+  const src = (isDirectiveOpen(line.text, col) ?? isLeafDirective(line.text, col))?.[2];
   const block = src === undefined ? null : parseAttrBlock(src, 0);
   const id = block ? attrId(block) : undefined;
   return id ? [id] : [];
@@ -264,7 +265,7 @@ function rawLeaf(leaf: PLeaf, marker?: LeafBlock["marker"]): LeafBlock {
   const out: LeafBlock = { kind: "leaf", node: rawNode(leaf.lines), lines: leaf.lines, gap: 0 };
   if (marker) {
     out.marker = marker;
-    out.ids = directiveIds(leaf.lines[0].text);
+    out.ids = directiveIds(leaf.lines[0]);
   }
   return out;
 }
@@ -391,7 +392,7 @@ function directiveOf(ctx: Ctx, d: PCont, frame: Line[]): PmdBlock[] {
         lines,
         gap: 0,
         cells: tableBlock?.cells,
-        ids: [...directiveIds(open.text), ...collectIds(children)],
+        ids: [...directiveIds(open), ...collectIds(children)],
         inner: children,
       },
     ];
@@ -403,7 +404,7 @@ function directiveOf(ctx: Ctx, d: PCont, frame: Line[]): PmdBlock[] {
       lines: [open],
       gap: 0,
       marker: "open",
-      ids: directiveIds(open.text),
+      ids: directiveIds(open),
     },
   ];
   out.push(...children);

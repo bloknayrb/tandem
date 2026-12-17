@@ -30,14 +30,14 @@ export function unindented(text: string, col = 0): string | null {
 }
 
 /** `::: name {attrs}` (with up to three spaces before it): the match, name in [1]. */
-export function isDirectiveOpen(text: string): RegExpExecArray | null {
-  const t = unindented(text);
+export function isDirectiveOpen(text: string, col = 0): RegExpExecArray | null {
+  const t = unindented(text, col);
   const m = t === null ? null : DIRECTIVE_OPEN.exec(t);
   return m && directiveAttrsOk(m[2]) ? m : null;
 }
 
-export function isLeafDirective(text: string): RegExpExecArray | null {
-  const t = unindented(text);
+export function isLeafDirective(text: string, col = 0): RegExpExecArray | null {
+  const t = unindented(text, col);
   const m = t === null ? null : LEAF_DIRECTIVE.exec(t);
   return m && directiveAttrsOk(m[2]) ? m : null;
 }

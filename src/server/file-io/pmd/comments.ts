@@ -63,7 +63,8 @@ const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
 /** How many comments (replies included) a comments section holds. */
 export function countComments(lines: readonly string[]): number {
   let n = 0;
-  for (const line of lines) if (COMMENT_LINE.test(line)) n++;
+  // The reader takes a comment opener indented up to three spaces.
+  for (const line of lines) if (COMMENT_LINE.test(line.replace(/^ {0,3}/, ""))) n++;
   return n;
 }
 /** A quote shorter than this is too common to find again by its text alone. */
@@ -114,7 +115,7 @@ function orphanReplies(out: string[], topLevel: TopLevel[], ctx: LineContext): v
 
 /** SPEC 2.4: a comment with no content (a leaf) is a highlight when it has a quote. */
 function isHighlight(line: string, block: AttrBlock): boolean {
-  return line.startsWith(":: ") && attrValue(block, "quote") !== undefined;
+  return /^ {0,3}:: /.test(line) && attrValue(block, "quote") !== undefined;
 }
 
 /**

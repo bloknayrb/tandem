@@ -40,6 +40,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/space.ts",
   "src/server/file-io/pmd/table.ts",
+  "src/server/file-io/pmd/write-marks.ts",
   "src/server/file-io/pmd/write.ts",
   "src/server/mcp/document-model.ts",
   "src/server/mcp/populate-lines.ts",

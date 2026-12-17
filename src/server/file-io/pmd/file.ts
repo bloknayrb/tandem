@@ -157,17 +157,19 @@ function prefixTo(line: string, col: number): string {
  * paragraph is paired with it but is gone.
  */
 function survivesIn(lineMap: Map<number, number>, rel: Map<number, SrcLine>) {
-  return (abs: number, text: string) => {
-    const at = lineMap.get(abs);
+  return (line: SrcLine) => {
+    const at = lineMap.get(line.abs);
     if (at === undefined) return false;
-    const now = rel.get(at)?.text ?? "";
-    if (isCloserLine(text)) return isCloserLine(now);
-    if (isDirectiveOpen(text)) return isDirectiveOpen(now) !== null;
-    return now === text;
+    const now = rel.get(at) ?? { text: "", abs: at };
+    const col = line.col ?? 0;
+    const nowCol = now.col ?? 0;
+    if (isCloserLine(line.text, col)) return isCloserLine(now.text, nowCol);
+    if (isDirectiveOpen(line.text, col)) return isDirectiveOpen(now.text, nowCol) !== null;
+    return now.text === line.text;
   };
 }
 
-type Survives = (abs: number, text: string) => boolean;
+type Survives = (line: SrcLine) => boolean;
 
 /**
  * Collect into `drop` the closers, within one container's blocks and the
@@ -184,10 +186,10 @@ function orphanClosers(blocks: PmdBlock[], survives: Survives, drop: number[]): 
     if (b.marker === "open") open.push(line);
     if (b.marker !== "close") continue;
     const opener = open.pop();
-    if (!opener || survives(opener.abs, opener.text) || !survives(line.abs, line.text)) continue;
+    if (!opener || survives(opener) || !survives(line)) continue;
     // Any surviving directive around it, not only the nearest (which this edit
     // may have deleted too), would be closed early by this closer.
-    if (open.some((o) => survives(o.abs, o.text))) drop.push(line.abs);
+    if (open.some((o) => survives(o))) drop.push(line.abs);
   }
 }
 
@@ -262,7 +264,7 @@ function deletedClosers(diskBody: string, lineMap: Map<number, number>, lines: s
     if (b.marker === "open") open.push(line);
     if (b.marker !== "close") continue;
     const opener = open.pop();
-    if (!survives(line.abs, line.text) && opener && survives(opener.abs, opener.text)) {
+    if (!survives(line) && opener && survives(opener)) {
       out.push({ abs: line.abs, text: line.text });
     }
   }
@@ -417,7 +419,7 @@ function nestedCloserInserts(lines: string[], diskBody: string, lineMap: Map<num
     return prefixTo(lines[at - 1] ?? "", rel.get(at)?.col ?? 0).replace(/[^\s>]/g, " ");
   };
   const restorable = (closer: SrcLine, opener: SrcLine | undefined) => {
-    if (!opener || survives(closer.abs, closer.text) || !survives(opener.abs, opener.text)) {
+    if (!opener || survives(closer) || !survives(opener)) {
       return false;
     }
     const at = lineMap.get(opener.abs);
