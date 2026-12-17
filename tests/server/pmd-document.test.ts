@@ -265,7 +265,7 @@ describe(".pmd open, edit and Save", () => {
     await fs.rm(p);
     const doc = getOrCreateDocument(opened.documentId);
     const r = await savePmdToDisk({ id: opened.documentId, doc, docState, rawConflict: undefined });
-    expect(r).toMatchObject({ kind: "skipped", skipCode: "FILE_MODIFIED" });
+    expect(r).toMatchObject({ kind: "skipped", skipCode: "SOURCE_MISSING" });
   });
 
   it("a save with nothing to write resolves a restored-edits prompt", async () => {
@@ -307,6 +307,19 @@ describe(".pmd open, edit and Save", () => {
     } finally {
       await fs.rm(elsewhere, { recursive: true, force: true });
     }
+  });
+
+  it("tandem_editList refuses checkbox state on a .pmd, which has none", async () => {
+    const p = await writeFixture("list.pmd", FILE.replace("A single paragraph.", "- one\n- two"));
+    await openFromDisk(p);
+    const text = (await call("tandem_getTextContent")).data as { text: string };
+    const result = await call("tandem_editList", {
+      at: text.text.indexOf("one"),
+      op: "setChecked",
+      checked: true,
+    });
+    expect(result.code).toBe("FORMAT_ERROR");
+    expect(JSON.stringify(result)).toContain("Portable Markdown");
   });
 
   it("a restore that fails after keeping the edits says they were kept", async () => {

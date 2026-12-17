@@ -66,16 +66,26 @@ export type PmdSaveOutcome =
   | { kind: "written" | "unchanged"; notices: string[] }
   | {
       kind: "skipped";
-      skipCode: "FILE_MODIFIED" | "EXTERNAL_CONFLICT";
-      /** Set when the document changed inside Tandem rather than on disk. */
+      skipCode: "FILE_MODIFIED" | "EXTERNAL_CONFLICT" | "SOURCE_MISSING" | "SAVE_IN_PROGRESS";
       reason?: string;
     };
 
-/** A skip for a change inside Tandem (a restore, reload or reopen during the merge). */
+/**
+ * A skip for a change inside Tandem (a restore, reload or reopen during the
+ * merge): nothing changed on disk, so not FILE_MODIFIED, whose message sends
+ * the user to a conflict banner that does not exist. Retrying is the remedy.
+ */
 const CHANGED_IN_TANDEM = {
   kind: "skipped",
-  skipCode: "FILE_MODIFIED",
+  skipCode: "SAVE_IN_PROGRESS",
   reason: "The document changed while it was saving; save again",
+} as const;
+
+/** The file is gone: the main save path's code for it. */
+const SOURCE_GONE = {
+  kind: "skipped",
+  skipCode: "SOURCE_MISSING",
+  reason: "Source file no longer exists",
 } as const;
 
 export interface PmdSaveInput {
@@ -217,9 +227,9 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
   const edited = yDocToMdast(doc);
   const generation = contentGeneration(doc);
 
-  // 2. The disk bytes. Gone since the caller's stat: an external change, as in 3.
+  // 2. The disk bytes, unless the file went away since the caller's stat.
   const diskBytes = await readRegularFile(docState.filePath).catch(nullIfMissing);
-  if (diskBytes === null) return { kind: "skipped", skipCode: "FILE_MODIFIED" };
+  if (diskBytes === null) return SOURCE_GONE;
   let diskText: string;
   try {
     diskText = decodePmd(diskBytes);
@@ -250,7 +260,8 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
     again = await readRegularFile(docState.filePath);
   } catch (err) {
     // Gone, renamed or replaced while the merge ran: an external change.
-    if (err instanceof PmdSaveRefusal || isMissing(err)) return modified;
+    if (isMissing(err)) return SOURCE_GONE;
+    if (err instanceof PmdSaveRefusal) return modified;
     throw err;
   }
   if (!again.equals(diskBytes)) return modified;

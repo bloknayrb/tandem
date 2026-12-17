@@ -177,6 +177,7 @@ import {
   withStructuredErrors,
 } from "./response.js";
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from "./tool-annotations.js";
+import { noCheckboxes, saveErrorCode } from "./tool-refusals.js";
 import { withTypingPresence } from "./typing-presence.js";
 
 // ElementPosition re-exported as ResolvedOffset for backward compatibility — prefer ElementPosition.
@@ -1186,15 +1187,8 @@ export function registerDocumentTools(server: McpServer): void {
                     ),
                   );
                 }
-                if (docState?.format === "docx") {
-                  return noClaim(
-                    mcpError(
-                      "FORMAT_ERROR",
-                      "Word lists have no checkbox state, so setChecked does not apply to a .docx. " +
-                        "The other ops work on this document.",
-                    ),
-                  );
-                }
+                const noBoxes = noCheckboxes(docState?.format);
+                if (noBoxes) return noClaim(mcpError("FORMAT_ERROR", noBoxes));
                 withMcp(r.doc, () => {
                   if (checked === null) target.item.removeAttribute("checked");
                   // Stored as a real boolean, matching what y-prosemirror writes when a
@@ -1527,10 +1521,9 @@ export function registerDocumentTools(server: McpServer): void {
           // is what tells them apart (`lockOrPermissionCode`). VERIFY_BLOCKED still
           // falls through to FORMAT_ERROR, carried in `details.errorCode`; giving it
           // its own wire code is #2004.
-          const code =
-            lockOrPermissionCode({ code: result.errorCode, syscall: result.errorSyscall }) ??
-            "FORMAT_ERROR";
-          return mcpError(code, result.reason ?? "Save failed", { errorCode: result.errorCode });
+          return mcpError(saveErrorCode(result), result.reason ?? "Save failed", {
+            errorCode: result.errorCode,
+          });
         },
       );
     }),

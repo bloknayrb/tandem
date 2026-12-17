@@ -238,6 +238,10 @@ export interface RestoreBackupResult {
 }
 
 /** A `.pmd` restore replaces the text only and writes nothing (`pmd-restore.ts`). */
+function restoreDedupKey(id: string, format: string): string {
+  return format === "pmd" ? `restore-backup:${id}:pmd` : `restore-backup:${id}`;
+}
+
 function restoreNoteFor(format: string): string {
   if (format !== "pmd") return "";
   return " Only the text was restored; it is saved into the file when you press Save.";
@@ -366,7 +370,9 @@ export async function restoreDocumentFromBackup(
           ? `Restored ${path.basename(existing.filePath)} from backup. Your unsaved edits were kept as a backup.`
           : `Restored ${path.basename(existing.filePath)} from backup.`) + pmdRestoreNote,
       documentId: id,
-      dedupKey: `restore-backup:${id}`,
+      // Its own key for a `.pmd`: the editor's "Restored." shares the plain key,
+      // and the newer of two notices on one key replaces the other.
+      dedupKey: restoreDedupKey(id, existing.format),
       timestamp: Date.now(),
     });
   }
