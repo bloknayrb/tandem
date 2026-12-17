@@ -1,4 +1,4 @@
-// Controls for the comparison tool (eval-plan.md Gate 0). Each hand-made pair
+// Controls for the comparison tool (README.md, "Gate criteria": Gate 0). Each hand-made pair
 // must be classified correctly before the tool is trusted on engine output.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -712,9 +712,12 @@ test("edit exceptions: an added relationship or style that reuses a key fails", 
   const dup = docx(BASE, {
     "word/_rels/document.xml.rels": rels('<Relationship Id="rId1" Target="comments.xml"/>'),
   });
-  const fresh = docx(BASE, {
-    "word/_rels/document.xml.rels": rels('<Relationship Id="rId2" Target="comments.xml"/>'),
-  });
+  const fresh = writeZip([
+    ...parts(body(BASE), {
+      "word/_rels/document.xml.rels": rels('<Relationship Id="rId2" Target="comments.xml"/>'),
+    }),
+    { name: "word/comments.xml", data: Buffer.from(`<w:comments ${W}/>`) },
+  ]);
   assert.deepEqual(compareDocx(a, dup, { exceptions: "edit" }).partsChanged, [
     "word/_rels/document.xml.rels",
   ]);
@@ -1244,4 +1247,75 @@ test("a zip entry name without the UTF-8 flag is read as CP437", () => {
   end.writeUInt32LE(cdStart, 16);
   const zip = Buffer.concat([local, name, data, cen, name, end]);
   assert.equal(readZip(zip)[0].name, "word/media/caf\u00e9.png");
+});
+
+// --- Controls added for the PR 2757 review, round 12 --------------------------
+
+test("an end tag with trailing space does not hide text", () => {
+  const raw = `<w:document ${W}><w:body><w:p><w:r><w:t>Acme Holdings</w:t ></w:r><w:r><w:instrText> HYPERLINK "https://acme.example" </w:instrText ></w:r></w:p></w:body></w:document>`;
+  assert.ok(leakCount(one("word/document.xml", raw)) > 0);
+  const x = scrubOne("word/document.xml", raw);
+  assert.doesNotMatch(x, /Acme|acme/);
+  assert.equal(leakCount(one("word/document.xml", x)), 0);
+});
+
+test("a prefixed relationships part is refused", () => {
+  const rels =
+    '<p:Relationships xmlns:p="http://schemas.openxmlformats.org/package/2006/relationships"><p:Relationship Id="rId9" Target="https://acme-client.example/deal" TargetMode="External"/></p:Relationships>';
+  assert.ok(leakCount(one("word/_rels/document.xml.rels", rels)) > 0);
+  const { summary } = scrubDocx(
+    writeZip([
+      ...parts(body(BASE)).filter((e) => e.name !== "word/_rels/document.xml.rels"),
+      { name: "word/_rels/document.xml.rels", data: Buffer.from(rels) },
+    ]),
+  );
+  assert.ok(
+    summary.flagged.includes(
+      "word/_rels/document.xml.rels: non-standard namespace prefix, not scrubbed",
+    ),
+  );
+});
+
+test("percent-encoded media names are renamed with their links", () => {
+  const rels =
+    '<Relationships xmlns="x"><Relationship Id="rId1" Target="settings.xml"/><Relationship Id="rId7" Target="media/Acme%20Logo.png"/></Relationships>';
+  const src = writeZip([
+    ...parts(body(BASE), { "word/_rels/document.xml.rels": rels }),
+    { name: "word/media/Acme%20Logo.png", data: Buffer.from("x") },
+  ]);
+  const { buf, summary } = scrubDocx(src);
+  assert.equal(summary.leakedTextNodes, 0);
+  const all = readZip(buf)
+    .map((e) => `${e.name}\n${e.data.toString("latin1")}`)
+    .join("\n");
+  assert.doesNotMatch(all, /Acme/);
+  assert.match(all, /Target="media\/m1\.png"/);
+  // A link left pointing at a producer's name is counted.
+  assert.equal(leakCount(one("word/_rels/document.xml.rels", rels)), 1);
+});
+
+test("relative positioning offsets are structural", () => {
+  const raw = `<w:document ${W}><w:body><wp:positionH relativeFrom="margin"><wp14:pctPosHOffset>45000</wp14:pctPosHOffset></wp:positionH></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", raw)), 0);
+});
+
+test("a bookmark named with spaced = keeps its field references", () => {
+  const x = fieldDoc(" REF Price \\h ", '<w:bookmarkStart w:id="1" w:name = "Price"/>');
+  assert.match(x, / REF Price /);
+});
+
+test("edit mode: rels additions only in the document rels, and only to real parts", () => {
+  const rels = (extra) =>
+    `<Relationships xmlns="x"><Relationship Id="rId1" Target="settings.xml"/>${extra}</Relationships>`;
+  const dangling = docx(BASE, {
+    "word/_rels/document.xml.rels": rels('<Relationship Id="rId2" Target="missing.xml"/>'),
+  });
+  assert.deepEqual(compareDocx(orig, dangling, { exceptions: "edit" }).partsChanged, [
+    "word/_rels/document.xml.rels",
+  ]);
+  const pkg = docx(BASE, {
+    "_rels/.rels":
+      '<Relationships xmlns="x"><Relationship Id="rId1" Target="word/document.xml"/><Relationship Id="rId2" Target="word/settings.xml"/></Relationships>',
+  });
+  assert.deepEqual(compareDocx(orig, pkg, { exceptions: "edit" }).partsChanged, ["_rels/.rels"]);
 });

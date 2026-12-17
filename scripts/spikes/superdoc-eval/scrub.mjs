@@ -367,7 +367,7 @@ const allBookmarks = (entries) => {
   const set = new Set();
   for (const { name, data } of entries)
     if (/\.xml$/i.test(name))
-      for (const m of data.toString("utf8").matchAll(BOOKMARK_NAME)) set.add(m[2]);
+      for (const m of normalizeXml(data.toString("utf8")).matchAll(BOOKMARK_NAME)) set.add(m[2]);
   return set;
 };
 
@@ -385,7 +385,6 @@ const GIF_1PX = Buffer.from(
 );
 const PLACEHOLDER = { png: PNG_1PX, jpg: JPG_1PX, jpeg: JPG_1PX, gif: GIF_1PX };
 
-const TEXT_NAME_SET = new Set(TEXT_NAMES.split("|"));
 /** Rewrite an XML part into the plain shape the patterns above expect, with
  *  the same meaning: CDATA sections become escaped text, comments and
  *  processing instructions after the root start are dropped, and attribute
@@ -412,9 +411,11 @@ function normalizeXml(x) {
         t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
       ),
       /<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g,
-    ).replace(/<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g, (tag) =>
-      tag.replace(/("[^"]*"|'[^']*')|\s*=\s*/g, (m, q) => q ?? "="),
     )
+      .replace(/<\/([^\s>]+)\s+>/g, "</$1>")
+      .replace(/<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g, (tag) =>
+        tag.replace(/("[^"]*"|'[^']*')|\s*=\s*/g, (m, q) => q ?? "="),
+      )
   );
 }
 
@@ -423,8 +424,17 @@ function normalizeXml(x) {
 const MEDIA_DIR = /(^|\/)(media|embeddings)\//i;
 const GENERIC_MEDIA =
   /^(?:image|media|hdphoto|oleObject|package|m|Microsoft_[A-Za-z_]+?)\d*\.[A-Za-z0-9]{1,5}$/;
+const safeDecode = (s) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
 const nonGenericMedia = (name) =>
-  MEDIA_DIR.test(name) && !name.endsWith("/") && !GENERIC_MEDIA.test(posix.basename(name));
+  MEDIA_DIR.test(name) &&
+  !name.endsWith("/") &&
+  !GENERIC_MEDIA.test(safeDecode(posix.basename(name)));
 /** Renames non-generic media parts and rewrites every reference to them:
  *  internal relationship Targets and content-type Overrides. */
 function renameMedia(entries) {
@@ -441,16 +451,17 @@ function renameMedia(entries) {
       renamed.set(name, to);
     }
   if (renamed.size === 0) return entries;
-  const lower = new Map([...renamed].map(([a, b]) => [a.toLowerCase(), b]));
+  // Zip names may keep percent-encoding (System.IO.Packaging), so both the
+  // raw and the decoded spelling resolve to the new name.
+  const lower = new Map();
+  for (const [a, b] of renamed) {
+    lower.set(a.toLowerCase(), b);
+    lower.set(safeDecode(a).toLowerCase(), b);
+  }
   const target = (src, t) => {
     const abs = t.startsWith("/");
-    let full;
-    try {
-      full = decodeURIComponent(abs ? t.slice(1) : posix.join(posix.dirname(src), t));
-    } catch {
-      return null;
-    }
-    const to = lower.get(posix.normalize(full).toLowerCase());
+    const full = posix.normalize(abs ? t.slice(1) : posix.join(posix.dirname(src), t));
+    const to = lower.get(full.toLowerCase()) ?? lower.get(safeDecode(full).toLowerCase());
     if (!to) return null;
     return abs ? `/${to}` : posix.relative(posix.dirname(src), to);
   };
@@ -496,13 +507,16 @@ const CANONICAL_PREFIX = {
   "urn:schemas-microsoft-com:office:office": "o",
   "http://schemas.openxmlformats.org/package/2006/metadata/core-properties": "cp",
   "http://purl.org/dc/elements/1.1/": "dc",
+  // Relationship and content-type parts use these as the default namespace.
+  "http://schemas.openxmlformats.org/package/2006/relationships": "",
+  "http://schemas.openxmlformats.org/package/2006/content-types": "",
 };
 /** Namespace bindings that differ from Word's own prefix. */
 function oddPrefixes(x) {
   const odd = [];
   for (const m of x.matchAll(/\sxmlns(?::([\w.-]+))?=(["'])([\s\S]*?)\2/g)) {
     const want = Object.hasOwn(CANONICAL_PREFIX, m[3]) ? CANONICAL_PREFIX[m[3]] : null;
-    if (want && m[1] !== want) odd.push(m[1] ?? "(default)");
+    if (want !== null && (m[1] ?? "") !== want) odd.push(m[1] ?? "(default)");
   }
   return odd;
 }
@@ -527,7 +541,7 @@ const STRUCTURAL_TEXT = new Set(
     "Application AppVersion DocSecurity ScaleCrop LinksUpToDate SharedDoc HyperlinksChanged " +
     "Pages Words Characters Lines Paragraphs CharactersWithSpaces TotalTime cp:revision " +
     "dcterms:created dcterms:modified cp:lastPrinted dc:language wp:align wp:posOffset " +
-    "wp14:pctWidth wp14:pctHeight c:formatCode cx:formatCode vt:bool vt:filetime vt:date o:LockedField " +
+    "wp14:pctWidth wp14:pctHeight wp14:pctPosHOffset wp14:pctPosVOffset c:formatCode cx:formatCode vt:bool vt:filetime vt:date o:LockedField " +
     "w:instrText w:delInstrText w:fldData"
   ).split(" "),
 );
@@ -536,7 +550,6 @@ const NUMERIC_STRUCTURAL = new Set(CUSTOM_NUMBERS.split("|"));
  *  not known as structural, counts. "true" and "false" are enumerations. */
 const unknownLeak = (owner, text, part) =>
   !STRUCTURAL_TEXT.has(owner) &&
-  !TEXT_NAME_SET.has(owner) &&
   !(NUMERIC_STRUCTURAL.has(owner) && !isCustomProps(part)) &&
   !/^\s*(?:true|false)\s*$/i.test(text) &&
   leaks(text);
@@ -545,7 +558,6 @@ const unknownLeak = (owner, text, part) =>
  *  nodes, field instructions (a scrubbed instruction must scrub to itself), and
  *  every attribute the scrubber is meant to clear. */
 export function leakCount(entries) {
-  const TEXTY = TEXT_ELEMS;
   const bookmarks = allBookmarks(entries); // fields may refer to a bookmark in another part
   let n = 0;
   for (const e of entries) {
@@ -560,6 +572,9 @@ export function leakCount(entries) {
           !/\bTarget=(["'])https:\/\/example\.com\/x\1/.test(rel)
         )
           n++;
+        // An internal link into media must name a generic part.
+        else if (nonGenericMedia(/\sTarget=(["'])([\s\S]*?)\1/.exec(rel)?.[2] ?? "")) n++;
+      n += oddPrefixes(r).length;
     }
     if (!/\.xml$/i.test(e.name)) continue;
     if (notUtf8(e.data)) {
@@ -571,7 +586,6 @@ export function leakCount(entries) {
     // from the patterns below, so a part still holding any of them counts.
     if (normalizeXml(x) !== x) n++;
     n += oddPrefixes(x).length;
-    for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
     for (const m of x.matchAll(FORMAT_ELEMS)) if (scrubFormat(m[4]) !== m[4]) n++;
     // Fail closed: any other element's text with a real word in it (two or more
     // letters that aren't placeholders) counts, whatever its prefix or part.

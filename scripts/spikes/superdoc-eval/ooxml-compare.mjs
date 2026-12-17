@@ -1,6 +1,7 @@
 // Outside-in comparison of two .docx files (original vs saved), for the
-// SuperDoc evaluation (eval-plan.md Gate 2/3). Engine-free: it reads only the
+// SuperDoc evaluation (README.md, "Gate criteria": Gates 2 and 3). Engine-free: it reads only the
 // two files' bytes. Byte-exact throughout; nothing is normalised.
+import { posix } from "node:path";
 import { readZip } from "./zip.mjs";
 
 // ---------------------------------------------------------------- XML scan
@@ -663,6 +664,21 @@ function w14NotIgnorable(x) {
 
 /** Compare two .docx buffers. `exceptions` is "none" (Gate 2), "ids" (Gate 2
  *  with added paragraph ids allowed) or "edit" (Gate 3). */
+/** Every Relationship added to a rels part, if internal, names an existing part. */
+function addedTargetsExist(relsName, xa, xb, names) {
+  const REL = /<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+  const before = new Set(xa.match(REL) ?? []);
+  const dir = relsName.replace(/(^|\/)_rels\/[^/]*$/, "$1");
+  for (const rel of xb.match(REL) ?? []) {
+    if (before.has(rel) || /TargetMode=["']External["']/.test(rel)) continue;
+    const t = /\sTarget=(["'])([\s\S]*?)\1/.exec(rel)?.[2];
+    if (!t) return false;
+    const full = t.startsWith("/") ? t.slice(1) : posix.normalize(posix.join(dir, t));
+    if (!names.has(full)) return false;
+  }
+  return true;
+}
+
 export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
   const ea = readZip(bufA),
     eb = readZip(bufB);
@@ -723,7 +739,9 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
     const allowed =
       exceptions === "edit"
         ? ((Object.hasOwn(ADDITIONS_ALLOWED, n) ? ADDITIONS_ALLOWED[n] : null) ??
-          (/^word\/_rels\/|_rels\//.test(n) ? new Set(["Relationship"]) : null))
+          // Relationships for new comment parts are added to the document's
+          // rels only (README.md, Gate 3), never to the package or other parts.
+          (n === "word/_rels/document.xml.rels" ? new Set(["Relationship"]) : null))
         : null;
     if (allowed) {
       const xa = a.toString("utf8"),
@@ -736,7 +754,9 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
         xa.slice(ra.end) === xb.slice(rb.end) &&
         additionsOnly(xa, ra, xb, rb, allowed) &&
         // An addition must not reuse a key the part already has.
-        [...duplicateKeys(xb)].every((k) => duplicateKeys(xa).has(k))
+        [...duplicateKeys(xb)].every((k) => duplicateKeys(xa).has(k)) &&
+        // An added relationship must point at a part the saved file has.
+        addedTargetsExist(n, xa, xb, new Set(eb.map((e) => e.name)))
       ) {
         r.partsChangedAllowed.push(n);
         continue;
