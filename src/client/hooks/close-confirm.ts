@@ -18,17 +18,42 @@ export async function confirmCloseWithUnsavedEdits(
   tab: Pick<OpenTab, "format" | "fileName" | "ydoc">,
   ask: (message: string) => Promise<boolean>,
 ): Promise<boolean> {
-  const meta = tab.ydoc.getMap(Y_MAP_DOCUMENT_META);
-  if (meta.get(Y_MAP_DIRTY) !== true) return true;
-  if (meta.get(Y_MAP_READ_ONLY_FILE) !== undefined) {
+  if (!hasEditsToConfirm(tab)) return true;
+  if (tab.ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY_FILE) !== undefined) {
     return ask(
       `${tab.fileName} is read-only on disk, so your edits haven't been saved to it. Close it anyway? Tandem keeps the edits and reopens the file the next time it starts.`,
     );
   }
-  if (tab.format !== "pmd") return true;
   return ask(
     `${tab.fileName} has edits you haven't saved into the file. Close it anyway? Tandem keeps a copy of them in Version history. To write them to the file, press Cancel, then Save. If Tandem can't save into this file, Save As writes them to a Markdown copy.`,
   );
+}
+
+/** Will `confirmCloseWithUnsavedEdits` ask about this tab? (Its dirty mirror, so a judgment only.) */
+function hasEditsToConfirm(tab: Pick<OpenTab, "format" | "ydoc">): boolean {
+  const meta = tab.ydoc.getMap(Y_MAP_DOCUMENT_META);
+  if (meta.get(Y_MAP_DIRTY) !== true) return false;
+  return meta.get(Y_MAP_READ_ONLY_FILE) !== undefined || tab.format === "pmd";
+}
+
+/**
+ * The order a bulk close (Close Others, to the Left, to the Right) works in:
+ * every tab that closes without a question first, then the ones that ask, each
+ * group in its own order. A Cancel stops the batch (#1824 item H), so before
+ * this a Cancel on a dirty tab also kept every clean tab after it open.
+ */
+export function quietClosesFirst(
+  ids: Iterable<string>,
+  tabs: readonly OpenTab[],
+  asksElsewhere: (tab: OpenTab) => boolean,
+): string[] {
+  const all = [...ids];
+  const asks = (id: string) => {
+    const tab = tabs.find((t) => t.id === id);
+    return !!tab && (asksElsewhere(tab) || hasEditsToConfirm(tab));
+  };
+  const asking = new Set(all.filter(asks));
+  return [...all.filter((id) => !asking.has(id)), ...all.filter((id) => asking.has(id))];
 }
 
 /**

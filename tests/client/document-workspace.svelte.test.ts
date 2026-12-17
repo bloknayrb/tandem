@@ -1057,6 +1057,55 @@ describe("createDocumentWorkspace — the close funnel", () => {
     h.dispose();
   });
 
+  // Found in the desktop test of the .pmd reader (PR 2758): Cancel on an unsaved
+  // .pmd stopped the batch, so every clean tab after it stayed open too. Tabs
+  // that close without asking now go first; Cancel still stops further prompts.
+  it("Cancel on a dirty .pmd still closes the clean tabs after it (Close Others)", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    pmd.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+    const tabs = [tab({ id: "keep" }), tab({ id: "a" }), pmd, tab({ id: "c" }), tab({ id: "d" })];
+    const h = harness({ tabs, activeTabId: "keep" });
+    h.confirmReplies.push(false); // Cancel on p
+    await h.ws.closeOtherTabs("keep");
+    expect(h.calls.closeTab).toEqual(["a", "c", "d"]);
+    expect(h.confirmReplies).toEqual([]);
+    h.dispose();
+  });
+
+  it("Close to the Right closes every clean tab before asking, then stops at Cancel", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    pmd.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+    const tabs = [tab({ id: "from" }), pmd, tab({ id: "b" }), tab({ id: "s" }), tab({ id: "c" })];
+    const h = harness({ tabs, activeTabId: "from" });
+    h.ws.updateSourceDraft("s", "unsaved s", true);
+    flushSync();
+    h.confirmReplies.push(false); // Cancel on p: s must never prompt
+    await h.ws.closeTabsToRight("from");
+    expect(h.calls.closeTab).toEqual(["b", "c"]);
+    expect(h.confirmReplies).toEqual([]);
+    h.dispose();
+  });
+
+  it("Close to the Left asks about a read-only dirty tab last, after the clean ones close", async () => {
+    const ro = tab({ id: "r", filePath: "/docs/r.md", fileName: "r.md" });
+    const meta = ro.ydoc.getMap(Y_MAP_DOCUMENT_META);
+    meta.set(Y_MAP_DIRTY, true);
+    meta.set(Y_MAP_READ_ONLY_FILE, { detectedAt: 1, declined: true, canOverwrite: true });
+    const tabs = [
+      tab({ id: "a", filePath: "/docs/a.md" }),
+      ro,
+      tab({ id: "b", filePath: "/docs/b.md" }),
+      tab({ id: "from" }),
+    ];
+    const h = harness({ tabs, activeTabId: "from" });
+    h.confirmReplies.push(true); // close r anyway
+    await h.ws.closeTabsToLeft("from");
+    // Reopen order follows close order: the asked-about tab is pushed last.
+    expect(h.calls.closeTab).toEqual(["a", "b", "r"]);
+    expect(h.stack.map((r) => r.filePath)).toEqual(["/docs/a.md", "/docs/b.md", "/docs/r.md"]);
+    h.dispose();
+  });
+
   // #1708 item 7: an unresolvable id used to skip both confirms and the stack
   // push and then run the rest of the funnel anyway — draft cleanup,
   // `onTabClosed` and `closeTab`, all on a tab that was not there.

@@ -67,7 +67,7 @@ import {
 } from "../tabs/tab-context-menu";
 import { saveExactTarget, type TargetSaveRefusal } from "../tabs/target-save.js";
 import type { OpenTab } from "../types.js";
-import { closeAndDrop, confirmCloseWithUnsavedEdits } from "./close-confirm";
+import { closeAndDrop, confirmCloseWithUnsavedEdits, quietClosesFirst } from "./close-confirm";
 import type { ClosedTabRecord } from "./useClosedTabStack.svelte";
 import type { NotificationsState } from "./useNotifications.svelte";
 
@@ -476,16 +476,14 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     let scratchpadUuidToClear: string | null = null;
     // #864: warn before closing a scratchpad that has unsaved content. Annotations
     // are intentionally out of scope (accepted loss); only document text matters.
-    if (isScratchpadPath(tab.filePath)) {
-      const uuid = scratchpadUuidFromPath(tab.filePath);
-      if (uuid && opts.scratchpad.hasUnsavedContent(uuid)) {
-        const ok = await opts.confirm(
-          "This scratchpad has unsaved content that will be lost. Close it anyway?",
-        );
-        if (!ok) return false;
-        if (!current()) return true;
-        scratchpadUuidToClear = uuid;
-      }
+    const uuid = unsavedScratchpadUuid(tab);
+    if (uuid) {
+      const ok = await opts.confirm(
+        "This scratchpad has unsaved content that will be lost. Close it anyway?",
+      );
+      if (!ok) return false;
+      if (!current()) return true;
+      scratchpadUuidToClear = uuid;
     }
     // #1021: warn before closing a tab with uncommitted markdown-source edits (as the
     // #864 scratchpad confirm above); the disk file is intact, only source-view work is lost.
@@ -523,18 +521,19 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     });
   }
 
-  // Tab context-menu bulk closes (#923 Phase 2). The id lists are computed by
-  // pure helpers (which guard against a stale right-clicked id closing every
-  // tab) and snapshotted before the loop — closeTabAndRecord mutates the tab
-  // list, so iterating live tabs would skip entries. Each close routes through
-  // closeTabAndRecord so the scratchpad-unsaved guard + closed-tab stack apply.
-  // #1824 item H: Cancel on any one tab ABORTS the rest of the batch (not
-  // skip-and-continue) — `break` on the first `false`. Each close is awaited
-  // so only one dialog is ever up, and so a Cancel is seen before the next tab.
+  // Tab context-menu bulk closes (#923 Phase 2). Id lists come from pure helpers (a stale
+  // right-clicked id must not close every tab), snapshotted since closing mutates the list.
+  // #1824 item H: a Cancel ABORTS the rest of the batch; each close is awaited (one dialog at
+  // a time). Tabs that will not ask close first, so a Cancel never keeps a clean tab open.
   async function closeEachUntilCancelled(ids: Iterable<string>): Promise<void> {
-    for (const id of ids) {
+    const asks = (t: OpenTab) => !!unsavedScratchpadUuid(t) || sourceDirtyTabs.has(t.id);
+    for (const id of quietClosesFirst(ids, opts.getTabs(), asks)) {
       if (!(await closeTabAndRecord(id))) break;
     }
+  }
+  function unsavedScratchpadUuid(tab: OpenTab): string | null {
+    const uuid = isScratchpadPath(tab.filePath) ? scratchpadUuidFromPath(tab.filePath) : null;
+    return uuid && opts.scratchpad.hasUnsavedContent(uuid) ? uuid : null;
   }
 
   function closeOtherTabs(keepId: string): Promise<void> {
