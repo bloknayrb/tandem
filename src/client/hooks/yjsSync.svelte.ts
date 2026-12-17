@@ -135,7 +135,7 @@ export interface YjsSyncState {
   readonly tabs: OpenTab[];
   readonly activeTabId: string | null;
   setActiveTabId: (id: string) => void;
-  handleTabClose: (id: string) => Promise<Response | null>; // null: the request failed
+  handleTabClose: (id: string, discardUnsavedEdits?: boolean) => Promise<Response | null>; // null: the request failed
   handleTabRename: (id: string, newName: string, onError?: (message: string) => void) => void;
   readonly connected: boolean;
   readonly connectionStatus: ConnectionStatus;
@@ -846,7 +846,7 @@ export function createYjsSync(opts?: {
     activeTabIdState = id;
   };
 
-  const handleTabClose = (tabId: string) => {
+  const handleTabClose = (tabId: string, discardUnsavedEdits?: boolean) => {
     // Optimistically switch to adjacent tab if closing the active one
     if (activeTabIdState === tabId) {
       const currentTabs = tabsState;
@@ -860,7 +860,7 @@ export function createYjsSync(opts?: {
     return fetch(`${MCP_BASE_URL}${API_CLOSE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId: tabId }),
+      body: JSON.stringify({ documentId: tabId, discardUnsavedEdits }), // undefined is dropped
     })
       .then((res) => {
         if (!res.ok) console.warn("[Tandem] Server rejected close:", res.status);

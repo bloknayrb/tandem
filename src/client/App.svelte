@@ -2566,7 +2566,7 @@ const documentWorkspace = createDocumentWorkspace({
   getIsReadOnly: () => isReadOnly,
   getOrderedTabs: () => tabOrder.orderedTabs,
   setActiveTabId: (tabId) => yjsSync.setActiveTabId(tabId),
-  closeTab: (tabId) => yjsSync.handleTabClose(tabId),
+  closeTab: (tabId, discard) => yjsSync.handleTabClose(tabId, discard),
   closedTabStack,
   scratchpad: scratchpadPersistence,
   openServerPath,

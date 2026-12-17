@@ -170,22 +170,20 @@ describe("closing a .pmd tab", () => {
     const json = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status }));
 
-    await reportCloseResult(json(200, { data: { unsavedEditsKept: true } }), "note.pmd", notify);
+    const kept = json(200, { data: { unsavedEditsKept: true } });
+    expect(await reportCloseResult(kept, "note.pmd", notify)).toBe("closed");
     expect(notify).toHaveBeenLastCalledWith("info", expect.stringContaining("Version history"));
 
-    expect(await reportCloseResult(json(409, { error: "BACKUP_FAILED" }), "note.pmd", notify)).toBe(
-      false,
-    );
-    expect(notify).toHaveBeenLastCalledWith("error", expect.stringContaining("was not closed"));
-
     notify.mockClear();
-    expect(await reportCloseResult(json(200, { data: {} }), "note.pmd", notify)).toBe(true);
+    // The close-anyway prompt speaks for a refusal; no toast.
+    const refused = json(409, { error: "BACKUP_FAILED" });
+    expect(await reportCloseResult(refused, "note.pmd", notify)).toBe("refused");
+    expect(await reportCloseResult(json(200, { data: {} }), "note.pmd", notify)).toBe("closed");
     // A failed request or another refusal may leave the document open.
-    expect(await reportCloseResult(Promise.resolve(null), "note.pmd", notify)).toBe(false);
-    expect(await reportCloseResult(json(404, { error: "NOT_FOUND" }), "note.pmd", notify)).toBe(
-      false,
-    );
-    expect(await reportCloseResult(undefined, "note.pmd", notify)).toBe(true);
+    expect(await reportCloseResult(Promise.resolve(null), "note.pmd", notify)).toBe("open");
+    const gone = json(404, { error: "NOT_FOUND" });
+    expect(await reportCloseResult(gone, "note.pmd", notify)).toBe("open");
+    expect(await reportCloseResult(undefined, "note.pmd", notify)).toBe("closed");
     expect(notify).not.toHaveBeenCalled();
   });
 });

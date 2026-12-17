@@ -110,7 +110,7 @@ export interface CreateDocumentWorkspaceOpts {
 
   setActiveTabId: (tabId: string) => void;
   /** `yjsSync.handleTabClose` — this module never closes a tab itself. */
-  closeTab: (tabId: string) => Promise<Response | null> | undefined;
+  closeTab: (tabId: string, discard?: boolean) => Promise<Response | null> | undefined;
 
   closedTabStack: {
     push: (record: ClosedTabRecord) => void;
@@ -498,14 +498,14 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     }
     // #2273 (a read-only file) and `.pmd` (saves only on Save): edits not in the file.
     if (!(await confirmCloseWithUnsavedEdits(tab, opts.confirm))) return false;
-    // Re-resolve after the last await: the side effects below use the LIVE
-    // record (a rename while a dialog was open changes `filePath`).
+    // Re-resolve after the last await: the side effects use the LIVE record (a rename moves it).
     const live = current();
     if (!live) return true;
     return closeAndDrop(live, opts.getActiveTabId() === tabId, {
-      close: () => opts.closeTab(tabId),
+      close: (discard) => opts.closeTab(tabId, discard),
       notify: pushWorkspaceNotification,
-      reactivate: () => opts.setActiveTabId(tabId),
+      ask: opts.confirm,
+      reactivate: () => opts.getTabs().some((t) => t.id === tabId) && opts.setActiveTabId(tabId),
       alive: () => !disposed,
       drop: () => {
         if (scratchpadUuidToClear) opts.scratchpad.clearUnsaved(scratchpadUuidToClear);

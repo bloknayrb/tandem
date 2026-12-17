@@ -103,7 +103,18 @@ const CONVERTIBLE_FORMATS: ReadonlySet<string> = new Set(["docx", "pmd"]);
  */
 export const TOOL_CONVERTIBLE_FORMATS: ReadonlySet<string> = new Set(["docx"]);
 
-function assertConvertible(format: string, formats = CONVERTIBLE_FORMATS): void {
+function assertConvertible(
+  format: string,
+  formats = CONVERTIBLE_FORMATS,
+  outputPath?: string,
+): void {
+  // A `.pmd`'s copy is the editor's Save As, which never names a directory:
+  // the caller-named destination (#1654) stays `.docx`-only, so it stays dark.
+  if (format === "pmd" && outputPath !== undefined) {
+    throw Object.assign(new Error("A .pmd's Markdown copy is always written beside it."), {
+      code: "INVALID_PATH",
+    });
+  }
   if (formats.has(format)) return;
   const names = [...formats].map((f) => `.${f}`).join(" and ");
   throw Object.assign(new Error(`Only ${names} documents can be converted to Markdown.`), {
@@ -132,7 +143,7 @@ export async function convertToMarkdown(
       { code: "NO_DOCUMENT" },
     );
   }
-  assertConvertible(docState.format, formats);
+  assertConvertible(docState.format, formats, outputPath);
 
   // Uploaded files don't have a real disk path
   if (docState.source === "upload") {

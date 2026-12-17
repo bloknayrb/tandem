@@ -4,13 +4,17 @@ import { closeDocumentById } from "../document-service.js";
 import { scrubPathForCaller, sendApiError } from "./_shared.js";
 
 export async function handleClose(req: Request, res: Response): Promise<void> {
-  const { documentId } = (req.body ?? {}) as Record<string, unknown>;
+  const { documentId, discardUnsavedEdits } = (req.body ?? {}) as Record<string, unknown>;
   if (!documentId || typeof documentId !== "string") {
     res.status(400).json({ error: "BAD_REQUEST", message: "documentId is required" });
     return;
   }
   try {
-    const result = await closeDocumentById(documentId);
+    // `discardUnsavedEdits`: the editor's "close anyway" after a BACKUP_FAILED
+    // refusal; it only returns a dirty `.pmd` close to what every other close is.
+    const result = await closeDocumentById(documentId, {
+      discardUnsavedEdits: discardUnsavedEdits === true,
+    });
     if (!result.success && result.code === "BACKUP_FAILED") {
       // A dirty `.pmd` keeps its unsaved edits on close, and could not: the
       // document is still open, and the editor keeps its tab.

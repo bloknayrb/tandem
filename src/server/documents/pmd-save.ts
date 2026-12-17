@@ -64,7 +64,19 @@ export class PmdSaveRefusal extends Error {
 
 export type PmdSaveOutcome =
   | { kind: "written" | "unchanged"; notices: string[] }
-  | { kind: "skipped"; skipCode: "FILE_MODIFIED" | "EXTERNAL_CONFLICT" };
+  | {
+      kind: "skipped";
+      skipCode: "FILE_MODIFIED" | "EXTERNAL_CONFLICT";
+      /** Set when the document changed inside Tandem rather than on disk. */
+      reason?: string;
+    };
+
+/** A skip for a change inside Tandem (a restore, reload or reopen during the merge). */
+const CHANGED_IN_TANDEM = {
+  kind: "skipped",
+  skipCode: "FILE_MODIFIED",
+  reason: "The document changed while it was saving; save again",
+} as const;
 
 export interface PmdSaveInput {
   id: string;
@@ -169,10 +181,10 @@ export function describePmdNotices(notices: readonly PmdNotice[]): string[] {
 function unchangedSince(
   input: PmdSaveInput,
   before: { generation: number; mtimeMs: number; size: number },
-): "FILE_MODIFIED" | "EXTERNAL_CONFLICT" | null {
+): Extract<PmdSaveOutcome, { kind: "skipped" }> | null {
   const { id, doc, docState, rawConflict } = input;
   if (doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT) !== rawConflict) {
-    return "EXTERNAL_CONFLICT";
+    return { kind: "skipped", skipCode: "EXTERNAL_CONFLICT" };
   }
   if (
     contentGeneration(doc) !== before.generation ||
@@ -180,13 +192,14 @@ function unchangedSince(
     getDocument(id) !== doc ||
     getOpenDocs().get(id) !== docState
   ) {
-    return "FILE_MODIFIED";
+    return CHANGED_IN_TANDEM;
   }
+  const onDisk = { kind: "skipped", skipCode: "FILE_MODIFIED" } as const;
   try {
     const st = fs.statSync(docState.filePath);
-    if (st.mtimeMs !== before.mtimeMs || st.size !== before.size) return "FILE_MODIFIED";
+    if (st.mtimeMs !== before.mtimeMs || st.size !== before.size) return onDisk;
   } catch {
-    return "FILE_MODIFIED";
+    return onDisk;
   }
   return null;
 }
@@ -249,7 +262,7 @@ export async function savePmdToDisk(input: PmdSaveInput): Promise<PmdSaveOutcome
 
   // 4. No await from here to the write.
   const changed = unchangedSince(input, { generation, mtimeMs: st.mtimeMs, size: st.size });
-  if (changed) return { kind: "skipped", skipCode: changed };
+  if (changed) return changed;
   try {
     suppressNextChange(docState.filePath);
     await atomicWrite(docState.filePath, payload.text);

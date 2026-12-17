@@ -110,7 +110,13 @@ import {
 import { addStartupNotice, beginStartupRestore, endStartupRestore } from "../startup-notices.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { carriedOverCandidates } from "./chat-handled.js";
-import { closeKeepActor, keepOnClose, keepsEditsOnClose, notifyCloseKept } from "./close-keep.js";
+import {
+  type CloseOpts,
+  closeKeepActor,
+  keepOnClose,
+  keepsEditsOnClose,
+  notifyCloseKept,
+} from "./close-keep.js";
 
 // --- Multi-document state (ADR-033: moved to src/server/documents/registry.ts) ---
 //
@@ -1761,14 +1767,7 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
  */
 export async function closeDocumentById(
   id: string,
-  opts?: {
-    /**
-     * Keep the document's unsaved edits as a backup before the close discards
-     * them (ADR-057). Passed by `tandem_close`; a dirty `.pmd` is kept on
-     * every close, `POST /api/close` included (`keepsEditsOnClose`).
-     */
-    keepUnsavedEdits?: boolean;
-  },
+  opts?: CloseOpts,
 ): Promise<
   | {
       success: true;
@@ -1816,7 +1815,7 @@ export async function closeDocumentById(
   // An explicit-save format (`.pmd`) holds its unsaved edits until Save, so
   // every close keeps them, whatever the caller asked: the browser's dirty
   // mirror can trail a keystroke still in flight on the socket.
-  if (keepsEditsOnClose(opts?.keepUnsavedEdits, safeId, docState)) {
+  if (keepsEditsOnClose(opts, safeId, docState)) {
     const closingDocForBackup = getOrCreateDocument(safeId);
     const notWritable = async (): Promise<boolean> => {
       probedNotWritable = !(await isWritableOnDisk(docState.filePath));

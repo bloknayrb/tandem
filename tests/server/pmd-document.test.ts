@@ -31,6 +31,7 @@ vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
   suppressNextChange: vi.fn(),
 }));
 
+import { flagExternalConflict } from "../../src/server/documents/conflict.js";
 import { openFromDisk } from "../../src/server/documents/open.js";
 import { savePmdToDisk } from "../../src/server/documents/pmd-save.js";
 import { getOpenDocs } from "../../src/server/documents/registry.js";
@@ -42,12 +43,14 @@ import {
 } from "../../src/server/documents/watcher.js";
 import { keptEditsNotice, listDocBackups } from "../../src/server/file-io/doc-backup.js";
 import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
+import { convertToMarkdown } from "../../src/server/mcp/convert.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
 import { loadSession, saveSession } from "../../src/server/session/manager.js";
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants.js";
 import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
@@ -263,6 +266,47 @@ describe(".pmd open, edit and Save", () => {
     const doc = getOrCreateDocument(opened.documentId);
     const r = await savePmdToDisk({ id: opened.documentId, doc, docState, rawConflict: undefined });
     expect(r).toMatchObject({ kind: "skipped", skipCode: "FILE_MODIFIED" });
+  });
+
+  it("a save with nothing to write resolves a restored-edits prompt", async () => {
+    const p = await writeFixture("prompted.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const ydoc = getOrCreateDocument(opened.documentId);
+    const conflict = {
+      kind: "unsaved-restore" as const,
+      diskChanged: false,
+      detectedAt: Date.now(),
+    };
+    flagExternalConflict(opened.documentId, ydoc, p, conflict);
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.status).toBe("saved");
+    expect(ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT)).toBeUndefined();
+  });
+
+  it("the editor's close anyway closes a dirty .pmd without keeping its edits", async () => {
+    const p = await writeFixture("discarded.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const result = await closeDocumentById(opened.documentId, { discardUnsavedEdits: true });
+    expect(result.success).toBe(true);
+    expect(result.success && result.unsavedEditsKept).toBeFalsy();
+    const backups = await listDocBackups(p, resolveAppDataDir());
+    expect(backups.some((b) => b.kind === "unsaved")).toBe(false);
+    expect(await fs.readFile(p, "utf-8")).toBe(FILE);
+  });
+
+  it("the Markdown copy of a .pmd is always written beside it, never in a named directory", async () => {
+    const p = await writeFixture("copy.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const elsewhere = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-pmd-elsewhere-"));
+    try {
+      await expect(convertToMarkdown(opened.documentId, elsewhere)).rejects.toMatchObject({
+        code: "INVALID_PATH",
+      });
+      expect(await fs.readdir(elsewhere)).toEqual([]);
+    } finally {
+      await fs.rm(elsewhere, { recursive: true, force: true });
+    }
   });
 
   it("a restore that fails after keeping the edits says they were kept", async () => {

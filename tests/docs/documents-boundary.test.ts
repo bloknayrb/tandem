@@ -359,6 +359,7 @@ const FAN_IN = [
   "server/mcp/pmd-save-branch.ts -> server/documents/conflict.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/dirty.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/pmd-save.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/read-only-file.ts (value) x1",
   "server/mcp/pmd-save-branch.ts -> server/documents/registry.ts (type) x1",
   "server/mcp/presence-expiry.ts -> server/documents/registry.ts (value) x1",
   // Route infrastructure reaching the open seam, added by ADR-034 Unit 7b.
