@@ -582,14 +582,39 @@ function duplicateKeys(x) {
 
 /** a→b differs only by added child elements whose tags are allowed under
  *  this parent. */
+// Schema order of the children an allowed addition may sit among (CT_Numbering,
+// CT_Styles, CT_DocRsids): an addition must not land before an earlier kind.
+const CHILD_ORDER = {
+  "w:numbering": ["w:numPicBullet", "w:abstractNum", "w:num", "w:numIdMacAtCleanup"],
+  "w:styles": ["w:docDefaults", "w:latentStyles", "w:style"],
+  "w:rsids": ["w:rsidRoot", "w:rsid"],
+};
 export function additionsOnly(xa, na, xb, nb, allowed) {
   if (na.raw === nb.raw) return true;
-  if (na.openTag !== nb.openTag) return false;
-  // The element's own closing tag must be byte-identical too.
-  if (xa.slice(na.innerEnd ?? na.end, na.end) !== xb.slice(nb.innerEnd ?? nb.end, nb.end))
-    return false;
-  const A = elemChildren(xa, na),
+  // A parent that was empty (<w:rsids/>) may gain its first children: the open
+  // tag less its "/", and a plain closing tag.
+  const opened = na.selfClosing && !nb.selfClosing;
+  if (opened) {
+    if (na.openTag.replace(/\s*\/>$/, ">") !== nb.openTag) return false;
+    if (xb.slice(nb.innerEnd, nb.end) !== `</${nb.tag}>`) return false;
+  } else {
+    if (na.openTag !== nb.openTag) return false;
+    // The element's own closing tag must be byte-identical too.
+    if (xa.slice(na.innerEnd ?? na.end, na.end) !== xb.slice(nb.innerEnd ?? nb.end, nb.end))
+      return false;
+  }
+  const A = opened ? [] : elemChildren(xa, na),
     B = elemChildren(xb, nb);
+  const order = CHILD_ORDER[nb.tag];
+  if (order) {
+    let rank = 0;
+    for (const ch of B) {
+      const r = order.indexOf(ch.tag);
+      if (r < 0) continue;
+      if (r < rank) return false;
+      rank = r;
+    }
+  }
   const ops = align(A, B);
   let k = 0;
   while (k < ops.length) {
@@ -614,10 +639,15 @@ export function additionsOnly(xa, na, xb, nb, allowed) {
       if (!hit) return false;
       used.add(hit);
     }
-    for (const i of inss)
+    // Whitespace is allowed only beside an allowed element added in the same
+    // run, never as a change of its own (re-indentation).
+    const added = inss.filter((i) => !used.has(i));
+    const addsElement = added.some((i) => allowed.get(B[i.b].tag) === nb.tag);
+    for (const i of added)
       if (
-        !used.has(i) &&
-        !(B[i.b].tag === "#text" ? /^\s*$/.test(B[i.b].raw) : allowed.get(B[i.b].tag) === nb.tag)
+        !(B[i.b].tag === "#text"
+          ? addsElement && /^\s*$/.test(B[i.b].raw)
+          : allowed.get(B[i.b].tag) === nb.tag)
       )
         return false;
   }

@@ -1783,3 +1783,87 @@ test('"ids" mode treats an upper-case .XML part like any other', () => {
   const r = compareDocx(withPart(h("")), withPart(h("2A2B2C2D")), { exceptions: "ids" });
   assert.deepEqual(r.idsAddedParts, ["word/Header1.XML"]);
 });
+
+// --- Controls added for the PR 2757 review, round 19 --------------------------
+
+test("a part name with an extra dotted segment is not Word-shaped", () => {
+  assert.equal(
+    leakCount([{ name: "word/footer1.AcmeHoldings.xml", data: Buffer.from("<r/>") }]),
+    1,
+  );
+  const rels =
+    '<Relationships xmlns="x"><Relationship Id="r5" Type="t" Target="footer1.AcmeHoldings.xml"/></Relationships>';
+  assert.equal(leakCount(one("word/_rels/document.xml.rels", rels)), 1);
+});
+
+test("an orphan content-type Override naming a client is counted", () => {
+  const ct = (p) =>
+    `<Types xmlns="x"><Override PartName="${p}" ContentType="application/xml"/></Types>`;
+  assert.equal(leakCount(one("[Content_Types].xml", ct("/customXml/AcmeMatter117.xml"))), 1);
+  assert.equal(leakCount(one("[Content_Types].xml", ct("/word/document.xml"))), 0);
+});
+
+test("a SmartArt custT flag survives the scrub", () => {
+  const out = scrubOne(
+    "word/diagrams/data1.xml",
+    '<dgm:dataModel><dgm:prSet phldrT="Acme step" custT="1"/></dgm:dataModel>',
+  );
+  assert.match(out, /custT="1"/);
+  assert.doesNotMatch(out, /Acme/);
+});
+
+const editChanged = (name, a, b) =>
+  compareDocx(docx(BASE, { [name]: a }), docx(BASE, { [name]: b }), { exceptions: "edit" })
+    .partsChanged;
+
+test("edit mode: an added abstractNum after a num breaks schema order and fails", () => {
+  const n = (inner) => `<w:numbering ${W}>${inner}</w:numbering>`;
+  const a = n('<w:abstractNum w:abstractNumId="0"/><w:num w:numId="1"/>');
+  assert.deepEqual(
+    editChanged(
+      "word/numbering.xml",
+      a,
+      n(
+        '<w:abstractNum w:abstractNumId="0"/><w:num w:numId="1"/><w:abstractNum w:abstractNumId="9"/>',
+      ),
+    ),
+    ["word/numbering.xml"],
+  );
+  assert.deepEqual(
+    editChanged(
+      "word/numbering.xml",
+      a,
+      n(
+        '<w:abstractNum w:abstractNumId="0"/><w:abstractNum w:abstractNumId="9"/><w:num w:numId="1"/>',
+      ),
+    ),
+    [],
+  );
+});
+
+test("edit mode: whitespace added with no allowed element fails", () => {
+  const s = (inner) => `<w:settings ${W}><w:rsids>${inner}</w:rsids></w:settings>`;
+  assert.deepEqual(
+    editChanged("word/settings.xml", s('<w:rsid w:val="00A1"/>'), s('<w:rsid w:val="00A1"/>\n')),
+    ["word/settings.xml"],
+  );
+  assert.deepEqual(
+    editChanged(
+      "word/settings.xml",
+      s('<w:rsid w:val="00A1"/>'),
+      s('<w:rsid w:val="00A1"/>\n<w:rsid w:val="00B2"/>'),
+    ),
+    [],
+  );
+});
+
+test("edit mode: an empty parent may gain its first allowed child", () => {
+  assert.deepEqual(
+    editChanged(
+      "word/settings.xml",
+      `<w:settings ${W}><w:rsids/></w:settings>`,
+      `<w:settings ${W}><w:rsids><w:rsid w:val="00B2"/></w:rsids></w:settings>`,
+    ),
+    [],
+  );
+});

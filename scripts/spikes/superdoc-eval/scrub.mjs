@@ -311,9 +311,9 @@ const ATTR_RULES = [
   ],
   [
     /<[\w.-]+:prSet\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-    /(\s(?:phldrT|custT)=)(["'])([\s\S]*?)\2/g,
+    /(\s(?:phldrT)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
-  ], // SmartArt placeholder prompts
+  ], // SmartArt placeholder prompts (custT is a boolean, kept)
   [/<w:control\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:name)=)(["'])([\s\S]*?)\2/g, scrubChars],
   [/<(w:entryMacro|w:exitMacro)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
   [
@@ -499,7 +499,9 @@ const wordShaped = (name) =>
       GENERIC_MEDIA.test(seg) ||
       WORD_PART_WORDS.has(
         seg
-          .replace(/(\.[A-Za-z0-9]+)+$/, "")
+          // One extension only (or .xml.rels): an extra dotted segment
+          // (footer1.AcmeHoldings.xml) is a name of its own, not Word's.
+          .replace(/(?:\.xml\.rels|\.[A-Za-z0-9]+)$/i, "")
           .replace(/\d+$/, "")
           .toLowerCase(),
       ),
@@ -689,7 +691,7 @@ export function leakCount(entries) {
       for (const m of normalizeXml(e.data.toString("utf8")).matchAll(
         /\sPartName=(["'])\/?([\s\S]*?)\1/g,
       ))
-        if (nonGenericMedia(m[2])) n++;
+        if (nonGenericMedia(m[2]) || !wordShaped(safeDecode(m[2]))) n++; // orphan Overrides too
     if (!/\.xml$/i.test(e.name)) continue;
     if (notUtf8(e.data)) {
       n++; // unreadable as UTF-8: counted as a leak, never assumed clean
