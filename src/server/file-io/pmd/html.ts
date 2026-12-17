@@ -30,10 +30,10 @@ const TYPE6_NAMES =
   "head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|" +
   "p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
 const TYPE6 = new RegExp(`^ {0,3}</?(?:${TYPE6_NAMES})(?:[ \\t>]|/>|$)`, "i");
-// The spec names the four raw tags as no type 7 start; the reference
-// parsers (commonmark.js, micromark) read that of an opening tag only, which
-// type 1 takes anyway, so a lone `</pre>` line starts a type 7 block there.
-const TYPE7_EXCLUDED = /^ {0,3}<(?:pre|script|style|textarea)(?![A-Za-z0-9-])/i;
+// The spec names the four raw tags as no type 7 start. commonmark.js, the
+// reference here, applies no such exclusion: an opening tag that type 1
+// takes never reaches type 7, and the rest (`</pre>`, `<pre/>`) start a
+// type 7 block, as they do there.
 
 /**
  * The HTML block type (1 to 7) that a line starts, or 0. Type 7 cannot
@@ -47,7 +47,7 @@ export function htmlBlockStart(line: string, interrupting: boolean): number {
   if (/^ {0,3}<![A-Za-z]/.test(line)) return 4;
   if (/^ {0,3}<!\[CDATA\[/.test(line)) return 5;
   if (TYPE6.test(line)) return 6;
-  if (!interrupting && TAG_LINE.test(line) && !TYPE7_EXCLUDED.test(line)) return 7;
+  if (!interrupting && TAG_LINE.test(line)) return 7;
   return 0;
 }
 

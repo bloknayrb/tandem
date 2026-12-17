@@ -643,7 +643,8 @@ function topLevelCommentLines(lines: string[]): Set<number> {
   for (const b of parseBody(lines.join("\n")).blocks) {
     if (b.kind !== "leaf") continue;
     const first = b.lines[0];
-    if (depth === 0 && COMMENT_LINE.test(first.text)) out.add(first.abs);
+    // The reader takes a comment opener indented up to three spaces.
+    if (depth === 0 && COMMENT_LINE.test(first.text.replace(/^ {0,3}/, ""))) out.add(first.abs);
     if (b.marker === "open") depth++;
     else if (b.marker === "close") depth = Math.max(0, depth - 1);
   }

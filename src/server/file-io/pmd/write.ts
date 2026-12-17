@@ -568,8 +568,8 @@ function writeCode(node: Code): string[] {
 
 function prefixLines(lines: string[], first: string, rest: string): string[] {
   return lines.map((l, k) => {
-    // A list marker keeps its trailing space even on an empty first line: a
-    // bare `-` or `1.` is a paragraph, not an item.
+    // A list marker keeps its trailing space even on an empty first line.
+    // That is style: a bare `-` or `1.` reads as an empty item too.
     if (k === 0) return first + l;
     return l === "" ? rest.trimEnd() : rest + l;
   });
@@ -577,21 +577,29 @@ function prefixLines(lines: string[], first: string, rest: string): string[] {
 
 /**
  * Must a blank line part these two blocks even in a tight item? A block of
- * HTML takes in the lines after it up to a blank line; two tables, or two
- * quotes, run together into one. A paragraph goes on with, or is made a
- * heading by, what cannot interrupt it: a rule, a list that starts empty or
- * at a number other than 1, raw HTML of type 7 or another raw run, another
- * paragraph. A list or quote ends in such a paragraph as far as the next
- * line can tell, so the same goes after one (as a lazy line). normalize.ts
- * makes an item loose wherever this holds, so the two read back alike.
+ * HTML takes in the lines after it up to a blank line; two tables (raw or
+ * not), or two quotes, run together into one. A paragraph goes on with, or
+ * is made a heading by, what cannot interrupt it: a rule, a list that starts
+ * empty or at a number other than 1, raw HTML of type 7 or another raw run,
+ * another paragraph. After a list or quote only a lazy line joins the
+ * paragraph inside it: another paragraph, or a raw run that starts no block.
+ * normalize.ts makes an item loose wherever this holds, so the two read back
+ * alike.
  */
 export function needsBlank(prev: BlockContent | undefined, next: BlockContent): boolean {
   if (!prev) return false;
   // The reader keeps up to three columns of indent in a block's value.
   if (prev.type === "html" && /^ {0,3}</.test(prev.value)) return true;
-  if (prev.type === next.type && (next.type === "table" || next.type === "blockquote")) return true;
-  if (prev.type !== "paragraph" && prev.type !== "list" && prev.type !== "blockquote") return false;
-  return continuesParagraph(next);
+  if (isTableLike(prev) && isTableLike(next)) return true;
+  if (prev.type === "blockquote" && next.type === "blockquote") return true;
+  if (prev.type === "paragraph") return continuesParagraph(next);
+  if (prev.type !== "list" && prev.type !== "blockquote") return false;
+  return next.type === "paragraph" || (next.type === "html" && !interruptsParagraph(next.value));
+}
+
+/** A table, or a raw run of table rows (a table the editor holds as text). */
+function isTableLike(n: BlockContent): boolean {
+  return n.type === "table" || (n.type === "html" && /^ {0,3}\|/.test(n.value));
 }
 
 /** Would `next`, written straight after a paragraph, go on with it (or make it a heading)? */
@@ -671,11 +679,12 @@ function writeItemContent(item: ListItem, ctx: Ctx): string[] {
  * the marker line a rule: the marker then stands alone, the content below it.
  */
 export function itemLines(marker: string, content: string[], width = marker.length): string[] {
-  // An empty item keeps its marker's trailing space: a bare `-` is a paragraph.
+  // An empty item keeps its marker's trailing space (style: a bare `-` reads
+  // as an empty item too).
   if (content.length === 0) return [marker];
   const pad = " ".repeat(width);
-  // So would one that makes the marker line a rule with it (`- - -`, an
-  // item holding an item holding an empty item).
+  // A first line that makes the marker line a rule with it (`- - -`, an
+  // item holding an item holding an empty item) goes below a bare marker.
   const rule = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
   if (rule.test(content[0]) || rule.test(marker + content[0])) {
     return [marker.trimEnd(), ...prefixLines(content, pad, pad)];

@@ -3054,3 +3054,63 @@ describe("PMD save, spec 6c9d3d0 review round 6", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("- > a\n  \t>\n  > b2");
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 7", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("writes a rule straight after a quote in a tight item", () => {
+    const lines = writeBlock(
+      {
+        type: "list",
+        ordered: false,
+        spread: false,
+        children: [
+          {
+            type: "listItem",
+            spread: false,
+            children: [{ type: "blockquote", children: [para("a")] }, { type: "thematicBreak" }],
+          },
+        ],
+      },
+      newReport(),
+    );
+    expect(lines).toEqual(["- > a", "  ---"]);
+  });
+
+  it("parts a raw table from a table after it in a tight item", () => {
+    const lines = writeBlock(
+      {
+        type: "list",
+        ordered: false,
+        spread: false,
+        children: [
+          {
+            type: "listItem",
+            spread: false,
+            children: [
+              { type: "html", value: "| A |\n|---|\n| 1 |" },
+              {
+                type: "table",
+                children: [{ type: "tableRow", children: [{ type: "tableCell", children: [] }] }],
+              } as Table,
+            ],
+          },
+        ],
+      },
+      newReport(),
+    );
+    expect(lines).toContain("");
+  });
+
+  it("remaps a comment opener indented by up to three spaces", () => {
+    const text = file("One.\n\nTwo.", "%PMD:comments\n  ::: comment {#c at=3 by=A}\nHi.\n:::\n");
+    const tree = editorTree(text);
+    tree.children.unshift(para("Zero."));
+    expect(savePmd(text, tree).text).toContain("  ::: comment {#c at=5 by=A}");
+  });
+
+  it("reads a lone self-closing raw tag line as an HTML block, as commonmark.js does", () => {
+    expect(parseBody("<pre/>\ntext").blocks.map((b) => b.node.type)).toEqual(["html"]);
+  });
+});
