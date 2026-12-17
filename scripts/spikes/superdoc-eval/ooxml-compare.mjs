@@ -304,10 +304,6 @@ export function diffDocumentXml(xa, xb) {
 }
 
 // ---------------------------------------------------------------- paragraph detail
-const textOf = (raw) =>
-  [...raw.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>/g)]
-    .map((m) => (m[1] !== undefined ? m[1] : m[0] === "<w:tab/>" ? "\t" : "\n"))
-    .join("");
 const MARKERS = new Set([
   "w:bookmarkStart",
   "w:bookmarkEnd",
@@ -321,21 +317,29 @@ const MARKERS = new Set([
   "w:moveToRangeEnd",
 ]);
 
-const MARKER_OR_TEXT = new RegExp(
-  `<w:t(?:\\s[^>]*)?>([^<]*)</w:t>|<w:tab/>|<w:br/>|<(${[...MARKERS, "w:fldChar", "w:commentReference"].join("|")})\\b[^>]*>|<w:instrText(?:\\s[^>]*)?>[^<]*</w:instrText>`,
+// Inline content that is not text still occupies a position, so a marker
+// moved across a drawing, a note reference or a page break is seen.
+const INLINE_OBJECTS =
+  "w:drawing|w:pict|w:object|w:sym|w:footnoteReference|w:endnoteReference|w:br|w:tab|w:cr|w:ptab|w:noBreakHyphen|w:softHyphen|w:separator|w:continuationSeparator|w:annotationRef|w:footnoteRef|w:endnoteRef";
+const PARA_SCAN = new RegExp(
+  `<w:t(?:\\s[^>]*)?>([^<]*)</w:t>|<(${INLINE_OBJECTS})\\b[^>]*>|<(${[...MARKERS, "w:fldChar", "w:commentReference"].join("|")})\\b[^>]*>|<w:instrText(?:\\s[^>]*)?>[^<]*</w:instrText>`,
   "g",
 );
-/** Markers in document order, each with the text offset it sits at. */
-function markersOf(raw) {
-  const out = [];
-  let off = 0;
-  for (const m of raw.matchAll(MARKER_OR_TEXT)) {
-    if (m[1] !== undefined) off += m[1].length;
-    else if (m[0] === "<w:tab/>" || m[0] === "<w:br/>") off += 1;
-    else out.push({ raw: m[0], off });
+/** One pass over a paragraph: its text (a tab as \t, a break as \n, other
+ *  inline objects as U+FFFC) and its markers, each at its text offset. */
+function scanPara(raw) {
+  let text = "";
+  const markers = [];
+  for (const m of raw.matchAll(PARA_SCAN)) {
+    if (m[1] !== undefined) text += m[1];
+    else if (m[2])
+      text += m[2] === "w:tab" ? "\t" : m[2] === "w:br" || m[2] === "w:cr" ? "\n" : "\uFFFC";
+    else markers.push({ raw: m[0], off: text.length });
   }
-  return out;
+  return { text, markers };
 }
+const textOf = (raw) => scanPara(raw).text;
+const markersOf = (raw) => scanPara(raw).markers;
 /** Same markers in the same order, and each at the same place in the text:
  *  unmoved if before the edited span, shifted by the edit's length change if
  *  after it. A marker inside the edited span cannot be judged and fails. */
@@ -415,6 +419,30 @@ const ADDITIONS_ALLOWED = {
   "word/_rels/document.xml.rels": new Set(["Relationship"]),
   "word/styles.xml": new Set(["w:style"]),
 };
+// The key that must stay unique for each element an edit may add.
+const ADDITION_KEYS = [
+  ["Relationship", "Id"],
+  ["Override", "PartName"],
+  ["Default", "Extension"],
+  ["w:style", "w:styleId"],
+  ["w:num", "w:numId"],
+  ["w:abstractNum", "w:abstractNumId"],
+  ["w:rsid", "w:val"],
+];
+/** Keys that occur more than once, as "tag key=value". */
+function duplicateKeys(x) {
+  const out = new Set();
+  for (const [tag, key] of ADDITION_KEYS) {
+    const seen = new Set();
+    for (const m of x.matchAll(new RegExp(`<${tag}\\b[^>]*\\s${key}=(["'])(.*?)\\1`, "g"))) {
+      const k = `${tag} ${key}=${m[2]}`;
+      if (seen.has(k)) out.add(k);
+      seen.add(k);
+    }
+  }
+  return out;
+}
+
 /** a→b differs only by added child elements whose tags are allowed. */
 export function additionsOnly(xa, na, xb, nb, allowed) {
   if (na.raw === nb.raw) return true;
@@ -489,8 +517,12 @@ function onlyIdsAdded(xa, xb) {
   const ID_ONLY = /\sw14:(?:paraId|textId)=(["'])[^"']*\1/g;
   for (let k = 0; k < ta.length; k++) {
     for (const name of ["w14:paraId", "w14:textId"]) {
-      const va = attr(ta[k], name);
-      if (va !== null && attr(tb[k], name) !== va) return false; // moved, changed or dropped
+      const va = attr(ta[k], name),
+        vb = attr(tb[k], name);
+      if (va !== null && vb !== va) return false; // moved, changed or dropped
+      // A new id: only on a paragraph or table row, 8 hex digits below 0x80000000 (MS-DOCX).
+      if (va === null && vb !== null)
+        if (!/^<w:(p|tr)[\s>]/.test(tb[k]) || !/^[0-7][0-9A-Fa-f]{7}$/.test(vb)) return false;
     }
     // Below the root (ta[0]) only ids may be added.
     if (k > 0 && ta[k].replace(ID_ONLY, "") !== tb[k].replace(ID_ONLY, "")) return false;
@@ -593,7 +625,9 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
       if (
         xa.slice(0, ra.start) === xb.slice(0, rb.start) &&
         xa.slice(ra.end) === xb.slice(rb.end) &&
-        additionsOnly(xa, ra, xb, rb, allowed)
+        additionsOnly(xa, ra, xb, rb, allowed) &&
+        // An addition must not reuse a key the part already has.
+        [...duplicateKeys(xb)].every((k) => duplicateKeys(xa).has(k))
       ) {
         r.partsChangedAllowed.push(n);
         continue;

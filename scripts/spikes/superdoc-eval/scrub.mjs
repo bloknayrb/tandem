@@ -47,7 +47,7 @@ const leaks = (s) =>
 
 // Elements whose text content is scrubbed whole. The leak check reads the same list.
 const TEXT_NAMES =
-  "w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|cp:contentStatus|dc:identifier|cp:version|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr";
+  "w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|cp:contentStatus|dc:identifier|cp:version|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr|vt:bstr|vt:i1|vt:i2|vt:i4|vt:i8|vt:int|vt:ui1|vt:ui2|vt:ui4|vt:ui8|vt:uint|vt:r4|vt:r8|vt:decimal|vt:cy";
 const TEXT_ELEMS = new RegExp(`(<(${TEXT_NAMES})(\\s[^>]*)?>)([^<]*)(</\\2>)`, "g");
 
 // ---------------------------------------------------------------- field codes
@@ -194,7 +194,9 @@ function scrubFields(x, bookmarks) {
   for (const [a, b, body] of edits) x = x.slice(0, a) + body + x.slice(b);
   return x;
 }
-const BOOKMARK_NAME = /<w:bookmarkStart\b[^>]*\bw:name=(["'])(.*?)\1/g;
+// Names that fields refer to and the scrubber keeps: bookmarks (REF, PAGEREF,
+// formulas) and document variables (DOCVARIABLE).
+const BOOKMARK_NAME = /<(?:w:bookmarkStart|w:docVar)\b[^>]*\bw:name=(["'])(.*?)\1/g;
 
 // ---------------------------------------------------------------- attributes
 // Both quote styles are matched. Person attributes, on any element (tracked
@@ -227,6 +229,8 @@ const ATTR_RULES = [
   // booleans and indexes; a text input's w:default is handled in TEXT_INPUT.
   [/<(w:alias|w:tag|w:helpText|w:statusText|w:listEntry)\b[^>]*>/g, W_VAL, scrubChars],
   [/<w:docVar\b[^>]*>/g, W_VAL, scrubChars],
+  [/<(w:tblCaption|w:tblDescription)\b[^>]*>/g, W_VAL, scrubChars], // table alt text
+  [/<(w:comboBox|w:dropDownList)\b[^>]*>/g, /(\s(?:w:lastValue)=)(["'])(.*?)\2/g, scrubChars],
   [/<w:listItem\b[^>]*>/g, /(\s(?:w:displayText|w:value)=)(["'])(.*?)\2/g, scrubChars],
   [/<w:attr\b[^>]*>/g, W_VAL, scrubChars], // smartTagPr / customXmlPr properties
   [/<(w:connectString|w:query|w:udl|w:table|w:src)\b[^>]*>/g, W_VAL, scrubChars], // mail merge
@@ -242,7 +246,11 @@ const ATTR_RULES = [
 const TEXT_INPUT = /<w:textInput\b(?:[^>]*\/>|[^>]*>[\s\S]*?<\/w:textInput>)/g;
 const TEXT_INPUT_DEFAULT = [/<w:default\b[^>]*>/g, W_VAL, scrubChars];
 // customXml data parts: every attribute value except namespace declarations.
-const CUSTOM_ATTRS = [/<[^\s/>!?][^>]*>/g, /(\s(?!xmlns)[\w:.-]+=)(["'])(.*?)\2/g, scrubChars];
+const CUSTOM_ATTRS = [
+  /<[^\s/>!?][^>]*>/g,
+  /(\s(?!xmlns|xsi:|xml:)[\w:.-]+=)(["'])(.*?)\2/g,
+  scrubChars,
+];
 const isCustomData = (name) => /^customXml\//.test(name) && !/itemProps|_rels/.test(name);
 /** Apply one rule; `onValue` sees each value and returns its replacement. */
 const applyRule = (x, [elems, attrs, fn], bookmarks, onValue) =>
@@ -286,16 +294,18 @@ export function leakCount(entries) {
   const bookmarks = allBookmarks(entries); // fields may refer to a bookmark in another part
   let n = 0;
   for (const e of entries) {
-    if (/\.rels$/.test(e.name))
+    if (/\.rels$/i.test(e.name))
       for (const rel of e.data.toString("utf8").match(/<Relationship\b[^>]*>/g) ?? [])
         if (
           /TargetMode=["']External["']/.test(rel) &&
           !/\bTarget=(["'])https:\/\/example\.com\/x\1/.test(rel)
         )
           n++;
-    if (!/\.xml$/.test(e.name)) continue;
+    if (!/\.xml$/i.test(e.name)) continue;
     const x = e.data.toString("utf8");
     for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
+    for (const m of x.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>|<!--([\s\S]*?)-->/g))
+      if (leaks(m[1] ?? m[2])) n++;
     for (const f of fields(x)) {
       const joined = f.nodes.map((nd) => x.slice(nd.bodyStart, nd.bodyEnd)).join("");
       if (scrubInstr(joined, bookmarks) !== joined) n++;
@@ -322,6 +332,10 @@ export function scrubDocx(buf) {
         return open + scrubChars(body) + close;
       });
       x = scrubFields(x, bookmarks);
+      // Text hidden in CDATA sections and comments.
+      x = x
+        .replace(/(<!\[CDATA\[)([\s\S]*?)(\]\]>)/g, (_m, o, t, c) => o + scrubChars(t) + c)
+        .replace(/(<!--)([\s\S]*?)(-->)/g, (_m, o, t, c) => o + scrubChars(t) + c);
       x = x.replace(PERSON_ATTRS, (_m, pre, q, v) => {
         summary.attrs++;
         return pre + q + scrubChars(v) + q;

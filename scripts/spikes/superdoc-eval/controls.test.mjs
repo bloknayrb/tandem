@@ -674,3 +674,93 @@ test("leak check covers core properties, VML links and external relationship tar
     /Jane|Matter|acme/,
   );
 });
+
+// --- Controls added for the PR 2757 review, round 5 ---------------------------
+
+test("text in CDATA sections and comments is scrubbed and leak-checked", () => {
+  const raw = `<w:document ${W}><w:body><!-- Client: Acme --><w:p><w:r><w:t><![CDATA[Acme Corp]]></w:t></w:r></w:p></w:body></w:document>`;
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(raw) }]), 2);
+  const x = scrubOne("word/document.xml", raw);
+  assert.doesNotMatch(x, /Acme|Client/);
+  assert.match(x, /<!\[CDATA\[Xxxx Xxxx\]\]>/);
+});
+
+test("table alt text, content-control last values and typed custom properties are scrubbed", () => {
+  const doc = `<w:document ${W}><w:body><w:tblCaption w:val="Acme"/><w:tblDescription w:val="Acme settlement"/><w:comboBox w:lastValue="Acme"/></w:body></w:document>`;
+  const custom =
+    '<Properties xmlns:vt="v"><property name="MatterNo"><vt:i4>117</vt:i4></property><property name="Client"><vt:bstr>Acme</vt:bstr></property></Properties>';
+  const src = [...parts(doc), { name: "docProps/custom.xml", data: Buffer.from(custom) }];
+  assert.equal(leakCount(src), 5);
+  const { buf, summary } = scrubDocx(writeZip(src));
+  const all = readZip(buf)
+    .map((e) => e.data.toString("utf8"))
+    .join("");
+  assert.doesNotMatch(all, /Acme|117/);
+  assert.match(all, /<vt:i4>000<\/vt:i4>/);
+  assert.equal(summary.leakedTextNodes, 0);
+});
+
+test("edit exceptions: an added relationship or style that reuses a key fails", () => {
+  const rels = (extra) =>
+    `<Relationships xmlns="x"><Relationship Id="rId1" Target="settings.xml"/>${extra}</Relationships>`;
+  const a = docx(BASE);
+  const dup = docx(BASE, {
+    "word/_rels/document.xml.rels": rels('<Relationship Id="rId1" Target="comments.xml"/>'),
+  });
+  const fresh = docx(BASE, {
+    "word/_rels/document.xml.rels": rels('<Relationship Id="rId2" Target="comments.xml"/>'),
+  });
+  assert.deepEqual(compareDocx(a, dup, { exceptions: "edit" }).partsChanged, [
+    "word/_rels/document.xml.rels",
+  ]);
+  assert.deepEqual(compareDocx(a, fresh, { exceptions: "edit" }).partsChanged, []);
+});
+
+test('"ids" mode: an added id must be valid hex below 0x80000000 and on w:p or w:tr', () => {
+  const a = idDoc(W, [p0("one")]);
+  assert.ok(!idsPass(a, idDoc(W, [p0("one", ' w14:paraId="FFFFFFFF"')])));
+  assert.ok(!idsPass(a, idDoc(W, [p0("one", ' w14:paraId="abc"')])));
+  assert.ok(!idsPass(a, idDoc(W, ['<w:p><w:r w14:paraId="0000000A"><w:t>one</w:t></w:r></w:p>'])));
+  assert.ok(idsPass(a, idDoc(W, [p0("one", ' w14:paraId="7FFFFFFF"')])));
+});
+
+test("a bookmark moved across a drawing or a page break is caught", () => {
+  const a = '<w:p><w:bookmarkStart w:id="1"/><w:r><w:drawing/></w:r><w:r><w:t>Hi</w:t></w:r></w:p>';
+  const b = '<w:p><w:r><w:drawing/></w:r><w:bookmarkStart w:id="1"/><w:r><w:t>Hi</w:t></w:r></w:p>';
+  assert.ok(!paragraphDetail(a, b).markersSame);
+  const c = a.replace("<w:drawing/>", '<w:br w:type="page"/>');
+  const d = b.replace("<w:drawing/>", '<w:br w:type="page"/>');
+  assert.ok(!paragraphDetail(c, d).markersSame);
+});
+
+test("DOCVARIABLE fields keep the variable name", () => {
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:docVar w:name="Client" w:val="Acme"/><w:r><w:instrText> DOCVARIABLE Client </w:instrText></w:r></w:body></w:document>`,
+  );
+  assert.match(x, / DOCVARIABLE Client /);
+  assert.doesNotMatch(x, /Acme/);
+});
+
+test("leak check reads upper-case part names", () => {
+  assert.equal(leakCount([{ name: "word/Header1.XML", data: Buffer.from("<w:t>Acme</w:t>") }]), 1);
+});
+
+test("custom XML keeps xsi: and xml: attributes", () => {
+  const out = readZip(
+    scrubDocx(
+      writeZip([
+        ...parts(body(BASE)),
+        {
+          name: "customXml/item1.xml",
+          data: Buffer.from(
+            '<r xmlns:xsi="i"><Field xsi:nil="true" xml:space="preserve" owner="Acme"/></r>',
+          ),
+        },
+      ]),
+    ).buf,
+  )
+    .find((e) => e.name === "customXml/item1.xml")
+    .data.toString("utf8");
+  assert.match(out, /xsi:nil="true" xml:space="preserve" owner="Xxxx"/);
+});
