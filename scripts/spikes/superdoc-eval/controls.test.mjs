@@ -1867,3 +1867,72 @@ test("edit mode: an empty parent may gain its first allowed child", () => {
     [],
   );
 });
+
+// --- Controls added for the PR 2757 review, round 20 --------------------------
+
+test("letters written as character references in formulas and formats are scrubbed", () => {
+  const doc = `<w:document ${W}><w:body><w:p><w:r><w:instrText> = x&#x41;&#x63;&#x6D;&#x65; * 2 </w:instrText></w:r></w:p></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", doc)), 1);
+  const out = scrubOne("word/document.xml", doc);
+  assert.doesNotMatch(out, /&#x41;|&#x63;/);
+  assert.equal(leakCount(one("word/document.xml", out)), 0);
+  const chart = "<c:chartSpace><c:formatCode>0\\&#x41;</c:formatCode></c:chartSpace>";
+  assert.equal(leakCount(one("word/charts/chart1.xml", chart)), 1);
+  assert.doesNotMatch(scrubOne("word/charts/chart1.xml", chart), /&#x41;/);
+});
+
+test("text or an unknown attribute in a relationship part is counted", () => {
+  const rel = '<Relationship Id="rId1" Type="t" Target="styles.xml"/>';
+  assert.equal(
+    leakCount(
+      one(
+        "word/_rels/document.xml.rels",
+        `<Relationships xmlns="x">${rel}Acme v. Roe</Relationships>`,
+      ),
+    ),
+    1,
+  );
+  assert.equal(
+    leakCount(
+      one(
+        "word/_rels/document.xml.rels",
+        '<Relationships xmlns="x"><Relationship Id="rId1" Type="t" Target="styles.xml" Note="Acme"/></Relationships>',
+      ),
+    ),
+    1,
+  );
+});
+
+test("a linked VML text box's next-box reference is scrubbed like the id", () => {
+  const doc = `<w:document ${W} xmlns:v="urn:schemas-microsoft-com:vml"><w:body><v:shape id="Acme Box 1"><v:textbox style="mso-next-textbox:#Acme Box 2"/></v:shape></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", doc)), 2);
+  const out = scrubOne("word/document.xml", doc);
+  assert.match(out, /mso-next-textbox:#Xxxx Xxx 0"/);
+  assert.match(out, /id="Xxxx Xxx 0"/);
+});
+
+test("edit mode: two siblings that swap places fail even with allowed additions", () => {
+  const s = (inner) => `<w:settings ${W}>${inner}</w:settings>`;
+  assert.deepEqual(
+    editChanged(
+      "word/settings.xml",
+      s('<w:rsids><w:rsid w:val="00A1"/></w:rsids><w:rsids><w:rsid w:val="00A2"/></w:rsids>'),
+      s(
+        '<w:rsids><w:rsid w:val="00A2"/><w:rsid w:val="00B2"/></w:rsids><w:rsids><w:rsid w:val="00A1"/><w:rsid w:val="00B1"/></w:rsids>',
+      ),
+    ),
+    ["word/settings.xml"],
+  );
+});
+
+test("edit mode: an original already out of schema order is not blamed on the edit", () => {
+  const n = (inner) => `<w:numbering ${W}>${inner}</w:numbering>`;
+  assert.deepEqual(
+    editChanged(
+      "word/numbering.xml",
+      n('<w:num w:numId="1"/><w:abstractNum w:abstractNumId="0"/>'),
+      n('<w:num w:numId="1"/><w:abstractNum w:abstractNumId="0"/><w:num w:numId="2"/>'),
+    ),
+    [],
+  );
+});

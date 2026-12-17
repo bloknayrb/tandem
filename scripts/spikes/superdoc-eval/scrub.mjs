@@ -126,6 +126,10 @@ function fieldScrubRanges(instr, bookmarks) {
       // B12) and bookmark names (with underscores); scrub other words.
       // Entities (&lt; &amp;) are masked so a range never cuts into one.
       const masked = tok.replace(/&[^;\s]*;/g, (e) => " ".repeat(e.length));
+      // A numeric reference to a letter or digit (&#x41;) is text in disguise.
+      for (const e of tok.matchAll(/&#(?:x[0-9a-fA-F]+|\d+);/g))
+        if (/[\p{L}\p{M}\p{N}]/u.test(refChar(e[0]) ?? ""))
+          ranges.push([m.index + e.index, m.index + e.index + e[0].length]);
       for (const w of masked.matchAll(/[\p{L}\p{M}\p{N}_]+/gu))
         if (
           !FORMULA_WORDS.has(w[0].toUpperCase()) &&
@@ -158,7 +162,7 @@ function fieldScrubRanges(instr, bookmarks) {
     }
     if (!keep) ranges.push([m.index, m.index + tok.length]);
   }
-  return ranges;
+  return ranges.sort((p, q) => p[0] - q[0]); // a formula token adds entity and word ranges
 }
 /** Scrub one instruction string (already joined). */
 export const scrubInstr = (instr, bookmarks = new Set()) => {
@@ -251,7 +255,8 @@ const scrubFormat = (v) =>
   v
     .replace(/\[\$([^\]-]*)/g, (_m, t) => `[$${scrubChars(t)}`)
     .replace(/(&quot;|")([\s\S]*?)\1/g, (_m, q, t) => q + scrubChars(t) + q)
-    .replace(/\\([^\\])/g, (_m, c) => `\\${scrubChars(c)}`);
+    // An escape may be followed by an entity (\&#x41;), which is one character.
+    .replace(/\\(&(?:#x[0-9a-fA-F]+|#\d+|\w+);|[^\\])/g, (_m, c) => `\\${scrubChars(c)}`);
 const FORMAT_ELEMS = /(<([\w.-]+:formatCode)(\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(<\/\2>)/g;
 /** [elements, attributes, transform(value, bookmarks)]. A value is clean when
  *  its transform leaves it unchanged, which is also the leak check. */
@@ -347,6 +352,16 @@ const ATTR_RULES = [
     /<v:[A-Za-z]+\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     /(\s(?:alt|title|o:title|string|href|o:href)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
+  ],
+  // A linked text box names the next box by its id; the same mapping keeps the
+  // chain and the name scrubbed.
+  [
+    /<v:[A-Za-z]+\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\sstyle=)(["'])([\s\S]*?)\2/g,
+    (v) =>
+      v.replace(/(mso-next-textbox:\s*#)([^;]*)/g, (_m, p, id) =>
+        /^_x0000_/.test(id) ? p + id : p + scrubChars(id),
+      ),
   ],
   // A VML shape's id is its user-visible name ("Text Box 2"), except Word's
   // internal _x0000_ ids, which shapetype references point at.
@@ -686,6 +701,11 @@ export function leakCount(entries) {
           if (nonGenericMedia(t) || !wordShaped(segs.join("/"))) n++;
         }
       n += oddPrefixes(r).length;
+      // A relationship part holds no text and only the four OPC attributes.
+      for (const t of textNodes(r)) if (leaks(t.text)) n++;
+      for (const rel of r.match(/<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g) ?? [])
+        for (const a of rel.matchAll(/\s([^\s=/>"']+)=/g))
+          if (!["Id", "Type", "Target", "TargetMode"].includes(a[1])) n++;
     }
     if (/^\[Content_Types\]\.xml$/i.test(e.name))
       for (const m of normalizeXml(e.data.toString("utf8")).matchAll(

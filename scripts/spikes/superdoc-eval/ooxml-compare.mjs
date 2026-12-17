@@ -605,16 +605,20 @@ export function additionsOnly(xa, na, xb, nb, allowed) {
   }
   const A = opened ? [] : elemChildren(xa, na),
     B = elemChildren(xb, nb);
+  // Checked only where the original was in order (a non-Word producer's
+  // out-of-order part is not the edit's fault).
   const order = CHILD_ORDER[nb.tag];
-  if (order) {
+  const inOrder = (list) => {
     let rank = 0;
-    for (const ch of B) {
+    for (const ch of list) {
       const r = order.indexOf(ch.tag);
       if (r < 0) continue;
       if (r < rank) return false;
       rank = r;
     }
-  }
+    return true;
+  };
+  if (order && inOrder(A) && !inOrder(B)) return false;
   const ops = align(A, B);
   let k = 0;
   while (k < ops.length) {
@@ -629,15 +633,19 @@ export function additionsOnly(xa, na, xb, nb, allowed) {
       inss = [];
     while (k < ops.length && ops[k].op !== "same")
       (ops[k].op === "del" ? dels : inss).push(ops[k++]);
+    // Pairs keep document order: a del pairs with a later ins than the one
+    // before it, so two siblings can't swap places.
     const used = new Set();
+    let from = 0;
     for (const d of dels) {
       const a = A[d.a];
       if (a.tag.startsWith("#")) return false;
-      const hit = inss.find(
-        (i) => !used.has(i) && B[i.b].tag === a.tag && additionsOnly(xa, a, xb, B[i.b], allowed),
+      const j = inss.findIndex(
+        (i, n) => n >= from && B[i.b].tag === a.tag && additionsOnly(xa, a, xb, B[i.b], allowed),
       );
-      if (!hit) return false;
-      used.add(hit);
+      if (j < 0) return false;
+      used.add(inss[j]);
+      from = j + 1;
     }
     // Whitespace is allowed only beside an allowed element added in the same
     // run, never as a change of its own (re-indentation).
