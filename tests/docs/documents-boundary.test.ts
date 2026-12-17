@@ -284,12 +284,17 @@ const FAN_IN = [
   // pre-parse block count already refuses the document, by the same function
   // `assertPreparedFits` runs, so the two can never disagree.
   "server/file-io/index.ts -> server/documents/block-count.ts (value) x1",
+  // The .pmd adapter caps the blocks its worker may read by the same floor.
+  "server/file-io/pmd-adapter.ts -> server/documents/block-count.ts (value) x1",
   "server/index.ts -> server/documents/open.ts (value) x1",
   // #2070: a parked local-model turn re-validates its captured Y.Doc against
   // the content generation the reloads bump — identity alone cannot see a
   // reload, which keeps the instance.
   "server/local-model/collaborator.ts -> server/documents/content-generation.ts (value) x1",
   "server/local-model/collaborator.ts -> server/documents/registry.ts (value) x1",
+  "server/mcp/close-keep.ts -> server/documents/dirty.ts (value) x1",
+  "server/mcp/close-keep.ts -> server/documents/keep-unsaved.ts (value) x1",
+  "server/mcp/close-keep.ts -> server/documents/registry.ts (type) x1",
   "server/mcp/convert.ts -> server/documents/open.ts (value) x1",
   "server/mcp/document-service.ts -> server/documents/dirty.ts (value) x1",
   // x2: document-service.ts both imports from the registry AND re-exports
@@ -330,6 +335,9 @@ const FAN_IN = [
   "server/mcp/routes/backups.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/document-reload.ts -> server/documents/reload-family.ts (value) x1",
   "server/mcp/routes/external-conflict.ts -> server/documents/reload-family.ts (value) x1",
+  // Settings > Replay tutorial (#2605): restores welcome.md's original text
+  // through the family's write-and-reload core, then resets the seeds.
+  "server/mcp/routes/replay-tutorial.ts -> server/documents/reload-family.ts (value) x1",
   // document-service reaching in is the point of the conflict split: it read
   // `Y_MAP_EXTERNAL_CONFLICT` through a helper it owned, so the watcher had to
   // import document-service to ask a question about a map it writes itself.
@@ -346,6 +354,13 @@ const FAN_IN = [
   // import whose only purpose was breaking the cycle; a static edge here is
   // the cycle being gone rather than deferred.
   "server/mcp/document-service.ts -> server/documents/open.ts (value) x1",
+  // A .pmd's explicit save merges the body into the file on disk: the branch
+  // of `saveDocumentToDisk` that lives beside it to keep that file in size.
+  "server/mcp/pmd-save-branch.ts -> server/documents/conflict.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/dirty.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/pmd-save.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/read-only-file.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/registry.ts (type) x1",
   "server/mcp/presence-expiry.ts -> server/documents/registry.ts (value) x1",
   // Route infrastructure reaching the open seam, added by ADR-034 Unit 7b.
   // `send-open-result.ts` owns `sendOpenResult`, the one place the three open
@@ -369,6 +384,8 @@ const FAN_IN = [
   "server/mcp/routes/read-only-file.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/mode-release.ts -> server/documents/registry.ts (value) x1",
   "server/mcp/routes/open.ts -> server/documents/open.ts (value) x1",
+  // Replay tutorial opens welcome.md the way `POST /api/open` does (#2605).
+  "server/mcp/routes/replay-tutorial.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/scratchpad.ts -> server/documents/open.ts (value) x1",
   "server/mcp/routes/upload.ts -> server/documents/open.ts (value) x1",
   // #2358 PR 5a-3: the published ownership state's republish, restore and guard.
@@ -440,10 +457,13 @@ const FAN_OUT = [
   "server/documents/reload-family.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/index.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/line-endings.ts (value) x1",
-  "server/documents/reload-family.ts -> server/file-watcher.ts (value) x1",
+  // `restoreWelcomeDocument` (#2605) resets the tutorial seeds after the
+  // restore and saves the session, so a crash cannot restore resolved seeds.
+  "server/documents/reload-family.ts -> server/mcp/tutorial-annotations.ts (value) x1",
   "server/documents/reload-family.ts -> server/mcp/document-service.ts (value) x1",
   "server/documents/reload-family.ts -> server/notifications.ts (value) x1",
   "server/documents/reload-family.ts -> server/platform.ts (value) x1",
+  "server/documents/reload-family.ts -> server/session/manager.ts (value) x1",
   "server/documents/reload-family.ts -> server/yjs/provider.ts (value) x1",
   "server/documents/reload-family.ts -> shared/constants.ts (value) x1",
   "server/documents/reload-family.ts -> shared/origins.ts (value) x1",
@@ -494,7 +514,6 @@ const FAN_OUT = [
   // size check reads the limit), and an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
   "server/documents/docx-sidecar-read.ts -> shared/constants.ts (value) x1",
-  "server/documents/open-state-cap.ts -> server/file-io/index.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/notifications.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/session/manager.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/yjs/provider.ts (value) x1",
@@ -548,6 +567,32 @@ const FAN_OUT = [
   // #2400: moving records stored under a short spelling's key to the long
   // spelling's. It touches the session and annotation-envelope stores through
   // one move function each, and nothing else.
+  // .pmd (PR 2): the explicit save and the restore that never writes the file.
+  "server/documents/pmd-restore.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/index.ts (type) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/pmd/container.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/pmd-restore.ts -> shared/constants.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/md-parse-worker.ts (type) x1",
+  "server/documents/pmd-save.ts -> server/file-io/md-parse.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/mdast-ydoc.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/pmd/file.ts (type) x1",
+  "server/documents/pmd-save.ts -> server/file-watcher.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/platform.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/pmd-save.ts -> shared/constants.ts (value) x1",
+  "server/documents/replace-content.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/replace-content.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/replace-content.ts -> server/file-watcher.ts (value) x1",
+  "server/documents/replace-content.ts -> server/platform.ts (value) x1",
+  "server/documents/replace-content.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/replace-content.ts -> shared/constants.ts (value) x1",
+  "server/documents/replace-content.ts -> shared/origins.ts (value) x1",
   "server/documents/short-name-records.ts -> server/annotations/doc-hash.ts (value) x1",
   // #2009: the boot sweep's trimmed file under the long key is no obstacle to
   // the move. `isSweepTrimmed` recognises it, and `unionTombstones` (rename
@@ -826,9 +871,14 @@ describe("runtime export surfaces", () => {
     const mod = await import("../../src/server/documents/reload-family.js");
     expect(
       Object.keys(mod).sort(),
-      "ADR-034 shrank this surface to three: Unit 7a moved the open entries out of what was then mcp/file-opener.ts, and 7c moved the remaining reload family here and deleted that module. A name reappearing here is the seam being undone, whatever syntax put it there",
+      "ADR-034 shrank this surface to three: Unit 7a moved the open entries out of what was then mcp/file-opener.ts, and 7c moved the remaining reload family here and deleted that module. A name reappearing here is the seam being undone, whatever syntax put it there. The fourth, restoreWelcomeDocument (#2605), is a new member of the family (it replaces an open document's content), not a returning one",
     ).toEqual(
-      ["reloadDocumentFromMarkdown", "resolveExternalConflict", "restoreDocumentFromBackup"].sort(),
+      [
+        "reloadDocumentFromMarkdown",
+        "resolveExternalConflict",
+        "restoreDocumentFromBackup",
+        "restoreWelcomeDocument",
+      ].sort(),
     );
   });
 

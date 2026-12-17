@@ -10,7 +10,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/doctor.ts": {
-      "lines": 4188,
+      "lines": 4119,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/cli/mcp-stdio.ts": {
@@ -46,7 +46,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/SettingsModal.svelte": {
-      "lines": 1266,
+      "lines": 1260,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/components/settings-tabs/SettingsModelsTab.svelte": {
@@ -62,7 +62,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/editor/toolbar/Toolbar.svelte": {
-      "lines": 2198,
+      "lines": 2197,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/hooks/useAiReadiness.svelte.ts": {
@@ -74,7 +74,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/hooks/useDocumentWorkspace.svelte.ts": {
-      "lines": 862,
+      "lines": 850,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/hooks/useTandemSettings.ts": {
@@ -86,7 +86,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/hooks/yjsSync.svelte.ts": {
-      "lines": 1010,
+      "lines": 1008,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/client/panels/ChatPanel.svelte": {
@@ -126,11 +126,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/open.ts": {
-      "lines": 1793,
-      "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
-    },
-    "src/server/documents/reload-family.ts": {
-      "lines": 824,
+      "lines": 1766,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/documents/reload-remap.ts": {
@@ -178,7 +174,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/integrations/node-binary.ts": {
-      "lines": 881,
+      "lines": 862,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/launcher/api-routes.ts": {
@@ -210,11 +206,11 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document-service.ts": {
-      "lines": 2472,
+      "lines": 2404,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document.ts": {
-      "lines": 1942,
+      "lines": 1933,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/server.ts": {

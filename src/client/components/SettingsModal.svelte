@@ -91,7 +91,7 @@ import { createBugReportUrl } from "../hooks/useBugReportUrl.svelte";
 import { modalDialogOpen } from "../utils/escape-owner";
 import { focusablesWithin, trapTab } from "../utils/focus-trap";
 import { activationKeydown } from "../utils/keyboard-activate";
-import { hasOpenableExtension, openServerPath } from "../utils/server-paths";
+import { hasOpenableExtension, openServerPath, replayTutorial } from "../utils/server-paths";
 import SettingsReadonlyBanner from "./SettingsReadonlyBanner.svelte";
 import AccessibilitySettings from "./AccessibilitySettings.svelte";
 import AppearanceSettings from "./AppearanceSettings.svelte";
@@ -226,10 +226,11 @@ interface Props {
   /**
    * Re-arm the getting-started checklist for replay (clears the completed flag
    * and every tick). Wired to `useTutorial().restartTutorial` in App.svelte. The
-   * "Replay tutorial" button calls this AFTER the welcome doc reopens, then
-   * closes the modal so the (now-active) checklist strip is visible.
+   * "Replay tutorial" button calls this AFTER `POST /api/replay-tutorial` has
+   * restored the welcome text and reset the seeds (#2605), passing the reset
+   * seed ids, then closes the modal so the (now-active) checklist strip is visible.
    */
-  onReplayTutorial?: () => void;
+  onReplayTutorial?: (resetSeedIds: readonly string[]) => void;
 }
 
 let {
@@ -654,26 +655,19 @@ async function handleViewLicense(): Promise<void> {
 }
 
 async function handleReplayTutorial(): Promise<void> {
-  const filePath = appInfo.info?.welcomePath;
-  if (!filePath) {
-    replayError = "Welcome document not found.";
-    return;
-  }
   replayLoading = true;
   replayError = null;
-  // force:true reloads welcome.md from disk. It keeps every annotation (#2269),
-  // including resolved seeds, and re-creates only seeds the user deleted (#1696).
-  const result = await openServerPath(filePath, {
-    force: true,
-    notFoundMessage: "Welcome document not found.",
-    failureMessage: "Couldn't reopen the welcome tutorial.",
-  });
+  // The server restores welcome.md's ORIGINAL text (the user's copy goes to
+  // Version history), opens it, and resets the tutorial seeds to pending
+  // (#2605). Never a force-open of `welcomePath`: that reloads
+  // the user's edited copy.
+  const result = await replayTutorial();
   replayLoading = false;
   if (result.ok) {
     // Reset the completed flag + step only AFTER the doc actually reopened, so a
-    // failed open leaves tutorial state untouched. Then close so the tutorial
+    // failed replay leaves tutorial state untouched. Then close so the tutorial
     // card (now active on the reopened welcome.md) isn't hidden behind the modal.
-    onReplayTutorial?.();
+    onReplayTutorial?.(result.resetSeedIds);
     onClose();
   } else {
     replayError = result.error;
@@ -801,9 +795,9 @@ async function handleReplayTutorial(): Promise<void> {
             </div>
           {/if}
         {/if}
-        <!-- Replay tutorial (WS-E). Shown only when fully wired: the server
-             exposes welcomePath (stripped prod builds may lack it — same
-             contract as Changelog) AND a re-arm callback is provided. Gating on
+        <!-- Replay tutorial (WS-E, #2605). Shown only when fully wired: the
+             server names a welcomePath (it always does since #2605, which
+             recreates a missing file) AND a re-arm callback is provided. Gating on
              onReplayTutorial too means a mount that forgets it can't show a
              button that reopens the doc but silently fails to replay. -->
         {#if appInfo.info?.welcomePath && onReplayTutorial}
@@ -814,7 +808,7 @@ async function handleReplayTutorial(): Promise<void> {
             disabled={replayLoading || appInfo.loading}
             class="settings-modal-sidebar-link"
           >
-            {replayLoading ? "Reopening…" : "Replay tutorial"}
+            {replayLoading ? "Restoring…" : "Replay tutorial"}
           </button>
           {#if replayError}
             <div

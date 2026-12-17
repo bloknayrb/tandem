@@ -4,13 +4,23 @@ import { closeDocumentById } from "../document-service.js";
 import { scrubPathForCaller, sendApiError } from "./_shared.js";
 
 export async function handleClose(req: Request, res: Response): Promise<void> {
-  const { documentId } = (req.body ?? {}) as Record<string, unknown>;
+  const { documentId, discardUnsavedEdits } = (req.body ?? {}) as Record<string, unknown>;
   if (!documentId || typeof documentId !== "string") {
     res.status(400).json({ error: "BAD_REQUEST", message: "documentId is required" });
     return;
   }
   try {
-    const result = await closeDocumentById(documentId);
+    // `discardUnsavedEdits`: the editor's "close anyway" after a BACKUP_FAILED
+    // refusal; it only returns a dirty `.pmd` close to what every other close is.
+    const result = await closeDocumentById(documentId, {
+      discardUnsavedEdits: discardUnsavedEdits === true,
+    });
+    if (!result.success && result.code === "BACKUP_FAILED") {
+      // A dirty `.pmd` keeps its unsaved edits on close, and could not: the
+      // document is still open, and the editor keeps its tab.
+      res.status(409).json({ error: "BACKUP_FAILED", message: result.error });
+      return;
+    }
     if (!result.success) {
       // path.basename: documentId is unsanitized request-body input; don't let
       // it flow raw into a log sink (CodeQL js/log-injection).
@@ -28,6 +38,9 @@ export async function handleClose(req: Request, res: Response): Promise<void> {
       data: {
         closedPath: scrubPathForCaller(req, result.closedPath),
         activeDocumentId: result.activeDocumentId,
+        // Whether the unsaved edits went to the Version history (a dirty
+        // `.pmd`); the editor words its notice on it. A name only, no path.
+        ...(result.unsavedEditsKept ? { unsavedEditsKept: true } : {}),
       },
     });
   } catch (err: unknown) {

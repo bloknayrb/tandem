@@ -651,12 +651,12 @@ export function registerApplyTools(server: McpServer): void {
         );
       }),
     );
-
   const RESTORE_PASS_THROUGH = [
     "RELOAD_IN_PROGRESS",
     "BACKUP_FAILED",
     "FILE_TOO_LARGE",
     "PARSE_BUSY",
+    "CONFLICT",
   ] as const;
   server.tool(
     "tandem_restoreBackup",
@@ -675,7 +675,7 @@ export function registerApplyTools(server: McpServer): void {
       "first, and unsaved in-memory edits it discards are kept as a backup named in the result as " +
       "backupKept (each entry's kind says which: disk or unsaved); if that backup cannot be kept, " +
       "nothing is restored and the call answers BACKUP_FAILED. Refused for read-only, uploaded and " +
-      "scratchpad documents.",
+      "scratchpad documents. A .pmd restore replaces only the text and never writes the file.",
     {
       documentId: z.string().optional().describe("Target document ID (defaults to active doc)"),
       backup: z
@@ -789,7 +789,7 @@ export function registerApplyTools(server: McpServer): void {
           }
           if (e.code === "UNSUPPORTED_FORMAT") return noClaim(mcpError("FORMAT_ERROR", e.message));
           if (e.code === "READ_ONLY") return noClaim(mcpError("READ_ONLY", e.message));
-          // BACKUP_FAILED and FILE_TOO_LARGE (#1982) refuse before the file is written.
+          // BACKUP_FAILED, FILE_TOO_LARGE (#1982), CONFLICT (#2605): refused before the write.
           const passThrough = RESTORE_PASS_THROUGH.find((code) => code === e.code);
           if (passThrough) return mcpError(passThrough, e.message);
           throw err;

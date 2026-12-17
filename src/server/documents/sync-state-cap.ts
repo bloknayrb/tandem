@@ -29,7 +29,7 @@ import * as Y from "yjs";
 import { MAX_FILE_SIZE, Y_MAP_AWARENESS, Y_MAP_USER_AWARENESS } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
 import { assertDocxWithinSizeLimits } from "../file-io/docx-size-gate.js";
-import { getAdapter, type Prepared } from "../file-io/index.js";
+import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import type { ParseLimitReason } from "../file-io/md-parse.js";
 import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
 import { minimumStateBytes } from "./block-count.js";
@@ -239,8 +239,9 @@ export async function assertDiskVersionFits(
   const fileName = path.basename(filePath);
   const { size } = await fs.stat(filePath);
   if (size > MAX_FILE_SIZE) throw fileTooLargeError(fileName);
-  const source =
-    format === "docx" ? await fs.readFile(filePath) : await fs.readFile(filePath, "utf-8");
+  const source = readsBytes(format)
+    ? await fs.readFile(filePath)
+    : await fs.readFile(filePath, "utf-8");
   return { source, prepared: await assertSourceFits(doc, format, source, fileName) };
 }
 

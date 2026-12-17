@@ -1,39 +1,151 @@
 /**
  * Worker entry for `md-parse.ts` (#2610): parse one markdown string and post
- * the tree back as JSON, or a refusal when it nests too deeply.
+ * the tree back as JSON, or a refusal when it nests too deeply. It also runs
+ * the two Portable Markdown jobs whose cost an untrusted file controls:
+ * reading a `.pmd` (`pmd-load`) and merging an edit back into one (`pmd-save`).
  *
  * Bundled as its own tsup entry, `dist/server/file-io/md-parse-worker.js`, so it
- * imports the parser and nothing else: no server module, no log sink, nothing
- * with an import-time side effect. Its console goes to the stream the parent
+ * imports the parsers and nothing else: no server module with an import-time
+ * side effect, no log sink, no store. `tests/server/file-io/md-parse-worker-graph.test.ts`
+ * pins the modules it can reach. Its console goes to the stream the parent
  * pipes to stderr (stdout is reserved, Critical Rule 3).
  */
 
 import { parentPort } from "node:worker_threads";
+import type { Root } from "mdast";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
+import { countComments } from "./pmd/comments.js";
+import { getSection, parseContainer } from "./pmd/container.js";
+import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
+import { PmdSaveError } from "./pmd/save.js";
+
+export type LimitReason = "parse-depth" | "parse-memory" | "block-count";
 
 export type WorkerReply =
   | { ok: true; json: string }
-  | { ok: false; reason: "parse-depth" | "parse-memory" };
+  | { ok: false; reason: LimitReason }
+  /** `pmd-load` / `pmd-save`: the file is not one Tandem can read or merge into. */
+  | { ok: false; pmdFile: PmdFileError["detail"] }
+  /** `pmd-save`: the edit could not be written without changing other text. */
+  | { ok: false; pmdSave: "refused" | "too-many-comments" };
 
-export interface WorkerRequest {
-  text: string;
+interface Limits {
   maxDepth: number;
   /** A longer reply is refused here, before it is copied to the main thread (#2610 review). */
   maxReplyChars: number;
+}
+
+export type WorkerRequest =
+  | ({ kind: "md"; text: string } & Limits)
+  | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
+  | ({ kind: "pmd-save"; diskText: string; editedJson: string; maxComments: number } & Limits);
+
+/** What `pmd-load` answers with, as JSON. */
+export interface PmdLoadPayload {
+  tree: Root;
+  issueCount: number;
+  conditions: { bom: boolean; cr: boolean; unterminated: boolean };
+}
+
+/** What `pmd-save` answers with, as JSON. */
+export interface PmdSavePayload {
+  text: string;
+  changed: boolean;
+  notices: ReturnType<typeof savePmd>["notices"];
 }
 
 parentPort?.once("message", (message: WorkerRequest) => {
   parentPort?.postMessage(reply(message));
 });
 
-function reply(message: WorkerRequest): WorkerReply {
-  const tree = mdParser.parse(message.text);
-  if (stripPositionsAndMeasureDepth(tree) > message.maxDepth) {
-    return { ok: false, reason: "parse-depth" };
+function capped(json: string, max: number): WorkerReply {
+  return json.length > max ? { ok: false, reason: "parse-memory" } : { ok: true, json };
+}
+
+export function reply(message: WorkerRequest): WorkerReply {
+  switch (message.kind) {
+    case "md": {
+      const tree = mdParser.parse(message.text);
+      if (stripPositionsAndMeasureDepth(tree) > message.maxDepth) {
+        return { ok: false, reason: "parse-depth" };
+      }
+      return capped(JSON.stringify(tree), message.maxReplyChars);
+    }
+    case "pmd-load":
+      return pmdLoad(message);
+    case "pmd-save":
+      return pmdSave(message);
   }
-  const json = JSON.stringify(tree);
-  return json.length > message.maxReplyChars
-    ? { ok: false, reason: "parse-memory" }
-    : { ok: true, json };
+}
+
+/**
+ * Block nodes that each become a `Y.XmlElement`, at every depth: a list of a
+ * million items is one top-level block and a million elements (#1982). Only
+ * these types are counted, so the count stays a lower bound.
+ */
+const BLOCK_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "blockquote",
+  "list",
+  "listItem",
+  "table",
+  "tableRow",
+  "tableCell",
+  "code",
+  "thematicBreak",
+]);
+
+/** How many block elements `tree` will build (the depth is already capped). */
+export function countBlocks(tree: Root): number {
+  let n = 0;
+  const stack: unknown[] = [...tree.children];
+  while (stack.length > 0) {
+    const node = stack.pop() as { type: string; children?: unknown[] };
+    if (BLOCK_TYPES.has(node.type)) n++;
+    // One push per child: spreading a million-item list would overflow the call stack.
+    if (Array.isArray(node.children)) for (const c of node.children) stack.push(c);
+  }
+  return n;
+}
+
+function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerReply {
+  try {
+    const loaded = loadPmd(message.text);
+    if (stripPositionsAndMeasureDepth(loaded.tree) > message.maxDepth) {
+      return { ok: false, reason: "parse-depth" };
+    }
+    if (countBlocks(loaded.tree) > message.maxBlocks) {
+      return { ok: false, reason: "block-count" };
+    }
+    const payload: PmdLoadPayload = {
+      tree: loaded.tree,
+      issueCount: loaded.issues.length,
+      conditions: loaded.conditions,
+    };
+    return capped(JSON.stringify(payload), message.maxReplyChars);
+  } catch (err) {
+    if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
+    throw err;
+  }
+}
+
+function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerReply {
+  try {
+    // The remap's cost grows with comments × body, and a stranger's file sets
+    // both, so a section past the cap is refused before any of it runs.
+    const parsed = parseContainer(message.diskText);
+    const comments = parsed.ok ? getSection(parsed.container, "comments") : undefined;
+    if (comments && countComments(comments.lines) > message.maxComments) {
+      return { ok: false, pmdSave: "too-many-comments" };
+    }
+    const saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root);
+    const payload: PmdSavePayload = saved;
+    return capped(JSON.stringify(payload), message.maxReplyChars);
+  } catch (err) {
+    if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
+    if (err instanceof PmdSaveError) return { ok: false, pmdSave: "refused" };
+    throw err;
+  }
 }

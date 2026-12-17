@@ -58,6 +58,9 @@ export const API_DOCUMENT_RELOAD = "/api/document/reload";
 export const API_BACKUPS = "/api/backups";
 export const API_BACKUPS_RESTORE = "/api/backups/restore";
 export const API_BACKUPS_ACKNOWLEDGE = "/api/backups/acknowledge";
+// Settings > Replay tutorial (#2605): restore welcome.md's original text, open
+// it, and reset the tutorial seeds. Takes no body.
+export const API_REPLAY_TUTORIAL = "/api/replay-tutorial";
 // Resolve an external-conflict prompt (#1069, all formats since #1238): keep
 // the in-memory unsaved edits (re-baseline) or reload fresh from the on-disk file.
 export const API_EXTERNAL_CONFLICT_RESOLVE = "/api/external-conflict/resolve";

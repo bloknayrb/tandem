@@ -1,0 +1,623 @@
+/**
+ * Bring an edited body to what PMD 0.1 can hold, before it is written and
+ * before the read-back compares against it.
+ *
+ * The editor can produce things PMD has no syntax for, or writes in only one
+ * way. Each is mapped to the form the file will read back as, so an ordinary
+ * edit is saved rather than refused by the read-back check:
+ *
+ * - an empty paragraph, and whitespace or a hard break at the edge of a
+ *   paragraph, heading or cell: dropped (Markdown has no blank paragraph; a
+ *   trailing `\` would read as a backslash); whitespace at a mark's edge is
+ *   moved outside it, as the writer does;
+ * - a mark PMD has no syntax for (strikethrough, …): its plain text, reported;
+ * - inline code that cannot be fenced (an edge backtick, a `|` in a table
+ *   cell): plain text, reported;
+ * - an image: the raw `![alt](url)` run the reader keeps images as (its title
+ *   is dropped, reported as dropped formatting);
+ * - a link: no title (PMD links have none), whitespace in the URL written as
+ *   `%20`, and a link with no URL becomes its text;
+ * - a task item: PMD has no checkbox, so the box is kept as the text `[x] ` or
+ *   `[ ] ` at the start of the item, and reported.
+ */
+import type {
+  Code,
+  List,
+  ListItem,
+  Nodes,
+  Paragraph,
+  PhrasingContent,
+  Root,
+  RootContent,
+  Table,
+} from "mdast";
+import { parseAttrBlock } from "./attrs.js";
+import { parseBody } from "./blocks.js";
+import { parseInlines } from "./inlines.js";
+import {
+  type CharTest,
+  isAnySpace,
+  isLineSpace,
+  isSpaceOrTab,
+  replaceBreakRuns,
+  trimEndBy,
+  trimStartBy,
+} from "./space.js";
+import { blankLinkSource, imageSource, newReport, pmdUrl, writeBlock } from "./write.js";
+
+export interface NormalizeReport {
+  droppedMarks: boolean;
+  tasksAsText: boolean;
+  /** A raw block now reads as other blocks: the editor should reload. */
+  reparsed: boolean;
+  /**
+   * Raw block sources the disk body holds: kept raw as they are. Read alone,
+   * one may parse as other blocks (a line refused as too deep is a quote at
+   * the top level), which is no edit of the user's.
+   */
+  diskRaw?: Set<string> | "all";
+}
+
+/** Where phrasing sits: a paragraph keeps line breaks; a heading or table cell is one line. */
+type Place = "para" | "line" | "cell";
+
+function cleanText(raw: string, place: Place): string {
+  const value = lfOnly(raw);
+  if (place !== "para") return replaceBreakRuns(value, isAnySpace, " ");
+  return replaceBreakRuns(value, isLineSpace, "\n");
+}
+
+/** Edge whitespace of a mark is written outside its delimiters (`wrapMark`). */
+function isSpaceOrBreak(n: PhrasingContent): boolean {
+  return n.type === "break" || (n.type === "text" && /^\s*$/.test(n.value));
+}
+
+/** Move the edge whitespace of a mark's first and last text out to lead / tail. */
+function splitEdgeSpace(
+  kids: PhrasingContent[],
+  lead: PhrasingContent[],
+  tail: PhrasingContent[],
+): void {
+  const first = kids[0];
+  if (first?.type === "text") {
+    const ws = first.value.slice(
+      0,
+      first.value.length - trimStartBy(first.value, isAnySpace).length,
+    );
+    if (ws) lead.push({ type: "text", value: ws });
+    kids[0] = { ...first, value: first.value.slice(ws.length) };
+  }
+  const last = kids[kids.length - 1];
+  if (last?.type === "text") {
+    const ws = last.value.slice(trimEndBy(last.value, isAnySpace).length);
+    if (ws) tail.unshift({ type: "text", value: ws });
+    kids[kids.length - 1] = { ...last, value: last.value.slice(0, last.value.length - ws.length) };
+  }
+}
+
+/**
+ * Whitespace and hard breaks at a mark's edges are written outside its
+ * delimiters (`wrapMark`), so they are moved out here too: a break left
+ * inside would put its `\` against the closing `*`, escaping it.
+ */
+function hoistEdges(mark: PhrasingContent & { children: PhrasingContent[] }): PhrasingContent[] {
+  const kids = [...mark.children];
+  const lead: PhrasingContent[] = [];
+  const tail: PhrasingContent[] = [];
+  while (kids.length > 0 && isSpaceOrBreak(kids[0])) lead.push(kids.shift() as PhrasingContent);
+  while (kids.length > 0 && isSpaceOrBreak(kids[kids.length - 1])) {
+    tail.unshift(kids.pop() as PhrasingContent);
+  }
+  splitEdgeSpace(kids, lead, tail);
+  const inner = kids.filter((k) => !(k.type === "text" && k.value === ""));
+  return [
+    ...lead,
+    ...(inner.length > 0 ? [{ ...mark, children: inner } as PhrasingContent] : []),
+    ...tail,
+  ];
+}
+
+function inlineCode(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {
+  const v = value.replace(/\r\n?|\n/g, " ");
+  if (v === "") return [];
+  // A code span cannot start or end with a backtick (it would join the fence),
+  // and a `|` in one would split a table cell: such code is written as text.
+  // A run of two backticks inside needs a fence of three, which at the start
+  // of a line would open a code block: such code is written as text too.
+  if (/^`|`$|``/.test(v) || (place === "cell" && v.includes("|"))) {
+    report.droppedMarks = true;
+    return [{ type: "text", value: v }];
+  }
+  return [{ type: "inlineCode", value: v }];
+}
+
+function link(n: PhrasingContent & { type: "link" }, place: Place, report: NormalizeReport) {
+  if (n.title) report.droppedMarks = true;
+  const children = phrasing(n.children, place, report);
+  // PMD has no link with no target, so the mark is lost and the user told.
+  if (n.url === "") {
+    report.droppedMarks = true;
+    return children;
+  }
+  // Blank text reads back as a raw run (the reader's form), so it is one.
+  if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
+    const text = children.map((c) => (c as { value: string }).value).join("");
+    return [{ type: "html" as const, value: blankLinkSource(n.url, text, place === "cell") }];
+  }
+  const url = place === "cell" ? pmdUrl(n.url).replace(/\|/g, "%7C") : pmdUrl(n.url);
+  return [{ ...n, url, title: null, children }];
+}
+
+/**
+ * A raw run (directive, image, attribute block) is written as it is, so it
+ * stays raw only if it reads back as raw. One that no longer does,
+ * such as a heading's `{#id}` left in a paragraph when the heading was made
+ * one, or a directive edited until it no longer parses, becomes its text.
+ * A heading's own attribute block is placed by `headingChildren`.
+ */
+function rawRun(source: string, place: Place, report: NormalizeReport): PhrasingContent[] {
+  const value = lfOnly(source);
+  if (place === "line" && value.startsWith("{")) return [{ type: "html", value }];
+  // Written verbatim, an unescaped pipe in a table cell would split the row;
+  // as text it is escaped. (A backslash escapes the character after it.)
+  if (place === "cell" && value.replace(/\\./g, "").includes("|")) {
+    report.droppedMarks = true;
+    return [{ type: "text", value }];
+  }
+  // Touching raw runs (`![a](x)![b](y)`) are one run in the editor, which
+  // marks raw text alike and so merges neighbours: it stays raw if it reads
+  // back as raw runs alone that join to the same text.
+  const back = parseInlines(value).nodes;
+  const raw = back.every((n) => n.type === "html");
+  if (
+    back.length > 0 &&
+    raw &&
+    back.map((n) => (n as { value: string }).value).join("") === value
+  ) {
+    return [{ type: "html", value }];
+  }
+  report.droppedMarks = true;
+  return [{ type: "text", value }];
+}
+
+/** An image with no URL has no PMD form (the reader needs a target): its alt text stays. */
+function image(n: PhrasingContent & { type: "image" }, place: Place, report: NormalizeReport) {
+  if (n.title || n.url === "") report.droppedMarks = true;
+  if (n.url === "") return n.alt ? [{ type: "text" as const, value: cleanText(n.alt, place) }] : [];
+  // An alt is one line wherever it sits: a line end in it is a space.
+  const alt = n.alt ? replaceBreakRuns(lfOnly(n.alt), isLineSpace, " ") : n.alt;
+  return [{ type: "html" as const, value: imageSource({ ...n, alt }, place === "cell") }];
+}
+
+function one(n: PhrasingContent, place: Place, report: NormalizeReport): PhrasingContent[] {
+  switch (n.type) {
+    case "text":
+      return [{ ...n, value: cleanText(n.value, place) }];
+    case "break":
+      return place === "para" ? [n] : [{ type: "text", value: " " }];
+    case "html":
+      return rawRun(n.value, place, report);
+    case "inlineCode":
+      return inlineCode(n.value, place, report);
+    case "image":
+      return image(n, place, report);
+    case "link":
+      return link(n, place, report);
+    case "emphasis":
+    case "strong":
+      return hoistEdges({ ...n, children: phrasing(n.children, place, report) });
+    default:
+      // A mark PMD has no syntax for (strikethrough, a footnote reference)
+      // is written as its plain text.
+      report.droppedMarks = true;
+      if ("children" in n) return phrasing(n.children as PhrasingContent[], place, report);
+      if ("value" in n && typeof n.value === "string") return [{ type: "text", value: n.value }];
+      return [];
+  }
+}
+
+function phrasing(
+  nodes: PhrasingContent[],
+  place: Place,
+  report: NormalizeReport,
+): PhrasingContent[] {
+  const flat = nodes.flatMap((n) => one(n, place, report));
+  // At every level, inside marks too, since a mark can span a hard break.
+  const out = place === "para" ? trimAroundBreaks(flat) : flat;
+  // An inline directive only starts at a `:` that does not follow a letter,
+  // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
+  return out.map((n, k) => {
+    const prev = out[k - 1];
+    const glued = prev?.type === "text" && /[A-Za-z0-9:]$/.test(prev.value);
+    if (n.type !== "html" || !n.value.startsWith(":") || !glued) return n;
+    report.droppedMarks = true;
+    return { type: "text", value: n.value };
+  });
+}
+
+/**
+ * Whitespace a block edge loses. A paragraph or heading keeps other Unicode
+ * whitespace (a no-break space) at its edges, since the reader strips only
+ * spaces and tabs there; a table cell's text is trimmed whole (`table.ts`).
+ */
+function isEdgeBlank(n: PhrasingContent, ws: CharTest): boolean {
+  if (n.type === "break") return true;
+  return n.type === "text" && trimStartBy(n.value, ws) === "";
+}
+
+/** Edge whitespace and hard breaks of a block are not written (`writeParagraph` trims). */
+function trimEdges(nodes: PhrasingContent[], cell = false): PhrasingContent[] {
+  const ws = cell ? isAnySpace : isLineSpace;
+  const out = [...nodes];
+  while (out.length > 0 && isEdgeBlank(out[0], ws)) out.shift();
+  while (out.length > 0 && isEdgeBlank(out[out.length - 1], ws)) out.pop();
+  const first = out[0];
+  if (first?.type === "text") out[0] = { ...first, value: trimStartBy(first.value, ws) };
+  const last = out[out.length - 1];
+  if (last?.type === "text") out[out.length - 1] = { ...last, value: trimEndBy(last.value, ws) };
+  return trimAroundBreaks(out);
+}
+
+/** The reader drops spaces before a hard break, and a line after one starts without indentation. */
+function trimAroundBreaks(nodes: PhrasingContent[]): PhrasingContent[] {
+  return nodes.map((n, k) => {
+    if (n.type !== "text") return n;
+    let value = n.value;
+    if (nodes[k + 1]?.type === "break") value = trimEndBy(value, isSpaceOrTab);
+    if (nodes[k - 1]?.type === "break") value = trimStartBy(value, isSpaceOrTab);
+    return value === n.value ? n : { ...n, value };
+  });
+}
+
+/**
+ * A heading's attribute blocks (`{#id}`, raw runs) are written last, after the
+ * trimmed text and one space (`writeHeading`), since text after one would make
+ * it heading text; text typed after one moves before it.
+ */
+const isAttrRun = (c: PhrasingContent) => c.type === "html" && c.value.startsWith("{");
+
+/**
+ * Lift `{` raw runs out of the marks around them to the heading's top level
+ * (an attribute block must end the line, so inside `*…*` it would read as
+ * text). A mark left empty goes. `moved` says whether anything moved.
+ */
+function liftAttrRuns(nodes: PhrasingContent[]): { nodes: PhrasingContent[]; moved: boolean } {
+  const lifted: PhrasingContent[] = [];
+  const strip = (list: PhrasingContent[]): PhrasingContent[] =>
+    list.flatMap((c): PhrasingContent[] => {
+      if (!("children" in c)) return [c];
+      const kids = (c.children as PhrasingContent[]).filter((k) => {
+        if (!isAttrRun(k)) return true;
+        lifted.push(k);
+        return false;
+      });
+      const inner = strip(kids);
+      return inner.length === 0 ? [] : [{ ...c, children: inner } as PhrasingContent];
+    });
+  const out = strip(nodes);
+  return { nodes: [...out, ...lifted], moved: lifted.length > 0 };
+}
+
+function headingChildren(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
+  let base = phrasing(nodes, "line", report);
+  const lift = liftAttrRuns(base);
+  // Normalized again, so edge space the lift left inside a mark moves out.
+  if (lift.moved) base = phrasing(lift.nodes, "line", report);
+  // A heading reads one attribute block, ending the line: the first run
+  // that parses whole is kept; any other `{` run is its text.
+  let kept = false;
+  const all = trimEdges(base).map((c): PhrasingContent => {
+    if (c.type !== "html" || !c.value.startsWith("{")) return c;
+    if (!kept && parseAttrBlock(c.value, 0)?.end === c.value.length) {
+      kept = true;
+      return c;
+    }
+    report.droppedMarks = true;
+    return { type: "text", value: c.value };
+  });
+  const attrs = all.filter((c) => c.type === "html" && c.value.startsWith("{"));
+  if (attrs.length === 0) return all;
+  const prose = trimEdges(all.filter((c) => !attrs.includes(c)));
+  const tail: PhrasingContent[] = attrs.flatMap((a, k) =>
+    k === 0 ? [a] : [{ type: "text", value: " " }, a],
+  );
+  const out: PhrasingContent[] =
+    prose.length === 0 ? tail : [...prose, { type: "text", value: " " }, ...tail];
+  if (attrsReadBack(out, attrs)) return out;
+  // The reader takes the first ` {` on the line, and one inside a code span
+  // or raw run (written unescaped) would hide the attribute block: it is
+  // written as text instead.
+  report.droppedMarks = true;
+  return all.map(
+    (c): PhrasingContent =>
+      attrs.includes(c) ? { type: "text", value: (c as { value: string }).value } : c,
+  );
+}
+
+/** Does the heading, as written, still read its attribute block back? */
+function attrsReadBack(children: PhrasingContent[], attrs: PhrasingContent[]): boolean {
+  const line = writeBlock({ type: "heading", depth: 1, children }, newReport())[0] ?? "";
+  const node = parseBody(line).blocks[0]?.node;
+  const last = node?.type === "heading" ? node.children[node.children.length - 1] : undefined;
+  const want = attrs.map((a) => (a as { value: string }).value).join(" ");
+  return last?.type === "html" && last.value === want;
+}
+
+function taskAsText(item: ListItem, report: NormalizeReport): ListItem {
+  if (typeof item.checked !== "boolean") return item;
+  report.tasksAsText = true;
+  const box: PhrasingContent = { type: "text", value: item.checked ? "[x] " : "[ ] " };
+  const [first, ...rest] = item.children;
+  const children =
+    first?.type === "paragraph"
+      ? [{ ...first, children: [box, ...first.children] }, ...rest]
+      : [
+          { type: "paragraph", children: [{ ...box, value: box.value.trimEnd() }] } as Paragraph,
+          ...item.children,
+        ];
+  return { ...item, checked: null, children };
+}
+
+/**
+ * A numbered line that does not start at 1 cannot interrupt a paragraph
+ * (`startsBlock` in blocks.ts), so a nested list like that after an item's paragraph needs a
+ * blank line before it, which makes the item (and its list) loose.
+ */
+function needsBlank(children: Nodes[]): boolean {
+  return children.some((c, k) => {
+    if (k === 0) return false;
+    const prev = children[k - 1].type;
+    // Two tables with no blank line between them read as one.
+    if (c.type === "table" && prev === "table") return true;
+    return c.type === "list" && c.ordered === true && (c.start ?? 1) !== 1 && prev === "paragraph";
+  });
+}
+
+/**
+ * A code block as its fence can hold it. Line ends are LF (a carriage return
+ * would make the file one Tandem refuses to overwrite). The reader takes the
+ * language up to the first space and the fence from the leading backticks, so
+ * a language's own leading backticks are dropped and anything after a space
+ * in it goes to the meta; meta with no language would be read as the
+ * language, so it is dropped.
+ */
+function code(node: Code, report: NormalizeReport): Code {
+  const value = lfOnly(node.value);
+  // Edge whitespace is trimmed, as the reader trims the info string.
+  let lang = (node.lang ?? "").trim().replace(/^`+/, "").trim();
+  let meta = node.meta ?? null;
+  const space = lang.search(/\s/);
+  if (space !== -1) {
+    const rest = lang.slice(space).trim();
+    lang = lang.slice(0, space);
+    meta = [rest, meta].filter((x) => x).join(" ") || null;
+  }
+  // The reader keeps inner meta whitespace and the writer writes it back, so
+  // only line ends (a fence info string is one line) and edges change.
+  if (meta !== null) meta = meta.replace(/[\r\n]/g, " ").trim() || null;
+  if (!lang) meta = null;
+  // Text moved from the language into meta is kept; stripped backticks,
+  // collapsed whitespace and meta with no language to carry it are lost.
+  const info = (x: (string | null | undefined)[]) =>
+    x
+      .map((v) => v?.trim())
+      .filter((v) => v)
+      .join(" ");
+  if (info([lang, meta]) !== info([node.lang, node.meta])) report.droppedMarks = true;
+  const out = { ...node, value, lang: lang || null, meta };
+  return out;
+}
+
+/** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */
+function lfOnly(s: string): string {
+  return s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
+}
+
+function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
+  if (node.type === "paragraph") {
+    const children = trimEdges(phrasing(node.children, "para", report));
+    return children.length === 0 ? null : ({ ...node, children } as T);
+  }
+  if (node.type === "heading")
+    return { ...node, children: headingChildren(node.children, report) } as T;
+  if (node.type === "tableCell") {
+    return { ...node, children: trimEdges(phrasing(node.children, "cell", report), true) } as T;
+  }
+  if (node.type === "listItem") return listItem(node, report) as T;
+  if (node.type === "code") return code(node, report) as T;
+  if (node.type === "table") return table(node, report) as T;
+  if (node.type === "html") {
+    const raw = rawBlock(node.value, report);
+    // One node per input here (the disk side lines up one for one); a raw
+    // block reparsed as several is spread by `blocks`.
+    return (Array.isArray(raw) ? (raw[0] ?? null) : raw) as T | null;
+  }
+  return "children" in node ? (container(node, report) as T | null) : node;
+}
+
+/**
+ * A raw block (directive marker, `table` directive, a line PMD reads as
+ * raw) is written as it is, so it stays raw only if it reads back as that one
+ * raw block. One the user edited until it reads cleanly as other blocks (a
+ * row attribute deleted so a table fits the editor, `* item` made `- item`)
+ * becomes those blocks; one that reads as nothing clean becomes a paragraph
+ * of its text; an emptied one goes, as an empty paragraph does.
+ */
+function rawBlock(source: string, report: NormalizeReport): Nodes | Nodes[] | null {
+  const value = lfOnly(source);
+  if (value.trim() === "") return null;
+  if (report.diskRaw === "all" || report.diskRaw?.has(value)) return { type: "html", value };
+  const parsed = parseBody(value);
+  const back = parsed.blocks;
+  const node = back[0]?.node;
+  if (back.length === 1 && node?.type === "html" && node.value === value) {
+    return { type: "html", value };
+  }
+  if (parsed.issues.length === 0 && back.length > 0) {
+    report.reparsed = true;
+    return blocks(
+      back.map((b) => b.node as Nodes),
+      report,
+    );
+  }
+  report.droppedMarks = true;
+  return block({ type: "paragraph", children: [{ type: "text", value }] }, report);
+}
+
+/**
+ * A table's alignment, one entry per column as the writer writes and the
+ * reader reads it: a table made in the editor carries none (`[]`), which
+ * reads back as `null` per column.
+ */
+function table(node: Table, report: NormalizeReport): Nodes | null {
+  const width = node.children[0]?.children.length ?? 0;
+  const align = Array.from({ length: width }, (_, k) => node.align?.[k] ?? null);
+  const out = container(node, report) as Table | null;
+  return out && { ...out, align };
+}
+
+function listItem(node: ListItem, report: NormalizeReport): ListItem {
+  const item = taskAsText(node, report);
+  const children = blocks(item.children, report);
+  // An item of one block is written with no blank line inside it, so it reads
+  // back tight whatever it was before (`hasInnerBlank` in blocks.ts).
+  const spread = children.length > 1 && (item.spread === true || needsBlank(children));
+  return { ...item, children, spread };
+}
+
+/** The largest item number a list marker can carry (`ORDERED` in blocks.ts). */
+const MAX_ITEM_NUMBER = 999_999_999;
+
+/**
+ * A numbered list whose last item would pass nine digits reads back as a
+ * paragraph, so it is renumbered to end at the largest number a marker holds,
+ * and the editor told to reload. `undefined` when the start can stay.
+ */
+function fitListStart(node: List, items: number, report: NormalizeReport): number | undefined {
+  const start = node.start ?? 1;
+  if (!node.ordered || start + items - 1 <= MAX_ITEM_NUMBER) return undefined;
+  report.reparsed = true;
+  return Math.max(0, MAX_ITEM_NUMBER - (items - 1));
+}
+
+function container(node: Nodes & { children: unknown[] }, report: NormalizeReport): Nodes | null {
+  const children = blocks(node.children as Nodes[], report);
+  // A list left with no items writes no lines at all. An empty quote stays:
+  // it is a lone `>`, which a file can hold (the editor gives it an empty
+  // paragraph, dropped above, so both sides agree).
+  if (children.length === 0 && node.type === "list") return null;
+  if (node.type === "list") {
+    // A loose item makes its list loose too, and a list of one tight item
+    // is written with no blank line, so it reads back tight.
+    const looseItem = children.some((c) => (c as ListItem).spread === true);
+    const spread = looseItem || (children.length > 1 && node.spread === true);
+    const start = fitListStart(node as List, children.length, report);
+    return { ...node, children, spread, ...(start === undefined ? {} : { start }) } as Nodes;
+  }
+  return { ...node, children } as Nodes;
+}
+
+function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
+  const out: T[] = [];
+  for (const n of nodes) {
+    if (n.type === "html") {
+      const raw = rawBlock(n.value, report);
+      if (Array.isArray(raw)) out.push(...(raw as T[]));
+      else if (raw) out.push(raw as T);
+      continue;
+    }
+    const b = block(n, report);
+    if (b) out.push(b);
+  }
+  return out;
+}
+
+export function normalizeForPmd(
+  root: Root,
+  diskRaw?: Set<string> | "all",
+): { root: Root; report: NormalizeReport } {
+  const report: NormalizeReport = {
+    droppedMarks: false,
+    tasksAsText: false,
+    reparsed: false,
+    diskRaw,
+  };
+  return { root: { ...root, children: blocks(root.children, report) }, report };
+}
+
+/**
+ * Normalize each block on its own, keeping a block that normalization would
+ * drop, so the result lines up one-for-one with the blocks read from disk.
+ * Used for the disk side of matching: an untouched block whose source has,
+ * say, trailing whitespace must still match its normalized edited twin.
+ */
+export function normalizeEach(nodes: RootContent[]): RootContent[] {
+  // Read from disk, so every raw block in them is one the disk holds.
+  const report: NormalizeReport = {
+    droppedMarks: false,
+    tasksAsText: false,
+    reparsed: false,
+    diskRaw: "all",
+  };
+  return nodes.map((n) => block(n, report) ?? n);
+}
+
+const INLINE_PARENTS = new Set([
+  "paragraph",
+  "heading",
+  "tableCell",
+  "emphasis",
+  "strong",
+  "link",
+  "delete",
+]);
+
+/** A node's text: inline content run together, blocks separated by a space. */
+function signatureOf(node: unknown): string {
+  if (!node || typeof node !== "object") return "";
+  const n = node as { type?: string; value?: unknown; children?: unknown[] };
+  // Code and raw runs are marked, so text that moved into or out of a code
+  // block, or a raw run (a directive, a form field) read back as plain text,
+  // differs.
+  if (n.type === "code" && typeof n.value === "string") {
+    return `\u0001${(n as { lang?: string }).lang ?? ""}\u0002${n.value}\u0001`;
+  }
+  if (n.type === "html" && typeof n.value === "string") return `\u0003${n.value}\u0003`;
+  // A code span too: the same characters as plain text are a lost mark.
+  if (n.type === "inlineCode" && typeof n.value === "string") return `\u0007${n.value}\u0007`;
+  if (typeof n.value === "string") return n.value;
+  if (!Array.isArray(n.children)) return "";
+  const inner = n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");
+  return `${markOf(n)}${inner}${markOf(n)}`;
+}
+
+/**
+ * Marks that must survive a reshape: emphasis, strong, a link and its URL, a
+ * heading and its depth. Only how blocks are split or joined may differ.
+ * Bulleted vs numbered is left out: whether two touching lists of different
+ * kinds join is the reader's call, the same kind of change as any list merge.
+ */
+function markOf(n: { type?: string }): string {
+  switch (n.type) {
+    case "emphasis":
+      return "\u0004e";
+    case "strong":
+      return "\u0004s";
+    case "link":
+      return `\u0005${(n as { url?: string }).url ?? ""}\u0005`;
+    case "heading":
+      return `\u0006${(n as { depth?: number }).depth ?? 0}`;
+    default:
+      return "";
+  }
+}
+
+/**
+ * The words of a body, whitespace collapsed, with code blocks, raw runs and
+ * inline marks (`markOf`) marked. Two
+ * bodies with the same signature hold the same text in the same places, even
+ * if their block structure differs (two lists merged into one, say).
+ */
+export function textSignature(nodes: RootContent[]): string {
+  return nodes.map(signatureOf).join(" ").replace(/\s+/g, " ").trim();
+}

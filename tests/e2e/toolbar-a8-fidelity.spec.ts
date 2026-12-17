@@ -5,6 +5,7 @@ import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
   createFixtureDir,
+  dragSelectFirstLine,
   McpTestClient,
   openAnnotatePopup,
   selectTextStable,
@@ -484,45 +485,6 @@ test("a typed draft survives Tab-ing out of the textarea and scrolling", async (
 });
 
 /**
- * Drag-select the first paragraph, releasing the pointer at `releaseX`.
- *
- * The popup's horizontal origin is the raw `pointerup` clientX (Toolbar.svelte's
- * `onPointerUp` sets `pointerAnchorX = e.clientX`), NOT where the text ends — so
- * releasing past the end of the line is what makes the anchor, and therefore the
- * `maxLeft` clamp, controllable from a test instead of a function of whatever
- * width the fixture's prose happens to render at.
- */
-async function dragSelectParagraph(
-  page: import("@playwright/test").Page,
-  editor: import("@playwright/test").Locator,
-  releaseX: number,
-) {
-  // The FIRST line box, not the element box. At a narrow viewport the paragraph
-  // wraps, and the element box's vertical centre then lands in the gap between
-  // the two lines — the drag selects nothing and every assertion downstream goes
-  // vacuous. Measured: at 620px this paragraph is 51px tall over two lines.
-  const box = await editor
-    .locator("p")
-    .first()
-    .evaluate((el) => {
-      // A Range over the contents, NOT el.getClientRects() — a block element
-      // reports one border-box rect however many lines it wraps to, so the
-      // "first line" read off the element IS the whole paragraph, and at a
-      // narrow viewport its vertical centre lands in the gap between two lines
-      // where the drag selects nothing.
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const line = range.getClientRects()[0];
-      return { x: line.x, y: line.y, height: line.height };
-    });
-  const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + 2, y);
-  await page.mouse.down();
-  await page.mouse.move(releaseX, y, { steps: 8 });
-  await page.mouse.up();
-}
-
-/**
  * Poll until the popup's geometry stops changing.
  *
  * Waiting for a value to *change* is not enough anywhere in this test, and that
@@ -583,7 +545,7 @@ test("the selection popup stays inside the viewport near the right edge", async 
   const editor = await openDoc(page);
   const popup = page.locator(".selection-popup");
 
-  await dragSelectParagraph(page, editor, 700);
+  await dragSelectFirstLine(page, editor, 700);
   await expect(popup).toBeVisible();
   await openAnnotatePopup(page);
   await expect(popup).toHaveClass(/is-annotate/);
@@ -623,7 +585,7 @@ test("the selection popup stays inside the viewport near the right edge", async 
     }
     return worst;
   });
-  await dragSelectParagraph(page, editor, 700);
+  await dragSelectFirstLine(page, editor, 700);
   const overflow = await sampler;
 
   expect(
@@ -685,7 +647,7 @@ test("Ctrl+Alt+M's composer is clamped inside the viewport on its first appearan
   const editor = await openDoc(page);
   const popup = page.locator(".selection-popup");
 
-  await dragSelectParagraph(page, editor, 560);
+  await dragSelectFirstLine(page, editor, 560);
   await expect(
     popup,
     "the dwell popup opened first and pre-measured toolbarWidth — this test no " +
@@ -764,7 +726,7 @@ test("Ctrl+Alt+M's composer is clamped under reduced motion, where nothing anima
   const editor = await openDoc(page);
   const popup = page.locator(".selection-popup");
 
-  await dragSelectParagraph(page, editor, 560);
+  await dragSelectFirstLine(page, editor, 560);
   await expect(popup, "the dwell popup opened first and pre-measured toolbarWidth").toHaveCount(0);
 
   const sampler = page.evaluate(async () => {

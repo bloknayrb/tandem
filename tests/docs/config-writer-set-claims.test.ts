@@ -337,6 +337,11 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // list counts every `fs.open` conservatively; this one writes nothing, and
   // never a Claude config, so the accepted #1599 scope is unchanged.
   "src/server/mcp/routes/compare.ts": 1,
+  // #2605: Replay tutorial recreates a deleted `welcome.md` from the shipped
+  // text, one exclusive `writeFile(…, { flag: "wx" })` at the welcome path
+  // `resolveWelcomeSamplePath()` names. A document, never a Claude config, so
+  // the accepted #1599 scope is unchanged.
+  "src/server/mcp/routes/replay-tutorial.ts": 1,
   "src/server/mcp/convert.ts": 1,
   "src/server/mcp/document-service.ts": 4,
   "src/server/mcp/document.ts": 1,
@@ -344,8 +349,11 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // `fs.open` + `atomicWriteBuffer`) is gone; the sidecar now restores through
   // `restoreDocumentFromBackup`, which is where the O_NOFOLLOW open moved to.
   "src/server/mcp/docx-apply.ts": 2,
-  // 2 writes: the docx buffer arm and the text arm of one restore triple.
-  "src/server/documents/reload-family.ts": 2,
+  // 2 writes: the docx buffer arm and the text arm of one restore triple (moved out of
+  // reload-family.ts with the shared write-and-reload core, #2605).
+  "src/server/documents/replace-content.ts": 2,
+  // A .pmd's explicit save: the user's own document, merged into its file.
+  "src/server/documents/pmd-save.ts": 1,
   // Not a writer: the O_NOFOLLOW sidecar READ the idiom list counts
   // conservatively (#1768), moved out of reload-family.ts (#2621 review).
   "src/server/documents/docx-sidecar-read.ts": 1,

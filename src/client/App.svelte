@@ -2566,7 +2566,7 @@ const documentWorkspace = createDocumentWorkspace({
   getIsReadOnly: () => isReadOnly,
   getOrderedTabs: () => tabOrder.orderedTabs,
   setActiveTabId: (tabId) => yjsSync.setActiveTabId(tabId),
-  closeTab: (tabId) => yjsSync.handleTabClose(tabId),
+  closeTab: (tabId, discard) => yjsSync.handleTabClose(tabId, discard),
   closedTabStack,
   scratchpad: scratchpadPersistence,
   openServerPath,
@@ -3761,7 +3761,7 @@ function dismissModelPicker() {
       data-testid="editor-scroll-container"
       tabindex={editorScrollTabIndex}
       class="editor-scroll tandem-scroll-fade-y"
-      class:hide-raw-md={!settingsState.settings.showRawMarkdown}
+      class:hide-raw-md={!settingsState.settings.showRawMarkdown && activeTab?.format !== "pmd"}
       class:tandem-scroll-pill-surface={!documentWorkspace.inSourceView}
       class:tandem-scroll-pill-host={scrollPillEnabled}
       use:scrollFade={"y"}

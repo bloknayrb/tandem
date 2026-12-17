@@ -87,7 +87,7 @@
  * re-arms the wrong path while satisfying a presence-only check.
  *
  * Likewise the second-argument equality unwraps `as` / `<T>` / parens on EITHER
- * side. `documents/reload-family.ts:301`/`:303` is the live instance requiring
+ * side. `documents/replace-content.ts`'s `replaceContentAndReload` is the live instance requiring
  * it: the two write arms pass `content as Buffer` and `content as string` while
  * the single `recordSelfWrite` that serves both passes a bare `content`. A
  * naked equality is RED on correct code at two of the five `required` rows —
@@ -154,11 +154,19 @@ const CENSUS: Acknowledged[] = [
       "the watcher reload IS this write's designed completion; a re-arm discards the pending event",
   },
   {
-    file: "server/documents/reload-family.ts",
-    key: "restoreDocumentFromBackup",
+    file: "server/documents/replace-content.ts",
+    key: "replaceContentAndReload",
     count: 2,
     rearm: "required",
-    reason: "the two arms of one restore triple (docx buffer, text) — one try/finally covers both",
+    reason:
+      "the two arms of one restore triple (docx buffer, text) — one try/finally covers both; the shared core of a backup restore and Replay tutorial (#2605)",
+  },
+  {
+    file: "server/documents/pmd-save.ts",
+    key: "savePmdToDisk",
+    count: 1,
+    rearm: "required",
+    reason: "a .pmd's explicit save: the body merged into the file on disk, rearmed in its finally",
   },
   {
     file: "server/mcp/annotations.ts",
@@ -454,15 +462,15 @@ describe("document write / rearmWatch site pin (#1749)", () => {
     );
 
     expect(observed).toEqual(expected);
-    // 21 write CALL sites, and the arithmetic is worth keeping explicit because
+    // 22 write CALL sites, and the arithmetic is worth keeping explicit because
     // separate changes each landed on a number from a different base: 17, plus
     // the two `app-data-owner.ts` sites from #1787 (the ownership stamp and the
     // legacy-migration completion marker), plus `touchSession` from #1880, plus
-    // `restampMovedSession` from #2400 (the moved session's stored path). A
-    // `git grep` returns 24 lines; the three extra are the definitions at
-    // `file-io/index.ts` (×2) and `integrations/apply.ts`, which the walk skips
-    // by construction.
-    expect(sites).toHaveLength(21);
+    // `restampMovedSession` from #2400 (the moved session's stored path), plus
+    // `savePmdToDisk` (a .pmd's explicit save). A `git grep` returns 25 lines;
+    // the three extra are the definitions at `file-io/index.ts` (×2) and
+    // `integrations/apply.ts`, which the walk skips by construction.
+    expect(sites).toHaveLength(22);
   });
 
   it("no write site keys to <module>", () => {

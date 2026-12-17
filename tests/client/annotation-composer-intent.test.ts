@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  composerSendHint,
   defaultAnnotationIntent,
   resolveAnnotationSubmission,
 } from "../../src/client/editor/toolbar/annotation-composer-intent";
@@ -42,5 +43,12 @@ describe("annotation composer intent", () => {
     expect(resolveAnnotationSubmission("comment", modifiers({ ctrlKey: true }), true)).toBe("note");
     expect(resolveAnnotationSubmission(null, modifiers({ metaKey: true }), true)).toBe("note");
     expect(resolveAnnotationSubmission("comment", modifiers({ altKey: true }), true)).toBe("note");
+  });
+});
+
+describe("composerSendHint", () => {
+  it("shows the Mac glyphs on a Mac and the spelled-out modifier elsewhere", () => {
+    expect(composerSendHint(true)).toBe("⌘⏎");
+    expect(composerSendHint(false)).toBe("Ctrl+⏎");
   });
 });

@@ -230,9 +230,40 @@ Until then, a scratchpad lives only in this window, so Tandem guards it in two w
 - **Markdown** (`.md`) — Full read-write support. Your content round-trips exactly; some *formatting style* is canonicalized on the first save. See [Markdown formatting](#markdown-formatting) below.
 - **Plain text** (`.txt`) — Full read-write support. One behaviour differs from Markdown:
   see [Line breaks in plain text](#line-breaks-in-plain-text) below.
+- **Portable Markdown** (`.pmd`) — Read-write, saved only when you press Save or ask Claude to. See [Portable Markdown](#portable-markdown) below.
 - **HTML** (`.html`, `.htm`) — Read-only. It opens for reading and annotating, and the file is never written back: HTML is the one supported format with no save path at all, so it opens read-only rather than accepting edits it would silently drop on tab close.
 
 **Word (`.docx`) isn't supported in this version.** Word support wasn't reliable enough for serious work, so it has been [taken out of the app for now](glossary.md#docx-support), and a `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
+
+### Portable Markdown
+
+[Portable Markdown](https://portablemarkdown.com/) (`.pmd`, draft version 0.1) keeps a Markdown
+document together with its styles, images, layout, form fields, comments and signatures in one
+file. Tandem opens the document's text for editing; everything else stays in the file as it was.
+
+- **Saving.** A `.pmd` is written only when you press Save (Ctrl+S, or Save in the menu) or ask
+  Claude to save it. It is never auto-saved. Save merges your text into the file as it is on disk at that moment and keeps
+  its other sections. If another program changes the file while it is open, Tandem asks which
+  version to keep, as for any document.
+- **What Save tells you.** After a save, Tandem lists anything it changed besides your text. A
+  file with a fixed page layout loses that layout once its text changes, because the layout no
+  longer fits. A signature is kept but no longer matches the edited text. The file's comments
+  follow the text they are on; a comment whose passage you deleted is kept on the whole document,
+  and a highlight whose passage you deleted is removed.
+- **Formatting.** Portable Markdown 0.1 has no way to write strikethrough, underline,
+  superscript, subscript, highlight or checklists, so a `.pmd` doesn't offer them: their shortcuts
+  do nothing, the toolbar has no Strikethrough button, and the slash menu has no checklist. Pasted
+  text loses those marks.
+- **Closing with unsaved edits.** Tandem asks first. If you close anyway, your edits are kept in
+  Version history, where you can bring them back after reopening the file.
+- **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a
+  new tab; the `.pmd` is not changed. Use it when a file can't be saved into: Tandem refuses to
+  save into a `.pmd` it can't write back exactly (one with Windows line endings, a byte-order mark,
+  or no end marker), and says so when you open it.
+- **Restoring a version.** Restoring a `.pmd` from Version history puts that version's text in the
+  editor and leaves the file alone until you press Save.
+- **Opening.** Use the file dialog or ask Claude to open it. Double-clicking a `.pmd` doesn't open
+  Tandem: Adobe PageMaker uses the same extension, so Tandem doesn't register it.
 
 ### Line breaks in plain text
 
@@ -314,7 +345,7 @@ If another program changes a file you have open — a git checkout, a sync servi
 If you *do* have unsaved edits, Tandem won't choose for you. A banner at the top of the document says the file changed on disk while you have unsaved edits, and offers:
 
 - **Keep my edits** — keep what's in the editor. Your next save overwrites the changes on disk, so Tandem first keeps the version on disk as a backup, which you can bring back from Version history (command palette: "Version history: restore a backup…").
-- **Reload from file** — load the version on disk. For a `.md` or `.txt` file you can edit, your unsaved edits are kept as a backup first, in Version history; if they can't be kept (the backup folder is full or can't be written), nothing is reloaded and the banner offers **Reload anyway**, which discards them. For other files, reloading discards your unsaved edits, and the banner says so.
+- **Reload from file** — load the version on disk. For a `.md`, `.txt` or `.pmd` file you can edit, your unsaved edits are kept as a backup first, in Version history; if they can't be kept (the backup folder is full or can't be written), nothing is reloaded and the banner offers **Reload anyway**, which discards them. For other files, reloading discards your unsaved edits, and the banner says so.
 - **Compare** — for a `.md` or `.txt` file, see what is different between the file on disk and your document before you choose.
 
 ![A banner across the top of the document saying the file changed on disk while you have unsaved edits, with Keep my edits and Reload from file buttons](screenshots/18-external-conflict-banner.png)
@@ -597,7 +628,7 @@ The bottom of the settings sidebar holds a few links that aren't settings:
 
 - **Changelog** — Opens the release notes, read-only.
 - **View license** — Opens Tandem's licence text (desktop app).
-- **Replay tutorial** — Reopens `welcome.md` and runs the first-launch tutorial again.
+- **Replay tutorial** — Puts `welcome.md` back to the text Tandem shipped, opens it, and runs the first-launch tutorial again, with Claude's tutorial comments waiting for review once more. Your edited copy is kept first in Version history (command palette: "Version history: restore a backup…"); if it can't be kept, the text is left as it is. Your own tutorial note and highlight are left as you made them; one you deleted comes back.
 - **Report a bug** — Opens a new GitHub issue in your browser, with diagnostics filled in where Tandem can gather them.
 - **Connection status** — A dot and label for the editor's connection to the Tandem server: **MCP connected**, **Reconnecting…** or **MCP offline**. (It doesn't tell you whether an AI is connected; the status bar does.)
 

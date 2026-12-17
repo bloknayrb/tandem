@@ -94,9 +94,6 @@
     "unlisted|src/server/file-io/docx-html.ts|domhandler",
     "unlisted|src/server/file-io/docx-lost-features.ts|domhandler",
     "unlisted|src/server/file-io/docx-walker.ts|domhandler",
-    "unlisted|src/server/file-io/markdown.ts|mdast",
-    "unlisted|src/server/file-io/mdast-ydoc.ts|mdast",
-    "unlisted|src/server/mcp/document.ts|mdast",
     "unlisted|tests/client/command-palette-shortcut-opener.test.ts|@testing-library/dom",
     "unlisted|tests/client/cowork-admin-declined-modal-keyboard.test.ts|@testing-library/dom",
     "unlisted|tests/client/editor-roundtrip-harness.ts|prosemirror-model",
@@ -109,10 +106,6 @@
     "unlisted|tests/client/suggestion-target-lost.test.ts|@testing-library/dom",
     "unlisted|tests/design-system-impl/activity-message-wrapping.test.ts|lightningcss",
     "unlisted|tests/design-system-impl/css-pipeline-contract.test.ts|lightningcss",
-    "unlisted|tests/server/document-model.test.ts|mdast",
-    "unlisted|tests/server/file-io/markdown-escaping.test.ts|mdast",
-    "unlisted|tests/server/list-edit.test.ts|mdast",
-    "unlisted|tests/server/mdast-ydoc.test.ts|mdast",
     "unlisted|tests/server/ownership-change-notices.test.ts|ajv"
   ]
 }

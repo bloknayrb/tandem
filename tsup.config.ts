@@ -46,6 +46,22 @@ const DOCX_DEFINE = JSON.stringify(DOCX_ENABLED);
 // block carries it too so a future cli import cannot read a bare free global.
 const OWNERSHIP_DEFINE = JSON.stringify(OWNERSHIP_ENABLED);
 
+// The ORIGINAL `sample/welcome.md`, baked into the server bundle so Settings >
+// Replay tutorial can put it back (#2605). On disk there may be no unedited
+// copy: an npm install opens and autosaves the package's own file, and a
+// desktop install's resource copy can predate #2728's fix. Normalized to LF
+// (a CRLF-stale Windows checkout must not change what ships) and refused with
+// a BOM. Read by `src/server/welcome-pristine.ts` alone, which only the server
+// entry reaches (`tests/build/welcome-pristine-define.test.ts` pins both).
+const WELCOME_PRISTINE_TEXT = readFileSync(
+  new URL("./sample/welcome.md", import.meta.url),
+  "utf8",
+).replace(/\r\n/g, "\n");
+if (WELCOME_PRISTINE_TEXT.startsWith("\uFEFF")) {
+  throw new Error("sample/welcome.md must not start with a BOM (#2605)");
+}
+const WELCOME_PRISTINE_DEFINE = JSON.stringify(WELCOME_PRISTINE_TEXT);
+
 // Node builtins must stay external — CJS deps that call require("fs") etc.
 // fail with "Dynamic require not supported" if bundled into ESM.
 const nodeBuiltins = builtinModules.flatMap((m) => [m, `node:${m}`]);
@@ -115,6 +131,7 @@ export default defineConfig([
       __LICENSE_GATE_ENABLED__: JSON.stringify(LICENSE_GATE_ENABLED),
       __DOCX_ENABLED__: DOCX_DEFINE,
       __OWNERSHIP_ENABLED__: OWNERSHIP_DEFINE,
+      __WELCOME_PRISTINE__: WELCOME_PRISTINE_DEFINE,
     },
   },
   sidecarBundle("channel"),

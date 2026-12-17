@@ -1,0 +1,359 @@
+/**
+ * Opening, editing and saving a Portable Markdown (`.pmd`) file (PR 2).
+ *
+ * A `.pmd` opens editable with its body in the editor, the auto-save timer
+ * never writes it (`EXPLICIT_SAVE_FORMATS`), and an explicit save merges the
+ * edited body into the file on disk, keeping its other sections. A file whose
+ * bytes the save cannot preserve (here CRLF line ends) still opens, but Save
+ * refuses with `PMD_DISK_INVALID` and leaves the file as it was.
+ */
+
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock(import("../../src/server/platform"), async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/server/platform")>();
+  const osMod = await import("os");
+  const pathMod = await import("path");
+  const cryptoMod = await import("crypto");
+  const appDataDir = pathMod.join(osMod.tmpdir(), `tandem-test-pmd-doc-${cryptoMod.randomUUID()}`);
+  process.env.TANDEM_APP_DATA_DIR = appDataDir;
+  return { ...original, SESSION_DIR: pathMod.join(appDataDir, "sessions") };
+});
+
+// The real watcher would leave fs handles open across the suite.
+vi.mock(import("../../src/server/file-watcher"), async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/server/file-watcher")>()),
+  watchFile: vi.fn(),
+  suppressNextChange: vi.fn(),
+}));
+
+import { flagExternalConflict } from "../../src/server/documents/conflict.js";
+import { openFromDisk } from "../../src/server/documents/open.js";
+import { savePmdToDisk } from "../../src/server/documents/pmd-save.js";
+import { getOpenDocs } from "../../src/server/documents/registry.js";
+import { replaceContentAndReload } from "../../src/server/documents/replace-content.js";
+import {
+  acquireReloadGuard,
+  releaseReloadGuard,
+  reloadFromDisk,
+} from "../../src/server/documents/watcher.js";
+import { keptEditsNotice, listDocBackups } from "../../src/server/file-io/doc-backup.js";
+import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
+import { convertToMarkdown } from "../../src/server/mcp/convert.js";
+import { registerDocumentTools } from "../../src/server/mcp/document.js";
+import { closeDocumentById, saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
+import { getBuffer, resetForTesting } from "../../src/server/notifications.js";
+import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
+import { loadSession, saveSession } from "../../src/server/session/manager.js";
+import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants.js";
+import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
+import { clearOpenDocs } from "../helpers/doc-service.js";
+import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
+import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
+
+const FILE = [
+  "%PMD-0.1",
+  "%PMD:meta",
+  "title: Hello",
+  "%PMD:body",
+  "# Hello",
+  "",
+  "A single paragraph.",
+  "%PMD:comments",
+  '::: comment {at=1 quote="single" by="Sam Lee" date=2026-10-06}',
+  "Is this right?",
+  ":::",
+  "%PMD:end",
+  "",
+].join("\n");
+
+let tmpDir: string;
+let client: Client;
+let close: (() => Promise<void>) | undefined;
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  return parseResult(await client.callTool({ name, arguments: args }));
+}
+
+async function writeFixture(name: string, body: string): Promise<string> {
+  const p = path.join(tmpDir, name);
+  await fs.writeFile(p, body, "utf-8");
+  return p;
+}
+
+async function appendWord(word: string) {
+  const text = await call("tandem_getTextContent");
+  const content = (text.data as { text: string }).text;
+  const at = content.indexOf("paragraph.") + "paragraph".length;
+  const edit = await call("tandem_edit", { from: at, to: at, newText: ` ${word}` });
+  expect(edit.error, JSON.stringify(edit)).toBeFalsy();
+}
+
+beforeEach(async () => {
+  clearOpenDocs();
+  vi.clearAllMocks();
+  await fs.mkdir(SESSION_DIR, { recursive: true });
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-pmd-doc-"));
+  ({ client, close } = await setupMcpServer([registerDocumentTools, registerAnnotationTools], {
+    dispatch: ownershipTestDispatch,
+  }));
+});
+
+afterEach(async () => {
+  await close?.();
+  close = undefined;
+  clearOpenDocs();
+  await fs.rm(SESSION_DIR, { recursive: true, force: true }).catch(() => {});
+  await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+});
+
+afterAll(async () => {
+  await teardownFileAppDataDir();
+});
+
+describe(".pmd open, edit and Save", () => {
+  it("opens editable with only the body in the editor", async () => {
+    const p = await writeFixture("note.pmd", FILE);
+    const opened = await openFromDisk(p);
+    expect(opened.format).toBe("pmd");
+    expect(opened.readOnly).toBe(false);
+    const text = await call("tandem_getTextContent");
+    const content = (text.data as { text: string }).text;
+    expect(content).toContain("A single paragraph.");
+    expect(content).not.toContain("%PMD");
+    expect(content).not.toContain("title: Hello");
+  });
+
+  it("is never written by the auto-save timer", async () => {
+    const p = await writeFixture("note.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const result = await saveDocumentToDisk(opened.documentId, "auto-save");
+    expect(result.skipCode).toBe("EXPLICIT_ONLY");
+    expect(await fs.readFile(p, "utf-8")).toBe(FILE);
+  });
+
+  it("an explicit save writes the body and keeps the other sections", async () => {
+    const p = await writeFixture("note.pmd", FILE);
+    await openFromDisk(p);
+    await appendWord("edited");
+    const saved = await call("tandem_save");
+    expect(saved.error, JSON.stringify(saved)).toBeFalsy();
+    const disk = await fs.readFile(p, "utf-8");
+    expect(disk).toContain("A single paragraph edited.");
+    expect(disk.startsWith("%PMD-0.1\n%PMD:meta\ntitle: Hello\n%PMD:body\n")).toBe(true);
+    expect(disk).toContain("%PMD:comments");
+    expect(disk).toContain("Is this right?");
+    expect(disk.endsWith("%PMD:end\n")).toBe(true);
+  });
+
+  it("refuses to save a file it cannot preserve, and leaves it as it was", async () => {
+    const crlf = FILE.replace(/\n/g, "\r\n");
+    const p = await writeFixture("crlf.pmd", crlf);
+    const opened = await openFromDisk(p);
+    expect(opened.readOnly).toBe(false);
+    await appendWord("edited");
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.status).toBe("error");
+    expect(result.errorCode).toBe("PMD_DISK_INVALID");
+    const viaTool = await call("tandem_save");
+    expect(JSON.stringify(viaTool)).toContain("PMD_DISK_INVALID");
+    expect(await fs.readFile(p, "utf-8")).toBe(crlf);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses at once when the file was replaced by a named pipe",
+    async () => {
+      const p = await writeFixture("pipe.pmd", FILE);
+      const opened = await openFromDisk(p);
+      await appendWord("edited");
+      await fs.rm(p);
+      // A dynamic import, as in run-files.test.ts's FIFO case.
+      const { execFileSync } = await import("node:child_process");
+      execFileSync("mkfifo", [p]);
+      // Opening a FIFO for reading would wait for a writer, holding the save lock.
+      const result = await saveDocumentToDisk(opened.documentId, "mcp");
+      expect(result.errorCode).toBe("PMD_DISK_INVALID");
+    },
+    5000,
+  );
+
+  it("a reload says when the file became one Tandem can't save into", async () => {
+    const p = await writeFixture("reloaded.pmd", FILE);
+    const opened = await openFromDisk(p);
+    resetForTesting();
+    // A clean external rewrite says nothing.
+    await fs.writeFile(p, FILE.replace("A single", "One"), "utf-8");
+    expect(await reloadFromDisk(opened.documentId, p, "pmd")).toBe(true);
+    expect(getBuffer().some((n) => n.message.includes("can't save"))).toBe(false);
+    // A rewrite with Windows line endings is news.
+    await fs.writeFile(p, FILE.replace(/\n/g, "\r\n"), "utf-8");
+    expect(await reloadFromDisk(opened.documentId, p, "pmd")).toBe(true);
+    expect(getBuffer().some((n) => n.message.includes("can't save"))).toBe(true);
+  });
+
+  it("tandem_convertToMarkdown refuses a .pmd: its Markdown copy is the editor's Save As", async () => {
+    const p = await writeFixture("tool.pmd", FILE);
+    await openFromDisk(p);
+    const result = await call("tandem_convertToMarkdown");
+    expect(JSON.stringify(result)).toContain("Only .docx documents can be converted");
+    await expect(fs.access(path.join(tmpDir, "tool.md"))).rejects.toThrow();
+  });
+
+  it("a save with nothing to write still clears the session's unsaved mark", async () => {
+    const p = await writeFixture("undone.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const ydoc = getOrCreateDocument(opened.documentId);
+    // The autosave tick that saw the edit.
+    await saveSession(p, "pmd", ydoc, { dirty: true });
+    // Undo the edit by hand: the body matches the file again.
+    const text = (await call("tandem_getTextContent")).data as { text: string };
+    const at = text.text.indexOf(" edited");
+    await call("tandem_edit", { from: at, to: at + " edited".length, newText: "" });
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.status).toBe("saved");
+    expect(await fs.readFile(p, "utf-8")).toBe(FILE);
+    expect((await loadSession(p))?.dirty).not.toBe(true);
+  });
+
+  it("a save after the file was deleted is skipped, never an error", async () => {
+    const p = await writeFixture("gone.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    await fs.rm(p);
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.status).toBe("skipped");
+    await expect(fs.access(p)).rejects.toThrow();
+  });
+
+  it("refuses to save a file that starts with a byte-order mark, and leaves it as it was", async () => {
+    const bom = `\uFEFF${FILE}`;
+    const p = await writeFixture("bom.pmd", bom);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.errorCode).toBe("PMD_DISK_INVALID");
+    expect(await fs.readFile(p, "utf-8")).toBe(bom);
+  });
+
+  it("the editor's close of a dirty .pmd keeps the edits as the user's own, not Claude's", async () => {
+    const p = await writeFixture("closed.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    resetForTesting();
+    const result = await closeDocumentById(opened.documentId);
+    expect(result.success).toBe(true);
+    expect(getBuffer().some((n) => n.type === "unsaved-edits-kept")).toBe(false);
+    const appData = resolveAppDataDir();
+    const backups = await listDocBackups(p, appData);
+    expect(backups.some((b) => b.kind === "unsaved")).toBe(true);
+    expect(await keptEditsNotice(p, appData, backups)).toBeNull();
+  });
+
+  it("a save whose file vanished before it was read is skipped, never an error", async () => {
+    const p = await writeFixture("vanished.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const docState = getOpenDocs().get(opened.documentId);
+    if (!docState) throw new Error("not open");
+    await fs.rm(p);
+    const doc = getOrCreateDocument(opened.documentId);
+    const r = await savePmdToDisk({ id: opened.documentId, doc, docState, rawConflict: undefined });
+    expect(r).toMatchObject({ kind: "skipped", skipCode: "SOURCE_MISSING" });
+  });
+
+  it("a save with nothing to write resolves a restored-edits prompt", async () => {
+    const p = await writeFixture("prompted.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const ydoc = getOrCreateDocument(opened.documentId);
+    const conflict = {
+      kind: "unsaved-restore" as const,
+      diskChanged: false,
+      detectedAt: Date.now(),
+    };
+    flagExternalConflict(opened.documentId, ydoc, p, conflict);
+    const result = await saveDocumentToDisk(opened.documentId, "mcp");
+    expect(result.status).toBe("saved");
+    expect(ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT)).toBeUndefined();
+  });
+
+  it("the editor's close anyway closes a dirty .pmd without keeping its edits", async () => {
+    const p = await writeFixture("discarded.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const result = await closeDocumentById(opened.documentId, { discardUnsavedEdits: true });
+    expect(result.success).toBe(true);
+    expect(result.success && result.unsavedEditsKept).toBeFalsy();
+    const backups = await listDocBackups(p, resolveAppDataDir());
+    expect(backups.some((b) => b.kind === "unsaved")).toBe(false);
+    expect(await fs.readFile(p, "utf-8")).toBe(FILE);
+  });
+
+  it("the Markdown copy of a .pmd is always written beside it, never in a named directory", async () => {
+    const p = await writeFixture("copy.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const elsewhere = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-pmd-elsewhere-"));
+    try {
+      await expect(convertToMarkdown(opened.documentId, elsewhere)).rejects.toMatchObject({
+        code: "INVALID_PATH",
+      });
+      expect(await fs.readdir(elsewhere)).toEqual([]);
+    } finally {
+      await fs.rm(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("tandem_editList refuses checkbox state on a .pmd, which has none", async () => {
+    const p = await writeFixture("list.pmd", FILE.replace("A single paragraph.", "- one\n- two"));
+    await openFromDisk(p);
+    const text = (await call("tandem_getTextContent")).data as { text: string };
+    const result = await call("tandem_editList", {
+      at: text.text.indexOf("one"),
+      op: "setChecked",
+      checked: true,
+    });
+    expect(result.code).toBe("FORMAT_ERROR");
+    expect(JSON.stringify(result)).toContain("Portable Markdown");
+  });
+
+  it("a restore that fails after keeping the edits says they were kept", async () => {
+    const p = await writeFixture("note.pmd", FILE);
+    const opened = await openFromDisk(p);
+    await appendWord("edited");
+    const existing = getOpenDocs().get(opened.documentId);
+    if (!existing) throw new Error("not open");
+    expect(acquireReloadGuard(opened.documentId)).toBe(true);
+    try {
+      const restoring = replaceContentAndReload(opened.documentId, existing, "# Older\n", {
+        keepUnsavedEdits: true,
+        actor: "claude",
+      });
+      await expect(restoring).rejects.toMatchObject({
+        code: "RELOAD_IN_PROGRESS",
+        keptBackupNote: expect.any(String),
+      });
+    } finally {
+      releaseReloadGuard(opened.documentId);
+    }
+  });
+
+  it("a restore replaces the body only and never writes the file", async () => {
+    const p = await writeFixture("note.pmd", FILE);
+    const opened = await openFromDisk(p);
+    const existing = getOpenDocs().get(opened.documentId);
+    if (!existing) throw new Error("not open");
+    await replaceContentAndReload(opened.documentId, existing, "# Hello\n\nAn older paragraph.\n", {
+      keepUnsavedEdits: false,
+      actor: "user",
+    });
+    const text = await call("tandem_getTextContent");
+    expect((text.data as { text: string }).text).toContain("An older paragraph.");
+    expect(await fs.readFile(p, "utf-8")).toBe(FILE);
+  });
+});

@@ -805,7 +805,7 @@ function warnClaudeCodeHttpFallback(): void {
     why = "the search for a Node did not complete (see the line above)";
   } else {
     why =
-      "no Node 22.12 or newer qualified (none on PATH, and the running Node cannot be recorded)";
+      "no supported Node 22.12 or newer qualified (none on PATH that is released and not end-of-life, and the running Node cannot be recorded)";
   }
   console.error(
     `[Tandem] Claude Code's 'tandem' entry stays direct HTTP: ${why}. ` +

@@ -43,6 +43,7 @@ import { API_BASE } from "../utils/fileUpload.js";
 import { AI_OFF_TITLE, aiOffCopy } from "../utils/license-ui.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "../utils/recentFiles.js";
 import { type ActionDeps, notifyUser, runBoundAction } from "./executor.js";
+import { notifyPmdSave } from "./pmd-actions.js";
 import { type Action, registerActions } from "./registry.svelte.js";
 
 /**
@@ -500,10 +501,9 @@ export async function triggerSave(
       // returns these on a .docx save (SaveResult.fidelityWarnings) but the
       // success body was previously dropped here. The persistent fidelity
       // notice carries the specifics; this is the immediate "it happened" nudge.
-      // `notifyUser` covers two windows at once: before App has bound the bag,
-      // and after it has released it (this fetch can settle long after an
-      // ErrorBoundary recovery tore the old App down). In both it reports the
-      // drop rather than swallowing the message.
+      // `notifyUser` covers two windows at once: before App has bound the bag, and
+      // after it has released it (this fetch can settle long after an ErrorBoundary
+      // recovery tore the old App down). In both it reports the drop, never swallows it.
       const json = (await resp.json().catch(() => null)) as {
         data?: {
           status?: "saved" | "skipped" | "error";
@@ -513,6 +513,7 @@ export async function triggerSave(
           fidelityWarnings?: string[];
           integrityWarnings?: string[];
           unpreservedImports?: number;
+          pmdNotices?: string[];
         };
       } | null;
       // A skipped or failed save is HTTP 200, so `resp.ok` alone would fire StatusBar's
@@ -562,15 +563,13 @@ export async function triggerSave(
       // style — and a three-toast stack trains people to dismiss it unread,
       // destroying the signal G3 exists to send.
       //
-      // Deliberately NO number on the unpreserved-imports half: it counts
-      // fidelity-report LINES (feature categories), and that list is capped, so
-      // "N Word features" would be a falsifiable claim on the one surface built
-      // for honesty. The persistent notice carries the real counts.
+      // Deliberately NO number on the unpreserved-imports half: it counts fidelity-report
+      // LINES (feature categories), and that list is capped, so "N Word features" would be
+      // a falsifiable claim on the one surface built for honesty; the notice has the counts.
       //
-      // It repeats on every save, and the reason is NOT "the loss is re-incurred"
-      // — after the first save the file on disk already lacks those features.
-      // It repeats because the comparison is against the BACKED-UP ORIGINAL,
-      // which is still the thing the user can get back.
+      // It repeats on every save, NOT because "the loss is re-incurred" (after the
+      // first save the file on disk already lacks those features) but because the
+      // comparison is against the BACKED-UP ORIGINAL, which the user can still get back.
       const downgraded = json?.data?.fidelityWarnings?.length ?? 0;
       const unpreserved = json?.data?.unpreservedImports ?? 0;
       if (downgraded > 0 && unpreserved > 0) {
@@ -589,6 +588,7 @@ export async function triggerSave(
           "Saved — the backed-up original has Word features this file doesn't. Your original can still be restored; see the document notice for details.",
         );
       }
+      notifyPmdSave(json);
     }
   } catch (err) {
     console.warn("[Tandem] Save request failed:", err);

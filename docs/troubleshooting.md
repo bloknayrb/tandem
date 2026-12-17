@@ -16,7 +16,7 @@ Common first-launch and runtime issues, with diagnostic steps.
 
 `tandem doctor` (or `npm run doctor` from a source checkout) checks the most common setup issues at once:
 
-- Node.js ≥ 22.12.0 installed, and whether it has the latest Node security fix (a warning only: below the newest security release on your line, as listed in `src/cli/node-security-floors.json`; this matters for the npm install, since the desktop app ships its own Node)
+- Node.js ≥ 22.12.0 installed, and whether it has the latest Node security fix (a warning only: below the newest security release on your line, as listed in `src/cli/node-security-floors.json`, a prerelease build, or a line past its end of life, as listed in `src/shared/node-eol.json`; this matters for the npm install, since the desktop app ships its own Node)
 - macOS: whether Tandem is running from a translocated copy (an app opened straight from Downloads), which would make the configs it writes point at a temporary path
 - A project `.mcp.json`, if you have one, is valid and has a `tandem` entry (a `tandem-channel` entry is optional, because the channel shim is opt-in)
 - `~/.claude.json` MCP registration (when present), and whether its entry is a shape this version would write differently
@@ -604,7 +604,7 @@ A link Tandem will not treat as safe also no longer *looks* clickable: it stays 
 
 If Tandem is your registered handler and you open a file it can't accept — an unsupported type, a path that no longer exists, or a folder — it now tells you so. Older builds sat on the welcome document with no message and recorded the reason only in the log.
 
-Tandem opens `.md`, `.markdown`, `.txt`, `.html` and `.htm`. The desktop installer registers Tandem for `.md`, `.markdown`, `.txt` and `.html` only, so double-clicking an `.htm` file opens it in your default program instead; use **Open with** and choose Tandem, or open it from inside Tandem. Word (`.docx`) files aren't supported in this version and are refused with a message saying so; save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, instead. Both routes a file can arrive by — the command line on Windows and Linux, an Apple Event on macOS — now run the same checks, so a file accepted one way is no longer silently dropped the other. If the refusal happens before the window exists, the message is held and shown once the window is ready.
+Tandem opens `.md`, `.markdown`, `.txt`, `.html`, `.htm` and Portable Markdown (`.pmd`). The desktop installer registers Tandem for `.md`, `.markdown`, `.txt` and `.html` only, so double-clicking an `.htm` or `.pmd` file opens it in your default program instead; use **Open with** and choose Tandem, or open it from inside Tandem. (`.pmd` is not registered because other programs use the same extension.) Word (`.docx`) files aren't supported in this version and are refused with a message saying so; save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, instead. Both routes a file can arrive by — the command line on Windows and Linux, an Apple Event on macOS — now run the same checks, so a file accepted one way is no longer silently dropped the other. If the refusal happens before the window exists, the message is held and shown once the window is ready.
 
 ## Settings say they are read-only
 

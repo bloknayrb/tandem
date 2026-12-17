@@ -135,7 +135,7 @@ export interface YjsSyncState {
   readonly tabs: OpenTab[];
   readonly activeTabId: string | null;
   setActiveTabId: (id: string) => void;
-  handleTabClose: (id: string) => void;
+  handleTabClose: (id: string, discardUnsavedEdits?: boolean) => Promise<Response | null>; // null: the request failed
   handleTabRename: (id: string, newName: string, onError?: (message: string) => void) => void;
   readonly connected: boolean;
   readonly connectionStatus: ConnectionStatus;
@@ -838,8 +838,7 @@ export function createYjsSync(opts?: {
       }
     });
 
-    // Note: pending-IDs cleanup is handled inside `handleDocumentList` on
-    // every reconcile — no separate $effect needed.
+    // Pending-IDs cleanup happens in `handleDocumentList` on every reconcile.
   });
 
   // ---------- Public API methods ----------
@@ -847,30 +846,29 @@ export function createYjsSync(opts?: {
     activeTabIdState = id;
   };
 
-  const handleTabClose = (tabId: string) => {
+  const handleTabClose = (tabId: string, discardUnsavedEdits?: boolean) => {
     // Optimistically switch to adjacent tab if closing the active one
     if (activeTabIdState === tabId) {
       const currentTabs = tabsState;
       const idx = currentTabs.findIndex((t) => t.id === tabId);
       const remaining = currentTabs.filter((t) => t.id !== tabId);
-      if (remaining.length === 0) {
-        activeTabIdState = null;
-      } else {
-        activeTabIdState = remaining[Math.min(idx, remaining.length - 1)].id;
-      }
+      activeTabIdState =
+        remaining.length === 0 ? null : remaining[Math.min(idx, remaining.length - 1)].id;
     }
 
     // Tell the server to close the document — broadcast reconciles tabs.
-    fetch(`${MCP_BASE_URL}${API_CLOSE}`, {
+    return fetch(`${MCP_BASE_URL}${API_CLOSE}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId: tabId }),
+      body: JSON.stringify({ documentId: tabId, discardUnsavedEdits }), // undefined is dropped
     })
       .then((res) => {
         if (!res.ok) console.warn("[Tandem] Server rejected close:", res.status);
+        return res;
       })
       .catch((err) => {
         console.warn("[Tandem] Failed to close document on server:", err);
+        return null;
       });
   };
 
