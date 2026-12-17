@@ -47,7 +47,7 @@ interface Ctx {
   inHeading?: boolean;
   /** In a paragraph: a raw run's line ends are written as this marker (`rawBreakFor`). */
   rawBreak?: string;
-  /** The bullet or delimiter of a list just before, which the next list must not reuse. */
+  /** Bullets or delimiters of the lists beside the next list, which it must not reuse. */
   listAvoid?: string;
 }
 
@@ -106,8 +106,10 @@ function codeSpan(value: string): string {
   const fence = "`".repeat(n);
   const v = value.replace(/\n/g, " ");
   // A span that starts and ends with a space loses one of each when read:
-  // one more is written on each side.
-  const pad = v.length >= 2 && v.startsWith(" ") && v.endsWith(" ") && /[^ ]/.test(v) ? " " : "";
+  // one more is written on each side. So is one that starts or ends with a
+  // backtick, which would otherwise join the fence's run.
+  const spaced = v.length >= 2 && v.startsWith(" ") && v.endsWith(" ") && /[^ ]/.test(v);
+  const pad = spaced || v.startsWith("`") || v.endsWith("`") ? " " : "";
   return `${fence}${pad}${v}${pad}${fence}`;
 }
 
@@ -508,7 +510,7 @@ function needsBlank(prev: BlockContent | undefined, next: BlockContent): boolean
     const empty = !first || first.children.length === 0;
     return empty || (next.ordered === true && (next.start ?? 1) !== 1);
   }
-  return next.type === "thematicBreak" || next.type === "html";
+  return next.type === "thematicBreak" || next.type === "html" || next.type === "paragraph";
 }
 
 function joinBlocks(groups: string[][], blank: boolean, nodes?: BlockContent[]): string[] {
@@ -534,9 +536,9 @@ export function listMarker(list: List, index: number, char = listChar(list)): st
  * list just before used it: CommonMark joins two lists of one kind that only
  * blank lines part, unless the bullet or delimiter changes.
  */
-export function listChar(list: List, avoid?: string): string {
-  if (list.ordered) return avoid === "." ? ")" : ".";
-  return avoid === "-" ? "*" : "-";
+export function listChar(list: List, avoid = ""): string {
+  const options = list.ordered ? [".", ")"] : ["-", "*", "+"];
+  return options.find((c) => !avoid.includes(c)) ?? options[0];
 }
 
 /** Sibling blocks written in order, each list told the marker of a list just before it. */

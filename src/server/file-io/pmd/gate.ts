@@ -31,14 +31,17 @@ function isTableOpener(text: string): boolean {
  * marker to put back, so it is carried as it is and not counted.
  */
 export function openersAtTop(body: string): number[] {
-  const lines = body.split("\n");
-  return parseBody(body)
-    .issues.filter((i) => {
-      const text = lines[i.line - 1] ?? "";
-      return (
-        i.code === "unclosed-directive" && isDirectiveOpen(text) !== null && !isTableOpener(text)
-      );
-    })
+  const parsed = parseBody(body);
+  // Openers that are blocks of the body itself: one inside a list item or a
+  // quote (indented, or after `>`) closes at its container's end instead.
+  const top = new Set<number>();
+  for (const b of parsed.blocks) {
+    if (b.kind === "leaf" && b.marker === "open" && !isTableOpener(b.lines[0].text)) {
+      top.add(b.lines[0].abs);
+    }
+  }
+  return parsed.issues
+    .filter((i) => i.code === "unclosed-directive" && top.has(i.line))
     .map((i) => i.line);
 }
 

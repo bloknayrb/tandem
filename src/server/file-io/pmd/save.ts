@@ -153,21 +153,28 @@ function emitEntry(e: Entry, ctx: Ctx, listAvoid?: string): OutLine[] {
   return keepOrigin(written(fresh), e.disk, e.noOrigin);
 }
 
+/** The bullet or delimiter a line's list marker uses, or "". */
+function markerChar(line: string | undefined): string {
+  const m = /^ {0,3}(?:([-+*])|\d{1,9}([.)]))/.exec(line ?? "");
+  return m ? (m[1] ?? m[2]) : "";
+}
+
+function sameListKind(a: RootContent | undefined, b: RootContent): boolean {
+  return a?.type === "list" && b.type === "list" && a.ordered === b.ordered;
+}
+
 /**
- * The bullet or delimiter of the list a sibling's lines start with, when
- * `node` is a list of the same kind: a list written after it must use
- * another, or the two read as one.
+ * The bullets or delimiters of the lists of `node`'s kind just before it (as
+ * written) and just after it (as on disk, where it is copied): a list
+ * written between them must use another, or it reads as one with them.
  */
-function listAvoidAfter(
-  prev: OutLine[] | undefined,
-  prevNode: RootContent | undefined,
-  node: RootContent,
-) {
-  if (node.type !== "list" || prevNode?.type !== "list" || prevNode.ordered !== node.ordered) {
-    return undefined;
-  }
-  const m = /^ {0,3}(?:([-+*])|\d{1,9}([.)]))/.exec(prev?.[0]?.text ?? "");
-  return m ? (m[1] ?? m[2]) : undefined;
+function listAvoid(prev: OutLine[] | undefined, entries: Entry[], k: number): string | undefined {
+  const node = entries[k].node;
+  if (node.type !== "list") return undefined;
+  const before = sameListKind(entries[k - 1]?.node, node) ? markerChar(prev?.[0]?.text) : "";
+  const next = entries[k + 1];
+  const after = next && sameListKind(next.node, node) ? markerChar(next.disk?.lines[0]?.text) : "";
+  return before + after || undefined;
 }
 
 /**
@@ -223,10 +230,10 @@ function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
 /** The fence a copied code block never closed on disk, if it has one. */
 function openFence(e: Entry): string | undefined {
   if (!e.matched || e.disk?.kind !== "leaf" || e.disk.node.type !== "code") return undefined;
-  const lines = e.disk.lines;
-  const fence = /^`+/.exec(lines[0].text)?.[0];
-  if (fence === undefined) return undefined;
-  return lines.length > 1 && lines[lines.length - 1].text === fence ? undefined : fence;
+  // The reader's own verdict: a closer may be longer, indented or followed
+  // by spaces, and a fence may be tildes or indented.
+  const { fence, closed } = e.disk;
+  return fence === undefined || closed ? undefined : fence;
 }
 
 function emitSiblings(
@@ -240,7 +247,7 @@ function emitSiblings(
   const out: OutLine[] = [];
   let prev: OutLine[] | undefined;
   entries.forEach((e, k) => {
-    const lines = emitEntry(e, ctx, listAvoidAfter(prev, entries[k - 1]?.node, e.node));
+    const lines = emitEntry(e, ctx, listAvoid(prev, entries, k));
     if (lines.length === 0) return;
     prev = lines;
     // A code block copied with its fence unclosed (it ran to the end of its
@@ -283,7 +290,11 @@ function gapLines(prev: Entry | undefined, cur: Entry, gap: number, ctx: Ctx): O
  * (a `-` alone on its line, or `-` and a tab, sets a column the marker's
  * length does not give), else the fresh marker's length.
  */
-function layItem(marker: string, content: OutLine[], width = marker.length): OutLine[] {
+function layItem(marker: string, items: OutLine[], width = marker.length): OutLine[] {
+  // A marker alone on its line (`-`, `1.`) keeps its content on the next one:
+  // `-foo` would be a paragraph.
+  const bare = !/[ \t]$/.test(marker) && items.length > 0 && items[0].text !== "";
+  const content = bare ? [{ text: "", abs: null }, ...items] : items;
   const texts = itemLines(
     marker,
     content.map((l) => l.text),
@@ -300,7 +311,9 @@ function itemContentCopy(it: PmdItem): OutLine[] {
 
 /** The width to indent an item's content under `marker`. */
 function itemWidth(marker: string, disk: PmdItem | undefined): number {
-  return disk && marker === disk.marker ? disk.contentCol : marker.length;
+  if (disk && marker === disk.marker) return disk.contentCol;
+  // A marker alone on its line sets its content one column after it.
+  return /[ \t]$/.test(marker) ? marker.length : marker.length + 1;
 }
 
 /** A list marker's parts: indent, number (or bullet), delimiter, spacing. */

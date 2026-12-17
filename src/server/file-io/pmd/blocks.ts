@@ -253,8 +253,9 @@ function indentedCodeLeaf(leaf: PLeaf): LeafBlock {
   return { kind: "leaf", node, lines: leaf.lines, gap: 0 };
 }
 
-function tableLeaf(leaf: PLeaf): LeafBlock {
+function tableLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   const table = parseTableLines(leaf.lines.map((l) => unindented(l.text, l.col) ?? l.text));
+  for (const k of table.htmlRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "raw-html" });
   const node = tableToMdast(table) ?? rawNode(leaf.lines);
   return { kind: "leaf", node, lines: leaf.lines, gap: 0, cells: table.cellTexts, ids: table.ids };
 }
@@ -281,7 +282,7 @@ function toLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
     case "icode":
       return indentedCodeLeaf(leaf);
     case "table":
-      return tableLeaf(leaf);
+      return tableLeaf(ctx, leaf);
     case "rule":
       return { kind: "leaf", node: { type: "thematicBreak" }, lines: leaf.lines, gap: 0 };
     case "leaf":

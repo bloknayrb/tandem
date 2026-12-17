@@ -2623,3 +2623,111 @@ describe("PMD save, forty-fifth review round", () => {
     expect(n).toMatchObject({ counts: { madeDocumentLevel: 0, brokenAnchorsCleared: 1 } });
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 1", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const editFirstParagraph = (tree: Root, value: string) => {
+    const k = tree.children.findIndex((c) => c.type === "paragraph");
+    tree.children[k] = para(value);
+  };
+
+  it("reads deeply nested links in linear time", () => {
+    const body = `${"[".repeat(31)}x](u)${"](u)".repeat(30)}`;
+    const t0 = performance.now();
+    const nodes = parseInlines(body).nodes;
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(nodes.filter((n) => n.type === "link")).toHaveLength(1);
+  });
+
+  it("copies a code block closed by a longer fence without adding one", () => {
+    const text = file("```\ncode\n````\n\nNext.");
+    const tree = editorTree(text);
+    editFirstParagraph(tree, "Next, edited.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("```\ncode\n````\n\nNext, edited.");
+  });
+
+  it("closes a copied tilde fence left open at the end of a quote", () => {
+    const text = file("> ~~~\n> code\n\nAfter.");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: RootContent[] };
+    quote.children.push(para("New."));
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children[0] as { children: RootContent[] };
+    expect(back.children.map((c) => c.type)).toEqual(["code", "paragraph"]);
+  });
+
+  it("does not count a directive left open in a list item as open at the top", () => {
+    const text = file("- item\n  ::: note\n  x\n  :::\n- two");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children = item.children.filter((c) => !(c.type === "html" && c.value === ":::"));
+    // The note now runs to the end of its item, as the reader reads it; no
+    // closer is added at the end of the body.
+    expect(bodyOf(savePmd(text, tree).text)).toBe("- item\n  ::: note\n  x\n- two");
+  });
+
+  it("keeps an item's content off a marker that stands alone on its line", () => {
+    const text = file("-\n  foo");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children.push(para("bar"));
+    item.spread = true;
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children[0] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
+    expect(bodyOf(saved.text).startsWith("-\n")).toBe(true);
+  });
+
+  it("indents a renumbered bare-marker item to its content column", () => {
+    const text = file("1.\n   foo\n2. b");
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    list.children.unshift({ type: "listItem", spread: false, children: [para("new")] });
+    const back = loadPmd(savePmd(text, tree).text).tree.children[0] as List;
+    expect(back.children).toHaveLength(3);
+  });
+
+  it("reports HTML in a table cell as raw HTML", () => {
+    const { issues } = parseBody("| a | <b>x</b> |\n|---|---|");
+    expect(issues).toEqual([{ line: 1, code: "raw-html" }]);
+  });
+
+  it("writes a code span that starts or ends with a backtick", () => {
+    const lines = writeBlock(
+      { type: "paragraph", children: [{ type: "inlineCode", value: "`a" }] },
+      newReport(),
+    );
+    expect(parseInlines(lines.join("\n")).nodes).toEqual([{ type: "inlineCode", value: "`a" }]);
+  });
+
+  it("parts two paragraphs of a tight item with a blank line", () => {
+    const lines = writeBlock(
+      {
+        type: "list",
+        ordered: false,
+        spread: false,
+        children: [{ type: "listItem", spread: false, children: [para("a"), para("b")] }],
+      },
+      newReport(),
+    );
+    expect(lines).toEqual(["- a", "", "  b"]);
+  });
+
+  it("writes a new list before a copied list of the same kind with another bullet", () => {
+    const text = file("Intro.\n\n- x");
+    const tree = editorTree(text);
+    tree.children.splice(1, 0, {
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [{ type: "listItem", spread: false, children: [para("new")] }],
+    } as List);
+    const saved = savePmd(text, tree);
+    expect(loadPmd(saved.text).tree.children.map((c) => c.type)).toEqual([
+      "paragraph",
+      "list",
+      "list",
+    ]);
+  });
+});

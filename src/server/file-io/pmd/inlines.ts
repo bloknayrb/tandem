@@ -191,7 +191,15 @@ function holdsLink(nodes: PhrasingContent[]): boolean {
   );
 }
 
+/**
+ * Source offsets (of the whole parse) of `[`s already found to hold a link.
+ * The scan goes on inside such a bracket, where each inner `[` would parse
+ * its text again: without this, nested links take time doubling with depth.
+ */
+const holdingLink = new Set<number>();
+
 function scanLink(st: Scan): boolean {
+  if (holdingLink.has(st.base + st.i)) return false;
   const close = matchBracket(st.s, st.i);
   if (close === -1) return false;
   const target = matchTarget(st.s, close + 1);
@@ -199,7 +207,10 @@ function scanLink(st: Scan): boolean {
   const inner = parseInlinesAt(st.s.slice(st.i + 1, close), st.depth + 1, st, st.i + 1);
   // Of two links one in the other, the inner one is the link: the outer
   // bracket is text, and the scan goes on inside it.
-  if (holdsLink(inner.nodes)) return false;
+  if (holdsLink(inner.nodes)) {
+    holdingLink.add(st.base + st.i);
+    return false;
+  }
   // A link with no visible text has nothing for the editor's link mark to sit
   // on, so the editor would lose it: it is carried as a raw run instead.
   const blank = inner.nodes.every((n) => n.type === "text" && n.value.trim() === "");
@@ -559,6 +570,7 @@ function parseInlinesAt(
 export function parseInlines(source: string): InlineResult {
   clearSpanCache();
   clearHtmlCache();
+  holdingLink.clear();
   hardBreakMark = absentMarkChar(source) ?? "\u0000";
   try {
     const r = parseInlinesAt(source, 0);
@@ -567,6 +579,7 @@ export function parseInlines(source: string): InlineResult {
     const html = [...new Set(r.html)].sort((x, y) => x - y);
     return { nodes: r.nodes, text: normalizePassageText(r.rawText, hardBreakMark), html };
   } finally {
+    holdingLink.clear();
     clearSpanCache();
     clearHtmlCache();
   }
