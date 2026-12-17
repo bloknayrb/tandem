@@ -720,14 +720,17 @@ function onlyIdsAdded(xa, xb) {
   const ta = xa.match(OPEN_TAGS) ?? [],
     tb = xb.match(OPEN_TAGS) ?? [];
   if (ta.length !== tb.length) return false;
+  let added = 0;
   for (let k = 0; k < ta.length; k++) {
     for (const name of ["w14:paraId", "w14:textId"]) {
       const va = attr(ta[k], name),
         vb = attr(tb[k], name);
       if (va !== null && vb !== va) return false; // moved, changed or dropped
       // A new id: only on a paragraph or table row, 8 hex digits below 0x80000000 (MS-DOCX).
-      if (va === null && vb !== null)
+      if (va === null && vb !== null) {
         if (!/^<w:(p|tr)[\s>]/.test(tb[k]) || !/^[0-7][0-9A-Fa-f]{7}$/.test(vb)) return false;
+        added++;
+      }
     }
     // Byte for byte, the saved tag is the original plus new attributes only:
     // strip the id-mode attributes the original lacked, put back the original
@@ -760,6 +763,8 @@ function onlyIdsAdded(xa, xb) {
   }
   if (ib !== null && attr(rb, "xmlns:mc") === null) return false; // unbound mc prefix
   // A w14 attribute needs its prefix declared.
+  // A declaration or mc:Ignorable change alone is not an id addition.
+  if (added === 0) return false;
   return !/\sw14:/.test(xb) || attr(rb, "xmlns:w14") !== null;
 }
 function w14NotIgnorable(x) {
@@ -771,7 +776,15 @@ function w14NotIgnorable(x) {
 /** Compare two .docx buffers. `exceptions` is "none" (Gate 2), "ids" (Gate 2
  *  with added paragraph ids allowed) or "edit" (Gate 3). */
 // Relationship types an edit may add: the comment parts (eval-plan Gate 3).
-const COMMENT_REL = /\/(?:comments|commentsExtended|commentsIds|commentsExtensible|people)$/;
+// The exact relationship types Word writes for comment parts.
+const COMMENT_REL_TYPES = new Set([
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments",
+  "http://purl.oclc.org/ooxml/officeDocument/relationships/comments",
+  "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
+  "http://schemas.microsoft.com/office/2016/09/relationships/commentsIds",
+  "http://schemas.microsoft.com/office/2018/08/relationships/commentsExtensible",
+  "http://schemas.microsoft.com/office/2011/relationships/people",
+]);
 const COMMENT_CONTENT_TYPE =
   /\.(?:comments|commentsExtended|commentsIds|commentsExtensible|people)\+xml$/;
 /** Each added Relationship is an internal comment-part link, and each added
@@ -789,7 +802,7 @@ function addedEntriesValid(partName, xa, xb, names) {
       full = (attr(tag, "PartName") ?? "").replace(/^\//, "");
     } else {
       if (/TargetMode=["']External["']/.test(tag)) return false;
-      if (!COMMENT_REL.test(attr(tag, "Type") ?? "")) return false;
+      if (!COMMENT_REL_TYPES.has(attr(tag, "Type") ?? "")) return false;
       const t = attr(tag, "Target");
       if (!t) return false;
       full = t.startsWith("/") ? t.slice(1) : posix.normalize(posix.join(dir, t));
@@ -809,6 +822,7 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
   const ma = new Map(ea.map((e) => [e.name, e.data])),
     mb = new Map(eb.map((e) => [e.name, e.data]));
   const r = {
+    exceptions, // gate2Pass refuses an "edit" result
     partsMissing: [],
     partsAdded: [],
     partsChanged: [],
@@ -905,6 +919,7 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
 export const gate2NeedsManualChecks = (r) => (r.idsAddedParts ?? []).length > 0;
 export function gate2Pass(r, { manualChecksPassed = false } = {}) {
   return (
+    r.exceptions !== "edit" &&
     (!gate2NeedsManualChecks(r) || manualChecksPassed) &&
     r.duplicateEntryNames.length === 0 &&
     r.partsMissing.length === 0 &&

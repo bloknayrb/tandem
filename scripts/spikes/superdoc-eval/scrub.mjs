@@ -59,6 +59,8 @@ const uniqueName = (v, ctx) => {
     });
     p = a.join("");
   }
+  // Out of case variants (a digit-only name, or very many names): lengthen.
+  for (let k = 1; t.taken.has(p); k++) p = base + "x".repeat(k);
   t.map.set(v, p);
   t.taken.add(p);
   return p;
@@ -754,8 +756,8 @@ export function leakCount(entries) {
     // stops those patterns matching, so any child counts.
     for (const m of x.matchAll(STRUCTURAL_SCRUBBED)) if (m[3].includes("<")) n++;
     for (const m of x.matchAll(FORMAT_ELEMS)) if (scrubFormat(m[4]) !== m[4]) n++;
-    // Fail closed: any other element's text with a real word in it (two or more
-    // letters that aren't placeholders) counts, whatever its prefix or part.
+    // Fail closed: any other element's text holding even one letter or digit
+    // that isn't a placeholder counts, whatever its prefix or part.
     for (const { owner, text } of textNodes(x)) if (unknownLeak(owner, text, e.name)) n++;
     for (const m of x.matchAll(DATE_ELEMS)) if (m[4] !== FIXED_DATE) n++;
     for (const m of x.matchAll(FLD_DATA)) if (Buffer.from(m[2], "base64").some((c) => c !== 0)) n++;
@@ -770,7 +772,7 @@ export function leakCount(entries) {
       if (scrubbed !== v) n++;
       return v;
     });
-    if (isCustomData(e.name)) for (const m of x.matchAll(/>([^<]+)</g)) if (leaks(m[1])) n++;
+    if (isCustomData(e.name)) for (const { text } of textNodes(x)) if (leaks(text)) n++;
   }
   return n;
 }
@@ -833,7 +835,11 @@ export function scrubDocx(buf) {
         summary.flagged.push(
           `${logName(name, i)}: custom XML text and attributes scrubbed by letter only`,
         );
-        x = x.replace(/>([^<]+)</g, (_m, t) => `>${scrubChars(t)}<`);
+        // Real text nodes only: a raw ">" inside an attribute value is not
+        // the end of the tag.
+        x = x.replace(XML_TOKENS, (m, _c, _t, _s, text) =>
+          text === undefined ? m : scrubChars(text),
+        );
       }
       if (/^word\/charts\//.test(name))
         summary.flagged.push(`${logName(name, i)}: chart caches scrubbed; check`);

@@ -2066,3 +2066,75 @@ test("the CLI refuses a directory as the output path with exit 2", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --- Controls added for the PR 2757 review, round 23 --------------------------
+
+test("custom XML text scrub leaves a tag with a raw '>' in an attribute intact", () => {
+  const item =
+    '<r xmlns:xsi="i"><Field note="a > b" xsi:nil="true" xmlns:ns1="urn:acme">v</Field></r>';
+  const out = scrubOne("customXml/item1.xml", item);
+  assert.match(out, /xsi:nil="xxxx"|xsi:nil="true"/);
+  assert.match(out, /xmlns:ns1="urn:acme"/);
+  assert.match(out, />x<\/Field>/);
+});
+
+test("gate2Pass refuses a result computed in edit mode", () => {
+  const s2 = `<w:settings ${W}><w:rsids><w:rsid w:val="00A1"/><w:rsid w:val="00B2"/></w:rsids></w:settings>`;
+  const r = compareDocx(orig, docx(BASE, { "word/settings.xml": s2 }), { exceptions: "edit" });
+  assert.deepEqual(r.partsChanged, []);
+  assert.ok(!gate2Pass(r, { manualChecksPassed: true }));
+});
+
+test('"ids" mode: a namespace declaration added with no id fails', () => {
+  const a = `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:styleId="A"/></w:styles>`;
+  const b = `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:style w:styleId="A"/></w:styles>`;
+  const z = (x) =>
+    writeZip([...parts(body(BASE)), { name: "word/styles.xml", data: Buffer.from(x) }]);
+  const r = compareDocx(z(a), z(b), { exceptions: "ids" });
+  assert.deepEqual(r.partsChanged, ["word/styles.xml"]);
+});
+
+test("unique placeholders stay unique for digit-only names", () => {
+  const doc = `<w:document ${W} xmlns:v="urn:schemas-microsoft-com:vml"><w:body><v:shape id="1"/><v:shape id="2"/><v:shape id="3"/></w:body></w:document>`;
+  const out = scrubOne("word/document.xml", doc);
+  const ids = [...out.matchAll(/<v:shape id="([^"]*)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, 3, ids.join());
+  assert.equal(leakCount(one("word/document.xml", out)), 0);
+});
+
+test("edit mode: a relationship type that only ends in /comments is not a comment link", () => {
+  const rels = (extra) =>
+    `<Relationships xmlns="x"><Relationship Id="rId1" Target="settings.xml"/>${extra}</Relationships>`;
+  const ct = (extra) =>
+    `<Types xmlns="x"><Default Extension="xml" ContentType="application/xml"/>${extra}</Types>`;
+  const mk = (relExtra, ctExtra, withPart) =>
+    writeZip([
+      ...parts(body(BASE), {
+        "word/_rels/document.xml.rels": rels(relExtra),
+        "[Content_Types].xml": ct(ctExtra),
+      }),
+      ...(withPart ? [{ name: "word/comments.xml", data: Buffer.from("<w:comments/>") }] : []),
+    ]);
+  const ov =
+    '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>';
+  const bad = compareDocx(
+    mk("", "", false),
+    mk(
+      '<Relationship Id="rId9" Type="http://example.com/x/comments" Target="comments.xml"/>',
+      ov,
+      true,
+    ),
+    { exceptions: "edit" },
+  );
+  assert.ok(bad.partsChanged.includes("word/_rels/document.xml.rels"), JSON.stringify(bad));
+  const good = compareDocx(
+    mk("", "", false),
+    mk(
+      '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>',
+      ov,
+      true,
+    ),
+    { exceptions: "edit" },
+  );
+  assert.ok(!good.partsChanged.includes("word/_rels/document.xml.rels"), JSON.stringify(good));
+});
