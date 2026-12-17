@@ -1017,6 +1017,9 @@ test("a container's closing-tag change is reported alongside its child changes",
 
 // --- Controls added for the PR 2757 review, round 9 ---------------------------
 import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const one = (name, x) => [{ name, data: Buffer.from(x) }];
@@ -1401,4 +1404,74 @@ test("a building-block category reference is scrubbed like the glossary name", (
     `<w:document ${W}><w:body><w:docPartObj><w:docPartCategory w:val="Acme Clauses"/></w:docPartObj></w:body></w:document>`,
   );
   assert.match(x, /w:docPartCategory w:val="Xxxx Xxxxxxx"/);
+});
+
+// --- Controls added for the PR 2757 review, round 14 --------------------------
+
+test("a marker shifted by an insert that repeats the next letters is kept", () => {
+  const a =
+    '<w:p><w:r><w:t>Hello </w:t></w:r><w:bookmarkStart w:id="1"/><w:r><w:t>world</w:t></w:r></w:p>';
+  const b =
+    '<w:p><w:r><w:t>Hello wide </w:t></w:r><w:bookmarkStart w:id="1"/><w:r><w:t>world</w:t></w:r></w:p>';
+  assert.ok(paragraphDetail(a, b).markersSame);
+  const moved =
+    '<w:p><w:r><w:t>Hello wide wor</w:t></w:r><w:bookmarkStart w:id="1"/><w:r><w:t>ld</w:t></w:r></w:p>';
+  assert.ok(!paragraphDetail(a, moved).markersSame);
+});
+
+test("edit mode: an added Override must be a comment part this save added", () => {
+  const ct = (extra) =>
+    `<Types xmlns="x"><Default Extension="xml" ContentType="application/xml"/>${extra}</Types>`;
+  const retype = docx(BASE, {
+    "[Content_Types].xml": ct(
+      '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>',
+    ),
+  });
+  assert.deepEqual(compareDocx(orig, retype, { exceptions: "edit" }).partsChanged, [
+    "[Content_Types].xml",
+  ]);
+  const good = writeZip([
+    ...parts(body(BASE), {
+      "[Content_Types].xml": ct(
+        '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>',
+      ),
+    }),
+    { name: "word/comments.xml", data: Buffer.from(`<w:comments ${W}/>`) },
+  ]);
+  assert.deepEqual(compareDocx(orig, good, { exceptions: "edit" }).partsChanged, []);
+});
+
+test("mail-merge subject and field mappings, doc locations and invalid URLs are scrubbed", () => {
+  const settings = `<w:settings ${W}><w:mailMerge><w:mailSubject w:val="Your Acme settlement"/><w:odso><w:fieldMapData><w:name w:val="AcmeClientName"/><w:mappedName w:val="Acme Last"/></w:fieldMapData></w:odso></w:mailMerge></w:settings>`;
+  assert.equal(leakCount(one("word/settings.xml", settings)), 3);
+  assert.doesNotMatch(scrubOne("word/settings.xml", settings), /Acme/);
+  const doc = `<w:document ${W}><w:body><w:hyperlink w:docLocation="Acme deal"/><a:hlinkClick r:id="" invalidUrl="acme://x"/></w:body></w:document>`;
+  assert.equal(leakCount(one("word/document.xml", doc)), 2);
+  assert.doesNotMatch(scrubOne("word/document.xml", doc), /Acme|acme/);
+  // A form field's w:name outside a field map is still kept.
+  const ff = `<w:document ${W}><w:body><w:ffData><w:name w:val="Text1"/></w:ffData></w:body></w:document>`;
+  assert.match(scrubOne("word/document.xml", ff), /w:name w:val="Text1"/);
+});
+
+test("a part with a DOCTYPE is refused", () => {
+  const raw = '<!DOCTYPE r SYSTEM "file:///C:/Acme/intake.dtd"><r/>';
+  assert.equal(leakCount(one("customXml/item1.xml", raw)), 1);
+  const { summary } = scrubDocx(
+    writeZip([...parts(body(BASE)), { name: "customXml/item1.xml", data: Buffer.from(raw) }]),
+  );
+  assert.ok(summary.flagged.includes("customXml/item1.xml: DOCTYPE, not scrubbed"));
+});
+
+test("the CLI removes a stale output on refusal and names no entry on a bad zip", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scrub-"));
+  const script = fileURLToPath(new URL("./scrub.mjs", import.meta.url));
+  const out = join(dir, "out.docx");
+  writeFileSync(out, "stale");
+  const bad = join(dir, "bad.docx");
+  writeFileSync(bad, Buffer.from("PK not a zip AcmeCorp_signature.png"));
+  const r = spawnSync(process.execPath, [script, bad, out], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.ok(!existsSync(out));
+  assert.doesNotMatch(r.stderr + r.stdout, /Acme/);
+  rmSync(dir, { recursive: true, force: true });
 });

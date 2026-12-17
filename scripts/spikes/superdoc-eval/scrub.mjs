@@ -2,7 +2,7 @@
 // link targets with placeholders, keeping structure, runs and text lengths.
 // Engine-free. Usage: node scrub.mjs <in.docx> <out.docx>
 // Prints a JSON summary only (counts and flags), never document text.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readZip, writeZip } from "./zip.mjs";
@@ -256,7 +256,7 @@ const FORMAT_ELEMS = /(<([\w.-]+:formatCode)(\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([
 const ATTR_RULES = [
   [
     /<w:hyperlink\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-    /(\s(?:w:tooltip)=)(["'])([\s\S]*?)\2/g,
+    /(\s(?:w:tooltip|w:docLocation)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ],
   [
@@ -266,7 +266,7 @@ const ATTR_RULES = [
   ],
   [
     /<([\w.-]+:cNvPr|[\w.-]+:docPr|a:hlinkClick|a:hlinkHover)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
-    /(\s(?:descr|title|name|tooltip)=)(["'])([\s\S]*?)\2/g,
+    /(\s(?:descr|title|name|tooltip|invalidUrl)=)(["'])([\s\S]*?)\2/g,
     scrubChars,
   ],
   // Free text only. Checkbox and dropdown w:default/w:result values are
@@ -293,7 +293,7 @@ const ATTR_RULES = [
   ],
   [/<w:attr\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars], // smartTagPr / customXmlPr properties
   [
-    /<(w:connectString|w:query|w:udl|w:table|w:src)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /<(w:connectString|w:query|w:udl|w:table|w:src|w:mailSubject)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     W_VAL,
     scrubChars,
   ], // mail merge
@@ -347,6 +347,14 @@ const zeroFldData = (b64) => Buffer.alloc(Buffer.from(b64, "base64").length).toS
 const TEXT_INPUT =
   /<w:textInput\b(?:(?:[^>"']|"[^"]*"|'[^']*')*\/>|(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/w:textInput>)/g;
 const TEXT_INPUT_DEFAULT = [/<w:default\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars];
+// Mail-merge field mappings name the data source's columns. w:name here is a
+// column name, not a form-field name, so it is scrubbed only inside the block.
+const FIELD_MAP = /<w:fieldMapData\b[\s\S]*?<\/w:fieldMapData>/g;
+const FIELD_MAP_NAMES = [
+  /<(w:name|w:mappedName)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+  W_VAL,
+  scrubChars,
+];
 // customXml data parts: every attribute value except namespace declarations.
 const CUSTOM_ATTRS = [
   /<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g,
@@ -364,6 +372,7 @@ const applyRule = (x, [elems, attrs, fn], bookmarks, onValue) =>
 function eachAttrRule(name, x, bookmarks, onValue) {
   for (const rule of ATTR_RULES) x = applyRule(x, rule, bookmarks, onValue);
   x = x.replace(TEXT_INPUT, (blk) => applyRule(blk, TEXT_INPUT_DEFAULT, bookmarks, onValue));
+  x = x.replace(FIELD_MAP, (blk) => applyRule(blk, FIELD_MAP_NAMES, bookmarks, onValue));
   if (isCustomData(name)) x = applyRule(x, CUSTOM_ATTRS, bookmarks, onValue);
   x = applyRule(x, DATE_ATTR, bookmarks, onValue);
   if (/^word\/glossary\/document\.xml$/i.test(name))
@@ -600,6 +609,7 @@ export function leakCount(entries) {
     // from the patterns below, so a part still holding any of them counts.
     if (normalizeXml(x) !== x) n++;
     n += oddPrefixes(x).length;
+    if (/<!DOCTYPE/i.test(x)) n++; // OOXML forbids DTDs; their identifiers are never read
     for (const m of x.matchAll(FORMAT_ELEMS)) if (scrubFormat(m[4]) !== m[4]) n++;
     // Fail closed: any other element's text with a real word in it (two or more
     // letters that aren't placeholders) counts, whatever its prefix or part.
@@ -640,6 +650,7 @@ export function scrubDocx(buf) {
     }
     if (/\.(xml|rels)$/i.test(name)) {
       let x = normalizeXml(data.toString("utf8"));
+      if (/<!DOCTYPE/i.test(x)) summary.flagged.push(`${name}: DOCTYPE, not scrubbed`);
       if (oddPrefixes(x).length)
         summary.flagged.push(`${name}: non-standard namespace prefix, not scrubbed`);
       x = x.replace(TEXT_ELEMS, (_m, open, _t, _a, body, close) => {
@@ -697,7 +708,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error("usage: node scrub.mjs <in.docx> <out.docx>");
     process.exit(1);
   }
-  const { buf, summary } = scrubDocx(readFileSync(inp));
+  // Never leave an earlier run's output where this run's refusal would be.
+  rmSync(outp, { force: true });
+  let result;
+  try {
+    result = scrubDocx(readFileSync(inp));
+  } catch {
+    // Error messages can name zip entries; print none of them.
+    console.error("scrub: the input could not be read as a .docx");
+    process.exit(2);
+  }
+  const { buf, summary } = result;
   console.log(JSON.stringify(summary));
   // A file that may still hold real text is never written.
   if (summary.leakedTextNodes > 0 || summary.flagged.some((f) => f.endsWith("not scrubbed")))

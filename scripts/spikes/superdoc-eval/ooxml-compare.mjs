@@ -424,10 +424,17 @@ function markersKept(ma, mb, tA, tB) {
     suf++;
   const endA = tA.length - suf,
     delta = tB.length - tA.length;
+  // A marker is kept if it sits before the edit (same text before it, same
+  // offset) or after it (same text after it). The greedy prefix and suffix
+  // can overlap the edit when inserted text repeats its neighbours, so a
+  // marker between them is judged by the text on either side instead.
   return ma.every(
     (x, k) =>
       x.raw === mb[k].raw &&
-      ((x.off <= pre && mb[k].off === x.off) || (x.off >= endA && mb[k].off === x.off + delta)),
+      ((x.off <= pre && mb[k].off === x.off) ||
+        (x.off >= endA && mb[k].off === x.off + delta) ||
+        (mb[k].off === x.off && tB.slice(0, x.off) === tA.slice(0, x.off)) ||
+        (mb[k].off === x.off + delta && tB.slice(mb[k].off) === tA.slice(x.off))),
   );
 }
 
@@ -515,6 +522,8 @@ const ADDITIONS_ALLOWED = {
   "word/settings.xml": new Set(["w:rsid"]),
   "word/numbering.xml": new Set(["w:num", "w:abstractNum"]),
   "[Content_Types].xml": new Set(["Override"]), // for new comment parts only
+  // Relationships for new comment parts go in the document's rels only
+  // (README.md, Gate 3), never in the package's or another part's.
   "word/_rels/document.xml.rels": new Set(["Relationship"]),
   "word/styles.xml": new Set(["w:style"]),
 };
@@ -668,8 +677,10 @@ function w14NotIgnorable(x) {
  *  with added paragraph ids allowed) or "edit" (Gate 3). */
 // Relationship types an edit may add: the comment parts (eval-plan Gate 3).
 const COMMENT_REL = /\/(?:comments|commentsExtended|commentsIds|commentsExtensible|people)$/;
-/** Each added Relationship is an internal comment-part link to a part the saved
- *  file has; each added Override names a part the saved file has. */
+const COMMENT_CONTENT_TYPE =
+  /\.(?:comments|commentsExtended|commentsIds|commentsExtensible|people)\+xml$/;
+/** Each added Relationship is an internal comment-part link, and each added
+ *  Override a comment content type, naming a part this save added. */
 function addedEntriesValid(partName, xa, xb, names) {
   const ENTRY = /<(?:Relationship|Override)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g;
   const before = new Set(xa.match(ENTRY) ?? []);
@@ -678,8 +689,10 @@ function addedEntriesValid(partName, xa, xb, names) {
   for (const tag of xb.match(ENTRY) ?? []) {
     if (before.has(tag)) continue;
     let full;
-    if (tag.startsWith("<Override")) full = (attr(tag, "PartName") ?? "").replace(/^\//, "");
-    else {
+    if (tag.startsWith("<Override")) {
+      if (!COMMENT_CONTENT_TYPE.test(attr(tag, "ContentType") ?? "")) return false;
+      full = (attr(tag, "PartName") ?? "").replace(/^\//, "");
+    } else {
       if (/TargetMode=["']External["']/.test(tag)) return false;
       if (!COMMENT_REL.test(attr(tag, "Type") ?? "")) return false;
       const t = attr(tag, "Target");
@@ -750,10 +763,9 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
     }
     const allowed =
       exceptions === "edit"
-        ? ((Object.hasOwn(ADDITIONS_ALLOWED, n) ? ADDITIONS_ALLOWED[n] : null) ??
-          // Relationships for new comment parts are added to the document's
-          // rels only (README.md, Gate 3), never to the package or other parts.
-          (n === "word/_rels/document.xml.rels" ? new Set(["Relationship"]) : null))
+        ? Object.hasOwn(ADDITIONS_ALLOWED, n)
+          ? ADDITIONS_ALLOWED[n]
+          : null
         : null;
     if (allowed) {
       const xa = a.toString("utf8"),
@@ -768,7 +780,7 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
         // An addition must not reuse a key the part already has.
         [...duplicateKeys(xb)].every((k) => duplicateKeys(xa).has(k)) &&
         // An added relationship must point at a part the saved file has.
-        addedEntriesValid(n, xa, xb, new Set(eb.map((e) => e.name.toLowerCase())))
+        addedEntriesValid(n, xa, xb, new Set(r.partsAdded.map((p) => p.toLowerCase())))
       ) {
         r.partsChangedAllowed.push(n);
         continue;
