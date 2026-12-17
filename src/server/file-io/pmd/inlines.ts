@@ -184,7 +184,11 @@ function scanImage(st: Scan): boolean {
   return true;
 }
 
-/** Does any of these nodes hold a link? A link holds no link (SPEC 3.3). */
+/**
+ * Does any of these nodes hold a link? A link holds no link (SPEC 3.3), and
+ * an autolink counts: commonmark.js would nest `<http://a.b>` inside link
+ * text, but SPEC 3.3 forbids it and the editor cannot hold a link in a link.
+ */
 function holdsLink(nodes: PhrasingContent[]): boolean {
   return nodes.some(
     (n) => n.type === "link" || ("children" in n && holdsLink(n.children as PhrasingContent[])),

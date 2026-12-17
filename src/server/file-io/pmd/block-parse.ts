@@ -517,13 +517,13 @@ function lineContinuesParagraph(ctx: Ctx): void {
   else leafHere(ctx, "para", true);
 }
 
-/** Read the line from `ctx.at` down: new containers, then one leaf (or a blank line). */
 /** Does `t` (null when indented four or more) start an item of the open list? */
 function itemOfList(ctx: Ctx, t: string | null): boolean {
   const m = t === null ? null : listMarkerOf(t);
   return m !== null && !isRule(t as string) && sameList(cont(ctx), m);
 }
 
+/** Read the line from `ctx.at` down: new containers, then one leaf (or a blank line). */
 function startBlocks(ctx: Ctx): void {
   for (;;) {
     if (isBlankText(ctx.v.text)) {

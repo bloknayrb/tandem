@@ -373,9 +373,9 @@ function taskAsText(item: ListItem, report: NormalizeReport): ListItem {
 }
 
 /**
- * A numbered line that does not start at 1 cannot interrupt a paragraph
- * (`startsBlock` in blocks.ts), so a nested list like that after an item's paragraph needs a
- * blank line before it, which makes the item (and its list) loose.
+ * Children the writer must part with a blank line make the item (and its
+ * list) loose: a numbered line that does not start at 1 cannot interrupt a
+ * paragraph, and a paragraph after a list or a quote would be a lazy line.
  */
 function needsBlank(children: Nodes[]): boolean {
   return children.some((c, k) => {
@@ -383,7 +383,9 @@ function needsBlank(children: Nodes[]): boolean {
     const prev = children[k - 1].type;
     // Two tables with no blank line between them read as one.
     if (c.type === "table" && prev === "table") return true;
-    return c.type === "list" && c.ordered === true && (c.start ?? 1) !== 1 && prev === "paragraph";
+    if (c.type === "list" && c.ordered === true && (c.start ?? 1) !== 1 && prev === "paragraph")
+      return true;
+    return c.type === "paragraph" && (prev === "list" || prev === "blockquote");
   });
 }
 

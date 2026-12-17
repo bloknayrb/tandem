@@ -118,17 +118,35 @@ interface Closed {
  * container sees it: a line inside a quote or list item without the `> ` or
  * indent before it.
  */
-function relativeLines(body: string): Map<number, string> {
-  const out = new Map<number, string>();
+function relativeLines(body: string): Map<number, SrcLine> {
+  const out = new Map<number, SrcLine>();
   const visit = (blocks: PmdBlock[]) => {
     for (const b of blocks) {
       if (b.kind === "quote") visit(b.children);
       else if (b.kind === "list") for (const it of b.items) visit(it.children);
-      else for (const l of b.lines) out.set(l.abs, l.text);
+      else for (const l of b.lines) out.set(l.abs, l);
     }
   };
   visit(parseBody(body).blocks);
   return out;
+}
+
+/**
+ * The container prefix of a line whose text, as its container sees it,
+ * starts at column `col`: the characters before that column, and a tab the
+ * prefix only partly used as the spaces it used (`>\t:::` read at column 2
+ * gives `> `), since the text keeps the rest of that tab as spaces.
+ */
+function prefixTo(line: string, col: number): string {
+  let c = 0;
+  let i = 0;
+  while (i < line.length) {
+    const next = line[i] === "\t" ? c + 4 - (c % 4) : c + 1;
+    if (next > col) break;
+    c = next;
+    i++;
+  }
+  return line.slice(0, i) + " ".repeat(col - c);
 }
 
 /**
@@ -138,11 +156,11 @@ function relativeLines(body: string): Map<number, string> {
  * (`::: note` to `::: tip`) still opens, while a closer replaced by a
  * paragraph is paired with it but is gone.
  */
-function survivesIn(lineMap: Map<number, number>, rel: Map<number, string>) {
+function survivesIn(lineMap: Map<number, number>, rel: Map<number, SrcLine>) {
   return (abs: number, text: string) => {
     const at = lineMap.get(abs);
     if (at === undefined) return false;
-    const now = rel.get(at) ?? "";
+    const now = rel.get(at)?.text ?? "";
     if (isCloserLine(text)) return isCloserLine(now);
     if (isDirectiveOpen(text)) return isDirectiveOpen(now) !== null;
     return now === text;
@@ -215,8 +233,7 @@ function dropOrphanClosers(
   const gone = new Set(drop.map((abs) => lineMap.get(abs) as number));
   const out = lines.map((l, k) => {
     if (!gone.has(k + 1)) return l;
-    const inner = rel.get(k + 1) ?? l;
-    return l.slice(0, l.length - inner.length).trimEnd();
+    return prefixTo(l, rel.get(k + 1)?.col ?? 0).trimEnd();
   });
   const kept = new Map([...lineMap].filter(([, line]) => !gone.has(line)));
   // A blank line does not end a list, so two lists either side of the closer
@@ -397,9 +414,7 @@ function nestedCloserInserts(lines: string[], diskBody: string, lineMap: Map<num
   // the closer's own text, since an item renumbered wider indents deeper.
   const prefixOf = (opener: SrcLine) => {
     const at = lineMap.get(opener.abs) as number;
-    const full = lines[at - 1] ?? "";
-    const inner = rel.get(at) ?? full;
-    return full.slice(0, full.length - inner.length).replace(/[^\s>]/g, " ");
+    return prefixTo(lines[at - 1] ?? "", rel.get(at)?.col ?? 0).replace(/[^\s>]/g, " ");
   };
   const restorable = (closer: SrcLine, opener: SrcLine | undefined) => {
     if (!opener || survives(closer.abs, closer.text) || !survives(opener.abs, opener.text)) {

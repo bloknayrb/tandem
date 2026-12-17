@@ -2731,3 +2731,97 @@ describe("PMD save, spec 6c9d3d0 review round 1", () => {
     ]);
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 2", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const itemShape = (text: string) =>
+    ((loadPmd(text).tree.children[0] as List).children[0].children as RootContent[]).map(
+      (c) => c.type,
+    );
+
+  it("parts a paragraph from a nested list or quote before it in a tight item", () => {
+    for (const body of ["- a\n  - b", "- a\n  > q"]) {
+      const text = file(body);
+      const tree = editorTree(text);
+      (tree.children[0] as List).children[0].children.push(para("c"));
+      const saved = savePmd(text, tree).text;
+      expect(itemShape(saved)).toEqual([
+        "paragraph",
+        body.includes(">") ? "blockquote" : "list",
+        "paragraph",
+      ]);
+    }
+  });
+
+  it("keeps a quote's indented and lazy lines when another of its blocks is edited", () => {
+    const indented = file("   > a\n   > b\n   >\n   > c");
+    const it1 = editorTree(indented);
+    (it1.children[0] as { children: RootContent[] }).children[1] = para("c2");
+    expect(bodyOf(savePmd(indented, it1).text).startsWith("   > a\n   > b\n   >\n")).toBe(true);
+    const lazy = file("> a\nlazy\n>\n> c");
+    const it2 = editorTree(lazy);
+    (it2.children[0] as { children: RootContent[] }).children[1] = para("c2");
+    expect(bodyOf(savePmd(lazy, it2).text)).toBe("> a\nlazy\n>\n> c2");
+  });
+
+  it("writes a paragraph of many marks in linear time", () => {
+    const children: PhrasingContent[] = [];
+    for (let k = 0; k < 20000; k++) {
+      children.push({ type: "emphasis", children: [{ type: "text", value: "x" }] });
+      children.push({ type: "text", value: " y " });
+    }
+    const t0 = performance.now();
+    writeBlock({ type: "paragraph", children }, newReport());
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
+  it("keeps the quote prefix of an orphan closer written after a tab", () => {
+    const text = file("> ::: a\n> ::: b\n> x\n>\t:::\n> y\n> :::");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: RootContent[] };
+    quote.children = quote.children.filter((c) => !(c.type === "html" && c.value === "::: b"));
+    // The closer becomes a bare `>`, so `y` stays in the quote and in `a`.
+    expect(bodyOf(savePmd(text, tree).text)).toBe("> ::: a\n>\n> x\n>\n> y\n> :::");
+  });
+
+  it("escapes a pipe in a link title inside a table cell", () => {
+    const cell = (children: PhrasingContent[]) => ({ type: "tableCell" as const, children });
+    const lines = writeBlock(
+      {
+        type: "table",
+        children: [
+          {
+            type: "tableRow",
+            children: [
+              cell([
+                { type: "link", url: "u", title: "a|b", children: [{ type: "text", value: "l" }] },
+              ]),
+              cell([{ type: "text", value: "c" }]),
+            ],
+          },
+        ],
+      } as Table,
+      newReport(),
+    );
+    const back = loadPmd(file(lines.join("\n"))).tree.children[0] as Table;
+    expect(back.children[0].children).toHaveLength(2);
+    expect(back.children[0].children[0].children[0]).toMatchObject({ type: "link", title: "a|b" });
+  });
+
+  it("marks a list switched to bullets away from the bullets of the lists beside it", () => {
+    const text = file("- a\n\n1. b\n\n* c");
+    const tree = editorTree(text);
+    (tree.children[1] as List).ordered = false;
+    const saved = savePmd(text, tree).text;
+    expect(bodyOf(saved)).toBe("- a\n\n+ b\n\n* c");
+    expect(loadPmd(saved).tree.children).toHaveLength(3);
+  });
+
+  it("reads no link around an autolink (SPEC 3.3: a link holds no link)", () => {
+    const nodes = parseInlines("[see <http://a.b>](u)").nodes;
+    expect(nodes.filter((n) => n.type === "link").map((n) => (n as { url: string }).url)).toEqual([
+      "http://a.b",
+    ]);
+  });
+});

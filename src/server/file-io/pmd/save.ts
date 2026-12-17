@@ -30,6 +30,7 @@ import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
   itemLines,
+  listChar,
   listMarker,
   newReport,
   quoteLines,
@@ -130,7 +131,7 @@ function emitEntry(e: Entry, ctx: Ctx, listAvoid?: string): OutLine[] {
     return copied(e.disk);
   }
   if (e.disk?.kind === "list" && e.node.type === "list" && e.diskCanon?.type === "list") {
-    return keepOrigin(emitList(e.disk, e.diskCanon as List, e.node, ctx), e.disk);
+    return keepOrigin(emitList(e.disk, e.diskCanon as List, e.node, ctx, listAvoid), e.disk);
   }
   if (
     e.disk?.kind === "quote" &&
@@ -221,10 +222,19 @@ function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
   return inner.map((l, k) => {
     const was = l.abs === null ? undefined : original.get(l.abs);
     // A blank line kept from disk keeps any spaces or tabs after its `>`.
-    const blank = l.text === "" && was !== undefined && /^>[ \t]*$/.test(was);
-    const same = blank || (was !== undefined && was.slice(1).replace(/^ /, "") === l.text);
+    const blank = l.text === "" && was !== undefined && /^ {0,3}>[ \t]*$/.test(was);
+    const same = blank || (was !== undefined && quotedText(was) === l.text);
     return { ...l, text: same ? (was as string) : texts[k] };
   });
+}
+
+/**
+ * A quote line from disk without its prefix: up to three spaces, `>` and one
+ * space. A line with no `>` is a lazy line, its own text.
+ */
+function quotedText(line: string): string {
+  const m = /^ {0,3}>/.exec(line);
+  return m ? line.slice(m[0].length).replace(/^ /, "") : line;
 }
 
 /** The fence a copied code block never closed on disk, if it has one. */
@@ -332,20 +342,17 @@ function styled(fresh: string, disk: ListBlock | undefined): string {
 }
 
 /** The marker to write for an item: its own when still right, else a fresh one. */
-function itemMarker(
-  disk: PmdItem | undefined,
-  list: List,
-  index: number,
-  counting: boolean,
-  diskList?: ListBlock,
-): string {
-  const fresh = (k: number) => styled(listMarker(list, k), diskList);
+function itemMarker(disk: PmdItem | undefined, list: List, index: number, at: ListAt): string {
+  // A list switched between bulleted and numbered is marked afresh, away
+  // from the bullet or delimiter of a list of its new kind beside it.
+  if ((at.disk.node.ordered === true) !== (list.ordered === true)) {
+    return listMarker(list, index, listChar(list, at.avoid));
+  }
+  const counting = at.counting;
+  const fresh = (k: number) => styled(listMarker(list, k), at.disk);
   // A new item in a list that did not count up on disk (all `1.`) takes the
   // first item's number, keeping that style.
   if (!disk) return list.ordered && !counting ? fresh(0) : fresh(index);
-  // A kept marker must be the list's kind (`- ` vs a number), or a list
-  // switched between bulleted and numbered would be written as two lists.
-  if (/^ *\d/.test(disk.marker) !== (list.ordered === true)) return listMarker(list, index);
   if (!list.ordered) return disk.marker;
   // A list that counted up on disk is renumbered after an insert or delete;
   // one written in another style (all `1.`) keeps its numbers, except the
@@ -381,7 +388,7 @@ function countsUp(disk: ListBlock): boolean {
 }
 
 function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt): OutLine[] {
-  const marker = itemMarker(e.disk, list, index, at.counting, at.disk);
+  const marker = itemMarker(e.disk, list, index, at);
   const width = itemWidth(marker, e.disk);
   if (e.matched && e.disk) {
     if (marker === e.disk.marker) return copied(e.disk);
@@ -405,6 +412,8 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt)
 interface ListAt {
   counting: boolean;
   disk: ListBlock;
+  /** Bullets or delimiters of the lists of its kind beside it. */
+  avoid?: string;
 }
 
 interface ItemEntry {
@@ -416,8 +425,16 @@ interface ItemEntry {
   noOrigin?: boolean;
 }
 
-function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLine[] {
-  if (disk.items.length !== diskCanon.children.length) return written(writeBlock(list, ctx.report));
+function emitList(
+  disk: ListBlock,
+  diskCanon: List,
+  list: List,
+  ctx: Ctx,
+  avoid?: string,
+): OutLine[] {
+  if (disk.items.length !== diskCanon.children.length) {
+    return written(writeBlock(list, ctx.report, avoid));
+  }
   // Items pair through the same sibling machinery, viewing each item as a block.
   const asBlocks = disk.items.map((it) => ({
     ...it,
@@ -447,7 +464,7 @@ function emitList(disk: ListBlock, diskCanon: List, list: List, ctx: Ctx): OutLi
       const gap = gapBefore(entries[k - 1], e, ctx, list.spread ? 1 : 0);
       out.push(...gapLines(entries[k - 1], e, gap, ctx));
     }
-    out.push(...emitItem(item, list, k, ctx, { counting, disk }));
+    out.push(...emitItem(item, list, k, ctx, { counting, disk, avoid }));
   });
   return out;
 }

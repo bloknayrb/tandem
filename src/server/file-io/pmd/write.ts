@@ -134,13 +134,17 @@ function escapeUrl(url: string): string {
   return out;
 }
 
-/** A link title as written: between double quotes, `"` and `\` and `&` escaped. */
-function titleSource(title: string | null | undefined): string {
+/**
+ * A link title as written: between double quotes, `"` and `\` and `&`
+ * escaped, and in a table cell `|` too, which would otherwise end the cell.
+ */
+function titleSource(title: string | null | undefined, inTable: boolean): string {
   if (!title) return "";
   let out = "";
   for (let i = 0; i < title.length; i++) {
     const c = title[i];
-    out += c === '"' || c === "\\" || startsEntity(title, i) ? `\\${c}` : c;
+    const escaped = c === '"' || c === "\\" || (inTable && c === "|") || startsEntity(title, i);
+    out += escaped ? `\\${c}` : c;
   }
   return ` "${out.replace(/[ \t]*\n[ \t]*/g, " ")}"`;
 }
@@ -247,34 +251,52 @@ function firstChar(s: string): string | undefined {
  * `a*"b"*` holds none) is written as its text, and the loss reported.
  */
 function unflankedMarks(out: string[], inners: (string | null)[], ctx: Ctx): void {
+  // The text on either side of each piece, as far as flanking looks: the
+  // last few characters before it (as already decided) and the first after
+  // it. Kept as they go, since joining the rest per piece is quadratic.
+  const after = edgesAfter(out);
+  let tail = "";
   out.forEach((w, k) => {
     const inner = inners[k];
-    if (inner === null || inner === w) return;
-    // Flanking is judged on whole delimiter runs: a mark around a mark
-    // (`***x***`) is one run of three on each side.
-    const lead = w.indexOf("*");
-    let open = lead;
-    while (w[open] === "*") open++;
-    const end = w.lastIndexOf("*");
-    let close = end;
-    while (close > open && w[close] === "*") close--;
-    const before = lead === 0 ? lastChar(out.slice(0, k).join("")) : w[lead - 1];
-    const after = end === w.length - 1 ? firstChar(out.slice(k + 1).join("")) : w[end + 1];
-    // A run that touches a neighbour's run (`*a***b**`) is one run with it.
-    const prevText = out.slice(0, k).join("");
-    const joinsBefore = lead === 0 && /(^|[^\\])\*$/.test(prevText);
-    const joinsAfter =
-      end === w.length - 1 &&
-      out
-        .slice(k + 1)
-        .join("")
-        .startsWith("*");
-    const opens = !joinsBefore && flanks(before, w[open]);
-    const closes = !joinsAfter && flanks(after, w[close]);
-    if (opens && closes) return;
-    out[k] = inner;
-    ctx.report.droppedMarks = true;
+    if (inner !== null && inner !== w && !markFlanks(w, tail, after[k])) {
+      out[k] = inner;
+      ctx.report.droppedMarks = true;
+    }
+    // Three characters judge the last one and any escape before it.
+    if (out[k] !== "") tail = (tail + out[k]).slice(-3);
   });
+}
+
+/**
+ * Do a mark's `*` runs open and close where they stand, with `tail` the text
+ * before it and `next` the first character after it?
+ */
+function markFlanks(w: string, tail: string, next: string | undefined): boolean {
+  // Flanking is judged on whole delimiter runs: a mark around a mark
+  // (`***x***`) is one run of three on each side.
+  const lead = w.indexOf("*");
+  let open = lead;
+  while (w[open] === "*") open++;
+  const end = w.lastIndexOf("*");
+  let close = end;
+  while (close > open && w[close] === "*") close--;
+  const before = lead === 0 ? lastChar(tail) : w[lead - 1];
+  const after = end === w.length - 1 ? next : w[end + 1];
+  // A run that touches a neighbour's run (`*a***b**`) is one run with it.
+  const joinsBefore = lead === 0 && /(^|[^\\])\*$/.test(tail);
+  const joinsAfter = end === w.length - 1 && next === "*";
+  return !joinsBefore && !joinsAfter && flanks(before, w[open]) && flanks(after, w[close]);
+}
+
+/** For each piece, the first character of all the pieces after it. */
+function edgesAfter(out: string[]): (string | undefined)[] {
+  const res: (string | undefined)[] = new Array(out.length);
+  let head = "";
+  for (let k = out.length - 1; k >= 0; k--) {
+    res[k] = firstChar(head);
+    if (out[k] !== "") head = (out[k] + head).slice(0, 2);
+  }
+  return res;
 }
 
 function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
@@ -321,7 +343,7 @@ function writeInline(node: PhrasingContent, ctx: Ctx): string {
     case "inlineCode":
       return codeSpan(node.value);
     case "link":
-      return `[${writeChildren(node.children, ctx)}](${escapeUrl(node.url)}${titleSource(node.title)})`;
+      return `[${writeChildren(node.children, ctx)}](${escapeUrl(node.url)}${titleSource(node.title, ctx.inTable)})`;
     case "break":
       return ctx.inTable ? " " : "\\\n";
     case "html":
@@ -499,11 +521,14 @@ function prefixLines(lines: string[], first: string, rest: string): string[] {
  * Must a blank line part these two blocks even in a tight item? A paragraph
  * goes on with, or is made a heading by, a rule, a list that cannot
  * interrupt it, a block of HTML or another paragraph; a block of HTML takes
- * in the lines after it up to a blank line.
+ * in the lines after it up to a blank line; and a paragraph straight after a
+ * list or a quote is read as a lazy line of the paragraph inside it.
  */
 function needsBlank(prev: BlockContent | undefined, next: BlockContent): boolean {
   if (!prev) return false;
   if (prev.type === "html" && prev.value.startsWith("<")) return true;
+  if (next.type === "paragraph" && (prev.type === "list" || prev.type === "blockquote"))
+    return true;
   if (prev.type !== "paragraph") return false;
   if (next.type === "list") {
     const first = next.children[0];
