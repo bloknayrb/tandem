@@ -2138,3 +2138,63 @@ test("edit mode: a relationship type that only ends in /comments is not a commen
   );
   assert.ok(!good.partsChanged.includes("word/_rels/document.xml.rels"), JSON.stringify(good));
 });
+
+// --- Controls added for the PR 2757 review, round 24 --------------------------
+
+test("a name already shaped like a placeholder is reserved, not shared", () => {
+  const doc = `<w:document ${W} xmlns:v="urn:schemas-microsoft-com:vml"><w:body><v:shape id="0"/><v:shape id="1"/></w:body></w:document>`;
+  const ids = [...scrubOne("word/document.xml", doc).matchAll(/<v:shape id="([^"]*)"/g)].map(
+    (m) => m[1],
+  );
+  assert.equal(new Set(ids).size, 2, ids.join());
+});
+
+test("malformed XML in a saved part is reported, not thrown", () => {
+  const bad = docx(BASE, { "word/settings.xml": `<w:settings ${W}><w:rsids>` });
+  const r = compareDocx(orig, bad);
+  assert.deepEqual(r.partsUnparsable, []); // settings.xml is compared as bytes here
+  assert.ok(r.partsChanged.includes("word/settings.xml"));
+  const badDoc = writeZip(
+    parts(body(BASE)).map((e) =>
+      e.name === "word/document.xml"
+        ? { name: e.name, data: Buffer.from("<w:document><w:body>") }
+        : e,
+    ),
+  );
+  const r2 = compareDocx(orig, badDoc);
+  assert.deepEqual(r2.partsUnparsable, ["word/document.xml"]);
+  assert.ok(!gate2Pass(r2));
+});
+
+test("edit mode: a comment-typed entry must name a comment part", () => {
+  const rels = (extra) =>
+    `<Relationships xmlns="x"><Relationship Id="rId1" Target="settings.xml"/>${extra}</Relationships>`;
+  const mk = (extra, withPart) =>
+    writeZip([
+      ...parts(body(BASE), { "word/_rels/document.xml.rels": rels(extra) }),
+      ...(withPart ? [{ name: "word/media/image9.png", data: Buffer.from("x") }] : []),
+    ]);
+  const r = compareDocx(
+    mk("", false),
+    mk(
+      '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="media/image9.png"/>',
+      true,
+    ),
+    { exceptions: "edit" },
+  );
+  assert.ok(r.partsChanged.includes("word/_rels/document.xml.rels"), JSON.stringify(r));
+});
+
+test('"ids" mode: an id written inside another attribute\'s value is not an id', () => {
+  const r = compareDocx(
+    docx([], { "word/document.xml": body(['<w:p w:x="a"><w:r><w:t>x</w:t></w:r></w:p>']) }),
+    docx([], {
+      "word/document.xml": body([
+        "<w:p w:x=\"a w14:paraId='0000000A'\"><w:r><w:t>x</w:t></w:r></w:p>",
+      ]),
+    }),
+    { exceptions: "ids" },
+  );
+  assert.deepEqual(r.idsAddedParts, []);
+  assert.ok(!gate2Pass(r, { manualChecksPassed: true }));
+});

@@ -211,8 +211,27 @@ function alignDp(A, B) {
 }
 
 // ---------------------------------------------------------------- body diff
-const attr = (openTag, name) =>
-  new RegExp(`\\s${name}=(["'])(.*?)\\1`).exec(openTag ?? "")?.[2] ?? null;
+/** A start tag's attributes in order, read quote-aware from the tag name on,
+ *  so text inside one attribute's value is never taken for another. */
+function attrList(tag) {
+  const out = [];
+  const re = /\s+([^\s=/>"']+)\s*=\s*("([^"]*)"|'([^']*)')/y;
+  re.lastIndex = /^<[^\s/>]*/.exec(tag ?? "")?.[0].length ?? 0;
+  for (let m = re.exec(tag); m; m = re.exec(tag))
+    out.push({ name: m[1], value: m[3] ?? m[4], text: m[0], start: m.index, end: re.lastIndex });
+  return out;
+}
+const attr = (openTag, name) => attrList(openTag).find((a) => a.name === name)?.value ?? null;
+/** Rewrite each attribute through fn(attribute) → replacement text. */
+const mapAttrs = (tag, fn) => {
+  let out = "",
+    at = 0;
+  for (const a of attrList(tag)) {
+    out += tag.slice(at, a.start) + fn(a);
+    at = a.end;
+  }
+  return out + tag.slice(at);
+};
 const CONTAINERS = new Set([
   "w:tbl",
   "w:tr",
@@ -706,7 +725,13 @@ const W14_URI = "http://schemas.microsoft.com/office/word/2010/wordml";
 const MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 // The attributes "ids" mode may add: paragraph ids, and on the root the w14
 // declaration, the mc declaration and a w14 entry in mc:Ignorable.
-const ID_MODE_ATTRS = /\s(?:w14:paraId|w14:textId|xmlns:w14|xmlns:mc|mc:Ignorable)=(["'])[^"']*\1/g;
+const ID_MODE_NAMES = new Set([
+  "w14:paraId",
+  "w14:textId",
+  "xmlns:w14",
+  "xmlns:mc",
+  "mc:Ignorable",
+]);
 // Quote-aware: an attribute value may hold a raw ">".
 const OPEN_TAGS = /<[^/!?](?:[^>"']|"[^"]*"|'[^']*')*>/g;
 /** a→b differs only by ids added to elements that had none, plus the root's
@@ -715,7 +740,8 @@ const OPEN_TAGS = /<[^/!?](?:[^>"']|"[^"]*"|'[^']*')*>/g;
 function onlyIdsAdded(xa, xb) {
   // Ids are stripped from start tags only: text that looks like an id
   // attribute is content and must still compare.
-  const strip = (x) => x.replace(OPEN_TAGS, (t) => t.replace(ID_MODE_ATTRS, ""));
+  const strip = (x) =>
+    x.replace(OPEN_TAGS, (t) => mapAttrs(t, (a) => (ID_MODE_NAMES.has(a.name) ? "" : a.text)));
   if (strip(xa) !== strip(xb)) return false;
   const ta = xa.match(OPEN_TAGS) ?? [],
     tb = xb.match(OPEN_TAGS) ?? [];
@@ -737,12 +763,12 @@ function onlyIdsAdded(xa, xb) {
     // mc:Ignorable (its new value is checked below), and compare. An existing
     // id that moved, was re-quoted or re-spaced fails here.
     const had = (name) => attr(ta[k], name) !== null;
-    const ignA = /\smc:Ignorable=(["'])[^"']*\1/.exec(ta[k])?.[0];
-    const back = tb[k].replace(ID_MODE_ATTRS, (m) => {
-      const name = /^\s([^=]+)=/.exec(m)[1];
+    const ignA = attrList(ta[k]).find((a) => a.name === "mc:Ignorable")?.text;
+    const back = mapAttrs(tb[k], ({ name, text }) => {
+      if (!ID_MODE_NAMES.has(name)) return text;
       // Below the root only ids may be added; declarations only on the root.
-      if (!had(name)) return k === 0 || name.startsWith("w14:") ? "" : m;
-      return name === "mc:Ignorable" && k === 0 && ignA !== undefined ? ignA : m;
+      if (!had(name)) return k === 0 || name.startsWith("w14:") ? "" : text;
+      return name === "mc:Ignorable" && k === 0 && ignA !== undefined ? ignA : text;
     });
     if (back !== ta[k]) return false;
   }
@@ -786,7 +812,10 @@ const COMMENT_REL_TYPES = new Set([
   "http://schemas.microsoft.com/office/2011/relationships/people",
 ]);
 const COMMENT_CONTENT_TYPE =
-  /\.(?:comments|commentsExtended|commentsIds|commentsExtensible|people)\+xml$/;
+  /^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.(?:comments|commentsExtended|commentsIds|commentsExtensible|people)\+xml$/;
+// An added comment entry must name a comment-family part (word/comments.xml).
+const COMMENT_PART =
+  /(^|\/)(?:comments|commentsExtended|commentsIds|commentsExtensible|people)\d*\.xml$/i;
 /** Each added Relationship is an internal comment-part link, and each added
  *  Override a comment content type, naming a part this save added. */
 function addedEntriesValid(partName, xa, xb, names) {
@@ -807,7 +836,7 @@ function addedEntriesValid(partName, xa, xb, names) {
       if (!t) return false;
       full = t.startsWith("/") ? t.slice(1) : posix.normalize(posix.join(dir, t));
     }
-    if (!names.has(full.toLowerCase())) return false;
+    if (!names.has(full.toLowerCase()) || !COMMENT_PART.test(full)) return false;
   }
   return true;
 }
@@ -827,6 +856,7 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
     partsAdded: [],
     partsChanged: [],
     partsChangedAllowed: [],
+    partsUnparsable: [], // malformed XML; also in partsChanged
     document: null,
     orderChanged:
       ea
@@ -847,59 +877,66 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
   for (const [n, a] of ma) {
     const b = mb.get(n);
     if (!b || a.equals(b)) continue;
-    if (
-      exceptions === "ids" &&
-      /\.xml$/i.test(n) &&
-      onlyIdsAdded(a.toString("utf8"), b.toString("utf8"))
-    ) {
-      r.idsAddedParts.push(n);
-      if (w14NotIgnorable(b.toString("utf8"))) r.w14NotIgnorableParts.push(n);
-      continue;
-    }
-    if (n === "word/document.xml") {
-      r.document = diffDocumentXml(a.toString("utf8"), b.toString("utf8"));
-      continue;
-    }
-    if (TIMESTAMP_PARTS.has(n)) {
-      // Blank the value only: the element itself must be present on both sides.
-      const strip = (buf) =>
-        buf
-          .toString("utf8")
-          .replace(
-            /(<dcterms:modified\b[^>]*>)[^<]*(<\/dcterms:modified>)|(<TotalTime>)[^<]*(<\/TotalTime>)/g,
-            (_m, a1, a2, b1, b2) => (a1 ? a1 + a2 : b1 + b2),
-          );
-      if (strip(a) === strip(b)) {
-        r.partsChangedAllowed.push(n);
-        continue;
-      }
-    }
-    const allowed =
-      exceptions === "edit"
-        ? Object.hasOwn(ADDITIONS_ALLOWED, n)
-          ? ADDITIONS_ALLOWED[n]
-          : null
-        : null;
-    if (allowed) {
-      const xa = a.toString("utf8"),
-        xb = b.toString("utf8");
-      const ra = root(xa),
-        rb = root(xb);
-      // The prolog and anything after the root must be unchanged too.
+    // Malformed XML in either copy is reported, never thrown: the rest of
+    // the package must still be judged.
+    try {
       if (
-        xa.slice(0, ra.start) === xb.slice(0, rb.start) &&
-        xa.slice(ra.end) === xb.slice(rb.end) &&
-        additionsOnly(xa, ra, xb, rb, allowed) &&
-        // An addition must not reuse a key the part already has.
-        [...duplicateKeys(xb)].every((k) => duplicateKeys(xa).has(k)) &&
-        // An added relationship must point at a part the saved file has.
-        addedEntriesValid(n, xa, xb, new Set(r.partsAdded.map((p) => p.toLowerCase())))
+        exceptions === "ids" &&
+        /\.xml$/i.test(n) &&
+        onlyIdsAdded(a.toString("utf8"), b.toString("utf8"))
       ) {
-        r.partsChangedAllowed.push(n);
+        r.idsAddedParts.push(n);
+        if (w14NotIgnorable(b.toString("utf8"))) r.w14NotIgnorableParts.push(n);
         continue;
       }
+      if (n === "word/document.xml") {
+        r.document = diffDocumentXml(a.toString("utf8"), b.toString("utf8"));
+        continue;
+      }
+      if (TIMESTAMP_PARTS.has(n)) {
+        // Blank the value only: the element itself must be present on both sides.
+        const strip = (buf) =>
+          buf
+            .toString("utf8")
+            .replace(
+              /(<dcterms:modified\b[^>]*>)[^<]*(<\/dcterms:modified>)|(<TotalTime>)[^<]*(<\/TotalTime>)/g,
+              (_m, a1, a2, b1, b2) => (a1 ? a1 + a2 : b1 + b2),
+            );
+        if (strip(a) === strip(b)) {
+          r.partsChangedAllowed.push(n);
+          continue;
+        }
+      }
+      const allowed =
+        exceptions === "edit"
+          ? Object.hasOwn(ADDITIONS_ALLOWED, n)
+            ? ADDITIONS_ALLOWED[n]
+            : null
+          : null;
+      if (allowed) {
+        const xa = a.toString("utf8"),
+          xb = b.toString("utf8");
+        const ra = root(xa),
+          rb = root(xb);
+        // The prolog and anything after the root must be unchanged too.
+        if (
+          xa.slice(0, ra.start) === xb.slice(0, rb.start) &&
+          xa.slice(ra.end) === xb.slice(rb.end) &&
+          additionsOnly(xa, ra, xb, rb, allowed) &&
+          // An addition must not reuse a key the part already has.
+          [...duplicateKeys(xb)].every((k) => duplicateKeys(xa).has(k)) &&
+          // An added relationship must point at a part the saved file has.
+          addedEntriesValid(n, xa, xb, new Set(r.partsAdded.map((p) => p.toLowerCase())))
+        ) {
+          r.partsChangedAllowed.push(n);
+          continue;
+        }
+      }
+      r.partsChanged.push(n);
+    } catch {
+      r.partsUnparsable.push(n);
+      if (!r.partsChanged.includes(n)) r.partsChanged.push(n);
     }
-    r.partsChanged.push(n);
   }
   // A duplicate is new if the saved file has more copies of an id than the
   // original did (so a third copy of an already-duplicated id counts).

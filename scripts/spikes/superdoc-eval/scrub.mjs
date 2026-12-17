@@ -45,8 +45,14 @@ export const scrubChars = (s) =>
  *  value that is already placeholders only is kept, so the transform is
  *  idempotent and doubles as the leak check. */
 const uniqueName = (v, ctx) => {
-  if (!leaks(v)) return v;
   const t = (ctx.names ??= { map: new Map(), taken: new Set() });
+  // A value that is already placeholders only is kept, and reserved, so no
+  // later name takes it; if an earlier name already took it, it gets a variant.
+  if (!leaks(v) && (!t.taken.has(v) || t.map.get(v) === v)) {
+    t.map.set(v, v);
+    t.taken.add(v);
+    return v;
+  }
   let p = t.map.get(v);
   if (p !== undefined) return p;
   const base = scrubChars(v);

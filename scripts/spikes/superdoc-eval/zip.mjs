@@ -5,7 +5,6 @@
 // header must name the same file.
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 
-/** @returns {{name:string,data:Buffer}[]} entries in central-directory order */
 // Upper half of code page 437, the zip format's default name encoding.
 const CP437_HIGH =
   "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0";
@@ -14,6 +13,7 @@ const decodeName = (bytes, utf8) =>
     ? bytes.toString("utf8")
     : [...bytes].map((c) => (c < 128 ? String.fromCharCode(c) : CP437_HIGH[c - 128])).join("");
 
+/** @returns {{name:string,data:Buffer}[]} entries in central-directory order */
 export function readZip(buf) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
