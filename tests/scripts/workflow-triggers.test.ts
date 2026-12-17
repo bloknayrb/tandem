@@ -25,7 +25,7 @@ const WORKFLOW_DIR = path.join(ROOT, ".github/workflows");
 
 const files = readdirSync(WORKFLOW_DIR).filter((f) => /\.ya?ml$/.test(f));
 
-type Step = { run?: string; name?: string; uses?: string };
+type Step = { run?: string; name?: string; uses?: string; with?: Record<string, string> };
 type Workflow = {
   on?: unknown;
   true?: unknown;
@@ -46,10 +46,35 @@ function triggers(wf: Workflow): string[] {
   throw new Error("workflow has no `on:`");
 }
 
-const FORBIDDEN_TRIGGERS = ["pull_request_target", "workflow_run", "issue_comment"];
+// Each runs the base repository's workflow, with its secrets and a writable
+// token, on an event any outsider can cause (a fork PR, a finished run, an
+// issue, a comment, a discussion).
+const FORBIDDEN_TRIGGERS = [
+  "pull_request_target",
+  "workflow_run",
+  "issue_comment",
+  "issues",
+  "discussion",
+  "discussion_comment",
+];
 
-const AUTHOR_TEXT =
-  /\$\{\{[^}]*github\.(head_ref|event\.(pull_request\.(title|body|head\.ref|head\.label)|issue\.(title|body)|comment\.body|review\.body|head_commit\.message|commits))/;
+const AUTHOR_TEXT = new RegExp(
+  String.raw`\$\{\{[^}]*` +
+    String.raw`github\.(head_ref|event\.(` +
+    [
+      String.raw`pull_request\.(title|body|head\.(ref|label|repo))`,
+      String.raw`issue\.(title|body)`,
+      String.raw`comment\.body`,
+      String.raw`review\.body`,
+      String.raw`review_comment\.body`,
+      String.raw`discussion\.`,
+      String.raw`head_commit\.(message|author|committer)`,
+      String.raw`commits`,
+      String.raw`workflow_run\.(head_branch|head_commit|display_title)`,
+      String.raw`pages`,
+    ].join("|") +
+    "))",
+);
 
 describe("workflow triggers and script bodies", () => {
   it("finds the workflows", () => {
@@ -62,12 +87,12 @@ describe("workflow triggers and script bodies", () => {
       expect(found).toEqual([]);
     });
 
-    it(`${file} interpolates no author-controlled text into a run body`, () => {
+    it(`${file} interpolates no author-controlled text into a script body`, () => {
       for (const [job, def] of Object.entries(load(file).jobs ?? {})) {
         for (const step of def.steps ?? []) {
-          expect(step.run ?? "", `${job}: ${step.name ?? step.uses ?? "step"}`).not.toMatch(
-            AUTHOR_TEXT,
-          );
+          const where = `${job}: ${step.name ?? step.uses ?? "step"}`;
+          expect(step.run ?? "", where).not.toMatch(AUTHOR_TEXT);
+          expect(step.with?.script ?? "", where).not.toMatch(AUTHOR_TEXT);
         }
       }
     });

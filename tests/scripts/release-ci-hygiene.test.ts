@@ -400,31 +400,58 @@ describe("#1949 the accepted signing-job exposure keeps its tracked bound", () =
   it("build-tauri restores no build cache (bound item 5)", () => {
     // A tag build restores default-branch caches, and any code running in a
     // master-push CI job can save an entry under a predictable key. So the
-    // signing job restores no compiled output at all. setup-node's npm cache
-    // is the one exception: it holds tarballs `npm ci` checks against the
-    // lockfile's integrity hashes.
+    // signing job restores no cache at all: no cache action (any spelling;
+    // action names are case-insensitive) and no `cache*` input on any action
+    // (setup-node, setup-python, ...).
     const steps = jobOf("tauri-release.yml", "build-tauri").steps ?? [];
-    const caches = steps.filter(
-      (step) =>
-        step.uses?.startsWith("Swatinem/rust-cache@") ||
-        step.uses?.startsWith("actions/cache@") ||
-        step.uses?.startsWith("actions/cache/"),
+    const offenders = steps
+      .filter((step) => {
+        const uses = (step.uses ?? "").toLowerCase();
+        const action = uses.split("@")[0] ?? "";
+        const cacheAction = action.split("/").some((part) => part.includes("cache"));
+        const cacheInput = Object.keys(step.with ?? {}).some((key) =>
+          key.toLowerCase().startsWith("cache"),
+        );
+        return cacheAction || cacheInput;
+      })
+      .map((step) => step.name ?? step.uses);
+    expect(offenders).toEqual([]);
+  });
+
+  it("the Windows tag-only signing gate is pinned (backstop to the release environment)", () => {
+    const gates = (jobOf("tauri-release.yml", "build-tauri").steps ?? []).filter(
+      (step) => step.name === "Refuse to sign outside tag builds",
     );
-    expect(caches).toEqual([]);
-    const nodeCaches = steps
-      .filter((step) => step.uses?.startsWith("actions/setup-node@"))
-      .map((step) => step.with?.cache);
-    expect(nodeCaches).toEqual(["npm"]);
+    expect(gates).toHaveLength(1);
+    const gate = gates[0] as Step & { shell?: string };
+    expect(gate.if).toBe("matrix.platform == 'windows-latest'");
+    expect(gate.shell).toBe("pwsh");
+    expect(gate["continue-on-error"]).toBeUndefined();
+    expect(gate.env).toEqual({ REF: "${{ github.ref }}" });
+    expect(gate.run).toBe(
+      [
+        "if (-not $env:REF.StartsWith('refs/tags/v')) {",
+        `  Write-Host "::error::Windows signing is restricted to v* tag builds; got ref '$env:REF'"`,
+        "  exit 1",
+        "}",
+        'Write-Host "Tag ref OK: $env:REF"',
+        "",
+      ].join("\n"),
+    );
   });
 
   it("no release step interpolates github.ref into a script body", () => {
     // A tag name may hold a quote; inside a script it becomes code. The ref
     // goes through `env:` instead.
+    // Any expression naming tag text, anywhere inside it (`a || b` included),
+    // in a shell body or a github-script body.
+    const TAG_TEXT =
+      /\$\{\{[^}]*\b(github\.(ref|ref_name|head_ref)|inputs\.tag|github\.event\.release\.(tag_name|name|body))\b/;
     for (const file of ["tauri-release.yml", "publish.yml"]) {
       for (const { job, step } of stepsOf(file)) {
-        expect(step.run ?? "", `${file} ${job} ${step.name ?? step.uses}`).not.toMatch(
-          /\$\{\{\s*github\.(ref|ref_name|head_ref)\s*\}\}/,
-        );
+        const where = `${file} ${job} ${step.name ?? step.uses}`;
+        expect(step.run ?? "", where).not.toMatch(TAG_TEXT);
+        expect(step.with?.script ?? "", where).not.toMatch(TAG_TEXT);
       }
     }
   });

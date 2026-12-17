@@ -233,7 +233,9 @@ jobs:
         with:
           node-version: 22
           check-latest: true
-          cache: npm
+          # No `cache: npm`: see "No Rust cache here" below. The npm cache
+          # is restored by the same predictable key, and ~/.npm holds more
+          # than the integrity-checked tarballs `npm ci` reads.
 
       - name: Install Rust stable
         # `toolchain:` is required alongside the SHA pin -- see the note in
