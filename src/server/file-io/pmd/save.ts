@@ -24,8 +24,10 @@ import {
   type PmdBlock,
   type PmdItem,
   parseBody,
+  type SrcLine,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
+import { dropColumns } from "./columns.js";
 import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
@@ -218,23 +220,27 @@ function quoteOut(inner: OutLine[], disk: PmdBlock): OutLine[] {
   // A quote left with nothing in it is a lone `>`, as `writeQuote` writes one.
   if (inner.length === 0) return [{ text: ">", abs: null }];
   const texts = quoteLines(inner.map((l) => l.text));
-  const original = new Map(disk.lines.map((l) => [l.abs, l.text]));
+  const original = new Map(disk.lines.map((l) => [l.abs, l]));
   return inner.map((l, k) => {
     const was = l.abs === null ? undefined : original.get(l.abs);
     // A blank line kept from disk keeps any spaces or tabs after its `>`.
-    const blank = l.text === "" && was !== undefined && /^ {0,3}>[ \t]*$/.test(was);
+    const blank = l.text === "" && was !== undefined && /^ {0,3}>[ \t]*$/.test(was.text);
     const same = blank || (was !== undefined && quotedText(was) === l.text);
-    return { ...l, text: same ? (was as string) : texts[k] };
+    return { ...l, text: same ? (was as SrcLine).text : texts[k] };
   });
 }
 
 /**
- * A quote line from disk without its prefix: up to three spaces, `>` and one
- * space. A line with no `>` is a lazy line, its own text.
+ * A quote line from disk as the reader sees what is inside it: without up to
+ * three spaces, `>` and one column of space after it (a tab partly used
+ * there leaves the rest as spaces). A line with no `>` is a lazy line, its
+ * own text.
  */
-function quotedText(line: string): string {
-  const m = /^ {0,3}>/.exec(line);
-  return m ? line.slice(m[0].length).replace(/^ /, "") : line;
+function quotedText(line: SrcLine): string {
+  const m = /^ {0,3}>/.exec(line.text);
+  if (!m) return line.text;
+  const col = (line.col ?? 0) + m[0].length;
+  return dropColumns(line.text.slice(m[0].length), col, 1);
 }
 
 /** The fence a copied code block never closed on disk, if it has one. */
@@ -337,8 +343,11 @@ const MARKER_RE = /^( {0,3})(\d{1,9}|[-+*])([.)]?)([ \t]*)$/;
 function styled(fresh: string, disk: ListBlock | undefined): string {
   const first = disk?.items[0]?.marker.match(MARKER_RE);
   if (!first) return fresh;
-  if (!disk?.node.ordered) return fresh.replace("-", first[2]);
-  return first[3] === ")" ? fresh.replace(".", ")") : fresh;
+  // The disk's spaces after the marker too (`-   item`); a tab's width
+  // depends on its column, so a fresh marker keeps one space there.
+  const out = /^ +$/.test(first[4]) ? fresh.replace(/ $/, first[4]) : fresh;
+  if (!disk?.node.ordered) return out.replace("-", first[2]);
+  return first[3] === ")" ? out.replace(".", ")") : out;
 }
 
 /** The marker to write for an item: its own when still right, else a fresh one. */

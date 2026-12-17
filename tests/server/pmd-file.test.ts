@@ -2038,7 +2038,7 @@ describe("PMD save, twenty-eighth review round", () => {
 });
 
 describe("PMD save, twenty-ninth review round", () => {
-  it("re-checks a quote when a reshape merges its copied block into a larger one", () => {
+  it("keeps a comment on its paragraph when a paragraph is added before it in a tight item", () => {
     const text = file(
       "- Pay the x fee",
       '%PMD:comments\n::: comment {#h at=1 quote="x" by=A}\nHi.\n:::\n',
@@ -2050,9 +2050,12 @@ describe("PMD save, twenty-ninth review round", () => {
       children: [{ type: "text", value: "Note x first" }],
     });
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("- Note x first\n  Pay the x fee");
-    // The merged paragraph holds two `x`, so the quote no longer names one.
-    expect(saved.text).toContain("::: comment {#h at=1 by=A}");
+    // The two paragraphs are parted by a blank line (the item goes loose)
+    // rather than merged, so the comment stays on its own paragraph, quote
+    // and all. (Before spec 6c9d3d0 review round 3 they merged, and the
+    // quote was dropped because the merged paragraph held two `x`.)
+    expect(bodyOf(saved.text)).toBe("- Note x first\n\n  Pay the x fee");
+    expect(saved.text).toContain('::: comment {#h at=3 quote="x" by=A}');
   });
 
   it("finds a table's delimiter row only after a header row", () => {
@@ -2823,5 +2826,118 @@ describe("PMD save, spec 6c9d3d0 review round 2", () => {
     expect(nodes.filter((n) => n.type === "link").map((n) => (n as { url: string }).url)).toEqual([
       "http://a.b",
     ]);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 3", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const tightList = (children: RootContent[]) =>
+    ({
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [{ type: "listItem", spread: false, children }],
+    }) as List;
+
+  it("writes a directive marker straight after a paragraph in a tight item", () => {
+    const list = tightList([
+      para("x"),
+      { type: "html", value: "::: note" },
+      para("y"),
+      { type: "html", value: ":::" },
+    ]);
+    expect(writeBlock(list, newReport())).toEqual(["- x", "  ::: note", "  y", "  :::"]);
+  });
+
+  it("makes an item loose wherever the writer parts its blocks with a blank line", () => {
+    const cases: RootContent[][] = [
+      [para("a"), para("b")],
+      [
+        { type: "blockquote", children: [para("q")] },
+        { type: "html", value: "<span>x</span>" },
+      ],
+      [{ type: "html", value: "<div>" }, para("after")],
+    ];
+    for (const children of cases) {
+      const text = file("Intro.");
+      const tree = editorTree(text);
+      tree.children.push(tightList(children));
+      const saved = savePmd(text, tree).text;
+      const back = loadPmd(saved).tree.children[1] as List;
+      // Each block reads back as its own (a lone `<span>` line reads as a
+      // paragraph of inline HTML), none folded into the one before it.
+      expect(back.children[0].children).toHaveLength(children.length);
+      expect(back.children[0].children[0].type).toBe(children[0].type);
+    }
+  });
+
+  it("refuses, rather than hides, a paragraph added after an unclosed HTML comment", () => {
+    const text = file("Intro.\n\n<!-- draft");
+    const tree = editorTree(text);
+    tree.children.push(para("New para"));
+    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
+  });
+
+  it("escapes a `!` that a dropped mark leaves before a link", () => {
+    const heading = writeBlock(
+      {
+        type: "heading",
+        depth: 1,
+        children: [
+          { type: "text", value: "a" },
+          { type: "emphasis", children: [{ type: "text", value: '"wow!' }] },
+          { type: "link", url: "u", children: [{ type: "text", value: "l" }] },
+        ],
+      },
+      newReport(),
+    );
+    const back = loadPmd(file(heading.join("\n"))).tree.children[0] as { children: RootContent[] };
+    expect(back.children.map((c) => c.type)).toEqual(["text", "link"]);
+  });
+
+  it("reports raw HTML inside an inline directive with attributes on its own line", () => {
+    expect(parseBody(":span[<b>x\ny</b>]{#id}").issues).toEqual([
+      { line: 1, code: "raw-html" },
+      { line: 2, code: "raw-html" },
+    ]);
+  });
+
+  it("keeps a quote line written with a tab after `>` when another block is edited", () => {
+    const text = file(">\tfoo\n>\n> bar");
+    const tree = editorTree(text);
+    (tree.children[0] as { children: RootContent[] }).children[1] = para("bar2");
+    expect(bodyOf(savePmd(text, tree).text)).toBe(">\tfoo\n>\n> bar2");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 desktop test", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const comments = '%PMD:comments\n::: comment {#c at=1 quote="_draft_ note" by=A}\nHi.\n:::\n';
+
+  it("makes a comment whose quote the text no longer holds document-level once its block is edited", () => {
+    const text = file("The _draft_ note here.\n\nOther.", comments);
+    const tree = editorTree(text);
+    tree.children[0] = para("The draft note, edited.");
+    expect(savePmd(text, tree).text).toContain("::: comment {#c by=A}");
+  });
+
+  it("leaves such a comment as written while its block is unchanged", () => {
+    const text = file("The _draft_ note here.\n\nOther.", comments);
+    const tree = editorTree(text);
+    tree.children[1] = para("Other, edited.");
+    expect(savePmd(text, tree).text).toContain('::: comment {#c at=1 quote="_draft_ note" by=A}');
+  });
+
+  it("gives a new item the spaces the list's markers have", () => {
+    const text = file("-   one\n-   two");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.push({
+      type: "listItem",
+      spread: false,
+      children: [para("three")],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("-   one\n-   two\n-   three");
   });
 });

@@ -22,6 +22,7 @@
  *   `[ ] ` at the start of the item, and reported.
  */
 import type {
+  BlockContent,
   Code,
   List,
   ListItem,
@@ -44,7 +45,14 @@ import {
   trimEndBy,
   trimStartBy,
 } from "./space.js";
-import { blankLinkSource, imageSource, newReport, pmdUrl, writeBlock } from "./write.js";
+import {
+  blankLinkSource,
+  imageSource,
+  newReport,
+  pmdUrl,
+  writeBlock,
+  needsBlank as writerNeedsBlank,
+} from "./write.js";
 
 export interface NormalizeReport {
   droppedMarks: boolean;
@@ -373,20 +381,13 @@ function taskAsText(item: ListItem, report: NormalizeReport): ListItem {
 }
 
 /**
- * Children the writer must part with a blank line make the item (and its
- * list) loose: a numbered line that does not start at 1 cannot interrupt a
- * paragraph, and a paragraph after a list or a quote would be a lazy line.
+ * Children the writer must part with a blank line (`needsBlank` in
+ * write.ts) make the item, and its list, loose.
  */
 function needsBlank(children: Nodes[]): boolean {
-  return children.some((c, k) => {
-    if (k === 0) return false;
-    const prev = children[k - 1].type;
-    // Two tables with no blank line between them read as one.
-    if (c.type === "table" && prev === "table") return true;
-    if (c.type === "list" && c.ordered === true && (c.start ?? 1) !== 1 && prev === "paragraph")
-      return true;
-    return c.type === "paragraph" && (prev === "list" || prev === "blockquote");
-  });
+  return children.some(
+    (c, k) => k > 0 && writerNeedsBlank(children[k - 1] as BlockContent, c as BlockContent),
+  );
 }
 
 /**

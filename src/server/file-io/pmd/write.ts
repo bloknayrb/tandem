@@ -22,7 +22,9 @@ import type {
   PhrasingContent,
   Table,
 } from "mdast";
+import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
 import { matchEntity } from "./entities.js";
+import { htmlBlockStart } from "./html.js";
 import { parseInlines } from "./inlines.js";
 import {
   absentMarkChar,
@@ -223,11 +225,6 @@ function joinText(nodes: PhrasingContent[]): PhrasingContent[] {
   return out;
 }
 
-/**
- * Join written siblings, escaping where two would run together: a `!` right
- * before a link would make it an image, and a `{` right after an inline
- * directive would become its attribute block.
- */
 const WS = /^[\t\n\f\r\p{Zs}]$/u;
 const PUNCT = /^[\p{P}\p{S}]$/u;
 
@@ -250,7 +247,12 @@ function firstChar(s: string): string | undefined {
  * Emphasis whose `*` runs would not open or close where they stand (SPEC 3.3:
  * `a*"b"*` holds none) is written as its text, and the loss reported.
  */
-function unflankedMarks(out: string[], inners: (string | null)[], ctx: Ctx): void {
+function unflankedMarks(
+  out: string[],
+  inners: (string | null)[],
+  nodes: PhrasingContent[],
+  ctx: Ctx,
+): void {
   // The text on either side of each piece, as far as flanking looks: the
   // last few characters before it (as already decided) and the first after
   // it. Kept as they go, since joining the rest per piece is quadratic.
@@ -259,7 +261,8 @@ function unflankedMarks(out: string[], inners: (string | null)[], ctx: Ctx): voi
   out.forEach((w, k) => {
     const inner = inners[k];
     if (inner !== null && inner !== w && !markFlanks(w, tail, after[k])) {
-      out[k] = inner;
+      out[k] = escapeJoins(inner, nodes, k);
+      escapeBangBefore(out, k);
       ctx.report.droppedMarks = true;
     }
     // Three characters judge the last one and any escape before it.
@@ -288,6 +291,40 @@ function markFlanks(w: string, tail: string, next: string | undefined): boolean 
   return !joinsBefore && !joinsAfter && flanks(before, w[open]) && flanks(after, w[close]);
 }
 
+/**
+ * A mark's text written in its place, with the escapes `writeChildren` gives
+ * a piece where it meets its neighbours: the marks around it no longer stand
+ * between it and a link after it, or an inline directive before it.
+ */
+function escapeJoins(inner: string, nodes: PhrasingContent[], k: number): string {
+  let w = inner;
+  const next = nodes[k + 1];
+  if (next && isLinkLike(next) && endsWithBareBang([w])) w = `${w.slice(0, -1)}\\!`;
+  if (isInlineDirective(nodes[k - 1]) && w.startsWith("{")) w = `\\${w}`;
+  return w;
+}
+
+/**
+ * A dropped mark whose text starts as a link (`[`) now meets a `!` written
+ * just before the mark, which would make that link an image: escape the `!`.
+ */
+function escapeBangBefore(out: string[], k: number): void {
+  if (!out[k].startsWith("[")) return;
+  let p = k - 1;
+  while (p >= 0 && out[p] === "") p--;
+  if (p >= 0 && endsWithBareBang([out[p]])) out[p] = `${out[p].slice(0, -1)}\\!`;
+}
+
+/** A link, or a raw run that starts as one: a `!` before it makes an image. */
+function isLinkLike(n: PhrasingContent): boolean {
+  return n.type === "link" || (n.type === "html" && n.value.startsWith("["));
+}
+
+/** An inline directive, which a `{` right after takes as its attribute block. */
+function isInlineDirective(n: PhrasingContent | undefined): boolean {
+  return n?.type === "html" && n.value.startsWith(":");
+}
+
 /** For each piece, the first character of all the pieces after it. */
 function edgesAfter(out: string[]): (string | undefined)[] {
   const res: (string | undefined)[] = new Array(out.length);
@@ -299,6 +336,11 @@ function edgesAfter(out: string[]): (string | undefined)[] {
   return res;
 }
 
+/**
+ * Join written siblings, escaping where two would run together: a `!` right
+ * before a link would make it an image, and a `{` right after an inline
+ * directive would become its attribute block.
+ */
 function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
   const out: string[] = [];
   const inners: (string | null)[] = [];
@@ -312,23 +354,17 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
     const prev = nodes[k - 1];
     // A `!` before a link, or before a raw run that starts as one, would
     // make it an image.
-    const linkLike = n.type === "link" || (n.type === "html" && n.value.startsWith("["));
-    if (linkLike && endsWithBareBang(out)) {
+    if (isLinkLike(n) && endsWithBareBang(out)) {
       let p = out.length - 1;
       while (out[p] === "") p--;
       out[p] = `${out[p].slice(0, -1)}\\!`;
     }
-    if (
-      n.type === "text" &&
-      prev?.type === "html" &&
-      prev.value.startsWith(":") &&
-      w.startsWith("{")
-    ) {
+    if (n.type === "text" && isInlineDirective(prev) && w.startsWith("{")) {
       w = `\\${w}`;
     }
     out.push(w);
   });
-  unflankedMarks(out, inners, ctx);
+  unflankedMarks(out, inners, nodes, ctx);
   return out.join("");
 }
 
@@ -518,24 +554,43 @@ function prefixLines(lines: string[], first: string, rest: string): string[] {
 }
 
 /**
- * Must a blank line part these two blocks even in a tight item? A paragraph
- * goes on with, or is made a heading by, a rule, a list that cannot
- * interrupt it, a block of HTML or another paragraph; a block of HTML takes
- * in the lines after it up to a blank line; and a paragraph straight after a
- * list or a quote is read as a lazy line of the paragraph inside it.
+ * Must a blank line part these two blocks even in a tight item? A block of
+ * HTML takes in the lines after it up to a blank line; two tables, or two
+ * quotes, run together into one. A paragraph goes on with, or is made a
+ * heading by, what cannot interrupt it: a rule, a list that starts empty or
+ * at a number other than 1, raw HTML of type 7 or another raw run, another
+ * paragraph. A list or quote ends in such a paragraph as far as the next
+ * line can tell, so the same goes after one (as a lazy line). normalize.ts
+ * makes an item loose wherever this holds, so the two read back alike.
  */
-function needsBlank(prev: BlockContent | undefined, next: BlockContent): boolean {
+export function needsBlank(prev: BlockContent | undefined, next: BlockContent): boolean {
   if (!prev) return false;
   if (prev.type === "html" && prev.value.startsWith("<")) return true;
-  if (next.type === "paragraph" && (prev.type === "list" || prev.type === "blockquote"))
-    return true;
-  if (prev.type !== "paragraph") return false;
+  if (prev.type === next.type && (next.type === "table" || next.type === "blockquote")) return true;
+  if (prev.type !== "paragraph" && prev.type !== "list" && prev.type !== "blockquote") return false;
+  return continuesParagraph(next);
+}
+
+/** Would `next`, written straight after a paragraph, go on with it (or make it a heading)? */
+function continuesParagraph(next: BlockContent): boolean {
   if (next.type === "list") {
     const first = next.children[0];
     const empty = !first || first.children.length === 0;
     return empty || (next.ordered === true && (next.start ?? 1) !== 1);
   }
-  return next.type === "thematicBreak" || next.type === "html" || next.type === "paragraph";
+  if (next.type === "html") return !interruptsParagraph(next.value);
+  return next.type === "thematicBreak" || next.type === "paragraph";
+}
+
+/** Does a raw block's first line end a paragraph above it: a directive marker or HTML of type 1 to 6? */
+function interruptsParagraph(value: string): boolean {
+  const line = value.split("\n", 1)[0];
+  return (
+    isDirectiveOpen(line) !== null ||
+    isLeafDirective(line) !== null ||
+    isCloserLine(line) ||
+    htmlBlockStart(line, true) > 0
+  );
 }
 
 function joinBlocks(groups: string[][], blank: boolean, nodes?: BlockContent[]): string[] {

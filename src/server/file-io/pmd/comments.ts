@@ -467,17 +467,29 @@ function resolveTarget(
 
 /**
  * The quote this remap judges: one in the passage text of the block `at`
- * names. Any other (on a block with no passage text, or one the block never
- * held) named no passage this can find again, so it is left as written, as
- * the checker's `bad-comment`.
+ * names. One on a block with no passage text named no passage this can find
+ * again, so it is left as written, as the checker's `bad-comment`; one the
+ * block never held is `staleQuote`'s.
  */
 function judgedQuote(b: IndexedBlock, block: AttrBlock): string | undefined {
   const quote = attrValue(block, "quote");
   return quote !== undefined && b.text?.includes(quote) ? quote : undefined;
 }
 
+/**
+ * A quote the disk block's passage text does not hold (as when the reader
+ * now reads `_draft_` as emphasis, so the text is `draft`). Left as written
+ * while its block is unchanged; once the block is edited, the comment loses
+ * its anchor rather than keep one that names nothing, or the wrong text.
+ */
+function staleQuote(b: IndexedBlock, block: AttrBlock): boolean {
+  const quote = attrValue(block, "quote");
+  return quote !== undefined && b.text !== undefined && !b.text.includes(quote);
+}
+
 /** The comment on disk block `b`, rewritten for where it goes. */
 function moveComment(line: string, block: AttrBlock, b: IndexedBlock, ctx: LineContext) {
+  if (staleQuote(b, block) && !exactSurvivor(b, ctx)) return goneWithLine(line, block, ctx);
   const quote = judgedQuote(b, block);
   const target = resolveTarget(b, quote, ctx);
   if (target === null) return goneWithLine(line, block, ctx);

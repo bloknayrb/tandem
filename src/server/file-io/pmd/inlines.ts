@@ -283,10 +283,12 @@ function scanDirective(st: Scan): boolean {
   const name = m[0];
   let j = st.i + 1 + name.length;
   let content: string | null = null;
+  let contentAt = 0;
   if (s[j] === "[") {
     const close = matchBracket(s, j);
     if (close === -1) return false;
-    content = s.slice(j + 1, close);
+    contentAt = j + 1;
+    content = s.slice(contentAt, close);
     j = close + 1;
   }
   const attrs = s[j] === "{" ? parseAttrBlock(s, j) : null;
@@ -296,7 +298,7 @@ function scanDirective(st: Scan): boolean {
   const text = OBJECT_DIRECTIVES.has(name)
     ? OBJECT_CHAR
     : content !== null
-      ? parseInlinesAt(content, st.depth + 1, st, j - 1 - content.length).rawText
+      ? parseInlinesAt(content, st.depth + 1, st, contentAt).rawText
       : "";
   push(st, { kind: "node", node: { type: "html", value }, text });
   st.i = j;
