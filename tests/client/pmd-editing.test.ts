@@ -182,7 +182,9 @@ describe("closing a .pmd tab", () => {
     expect(await reportCloseResult(json(200, { data: {} }), "note.pmd", notify)).toBe(true);
     // A failed request or another refusal may leave the document open.
     expect(await reportCloseResult(Promise.resolve(null), "note.pmd", notify)).toBe(false);
-    expect(await reportCloseResult(json(404, { error: "NOT_FOUND" }), "note.pmd", notify)).toBe(false);
+    expect(await reportCloseResult(json(404, { error: "NOT_FOUND" }), "note.pmd", notify)).toBe(
+      false,
+    );
     expect(await reportCloseResult(undefined, "note.pmd", notify)).toBe(true);
     expect(notify).not.toHaveBeenCalled();
   });
