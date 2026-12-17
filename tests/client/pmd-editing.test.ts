@@ -1,0 +1,140 @@
+import { Editor } from "@tiptap/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import {
+  editorFormat,
+  PMD_UNSUPPORTED_MARKS,
+  PmdMarksExtension,
+} from "../../src/client/editor/extensions/pmd-marks";
+import { filterSlashCommands } from "../../src/client/editor/slash-menu";
+import {
+  confirmCloseWithUnsavedEdits,
+  reportCloseResult,
+} from "../../src/client/hooks/close-confirm";
+import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META, Y_MAP_READ_ONLY_FILE } from "../../src/shared/constants";
+
+/**
+ * The editor's `.pmd` gating (PR 2): the marks Portable Markdown 0.1 has no
+ * syntax for, the checklist slash command, and the close confirmation. Each
+ * case has a non-`.pmd` control, because every rule here must be inert for
+ * every other format.
+ */
+
+const editors: Editor[] = [];
+
+function makeEditor(format: string | undefined, content = "<p>Hello world</p>") {
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const editor = new Editor({
+    element,
+    content,
+    extensions: [
+      ...buildSchemaExtensions(),
+      PmdMarksExtension.configure({ getFormat: () => format }),
+    ],
+  });
+  editors.push(editor);
+  return editor;
+}
+
+function markNames(editor: Editor): string[] {
+  const names = new Set<string>();
+  editor.state.doc.descendants((n) => {
+    for (const m of n.marks) names.add(m.type.name);
+  });
+  return [...names];
+}
+
+afterEach(() => {
+  for (const e of editors.splice(0)) e.destroy();
+  document.body.innerHTML = "";
+});
+
+describe("PmdMarksExtension", () => {
+  it.each([...PMD_UNSUPPORTED_MARKS])("removes %s added to a .pmd document", (name) => {
+    const editor = makeEditor("pmd");
+    const type = editor.schema.marks[name];
+    expect(type, `${name} is in the editor schema`).toBeDefined();
+    editor.view.dispatch(editor.state.tr.addMark(1, 6, type!.create()));
+    expect(markNames(editor)).not.toContain(name);
+  });
+
+  it("keeps the same marks on a Markdown document", () => {
+    const editor = makeEditor("md");
+    editor.view.dispatch(editor.state.tr.addMark(1, 6, editor.schema.marks.strike.create()));
+    expect(markNames(editor)).toContain("strike");
+  });
+
+  it("keeps the marks PMD has (bold) on a .pmd document", () => {
+    const editor = makeEditor("pmd");
+    editor.view.dispatch(editor.state.tr.addMark(1, 6, editor.schema.marks.bold.create()));
+    expect(markNames(editor)).toContain("bold");
+  });
+
+  it("removes a strike mark carried in by inserted content", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.insertContentAt(1, "<s>gone</s> ");
+    expect(editor.state.doc.textContent).toContain("gone");
+    expect(markNames(editor)).not.toContain("strike");
+  });
+
+  it("names its format for the toolbar", () => {
+    expect(editorFormat(makeEditor("pmd"))).toBe("pmd");
+    expect(editorFormat(makeEditor("md"))).toBe("md");
+    expect(editorFormat(null)).toBeUndefined();
+  });
+});
+
+describe("slash menu on .pmd", () => {
+  it("hides the checklist command on .pmd only", () => {
+    expect(filterSlashCommands("", "pmd").map((c) => c.id)).not.toContain("task-list");
+    expect(filterSlashCommands("", "md").map((c) => c.id)).toContain("task-list");
+    expect(filterSlashCommands("").map((c) => c.id)).toContain("task-list");
+  });
+});
+
+describe("closing a .pmd tab", () => {
+  function tab(format: string, dirty: boolean, readOnly = false) {
+    const ydoc = new Y.Doc();
+    const meta = ydoc.getMap(Y_MAP_DOCUMENT_META);
+    meta.set(Y_MAP_DIRTY, dirty);
+    if (readOnly) meta.set(Y_MAP_READ_ONLY_FILE, "x");
+    return { format, fileName: "note.pmd", ydoc } as Parameters<
+      typeof confirmCloseWithUnsavedEdits
+    >[0];
+  }
+
+  it("asks for a dirty .pmd, and not for a clean one or another format", async () => {
+    const confirm = vi.fn(async (_message: string) => false);
+    expect(await confirmCloseWithUnsavedEdits(tab("pmd", true), confirm)).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toContain("Version history");
+
+    confirm.mockClear();
+    expect(await confirmCloseWithUnsavedEdits(tab("pmd", false), confirm)).toBe(true);
+    expect(await confirmCloseWithUnsavedEdits(tab("md", true), confirm)).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+
+    // A read-only file asks its own question (#2273), whatever the format.
+    expect(await confirmCloseWithUnsavedEdits(tab("pmd", true, true), confirm)).toBe(false);
+    expect(confirm.mock.calls[0][0]).toContain("read-only on disk");
+  });
+
+  it("reports kept edits and a refused close", async () => {
+    const notify = vi.fn();
+    const json = (status: number, body: unknown) =>
+      Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+    await reportCloseResult(json(200, { data: { unsavedEditsKept: true } }), "note.pmd", notify);
+    expect(notify).toHaveBeenLastCalledWith("info", expect.stringContaining("Version history"));
+
+    await reportCloseResult(json(409, { error: "BACKUP_FAILED" }), "note.pmd", notify);
+    expect(notify).toHaveBeenLastCalledWith("error", expect.stringContaining("was not closed"));
+
+    notify.mockClear();
+    await reportCloseResult(json(200, { data: {} }), "note.pmd", notify);
+    await reportCloseResult(Promise.resolve(null), "note.pmd", notify);
+    expect(notify).not.toHaveBeenCalled();
+  });
+});

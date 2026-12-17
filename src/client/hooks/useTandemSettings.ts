@@ -1134,14 +1134,13 @@ export function mergeAndClampSettings(
  *
  * Resolution (post-#811 follow-up): two tiers only.
  *
- *   1. Per-format user override (`settings.fontByExtension[format]`)
+ *   1. Per-format user override (`settings.fontByExtension[format]`; a `.pmd` falls back to `md`'s)
  *   2. Global setting (`settings.editorFont`)
  *
- * The previous third tier — `DEFAULT_FONT_BY_EXTENSION[format]` — was
- * removed. Seeded defaults silently overrode the user's global pick
- * for un-customized formats: changing the global font in Settings did
- * nothing for `.docx` / `.html` / `.txt` until the user also clicked
- * through every per-format radio group. The new contract: the global
+ * The previous third tier — `DEFAULT_FONT_BY_EXTENSION[format]` — was removed.
+ * Seeded defaults silently overrode the user's global pick for un-customized
+ * formats: changing the global font in Settings did nothing for `.docx` /
+ * `.html` / `.txt` until the user clicked through every per-format radio group. The new contract: the global
  * setting is the true default; per-format overrides exist only where
  * the user has explicitly chosen one.
  *
@@ -1153,7 +1152,8 @@ export function resolveFont(
   format: string | null | undefined,
 ): EditorFont {
   if (format) {
-    const override = settings.fontByExtension?.[format];
+    const fonts = settings.fontByExtension;
+    const override = fonts?.[format] ?? (format === "pmd" ? fonts?.md : undefined);
     if (override) return override;
   }
   return settings.editorFont;

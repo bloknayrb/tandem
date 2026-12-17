@@ -11,6 +11,12 @@ export async function handleClose(req: Request, res: Response): Promise<void> {
   }
   try {
     const result = await closeDocumentById(documentId);
+    if (!result.success && result.code === "BACKUP_FAILED") {
+      // A dirty `.pmd` keeps its unsaved edits on close, and could not: the
+      // document is still open, and the editor keeps its tab.
+      res.status(409).json({ error: "BACKUP_FAILED", message: result.error });
+      return;
+    }
     if (!result.success) {
       // path.basename: documentId is unsanitized request-body input; don't let
       // it flow raw into a log sink (CodeQL js/log-injection).
@@ -28,6 +34,9 @@ export async function handleClose(req: Request, res: Response): Promise<void> {
       data: {
         closedPath: scrubPathForCaller(req, result.closedPath),
         activeDocumentId: result.activeDocumentId,
+        // Whether the unsaved edits went to the Version history (a dirty
+        // `.pmd`); the editor words its notice on it. A name only, no path.
+        ...(result.unsavedEditsKept ? { unsavedEditsKept: true } : {}),
       },
     });
   } catch (err: unknown) {

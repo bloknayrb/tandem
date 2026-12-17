@@ -60,6 +60,13 @@ export interface CommentRemapResult {
 
 const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
 const CLOSER = /^:{3,}$/;
+
+/** How many comments (replies included) a comments section holds. */
+export function countComments(lines: readonly string[]): number {
+  let n = 0;
+  for (const line of lines) if (COMMENT_LINE.test(line)) n++;
+  return n;
+}
 /** A quote shorter than this is too common to find again by its text alone. */
 const MIN_LED_QUOTE = 3;
 

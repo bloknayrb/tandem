@@ -95,9 +95,16 @@ async function findAvailablePath(basePath: string): Promise<string> {
   });
 }
 
+const CONVERTIBLE_FORMATS: ReadonlySet<string> = new Set(["docx", "pmd"]);
+
 /**
  * Convert an open .docx document to Markdown, write it to disk, and open it as a new tab.
  * Shared by both the HTTP `/api/convert` endpoint and the `tandem_convertToMarkdown` MCP tool.
+ *
+ * Also the editor's Save As for a `.pmd` (through `/api/convert` only): a
+ * `.pmd` saves only on Save, and a save that refuses (the file changed into something Tandem
+ * can't merge into) would otherwise leave its edits with nowhere to go. Same destination contract:
+ * a derived `<name>.md` beside the file or in a named directory, never overwriting (#1654).
  */
 export async function convertToMarkdown(
   documentId?: string,
@@ -110,8 +117,8 @@ export async function convertToMarkdown(
       { code: "NO_DOCUMENT" },
     );
   }
-  if (docState.format !== "docx") {
-    throw Object.assign(new Error("Only .docx documents can be converted to Markdown."), {
+  if (!CONVERTIBLE_FORMATS.has(docState.format)) {
+    throw Object.assign(new Error("Only .docx and .pmd documents can be converted to Markdown."), {
       code: "UNSUPPORTED_FORMAT",
     });
   }
@@ -119,9 +126,7 @@ export async function convertToMarkdown(
   // Uploaded files don't have a real disk path
   if (docState.source === "upload") {
     throw Object.assign(
-      new Error(
-        "Uploaded .docx files cannot be converted — no disk location to write the .md file.",
-      ),
+      new Error("Uploaded files cannot be converted — no disk location to write the .md file."),
       { code: "INVALID_PATH" },
     );
   }
@@ -132,7 +137,9 @@ export async function convertToMarkdown(
   // Guard against empty conversion (corrupt .docx or unpopulated Y.Doc)
   if (!markdown.trim()) {
     throw Object.assign(
-      new Error("Conversion produced empty output — the .docx may not contain extractable text."),
+      new Error(
+        "Conversion produced empty output — the document may not contain extractable text.",
+      ),
       { code: "EMPTY_CONVERSION" },
     );
   }

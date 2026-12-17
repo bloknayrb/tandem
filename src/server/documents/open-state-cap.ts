@@ -16,7 +16,6 @@ import type * as Y from "yjs";
 import { keepsUnsavedEditsOnDiscard, Y_MAP_AUTHORSHIP } from "../../shared/constants.js";
 import { withFileSync } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
-import { getAdapter } from "../file-io/index.js";
 import { pushNotification } from "../notifications.js";
 import {
   decodeSessionToScratchDoc,
@@ -30,7 +29,7 @@ import {
   MAX_DOCUMENT_STATE_BYTES,
   releaseUnservedDocument,
 } from "../yjs/provider.js";
-import { type KeptBackup, keepUnsavedEdits } from "./keep-unsaved.js";
+import { type KeptBackup, keepUnsavedEdits, unsavedEditsText } from "./keep-unsaved.js";
 import { evictPartialDocState, loadContentIntoDoc } from "./populate.js";
 import { documentTooLargeError, syncStateBytes } from "./sync-state-cap.js";
 
@@ -258,18 +257,11 @@ interface KeepTarget {
  * refuses the open, and the session file stays where it is.
  */
 async function keepSessionEdits(target: KeepTarget, doc: Y.Doc): Promise<boolean> {
-  const adapter = getAdapter(target.format);
-  if (!keepsUnsavedEditsOnDiscard({ format: target.format, source: "file" }) || !adapter.save) {
-    return false;
-  }
+  if (!keepsUnsavedEditsOnDiscard({ format: target.format, source: "file" })) return false;
   try {
-    const kept = await keepUnsavedEdits(
-      target.resolved,
-      adapter.save(doc),
-      undefined,
-      undefined,
-      "user",
-    );
+    const text = unsavedEditsText(doc, target.format);
+    if (text === null) return false;
+    const kept = await keepUnsavedEdits(target.resolved, text, undefined, undefined, "user");
     if (kept) notifySessionEditsKept(target, kept);
     return true;
   } catch (err) {

@@ -58,6 +58,7 @@ import type { MarkdownRoot as Root } from "./markdown.js";
 import type { WorkerReply, WorkerRequest } from "./md-parse-worker.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
+import type { PmdFileError } from "./pmd/file.js";
 
 /**
  * At or under this many characters the parse runs inline. Small on purpose:
@@ -133,12 +134,15 @@ export function describeParseLimit(reason: string, forArgument = false): string 
 }
 
 /** `FILE_TOO_LARGE` (HTTP 413; `FORMAT_ERROR` on `tandem_open`), like every size refusal. */
-export function parseLimitError(reason: ParseLimitReason): Error & {
+export function parseLimitError(
+  reason: ParseLimitReason,
+  noun = "Markdown file",
+): Error & {
   code: "FILE_TOO_LARGE";
   reason: ParseLimitReason;
 } {
   const message =
-    `Tandem could not read this Markdown file: ${CAUSE[reason]} ` +
+    `Tandem could not read this ${noun}: ${CAUSE[reason]} ` +
     "If it was already open, it still shows the previous version.";
   return Object.assign(new Error(message), { code: "FILE_TOO_LARGE" as const, reason });
 }
@@ -156,13 +160,34 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
       return Promise.reject(asLimitError(err));
     }
   }
+  return enqueue(text.length, merged, (limits, budgetCut) =>
+    runInWorker({ kind: "md", text, ...wire(limits) }, limits, budgetCut).then(
+      (json) => JSON.parse(json) as Root,
+    ),
+  );
+}
+
+/** The limits the worker itself applies. */
+function wire(limits: ParseLimits): { maxDepth: number; maxReplyChars: number } {
+  return { maxDepth: limits.maxDepth, maxReplyChars: limits.maxReplyChars };
+}
+
+/**
+ * Queue one worker job, charged `chars` against `MAX_QUEUED_CHARS`. Every job
+ * kind shares the one queue, so one worker's memory is ever in use.
+ */
+function enqueue<T>(
+  chars: number,
+  merged: ParseLimits,
+  run: (limits: ParseLimits, budgetCut: boolean) => Promise<T>,
+): Promise<T> {
   if (isShuttingDown()) return Promise.reject(busyError("Tandem is shutting down."));
-  if (queuedChars > 0 && queuedChars + text.length > MAX_QUEUED_CHARS) {
-    return Promise.reject(busyError("Too many large Markdown files are being read at once."));
+  if (queuedChars > 0 && queuedChars + chars > MAX_QUEUED_CHARS) {
+    return Promise.reject(busyError("Too many large files are being read at once."));
   }
-  queuedChars += text.length;
+  queuedChars += chars;
   const job = tail.then(() => {
-    queuedChars -= text.length;
+    queuedChars -= chars;
     if (isShuttingDown()) return Promise.reject(busyError("Tandem is shutting down."));
     const restoreStart = startupRestoreStartedAt();
     const left =
@@ -175,7 +200,7 @@ export function parseMarkdownTree(text: string, limits: Partial<ParseLimits> = {
     // least half and still timed out is `parse-time`, or a pathological file would
     // be retried, and spend the budget, on every boot.
     const timeLimitMs = Math.min(merged.timeLimitMs, left);
-    return parseInWorker(text, { ...merged, timeLimitMs }, timeLimitMs < merged.timeLimitMs / 2);
+    return run({ ...merged, timeLimitMs }, timeLimitMs < merged.timeLimitMs / 2);
   });
   tail = job.then(
     () => undefined,
@@ -218,7 +243,25 @@ function workerSource(): { url: URL; execArgv?: string[] } {
     : { url: new URL("./file-io/md-parse-worker.js", import.meta.url) };
 }
 
-function parseInWorker(text: string, limits: ParseLimits, budgetCut = false): Promise<Root> {
+/** A worker's refusal of a Portable Markdown job, carried to the caller as typed data. */
+export class PmdWorkerRefusal extends Error {
+  constructor(
+    readonly refusal:
+      | { pmdFile: PmdFileError["detail"] }
+      | { pmdSave: "refused" | "too-many-comments" },
+  ) {
+    super("pmd-refusal");
+    this.name = "PmdWorkerRefusal";
+  }
+}
+
+/** Run one job in a fresh worker and resolve with its JSON reply. */
+function runInWorker(
+  request: WorkerRequest,
+  limits: ParseLimits,
+  budgetCut = false,
+  noun = "Markdown file",
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const { url, execArgv } = workerSource();
     const w = new Worker(url, {
@@ -229,7 +272,7 @@ function parseInWorker(text: string, limits: ParseLimits, budgetCut = false): Pr
     });
     current = w;
     let settled = false;
-    const finish = (err: Error | null, tree?: Root) => {
+    const finish = (err: Error | null, json?: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -239,23 +282,20 @@ function parseInWorker(text: string, limits: ParseLimits, budgetCut = false): Pr
       w.stderr.unpipe(process.stderr);
       // Settled once the isolate is gone, so the queue's next worker never overlaps a dying one
       // near its heap limit (#2610 review): one parse's memory at a time.
-      const settle = () => (err ? reject(err) : resolve(tree as Root));
+      const settle = () => (err ? reject(err) : resolve(json as string));
       w.terminate().then(settle, settle);
     };
     // Every listener before the first await or postMessage (see header).
     w.on("message", (reply: WorkerReply) => {
       // The worker refuses a reply over `MAX_REPLY_CHARS` before posting it: `JSON.parse` runs
       // here, outside the worker's limits, and the copy would cost the main heap (#2610 review).
-      if (!reply.ok) return finish(parseLimitError(reply.reason));
-      try {
-        finish(null, JSON.parse(reply.json) as Root);
-      } catch (err) {
-        finish(err instanceof Error ? err : new Error(String(err)));
-      }
+      if (reply.ok) return finish(null, reply.json);
+      if ("reason" in reply) return finish(parseLimitError(reply.reason, noun));
+      return finish(new PmdWorkerRefusal(reply));
     });
     w.on("messageerror", (err) => finish(err));
     w.on("error", (err: Error & { code?: string }) => {
-      if (err.code === "ERR_WORKER_OUT_OF_MEMORY") finish(parseLimitError("parse-memory"));
+      if (err.code === "ERR_WORKER_OUT_OF_MEMORY") finish(parseLimitError("parse-memory", noun));
       else finish(asLimitError(err) as Error);
     });
     w.on("exit", (code) =>
@@ -263,28 +303,78 @@ function parseInWorker(text: string, limits: ParseLimits, budgetCut = false): Pr
         // Terminated by `shutdownMarkdownParser`: retryable, like a refused start.
         isShuttingDown()
           ? busyError("Tandem is shutting down.")
-          : new Error(`The Markdown parse worker exited (code ${code}) before answering.`),
+          : new Error(`The parse worker exited (code ${code}) before answering.`),
       ),
     );
     w.stdout.pipe(process.stderr, { end: false });
     w.stderr.pipe(process.stderr, { end: false });
     const timeout = () =>
-      budgetCut ? busyError("Tandem is still reopening documents.") : parseLimitError("parse-time");
+      budgetCut
+        ? busyError("Tandem is still reopening documents.")
+        : parseLimitError("parse-time", noun);
     const timer = setTimeout(() => finish(timeout()), limits.timeLimitMs);
     const watchdog = setInterval(() => {
       if (typeof w.getHeapStatistics !== "function") return;
       w.getHeapStatistics().then(
         (h) => {
           if (h.used_heap_size > limits.heapLimitMb * 1024 * 1024) {
-            finish(parseLimitError("parse-memory"));
+            finish(parseLimitError("parse-memory", noun));
           }
         },
         () => undefined,
       );
     }, WATCHDOG_INTERVAL_MS);
-    const { maxDepth, maxReplyChars } = limits;
-    w.postMessage({ text, maxDepth, maxReplyChars } satisfies WorkerRequest);
+    w.postMessage(request);
   });
+}
+
+/**
+ * Read a `.pmd` in the worker, always: its structure is untrusted, so even a
+ * small file never parses on the main thread. Resolves with the payload's JSON.
+ */
+export function loadPmdInWorker(
+  text: string,
+  maxBlocks: number,
+  limits: Partial<ParseLimits> = {},
+): Promise<string> {
+  const merged = { ...DEFAULT_LIMITS, ...limits };
+  return enqueue(text.length, merged, (limits, budgetCut) =>
+    runInWorker(
+      { kind: "pmd-load", text, maxBlocks, ...wire(limits) },
+      limits,
+      budgetCut,
+      "Portable Markdown file",
+    ),
+  );
+}
+
+/** Most comments (replies included) a `.pmd` save will remap. */
+export const MAX_PMD_SAVE_COMMENTS = 2000;
+
+/**
+ * Merge an edited body into the disk file in the worker, always (a stranger's
+ * file sets the cost). Charged for both inputs. Resolves with the payload's JSON.
+ */
+export function savePmdInWorker(
+  diskText: string,
+  editedJson: string,
+  limits: Partial<ParseLimits> = {},
+): Promise<string> {
+  const merged = { ...DEFAULT_LIMITS, ...limits };
+  return enqueue(diskText.length + editedJson.length, merged, (limits, budgetCut) =>
+    runInWorker(
+      {
+        kind: "pmd-save",
+        diskText,
+        editedJson,
+        maxComments: MAX_PMD_SAVE_COMMENTS,
+        ...wire(limits),
+      },
+      limits,
+      budgetCut,
+      "Portable Markdown file",
+    ),
+  );
 }
 
 /** Stop any running parse at shutdown; queued parses refuse once `isShuttingDown()`. */

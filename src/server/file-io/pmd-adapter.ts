@@ -1,0 +1,102 @@
+/**
+ * The Portable Markdown (`.pmd`) format adapter.
+ *
+ * A `.pmd` is a container (PMD 0.1): a `meta` section, a `body` in a strict
+ * Markdown dialect, and optional `style`, `asset`, `layout`, `form`,
+ * `signature` and `comments` sections. Only the body enters the Y.Doc; the
+ * other sections stay on disk and reach no Claude path.
+ *
+ * Three rules this module exists to keep:
+ *
+ *  - **Reading runs in the worker, always** (`loadPmdInWorker`). The file is
+ *    untrusted structure, so even a small one never parses on the main thread.
+ *  - **There is no `save`.** A `.pmd`'s bytes need the file on disk (the body
+ *    is merged into it), so they are made only by `documents/pmd-save.ts` on an
+ *    explicit save. Every caller that reads `adapter.save` as "the file's
+ *    bytes" therefore skips a `.pmd` rather than overwrite one with Markdown.
+ *  - **`backupText` is standard Markdown**, for the unsaved-edits backup only.
+ */
+
+import type * as Y from "yjs";
+import { MIN_STATE_BYTES_PER_BLOCK } from "../documents/block-count.js";
+import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
+import { type MarkdownRoot, saveMarkdown } from "./markdown.js";
+import { loadPmdInWorker, PmdWorkerRefusal } from "./md-parse.js";
+import type { PmdLoadPayload } from "./md-parse-worker.js";
+import { mdastToYDoc } from "./mdast-ydoc.js";
+import { describePmdFileError } from "./pmd/file.js";
+import type { FormatAdapter, LoadIssue, Prepared } from "./types.js";
+
+/** Decode a `.pmd`'s bytes, refusing invalid UTF-8 rather than writing U+FFFD back later. */
+export function decodePmd(content: string | Buffer): string {
+  if (typeof content === "string") return content;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(content);
+  } catch {
+    throw pmdFormatError("This Portable Markdown file is not valid UTF-8 text.");
+  }
+}
+
+/** A refusal to open, under the code an unreadable format gets. */
+export function pmdFormatError(message: string): Error & { code: "FORMAT_ERROR" } {
+  return Object.assign(new Error(message), { code: "FORMAT_ERROR" as const });
+}
+
+/** The notice for a file Tandem opens but will not save into. */
+function unsafeIssue(c: PmdLoadPayload["conditions"]): LoadIssue {
+  const why = c.cr
+    ? "it has Windows line endings (CR)"
+    : c.bom
+      ? "it starts with a byte-order mark"
+      : "it does not end with exactly %PMD:end and one line break";
+  return {
+    kind: "other",
+    error: undefined,
+    message:
+      `Tandem can't save into this file because ${why}. You can edit it, and ` +
+      "Save As writes your edits to a Markdown copy beside it.",
+  };
+}
+
+function issueCountNotice(count: number): LoadIssue {
+  return {
+    kind: "other",
+    error: undefined,
+    message:
+      `${count} line${count === 1 ? "" : "s"} of this file's text don't follow Portable ` +
+      "Markdown exactly, so they are shown as written.",
+  };
+}
+
+export const pmdAdapter: FormatAdapter = {
+  async parse(content): Promise<Prepared> {
+    const text = decodePmd(content);
+    let payload: PmdLoadPayload;
+    try {
+      payload = JSON.parse(
+        await loadPmdInWorker(
+          text,
+          Math.floor(MAX_DOCUMENT_STATE_BYTES / MIN_STATE_BYTES_PER_BLOCK),
+        ),
+      ) as PmdLoadPayload;
+    } catch (err) {
+      if (err instanceof PmdWorkerRefusal && "pmdFile" in err.refusal) {
+        throw pmdFormatError(describePmdFileError(err.refusal.pmdFile));
+      }
+      throw err;
+    }
+    const issues: LoadIssue[] = [];
+    const { bom, cr, unterminated } = payload.conditions;
+    if (bom || cr || unterminated) issues.push(unsafeIssue(payload.conditions));
+    if (payload.issueCount > 0) issues.push(issueCountNotice(payload.issueCount));
+    return { format: "pmd", tree: payload.tree as MarkdownRoot, issues };
+  },
+  apply(doc, prepared) {
+    if (prepared.format !== "pmd") return [];
+    mdastToYDoc(doc, prepared.tree);
+    return [];
+  },
+  backupText(doc: Y.Doc) {
+    return saveMarkdown(doc);
+  },
+};

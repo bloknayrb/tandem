@@ -38,7 +38,7 @@ import {
 import { withReload } from "../../shared/origins.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { attachObservers } from "../events/queue.js";
-import { getAdapter, type Prepared } from "../file-io/index.js";
+import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import { isWatched, selfWroteSince, watchFile } from "../file-watcher.js";
 import { pushNotification } from "../notifications.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
@@ -157,6 +157,115 @@ function deferDelivery(
 }
 
 /**
+ * Swap `prepared` into an open document: the one content-replacing transaction
+ * the file-watcher reload and a `.pmd` restore share, so neither can forget a
+ * step (#2269 annotation remap, #2070 generation bump, awareness clear). With
+ * `rebaseline` the content mirrors the file on disk: the saved-at stamp, the
+ * conflict flag and the dirty flag are reset. Without it (a `.pmd` restore,
+ * which never writes the file) the document is left dirty, as unsaved edits.
+ * The caller holds the reload guard.
+ */
+export function swapContent(
+  id: string,
+  doc: Y.Doc,
+  filePath: string,
+  prepared: Prepared,
+  opts: {
+    atSwap?: (doc: Y.Doc) => void;
+    rebaseline?: { mtimeMs: number; rawConflict: unknown };
+  },
+): void {
+  const adapter = getAdapter(prepared.format);
+  // Single transaction: capture annotation ranges, clear awareness,
+  //    repopulate content, remap annotations. `withReload`: channel skips,
+  //    durable-sync persists, the tombstone observer records — file-watcher
+  //    reload semantics.
+  withReload(doc, () => {
+    opts.atSwap?.(doc);
+    // While the OLD fragment is still live — after the swap its relRanges
+    // resolve to nothing. Its own catch, like the apply below: an annotation
+    // the capture cannot read must not block the content from landing.
+    let remapInput: ReturnType<typeof captureRemapInput> | undefined;
+    try {
+      remapInput = captureRemapInput(doc, filePath);
+    } catch (err) {
+      console.error("[FileWatcher] reloadFromDisk: annotation capture failed for %s:", id, err);
+    }
+    // #2070: a parked local-model turn that captured the old generation sees
+    // the replacement through this, since the Y.Doc instance is unchanged.
+    bumpContentGeneration(doc);
+
+    const awareness = doc.getMap(Y_MAP_AWARENESS);
+    awareness.forEach((_, k) => awareness.delete(k));
+
+    const userAwareness = doc.getMap(Y_MAP_USER_AWARENESS);
+    userAwareness.forEach((_, k) => userAwareness.delete(k));
+
+    // Repopulate content via adapter.apply (clears XmlFragment internally).
+    // Any apply-time issues are dropped here — reload is a recovery path,
+    // not a user-initiated open; surfacing inject failures via toast on
+    // every file-watcher reload would be noisy. The original surface in
+    // openFromDisk catches inject failures during the initial open.
+    adapter.apply(doc, prepared, { fileName: path.basename(filePath) });
+
+    // The body now mirrors the externally-written disk content. Refresh the
+    // savedAt baseline to the file's mtime so the external-modification save
+    // guard (stat.mtimeMs > lastSavedAt + 1000) doesn't permanently block
+    // future saves against the pre-reload baseline, and clear any external-
+    // conflict flag (#1069) — a completed reload IS the resolution.
+    //
+    // Guarded, not unconditional (review finding): steps 1's fs.stat/readFile
+    // were async, so the file watcher could have flagged a NEWER conflict
+    // while they were in flight. Deleting unconditionally would silently wipe
+    // that newer, real conflict for content this reload never saw. Only clear
+    // if the map's current raw value is still what was captured before the
+    // read started.
+    const meta = doc.getMap(Y_MAP_DOCUMENT_META);
+    if (opts.rebaseline) {
+      meta.set(Y_MAP_SAVED_AT_VERSION, opts.rebaseline.mtimeMs);
+      if (meta.get(Y_MAP_EXTERNAL_CONFLICT) === opts.rebaseline.rawConflict) {
+        meta.delete(Y_MAP_EXTERNAL_CONFLICT);
+      }
+    }
+    // Refresh the import-loss half of the fidelity report (#1145): this path
+    // re-imports the doc but deliberately drops `reloadPrepared.issues` for
+    // toast purposes (above), so without this the persistent banner would
+    // show the PRE-reload losses — a stale, lying notice. docx-only; resets
+    // exportDowngrades since the re-import invalidates a prior save's set.
+    writeImportLossReport(doc, prepared);
+
+    // Its own catch: the content has landed, so a remap failure must not fail
+    // the reload. The records then keep dead relRanges, which `refreshRange`
+    // strips and reports `degraded`.
+    try {
+      if (remapInput) applyRemap(doc, remapInput);
+    } catch (err) {
+      console.error("[FileWatcher] reloadFromDisk: annotation remap failed for %s:", id, err);
+    }
+  });
+
+  // 3. Reattach event queue observers (idempotent)
+  attachObservers(id, doc);
+
+  // The body now mirrors the on-disk content we just read — clear the
+  // autosave dirty flag so a file-watcher reload doesn't trigger a redundant
+  // write-back (#851). Not for a content swap that is not the disk's.
+  if (opts.rebaseline) markClean(id);
+}
+
+/** A reload's swap: the file just read is the new baseline (its mtime, or now when unstatted). */
+function reloadSwap(
+  opts: { atSwap?: (doc: Y.Doc) => void } | undefined,
+  diskStat: { mtimeMs: number } | null,
+  rawConflict: unknown,
+): Parameters<typeof swapContent>[4] {
+  return {
+    atSwap: opts?.atSwap,
+    rebaseline: { mtimeMs: diskStat?.mtimeMs ?? Date.now(), rawConflict },
+  };
+}
+
+/**
  * Reload document content from disk without clearing annotations.
  * Used by the file watcher when an external tool modifies the source file.
  *
@@ -240,10 +349,9 @@ export async function reloadFromDisk(
     // #1982: a file over MAX_FILE_SIZE is refused before it is read. (A
     // failed stat falls through to the read, which reports it.)
     if ((diskStat?.size ?? 0) > MAX_FILE_SIZE) throw fileTooLargeError(path.basename(filePath));
-    const fileContent =
-      format === "docx"
-        ? await fs.readFile(resolvedPath)
-        : await fs.readFile(resolvedPath, "utf-8");
+    const fileContent = readsBytes(format)
+      ? await fs.readFile(resolvedPath)
+      : await fs.readFile(resolvedPath, "utf-8");
     const reloadAdapter = getAdapter(format);
     const checked = opts?.checked;
     const reuse = checked !== undefined && sameContent(checked.source, fileContent);
@@ -262,80 +370,13 @@ export async function reloadFromDisk(
     if (lost) throw lost;
     if (opts?.abortIf?.()) return false;
 
-    // 2. Single transaction: capture annotation ranges, clear awareness,
-    //    repopulate content, remap annotations. `withReload`: channel skips,
-    //    durable-sync persists, the tombstone observer records — file-watcher
-    //    reload semantics.
-    withReload(doc, () => {
-      opts?.atSwap?.(doc);
-      // While the OLD fragment is still live — after the swap its relRanges
-      // resolve to nothing. Its own catch, like the apply below: an annotation
-      // the capture cannot read must not block the content from landing.
-      let remapInput: ReturnType<typeof captureRemapInput> | undefined;
-      try {
-        remapInput = captureRemapInput(doc, filePath);
-      } catch (err) {
-        console.error("[FileWatcher] reloadFromDisk: annotation capture failed for %s:", id, err);
-      }
-      // #2070: a parked local-model turn that captured the old generation sees
-      // the replacement through this, since the Y.Doc instance is unchanged.
-      bumpContentGeneration(doc);
-
-      const awareness = doc.getMap(Y_MAP_AWARENESS);
-      awareness.forEach((_, k) => awareness.delete(k));
-
-      const userAwareness = doc.getMap(Y_MAP_USER_AWARENESS);
-      userAwareness.forEach((_, k) => userAwareness.delete(k));
-
-      // Repopulate content via adapter.apply (clears XmlFragment internally).
-      // Any apply-time issues are dropped here — reload is a recovery path,
-      // not a user-initiated open; surfacing inject failures via toast on
-      // every file-watcher reload would be noisy. The original surface in
-      // openFromDisk catches inject failures during the initial open.
-      reloadAdapter.apply(doc, reloadPrepared, { fileName: path.basename(filePath) });
-
-      // The body now mirrors the externally-written disk content. Refresh the
-      // savedAt baseline to the file's mtime so the external-modification save
-      // guard (stat.mtimeMs > lastSavedAt + 1000) doesn't permanently block
-      // future saves against the pre-reload baseline, and clear any external-
-      // conflict flag (#1069) — a completed reload IS the resolution.
-      //
-      // Guarded, not unconditional (review finding): steps 1's fs.stat/readFile
-      // were async, so the file watcher could have flagged a NEWER conflict
-      // while they were in flight. Deleting unconditionally would silently wipe
-      // that newer, real conflict for content this reload never saw. Only clear
-      // if the map's current raw value is still what was captured before the
-      // read started.
-      const meta = doc.getMap(Y_MAP_DOCUMENT_META);
-      meta.set(Y_MAP_SAVED_AT_VERSION, diskStat?.mtimeMs ?? Date.now());
-      if (meta.get(Y_MAP_EXTERNAL_CONFLICT) === rawConflictBeforeReload) {
-        meta.delete(Y_MAP_EXTERNAL_CONFLICT);
-      }
-      // Refresh the import-loss half of the fidelity report (#1145): this path
-      // re-imports the doc but deliberately drops `reloadPrepared.issues` for
-      // toast purposes (above), so without this the persistent banner would
-      // show the PRE-reload losses — a stale, lying notice. docx-only; resets
-      // exportDowngrades since the re-import invalidates a prior save's set.
-      writeImportLossReport(doc, reloadPrepared);
-
-      // Its own catch: the content has landed, so a remap failure must not fail
-      // the reload. The records then keep dead relRanges, which `refreshRange`
-      // strips and reports `degraded`.
-      try {
-        if (remapInput) applyRemap(doc, remapInput);
-      } catch (err) {
-        console.error("[FileWatcher] reloadFromDisk: annotation remap failed for %s:", id, err);
-      }
-    });
-
-    // 3. Reattach event queue observers (idempotent)
-    attachObservers(id, doc);
-
-    // The body now mirrors the on-disk content we just read — clear the
-    // autosave dirty flag so a file-watcher reload doesn't trigger a redundant
-    // write-back (#851).
-    markClean(id);
-
+    swapContent(
+      id,
+      doc,
+      filePath,
+      reloadPrepared,
+      reloadSwap(opts, diskStat, rawConflictBeforeReload),
+    );
     console.error("[FileWatcher] reloadFromDisk: complete for %s", id);
     return true;
   } finally {

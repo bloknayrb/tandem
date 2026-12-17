@@ -123,6 +123,15 @@ export type Prepared =
       format: "other";
       content: string;
       issues: LoadIssue[];
+    }
+  | {
+      /**
+       * A Portable Markdown file's body, read in the worker (`pmd-adapter.ts`).
+       * Only the body is here: the file's other sections never enter the doc.
+       */
+      format: "pmd";
+      tree: MarkdownRoot;
+      issues: LoadIssue[];
     };
 
 /**
@@ -200,4 +209,12 @@ export interface FormatAdapter {
    * which supersedes ADR-004's read-only default.
    */
   saveBinary?(doc: Y.Doc): Promise<Buffer>;
+
+  /**
+   * The unsaved edits as text, for a backup (ADR-057 `-unsaved`) when the
+   * format's own bytes cannot be made without the file on disk. `.pmd` only:
+   * its body as standard Markdown. Never a file's bytes, so nothing writes it
+   * to the document's path. Read through `unsavedEditsText`, never directly.
+   */
+  backupText?(doc: Y.Doc): string;
 }

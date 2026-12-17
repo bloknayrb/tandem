@@ -266,11 +266,17 @@ export function findSlashCommandMatch(textBeforeCursor: string): SlashCommandMat
   return { fromOffset: slashOffset, query };
 }
 
-export function filterSlashCommands(query: string): SlashCommandItem[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return SLASH_COMMANDS;
+/** Commands a format cannot hold: Portable Markdown has no task list. */
+function offeredFor(format: string | undefined): SlashCommandItem[] {
+  return format === "pmd" ? SLASH_COMMANDS.filter((c) => c.id !== "task-list") : SLASH_COMMANDS;
+}
 
-  return SLASH_COMMANDS.filter((command) => {
+export function filterSlashCommands(query: string, format?: string): SlashCommandItem[] {
+  const offered = offeredFor(format);
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return offered;
+
+  return offered.filter((command) => {
     const haystack = [command.label, ...command.keywords].join(" ").toLowerCase();
     return haystack.includes(normalized);
   });

@@ -200,6 +200,7 @@ function harness(init: HarnessInit = {}): Harness {
       calls.log.push(`closeTab:${id}`);
       calls.closeTab.push(id);
       state.tabs = state.tabs.filter((t) => t.id !== id);
+      return undefined;
     },
     closedTabStack: {
       push: (record) => {

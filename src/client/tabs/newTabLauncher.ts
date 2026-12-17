@@ -39,6 +39,8 @@ export interface RankedRow {
 const PIP_BY_EXT: Record<string, PipClass> = {
   md: "md",
   markdown: "md",
+  // Portable Markdown: a Markdown body in a container.
+  pmd: "md",
   docx: "docx",
   doc: "docx",
   txt: "txt",

@@ -199,7 +199,10 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // status shows, named, while the session holds the document, and that a status on another
   // session's document writes nothing and warns. Outside the wake section; every wake
   // assertion below was re-read against the bumped file.
-  expect(skill).toMatch(/^version:\s*45$/m);
+  // 46 adds Hard Rule 9 (Portable Markdown: a `.pmd` saves only on `tandem_save`, call it only
+  // when the user asks, pass on its `notices`, and what `PMD_DISK_INVALID` means) and the
+  // `tandem_save` bullet's "a `.pmd` never does". Outside the wake section.
+  expect(skill).toMatch(/^version:\s*46$/m);
   expect(wake).toMatch(/hand-started session/i);
   // The anchor is source-agnostic but still a SINGLE moment. `first` is the whole bound —
   // without it, four tools returning `wakeUrl` read as four standing invitations to arm.
@@ -604,7 +607,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "45", bodyHash: "06aded9d94f0" });
+    ).toEqual({ version: "46", bodyHash: "c3a918f0ce8d" });
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake

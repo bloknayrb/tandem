@@ -224,6 +224,7 @@ export const BASE_EXTENSIONS: ReadonlySet<string> = new Set([
   ".txt",
   ".html",
   ".htm",
+  ".pmd", // Portable Markdown; no OS file association (PageMaker also uses .pmd)
 ]);
 
 /**
@@ -744,19 +745,15 @@ export const ZOOM_DEFAULT = 1.0;
 
 // --- Disk-save eligibility by format ---
 //
-// Shared because both sides need the same answer and a second hand-maintained
-// list drifts: the server gates saves and the restore prompt on these, and the
-// conflict banner's copy branches on them so it never offers to "keep" edits
-// for a format it can't write back (#1238).
+// Shared because a second hand-maintained list drifts: the server gates saves and
+// the restore prompt on these, and the conflict banner's copy branches on them so
+// it never offers to "keep" edits for a format it can't write back (#1238).
 //
-// Three tiers, not two — the restore prompt needs all three: "autosave will
-// persist these edits on its own" (`.md`/`.txt`), "only an explicit save will"
-// (`.docx`), and "nothing ever will" (`.html`).
-//
-// Since #1798 the third tier also opens READ-ONLY, which split a second
-// distinction out of the `readOnly` boolean: "you cannot edit this" and "there
-// is no unsaved work here worth protecting" used to be the same bit, and are
-// not any more. `mayHoldUnsavedWork` below is that second question.
+// Three tiers, the restore prompt needs all three: "autosave will persist these edits
+// on its own" (`.md`/`.txt`), "only an explicit save will" (`.docx`, `.pmd`), and
+// "nothing ever will" (`.html`). Since #1798 the third tier also opens READ-ONLY,
+// so "you cannot edit this" and "there is no unsaved work here worth protecting"
+// are no longer the same `readOnly` bit; `mayHoldUnsavedWork` below is the second.
 
 /** Formats eligible for disk auto-save (adapter.save defined && not binary). */
 export const AUTO_SAVE_FORMATS: ReadonlySet<string> = new Set(["md", "txt"]);
@@ -770,21 +767,24 @@ export const AUTO_SAVE_FORMATS: ReadonlySet<string> = new Set(["md", "txt"]);
  */
 export const BINARY_SAVE_FORMATS: ReadonlySet<string> = new Set(["docx"]);
 
+// Saved only on an explicit Save (autosave skips them, `EXPLICIT_ONLY`); `.pmd`: Bryan, 2026-12-15.
+export const EXPLICIT_SAVE_FORMATS: ReadonlySet<string> = new Set(["docx", "pmd"]);
+
 /**
  * Every format with SOME path back to disk. `.html` is the one supported format
- * in neither set — `saveDocumentToDisk` refuses it outright — which is why
- * "keep my edits" there means "keep them in this session only".
+ * in none — `saveDocumentToDisk` refuses it outright — so "keep my edits" there
+ * means "keep them in this session only".
  */
 export const SAVEABLE_FORMATS: ReadonlySet<string> = new Set([
   ...AUTO_SAVE_FORMATS,
-  ...BINARY_SAVE_FORMATS,
+  ...EXPLICIT_SAVE_FORMATS, // includes BINARY_SAVE_FORMATS
 ]);
 
 /**
  * True when discarding this document's unsaved edits (a reload, a restore, a
  * close) keeps them first as a backup Version history can restore (ADR-057):
  * a `.md`/`.txt` opened from disk and not read-only, i.e. exactly where "what
- * the next autosave would write" exists. The server's keeps
+ * the next autosave would write" exists, or a `.pmd` (its body, as Markdown). The server's keeps
  * (`documents/keep-unsaved.ts`) and the editor's copy that promises them read
  * this one predicate, so neither can say the edits are kept where they are not.
  */
@@ -793,7 +793,8 @@ export function keepsUnsavedEditsOnDiscard(doc: {
   source: string;
   readOnly?: boolean;
 }): boolean {
-  return doc.source === "file" && doc.readOnly !== true && AUTO_SAVE_FORMATS.has(doc.format);
+  const kept = AUTO_SAVE_FORMATS.has(doc.format) || doc.format === "pmd";
+  return doc.source === "file" && doc.readOnly !== true && kept;
 }
 
 /**
@@ -807,10 +808,9 @@ export function canCompareWithDisk(doc: {
   source: string;
   readOnly?: boolean;
 }): boolean {
-  // The same documents, by construction: Compare shows "the document as saving
-  // would write it" against what a discard would keep, so it exists exactly
-  // where those backups do (not read-only, which is never saved).
-  return keepsUnsavedEditsOnDiscard(doc);
+  // Compare shows "the document as saving would write it" (`adapter.save`), so
+  // only for autosaving text: a `.pmd`'s bytes need the file and the worker.
+  return keepsUnsavedEditsOnDiscard(doc) && AUTO_SAVE_FORMATS.has(doc.format);
 }
 
 /**

@@ -230,9 +230,40 @@ Until then, a scratchpad lives only in this window, so Tandem guards it in two w
 - **Markdown** (`.md`) — Full read-write support. Your content round-trips exactly; some *formatting style* is canonicalized on the first save. See [Markdown formatting](#markdown-formatting) below.
 - **Plain text** (`.txt`) — Full read-write support. One behaviour differs from Markdown:
   see [Line breaks in plain text](#line-breaks-in-plain-text) below.
+- **Portable Markdown** (`.pmd`) — Read-write, saved only when you press Save. See [Portable Markdown](#portable-markdown) below.
 - **HTML** (`.html`, `.htm`) — Read-only. It opens for reading and annotating, and the file is never written back: HTML is the one supported format with no save path at all, so it opens read-only rather than accepting edits it would silently drop on tab close.
 
 **Word (`.docx`) isn't supported in this version.** Word support wasn't reliable enough for serious work, so it has been [taken out of the app for now](glossary.md#docx-support), and a `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
+
+### Portable Markdown
+
+[Portable Markdown](https://portablemarkdown.com/) (`.pmd`, draft version 0.1) keeps a Markdown
+document together with its styles, images, layout, form fields, comments and signatures in one
+file. Tandem opens the document's text for editing; everything else stays in the file as it was.
+
+- **Saving.** A `.pmd` is written only when you press Save (Ctrl+S, or Save in the menu). It is
+  never auto-saved. Save merges your text into the file as it is on disk at that moment and keeps
+  its other sections. If another program changes the file while it is open, Tandem asks which
+  version to keep, as for any document.
+- **What Save tells you.** After a save, Tandem lists anything it changed besides your text. A
+  file with a fixed page layout loses that layout once its text changes, because the layout no
+  longer fits. A signature is kept but no longer matches the edited text. The file's comments
+  follow the text they are on; a comment whose passage you deleted is kept on the whole document,
+  and a highlight whose passage you deleted is removed.
+- **Formatting.** Portable Markdown 0.1 has no way to write strikethrough, underline,
+  superscript, subscript, highlight or checklists, so a `.pmd` doesn't offer them: their shortcuts
+  do nothing, the toolbar has no Strikethrough button, and the slash menu has no checklist. Pasted
+  text loses those marks.
+- **Closing with unsaved edits.** Tandem asks first. If you close anyway, your edits are kept in
+  Version history, where you can bring them back after reopening the file.
+- **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a
+  new tab; the `.pmd` is not changed. Use it when a file can't be saved into: Tandem refuses to
+  save into a `.pmd` it can't write back exactly (one with Windows line endings, a byte-order mark,
+  or no end marker), and says so when you open it.
+- **Restoring a version.** Restoring a `.pmd` from Version history puts that version's text in the
+  editor and leaves the file alone until you press Save.
+- **Opening.** Use the file dialog or ask Claude to open it. Double-clicking a `.pmd` doesn't open
+  Tandem: Adobe PageMaker uses the same extension, so Tandem doesn't register it.
 
 ### Line breaks in plain text
 

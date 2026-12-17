@@ -26,6 +26,7 @@ import { AwarenessExtension, awarenessPluginKey } from "./extensions/awareness";
 import { FindReplaceExtension } from "./extensions/find-replace";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
+import { PmdMarksExtension } from "./extensions/pmd-marks";
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
 import { SlashCommandExtension } from "./slash-menu";
@@ -189,7 +190,10 @@ $effect(() => {
         // tracked read would rebuild the editor on every owner-field change.
         shows: (claude) => untrack(() => attributeActivity(claude, claudeFocusOwner).focus),
       }),
-      SlashCommandExtension.configure({ onOpenChange: onSlashCommandMenuChange }),
+      SlashCommandExtension.configure({
+        onOpenChange: onSlashCommandMenuChange,
+        getFormat: () => format ?? undefined,
+      }),
       FindReplaceExtension,
       SelectionDecorationExtension,
       // A4: opt-in smart typography (smart quotes/dashes/ellipsis as you
@@ -210,6 +214,9 @@ $effect(() => {
       // scratchpad becoming a `.txt` file. A captured format would stay "md" and
       // keep accepting hardBreaks into a document that is now plaintext.
       PlaintextBreaksExtension.configure({ getFormat: () => format ?? undefined }),
+      // Marks a .pmd body cannot hold (strike, underline, sup/sub, highlight):
+      // the same live getter, for the same reason.
+      PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
     ],
     editorProps: makeEditorProps(
       untrack(() => spellcheckOn),

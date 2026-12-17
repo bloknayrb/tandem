@@ -284,6 +284,8 @@ const FAN_IN = [
   // pre-parse block count already refuses the document, by the same function
   // `assertPreparedFits` runs, so the two can never disagree.
   "server/file-io/index.ts -> server/documents/block-count.ts (value) x1",
+  // The .pmd adapter caps the blocks its worker may read by the same floor.
+  "server/file-io/pmd-adapter.ts -> server/documents/block-count.ts (value) x1",
   "server/index.ts -> server/documents/open.ts (value) x1",
   // #2070: a parked local-model turn re-validates its captured Y.Doc against
   // the content generation the reloads bump — identity alone cannot see a
@@ -349,6 +351,11 @@ const FAN_IN = [
   // import whose only purpose was breaking the cycle; a static edge here is
   // the cycle being gone rather than deferred.
   "server/mcp/document-service.ts -> server/documents/open.ts (value) x1",
+  // A .pmd's explicit save merges the body into the file on disk: the branch
+  // of `saveDocumentToDisk` that lives beside it to keep that file in size.
+  "server/mcp/pmd-save-branch.ts -> server/documents/dirty.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/pmd-save.ts (value) x1",
+  "server/mcp/pmd-save-branch.ts -> server/documents/registry.ts (type) x1",
   "server/mcp/presence-expiry.ts -> server/documents/registry.ts (value) x1",
   // Route infrastructure reaching the open seam, added by ADR-034 Unit 7b.
   // `send-open-result.ts` owns `sendOpenResult`, the one place the three open
@@ -443,7 +450,7 @@ const FAN_OUT = [
   // six inbound rows into four, and every one is one-directional. (Ten rows
   // since #1982 moved the `.docx` size-gate edge to `sync-state-cap.ts`.)
   "server/documents/reload-family.ts -> server/file-io/doc-backup.ts (value) x1",
-  "server/documents/reload-family.ts -> server/file-io/index.ts (type) x1",
+  "server/documents/reload-family.ts -> server/file-io/index.ts (value) x1",
   "server/documents/reload-family.ts -> server/file-io/line-endings.ts (value) x1",
   // `restoreWelcomeDocument` (#2605) resets the tutorial seeds after the
   // restore and saves the session, so a crash cannot restore resolved seeds.
@@ -502,7 +509,6 @@ const FAN_OUT = [
   // size check reads the limit), and an over-limit session's edits are kept as
   // a backup (the adapter serializes them, a notice says where they went).
   "server/documents/docx-sidecar-read.ts -> shared/constants.ts (value) x1",
-  "server/documents/open-state-cap.ts -> server/file-io/index.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/notifications.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/session/manager.ts (value) x1",
   "server/documents/open-state-cap.ts -> server/yjs/provider.ts (value) x1",
@@ -556,6 +562,24 @@ const FAN_OUT = [
   // #2400: moving records stored under a short spelling's key to the long
   // spelling's. It touches the session and annotation-envelope stores through
   // one move function each, and nothing else.
+  // .pmd (PR 2): the explicit save and the restore that never writes the file.
+  "server/documents/pmd-restore.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/file-io/pmd/container.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/platform.ts (value) x1",
+  "server/documents/pmd-restore.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/pmd-restore.ts -> shared/constants.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/doc-backup.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/index.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/md-parse-worker.ts (type) x1",
+  "server/documents/pmd-save.ts -> server/file-io/md-parse.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/mdast-ydoc.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/pmd-adapter.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/file-io/pmd/file.ts (type) x1",
+  "server/documents/pmd-save.ts -> server/file-watcher.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/platform.ts (value) x1",
+  "server/documents/pmd-save.ts -> server/yjs/provider.ts (value) x1",
+  "server/documents/pmd-save.ts -> shared/constants.ts (value) x1",
   "server/documents/replace-content.ts -> server/file-io/doc-backup.ts (value) x1",
   "server/documents/replace-content.ts -> server/file-io/index.ts (value) x1",
   "server/documents/replace-content.ts -> server/file-watcher.ts (value) x1",

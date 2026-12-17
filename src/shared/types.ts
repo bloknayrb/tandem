@@ -59,7 +59,7 @@ export const AgentIdentitySchema = z.object({
 });
 export const AnnotationActionSchema = z.enum(["accept", "dismiss"]);
 export const ExportFormatSchema = z.enum(["markdown", "json"]);
-export const DocumentFormatSchema = z.enum(["md", "txt", "html", "docx"]);
+export const DocumentFormatSchema = z.enum(["md", "txt", "html", "docx", "pmd"]);
 /**
  * Every code an MCP tool puts on the wire through `mcpError` (#1851). `mcpError` takes
  * {@link ToolErrorCode}, so a new code is a compile error here first rather than an undocumented

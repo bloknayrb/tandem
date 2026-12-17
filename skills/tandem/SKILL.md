@@ -1,6 +1,6 @@
 ---
 name: tandem
-version: 45
+version: 46
 description: >
   Use before the first tandem_* call in a session — including a lone status
   check — or when the user asks about Tandem document editing or iterating on
@@ -25,6 +25,7 @@ These prevent the most common failures.
 6. **Never edit a Tandem-open file with `Edit`/`Write` on your own initiative.** You already know what's open from `tandem_status`/`tandem_listDocuments` — read it once this session if you haven't, before editing any file on disk. An out-of-band edit bypasses Tandem's self-write suppression, so the watcher sees a genuine unexplained external change: if the session holds unsaved edits, `tandem_save` later answers `EXTERNAL_CONFLICT` (the user resolves it via the editor's Keep/Reload banner — `tandem_open({ force: true })` also clears it, but destructively: it replaces the session's unsaved edits with the disk version, and any annotation whose text the disk version changed or removed comes back degraded — so never call it on your own initiative, ask the user first); a clean session instead silently reloads from disk with annotations re-anchored, with no error at all. Treat every out-of-band edit as unsafe. This is a different scope from "Absence of the toolset means stop" below — that one covers a session with no `tandem_*` tools at all; this one covers a file that *is* open, with the real tools available.
 7. **A sub-agent must never call `tandem_checkInbox`.** In a multi-agent workflow (see [Multi-Model Workflow](https://github.com/bloknayrb/tandem/blob/master/docs/workflows.md#multi-model-workflow)), only the orchestrator polls. A sub-agent's poll no longer hides items from an orchestrator that has already polled — each caller's `cursor` is its own (only a `"start"` poll skips what another caller has already acknowledged) — but the sub-agent would be handed the same comments and chat and act on or answer them a second time, and its acknowledgement stamps the user's chat read. **The watch is orchestrator-only for the same reason** — see "Getting Woken While Idle".
 8. **A document can be read-only, and Word files don't open at all.** A document is read-only when it is an upload, carries an explicit `readOnly` flag, or has a format with no way back to disk — `.html` opens read-only for exactly that reason. When it is, `tandem_edit` returns `READ_ONLY` and annotations are the right surface. `tandem_save` on such a document answers `saved: false` with a `reason`; only the session is written. Word (`.docx`) files aren't supported in this version of Tandem: `tandem_open` refuses them with a message saying so. Pass that on, and suggest the user save a copy from Word as `.txt` to edit it, or as `.html` to review it read-only.
+9. **A Portable Markdown (`.pmd`) file saves only when `tandem_save` is called, so call it on a `.pmd` only when the user asks.** Its body opens for editing as Markdown; its other sections (styles, images, layout, comments, signature) stay in the file and are merged with the body at save. Nothing auto-saves it, so tell the user your edits are in the editor and not yet in the file. Pass on the save result's `notices` (a removed page layout, a signature that no longer matches, comments that no longer point at text). A save refused with `details.errorCode` `PMD_DISK_INVALID` wrote nothing: the file cannot be saved into, and the user can use Save As in the editor to write a Markdown copy.
 
 ## Workflow
 
@@ -152,7 +153,7 @@ If `ws` is unavailable, the equivalent stream is `GET /api/events?filter=wake` o
 Then pick an ending, and say which one you're doing:
 
 - **Leave it to the user.** Annotations stay in the session and never reach the file.
-- **`tandem_save`** — writes your edits back to the file now (an open `.md` or `.txt` file you can edit also auto-saves periodically). On a read-only document it answers `saved: false` with a `reason` instead.
+- **`tandem_save`** — writes your edits back to the file now (an open `.md` or `.txt` file you can edit also auto-saves periodically; a `.pmd` never does, see rule 9). On a read-only document it answers `saved: false` with a `reason` instead.
 
 Tandem snapshots the file's bytes before its first write each run, so a save is reversible: `tandem_restoreBackup` with no `backup` lists snapshots, and with `backup` set restores one in place (annotations preserved and re-anchored). If something else changed the file on disk meanwhile, the save is refused and a conflict banner asks the user to keep or reload — `tandem_save` reports that instead of claiming a save that didn't happen.
 

@@ -3761,7 +3761,7 @@ function dismissModelPicker() {
       data-testid="editor-scroll-container"
       tabindex={editorScrollTabIndex}
       class="editor-scroll tandem-scroll-fade-y"
-      class:hide-raw-md={!settingsState.settings.showRawMarkdown}
+      class:hide-raw-md={!settingsState.settings.showRawMarkdown && activeTab?.format !== "pmd"}
       class:tandem-scroll-pill-surface={!documentWorkspace.inSourceView}
       class:tandem-scroll-pill-host={scrollPillEnabled}
       use:scrollFade={"y"}

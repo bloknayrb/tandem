@@ -32,7 +32,7 @@
  */
 
 /** Formats with a native way to spell a line break inside a block. */
-const BREAK_CAPABLE_FORMATS = new Set(["md", "docx"]);
+const BREAK_CAPABLE_FORMATS = new Set(["md", "docx", "pmd"]);
 
 /**
  * True when a document's format routes to the plaintext adapter, and therefore

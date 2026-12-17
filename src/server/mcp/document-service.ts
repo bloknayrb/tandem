@@ -7,6 +7,8 @@ import {
   BINARY_SAVE_FORMATS,
   CTRL_ROOM,
   DOCX_EXTENSION,
+  EXPLICIT_SAVE_FORMATS,
+  SAVEABLE_FORMATS,
   Y_MAP_ACTIVE_DOCUMENT_EPOCH,
   Y_MAP_ACTIVE_DOCUMENT_ID,
   Y_MAP_CHAT,
@@ -67,12 +69,22 @@ import { reconcileImportCommentIds } from "../file-io/docx-comments.js";
 import { detectExportFidelityIssues } from "../file-io/docx-export.js";
 import { docxEnabled, isDarkDocx } from "../file-io/docx-flag.js";
 import {
-  type BlockReason,
   blockReasonMessage,
   integrityWarningLines,
   verifyDocxRoundtrips,
 } from "../file-io/docx-verify.js";
 import { validateRenameFilename } from "../file-io/filename-safety.js";
+import { contentFreeRefusal, savePmdBranch } from "./pmd-save-branch.js";
+import {
+  EXTERNAL_CONFLICT_SKIP_REASON,
+  type SaveResult,
+  SaveVerificationError,
+  type SkipCode,
+} from "./save-result.js";
+
+export type { SaveResult, SkipCode };
+export { EXTERNAL_CONFLICT_SKIP_REASON };
+
 import { atomicWrite, atomicWriteBuffer, getAdapter } from "../file-io/index.js";
 import { flattenPlaintextBreaks } from "../file-io/plaintext-flatten.js";
 import { expandShortNames } from "../file-io/short-names.js";
@@ -114,6 +126,7 @@ import {
   docCount,
   getActiveDocId,
   getOpenDocs,
+  type OpenDoc,
   updateDocumentWhenReady,
 } from "../documents/registry.js";
 
@@ -168,17 +181,8 @@ const savingDocs = new Set<string>();
  * (#1238).
  */
 export function canSaveToDisk(format: string): boolean {
-  return AUTO_SAVE_FORMATS.has(format) || BINARY_SAVE_FORMATS.has(format);
+  return SAVEABLE_FORMATS.has(format);
 }
-
-/**
- * `SaveResult.reason` for a save blocked by an unresolved external conflict
- * (#1238). `errorCode` is only meaningful for `status: "error"`, so on the
- * skipped path the reason string is the only handle callers have to tell this
- * skip from the half-dozen others — a shared constant rather than a literal
- * matched in two places.
- */
-export const EXTERNAL_CONFLICT_SKIP_REASON = "External conflict pending";
 
 /** `reason` for a save refused because the file is read-only on disk (#2273). */
 export const READ_ONLY_FILE_SKIP_REASON = "File is read-only on disk";
@@ -214,94 +218,20 @@ function reportCount(
   return typeof value === "number" && value > 0 ? value : 0;
 }
 
-/**
- * Machine-readable discriminator for a `skipped` save. Named so `tandem_save`
- * can tether its own `reason` field to this union rather than restating eleven
- * literals that would then drift (#1798).
- */
-export type SkipCode =
-  | "NOT_OPEN"
-  | "PROMOTION_REQUIRED"
-  | "READ_ONLY"
-  | "EXPLICIT_ONLY"
-  | "UNSUPPORTED_FORMAT"
-  | "ADAPTER_UNAVAILABLE"
-  | "SAVE_IN_PROGRESS"
-  | "EXTERNAL_CONFLICT"
-  | "FILE_MODIFIED"
-  | "SOURCE_MISSING"
-  | "FILE_STATE_UNAVAILABLE"
-  | "READ_ONLY_FILE"
-  | "NO_CHANGES";
-
-export interface SaveResult {
-  status: "saved" | "skipped" | "error";
-  reason?: string;
-  /**
-   * Machine-readable discriminator for a `skipped` result (#1238). `reason` is
-   * human-facing prose and must stay free to change, so a caller that needs to
-   * present an honest result without branching on mutable prose. Every skipped
-   * path sets a code; `reason` remains useful for logs and older clients.
-   */
-  skipCode?: SkipCode;
-  errorCode?: string;
-  /**
-   * The failing syscall of an `error` result's errno, when there was one. On
-   * Windows it is what separates a permission refusal from a lock, since both
-   * arrive as `EPERM` (see `lockOrPermissionCode`, #1823).
-   */
-  errorSyscall?: string;
-  /**
-   * Body-export fidelity warnings (#576, `.docx` only) — content the export
-   * downgraded (unsupported blocks, non-embedded images). Present on a
-   * successful binary save so the caller can surface a post-save notice. The
-   * lossy-mammoth-import ceiling is surfaced separately at open time.
-   */
-  fidelityWarnings?: string[];
-  /**
-   * Post-write verification advisories (#1123 Phase 0e, `.docx` only) — content
-   * the save may have lost UNEXPECTEDLY (a comment/footnote that didn't survive
-   * a verify reimport, a soft text-retention shortfall). Distinct from
-   * `fidelityWarnings`: a louder, warning-level signal with a restore prompt,
-   * never folded into the "N features simplified" count. Content-free strings.
-   * A `blocked` verdict instead aborts the save (status:"error").
-   */
-  integrityWarnings?: string[];
-  /**
-   * How many KINDS of Word feature the import couldn't bring in (#1142 G3,
-   * `.docx` only) — `FidelityReport.structuralLosses`, i.e. the count of report
-   * lines describing content or page furniture that is GONE. `undefined` when
-   * there are none.
-   *
-   * Deliberately NOT `importLosses.length`: that includes mammoth's style-level
-   * tail, which nearly every real `.docx` trips, so gating on it would make the
-   * overwrite warning ambient. It also excludes the "couldn't check" line —
-   * that is not an existence claim.
-   *
-   * A CATEGORY count, and the user-facing copy must not present it as a feature
-   * count: each line carries its own number, so a document losing 40 tracked
-   * deletions and 3 headers reports 2, not 43. It answers "is there anything to
-   * tell the user at the moment of overwrite?", not "how much". The persistent
-   * notice carries the real numbers.
-   */
-  unpreservedImports?: number;
+/** Can this format's adapter make its bytes? A `.pmd`'s come from its own branch instead. */
+function adapterCanSave(format: string, isBinary: boolean): boolean {
+  if (format === "pmd") return true;
+  const adapter = getAdapter(format);
+  return Boolean(isBinary ? adapter.saveBinary : adapter.save);
 }
 
 /**
- * Thrown by the binary save branch when post-write verification (#1123 0e)
- * BLOCKS — the regenerated .docx didn't round-trip the live content. Carries a
- * `code` so the catch surfaces it as a save-error with a stable error code
- * (never an FS errno). The message is content-free (`blockReasonMessage`).
+ * Does this close keep the unsaved edits first? When the caller asked, and always
+ * for a file of an explicit-save format (`.pmd`) with edits not yet saved into it.
  */
-class SaveVerificationError extends Error {
-  readonly code = "VERIFY_BLOCKED";
-  constructor(
-    message: string,
-    readonly reason: BlockReason,
-  ) {
-    super(message);
-    this.name = "SaveVerificationError";
-  }
+function keepsEditsOnClose(asked: boolean | undefined, id: string, docState: OpenDoc): boolean {
+  if (asked === true) return true;
+  return docState.source === "file" && EXPLICIT_SAVE_FORMATS.has(docState.format) && isDirty(id);
 }
 
 /**
@@ -389,18 +319,18 @@ export async function saveDocumentToDisk(
         };
   }
 
-  // Binary formats (.docx) write back only on an EXPLICIT user/agent save. The
-  // auto-save timer must never overwrite the original with a re-export of a
-  // lossy mammoth import.
-  if (isBinary && source === "auto-save") {
+  // `.docx` and `.pmd` write back only on an EXPLICIT user/agent save
+  // (`EXPLICIT_SAVE_FORMATS`): the auto-save timer must never overwrite a
+  // `.docx` with a re-export of a lossy import, or merge into a `.pmd`.
+  if (EXPLICIT_SAVE_FORMATS.has(docState.format) && source === "auto-save") {
     return {
       status: "skipped",
-      reason: "Binary formats save only on explicit save",
+      reason: "This format saves only on explicit save",
       skipCode: "EXPLICIT_ONLY",
     };
   }
 
-  if (!isBinary && !AUTO_SAVE_FORMATS.has(docState.format)) {
+  if (!SAVEABLE_FORMATS.has(docState.format)) {
     return {
       status: "skipped",
       reason: `Format '${docState.format}' not eligible for disk save`,
@@ -408,8 +338,11 @@ export async function saveDocumentToDisk(
     };
   }
 
+  // A `.pmd` has no `adapter.save` on purpose: its bytes need the file on
+  // disk, and are made only by its own branch below (`documents/pmd-save.ts`).
+  const isPmd = docState.format === "pmd";
   const adapter = getAdapter(docState.format);
-  if (isBinary ? !adapter.saveBinary : !adapter.save) {
+  if (!adapterCanSave(docState.format, isBinary)) {
     return {
       status: "skipped",
       reason: "Adapter cannot save",
@@ -545,7 +478,12 @@ export async function saveDocumentToDisk(
     let exportDowngrades: string[] = [];
     let unpreservedImports: number | undefined;
     let importSnapshot: FidelityReport | undefined;
-    if (isBinary) {
+    let pmdNotices: string[] | undefined;
+    if (isPmd) {
+      const r = await savePmdBranch(safeDocId, doc, docState, rawConflictBeforeSave, dirtySnapshot);
+      if ("done" in r) return r.done;
+      pmdNotices = r.notices;
+    } else if (isBinary) {
       // Binary branch (#576, .docx). Capture fidelity warnings against the same
       // Y.Doc snapshot we serialize, then write the ZIP via atomicWriteBuffer
       // (atomicWrite's UTF-8 encoding would corrupt the binary).
@@ -818,7 +756,7 @@ export async function saveDocumentToDisk(
       });
     }
 
-    return { status: "saved", fidelityWarnings, integrityWarnings, unpreservedImports };
+    return { status: "saved", fidelityWarnings, integrityWarnings, unpreservedImports, pmdNotices };
   } catch (err) {
     const errCode = (err as NodeJS.ErrnoException).code ?? "UNKNOWN";
     // #1816: `err.message` is the raw Node fs error and typically embeds the
@@ -837,7 +775,9 @@ export async function saveDocumentToDisk(
     // "your original file was left unchanged" reassurance for no privacy
     // gain. Surface it verbatim, on loopback and non-loopback callers alike.
     console.error("[Save] saveDocumentToDisk failed for", docState.filePath, err);
-    const verificationBlock = err instanceof SaveVerificationError ? err : null;
+    // A `.pmd` refusal's message is content-free too (`pmd-save.ts`), and it
+    // carries the way out (Export), so it is surfaced the same way.
+    const verificationBlock = contentFreeRefusal(err);
     pushNotification({
       id: generateNotificationId(),
       type: "save-error",
@@ -1835,8 +1775,8 @@ export async function closeDocumentById(
   opts?: {
     /**
      * Keep the document's unsaved edits as a backup before the close discards
-     * them (ADR-057). Passed by `tandem_close` alone; `POST /api/close` (the
-     * browser, which confirms its own closes) is unchanged.
+     * them (ADR-057). Passed by `tandem_close`; a dirty `.pmd` is kept on
+     * every close, `POST /api/close` included (`keepsEditsOnClose`).
      */
     keepUnsavedEdits?: boolean;
   },
@@ -1884,7 +1824,10 @@ export async function closeDocumentById(
   // The writability probe's answer when this block took it, reused below so no
   // await falls between the identity re-check and the teardown (ADR-057).
   let probedNotWritable: boolean | undefined;
-  if (opts?.keepUnsavedEdits) {
+  // An explicit-save format (`.pmd`) holds its unsaved edits until Save, so
+  // every close keeps them, whatever the caller asked: the browser's dirty
+  // mirror can trail a keystroke still in flight on the socket.
+  if (keepsEditsOnClose(opts?.keepUnsavedEdits, safeId, docState)) {
     const closingDocForBackup = getOrCreateDocument(safeId);
     const notWritable = async (): Promise<boolean> => {
       probedNotWritable = !(await isWritableOnDisk(docState.filePath));

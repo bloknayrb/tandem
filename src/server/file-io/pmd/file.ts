@@ -59,17 +59,22 @@ export class PmdFileError extends Error {
   constructor(
     readonly detail: PmdContainerError | { code: "unsafe-on-disk"; conditions: PmdConditions },
   ) {
-    super(describe(detail));
+    super(describePmdFileError(detail));
     this.name = "PmdFileError";
   }
 }
 
-function describe(d: PmdFileError["detail"]): string {
+/**
+ * The user-facing sentence for a file Tandem can't read or merge into. It can
+ * reach Claude (a refused open or save), so it echoes no file text beyond a
+ * short version number and a line number.
+ */
+export function describePmdFileError(d: PmdFileError["detail"]): string {
   switch (d.code) {
     case "not-pmd":
       return "This is not a Portable Markdown file: its first line is not a %PMD- header.";
     case "unsupported-version":
-      return `This file is written for Portable Markdown ${d.version}; Tandem reads ${PMD_SUPPORTED_VERSION}.`;
+      return `This file is written for ${d.version.length <= 9 ? `Portable Markdown ${d.version}` : "a newer Portable Markdown"}; Tandem reads ${PMD_SUPPORTED_VERSION}.`;
     case "bad-container":
       return `This Portable Markdown file's structure is not valid (line ${d.line}: ${d.reason}).`;
     case "unsafe-on-disk":
