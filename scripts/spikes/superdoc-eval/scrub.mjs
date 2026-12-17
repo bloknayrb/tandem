@@ -129,7 +129,7 @@ function fieldScrubRanges(instr, bookmarks) {
       for (const w of masked.matchAll(/[\p{L}\p{M}\p{N}_]+/gu))
         if (
           !FORMULA_WORDS.has(w[0].toUpperCase()) &&
-          !bookmarks.has(w[0]) &&
+          !bookmarks.has(w[0].toLowerCase()) &&
           !/^[A-Za-z]{1,2}\d+$/.test(w[0])
         )
           ranges.push([m.index + w.index, m.index + w.index + w[0].length]);
@@ -148,7 +148,7 @@ function fieldScrubRanges(instr, bookmarks) {
           NAMED_ARG.has(keyword) &&
           (keyword !== "ADDIN" || /^[A-Za-z][\w.]*$/.test(v))) ||
         !/[\p{L}\p{M}\p{N}]/u.test(v) ||
-        bookmarks.has(v) ||
+        bookmarks.has(v.toLowerCase()) ||
         (prevSwitch === "*" && FORMAT_WORDS.has(v.toUpperCase())) ||
         (prevSwitch === "@" && DATE_PICTURE.test(v)) ||
         (prevSwitch === "t" && keyword === "TOC") ||
@@ -244,10 +244,12 @@ const scrubLvlText = (v) =>
     .map((seg, i) => (i % 2 ? seg : scrubChars(seg)))
     .join("");
 const W_VAL = /(\s(?:w:val)=)(["'])([\s\S]*?)\2/g;
-// A number format's codes (0, #, d, mmm, [Red]) are structure; its quoted
-// ("units", &quot;units&quot;) and backslash-escaped literals are free text.
+// A number format's codes (0, #, d, mmm, [Red], the -409 locale of [$x-409]) are
+// structure; its quoted ("units", &quot;units&quot;), backslash-escaped and
+// bracketed currency ([$Acme-409]) literals are free text.
 const scrubFormat = (v) =>
   v
+    .replace(/\[\$([^\]-]*)/g, (_m, t) => `[$${scrubChars(t)}`)
     .replace(/(&quot;|")([\s\S]*?)\1/g, (_m, q, t) => q + scrubChars(t) + q)
     .replace(/\\([^\\])/g, (_m, c) => `\\${scrubChars(c)}`);
 const FORMAT_ELEMS = /(<([\w.-]+:formatCode)(\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(<\/\2>)/g;
@@ -319,6 +321,11 @@ const ATTR_RULES = [
     W_VAL,
     scrubChars,
   ], // mail merge
+  [
+    /<[\w.-]+:schema\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:[\w.-]+:)?(?:manifestLocation|schemaLocation)=)(["'])([\s\S]*?)\2/g,
+    scrubChars,
+  ], // settings' schema library: local file paths (user and folder names)
   [/<we:property\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:value)=)(["'])([\s\S]*?)\2/g, scrubChars], // web add-in settings
   [
     /<[\w.-]+:signatureline\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
@@ -405,7 +412,8 @@ const allBookmarks = (entries) => {
   const set = new Set();
   for (const { name, data } of entries)
     if (/\.xml$/i.test(name))
-      for (const m of normalizeXml(data.toString("utf8")).matchAll(BOOKMARK_NAME)) set.add(m[2]);
+      for (const m of normalizeXml(data.toString("utf8")).matchAll(BOOKMARK_NAME))
+        set.add(m[2].toLowerCase()); // Word matches bookmark names case-insensitively
   return set;
 };
 
@@ -439,9 +447,13 @@ function removeAll(s, re, fn = () => "") {
   return s;
 }
 function normalizeXml(x) {
-  const root = x.search(/<[^?!]/);
-  const head = root < 0 ? x : x.slice(0, root);
-  const rest = root < 0 ? "" : x.slice(root);
+  // The prolog is whitespace, the declaration, comments, PIs and a DOCTYPE; a
+  // "<" inside a prolog comment is not the root.
+  const root = x.match(
+    /^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!(?!--)(?:[^>"'[]|"[^"]*"|'[^']*'|\[[^\]]*\])*>)*/,
+  )[0].length;
+  const head = x.slice(0, root);
+  const rest = x.slice(root);
   return (
     // Only the XML declaration survives in the prolog: other processing
     // instructions (InfoPath's mso-infoPathSolution) carry paths and names.
@@ -565,13 +577,17 @@ function renameMedia(entries) {
 
 // The rules above name elements and attributes by Word's own prefixes. A part
 // that binds one of these namespaces to another prefix (or as the default)
-// can't be matched by them, so it is refused rather than half-scrubbed.
+// can't be matched by them, so it is refused rather than half-scrubbed. Every
+// namespace a fixed-prefix rule names (w, w15, a, we, v, o) must be listed.
 const CANONICAL_PREFIX = {
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main": "w",
+  "http://purl.oclc.org/ooxml/wordprocessingml/main": "w", // Strict
   "http://schemas.microsoft.com/office/word/2010/wordml": "w14",
   "http://schemas.microsoft.com/office/word/2012/wordml": "w15",
   "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing": "wp",
   "http://schemas.openxmlformats.org/drawingml/2006/main": "a",
+  "http://purl.oclc.org/ooxml/drawingml/main": "a", // Strict
+  "http://schemas.microsoft.com/office/webextensions/webextension/2010/11": "we",
   "http://schemas.openxmlformats.org/drawingml/2006/picture": "pic",
   "http://schemas.openxmlformats.org/officeDocument/2006/math": "m",
   "urn:schemas-microsoft-com:vml": "v",
@@ -715,7 +731,7 @@ export function leakCount(entries) {
 const notUtf8 = (data) =>
   (data[0] === 0xff && data[1] === 0xfe) ||
   (data[0] === 0xfe && data[1] === 0xff) ||
-  /^<\?xml[^>]*encoding=["'](?!utf-8["'])/i.test(data.subarray(0, 200).toString("latin1"));
+  /^<\?xml[^>]*encoding\s*=\s*["'](?!utf-8["'])/i.test(data.subarray(0, 200).toString("latin1"));
 
 export function scrubDocx(buf) {
   const summary = { textNodes: 0, attrs: 0, externalTargets: 0, mediaReplaced: 0, flagged: [] };
@@ -739,7 +755,9 @@ export function scrubDocx(buf) {
       if (isCustomProps(name))
         x = x.replace(
           CUSTOM_NUM_ELEMS,
-          (_m, open, _t, _a, body, close) => open + scrubChars(body) + close,
+          // A fixed valid number: scrubbing the characters of 1.5E+10 would
+          // leave an invalid xsd:double (0.0X+00).
+          (_m, open, _t, _a, _body, close) => `${open}0${close}`,
         );
       x = x
         .replace(DATE_ELEMS, (_m, open, _t, _a, _v, close) => open + FIXED_DATE + close)

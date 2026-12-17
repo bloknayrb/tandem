@@ -274,28 +274,47 @@ function diffList(xa, A, xb, B, path, out) {
       for (let p = 0; p < Math.max(restDels.length, restIns.length); p++)
         pairsOut.push([restDels[p] ?? null, restIns[p] ?? null]);
     else {
-      // Unequal counts with no ids to go by (non-Word producers): pair each
-      // del with its most similar ins, in order, and leave the rest unpaired.
-      let from = 0;
-      for (const d of restDels) {
-        let best = -1,
-          bestScore = 0;
-        for (let q = from; q < restIns.length; q++) {
-          const sc = similarity(A[d.a].raw, B[restIns[q].b].raw);
-          if (B[restIns[q].b].tag === A[d.a].tag && sc > bestScore) {
-            best = q;
-            bestScore = sc;
+      // Unequal counts with no ids to go by (non-Word producers): take the most
+      // similar same-tag pairs first, keeping document order (no crossing
+      // pairs), so an early del can't take the ins a later del matches better.
+      const cands = [];
+      for (let p = 0; p < restDels.length; p++)
+        for (let q = 0; q < restIns.length; q++)
+          if (B[restIns[q].b].tag === A[restDels[p].a].tag) {
+            const sc = similarity(A[restDels[p].a].raw, B[restIns[q].b].raw);
+            if (sc > 0) cands.push([sc, p, q]);
           }
+      cands.sort((x, y) => y[0] - x[0] || x[1] - y[1] || x[2] - y[2]);
+      const insOf = new Map(); // del index -> ins index
+      const usedQ = new Set();
+      const chosen = []; // accepted [p, q], sorted by p (and so by q)
+      for (const [, p, q] of cands) {
+        if (insOf.has(p) || usedQ.has(q)) continue;
+        let lo = 0,
+          hi = chosen.length; // first accepted pair after p
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (chosen[mid][0] < p) lo = mid + 1;
+          else hi = mid;
         }
-        if (best < 0) {
-          pairsOut.push([d, null]);
+        const k = lo;
+        if ((k > 0 && chosen[k - 1][1] > q) || (k < chosen.length && chosen[k][1] < q)) continue;
+        chosen.splice(k, 0, [p, q]);
+        insOf.set(p, q);
+        usedQ.add(q);
+      }
+      let from = 0;
+      for (let p = 0; p < restDels.length; p++) {
+        const q = insOf.get(p);
+        if (q === undefined) {
+          pairsOut.push([restDels[p], null]);
           continue;
         }
-        for (let q = from; q < best; q++) pairsOut.push([null, restIns[q]]);
-        pairsOut.push([d, restIns[best]]);
-        from = best + 1;
+        for (; from < q; from++) pairsOut.push([null, restIns[from]]);
+        pairsOut.push([restDels[p], restIns[q]]);
+        from = q + 1;
       }
-      for (let q = from; q < restIns.length; q++) pairsOut.push([null, restIns[q]]);
+      for (; from < restIns.length; from++) pairsOut.push([null, restIns[from]]);
     }
     for (const [d, i] of pairsOut) {
       const a = d ? A[d.a] : null;
@@ -755,7 +774,7 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
     if (!b || a.equals(b)) continue;
     if (
       exceptions === "ids" &&
-      /\.xml$/.test(n) &&
+      /\.xml$/i.test(n) &&
       onlyIdsAdded(a.toString("utf8"), b.toString("utf8"))
     ) {
       r.idsAddedParts.push(n);

@@ -707,7 +707,7 @@ test("table alt text, content-control last values and typed custom properties ar
     .map((e) => e.data.toString("utf8"))
     .join("");
   assert.doesNotMatch(all, /Acme|117/);
-  assert.match(all, /<vt:i4>000<\/vt:i4>/);
+  assert.match(all, /<vt:i4>0<\/vt:i4>/);
   assert.equal(summary.leakedTextNodes, 0);
 });
 
@@ -1054,7 +1054,7 @@ test("numeric property values are scrubbed in custom.xml only", () => {
       "docProps/custom.xml",
       '<Properties><property name="Matter"><vt:i4>117</vt:i4></property></Properties>',
     ),
-    /<vt:i4>000</,
+    /<vt:i4>0</,
   );
   assert.equal(leakCount(one("docProps/app.xml", `<Properties>${vals}</Properties>`)), 0);
   assert.equal(
@@ -1705,4 +1705,81 @@ test("edit mode: an allowed element added under the wrong parent fails", () => {
 
 test("an unknown exceptions value is an error", () => {
   assert.throws(() => compareDocx(orig, orig, { exceptions: "Edit" }), /exceptions must be/);
+});
+
+// --- Controls added for the PR 2757 review, round 18 --------------------------
+
+test("with unequal counts and no ids, a del pairs with the ins it matches best", () => {
+  const X = "<w:p><w:r><w:t>Xavier wrote the opening paragraph here</w:t></w:r></w:p>";
+  const Y = "<w:p><w:r><w:t>Yolanda wrote the closing paragraph</w:t></w:r></w:p>";
+  const Y2 = "<w:p><w:r><w:t>Yolanda wrote the closing paragraph, edited</w:t></w:r></w:p>";
+  const r = compareDocx(docx([X, Y]), docx([Y2]));
+  const kinds = r.document.changes.map((c) => `${c.kind} ${c.path.replace(/^.*\//, "")}`);
+  assert.deepEqual(kinds.sort(), ["del w:p[0]", "mod w:p[a1,b0]"]);
+});
+
+test("a bracketed currency literal in a number format is scrubbed and counted", () => {
+  const chart =
+    '<c:chartSpace><c:numFmt formatCode="[$Acme Corp-409]#,##0"/><c:formatCode>[$Acme-409]0</c:formatCode></c:chartSpace>';
+  assert.equal(leakCount(one("word/charts/chart1.xml", chart)), 2);
+  const out = scrubOne("word/charts/chart1.xml", chart);
+  assert.doesNotMatch(out, /Acme/);
+  assert.match(out, /\[\$Xxxx Xxxx-409\]#,##0/);
+});
+
+test("schema-library file paths in settings are scrubbed and counted", () => {
+  const st = `<w:settings ${W} xmlns:sl="http://schemas.openxmlformats.org/schemaLibrary/2006/main"><sl:schemaLibrary><sl:schema sl:uri="urn:x" sl:manifestLocation="C:\\Users\\JaneRoe\\AcmeMatter\\m.xml" sl:schemaLocation="D:\\Acme\\s.xsd"/></sl:schemaLibrary></w:settings>`;
+  assert.equal(leakCount(one("word/settings.xml", st)), 2);
+  assert.doesNotMatch(scrubOne("word/settings.xml", st), /Acme|JaneRoe/);
+});
+
+test("Strict and web-extension namespaces under another prefix are refused", () => {
+  const strict =
+    '<ns0:document xmlns:ns0="http://purl.oclc.org/ooxml/wordprocessingml/main"><ns0:body/></ns0:document>';
+  assert.ok(leakCount(one("word/document.xml", strict)) > 0);
+  const we =
+    '<x:webextension xmlns:x="http://schemas.microsoft.com/office/webextensions/webextension/2010/11"><x:properties><x:property name="m" value="Acme"/></x:properties></x:webextension>';
+  assert.ok(leakCount(one("word/webextensions/webextension1.xml", we)) > 0);
+});
+
+test("an encoding declaration with spaces around = is still read as not UTF-8", () => {
+  const data = Buffer.concat([
+    Buffer.from('<?xml version="1.0" encoding = "windows-1252"?><r>'),
+    Buffer.from([0xe9]),
+    Buffer.from("</r>"),
+  ]);
+  const { summary } = scrubDocx(
+    writeZip([...parts(body(BASE)), { name: "customXml/item1.xml", data }]),
+  );
+  assert.ok(
+    summary.flagged.some((f) => /not UTF-8/.test(f)),
+    summary.flagged.join("\n"),
+  );
+});
+
+test("a floating-point custom property scrubs to a valid number", () => {
+  const props =
+    '<Properties xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property name="p"><vt:r8>1.5E+10</vt:r8></property></Properties>';
+  assert.match(scrubOne("docProps/custom.xml", props), /<vt:r8>0<\/vt:r8>/);
+});
+
+test("a field keeps a bookmark name written in another case", () => {
+  const doc = `<w:document ${W}><w:body><w:p><w:bookmarkStart w:id="1" w:name="Price"/><w:r><w:instrText> REF price \\h </w:instrText></w:r></w:p></w:body></w:document>`;
+  assert.match(scrubOne("word/document.xml", doc), / REF price \\h /);
+});
+
+test("a comment holding '<' before the root is removed by the scrub", () => {
+  const doc = `<?xml version="1.0"?><!-- see <b> --><w:document ${W}><w:body/></w:document>`;
+  const out = scrubOne("word/document.xml", doc);
+  assert.doesNotMatch(out, /see/);
+  assert.equal(leakCount(one("word/document.xml", out)), 0);
+});
+
+test('"ids" mode treats an upper-case .XML part like any other', () => {
+  const h = (id) =>
+    `<w:hdr ${W}><w:p${id ? ` w14:paraId="${id}"` : ""}><w:r><w:t>Head</w:t></w:r></w:p></w:hdr>`;
+  const withPart = (x) =>
+    writeZip([...parts(body(BASE)), { name: "word/Header1.XML", data: Buffer.from(x) }]);
+  const r = compareDocx(withPart(h("")), withPart(h("2A2B2C2D")), { exceptions: "ids" });
+  assert.deepEqual(r.idsAddedParts, ["word/Header1.XML"]);
 });
