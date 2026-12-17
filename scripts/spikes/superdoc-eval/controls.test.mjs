@@ -184,7 +184,7 @@ test("scrub: text, names and links replaced; structure kept; leak check sees a m
   assert.match(out["word/document.xml"], /w14:paraId="1"/);
   assert.match(out["word/_rels/document.xml.rels"], /Target="https:\/\/example.com\/x"/);
   assert.equal(summary.leakedTextNodes, 0);
-  assert.equal(leakCount(readZip(src)), 3); // positive control: two text nodes and the author leak
+  assert.equal(leakCount(readZip(src)), 4); // positive control: two text nodes, the author and the link
   // structure kept: same element skeleton once text is removed
   const skel = (x) => x.replace(/>[^<]*</g, "><").replace(/="[^"]*"/g, '=""');
   assert.equal(skel(out["word/document.xml"]), skel(doc));
@@ -567,4 +567,110 @@ test("a third copy of an already-duplicated id, and single-quoted ids, are caugh
   assert.deepEqual(compareDocx(docx(twice), docx(thrice)).newDuplicateIds, ["paraId:10000002"]);
   const single = [...BASE, "<w:p w14:paraId='10000001'><w:r><w:t>x</w:t></w:r></w:p>"];
   assert.deepEqual(compareDocx(orig, docx(single)).newDuplicateIds, ["paraId:10000001"]);
+});
+
+// --- Controls added for the PR 2757 review, round 4 ---------------------------
+
+const W_NO14 = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+const idDoc = (root, ps) =>
+  `<?xml version="1.0"?>\n<w:document ${root}><w:body>${ps.join("")}</w:body></w:document>`;
+const p0 = (t, ids = "") => `<w:p${ids}><w:r><w:t>${t}</w:t></w:r></w:p>`;
+const idsPass = (a, b) =>
+  gate2Pass(compareDocx(writeZip(parts(a)), writeZip(parts(b)), { exceptions: "ids" }));
+
+test('"ids" mode: a moved, swapped or changed id fails', () => {
+  const a = idDoc(W, [p0("one", ' w14:paraId="0000000A" w14:textId="0000000B"'), p0("two")]);
+  const moved = idDoc(W, [p0("one"), p0("two", ' w14:paraId="0000000A" w14:textId="0000000B"')]);
+  const textIdChanged = idDoc(W, [
+    p0("one", ' w14:paraId="0000000A" w14:textId="0000000C"'),
+    p0("two"),
+  ]);
+  const added = idDoc(W, [
+    p0("one", ' w14:paraId="0000000A" w14:textId="0000000B"'),
+    p0("two", ' w14:paraId="0000000D" w14:textId="77777777"'),
+  ]);
+  assert.ok(!idsPass(a, moved));
+  assert.ok(!idsPass(a, textIdChanged));
+  assert.ok(idsPass(a, added));
+});
+
+test('"ids" mode: the w14 declaration may be added, never dropped or changed', () => {
+  const a = idDoc(W, [p0("one", ' w14:paraId="0000000A"')]);
+  const dropped = idDoc(W_NO14, [p0("one", ' w14:paraId="0000000A"')]);
+  const changed = idDoc(`${W_NO14} xmlns:w14="urn:other"`, [p0("one", ' w14:paraId="0000000A"')]);
+  assert.ok(!idsPass(a, dropped));
+  assert.ok(!idsPass(a, changed));
+});
+
+test('"ids" mode: adding w14 with mc:Ignorable passes and is not flagged', () => {
+  const a = idDoc(W_NO14, [p0("one")]);
+  const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+  const good = idDoc(`${W_NO14} ${MC} xmlns:w14="${W.split('xmlns:w14="')[1]} mc:Ignorable="w14"`, [
+    p0("one", ' w14:paraId="0000000A"'),
+  ]);
+  const r = compareDocx(writeZip(parts(a)), writeZip(parts(good)), { exceptions: "ids" });
+  assert.ok(gate2Pass(r), JSON.stringify(r));
+  assert.deepEqual(r.w14NotIgnorableParts, []);
+  const risky = idDoc(W, [p0("one", ' w14:paraId="0000000A"')]);
+  const r2 = compareDocx(writeZip(parts(a)), writeZip(parts(risky)), { exceptions: "ids" });
+  assert.ok(gate2Pass(r2));
+  assert.deepEqual(r2.w14NotIgnorableParts, ["word/document.xml"]);
+  const unbound = idDoc(`${W} mc:Ignorable="w14"`, [p0("one", ' w14:paraId="0000000A"')]);
+  assert.ok(!idsPass(a, unbound));
+});
+
+test("edit exceptions: a change before the root element is not allowed", () => {
+  const s1 = `<?xml version="1.0" standalone="yes"?><w:settings ${W}><w:rsids><w:rsid w:val="00A1"/></w:rsids></w:settings>`;
+  const s2 = `<?xml version="1.0"?><w:settings ${W}><w:rsids><w:rsid w:val="00A1"/><w:rsid w:val="00B2"/></w:rsids></w:settings>`;
+  const r = compareDocx(
+    docx(BASE, { "word/settings.xml": s1 }),
+    docx(BASE, { "word/settings.xml": s2 }),
+    {
+      exceptions: "edit",
+    },
+  );
+  assert.deepEqual(r.partsChanged, ["word/settings.xml"]);
+});
+
+test("formula fields keep bookmark names", () => {
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:bookmarkStart w:id="1" w:name="Price"/><w:r><w:instrText> = Price * Qty </w:instrText></w:r></w:body></w:document>`,
+  );
+  assert.match(x, / = Price \* Xxx /);
+});
+
+test("combining marks are scrubbed and leak-checked", () => {
+  assert.equal(scrubChars("नमस्ते"), "xxxxxx");
+  assert.equal(
+    leakCount([{ name: "word/document.xml", data: Buffer.from("<w:t>xx\u094dx</w:t>") }]),
+    1,
+  );
+});
+
+test("a self-closing text input does not reach a later checkbox", () => {
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:ffData><w:textInput/></w:ffData><w:ffData><w:checkBox><w:default w:val="1"/></w:checkBox></w:ffData><w:ffData><w:textInput><w:default w:val="Acme"/></w:textInput></w:ffData></w:body></w:document>`,
+  );
+  assert.match(x, /<w:checkBox><w:default w:val="1"\/>/);
+  assert.doesNotMatch(x, /Acme/);
+});
+
+test("leak check covers core properties, VML links and external relationship targets", () => {
+  const core =
+    '<cp:coreProperties xmlns:cp="c" xmlns:dc="d"><dc:creator>Jane Roe</dc:creator><dc:identifier>Matter 117</dc:identifier></cp:coreProperties>';
+  const rels =
+    '<Relationships xmlns="x"><Relationship Id="r" Target="https://acme.example" TargetMode="External"/></Relationships>';
+  const doc = `<w:document ${W}><w:body><v:shape href="https://acme.example/deal"/></w:body></w:document>`;
+  const src = parts(doc, { "docProps/core.xml": core, "word/_rels/document.xml.rels": rels });
+  assert.equal(leakCount(src), 4);
+  const { buf, summary } = scrubDocx(writeZip(src));
+  assert.equal(summary.leakedTextNodes, 0);
+  assert.doesNotMatch(
+    readZip(buf)
+      .map((e) => e.data.toString("utf8"))
+      .join(""),
+    /Jane|Matter|acme/,
+  );
 });

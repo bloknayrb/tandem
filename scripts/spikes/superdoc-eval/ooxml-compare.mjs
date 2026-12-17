@@ -472,27 +472,55 @@ function dupNames(entries, side) {
 // the xmlns:w14 declaration), as Word itself adds them, on condition that the
 // saved file passes the Word-open and schema-validator checks. A part whose w14
 // declaration is not listed in mc:Ignorable is reported for those checks.
-const ID_ATTR = /\sw14:(?:paraId|textId)=(["'])[0-9A-Fa-f]{8}\1/g;
-const W14_NS = /\sxmlns:w14=(["'])[^"']*\1/g;
-const stripIds = (x) => x.replace(ID_ATTR, "").replace(W14_NS, "");
-const paraIds = (x) =>
-  [...x.matchAll(/\sw14:paraId=(["'])([0-9A-Fa-f]{8})\1/g)]
-    .map((m) => m[2])
-    .sort()
-    .join();
-/** a→b differs only by added paragraph ids; every original id is kept. */
+const W14_URI = "http://schemas.microsoft.com/office/word/2010/wordml";
+const MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+// The attributes "ids" mode may add: paragraph ids, and on the root the w14
+// declaration, the mc declaration and a w14 entry in mc:Ignorable.
+const ID_MODE_ATTRS = /\s(?:w14:paraId|w14:textId|xmlns:w14|xmlns:mc|mc:Ignorable)=(["'])[^"']*\1/g;
+const OPEN_TAGS = /<[^/!?][^>]*>/g;
+/** a→b differs only by ids added to elements that had none, plus the root's
+ *  w14 declaration (correct URI) and its listing in mc:Ignorable. Every
+ *  original paraId and textId stays on its own element, unchanged. */
 function onlyIdsAdded(xa, xb) {
-  if (stripIds(xa) !== stripIds(xb)) return false;
-  const kept = new Set(paraIds(xb).split(","));
-  return paraIds(xa)
-    .split(",")
-    .every((id) => id === "" || kept.has(id));
+  if (xa.replace(ID_MODE_ATTRS, "") !== xb.replace(ID_MODE_ATTRS, "")) return false;
+  const ta = xa.match(OPEN_TAGS) ?? [],
+    tb = xb.match(OPEN_TAGS) ?? [];
+  if (ta.length !== tb.length) return false;
+  const ID_ONLY = /\sw14:(?:paraId|textId)=(["'])[^"']*\1/g;
+  for (let k = 0; k < ta.length; k++) {
+    for (const name of ["w14:paraId", "w14:textId"]) {
+      const va = attr(ta[k], name);
+      if (va !== null && attr(tb[k], name) !== va) return false; // moved, changed or dropped
+    }
+    // Below the root (ta[0]) only ids may be added.
+    if (k > 0 && ta[k].replace(ID_ONLY, "") !== tb[k].replace(ID_ONLY, "")) return false;
+  }
+  const ra = ta[0] ?? "",
+    rb = tb[0] ?? "";
+  for (const [name, uri] of [
+    ["xmlns:w14", W14_URI],
+    ["xmlns:mc", MC_URI],
+  ]) {
+    const va = attr(ra, name),
+      vb = attr(rb, name);
+    if (va !== null ? vb !== va : vb !== null && vb !== uri) return false;
+  }
+  const ia = attr(ra, "mc:Ignorable"),
+    ib = attr(rb, "mc:Ignorable");
+  if (ia !== ib) {
+    const before = (ia ?? "").split(/\s+/).filter(Boolean);
+    const after = (ib ?? "").split(/\s+/).filter(Boolean);
+    const added = after.filter((t) => !before.includes(t));
+    if (added.join() !== "w14" || !before.every((t) => after.includes(t))) return false;
+  }
+  if (ib !== null && attr(rb, "xmlns:mc") === null) return false; // unbound mc prefix
+  // A w14 attribute needs its prefix declared.
+  return !/\sw14:/.test(xb) || attr(rb, "xmlns:w14") !== null;
 }
 function w14NotIgnorable(x) {
-  if (!W14_NS.test(x)) return false;
-  W14_NS.lastIndex = 0;
-  const ign = /\smc:Ignorable=(["'])(.*?)\1/.exec(root(x).openTag)?.[2] ?? "";
-  return !ign.split(/\s+/).includes("w14");
+  const r = root(x).openTag;
+  if (!/\sw14:/.test(x)) return false;
+  return !(attr(r, "mc:Ignorable") ?? "").split(/\s+/).includes("w14");
 }
 
 /** Compare two .docx buffers. `exceptions` is "none" (Gate 2), "ids" (Gate 2
@@ -562,7 +590,14 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
     if (allowed) {
       const xa = a.toString("utf8"),
         xb = b.toString("utf8");
-      if (additionsOnly(xa, root(xa), xb, root(xb), allowed)) {
+      const ra = root(xa),
+        rb = root(xb);
+      // The prolog and anything after the root must be unchanged too.
+      if (
+        xa.slice(0, ra.start) === xb.slice(0, rb.start) &&
+        xa.slice(ra.end) === xb.slice(rb.end) &&
+        additionsOnly(xa, ra, xb, rb, allowed)
+      ) {
         r.partsChangedAllowed.push(n);
         continue;
       }

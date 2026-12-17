@@ -18,9 +18,12 @@ const refChar = (ref) => {
 };
 // One placeholder per UTF-16 unit, so text lengths (and offsets) are kept.
 const placeholder = (c) =>
-  (/\p{L}/u.test(c) ? (c === c.toUpperCase() && c !== c.toLowerCase() ? "X" : "x") : "0").repeat(
-    c.length,
-  );
+  (/[\p{L}\p{M}]/u.test(c)
+    ? c === c.toUpperCase() && c !== c.toLowerCase()
+      ? "X"
+      : "x"
+    : "0"
+  ).repeat(c.length);
 /** Letters → x/X, digits → 0, one placeholder per character. Entities are kept,
  *  except a numeric reference to a letter or digit, which becomes its placeholder. */
 export const scrubChars = (s) =>
@@ -29,9 +32,9 @@ export const scrubChars = (s) =>
     .map((seg, i) => {
       if (i % 2) {
         const c = refChar(seg);
-        return c && /[\p{L}\p{N}]/u.test(c) ? placeholder(c) : seg;
+        return c && /[\p{L}\p{M}\p{N}]/u.test(c) ? placeholder(c) : seg;
       }
-      return seg.replace(/[\p{L}\p{N}]/gu, placeholder);
+      return seg.replace(/[\p{L}\p{M}\p{N}]/gu, placeholder);
     })
     .join("");
 /** True if `s` still holds a letter or digit other than the placeholders. */
@@ -39,12 +42,13 @@ const leaks = (s) =>
   s
     .split(ENTITY)
     .some((seg, i) =>
-      /[\p{L}\p{N}]/u.test((i % 2 ? (refChar(seg) ?? "") : seg).replace(/[xX0]/g, "")),
+      /[\p{L}\p{M}\p{N}]/u.test((i % 2 ? (refChar(seg) ?? "") : seg).replace(/[xX0]/g, "")),
     );
 
-// Elements whose text content is scrubbed whole.
-const TEXT_ELEMS =
-  /(<(w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr)(\s[^>]*)?>)([^<]*)(<\/\2>)/g;
+// Elements whose text content is scrubbed whole. The leak check reads the same list.
+const TEXT_NAMES =
+  "w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|cp:contentStatus|dc:identifier|cp:version|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr";
+const TEXT_ELEMS = new RegExp(`(<(${TEXT_NAMES})(\\s[^>]*)?>)([^<]*)(</\\2>)`, "g");
 
 // ---------------------------------------------------------------- field codes
 // A field's instruction can be split over several w:instrText runs, so each
@@ -100,8 +104,8 @@ function fieldScrubRanges(instr, bookmarks) {
     if (i === 0 && tok.startsWith("=")) keyword = "=";
     if (keyword === "=") {
       // Formula: keep function names, ABOVE/LEFT/..., operators; scrub other words.
-      for (const w of tok.matchAll(/[\p{L}\p{N}]+/gu))
-        if (!FORMULA_WORDS.has(w[0].toUpperCase()))
+      for (const w of tok.matchAll(/[\p{L}\p{M}\p{N}]+/gu))
+        if (!FORMULA_WORDS.has(w[0].toUpperCase()) && !bookmarks.has(w[0]))
           ranges.push([m.index + w.index, m.index + w.index + w[0].length]);
       continue;
     }
@@ -115,7 +119,7 @@ function fieldScrubRanges(instr, bookmarks) {
       keep =
         (i === 0 && keyword !== null) ||
         (i === 1 && NAMED_ARG.has(keyword)) ||
-        !/[\p{L}\p{N}]/u.test(v) ||
+        !/[\p{L}\p{M}\p{N}]/u.test(v) ||
         bookmarks.has(v) ||
         (prevSwitch === "*" && FORMAT_WORDS.has(v.toUpperCase())) ||
         (prevSwitch === "@" && DATE_PICTURE.test(v)) ||
@@ -227,9 +231,15 @@ const ATTR_RULES = [
   [/<w:attr\b[^>]*>/g, W_VAL, scrubChars], // smartTagPr / customXmlPr properties
   [/<(w:connectString|w:query|w:udl|w:table|w:src)\b[^>]*>/g, W_VAL, scrubChars], // mail merge
   [/<w:lvlText\b[^>]*>/g, W_VAL, scrubLvlText],
-  [/<v:[A-Za-z]+\b[^>]*>/g, /(\s(?:alt|title|o:title|string)=)(["'])(.*?)\2/g, scrubChars],
+  [
+    /<v:[A-Za-z]+\b[^>]*>/g,
+    /(\s(?:alt|title|o:title|string|href|o:href)=)(["'])(.*?)\2/g,
+    scrubChars,
+  ],
 ];
-const TEXT_INPUT = /<w:textInput\b[\s\S]*?<\/w:textInput>/g;
+// A text form field is either <w:textInput/> or <w:textInput>…</w:textInput>;
+// the lazy match must not run from a self-closing one into a later field.
+const TEXT_INPUT = /<w:textInput\b(?:[^>]*\/>|[^>]*>[\s\S]*?<\/w:textInput>)/g;
 const TEXT_INPUT_DEFAULT = [/<w:default\b[^>]*>/g, W_VAL, scrubChars];
 // customXml data parts: every attribute value except namespace declarations.
 const CUSTOM_ATTRS = [/<[^\s/>!?][^>]*>/g, /(\s(?!xmlns)[\w:.-]+=)(["'])(.*?)\2/g, scrubChars];
@@ -272,14 +282,20 @@ const PLACEHOLDER = { png: PNG_1PX, jpg: JPG_1PX, jpeg: JPG_1PX, gif: GIF_1PX };
  *  nodes, field instructions (a scrubbed instruction must scrub to itself), and
  *  every attribute the scrubber is meant to clear. */
 export function leakCount(entries) {
-  const TEXTY =
-    /<(w:t|w:delText|a:t|m:t|c:v|vt:lpstr|vt:lpwstr|Template|HyperlinkBase)(\s[^>]*)?>([^<]*)<\//g;
+  const TEXTY = TEXT_ELEMS;
   const bookmarks = allBookmarks(entries); // fields may refer to a bookmark in another part
   let n = 0;
   for (const e of entries) {
+    if (/\.rels$/.test(e.name))
+      for (const rel of e.data.toString("utf8").match(/<Relationship\b[^>]*>/g) ?? [])
+        if (
+          /TargetMode=["']External["']/.test(rel) &&
+          !/\bTarget=(["'])https:\/\/example\.com\/x\1/.test(rel)
+        )
+          n++;
     if (!/\.xml$/.test(e.name)) continue;
     const x = e.data.toString("utf8");
-    for (const m of x.matchAll(TEXTY)) if (leaks(m[3])) n++;
+    for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
     for (const f of fields(x)) {
       const joined = f.nodes.map((nd) => x.slice(nd.bodyStart, nd.bodyEnd)).join("");
       if (scrubInstr(joined, bookmarks) !== joined) n++;
@@ -343,8 +359,9 @@ export function scrubDocx(buf) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , inp, outp] = process.argv;
   const { buf, summary } = scrubDocx(readFileSync(inp));
-  writeFileSync(outp, buf);
   console.log(JSON.stringify(summary));
+  // A file that may still hold real text is never written.
   if (summary.leakedTextNodes > 0 || summary.flagged.some((f) => f.endsWith("not scrubbed")))
     process.exitCode = 2;
+  else writeFileSync(outp, buf);
 }
