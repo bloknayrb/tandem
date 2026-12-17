@@ -399,6 +399,34 @@ function runsIn(xml, nodes) {
   return out;
 }
 
+const INLINE_CONTAINERS = new Set([
+  "w:hyperlink",
+  "w:sdt",
+  "w:sdtContent",
+  "w:smartTag",
+  "w:customXml",
+  "w:ins",
+  "w:del",
+  "w:moveFrom",
+  "w:moveTo",
+  "w:fldSimple",
+  "w:dir",
+  "w:bdo",
+]);
+/** A paragraph's children with inline containers opened up: the container's
+ *  open and close tags become leaves of their own, around its children. */
+function leaves(xml, nodes) {
+  const out = [];
+  for (const n of nodes) {
+    if (INLINE_CONTAINERS.has(n.tag) && !n.selfClosing) {
+      out.push({ tag: "#open", raw: n.openTag });
+      out.push(...leaves(xml, elemChildren(xml, n)));
+      out.push({ tag: "#close", raw: xml.slice(n.innerEnd, n.end) });
+    } else out.push(n);
+  }
+  return out;
+}
+
 /** Within one modified paragraph: is everything outside one contiguous edited
  *  block byte-identical, and do new runs reuse existing run properties? */
 export function paragraphDetail(aRaw, bRaw) {
@@ -407,7 +435,10 @@ export function paragraphDetail(aRaw, bRaw) {
   const A = elemChildren(aRaw, pa),
     B = elemChildren(bRaw, pb);
   const ops = align(A, B);
-  const changedIdx = ops.map((o, i) => (o.op === "same" ? -1 : i)).filter((i) => i >= 0);
+  // Contiguity is judged over runs, inside inline containers too: a hyperlink
+  // or content control holding the edit must not hide damage to a sibling run.
+  const leafOps = align(leaves(aRaw, A), leaves(bRaw, B));
+  const changedIdx = leafOps.map((o, i) => (o.op === "same" ? -1 : i)).filter((i) => i >= 0);
   const contiguous =
     changedIdx.length === 0 || changedIdx.at(-1) - changedIdx[0] + 1 === changedIdx.length;
   const pPr = (nodes) => nodes.find((n) => n.tag === "w:pPr")?.raw ?? null;

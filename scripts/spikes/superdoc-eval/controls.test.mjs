@@ -843,3 +843,63 @@ test("edit exceptions: two sibling containers each gaining an allowed child pass
   assert.deepEqual(r.partsChanged, []);
   assert.deepEqual(r.partsChangedAllowed, ["word/settings.xml"]);
 });
+
+// --- Controls added for the PR 2757 review, round 7 ---------------------------
+
+test("a UTF-16 part is refused and counted as a leak", () => {
+  const utf16 = Buffer.concat([
+    Buffer.from([0xff, 0xfe]),
+    Buffer.from('<?xml version="1.0" encoding="UTF-16"?><r>Привет</r>', "utf16le"),
+  ]);
+  const src = [...parts(body(BASE)), { name: "customXml/item1.xml", data: utf16 }];
+  assert.equal(leakCount(src), leakCount(parts(body(BASE))) + 1);
+  const { buf, summary } = scrubDocx(writeZip(src));
+  assert.ok(summary.flagged.includes("customXml/item1.xml: not UTF-8, not scrubbed"));
+  assert.ok(summary.leakedTextNodes > 0);
+  // Passed through byte for byte, not mangled.
+  assert.ok(
+    readZip(buf)
+      .find((e) => e.name === "customXml/item1.xml")
+      .data.equals(utf16),
+  );
+});
+
+test("building-block references are scrubbed with the glossary name's mapping", () => {
+  const doc = `<w:document ${W}><w:body><w:sdt><w:sdtPr><w:placeholder><w:docPart w:val="Acme Signature Block"/></w:placeholder></w:sdtPr></w:sdt></w:body></w:document>`;
+  const gloss = `<w:glossaryDocument ${W}><w:docParts><w:docPart><w:docPartPr><w:name w:val="Acme Signature Block"/></w:docPartPr></w:docPart></w:docParts></w:glossaryDocument>`;
+  const src = [...parts(doc), { name: "word/glossary/document.xml", data: Buffer.from(gloss) }];
+  const out = Object.fromEntries(
+    readZip(scrubDocx(writeZip(src)).buf).map((e) => [e.name, e.data.toString("utf8")]),
+  );
+  const ref = /<w:docPart w:val="([^"]*)"/.exec(out["word/document.xml"])[1];
+  const name = /<w:name w:val="([^"]*)"/.exec(out["word/glossary/document.xml"])[1];
+  assert.equal(ref, name);
+  assert.doesNotMatch(ref, /Acme/);
+});
+
+test("damage beside the edit inside one hyperlink is not contiguous", () => {
+  const run = (rpr, t) => `<w:r>${rpr}<w:t>${t}</w:t></w:r>`;
+  const a = `<w:p><w:hyperlink r:id="rId1">${run("<w:rPr><w:b/></w:rPr>", "One")}${run("", " two ")}${run("<w:rPr><w:b/></w:rPr>", "three")}</w:hyperlink></w:p>`;
+  const b = `<w:p><w:hyperlink r:id="rId1">${run("<w:rPr><w:b/></w:rPr>", "Uno")}${run("", " two ")}${run("", "three")}</w:hyperlink></w:p>`;
+  assert.equal(paragraphDetail(a, b).changedBlockContiguous, false);
+  const clean = a.replace(">One<", ">Uno<");
+  assert.equal(paragraphDetail(a, clean).changedBlockContiguous, true);
+});
+
+test("only a real date picture after \\@ is kept", () => {
+  const f = (t) =>
+    scrubOne(
+      "word/document.xml",
+      `<w:document ${W}><w:body><w:r><w:instrText>${t}</w:instrText></w:r></w:body></w:document>`,
+    );
+  assert.match(f(' DATE \\@ "MMMM d, yyyy" '), /"MMMM d, yyyy"/);
+  assert.match(f(' DATE \\@ "h:mm AM/PM" '), /"h:mm AM\/PM"/);
+  assert.doesNotMatch(f(' DATE \\@ "Mammy" '), /Mammy/);
+});
+
+test("written zip entries carry a valid DOS date (1980-01-01)", () => {
+  const z = writeZip([{ name: "a.xml", data: Buffer.from("<a/>") }]);
+  assert.equal(z.readUInt16LE(12), 0x0021); // local header date
+  const cd = z.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.equal(z.readUInt16LE(cd + 14), 0x0021); // central header date
+});

@@ -75,7 +75,9 @@ const FORMAT_WORDS = new Set(
     "DOLLARTEXT HEX ORDTEXT ORDINAL ARABICDASH CIRCLENUM GB1 GB2 GB3 GB4"
   ).split(" "),
 );
-const DATE_PICTURE = /^[MdyHhmsAPapw/:.,\-' ]+$/;
+// A real date picture: runs of one date letter (M, d, y, H, h, m, s), AM/PM,
+// and punctuation or quoted literals of no letters. "Mammy" does not parse.
+const DATE_PICTURE = /^(?:M+|d+|y+|H+|h+|m+|s+|AM\/PM|am\/pm|[^A-Za-z\p{L}\p{N}])+$/u;
 const unquote = (t) =>
   t.startsWith("&quot;") && t.endsWith("&quot;") && t.length >= 12
     ? t.slice(6, -6)
@@ -238,6 +240,9 @@ const ATTR_RULES = [
   // booleans and indexes; a text input's w:default is handled in TEXT_INPUT.
   [/<(w:alias|w:tag|w:helpText|w:statusText|w:listEntry)\b[^>]*>/g, W_VAL, scrubChars],
   [/<w:docVar\b[^>]*>/g, W_VAL, scrubChars],
+  // Building-block references (sdt placeholders, docPartObj); scrubbed with the
+  // same mapping as the glossary's w:name, so the link still resolves.
+  [/<w:docPart\b[^>]*>/g, W_VAL, scrubChars],
   [/<(w:tblCaption|w:tblDescription)\b[^>]*>/g, W_VAL, scrubChars], // table alt text
   [/<(w:comboBox|w:dropDownList)\b[^>]*>/g, /(\s(?:w:lastValue)=)(["'])(.*?)\2/g, scrubChars],
   [/<w:listItem\b[^>]*>/g, /(\s(?:w:displayText|w:value)=)(["'])(.*?)\2/g, scrubChars],
@@ -324,6 +329,10 @@ export function leakCount(entries) {
         )
           n++;
     if (!/\.xml$/i.test(e.name)) continue;
+    if (notUtf8(e.data)) {
+      n++; // unreadable as UTF-8: counted as a leak, never assumed clean
+      continue;
+    }
     const x = e.data.toString("utf8");
     for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
     for (const m of x.matchAll(DATE_ELEMS)) if (m[4] !== FIXED_DATE) n++;
@@ -344,11 +353,22 @@ export function leakCount(entries) {
   return n;
 }
 
+/** A part not stored as UTF-8 (a UTF-16 BOM or encoding declaration) can't be
+ *  scrubbed or checked as text, so it is refused. */
+const notUtf8 = (data) =>
+  (data[0] === 0xff && data[1] === 0xfe) ||
+  (data[0] === 0xfe && data[1] === 0xff) ||
+  /^<\?xml[^>]*encoding=["'](?!utf-8["'])/i.test(data.subarray(0, 200).toString("latin1"));
+
 export function scrubDocx(buf) {
   const summary = { textNodes: 0, attrs: 0, externalTargets: 0, mediaReplaced: 0, flagged: [] };
   const entries = readZip(buf);
   const bookmarks = allBookmarks(entries);
   const out = entries.map(({ name, data }) => {
+    if (/\.(xml|rels)$/i.test(name) && notUtf8(data)) {
+      summary.flagged.push(`${name}: not UTF-8, not scrubbed`);
+      return { name, data };
+    }
     if (/\.(xml|rels)$/i.test(name)) {
       let x = data.toString("utf8");
       x = x.replace(TEXT_ELEMS, (_m, open, _t, _a, body, close) => {

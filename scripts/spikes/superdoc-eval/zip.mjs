@@ -48,6 +48,9 @@ export function readZip(buf) {
   return out;
 }
 
+// A valid fixed DOS date: 1980-01-01 (year 0, month 1, day 1).
+const DOS_1980 = 0x0021;
+
 /** Write entries (deflated) in the given order. */
 export function writeZip(entries) {
   const locals = [];
@@ -62,7 +65,7 @@ export function writeZip(entries) {
     lh.writeUInt16LE(20, 4);
     lh.writeUInt16LE(0x0800, 6);
     lh.writeUInt16LE(8, 8);
-    lh.writeUInt32LE(0, 10);
+    lh.writeUInt32LE(DOS_1980 << 16, 10); // time 00:00, date 1980-01-01
     lh.writeUInt32LE(crc, 14);
     lh.writeUInt32LE(comp.length, 18);
     lh.writeUInt32LE(data.length, 22);
@@ -74,7 +77,7 @@ export function writeZip(entries) {
     ch.writeUInt16LE(20, 6);
     ch.writeUInt16LE(0x0800, 8);
     ch.writeUInt16LE(8, 10);
-    ch.writeUInt32LE(0, 12);
+    ch.writeUInt32LE(DOS_1980 << 16, 12);
     ch.writeUInt32LE(crc, 16);
     ch.writeUInt32LE(comp.length, 20);
     ch.writeUInt32LE(data.length, 24);
