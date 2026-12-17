@@ -79,7 +79,7 @@ Either way, the rest is the same:
 
 1. Type a question in the chat panel, or highlight text in the document to point the AI at a passage. It sees what you highlight as you highlight it.
 2. The AI's suggestions show up as cards beside the document. You decide what to accept.
-3. Save when you're finished. Edited `.md` and `.txt` files are also saved back to disk automatically every 60 seconds and when Tandem quits; a file you only opened to read is never rewritten.
+3. Save when you're finished. Edited `.md` and `.txt` files are also saved back to disk automatically every 60 seconds and when Tandem quits; a file you only opened to read is never rewritten, and a Portable Markdown (`.pmd`) file is written only when you press Save.
 
 <p align="center">
   <img src="docs/screenshots/demo-comment-thread.gif" alt="A short animation of a comment thread: the user selects the introduction of a history essay and comments &quot;Is my thesis clear enough?&quot;, then Claude replies inside that thread and leaves its own comment on the sentence that hedges" width="800">
@@ -91,7 +91,7 @@ Either way, the rest is the same:
 
 ## What you get
 
-- Multiple documents open in tabs, with `.md`, `.markdown`, `.txt` and `.html` support (HTML opens read-only, for reading and annotating). Markdown means CommonMark plus GitHub Flavored Markdown; `[[wikilinks]]` and `![[embeds]]` are saved as literal text, so Obsidian, Logseq and Foam vaults are not a supported input for this release.
+- Multiple documents open in tabs, with `.md`, `.markdown`, `.txt`, `.html` and [Portable Markdown](https://portablemarkdown.com/) `.pmd` support (HTML opens read-only, for reading and annotating; a `.pmd` saves only when you press Save, keeping the file's styles, images, comments and signatures). Markdown means CommonMark plus GitHub Flavored Markdown; `[[wikilinks]]` and `![[embeds]]` are saved as literal text, so Obsidian, Logseq and Foam vaults are not a supported input for this release.
 - Tandem snapshots a file before its first write, so you can restore the original from inside the app.
 - Word (`.docx`) files are not supported in this version. Word support wasn't reliable enough for serious work, so it has been taken out of the app for now; to bring a Word document in, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only.
 - From Google Docs, choose **File → Download → Markdown (.md)** and open that file. Tandem edits the copy, not the Google Doc.

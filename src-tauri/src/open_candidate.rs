@@ -182,7 +182,7 @@ impl AsRef<Path> for ScreenedOpenPath {
 /// `docx` is not in the literal: it is accepted only while [`DOCX_ENABLED`],
 /// because `.docx` ships dark (ADR-053). The literal keeps one shape so the
 /// alignment test can parse it; the flag coupling is asserted there too.
-pub const SUPPORTED_FILE_ASSOC_EXTS: &[&str] = &["md", "markdown", "txt", "html", "htm"];
+pub const SUPPORTED_FILE_ASSOC_EXTS: &[&str] = &["md", "markdown", "txt", "html", "htm", "pmd"];
 
 /// `.docx` support ships DARK (ADR-053). The Rust twin of `DOCX_ENABLED` in
 /// `src/shared/constants.ts`; `tests/build/file-association-alignment.test.ts`

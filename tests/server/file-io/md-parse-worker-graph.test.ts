@@ -1,0 +1,82 @@
+/**
+ * The parse worker (`src/server/file-io/md-parse-worker.ts`) is its own bundle
+ * so that it runs the parsers and nothing else: no server module with an
+ * import-time side effect, no log sink, no store. This pins every `src` module
+ * it can reach through value imports (type-only imports are erased), so a new
+ * one fails here and must be added on purpose, after checking it has no
+ * import-time side effect.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const ENTRY = "src/server/file-io/md-parse-worker.ts";
+
+const REACHABLE = [
+  "src/server/file-io/hardbreak-normalize.ts",
+  "src/server/file-io/line-endings.ts",
+  "src/server/file-io/markdown.ts",
+  "src/server/file-io/md-parse-worker.ts",
+  "src/server/file-io/md-parser.ts",
+  "src/server/file-io/md-tree.ts",
+  "src/server/file-io/mdast-ydoc.ts",
+  "src/server/file-io/pmd/anchor.ts",
+  "src/server/file-io/pmd/attrs.ts",
+  "src/server/file-io/pmd/blocks.ts",
+  "src/server/file-io/pmd/canon.ts",
+  "src/server/file-io/pmd/comments.ts",
+  "src/server/file-io/pmd/container.ts",
+  "src/server/file-io/pmd/file.ts",
+  "src/server/file-io/pmd/gate.ts",
+  "src/server/file-io/pmd/inlines.ts",
+  "src/server/file-io/pmd/normalize.ts",
+  "src/server/file-io/pmd/pair.ts",
+  "src/server/file-io/pmd/save.ts",
+  "src/server/file-io/pmd/space.ts",
+  "src/server/file-io/pmd/table.ts",
+  "src/server/file-io/pmd/write.ts",
+  "src/server/mcp/document-model.ts",
+  "src/server/mcp/populate-lines.ts",
+  "src/shared/constants.ts",
+  "src/shared/image-src-safety.ts",
+  "src/shared/offsets.ts",
+  "src/shared/origins.ts",
+  "src/shared/positions/types.ts",
+  "src/shared/positions/ydoc.ts",
+];
+
+/** Relative value imports and re-exports; `import type` / `export type` are skipped. */
+const IMPORT =
+  /^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s+"(\.[^"]+)"|^\s*import\s+"(\.[^"]+)"/gms;
+
+function resolve(from: string, spec: string): string {
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(from), spec));
+  for (const c of [base.replace(/\.js$/, ".ts"), `${base}.ts`, `${base}/index.ts`]) {
+    if (fs.existsSync(c)) return c;
+  }
+  throw new Error(`${from} imports ${spec}, which resolves to no file`);
+}
+
+function reachable(entry: string): string[] {
+  const seen = new Set<string>();
+  const queue = [entry];
+  while (queue.length > 0) {
+    const file = queue.pop() as string;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const source = fs.readFileSync(file, "utf-8");
+    for (const m of source.matchAll(IMPORT)) queue.push(resolve(file, m[1] ?? m[2]));
+  }
+  return [...seen].sort();
+}
+
+describe("parse worker import graph", () => {
+  it("reaches only the pinned modules", () => {
+    expect(reachable(ENTRY)).toEqual(REACHABLE);
+  });
+
+  it("would notice a new import (the walk follows re-exports and side-effect imports)", () => {
+    const src = 'import "./a.js";\nexport { x } from "./b.js";\nimport type { T } from "./c.js";\n';
+    expect([...src.matchAll(IMPORT)].map((m) => m[1] ?? m[2])).toEqual(["./a.js", "./b.js"]);
+  });
+});

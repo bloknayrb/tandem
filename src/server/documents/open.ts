@@ -98,7 +98,7 @@ import type { Annotation, ExternalConflictState, FlatOffset } from "../../shared
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { reconcileAnnotationKeys } from "../annotations/key-identity.js";
 import { isDarkDocx, supportedExtensions } from "../file-io/docx-flag.js";
-import { getAdapter, type Prepared } from "../file-io/index.js";
+import { getAdapter, type Prepared, readsBytes } from "../file-io/index.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { detectFormat, docIdFromPath, extractText } from "../mcp/document-model.js";
 import { injectTutorialSeedsIfWelcome } from "../mcp/tutorial-annotations.js";
@@ -479,8 +479,8 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
       // A conflict the watcher flags during the read and parse (seconds for a large `.md`,
       // #2610 review) is about a write after this read, so the swap must keep it.
       const conflictGuard = { raw: doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT) };
-      const reloadBuffer =
-        format === "docx" ? await fs.readFile(resolved) : await fs.readFile(resolved, "utf-8");
+      const encoding = readsBytes(format) ? null : "utf-8";
+      const reloadBuffer = await fs.readFile(resolved, encoding);
       const incoming = typeof reloadBuffer === "string" ? reloadBuffer : undefined;
       // The check's parse is handed to the reload, so no second worker parse can
       // refuse once the edits are kept (#2610 review).

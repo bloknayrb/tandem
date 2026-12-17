@@ -95,13 +95,46 @@ async function findAvailablePath(basePath: string): Promise<string> {
   });
 }
 
+const CONVERTIBLE_FORMATS: ReadonlySet<string> = new Set(["docx", "pmd"]);
+
+/**
+ * What `tandem_convertToMarkdown` converts: `.docx` only, as its description
+ * says. A `.pmd`'s Markdown copy is the editor's Save As, a user's action.
+ */
+export const TOOL_CONVERTIBLE_FORMATS: ReadonlySet<string> = new Set(["docx"]);
+
+function assertConvertible(
+  format: string,
+  formats = CONVERTIBLE_FORMATS,
+  outputPath?: string,
+): void {
+  // A `.pmd`'s copy is the editor's Save As, which never names a directory:
+  // the caller-named destination (#1654) stays `.docx`-only, so it stays dark.
+  if (format === "pmd" && outputPath !== undefined) {
+    throw Object.assign(new Error("A .pmd's Markdown copy is always written beside it."), {
+      code: "INVALID_PATH",
+    });
+  }
+  if (formats.has(format)) return;
+  const names = [...formats].map((f) => `.${f}`).join(" and ");
+  throw Object.assign(new Error(`Only ${names} documents can be converted to Markdown.`), {
+    code: "UNSUPPORTED_FORMAT",
+  });
+}
+
 /**
  * Convert an open .docx document to Markdown, write it to disk, and open it as a new tab.
  * Shared by both the HTTP `/api/convert` endpoint and the `tandem_convertToMarkdown` MCP tool.
+ *
+ * Also the editor's Save As for a `.pmd` (through `/api/convert` only): a
+ * `.pmd` saves only on Save, and a save that refuses (the file changed into something Tandem
+ * can't merge into) would otherwise leave its edits with nowhere to go. Same destination contract:
+ * a derived `<name>.md` beside the file or in a named directory, never overwriting (#1654).
  */
 export async function convertToMarkdown(
   documentId?: string,
   outputPath?: string,
+  formats?: ReadonlySet<string>,
 ): Promise<ConvertResult> {
   const docState = getCurrentDoc(documentId);
   if (!docState) {
@@ -110,18 +143,12 @@ export async function convertToMarkdown(
       { code: "NO_DOCUMENT" },
     );
   }
-  if (docState.format !== "docx") {
-    throw Object.assign(new Error("Only .docx documents can be converted to Markdown."), {
-      code: "UNSUPPORTED_FORMAT",
-    });
-  }
+  assertConvertible(docState.format, formats, outputPath);
 
   // Uploaded files don't have a real disk path
   if (docState.source === "upload") {
     throw Object.assign(
-      new Error(
-        "Uploaded .docx files cannot be converted — no disk location to write the .md file.",
-      ),
+      new Error("Uploaded files cannot be converted — no disk location to write the .md file."),
       { code: "INVALID_PATH" },
     );
   }
@@ -132,7 +159,9 @@ export async function convertToMarkdown(
   // Guard against empty conversion (corrupt .docx or unpopulated Y.Doc)
   if (!markdown.trim()) {
     throw Object.assign(
-      new Error("Conversion produced empty output — the .docx may not contain extractable text."),
+      new Error(
+        "Conversion produced empty output — the document may not contain extractable text.",
+      ),
       { code: "EMPTY_CONVERSION" },
     );
   }

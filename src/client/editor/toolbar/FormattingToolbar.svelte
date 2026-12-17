@@ -7,6 +7,7 @@ import { clickOutside } from "../../actions/clickOutside.svelte";
 import { createCoalescingTick } from "../../utils/coalescing-tick";
 import { ESCAPE_OWNER_ATTR } from "../../utils/escape-owner";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../../utils/menuKeys";
+import { editorFormat } from "../extensions/pmd-marks";
 import { applyLink, getInitialLinkHref, onKeyActivate, withPreventDefault } from "./handlers.js";
 import LinkEditor from "./LinkEditor.svelte";
 import ToolbarButton from "./ToolbarButton.svelte";
@@ -148,6 +149,8 @@ const isActiveItalic = $derived.by(() => {
   void tick;
   return !!editor?.isActive("italic");
 });
+// Portable Markdown has no strikethrough, so a .pmd offers none.
+const offersStrike = $derived(editorFormat(editor) !== "pmd");
 const isActiveStrike = $derived.by(() => {
   void tick;
   return !!editor?.isActive("strike");
@@ -298,16 +301,18 @@ function dismissLinkInput() {
       onClick={onKeyActivate(handleItalic)}
       style="font-size: 13px; font-style: italic;"
     />
-    <ToolbarButton
-      label="S"
-      shortcut="Ctrl+Shift+X"
-      disabled={isDisabled}
-      active={isActiveStrike}
-      ariaPressed={isActiveStrike}
-      onMouseDown={handleStrike}
-      onClick={onKeyActivate(handleStrike)}
-      style="font-size: 13px; text-decoration: line-through;"
-    />
+    {#if offersStrike}
+      <ToolbarButton
+        label="S"
+        shortcut="Ctrl+Shift+X"
+        disabled={isDisabled}
+        active={isActiveStrike}
+        ariaPressed={isActiveStrike}
+        onMouseDown={handleStrike}
+        onClick={onKeyActivate(handleStrike)}
+        style="font-size: 13px; text-decoration: line-through;"
+      />
+    {/if}
     <ToolbarButton
       label="<>"
       shortcut="Ctrl+E"

@@ -128,6 +128,21 @@ $effect(() => {
   };
 });
 
+/**
+ * What Keep means for the next save. A .pmd save writes only its body and
+ * keeps the file's other sections (comments, metadata) as they are on disk.
+ */
+const keepClause = $derived(
+  format === "pmd"
+    ? "your text replaces the file's text the next time you press Save, and the file's other sections stay as they are on disk"
+    : "your next save overwrites the disk changes",
+);
+const keepBackupClause = $derived(
+  format === "pmd"
+    ? " (the version on disk is kept in Version history first)"
+    : ", which are kept in Version history first",
+);
+
 const message = $derived.by(() => {
   if (!conflict) return "";
   // A read-only document of a saveable format has no next save either: keeping
@@ -140,7 +155,7 @@ const message = $derived.by(() => {
   if (conflict.kind === "external-edit") {
     return cannotSave
       ? `${fileName} changed on disk while you have unsaved edits. Tandem can't write this file type back to disk, so keeping your edits keeps them in this session only — the file itself will still hold the disk version. Reloading discards your unsaved edits.`
-      : `${fileName} changed on disk while you have unsaved edits. Keeping your edits means your next save overwrites the disk changes${keepKeepsDisk ? ", which are kept in Version history first" : ""}; ${
+      : `${fileName} changed on disk while you have unsaved edits. Keeping your edits means ${keepClause}${keepKeepsDisk ? keepBackupClause : ""}; ${
           reloadKeepsEdits
             ? "reloading keeps your unsaved edits in Version history."
             : "reloading discards your unsaved edits."

@@ -98,7 +98,9 @@ the names promise more than they deliver (#1293):
   the attack does what a legitimate explicit save does rather than slipping past a guard
   aimed at it, and the `.docx` branch's post-write `SaveVerificationError` narrows it
   further. `/api/convert` and `/api/apply-changes` are the same shape but conditional on the
-  active document being an on-disk `.docx`.
+  active document being an on-disk `.docx`, except that `/api/convert` also takes an on-disk
+  `.pmd` (the editor's Save As), for which it refuses `outputPath` and writes only the
+  derived `<name>.md` beside the file.
   Measured, not inferred (express 5.2.1, re-measured on 5.3.0): `text/plain`,
   `application/x-www-form-urlencoded`, `multipart/form-data` and a missing Content-Type all
   leave `req.body` undefined, so an attacker reaches the handler but cannot inject a single

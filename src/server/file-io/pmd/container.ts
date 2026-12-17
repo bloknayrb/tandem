@@ -60,9 +60,9 @@ export type PmdContainerError =
 
 /**
  * Conditions that make a file invalid PMD but still readable. Tandem opens such
- * a file read-only rather than refusing it: Git's `core.autocrlf` produces CR
- * line ends on Windows, and a save would otherwise "fix" bytes the user never
- * touched.
+ * a file and refuses to save into it rather than refusing to open it: Git's
+ * `core.autocrlf` produces CR line ends on Windows, and a save would otherwise
+ * "fix" bytes the user never touched.
  */
 export interface PmdConditions {
   bom: boolean;
@@ -133,9 +133,8 @@ function splitSections(
     if (name === "end") return { sections, endIndex: i };
     if (!(ORDER as readonly string[]).includes(name)) {
       // The name is file text, perhaps from a section that never reaches a
-      // reader (comments): it is named only when it looks like a section name.
-      const shown = /^[a-z-]{1,32}$/.test(name) ? ` ${name}` : "";
-      return { code: "bad-container", line: i + 1, reason: `unknown section${shown}` };
+      // reader (comments), and this message can reach Claude: never echoed.
+      return { code: "bad-container", line: i + 1, reason: "unknown section" };
     }
     sections.push({ name: name as SectionName, marker: line, lines: [], line: i + 1 });
   }

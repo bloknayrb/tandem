@@ -162,6 +162,13 @@ const CENSUS: Acknowledged[] = [
       "the two arms of one restore triple (docx buffer, text) — one try/finally covers both; the shared core of a backup restore and Replay tutorial (#2605)",
   },
   {
+    file: "server/documents/pmd-save.ts",
+    key: "savePmdToDisk",
+    count: 1,
+    rearm: "required",
+    reason: "a .pmd's explicit save: the body merged into the file on disk, rearmed in its finally",
+  },
+  {
     file: "server/mcp/annotations.ts",
     key: "tandem_exportAnnotations",
     count: 1,
@@ -455,15 +462,15 @@ describe("document write / rearmWatch site pin (#1749)", () => {
     );
 
     expect(observed).toEqual(expected);
-    // 21 write CALL sites, and the arithmetic is worth keeping explicit because
+    // 22 write CALL sites, and the arithmetic is worth keeping explicit because
     // separate changes each landed on a number from a different base: 17, plus
     // the two `app-data-owner.ts` sites from #1787 (the ownership stamp and the
     // legacy-migration completion marker), plus `touchSession` from #1880, plus
-    // `restampMovedSession` from #2400 (the moved session's stored path). A
-    // `git grep` returns 24 lines; the three extra are the definitions at
-    // `file-io/index.ts` (×2) and `integrations/apply.ts`, which the walk skips
-    // by construction.
-    expect(sites).toHaveLength(21);
+    // `restampMovedSession` from #2400 (the moved session's stored path), plus
+    // `savePmdToDisk` (a .pmd's explicit save). A `git grep` returns 25 lines;
+    // the three extra are the definitions at `file-io/index.ts` (×2) and
+    // `integrations/apply.ts`, which the walk skips by construction.
+    expect(sites).toHaveLength(22);
   });
 
   it("no write site keys to <module>", () => {

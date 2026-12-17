@@ -29,6 +29,7 @@ import {
   reportKeptBackupOnFailure,
   unsavedEditsOf,
 } from "./keep-unsaved.js";
+import { replacePmdBody } from "./pmd-restore.js";
 import { getOpenDocs, type OpenDoc } from "./registry.js";
 import { assertReloadFits, assertRestoreFits } from "./sync-state-cap.js";
 import { isReloadInProgress, reloadFromDisk } from "./watcher.js";
@@ -36,7 +37,7 @@ import { isReloadInProgress, reloadFromDisk } from "./watcher.js";
 /** Formats restorable from pre-overwrite doc-backups. .docx joined .md/.txt once
  *  the binary save path also snapshots before overwriting; the snapshot module
  *  is format-agnostic (raw bytes), so a .docx snapshot restores byte-identical. */
-const RESTORE_FORMATS = new Set(["md", "txt", "docx"]);
+const RESTORE_FORMATS = new Set(["md", "txt", "docx", "pmd"]);
 
 /**
  * The checks every caller-initiated replace runs before reading anything: open, file-backed,
@@ -55,7 +56,7 @@ export function assertReplaceable(id: string): OpenDoc {
   if (!RESTORE_FORMATS.has(existing.format)) {
     throw Object.assign(
       new Error(
-        `Backup snapshots exist only for .md/.txt/.docx documents (this is ${existing.format}).`,
+        `Backup snapshots exist only for .md/.txt/.docx/.pmd documents (this is ${existing.format}).`,
       ),
       { code: "UNSUPPORTED_FORMAT" },
     );
@@ -111,6 +112,8 @@ export async function replaceContentAndReload(
   content: string | Buffer,
   opts: ReplaceOptions,
 ): Promise<{ diskKept: boolean; unsavedEditsKept?: KeptBackup }> {
+  // A `.pmd` restore replaces the body only and never writes the file.
+  if (existing.format === "pmd") return replacePmdBody(id, existing, content, opts);
   const { actor, protect } = opts;
   const appDataDir = resolveAppDataDir();
   const isDocx = existing.format === "docx";

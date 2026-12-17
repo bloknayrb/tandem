@@ -20,7 +20,10 @@ import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
 
 const convertToMarkdown = vi.fn();
-vi.mock(import("../../src/server/mcp/convert.js"), () => ({ convertToMarkdown }));
+vi.mock(import("../../src/server/mcp/convert.js"), () => ({
+  convertToMarkdown,
+  TOOL_CONVERTIBLE_FORMATS: new Set(["docx"]),
+}));
 
 const { registerDocumentTools } = await import("../../src/server/mcp/document.js");
 

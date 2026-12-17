@@ -84,16 +84,27 @@ interface DocFacts {
 export function unsavedEditsOf(id: string, doc: Y.Doc, docState: DocFacts): string | null {
   if (!keepsUnsavedEditsOnDiscard(docState)) return null;
   if (!isDirty(id) && readPendingConflict(doc) === undefined) return null;
-  const adapter = getAdapter(docState.format);
-  if (!adapter.save) return null;
   try {
-    return adapter.save(doc);
+    return unsavedEditsText(doc, docState.format);
   } catch (err) {
     // The edits cannot be serialized, so they cannot be kept: refuse, under the
     // code that says so, rather than let the action discard them.
     console.error("[KeepUnsaved] serializing the unsaved edits failed for %s:", id, err);
     throw backupFailedError(docState.filePath);
   }
+}
+
+/**
+ * A document's unsaved edits as backup text: `adapter.backupText` where the
+ * format has one (`.pmd`: its body as Markdown, since its own bytes need the
+ * file on disk), else `adapter.save`. The one reader of either for a backup,
+ * so no caller can treat a `.pmd` as having none. Null for a format with
+ * neither. Throws when serializing fails.
+ */
+export function unsavedEditsText(doc: Y.Doc, format: string): string | null {
+  const adapter = getAdapter(format);
+  if (adapter.backupText) return adapter.backupText(doc);
+  return adapter.save ? adapter.save(doc) : null;
 }
 
 /** The refusal a Claude action answers with when the edits could not be kept. */
@@ -251,6 +262,8 @@ export function notifyUnsavedEditsKept(
   action: DiscardingAction,
   kept: KeptBackup,
   outcome: "done" | "failed" = "done",
+  /** Appended to the message (a `.pmd` restore's note that the file is unchanged). */
+  note = "",
 ): void {
   const name = path.basename(filePath);
   const verb = action === "reload" ? "reload" : action === "restore" ? "restore" : "close";
@@ -269,7 +282,7 @@ export function notifyUnsavedEditsKept(
     message:
       outcome === "failed"
         ? `${what} Your unsaved edits had been kept as a backup first, which you can restore if they are gone.`
-        : `${what} Your unsaved edits were kept as a backup, which you can restore.`,
+        : `${what} Your unsaved edits were kept as a backup, which you can restore.${note}`,
     documentId,
     backupName: kept.name,
     dedupKey: `unsaved-edits-kept:${documentId}:${kept.name}`,

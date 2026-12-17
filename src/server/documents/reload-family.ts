@@ -56,7 +56,7 @@ import {
   snapshotBeforeFirstWrite,
   snapshotKind,
 } from "../file-io/doc-backup.js";
-import type { Prepared } from "../file-io/index.js";
+import { type Prepared, readsBytes } from "../file-io/index.js";
 import { restoreBom } from "../file-io/line-endings.js";
 import { canSaveToDisk, saveDocumentToDiskRetryingLock } from "../mcp/document-service.js";
 import { isWelcomeDocPath, resetTutorialAnnotations } from "../mcp/tutorial-annotations.js";
@@ -237,6 +237,16 @@ export interface RestoreBackupResult {
   unsavedEditsKept?: KeptBackup;
 }
 
+/** A `.pmd` restore replaces the text only and writes nothing (`pmd-restore.ts`). */
+function restoreDedupKey(id: string, format: string): string {
+  return format === "pmd" ? `restore-backup:${id}:pmd` : `restore-backup:${id}`;
+}
+
+function restoreNoteFor(format: string): string {
+  if (format !== "pmd") return "";
+  return " Only the text was restored; it is saved into the file when you press Save.";
+}
+
 /**
  * Restore an open document from one of its two on-disk backup namespaces,
  * selected by exact-basename match on `backupName`: a pre-overwrite snapshot
@@ -309,7 +319,11 @@ export async function restoreDocumentFromBackup(
     // #1982: each refuses a backup over MAX_FILE_SIZE before reading it.
     content = useSidecar
       ? await readDocxSidecarBytes(snapshotPath, existing.filePath)
-      : await readSnapshotWithinSizeLimit(snapshotPath, existing.filePath, isDocx);
+      : await readSnapshotWithinSizeLimit(
+          snapshotPath,
+          existing.filePath,
+          readsBytes(existing.format),
+        );
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       throw Object.assign(
@@ -334,26 +348,37 @@ export async function restoreDocumentFromBackup(
     ...(snapshotKind(backupName) === "unsaved" && !useSidecar ? { acknowledge: backupName } : {}),
   });
 
+  const pmdRestoreNote = restoreNoteFor(existing.format);
   if (unsavedEditsKept && actor === "claude") {
     // The kept-edits notice replaces the plain one: it says the same thing and
     // where the discarded edits went.
-    notifyUnsavedEditsKept(id, existing.filePath, "restore", unsavedEditsKept);
+    notifyUnsavedEditsKept(
+      id,
+      existing.filePath,
+      "restore",
+      unsavedEditsKept,
+      "done",
+      pmdRestoreNote,
+    );
   } else {
     pushNotification({
       id: generateNotificationId(),
       type: "file-reloaded",
       severity: "info",
-      message: unsavedEditsKept
-        ? `Restored ${path.basename(existing.filePath)} from backup. Your unsaved edits were kept as a backup.`
-        : `Restored ${path.basename(existing.filePath)} from backup.`,
+      message:
+        (unsavedEditsKept
+          ? `Restored ${path.basename(existing.filePath)} from backup. Your unsaved edits were kept as a backup.`
+          : `Restored ${path.basename(existing.filePath)} from backup.`) + pmdRestoreNote,
       documentId: id,
-      dedupKey: `restore-backup:${id}`,
+      // Its own key for a `.pmd`: the editor's "Restored." shares the plain key,
+      // and the newer of two notices on one key replaces the other.
+      dedupKey: restoreDedupKey(id, existing.format),
       timestamp: Date.now(),
     });
   }
 
   return {
-    message: `Restored ${path.basename(existing.filePath)} from backup ${backupName}.`,
+    message: `Restored ${path.basename(existing.filePath)} from backup ${backupName}.${pmdRestoreNote}`,
     restoredFrom: snapshotPath,
     filePath: existing.filePath,
     ...(unsavedEditsKept ? { unsavedEditsKept } : {}),
