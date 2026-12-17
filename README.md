@@ -11,10 +11,6 @@
   <a href="https://github.com/bloknayrb/tandem/releases/latest"><img src="https://img.shields.io/github/v/release/bloknayrb/tandem?label=release" alt="Latest release"></a>
 </p>
 
-<p align="center">
-  <a href="https://glama.ai/mcp/servers/bloknayrb/tandem"><img width="380" height="200" src="https://glama.ai/mcp/servers/bloknayrb/tandem/badge" alt="Tandem MCP server"></a>
-</p>
-
 **A Markdown editor for the files on your disk, with Claude Code or Claude Desktop working on them in place.**
 
 Point at a sentence, ask about it, and accept or dismiss what Claude suggests. No more copy and paste.
@@ -181,6 +177,12 @@ Tandem is at v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records wha
 | [CHANGELOG](CHANGELOG.md) | release notes |
 
 **[Browse all documentation](docs/README.md)**, grouped by what you're trying to do, with a [glossary](docs/glossary.md) of the terms the pages share.
+
+Tandem's MCP server is listed on Glama:
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/bloknayrb/tandem"><img width="380" height="200" src="https://glama.ai/mcp/servers/bloknayrb/tandem/badge" alt="Tandem MCP server"></a>
+</p>
 
 ## License
 
