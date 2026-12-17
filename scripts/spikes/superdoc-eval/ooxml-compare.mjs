@@ -100,6 +100,32 @@ export function root(xml) {
 /** Byte-exact LCS over raw strings. Returns ops in order:
  *  {op:"same",a,b} | {op:"del",a} | {op:"ins",b}. */
 export function align(A, B) {
+  // Trim the common prefix and suffix first: near-identical files then align
+  // in linear time, and long documents with one edit stay within the DP limit.
+  let pre = 0;
+  while (pre < A.length && pre < B.length && A[pre].raw === B[pre].raw) pre++;
+  let suf = 0;
+  while (
+    suf < A.length - pre &&
+    suf < B.length - pre &&
+    A[A.length - 1 - suf].raw === B[B.length - 1 - suf].raw
+  )
+    suf++;
+  const mid = alignDp(A.slice(pre, A.length - suf), B.slice(pre, B.length - suf)).map((o) => ({
+    op: o.op,
+    ...(o.a !== undefined ? { a: o.a + pre } : {}),
+    ...(o.b !== undefined ? { b: o.b + pre } : {}),
+  }));
+  const head = Array.from({ length: pre }, (_, i) => ({ op: "same", a: i, b: i }));
+  const tail = Array.from({ length: suf }, (_, i) => ({
+    op: "same",
+    a: A.length - suf + i,
+    b: B.length - suf + i,
+  }));
+  return [...head, ...mid, ...tail];
+}
+
+function alignDp(A, B) {
   const n = A.length,
     m = B.length;
   if (n * m > 25_000_000) throw new Error(`alignment too large (${n}x${m})`);
@@ -306,6 +332,13 @@ function dupIds(entries) {
 
 const TIMESTAMP_PARTS = new Set(["docProps/core.xml", "docProps/app.xml"]);
 
+function dupNames(entries, side) {
+  const seen = new Set();
+  const dups = new Set();
+  for (const { name } of entries) (seen.has(name) ? dups : seen).add(name);
+  return [...dups].map((n) => `${side}:${n}`);
+}
+
 /** Compare two .docx buffers. `exceptions` is "none" (Gate 2) or "edit" (Gate 3). */
 export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
   const ea = readZip(bufA),
@@ -319,11 +352,15 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
     partsChangedAllowed: [],
     document: null,
     orderChanged:
-      ea.map((e) => e.name).join() !==
+      ea
+        .map((e) => e.name)
+        .filter((n) => mb.has(n))
+        .join() !==
       eb
         .map((e) => e.name)
         .filter((n) => ma.has(n))
         .join(),
+    duplicateEntryNames: [...dupNames(ea, "original"), ...dupNames(eb, "saved")],
     newDuplicateIds: [],
   };
   for (const n of ma.keys()) if (!mb.has(n)) r.partsMissing.push(n);
@@ -371,6 +408,7 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
 /** Gate 2 verdict: nothing but timestamps changed. */
 export function gate2Pass(r) {
   return (
+    r.duplicateEntryNames.length === 0 &&
     r.partsMissing.length === 0 &&
     r.partsAdded.length === 0 &&
     r.partsChanged.length === 0 &&

@@ -200,3 +200,122 @@ test("scrub: custom XML text scrubbed, tags kept", () => {
     .data.toString("utf8");
   assert.equal(out, "<root><Client>Xxxx 0</Client></root>");
 });
+
+// --- Controls added for the PR 2757 review findings -------------------------
+import { crc32, inflateSync } from "node:zlib";
+import { scrubChars } from "./scrub.mjs";
+
+const scrubOne = (name, xml) =>
+  readZip(
+    scrubDocx(
+      writeZip([
+        ...parts(body(BASE)).filter((e) => e.name !== name),
+        { name, data: Buffer.from(xml) },
+      ]),
+    ).buf,
+  )
+    .find((e) => e.name === name)
+    .data.toString("utf8");
+
+test("leak check catches non-Latin text and numeric character references", () => {
+  const doc = (t) => [
+    { name: "word/document.xml", data: Buffer.from(`<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`) },
+  ];
+  assert.equal(leakCount(doc("Привет")), 1);
+  assert.equal(leakCount(doc("&#1055;&#x440;")), 1);
+  assert.equal(leakCount(doc("Xxx &amp; 00")), 0);
+});
+
+test("numeric character references are scrubbed, named entities kept", () => {
+  assert.equal(scrubChars("&#1055;&#x440;и &amp; A1"), "Xxx &amp; X0");
+});
+
+test("person and object names scrubbed on every tracked-change and drawing element", () => {
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:tblPrChange w:author="Jane Roe" w:id="1"/><w:moveFromRangeStart w:author="Jane Roe" w:name="move1"/><pic:cNvPr id="1" name="ClientX_photo.jpg" descr="Client"/></w:body></w:document>`,
+  );
+  assert.doesNotMatch(x, /Jane|Roe|ClientX|Client"/);
+  assert.match(x, /w:name="move1"/); // move/bookmark names are structural, kept
+});
+
+test("chart caches, app.xml titles and document variables are scrubbed", () => {
+  assert.doesNotMatch(
+    scrubOne("word/charts/chart1.xml", "<c:chartSpace><c:v>Client Revenue</c:v></c:chartSpace>"),
+    /Client/,
+  );
+  assert.doesNotMatch(
+    scrubOne("docProps/app.xml", "<Properties><vt:lpstr>Merger Memo</vt:lpstr></Properties>"),
+    /Merger/,
+  );
+  assert.doesNotMatch(
+    scrubOne(
+      "word/settings.xml",
+      `<w:settings ${W}><w:docVar w:name="Client" w:val="Acme"/></w:settings>`,
+    ),
+    /Acme|Client/,
+  );
+});
+
+test("thumbnail replaced; unknown binaries flagged and exit-worthy; fonts pass", () => {
+  const thumb = { name: "docProps/thumbnail.jpeg", data: Buffer.from("secret-render") };
+  const emf = { name: "word/media/image1.emf", data: Buffer.from("emf") };
+  const font = { name: "word/fonts/font1.odttf", data: Buffer.from("font") };
+  const { buf, summary } = scrubDocx(writeZip([...parts(body(BASE)), thumb, emf, font]));
+  assert.notEqual(
+    readZip(buf)
+      .find((e) => e.name === thumb.name)
+      .data.toString(),
+    "secret-render",
+  );
+  assert.deepEqual(summary.flagged, ["word/media/image1.emf: binary not scrubbed"]);
+});
+
+test("placeholder PNG is well formed (chunk CRCs and IDAT size)", () => {
+  const png = readZip(
+    scrubDocx(
+      writeZip([...parts(body(BASE)), { name: "word/media/a.png", data: Buffer.from("x") }]),
+    ).buf,
+  ).find((e) => e.name === "word/media/a.png").data;
+  let p = 8;
+  let idat = Buffer.alloc(0);
+  while (p < png.length) {
+    const len = png.readUInt32BE(p);
+    const type = png.subarray(p + 4, p + 8);
+    assert.equal(png.readUInt32BE(p + 8 + len), crc32(png.subarray(p + 4, p + 8 + len)));
+    if (type.toString() === "IDAT") idat = Buffer.concat([idat, png.subarray(p + 8, p + 8 + len)]);
+    p += 12 + len;
+  }
+  assert.equal(p, png.length);
+  assert.equal(inflateSync(idat).length, 1 + 3); // one filter byte + one RGB pixel
+});
+
+test("bookmark names and REF/PAGEREF targets survive; quoted field text is scrubbed", () => {
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><w:bookmarkStart w:id="1" w:name="_Toc123"/><w:hyperlink w:anchor="_Toc123"/><w:instrText> PAGEREF _Toc123 \\h </w:instrText><w:instrText> HYPERLINK "https://client.example/a" </w:instrText></w:body></w:document>`,
+  );
+  assert.match(x, /w:name="_Toc123"/);
+  assert.match(x, /w:anchor="_Toc123"/);
+  assert.match(x, /PAGEREF _Toc123/);
+  assert.doesNotMatch(x, /client/);
+});
+
+test("duplicate zip entries fail Gate 2; a missing part alone does not set orderChanged", () => {
+  const ent = parts(body(BASE));
+  const dup = writeZip([...ent, ent[2]]);
+  const r = compareDocx(orig, dup);
+  assert.deepEqual(r.duplicateEntryNames, ["saved:word/document.xml"]);
+  assert.ok(!gate2Pass(r));
+  const r2 = compareDocx(orig, writeZip(ent.filter((e) => e.name !== "word/numbering.xml")));
+  assert.equal(r2.orderChanged, false);
+});
+
+test("a long document with one edit is compared, not refused", () => {
+  const many = Array.from({ length: 8000 }, (_, i) => P(String(20000000 + i), `Para ${i}`));
+  const edited = [...many];
+  edited[4000] = P("20004000", "Para edited");
+  const r = compareDocx(docx(many), docx(edited));
+  assert.equal(r.document.changes.length, 1);
+  assert.equal(r.document.changes[0].kind, "mod");
+});
