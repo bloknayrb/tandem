@@ -249,7 +249,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 What is deliberately not in v1.0 and is still open. Closed and shipped rows from the old
 deferred table are in the history file.
 
-**v1.1 (committed)**
+**Next (committed)**
 - **Cloud BYO-model providers** (OpenAI, Gemini, Anthropic API keys) and their adapter. Hidden in the product until they work ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), P4).
 
 **Deferred, open**
@@ -281,7 +281,7 @@ deferred table are in the history file.
 
 These are intentional scope boundaries, not bugs:
 
-- **No `.docx`.** Release builds open `.md`, `.txt` and `.html` (`.html` opens read-only). `.docx` is shelved (ADR-053).
+- **No `.docx`.** Release builds open `.md`, `.txt`, `.html` and Portable Markdown `.pmd` (`.html` opens read-only; a `.pmd` is never autosaved). `.docx` is shelved (ADR-053).
 - **No Cowork setup.** Tandem does not set itself up inside Claude Desktop's Cowork, and Cowork is not a supported surface (ADR-055).
 - **No LAN exposure.** Tandem listens on this computer only; a non-loopback `TANDEM_BIND_HOST` is refused at start (ADR-056).
 - No formula support in tables
@@ -294,7 +294,7 @@ These are intentional scope boundaries, not bugs:
 ## Future Extensions (v2+)
 
 - **Progressive Web App (PWA)** — Lower priority now that the desktop app ships. Would still be useful as a lighter-weight alternative for users who prefer not to install a native app.
-- Further model providers beyond v1.1's cloud slice, through the same registry surface (ADR-039)
+- Further model providers beyond the committed cloud slice, through the same registry surface (ADR-039)
 - Spreadsheet component (Handsontable/AG Grid)
 - Drawing/freeform annotation layer
 - Exportable annotated documents as PDF (Markdown and JSON annotation export already ship)

@@ -230,7 +230,7 @@ Until then, a scratchpad lives only in this window, so Tandem guards it in two w
 - **Markdown** (`.md`) — Full read-write support. Your content round-trips exactly; some *formatting style* is canonicalized on the first save. See [Markdown formatting](#markdown-formatting) below.
 - **Plain text** (`.txt`) — Full read-write support. One behaviour differs from Markdown:
   see [Line breaks in plain text](#line-breaks-in-plain-text) below.
-- **Portable Markdown** (`.pmd`) — Read-write, saved only when you press Save. See [Portable Markdown](#portable-markdown) below.
+- **Portable Markdown** (`.pmd`) — Read-write, saved only when you press Save or ask Claude to. See [Portable Markdown](#portable-markdown) below.
 - **HTML** (`.html`, `.htm`) — Read-only. It opens for reading and annotating, and the file is never written back: HTML is the one supported format with no save path at all, so it opens read-only rather than accepting edits it would silently drop on tab close.
 
 **Word (`.docx`) isn't supported in this version.** Word support wasn't reliable enough for serious work, so it has been [taken out of the app for now](glossary.md#docx-support), and a `.docx` is refused with a message saying so. To work on a Word document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only, and open that.
@@ -241,8 +241,8 @@ Until then, a scratchpad lives only in this window, so Tandem guards it in two w
 document together with its styles, images, layout, form fields, comments and signatures in one
 file. Tandem opens the document's text for editing; everything else stays in the file as it was.
 
-- **Saving.** A `.pmd` is written only when you press Save (Ctrl+S, or Save in the menu). It is
-  never auto-saved. Save merges your text into the file as it is on disk at that moment and keeps
+- **Saving.** A `.pmd` is written only when you press Save (Ctrl+S, or Save in the menu) or ask
+  Claude to save it. It is never auto-saved. Save merges your text into the file as it is on disk at that moment and keeps
   its other sections. If another program changes the file while it is open, Tandem asks which
   version to keep, as for any document.
 - **What Save tells you.** After a save, Tandem lists anything it changed besides your text. A
@@ -345,7 +345,7 @@ If another program changes a file you have open — a git checkout, a sync servi
 If you *do* have unsaved edits, Tandem won't choose for you. A banner at the top of the document says the file changed on disk while you have unsaved edits, and offers:
 
 - **Keep my edits** — keep what's in the editor. Your next save overwrites the changes on disk, so Tandem first keeps the version on disk as a backup, which you can bring back from Version history (command palette: "Version history: restore a backup…").
-- **Reload from file** — load the version on disk. For a `.md` or `.txt` file you can edit, your unsaved edits are kept as a backup first, in Version history; if they can't be kept (the backup folder is full or can't be written), nothing is reloaded and the banner offers **Reload anyway**, which discards them. For other files, reloading discards your unsaved edits, and the banner says so.
+- **Reload from file** — load the version on disk. For a `.md`, `.txt` or `.pmd` file you can edit, your unsaved edits are kept as a backup first, in Version history; if they can't be kept (the backup folder is full or can't be written), nothing is reloaded and the banner offers **Reload anyway**, which discards them. For other files, reloading discards your unsaved edits, and the banner says so.
 - **Compare** — for a `.md` or `.txt` file, see what is different between the file on disk and your document before you choose.
 
 ![A banner across the top of the document saying the file changed on disk while you have unsaved edits, with Keep my edits and Reload from file buttons](screenshots/18-external-conflict-banner.png)
