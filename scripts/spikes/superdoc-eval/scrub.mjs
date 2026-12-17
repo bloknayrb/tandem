@@ -45,10 +45,15 @@ const leaks = (s) =>
       /[\p{L}\p{M}\p{N}]/u.test((i % 2 ? (refChar(seg) ?? "") : seg).replace(/[xX0]/g, "")),
     );
 
+// Start-tag patterns below are quote-aware: an attribute value may hold a raw
+// ">" (legal XML), which must not end the tag early.
 // Elements whose text content is scrubbed whole. The leak check reads the same list.
 const TEXT_NAMES =
-  "w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|cp:contentStatus|dc:identifier|cp:version|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr|vt:bstr|vt:i1|vt:i2|vt:i4|vt:i8|vt:int|vt:ui1|vt:ui2|vt:ui4|vt:ui8|vt:uint|vt:r4|vt:r8|vt:decimal|vt:cy";
-const TEXT_ELEMS = new RegExp(`(<(${TEXT_NAMES})(\\s[^>]*)?>)([^<]*)(</\\2>)`, "g");
+  "w:t|w:delText|a:t|m:t|c:v|dc:creator|cp:lastModifiedBy|dc:title|dc:subject|cp:keywords|dc:description|cp:category|cp:contentStatus|dc:identifier|cp:version|Company|Manager|Template|HyperlinkBase|vt:lpwstr|vt:lpstr|vt:bstr|vt:i1|vt:i2|vt:i4|vt:i8|vt:int|vt:ui1|vt:ui2|vt:ui4|vt:ui8|vt:uint|vt:r4|vt:r8|vt:decimal|vt:cy|c:f|cx:f|cx:v|cx:pt";
+const TEXT_ELEMS = new RegExp(
+  `(<(${TEXT_NAMES})(\\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(</\\2>)`,
+  "g",
+);
 
 // ---------------------------------------------------------------- field codes
 // A field's instruction can be split over several w:instrText runs, so each
@@ -154,7 +159,7 @@ export const scrubInstr = (instr, bookmarks = new Set()) => {
   return out + instr.slice(at);
 };
 const FIELD_PARTS =
-  /<w:fldChar\b[^>]*\bw:fldCharType=["'](begin|separate|end)["'][^>]*>|(<w:(?:del)?[iI]nstrText(?:\s[^>]*)?>)([^<]*)(<\/w:(?:del)?[iI]nstrText>)/g;
+  /<w:fldChar\b(?:[^>"']|"[^"]*"|'[^']*')*\bw:fldCharType=["'](begin|separate|end)["'](?:[^>"']|"[^"]*"|'[^']*')*>|(<w:(?:del)?[iI]nstrText(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(<\/w:(?:del)?[iI]nstrText>)/g;
 /** Every field's instruction nodes: [{nodes:[{bodyStart,bodyEnd}]}]. */
 function fields(x) {
   const all = [];
@@ -208,7 +213,8 @@ function scrubFields(x, bookmarks) {
 }
 // Names that fields refer to and the scrubber keeps: bookmarks (REF, PAGEREF,
 // formulas) and document variables (DOCVARIABLE).
-const BOOKMARK_NAME = /<(?:w:bookmarkStart|w:docVar)\b[^>]*\bw:name=(["'])(.*?)\1/g;
+const BOOKMARK_NAME =
+  /<(?:w:bookmarkStart|w:docVar)\b(?:[^>"']|"[^"]*"|'[^']*')*\bw:name=(["'])(.*?)\1/g;
 
 // ---------------------------------------------------------------- attributes
 // Both quote styles are matched. Person attributes, on any element (tracked
@@ -230,28 +236,45 @@ const W_VAL = /(\s(?:w:val)=)(["'])(.*?)\2/g;
 /** [elements, attributes, transform(value, bookmarks)]. A value is clean when
  *  its transform leaves it unchanged, which is also the leak check. */
 const ATTR_RULES = [
-  [/<w:hyperlink\b[^>]*>/g, /(\s(?:w:tooltip)=)(["'])(.*?)\2/g, scrubChars],
-  [/<w:fldSimple\b[^>]*>/g, /(\s(?:w:instr)=)(["'])(.*?)\2/g, scrubInstr],
+  [/<w:hyperlink\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:tooltip)=)(["'])(.*?)\2/g, scrubChars],
+  [/<w:fldSimple\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:w:instr)=)(["'])(.*?)\2/g, scrubInstr],
   [
-    /<(wp:docPr|pic:cNvPr|wps:cNvPr|a:hlinkClick|a:hlinkHover)\b[^>]*>/g,
+    /<(wp:docPr|pic:cNvPr|wps:cNvPr|a:hlinkClick|a:hlinkHover)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     /(\s(?:descr|title|name|tooltip)=)(["'])(.*?)\2/g,
     scrubChars,
   ],
   // Free text only. Checkbox and dropdown w:default/w:result values are
   // booleans and indexes; a text input's w:default is handled in TEXT_INPUT.
-  [/<(w:alias|w:tag|w:helpText|w:statusText|w:listEntry)\b[^>]*>/g, W_VAL, scrubChars],
-  [/<w:docVar\b[^>]*>/g, W_VAL, scrubChars],
+  [
+    /<(w:alias|w:tag|w:helpText|w:statusText|w:listEntry)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    W_VAL,
+    scrubChars,
+  ],
+  [/<w:docVar\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
   // Building-block references (sdt placeholders, docPartObj); scrubbed with the
   // same mapping as the glossary's w:name, so the link still resolves.
-  [/<w:docPart\b[^>]*>/g, W_VAL, scrubChars],
-  [/<(w:tblCaption|w:tblDescription)\b[^>]*>/g, W_VAL, scrubChars], // table alt text
-  [/<(w:comboBox|w:dropDownList)\b[^>]*>/g, /(\s(?:w:lastValue)=)(["'])(.*?)\2/g, scrubChars],
-  [/<w:listItem\b[^>]*>/g, /(\s(?:w:displayText|w:value)=)(["'])(.*?)\2/g, scrubChars],
-  [/<w:attr\b[^>]*>/g, W_VAL, scrubChars], // smartTagPr / customXmlPr properties
-  [/<(w:connectString|w:query|w:udl|w:table|w:src)\b[^>]*>/g, W_VAL, scrubChars], // mail merge
-  [/<w:lvlText\b[^>]*>/g, W_VAL, scrubLvlText],
+  [/<w:docPart\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars],
+  [/<(w:tblCaption|w:tblDescription)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars], // table alt text
   [
-    /<v:[A-Za-z]+\b[^>]*>/g,
+    /<(w:comboBox|w:dropDownList)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:w:lastValue)=)(["'])(.*?)\2/g,
+    scrubChars,
+  ],
+  [
+    /<w:listItem\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    /(\s(?:w:displayText|w:value)=)(["'])(.*?)\2/g,
+    scrubChars,
+  ],
+  [/<w:attr\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars], // smartTagPr / customXmlPr properties
+  [
+    /<(w:connectString|w:query|w:udl|w:table|w:src)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+    W_VAL,
+    scrubChars,
+  ], // mail merge
+  [/<we:property\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, /(\s(?:value)=)(["'])(.*?)\2/g, scrubChars], // web add-in settings
+  [/<w:lvlText\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubLvlText],
+  [
+    /<v:[A-Za-z]+\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     /(\s(?:alt|title|o:title|string|href|o:href)=)(["'])(.*?)\2/g,
     scrubChars,
   ],
@@ -260,24 +283,30 @@ const ATTR_RULES = [
 // the lazy match must not run from a self-closing one into a later field.
 const FIXED_DATE = "2000-01-01T00:00:00Z";
 // Dates are replaced whole by a fixed valid date, not scrubbed by character.
-const DATE_ELEMS = /(<(vt:filetime|vt:date)(\s[^>]*)?>)([^<]*)(<\/\2>)/g;
-const DATE_ATTR = [/<w:date\b[^>]*>/g, /(\s(?:w:fullDate)=)(["'])(.*?)\2/g, () => FIXED_DATE];
+const DATE_ELEMS = /(<(vt:filetime|vt:date)(\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(<\/\2>)/g;
+const DATE_ATTR = [
+  /<w:date\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
+  /(\s(?:w:fullDate)=)(["'])(.*?)\2/g,
+  () => FIXED_DATE,
+];
 // Building-block names, descriptions and categories, only in the glossary part
 // (elsewhere w:name is a form-field name, which is kept).
-const GLOSSARY_ATTR = [/<(w:name|w:description)\b[^>]*>/g, W_VAL, scrubChars];
+const GLOSSARY_ATTR = [/<(w:name|w:description)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars];
 // w:fldData is a base64 payload (EndNote keeps whole citation records there).
 // It is replaced by zero bytes of the same decoded length.
-const FLD_DATA = /(<w:fldData(?:\s[^>]*)?>)([^<]*)(<\/w:fldData>)/g;
+const FLD_DATA = /(<w:fldData(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)([^<]*)(<\/w:fldData>)/g;
 const zeroFldData = (b64) => Buffer.alloc(Buffer.from(b64, "base64").length).toString("base64");
-const TEXT_INPUT = /<w:textInput\b(?:[^>]*\/>|[^>]*>[\s\S]*?<\/w:textInput>)/g;
-const TEXT_INPUT_DEFAULT = [/<w:default\b[^>]*>/g, W_VAL, scrubChars];
+const TEXT_INPUT =
+  /<w:textInput\b(?:(?:[^>"']|"[^"]*"|'[^']*')*\/>|(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/w:textInput>)/g;
+const TEXT_INPUT_DEFAULT = [/<w:default\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, W_VAL, scrubChars];
 // customXml data parts: every attribute value except namespace declarations.
 const CUSTOM_ATTRS = [
-  /<[^\s/>!?][^>]*>/g,
+  /<[^\s/>!?](?:[^>"']|"[^"]*"|'[^']*')*>/g,
   /(\s(?!xmlns|xsi:|xml:)[\w:.-]+=)(["'])(.*?)\2/g,
   scrubChars,
 ];
-const isCustomData = (name) => /^customXml\//.test(name) && !/itemProps|_rels/.test(name);
+// OPC part names are case-insensitive.
+const isCustomData = (name) => /^customxml\//i.test(name) && !/itemprops|_rels/i.test(name);
 /** Apply one rule; `onValue` sees each value and returns its replacement. */
 const applyRule = (x, [elems, attrs, fn], bookmarks, onValue) =>
   x.replace(elems, (tag) =>
@@ -289,7 +318,8 @@ function eachAttrRule(name, x, bookmarks, onValue) {
   x = x.replace(TEXT_INPUT, (blk) => applyRule(blk, TEXT_INPUT_DEFAULT, bookmarks, onValue));
   if (isCustomData(name)) x = applyRule(x, CUSTOM_ATTRS, bookmarks, onValue);
   x = applyRule(x, DATE_ATTR, bookmarks, onValue);
-  if (/^word\/glossary\//i.test(name)) x = applyRule(x, GLOSSARY_ATTR, bookmarks, onValue);
+  if (/^word\/glossary\/document\.xml$/i.test(name))
+    x = applyRule(x, GLOSSARY_ATTR, bookmarks, onValue);
   return x;
 }
 const allBookmarks = (entries) => {
@@ -314,6 +344,21 @@ const GIF_1PX = Buffer.from(
 );
 const PLACEHOLDER = { png: PNG_1PX, jpg: JPG_1PX, jpeg: JPG_1PX, gif: GIF_1PX };
 
+const TEXT_NAME_SET = new Set(TEXT_NAMES.split("|"));
+const LEAF_TEXT = /<([^\s/>!?]+)(?:[^>"']|"[^"]*"|'[^']*')*>([^<]+)<\/\1>/g;
+// Elements whose text is structural (enumerations, numbers, dates, app
+// metadata), and field instructions, which the field check covers.
+const STRUCTURAL_TEXT = new Set(
+  (
+    "Application AppVersion DocSecurity ScaleCrop LinksUpToDate SharedDoc HyperlinksChanged " +
+    "Pages Words Characters Lines Paragraphs CharactersWithSpaces TotalTime cp:revision " +
+    "dcterms:created dcterms:modified cp:lastPrinted dc:language wp:align wp:posOffset " +
+    "wp14:pctWidth wp14:pctHeight c:formatCode w:instrText w:delInstrText w:fldData"
+  ).split(" "),
+);
+const hasWord = (t) =>
+  /[\p{L}\p{M}]{2,}/u.test(t.replace(/&(?:amp|lt|gt|quot|apos);/g, " ").replace(/[xX]+/g, " "));
+
 /** Places a letter or digit other than the x/X/0 placeholders survives: text
  *  nodes, field instructions (a scrubbed instruction must scrub to itself), and
  *  every attribute the scrubber is meant to clear. */
@@ -323,7 +368,9 @@ export function leakCount(entries) {
   let n = 0;
   for (const e of entries) {
     if (/\.rels$/i.test(e.name))
-      for (const rel of e.data.toString("utf8").match(/<Relationship\b[^>]*>/g) ?? [])
+      for (const rel of e.data
+        .toString("utf8")
+        .match(/<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g) ?? [])
         if (
           /TargetMode=["']External["']/.test(rel) &&
           !/\bTarget=(["'])https:\/\/example\.com\/x\1/.test(rel)
@@ -336,6 +383,10 @@ export function leakCount(entries) {
     }
     const x = e.data.toString("utf8");
     for (const m of x.matchAll(TEXTY)) if (leaks(m[4])) n++;
+    // Fail closed: any other element's text with a real word in it (two or more
+    // letters that aren't placeholders) counts, whatever its prefix or part.
+    for (const m of x.matchAll(LEAF_TEXT))
+      if (!STRUCTURAL_TEXT.has(m[1]) && !TEXT_NAME_SET.has(m[1]) && hasWord(m[2])) n++;
     for (const m of x.matchAll(DATE_ELEMS)) if (m[4] !== FIXED_DATE) n++;
     for (const m of x.matchAll(FLD_DATA)) if (Buffer.from(m[2], "base64").some((c) => c !== 0)) n++;
     for (const m of x.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>|<!--([\s\S]*?)-->/g))
@@ -392,7 +443,7 @@ export function scrubDocx(buf) {
         summary.attrs++;
         return scrubbed;
       });
-      x = x.replace(/<Relationship\b[^>]*>/g, (rel) => {
+      x = x.replace(/<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>/g, (rel) => {
         if (!/TargetMode=["']External["']/.test(rel)) return rel;
         summary.externalTargets++;
         return rel.replace(/\bTarget=(["']).*?\1/, 'Target="https://example.com/x"');
@@ -406,11 +457,12 @@ export function scrubDocx(buf) {
       return { name, data: Buffer.from(x, "utf8") };
     }
     const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase();
-    if (/^(word\/media|docProps\/thumbnail)/.test(name) && PLACEHOLDER[ext]) {
+    if (/^(word\/media|docProps\/thumbnail)/.test(name) && ext && Object.hasOwn(PLACEHOLDER, ext)) {
       summary.mediaReplaced++;
       return { name, data: PLACEHOLDER[ext] };
     }
     if (/^word\/fonts\//.test(name)) return { name, data }; // embedded fonts carry no document text
+    if (name.endsWith("/") && data.length === 0) return { name, data }; // a directory entry
     summary.flagged.push(`${name}: binary not scrubbed`);
     return { name, data };
   });

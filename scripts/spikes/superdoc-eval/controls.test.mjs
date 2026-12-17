@@ -903,3 +903,103 @@ test("written zip entries carry a valid DOS date (1980-01-01)", () => {
   const cd = z.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
   assert.equal(z.readUInt16LE(cd + 14), 0x0021); // central header date
 });
+
+// --- Controls added for the PR 2757 review, round 8 ---------------------------
+
+test("fail closed: text under an unexpected prefix or element is counted", () => {
+  const ns0 =
+    '<ns0:document xmlns:ns0="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><ns0:body><ns0:p><ns0:r><ns0:t>Acme Corp settlement</ns0:t></ns0:r></ns0:p></ns0:body></ns0:document>';
+  assert.equal(leakCount([{ name: "word/document.xml", data: Buffer.from(ns0) }]), 1);
+  const { summary } = scrubDocx(
+    writeZip([
+      ...parts(body(BASE)).filter((e) => e.name !== "word/document.xml"),
+      { name: "word/document.xml", data: Buffer.from(ns0) },
+    ]),
+  );
+  assert.ok(summary.leakedTextNodes > 0);
+  // Structural text (numbers, app metadata, enumerations) is not a leak.
+  const app =
+    "<Properties><Application>Microsoft Office Word</Application><Pages>3</Pages></Properties>";
+  assert.equal(leakCount([{ name: "docProps/app.xml", data: Buffer.from(app) }]), 0);
+});
+
+test("custom XML parts are found case-insensitively", () => {
+  const out = readZip(
+    scrubDocx(
+      writeZip([
+        ...parts(body(BASE)),
+        {
+          name: "CustomXML/item1.xml",
+          data: Buffer.from('<r><Client name="Acme">Acme Holdings</Client></r>'),
+        },
+      ]),
+    ).buf,
+  )
+    .find((e) => e.name === "CustomXML/item1.xml")
+    .data.toString("utf8");
+  assert.doesNotMatch(out, /Acme/);
+});
+
+test("web add-in settings and chart references are scrubbed", () => {
+  const we =
+    '<we:webextension><we:properties><we:property name="matter" value="&quot;Acme v. Roe 117&quot;"/></we:properties></we:webextension>';
+  const chart = "<c:chartSpace><c:f>Clients!$A$1</c:f></c:chartSpace>";
+  const src = [
+    ...parts(body(BASE)),
+    { name: "word/webextensions/webextension1.xml", data: Buffer.from(we) },
+    { name: "word/charts/chart1.xml", data: Buffer.from(chart) },
+  ];
+  const { buf, summary } = scrubDocx(writeZip(src));
+  const all = readZip(buf)
+    .map((e) => e.data.toString("utf8"))
+    .join("");
+  assert.doesNotMatch(all, /Acme|Roe|Clients/);
+  assert.match(all, /we:property name="matter"/);
+  assert.equal(summary.leakedTextNodes, 0);
+});
+
+test('an attribute value holding a raw ">" is still scrubbed', () => {
+  const x = scrubOne(
+    "word/document.xml",
+    `<w:document ${W}><w:body><wp:docPr id="1" name="Pic" descr="Acme > Beta logo"/></w:body></w:document>`,
+  );
+  assert.doesNotMatch(x, /Acme|Beta/);
+  assert.match(x, /descr="Xxxx > Xxxx xxxx"/);
+});
+
+test("glossary styles keep their names; only the glossary document is scrubbed", () => {
+  const styles = `<w:styles ${W}><w:style w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>`;
+  const out = readZip(
+    scrubDocx(
+      writeZip([
+        ...parts(body(BASE)),
+        { name: "word/glossary/styles.xml", data: Buffer.from(styles) },
+      ]),
+    ).buf,
+  )
+    .find((e) => e.name === "word/glossary/styles.xml")
+    .data.toString("utf8");
+  assert.match(out, /w:val="heading 1"/);
+});
+
+test("a media file with a prototype-key extension does not crash", () => {
+  const { summary } = scrubDocx(
+    writeZip([...parts(body(BASE)), { name: "word/media/x.constructor", data: Buffer.from("x") }]),
+  );
+  assert.ok(summary.flagged.includes("word/media/x.constructor: binary not scrubbed"));
+});
+
+test("directory entries pass through without a flag", () => {
+  const { summary } = scrubDocx(
+    writeZip([...parts(body(BASE)), { name: "word/", data: Buffer.alloc(0) }]),
+  );
+  assert.deepEqual(summary.flagged, []);
+});
+
+test("a container's closing-tag change is reported alongside its child changes", () => {
+  const b = [...BASE];
+  b[2] = b[2].replace("Cell A", "Cell A edited").replace("</w:tr></w:tbl>", "</w:tr></w:tbl >");
+  const r = compareDocx(orig, docx(b));
+  assert.ok(r.document.changes.some((c) => c.tag === "w:tbl" && c.kind === "mod"));
+  assert.ok(r.document.changes.some((c) => c.path.includes("w:tc")));
+});

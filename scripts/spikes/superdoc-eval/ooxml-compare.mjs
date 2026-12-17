@@ -268,8 +268,12 @@ function diffList(xa, A, xb, B, path, out) {
         const before = out.length;
         if (CONTAINERS.has(a.tag) && a.openTag === b.openTag)
           diffList(xa, elemChildren(xa, a), xb, elemChildren(xb, b), at, out);
-        // A container whose children all match can still differ (its closing tag).
-        if (out.length === before)
+        // A container can differ outside its children (its closing tag), with
+        // or without child changes.
+        if (
+          out.length === before ||
+          xa.slice(a.innerEnd ?? a.end, a.end) !== xb.slice(b.innerEnd ?? b.end, b.end)
+        )
           out.push({ kind: "mod", path: at, tag: a.tag, a: a.raw, b: b.raw });
       } else {
         if (a) out.push({ kind: "del", path: label(a, d.a), tag: a.tag, a: a.raw });
@@ -569,7 +573,8 @@ const MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 // The attributes "ids" mode may add: paragraph ids, and on the root the w14
 // declaration, the mc declaration and a w14 entry in mc:Ignorable.
 const ID_MODE_ATTRS = /\s(?:w14:paraId|w14:textId|xmlns:w14|xmlns:mc|mc:Ignorable)=(["'])[^"']*\1/g;
-const OPEN_TAGS = /<[^/!?][^>]*>/g;
+// Quote-aware: an attribute value may hold a raw ">".
+const OPEN_TAGS = /<[^/!?](?:[^>"']|"[^"]*"|'[^']*')*>/g;
 /** a→b differs only by ids added to elements that had none, plus the root's
  *  w14 declaration (correct URI) and its listing in mc:Ignorable. Every
  *  original paraId and textId stays on its own element, unchanged. */
