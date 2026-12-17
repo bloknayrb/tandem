@@ -81,6 +81,8 @@ interface HarnessInit {
    */
   reopenPollMs?: number;
   reopenTimeoutMs?: number;
+  /** What `closeTab` resolves to; by default it returns nothing. */
+  closeResponse?: () => Response;
 }
 
 interface Harness {
@@ -199,6 +201,7 @@ function harness(init: HarnessInit = {}): Harness {
     closeTab: (id) => {
       calls.log.push(`closeTab:${id}`);
       calls.closeTab.push(id);
+      if (init.closeResponse) return Promise.resolve(init.closeResponse());
       state.tabs = state.tabs.filter((t) => t.id !== id);
       return undefined;
     },
@@ -803,6 +806,20 @@ describe("createDocumentWorkspace — the close funnel", () => {
     expect(h.calls.closeTab).toEqual([]);
     expect(h.calls.onTabClosed).toEqual([]);
     expect(h.calls.scratchpadCleared).toEqual([]);
+    h.dispose();
+  });
+
+  it("keeps a dirty .pmd tab's state when the server refuses its close", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    pmd.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+    const refused = () => new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 });
+    const h = harness({ tabs: [pmd], activeTabId: "p", closeResponse: refused });
+    h.confirmReplies.push(true);
+    expect(await h.ws.closeTabAndRecord("p")).toBe(false);
+    expect(h.calls.closeTab).toEqual(["p"]);
+    expect(h.stack).toEqual([]);
+    expect(h.calls.log).not.toContain("onTabClosed:p");
+    expect(h.calls.setActiveTabId).toEqual(["p"]);
     h.dispose();
   });
 

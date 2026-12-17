@@ -67,7 +67,7 @@ import {
 } from "../tabs/tab-context-menu";
 import { saveExactTarget, type TargetSaveRefusal } from "../tabs/target-save.js";
 import type { OpenTab } from "../types.js";
-import { confirmCloseWithUnsavedEdits, reportCloseResult } from "./close-confirm";
+import { closeAndDrop, confirmCloseWithUnsavedEdits } from "./close-confirm";
 import type { ClosedTabRecord } from "./useClosedTabStack.svelte";
 import type { NotificationsState } from "./useNotifications.svelte";
 
@@ -502,27 +502,25 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
     // record (a rename while a dialog was open changes `filePath`).
     const live = current();
     if (!live) return true;
-    // All confirms (whichever applied) passed — now safe to discard the
-    // scratchpad recovery copy so the next scratchpad open doesn't restore
-    // content the user just accepted losing.
-    if (scratchpadUuidToClear) {
-      opts.scratchpad.clearUnsaved(scratchpadUuidToClear);
-    }
-    if (!isUploadPath(live.filePath)) {
-      opts.closedTabStack.push({ filePath: live.filePath, closedAt: Date.now() });
-    }
-    // Drop any source-view flag + draft for the closed tab so the maps don't leak (#1021).
-    if (sourceViewTabs.has(tabId)) {
-      const next = new Set(sourceViewTabs);
-      next.delete(tabId);
-      sourceViewTabs = next;
-    }
-    clearSourceDraft(tabId);
-    // App evicts the closed tab's remembered scroll position (#1055). It stays
-    // there because it is a DOM concern; the funnel still owns the *timing*.
-    opts.onTabClosed(tabId);
-    void reportCloseResult(opts.closeTab(tabId), live.fileName, pushWorkspaceNotification);
-    return true;
+    return closeAndDrop(live, opts.getActiveTabId() === tabId, {
+      close: () => opts.closeTab(tabId),
+      notify: pushWorkspaceNotification,
+      reactivate: () => opts.setActiveTabId(tabId),
+      drop: () => {
+        // All confirms passed: discard the scratchpad recovery copy (#864).
+        if (scratchpadUuidToClear) opts.scratchpad.clearUnsaved(scratchpadUuidToClear);
+        if (!isUploadPath(live.filePath)) {
+          opts.closedTabStack.push({ filePath: live.filePath, closedAt: Date.now() });
+        }
+        // Drop any source-view flag + draft for the closed tab so the maps don't leak (#1021).
+        if (sourceViewTabs.has(tabId)) {
+          sourceViewTabs = new Set([...sourceViewTabs].filter((id) => id !== tabId));
+        }
+        clearSourceDraft(tabId);
+        // App evicts its remembered scroll position (#1055), a DOM concern; the timing is ours.
+        opts.onTabClosed(tabId);
+      },
+    });
   }
 
   // Tab context-menu bulk closes (#923 Phase 2). The id lists are computed by

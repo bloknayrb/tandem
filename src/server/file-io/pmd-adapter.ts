@@ -43,29 +43,38 @@ export function pmdFormatError(message: string): Error & { code: "FORMAT_ERROR" 
 }
 
 /** The notice for a file Tandem opens but will not save into. */
-function unsafeIssue(c: PmdLoadPayload["conditions"]): LoadIssue {
+function unsafeNotice(c: PmdLoadPayload["conditions"]): string {
   const why = c.cr
     ? "it has Windows line endings (CR)"
     : c.bom
       ? "it starts with a byte-order mark"
       : "it does not end with exactly %PMD:end and one line break";
-  return {
-    kind: "other",
-    error: undefined,
-    message:
-      `Tandem can't save into this file because ${why}. You can edit it, and ` +
-      "Save As writes your edits to a Markdown copy beside it.",
-  };
+  return (
+    `Tandem can't save into this file because ${why}. You can edit it, and ` +
+    "Save As writes your edits to a Markdown copy beside it."
+  );
 }
 
-function issueCountNotice(count: number): LoadIssue {
-  return {
-    kind: "other",
-    error: undefined,
-    message:
-      `${count} line${count === 1 ? "" : "s"} of this file's text don't follow Portable ` +
-      "Markdown exactly, so they are shown as written.",
-  };
+function issueCountNotice(count: number): string {
+  return (
+    `${count} line${count === 1 ? "" : "s"} of this file's text don't follow Portable ` +
+    "Markdown exactly, so they are shown as written."
+  );
+}
+
+/**
+ * What opening the file tells the user, as one notice: every "other" issue
+ * shares one notification key, so a second would replace the first, and the
+ * warning that Tandem can't save into the file must not be lost.
+ */
+function loadIssues(payload: PmdLoadPayload): LoadIssue[] {
+  const { bom, cr, unterminated } = payload.conditions;
+  const parts = [
+    ...(bom || cr || unterminated ? [unsafeNotice(payload.conditions)] : []),
+    ...(payload.issueCount > 0 ? [issueCountNotice(payload.issueCount)] : []),
+  ];
+  if (parts.length === 0) return [];
+  return [{ kind: "other", error: undefined, message: parts.join(" ") }];
 }
 
 export const pmdAdapter: FormatAdapter = {
@@ -85,11 +94,7 @@ export const pmdAdapter: FormatAdapter = {
       }
       throw err;
     }
-    const issues: LoadIssue[] = [];
-    const { bom, cr, unterminated } = payload.conditions;
-    if (bom || cr || unterminated) issues.push(unsafeIssue(payload.conditions));
-    if (payload.issueCount > 0) issues.push(issueCountNotice(payload.issueCount));
-    return { format: "pmd", tree: payload.tree as MarkdownRoot, issues };
+    return { format: "pmd", tree: payload.tree as MarkdownRoot, issues: loadIssues(payload) };
   },
   apply(doc, prepared) {
     if (prepared.format !== "pmd") return [];

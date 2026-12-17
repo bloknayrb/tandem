@@ -32,17 +32,60 @@ export async function confirmCloseWithUnsavedEdits(
 }
 
 /**
+ * Can the server refuse this close? Only where it keeps the unsaved edits
+ * first (`keepsEditsOnClose`): a dirty `.pmd`.
+ */
+function closeMayBeRefused(tab: Pick<OpenTab, "format" | "ydoc">): boolean {
+  return tab.format === "pmd" && tab.ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_DIRTY) === true;
+}
+
+interface CloseSteps {
+  /** Ask the server to close the tab (it switches the active tab away first). */
+  close: () => Promise<Response | null> | undefined;
+  /** Drop the tab's local state: recovery copy, closed-tab record, draft, scroll position. */
+  drop: () => void;
+  /** Make the tab active again, after a refused close. */
+  reactivate: () => void;
+  notify: Notify;
+}
+
+/**
+ * Close a tab and drop its local state. A close the server can refuse is
+ * awaited first, and a refusal keeps the tab whole and active again (false,
+ * as a cancelled close); any other close drops the state before it lands.
+ */
+export async function closeAndDrop(
+  tab: Pick<OpenTab, "format" | "ydoc" | "fileName">,
+  wasActive: boolean,
+  steps: CloseSteps,
+): Promise<boolean> {
+  const report = () => reportCloseResult(steps.close(), tab.fileName, steps.notify);
+  if (!closeMayBeRefused(tab)) {
+    steps.drop();
+    void report();
+    return true;
+  }
+  if (!(await report())) {
+    if (wasActive) steps.reactivate();
+    return false;
+  }
+  steps.drop();
+  return true;
+}
+
+/**
  * Say what the server did with a close, where the user needs to know: it kept
  * the unsaved edits in Version history, or it refused the close because it
- * could not keep them (`409 BACKUP_FAILED`, `routes/close.ts`).
+ * could not keep them (`409 BACKUP_FAILED`, `routes/close.ts`). False only
+ * for that refusal: the document is still open.
  */
 export async function reportCloseResult(
   closing: Promise<Response | null> | undefined,
   fileName: string,
   notify: Notify,
-): Promise<void> {
+): Promise<boolean> {
   const res = await closing;
-  if (!res) return;
+  if (!res) return true;
   const body = (await res.json().catch(() => null)) as {
     error?: string;
     data?: { unsavedEditsKept?: boolean };
@@ -54,5 +97,7 @@ export async function reportCloseResult(
       "error",
       `${fileName} was not closed: Tandem couldn't keep a copy of your unsaved edits. Save first, or try again.`,
     );
+    return false;
   }
+  return true;
 }

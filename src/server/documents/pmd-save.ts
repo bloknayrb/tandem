@@ -76,7 +76,10 @@ export interface PmdSaveInput {
 
 /** Read a file that must be a regular file within the size limit, through one handle. */
 async function readRegularFile(filePath: string): Promise<Buffer> {
-  const handle = await fsp.open(filePath, "r");
+  // Non-blocking, so opening a FIFO returns at once and the regular-file check
+  // below refuses it, instead of open() waiting for a writer while the save
+  // lock is held. (Windows has no such flag and no FIFO at a file path.)
+  const handle = await fsp.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const st = await handle.stat();
     if (!st.isFile() || st.size > MAX_FILE_SIZE) {

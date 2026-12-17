@@ -12,7 +12,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock(import("../../src/server/platform"), async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/server/platform")>();
@@ -38,6 +38,7 @@ import { registerAnnotationTools } from "../../src/server/mcp/annotations.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { saveDocumentToDisk } from "../../src/server/mcp/document-service.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
+import { teardownFileAppDataDir } from "../helpers/app-data-teardown.js";
 import { clearOpenDocs } from "../helpers/doc-service.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
@@ -98,6 +99,10 @@ afterEach(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
 });
 
+afterAll(async () => {
+  await teardownFileAppDataDir();
+});
+
 describe(".pmd open, edit and Save", () => {
   it("opens editable with only the body in the editor", async () => {
     const p = await writeFixture("note.pmd", FILE);
@@ -147,6 +152,23 @@ describe(".pmd open, edit and Save", () => {
     expect(JSON.stringify(viaTool)).toContain("PMD_DISK_INVALID");
     expect(await fs.readFile(p, "utf-8")).toBe(crlf);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses at once when the file was replaced by a named pipe",
+    async () => {
+      const p = await writeFixture("pipe.pmd", FILE);
+      const opened = await openFromDisk(p);
+      await appendWord("edited");
+      await fs.rm(p);
+      // A dynamic import, as in run-files.test.ts's FIFO case.
+      const { execFileSync } = await import("node:child_process");
+      execFileSync("mkfifo", [p]);
+      // Opening a FIFO for reading would wait for a writer, holding the save lock.
+      const result = await saveDocumentToDisk(opened.documentId, "mcp");
+      expect(result.errorCode).toBe("PMD_DISK_INVALID");
+    },
+    5000,
+  );
 
   it("a restore replaces the body only and never writes the file", async () => {
     const p = await writeFixture("note.pmd", FILE);

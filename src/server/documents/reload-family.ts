@@ -348,7 +348,14 @@ export async function restoreDocumentFromBackup(
   if (unsavedEditsKept && actor === "claude") {
     // The kept-edits notice replaces the plain one: it says the same thing and
     // where the discarded edits went.
-    notifyUnsavedEditsKept(id, existing.filePath, "restore", unsavedEditsKept);
+    notifyUnsavedEditsKept(
+      id,
+      existing.filePath,
+      "restore",
+      unsavedEditsKept,
+      "done",
+      pmdRestoreNote,
+    );
   } else {
     pushNotification({
       id: generateNotificationId(),

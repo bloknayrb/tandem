@@ -79,6 +79,19 @@ describe("PmdMarksExtension", () => {
     expect(markNames(editor)).not.toContain("strike");
   });
 
+  it.each([
+    ["pmd", []],
+    ["md", [false]],
+  ])("a pasted checklist item on %s keeps checked as %j", (format, expected) => {
+    const editor = makeEditor(format);
+    editor.commands.insertContent('<ul><li data-checked="false"><p>buy milk</p></li></ul>');
+    const checked: unknown[] = [];
+    editor.state.doc.descendants((n) => {
+      if (n.type.name === "listItem" && n.attrs.checked != null) checked.push(n.attrs.checked);
+    });
+    expect(checked).toEqual(expected);
+  });
+
   it("names its format for the toolbar", () => {
     expect(editorFormat(makeEditor("pmd"))).toBe("pmd");
     expect(editorFormat(makeEditor("md"))).toBe("md");
@@ -129,7 +142,9 @@ describe("closing a .pmd tab", () => {
     await reportCloseResult(json(200, { data: { unsavedEditsKept: true } }), "note.pmd", notify);
     expect(notify).toHaveBeenLastCalledWith("info", expect.stringContaining("Version history"));
 
-    await reportCloseResult(json(409, { error: "BACKUP_FAILED" }), "note.pmd", notify);
+    expect(await reportCloseResult(json(409, { error: "BACKUP_FAILED" }), "note.pmd", notify)).toBe(
+      false,
+    );
     expect(notify).toHaveBeenLastCalledWith("error", expect.stringContaining("was not closed"));
 
     notify.mockClear();

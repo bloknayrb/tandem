@@ -262,6 +262,8 @@ export function notifyUnsavedEditsKept(
   action: DiscardingAction,
   kept: KeptBackup,
   outcome: "done" | "failed" = "done",
+  /** Appended to the message (a `.pmd` restore's note that the file is unchanged). */
+  note = "",
 ): void {
   const name = path.basename(filePath);
   const verb = action === "reload" ? "reload" : action === "restore" ? "restore" : "close";
@@ -280,7 +282,7 @@ export function notifyUnsavedEditsKept(
     message:
       outcome === "failed"
         ? `${what} Your unsaved edits had been kept as a backup first, which you can restore if they are gone.`
-        : `${what} Your unsaved edits were kept as a backup, which you can restore.`,
+        : `${what} Your unsaved edits were kept as a backup, which you can restore.${note}`,
     documentId,
     backupName: kept.name,
     dedupKey: `unsaved-edits-kept:${documentId}:${kept.name}`,

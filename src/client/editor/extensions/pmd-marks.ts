@@ -1,7 +1,7 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { AddMarkStep, ReplaceStep } from "@tiptap/pm/transform";
+import { AddMarkStep, ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 
 /**
@@ -23,6 +23,9 @@ import { ySyncPluginKey } from "@tiptap/y-tiptap";
  *      the marks is followed by one that removes them from the document. A
  *      remote change (the server's, through Yjs) does not set this off; the
  *      save writes such a mark as plain text and reports it.
+ *
+ * A checklist item is a `checked` attribute on a list item, not a mark, and
+ * is caught the same way and made a plain item.
  *
  * A paste (HTML, or Markdown text read by `markdownToSlice`) is the third
  * case: `appendTransaction` runs inside the same dispatch, before the view
@@ -59,11 +62,20 @@ const TYPED_SYNTAX = [
 
 const pmdMarksKey = new PluginKey("pmdMarks");
 
+/** A checklist item: `checked` set on a `listItem` (a task list PMD has no syntax for). */
+function isChecklistItem(n: PmNode): boolean {
+  return n.type.name === "listItem" && n.attrs.checked != null;
+}
+
+function unsupported(n: PmNode): boolean {
+  return n.marks.some((m) => PMD_UNSUPPORTED_MARKS.has(m.type.name)) || isChecklistItem(n);
+}
+
 function holdsUnsupported(node: PmNode): boolean {
-  let found = false;
+  let found = unsupported(node);
   node.descendants((n) => {
     if (found) return false;
-    if (n.marks.some((m) => PMD_UNSUPPORTED_MARKS.has(m.type.name))) found = true;
+    if (unsupported(n)) found = true;
     return !found;
   });
   return found;
@@ -74,15 +86,10 @@ function addsUnsupported(tr: Transaction): boolean {
   if (tr.getMeta(ySyncPluginKey)) return false;
   return tr.steps.some((step) => {
     if (step instanceof AddMarkStep) return PMD_UNSUPPORTED_MARKS.has(step.mark.type.name);
-    if (step instanceof ReplaceStep) {
+    if (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) {
       let found = false;
       step.slice.content.forEach((n) => {
-        if (
-          !found &&
-          (n.marks.some((m) => PMD_UNSUPPORTED_MARKS.has(m.type.name)) || holdsUnsupported(n))
-        ) {
-          found = true;
-        }
+        if (!found && holdsUnsupported(n)) found = true;
       });
       return found;
     }
@@ -137,6 +144,11 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
             const type = state.schema.marks[name];
             if (type) tr.removeStoredMark(type);
           }
+          // A checklist item (pasted `- [ ] x`, or HTML with `data-checked`)
+          // becomes a plain item.
+          state.doc.descendants((n, pos) => {
+            if (isChecklistItem(n)) tr.setNodeMarkup(pos, undefined, { ...n.attrs, checked: null });
+          });
           return tr.docChanged || tr.storedMarksSet ? tr : null;
         },
       }),
