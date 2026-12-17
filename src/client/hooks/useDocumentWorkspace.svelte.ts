@@ -67,7 +67,7 @@ import {
 } from "../tabs/tab-context-menu";
 import { saveExactTarget, type TargetSaveRefusal } from "../tabs/target-save.js";
 import type { OpenTab } from "../types.js";
-import { closeAndDrop, confirmCloseWithUnsavedEdits, quietClosesFirst } from "./close-confirm";
+import { closeAndDrop, closeQuietFirst, confirmCloseWithUnsavedEdits } from "./close-confirm";
 import type { ClosedTabRecord } from "./useClosedTabStack.svelte";
 import type { NotificationsState } from "./useNotifications.svelte";
 
@@ -523,13 +523,10 @@ export function createDocumentWorkspace(opts: CreateDocumentWorkspaceOpts): Docu
 
   // Tab context-menu bulk closes (#923 Phase 2). Id lists come from pure helpers (a stale
   // right-clicked id must not close every tab), snapshotted since closing mutates the list.
-  // #1824 item H: a Cancel ABORTS the rest of the batch; each close is awaited (one dialog at
-  // a time). Tabs that will not ask close first, so a Cancel never keeps a clean tab open.
-  async function closeEachUntilCancelled(ids: Iterable<string>): Promise<void> {
+  // Each close is awaited (one dialog at a time); the order and Cancel rule: closeQuietFirst.
+  function closeEachUntilCancelled(ids: Iterable<string>): Promise<void> {
     const asks = (t: OpenTab) => !!unsavedScratchpadUuid(t) || sourceDirtyTabs.has(t.id);
-    for (const id of quietClosesFirst(ids, opts.getTabs(), asks)) {
-      if (!(await closeTabAndRecord(id))) break;
-    }
+    return closeQuietFirst(ids, opts.getTabs, asks, closeTabAndRecord);
   }
   function unsavedScratchpadUuid(tab: OpenTab): string | null {
     const uuid = isScratchpadPath(tab.filePath) ? scratchpadUuidFromPath(tab.filePath) : null;

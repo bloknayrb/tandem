@@ -1086,6 +1086,29 @@ describe("createDocumentWorkspace — the close funnel", () => {
     h.dispose();
   });
 
+  it("a tab that turns dirty mid-batch and is cancelled does not keep later clean tabs open", async () => {
+    // The dirty mirror can lag a keystroke, so the order is a prediction: x reads
+    // clean when the batch is ordered and dirty by its turn.
+    const pmd = (id: string) =>
+      tab({ id, format: "pmd", filePath: `/docs/${id}.pmd`, fileName: `${id}.pmd` });
+    const [b, x, p] = [pmd("b"), pmd("x"), pmd("p")];
+    p.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+    const ok = () => {
+      x.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+      return new Response(JSON.stringify({ data: {} }), { status: 200 });
+    };
+    const h = harness({
+      tabs: [tab({ id: "keep" }), b, x, tab({ id: "c" }), p],
+      activeTabId: "keep",
+      closeResponse: ok,
+    });
+    h.confirmReplies.push(false); // Cancel on x: c still closes, p is not asked about
+    await h.ws.closeOtherTabs("keep");
+    expect(h.calls.closeTab).toEqual(["b", "c"]);
+    expect(h.confirmReplies).toEqual([]);
+    h.dispose();
+  });
+
   it("Close to the Left asks about a read-only dirty tab last, after the clean ones close", async () => {
     const ro = tab({ id: "r", filePath: "/docs/r.md", fileName: "r.md" });
     const meta = ro.ydoc.getMap(Y_MAP_DOCUMENT_META);

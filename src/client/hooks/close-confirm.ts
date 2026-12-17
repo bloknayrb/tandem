@@ -37,23 +37,30 @@ function hasEditsToConfirm(tab: Pick<OpenTab, "format" | "ydoc">): boolean {
 }
 
 /**
- * The order a bulk close (Close Others, to the Left, to the Right) works in:
- * every tab that closes without a question first, then the ones that ask, each
- * group in its own order. A Cancel stops the batch (#1824 item H), so before
- * this a Cancel on a dirty tab also kept every clean tab after it open.
+ * Run a bulk close (Close Others, to the Left, to the Right). Every tab that
+ * closes without a question goes first, then the ones that ask, each group in
+ * its own order. A Cancel stops the asking (#1824 item H): after it, a tab
+ * that asks now is skipped, but a quiet one still closes, so a Cancel never
+ * keeps a clean tab open, even one whose dirty mirror landed mid-batch.
+ * `close` answers false for the user's Cancel alone.
  */
-export function quietClosesFirst(
+export async function closeQuietFirst(
   ids: Iterable<string>,
-  tabs: readonly OpenTab[],
+  getTabs: () => readonly OpenTab[],
   asksElsewhere: (tab: OpenTab) => boolean,
-): string[] {
-  const all = [...ids];
+  close: (id: string) => Promise<boolean>,
+): Promise<void> {
   const asks = (id: string) => {
-    const tab = tabs.find((t) => t.id === id);
+    const tab = getTabs().find((t) => t.id === id);
     return !!tab && (asksElsewhere(tab) || hasEditsToConfirm(tab));
   };
+  const all = [...ids];
   const asking = new Set(all.filter(asks));
-  return [...all.filter((id) => !asking.has(id)), ...all.filter((id) => asking.has(id))];
+  let cancelled = false;
+  for (const id of [...all.filter((id) => !asking.has(id)), ...asking]) {
+    if (cancelled && asks(id)) continue;
+    if (!(await close(id))) cancelled = true;
+  }
 }
 
 /**
