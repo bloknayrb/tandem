@@ -435,3 +435,22 @@ test("a container that differs only outside its children is still reported", () 
   assert.ok(!gate2Pass(r));
   assert.ok(r.document.changes.length >= 1);
 });
+
+test('Gate 2 "ids" mode: added paragraph ids pass; anything else, or a lost id, fails', () => {
+  const noIds = (x) => x.replace(/ w14:(paraId|textId)="[0-9A-F]{8}"/g, "");
+  const plain = docx(BASE.map(noIds));
+  const withIds = docx(BASE);
+  const r = compareDocx(plain, withIds, { exceptions: "ids" });
+  assert.ok(gate2Pass(r), JSON.stringify(r));
+  assert.deepEqual(r.idsAddedParts, ["word/document.xml"]);
+  assert.deepEqual(r.w14NotIgnorableParts, ["word/document.xml"]);
+  assert.ok(!gate2Pass(compareDocx(plain, withIds)));
+  // An id dropped from the original is not an addition.
+  const dropped = [...BASE];
+  dropped[1] = dropped[1].replace('w14:paraId="10000002"', "");
+  assert.ok(!gate2Pass(compareDocx(withIds, docx(dropped), { exceptions: "ids" })));
+  // Ids plus a text change still fail.
+  const both = [...BASE];
+  both[1] = both[1].replace("Beta", "Beta!");
+  assert.ok(!gate2Pass(compareDocx(plain, docx(both), { exceptions: "ids" })));
+});

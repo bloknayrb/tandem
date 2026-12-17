@@ -452,7 +452,35 @@ function dupNames(entries, side) {
   return [...dups].map((n) => `${side}:${n}`);
 }
 
-/** Compare two .docx buffers. `exceptions` is "none" (Gate 2) or "edit" (Gate 3). */
+// Bryan 2026-12-17: Gate 2 may allow added paragraph ids (w14:paraId/textId and
+// the xmlns:w14 declaration), as Word itself adds them, on condition that the
+// saved file passes the Word-open and schema-validator checks. A part whose w14
+// declaration is not listed in mc:Ignorable is reported for those checks.
+const ID_ATTR = /\sw14:(?:paraId|textId)=(["'])[0-9A-Fa-f]{8}\1/g;
+const W14_NS = /\sxmlns:w14=(["'])[^"']*\1/g;
+const stripIds = (x) => x.replace(ID_ATTR, "").replace(W14_NS, "");
+const paraIds = (x) =>
+  [...x.matchAll(/\sw14:paraId=(["'])([0-9A-Fa-f]{8})\1/g)]
+    .map((m) => m[2])
+    .sort()
+    .join();
+/** a→b differs only by added paragraph ids; every original id is kept. */
+function onlyIdsAdded(xa, xb) {
+  if (stripIds(xa) !== stripIds(xb)) return false;
+  const kept = new Set(paraIds(xb).split(","));
+  return paraIds(xa)
+    .split(",")
+    .every((id) => id === "" || kept.has(id));
+}
+function w14NotIgnorable(x) {
+  if (!W14_NS.test(x)) return false;
+  W14_NS.lastIndex = 0;
+  const ign = /\smc:Ignorable=(["'])(.*?)\1/.exec(root(x).openTag)?.[2] ?? "";
+  return !ign.split(/\s+/).includes("w14");
+}
+
+/** Compare two .docx buffers. `exceptions` is "none" (Gate 2), "ids" (Gate 2
+ *  with added paragraph ids allowed) or "edit" (Gate 3). */
 export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
   const ea = readZip(bufA),
     eb = readZip(bufB);
@@ -475,12 +503,23 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
         .join(),
     duplicateEntryNames: [...dupNames(ea, "original"), ...dupNames(eb, "saved")],
     newDuplicateIds: [],
+    idsAddedParts: [],
+    w14NotIgnorableParts: [],
   };
   for (const n of ma.keys()) if (!mb.has(n)) r.partsMissing.push(n);
   for (const n of mb.keys()) if (!ma.has(n)) r.partsAdded.push(n);
   for (const [n, a] of ma) {
     const b = mb.get(n);
     if (!b || a.equals(b)) continue;
+    if (
+      exceptions === "ids" &&
+      /\.xml$/.test(n) &&
+      onlyIdsAdded(a.toString("utf8"), b.toString("utf8"))
+    ) {
+      r.idsAddedParts.push(n);
+      if (w14NotIgnorable(b.toString("utf8"))) r.w14NotIgnorableParts.push(n);
+      continue;
+    }
     if (n === "word/document.xml") {
       r.document = diffDocumentXml(a.toString("utf8"), b.toString("utf8"));
       continue;
@@ -518,7 +557,9 @@ export function compareDocx(bufA, bufB, { exceptions = "none" } = {}) {
   return r;
 }
 
-/** Gate 2 verdict: nothing but timestamps changed. */
+/** Gate 2 verdict: nothing but timestamps (and, under "ids", paragraph ids)
+ *  changed. Under "ids" a pass still needs the Word-open and validator checks
+ *  on every part in w14NotIgnorableParts. */
 export function gate2Pass(r) {
   return (
     r.duplicateEntryNames.length === 0 &&
