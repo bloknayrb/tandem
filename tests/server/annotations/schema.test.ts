@@ -652,7 +652,8 @@ describe("AnnotationReplyRecordSchemaV1 — inProgress marker (#2625)", () => {
 
   it("keeps `false` and leaves an absent marker absent", () => {
     const kept = AnnotationReplyRecordSchemaV1.safeParse({ ...ackReply, inProgress: false });
-    expect(kept.success && kept.data.inProgress).toBe(false);
+    expect(kept.success).toBe(true);
+    expect(kept.data?.inProgress).toBe(false);
     const absent = AnnotationReplyRecordSchemaV1.safeParse(ackReply);
     expect(absent.success).toBe(true);
     expect(absent.data).not.toHaveProperty("inProgress");

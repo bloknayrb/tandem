@@ -73,7 +73,9 @@ export function isInProgressMarker(value: unknown): boolean {
  *
  * A superseded acknowledgement answers nothing, so set-unless-`false`-or-absent
  * leaves a malformed row's message owed, the same direction as
- * {@link isInProgressMarker}.
+ * {@link isInProgressMarker}. The chat pickup row then reads "waiting" (or
+ * "local-stopped") beside such a row, for at most its 10-minute cap, which
+ * matches the server handing the message out again.
  */
 export function isSupersededMarker(value: unknown): boolean {
   return isSetMarker(value);

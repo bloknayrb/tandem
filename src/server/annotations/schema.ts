@@ -224,8 +224,8 @@ export const AnnotationReplyRecordSchemaV1 = z
     // `normalizeReply` apply the same per-field cap the reply seam enforces at
     // write, so nothing accepted at write is silently dropped at load (#1295 L3).
     suggestedText: z.string().max(REPLY_TEXT_MAX).optional(),
-    // #2360 (ownership on): a final Claude reply's `answers` and an in-progress
-    // reply's marker. Declared with the SAME bounds the reply seam applies at
+    // #2360 (ownership on): a final Claude reply's `answers` (the in-progress
+    // marker below is #2625's preprocess, not this `.catch`). Declared with the SAME bounds the reply seam applies at
     // write (`THREAD_ANSWER_KEY_MAX`, `THREAD_ANSWERS_MAX`), so a row accepted
     // live survives `normalizeReply` (#1295 L3). A value outside them (only a
     // forged one can be) is dropped by `.catch`, never the reply: the entries it
