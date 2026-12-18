@@ -668,7 +668,11 @@ function topLevelCommentLines(lines: string[]): Set<number> {
 /** The lines of every code block in `b`, at any depth of lists and quotes. */
 function codeLines(b: PmdBlock, into: Set<number>): void {
   if (b.kind === "leaf") {
-    if (b.node.type === "code") for (const l of b.lines) into.add(l.abs);
+    // HTML too: the reader keeps an HTML block raw, so a line in it is not
+    // a comment, and rewriting it would edit raw HTML.
+    // (Directive lines are raw blocks too, but do not start with `<`.)
+    const raw = b.node.type === "html" && /^ {0,3}</.test(b.node.value);
+    if (b.node.type === "code" || raw) for (const l of b.lines) into.add(l.abs);
     return;
   }
   const children = b.kind === "list" ? b.items.flatMap((it) => it.children) : b.children;

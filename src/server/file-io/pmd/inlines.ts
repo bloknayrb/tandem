@@ -202,10 +202,15 @@ function scanImage(st: Scan): boolean {
   if (close === -1) return false;
   const target = matchTarget(st.s, close + 1);
   if (!target) return false;
-  const value = st.s.slice(st.i, target.end);
-  // The description is kept raw, but HTML in it still makes the file not valid.
-  collectHtml(st, st.s.slice(st.i + 2, close), st.i + 2);
-  push(st, { kind: "node", node: { type: "html", value }, text: OBJECT_CHAR });
+  const node: PhrasingContent = { type: "html", value: st.s.slice(st.i, target.end) };
+  // The description is kept raw, but HTML in it still makes the file not
+  // valid, and a link in it makes a link around the image text (SPEC 3.3).
+  const desc = st.s.slice(st.i + 2, close);
+  if (desc.includes("<") || desc.includes("[")) {
+    const inner = parseInlinesAt(desc, st.depth + 1, st, st.i + 2, BRACKETS);
+    if (holdsLink(inner.nodes)) linkRuns.add(node);
+  }
+  push(st, { kind: "node", node, text: OBJECT_CHAR });
   st.i = target.end;
   return true;
 }
@@ -224,13 +229,13 @@ function holdsLink(nodes: PhrasingContent[]): boolean {
   return nodes.some(
     (n) =>
       n.type === "link" ||
-      blankLinks.has(n) ||
+      linkRuns.has(n) ||
       ("children" in n && holdsLink(n.children as PhrasingContent[])),
   );
 }
 
-/** Raw runs that are links with blank text (`[](u)`): a link all the same. */
-const blankLinks = new WeakSet<PhrasingContent>();
+/** Raw runs that are or hold a link: one with blank text (`[](u)`), an image whose description holds one. */
+const linkRuns = new WeakSet<PhrasingContent>();
 
 /**
  * Source offsets (of the whole parse) of `[`s already found to hold a link.
@@ -257,7 +262,7 @@ function scanLink(st: Scan): boolean {
   const blank = inner.nodes.every((n) => n.type === "text" && n.value.trim() === "");
   if (blank) {
     const node: PhrasingContent = { type: "html", value: st.s.slice(st.i, target.end) };
-    blankLinks.add(node);
+    linkRuns.add(node);
     push(st, { kind: "node", node, text: inner.rawText });
     st.i = target.end;
     return true;

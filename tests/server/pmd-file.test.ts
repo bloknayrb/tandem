@@ -3495,7 +3495,7 @@ describe("PMD save, spec 6c9d3d0 review round 15", () => {
     expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
   });
 
-  it("does not take a reply inside a swallowed comment for a top-level comment", () => {
+  it("leaves comment lines an HTML block swallowed as raw HTML (round 19)", () => {
     const oldBody = "a\n\nb\n\nc\n\nd";
     const r = remapComments(
       [
@@ -3514,7 +3514,8 @@ describe("PMD save, spec 6c9d3d0 review round 15", () => {
       `x\n\n${oldBody}`,
       oldBody,
     );
-    expect(r.lines[1]).toContain("at=5");
+    // The reader keeps the HTML block raw: none of its lines is rewritten.
+    expect(r.lines[1]).toContain("at=3");
     expect(r.lines[2]).toContain("at=7");
   });
 });
@@ -3643,5 +3644,48 @@ describe("PMD save, spec 6c9d3d0 review round 18", () => {
     expect(JSON.stringify(tree)).toContain("a\uFFFDb");
     expect(JSON.stringify(tree)).not.toContain("\\u0000");
     expect(savePmd(text, editorTree(text)).text).toBe(text);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 19", () => {
+  const insertItem = (disk: string, at: number) => {
+    const text = file(disk);
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.splice(at, 0, {
+      type: "listItem",
+      spread: false,
+      children: [{ type: "paragraph", children: [{ type: "text", value: "x" }] }],
+    });
+    return bodyOf(savePmd(text, tree).text).trimEnd();
+  };
+
+  it("indents a new item like the disk item beside it", () => {
+    expect(insertItem("- a\n - b\n  - c", 2)).toBe("- a\n - b\n - x\n  - c");
+    expect(insertItem("   - a\n- b", 2)).toBe("   - a\n- b\n- x");
+    expect(insertItem(" - a\n- b", 0)).toBe(" - x\n - a\n- b");
+  });
+
+  it("reads a link around an image whose description holds a link as text", () => {
+    const nodes = parseInlines("[![a [b](c)](d)](e)").nodes;
+    expect(nodes.some((n) => n.type === "link")).toBe(false);
+  });
+
+  it("parts a new list from the list written before an entry that wrote nothing", () => {
+    const text = file("- a\n\n<!-- x -->\n\nb");
+    const tree = editorTree(text);
+    tree.children.splice(1, 1, { type: "paragraph", children: [] }, {
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [
+        {
+          type: "listItem",
+          spread: false,
+          children: [{ type: "paragraph", children: [{ type: "text", value: "new" }] }],
+        },
+      ],
+    } as List);
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(body).toContain("* new");
   });
 });

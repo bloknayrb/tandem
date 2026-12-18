@@ -171,10 +171,15 @@ function sameListKind(a: RootContent | undefined, b: RootContent): boolean {
  * written) and just after it (as on disk, where it is copied): a list
  * written between them must use another, or it reads as one with them.
  */
-function listAvoid(prev: OutLine[] | undefined, entries: Entry[], k: number): string | undefined {
+function listAvoid(
+  prev: { lines: OutLine[]; node: Entry["node"] } | undefined,
+  entries: Entry[],
+  k: number,
+): string | undefined {
   const node = entries[k].node;
   if (node.type !== "list") return undefined;
-  const before = sameListKind(entries[k - 1]?.node, node) ? markerChar(prev?.[0]?.text) : "";
+  // The block written last, which an entry that wrote nothing does not change.
+  const before = sameListKind(prev?.node, node) ? markerChar(prev?.lines[0]?.text) : "";
   const next = entries[k + 1];
   const after = next && sameListKind(next.node, node) ? markerChar(next.disk?.lines[0]?.text) : "";
   return before + after || undefined;
@@ -268,11 +273,11 @@ function emitSiblings(
 ): OutLine[] {
   const entries = pairSiblings({ disk, diskCanon, newNodes }, ctx.mode);
   const out: OutLine[] = [];
-  let prev: OutLine[] | undefined;
+  let last: { lines: OutLine[]; node: Entry["node"] } | undefined;
   entries.forEach((e, k) => {
-    const lines = emitEntry(e, ctx, listAvoid(prev, entries, k));
+    const lines = emitEntry(e, ctx, listAvoid(last, entries, k));
     if (lines.length === 0) return;
-    prev = lines;
+    last = { lines, node: e.node };
     // A code block copied with its fence unclosed (it ran to the end of its
     // container on disk) gets its closing fence once something follows it.
     const fence = k < entries.length - 1 ? openFence(e) : undefined;
@@ -376,15 +381,16 @@ const MARKER_RE = /^( {0,3})(\d{1,9}|[-+*])([.)]?)([ \t]*)$/;
  * different bullet character or number delimiter, so a fresh `- ` in a `*`
  * list, or `3. ` in a `1)` list, would split the list in two.
  */
-function styled(fresh: string, disk: ListBlock | undefined): string {
+function styled(fresh: string, disk: ListBlock | undefined, near?: PmdItem): string {
   const first = disk?.items[0]?.marker.match(MARKER_RE);
   if (!first) return fresh;
-  // The disk's spaces after the marker too (`-   item`); a tab's width
+  // Indent and spacing come from the disk item beside it, since each item
+  // sits at its own indent: one at another would nest in, or take in, its
+  // neighbour. Its spaces after the marker too (`-   item`); a tab's width
   // depends on its column, so a fresh marker keeps one space there.
-  const spaced = /^ +$/.test(first[4]) ? fresh.replace(/ $/, first[4]) : fresh;
-  // And its indent: a fresh marker at column 0 in an indented list would
-  // take the disk items after it as its own children.
-  const out = `${first[1]}${spaced}`;
+  const side = near?.marker.match(MARKER_RE) ?? first;
+  const spaced = /^ +$/.test(side[4]) ? fresh.replace(/ $/, side[4]) : fresh;
+  const out = `${side[1]}${spaced}`;
   if (!disk?.node.ordered) return out.replace("-", first[2]);
   return first[3] === ")" ? out.replace(".", ")") : out;
 }
@@ -415,7 +421,7 @@ function itemMarker(disk: PmdItem | undefined, list: List, index: number, at: Li
     return listMarker(list, index, listChar(list, at.avoid));
   }
   const counting = at.counting;
-  const fresh = (k: number) => styled(listMarker(list, k), at.disk);
+  const fresh = (k: number) => styled(listMarker(list, k), at.disk, at.near);
   // A new item in a list that did not count up on disk (all `1.`) takes the
   // first item's number, keeping that style.
   if (!disk) return list.ordered && !counting ? fresh(0) : fresh(index);
@@ -480,6 +486,8 @@ interface ListAt {
   disk: ListBlock;
   /** Bullets or delimiters of the lists of its kind beside it. */
   avoid?: string;
+  /** The disk item nearest before it (else after it), whose indent a new marker takes. */
+  near?: PmdItem;
 }
 
 interface ItemEntry {
@@ -530,9 +538,21 @@ function emitList(
       const gap = gapBefore(entries[k - 1], e, ctx, list.spread ? 1 : 0);
       out.push(...gapLines(entries[k - 1], e, gap, ctx));
     }
-    out.push(...emitItem(item, list, k, ctx, { counting, disk, avoid }));
+    const near = nearestDisk(entries, k);
+    const nearItem = near === undefined ? undefined : disk.items[near];
+    out.push(...emitItem(item, list, k, ctx, { counting, disk, avoid, near: nearItem }));
   });
   return out;
+}
+
+/** The disk index of the entry nearest before `k` that has one, else nearest after. */
+function nearestDisk(entries: Entry[], k: number): number | undefined {
+  for (let j = k - 1; j >= 0; j--)
+    if (entries[j].diskIndex !== undefined) return entries[j].diskIndex;
+  for (let j = k + 1; j < entries.length; j++) {
+    if (entries[j].diskIndex !== undefined) return entries[j].diskIndex;
+  }
+  return undefined;
 }
 
 // -- Top level ---------------------------------------------------------------
