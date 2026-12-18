@@ -661,11 +661,14 @@ function queueDiskWrite(
  * tombstone ledger right after its flush. Only the chain's tail is replaced.
  */
 const waitingSnapshot = new Map<string, { doc: AnnotationDocV1; tail?: Promise<void> }>();
+/** Counts timer writes queued (any doc), so `closeStore` sees one queued during its flush. */
+let timerWritesQueued = 0;
 
 function queueTimerWrite(docHash: string, filePath: string, doc: AnnotationDocV1): void {
   const waiting = waitingSnapshot.get(docHash);
   if (waiting && diskWrites.get(docHash) === waiting.tail) return void (waiting.doc = doc);
   const entry: { doc: AnnotationDocV1; tail?: Promise<void> } = { doc };
+  timerWritesQueued++;
   waitingSnapshot.set(docHash, entry);
   runSerialized(diskWrites, docHash, () => {
     if (waitingSnapshot.get(docHash) === entry) waitingSnapshot.delete(docHash);
@@ -969,16 +972,22 @@ export function createStore(docHash: string, meta: { filePath: string }): DocSto
  */
 export async function closeStore(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
-  // Flush again while a write is pending: one armed while the flush waited on a
-  // retrying write (#2623) must snapshot before the close drops the tombstone
-  // ledger. Stops at the first failure (one close, one counted failure).
-  try {
-    for (let i = 0; i < 10 && (i === 0 || pending.has(docHash)); i++) await flushOne(docHash);
-  } catch {
-    // Swallow — a failing flush already notified via recordFailure; we still
-    // want to clean up transient state. Persistent failure flags are
-    // preserved by the selective reset below.
+  // Drain (#2623): a write armed or queued while the flush waited on a retrying
+  // write must snapshot, and land, before the close drops the tombstone ledger
+  // and a reopen reads the file. Stops at the first failure (one close, one
+  // counted failure); what is still pending then is dropped, never snapshotted
+  // after the ledger is gone. A failure was already notified via recordFailure.
+  let seen = timerWritesQueued;
+  for (let i = 0; i < 10; i++) {
+    try {
+      await flushOne(docHash); // nothing pending: waits for the queued writes
+    } catch {
+      break;
+    }
+    if (!pending.has(docHash) && timerWritesQueued === seen) break;
+    seen = timerWritesQueued;
   }
+  cancelPendingWriteOne(docHash);
 
   const state = failureState.get(docHash);
   if (state) {

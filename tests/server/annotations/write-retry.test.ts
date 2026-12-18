@@ -131,16 +131,24 @@ describe("annotation store retries a held envelope (#2623)", () => {
   });
 
   /** A retry wait the test releases by hand, so these cases do not race a timer. */
-  function gatedWait() {
+  /** Only the first wait is held; once released, later waits pass at once. */
+  function gatedWait(delaysMs?: readonly number[]) {
     let release = () => {};
     let waiting = false;
+    let released = false;
     setWriteRetryForTesting({
       enabled: true,
+      delaysMs,
       sleep: () =>
-        new Promise<void>((resolve) => {
-          waiting = true;
-          release = resolve;
-        }),
+        released
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => {
+              waiting = true;
+              release = () => {
+                released = true;
+                resolve();
+              };
+            }),
     });
     return { release: () => release(), isWaiting: () => waiting };
   }
@@ -251,6 +259,8 @@ describe("annotation store retries a held envelope (#2623)", () => {
 
     await first;
     await closing;
+    // On disk by the time the close returns, so a reopen reads it.
+    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["b"]);
     closed = true; // what clearFileSyncContext("close") does next
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["b"]);
@@ -296,6 +306,8 @@ describe("annotation store retries a held envelope (#2623)", () => {
 
     await first;
     await closing;
+    // On disk by the time the close returns, so a reopen reads it.
+    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["b"]);
     closed = true; // what clearFileSyncContext("close") does next
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["b"]);
@@ -331,5 +343,32 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("x"));
     await expect(store.flush()).rejects.toMatchObject({ code: "ENOSPC" });
     expect(store.isDisabled(HASH_A)).toBe(true); // third consecutive store failure
+  });
+
+  it("a close over a file that stays held leaves no snapshot to run after it", async () => {
+    // EBUSY: atomicWrite does not retry it itself, so each attempt fails at once.
+    const gate = gatedWait([0]);
+    const ebusy = () => Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+    holdRename(Number.POSITIVE_INFINITY, ebusy);
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    store.queueWrite(() => docWith("a"));
+    const first = store.flush();
+
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    const closing = closeStore(HASH_A);
+    let closed = false;
+    let snapshotAfterClose = false;
+    store.queueWrite(() => {
+      if (closed) snapshotAfterClose = true;
+      return docWith("b");
+    });
+    gate.release(); // "a" fails for good; the close then flushes "b", which fails too
+
+    await expect(first).rejects.toMatchObject({ code: "EBUSY" });
+    await closing;
+    closed = true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(snapshotAfterClose).toBe(false);
+    expect(pushNotification).toHaveBeenCalledTimes(1); // throttled: one toast for the doc
   });
 });
