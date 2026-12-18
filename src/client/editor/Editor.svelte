@@ -337,10 +337,11 @@ $effect(() => {
     const ticket = ++latest;
     void fetchPmdView(id).then((data) => {
       if (cancelled || ticket !== latest || !data) return;
+      // Every reply, changed or not: it also drops images that failed, to try again.
+      images.setManifest(data.assets);
       const json = JSON.stringify(data);
       if (json === lastJson) return;
       lastJson = json;
-      images.setManifest(data.assets);
       send({ data, images: images.lookup() });
       pmdLang = data.lang;
     });

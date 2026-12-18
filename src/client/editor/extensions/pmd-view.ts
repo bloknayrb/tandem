@@ -100,8 +100,11 @@ interface Ctx {
   /** End of the gapless run of widget constructs hidden from the block's start. */
   covered: number;
   images: ImageLookup;
-  /** How many times each asset has been drawn so far in this build (widget keys). */
-  drawn: Map<string, number>;
+  /**
+   * How many uses of each asset this build has passed, drawn or revealed, so a
+   * widget's key does not change when the caret reveals an earlier use.
+   */
+  uses: Map<string, number>;
 }
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
@@ -305,6 +308,7 @@ function imageEl(
   el.className = "pmd-image-img";
   el.contentEditable = "false";
   el.draggable = false;
+  // Never empty: an empty alt hides the image from a screen reader, which read its token.
   el.alt = alt;
   el.width = img.w;
   el.height = img.h;
@@ -323,6 +327,7 @@ function imagePart(
   to: number,
   alt: string,
   assetId: string | undefined,
+  occurrence: number,
   ctx: Ctx,
   out: Decoration[],
 ): void {
@@ -330,10 +335,12 @@ function imagePart(
   const label = alt || "Image";
   const img = assetId ? ctx.images.get(assetId) : undefined;
   if (assetId && img?.state === "url") {
-    const n = ctx.drawn.get(assetId) ?? 0;
-    ctx.drawn.set(assetId, n + 1);
     out.push(
-      widget(from, (view, getPos) => imageEl(img, alt, view, getPos), `img:${img.url}:${n}:${alt}`),
+      widget(
+        from,
+        (view, getPos) => imageEl(img, label, view, getPos),
+        `img:${img.url}:${occurrence}:${alt}`,
+      ),
     );
     return;
   }
@@ -446,12 +453,17 @@ function decoratePart(
 ): void {
   const from = base + part.at.from;
   const to = base + part.at.to;
+  let occurrence = 0;
+  if (part.kind === "image" && part.assetId) {
+    occurrence = ctx.uses.get(part.assetId) ?? 0;
+    ctx.uses.set(part.assetId, occurrence + 1);
+  }
   if (touches(ctx.r, from, to)) {
     out.push(Decoration.inline(from, to, { class: "pmd-source" }));
     return;
   }
   if (part.kind === "image")
-    imagePart(from, to, text.slice(part.alt.from, part.alt.to), part.assetId, ctx, out);
+    imagePart(from, to, text.slice(part.alt.from, part.alt.to), part.assetId, occurrence, ctx, out);
   else if (part.kind === "attrs") return;
   else if (part.name === "page" && part.of) pageRefPart(from, to, part.of, ctx, out);
   else if (FIELDS.has(part.name)) fieldPart(from, to, part, ctx, out);
@@ -579,7 +591,7 @@ export function buildPmdDecorations(
     block: { from: 0, to: 0 },
     covered: -1,
     images,
-    drawn: new Map(),
+    uses: new Map(),
   };
   for (const pos of breaks.gaps) {
     out.push(Decoration.widget(pos, sheetGap, { side: -1, ignoreSelection: true, key: "pmd-gap" }));

@@ -399,6 +399,19 @@ describe("images (PR C)", () => {
     expect(editor.view.dom.querySelector(".pmd-image")).toBeNull();
   });
 
+  it("labels an image with no description 'Image', and keeps later uses' elements when an earlier one is revealed", () => {
+    const editor = makeEditor([
+      para(txt("See "), raw("![](asset:logo)"), txt(" and "), raw("![Again](asset:logo)")),
+    ]);
+    setImages(editor, { logo: url });
+    const [first, second] = editor.view.dom.querySelectorAll<HTMLImageElement>("img");
+    expect(first.alt).toBe("Image");
+    editor.commands.setTextSelection(6);
+    const after = editor.view.dom.querySelectorAll<HTMLImageElement>("img");
+    expect(after).toHaveLength(1);
+    expect(after[0]).toBe(second);
+  });
+
   it("shows the alternative text while loading, on failure, and for an image that is not an asset", () => {
     const editor = makeEditor([
       para(

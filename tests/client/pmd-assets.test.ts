@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ImageLookup, PmdAssetStore } from "../../src/client/utils/pmd-assets";
+import {
+  type ImageLookup,
+  NOTIFY_MS,
+  PmdAssetStore,
+  RETRY_MS,
+} from "../../src/client/utils/pmd-assets";
 import type { PmdAsset } from "../../src/shared/pmd/view-data";
 
 /**
@@ -9,7 +14,8 @@ import type { PmdAsset } from "../../src/shared/pmd/view-data";
  */
 
 const logo: PmdAsset = { id: "logo", type: "image/png", w: 4, h: 2, v: "a".repeat(16) };
-const flush = () => new Promise((r) => setTimeout(r, 0));
+/** Past the store's redraw batching window. */
+const flush = () => new Promise((r) => setTimeout(r, NOTIFY_MS + 10));
 
 let made = 0;
 const revoked: string[] = [];
@@ -74,6 +80,58 @@ describe("PmdAssetStore", () => {
     expect(store.lookup().get("logo")).toEqual({ state: "failed" });
     await flush();
     expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries a busy or unreachable fetch again, twice, then fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError("network"))
+        .mockResolvedValueOnce(new Response("", { status: 503 }))
+        .mockResolvedValueOnce(new Response(new Uint8Array([1])));
+      const store = new PmdAssetStore("d", () => undefined, f as never);
+      store.setManifest([logo]);
+      store.lookup().get("logo");
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0] + RETRY_MS[1] + NOTIFY_MS);
+      expect(f).toHaveBeenCalledTimes(3);
+      expect(store.lookup().get("logo")).toMatchObject({ state: "url" });
+      const g = vi.fn(async () => new Response("", { status: 503 }));
+      const other = new PmdAssetStore("d", () => undefined, g as never);
+      other.setManifest([logo]);
+      other.lookup().get("logo");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(g).toHaveBeenCalledTimes(3);
+      expect(other.lookup().get("logo")).toEqual({ state: "failed" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a failed image at the next manifest, so its next draw tries again", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("", { status: 404 }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1])));
+    const store = new PmdAssetStore("d", () => undefined, f as never);
+    store.setManifest([logo]);
+    store.lookup().get("logo");
+    await flush();
+    expect(store.lookup().get("logo")).toEqual({ state: "failed" });
+    store.setManifest([logo]);
+    expect(store.lookup().get("logo")).toEqual({ state: "pending" });
+    await flush();
+    expect(store.lookup().get("logo")).toMatchObject({ state: "url" });
+  });
+
+  it("draws a burst of images once", async () => {
+    const f = okFetch();
+    const onChange = vi.fn();
+    const store = new PmdAssetStore("d", onChange, f as never);
+    store.setManifest([logo, { ...logo, id: "b" }, { ...logo, id: "c" }]);
+    for (const id of ["logo", "b", "c"]) store.lookup().get(id);
+    await flush();
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it("revokes an image's URL when its version leaves the manifest, and fetches the new one", async () => {

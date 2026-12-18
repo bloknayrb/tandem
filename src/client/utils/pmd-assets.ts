@@ -15,8 +15,12 @@ import { API_BASE } from "./fileUpload.js";
  * - The Blob's type is the store's own, from `PMD_IMAGE_TYPES`, never the
  *   response's.
  *
- * `onChange` is called (in a microtask, never during a draw) when an entry
- * settles, so the editor can draw again with the new snapshot.
+ * - A busy server (503) or a network error is tried again twice, after 1 s
+ *   and 3 s. Any entry still failed is dropped at the next `setManifest`
+ *   (each view refetch, on focus), so its next draw tries again.
+ *
+ * `onChange` is called (after `NOTIFY_MS`, never during a draw) when entries
+ * settle, so the editor draws again once for a burst of images, not per image.
  */
 export type ImageState =
   | { state: "pending" }
@@ -37,6 +41,14 @@ interface Entry {
 }
 
 const keyOf = (a: PmdAsset) => `${a.id}\u0000${a.v}`;
+
+/** Settles within this window are drawn together. */
+export const NOTIFY_MS = 50;
+/** Waits before the retries of a busy or unreachable fetch. */
+export const RETRY_MS = [1000, 3000] as const;
+
+/** A fetch failure worth retrying: a busy server, or no answer at all. */
+class Retryable extends Error {}
 
 export class PmdAssetStore {
   private manifest = new Map<string, PmdAsset>();
@@ -64,7 +76,7 @@ export class PmdAssetStore {
     let changed = false;
     for (const [id, e] of this.entries) {
       const now = this.manifest.get(id);
-      if (now && keyOf(now) === e.key) continue;
+      if (now && keyOf(now) === e.key && e.state.state !== "failed") continue;
       this.drop(id, e);
       changed = true;
     }
@@ -118,16 +130,34 @@ export class PmdAssetStore {
       entry.state = state;
       this.changed();
     };
-    void (async () => {
+    const attempt = async (): Promise<Blob> => {
+      let res: Response;
       try {
-        if (!type) throw new Error("not an image type");
-        const res = await this.fetchImpl(url, { signal: abort.signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = new Blob([await res.arrayBuffer()], { type });
-        if (abort.signal.aborted) return;
-        settle({ state: "url", url: URL.createObjectURL(blob), w: asset.w, h: asset.h });
-      } catch {
-        if (!abort.signal.aborted) settle({ state: "failed" });
+        res = await this.fetchImpl(url, { signal: abort.signal });
+      } catch (err) {
+        throw abort.signal.aborted ? err : new Retryable("network");
+      }
+      if (res.status === 503) throw new Retryable("busy");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return new Blob([await res.arrayBuffer()], { type });
+    };
+    void (async () => {
+      for (let tries = 0; ; tries++) {
+        try {
+          if (!type) throw new Error("not an image type");
+          const blob = await attempt();
+          if (abort.signal.aborted) return;
+          settle({ state: "url", url: URL.createObjectURL(blob), w: asset.w, h: asset.h });
+          return;
+        } catch (err) {
+          if (abort.signal.aborted) return;
+          if (!(err instanceof Retryable) || tries >= RETRY_MS.length) {
+            settle({ state: "failed" });
+            return;
+          }
+          await new Promise((r) => setTimeout(r, RETRY_MS[tries]));
+          if (abort.signal.aborted) return;
+        }
       }
     })();
   }
@@ -136,9 +166,9 @@ export class PmdAssetStore {
     this.snapshot = this.makeSnapshot();
     if (this.notifyQueued || this.destroyed) return;
     this.notifyQueued = true;
-    queueMicrotask(() => {
+    setTimeout(() => {
       this.notifyQueued = false;
       if (!this.destroyed) this.onChange(this.snapshot);
-    });
+    }, NOTIFY_MS);
   }
 }

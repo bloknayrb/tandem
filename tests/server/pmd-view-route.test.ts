@@ -29,6 +29,18 @@ vi.mock(
   () => ({ getOpenDocs: () => openDocs }) as never,
 );
 
+const parses = vi.hoisted(() => ({ count: 0 }));
+vi.mock(import("../../src/server/file-io/md-parse.js"), async (importOriginal) => {
+  const m = await importOriginal();
+  return {
+    ...m,
+    readPmdViewInWorker: (...a: Parameters<typeof m.readPmdViewInWorker>) => {
+      parses.count++;
+      return m.readPmdViewInWorker(...a);
+    },
+  };
+});
+
 import {
   clearPmdViewCache,
   handleGetPmdAsset,
@@ -330,6 +342,33 @@ describe("GET /api/pmd/asset", () => {
       res,
     );
     expect(res._status).toBe(200);
+  });
+
+  it("parses once for a document's images asked for together", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    clearPmdViewCache();
+    parses.count = 0;
+    const all = Array.from({ length: 5 }, () => mockRes());
+    await Promise.all(
+      all.map((res) => handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res)),
+    );
+    expect(all.map((r) => r._status)).toEqual([200, 200, 200, 200, 200]);
+    expect(parses.count).toBe(1);
+  });
+
+  it("refuses a no-cors request from another loopback port too", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    const res = mockRes();
+    await handleGetPmdAsset(
+      req("d", "127.0.0.1", {
+        query: { id: "logo", v },
+        headers: { "sec-fetch-site": "same-site", "sec-fetch-mode": "no-cors" },
+      }),
+      res,
+    );
+    expect(res._status).toBe(403);
   });
 
   it("forgets a closed document's images at the next request", async () => {

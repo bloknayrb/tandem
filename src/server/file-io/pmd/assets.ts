@@ -108,15 +108,56 @@ function jpegMarker(b: Uint8Array, i: number): { m: number; at: number; len: num
   return len < 2 || i + len > b.length ? null : { m, at: i, len };
 }
 
-/** The size from the one frame header before the scan; null for none, two, or a broken walk. */
+/**
+ * The EXIF orientation (1–8) in an APP1 payload of `len` bytes at `at`, or 1.
+ * Only IFD0's Orientation tag is read, within the segment.
+ */
+/** Where the TIFF header of an APP1 Exif payload starts, and its byte order; null if none. */
+function tiffHeader(b: Uint8Array, at: number, len: number): { t: number; le: boolean } | null {
+  const t = at + 2 + 6; // after the length and "Exif\0\0"
+  if (len < 2 + 6 + 8 || !ascii(b, at + 2, "Exif") || b[at + 6] !== 0 || b[at + 7] !== 0)
+    return null;
+  if (b[t] === 0x49 && b[t + 1] === 0x49) return { t, le: true };
+  return b[t] === 0x4d && b[t + 1] === 0x4d ? { t, le: false } : null;
+}
+
+function exifOrientation(b: Uint8Array, at: number, len: number): number {
+  const end = at + len;
+  const head = tiffHeader(b, at, len);
+  if (!head) return 1;
+  const { t, le } = head;
+  const u16 = (i: number) => (le ? le16(b, i) : be16(b, i));
+  const u32 = (i: number) => (le ? u16(i) + u16(i + 2) * 65536 : u16(i) * 65536 + u16(i + 2));
+  const ifd = t + u32(t + 4);
+  if (ifd < t || ifd + 2 > end) return 1;
+  const count = u16(ifd);
+  for (let k = 0; k < count; k++) {
+    const e = ifd + 2 + k * 12;
+    if (e + 12 > end) return 1;
+    if (u16(e) === 0x0112) {
+      const o = u16(e + 8);
+      return o >= 1 && o <= 8 ? o : 1;
+    }
+  }
+  return 1;
+}
+
+/**
+ * The size from the one frame header before the scan, as drawn: a browser
+ * turns a JPEG by its EXIF orientation, so 5–8 swap width and height. Null
+ * for no frame header, two, or a broken walk.
+ */
 function jpegSize(b: Uint8Array): Size {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   let i = 2;
   let size: Size = null;
+  let orientation = 1;
   for (let n = 0; n < MAX_JPEG_SEGMENTS; n++) {
     const seg = jpegMarker(b, i);
     if (!seg) return null;
-    if (seg.m === 0xda) return size; // start of scan: the frame header came first, or none did
+    // Start of scan: the frame header came first, or none did.
+    if (seg.m === 0xda) return size && orientation >= 5 ? { w: size.h, h: size.w } : size;
+    if (seg.m === 0xe1 && orientation === 1) orientation = exifOrientation(b, seg.at, seg.len);
     if (isSof(seg.m)) {
       if (size || seg.len < 7) return null;
       size = { h: be16(b, seg.at + 3), w: be16(b, seg.at + 5) };

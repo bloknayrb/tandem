@@ -128,6 +128,39 @@ describe("imageSize", () => {
       h: 100,
     });
   });
+  it("swaps a JPEG's width and height when its EXIF orientation turns it (5-8)", () => {
+    const exif = (o: number, le: boolean) => {
+      const u16 = (n: number) => (le ? [n & 255, n >> 8] : [n >> 8, n & 255]);
+      const tiff = [
+        ...(le ? [0x49, 0x49] : [0x4d, 0x4d]),
+        ...u16(42),
+        ...(le ? [8, 0, 0, 0] : [0, 0, 0, 8]),
+        ...u16(1),
+        ...u16(0x0112),
+        ...u16(3),
+        ...(le ? [1, 0, 0, 0] : [0, 0, 0, 1]),
+        ...u16(o),
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+      ];
+      const payload = [..."Exif"].map((c) => c.charCodeAt(0)).concat([0, 0], tiff);
+      const len = payload.length + 2;
+      return [0xff, 0xe1, len >> 8, len & 255, ...payload];
+    };
+    const withExif = (o: number, le = true) => {
+      const j = jpeg(300, 200);
+      return bytes(...j.slice(0, 2), ...exif(o, le), ...j.slice(2));
+    };
+    expect(imageSize("image/jpeg", withExif(6))).toEqual({ w: 200, h: 300 });
+    expect(imageSize("image/jpeg", withExif(8, false))).toEqual({ w: 200, h: 300 });
+    expect(imageSize("image/jpeg", withExif(3))).toEqual({ w: 300, h: 200 });
+    expect(imageSize("image/jpeg", withExif(99))).toEqual({ w: 300, h: 200 });
+  });
+
   it("refuses a wrong signature, a type that lies, and a JPEG with no or two frame headers", () => {
     expect(imageSize("image/png", gif(1, 1))).toBeNull();
     expect(imageSize("image/jpeg", png(1, 1))).toBeNull();

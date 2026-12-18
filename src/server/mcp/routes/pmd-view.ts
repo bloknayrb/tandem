@@ -62,6 +62,8 @@ interface CachedBytes extends Stamp {
 }
 
 const cache = new Map<string, Cached>();
+/** One parse at a time per document: concurrent requests wait for it and read the cache. */
+const inflight = new Map<string, Promise<unknown>>();
 const bytesCache = new Map<string, CachedBytes>();
 /** A handful of open `.pmd` tabs at most; the oldest entry goes first. */
 const MAX_CACHED = 32;
@@ -82,6 +84,7 @@ const ASSET_VERSION = /^[0-9a-f]{16}$/;
 
 export function clearPmdViewCache(): void {
   cache.clear();
+  inflight.clear();
   bytesCache.clear();
 }
 
@@ -166,12 +169,12 @@ function assetGuard(req: Request, res: Response): boolean {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
-  // An `<img>` on another site's page sends a cross-site no-cors request; the
-  // editor's own fetch is same-origin or CORS. Refused before any work.
-  if (
-    req.headers["sec-fetch-site"] === "cross-site" &&
-    req.headers["sec-fetch-mode"] === "no-cors"
-  ) {
+  // The editor's own fetch is CORS mode (or same-origin). An `<img>` on any
+  // other page, another loopback port included, is a no-cors request from
+  // another origin: refused before any work. A browser that sends no
+  // Sec-Fetch headers gets past this, and CORP still keeps the bytes from it.
+  const site = req.headers["sec-fetch-site"];
+  if (req.headers["sec-fetch-mode"] === "no-cors" && site !== undefined && site !== "same-origin") {
     res.setHeader("Cache-Control", "no-store");
     res.status(403).json({ error: "FORBIDDEN", message: "Not for another site." });
     return false;
@@ -227,28 +230,53 @@ export async function handleGetPmdAsset(req: Request, res: Response): Promise<vo
 
 type Loaded = "too-large" | { data: PmdViewData | null; bytes: Map<string, Buffer> | null };
 
-/** The file's view (and, with `needBytes`, its assets' bytes), from the caches or one parse. */
-async function load(entry: OpenPmd, needBytes: boolean): Promise<Loaded> {
-  let stat: { mtimeMs: number; size: number } | null = null;
+/**
+ * The file's view (and, with `needBytes`, its assets' bytes), from the caches
+ * or one parse. A document's images are asked for at once, so a parse already
+ * running for it is waited for and the cache read after it: one parse serves
+ * them all.
+ */
+async function load(entry: OpenPmd, needBytes: boolean, wait = true): Promise<Loaded> {
+  const running = inflight.get(entry.id);
+  if (running) await running.catch(() => undefined);
+  const read = await readBounded(entry.filePath, entry.id, needBytes);
+  if (read === "too-large" || "data" in read) return read;
+  // Another request started the parse while this one read: wait for it once.
+  if (wait && inflight.has(entry.id)) return load(entry, needBytes, false);
+  const job = parse(entry, read.bytes, read.stat);
+  inflight.set(entry.id, job);
   try {
-    const read = await readBounded(entry.filePath, entry.id, needBytes);
-    if (read === "too-large" || "data" in read) return read;
-    stat = read.stat;
-    const payload = JSON.parse(await readPmdViewInWorker(decodePmd(read.bytes))) as PmdViewPayload;
+    return await job;
+  } finally {
+    if (inflight.get(entry.id) === job) inflight.delete(entry.id);
+  }
+}
+
+async function parse(
+  entry: OpenPmd,
+  fileBytes: Buffer,
+  stat: { mtimeMs: number; size: number },
+): Promise<Loaded> {
+  // A short read's stamp never matches: nothing read from it is cached.
+  const cacheable = !Number.isNaN(stat.mtimeMs);
+  try {
+    const payload = JSON.parse(await readPmdViewInWorker(decodePmd(fileBytes))) as PmdViewPayload;
     const bytes = new Map<string, Buffer>();
     for (const a of payload.view.assets ?? []) {
       const b64 = payload.base64[a.id];
       if (typeof b64 === "string") bytes.set(a.id, Buffer.from(b64, "base64"));
     }
-    remember(entry.id, entry.filePath, stat, payload.view);
-    rememberBytes(entry.id, entry.filePath, stat, bytes);
+    if (cacheable) {
+      remember(entry.id, entry.filePath, stat, payload.view);
+      rememberBytes(entry.id, entry.filePath, stat, bytes);
+    }
     return { data: payload.view, bytes };
   } catch (err) {
     // A file whose own parse failed (its own timeout included) is not parsed
     // again until it changes, so a refetch on each focus cannot keep the queue
     // busy. A busy queue (`PARSE_BUSY`) is someone else's work: try again later.
     const busy = (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
-    if (stat && !busy) remember(entry.id, entry.filePath, stat, null);
+    if (cacheable && !busy) remember(entry.id, entry.filePath, stat, null);
     throw err;
   }
 }
