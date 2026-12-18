@@ -20,10 +20,11 @@ import { API_BASE } from "./fileUpload.js";
  * - At most `MAX_FETCHES` run at once (the rest wait their turn), and a fetch
  *   that has not answered `FETCH_TIMEOUT_MS` after it starts is given up on.
  * - A busy server (503), a network error or a timeout is tried again twice, after 1 s
- *   and 3 s. An entry that failed that way is dropped at the next
- *   `setManifest` (each view refetch, on focus), so its next draw tries
- *   again. One the server refused outright (404), or whose bytes the browser
- *   could not decode (`broken`), stays failed until its version changes.
+ *   and 3 s. A failed entry is dropped at the next `setManifest` (each view
+ *   refetch, on focus) while the manifest still names it, so its next draw
+ *   tries again: a 404 can pass too (a file saved by delete-and-rewrite).
+ *   Only one whose bytes the browser could not decode (`broken`) stays failed
+ *   until its version changes.
  *
  * `onChange` is called (after `NOTIFY_MS`, never during a draw) when entries
  * settle, so the editor draws again once for a burst of images, not per image.
@@ -46,8 +47,8 @@ interface Entry {
   asset: PmdAsset;
   state: ImageState;
   abort: AbortController;
-  /** Failed only for want of an answer (busy, unreachable): worth a try at the next manifest. */
-  retryable?: boolean;
+  /** The browser could not decode its bytes: not fetched again until its version changes. */
+  undrawable?: boolean;
 }
 
 const keyOf = (a: PmdAsset) => `${a.id}\u0000${a.v}`;
@@ -95,7 +96,7 @@ export class PmdAssetStore {
     let changed = false;
     for (const [id, e] of this.entries) {
       const now = this.manifest.get(id);
-      if (now && keyOf(now) === e.key && !(e.state.state === "failed" && e.retryable)) continue;
+      if (now && keyOf(now) === e.key && !(e.state.state === "failed" && !e.undrawable)) continue;
       this.drop(id, e);
       changed = true;
     }
@@ -134,7 +135,7 @@ export class PmdAssetStore {
         if (this.destroyed || !e || e.state.state !== "url" || e.state.url !== url) return;
         URL.revokeObjectURL(url);
         e.state = { state: "failed" };
-        e.retryable = false;
+        e.undrawable = true;
         this.changed();
       },
     };
@@ -176,7 +177,6 @@ export class PmdAssetStore {
         } catch (err) {
           if (abort.signal.aborted) return;
           if (!(err instanceof Retryable) || tries >= RETRY_MS.length) {
-            entry.retryable = err instanceof Retryable;
             settle({ state: "failed" });
             return;
           }

@@ -11,7 +11,7 @@ import {
 } from "../../../shared/pmd/view-data.js";
 import { isLoopback } from "../../auth/middleware.js";
 import { getOpenDocs } from "../../documents/registry.js";
-import { readPmdViewInWorker } from "../../file-io/md-parse.js";
+import { PmdWorkerRefusal, readPmdViewInWorker } from "../../file-io/md-parse.js";
 import type { PmdViewPayload } from "../../file-io/md-parse-worker.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
 
@@ -93,6 +93,11 @@ export function clearPmdViewCache(): void {
  * or images, which may be personal, so it goes at the next request rather
  * than when others push it out.
  */
+/** Whether `id` is still an open document: a parse that outlives its tab caches nothing. */
+function isOpen(id: string): boolean {
+  return [...getOpenDocs().values()].some((d) => d.id === id);
+}
+
 function forgetClosed(): void {
   const open = new Set([...getOpenDocs().values()].map((d) => d.id));
   for (const key of cache.keys()) if (!open.has(key)) cache.delete(key);
@@ -134,7 +139,8 @@ function findPmd(req: Request, res: Response): OpenPmd | null {
  * A failure that won't pass: the file is gone or is not a regular file. Any
  * other (a busy parse queue, a file another program holds open, which Windows
  * reports as EBUSY, EPERM or EACCES, a network mount's EIO, a worker that
- * exited) is worth the editor's retry.
+ * exited) is worth the editor's retry. (A file's own failed parse is not an
+ * error here: `parse` answers it as "no view", and the route as 404.)
  */
 const PERMANENT = new Set(["ENOENT", "ENOTDIR", "EISDIR", "ELOOP", "ENAMETOOLONG", "ENOTREG"]);
 function isPermanent(err: unknown): boolean {
@@ -296,22 +302,29 @@ async function parse(
       const b64 = payload.base64[a.id];
       if (typeof b64 === "string") bytes.set(a.id, Buffer.from(b64, "base64"));
     }
-    if (cacheable) {
+    if (cacheable && isOpen(entry.id)) {
       remember(entry.id, entry.filePath, stat, payload.view);
       rememberBytes(entry.id, entry.filePath, stat, bytes);
     }
     return { data: payload.view, bytes };
   } catch (err) {
-    // A file whose own parse failed (its own timeout or worker exit included)
-    // is not parsed again until it changes, so a refetch on each focus cannot
-    // keep the queue busy: answered as "no view" now and from the cache later.
-    // A busy queue (`PARSE_BUSY`) is someone else's work, and a short read a
-    // file mid-write: both worth trying again.
-    const busy = (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
-    if (!cacheable || busy) throw err;
-    remember(entry.id, entry.filePath, stat, null);
+    // A file whose own parse failed (the worker refused it, or it hit a
+    // parse limit: time or memory) is not parsed again until it changes, so a
+    // refetch on each focus cannot keep the queue busy: answered as "no view"
+    // now and from the cache later. Anything else (a busy queue, a short read
+    // of a file mid-write, a worker that crashed or never started) is not the
+    // file's fault, and is worth trying again.
+    if (!cacheable || !ownFailure(err)) throw err;
+    if (isOpen(entry.id)) remember(entry.id, entry.filePath, stat, null);
     return { data: null, bytes: null };
   }
+}
+
+/** A failure of the file's own parse, which the same bytes would meet again. */
+function ownFailure(err: unknown): boolean {
+  if (err instanceof PmdWorkerRefusal) return true;
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === "FILE_TOO_LARGE" || code === "FORMAT_ERROR";
 }
 
 function sameFile(

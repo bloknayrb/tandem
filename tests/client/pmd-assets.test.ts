@@ -135,10 +135,10 @@ describe("PmdAssetStore", () => {
     }
   });
 
-  it("tries an image that failed for want of an answer again at the next manifest, but not a 404", async () => {
+  it("tries a failed image again at the next manifest, a 404 included, but never retries a 404 on its own", async () => {
     vi.useFakeTimers();
     try {
-      const f = vi.fn().mockRejectedValue(new TypeError("network"));
+      const f = vi.fn();
       const store = new PmdAssetStore("d", () => undefined, f as never);
       store.setManifest([logo, { ...logo, id: "gone" }]);
       f.mockImplementation(async (url: string) =>
@@ -151,17 +151,18 @@ describe("PmdAssetStore", () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS[0] + RETRY_MS[1] + NOTIFY_MS);
       expect(store.lookup().get("logo")).toEqual({ state: "failed" });
       expect(store.lookup().get("gone")).toEqual({ state: "failed" });
+      const goneCalls = () => f.mock.calls.filter(([u]) => String(u).includes("id=gone")).length;
+      expect(goneCalls()).toBe(1);
+      // The file came back (a delete-and-rewrite save): the same version draws now.
       const before = f.mock.calls.length;
       f.mockImplementation(async () => new Response(new Uint8Array([1])));
       store.setManifest([logo, { ...logo, id: "gone" }]);
-      expect(store.lookup().get("gone")).toEqual({ state: "failed" });
       expect(store.lookup().get("logo")).toEqual({ state: "pending" });
-      await vi.advanceTimersByTimeAsync(NOTIFY_MS);
-      expect(f.mock.calls.length).toBe(before + 1);
-      expect(store.lookup().get("logo")).toMatchObject({ state: "url" });
-      // A new version of the refused image is a new entry.
-      store.setManifest([logo, { ...logo, id: "gone", v: "c".repeat(16) }]);
       expect(store.lookup().get("gone")).toEqual({ state: "pending" });
+      await vi.advanceTimersByTimeAsync(NOTIFY_MS);
+      expect(f.mock.calls.length).toBe(before + 2);
+      expect(store.lookup().get("logo")).toMatchObject({ state: "url" });
+      expect(store.lookup().get("gone")).toMatchObject({ state: "url" });
     } finally {
       vi.useRealTimers();
     }

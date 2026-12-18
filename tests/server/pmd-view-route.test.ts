@@ -30,13 +30,22 @@ vi.mock(
   () => ({ getOpenDocs: () => openDocs }) as never,
 );
 
-const parses = vi.hoisted(() => ({ count: 0, busy: false }));
+const parses = vi.hoisted(() => ({
+  count: 0,
+  busy: false,
+  crash: false,
+  onParse: undefined as (() => void) | undefined,
+}));
 vi.mock(import("../../src/server/file-io/md-parse.js"), async (importOriginal) => {
   const m = await importOriginal();
   return {
     ...m,
     readPmdViewInWorker: (...a: Parameters<typeof m.readPmdViewInWorker>) => {
       parses.count++;
+      parses.onParse?.();
+      if (parses.crash) {
+        return Promise.reject(new Error("The parse worker exited (code 1) before answering."));
+      }
       if (parses.busy) {
         return Promise.reject(Object.assign(new Error("busy"), { code: "PARSE_BUSY" }));
       }
@@ -395,6 +404,39 @@ describe("GET /api/pmd/asset", () => {
     const res = mockRes();
     await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
     expect(res._status).toBe(200);
+  });
+
+  it("answers 503 for a parse worker that crashed, and parses again next time", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    clearPmdViewCache();
+    parses.crash = true;
+    let res = mockRes();
+    try {
+      await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    } finally {
+      parses.crash = false;
+    }
+    expect(res._status).toBe(503);
+    res = mockRes();
+    await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    expect(res._status).toBe(200);
+  });
+
+  it("caches nothing for a document closed while its parse ran", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    clearPmdViewCache();
+    parses.onParse = () => openDocs.delete("d");
+    try {
+      await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), mockRes());
+    } finally {
+      parses.onParse = undefined;
+    }
+    open("d", withImage("logo", png(4, 4)));
+    parses.count = 0;
+    await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), mockRes());
+    expect(parses.count).toBe(1);
   });
 
   it("shares one failed parse with the requests waiting on it", async () => {
