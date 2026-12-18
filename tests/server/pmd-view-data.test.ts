@@ -141,6 +141,13 @@ describe("pmdViewData", () => {
     });
   });
 
+  it("keeps a name's first entry even when it is empty", () => {
+    const c = container(
+      "%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\nHi\n%PMD:form\nterms:\nterms: yes\n%PMD:end\n",
+    );
+    expect(pmdViewData(c).form).toEqual({ terms: "" });
+  });
+
   it("leaves out a lang that is not a language tag", () => {
     const c = container("%PMD-0.1\n%PMD:meta\nlang: not a tag\n%PMD:body\nHi\n%PMD:end\n");
     expect(pmdViewData(c).lang).toBeUndefined();

@@ -1,4 +1,5 @@
 import { Editor, type JSONContent } from "@tiptap/core";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { findBreaks } from "../../src/client/editor/extensions/pmd-breaks";
@@ -117,6 +118,20 @@ describe("style page breaks", () => {
     ).toBe(0);
   });
 
+  it("does not count a directive's marker line as text before a break", () => {
+    const editor = makeEditor([
+      marker("::: cover"),
+      heading(1, txt("Title")),
+      marker(":::"),
+      para(txt("Body.")),
+    ]);
+    const gaps = findBreaks(
+      editor.state.doc,
+      readBreakRules("cover h1 { break-before: page }"),
+    ).gaps;
+    expect(gaps.size).toBe(0);
+  });
+
   it("never draws a break with no text before or after it, inside a wrapper too", () => {
     const editor = makeEditor([
       { type: "blockquote", content: [para(txt("Quoted."))] },
@@ -193,6 +208,28 @@ describe("the held reveal", () => {
     editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { held: true }));
     editor.view.dispatch(editor.state.tr.insertText("XYZ", 1));
     expect(editor.view.dom.querySelector(".pmd-source")?.textContent).toBe(":mark[hi]");
+  });
+
+  it("keeps its place through a remote sync that replaces the whole document", () => {
+    const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
+    editor.commands.setTextSelection(6);
+    editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { ime: true }));
+    const doc = editor.state.doc;
+    const tr = editor.state.tr.replaceWith(0, doc.content.size, doc.content);
+    editor.view.dispatch(tr.setMeta(ySyncPluginKey, { isChangeOrigin: true }));
+    expect(pmdViewKey.getState(editor.state)?.reveal).toEqual({ from: 6, to: 6 });
+    expect(editor.view.dom.querySelector(".pmd-source")?.textContent).toBe(":mark[hi]");
+  });
+
+  it("is not released by another control's blur, only by the window's", () => {
+    const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    editor.view.dom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    input.dispatchEvent(new FocusEvent("blur"));
+    expect(pmdViewKey.getState(editor.state)?.held).toBe(true);
+    window.dispatchEvent(new FocusEvent("blur"));
+    expect(pmdViewKey.getState(editor.state)?.held).toBe(false);
   });
 
   it("keeps a composition held through a mouseup, and lets blur end it", () => {

@@ -111,12 +111,13 @@ export function findBreaks(doc: PmNode, rules: readonly BreakRule[]): Breaks {
   return out;
 }
 
-/** Where the first textblock starts and the last one ends. */
+/** Where the first textblock starts and the last one ends; a directive's marker line is not text. */
 function textExtent(doc: PmNode): [number, number] {
   let first = -1;
   let last = -1;
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
+    if (markerOf(node)) return false;
     if (first < 0) first = pos;
     last = pos + node.nodeSize;
     return false;

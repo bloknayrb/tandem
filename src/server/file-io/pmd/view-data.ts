@@ -159,13 +159,13 @@ export function readBreakRules(css: string): BreakRule[] {
   return rules;
 }
 
-/** `key: value` lines (SPEC 2.1, 2.3), first entry of a name kept. */
+/** `key: value` lines (SPEC 2.1, 2.3), first entry of a name kept, even an empty one. */
 function entries(lines: readonly string[], max: number): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of lines) {
     if (out.size >= max) break;
     const m = ENTRY.exec(line);
-    if (!m || m[2] === "" || out.has(m[1])) continue;
+    if (!m || out.has(m[1])) continue;
     out.set(m[1], m[2].slice(0, MAX_FORM_VALUE));
   }
   return out;

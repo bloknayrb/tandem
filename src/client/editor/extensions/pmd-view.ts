@@ -1,7 +1,8 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
 import {
   type Marker,
@@ -510,6 +511,21 @@ function selectionReveal(state: EditorState): Reveal {
   return { from: state.selection.from, to: state.selection.to };
 }
 
+/**
+ * A held reveal follows the text it covers through edits made during the hold.
+ * A remote sync replaces the whole document in one step, which would map both
+ * ends to its edge, so through one the reveal keeps its place, clamped.
+ */
+function heldReveal(tr: Transaction, prev: Reveal, size: number): Reveal {
+  if (!tr.docChanged) return prev;
+  if (tr.getMeta(ySyncPluginKey)) {
+    return { from: Math.min(prev.from, size), to: Math.min(prev.to, size) };
+  }
+  const from = tr.mapping.map(prev.from);
+  const to = tr.mapping.map(prev.to, -1);
+  return to < from ? { from, to: from } : { from, to };
+}
+
 export const PmdViewExtension = Extension.create<PmdViewOptions>({
   name: "pmdView",
 
@@ -541,7 +557,10 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
     const hold = (view: EditorView) => {
       release?.();
       view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: true }));
-      const done = () => {
+      const done = (e?: Event) => {
+        // The capture listener sees every element's blur; only the window's ends the hold
+        // (the click that moves focus into the editor blurs the control it leaves).
+        if (e?.type === "blur" && e.target instanceof Node) return;
         for (const e of RELEASE_EVENTS) window.removeEventListener(e, done, true);
         if (release === done) release = null;
         if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
@@ -569,11 +588,8 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
             // Only the local selection reveals: a remote step never moves it. A held
             // reveal follows the text it covers through edits made during the hold.
             if (held) {
-              const reveal = tr.docChanged
-                ? { from: tr.mapping.map(prev.reveal.from), to: tr.mapping.map(prev.reveal.to, -1) }
-                : prev.reveal;
               return {
-                reveal: reveal.to < reveal.from ? { from: reveal.from, to: reveal.from } : reveal,
+                reveal: heldReveal(tr, prev.reveal, state.doc.content.size),
                 held,
                 mouse,
                 ime,

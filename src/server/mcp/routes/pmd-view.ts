@@ -79,7 +79,7 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
     return;
   }
   try {
-    const read = await readBounded(entry.filePath, docId);
+    const read = await readBounded(entry.filePath, entry.id);
     if (read === "too-large") {
       res.status(413).json({ error: "FILE_TOO_LARGE", message: "The file is too large." });
       return;
@@ -90,8 +90,8 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
     }
     const { stat } = read;
     const data = JSON.parse(await readPmdViewInWorker(decodePmd(read.bytes))) as PmdViewData;
-    cache.delete(docId);
-    cache.set(docId, { path: entry.filePath, mtimeMs: stat.mtimeMs, size: stat.size, data });
+    cache.delete(entry.id);
+    cache.set(entry.id, { path: entry.filePath, mtimeMs: stat.mtimeMs, size: stat.size, data });
     if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value as string);
     res.json(data);
   } catch {

@@ -302,9 +302,11 @@ $effect(() => {
 });
 
 // -- .pmd: the file's style breaks and form values (pmd-render plan) ---------
-// Fetched per document, and again when the window comes back (the style or
-// form may have been edited in another program). Cleared first so a tab
-// switch never draws one file's breaks over another's body.
+// Fetched per document, and again when the window comes back or takes focus
+// (the style or form may have been edited in another program). Cleared first
+// so a tab switch never draws one file's breaks over another's body.
+// The dispatches are untracked: a reactive value some plugin reads during
+// them must not become this effect's dependency and blank the view.
 let pmdLang = $state<string | undefined>(undefined);
 $effect(() => {
   const ed = editor;
@@ -312,9 +314,10 @@ $effect(() => {
   const id = provider.configuration.name;
   const isPmd = format === "pmd";
   if (!ed || ed.isDestroyed) return;
-  const send = (meta: PmdViewMeta) => {
-    if (!ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(pmdViewKey, meta));
-  };
+  const send = (meta: PmdViewMeta) =>
+    untrack(() => {
+      if (!ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(pmdViewKey, meta));
+    });
   send({ data: EMPTY_VIEW_DATA });
   pmdLang = undefined;
   if (!id || !isPmd) return;
@@ -335,9 +338,11 @@ $effect(() => {
     if (document.visibilityState === "visible") load();
   };
   document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("focus", load);
   return () => {
     cancelled = true;
     document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("focus", load);
   };
 });
 
