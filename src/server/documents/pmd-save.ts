@@ -134,11 +134,11 @@ function saveRefusalText(refusal: { pmdSave: string; missing?: string }): string
     return `This file has too many comments for Tandem to keep in place while saving. ${EXPORT_HINT}`;
   }
   if (refusal.missing !== undefined) {
-    // The link as written (a name may hold up to 999 characters): its start.
+    // The reference as written (a name may hold up to 999 characters): its start.
     const chars = Array.from(refusal.missing);
-    const link = chars.length > 60 ? `${chars.slice(0, 59).join("")}…` : refusal.missing;
+    const ref = chars.length > 60 ? `${chars.slice(0, 59).join("")}…` : refusal.missing;
     return (
-      `The link ${link} names a definition that was removed. ` +
+      `"${ref}" names a link definition that was removed. ` +
       "Put the definition back, or delete the link, then save again."
     );
   }

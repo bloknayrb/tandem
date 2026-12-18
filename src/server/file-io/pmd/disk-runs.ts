@@ -156,28 +156,38 @@ export function endsWithShortcut(n: PhrasingContent | undefined, maps: RefMap[])
   });
 }
 
+/** Nodes whose html children are raw runs inside text, not raw blocks. */
+const INLINE_PARENTS = new Set(["paragraph", "heading", "tableCell", "emphasis", "strong", "link"]);
+
+/** The most characters of a reference a refusal carries. */
+const MISSING_MAX = 200;
+
 /**
- * An edited raw run (as written) that uses a definition the disk had and the
- * edit removed, so a refused save can say which link lost its definition.
+ * A link or image by reference (as written) in an edited raw run that uses a
+ * definition the disk had and the edit removed, so a refused save can say
+ * which. Each run inside text is read once, against the removed definitions
+ * alone; raw blocks are not searched.
  */
 export function missingDefinition(
   nodes: readonly unknown[],
   refs: RefMap,
   before: DiskReads,
 ): string | undefined {
-  const gone = [...before.refs].filter(([k]) => !refs.has(k));
-  const uses = (value: string, [k, def]: (typeof gone)[number]) =>
-    parseInlines(value, new Map([[k, def]])).nodes.some((r) => referenceOf(r) !== undefined);
-  const visit = (ns: readonly unknown[]): string | undefined => {
+  const gone: RefMap = new Map([...before.refs].filter(([k]) => !refs.has(k)));
+  const visit = (ns: readonly unknown[], inline: boolean): string | undefined => {
     for (const n of ns) {
-      const run = n as HtmlRun;
-      const hit = run.type === "html" ? gone.find((g) => uses(run.value, g)) : undefined;
-      if (hit) return run.value;
-      const kids = (n as { children?: unknown[] }).children;
-      const inner = kids && visit(kids);
+      const node = n as { type: string; value?: unknown; children?: unknown[] };
+      if (inline && node.type === "html" && typeof node.value === "string") {
+        const run = parseInlines(node.value, gone).nodes.find((r) => referenceOf(r) !== undefined);
+        if (run)
+          return Array.from((run as HtmlRun).value)
+            .slice(0, MISSING_MAX)
+            .join("");
+      }
+      const inner = node.children && visit(node.children, INLINE_PARENTS.has(node.type));
       if (inner) return inner;
     }
     return undefined;
   };
-  return gone.length === 0 ? undefined : visit(nodes);
+  return gone.size === 0 ? undefined : visit(nodes, false);
 }

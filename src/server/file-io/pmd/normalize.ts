@@ -238,18 +238,14 @@ function one(n: PhrasingContent, place: Place, report: NormalizeReport): Phrasin
   }
 }
 
-/** `starts`: these nodes start a paragraph (not a mark's, link's, heading's or cell's). */
 function phrasing(
   nodes: PhrasingContent[],
   place: Place,
   report: NormalizeReport,
-  starts = false,
 ): PhrasingContent[] {
   const flat = nodes.flatMap((n) => one(n, place, report));
   // At every level, inside marks too, since a mark can span a hard break.
   const out = place === "para" ? trimAroundBreaks(flat) : flat;
-  const maps = report.before ? [report.refs, report.before.refs] : [report.refs];
-  const defines = starts && firstLineDefines(out);
   return out.map((n, k) => {
     if (n.type !== "html") return n;
     // An inline directive only starts at a `:` that does not follow a letter,
@@ -260,27 +256,34 @@ function phrasing(
       return { type: "text", value: n.value };
     }
     // A link by reference written `[name]` would take a link or a `[` run
-    // straight after it as its name, and starting a paragraph a `:` run as
-    // a definition's target: `[name][]` reads the same and takes neither.
-    // Both rewrites may apply to one run the editor merged.
-    const value = k === 0 && defines ? labelBreak(n.value) : n.value;
-    const collapse = collapses(out, k, defines) && endsWithShortcut(n, maps);
-    if (value === n.value && !collapse) return n;
-    return { type: "html", value: collapse ? `${value}[]` : value };
+    // straight after it as its name: `[name][]` reads the same and does not.
+    const next = out[k + 1];
+    const takes = next?.type === "link" || (next?.type === "html" && next.value.startsWith("["));
+    return takes && endsWithShortcut(n, mapsOf(report))
+      ? { type: "html", value: `${n.value}[]` }
+      : n;
   });
 }
 
+function mapsOf(report: NormalizeReport) {
+  return report.before ? [report.refs, report.before.refs] : [report.refs];
+}
+
 /**
- * Would node `k + 1` be taken by a shortcut reference ending node `k`: a link
- * or `[` run as its name, or, for the first node, a `:` run as a
- * definition's target (only when the paragraph's first line then reads as one)?
+ * A paragraph whose first line would read as a definition, from a raw run
+ * `[s]:…` or `[s]` then a `:` run, has the label written `[s][]`, which
+ * reads the same and defines nothing (both may apply to a run the editor
+ * merged). Run on the trimmed children, so the first node is the one written
+ * first.
  */
-function collapses(out: PhrasingContent[], k: number, defines: boolean): boolean {
-  const next = out[k + 1];
-  if (next?.type === "link") return true;
-  if (next?.type !== "html") return false;
-  if (next.value.startsWith("[")) return true;
-  return k === 0 && defines && next.value.startsWith(":");
+function breakLeadingLabel(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
+  const [first, next] = nodes;
+  if (first?.type !== "html" || !firstLineDefines(nodes)) return nodes;
+  const value = labelBreak(first.value);
+  const collapse =
+    next?.type === "html" && next.value.startsWith(":") && endsWithShortcut(first, mapsOf(report));
+  if (value === first.value && !collapse) return nodes;
+  return [{ type: "html", value: collapse ? `${value}[]` : value }, ...nodes.slice(1)];
 }
 
 /** `[s]:…` as `[s][]:…`, so a leading label is no definition's. */
@@ -510,7 +513,7 @@ function lfOnly(s: string): string {
 function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "paragraph") {
     const children = blockLikeRunsAsText(
-      trimEdges(phrasing(node.children, "para", report, true)),
+      breakLeadingLabel(trimEdges(phrasing(node.children, "para", report)), report),
       report,
     );
     return children.length === 0 ? null : ({ ...node, children } as T);

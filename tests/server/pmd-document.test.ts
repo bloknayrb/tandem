@@ -266,7 +266,9 @@ describe(".pmd open, edit and Save", () => {
     const edit = await call("tandem_edit", { from, to: from + "[docs]: /a".length, newText: "" });
     expect(edit.error, JSON.stringify(edit)).toBeFalsy();
     const saved = await call("tandem_save");
-    expect(JSON.stringify(saved)).toContain("The link [Docs] names a definition that was removed.");
+    expect(JSON.stringify(saved)).toContain(
+      '\\"[Docs]\\" names a link definition that was removed.',
+    );
     expect(await fs.readFile(p, "utf-8")).toBe(body);
   });
 

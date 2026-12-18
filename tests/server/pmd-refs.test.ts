@@ -303,6 +303,25 @@ describe("saving a body with links by reference", () => {
     expect(missing).toBe("[Docs]");
   });
 
+  it("names only a reference in text, quickly, when many definitions go and a raw block stays", () => {
+    const names = Array.from({ length: 1000 }, (_, k) => `d${k}`);
+    const table = Array.from({ length: 2000 }, () => "| [d1] | x |").join("\n");
+    const text = file(
+      `<div>\n${table}\n</div>\n\nSee [lost].\n\n[lost]: /l\n${names.map((n) => `[${n}]: /${n}`).join("\n")}`,
+    );
+    const tree = editorTree(text);
+    tree.children.splice(-1, 1);
+    const started = performance.now();
+    let missing: string | undefined;
+    try {
+      savePmd(text, tree);
+    } catch (err) {
+      missing = (err as PmdSaveError).missing;
+    }
+    expect(performance.now() - started).toBeLessThan(4000);
+    expect(missing).toBe("[lost]");
+  });
+
   it("escapes a `(` typed straight after a shortcut reference", () => {
     const text = file("See [s] here.\n\n[s]: /u");
     const tree = editorTree(text);
@@ -628,6 +647,19 @@ describe("saving a body with links by reference", () => {
       { type: "emphasis", children: start.children } as unknown as PhrasingContent,
     ]);
     expect(writeBlock(inMark, newReport(refs))).toEqual(["*[RFC]: it says*"]);
+  });
+
+  it("breaks a leading label where the paragraph starts once its edge space is trimmed", () => {
+    const text = file("Para [s] :d[x].\n\n[s]: /s");
+    const tree = editorTree(text);
+    (tree.children[0] as Paragraph).children = [
+      { type: "text", value: " " },
+      { type: "html", value: "[s]" },
+      { type: "html", value: ":d[x]" },
+    ];
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("[s][]:d[x]");
+    expect(loadPmd(out).issues).toEqual([]);
   });
 
   it("breaks a leading label only where the paragraph starts, not inside a mark", () => {
