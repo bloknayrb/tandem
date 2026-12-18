@@ -426,11 +426,37 @@ function toBlocks(ctx: Ctx, c: PCont, start: number): PmdBlock[] {
   return out;
 }
 
+const NUL_FIELDS = ["value", "alt", "title", "url", "lang", "meta"] as const;
+
+/**
+ * CommonMark 2.3: U+0000 reads as U+FFFD. Done on what was read, not the
+ * source, so lines a save copies from disk keep their bytes.
+ */
+function replaceNulIn(b: PmdBlock): void {
+  replaceNul(b.node);
+  if (b.kind === "leaf") {
+    if (b.text !== undefined) b.text = b.text.replace(/\0/g, "\uFFFD");
+    if (b.cells) b.cells = b.cells.map((c) => c.replace(/\0/g, "\uFFFD"));
+    b.inner?.forEach(replaceNulIn);
+  } else if (b.kind === "list") {
+    for (const it of b.items) it.children.forEach(replaceNulIn);
+  } else b.children.forEach(replaceNulIn);
+}
+
+function replaceNul(node: unknown): void {
+  const n = node as Record<string, unknown>;
+  for (const f of NUL_FIELDS) {
+    if (typeof n[f] === "string") n[f] = (n[f] as string).replace(/\0/g, "\uFFFD");
+  }
+  if (Array.isArray(n.children)) for (const c of n.children) replaceNul(c);
+}
+
 /** Parse a body section's text into blocks. Line 1 is the first body line. */
 export function parseBody(body: string): ParseBodyResult {
   const { root, issues } = parseTree(body);
   const ctx: Ctx = { issues: [] };
   const blocks = toBlocks(ctx, root, 1);
+  if (body.includes("\0")) blocks.forEach(replaceNulIn);
   const all = [...issues, ...ctx.issues].sort((a, b) => a.line - b.line);
   return { blocks, issues: all };
 }

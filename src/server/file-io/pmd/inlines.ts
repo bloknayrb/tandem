@@ -82,9 +82,10 @@ function isPunct(c: string | undefined): boolean {
 
 function charBefore(s: string, i: number): string | undefined {
   if (i <= 0) return undefined;
-  const cp = s.codePointAt(i - 1) as number;
-  if (cp >= 0xdc00 && cp <= 0xdfff && i >= 2)
-    return String.fromCodePoint(s.codePointAt(i - 2) as number);
+  const low = s.charCodeAt(i - 1);
+  const high = i >= 2 ? s.charCodeAt(i - 2) : 0;
+  // A pair only when a high surrogate leads it: a lone low one is its own character.
+  if (low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff) return s.slice(i - 2, i);
   return s[i - 1];
 }
 

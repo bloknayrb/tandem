@@ -657,8 +657,10 @@ function topLevelCommentLines(lines: string[]): Set<number> {
     // The reader takes a directive line indented up to three spaces.
     const t = line.replace(/^ {0,3}/, "");
     if (depth === 0 && COMMENT_LINE.test(t)) out.add(k + 1);
-    if (isDirectiveOpen(t) !== null || /^:{3,} ?comment(?= |$)/.test(t)) depth++;
-    else if (isCloserLine(t)) depth = Math.max(0, depth - 1);
+    // The directive tests allow the indentation themselves: given `t` they
+    // would take a line indented 4 to 6 spaces, which the reader reads as text.
+    if (isDirectiveOpen(line) !== null || (t.startsWith(":::") && COMMENT_LINE.test(t))) depth++;
+    else if (isCloserLine(line)) depth = Math.max(0, depth - 1);
   });
   return out;
 }

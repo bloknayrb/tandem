@@ -1477,7 +1477,8 @@ describe("PMD save, sixteenth review round", () => {
   });
 
   it("reads a literal NUL in a paragraph as text, not a hard break", () => {
-    expect(parseBody("a \u0000 b").blocks[0]).toMatchObject({ text: "a \u0000 b" });
+    // As U+FFFD, the CommonMark 2.3 replacement character.
+    expect(parseBody("a \u0000 b").blocks[0]).toMatchObject({ text: "a \uFFFD b" });
   });
 
   it("names a repeated section as repeated", () => {
@@ -3600,5 +3601,47 @@ describe("PMD save, spec 6c9d3d0 review round 17", () => {
     expect(bodyOf(savePmd(text, tree).text).trimEnd()).toBe(
       "1. new\n2. a\n===\n3. b\n\nKeep _this_.",
     );
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 18", () => {
+  const oldBody = "a\n\nb\n\nc\n\nd";
+  const lineMap = new Map([
+    [1, 3],
+    [3, 5],
+    [5, 7],
+    [7, 9],
+  ]);
+  const remap = (section: string[]) => remapComments(section, lineMap, `x\n\n${oldBody}`, oldBody);
+
+  it("counts directive depth only on lines the reader takes as directives", () => {
+    const r = remap([
+      '::: comment {#a at=1 quote="a"}',
+      "See:",
+      "      ::: note",
+      ":::",
+      '::: comment {#b at=5 quote="c"}',
+      "Hey.",
+      ":::",
+      ":::comment not a directive",
+      '::: comment {#c at=7 quote="d"}',
+      ":::",
+    ]);
+    expect(r.lines[4]).toContain("at=7");
+    expect(r.lines[8]).toContain("at=9");
+  });
+
+  it("judges flanking against a lone low surrogate as its own character", () => {
+    const nodes = parseInlines("a\uDC00*b*").nodes;
+    const writer = writeBlock({ type: "paragraph", children: nodes } as Paragraph, newReport());
+    expect(parseInlines(writer.join("\n")).nodes).toEqual(nodes);
+  });
+
+  it("reads U+0000 as U+FFFD and keeps the file's bytes on an unedited save", () => {
+    const text = file("a\u0000b\n\nOther.");
+    const tree = loadPmd(text).tree;
+    expect(JSON.stringify(tree)).toContain("a\uFFFDb");
+    expect(JSON.stringify(tree)).not.toContain("\\u0000");
+    expect(savePmd(text, editorTree(text)).text).toBe(text);
   });
 });
