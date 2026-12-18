@@ -7,7 +7,7 @@ import {
   Y_MAP_REPLY_SEEN_WATERMARK,
 } from "../../shared/constants";
 import { withBrowser } from "../../shared/origins";
-import { sanitizeAnnotation } from "../../shared/sanitize";
+import { isInProgressMarker, sanitizeAnnotation } from "../../shared/sanitize";
 import type { Annotation, AnnotationReply } from "../../shared/types";
 import {
   createThreadAnswerDetector,
@@ -136,7 +136,7 @@ export function createThreadAnswers(options: {
         if (!isThreadAnswer(reply, parents.get(reply.annotationId))) continue;
         // An "I'm on it" holds no "new" marker either: only the real answer
         // calls for attention (Bryan, 2026-11-26). It still shows in the thread.
-        if (reply.inProgress === true) {
+        if (isInProgressMarker(reply.inProgress)) {
           acknowledgements.add(reply.id);
           continue;
         }

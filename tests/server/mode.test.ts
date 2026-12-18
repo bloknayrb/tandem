@@ -3,7 +3,12 @@ import { hideFromAI, readLiveMode, readModeState } from "../../src/server/mode.j
 import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
 import { CTRL_ROOM, Y_MAP_MODE, Y_MAP_USER_AWARENESS } from "../../src/shared/constants.js";
 import { withInternal } from "../../src/shared/origins.js";
-import { isHeldInSoloMarker, isPrivateReplyMarker } from "../../src/shared/sanitize.js";
+import {
+  isHeldInSoloMarker,
+  isInProgressMarker,
+  isPrivateReplyMarker,
+  isSupersededMarker,
+} from "../../src/shared/sanitize.js";
 
 // WS-A2 Phase 1: `src/server/mode.ts` is the server-authoritative source for
 // "what mode are we in, and should the AI see this record?" — the single seam
@@ -109,10 +114,13 @@ describe("hideFromAI truth table", () => {
   });
 });
 
-// #2481 (`heldInSolo`) and #2594 (reply `private`): both fail closed.
+// #2481 (`heldInSolo`), #2594 (reply `private`) and #2625 (the `inProgress` and
+// `superseded` bookkeeping markers): all four read set unless `false` or absent.
 describe.each([
   ["isHeldInSoloMarker", isHeldInSoloMarker],
   ["isPrivateReplyMarker", isPrivateReplyMarker],
+  ["isInProgressMarker", isInProgressMarker],
+  ["isSupersededMarker", isSupersededMarker],
 ])("%s", (_name, isMarked) => {
   it("is false only for literally `false` or absent", () => {
     expect(isMarked(undefined)).toBe(false);

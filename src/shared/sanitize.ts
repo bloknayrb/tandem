@@ -46,11 +46,36 @@ export function isHeldInSoloMarker(value: unknown): boolean {
  * reader of any shape (truthiness, a comparison, an alias, a destructured key,
  * a Svelte template) turns `check` red.
  *
- * The same unsanitized shape on non-privacy reply fields (`inProgress`,
- * `superseded`, `threadAnswered`) leaves an item unanswered rather than
- * disclosing one; #2625 tracks it.
+ * The bookkeeping markers below share the shape and the inventory (#2625).
  */
 export function isPrivateReplyMarker(value: unknown): boolean {
+  return isSetMarker(value);
+}
+
+/**
+ * Is a stored reply or chat row's `inProgress` set? (#2360, #2625)
+ *
+ * An in-progress row is an acknowledgement ("I'm on it") and answers nothing.
+ * Rows are never sanitized, so `=== true` read a stored `"true"`, `1` or
+ * `null` as a FINAL answer: the user's item was marked handled and nobody
+ * answered it. Set, a malformed marker leaves the item owed (Claude answers
+ * it again, which is benign). The UI readers accept the opposite cost on
+ * purpose: such a row keeps the "working" dots for up to their 10-minute cap,
+ * raises no notification and stays out of a `.docx` export. The reply schema
+ * normalises through it too (`annotations/schema.ts`).
+ */
+export function isInProgressMarker(value: unknown): boolean {
+  return isSetMarker(value);
+}
+
+/**
+ * Is a stored chat row's `superseded` set? (#2358 R3.7, #2625)
+ *
+ * A superseded acknowledgement answers nothing, so set-unless-`false`-or-absent
+ * leaves a malformed row's message owed, the same direction as
+ * {@link isInProgressMarker}.
+ */
+export function isSupersededMarker(value: unknown): boolean {
   return isSetMarker(value);
 }
 
