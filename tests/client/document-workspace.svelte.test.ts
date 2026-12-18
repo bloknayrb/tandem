@@ -1035,8 +1035,8 @@ describe("createDocumentWorkspace — the close funnel", () => {
 
   // #1824 item H: before this fix the three bulk-close loops had no `break`,
   // so Cancel on one dirty tab still prompted for (and closed) the rest of
-  // the batch. Cancel must abort the whole remaining batch.
-  it("Cancel on the 2nd of 3 dirty tabs aborts the rest of the bulk close", async () => {
+  // the batch. Cancel must stop asking: no later dirty tab prompts or closes.
+  it("Cancel on the 2nd of 3 dirty tabs skips the rest that ask", async () => {
     const h = harness({
       tabs: [tab({ id: "keep" }), tab({ id: "a" }), tab({ id: "b" }), tab({ id: "c" })],
       activeTabId: "keep",
@@ -1057,6 +1057,78 @@ describe("createDocumentWorkspace — the close funnel", () => {
     h.dispose();
   });
 
+  // Found in the desktop test of the .pmd reader (PR 2758): Cancel on an unsaved
+  // .pmd stopped the batch, so every clean tab after it stayed open too. Tabs
+  // that close without asking now go first; Cancel still stops further prompts.
+  it("Cancel on a dirty .pmd still closes the clean tabs after it (Close Others)", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    pmd.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+    const tabs = [tab({ id: "keep" }), tab({ id: "a" }), pmd, tab({ id: "c" }), tab({ id: "d" })];
+    const h = harness({ tabs, activeTabId: "keep" });
+    h.confirmReplies.push(false); // Cancel on p
+    await h.ws.closeOtherTabs("keep");
+    expect(h.calls.closeTab).toEqual(["a", "c", "d"]);
+    expect(h.confirmReplies).toEqual([]);
+    h.dispose();
+  });
+
+  it("Close to the Right closes every clean tab before asking, then stops at Cancel", async () => {
+    const pmd = tab({ id: "p", format: "pmd", filePath: "/docs/p.pmd", fileName: "p.pmd" });
+    pmd.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+    const tabs = [tab({ id: "from" }), pmd, tab({ id: "b" }), tab({ id: "s" }), tab({ id: "c" })];
+    const h = harness({ tabs, activeTabId: "from" });
+    h.ws.updateSourceDraft("s", "unsaved s", true);
+    flushSync();
+    h.confirmReplies.push(false); // Cancel on p: s must never prompt
+    await h.ws.closeTabsToRight("from");
+    expect(h.calls.closeTab).toEqual(["b", "c"]);
+    expect(h.confirmReplies).toEqual([]);
+    h.dispose();
+  });
+
+  it("a tab that turns dirty mid-batch and is cancelled does not keep later clean tabs open", async () => {
+    // The dirty mirror can lag a keystroke, so the order is a prediction: x reads
+    // clean when the batch is ordered and dirty by its turn.
+    const pmd = (id: string) =>
+      tab({ id, format: "pmd", filePath: `/docs/${id}.pmd`, fileName: `${id}.pmd` });
+    const [b, x, p] = [pmd("b"), pmd("x"), pmd("p")];
+    p.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+    const ok = () => {
+      x.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_DIRTY, true);
+      return new Response(JSON.stringify({ data: {} }), { status: 200 });
+    };
+    const h = harness({
+      tabs: [tab({ id: "keep" }), b, x, tab({ id: "c" }), p],
+      activeTabId: "keep",
+      closeResponse: ok,
+    });
+    h.confirmReplies.push(false); // Cancel on x: c still closes, p is not asked about
+    await h.ws.closeOtherTabs("keep");
+    expect(h.calls.closeTab).toEqual(["b", "c"]);
+    expect(h.confirmReplies).toEqual([]);
+    h.dispose();
+  });
+
+  it("Close to the Left asks about a read-only dirty tab last, after the clean ones close", async () => {
+    const ro = tab({ id: "r", filePath: "/docs/r.md", fileName: "r.md" });
+    const meta = ro.ydoc.getMap(Y_MAP_DOCUMENT_META);
+    meta.set(Y_MAP_DIRTY, true);
+    meta.set(Y_MAP_READ_ONLY_FILE, { detectedAt: 1, declined: true, canOverwrite: true });
+    const tabs = [
+      tab({ id: "a", filePath: "/docs/a.md" }),
+      ro,
+      tab({ id: "b", filePath: "/docs/b.md" }),
+      tab({ id: "from" }),
+    ];
+    const h = harness({ tabs, activeTabId: "from" });
+    h.confirmReplies.push(true); // close r anyway
+    await h.ws.closeTabsToLeft("from");
+    // Reopen order follows close order: the asked-about tab is pushed last.
+    expect(h.calls.closeTab).toEqual(["a", "b", "r"]);
+    expect(h.stack.map((r) => r.filePath)).toEqual(["/docs/a.md", "/docs/b.md", "/docs/r.md"]);
+    h.dispose();
+  });
+
   // #1708 item 7: an unresolvable id used to skip both confirms and the stack
   // push and then run the rest of the funnel anyway — draft cleanup,
   // `onTabClosed` and `closeTab`, all on a tab that was not there.
@@ -1069,8 +1141,8 @@ describe("createDocumentWorkspace — the close funnel", () => {
     h.ws.updateSourceDraft("ghost", "half-typed", true);
     flushSync();
 
-    // `true`, not `false`: `false` means "the user cancelled" and
-    // `closeEachUntilCancelled` breaks on it.
+    // `true`, not `false`: `false` means "the user cancelled", after which a
+    // bulk close skips every tab that asks.
     expect(await h.ws.closeTabAndRecord("ghost")).toBe(true);
 
     expect(h.calls.closeTab).toEqual([]);
@@ -1096,7 +1168,7 @@ describe("createDocumentWorkspace — the close funnel", () => {
     // `orderedTabs` is what the bulk closes iterate and `getTabs()` is what the
     // funnel resolves against; only the harness lets them diverge, which is
     // what makes the guard reachable at all. Returning `false` for the ghost
-    // would `break` the batch there and leave "c" open.
+    // would read as a Cancel and skip any later tab that asks.
     const h = harness({
       tabs: [keep, a, c],
       orderedTabs: [keep, a, tab({ id: "ghost" }), c],
