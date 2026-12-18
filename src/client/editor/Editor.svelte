@@ -27,6 +27,7 @@ import { FindReplaceExtension } from "./extensions/find-replace";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
+import { PmdViewExtension } from "./extensions/pmd-view";
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
 import { SlashCommandExtension } from "./slash-menu";
@@ -103,7 +104,7 @@ let contextLinkPosition = $state("position: fixed; left: 16px; top: 16px;");
 // (not `const`) so it updates when the active document changes — see
 // feedback_svelte_const_vs_derived. CSS-driven: applies `.tandem-paged` to the
 // editor root; styles live in editor.css. No DOM injection.
-const isPaged = $derived(format === "docx");
+const isPaged = $derived(format === "docx" || format === "pmd");
 
 // Singleton settings store (safe by design — see createTandemSettings'
 // doc-comment; StatusBar.svelte is the existing precedent for reaching it
@@ -217,6 +218,9 @@ $effect(() => {
       // Marks a .pmd body cannot hold (strike, underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
+      // Draws a .pmd body's directives, ids and inline directives over their
+      // source; decorations only, so nothing it does reaches the document.
+      PmdViewExtension.configure({ getFormat: () => format ?? undefined }),
     ],
     editorProps: makeEditorProps(
       untrack(() => spellcheckOn),
