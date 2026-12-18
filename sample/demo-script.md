@@ -16,7 +16,7 @@ Most AI writing tools start from scratch — no memory, no project context, no h
 
 ## Accept the Suggestion
 
-When the suggestion above appears, click the accept button in the side panel. The text changes live in the document — no copy-paste, no switching windows.
+When the suggestion above appears, click the accept button in the side panel. The text changes live in the document.
 
 ## Chat About This
 

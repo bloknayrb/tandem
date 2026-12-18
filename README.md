@@ -13,7 +13,7 @@
 
 **A Markdown editor for the files on your disk, with Claude Code or Claude Desktop working on them in place.**
 
-Point at a sentence, ask about it, and accept or dismiss what Claude suggests. No more copy and paste.
+Claude can already edit your files. Tandem is where you talk it over: comment on a sentence the way you would in a shared doc, and Claude's suggested rewrites wait beside your text until you accept or dismiss them.
 
 ## Why I built this
 
@@ -21,7 +21,7 @@ Sometimes I would start with a draft that Claude Code wrote. Sometimes I would s
 
 So I built Tandem. I tell Claude to pull something up in Tandem, and then I just keep talking to it there: in the chat beside the document, or by commenting on a specific paragraph, or by highlighting a sentence and asking about *that* (it knows what I'm pointing at). Its changes usually come back as suggestions I accept or dismiss, and what I accept is saved back to the file. It works the other way too. I can open any file in Tandem and Claude is already attached to it, with no session to start and nothing to paste in.
 
-If you're copying text back and forth between a chat window and the document you're writing, that's what this is for.
+If you'd rather discuss your writing with Claude on the file itself than in a terminal or a separate copy, that's what this is for.
 
 You'll need an AI client on your own computer. [Claude Code](https://claude.com/claude-code) is the default, and a Claude Pro or Max subscription includes it; Claude Desktop works too. Claude Desktop only acts when you ask it in Claude Desktop. For Claude to answer your comments as you leave them, use Claude Code: a session Tandem starts for you does this on its own, and one you start yourself needs a real-time route ([Real-time updates](#real-time-updates)). The setup wizard under [Install](#install) connects either one for you, and other clients can connect by hand over [MCP](https://modelcontextprotocol.io), an open standard. Without a client, Tandem is still a local editor, and a model running on your own computer can answer in the chat once you add it in **Settings → Models**. How well that works depends on the model. The AI features, Claude and local models alike, work during the 14-day trial or with a license key.
 
@@ -125,7 +125,7 @@ Either way, the rest is the same:
   <img src="docs/screenshots/02-chat-sidebar.png" alt="The chat panel showing a question from the user and a reply from Claude about the document" width="460">
 </p>
 
-*The chat panel. Ask a question about the document and the AI answers in place. It can read the file directly, so there's nothing to copy and paste.*
+*The chat panel. Ask a question about the document and the AI answers in place. It reads the file directly and can see the text you've selected.*
 
 <p align="center">
   <img src="docs/screenshots/04-toolbar-actions.png" alt="The top of the editor showing several documents open in tabs, the formatting toolbar, a text selection, and the Solo and Tandem mode toggle" width="800">
