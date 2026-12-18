@@ -121,7 +121,8 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
     }
     const payload: PmdLoadPayload = {
       tree: loaded.tree,
-      issueCount: loaded.issues.length,
+      // Lines, not issues: one line can hold two (raw HTML inside an unclosed directive).
+      issueCount: new Set(loaded.issues.map((i) => i.line)).size,
       conditions: loaded.conditions,
     };
     return capped(JSON.stringify(payload), message.maxReplyChars);
@@ -134,10 +135,12 @@ function pmdLoad(message: Extract<WorkerRequest, { kind: "pmd-load" }>): WorkerR
 function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerReply {
   try {
     // The remap's cost grows with comments × body, and a stranger's file sets
-    // both, so a section past the cap is refused before any of it runs.
+    // both, so a section past the cap is refused before the remap runs. The
+    // count reads the section as a body (linear) only when its raw count of
+    // comment lines passes the cap, to leave out lines in code blocks.
     const parsed = parseContainer(message.diskText);
     const comments = parsed.ok ? getSection(parsed.container, "comments") : undefined;
-    if (comments && countComments(comments.lines) > message.maxComments) {
+    if (comments && countComments(comments.lines, message.maxComments) > message.maxComments) {
       return { ok: false, pmdSave: "too-many-comments" };
     }
     const saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root);

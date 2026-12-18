@@ -12,7 +12,7 @@ import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js
 import { parseAttrBlock, rewriteAttrBlock } from "../../src/server/file-io/pmd/attrs.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
-import { remapComments } from "../../src/server/file-io/pmd/comments.js";
+import { countComments, remapComments } from "../../src/server/file-io/pmd/comments.js";
 import {
   bodyText,
   looksLikePmd,
@@ -24,7 +24,7 @@ import { parseInlines } from "../../src/server/file-io/pmd/inlines.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
 import { parseTableLines } from "../../src/server/file-io/pmd/table.js";
-import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
+import { itemLines, newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 
 const FIXTURES = path.join(__dirname, "../fixtures/pmd");
 const SAMPLES = ["minimal", "article", "report", "invoice", "form"];
@@ -281,30 +281,56 @@ describe("PMD comments after an edit", () => {
   });
 });
 
-describe("PMD reader: what CommonMark reads differently", () => {
+describe("PMD reader: the body read as CommonMark (spec 6c9d3d0)", () => {
   const tree = (body: string) => parseBody(body).blocks.map((b) => b.node);
   const json = (body: string) => JSON.stringify(tree(body));
 
-  it("keeps entities, underscores, autolinks and HTML as text", () => {
-    expect(json("Fish &amp; chips _x_ <https://a.b> <b>c</b>")).toContain(
-      "Fish &amp; chips _x_ <https://a.b> <b>c</b>",
+  it("reads characters by name and number, underscores, addresses and HTML", () => {
+    const r = parseBody("Fish &amp; chips _x_ <https://a.b> <b>c</b>");
+    expect(JSON.stringify(r.blocks[0].node)).toBe(
+      JSON.stringify({
+        type: "paragraph",
+        children: [
+          { type: "text", value: "Fish & chips " },
+          { type: "emphasis", children: [{ type: "text", value: "x" }] },
+          { type: "text", value: " " },
+          {
+            type: "link",
+            url: "https://a.b",
+            title: null,
+            children: [{ type: "text", value: "https://a.b" }],
+          },
+          { type: "text", value: " " },
+          { type: "html", value: "<b>" },
+          { type: "text", value: "c" },
+          { type: "html", value: "</b>" },
+        ],
+      }),
     );
+    // HTML is kept as written, and makes the file not valid (SPEC 4).
+    expect(r.issues).toEqual([{ line: 1, code: "raw-html" }]);
   });
 
-  it("reads trailing spaces as a soft break and closing #s as heading text", () => {
-    expect(json("a  \nb")).not.toContain('"break"');
-    expect(json("## Head ##")).toContain("Head ##");
+  it("reads two trailing spaces as a hard break and drops a heading's closing #s", () => {
+    expect(json("a  \nb")).toContain('"break"');
+    expect(json("## Head ##")).toContain('"Head"');
+    expect(json("## Head \\##")).toContain('"Head ##"');
   });
 
-  it("reads 1), *** and a setext underline as text, not a list, rule or heading", () => {
-    expect(tree("1) x")[0].type).toBe("paragraph");
-    expect(tree("***")[0].type).toBe("paragraph");
-    expect(tree("Title\n---").map((n) => n.type)).toEqual(["paragraph", "thematicBreak"]);
+  it("reads 1), *** and a setext underline as a list, a rule and a heading", () => {
+    expect(tree("1) x")[0].type).toBe("list");
+    expect(tree("***")[0].type).toBe("thematicBreak");
+    expect(tree("Title\n---")).toEqual([
+      { type: "heading", depth: 2, children: [{ type: "text", value: "Title" }] },
+    ]);
   });
 
-  it("closes a fence only on the same number of backticks", () => {
-    const [code] = tree("```\n````\nx\n```");
-    expect(code).toMatchObject({ type: "code", value: "````\nx" });
+  it("closes a fence on a line of at least as many backticks or tildes", () => {
+    expect(tree("```\nx\n````\ny")).toEqual([
+      { type: "code", lang: null, meta: null, value: "x" },
+      { type: "paragraph", children: [{ type: "text", value: "y" }] },
+    ]);
+    expect(tree("~~~ js\nx\n~~~")[0]).toMatchObject({ type: "code", lang: "js", value: "x" });
   });
 
   it("needs leading pipes for a table and ends a paragraph at a directive", () => {
@@ -317,21 +343,25 @@ describe("PMD reader: what CommonMark reads differently", () => {
     ]);
   });
 
-  it("has no link titles and no lazy quote continuation", () => {
-    expect(json('[a](u "t")')).not.toContain('"link"');
-    expect(tree("> a\nb").map((n) => n.type)).toEqual(["blockquote", "paragraph"]);
+  it("reads link titles and lazy quote lines", () => {
+    expect(tree('[a](u "t")')[0]).toMatchObject({
+      children: [{ type: "link", url: "u", title: "t" }],
+    });
+    expect(tree("> a\nb").map((n) => n.type)).toEqual(["blockquote"]);
   });
 
-  it("decides emphasis by whitespace alone", () => {
-    expect(json('a*"b"*c')).toContain('"emphasis"');
+  it("decides emphasis by whitespace and punctuation", () => {
+    expect(json('a*"b"*c')).not.toContain('"emphasis"');
     expect(json("a * b * c")).not.toContain('"emphasis"');
+    expect(json("snake_case_name")).not.toContain('"emphasis"');
   });
 
-  it("carries tables the editor cannot hold, and reports rule breaks without refusing", () => {
+  it("carries tables the editor cannot hold, and reads indented lines and * bullets", () => {
     const body = "| A | B |\n| ^ | C |\n|:--|--|\n| 1 | 2 |";
     expect(tree(body)[0].type).toBe("html");
     const r = parseBody("Para.\n  indented\n* star");
-    expect(r.issues.map((i) => i.code)).toEqual(["bad-indent", "bad-list-marker"]);
+    expect(r.issues).toEqual([]);
+    expect(r.blocks.map((b) => b.node.type)).toEqual(["paragraph", "list"]);
   });
 
   it("computes quote text as the spec defines it", () => {
@@ -422,7 +452,7 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
     expect(saved.notices).toContainEqual({ kind: "tasks-as-text" });
   });
 
-  it("writes a link's URL as it reads back, and a link with no URL as its text", () => {
+  it("writes a link's URL as it reads back, and a link with no URL as `<>`", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({
@@ -433,7 +463,7 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
         { type: "link", url: "", children: [{ type: "text", value: "m" }] },
       ],
     });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n[l](http://x/a%20b) m");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n[l](http://x/a%20b) [m](<>)");
   });
 
   it("leaves an empty or blank-only body unchanged with no edit", () => {
@@ -483,11 +513,11 @@ describe("PMD save, second review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("- a\n- \\[ \\]\n\nHello\n\n*x* y");
   });
 
-  it("writes inline code with an edge backtick as text", () => {
+  it("writes inline code with an edge backtick padded inside its fence", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({ type: "paragraph", children: [{ type: "inlineCode", value: "`a" }] });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n\\`a");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n`` `a ``");
   });
 
   it("saves a table cell holding a pipe in code or in a link URL", () => {
@@ -579,6 +609,7 @@ describe("PMD save, third review round", () => {
       value: " more",
     });
     const saved = savePmd(text, tree);
+    // The heading's text ends before the spaces that precede its attribute block.
     expect(bodyOf(saved.text)).toBe("# Title  more {#intro}");
   });
 
@@ -657,11 +688,12 @@ describe("PMD save, fourth review round", () => {
     expect(t("a* *b* c*")).toContain('"type":"emphasis"');
   });
 
-  it("writes inline code holding a double backtick as text", () => {
+  it("writes inline code holding a double backtick in a longer fence", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({ type: "paragraph", children: [{ type: "inlineCode", value: "a``b" }] });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\na\\`\\`b");
+    // At a line start, too: an info string after backticks holds no backtick.
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```a``b```");
   });
 
   it("pairs equally similar blocks in order", () => {
@@ -1309,12 +1341,12 @@ describe("PMD save, fourteenth review round", () => {
     expect(bodyOf(out)).toBe("One.\n\na\nb\n\n```\nx\ny\n```");
   });
 
-  it("saves a code block whose language holds a space or leading backticks", () => {
+  it("saves a code block whose language holds a space or leading backticks (tilde fence)", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({ type: "code", lang: "c sharp", meta: null, value: "x" });
     tree.children.push({ type: "code", lang: "``js", meta: null, value: "y" });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```c sharp\nx\n```\n\n```js\ny\n```");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```c sharp\nx\n```\n\n~~~``js\ny\n~~~");
   });
 
   it("keeps a disk quote the user emptied as a lone >", () => {
@@ -1445,7 +1477,8 @@ describe("PMD save, sixteenth review round", () => {
   });
 
   it("reads a literal NUL in a paragraph as text, not a hard break", () => {
-    expect(parseBody("a \u0000 b").blocks[0]).toMatchObject({ text: "a \u0000 b" });
+    // As U+FFFD, the CommonMark 2.3 replacement character.
+    expect(parseBody("a \u0000 b").blocks[0]).toMatchObject({ text: "a \uFFFD b" });
   });
 
   it("names a repeated section as repeated", () => {
@@ -1697,8 +1730,8 @@ describe("PMD save, twenty-first review round", () => {
 });
 
 describe("PMD save, twenty-second review round", () => {
-  it("saves a raw indented line the user un-indented, as a paragraph", () => {
-    const text = file("One.\n\n  note text");
+  it("saves a raw HTML block the user made plain text, as a paragraph", () => {
+    const text = file("One.\n\n<div>note</div>");
     const tree = editorTree(text);
     expect(tree.children[1].type).toBe("html");
     tree.children[1] = { type: "html", value: "note text" } as RootContent;
@@ -1707,8 +1740,8 @@ describe("PMD save, twenty-second review round", () => {
     expect(saved.notices).toContainEqual({ kind: "reshaped" });
   });
 
-  it("saves a raw * item line the user made a - item, as a list", () => {
-    const text = file("One.\n\n* item");
+  it("saves a raw HTML block the user made a - item, as a list", () => {
+    const text = file("One.\n\n<div>item</div>");
     const tree = editorTree(text);
     tree.children[1] = { type: "html", value: "- item" } as RootContent;
     const saved = savePmd(text, tree);
@@ -1847,7 +1880,7 @@ describe("PMD save, twenty-fifth review round", () => {
     expect(out).toContain("re=h1");
   });
 
-  it("reports a dropped mark for a link with an empty target", () => {
+  it("keeps a link with an empty target, which CommonMark reads as a link", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children[0] = {
@@ -1857,8 +1890,8 @@ describe("PMD save, twenty-fifth review round", () => {
       ],
     } as Paragraph;
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("here");
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(bodyOf(saved.text)).toBe("[here](<>)");
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
   });
 });
 
@@ -2007,7 +2040,7 @@ describe("PMD save, twenty-eighth review round", () => {
 });
 
 describe("PMD save, twenty-ninth review round", () => {
-  it("re-checks a quote when a reshape merges its copied block into a larger one", () => {
+  it("keeps a comment on its paragraph when a paragraph is added before it in a tight item", () => {
     const text = file(
       "- Pay the x fee",
       '%PMD:comments\n::: comment {#h at=1 quote="x" by=A}\nHi.\n:::\n',
@@ -2019,9 +2052,12 @@ describe("PMD save, twenty-ninth review round", () => {
       children: [{ type: "text", value: "Note x first" }],
     });
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("- Note x first\n  Pay the x fee");
-    // The merged paragraph holds two `x`, so the quote no longer names one.
-    expect(saved.text).toContain("::: comment {#h at=1 by=A}");
+    // The two paragraphs are parted by a blank line (the item goes loose)
+    // rather than merged, so the comment stays on its own paragraph, quote
+    // and all. (Before spec 6c9d3d0 review round 3 they merged, and the
+    // quote was dropped because the merged paragraph held two `x`.)
+    expect(bodyOf(saved.text)).toBe("- Note x first\n\n  Pay the x fee");
+    expect(saved.text).toContain('::: comment {#h at=3 quote="x" by=A}');
   });
 
   it("finds a table's delimiter row only after a header row", () => {
@@ -2132,7 +2168,7 @@ describe("PMD save, thirty-second review round", () => {
     const tree = editorTree(text);
     tree.children.push({ type: "code", lang: " `js", meta: null, value: "x" });
     tree.children.push({ type: "paragraph", children: [{ type: "text", value: "After." }] });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```js\nx\n```\n\nAfter.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n~~~`js\nx\n~~~\n\nAfter.");
   });
 
   it("makes a leaf comment with no quote document-level when its block is deleted", () => {
@@ -2590,5 +2626,1224 @@ describe("PMD save, forty-fifth review round", () => {
     tree.children.push({ type: "paragraph", children: [{ type: "text", value: "Two." }] });
     const n = savePmd(text, tree).notices.find((x) => x.kind === "comments-remapped");
     expect(n).toMatchObject({ counts: { madeDocumentLevel: 0, brokenAnchorsCleared: 1 } });
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 1", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const editFirstParagraph = (tree: Root, value: string) => {
+    const k = tree.children.findIndex((c) => c.type === "paragraph");
+    tree.children[k] = para(value);
+  };
+
+  it("reads deeply nested links in linear time", () => {
+    const body = `${"[".repeat(31)}x](u)${"](u)".repeat(30)}`;
+    const t0 = performance.now();
+    const nodes = parseInlines(body).nodes;
+    expect(performance.now() - t0).toBeLessThan(2500);
+    expect(nodes.filter((n) => n.type === "link")).toHaveLength(1);
+  });
+
+  it("copies a code block closed by a longer fence without adding one", () => {
+    const text = file("```\ncode\n````\n\nNext.");
+    const tree = editorTree(text);
+    editFirstParagraph(tree, "Next, edited.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("```\ncode\n````\n\nNext, edited.");
+  });
+
+  it("closes a copied tilde fence left open at the end of a quote", () => {
+    const text = file("> ~~~\n> code\n\nAfter.");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: RootContent[] };
+    quote.children.push(para("New."));
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children[0] as { children: RootContent[] };
+    expect(back.children.map((c) => c.type)).toEqual(["code", "paragraph"]);
+  });
+
+  it("does not count a directive left open in a list item as open at the top", () => {
+    const text = file("- item\n  ::: note\n  x\n  :::\n- two");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children = item.children.filter((c) => !(c.type === "html" && c.value === ":::"));
+    // The note now runs to the end of its item, as the reader reads it; no
+    // closer is added at the end of the body.
+    expect(bodyOf(savePmd(text, tree).text)).toBe("- item\n  ::: note\n  x\n- two");
+  });
+
+  it("keeps an item's content off a marker that stands alone on its line", () => {
+    const text = file("-\n  foo");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children.push(para("bar"));
+    item.spread = true;
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children[0] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
+    expect(bodyOf(saved.text).startsWith("-\n")).toBe(true);
+  });
+
+  it("indents a renumbered bare-marker item to its content column", () => {
+    const text = file("1.\n   foo\n2. b");
+    const tree = editorTree(text);
+    const list = tree.children[0] as List;
+    list.children.unshift({ type: "listItem", spread: false, children: [para("new")] });
+    const back = loadPmd(savePmd(text, tree).text).tree.children[0] as List;
+    expect(back.children).toHaveLength(3);
+  });
+
+  it("reports HTML in a table cell as raw HTML", () => {
+    const { issues } = parseBody("| a | <b>x</b> |\n|---|---|");
+    expect(issues).toEqual([{ line: 1, code: "raw-html" }]);
+  });
+
+  it("writes a code span that starts or ends with a backtick", () => {
+    const lines = writeBlock(
+      { type: "paragraph", children: [{ type: "inlineCode", value: "`a" }] },
+      newReport(),
+    );
+    expect(parseInlines(lines.join("\n")).nodes).toEqual([{ type: "inlineCode", value: "`a" }]);
+  });
+
+  it("parts two paragraphs of a tight item with a blank line", () => {
+    const lines = writeBlock(
+      {
+        type: "list",
+        ordered: false,
+        spread: false,
+        children: [{ type: "listItem", spread: false, children: [para("a"), para("b")] }],
+      },
+      newReport(),
+    );
+    expect(lines).toEqual(["- a", "", "  b"]);
+  });
+
+  it("writes a new list before a copied list of the same kind with another bullet", () => {
+    const text = file("Intro.\n\n- x");
+    const tree = editorTree(text);
+    tree.children.splice(1, 0, {
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [{ type: "listItem", spread: false, children: [para("new")] }],
+    } as List);
+    const saved = savePmd(text, tree);
+    expect(loadPmd(saved.text).tree.children.map((c) => c.type)).toEqual([
+      "paragraph",
+      "list",
+      "list",
+    ]);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 2", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const itemShape = (text: string) =>
+    ((loadPmd(text).tree.children[0] as List).children[0].children as RootContent[]).map(
+      (c) => c.type,
+    );
+
+  it("parts a paragraph from a nested list or quote before it in a tight item", () => {
+    for (const body of ["- a\n  - b", "- a\n  > q"]) {
+      const text = file(body);
+      const tree = editorTree(text);
+      (tree.children[0] as List).children[0].children.push(para("c"));
+      const saved = savePmd(text, tree).text;
+      expect(itemShape(saved)).toEqual([
+        "paragraph",
+        body.includes(">") ? "blockquote" : "list",
+        "paragraph",
+      ]);
+    }
+  });
+
+  it("keeps a quote's indented and lazy lines when another of its blocks is edited", () => {
+    const indented = file("   > a\n   > b\n   >\n   > c");
+    const it1 = editorTree(indented);
+    (it1.children[0] as { children: RootContent[] }).children[1] = para("c2");
+    expect(bodyOf(savePmd(indented, it1).text).startsWith("   > a\n   > b\n   >\n")).toBe(true);
+    const lazy = file("> a\nlazy\n>\n> c");
+    const it2 = editorTree(lazy);
+    (it2.children[0] as { children: RootContent[] }).children[1] = para("c2");
+    expect(bodyOf(savePmd(lazy, it2).text)).toBe("> a\nlazy\n>\n> c2");
+  });
+
+  it("writes a paragraph of many marks in linear time", () => {
+    const children: PhrasingContent[] = [];
+    for (let k = 0; k < 20000; k++) {
+      children.push({ type: "emphasis", children: [{ type: "text", value: "x" }] });
+      children.push({ type: "text", value: " y " });
+    }
+    const t0 = performance.now();
+    writeBlock({ type: "paragraph", children }, newReport());
+    expect(performance.now() - t0).toBeLessThan(8000);
+  });
+
+  it("keeps the quote prefix of an orphan closer written after a tab", () => {
+    const text = file("> ::: a\n> ::: b\n> x\n>\t:::\n> y\n> :::");
+    const tree = editorTree(text);
+    const quote = tree.children[0] as { children: RootContent[] };
+    quote.children = quote.children.filter((c) => !(c.type === "html" && c.value === "::: b"));
+    // The closer becomes a bare `>`, so `y` stays in the quote and in `a`.
+    expect(bodyOf(savePmd(text, tree).text)).toBe("> ::: a\n>\n> x\n>\n> y\n> :::");
+  });
+
+  it("escapes a pipe in a link title inside a table cell", () => {
+    const cell = (children: PhrasingContent[]) => ({ type: "tableCell" as const, children });
+    const lines = writeBlock(
+      {
+        type: "table",
+        children: [
+          {
+            type: "tableRow",
+            children: [
+              cell([
+                { type: "link", url: "u", title: "a|b", children: [{ type: "text", value: "l" }] },
+              ]),
+              cell([{ type: "text", value: "c" }]),
+            ],
+          },
+        ],
+      } as Table,
+      newReport(),
+    );
+    const back = loadPmd(file(lines.join("\n"))).tree.children[0] as Table;
+    expect(back.children[0].children).toHaveLength(2);
+    expect(back.children[0].children[0].children[0]).toMatchObject({ type: "link", title: "a|b" });
+  });
+
+  it("marks a list switched to bullets away from the bullets of the lists beside it", () => {
+    const text = file("- a\n\n1. b\n\n* c");
+    const tree = editorTree(text);
+    (tree.children[1] as List).ordered = false;
+    const saved = savePmd(text, tree).text;
+    expect(bodyOf(saved)).toBe("- a\n\n+ b\n\n* c");
+    expect(loadPmd(saved).tree.children).toHaveLength(3);
+  });
+
+  it("reads no link around an autolink (SPEC 3.3: a link holds no link)", () => {
+    const nodes = parseInlines("[see <http://a.b>](u)").nodes;
+    expect(nodes.filter((n) => n.type === "link").map((n) => (n as { url: string }).url)).toEqual([
+      "http://a.b",
+    ]);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 3", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const tightList = (children: RootContent[]) =>
+    ({
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [{ type: "listItem", spread: false, children }],
+    }) as List;
+
+  it("writes a directive marker straight after a paragraph in a tight item", () => {
+    const list = tightList([
+      para("x"),
+      { type: "html", value: "::: note" },
+      para("y"),
+      { type: "html", value: ":::" },
+    ]);
+    expect(writeBlock(list, newReport())).toEqual(["- x", "  ::: note", "  y", "  :::"]);
+  });
+
+  it("makes an item loose wherever the writer parts its blocks with a blank line", () => {
+    const cases: RootContent[][] = [
+      [para("a"), para("b")],
+      [
+        { type: "blockquote", children: [para("q")] },
+        { type: "html", value: "<span>x</span>" },
+      ],
+      [{ type: "html", value: "<div>" }, para("after")],
+    ];
+    for (const children of cases) {
+      const text = file("Intro.");
+      const tree = editorTree(text);
+      tree.children.push(tightList(children));
+      const saved = savePmd(text, tree).text;
+      const back = loadPmd(saved).tree.children[1] as List;
+      // Each block reads back as its own (a lone `<span>` line reads as a
+      // paragraph of inline HTML), none folded into the one before it.
+      expect(back.children[0].children).toHaveLength(children.length);
+      expect(back.children[0].children[0].type).toBe(children[0].type);
+    }
+  });
+
+  it("ends an unclosed HTML comment, rather than hides, a paragraph added after it (round 22)", () => {
+    const text = file("Intro.\n\n<!-- draft");
+    const tree = editorTree(text);
+    tree.children.push(para("New para"));
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("Intro.\n\n<!-- draft\n-->\n\nNew para");
+    expect(saved.notices).toContainEqual({ kind: "html-closed", count: 1 });
+  });
+
+  it("escapes a `!` that a dropped mark leaves before a link", () => {
+    const heading = writeBlock(
+      {
+        type: "heading",
+        depth: 1,
+        children: [
+          { type: "text", value: "a" },
+          { type: "emphasis", children: [{ type: "text", value: '"wow!' }] },
+          { type: "link", url: "u", children: [{ type: "text", value: "l" }] },
+        ],
+      },
+      newReport(),
+    );
+    const back = loadPmd(file(heading.join("\n"))).tree.children[0] as { children: RootContent[] };
+    expect(back.children.map((c) => c.type)).toEqual(["text", "link"]);
+  });
+
+  it("reports raw HTML inside an inline directive with attributes on its own line", () => {
+    expect(parseBody(":span[<b>x\ny</b>]{#id}").issues).toEqual([
+      { line: 1, code: "raw-html" },
+      { line: 2, code: "raw-html" },
+    ]);
+  });
+
+  it("keeps a quote line written with a tab after `>` when another block is edited", () => {
+    const text = file(">\tfoo\n>\n> bar");
+    const tree = editorTree(text);
+    (tree.children[0] as { children: RootContent[] }).children[1] = para("bar2");
+    expect(bodyOf(savePmd(text, tree).text)).toBe(">\tfoo\n>\n> bar2");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 desktop test", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const comments = '%PMD:comments\n::: comment {#c at=1 quote="_draft_ note" by=A}\nHi.\n:::\n';
+
+  it("makes a comment whose quote the text no longer holds document-level once its block is edited", () => {
+    const text = file("The _draft_ note here.\n\nOther.", comments);
+    const tree = editorTree(text);
+    tree.children[0] = para("The draft note, edited.");
+    expect(savePmd(text, tree).text).toContain("::: comment {#c by=A}");
+  });
+
+  it("leaves such a comment as written while its block is unchanged", () => {
+    const text = file("The _draft_ note here.\n\nOther.", comments);
+    const tree = editorTree(text);
+    tree.children[1] = para("Other, edited.");
+    expect(savePmd(text, tree).text).toContain('::: comment {#c at=1 quote="_draft_ note" by=A}');
+  });
+
+  it("gives a new item the spaces the list's markers have", () => {
+    const text = file("-   one\n-   two");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.push({
+      type: "listItem",
+      spread: false,
+      children: [para("three")],
+    });
+    expect(bodyOf(savePmd(text, tree).text)).toBe("-   one\n-   two\n-   three");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 4", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("keeps an item's rule when the item is renumbered", () => {
+    const text = file("1. ---\n2. b");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.unshift({
+      type: "listItem",
+      spread: false,
+      children: [para("new")],
+    });
+    const back = loadPmd(savePmd(text, tree).text).tree.children[0] as List;
+    expect(back.children.map((it) => it.children.map((c) => c.type))).toEqual([
+      ["paragraph"],
+      ["thematicBreak"],
+      ["paragraph"],
+    ]);
+  });
+
+  it("keeps a stale quote on an unchanged block whose text appears twice", () => {
+    const text = file(
+      "The _draft_ note.\n\nThe _draft_ note.\n\nOther.",
+      '%PMD:comments\n::: comment {#c at=1 quote="_draft_ note" by=A}\nHi.\n:::\n',
+    );
+    const tree = editorTree(text);
+    tree.children[2] = para("Other, edited.");
+    expect(savePmd(text, tree).text).toContain('::: comment {#c at=1 quote="_draft_ note" by=A}');
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 5", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("judges emphasis around an emoji after a letter as the reader does", () => {
+    const report = newReport();
+    const lines = writeBlock(
+      {
+        type: "heading",
+        depth: 1,
+        children: [
+          { type: "text", value: "v2" },
+          { type: "emphasis", children: [{ type: "text", value: "🚀" }] },
+        ],
+      },
+      report,
+    );
+    // `v2*🚀*` holds no emphasis (U+1F680 is a symbol, after a letter), so
+    // the mark is written as its text and the loss reported.
+    expect(lines).toEqual(["# v2🚀"]);
+    expect(report.droppedMarks).toBe(true);
+  });
+
+  it("keeps a raw run's inner line ends when its paragraph is written afresh", () => {
+    const text = file("See :note[first  \nsecond] here.\n\nOther.");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children.push({ type: "text", value: " More." });
+    expect(bodyOf(savePmd(text, tree).text)).toBe(
+      "See :note[first  \nsecond] here. More.\n\nOther.",
+    );
+  });
+
+  it("parts a block from an indented HTML block before it in a tight item", () => {
+    const text = file("- a\n   <div>");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children[0].children.push(para("b"));
+    const back = loadPmd(savePmd(text, tree).text).tree.children[0] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual([
+      "paragraph",
+      "html",
+      "paragraph",
+    ]);
+  });
+
+  it("ends an HTML block in a directive at a closer indented by a tab in an item", () => {
+    const { issues } = parseBody("- ::: note\n  <div>\n  \t:::\n  after");
+    expect(issues.filter((i) => i.code === "unclosed-directive")).toEqual([]);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 6", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("judges emphasis at the edges of link text against its brackets", () => {
+    expect(parseInlines("[**a.*](u)").nodes).toEqual([
+      { type: "link", url: "u", title: null, children: [{ type: "text", value: "**a.*" }] },
+    ]);
+  });
+
+  it("keeps a stale highlight on its edited block rather than delete it", () => {
+    const text = file(
+      "The _draft_ note here.",
+      '%PMD:comments\n:: comment {#h at=1 quote="_draft_ note" by=A}\n',
+    );
+    const tree = editorTree(text);
+    tree.children[0] = para("The draft note here, edited.");
+    expect(savePmd(text, tree).text).toContain('{#h at=1 quote="_draft_ note" by=A}');
+  });
+
+  it("keeps a quote line whose `>` follows a tab when another block is edited", () => {
+    const text = file("- > a\n  \t>\n  \t> b");
+    const tree = editorTree(text);
+    const quote = (tree.children[0] as List).children[0].children[0] as {
+      children: RootContent[];
+    };
+    quote.children[1] = para("b2");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("- > a\n  \t>\n  > b2");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 7", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("writes a rule straight after a quote in a tight item", () => {
+    const lines = writeBlock(
+      {
+        type: "list",
+        ordered: false,
+        spread: false,
+        children: [
+          {
+            type: "listItem",
+            spread: false,
+            children: [{ type: "blockquote", children: [para("a")] }, { type: "thematicBreak" }],
+          },
+        ],
+      },
+      newReport(),
+    );
+    expect(lines).toEqual(["- > a", "  ---"]);
+  });
+
+  it("parts a raw table from a table after it in a tight item", () => {
+    const lines = writeBlock(
+      {
+        type: "list",
+        ordered: false,
+        spread: false,
+        children: [
+          {
+            type: "listItem",
+            spread: false,
+            children: [
+              { type: "html", value: "| A |\n|---|\n| 1 |" },
+              {
+                type: "table",
+                children: [{ type: "tableRow", children: [{ type: "tableCell", children: [] }] }],
+              } as Table,
+            ],
+          },
+        ],
+      },
+      newReport(),
+    );
+    expect(lines).toContain("");
+  });
+
+  it("remaps a comment opener indented by up to three spaces", () => {
+    const text = file("One.\n\nTwo.", "%PMD:comments\n  ::: comment {#c at=3 by=A}\nHi.\n:::\n");
+    const tree = editorTree(text);
+    tree.children.unshift(para("Zero."));
+    expect(savePmd(text, tree).text).toContain("  ::: comment {#c at=5 by=A}");
+  });
+
+  it("reads a lone self-closing raw tag line as an HTML block, as commonmark.js does", () => {
+    expect(parseBody("<pre/>\ntext").blocks.map((b) => b.node.type)).toEqual(["html"]);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 8", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("drops an indented highlight whose block is deleted", () => {
+    const text = file(
+      "One.\n\nTwo foo.",
+      '%PMD:comments\n  :: comment {#h1 at=3 quote="foo" by=A}\n',
+    );
+    const tree = editorTree(text);
+    tree.children.pop();
+    expect(savePmd(text, tree).text).not.toContain("#h1");
+  });
+
+  it("parts a paragraph from a list whose first item starts with a rule", () => {
+    const text = file("Intro.");
+    const tree = editorTree(text);
+    tree.children.push({
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [
+        {
+          type: "listItem",
+          spread: false,
+          children: [
+            para("para"),
+            {
+              type: "list",
+              ordered: false,
+              spread: false,
+              children: [
+                { type: "listItem", spread: false, children: [{ type: "thematicBreak" }] },
+              ],
+            },
+          ],
+        },
+      ],
+    } as List);
+    const back = loadPmd(savePmd(text, tree).text).tree.children[1] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual(["paragraph", "list"]);
+  });
+
+  it("collects a directive's id when a tab indents its opener in an item", () => {
+    const list = parseBody("- a\n  \t::: note {#x}\n  y\n  :::").blocks[0] as {
+      items: { children: { ids?: string[] }[] }[];
+    };
+    expect(list.items[0].children.flatMap((c) => c.ids ?? [])).toContain("x");
+  });
+
+  it("sees a run across an escaped backslash in a heading as one run", () => {
+    const report = newReport();
+    const lines = writeBlock(
+      {
+        type: "heading",
+        depth: 1,
+        children: [
+          { type: "emphasis", children: [{ type: "text", value: "a\\" }] },
+          { type: "strong", children: [{ type: "text", value: "b" }] },
+        ],
+      },
+      report,
+    );
+    const back = parseBody(lines.join("\n")).blocks[0].node as { children: unknown[] };
+    // Whatever the writer chose, it reads back as written: either both marks,
+    // or the loss is reported.
+    expect(report.droppedMarks || back.children.length === 2).toBe(true);
+    if (!report.droppedMarks)
+      expect(back.children).toMatchObject([{ type: "emphasis" }, { type: "strong" }]);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 9", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+
+  it("reports HTML in an image description and an object directive's content", () => {
+    expect(parseBody("See ![<b>logo</b>](a.png).").issues).toEqual([{ line: 1, code: "raw-html" }]);
+    expect(parseBody(":field[<i>x</i>]{#f}").issues).toEqual([{ line: 1, code: "raw-html" }]);
+  });
+
+  it("writes a new list between a `.` list and a `)` list apart from the first", () => {
+    const text = file("1. a\n\n1) b");
+    const tree = editorTree(text);
+    tree.children.splice(1, 0, {
+      type: "list",
+      ordered: true,
+      start: 1,
+      spread: false,
+      children: [{ type: "listItem", spread: false, children: [para("new")] }],
+    } as List);
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(body.startsWith("1. a\n\n1) new")).toBe(true);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 10", () => {
+  it("saves a deeply nested tight outline without doubling the work per level", () => {
+    const depth = 20;
+    const lines = Array.from({ length: depth }, (_, k) => `${"  ".repeat(k)}- level ${k}`);
+    const text = file(lines.join("\n"));
+    const tree = editorTree(text);
+    let item = (tree.children[0] as List).children[0];
+    for (let k = 1; k < depth; k++) item = (item.children[1] as List).children[0];
+    ((item.children[0] as Paragraph).children[0] as { value: string }).value = "deepest";
+    const started = Date.now();
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(Date.now() - started).toBeLessThan(10000);
+    expect(body).toContain(`${"  ".repeat(depth - 1)}- deepest`);
+    expect(body).toContain("- level 0\n  - level 1");
+  });
+
+  it("writes text typed into an empty item on its marker's line", () => {
+    for (const [disk, want] of [
+      ["- a\n- \n- c", "- a\n- buy milk\n- c"],
+      ["- a\n-\n- c", "- a\n- buy milk\n- c"],
+      ["1. a\n2. \n3. c", "1. a\n2. buy milk\n3. c"],
+    ]) {
+      const text = file(disk);
+      const tree = editorTree(text);
+      (tree.children[0] as List).children[1].children = [
+        { type: "paragraph", children: [{ type: "text", value: "buy milk" }] },
+      ];
+      expect(bodyOf(savePmd(text, tree).text).trimEnd()).toBe(want);
+    }
+  });
+
+  it("keeps an empty item's marker as written when it stays empty", () => {
+    const text = file("- a\n-\n- c");
+    const tree = editorTree(text);
+    ((tree.children[0] as List).children[0].children[0] as Paragraph).children = [
+      { type: "text", value: "A" },
+    ];
+    expect(bodyOf(savePmd(text, tree).text).trimEnd()).toBe("- A\n-\n- c");
+  });
+
+  it("keeps a link's title when its text is blank", () => {
+    const link = { type: "link", url: "https://example.com", title: "Home" };
+    const tree = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "text", value: "See " },
+            { ...link, children: [{ type: "text", value: " " }] },
+            { type: "text", value: " here." },
+          ],
+        },
+      ],
+    } as Root;
+    const out = normalizeForPmd(tree);
+    const para = out.root.children[0] as Paragraph;
+    expect(para.children).toContainEqual({
+      type: "html",
+      value: '[ ](https://example.com "Home")',
+    });
+    expect(parseInlines('[ ](https://example.com "Home")').nodes).toEqual([
+      { type: "html", value: '[ ](https://example.com "Home")' },
+    ]);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 12", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const insertItem = (text: string, at: number) => {
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.splice(at, 0, {
+      type: "listItem",
+      spread: false,
+      children: [para("new")],
+    });
+    return bodyOf(savePmd(text, tree).text).trimEnd();
+  };
+
+  it("indents a new item like the indented list it joins", () => {
+    expect(insertItem(file("  - a\n  - b"), 1)).toBe("  - a\n  - new\n  - b");
+    expect(insertItem(file("   1. a\n   2. b"), 1)).toBe("   1. a\n   2. new\n   3. b");
+  });
+
+  it("keeps a code span with an edge backtick when its paragraph is edited", () => {
+    const text = file("Type `` ` `` to quote.");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    (p.children[0] as { value: string }).value = "Press ";
+    const out = savePmd(text, tree);
+    expect(bodyOf(out.text).trimEnd()).toBe("Press `` ` `` to quote.");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+
+  it("reads a link holding an empty link as text around the inner link", () => {
+    const nodes = parseInlines("[a [](u) b](v)").nodes;
+    expect(nodes.some((n) => n.type === "link")).toBe(false);
+    expect(nodes).toContainEqual({ type: "html", value: "[](u)" });
+  });
+
+  it("writes a paragraph straight after a closed HTML comment in a tight item", () => {
+    const tree = {
+      type: "root",
+      children: [
+        {
+          type: "list",
+          ordered: false,
+          spread: false,
+          children: [
+            {
+              type: "listItem",
+              spread: false,
+              children: [{ type: "html", value: "<!-- todo -->" }, para("text")],
+            },
+          ],
+        },
+      ],
+    } as Root;
+    const { root } = normalizeForPmd(tree);
+    expect(((root.children[0] as List).children[0] as { spread?: boolean }).spread).toBe(false);
+    expect(writeBlock(root.children[0] as List, newReport())).toEqual([
+      "- <!-- todo -->",
+      "  text",
+    ]);
+  });
+
+  it("leaves an underscore inside a word unescaped", () => {
+    const text = file("Call get_user_id here.");
+    const tree = editorTree(text);
+    ((tree.children[0] as Paragraph).children[0] as { value: string }).value =
+      "Call get_user_id there, _x_ and a_.";
+    expect(bodyOf(savePmd(text, tree).text).trimEnd()).toBe(
+      "Call get_user_id there, \\_x\\_ and a\\_.",
+    );
+  });
+
+  it("keeps a backtick at the start of a code block's language", () => {
+    const text = file("~~~ `js\nx\n~~~");
+    const tree = editorTree(text);
+    (tree.children[0] as { value: string }).value = "y";
+    const out = savePmd(text, tree);
+    expect(bodyOf(out.text).trimEnd()).toBe("~~~`js\ny\n~~~");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 13", () => {
+  const t = (value: string) => ({ type: "text", value }) as PhrasingContent;
+  const para = (children: PhrasingContent[]) => ({ type: "paragraph", children }) as Paragraph;
+
+  it("writes strong text running straight into emphasis, and the reverse", () => {
+    const strongEm = para([
+      { type: "strong", children: [t("foo")] },
+      { type: "emphasis", children: [t("bar")] },
+    ]);
+    const emStrong = para([
+      { type: "emphasis", children: [t("a")] },
+      { type: "strong", children: [t("b")] },
+    ]);
+    const report = newReport();
+    expect(writeBlock(strongEm, report)).toEqual(["**foo***bar*"]);
+    expect(writeBlock(emStrong, report)).toEqual(["*a***b**"]);
+    expect(report.droppedMarks).toBe(false);
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push(strongEm);
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n**foo***bar*");
+  });
+
+  it("still drops a mark whose touching runs would not split as written", () => {
+    const report = newReport();
+    const lines = writeBlock(
+      para([
+        { type: "emphasis", children: [t("a")] },
+        { type: "emphasis", children: [t("b")] },
+      ]),
+      report,
+    );
+    expect(parseInlines(lines.join("\n")).nodes.map((n) => n.type)).not.toContain("strong");
+  });
+
+  it("remaps a comment line folded into a paragraph of comment lines", () => {
+    const oldBody = "a\n\nb\n\nc\n\nd\n\ne\n\nf\n\ng";
+    const newBody = `x\n\n${oldBody}`;
+    const lineMap = new Map(Array.from({ length: 13 }, (_, k) => [k + 1, k + 3]));
+    const r = remapComments(
+      [':: comment {#a at=3 quote="b"} ', ':: comment {#b at=7 quote="d"} '],
+      lineMap,
+      newBody,
+      oldBody,
+    );
+    expect(r.lines.join("\n")).toContain("at=5");
+    expect(r.lines.join("\n")).toContain("at=9");
+  });
+
+  it("parts a tilde fence from a language that starts with a tilde", () => {
+    const node = { type: "code", lang: "~`x", meta: null, value: "y" } as const;
+    const lines = writeBlock(node, newReport());
+    expect(lines[0]).toBe("~~~ ~`x");
+    expect(parseBody(lines.join("\n")).blocks[0].node).toMatchObject({ type: "code", lang: "~`x" });
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 14", () => {
+  it("remaps a comment line folded into a quote at the section's top level", () => {
+    const oldBody = "a\n\nb\n\nfoo";
+    const newBody = `x\n\n${oldBody}`;
+    const r = remapComments(
+      ["> see below", ':: comment {#h at=5 quote="foo"} '],
+      new Map([
+        [1, 3],
+        [3, 5],
+        [5, 7],
+      ]),
+      newBody,
+      oldBody,
+    );
+    expect(r.lines[1]).toContain("at=7");
+  });
+
+  it("lays a rule-led item under its bare marker's column", () => {
+    // The disk marker `1.  ` set column 4; alone on its line, `1.` sets 3.
+    expect(itemLines("1.  ", ["---", "", "    code"], 4)).toEqual([
+      "1.",
+      "   ---",
+      "",
+      "       code",
+    ]);
+  });
+
+  it("indents a rule-led item's content under its bare marker, not its old width", () => {
+    const text = file("1.  ---\n\n        code\n\n    after");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    const last = item.children[item.children.length - 1] as Paragraph;
+    (last.children[0] as { value: string }).value = "edited";
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(loadPmd(file(body)).tree).toMatchObject({
+      children: [
+        {
+          type: "list",
+          children: [
+            {
+              children: [
+                { type: "thematicBreak" },
+                { type: "code", value: "code" },
+                { type: "paragraph", children: [{ value: "edited" }] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 15", () => {
+  const edit = (disk: string, change: (p: Paragraph) => void) => {
+    const text = file(disk);
+    const tree = editorTree(text);
+    change(tree.children[0] as Paragraph);
+    return savePmd(text, tree);
+  };
+
+  it("saves a paragraph whose edit leaves a block-starting raw run at a line start", () => {
+    const out = edit("Hello <!-- note --> world", (p) => {
+      p.children.shift();
+    });
+    expect(bodyOf(out.text).trimEnd()).toBe("\\<!-- note --> world");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(true);
+  });
+
+  it("keeps a raw tag at a paragraph's start that is not alone on its line", () => {
+    const out = edit("<span>x</span> world here", (p) => {
+      const last = p.children[p.children.length - 1] as { value: string };
+      last.value = last.value.replace("here", "there");
+    });
+    expect(bodyOf(out.text).trimEnd()).toBe("<span>x</span> world there");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+
+  it("leaves comment lines an HTML block swallowed as raw HTML (round 19)", () => {
+    const oldBody = "a\n\nb\n\nc\n\nd";
+    const r = remapComments(
+      [
+        "<div>",
+        '::: comment {#c1 at=3 quote="b"}',
+        '::: comment {#c2 re=c1 at=7 quote="d"}',
+        ":::",
+        ":::",
+      ],
+      new Map([
+        [1, 3],
+        [3, 5],
+        [5, 7],
+        [7, 9],
+      ]),
+      `x\n\n${oldBody}`,
+      oldBody,
+    );
+    // The reader keeps the HTML block raw: none of its lines is rewritten.
+    expect(r.lines[1]).toContain("at=3");
+    expect(r.lines[2]).toContain("at=7");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 16", () => {
+  const lineMap = new Map([
+    [1, 3],
+    [3, 5],
+    [5, 7],
+    [7, 9],
+  ]);
+  const oldBody = "a\n\nb\n\nc\n\nd";
+  const remap = (section: string[]) => remapComments(section, lineMap, `x\n\n${oldBody}`, oldBody);
+
+  it("keeps a raw tag before a hard break when the paragraph is edited", () => {
+    const text = file("<span>\\\nfoo");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    (p.children[p.children.length - 1] as { value: string }).value = "foo2";
+    const out = savePmd(text, tree);
+    expect(bodyOf(out.text).trimEnd()).toBe("<span>\\\nfoo2");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+
+  it("does not take a reply inside a malformed comment opener for a top-level comment", () => {
+    const r = remap([
+      '::: comment {#c1 at=3 quote="b"} ',
+      '::: comment {#c2 re=c1 at=7 quote="d"}',
+      ":::",
+      ":::",
+    ]);
+    expect(r.lines[0]).toContain("at=5");
+    expect(r.lines[1]).toContain("at=7");
+  });
+
+  it("does not take a comment line inside a list item for a top-level comment", () => {
+    const r = remap(["- see", '  ::: comment {#x at=3 quote="b"}', "  y", "  :::"]);
+    expect(r.lines[1]).toContain("at=3");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 17", () => {
+  const oldBody = "a\n\nb\n\nc\n\nd";
+  const lineMap = new Map([
+    [1, 3],
+    [3, 5],
+    [5, 7],
+    [7, 9],
+  ]);
+  const remap = (section: string[]) => remapComments(section, lineMap, `x\n\n${oldBody}`, oldBody);
+
+  it("remaps the comments after a malformed opener's thread closes", () => {
+    const r = remap([
+      '::: comment {#a at=1 quote="a"} ',
+      "Hi.",
+      ":::",
+      '::: comment {#b at=5 quote="c"}',
+      "Hey.",
+      ":::",
+    ]);
+    expect(r.lines[3]).toContain("at=7");
+  });
+
+  it("remaps the comments after a directive left open in a list item", () => {
+    const r = remap([
+      "- note",
+      "  ::: aside",
+      "  text",
+      '::: comment {#c at=3 quote="b"}',
+      "Hi",
+      ":::",
+    ]);
+    expect(r.lines[3]).toContain("at=5");
+  });
+
+  it("keeps a lazy line lazy when its item is renumbered", () => {
+    const text = file("1. a\n===\n2. b\n\nKeep _this_.");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.unshift({
+      type: "listItem",
+      spread: false,
+      children: [{ type: "paragraph", children: [{ type: "text", value: "new" }] }],
+    });
+    expect(bodyOf(savePmd(text, tree).text).trimEnd()).toBe(
+      "1. new\n2. a\n===\n3. b\n\nKeep _this_.",
+    );
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 18", () => {
+  const oldBody = "a\n\nb\n\nc\n\nd";
+  const lineMap = new Map([
+    [1, 3],
+    [3, 5],
+    [5, 7],
+    [7, 9],
+  ]);
+  const remap = (section: string[]) => remapComments(section, lineMap, `x\n\n${oldBody}`, oldBody);
+
+  it("counts directive depth only on lines the reader takes as directives", () => {
+    const r = remap([
+      '::: comment {#a at=1 quote="a"}',
+      "See:",
+      "      ::: note",
+      ":::",
+      '::: comment {#b at=5 quote="c"}',
+      "Hey.",
+      ":::",
+      ":::comment not a directive",
+      '::: comment {#c at=7 quote="d"}',
+      ":::",
+    ]);
+    expect(r.lines[4]).toContain("at=7");
+    expect(r.lines[8]).toContain("at=9");
+  });
+
+  it("judges flanking against a lone low surrogate as its own character", () => {
+    const nodes = parseInlines("a\uDC00*b*").nodes;
+    const writer = writeBlock({ type: "paragraph", children: nodes } as Paragraph, newReport());
+    expect(parseInlines(writer.join("\n")).nodes).toEqual(nodes);
+  });
+
+  it("reads U+0000 as U+FFFD and keeps the file's bytes on an unedited save", () => {
+    const text = file("a\u0000b\n\nOther.");
+    const tree = loadPmd(text).tree;
+    expect(JSON.stringify(tree)).toContain("a\uFFFDb");
+    expect(JSON.stringify(tree)).not.toContain("\\u0000");
+    expect(savePmd(text, editorTree(text)).text).toBe(text);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 19", () => {
+  const insertItem = (disk: string, at: number) => {
+    const text = file(disk);
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.splice(at, 0, {
+      type: "listItem",
+      spread: false,
+      children: [{ type: "paragraph", children: [{ type: "text", value: "x" }] }],
+    });
+    return bodyOf(savePmd(text, tree).text).trimEnd();
+  };
+
+  it("indents a new item like the disk item beside it", () => {
+    expect(insertItem("- a\n - b\n  - c", 2)).toBe("- a\n - b\n - x\n  - c");
+    expect(insertItem("   - a\n- b", 2)).toBe("   - a\n- b\n- x");
+    expect(insertItem(" - a\n- b", 0)).toBe(" - x\n - a\n- b");
+  });
+
+  it("reads a link around an image whose description holds a link as text", () => {
+    const nodes = parseInlines("[![a [b](c)](d)](e)").nodes;
+    expect(nodes.some((n) => n.type === "link")).toBe(false);
+  });
+
+  it("parts a new list from the list written before an entry that wrote nothing", () => {
+    const text = file("- a\n\n<!-- x -->\n\nb");
+    const tree = editorTree(text);
+    tree.children.splice(1, 1, { type: "paragraph", children: [] }, {
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [
+        {
+          type: "listItem",
+          spread: false,
+          children: [{ type: "paragraph", children: [{ type: "text", value: "new" }] }],
+        },
+      ],
+    } as List);
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(body).toContain("* new");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 20", () => {
+  it("keeps a raw tag at a paragraph's start followed by a space and a link", () => {
+    const text = file('<img src="a.png"> [docs](u) here');
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    const last = p.children[p.children.length - 1] as { value: string };
+    last.value = last.value.replace("here", "there");
+    const out = savePmd(text, tree);
+    expect(bodyOf(out.text).trimEnd()).toBe('<img src="a.png"> [docs](u) there');
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+
+  it("remaps a malformed comment opener lazily indented under a list item", () => {
+    const oldBody = "a\n\nb";
+    const r = remapComments(
+      ["- see", ' ::: comment {#x at=3 quote="b"} '],
+      new Map([
+        [1, 3],
+        [3, 5],
+      ]),
+      `x\n\n${oldBody}`,
+      oldBody,
+    );
+    expect(r.lines[1]).toContain("at=5");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 21", () => {
+  it("does not count comment lines quoted in a code block toward the cap", () => {
+    const section = [
+      ':: comment {at=1 quote="a"} See:',
+      "",
+      "```",
+      ':: comment {at=2 quote="b"}',
+      ':: comment {at=3 quote="c"}',
+      "```",
+    ];
+    expect(countComments(section)).toBe(1);
+  });
+
+  it("judges flanking after a NUL as after U+FFFD, a symbol", () => {
+    const nodes = parseInlines('a\u0000*"b"*').nodes;
+    expect(nodes.map((n) => n.type)).toContain("emphasis");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 22", () => {
+  const para = (value: string): Paragraph => ({
+    type: "paragraph",
+    children: [{ type: "text", value }],
+  });
+
+  it("gives each unclosed HTML block type its end line when a block follows", () => {
+    const cases: [string, string][] = [
+      ["<pre>\ncode", "</pre>"],
+      ["<SCRIPT type=x>\nlet a", "</script>"],
+      ["<!-- note", "-->"],
+      ["<?php echo 1;", "?>"],
+      ["<!DOCTYPE html", ">"],
+      ["<![CDATA[ x", "]]>"],
+    ];
+    for (const [html, closer] of cases) {
+      const text = file(`Intro.\n\n${html}`);
+      const tree = editorTree(text);
+      tree.children.push(para("New."));
+      const saved = savePmd(text, tree);
+      expect(bodyOf(saved.text)).toBe(`Intro.\n\n${html}\n${closer}\n\nNew.`);
+      const back = loadPmd(saved.text).tree.children;
+      expect(back.map((c) => c.type)).toEqual(["paragraph", "html", "paragraph"]);
+    }
+  });
+
+  it("ends an unclosed HTML block inside a list item when a paragraph follows it there", () => {
+    const text = file("- <!-- note");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children.push(para("More."));
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children[0] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual(["html", "paragraph"]);
+  });
+
+  it("leaves an unclosed HTML block at the end of its container as written", () => {
+    const text = file("<!-- draft\n\nstill inside");
+    const tree = editorTree(text);
+    tree.children.unshift(para("New."));
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("New.\n\n<!-- draft\n\nstill inside");
+    expect(saved.notices.map((n) => n.kind)).not.toContain("html-closed");
+  });
+
+  it("saves a directive holding an unclosed HTML block unchanged (round 23)", () => {
+    const text = file("::: note\n<!-- draft\n:::\nAfter.");
+    const saved = savePmd(text, editorTree(text));
+    expect(saved.changed).toBe(false);
+    expect(saved.notices.map((n) => n.kind)).not.toContain("html-closed");
+  });
+
+  it("does not take an empty paragraph the save drops for a block after HTML (round 23)", () => {
+    const text = file("Intro.\n\n<!-- draft");
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [] });
+    const saved = savePmd(text, tree);
+    expect(saved.text).toBe(text);
+    expect(saved.notices.map((n) => n.kind)).not.toContain("html-closed");
+  });
+
+  it("still ends an unclosed HTML block inside a directive when a block follows it there", () => {
+    const text = file("::: note\n<!-- draft\n:::\nAfter.");
+    const tree = editorTree(text);
+    tree.children.splice(2, 0, para("Inside."));
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("::: note\n<!-- draft\n-->\n\nInside.\n\n:::\nAfter.");
+    expect(saved.notices).toContainEqual({ kind: "html-closed", count: 1 });
+  });
+
+  it("ends an HTML block before a stray closer its deleted opener left (round 24)", () => {
+    const text = file("::: note\n<!-- draft\n:::\n\nPara");
+    const tree = editorTree(text);
+    tree.children.shift();
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children;
+    expect(back.at(-1)).toEqual(expect.objectContaining({ type: "paragraph" }));
+    expect(saved.notices).toContainEqual({ kind: "html-closed", count: 1 });
+  });
+
+  it("keeps the closer that ends an HTML block when its nested opener is deleted (round 24)", () => {
+    const text = file("::: outer\n::: inner\n<!-- x\n:::\nafter\n:::");
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children;
+    expect(back.some((c) => c.type === "paragraph")).toBe(true);
+  });
+
+  it("reports an HTML end line once, not again on a later save (round 25)", () => {
+    const text = file("Intro.\n\n<!-- draft");
+    const tree = editorTree(text);
+    tree.children.push(para("New."));
+    const first = savePmd(text, tree);
+    expect(first.notices).toContainEqual({ kind: "html-closed", count: 1 });
+    // The editor still holds the block without its end line.
+    const again = savePmd(first.text, tree);
+    expect(again.changed).toBe(false);
+    expect(again.notices.map((n) => n.kind)).not.toContain("html-closed");
+  });
+
+  it("reads the comment section only when the raw count passes the cap", () => {
+    const section = [':: comment {at=1 quote="a"}', "```", ':: comment {at=2 quote="b"}', "```"];
+    // Under the cap: no parse, no subtraction needed.
+    expect(countComments(section, 5)).toBe(2);
+    // Over the cap: the quoted line in the code block is not counted.
+    expect(countComments(section, 1)).toBe(1);
   });
 });

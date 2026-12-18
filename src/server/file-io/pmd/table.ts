@@ -26,6 +26,8 @@ export interface PmdTable {
   cellTexts: string[];
   /** Ids declared by row attribute blocks. */
   ids: string[];
+  /** Indexes in `rows` of the rows whose cells hold HTML (which makes a file not valid). */
+  htmlRows: number[];
 }
 
 const DELIMITER_CELL = /^\s*:?-+:?\s*$/;
@@ -71,18 +73,22 @@ function rowAttrId(row: Row): string | undefined {
 
 export function parseTableLines(lines: string[]): PmdTable {
   const rows = lines.map(splitRow);
-  // After at least one header row, as `tableExtent` finds a table.
+  // After at least one header row, as `tableStartsAt` (block-parse.ts) finds a table.
   const delimiterAt = rows.findIndex((r, k) => k > 0 && isDelimiterRow(r));
-  const cells = rows
-    .filter((_, k) => k !== delimiterAt)
-    .flatMap((r) => r.cells.map((c) => parseInlines(c.trim())));
+  const htmlRows: number[] = [];
+  const cells = rows.flatMap((r, k) => {
+    if (k === delimiterAt) return [];
+    const parsed = r.cells.map((c) => parseInlines(c.trim()));
+    if (parsed.some((c) => c.html.length > 0)) htmlRows.push(k);
+    return parsed;
+  });
   const cellTexts = cells.map((c) => c.text);
   // Inline directive ids in the cells count whether or not the table renders.
   const ids = [
     ...rows.map(rowAttrId).filter((id): id is string => id !== undefined),
     ...cells.flatMap((c) => inlineDirectiveIds({ children: c.nodes })),
   ];
-  return { rows, delimiterAt, cellTexts, ids };
+  return { rows, delimiterAt, cellTexts, ids, htmlRows };
 }
 
 function alignOf(cell: string): AlignType {

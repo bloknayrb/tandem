@@ -28,7 +28,9 @@ import {
   uniqueHolder,
 } from "./anchor.js";
 import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
-import { isDirectiveOpen } from "./blocks.js";
+import { isCloserLine, isDirectiveOpen } from "./block-starts.js";
+import { type ListBlock, type PmdBlock, parseBody, type QuoteBlock } from "./blocks.js";
+import { isBlankText, leadingSpace } from "./columns.js";
 import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
 
 export interface CommentRemapCounts {
@@ -59,13 +61,25 @@ export interface CommentRemapResult {
 }
 
 const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
-const CLOSER = /^:{3,}$/;
 
-/** How many comments (replies included) a comments section holds. */
-export function countComments(lines: readonly string[]): number {
-  let n = 0;
-  for (const line of lines) if (COMMENT_LINE.test(line)) n++;
-  return n;
+/**
+ * How many comments (replies included) a comments section holds. With a
+ * `cap`, a raw count at or under it is returned as is: lines inside code or
+ * HTML blocks can only lower it, so the body parse runs only when the count
+ * could pass the cap, and a caller compares the result with the cap alone.
+ */
+export function countComments(lines: readonly string[], cap?: number): number {
+  // The reader takes a comment opener indented up to three spaces.
+  const at: number[] = [];
+  lines.forEach((line, k) => {
+    if (COMMENT_LINE.test(line.replace(/^ {0,3}/, ""))) at.push(k + 1);
+  });
+  if (at.length === 0 || (cap !== undefined && at.length <= cap)) return at.length;
+  // A comment line in a code or HTML block is that block's text, as the
+  // remap's top-level scan takes it.
+  const skip = new Set<number>();
+  for (const b of parseBody(lines.join("\n")).blocks) codeLines(b, skip);
+  return at.filter((n) => !skip.has(n)).length;
 }
 /** A quote shorter than this is too common to find again by its text alone. */
 const MIN_LED_QUOTE = 3;
@@ -115,7 +129,7 @@ function orphanReplies(out: string[], topLevel: TopLevel[], ctx: LineContext): v
 
 /** SPEC 2.4: a comment with no content (a leaf) is a highlight when it has a quote. */
 function isHighlight(line: string, block: AttrBlock): boolean {
-  return line.startsWith(":: ") && attrValue(block, "quote") !== undefined;
+  return /^ {0,3}:: /.test(line) && attrValue(block, "quote") !== undefined;
 }
 
 /**
@@ -468,17 +482,42 @@ function resolveTarget(
 
 /**
  * The quote this remap judges: one in the passage text of the block `at`
- * names. Any other (on a block with no passage text, or one the block never
- * held) named no passage this can find again, so it is left as written, as
- * the checker's `bad-comment`.
+ * names. One on a block with no passage text named no passage this can find
+ * again, so it is left as written, as the checker's `bad-comment`; one the
+ * block never held is `staleQuote`'s.
  */
 function judgedQuote(b: IndexedBlock, block: AttrBlock): string | undefined {
   const quote = attrValue(block, "quote");
   return quote !== undefined && b.text?.includes(quote) ? quote : undefined;
 }
 
+/**
+ * A quote the disk block's passage text does not hold (as when the reader
+ * now reads `_draft_` as emphasis, so the text is `draft`). Left as written
+ * while its block is unchanged; once the block is edited, the comment loses
+ * its anchor rather than keep one that names nothing, or the wrong text.
+ */
+function staleQuote(b: IndexedBlock, block: AttrBlock): boolean {
+  const quote = attrValue(block, "quote");
+  return quote !== undefined && b.text !== undefined && !b.text.includes(quote);
+}
+
+/**
+ * Did block `b` come through this save with its text unchanged: the one
+ * block of its text in both bodies, or the block the save paired it with
+ * (which tells apart blocks of the same text)?
+ */
+function unchanged(b: IndexedBlock, ctx: LineContext): boolean {
+  return exactSurvivor(b, ctx) !== undefined || pairedTarget(b, ctx)?.key === b.key;
+}
+
 /** The comment on disk block `b`, rewritten for where it goes. */
 function moveComment(line: string, block: AttrBlock, b: IndexedBlock, ctx: LineContext) {
+  // A highlight is its quote and means nothing without an anchor, so a
+  // stale one follows its block as before rather than be deleted.
+  if (staleQuote(b, block) && !unchanged(b, ctx) && !isHighlight(line, block)) {
+    return goneWithLine(line, block, ctx);
+  }
   const quote = judgedQuote(b, block);
   const target = resolveTarget(b, quote, ctx);
   if (target === null) return goneWithLine(line, block, ctx);
@@ -599,23 +638,80 @@ interface Scanned {
 /** One pass over the section, remapping each top-level comment line. */
 function scanSection(lines: string[], ctx: LineContext): Scanned {
   const r: Scanned = { out: [], topLevel: [], inputs: [] };
-  let depth = 0;
-  let fence: string | null = null;
-  for (const line of lines) {
-    // A fenced code block in a comment's text is code: nothing in it opens or
-    // closes a directive, as in the body reader.
-    if (fence !== null || line.startsWith("```")) {
-      fence = fence === null ? (/^`+/.exec(line)?.[0] ?? "```") : line === fence ? null : fence;
-      r.out.push(line);
-      continue;
-    }
-    if (depth === 0 && COMMENT_LINE.test(line)) remapTopLevel(line, r, ctx);
+  const top = topLevelCommentLines(lines);
+  lines.forEach((line, k) => {
+    if (top.has(k + 1)) remapTopLevel(line, r, ctx);
     else r.out.push(line);
-    // The same opener test as the body reader, so depth cannot drift.
-    if (isDirectiveOpen(line)) depth++;
-    else if (CLOSER.test(line)) depth = Math.max(0, depth - 1);
-  }
+  });
   return r;
+}
+
+/**
+ * The lines (1-based) of the comments that sit at the section's top level.
+ * Lines are scanned in order, counting directive depth on opener and closer
+ * lines, as a comment line names a block however the body reader takes it
+ * (one whose attribute block the reader refuses, a space after `}`, is folded
+ * into the text around it, yet still opens and closes a thread). The parsed
+ * blocks say which lines take part: none in a code block, and in a top-level
+ * list or quote only a line at column 0 (a lazy line), since the reader ends
+ * a directive opened inside an item or quote at that container's end.
+ */
+function topLevelCommentLines(lines: string[]): Set<number> {
+  const out = new Set<number>();
+  const skip = new Set<number>();
+  for (const b of parseBody(lines.join("\n")).blocks) {
+    codeLines(b, skip);
+    if (b.kind === "leaf") continue;
+    const lazy = lazyLines(b, lines);
+    for (const l of b.lines) if (!lazy.has(l.abs)) skip.add(l.abs);
+  }
+  let depth = 0;
+  lines.forEach((line, k) => {
+    if (skip.has(k + 1)) return;
+    // The reader takes a directive line indented up to three spaces.
+    const t = line.replace(/^ {0,3}/, "");
+    if (depth === 0 && COMMENT_LINE.test(t)) out.add(k + 1);
+    // The directive tests allow the indentation themselves: given `t` they
+    // would take a line indented 4 to 6 spaces, which the reader reads as text.
+    if (isDirectiveOpen(line) !== null || (t.startsWith(":::") && COMMENT_LINE.test(t))) depth++;
+    else if (isCloserLine(line)) depth = Math.max(0, depth - 1);
+  });
+  return out;
+}
+
+/**
+ * The lazy lines of a top-level list or quote: those the reader took into it
+ * without its own indentation, a line of an item indented less than the
+ * item's content column (its marker line aside), or a quote line with no `>`.
+ */
+function lazyLines(b: ListBlock | QuoteBlock, lines: string[]): Set<number> {
+  const out = new Set<number>();
+  const raw = (abs: number) => lines[abs - 1] ?? "";
+  if (b.kind === "quote") {
+    for (const l of b.lines) if (!/^ {0,3}>/.test(raw(l.abs))) out.add(l.abs);
+    return out;
+  }
+  for (const it of b.items) {
+    it.lines.forEach((l, k) => {
+      const text = raw(l.abs);
+      if (k > 0 && !isBlankText(text) && leadingSpace(text, 0).cols < it.contentCol) out.add(l.abs);
+    });
+  }
+  return out;
+}
+
+/** The lines of every code block in `b`, at any depth of lists and quotes. */
+function codeLines(b: PmdBlock, into: Set<number>): void {
+  if (b.kind === "leaf") {
+    // HTML too: the reader keeps an HTML block raw, so a line in it is not
+    // a comment, and rewriting it would edit raw HTML.
+    // (Directive lines are raw blocks too, but do not start with `<`.)
+    const raw = b.node.type === "html" && /^ {0,3}</.test(b.node.value);
+    if (b.node.type === "code" || raw) for (const l of b.lines) into.add(l.abs);
+    return;
+  }
+  const children = b.kind === "list" ? b.items.flatMap((it) => it.children) : b.children;
+  for (const c of children) codeLines(c, into);
 }
 
 function remapTopLevel(line: string, r: Scanned, ctx: LineContext): void {

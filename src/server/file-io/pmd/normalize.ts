@@ -11,16 +11,17 @@
  *   trailing `\` would read as a backslash); whitespace at a mark's edge is
  *   moved outside it, as the writer does;
  * - a mark PMD has no syntax for (strikethrough, …): its plain text, reported;
- * - inline code that cannot be fenced (an edge backtick, a `|` in a table
- *   cell): plain text, reported;
+ * - inline code holding a `|` in a table cell: plain text, reported;
  * - an image: the raw `![alt](url)` run the reader keeps images as (its title
  *   is dropped, reported as dropped formatting);
- * - a link: no title (PMD links have none), whitespace in the URL written as
- *   `%20`, and a link with no URL becomes its text;
+ * - a link: its title kept on one line (one holding a blank line cannot be
+ *   written, so it is dropped and reported), whitespace in the URL written as
+ *   `%20`, and a link with no URL written with an empty target (`<>`);
  * - a task item: PMD has no checkbox, so the box is kept as the text `[x] ` or
  *   `[ ] ` at the start of the item, and reported.
  */
 import type {
+  BlockContent,
   Code,
   List,
   ListItem,
@@ -33,6 +34,7 @@ import type {
 } from "mdast";
 import { parseAttrBlock } from "./attrs.js";
 import { parseBody } from "./blocks.js";
+import { htmlBlockStart } from "./html.js";
 import { parseInlines } from "./inlines.js";
 import {
   type CharTest,
@@ -43,7 +45,14 @@ import {
   trimEndBy,
   trimStartBy,
 } from "./space.js";
-import { blankLinkSource, imageSource, newReport, pmdUrl, writeBlock } from "./write.js";
+import {
+  blankLinkSource,
+  imageSource,
+  newReport,
+  pmdUrl,
+  writeBlock,
+  needsBlank as writerNeedsBlank,
+} from "./write.js";
 
 export interface NormalizeReport {
   droppedMarks: boolean;
@@ -120,32 +129,41 @@ function hoistEdges(mark: PhrasingContent & { children: PhrasingContent[] }): Ph
 function inlineCode(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {
   const v = value.replace(/\r\n?|\n/g, " ");
   if (v === "") return [];
-  // A code span cannot start or end with a backtick (it would join the fence),
-  // and a `|` in one would split a table cell: such code is written as text.
-  // A run of two backticks inside needs a fence of three, which at the start
-  // of a line would open a code block: such code is written as text too.
-  if (/^`|`$|``/.test(v) || (place === "cell" && v.includes("|"))) {
+  // A `|` in a code span would split a table cell: such code is written as
+  // text. Edge backticks are padded with a space by the writer, and a span's
+  // closing fence on its own line keeps it from opening a code block.
+  if (place === "cell" && v.includes("|")) {
     report.droppedMarks = true;
     return [{ type: "text", value: v }];
   }
   return [{ type: "inlineCode", value: v }];
 }
 
-function link(n: PhrasingContent & { type: "link" }, place: Place, report: NormalizeReport) {
-  if (n.title) report.droppedMarks = true;
-  const children = phrasing(n.children, place, report);
-  // PMD has no link with no target, so the mark is lost and the user told.
-  if (n.url === "") {
+/**
+ * A link's title as the writer writes it: a line end in it, with the spaces
+ * around it, is one space; a title with a blank line cannot be written.
+ */
+function linkTitle(title: string | null | undefined, report: NormalizeReport): string | null {
+  if (!title) return null;
+  if (/\n[ \t]*\n/.test(title)) {
     report.droppedMarks = true;
-    return children;
+    return null;
   }
+  return title.replace(/[ \t]*\n[ \t]*/g, " ") || null;
+}
+
+function link(n: PhrasingContent & { type: "link" }, place: Place, report: NormalizeReport) {
+  const title = linkTitle(n.title, report);
+  const children = phrasing(n.children, place, report);
   // Blank text reads back as a raw run (the reader's form), so it is one.
   if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
     const text = children.map((c) => (c as { value: string }).value).join("");
-    return [{ type: "html" as const, value: blankLinkSource(n.url, text, place === "cell") }];
+    return [
+      { type: "html" as const, value: blankLinkSource(n.url, text, place === "cell", title) },
+    ];
   }
   const url = place === "cell" ? pmdUrl(n.url).replace(/\|/g, "%7C") : pmdUrl(n.url);
-  return [{ ...n, url, title: null, children }];
+  return [{ ...n, url, title, children }];
 }
 
 /**
@@ -359,32 +377,27 @@ function taskAsText(item: ListItem, report: NormalizeReport): ListItem {
 }
 
 /**
- * A numbered line that does not start at 1 cannot interrupt a paragraph
- * (`startsBlock` in blocks.ts), so a nested list like that after an item's paragraph needs a
- * blank line before it, which makes the item (and its list) loose.
+ * Children the writer must part with a blank line (`needsBlank` in
+ * write.ts) make the item, and its list, loose.
  */
 function needsBlank(children: Nodes[]): boolean {
-  return children.some((c, k) => {
-    if (k === 0) return false;
-    const prev = children[k - 1].type;
-    // Two tables with no blank line between them read as one.
-    if (c.type === "table" && prev === "table") return true;
-    return c.type === "list" && c.ordered === true && (c.start ?? 1) !== 1 && prev === "paragraph";
-  });
+  return children.some(
+    (c, k) => k > 0 && writerNeedsBlank(children[k - 1] as BlockContent, c as BlockContent),
+  );
 }
 
 /**
  * A code block as its fence can hold it. Line ends are LF (a carriage return
  * would make the file one Tandem refuses to overwrite). The reader takes the
- * language up to the first space and the fence from the leading backticks, so
- * a language's own leading backticks are dropped and anything after a space
- * in it goes to the meta; meta with no language would be read as the
- * language, so it is dropped.
+ * language up to the first space, so anything after a space in it goes to the
+ * meta; meta with no language would be read as the language, so it is
+ * dropped. A backtick in the language is kept: the writer then uses a tilde
+ * fence, after which an info string may hold one.
  */
 function code(node: Code, report: NormalizeReport): Code {
   const value = lfOnly(node.value);
   // Edge whitespace is trimmed, as the reader trims the info string.
-  let lang = (node.lang ?? "").trim().replace(/^`+/, "").trim();
+  let lang = (node.lang ?? "").trim();
   let meta = node.meta ?? null;
   const space = lang.search(/\s/);
   if (space !== -1) {
@@ -396,8 +409,9 @@ function code(node: Code, report: NormalizeReport): Code {
   // only line ends (a fence info string is one line) and edges change.
   if (meta !== null) meta = meta.replace(/[\r\n]/g, " ").trim() || null;
   if (!lang) meta = null;
-  // Text moved from the language into meta is kept; stripped backticks,
-  // collapsed whitespace and meta with no language to carry it are lost.
+  // Text moved from the language into meta is kept; collapsed whitespace and
+  // meta with no language to carry it are lost. (A backtick in the language
+  // is kept: the writer then uses a tilde fence.)
   const info = (x: (string | null | undefined)[]) =>
     x
       .map((v) => v?.trim())
@@ -408,6 +422,38 @@ function code(node: Code, report: NormalizeReport): Code {
   return out;
 }
 
+/**
+ * A raw run that starts a paragraph line (`<!-- note -->`, `<div>`) would be
+ * read as an HTML block there, not as part of the paragraph, and the writer
+ * cannot escape a raw run: such a run is kept as text, reported. At the
+ * paragraph's start any HTML block opens; after a line end, only one that
+ * may interrupt a paragraph (types 1 to 6).
+ */
+function blockLikeRunsAsText(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
+  return nodes.map((n, k) => {
+    if (n.type !== "html") return n;
+    const prev = nodes[k - 1];
+    const lineStart =
+      k === 0 || prev?.type === "break" || (prev?.type === "text" && prev.value.endsWith("\n"));
+    if (!lineStart || htmlBlockStart(lineFrom(nodes, k), k > 0) === 0) return n;
+    report.droppedMarks = true;
+    return { type: "text", value: n.value };
+  });
+}
+
+/** The written line that starts with node `k` (a tag alone on its line is HTML type 7). */
+function lineFrom(nodes: PhrasingContent[], k: number): string {
+  let line = (nodes[k] as { value: string }).value;
+  for (let j = k + 1; j < nodes.length && !line.includes("\n"); j++) {
+    const n = nodes[j];
+    // A hard break is written as a backslash ending this line.
+    if (n.type === "break") return `${line}\\`;
+    // Anything but text writes something on the line: a placeholder for it.
+    line += n.type === "text" ? n.value : "x";
+  }
+  return line.split("\n", 1)[0];
+}
+
 /** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */
 function lfOnly(s: string): string {
   return s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
@@ -415,7 +461,10 @@ function lfOnly(s: string): string {
 
 function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "paragraph") {
-    const children = trimEdges(phrasing(node.children, "para", report));
+    const children = blockLikeRunsAsText(
+      trimEdges(phrasing(node.children, "para", report)),
+      report,
+    );
     return children.length === 0 ? null : ({ ...node, children } as T);
   }
   if (node.type === "heading")
@@ -453,7 +502,10 @@ function rawBlock(source: string, report: NormalizeReport): Nodes | Nodes[] | nu
   if (back.length === 1 && node?.type === "html" && node.value === value) {
     return { type: "html", value };
   }
-  if (parsed.issues.length === 0 && back.length > 0) {
+  // HTML reads (as a raw block or run) but makes the file not valid PMD; it
+  // still reads back, so it does not stop the reparse.
+  const blocking = parsed.issues.filter((i) => i.code !== "raw-html");
+  if (blocking.length === 0 && back.length > 0) {
     report.reparsed = true;
     return blocks(
       back.map((b) => b.node as Nodes),
@@ -588,6 +640,16 @@ function signatureOf(node: unknown): string {
   if (typeof n.value === "string") return n.value;
   if (!Array.isArray(n.children)) return "";
   const inner = n.children.map(signatureOf).join(INLINE_PARENTS.has(n.type ?? "") ? "" : " ");
+  return wrapSignature(n, inner);
+}
+
+/**
+ * A list item and a quote bound their content, so a paragraph that moved
+ * into or out of one (an un-indented line joining the item above) differs;
+ * any other node is wrapped in its marks.
+ */
+function wrapSignature(n: { type?: string }, inner: string): string {
+  if (n.type === "listItem" || n.type === "blockquote") return `\u000e${inner}\u000f`;
   return `${markOf(n)}${inner}${markOf(n)}`;
 }
 
@@ -603,8 +665,10 @@ function markOf(n: { type?: string }): string {
       return "\u0004e";
     case "strong":
       return "\u0004s";
-    case "link":
-      return `\u0005${(n as { url?: string }).url ?? ""}\u0005`;
+    case "link": {
+      const l = n as { url?: string; title?: string | null };
+      return `\u0005${l.url ?? ""}\u0007${l.title ?? ""}\u0005`;
+    }
     case "heading":
       return `\u0006${(n as { depth?: number }).depth ?? 0}`;
     default:

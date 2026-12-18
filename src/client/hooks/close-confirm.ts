@@ -18,17 +18,49 @@ export async function confirmCloseWithUnsavedEdits(
   tab: Pick<OpenTab, "format" | "fileName" | "ydoc">,
   ask: (message: string) => Promise<boolean>,
 ): Promise<boolean> {
-  const meta = tab.ydoc.getMap(Y_MAP_DOCUMENT_META);
-  if (meta.get(Y_MAP_DIRTY) !== true) return true;
-  if (meta.get(Y_MAP_READ_ONLY_FILE) !== undefined) {
+  if (!hasEditsToConfirm(tab)) return true;
+  if (tab.ydoc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_READ_ONLY_FILE) !== undefined) {
     return ask(
       `${tab.fileName} is read-only on disk, so your edits haven't been saved to it. Close it anyway? Tandem keeps the edits and reopens the file the next time it starts.`,
     );
   }
-  if (tab.format !== "pmd") return true;
   return ask(
     `${tab.fileName} has edits you haven't saved into the file. Close it anyway? Tandem keeps a copy of them in Version history. To write them to the file, press Cancel, then Save. If Tandem can't save into this file, Save As writes them to a Markdown copy.`,
   );
+}
+
+/** Will `confirmCloseWithUnsavedEdits` ask about this tab? (Its dirty mirror, so a judgment only.) */
+function hasEditsToConfirm(tab: Pick<OpenTab, "format" | "ydoc">): boolean {
+  const meta = tab.ydoc.getMap(Y_MAP_DOCUMENT_META);
+  if (meta.get(Y_MAP_DIRTY) !== true) return false;
+  return meta.get(Y_MAP_READ_ONLY_FILE) !== undefined || tab.format === "pmd";
+}
+
+/**
+ * Run a bulk close (Close Others, to the Left, to the Right). Every tab that
+ * closes without a question goes first, then the ones that ask, each group in
+ * its own order. A Cancel stops the asking (#1824 item H): after it, a tab
+ * that asks now is skipped, but a quiet one still closes, so a Cancel never
+ * keeps a clean tab open, even one whose dirty mirror landed mid-batch.
+ * `close` answers false for the user's Cancel alone.
+ */
+export async function closeQuietFirst(
+  ids: Iterable<string>,
+  getTabs: () => readonly OpenTab[],
+  asksElsewhere: (tab: OpenTab) => boolean,
+  close: (id: string) => Promise<boolean>,
+): Promise<void> {
+  const asks = (id: string) => {
+    const tab = getTabs().find((t) => t.id === id);
+    return !!tab && (asksElsewhere(tab) || hasEditsToConfirm(tab));
+  };
+  const all = [...ids];
+  const asking = new Set(all.filter(asks));
+  let cancelled = false;
+  for (const id of [...all.filter((id) => !asking.has(id)), ...asking]) {
+    if (cancelled && asks(id)) continue;
+    if (!(await close(id))) cancelled = true;
+  }
 }
 
 /**
@@ -65,8 +97,8 @@ interface CloseSteps {
  * closed: a file Tandem can't save into has no Save either); any other
  * refusal keeps the tab whole and active again. A close that cannot be
  * refused drops the state before it lands. True either way: false is the
- * user's Cancel alone, and a bulk close stops on it, so one refused tab must
- * not stop the rest.
+ * user's Cancel alone, and a bulk close stops asking after it, so one refused
+ * tab must not stop the rest.
  */
 export async function closeAndDrop(
   tab: Pick<OpenTab, "format" | "fileName">,
