@@ -3554,3 +3554,51 @@ describe("PMD save, spec 6c9d3d0 review round 16", () => {
     expect(r.lines[1]).toContain("at=3");
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 17", () => {
+  const oldBody = "a\n\nb\n\nc\n\nd";
+  const lineMap = new Map([
+    [1, 3],
+    [3, 5],
+    [5, 7],
+    [7, 9],
+  ]);
+  const remap = (section: string[]) => remapComments(section, lineMap, `x\n\n${oldBody}`, oldBody);
+
+  it("remaps the comments after a malformed opener's thread closes", () => {
+    const r = remap([
+      '::: comment {#a at=1 quote="a"} ',
+      "Hi.",
+      ":::",
+      '::: comment {#b at=5 quote="c"}',
+      "Hey.",
+      ":::",
+    ]);
+    expect(r.lines[3]).toContain("at=7");
+  });
+
+  it("remaps the comments after a directive left open in a list item", () => {
+    const r = remap([
+      "- note",
+      "  ::: aside",
+      "  text",
+      '::: comment {#c at=3 quote="b"}',
+      "Hi",
+      ":::",
+    ]);
+    expect(r.lines[3]).toContain("at=5");
+  });
+
+  it("keeps a lazy line lazy when its item is renumbered", () => {
+    const text = file("1. a\n===\n2. b\n\nKeep _this_.");
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.unshift({
+      type: "listItem",
+      spread: false,
+      children: [{ type: "paragraph", children: [{ type: "text", value: "new" }] }],
+    });
+    expect(bodyOf(savePmd(text, tree).text).trimEnd()).toBe(
+      "1. new\n2. a\n===\n3. b\n\nKeep _this_.",
+    );
+  });
+});

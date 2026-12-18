@@ -313,7 +313,12 @@ function gapLines(prev: Entry | undefined, cur: Entry, gap: number, ctx: Ctx): O
  * (a `-` alone on its line, or `-` and a tab, sets a column the marker's
  * length does not give), else the fresh marker's length.
  */
-function layItem(marker: string, items: OutLine[], width = marker.length): OutLine[] {
+function layItem(
+  marker: string,
+  items: OutLine[],
+  width = marker.length,
+  disk?: PmdItem,
+): OutLine[] {
   // A marker alone on its line (`-`, `1.`) keeps its content on the next one:
   // `-foo` would be a paragraph.
   const bare = !/[ \t]$/.test(marker) && items.length > 0 && items[0].text !== "";
@@ -328,7 +333,27 @@ function layItem(marker: string, items: OutLine[], width = marker.length): OutLi
   // the line after a marker of its own: one line more than the content.
   const lead = texts.length - content.length;
   const head = lead === 1 ? [{ text: texts[0], abs: null }] : [];
-  return [...head, ...content.map((l, k) => ({ ...l, text: texts[k + lead] }))];
+  const lazy = lazyLines(disk);
+  return [
+    ...head,
+    ...content.map((l, k) => {
+      // A lazy line kept as it was stays lazy: indented under the marker it
+      // would join the item's text, where `===` underlines a heading.
+      const was = l.abs === null ? undefined : lazy.get(l.abs);
+      return { ...l, text: was !== undefined && was === l.text ? was : texts[k + lead] };
+    }),
+  ];
+}
+
+/** The disk item's lazy lines (continuation text not indented to its content), by line. */
+function lazyLines(disk: PmdItem | undefined): Map<number, string> {
+  const out = new Map<number, string>();
+  if (!disk) return out;
+  disk.lines.forEach((l, k) => {
+    if (k === 0 || isBlankText(l.text)) return;
+    if (leadingSpace(l.text, l.col ?? 0).cols < disk.contentCol) out.set(l.abs, l.text);
+  });
+  return out;
 }
 
 /** An item's lines as its content sees them, partial tabs resolved. */
@@ -433,7 +458,7 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt)
   const width = itemWidth(marker, e.disk);
   if (e.matched && e.disk) {
     if (marker === e.disk.marker) return copied(e.disk);
-    return layItem(marker, itemContentCopy(e.disk), width);
+    return layItem(marker, itemContentCopy(e.disk), width, e.disk);
   }
   if (e.disk && e.diskCanon && e.disk.children.length === e.diskCanon.children.length) {
     const content = emitSiblings(
@@ -443,7 +468,7 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt)
       ctx,
       e.node.spread ? 1 : 0,
     );
-    return keepOrigin(layItem(marker, content, width), e.disk, e.noOrigin);
+    return keepOrigin(layItem(marker, content, width, e.disk), e.disk, e.noOrigin);
   }
   const fresh = written(writeItemBlocks(e.node, ctx.report));
   return keepOrigin(layItem(marker, fresh, width), e.disk, e.noOrigin);

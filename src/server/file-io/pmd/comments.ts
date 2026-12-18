@@ -634,55 +634,33 @@ function scanSection(lines: string[], ctx: LineContext): Scanned {
 }
 
 /**
- * The lines (1-based) of the comments that sit at the section's top level,
- * read as the body reader reads a body: a comment line inside a code block,
- * or inside another directive, is that block's text, so directive depth
- * cannot drift from the reader's. Any other line written as a comment line
- * is one to the remap, wherever the reader put it: one whose attribute block
- * the reader refuses (a space after `}`) is folded into the paragraph or
- * quote before it, or swallowed by an HTML block, and still names a block.
+ * The lines (1-based) of the comments that sit at the section's top level.
+ * Lines are scanned in order, counting directive depth on opener and closer
+ * lines, as a comment line names a block however the body reader takes it
+ * (one whose attribute block the reader refuses, a space after `}`, is folded
+ * into the text around it, yet still opens and closes a thread). The parsed
+ * blocks say which lines take part: none in a code block, and in a top-level
+ * list or quote only a line at column 0 (a lazy line), since the reader ends
+ * a directive opened inside an item or quote at that container's end.
  */
 function topLevelCommentLines(lines: string[]): Set<number> {
   const out = new Set<number>();
-  let depth = 0;
+  const skip = new Set<number>();
   for (const b of parseBody(lines.join("\n")).blocks) {
-    // A malformed comment opener folded into a block still opens a thread:
-    // the depth it leaves open carries on to the blocks after it.
-    if (depth === 0) depth += blockCommentLines(b, lines, out);
-    if (b.kind !== "leaf") continue;
-    if (b.marker === "open") depth++;
-    else if (b.marker === "close") depth = Math.max(0, depth - 1);
+    codeLines(b, skip);
+    if (b.kind === "leaf") continue;
+    for (const l of b.lines) if (!(lines[l.abs - 1] ?? "").startsWith(":")) skip.add(l.abs);
   }
-  return out;
-}
-
-/**
- * The comment lines of a block at the section's top level. A directive
- * marker line is one block of its own; inside any other block (an HTML block,
- * a raw `::: table`, a list) directives are tracked line by line, so a reply
- * inside a comment that block swallowed is not taken for a top-level one.
- */
-function blockCommentLines(b: PmdBlock, lines: string[], out: Set<number>): number {
-  // The reader takes a comment opener indented up to three spaces.
-  const raw = (abs: number) => (lines[abs - 1] ?? "").replace(/^ {0,3}/, "");
-  if (b.kind === "leaf" && b.marker !== undefined) {
-    if (COMMENT_LINE.test(raw(b.lines[0].abs))) out.add(b.lines[0].abs);
-    return 0;
-  }
-  // In a list or quote, leading spaces are the container's indentation: only
-  // a line at column 0 (a lazy line the reader folded in) is a comment line.
-  const atTop = (abs: number) => (b.kind === "leaf" ? raw(abs) : (lines[abs - 1] ?? ""));
-  const code = new Set<number>();
-  codeLines(b, code);
   let depth = 0;
-  for (const line of b.lines) {
-    if (code.has(line.abs)) continue;
-    const t = raw(line.abs);
-    if (depth === 0 && COMMENT_LINE.test(atTop(line.abs))) out.add(line.abs);
+  lines.forEach((line, k) => {
+    if (skip.has(k + 1)) return;
+    // The reader takes a directive line indented up to three spaces.
+    const t = line.replace(/^ {0,3}/, "");
+    if (depth === 0 && COMMENT_LINE.test(t)) out.add(k + 1);
     if (isDirectiveOpen(t) !== null || /^:{3,} ?comment(?= |$)/.test(t)) depth++;
     else if (isCloserLine(t)) depth = Math.max(0, depth - 1);
-  }
-  return depth;
+  });
+  return out;
 }
 
 /** The lines of every code block in `b`, at any depth of lists and quotes. */
