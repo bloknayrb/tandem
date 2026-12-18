@@ -34,7 +34,6 @@ import type {
 } from "mdast";
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { htmlBlockStart } from "../../../shared/pmd/html.js";
-import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
 import type { RefMap } from "../../../shared/pmd/refs.js";
 import {
   type CharTest,
@@ -47,6 +46,7 @@ import {
 } from "../../../shared/pmd/space.js";
 import { parseBody, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
+import { type DiskReads, diskReads, keptRaw } from "./disk-runs.js";
 import {
   blankLinkSource,
   imageSource,
@@ -74,15 +74,9 @@ export interface NormalizeReport {
    * What the disk body read as. Its definitions: a link by reference that
    * read on disk but names nothing now (its definition was deleted or
    * renamed) is kept as written, so the save's read-back refuses it rather
-   * than writing it as text. Its raw runs: the editor merges touching ones,
-   * and `[s]` `[t]` merged read as one reference, `[s][t]`, to `t`.
+   * than writing it as text. What its references read as (`disk-runs.ts`).
    */
   before?: DiskReads;
-}
-
-export interface DiskReads {
-  refs: RefMap;
-  runs: ReadonlySet<string>;
 }
 
 /** Where phrasing sits: a paragraph keeps line breaks; a heading or table cell is one line. */
@@ -203,62 +197,10 @@ function rawRun(source: string, place: Place, report: NormalizeReport): Phrasing
   // Touching raw runs (`![a](x)![b](y)`) are one run in the editor, which
   // marks raw text alike and so merges neighbours: it stays raw if it reads
   // back as raw runs alone that join to the same text.
-  const kept = keptRaw(value, report);
+  const kept = keptRaw(value, report.refs, report.before);
   if (kept) return kept;
   report.droppedMarks = true;
   return [{ type: "text", value }];
-}
-
-function keptRaw(value: string, report: NormalizeReport): PhrasingContent[] | null {
-  const runs = report.before?.runs;
-  for (const refs of report.before ? [report.refs, report.before.refs] : [report.refs]) {
-    const back = rawRunsOf(value, refs);
-    if (!back) continue;
-    // A reference no run on disk was is touching runs merged: split it back.
-    if (!runs || back.every((n) => !referenceOf(n) || runs.has(n.value))) {
-      return [{ type: "html", value }];
-    }
-    return splitInto(value, runs)?.map((v) => ({ type: "html", value: v })) ?? null;
-  }
-  return null;
-}
-
-/** The raw runs this source reads back as, if it reads as raw runs alone that join to it. */
-function rawRunsOf(value: string, refs: RefMap): { type: "html"; value: string }[] | null {
-  const back = parseInlines(value, refs).nodes;
-  if (back.length === 0 || !back.every((n) => n.type === "html")) return null;
-  const runs = back as { type: "html"; value: string }[];
-  return runs.map((n) => n.value).join("") === value ? runs : null;
-}
-
-/** `value` as a sequence of runs the disk holds, if it is one. */
-function splitInto(value: string, runs: ReadonlySet<string>): string[] | null {
-  const best: (string[] | null)[] = [[]];
-  for (let i = 0; i < value.length; i++) {
-    const at = best[i];
-    if (!at) continue;
-    for (const r of runs) {
-      if (r !== "" && !best[i + r.length] && value.startsWith(r, i))
-        best[i + r.length] = [...at, r];
-    }
-  }
-  return best[value.length] ?? null;
-}
-
-/** What a disk body reads as, for `NormalizeReport.before`. */
-export function diskReads(body: string): DiskReads {
-  const disk = parseBody(body);
-  return { refs: disk.refs, runs: rawRunsIn(disk.blocks.map((b) => b.node)) };
-}
-
-/** Every raw run (`html` node) in a body's nodes, at any depth. */
-function rawRunsIn(nodes: readonly { type: string }[], out = new Set<string>()): Set<string> {
-  for (const n of nodes) {
-    if (n.type === "html") out.add((n as unknown as { value: string }).value);
-    const kids = (n as { children?: { type: string }[] }).children;
-    if (kids) rawRunsIn(kids, out);
-  }
-  return out;
 }
 
 /** An image with no URL has no PMD form (the reader needs a target): its alt text stays. */
@@ -778,8 +720,10 @@ export function textSignature(nodes: RootContent[]): string {
 export function dropsInWrittenBlock(edited: Root, diskBody: string, refs: RefMap): boolean {
   const diskNodes = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
   const diskKeys = new Set(canonicalize(diskNodes).map(keyOf));
+  // Judged with the disk reads, as the save normalized.
+  const before = diskReads(diskBody);
   return edited.children.some((child) => {
-    const one = normalizeForPmd({ type: "root", children: [child] }, undefined, refs);
+    const one = normalizeForPmd({ type: "root", children: [child] }, undefined, refs, before);
     if (!one.report.droppedMarks) return false;
     return canonicalize([child]).some((n) => !diskKeys.has(keyOf(n)));
   });

@@ -421,4 +421,41 @@ describe("saving a body with links by reference", () => {
     expect(indexBody("[a]: /u\nAlpha.").starts.get(1)?.start).toBe(2);
     expect(indexBody("[a]: /u\n# Heading").starts.get(1)?.kind).toBe("html");
   });
+  it("keeps merged references on a second save, from an editor not reloaded after the first", () => {
+    const text = file("See [s] [t] now.\n\n[s]: /s\n[t]: /t");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
+    const merged = roundTrip(tree);
+    const first = savePmd(text, merged).text;
+    const last = (merged.children[0] as Paragraph).children[2] as { value: string };
+    last.value = " now, again.";
+    const second = savePmd(first, merged).text;
+    expect(second).toContain("See [s][][t] now, again.");
+    expect(loadPmd(second).issues).toEqual([]);
+  });
+
+  it("splits merged references that do not read as references alone", () => {
+    const text = file("See [s] [t][] now.\n\n[s]: /s\n[t]: /t");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
+    const merged = roundTrip(tree);
+    expect((merged.children[0] as Paragraph).children[1]).toEqual({
+      type: "html",
+      value: "[s][t][]",
+    });
+    const out = savePmd(text, merged).text;
+    expect(out).toContain("See [s][][t][] now.");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+  it("tells the user when a merged reference it cannot split is saved as text", () => {
+    const text = file("See [s] here.\n\n[s]: /s\n[u]: /u");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children[1] = { type: "html", value: "[s][u]" };
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("See \\[s\\]\\[u\\] here.");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
 });

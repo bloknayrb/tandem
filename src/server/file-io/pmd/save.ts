@@ -32,8 +32,8 @@ import {
   treeRefs,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
+import { diskReads } from "./disk-runs.js";
 import {
-  diskReads,
   dropsInWrittenBlock,
   normalizeEach,
   normalizeForPmd,

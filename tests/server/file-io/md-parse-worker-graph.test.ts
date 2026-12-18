@@ -26,6 +26,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/canon.ts",
   "src/server/file-io/pmd/comments.ts",
   "src/server/file-io/pmd/container.ts",
+  "src/server/file-io/pmd/disk-runs.ts",
   "src/server/file-io/pmd/file.ts",
   "src/server/file-io/pmd/gate.ts",
   "src/server/file-io/pmd/normalize.ts",
