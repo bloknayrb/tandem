@@ -734,7 +734,8 @@ export async function preservePartialEnvelope(file: string, raw: string): Promis
 
 async function loadOne(docHash: string, filePath: string): Promise<AnnotationDocV1> {
   if (isFeatureDisabled()) return emptyDoc(docHash, filePath);
-
+  // Read after the queued writes, so a reload never merges a file one then replaces (#2623).
+  await diskWrites.get(docHash); // tails never reject
   const target = filePathFor(docHash);
   let raw: string;
   try {
@@ -939,10 +940,9 @@ export async function closeStore(docHash: string): Promise<void> {
     seen = timerWritesQueued.get(docHash);
   }
   if (!drained) {
-    // Edits still arriving after the cap: snapshot the last now (synchronously,
-    // while the ledger exists) rather than drop it, then wait for every write.
-    if (pending.has(docHash)) flushOne(docHash).catch(() => {});
+    // Edits still arriving after the cap: snapshot the last now, while the ledger exists.
     await diskWrites.get(docHash);
+    if (pending.has(docHash)) flushOne(docHash).catch(() => {});
   }
   timerWritesQueued.delete(docHash);
 

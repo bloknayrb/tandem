@@ -267,6 +267,24 @@ describe("annotation store retries a held envelope (#2623)", () => {
     expect(pushNotification).not.toHaveBeenCalled();
   });
 
+  it("a reload's load waits for a snapshot its cancel missed (tandem_open force)", async () => {
+    const gate = gatedWait();
+    holdRename(RENAMES_PER_WRITE);
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    store.queueWrite(() => docWith("a"));
+    const flushing = store.flush(); // clearAndReload's flush
+
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    store.queueWrite(() => docWith("b"));
+    await new Promise((resolve) => setTimeout(resolve, 250)); // its timer queues a snapshot
+    store.cancelPendingWrite(); // nothing pending any more: the cancel misses it
+    const loading = store.load(); // the re-wire's load
+    gate.release();
+
+    await flushing;
+    expect((await loading).annotations.map((a) => a.id)).toEqual(["b"]);
+  });
+
   it("a waiting snapshot is never replaced once a flush queued behind it", async () => {
     const gate = gatedWait();
     holdRename(RENAMES_PER_WRITE);
