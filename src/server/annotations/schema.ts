@@ -15,7 +15,11 @@
 
 import { z } from "zod";
 import { THREAD_ANSWER_KEY_MAX, THREAD_ANSWERS_MAX } from "../../shared/constants.js";
-import { isHeldInSoloMarker, isPrivateReplyMarker } from "../../shared/sanitize.js";
+import {
+  isHeldInSoloMarker,
+  isInProgressMarker,
+  isPrivateReplyMarker,
+} from "../../shared/sanitize.js";
 import {
   AgentIdentitySchema,
   AnnotationStatusSchema,
@@ -220,8 +224,8 @@ export const AnnotationReplyRecordSchemaV1 = z
     // `normalizeReply` apply the same per-field cap the reply seam enforces at
     // write, so nothing accepted at write is silently dropped at load (#1295 L3).
     suggestedText: z.string().max(REPLY_TEXT_MAX).optional(),
-    // #2360 (ownership on): a final Claude reply's `answers` and an in-progress
-    // reply's marker. Declared with the SAME bounds the reply seam applies at
+    // #2360 (ownership on): a final Claude reply's `answers` (the in-progress
+    // marker below is #2625's preprocess, not this `.catch`). Declared with the SAME bounds the reply seam applies at
     // write (`THREAD_ANSWER_KEY_MAX`, `THREAD_ANSWERS_MAX`), so a row accepted
     // live survives `normalizeReply` (#1295 L3). A value outside them (only a
     // forged one can be) is dropped by `.catch`, never the reply: the entries it
@@ -231,7 +235,10 @@ export const AnnotationReplyRecordSchemaV1 = z
       .max(THREAD_ANSWERS_MAX)
       .optional()
       .catch(undefined),
-    inProgress: z.boolean().optional().catch(undefined),
+    // #2625: a non-boolean marker reads as SET (`isInProgressMarker`), the
+    // same direction as the live readers: the row answers nothing and its
+    // items stay owed. `.catch(undefined)` made it absent, a final answer.
+    inProgress: z.preprocess((v) => isInProgressMarker(v), z.boolean()).optional(),
   })
   .passthrough();
 

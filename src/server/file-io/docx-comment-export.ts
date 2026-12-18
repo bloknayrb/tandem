@@ -68,7 +68,12 @@
 
 import type * as Y from "yjs";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
-import { atMapKey, isPrivateReplyMarker, sanitizeAnnotation } from "../../shared/sanitize.js";
+import {
+  atMapKey,
+  isInProgressMarker,
+  isPrivateReplyMarker,
+  sanitizeAnnotation,
+} from "../../shared/sanitize.js";
 import type { Annotation, AnnotationReply } from "../../shared/types.js";
 import { extractText } from "../mcp/document-model.js";
 import {
@@ -320,7 +325,7 @@ function exportableReplies(
     // answer. Written into the user's file it is noise, and with no answer
     // after it, it would stand as Claude's last word. Only a lit build writes
     // one (ownership), so a dark export is unchanged.
-    if (reply.inProgress === true) return;
+    if (isInProgressMarker(reply.inProgress)) return;
     if (typeof reply.id !== "string") return;
     if (typeof reply.text !== "string" || reply.text.length === 0) return;
     out.push(reply);
