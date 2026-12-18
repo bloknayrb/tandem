@@ -9,8 +9,8 @@
  * quote a passage in any table's cell (SPEC 2.4).
  */
 import type { AlignType, PhrasingContent, Table, TableCell, TableRow } from "mdast";
-import { attrId, parseAttrBlock } from "./attrs.js";
-import { inlineDirectiveIds, parseInlines } from "./inlines.js";
+import { attrId, parseAttrBlock } from "../../../shared/pmd/attrs.js";
+import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
 
 interface Row {
   cells: string[];
