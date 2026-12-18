@@ -76,10 +76,10 @@ Very little outside legal contracts and e-discovery. The Gartner 2024 Hype Cycle
 
 **Claude Docs is the main competitor** (Bryan, 2026-12-03: "claude docs is the main competitor"). It launched on 2026-09-16 and is on every Claude plan, Free included. Claude already comments, suggests and makes attributed edits there, in place, so "Claude comments in your document" no longer sets Tandem apart. These facts come from Anthropic's public help page (support.claude.com/en/articles/16923645), as checked for tandem-website #74; check that page again before writing a new claim about Docs.
 
-What Tandem leads with, next to Docs. Only the first is a contrast with Docs that a source supports; the rest set Tandem apart from hosted editors generally:
+What Tandem leads with, next to Docs. The first two are contrasts with Docs drawn from the help page; the rest set Tandem apart from hosted editors generally:
 
 - **The file stays on your disk and is edited in place.** A Docs document lives in your Claude account. Tandem works on the Markdown already in your notes folder or repo, so there is nothing to export, and git or any other editor sees the same file.
-- **The discussion happens on the file, not on a copy.** A Claude Doc made from a local file is a copy; the file on disk catches up only when Claude writes it back or exports it. In Tandem the file is the finished version when you're done.
+- **The discussion happens on the file, not on a copy.** The help page says a Doc is saved in your Claude account and exports to .md, .docx and other formats, and that from the terminal "Claude gives you a link to open the doc on the web" (checked 2026-12-18). So a Doc made from a local file is a separate copy, and the file on disk catches up only when Claude writes it back or you export it (an inference from those two facts; the page does not describe a sync). In Tandem the file is the finished version when you're done.
 - **Claude Code or Claude Desktop on your local files**, with your existing Claude subscription.
 - **A local model as an alternative** (it answers chat; local-model commenting is experimental and off).
 - **Private notes and highlights, plus Solo**, which holds annotations until you're ready. Whether Docs has an equivalent has not been checked.
@@ -128,11 +128,11 @@ The revenue question is now settled in [ADR-040](decisions.md#adr-040-audience-a
 **Don't say:** "AI writing assistant" (crowded, undifferentiated)
 **Don't say:** "No more copy-paste", or that Claude can't open your files (Claude Code edits files directly; see What they use today)
 **Don't say:** "Nothing changes until you accept" (Claude can also edit directly; those edits are marked in its colour)
-**Don't say:** that you must "upload" a file to Claude Docs (Claude Code can create the Doc itself; the honest word is "copy")
+**Don't say:** that you must "upload" a file to Claude Docs (the help page says Claude in the terminal can make a Doc and hand you its link; the honest word is "copy")
 
 **Lead with:** "Your own files, on your disk — your Claude works on them in place." Since Claude Docs (2026-09-16), seeing and editing the document is no longer enough to set Tandem apart, so the lines below follow this one rather than lead.
 
-**Do say:** "Claude can already edit your files. Tandem is where you talk it over: comment on your own file like a shared doc, and its rewrites wait in the margin until you accept them."
+**Do say:** "Claude can already edit your files. Tandem is where you talk it over: comment on your own file like a shared doc, and its suggested rewrites wait beside the text until you accept or dismiss them."
 **Do say:** "Your full Claude — or any MCP-capable AI you bring, or (from v0.32.0) a local model — just now it can see and edit your document too"
 **Do say:** "Point at text, the AI sees it, iterate together"
 

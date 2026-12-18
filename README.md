@@ -125,7 +125,7 @@ Either way, the rest is the same:
   <img src="docs/screenshots/02-chat-sidebar.png" alt="The chat panel showing a question from the user and a reply from Claude about the document" width="460">
 </p>
 
-*The chat panel. Ask a question about the document and the AI answers in place. It can read the file directly, so there's nothing to copy and paste.*
+*The chat panel. Ask a question about the document and the AI answers in place. It reads the file directly and can see the text you've selected.*
 
 <p align="center">
   <img src="docs/screenshots/04-toolbar-actions.png" alt="The top of the editor showing several documents open in tabs, the formatting toolbar, a text selection, and the Solo and Tandem mode toggle" width="800">
