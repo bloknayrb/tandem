@@ -16,11 +16,12 @@ import {
   parseBody,
 } from "../../src/server/file-io/pmd/blocks.js";
 import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
+import { diskReads, usesRemovedDefinition } from "../../src/server/file-io/pmd/disk-runs.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { normalizeForPmd } from "../../src/server/file-io/pmd/normalize.js";
 import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
-import { parseInlines, referenceOf } from "../../src/shared/pmd/inlines.js";
+import { inlineDirectiveIds, parseInlines, referenceOf } from "../../src/shared/pmd/inlines.js";
 import { normalizeLabel, parseDefinitions } from "../../src/shared/pmd/refs.js";
 
 function file(body: string): string {
@@ -290,36 +291,57 @@ describe("saving a body with links by reference", () => {
     expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
-  it("names the removed definition a refused save still uses", () => {
+  it("says, without quoting the text, that a refused save uses a removed definition", () => {
     const text = file("See [Docs].\n\n[docs]: /a");
     const tree = editorTree(text);
     tree.children.splice(1, 1);
-    let missing: string | undefined;
+    let err: unknown;
     try {
       savePmd(text, tree);
-    } catch (err) {
-      missing = (err as PmdSaveError).missing;
+    } catch (e) {
+      err = e;
     }
-    expect(missing).toBe("[Docs]");
+    expect(err).toBeInstanceOf(PmdSaveError);
+    expect((err as PmdSaveError).removedDefinition).toBe(true);
+    expect((err as PmdSaveError).message).not.toContain("Docs");
   });
 
-  it("names only a reference in text, quickly, when many definitions go and a raw block stays", () => {
+  it("finds a removed definition's use quickly, in text only, when many go and a raw block stays", () => {
     const names = Array.from({ length: 1000 }, (_, k) => `d${k}`);
     const table = Array.from({ length: 2000 }, () => "| [d1] | x |").join("\n");
-    const text = file(
-      `<div>\n${table}\n</div>\n\nSee [lost].\n\n[lost]: /l\n${names.map((n) => `[${n}]: /${n}`).join("\n")}`,
-    );
+    const defs = names.map((n) => `[${n}]: /${n}`).join("\n");
+    const body = `<div>\n${table}\n</div>\n\nSee [lost].\n\n[lost]: /l\n${defs}`;
+    const before = diskReads(body);
+    const block = editorTree(file(body)).children.slice(0, 1);
+    expect(usesRemovedDefinition(block, new Map(), before)).toBe(false);
+    const text = file(body);
     const tree = editorTree(text);
     tree.children.splice(-1, 1);
     const started = performance.now();
-    let missing: string | undefined;
+    let err: unknown;
     try {
       savePmd(text, tree);
-    } catch (err) {
-      missing = (err as PmdSaveError).missing;
+    } catch (e) {
+      err = e;
     }
     expect(performance.now() - started).toBeLessThan(4000);
-    expect(missing).toBe("[lost]");
+    expect((err as PmdSaveError).removedDefinition).toBe(true);
+  });
+
+  it("guards a kept paragraph under definitions the edit rewrote", () => {
+    const text = file('[a]: /u "t"\n(see)\n\nOther.');
+    const tree = editorTree(text);
+    const defs = tree.children[0] as unknown as { type: string; value: string };
+    expect(defs.type).toBe("html");
+    defs.value = "[a]: /u";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("[a]: /u\n\\(see)\n\nOther.");
+    expect(loadPmd(out).issues.map((i) => i.code)).toEqual(["unused-definition"]);
+  });
+
+  it("counts the id of a directive inside a link by reference's text", () => {
+    const run = inlinesOf("[see :abbr[X]{#a}][ref]\n\n[ref]: /u").find((n) => n.type === "html");
+    expect(inlineDirectiveIds(run)).toEqual(["a"]);
   });
 
   it("escapes a `(` typed straight after a shortcut reference", () => {

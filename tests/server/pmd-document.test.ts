@@ -256,7 +256,7 @@ describe(".pmd open, edit and Save", () => {
     expect(await keptEditsNotice(p, appData, backups)).toBeNull();
   });
 
-  it("a save refused for a removed definition names the link that still uses it", async () => {
+  it("a save refused for a removed definition says so without quoting the text", async () => {
     const body = FILE.replace("A single paragraph.", "See [Docs].\n\n[docs]: /a");
     const p = await writeFixture("refs.pmd", body);
     await openFromDisk(p);
@@ -267,8 +267,9 @@ describe(".pmd open, edit and Save", () => {
     expect(edit.error, JSON.stringify(edit)).toBeFalsy();
     const saved = await call("tandem_save");
     expect(JSON.stringify(saved)).toContain(
-      '\\"[Docs]\\" names a link definition that was removed.',
+      "A link in the text names a link definition that was removed.",
     );
+    expect(JSON.stringify(saved)).not.toContain("Docs");
     expect(await fs.readFile(p, "utf-8")).toBe(body);
   });
 

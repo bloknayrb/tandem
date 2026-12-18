@@ -393,6 +393,9 @@ function directiveId(value: string): string | undefined {
 export function inlineDirectiveIds(node: unknown): string[] {
   const n = node as { type?: string; value?: string; children?: unknown[] };
   if (n.type === "html" && typeof n.value === "string") {
+    // A link by reference is one run; a directive in its text is its own.
+    const text = referenceRuns.get(node as PhrasingContent)?.children;
+    if (text) return text.flatMap(inlineDirectiveIds);
     const id = directiveId(n.value);
     return id ? [id] : [];
   }

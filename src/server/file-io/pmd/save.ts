@@ -32,7 +32,7 @@ import {
   treeRefs,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { diskReads, missingDefinition } from "./disk-runs.js";
+import { diskReads, usesRemovedDefinition } from "./disk-runs.js";
 import {
   dropsInWrittenBlock,
   normalizeEach,
@@ -86,8 +86,8 @@ export interface SaveBodyResult {
 }
 
 export class PmdSaveError extends Error {
-  /** `missing`: a link (as written) whose definition the edit removed. */
-  constructor(readonly missing?: string) {
+  /** `removedDefinition`: an edited link names a definition the edit removed. */
+  constructor(readonly removedDefinition = false) {
     super(
       "The edited document could not be written as Portable Markdown that reads back the same.",
     );
@@ -305,7 +305,9 @@ function emitSiblings(
           : 0
         : gapBefore(entries[k - 1], e, ctx, defaultGap);
     out.push(...gapLines(entries[k - 1], e, gap, ctx));
-    if (gap === 0 && !e.matched && e.node.type === "paragraph") {
+    // A paragraph written, or kept, straight under definitions written anew.
+    const guard = !e.matched || entries[k - 1]?.matched === false;
+    if (gap === 0 && guard && e.node.type === "paragraph") {
       lines[0] = { ...lines[0], text: guardUnderDefinitions(lines[0].text, before?.node) };
     }
     out.push(...lines);
@@ -774,13 +776,13 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
     if (target) found = firstMatching(diskBody, editedCanon, target);
     reshaped = found !== null;
   }
-  if (!found) throw new PmdSaveError(missingDefinition(normal.root.children, refs, before));
+  if (!found) throw new PmdSaveError(usesRemovedDefinition(normal.root.children, refs, before));
   const { body, lines, ctx } = found;
   const lineMap = new Map<number, number>();
   lines.forEach((l, k) => {
     if (l.abs !== null) lineMap.set(l.abs, k + 1);
   });
-  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody, refs)) {
+  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody, refs, before)) {
     ctx.report.droppedMarks = true;
   }
   return {

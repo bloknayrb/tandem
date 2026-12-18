@@ -46,7 +46,7 @@ import {
 } from "../../../shared/pmd/space.js";
 import { parseBody, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { type DiskReads, diskReads, endsWithShortcut, keptRaw } from "./disk-runs.js";
+import { type DiskReads, endsWithShortcut, keptRaw } from "./disk-runs.js";
 import {
   blankLinkSource,
   imageSource,
@@ -750,11 +750,15 @@ export function textSignature(nodes: RootContent[]): string {
  * end up the same. Blocks are compared before normalization, as the editor
  * holds them; a block holding an edit is judged whole.
  */
-export function dropsInWrittenBlock(edited: Root, diskBody: string, refs: RefMap): boolean {
+export function dropsInWrittenBlock(
+  edited: Root,
+  diskBody: string,
+  refs: RefMap,
+  before: DiskReads,
+): boolean {
   const diskNodes = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
   const diskKeys = new Set(canonicalize(diskNodes).map(keyOf));
   // Judged with the disk reads, as the save normalized.
-  const before = diskReads(diskBody);
   return edited.children.some((child) => {
     const one = normalizeForPmd({ type: "root", children: [child] }, undefined, refs, before);
     if (!one.report.droppedMarks) return false;

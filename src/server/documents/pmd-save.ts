@@ -38,7 +38,7 @@ import {
 import { snapshotBeforeFirstWrite } from "../file-io/doc-backup.js";
 import { atomicWrite } from "../file-io/index.js";
 import { PmdWorkerRefusal, savePmdInWorker } from "../file-io/md-parse.js";
-import type { PmdSavePayload } from "../file-io/md-parse-worker.js";
+import type { PmdSavePayload, PmdSaveRefusalKind } from "../file-io/md-parse-worker.js";
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
 import type { PmdNotice } from "../file-io/pmd/file.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
@@ -129,16 +129,14 @@ function invalidDisk(): PmdSaveRefusal {
   );
 }
 
-function saveRefusalText(refusal: { pmdSave: string; missing?: string }): string {
-  if (refusal.pmdSave === "too-many-comments") {
+/** Content-free by construction, like every refusal here: it reaches logs and Claude. */
+function saveRefusalText(kind: PmdSaveRefusalKind): string {
+  if (kind === "too-many-comments") {
     return `This file has too many comments for Tandem to keep in place while saving. ${EXPORT_HINT}`;
   }
-  if (refusal.missing !== undefined) {
-    // The reference as written (a name may hold up to 999 characters): its start.
-    const chars = Array.from(refusal.missing);
-    const ref = chars.length > 60 ? `${chars.slice(0, 59).join("")}…` : refusal.missing;
+  if (kind === "removed-definition") {
     return (
-      `"${ref}" names a link definition that was removed. ` +
+      "A link in the text names a link definition that was removed. " +
       "Put the definition back, or delete the link, then save again."
     );
   }
@@ -149,7 +147,7 @@ function saveRefusalText(refusal: { pmdSave: string; missing?: string }): string
 function workerFailure(err: unknown): Error {
   if (err instanceof PmdWorkerRefusal) {
     if ("pmdFile" in err.refusal) return invalidDisk();
-    return new PmdSaveRefusal(saveRefusalText(err.refusal), "PMD_SAVE_REFUSED");
+    return new PmdSaveRefusal(saveRefusalText(err.refusal.pmdSave), "PMD_SAVE_REFUSED");
   }
   const code = (err as { code?: unknown } | null)?.code;
   if (code === "PARSE_BUSY") {

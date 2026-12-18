@@ -159,35 +159,26 @@ export function endsWithShortcut(n: PhrasingContent | undefined, maps: RefMap[])
 /** Nodes whose html children are raw runs inside text, not raw blocks. */
 const INLINE_PARENTS = new Set(["paragraph", "heading", "tableCell", "emphasis", "strong", "link"]);
 
-/** The most characters of a reference a refusal carries. */
-const MISSING_MAX = 200;
-
 /**
- * A link or image by reference (as written) in an edited raw run that uses a
- * definition the disk had and the edit removed, so a refused save can say
- * which. Each run inside text is read once, against the removed definitions
- * alone; raw blocks are not searched.
+ * Does an edited raw run inside text use a definition the disk had and the
+ * edit removed? Then a refused save can say so (never quoting the text:
+ * save refusals reach logs and Claude). Each run is read once, against the
+ * removed definitions alone; raw blocks are not searched.
  */
-export function missingDefinition(
+export function usesRemovedDefinition(
   nodes: readonly unknown[],
   refs: RefMap,
   before: DiskReads,
-): string | undefined {
+): boolean {
   const gone: RefMap = new Map([...before.refs].filter(([k]) => !refs.has(k)));
-  const visit = (ns: readonly unknown[], inline: boolean): string | undefined => {
-    for (const n of ns) {
+  const visit = (ns: readonly unknown[], inline: boolean): boolean =>
+    ns.some((n) => {
       const node = n as { type: string; value?: unknown; children?: unknown[] };
       if (inline && node.type === "html" && typeof node.value === "string") {
-        const run = parseInlines(node.value, gone).nodes.find((r) => referenceOf(r) !== undefined);
-        if (run)
-          return Array.from((run as HtmlRun).value)
-            .slice(0, MISSING_MAX)
-            .join("");
+        if (parseInlines(node.value, gone).nodes.some((r) => referenceOf(r) !== undefined))
+          return true;
       }
-      const inner = node.children && visit(node.children, INLINE_PARENTS.has(node.type));
-      if (inner) return inner;
-    }
-    return undefined;
-  };
-  return gone.size === 0 ? undefined : visit(nodes, false);
+      return node.children !== undefined && visit(node.children, INLINE_PARENTS.has(node.type));
+    });
+  return gone.size > 0 && visit(nodes, false);
 }
