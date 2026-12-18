@@ -208,13 +208,14 @@ describe("annotation store retries a held envelope (#2623)", () => {
 
     await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
     store.queueWrite(() => docWith("b"));
-    await new Promise((resolve) => setTimeout(resolve, 250)); // its debounce fires and waits
+    await new Promise((resolve) => setTimeout(resolve, 250)); // its timer snapshots and waits
     store.queueWrite(() => docWith("c"));
+    await new Promise((resolve) => setTimeout(resolve, 250)); // replaces the waiting "b"
     gate.release();
 
     await first;
-    await store.flush();
-    // 3 failed renames, the retry of "a", then one write carrying "c"; "b" never queued.
+    await store.flush(); // nothing pending: waits for the queued write
+    // 3 failed renames, the retry of "a", then one write carrying "c"; "b" was replaced.
     expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE + 2);
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["c"]);
   });
@@ -231,7 +232,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     expect(pushNotification).not.toHaveBeenCalled();
   });
 
-  it("closeStore snapshots a write armed while it waited on a retry, before the close", async () => {
+  it("a write armed during a close that waits on a retry snapshots before the close ends", async () => {
     const gate = gatedWait();
     holdRename(RENAMES_PER_WRITE);
     const store = createStore(HASH_A, { filePath: FILE_A });
@@ -245,7 +246,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
       if (closed) throw new Error("snapshot after close: the tombstone ledger is gone");
       return docWith("b");
     });
-    await new Promise((resolve) => setTimeout(resolve, 250)); // its timer fires and re-arms
+    await new Promise((resolve) => setTimeout(resolve, 250)); // its timer snapshots now
     gate.release();
 
     await first;
@@ -254,5 +255,26 @@ describe("annotation store retries a held envelope (#2623)", () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["b"]);
     expect(pushNotification).not.toHaveBeenCalled();
+  });
+
+  it("a waiting snapshot is never replaced once a flush queued behind it", async () => {
+    const gate = gatedWait();
+    holdRename(RENAMES_PER_WRITE);
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    store.queueWrite(() => docWith("a"));
+    const first = store.flush();
+
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    store.queueWrite(() => docWith("b"));
+    await new Promise((resolve) => setTimeout(resolve, 250)); // "b" waits at the tail
+    store.queueWrite(() => docWith("f"));
+    const flushed = store.flush(); // "f" queues behind "b"
+    store.queueWrite(() => docWith("c"));
+    await new Promise((resolve) => setTimeout(resolve, 250)); // must queue after "f", not replace "b"
+    gate.release();
+
+    await Promise.all([first, flushed]);
+    await store.flush();
+    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["c"]);
   });
 });

@@ -643,6 +643,27 @@ function queueDiskWrite(docHash: string, doc: AnnotationDocV1, retry = true): Pr
   return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc, retry));
 }
 
+/**
+ * A timer-fired snapshot still waiting at the tail of its doc's write queue.
+ * While a write retries a held file (#2623) the next snapshot replaces the
+ * waiting one rather than queue behind it, so edits during the hold cost one
+ * write, not a backlog. Taken at fire time, never later: the close drops the
+ * tombstone ledger right after its flush. Only the chain's tail is replaced.
+ */
+const waitingSnapshot = new Map<string, { doc: AnnotationDocV1; tail?: Promise<void> }>();
+
+function queueTimerWrite(docHash: string, filePath: string, doc: AnnotationDocV1): void {
+  const waiting = waitingSnapshot.get(docHash);
+  if (waiting && diskWrites.get(docHash) === waiting.tail) return void (waiting.doc = doc);
+  const entry: { doc: AnnotationDocV1; tail?: Promise<void> } = { doc };
+  waitingSnapshot.set(docHash, entry);
+  runSerialized(diskWrites, docHash, () => {
+    if (waitingSnapshot.get(docHash) === entry) waitingSnapshot.delete(docHash);
+    return performWrite(docHash, entry.doc, true);
+  }).catch((err) => recordFailure(docHash, filePath, err));
+  entry.tail = diskWrites.get(docHash);
+}
+
 function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => AnnotationDocV1): void {
   if (isFeatureDisabled()) return;
   if (readOnly) {
@@ -658,9 +679,6 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
     const entry = pending.get(docHash);
     pending.delete(docHash);
     if (!entry) return;
-    // A write for this doc is still running (maybe retrying a held file,
-    // #2623): wait, so edits coalesce into one snapshot instead of a backlog.
-    if (diskWrites.has(docHash)) return scheduleWrite(docHash, filePath, entry.snapshotFn);
     // Isolate thunk failures to the per-doc failure path. Without this, a
     // throw from `snapshot()` (e.g. a destroyed Y.Doc after a close race)
     // escapes the timer and hits `process.on("uncaughtException", ...)` in
@@ -673,9 +691,7 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
       recordFailure(docHash, filePath, err);
       return;
     }
-    queueDiskWrite(docHash, doc).catch((err) => {
-      recordFailure(docHash, filePath, err);
-    });
+    queueTimerWrite(docHash, filePath, doc);
   }, DEBOUNCE_MS);
 
   // Don't block process exit on a debounce timer — callers who care about
@@ -943,16 +959,12 @@ export function createStore(docHash: string, meta: { filePath: string }): DocSto
  */
 export async function closeStore(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
-  // Loop: a write armed while the flush awaited (re-armed behind a retrying
-  // write, #2623) must snapshot now, before the close drops the tombstone ledger.
-  for (let i = 0; i < 5 && (i === 0 || pending.has(docHash)); i++) {
-    try {
-      await flushOne(docHash);
-    } catch {
-      // Swallow — a failing flush already notified via recordFailure; we
-      // still want to clean up transient state. Persistent failure flags are
-      // preserved by the selective reset below.
-    }
+  try {
+    await flushOne(docHash);
+  } catch {
+    // Swallow — a failing flush already notified via recordFailure; we still
+    // want to clean up transient state. Persistent failure flags are
+    // preserved by the selective reset below.
   }
 
   const state = failureState.get(docHash);
@@ -989,6 +1001,7 @@ export function resetForTesting(): void {
     void write.then(() => abandonedWrites.delete(write));
   }
   diskWrites.clear();
+  waitingSnapshot.clear();
   setWriteRetryForTesting(undefined);
   failureState.clear();
   annotationsDirReady = false;
