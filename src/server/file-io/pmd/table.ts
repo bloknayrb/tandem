@@ -114,12 +114,7 @@ export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTab
   const width = delimiterAt === -1 ? 0 : rows[delimiterAt].cells.length;
   const htmlRows: number[] = [];
   const badRows: number[] = [];
-  const used = new Set<string>();
-  const parse = (c: string) => {
-    const r = parseInlines(c.trim(), refs);
-    for (const k of r.refsUsed) used.add(k);
-    return r;
-  };
+  const parse = (c: string) => parseInlines(c.trim(), refs);
   const written = rows.map((r, k) => (k === delimiterAt ? [] : cellsOf(r).map(parse)));
   rows.forEach((r, k) => {
     if (k === delimiterAt) return;
@@ -137,6 +132,8 @@ export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTab
     return out;
   });
   const cellTexts = read.flat().map((c) => c.text);
+  // Only a read cell uses a definition: a cut one is no reference at all.
+  const used = new Set(read.flat().flatMap((c) => c.refsUsed));
   // Inline directive ids in the cells count whether or not the table renders,
   // a cut cell's too: it is still written in the file.
   const ids = [

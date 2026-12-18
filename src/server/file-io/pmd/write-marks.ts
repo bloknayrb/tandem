@@ -147,13 +147,13 @@ function escapeBangBefore(out: string[], k: number): void {
   if (p >= 0 && endsWithBareBang([out[p]])) out[p] = `${out[p].slice(0, -1)}\\!`;
 }
 
-/** A link, or a raw run that starts as one: a `!` before it makes an image. */
 /** A raw run that is a link by reference in its shortest form, `[name]`. */
 export function isShortcutRef(n: PhrasingContent | undefined): boolean {
   if (n?.type !== "html" || !n.value.startsWith("[") || !n.value.endsWith("]")) return false;
   return matchLabel(n.value, 0) === n.value.length;
 }
 
+/** A link, or a raw run that starts as one: a `!` before it makes an image. */
 export function isLinkLike(n: PhrasingContent): boolean {
   return n.type === "link" || (n.type === "html" && n.value.startsWith("["));
 }

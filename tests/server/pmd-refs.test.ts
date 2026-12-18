@@ -235,6 +235,11 @@ describe("tables (SPEC 3.1, c535290)", () => {
   it("still takes an attribute block after a row's last pipe", () => {
     expect(codes("| a |\n|---|\n| 1 | {#r1}")).toEqual([]);
   });
+
+  it("counts a definition used only in a cut cell as unused", () => {
+    const body = "| a |\n|---|\n| 1 | [s] |\n\n[s]: /u";
+    expect(codes(body)).toEqual(["3:bad-table", "5:unused-definition"]);
+  });
 });
 
 describe("a code block with no closing line (403fb94)", () => {
@@ -315,5 +320,35 @@ describe("saving a body with links by reference", () => {
     const out = savePmd(text, tree).text;
     expect(out).toContain('[s]: /u\n\\"quoted" [s]');
     expect(loadPmd(out).issues).toEqual([]);
+  });
+  it("refuses a save whose written text would read as a new definition", () => {
+    const text = file("x [a]:note[y]\n\nSee [a].\n\n[a]: /u");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    expect(p.children[0]).toMatchObject({ type: "text", value: "x " });
+    p.children = p.children.slice(1);
+    let out: string | undefined;
+    try {
+      out = savePmd(text, tree).text;
+    } catch (e) {
+      expect(e).toBeInstanceOf(PmdSaveError);
+    }
+    // Saved or refused, "See [a]" never comes to point anywhere but /u.
+    if (out !== undefined)
+      expect(parseBody(out.split("%PMD:body\n")[1]).refs.get("A")?.url).toBe("/u");
+  });
+
+  it("keeps a comment on the paragraph under a definition when blocks above are added", () => {
+    const text = file("[a]: /u\nAlpha beta [a].\n\nOther.").replace(
+      "%PMD:end",
+      '%PMD:comments\n::: comment {at=1 by=x date=2026-01-01 quote="beta"}\nhi\n:::\n%PMD:end',
+    );
+    const tree = editorTree(text);
+    tree.children.unshift({ type: "paragraph", children: [{ type: "text", value: "New top." }] });
+    const last = tree.children[tree.children.length - 1] as Paragraph;
+    (last.children[0] as { value: string }).value = "Other edited.";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("New top.\n\n[a]: /u\nAlpha beta [a].");
+    expect(out).toContain("::: comment {at=4 ");
   });
 });

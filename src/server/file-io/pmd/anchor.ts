@@ -67,6 +67,15 @@ function indexed(b: PmdBlock, raw?: IndexedBlock["raw"]): IndexedBlock {
   return { start: b.lines[0].abs, kind, key: `${kind}\u0000${byText ? text : source}`, text, raw };
 }
 
+/**
+ * Link reference definitions are no block (SPEC 3.1): a comment whose `at`
+ * names their first line, written when they read as the start of the
+ * paragraph under them, is on that paragraph.
+ */
+function definesAbove(b: PmdBlock, next: PmdBlock | undefined): boolean {
+  return b.kind === "leaf" && b.definitions === true && next?.gap === 0;
+}
+
 export function indexBody(body: string): BodyIndex {
   const ix: BodyIndex = {
     starts: new Map(),
@@ -84,11 +93,21 @@ export function indexBody(body: string): BodyIndex {
     for (const l of b.lines) ix.owners.set(l.abs, e.start);
     ix.keyCount.set(e.key, (ix.keyCount.get(e.key) ?? 0) + 1);
     ix.byKey.set(e.key, e);
+    for (const d of deferred.splice(0)) {
+      ix.starts.set(d.lines[0].abs, e);
+      for (const l of d.lines) ix.owners.set(l.abs, e.start);
+    }
     return e;
   };
+  // Definitions written straight above a block, which `add` gives to it.
+  const deferred: PmdBlock[] = [];
   type Raw = { start: number; list: IndexedBlock[]; own?: PmdBlock };
   const visit = (blocks: PmdBlock[], raw?: Raw) => {
-    for (const b of blocks) {
+    blocks.forEach((b, k) => {
+      if (definesAbove(b, blocks[k + 1])) {
+        deferred.push(b);
+        return;
+      }
       const e = add(b, raw && { start: raw.start, pos: raw.list.length });
       if (raw) raw.list.push(e);
       // The directive's own table (its first) is its passage text already.
@@ -102,7 +121,7 @@ export function indexBody(body: string): BodyIndex {
         const own = b.inner.find((c) => c.kind === "leaf" && c.cells !== undefined);
         visit(b.inner, { start: e.start, list, own });
       }
-    }
+    });
   };
   visit(parseBody(body).blocks);
   return ix;

@@ -139,3 +139,13 @@ export function parseDefinitions(content: string): { defs: ParsedDef[]; lines: n
   if (at === content.length && content[at - 1] !== "\n") lines++;
   return { defs, lines };
 }
+
+/** Whether two bodies define the same names, each to the same target. */
+export function sameRefs(a: RefMap, b: RefMap): boolean {
+  if (a.size !== b.size) return false;
+  for (const [k, d] of a) {
+    const o = b.get(k);
+    if (!o || o.url !== d.url || o.title !== d.title) return false;
+  }
+  return true;
+}

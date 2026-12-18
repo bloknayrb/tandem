@@ -33,6 +33,7 @@ import { dropColumns, isBlankText, leadingSpace } from "./columns.js";
 import { htmlCloser } from "./html.js";
 import { dropsInWrittenBlock, normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
+import { sameRefs } from "./refs.js";
 import {
   guardUnderDefinitions,
   itemLines,
@@ -628,16 +629,22 @@ interface Attempt {
   ctx: Ctx;
 }
 
-/** The first mode whose output reads back with exactly `target`'s keys. */
+/**
+ * The first mode whose output reads back with exactly `target`'s keys and
+ * defines exactly the edited tree's link names: written text that reads as a
+ * new definition would retarget a reference its keys still match.
+ */
 function firstMatching(
   diskBody: string,
   editedCanon: RootContent[],
   target: string[],
 ): Attempt | null {
+  const refs = treeRefs(editedCanon);
   for (const mode of ["preserve", "spaced", "rewrite"] as const) {
     const { lines, ctx } = emitBody(diskBody, editedCanon, mode);
     const body = lines.map((l) => l.text).join("\n");
-    if (sameKeys(readBack(body).map(keyOf), target)) return { body, lines, ctx };
+    const same = sameRefs(parseBody(body).refs, refs);
+    if (same && sameKeys(readBack(body).map(keyOf), target)) return { body, lines, ctx };
   }
   return null;
 }
