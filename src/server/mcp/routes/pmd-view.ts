@@ -1,5 +1,6 @@
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
+import path from "node:path";
 import type { Request, Response } from "express";
 import { MAX_FILE_SIZE } from "../../../shared/constants.js";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../../shared/pmd/view-data.js";
@@ -59,7 +60,11 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
     res.status(400).json({ error: "BAD_REQUEST", message: "documentId is required." });
     return;
   }
-  const entry = getOpenDocs().get(docId);
+  // Found by comparing ids over the registry's values, as compare.ts does, so
+  // nothing derived from the request reaches the path read below (CodeQL
+  // js/path-injection; compare.ts alert 252).
+  const safeId = path.basename(docId);
+  const entry = [...getOpenDocs().values()].find((d) => d.id === safeId);
   if (!entry) {
     res.status(404).json({ error: "NOT_FOUND", message: "Document is not open." });
     return;
