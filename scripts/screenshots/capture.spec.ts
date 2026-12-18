@@ -346,7 +346,7 @@ async function openWithMarginAnnotations(): Promise<string> {
   const documentId = await openWelcome();
   const text = await documentText(documentId);
 
-  const pasteText = "no copy-paste needed";
+  const pasteText = "its suggested rewrites wait beside your words";
   await annotate({
     ...findRange(text, pasteText),
     text: "This is the sentence that lands the whole pitch.",
