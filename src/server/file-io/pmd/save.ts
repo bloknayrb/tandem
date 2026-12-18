@@ -19,6 +19,7 @@
  */
 import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
 import {
+  isCloserLine,
   isDirectiveOpen,
   type ListBlock,
   type PmdBlock,
@@ -714,14 +715,19 @@ function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count
  * it, so it gets its end marker as a last line, the way a copied code block
  * gets its fence (`openFence`). The marker is added to the edited tree, before
  * the read-back, so the gate judges the text written; the editor keeps the
- * block without it, and is told (`htmlClosed`).
+ * block without it, and is told (`htmlClosed`). It runs on the normalized
+ * tree, so an empty paragraph the save drops is not taken for a sibling.
  */
 function closeRawHtml(edited: Root): { root: Root; count: number } {
+  // A directive's closer ends the block itself (the reader stops an HTML
+  // block at the closer of the directive holding it).
+  const swallows = (next: RootContent | undefined) =>
+    next !== undefined && !(next.type === "html" && isCloserLine(next.value.split("\n")[0]));
   let count = 0;
   const fixAll = (nodes: RootContent[]): RootContent[] =>
     nodes.map((node, k) => {
       if (node.type === "html") {
-        const closer = k < nodes.length - 1 ? htmlCloser(node.value) : undefined;
+        const closer = swallows(nodes[k + 1]) ? htmlCloser(node.value) : undefined;
         if (closer === undefined) return node;
         count++;
         return { ...node, value: `${node.value}\n${closer}` };
@@ -735,11 +741,10 @@ function closeRawHtml(edited: Root): { root: Root; count: number } {
 }
 
 export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
-  const directives = closeRawDirectives(editedIn, diskBody);
-  const { root: edited, count: htmlClosed } = closeRawHtml(directives.root);
-  const rawClosed = directives.count;
+  const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const normal = normalizeForPmd(edited, rawSources(diskBody));
-  const editedCanon = canonicalize(normal.root.children);
+  const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root);
+  const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
   let found = firstMatching(diskBody, editedCanon, editedCanon.map(keyOf));
   if (!found) {

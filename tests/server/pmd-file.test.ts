@@ -3783,6 +3783,31 @@ describe("PMD save, spec 6c9d3d0 review round 22", () => {
     expect(saved.notices.map((n) => n.kind)).not.toContain("html-closed");
   });
 
+  it("saves a directive holding an unclosed HTML block unchanged (round 23)", () => {
+    const text = file("::: note\n<!-- draft\n:::\nAfter.");
+    const saved = savePmd(text, editorTree(text));
+    expect(saved.changed).toBe(false);
+    expect(saved.notices.map((n) => n.kind)).not.toContain("html-closed");
+  });
+
+  it("does not take an empty paragraph the save drops for a block after HTML (round 23)", () => {
+    const text = file("Intro.\n\n<!-- draft");
+    const tree = editorTree(text);
+    tree.children.push({ type: "paragraph", children: [] });
+    const saved = savePmd(text, tree);
+    expect(saved.text).toBe(text);
+    expect(saved.notices.map((n) => n.kind)).not.toContain("html-closed");
+  });
+
+  it("still ends an unclosed HTML block inside a directive when a block follows it there", () => {
+    const text = file("::: note\n<!-- draft\n:::\nAfter.");
+    const tree = editorTree(text);
+    tree.children.splice(2, 0, para("Inside."));
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("::: note\n<!-- draft\n-->\n\nInside.\n\n:::\nAfter.");
+    expect(saved.notices).toContainEqual({ kind: "html-closed", count: 1 });
+  });
+
   it("reads the comment section only when the raw count passes the cap", () => {
     const section = [':: comment {at=1 quote="a"}', "```", ':: comment {at=2 quote="b"}', "```"];
     // Under the cap: no parse, no subtraction needed.
