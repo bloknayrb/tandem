@@ -443,13 +443,15 @@ function blockLikeRunsAsText(nodes: PhrasingContent[], report: NormalizeReport):
 
 /** The written line that starts with node `k` (a tag alone on its line is HTML type 7). */
 function lineFrom(nodes: PhrasingContent[], k: number): string {
-  const head = (nodes[k] as { value: string }).value;
-  if (head.includes("\n")) return head.split("\n", 1)[0];
-  const next = nodes[k + 1];
-  if (next === undefined) return head;
-  // A hard break is written as a backslash ending this line.
-  if (next.type === "break") return `${head}\\`;
-  return head + (next.type === "text" ? next.value.split("\n", 1)[0] : "x");
+  let line = (nodes[k] as { value: string }).value;
+  for (let j = k + 1; j < nodes.length && !line.includes("\n"); j++) {
+    const n = nodes[j];
+    // A hard break is written as a backslash ending this line.
+    if (n.type === "break") return `${line}\\`;
+    // Anything but text writes something on the line: a placeholder for it.
+    line += n.type === "text" ? n.value : "x";
+  }
+  return line.split("\n", 1)[0];
 }
 
 /** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */

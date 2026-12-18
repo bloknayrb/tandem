@@ -3689,3 +3689,30 @@ describe("PMD save, spec 6c9d3d0 review round 19", () => {
     expect(body).toContain("* new");
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 20", () => {
+  it("keeps a raw tag at a paragraph's start followed by a space and a link", () => {
+    const text = file('<img src="a.png"> [docs](u) here');
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    const last = p.children[p.children.length - 1] as { value: string };
+    last.value = last.value.replace("here", "there");
+    const out = savePmd(text, tree);
+    expect(bodyOf(out.text).trimEnd()).toBe('<img src="a.png"> [docs](u) there');
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+
+  it("remaps a malformed comment opener lazily indented under a list item", () => {
+    const oldBody = "a\n\nb";
+    const r = remapComments(
+      ["- see", ' ::: comment {#x at=3 quote="b"} '],
+      new Map([
+        [1, 3],
+        [3, 5],
+      ]),
+      `x\n\n${oldBody}`,
+      oldBody,
+    );
+    expect(r.lines[1]).toContain("at=5");
+  });
+});

@@ -29,7 +29,8 @@ import {
 } from "./anchor.js";
 import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
 import { isCloserLine, isDirectiveOpen } from "./block-starts.js";
-import { type PmdBlock, parseBody } from "./blocks.js";
+import { type ListBlock, type PmdBlock, parseBody, type QuoteBlock } from "./blocks.js";
+import { isBlankText, leadingSpace } from "./columns.js";
 import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
 
 export interface CommentRemapCounts {
@@ -649,7 +650,8 @@ function topLevelCommentLines(lines: string[]): Set<number> {
   for (const b of parseBody(lines.join("\n")).blocks) {
     codeLines(b, skip);
     if (b.kind === "leaf") continue;
-    for (const l of b.lines) if (!(lines[l.abs - 1] ?? "").startsWith(":")) skip.add(l.abs);
+    const lazy = lazyLines(b, lines);
+    for (const l of b.lines) if (!lazy.has(l.abs)) skip.add(l.abs);
   }
   let depth = 0;
   lines.forEach((line, k) => {
@@ -662,6 +664,27 @@ function topLevelCommentLines(lines: string[]): Set<number> {
     if (isDirectiveOpen(line) !== null || (t.startsWith(":::") && COMMENT_LINE.test(t))) depth++;
     else if (isCloserLine(line)) depth = Math.max(0, depth - 1);
   });
+  return out;
+}
+
+/**
+ * The lazy lines of a top-level list or quote: those the reader took into it
+ * without its own indentation, a line of an item indented less than the
+ * item's content column (its marker line aside), or a quote line with no `>`.
+ */
+function lazyLines(b: ListBlock | QuoteBlock, lines: string[]): Set<number> {
+  const out = new Set<number>();
+  const raw = (abs: number) => lines[abs - 1] ?? "";
+  if (b.kind === "quote") {
+    for (const l of b.lines) if (!/^ {0,3}>/.test(raw(l.abs))) out.add(l.abs);
+    return out;
+  }
+  for (const it of b.items) {
+    it.lines.forEach((l, k) => {
+      const text = raw(l.abs);
+      if (k > 0 && !isBlankText(text) && leadingSpace(text, 0).cols < it.contentCol) out.add(l.abs);
+    });
+  }
   return out;
 }
 

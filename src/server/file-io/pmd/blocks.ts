@@ -426,7 +426,15 @@ function toBlocks(ctx: Ctx, c: PCont, start: number): PmdBlock[] {
   return out;
 }
 
-const NUL_FIELDS = ["value", "alt", "title", "url", "lang", "meta"] as const;
+/** The string fields each mdast node type carries text in (scoped by type, not by name at any depth). */
+const NUL_FIELDS: Record<string, readonly string[]> = {
+  text: ["value"],
+  inlineCode: ["value"],
+  html: ["value"],
+  code: ["value", "lang", "meta"],
+  image: ["alt", "url", "title"],
+  link: ["url", "title"],
+};
 
 /**
  * CommonMark 2.3: U+0000 reads as U+FFFD. Done on what was read, not the
@@ -445,7 +453,7 @@ function replaceNulIn(b: PmdBlock): void {
 
 function replaceNul(node: unknown): void {
   const n = node as Record<string, unknown>;
-  for (const f of NUL_FIELDS) {
+  for (const f of NUL_FIELDS[n.type as string] ?? []) {
     if (typeof n[f] === "string") n[f] = (n[f] as string).replace(/\0/g, "\uFFFD");
   }
   if (Array.isArray(n.children)) for (const c of n.children) replaceNul(c);
