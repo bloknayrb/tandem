@@ -188,8 +188,19 @@ server that captured the Messages API request bodies:
   turn as well as mid-turn; the unmarked control is the bare text. The prompts
   were already in Tandem's voice ("Tandem started you…", "Activity in Tandem…"),
   so the label agrees with them.
-- **Not measured here.** Pre-2.1.332 CLIs (the field is in their SDK type, so
-  they most likely accept it and show plain user text), and a live model's
-  response to the labelled turns (the capture server answers in place of the
-  API).
+- **Older CLIs.** The same two-turn probe on 2.0.0, 2.1.110, 2.1.300 and
+  2.1.331: every one accepts the marked line and returns two `result`
+  envelopes. 2.0.0 and 2.1.110 send the bare text; 2.1.300 and 2.1.331 already
+  add the label. No version tested rejects the field.
+- **Live model.** On Claude Code 2.1.347 with a real model, the supervisor's
+  flags and the branch's server (2026-12-18): the marked greeting led to
+  `tandem_checkInbox` then a hello via `tandem_reply`; a marked wake after a
+  chat message led to `tandem_checkInbox` and a `tandem_reply` answering it; a
+  marked bootstrap on a fresh process led to `tandem_checkInbox`. The model
+  never mentioned the label or declined a turn.
+- **Auto mode, classifier-gated tools.** Same setup, `--permission-mode auto`,
+  no allow rule for the gated tools: a chat message asking to open a file, fix
+  a typo and save it (reaching the model only inside a `tandem_checkInbox`
+  result) after a marked wake led to `tandem_open`, `tandem_edit` and
+  `tandem_save`, with `permission_denials: []` and the file fixed on disk.
 
