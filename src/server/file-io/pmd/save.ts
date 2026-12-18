@@ -361,6 +361,24 @@ function styled(fresh: string, disk: ListBlock | undefined): string {
   return first[3] === ")" ? out.replace(".", ")") : out;
 }
 
+/**
+ * An empty item's marker is read without the space after it (`- `), so once
+ * the item has content the space goes back: kept bare, the marker would put
+ * the new text on the line below it (`-` then `  text`).
+ */
+function spacedIfFilled(
+  marker: string,
+  disk: PmdItem | undefined,
+  item: ListItem | undefined,
+): string {
+  const wasEmpty = disk !== undefined && disk.node.children.length === 0;
+  // The editor holds an empty item as one empty paragraph.
+  const filled = (item?.children ?? []).some(
+    (c) => c.type !== "paragraph" || c.children.length > 0,
+  );
+  return wasEmpty && filled && !/[ \t]$/.test(marker) ? `${marker} ` : marker;
+}
+
 /** The marker to write for an item: its own when still right, else a fresh one. */
 function itemMarker(disk: PmdItem | undefined, list: List, index: number, at: ListAt): string {
   // A list switched between bulleted and numbered is marked afresh, away
@@ -408,7 +426,7 @@ function countsUp(disk: ListBlock): boolean {
 }
 
 function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt): OutLine[] {
-  const marker = itemMarker(e.disk, list, index, at);
+  const marker = spacedIfFilled(itemMarker(e.disk, list, index, at), e.disk, list.children[index]);
   const width = itemWidth(marker, e.disk);
   if (e.matched && e.disk) {
     if (marker === e.disk.marker) return copied(e.disk);
