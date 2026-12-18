@@ -1,0 +1,199 @@
+/**
+ * The image assets of a `.pmd` (SPEC 2.2) the editor may draw, checked in the
+ * load worker before any byte reaches a browser (pmd-render PR C).
+ *
+ * A file's assets are a stranger's bytes, so an asset is drawn only when:
+ *
+ *  - its marker is exactly `%PMD:asset <id> <type> base64` with an id of
+ *    SPEC 2.2's shape, and the type one of `PMD_IMAGE_TYPES` (never SVG, which
+ *    is a document that can run script);
+ *  - its content is strict base64 (standard alphabet, padded; line breaks
+ *    ignored, nothing else);
+ *  - its first bytes are that type's signature, and its header names a size
+ *    within `MAX_IMAGE_SIDE` and `MAX_IMAGE_PIXELS`, read from the header
+ *    alone (no decode), so the editor can reserve the box before it loads;
+ *  - the document is within `MAX_IMAGES` and `MAX_TOTAL_PIXELS` so far.
+ *
+ * Anything else is left out and the editor shows the image's alternative text.
+ * The first asset of a repeated id wins (a repeat makes the file invalid).
+ * GIF and WebP frame counts are not read: an animation draws like any other.
+ */
+import { createHash } from "node:crypto";
+import {
+  PMD_IMAGE_TYPES,
+  type PmdAsset,
+  type PmdImageType,
+} from "../../../shared/pmd/view-data.js";
+import type { PmdContainer } from "./container.js";
+
+export const MAX_IMAGE_SIDE = 16384;
+export const MAX_IMAGE_PIXELS = 40_000_000;
+export const MAX_IMAGES = 200;
+export const MAX_TOTAL_PIXELS = 200_000_000;
+/** SPEC 2.2's id shape, with a length cap of Tandem's. */
+const ASSET_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+/** A JPEG header walk stops here: real files reach their frame header in a few segments. */
+const MAX_JPEG_SEGMENTS = 1000;
+
+export interface PmdImageAssets {
+  assets: PmdAsset[];
+  /** Each listed asset's base64, line breaks removed, keyed by id. */
+  base64: Record<string, string>;
+}
+
+function isImageType(t: string): t is PmdImageType {
+  return (PMD_IMAGE_TYPES as readonly string[]).includes(t);
+}
+
+/** The content lines joined, or null unless strict base64 (standard alphabet, padded). */
+export function strictBase64(lines: readonly string[]): string | null {
+  // A CR line end (a Windows checkout) is a line break too.
+  const s = lines.map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l)).join("");
+  if (s.length === 0 || s.length % 4 !== 0) return null;
+  let pad = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 61 /* = */) {
+      pad++;
+      continue;
+    }
+    if (pad > 0) return null;
+    const ok =
+      (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 43 || c === 47;
+    if (!ok) return null;
+  }
+  return pad <= 2 ? s : null;
+}
+
+const be16 = (b: Uint8Array, i: number) => (b[i] << 8) | b[i + 1];
+const le16 = (b: Uint8Array, i: number) => b[i] | (b[i + 1] << 8);
+const le24 = (b: Uint8Array, i: number) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+const be32 = (b: Uint8Array, i: number) =>
+  ((b[i] << 24) >>> 0) + ((b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]);
+const ascii = (b: Uint8Array, i: number, s: string) =>
+  b.length >= i + s.length && [...s].every((ch, k) => b[i + k] === ch.charCodeAt(0));
+
+type Size = { w: number; h: number } | null;
+
+function pngSize(b: Uint8Array): Size {
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (b.length < 24 || !sig.every((v, i) => b[i] === v) || !ascii(b, 12, "IHDR")) return null;
+  return { w: be32(b, 16), h: be32(b, 20) };
+}
+
+function gifSize(b: Uint8Array): Size {
+  if (b.length < 10 || !(ascii(b, 0, "GIF87a") || ascii(b, 0, "GIF89a"))) return null;
+  return { w: le16(b, 6), h: le16(b, 8) };
+}
+
+/** Start-of-frame markers: C0–CF less DHT (C4), JPG (C8) and DAC (CC). */
+function isSof(m: number): boolean {
+  return m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
+}
+
+/**
+ * The JPEG marker at `i` (an 0xFF, then fill bytes): its code, where its
+ * payload starts and its length (0 for a marker with none), or null when
+ * the bytes break off or are not a marker.
+ */
+function jpegMarker(b: Uint8Array, i: number): { m: number; at: number; len: number } | null {
+  if (i >= b.length || b[i] !== 0xff) return null;
+  while (i < b.length && b[i] === 0xff) i++; // fill bytes
+  if (i >= b.length) return null;
+  const m = b[i++];
+  // Markers with no length: TEM and the restart markers.
+  if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) return { m, at: i, len: 0 };
+  if (m === 0xd9 || i + 2 > b.length) return null; // end of image before any scan
+  const len = be16(b, i);
+  return len < 2 || i + len > b.length ? null : { m, at: i, len };
+}
+
+/** The size from the one frame header before the scan; null for none, two, or a broken walk. */
+function jpegSize(b: Uint8Array): Size {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let i = 2;
+  let size: Size = null;
+  for (let n = 0; n < MAX_JPEG_SEGMENTS; n++) {
+    const seg = jpegMarker(b, i);
+    if (!seg) return null;
+    if (seg.m === 0xda) return size; // start of scan: the frame header came first, or none did
+    if (isSof(seg.m)) {
+      if (size || seg.len < 7) return null;
+      size = { h: be16(b, seg.at + 3), w: be16(b, seg.at + 5) };
+    }
+    i = seg.at + seg.len;
+  }
+  return null;
+}
+
+function webpSize(b: Uint8Array): Size {
+  if (b.length < 30 || !ascii(b, 0, "RIFF") || !ascii(b, 8, "WEBP")) return null;
+  if (ascii(b, 12, "VP8 ")) {
+    if (b[23] !== 0x9d || b[24] !== 0x01 || b[25] !== 0x2a) return null;
+    return { w: le16(b, 26) & 0x3fff, h: le16(b, 28) & 0x3fff };
+  }
+  if (ascii(b, 12, "VP8L")) {
+    if (b[20] !== 0x2f) return null;
+    const [b0, b1, b2, b3] = [b[21], b[22], b[23], b[24]];
+    return {
+      w: 1 + (b0 | ((b1 & 0x3f) << 8)),
+      h: 1 + ((b1 >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10)),
+    };
+  }
+  if (ascii(b, 12, "VP8X")) return { w: 1 + le24(b, 24), h: 1 + le24(b, 27) };
+  return null;
+}
+
+/** Width and height from the header of `bytes` as `type`, or null when it isn't one. */
+export function imageSize(type: PmdImageType, bytes: Uint8Array): Size {
+  switch (type) {
+    case "image/png":
+      return pngSize(bytes);
+    case "image/gif":
+      return gifSize(bytes);
+    case "image/jpeg":
+      return jpegSize(bytes);
+    case "image/webp":
+      return webpSize(bytes);
+  }
+}
+
+function sizeOk(s: Size): s is { w: number; h: number } {
+  return (
+    s !== null &&
+    s.w >= 1 &&
+    s.h >= 1 &&
+    s.w <= MAX_IMAGE_SIDE &&
+    s.h <= MAX_IMAGE_SIDE &&
+    s.w * s.h <= MAX_IMAGE_PIXELS
+  );
+}
+
+/** The container's image assets that pass every check, in file order. */
+export function readImageAssets(c: PmdContainer): PmdImageAssets {
+  const assets: PmdAsset[] = [];
+  const base64: Record<string, string> = {};
+  const seen = new Set<string>();
+  let pixels = 0;
+  for (const section of c.sections) {
+    if (section.name !== "asset") continue;
+    if (assets.length >= MAX_IMAGES) break;
+    const parts = section.marker.split(" ");
+    if (parts.length !== 4) continue;
+    const [, id, type, encoding] = parts;
+    // A repeat is skipped whether or not the first was drawable: the first is the asset.
+    if (!ASSET_ID.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    if (encoding !== "base64" || !isImageType(type)) continue;
+    const b64 = strictBase64(section.lines);
+    if (b64 === null) continue;
+    const bytes = Buffer.from(b64, "base64");
+    const size = imageSize(type, bytes);
+    if (!sizeOk(size) || pixels + size.w * size.h > MAX_TOTAL_PIXELS) continue;
+    pixels += size.w * size.h;
+    const v = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+    assets.push({ id, type, w: size.w, h: size.h, v });
+    base64[id] = b64;
+  }
+  return { assets, base64 };
+}

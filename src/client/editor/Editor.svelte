@@ -12,6 +12,7 @@ import { licenseStore } from "../hooks/useLicense.svelte";
 import { createTandemSettings } from "../hooks/useTandemSettings.svelte";
 import { readStoredName, subscribeToUserName } from "../hooks/useUserName";
 import { attributeActivity } from "../status/attributed-activity";
+import { PmdAssetStore } from "../utils/pmd-assets";
 import { fetchPmdView } from "../utils/pmd-view";
 import { openServerPath } from "../utils/server-paths";
 import { installContextMenu } from "./context-menu/install";
@@ -30,6 +31,7 @@ import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
 import {
   EMPTY_VIEW_DATA,
+  NO_IMAGES,
   PmdViewExtension,
   type PmdViewMeta,
   pmdViewKey,
@@ -301,7 +303,7 @@ $effect(() => {
   if (ed && !ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(awarenessPluginKey, true));
 });
 
-// -- .pmd: the file's style breaks and form values (pmd-render plan) ---------
+// -- .pmd: the file's style breaks, form values and images (pmd-render plan) -
 // Fetched per document, and again when the window comes back or takes focus
 // (the style or form may have been edited in another program). Cleared first
 // so a tab switch never draws one file's breaks over another's body.
@@ -318,10 +320,13 @@ $effect(() => {
     untrack(() => {
       if (!ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(pmdViewKey, meta));
     });
-  send({ data: EMPTY_VIEW_DATA });
+  send({ data: EMPTY_VIEW_DATA, images: NO_IMAGES });
   pmdLang = undefined;
   if (!id || !isPmd) return;
   let cancelled = false;
+  // One image store per document view: its blob URLs are revoked when the
+  // manifest drops an image and when this effect is torn down.
+  const images = new PmdAssetStore(id, (lookup) => send({ images: lookup }));
   // Only the latest request may answer: a slow first fetch must not draw
   // over the newer view a visibility refetch already sent.
   let latest = 0;
@@ -335,7 +340,8 @@ $effect(() => {
       const json = JSON.stringify(data);
       if (json === lastJson) return;
       lastJson = json;
-      send({ data });
+      images.setManifest(data.assets);
+      send({ data, images: images.lookup() });
       pmdLang = data.lang;
     });
   };
@@ -347,6 +353,7 @@ $effect(() => {
   window.addEventListener("focus", load);
   return () => {
     cancelled = true;
+    images.destroy();
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("focus", load);
   };

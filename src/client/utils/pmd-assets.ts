@@ -1,0 +1,144 @@
+import { API_PMD_ASSET } from "../../shared/api-paths.js";
+import { PMD_IMAGE_TYPES, type PmdAsset } from "../../shared/pmd/view-data.js";
+import { API_BASE } from "./fileUpload.js";
+
+/**
+ * The images of one open `.pmd`, as blob URLs the editor's `<img>` widgets
+ * draw (pmd-render PR C). One store per document view.
+ *
+ * - Fetched only when an image is drawn (`get`), once per asset version, and
+ *   never again on a decoration rebuild: an entry is pending, a URL, or failed.
+ * - The view's manifest (`setManifest`) is the list of what may be fetched; an
+ *   entry whose id or version left it is aborted or revoked.
+ * - A result that lands after its entry went (manifest change, `destroy`) is
+ *   revoked at once, never drawn.
+ * - The Blob's type is the store's own, from `PMD_IMAGE_TYPES`, never the
+ *   response's.
+ *
+ * `onChange` is called (in a microtask, never during a draw) when an entry
+ * settles, so the editor can draw again with the new snapshot.
+ */
+export type ImageState =
+  | { state: "pending" }
+  | { state: "url"; url: string; w: number; h: number }
+  | { state: "failed" };
+
+/** A read-only view of the store at one moment; a new one is made on every change. */
+export interface ImageLookup {
+  /** The image's state, starting its fetch if needed; undefined when it is not drawable. */
+  get(id: string): ImageState | undefined;
+}
+
+interface Entry {
+  key: string;
+  asset: PmdAsset;
+  state: ImageState;
+  abort: AbortController;
+}
+
+const keyOf = (a: PmdAsset) => `${a.id}\u0000${a.v}`;
+
+export class PmdAssetStore {
+  private manifest = new Map<string, PmdAsset>();
+  private entries = new Map<string, Entry>();
+  private destroyed = false;
+  private notifyQueued = false;
+  private snapshot: ImageLookup;
+
+  constructor(
+    private readonly documentId: string,
+    private readonly onChange: (lookup: ImageLookup) => void,
+    private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
+  ) {
+    this.snapshot = this.makeSnapshot();
+  }
+
+  /** The current lookup; the same object until something changes. */
+  lookup(): ImageLookup {
+    return this.snapshot;
+  }
+
+  setManifest(assets: readonly PmdAsset[] | undefined): void {
+    if (this.destroyed) return;
+    this.manifest = new Map((assets ?? []).map((a) => [a.id, a]));
+    let changed = false;
+    for (const [id, e] of this.entries) {
+      const now = this.manifest.get(id);
+      if (now && keyOf(now) === e.key) continue;
+      this.drop(id, e);
+      changed = true;
+    }
+    if (changed) this.changed();
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    for (const [id, e] of this.entries) this.drop(id, e);
+    this.manifest.clear();
+  }
+
+  private drop(id: string, e: Entry): void {
+    e.abort.abort();
+    if (e.state.state === "url") URL.revokeObjectURL(e.state.url);
+    this.entries.delete(id);
+  }
+
+  private makeSnapshot(): ImageLookup {
+    const states = new Map([...this.entries].map(([id, e]) => [id, e.state]));
+    return {
+      get: (id) => {
+        if (this.destroyed) return undefined;
+        const asset = this.manifest.get(id);
+        if (!asset) return undefined;
+        const known = states.get(id);
+        if (known) return known;
+        const live = this.entries.get(id);
+        if (live) return live.state;
+        this.start(asset);
+        return { state: "pending" };
+      },
+    };
+  }
+
+  private start(asset: PmdAsset): void {
+    const abort = new AbortController();
+    const entry: Entry = { key: keyOf(asset), asset, state: { state: "pending" }, abort };
+    this.entries.set(asset.id, entry);
+    const url =
+      `${API_BASE}${API_PMD_ASSET}?documentId=${encodeURIComponent(this.documentId)}` +
+      `&id=${encodeURIComponent(asset.id)}&v=${encodeURIComponent(asset.v)}`;
+    const type = PMD_IMAGE_TYPES.find((t) => t === asset.type);
+    const settle = (state: ImageState) => {
+      // Gone meanwhile (manifest change, destroy): nothing of it may stay.
+      if (this.entries.get(asset.id) !== entry) {
+        if (state.state === "url") URL.revokeObjectURL(state.url);
+        return;
+      }
+      entry.state = state;
+      this.changed();
+    };
+    void (async () => {
+      try {
+        if (!type) throw new Error("not an image type");
+        const res = await this.fetchImpl(url, { signal: abort.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = new Blob([await res.arrayBuffer()], { type });
+        if (abort.signal.aborted) return;
+        settle({ state: "url", url: URL.createObjectURL(blob), w: asset.w, h: asset.h });
+      } catch {
+        if (!abort.signal.aborted) settle({ state: "failed" });
+      }
+    })();
+  }
+
+  private changed(): void {
+    this.snapshot = this.makeSnapshot();
+    if (this.notifyQueued || this.destroyed) return;
+    this.notifyQueued = true;
+    queueMicrotask(() => {
+      this.notifyQueued = false;
+      if (!this.destroyed) this.onChange(this.snapshot);
+    });
+  }
+}

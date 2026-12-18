@@ -1,10 +1,10 @@
 import { API_PMD_VIEW } from "../../shared/api-paths.js";
-import type { PmdViewData } from "../../shared/pmd/view-data.js";
+import { PMD_IMAGE_TYPES, type PmdAsset, type PmdViewData } from "../../shared/pmd/view-data.js";
 import { API_BASE } from "./fileUpload.js";
 
 /**
  * What the editor draws from an open `.pmd`'s non-body sections (style
- * breaks, form values, `lang`), or null when the server can't say. The
+ * breaks, form values, `lang`, image manifest), or null when the server can't say. The
  * editor then draws the body without them; nothing else depends on it.
  */
 export async function fetchPmdView(documentId: string): Promise<PmdViewData | null> {
@@ -20,8 +20,24 @@ export async function fetchPmdView(documentId: string): Promise<PmdViewData | nu
       breaks: data.breaks,
       form: data.form,
       ...(typeof data.lang === "string" ? { lang: data.lang } : {}),
+      assets: Array.isArray(data.assets) ? data.assets.filter(isAsset) : [],
     };
   } catch {
     return null;
   }
+}
+
+function isAsset(a: unknown): a is PmdAsset {
+  const x = a as Partial<PmdAsset> | null;
+  return (
+    typeof x === "object" &&
+    x !== null &&
+    typeof x.id === "string" &&
+    typeof x.v === "string" &&
+    (PMD_IMAGE_TYPES as readonly unknown[]).includes(x.type) &&
+    Number.isInteger(x.w) &&
+    Number.isInteger(x.h) &&
+    (x.w as number) > 0 &&
+    (x.h as number) > 0
+  );
 }

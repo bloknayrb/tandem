@@ -934,6 +934,18 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
   color: var(--tandem-fg-muted);
   font-size: 0.9em;
 }
+.tandem-editor .pmd-image-pending {
+  opacity: 0.6;
+}
+/* One character short of the line: an image alone in its paragraph keeps its source's
+   last character beside it as the caret's landing place (`.pmd-anchor`), which would
+   otherwise wrap onto a blank line of its own. */
+.tandem-editor .pmd-image-img {
+  display: inline-block;
+  max-width: calc(100% - 1ch);
+  height: auto;
+  vertical-align: bottom;
+}
 .tandem-editor .pmd-field-field {
   display: inline-block;
   min-width: 12em;

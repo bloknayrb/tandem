@@ -13,8 +13,10 @@
 
 import { parentPort } from "node:worker_threads";
 import type { Root } from "mdast";
+import type { PmdViewData } from "../../shared/pmd/view-data.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
+import { readImageAssets } from "./pmd/assets.js";
 import { countComments } from "./pmd/comments.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
@@ -50,6 +52,15 @@ export interface PmdLoadPayload {
   conditions: { bom: boolean; cr: boolean; unterminated: boolean };
 }
 
+/**
+ * What `pmd-view` answers with, as JSON: the view, with the manifest of the
+ * image assets that passed `readImageAssets`, and those assets' base64.
+ */
+export interface PmdViewPayload {
+  view: PmdViewData;
+  base64: Record<string, string>;
+}
+
 /** What `pmd-save` answers with, as JSON. */
 export interface PmdSavePayload {
   text: string;
@@ -81,7 +92,12 @@ export function reply(message: WorkerRequest): WorkerReply {
     case "pmd-view": {
       const parsed = parseContainer(message.text);
       if (!parsed.ok) return { ok: false, pmdFile: parsed.error };
-      return capped(JSON.stringify(pmdViewData(parsed.container)), message.maxReplyChars);
+      const { assets, base64 } = readImageAssets(parsed.container);
+      const payload: PmdViewPayload = {
+        view: { ...pmdViewData(parsed.container), assets },
+        base64,
+      };
+      return capped(JSON.stringify(payload), message.maxReplyChars);
     }
   }
 }

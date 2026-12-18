@@ -1,6 +1,12 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import {
+  type EditorState,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
@@ -12,6 +18,7 @@ import {
   scanRawRun,
 } from "../../../shared/pmd/view";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../../shared/pmd/view-data";
+import type { ImageLookup, ImageState } from "../../utils/pmd-assets";
 import { headingCollapseKey } from "./heading-collapse";
 import { type Breaks, findBreaks, markerOf } from "./pmd-breaks";
 
@@ -61,6 +68,8 @@ interface ViewState {
   ime: boolean;
   /** The file's style breaks and form values, from `GET /api/pmd/view`. */
   data: PmdViewData;
+  /** The file's images as the editor's asset store has them (`PmdAssetStore`). */
+  images: ImageLookup;
 }
 
 /**
@@ -73,7 +82,11 @@ export interface PmdViewMeta {
   /** The IME hold. */
   ime?: boolean;
   data?: PmdViewData;
+  images?: ImageLookup;
 }
+
+/** No drawable images: every image shows its alternative text. */
+export const NO_IMAGES: ImageLookup = { get: () => undefined };
 
 export const EMPTY_VIEW_DATA: PmdViewData = { breaks: [...DEFAULT_BREAK_RULES], form: {} };
 
@@ -86,6 +99,9 @@ interface Ctx {
   block: Reveal;
   /** End of the gapless run of widget constructs hidden from the block's start. */
   covered: number;
+  images: ImageLookup;
+  /** How many times each asset has been drawn so far in this build (widget keys). */
+  drawn: Map<string, number>;
 }
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
@@ -122,7 +138,11 @@ function hidePart(from: number, to: number, ctx: Ctx, out: Decoration[]): void {
   out.push(Decoration.inline(to - 1, to, { class: "pmd-anchor" }));
 }
 
-function widget(pos: number, make: () => HTMLElement, key: string): Decoration {
+function widget(
+  pos: number,
+  make: (view: EditorView, getPos: () => number | undefined) => HTMLElement,
+  key: string,
+): Decoration {
   return Decoration.widget(pos, make, { side: -1, ignoreSelection: true, marks: [], key });
 }
 
@@ -260,14 +280,70 @@ function rawRuns(block: PmNode, start: number): RawRun[] {
 
 type DirectivePart = Extract<RawPart, { kind: "directive" }>;
 
-function imagePart(from: number, to: number, alt: string, ctx: Ctx, out: Decoration[]): void {
+/**
+ * A checked image asset drawn at its own size (CSS caps the width); the box is
+ * reserved before it loads. A press on it puts the caret at the start of its
+ * source, which then shows to edit: an image is not text the browser can place
+ * a caret in.
+ */
+function imageEl(
+  img: Extract<ImageState, { state: "url" }>,
+  alt: string,
+  view: EditorView,
+  getPos: () => number | undefined,
+): HTMLElement {
+  const el = document.createElement("img");
+  el.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    const pos = getPos();
+    if (pos === undefined || view.isDestroyed) return;
+    e.preventDefault();
+    view.focus();
+    const caret = TextSelection.create(view.state.doc, pos); // selection-ok: collapsed caret, user press
+    view.dispatch(view.state.tr.setSelection(caret)); // selection-ok: a collapsed caret, on the user's press
+  });
+  el.className = "pmd-image-img";
+  el.contentEditable = "false";
+  el.draggable = false;
+  el.alt = alt;
+  el.width = img.w;
+  el.height = img.h;
+  el.src = img.url;
+  return el;
+}
+
+/**
+ * An image: the asset itself once the store has it, else its alternative text
+ * (while it loads, and for good when it is not a drawable asset of the file).
+ * The key holds the state, so the widget is redrawn when the image arrives,
+ * and the occurrence, so two of the same asset are two widgets.
+ */
+function imagePart(
+  from: number,
+  to: number,
+  alt: string,
+  assetId: string | undefined,
+  ctx: Ctx,
+  out: Decoration[],
+): void {
   hidePart(from, to, ctx, out);
   const label = alt || "Image";
+  const img = assetId ? ctx.images.get(assetId) : undefined;
+  if (assetId && img?.state === "url") {
+    const n = ctx.drawn.get(assetId) ?? 0;
+    ctx.drawn.set(assetId, n + 1);
+    out.push(
+      widget(from, (view, getPos) => imageEl(img, alt, view, getPos), `img:${img.url}:${n}:${alt}`),
+    );
+    return;
+  }
+  const state = img?.state ?? "none";
+  const cls = state === "pending" ? "pmd-image pmd-image-pending" : "pmd-image";
   out.push(
     widget(
       from,
-      () => token("pmd-image", label, { role: "img", "aria-label": label }),
-      `img:${alt}`,
+      () => token(cls, label, { role: "img", "aria-label": label }),
+      `img:${state}:${alt}`,
     ),
   );
 }
@@ -374,7 +450,8 @@ function decoratePart(
     out.push(Decoration.inline(from, to, { class: "pmd-source" }));
     return;
   }
-  if (part.kind === "image") imagePart(from, to, text.slice(part.alt.from, part.alt.to), ctx, out);
+  if (part.kind === "image")
+    imagePart(from, to, text.slice(part.alt.from, part.alt.to), part.assetId, ctx, out);
   else if (part.kind === "attrs") return;
   else if (part.name === "page" && part.of) pageRefPart(from, to, part.of, ctx, out);
   else if (FIELDS.has(part.name)) fieldPart(from, to, part, ctx, out);
@@ -492,6 +569,7 @@ export function buildPmdDecorations(
   reveal: Reveal,
   data: PmdViewData = EMPTY_VIEW_DATA,
   breaks: Breaks = findBreaks(doc, data.breaks),
+  images: ImageLookup = NO_IMAGES,
 ): DecorationSet {
   const out: Decoration[] = [];
   const ctx: Ctx = {
@@ -500,6 +578,8 @@ export function buildPmdDecorations(
     pageBreakOff: breaks.pageBreakOff,
     block: { from: 0, to: 0 },
     covered: -1,
+    images,
+    drawn: new Map(),
   };
   for (const pos of breaks.gaps) {
     out.push(Decoration.widget(pos, sheetGap, { side: -1, ignoreSelection: true, key: "pmd-gap" }));
@@ -566,6 +646,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
     let last: {
       doc: PmNode;
       data: PmdViewData;
+      images: ImageLookup;
       collapse: unknown;
       from: number;
       to: number;
@@ -618,6 +699,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
             mouse: false,
             ime: false,
             data: EMPTY_VIEW_DATA,
+            images: NO_IMAGES,
           }),
           apply: (tr, prev, _old, state) => {
             const meta = tr.getMeta(pmdViewKey) as PmdViewMeta | undefined;
@@ -625,6 +707,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
             const ime = meta?.ime ?? prev.ime;
             const held = mouse || ime;
             const data = meta?.data ?? prev.data;
+            const images = meta?.images ?? prev.images;
             // Only the local selection reveals: a remote step never moves it. A held
             // reveal follows the text it covers through edits made during the hold.
             if (held) {
@@ -634,9 +717,10 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
                 mouse,
                 ime,
                 data,
+                images,
               };
             }
-            return { reveal: selectionReveal(state), held, mouse, ime, data };
+            return { reveal: selectionReveal(state), held, mouse, ime, data, images };
           },
         },
         props: {
@@ -652,6 +736,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               l &&
               l.doc === state.doc &&
               l.data === st.data &&
+              l.images === st.images &&
               l.collapse === collapse &&
               l.from === st.reveal.from &&
               l.to === st.reveal.to
@@ -659,10 +744,11 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               return l.set;
             }
             const breaks = visibleBreaks(state, breaksFor(state.doc, st.data.breaks));
-            const set = buildPmdDecorations(state.doc, st.reveal, st.data, breaks);
+            const set = buildPmdDecorations(state.doc, st.reveal, st.data, breaks, st.images);
             last = {
               doc: state.doc,
               data: st.data,
+              images: st.images,
               collapse,
               from: st.reveal.from,
               to: st.reveal.to,

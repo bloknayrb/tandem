@@ -29,7 +29,11 @@ vi.mock(
   () => ({ getOpenDocs: () => openDocs }) as never,
 );
 
-import { clearPmdViewCache, handleGetPmdView } from "../../src/server/mcp/routes/pmd-view.js";
+import {
+  clearPmdViewCache,
+  handleGetPmdAsset,
+  handleGetPmdView,
+} from "../../src/server/mcp/routes/pmd-view.js";
 import { MAX_FILE_SIZE } from "../../src/shared/constants.js";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../src/shared/pmd/view-data.js";
 
@@ -55,16 +59,45 @@ function mockRes() {
       this._json = body;
       return this;
     },
+    _body: undefined as Buffer | undefined,
+    end(body?: Buffer) {
+      this._body = body;
+      return this;
+    },
   };
   return res as typeof res & Response;
 }
 
-function req(documentId: string | undefined, remoteAddress = "127.0.0.1"): Request {
+function req(
+  documentId: string | undefined,
+  remoteAddress = "127.0.0.1",
+  extra: { query?: Record<string, string>; headers?: Record<string, string> } = {},
+): Request {
   return {
-    query: documentId ? { documentId } : {},
+    query: { ...(documentId ? { documentId } : {}), ...extra.query },
     socket: { remoteAddress },
-    headers: {},
+    headers: extra.headers ?? {},
   } as unknown as Request;
+}
+
+/** A PNG header of the given size: enough for the server's check. */
+function png(w: number, h: number): Buffer {
+  const b = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).copy(b);
+  b.write("IHDR", 12, "latin1");
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  return b;
+}
+
+function withImage(id: string, image: Buffer, type = "image/png"): string {
+  return `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n![Logo](asset:${id})\n%PMD:asset ${id} ${type} base64\n${image.toString("base64")}\n%PMD:end\n`;
+}
+
+async function viewOf(id: string): Promise<PmdViewData> {
+  const res = mockRes();
+  await handleGetPmdView(req(id), res);
+  return res._json as PmdViewData;
 }
 
 function pmd(form: string, style = ""): string {
@@ -210,6 +243,111 @@ describe("GET /api/pmd/view", () => {
       expect(res._status).toBe(503);
     },
   );
+});
+
+describe("GET /api/pmd/asset", () => {
+  it("lists a checked image in the view, and serves its bytes by that version with locked-down headers", async () => {
+    open("d", withImage("logo", png(40, 20)));
+    const view = await viewOf("d");
+    expect(view.assets).toEqual([
+      { id: "logo", type: "image/png", w: 40, h: 20, v: expect.stringMatching(/^[0-9a-f]{16}$/) },
+    ]);
+    const v = view.assets?.[0].v as string;
+    const res = mockRes();
+    await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    expect(res._status).toBe(200);
+    expect(res._body).toEqual(png(40, 20));
+    expect(res.headers["content-type"]).toBe("image/png");
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers["cross-origin-resource-policy"]).toBe("same-origin");
+    expect(res.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  });
+
+  it("serves the bytes after a fresh start too, parsing the file itself", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    clearPmdViewCache();
+    const res = mockRes();
+    await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    expect(res._body).toEqual(png(4, 4));
+  });
+
+  it("answers 404 for another version, an image not checked, or an upload; 400 for a malformed id", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    let res = mockRes();
+    await handleGetPmdAsset(
+      req("d", "127.0.0.1", { query: { id: "logo", v: "0".repeat(16) } }),
+      res,
+    );
+    expect(res._status).toBe(404);
+    open("svg", withImage("pic", Buffer.from("<svg/>"), "image/svg+xml"));
+    expect((await viewOf("svg")).assets).toEqual([]);
+    res = mockRes();
+    await handleGetPmdAsset(
+      req("svg", "127.0.0.1", { query: { id: "pic", v: "0".repeat(16) } }),
+      res,
+    );
+    expect(res._status).toBe(404);
+    open("u", withImage("logo", png(4, 4)), { source: "upload" });
+    res = mockRes();
+    await handleGetPmdAsset(
+      req("u", "127.0.0.1", { query: { id: "logo", v: "0".repeat(16) } }),
+      res,
+    );
+    expect(res._status).toBe(404);
+    res = mockRes();
+    await handleGetPmdAsset(
+      req("d", "127.0.0.1", { query: { id: "../x", v: "0".repeat(16) } }),
+      res,
+    );
+    expect(res._status).toBe(400);
+  });
+
+  it("refuses a caller off this computer, and another site's image request", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    let res = mockRes();
+    await handleGetPmdAsset(req("d", "192.168.1.9", { query: { id: "logo", v } }), res);
+    expect(res._status).toBe(403);
+    res = mockRes();
+    await handleGetPmdAsset(
+      req("d", "127.0.0.1", {
+        query: { id: "logo", v },
+        headers: { "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors" },
+      }),
+      res,
+    );
+    expect(res._status).toBe(403);
+    expect(res._body).toBeUndefined();
+    // The desktop app's own fetch is cross-site but CORS mode: served.
+    res = mockRes();
+    await handleGetPmdAsset(
+      req("d", "127.0.0.1", {
+        query: { id: "logo", v },
+        headers: { "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors" },
+      }),
+      res,
+    );
+    expect(res._status).toBe(200);
+  });
+
+  it("forgets a closed document's images at the next request", async () => {
+    const path = open("c1", withImage("logo", png(4, 4)));
+    const v = (await viewOf("c1")).assets?.[0].v as string;
+    const stamp = new Date(Math.floor(statSync(path).mtimeMs / 1000) * 1000);
+    utimesSync(path, stamp, stamp);
+    await viewOf("c1");
+    openDocs.delete("c1");
+    open("c2", pmd("name: Ada"));
+    await viewOf("c2");
+    // Same size and mtime, unreadable bytes: remembered bytes would answer 200.
+    open("c1", "x".repeat(statSync(path).size));
+    utimesSync(path, stamp, stamp);
+    const res = mockRes();
+    await handleGetPmdAsset(req("c1", "127.0.0.1", { query: { id: "logo", v } }), res);
+    expect(res._status).toBe(503);
+  });
 });
 
 /**

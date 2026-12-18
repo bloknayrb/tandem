@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type ImageLookup, PmdAssetStore } from "../../src/client/utils/pmd-assets";
+import type { PmdAsset } from "../../src/shared/pmd/view-data";
+
+/**
+ * pmd-render PR C: the editor's per-document image store. Each image is
+ * fetched once per version, only when drawn, and every blob URL it made is
+ * revoked once its image leaves the manifest or the store goes.
+ */
+
+const logo: PmdAsset = { id: "logo", type: "image/png", w: 4, h: 2, v: "a".repeat(16) };
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+let made = 0;
+const revoked: string[] = [];
+beforeEach(() => {
+  made = 0;
+  revoked.length = 0;
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test/${++made}`);
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation((u) => void revoked.push(u));
+});
+afterEach(() => vi.restoreAllMocks());
+
+function okFetch() {
+  return vi.fn(
+    async (_url: string | URL | Request, _init?: RequestInit) =>
+      new Response(new Uint8Array([1, 2, 3])),
+  );
+}
+
+describe("PmdAssetStore", () => {
+  it("fetches an image once when it is first drawn, then hands out its URL and size", async () => {
+    const f = okFetch();
+    const changes: ImageLookup[] = [];
+    const store = new PmdAssetStore("doc 1", (l) => changes.push(l), f as never);
+    expect(store.lookup().get("logo")).toBeUndefined();
+    store.setManifest([logo]);
+    expect(f).not.toHaveBeenCalled();
+    expect(store.lookup().get("logo")).toEqual({ state: "pending" });
+    expect(store.lookup().get("logo")).toEqual({ state: "pending" });
+    await flush();
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(String(f.mock.calls[0][0])).toMatch(
+      /\/api\/pmd\/asset\?documentId=doc%201&id=logo&v=a{16}$/,
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0].get("logo")).toEqual({ state: "url", url: "blob:test/1", w: 4, h: 2 });
+    expect(store.lookup()).toBe(changes[0]);
+    store.setManifest([logo]);
+    expect(store.lookup().get("logo")).toEqual({ state: "url", url: "blob:test/1", w: 4, h: 2 });
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("builds the Blob with its own type, not the response's", async () => {
+    let seen = "";
+    vi.mocked(URL.createObjectURL).mockImplementation((b) => {
+      seen = (b as Blob).type;
+      return "blob:x";
+    });
+    const f = vi.fn(async () => new Response("x", { headers: { "content-type": "text/html" } }));
+    const store = new PmdAssetStore("d", () => undefined, f as never);
+    store.setManifest([logo]);
+    store.lookup().get("logo");
+    await flush();
+    expect(seen).toBe("image/png");
+  });
+
+  it("marks a failed fetch failed and does not try again", async () => {
+    const f = vi.fn(async () => new Response("", { status: 404 }));
+    const store = new PmdAssetStore("d", () => undefined, f as never);
+    store.setManifest([logo]);
+    store.lookup().get("logo");
+    await flush();
+    expect(store.lookup().get("logo")).toEqual({ state: "failed" });
+    await flush();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("revokes an image's URL when its version leaves the manifest, and fetches the new one", async () => {
+    const f = okFetch();
+    const store = new PmdAssetStore("d", () => undefined, f as never);
+    store.setManifest([logo]);
+    store.lookup().get("logo");
+    await flush();
+    store.setManifest([{ ...logo, v: "b".repeat(16) }]);
+    expect(revoked).toEqual(["blob:test/1"]);
+    expect(store.lookup().get("logo")).toEqual({ state: "pending" });
+    await flush();
+    expect(f).toHaveBeenCalledTimes(2);
+    store.setManifest([]);
+    expect(store.lookup().get("logo")).toBeUndefined();
+    expect(revoked).toEqual(["blob:test/1", "blob:test/2"]);
+  });
+
+  it("aborts a fetch in flight on destroy, and never keeps a URL made after it", async () => {
+    let resolve: (r: Response) => void = () => undefined;
+    const f = vi.fn(
+      (_u: unknown, init?: RequestInit) =>
+        new Promise<Response>((r) => {
+          resolve = r;
+          init?.signal?.addEventListener("abort", () => undefined);
+        }),
+    );
+    const onChange = vi.fn();
+    const store = new PmdAssetStore("d", onChange, f as never);
+    store.setManifest([logo]);
+    store.lookup().get("logo");
+    const signal = (f.mock.calls[0][1] as RequestInit).signal as AbortSignal;
+    store.destroy();
+    expect(signal.aborted).toBe(true);
+    resolve(new Response(new Uint8Array([1])));
+    await flush();
+    expect(made).toBe(0);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(store.lookup().get("logo")).toBeUndefined();
+  });
+
+  it("revokes a URL made for an entry replaced while its bytes were read", async () => {
+    let finish: () => void = () => undefined;
+    const f = vi.fn(async () => {
+      const res = new Response(new Uint8Array([1]));
+      // The manifest changes between the response and its body.
+      vi.spyOn(res, "arrayBuffer").mockImplementation(
+        () => new Promise((r) => (finish = () => r(new ArrayBuffer(1)))),
+      );
+      return res;
+    });
+    const store = new PmdAssetStore("d", () => undefined, f as never);
+    store.setManifest([logo]);
+    store.lookup().get("logo");
+    await flush();
+    store.setManifest([]);
+    finish();
+    await flush();
+    // Aborted: no URL is made at all.
+    expect(made).toBe(0);
+  });
+});
