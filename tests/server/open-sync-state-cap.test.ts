@@ -145,8 +145,9 @@ async function openPinned(filePath: string): Promise<{ documentId: string }> {
   return opened;
 }
 
-function docWith(text: string): Y.Doc {
+function docWith(text: string, clientID?: number): Y.Doc {
   const doc = new Y.Doc();
+  if (clientID !== undefined) doc.clientID = clientID;
   const adapter = getAdapter("txt");
   withInternal(doc, () => adapter.apply(doc, { format: "other", content: text, issues: [] }));
   return doc;
@@ -775,7 +776,7 @@ describe("reloads that would grow an open document past the limit are refused", 
     const filePath = await writeFile("history.txt", half);
     const opened = await openPinned(filePath);
     const before = extractText(getOrCreateDocument(opened.documentId));
-    const fresh = docWith(half.replaceAll("x", "y"));
+    const fresh = docWith(half.replaceAll("x", "y"), PINNED_CLIENT_ID);
     expect(syncStateBytes(fresh)).toBeLessThan(MAX_DOCUMENT_STATE_BYTES);
     fresh.destroy();
 
@@ -1029,10 +1030,12 @@ describe("a restore re-checks just before its write", () => {
     await fs.mkdir(path.dirname(snapshotPath), { recursive: true });
     await fs.writeFile(snapshotPath, backup);
     // Runs between the two checks, after the edits were kept: the user types a lot.
+    let grownBytes = 0;
     vi.mocked(snapshotBeforeFirstWrite).mockImplementationOnce(async () => {
       withBrowser(doc, () =>
         getAdapter("txt").apply(doc, { format: "other", content: "x\n".repeat(1400), issues: [] }),
       );
+      grownBytes = syncStateBytes(doc);
       return { kind: "skipped" } as never;
     });
 
@@ -1041,6 +1044,8 @@ describe("a restore re-checks just before its write", () => {
       actor: "user",
     }).catch((e: unknown) => e as Error & { code?: string; keptBackupNote?: string });
 
+    // The premise: the growth alone puts the document over the limit.
+    expect(grownBytes).toBeGreaterThan(MAX_DOCUMENT_STATE_BYTES);
     expect(err).toMatchObject({ code: "FILE_TOO_LARGE" });
     expect((err as { keptBackupNote?: string }).keptBackupNote).toMatch(/Version history/);
     expect(await fs.readFile(filePath, "utf-8")).toBe("small");
