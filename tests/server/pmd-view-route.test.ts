@@ -190,8 +190,10 @@ describe("pmd view seam", () => {
     const worker: string[] = [];
     for (const f of files(root)) {
       const src = readFileSync(f, "utf8");
-      if (/routes\/pmd-view\.js/.test(src)) route.push(f.slice(root.length + 1));
-      if (/readPmdViewInWorker/.test(src)) worker.push(f.slice(root.length + 1));
+      if (/routes\/pmd-view\.js/.test(src))
+        route.push(f.slice(root.length + 1).replace(/\\/g, "/"));
+      if (/readPmdViewInWorker/.test(src))
+        worker.push(f.slice(root.length + 1).replace(/\\/g, "/"));
     }
     expect(route.sort()).toEqual(["mcp/api-routes.ts"]);
     expect(worker.sort()).toEqual(["file-io/md-parse.ts", "mcp/routes/pmd-view.ts"]);
