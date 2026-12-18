@@ -1,5 +1,6 @@
 import { BYO_MODELS_ENABLED, DELIVERY_STALL_MS } from "../../shared/constants";
 import { DEFAULT_RUN_DEADLINE_MS, effectiveLocalRun } from "../../shared/local-run";
+import { isInProgressMarker, isSupersededMarker } from "../../shared/sanitize";
 import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
 
 /**
@@ -114,19 +115,21 @@ export function chatPickup(
     (m) =>
       m.author === "claude" &&
       m.timestamp >= latest.timestamp &&
-      m.superseded !== true &&
+      !isSupersededMarker(m.superseded) &&
       !(lit && isChatNoticeRow(m)),
   );
   const replies = after.filter((m) => m.replyTo === latest.id);
 
   if (replies.length > 0) {
-    const acks = replies.filter((m) => m.inProgress === true);
+    const acks = replies.filter((m) => isInProgressMarker(m.inProgress));
     const lastAck = acks[acks.length - 1];
     if (lastAck === undefined) return null;
     // Any Claude message from the ack onward that is not itself an ack ends
     // "working", whatever its `replyTo`: a result sent untagged must not leave the
     // dots running beside it. `>=`, so a result stamped in the ack's millisecond counts.
-    const ended = after.some((m) => m.inProgress !== true && m.timestamp >= lastAck.timestamp);
+    const ended = after.some(
+      (m) => !isInProgressMarker(m.inProgress) && m.timestamp >= lastAck.timestamp,
+    );
     return ended ? null : { kind: "working" };
   }
 
@@ -176,7 +179,7 @@ function localPickup(
       (m) =>
         m.author === "claude" &&
         !isChatNoticeRow(m) &&
-        m.superseded !== true &&
+        !isSupersededMarker(m.superseded) &&
         (m.id === run.replyId || m.replyTo === latest.id),
     );
     if (replyFor || noticeFor) return null;

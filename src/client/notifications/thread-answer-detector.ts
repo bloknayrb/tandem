@@ -1,4 +1,4 @@
-import { isPrivateReplyMarker } from "../../shared/sanitize";
+import { isInProgressMarker, isPrivateReplyMarker } from "../../shared/sanitize";
 import type { AgentIdentity, AnnotationReply } from "../../shared/types";
 
 /**
@@ -125,7 +125,7 @@ export function createThreadAnswerDetector(): ThreadAnswerDetector {
         // `reply-detector.ts` skips its acknowledgement (Bryan, 2026-11-26).
         // Known first, so a strip of the field later (an untrusted reload)
         // cannot turn the same row into a fresh announcement.
-        if (reply.inProgress === true) continue;
+        if (isInProgressMarker(reply.inProgress)) continue;
         if (reply.timestamp < baseline.capturedAt) continue;
         fresh.push({
           documentId,
