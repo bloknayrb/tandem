@@ -25,6 +25,7 @@ import { docHash, ENVELOPE_FILENAME_RE } from "../annotations/doc-hash.js";
 import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
 import {
   getAnnotationsDir,
+  isStoreFeatureDisabled,
   isStoreReadOnly,
   removeOldName,
   writeEnvelopeUnreported,
@@ -1503,9 +1504,8 @@ export function isDeterministicAnnotationId(id: string): boolean {
  *     a re-delete replaces rather than appends. The orphan sweep, which runs
  *     first, honours the same predicate: it trims an envelope untouched for
  *     `SESSION_MAX_AGE` down to these tombstones rather than unlinking it.
- *   - The rewrite is routed through the store's `queueWrite`/`flush` (atomic
- *     write + debounce coalescing), never a raw `fs.writeFile`.
- *   - No-op in read-only mode.
+ *   - Rewritten via `writeEnvelopeUnreported` (#2623), never raw `fs.writeFile`.
+ *   - No-op in read-only mode and with the store feature off.
  *
  * @param openDocHashes docHashes of documents currently open (skip these).
  * @returns count of envelopes whose tombstone array was compacted.
@@ -1513,7 +1513,7 @@ export function isDeterministicAnnotationId(id: string): boolean {
 export async function cleanupStaleTombstones(
   openDocHashes: ReadonlySet<string> = new Set(),
 ): Promise<number> {
-  if (isStoreReadOnly()) return 0;
+  if (isStoreReadOnly() || isStoreFeatureDisabled()) return 0;
 
   const dir = getAnnotationsDir();
   let files: string[];

@@ -618,26 +618,26 @@ async function performWrite(
   docHash: string,
   doc: AnnotationDocV1,
   gen: number,
-  retry: boolean,
-): Promise<void> {
+  kind: WriteKind,
+): Promise<boolean> {
   await ensureDirReady();
   const target = filePathFor(docHash);
   // Owner-only (#2266): the envelope quotes document text (`textSnapshot`).
   const written = await withTransientRetry(
     () => atomicWrite(target, JSON.stringify(doc), { maxMode: PRIVATE_FILE_MODE }),
-    // A held envelope is retried inside this serialized task (#2623), so a newer
-    // write waits behind it; the retry gives up once a newer write or a clear lands.
-    () => writeGen.get(docHash) === gen,
-    retry,
+    // Retried inside this serialized task (#2623), so a newer write waits behind
+    // it; stops once a newer snapshot or a clear lands (a pruned entry never does).
+    () => (writeGen.get(docHash) ?? gen) === gen,
+    { retry: kind !== "unreported", quiet: kind === "snapshot" },
   );
-  if (!written)
-    return void console.error("[ANNOTATION-STORE] Superseded retry dropped: %s", docHash);
+  if (!written) return false; // superseded: the caller waits for the newer write
   // Success — clear transient failure state but LEAVE `lastNotifiedAt` in
   // place so a brief recovery + re-failure within 60s doesn't re-spam the
   // user. Also leave `disabled`/`persistentNotified` alone: those only clear
   // on process restart (matching the "restart Tandem to retry" UX).
   const state = failureState.get(docHash);
   if (state) state.count = 0;
+  return true;
 }
 
 /**
@@ -647,7 +647,10 @@ async function performWrite(
  * when the only write is a timer-fired one still in flight.
  */
 const diskWrites = new Map<string, Promise<void>>();
-/** Bumped per doc by every queued disk write and every `clear()` (#2623). */
+/** `snapshot` supersedes older writes; `unreported*` never does, and throws if stopped. */
+type WriteKind = "snapshot" | "unreported" | "unreported-retry";
+
+/** Bumped per doc by every queued snapshot write and every `clear()` (#2623). */
 const writeGen = new Map<string, number>();
 function bumpWriteGen(docHash: string): number {
   const gen = (writeGen.get(docHash) ?? 0) + 1;
@@ -655,9 +658,18 @@ function bumpWriteGen(docHash: string): number {
   return gen;
 }
 
-function queueDiskWrite(docHash: string, doc: AnnotationDocV1, retry = true): Promise<void> {
-  const gen = bumpWriteGen(docHash);
-  return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc, gen, retry));
+/** Resolves `false` when a newer snapshot superseded this one before it landed. */
+async function queueDiskWrite(
+  docHash: string,
+  doc: AnnotationDocV1,
+  kind: WriteKind = "snapshot",
+): Promise<boolean> {
+  const gen = kind === "snapshot" ? bumpWriteGen(docHash) : (writeGen.get(docHash) ?? 0);
+  let written = true;
+  await runSerialized(diskWrites, docHash, async () => {
+    written = await performWrite(docHash, doc, gen, kind);
+  });
+  return written;
 }
 
 function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => AnnotationDocV1): void {
@@ -712,7 +724,7 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
  */
 export async function writeEnvelopeUnreported(doc: AnnotationDocV1, retry = false): Promise<void> {
   if (isFeatureDisabled() || readOnly) throw new Error("annotation store is not writable");
-  await queueDiskWrite(doc.docHash, doc, retry);
+  await queueDiskWrite(doc.docHash, doc, retry ? "unreported-retry" : "unreported");
 }
 
 async function flushOne(docHash: string): Promise<void> {
@@ -735,12 +747,15 @@ async function flushOne(docHash: string): Promise<void> {
     recordFailure(docHash, "", err);
     throw err;
   }
+  let written: boolean;
   try {
-    await queueDiskWrite(docHash, doc);
+    written = await queueDiskWrite(docHash, doc);
   } catch (err) {
     recordFailure(docHash, doc.meta.filePath, err);
     throw err;
   }
+  // Superseded while retrying (#2623): wait for the newer write, which reports itself.
+  if (!written) await diskWrites.get(docHash);
 }
 
 /**
@@ -886,6 +901,7 @@ async function clearOne(docHash: string): Promise<void> {
       }
     }
   });
+  writeGen.delete(docHash); // every write queued before the clear has settled
 }
 
 // ---------------------------------------------------------------------------
@@ -966,7 +982,7 @@ export async function closeStore(docHash: string): Promise<void> {
     // preserved by the selective reset below.
   }
 
-  if (!diskWrites.has(docHash)) writeGen.delete(docHash);
+  writeGen.delete(docHash); // pruning only loses superseding, never a write
   const state = failureState.get(docHash);
   if (state) {
     if (state.disabled || state.persistentNotified) {

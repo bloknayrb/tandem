@@ -33,27 +33,31 @@ export function isTransientWriteError(err: unknown): boolean {
  * Resolves `true` once `task` succeeds. Rethrows a non-transient error, or the
  * last one when the delays run out.
  *
- * `stillWanted` is asked around every wait. Once it answers false (a newer
- * write was queued behind this one, or the envelope was cleared) the retry
- * gives up quietly and resolves `false`: the newer write carries a whole
- * envelope, and a cleared one is meant to be gone, so neither is a failed save.
+ * `stillWanted` is asked around every wait and before the last error is
+ * rethrown. Once it answers false (a newer whole-envelope write was queued
+ * behind this one, or the envelope was cleared) the retry stops: with
+ * `quiet` it resolves `false`, and the caller waits for the newer write rather
+ * than call this one a success or a failure; otherwise it rethrows.
  */
 export async function withTransientRetry(
   task: () => Promise<void>,
   stillWanted: () => boolean,
-  retry = true,
+  opts: { retry: boolean; quiet: boolean },
 ): Promise<boolean> {
-  const delays = enabled && retry ? delaysMs : [];
+  const delays = enabled && opts.retry ? delaysMs : [];
   for (let attempt = 0; ; attempt++) {
     try {
       await task();
       return true;
     } catch (err) {
+      if (delays.length === 0 || !isTransientWriteError(err)) throw err;
       const delay = delays[attempt];
-      if (delay === undefined || !isTransientWriteError(err)) throw err;
-      if (!stillWanted()) return false;
-      await sleep(delay);
-      if (!stillWanted()) return false;
+      if (delay !== undefined && stillWanted()) await sleep(delay);
+      if (!stillWanted()) {
+        if (opts.quiet) return false;
+        throw err;
+      }
+      if (delay === undefined) throw err;
     }
   }
 }

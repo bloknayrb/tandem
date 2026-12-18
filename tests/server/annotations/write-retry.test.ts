@@ -27,6 +27,7 @@ import {
   createStore,
   getAnnotationsDir,
   resetForTesting,
+  writeEnvelopeUnreported,
 } from "../../../src/server/annotations/store.js";
 import { setWriteRetryForTesting } from "../../../src/server/annotations/write-retry.js";
 import { pushNotification } from "../../../src/server/notifications.js";
@@ -190,9 +191,26 @@ describe("annotation store retries a held envelope (#2623)", () => {
     const second = store.flush();
     gate.release();
 
-    await Promise.all([first, second]);
+    await first; // resolves only once the newer write that superseded it has landed
+    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["new"]);
+    await second;
     expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE + 1);
     expect(pushNotification).not.toHaveBeenCalled(); // the newer write carried the content
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["new"]);
+  });
+
+  it("an unreported write stopped by a clear() throws, so a caller keeps its source", async () => {
+    const gate = gatedWait();
+    holdRename(RENAMES_PER_WRITE);
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    const merging = writeEnvelopeUnreported(docWith("merged"), true);
+
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    const clearing = store.clear();
+    gate.release();
+
+    await expect(merging).rejects.toMatchObject({ code: "EPERM" });
+    await clearing;
+    await expect(fs.access(envelopePath())).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
