@@ -719,15 +719,18 @@ function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count
  * tree, so an empty paragraph the save drops is not taken for a sibling.
  */
 function closeRawHtml(edited: Root): { root: Root; count: number } {
-  // A directive's closer ends the block itself (the reader stops an HTML
-  // block at the closer of the directive holding it).
-  const swallows = (next: RootContent | undefined) =>
-    next !== undefined && !(next.type === "html" && isCloserLine(next.value.split("\n")[0]));
   let count = 0;
-  const fixAll = (nodes: RootContent[]): RootContent[] =>
-    nodes.map((node, k) => {
+  const fixAll = (nodes: RootContent[]): RootContent[] => {
+    // Directives the raw blocks before each sibling leave open. A closer ends
+    // an HTML block only when it closes a directive holding that block (the
+    // reader stops there); a stray one, left by a deleted opener, does not.
+    let depth = 0;
+    return nodes.map((node, k) => {
       if (node.type === "html") {
-        const closer = swallows(nodes[k + 1]) ? htmlCloser(node.value) : undefined;
+        const next = nodes[k + 1];
+        const ended = next === undefined || (depth > 0 && closesDirective(next));
+        depth = Math.max(0, depth + directiveDepth(node.value));
+        const closer = ended ? undefined : htmlCloser(node.value);
         if (closer === undefined) return node;
         count++;
         return { ...node, value: `${node.value}\n${closer}` };
@@ -737,7 +740,23 @@ function closeRawHtml(edited: Root): { root: Root; count: number } {
       }
       return node;
     });
+  };
   return { root: { ...edited, children: fixAll(edited.children) }, count };
+}
+
+/** Is this sibling a raw directive closer line? */
+function closesDirective(node: RootContent): boolean {
+  return node.type === "html" && isCloserLine(node.value.split("\n")[0]);
+}
+
+/** Directives a raw block opens (+) or closes (-) on balance, line by line. */
+function directiveDepth(value: string): number {
+  let net = 0;
+  for (const line of value.split("\n")) {
+    if (isDirectiveOpen(line)) net++;
+    else if (isCloserLine(line)) net--;
+  }
+  return net;
 }
 
 export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {

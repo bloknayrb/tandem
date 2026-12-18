@@ -3808,6 +3808,25 @@ describe("PMD save, spec 6c9d3d0 review round 22", () => {
     expect(saved.notices).toContainEqual({ kind: "html-closed", count: 1 });
   });
 
+  it("ends an HTML block before a stray closer its deleted opener left (round 24)", () => {
+    const text = file("::: note\n<!-- draft\n:::\n\nPara");
+    const tree = editorTree(text);
+    tree.children.shift();
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children;
+    expect(back.at(-1)).toEqual(expect.objectContaining({ type: "paragraph" }));
+    expect(saved.notices).toContainEqual({ kind: "html-closed", count: 1 });
+  });
+
+  it("keeps the closer that ends an HTML block when its nested opener is deleted (round 24)", () => {
+    const text = file("::: outer\n::: inner\n<!-- x\n:::\nafter\n:::");
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children;
+    expect(back.some((c) => c.type === "paragraph")).toBe(true);
+  });
+
   it("reads the comment section only when the raw count passes the cap", () => {
     const section = [':: comment {at=1 quote="a"}', "```", ':: comment {at=2 quote="b"}', "```"];
     // Under the cap: no parse, no subtraction needed.

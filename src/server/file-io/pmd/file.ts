@@ -36,6 +36,7 @@ import {
   withSection,
 } from "./container.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
+import { htmlCloser } from "./html.js";
 import { textSignature } from "./normalize.js";
 import { PmdSaveError, type SaveBodyResult, saveBody } from "./save.js";
 
@@ -180,19 +181,27 @@ type Survives = (line: SrcLine) => boolean;
  */
 function orphanClosers(blocks: PmdBlock[], survives: Survives, drop: number[]): void {
   const open: SrcLine[] = [];
-  for (const b of blocks) {
+  blocks.forEach((b, k) => {
     if (b.kind === "quote") orphanClosers(b.children, survives, drop);
     if (b.kind === "list") for (const it of b.items) orphanClosers(it.children, survives, drop);
-    if (b.kind !== "leaf") continue;
+    if (b.kind !== "leaf") return;
     const line = b.lines[0];
     if (b.marker === "open") open.push(line);
-    if (b.marker !== "close") continue;
+    if (b.marker !== "close") return;
     const opener = open.pop();
-    if (!opener || survives(opener) || !survives(line)) continue;
+    if (!opener || survives(opener) || !survives(line)) return;
+    // The closer is what ends an HTML block of type 1 to 5 before it, which a
+    // blank line in its place would not: it stays, as the read-back judged it.
+    if (endsOpenHtml(blocks[k - 1])) return;
     // Any surviving directive around it, not only the nearest (which this edit
     // may have deleted too), would be closed early by this closer.
     if (open.some((o) => survives(o))) drop.push(line.abs);
-  }
+  });
+}
+
+/** Is this an HTML block of type 1 to 5 that only the block after it ends? */
+function endsOpenHtml(b: PmdBlock | undefined): boolean {
+  return b?.kind === "leaf" && b.node.type === "html" && htmlCloser(b.node.value) !== undefined;
 }
 
 /** A body's blocks as mdast, leaving out the leaf blocks starting at `gone` lines. */
