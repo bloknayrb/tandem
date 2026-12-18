@@ -107,6 +107,7 @@ const FIRST_PARTY_RESOURCES = new Map([
   ["../skills/", "Tandem's own Claude skill"],
   ["../CHANGELOG.md", "Tandem's own changelog"],
   ["../docs/workflows.md", "Tandem's own documentation"],
+  ["resources/dist-package.json", "Tandem's own ESM module-type marker (#2763)"],
   // No LICENSE resource ships yet; these rows let one be added without
   // tripping this check.
   ["../LICENSE", "Tandem's own licence"],
