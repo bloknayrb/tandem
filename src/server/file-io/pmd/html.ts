@@ -69,6 +69,23 @@ export function htmlBlockEnds(type: number, line: string): boolean {
   }
 }
 
+const CLOSERS: Record<number, string> = { 2: "-->", 3: "?>", 4: ">", 5: "]]>" };
+
+/**
+ * The line that would end an HTML block of type 1 to 5 holding `value`, when
+ * no line of it does (those types run past a blank line to the end of their
+ * container); undefined when it ends, or is of another type. Type 1 gets the
+ * closing tag of the tag that opened it.
+ */
+export function htmlCloser(value: string): string | undefined {
+  const lines = value.split("\n");
+  const type = htmlBlockStart(lines[0], false);
+  if (type < 1 || type > 5 || lines.some((l) => htmlBlockEnds(type, l))) return undefined;
+  if (type !== 1) return CLOSERS[type];
+  const tag = /<([A-Za-z]+)/.exec(lines[0]) as RegExpExecArray;
+  return `</${tag[1].toLowerCase()}>`;
+}
+
 /**
  * Positions of a fixed string in `s`, found once per string so that many
  * unclosed comments in one paragraph stay linear.

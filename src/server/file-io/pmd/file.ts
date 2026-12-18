@@ -47,6 +47,8 @@ export type PmdNotice =
   /** The file reads back with the same text in a different block structure. */
   | { kind: "reshaped" }
   | { kind: "directive-closed"; count: number }
+  /** HTML blocks that never ended got their end marker, so what follows stays its own. */
+  | { kind: "html-closed"; count: number }
   /** Closers of nested directives whose opening line was deleted were removed. */
   | { kind: "directive-unwrapped"; count: number }
   /**
@@ -539,6 +541,7 @@ function remapSection(
 /** What the written body could not keep of the edit. */
 function lossNotices(saved: SaveBodyResult): PmdNotice[] {
   const out: PmdNotice[] = [];
+  if (saved.htmlClosed > 0) out.push({ kind: "html-closed", count: saved.htmlClosed });
   if (saved.report.droppedMarks) out.push({ kind: "marks-dropped" });
   if (saved.tasksAsText) out.push({ kind: "tasks-as-text" });
   return out;

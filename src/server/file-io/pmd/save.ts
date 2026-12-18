@@ -28,6 +28,7 @@ import {
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { dropColumns, isBlankText, leadingSpace } from "./columns.js";
+import { htmlCloser } from "./html.js";
 import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
@@ -67,6 +68,8 @@ export interface SaveBodyResult {
   reshaped: boolean;
   /** `table` directives (raw blocks) whose deleted closer was put back. */
   rawClosed: number;
+  /** HTML blocks given their end marker so the block after them stays its own. */
+  htmlClosed: number;
   /** The edit as verified: the canonical nodes the body read back as. */
   verified: RootContent[];
 }
@@ -705,8 +708,36 @@ function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count
   return { root, count };
 }
 
+/**
+ * An HTML block of type 1 to 5 that never ends (copied from disk, where it ran
+ * to the end of its container, or written so) would swallow the sibling after
+ * it, so it gets its end marker as a last line, the way a copied code block
+ * gets its fence (`openFence`). The marker is added to the edited tree, before
+ * the read-back, so the gate judges the text written; the editor keeps the
+ * block without it, and is told (`htmlClosed`).
+ */
+function closeRawHtml(edited: Root): { root: Root; count: number } {
+  let count = 0;
+  const fixAll = (nodes: RootContent[]): RootContent[] =>
+    nodes.map((node, k) => {
+      if (node.type === "html") {
+        const closer = k < nodes.length - 1 ? htmlCloser(node.value) : undefined;
+        if (closer === undefined) return node;
+        count++;
+        return { ...node, value: `${node.value}\n${closer}` };
+      }
+      if (node.type === "blockquote" || node.type === "list" || node.type === "listItem") {
+        return { ...node, children: fixAll(node.children as RootContent[]) } as RootContent;
+      }
+      return node;
+    });
+  return { root: { ...edited, children: fixAll(edited.children) }, count };
+}
+
 export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
-  const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
+  const directives = closeRawDirectives(editedIn, diskBody);
+  const { root: edited, count: htmlClosed } = closeRawHtml(directives.root);
+  const rawClosed = directives.count;
   const normal = normalizeForPmd(edited, rawSources(diskBody));
   const editedCanon = canonicalize(normal.root.children);
   let reshaped = false;
@@ -733,6 +764,7 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
     tasksAsText: normal.report.tasksAsText,
     reshaped: reshaped || normal.report.reparsed,
     rawClosed,
+    htmlClosed,
     verified: editedCanon,
   };
 }

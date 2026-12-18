@@ -2874,11 +2874,13 @@ describe("PMD save, spec 6c9d3d0 review round 3", () => {
     }
   });
 
-  it("refuses, rather than hides, a paragraph added after an unclosed HTML comment", () => {
+  it("ends an unclosed HTML comment, rather than hides, a paragraph added after it (round 22)", () => {
     const text = file("Intro.\n\n<!-- draft");
     const tree = editorTree(text);
     tree.children.push(para("New para"));
-    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("Intro.\n\n<!-- draft\n-->\n\nNew para");
+    expect(saved.notices).toContainEqual({ kind: "html-closed", count: 1 });
   });
 
   it("escapes a `!` that a dropped mark leaves before a link", () => {
@@ -3733,5 +3735,59 @@ describe("PMD save, spec 6c9d3d0 review round 21", () => {
   it("judges flanking after a NUL as after U+FFFD, a symbol", () => {
     const nodes = parseInlines('a\u0000*"b"*').nodes;
     expect(nodes.map((n) => n.type)).toContain("emphasis");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 22", () => {
+  const para = (value: string): Paragraph => ({
+    type: "paragraph",
+    children: [{ type: "text", value }],
+  });
+
+  it("gives each unclosed HTML block type its end line when a block follows", () => {
+    const cases: [string, string][] = [
+      ["<pre>\ncode", "</pre>"],
+      ["<SCRIPT type=x>\nlet a", "</script>"],
+      ["<!-- note", "-->"],
+      ["<?php echo 1;", "?>"],
+      ["<!DOCTYPE html", ">"],
+      ["<![CDATA[ x", "]]>"],
+    ];
+    for (const [html, closer] of cases) {
+      const text = file(`Intro.\n\n${html}`);
+      const tree = editorTree(text);
+      tree.children.push(para("New."));
+      const saved = savePmd(text, tree);
+      expect(bodyOf(saved.text)).toBe(`Intro.\n\n${html}\n${closer}\n\nNew.`);
+      const back = loadPmd(saved.text).tree.children;
+      expect(back.map((c) => c.type)).toEqual(["paragraph", "html", "paragraph"]);
+    }
+  });
+
+  it("ends an unclosed HTML block inside a list item when a paragraph follows it there", () => {
+    const text = file("- <!-- note");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    item.children.push(para("More."));
+    const saved = savePmd(text, tree);
+    const back = loadPmd(saved.text).tree.children[0] as List;
+    expect(back.children[0].children.map((c) => c.type)).toEqual(["html", "paragraph"]);
+  });
+
+  it("leaves an unclosed HTML block at the end of its container as written", () => {
+    const text = file("<!-- draft\n\nstill inside");
+    const tree = editorTree(text);
+    tree.children.unshift(para("New."));
+    const saved = savePmd(text, tree);
+    expect(bodyOf(saved.text)).toBe("New.\n\n<!-- draft\n\nstill inside");
+    expect(saved.notices.map((n) => n.kind)).not.toContain("html-closed");
+  });
+
+  it("reads the comment section only when the raw count passes the cap", () => {
+    const section = [':: comment {at=1 quote="a"}', "```", ':: comment {at=2 quote="b"}', "```"];
+    // Under the cap: no parse, no subtraction needed.
+    expect(countComments(section, 5)).toBe(2);
+    // Over the cap: the quoted line in the code block is not counted.
+    expect(countComments(section, 1)).toBe(1);
   });
 });

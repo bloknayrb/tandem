@@ -62,14 +62,19 @@ export interface CommentRemapResult {
 
 const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
 
-/** How many comments (replies included) a comments section holds. */
-export function countComments(lines: readonly string[]): number {
+/**
+ * How many comments (replies included) a comments section holds. With a
+ * `cap`, a raw count at or under it is returned as is: lines inside code or
+ * HTML blocks can only lower it, so the body parse runs only when the count
+ * could pass the cap, and a caller compares the result with the cap alone.
+ */
+export function countComments(lines: readonly string[], cap?: number): number {
   // The reader takes a comment opener indented up to three spaces.
   const at: number[] = [];
   lines.forEach((line, k) => {
     if (COMMENT_LINE.test(line.replace(/^ {0,3}/, ""))) at.push(k + 1);
   });
-  if (at.length === 0) return 0;
+  if (at.length === 0 || (cap !== undefined && at.length <= cap)) return at.length;
   // A comment line in a code or HTML block is that block's text, as the
   // remap's top-level scan takes it.
   const skip = new Set<number>();

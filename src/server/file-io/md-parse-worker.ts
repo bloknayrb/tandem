@@ -138,7 +138,7 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     // both, so a section past the cap is refused before any of it runs.
     const parsed = parseContainer(message.diskText);
     const comments = parsed.ok ? getSection(parsed.container, "comments") : undefined;
-    if (comments && countComments(comments.lines) > message.maxComments) {
+    if (comments && countComments(comments.lines, message.maxComments) > message.maxComments) {
       return { ok: false, pmdSave: "too-many-comments" };
     }
     const saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root);
