@@ -26,7 +26,8 @@ import { isDefinitionsNode, parseBody } from "../../src/server/file-io/pmd/block
 import { keyOf } from "../../src/server/file-io/pmd/canon.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { referenceOf } from "../../src/server/file-io/pmd/inlines.js";
-import { emitBody, readBack } from "../../src/server/file-io/pmd/save.js";
+import { readBack } from "../../src/server/file-io/pmd/normalize.js";
+import { emitBody } from "../../src/server/file-io/pmd/save.js";
 
 const require = createRequire(import.meta.url);
 

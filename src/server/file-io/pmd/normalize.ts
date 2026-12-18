@@ -36,7 +36,7 @@ import { parseAttrBlock } from "./attrs.js";
 import { parseBody, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { htmlBlockStart } from "./html.js";
-import { parseInlines } from "./inlines.js";
+import { parseInlines, referenceOf } from "./inlines.js";
 import type { RefMap } from "./refs.js";
 import {
   type CharTest,
@@ -71,12 +71,18 @@ export interface NormalizeReport {
   /** The definitions of the body these blocks are in (SPEC 3.1). */
   refs: RefMap;
   /**
-   * The disk body's definitions, when they differ: a link by reference that
+   * What the disk body read as. Its definitions: a link by reference that
    * read on disk but names nothing now (its definition was deleted or
    * renamed) is kept as written, so the save's read-back refuses it rather
-   * than writing it as text.
+   * than writing it as text. Its raw runs: the editor merges touching ones,
+   * and `[s]` `[t]` merged read as one reference, `[s][t]`, to `t`.
    */
-  refsBefore?: RefMap;
+  before?: DiskReads;
+}
+
+export interface DiskReads {
+  refs: RefMap;
+  runs: ReadonlySet<string>;
 }
 
 /** Where phrasing sits: a paragraph keeps line breaks; a heading or table cell is one line. */
@@ -197,21 +203,62 @@ function rawRun(source: string, place: Place, report: NormalizeReport): Phrasing
   // Touching raw runs (`![a](x)![b](y)`) are one run in the editor, which
   // marks raw text alike and so merges neighbours: it stays raw if it reads
   // back as raw runs alone that join to the same text.
-  if (readsAsRawRuns(value, report.refs)) return [{ type: "html", value }];
-  if (report.refsBefore && readsAsRawRuns(value, report.refsBefore))
-    return [{ type: "html", value }];
+  const kept = keptRaw(value, report);
+  if (kept) return kept;
   report.droppedMarks = true;
   return [{ type: "text", value }];
 }
 
-/** Does this source read back as raw runs alone that join to the same text? */
-function readsAsRawRuns(value: string, refs: RefMap): boolean {
+function keptRaw(value: string, report: NormalizeReport): PhrasingContent[] | null {
+  const runs = report.before?.runs;
+  for (const refs of report.before ? [report.refs, report.before.refs] : [report.refs]) {
+    const back = rawRunsOf(value, refs);
+    if (!back) continue;
+    // A reference no run on disk was is touching runs merged: split it back.
+    if (!runs || back.every((n) => !referenceOf(n) || runs.has(n.value))) {
+      return [{ type: "html", value }];
+    }
+    return splitInto(value, runs)?.map((v) => ({ type: "html", value: v })) ?? null;
+  }
+  return null;
+}
+
+/** The raw runs this source reads back as, if it reads as raw runs alone that join to it. */
+function rawRunsOf(value: string, refs: RefMap): { type: "html"; value: string }[] | null {
   const back = parseInlines(value, refs).nodes;
-  return (
-    back.length > 0 &&
-    back.every((n) => n.type === "html") &&
-    back.map((n) => (n as { value: string }).value).join("") === value
-  );
+  if (back.length === 0 || !back.every((n) => n.type === "html")) return null;
+  const runs = back as { type: "html"; value: string }[];
+  return runs.map((n) => n.value).join("") === value ? runs : null;
+}
+
+/** `value` as a sequence of runs the disk holds, if it is one. */
+function splitInto(value: string, runs: ReadonlySet<string>): string[] | null {
+  const best: (string[] | null)[] = [[]];
+  for (let i = 0; i < value.length; i++) {
+    const at = best[i];
+    if (!at) continue;
+    for (const r of runs) {
+      if (r !== "" && !best[i + r.length] && value.startsWith(r, i))
+        best[i + r.length] = [...at, r];
+    }
+  }
+  return best[value.length] ?? null;
+}
+
+/** What a disk body reads as, for `NormalizeReport.before`. */
+export function diskReads(body: string): DiskReads {
+  const disk = parseBody(body);
+  return { refs: disk.refs, runs: rawRunsIn(disk.blocks.map((b) => b.node)) };
+}
+
+/** Every raw run (`html` node) in a body's nodes, at any depth. */
+function rawRunsIn(nodes: readonly { type: string }[], out = new Set<string>()): Set<string> {
+  for (const n of nodes) {
+    if (n.type === "html") out.add((n as unknown as { value: string }).value);
+    const kids = (n as { children?: { type: string }[] }).children;
+    if (kids) rawRunsIn(kids, out);
+  }
+  return out;
 }
 
 /** An image with no URL has no PMD form (the reader needs a target): its alt text stays. */
@@ -261,9 +308,13 @@ function phrasing(
   // An inline directive only starts at a `:` that does not follow a letter,
   // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
   return out.map((n, k) => {
-    // A link by reference written `[name]` would take a link straight after
-    // it as its name: `[name][]` reads the same and takes none.
-    if (isShortcutRef(n) && out[k + 1]?.type === "link") {
+    // A link by reference written `[name]` would take a link or a `[` run
+    // straight after it as its name: `[name][]` reads the same and takes none.
+    const next = out[k + 1];
+    if (
+      isShortcutRef(n) &&
+      (next?.type === "link" || (next?.type === "html" && next.value.startsWith("[")))
+    ) {
       return { type: "html", value: `${(n as { value: string }).value}[]` };
     }
     const prev = out[k - 1];
@@ -613,7 +664,7 @@ export function normalizeForPmd(
   root: Root,
   diskRaw: Set<string> | "all" | undefined,
   refs: RefMap,
-  refsBefore?: RefMap,
+  before?: DiskReads,
 ): { root: Root; report: NormalizeReport } {
   const report: NormalizeReport = {
     droppedMarks: false,
@@ -621,7 +672,7 @@ export function normalizeForPmd(
     reparsed: false,
     diskRaw,
     refs,
-    refsBefore,
+    before,
   };
   return { root: { ...root, children: blocks(root.children, report) }, report };
 }
@@ -732,4 +783,13 @@ export function dropsInWrittenBlock(edited: Root, diskBody: string, refs: RefMap
     if (!one.report.droppedMarks) return false;
     return canonicalize([child]).some((n) => !diskKeys.has(keyOf(n)));
   });
+}
+
+/** A body as the save's read-back sees it: canonical nodes, normalized. */
+export function readBack(body: string): RootContent[] {
+  const parsed = parseBody(body);
+  const nodes = parsed.blocks.map((b) => b.node) as RootContent[];
+  // Read from the written body, so its raw blocks are kept as read.
+  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs);
+  return canonicalize(normal.root.children);
 }

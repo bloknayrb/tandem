@@ -31,7 +31,14 @@ import {
 import { canonicalize, keyOf } from "./canon.js";
 import { dropColumns, isBlankText, leadingSpace } from "./columns.js";
 import { htmlCloser } from "./html.js";
-import { dropsInWrittenBlock, normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
+import {
+  diskReads,
+  dropsInWrittenBlock,
+  normalizeEach,
+  normalizeForPmd,
+  readBack,
+  textSignature,
+} from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import { sameRefs } from "./refs.js";
 import {
@@ -610,19 +617,6 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   return { lines, ctx };
 }
 
-/** A body as the save's read-back sees it: canonical nodes, normalized. */
-export function readBack(body: string): RootContent[] {
-  const parsed = parseBody(body);
-  const nodes = parsed.blocks.map((b) => b.node) as RootContent[];
-  // Read from the written body, so its raw blocks are kept as read.
-  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs);
-  return canonicalize(normal.root.children);
-}
-
-function sameKeys(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((k, i) => k === b[i]);
-}
-
 interface Attempt {
   body: string;
   lines: OutLine[];
@@ -632,7 +626,8 @@ interface Attempt {
 /**
  * The first mode whose output reads back with exactly `target`'s keys and
  * defines exactly the edited tree's link names: written text that reads as a
- * new definition would retarget a reference its keys still match.
+ * new definition would retarget a reference its keys still match. Both
+ * sides go through `treeRefs`, so a raw block read its own way counts alike.
  */
 function firstMatching(
   diskBody: string,
@@ -643,8 +638,10 @@ function firstMatching(
   for (const mode of ["preserve", "spaced", "rewrite"] as const) {
     const { lines, ctx } = emitBody(diskBody, editedCanon, mode);
     const body = lines.map((l) => l.text).join("\n");
-    const same = sameRefs(parseBody(body).refs, refs);
-    if (same && sameKeys(readBack(body).map(keyOf), target)) return { body, lines, ctx };
+    const back = readBack(body);
+    const keys = back.map(keyOf);
+    const same = keys.length === target.length && keys.every((k, i) => k === target[i]);
+    if (same && sameRefs(treeRefs(back), refs)) return { body, lines, ctx };
   }
   return null;
 }
@@ -765,7 +762,7 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const diskRaw = rawSources(diskBody);
   const refs = treeRefs(edited.children);
-  const normal = normalizeForPmd(edited, diskRaw, refs, parseBody(diskBody).refs);
+  const normal = normalizeForPmd(edited, diskRaw, refs, diskReads(diskBody));
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;

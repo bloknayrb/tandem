@@ -561,7 +561,8 @@ function joinBlocks(groups: string[][], blank: boolean, nodes?: BlockContent[]):
     const node = nodes?.[k];
     const sep = blank || (node !== undefined && needsBlank(prev, node));
     if (out.length > 0 && sep) out.push("");
-    out.push(...g);
+    const first = out.length > 0 && !sep && node?.type === "paragraph";
+    out.push(first ? guardUnderDefinitions(g[0], prev) : g[0], ...g.slice(1));
     prev = node;
   });
   return out;

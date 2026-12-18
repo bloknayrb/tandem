@@ -93,6 +93,8 @@ export interface LeafBlock extends BlockBase {
    * document, so no comment is on one and it has no passage text.
    */
   definitions?: true;
+  /** Definitions whose paragraph's other lines follow them as the next block. */
+  heads?: true;
 }
 
 export interface ListBlock extends BlockBase {
@@ -280,12 +282,13 @@ export function isDefinitionsNode(node: unknown): boolean {
 }
 
 /** The raw block of a paragraph's first `n` lines, which are definitions. */
-function definitionsLeaf(lines: SrcLine[], n: number): LeafBlock[] {
+function definitionsLeaf(lines: SrcLine[], n: number, heads: boolean): LeafBlock[] {
   if (n === 0) return [];
   const own = lines.slice(0, n);
   const node = rawNode(own);
   definitionNodes.add(node);
-  return [{ kind: "leaf", node, lines: own, gap: 0, definitions: true }];
+  const leaf: LeafBlock = { kind: "leaf", node, lines: own, gap: 0, definitions: true };
+  return [heads ? { ...leaf, heads: true } : leaf];
 }
 
 function setextLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
@@ -300,19 +303,19 @@ function setextLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
     inlineSource(rest),
     rest,
   );
-  return [...definitionsLeaf(leaf.lines, n), heading];
+  return [...definitionsLeaf(leaf.lines, n, true), heading];
 }
 
 function paraLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
   const n = definitionLines(leaf.lines);
   const lines = leaf.lines.slice(n);
-  if (lines.length === 0) return definitionsLeaf(leaf.lines, n);
+  if (lines.length === 0) return definitionsLeaf(leaf.lines, n, false);
   const source = inlineSource(lines);
   const inl = inlines(ctx, source);
   htmlIssues(ctx, lines, source, inl.html);
   const node: BlockContent = { type: "paragraph", children: inl.nodes };
   return [
-    ...definitionsLeaf(leaf.lines, n),
+    ...definitionsLeaf(leaf.lines, n, true),
     { kind: "leaf", node, lines, gap: 0, text: inl.text, ids: inlineDirectiveIds(node) },
   ];
 }

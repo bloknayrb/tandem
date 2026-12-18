@@ -9,6 +9,7 @@ import type { Paragraph, PhrasingContent, Root } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
+import { indexBody } from "../../src/server/file-io/pmd/anchor.js";
 import {
   isDefinitionsNode,
   type PmdBlock,
@@ -26,10 +27,14 @@ function file(body: string): string {
   return `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
 }
 
-function editorTree(text: string): Root {
+function roundTrip(tree: Root): Root {
   const doc = new Y.Doc();
-  mdastToYDoc(doc, loadPmd(text).tree);
+  mdastToYDoc(doc, tree);
   return yDocToMdast(doc);
+}
+
+function editorTree(text: string): Root {
+  return roundTrip(loadPmd(text).tree);
 }
 
 /** The first paragraph's inline nodes, as read. */
@@ -350,5 +355,70 @@ describe("saving a body with links by reference", () => {
     const out = savePmd(text, tree).text;
     expect(out).toContain("New top.\n\n[a]: /u\nAlpha beta [a].");
     expect(out).toContain("::: comment {at=4 ");
+  });
+  it("splits two touching references the editor merged, so each keeps its target", () => {
+    const text = file("See [s] [t] now.\n\n[s]: /s\n[t]: /t");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
+    const merged = roundTrip(tree);
+    expect((merged.children[0] as Paragraph).children[1]).toEqual({
+      type: "html",
+      value: "[s][t]",
+    });
+    const out = savePmd(text, merged).text;
+    expect(out).toContain("See [s][][t] now.");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("escapes a `(` typed straight after an image by reference", () => {
+    const text = file("See ![s] here.\n\n[s]: /img");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    (p.children[2] as { value: string }).value = "(note) here.";
+    expect(savePmd(text, tree).text).toContain("See ![s]\\(note) here.");
+  });
+
+  it("escapes a quoted line written under a definition inside a list item", () => {
+    const refs = parseBody("[s]: /u").refs;
+    const list = {
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [
+        {
+          type: "listItem",
+          spread: false,
+          children: [
+            { type: "html", value: "[s]: /u" },
+            {
+              type: "paragraph",
+              children: [
+                { type: "text", value: '"quoted" ' },
+                { type: "html", value: "[s]" },
+              ],
+            },
+          ],
+        },
+      ],
+    } as unknown as Paragraph;
+    const lines = writeBlock(list, newReport(refs));
+    expect(lines).toEqual(["- [s]: /u", '  \\"quoted" [s]']);
+    expect(parseBody(lines.join("\n")).refs.get("S")).toEqual({ url: "/u", title: null });
+  });
+
+  it("saves a file whose too-deep directive holds a definition-shaped line", () => {
+    const open = Array.from({ length: 34 }, () => "::: note").join("\n");
+    const close = Array.from({ length: 34 }, () => ":::").join("\n");
+    const text = file(`${open}\n[a]: /u\n${close}\n\nText.`);
+    const tree = editorTree(text);
+    const last = tree.children[tree.children.length - 1] as Paragraph;
+    (last.children[0] as { value: string }).value = "Text more.";
+    expect(savePmd(text, tree).text).toContain("\n\nText more.\n");
+  });
+
+  it("gives definitions' lines to the paragraph under them only, not to a heading or closer", () => {
+    expect(indexBody("[a]: /u\nAlpha.").starts.get(1)?.start).toBe(2);
+    expect(indexBody("[a]: /u\n# Heading").starts.get(1)?.kind).toBe("html");
   });
 });

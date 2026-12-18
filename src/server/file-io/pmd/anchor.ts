@@ -70,10 +70,10 @@ function indexed(b: PmdBlock, raw?: IndexedBlock["raw"]): IndexedBlock {
 /**
  * Link reference definitions are no block (SPEC 3.1): a comment whose `at`
  * names their first line, written when they read as the start of the
- * paragraph under them, is on that paragraph.
+ * paragraph (or setext heading) under them, is on that block.
  */
-function definesAbove(b: PmdBlock, next: PmdBlock | undefined): boolean {
-  return b.kind === "leaf" && b.definitions === true && next?.gap === 0;
+function definesAbove(b: PmdBlock): boolean {
+  return b.kind === "leaf" && b.heads === true;
 }
 
 export function indexBody(body: string): BodyIndex {
@@ -103,10 +103,10 @@ export function indexBody(body: string): BodyIndex {
   const deferred: PmdBlock[] = [];
   type Raw = { start: number; list: IndexedBlock[]; own?: PmdBlock };
   const visit = (blocks: PmdBlock[], raw?: Raw) => {
-    blocks.forEach((b, k) => {
-      if (definesAbove(b, blocks[k + 1])) {
+    for (const b of blocks) {
+      if (definesAbove(b)) {
         deferred.push(b);
-        return;
+        continue;
       }
       const e = add(b, raw && { start: raw.start, pos: raw.list.length });
       if (raw) raw.list.push(e);
@@ -121,7 +121,7 @@ export function indexBody(body: string): BodyIndex {
         const own = b.inner.find((c) => c.kind === "leaf" && c.cells !== undefined);
         visit(b.inner, { start: e.start, list, own });
       }
-    });
+    }
   };
   visit(parseBody(body).blocks);
   return ix;

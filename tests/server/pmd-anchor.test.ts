@@ -11,7 +11,8 @@ import { indexBody, quoteSurvives, uniqueHolder } from "../../src/server/file-io
 import { bodyText, parseContainer } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { verifyWritten } from "../../src/server/file-io/pmd/gate.js";
-import { PmdSaveError, readBack } from "../../src/server/file-io/pmd/save.js";
+import { readBack } from "../../src/server/file-io/pmd/normalize.js";
+import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
 
 function file(body: string, comments = ""): string {
   const section = comments ? `%PMD:comments\n${comments}\n` : "";
