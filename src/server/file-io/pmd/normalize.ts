@@ -34,6 +34,7 @@ import type {
 } from "mdast";
 import { parseAttrBlock } from "./attrs.js";
 import { parseBody } from "./blocks.js";
+import { htmlBlockStart } from "./html.js";
 import { parseInlines } from "./inlines.js";
 import {
   type CharTest,
@@ -422,13 +423,44 @@ function code(node: Code, report: NormalizeReport): Code {
 }
 
 /** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */
+/**
+ * A raw run that starts a paragraph line (`<!-- note -->`, `<div>`) would be
+ * read as an HTML block there, not as part of the paragraph, and the writer
+ * cannot escape a raw run: such a run is kept as text, reported. At the
+ * paragraph's start any HTML block opens; after a line end, only one that
+ * may interrupt a paragraph (types 1 to 6).
+ */
+function blockLikeRunsAsText(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
+  return nodes.map((n, k) => {
+    if (n.type !== "html") return n;
+    const prev = nodes[k - 1];
+    const lineStart =
+      k === 0 || prev?.type === "break" || (prev?.type === "text" && prev.value.endsWith("\n"));
+    if (!lineStart || htmlBlockStart(lineFrom(nodes, k), k > 0) === 0) return n;
+    report.droppedMarks = true;
+    return { type: "text", value: n.value };
+  });
+}
+
+/** The written line that starts with node `k` (a tag alone on its line is HTML type 7). */
+function lineFrom(nodes: PhrasingContent[], k: number): string {
+  const head = (nodes[k] as { value: string }).value;
+  if (head.includes("\n")) return head.split("\n", 1)[0];
+  const next = nodes[k + 1];
+  if (next === undefined || next.type === "break") return head;
+  return head + (next.type === "text" ? next.value.split("\n", 1)[0] : "x");
+}
+
 function lfOnly(s: string): string {
   return s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
 }
 
 function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "paragraph") {
-    const children = trimEdges(phrasing(node.children, "para", report));
+    const children = blockLikeRunsAsText(
+      trimEdges(phrasing(node.children, "para", report)),
+      report,
+    );
     return children.length === 0 ? null : ({ ...node, children } as T);
   }
   if (node.type === "heading")

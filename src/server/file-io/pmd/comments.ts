@@ -28,6 +28,7 @@ import {
   uniqueHolder,
 } from "./anchor.js";
 import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
+import { isCloserLine, isDirectiveOpen } from "./block-starts.js";
 import { type PmdBlock, parseBody } from "./blocks.js";
 import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
 
@@ -645,20 +646,37 @@ function topLevelCommentLines(lines: string[]): Set<number> {
   const out = new Set<number>();
   let depth = 0;
   for (const b of parseBody(lines.join("\n")).blocks) {
-    if (depth === 0) {
-      const code = new Set<number>();
-      codeLines(b, code);
-      for (const line of b.lines) {
-        // The reader takes a comment opener indented up to three spaces.
-        const raw = (lines[line.abs - 1] ?? "").replace(/^ {0,3}/, "");
-        if (!code.has(line.abs) && COMMENT_LINE.test(raw)) out.add(line.abs);
-      }
-    }
+    if (depth === 0) blockCommentLines(b, lines, out);
     if (b.kind !== "leaf") continue;
     if (b.marker === "open") depth++;
     else if (b.marker === "close") depth = Math.max(0, depth - 1);
   }
   return out;
+}
+
+/**
+ * The comment lines of a block at the section's top level. A directive
+ * marker line is one block of its own; inside any other block (an HTML block,
+ * a raw `::: table`, a list) directives are tracked line by line, so a reply
+ * inside a comment that block swallowed is not taken for a top-level one.
+ */
+function blockCommentLines(b: PmdBlock, lines: string[], out: Set<number>): void {
+  // The reader takes a comment opener indented up to three spaces.
+  const raw = (abs: number) => (lines[abs - 1] ?? "").replace(/^ {0,3}/, "");
+  if (b.kind === "leaf" && b.marker !== undefined) {
+    if (COMMENT_LINE.test(raw(b.lines[0].abs))) out.add(b.lines[0].abs);
+    return;
+  }
+  const code = new Set<number>();
+  codeLines(b, code);
+  let depth = 0;
+  for (const line of b.lines) {
+    if (code.has(line.abs)) continue;
+    const t = raw(line.abs);
+    if (depth === 0 && COMMENT_LINE.test(t)) out.add(line.abs);
+    if (isDirectiveOpen(t) !== null || /^:{3,} ?comment(?= |$)/.test(t)) depth++;
+    else if (isCloserLine(t)) depth = Math.max(0, depth - 1);
+  }
 }
 
 /** The lines of every code block in `b`, at any depth of lists and quotes. */

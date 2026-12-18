@@ -3468,3 +3468,52 @@ describe("PMD save, spec 6c9d3d0 review round 14", () => {
     });
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 15", () => {
+  const edit = (disk: string, change: (p: Paragraph) => void) => {
+    const text = file(disk);
+    const tree = editorTree(text);
+    change(tree.children[0] as Paragraph);
+    return savePmd(text, tree);
+  };
+
+  it("saves a paragraph whose edit leaves a block-starting raw run at a line start", () => {
+    const out = edit("Hello <!-- note --> world", (p) => {
+      p.children.shift();
+    });
+    expect(bodyOf(out.text).trimEnd()).toBe("\\<!-- note --> world");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(true);
+  });
+
+  it("keeps a raw tag at a paragraph's start that is not alone on its line", () => {
+    const out = edit("<span>x</span> world here", (p) => {
+      const last = p.children[p.children.length - 1] as { value: string };
+      last.value = last.value.replace("here", "there");
+    });
+    expect(bodyOf(out.text).trimEnd()).toBe("<span>x</span> world there");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+
+  it("does not take a reply inside a swallowed comment for a top-level comment", () => {
+    const oldBody = "a\n\nb\n\nc\n\nd";
+    const r = remapComments(
+      [
+        "<div>",
+        '::: comment {#c1 at=3 quote="b"}',
+        '::: comment {#c2 re=c1 at=7 quote="d"}',
+        ":::",
+        ":::",
+      ],
+      new Map([
+        [1, 3],
+        [3, 5],
+        [5, 7],
+        [7, 9],
+      ]),
+      `x\n\n${oldBody}`,
+      oldBody,
+    );
+    expect(r.lines[1]).toContain("at=5");
+    expect(r.lines[2]).toContain("at=7");
+  });
+});
