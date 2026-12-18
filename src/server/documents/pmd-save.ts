@@ -171,6 +171,8 @@ const NOTICE_TEXT: { [K in PmdNotice["kind"]]: (n: NoticeOf<K>) => string } = {
     "Some text was saved in a slightly different block structure; reopen the file to see it as saved.",
   "directive-closed": (n) =>
     `${n.count} ${counted(n.count, "table block was missing its", "table blocks were missing their")} closing line, which was put back.`,
+  "html-closed": (n) =>
+    `${n.count} raw HTML ${counted(n.count, "block that never ended was", "blocks that never ended were")} given an end line, so the text after ${counted(n.count, "it", "them")} stays separate.`,
   "directive-unwrapped": (n) =>
     `${n.count} ${counted(n.count, "closing line left behind by a deleted block was", "closing lines left behind by a deleted block were")} removed.`,
   "duplicate-ids": (n) =>

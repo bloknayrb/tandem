@@ -57,8 +57,10 @@ function unsafeNotice(c: PmdLoadPayload["conditions"]): string {
 
 function issueCountNotice(count: number): string {
   return (
-    `${count} line${count === 1 ? "" : "s"} of this file's text don't follow Portable ` +
-    "Markdown exactly, so they are shown as written."
+    // Counted by the line each issue starts on: an HTML block or an unclosed
+    // fence is one place however many lines it runs to.
+    `${count} place${count === 1 ? "" : "s"} in this file's text ${count === 1 ? "doesn't" : "don't"} follow Portable ` +
+    "Markdown exactly, so what doesn't is kept as written."
   );
 }
 

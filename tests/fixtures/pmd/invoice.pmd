@@ -23,9 +23,9 @@ Northwind Paper Ltd, 4 Mill Lane, Leeds. Invoice date 1 December 2026, due in 30
 | Toner, black         |   20 |      61.90 |  1238.00 |
 | Envelopes, C5        |  350 |       0.12 |    42.00 |
 | Returned pallet      |    1 |     -18.00 |   -18.00 |
-| Subtotal             |    < |          < |  6662.00 | {name=subtotal .sum is="sum(above)"}
-| VAT 22%              |    < |          < |  1465.64 | {name=vat is="round(subtotal * 0.22, 2)"}
-| Total due            |    < |          < |  8127.64 | {#total .sum is="subtotal + vat"}
+| Subtotal             |    < |          < |  6662.00 | {name=subtotal .sum for=net is="sum(above)"}
+| VAT 22%              |    < |          < |  1465.64 | {name=vat for=net is="round(subtotal * 0.22, 2)"}
+| Total due            |    < |          < |  8127.64 | {#total .sum for=net is="subtotal + vat"}
 
 Order lines and totals, in euros.
 :::

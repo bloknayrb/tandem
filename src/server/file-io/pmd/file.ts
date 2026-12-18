@@ -15,6 +15,7 @@
  */
 import type { Root, RootContent } from "mdast";
 import {
+  isCloserLine,
   isDirectiveOpen,
   type PmdBlock,
   type PmdIssue,
@@ -35,6 +36,7 @@ import {
   withSection,
 } from "./container.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
+import { htmlCloser } from "./html.js";
 import { textSignature } from "./normalize.js";
 import { PmdSaveError, type SaveBodyResult, saveBody } from "./save.js";
 
@@ -46,6 +48,8 @@ export type PmdNotice =
   /** The file reads back with the same text in a different block structure. */
   | { kind: "reshaped" }
   | { kind: "directive-closed"; count: number }
+  /** HTML blocks that never ended got their end marker, so what follows stays its own. */
+  | { kind: "html-closed"; count: number }
   /** Closers of nested directives whose opening line was deleted were removed. */
   | { kind: "directive-unwrapped"; count: number }
   /**
@@ -112,24 +116,40 @@ interface Closed {
   reshaped?: boolean;
 }
 
-const CLOSER = /^:{3,}$/;
-
 /**
  * Each line of a body that a leaf block holds, by line number, as its
  * container sees it: a line inside a quote or list item without the `> ` or
  * indent before it.
  */
-function relativeLines(body: string): Map<number, string> {
-  const out = new Map<number, string>();
+function relativeLines(body: string): Map<number, SrcLine> {
+  const out = new Map<number, SrcLine>();
   const visit = (blocks: PmdBlock[]) => {
     for (const b of blocks) {
       if (b.kind === "quote") visit(b.children);
       else if (b.kind === "list") for (const it of b.items) visit(it.children);
-      else for (const l of b.lines) out.set(l.abs, l.text);
+      else for (const l of b.lines) out.set(l.abs, l);
     }
   };
   visit(parseBody(body).blocks);
   return out;
+}
+
+/**
+ * The container prefix of a line whose text, as its container sees it,
+ * starts at column `col`: the characters before that column, and a tab the
+ * prefix only partly used as the spaces it used (`>\t:::` read at column 2
+ * gives `> `), since the text keeps the rest of that tab as spaces.
+ */
+function prefixTo(line: string, col: number): string {
+  let c = 0;
+  let i = 0;
+  while (i < line.length) {
+    const next = line[i] === "\t" ? c + 4 - (c % 4) : c + 1;
+    if (next > col) break;
+    c = next;
+    i++;
+  }
+  return line.slice(0, i) + " ".repeat(col - c);
 }
 
 /**
@@ -139,18 +159,20 @@ function relativeLines(body: string): Map<number, string> {
  * (`::: note` to `::: tip`) still opens, while a closer replaced by a
  * paragraph is paired with it but is gone.
  */
-function survivesIn(lineMap: Map<number, number>, rel: Map<number, string>) {
-  return (abs: number, text: string) => {
-    const at = lineMap.get(abs);
+function survivesIn(lineMap: Map<number, number>, rel: Map<number, SrcLine>) {
+  return (line: SrcLine) => {
+    const at = lineMap.get(line.abs);
     if (at === undefined) return false;
-    const now = rel.get(at) ?? "";
-    if (CLOSER.test(text)) return CLOSER.test(now);
-    if (isDirectiveOpen(text)) return isDirectiveOpen(now) !== null;
-    return now === text;
+    const now = rel.get(at) ?? { text: "", abs: at };
+    const col = line.col ?? 0;
+    const nowCol = now.col ?? 0;
+    if (isCloserLine(line.text, col)) return isCloserLine(now.text, nowCol);
+    if (isDirectiveOpen(line.text, col)) return isDirectiveOpen(now.text, nowCol) !== null;
+    return now.text === line.text;
   };
 }
 
-type Survives = (abs: number, text: string) => boolean;
+type Survives = (line: SrcLine) => boolean;
 
 /**
  * Collect into `drop` the closers, within one container's blocks and the
@@ -159,19 +181,27 @@ type Survives = (abs: number, text: string) => boolean;
  */
 function orphanClosers(blocks: PmdBlock[], survives: Survives, drop: number[]): void {
   const open: SrcLine[] = [];
-  for (const b of blocks) {
+  blocks.forEach((b, k) => {
     if (b.kind === "quote") orphanClosers(b.children, survives, drop);
     if (b.kind === "list") for (const it of b.items) orphanClosers(it.children, survives, drop);
-    if (b.kind !== "leaf") continue;
+    if (b.kind !== "leaf") return;
     const line = b.lines[0];
     if (b.marker === "open") open.push(line);
-    if (b.marker !== "close") continue;
+    if (b.marker !== "close") return;
     const opener = open.pop();
-    if (!opener || survives(opener.abs, opener.text) || !survives(line.abs, line.text)) continue;
+    if (!opener || survives(opener) || !survives(line)) return;
+    // The closer is what ends an HTML block of type 1 to 5 before it, which a
+    // blank line in its place would not: it stays, as the read-back judged it.
+    if (endsOpenHtml(blocks[k - 1])) return;
     // Any surviving directive around it, not only the nearest (which this edit
     // may have deleted too), would be closed early by this closer.
-    if (open.some((o) => survives(o.abs, o.text))) drop.push(line.abs);
-  }
+    if (open.some((o) => survives(o))) drop.push(line.abs);
+  });
+}
+
+/** Is this an HTML block of type 1 to 5 that only the block after it ends? */
+function endsOpenHtml(b: PmdBlock | undefined): boolean {
+  return b?.kind === "leaf" && b.node.type === "html" && htmlCloser(b.node.value) !== undefined;
 }
 
 /** A body's blocks as mdast, leaving out the leaf blocks starting at `gone` lines. */
@@ -216,8 +246,7 @@ function dropOrphanClosers(
   const gone = new Set(drop.map((abs) => lineMap.get(abs) as number));
   const out = lines.map((l, k) => {
     if (!gone.has(k + 1)) return l;
-    const inner = rel.get(k + 1) ?? l;
-    return l.slice(0, l.length - inner.length).trimEnd();
+    return prefixTo(l, rel.get(k + 1)?.col ?? 0).trimEnd();
   });
   const kept = new Map([...lineMap].filter(([, line]) => !gone.has(line)));
   // A blank line does not end a list, so two lists either side of the closer
@@ -246,7 +275,7 @@ function deletedClosers(diskBody: string, lineMap: Map<number, number>, lines: s
     if (b.marker === "open") open.push(line);
     if (b.marker !== "close") continue;
     const opener = open.pop();
-    if (!survives(line.abs, line.text) && opener && survives(opener.abs, opener.text)) {
+    if (!survives(line) && opener && survives(opener)) {
       out.push({ abs: line.abs, text: line.text });
     }
   }
@@ -398,12 +427,10 @@ function nestedCloserInserts(lines: string[], diskBody: string, lineMap: Map<num
   // the closer's own text, since an item renumbered wider indents deeper.
   const prefixOf = (opener: SrcLine) => {
     const at = lineMap.get(opener.abs) as number;
-    const full = lines[at - 1] ?? "";
-    const inner = rel.get(at) ?? full;
-    return full.slice(0, full.length - inner.length).replace(/[^\s>]/g, " ");
+    return prefixTo(lines[at - 1] ?? "", rel.get(at)?.col ?? 0).replace(/[^\s>]/g, " ");
   };
   const restorable = (closer: SrcLine, opener: SrcLine | undefined) => {
-    if (!opener || survives(closer.abs, closer.text) || !survives(opener.abs, opener.text)) {
+    if (!opener || survives(closer) || !survives(opener)) {
       return false;
     }
     const at = lineMap.get(opener.abs);
@@ -523,6 +550,7 @@ function remapSection(
 /** What the written body could not keep of the edit. */
 function lossNotices(saved: SaveBodyResult): PmdNotice[] {
   const out: PmdNotice[] = [];
+  if (saved.htmlClosed > 0) out.push({ kind: "html-closed", count: saved.htmlClosed });
   if (saved.report.droppedMarks) out.push({ kind: "marks-dropped" });
   if (saved.tasksAsText) out.push({ kind: "tasks-as-text" });
   return out;

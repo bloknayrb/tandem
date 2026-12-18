@@ -3,11 +3,11 @@
  * Unchanged blocks never come through here; `save.ts` writes them from their
  * original source.
  *
- * Written by hand rather than through remark-stringify, whose output PMD reads
- * differently: it emits character references (`&#x20;`), which PMD reads as
- * literal text; `*` and `1)` list markers, which PMD rejects or reads as text;
- * and it leaves `::: x`, `:name[`, `{.x}` and `%PMD:` unescaped where PMD reads
- * them as constructs.
+ * Written by hand rather than through remark-stringify, which leaves
+ * `::: x`, `:name[`, `{.x}`, `|` rows and `%PMD:` unescaped where PMD reads
+ * them as constructs. Everything written is read back by the same reader
+ * before a save goes through (`save.ts`), so an escape missed here costs a
+ * refused save, never a file that reads otherwise.
  *
  * Marks PMD has no syntax for (strikethrough and the like) are written as their
  * text; the caller reports that once.
@@ -22,6 +22,10 @@ import type {
   PhrasingContent,
   Table,
 } from "mdast";
+import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
+import { matchEntity } from "./entities.js";
+import { htmlBlockEnds, htmlBlockStart } from "./html.js";
+import { parseInlines } from "./inlines.js";
 import {
   absentMarkChar,
   isAnySpace,
@@ -32,6 +36,14 @@ import {
   trimEndBy,
   trimStartBy,
 } from "./space.js";
+import {
+  BRACKETS,
+  type Edges,
+  endsWithBareBang,
+  isInlineDirective,
+  isLinkLike,
+  unflankedMarks,
+} from "./write-marks.js";
 
 export interface WriteReport {
   /** Text whose formatting PMD cannot express was written plain. */
@@ -45,6 +57,8 @@ interface Ctx {
   inHeading?: boolean;
   /** In a paragraph: a raw run's line ends are written as this marker (`rawBreakFor`). */
   rawBreak?: string;
+  /** Bullets or delimiters of the lists beside the next list, which it must not reuse. */
+  listAvoid?: string;
 }
 
 /**
@@ -66,9 +80,23 @@ function rawBreakFor(children: PhrasingContent[]): string {
 
 const ALWAYS_ESCAPE = /[\\*`[\]]/;
 
+/** A letter or digit: a `_` between two of these can neither open nor close emphasis. */
+const WORD_CHAR = /^[\p{L}\p{N}]$/u;
+
+/** Would a `&` here be read as a character written by name or number? */
+function startsEntity(value: string, i: number): boolean {
+  return value[i] === "&" && matchEntity(value, i) !== null;
+}
+
 function escapeChar(value: string, i: number, ctx: Ctx): boolean {
   const c = value[i];
   if (ALWAYS_ESCAPE.test(c)) return true;
+  // Inside a word (`snake_case`) a `_` stays bare; at a node's edge the
+  // character beyond is unknown, so it is escaped.
+  if (c === "_") return !(WORD_CHAR.test(value[i - 1] ?? "") && WORD_CHAR.test(value[i + 1] ?? ""));
+  if (c === "&") return startsEntity(value, i);
+  // A `<` before anything but whitespace could start an address or HTML.
+  if (c === "<") return !/^[ \t\n]?$/.test(value[i + 1] ?? "");
   if (c === "|") return ctx.inTable;
   if (c === "{") return ctx.inHeading === true;
   if (c === ":") {
@@ -92,11 +120,49 @@ function codeSpan(value: string): string {
   let n = 1;
   for (const m of value.matchAll(/`+/g)) n = Math.max(n, m[0].length + 1);
   const fence = "`".repeat(n);
-  return `${fence}${value.replace(/\n/g, " ")}${fence}`;
+  const v = value.replace(/\n/g, " ");
+  // A span that starts and ends with a space loses one of each when read:
+  // one more is written on each side. So is one that starts or ends with a
+  // backtick, which would otherwise join the fence's run.
+  const spaced = v.length >= 2 && v.startsWith(" ") && v.endsWith(" ") && /[^ ]/.test(v);
+  const pad = spaced || v.startsWith("`") || v.endsWith("`") ? " " : "";
+  return `${fence}${pad}${v}${pad}${fence}`;
+}
+
+/** Whitespace and control characters in a target, as they are written (percent-encoded). */
+function encodeUrlChars(url: string): string {
+  return url.replace(/[\s\x00-\x1f\x7f]/g, (c) =>
+    c === " " || (/\s/.test(c) && c.charCodeAt(0) > 0x7f)
+      ? encodeURIComponent(c)
+      : `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
+  );
 }
 
 function escapeUrl(url: string): string {
-  return url.replace(/[\\()]/g, (c) => `\\${c}`).replace(/\s/g, "%20");
+  // An empty target is written between `<` and `>`.
+  if (url === "") return "<>";
+  let out = "";
+  const enc = encodeUrlChars(url);
+  for (let i = 0; i < enc.length; i++) {
+    const c = enc[i];
+    out += /[\\()<>]/.test(c) || startsEntity(enc, i) ? `\\${c}` : c;
+  }
+  return out;
+}
+
+/**
+ * A link title as written: between double quotes, `"` and `\` and `&`
+ * escaped, and in a table cell `|` too, which would otherwise end the cell.
+ */
+function titleSource(title: string | null | undefined, inTable: boolean): string {
+  if (!title) return "";
+  let out = "";
+  for (let i = 0; i < title.length; i++) {
+    const c = title[i];
+    const escaped = c === '"' || c === "\\" || (inTable && c === "|") || startsEntity(title, i);
+    out += escaped ? `\\${c}` : c;
+  }
+  return ` "${out.replace(/[ \t]*\n[ \t]*/g, " ")}"`;
 }
 
 /** An image as PMD source; the reader keeps it as this exact raw run. */
@@ -111,39 +177,19 @@ export function imageSource(node: Image, inTable = false): string {
  * keeps it as this exact raw run, since the editor's link mark has nothing to
  * sit on.
  */
-export function blankLinkSource(url: string, text: string, inTable = false): string {
+export function blankLinkSource(
+  url: string,
+  text: string,
+  inTable = false,
+  title: string | null = null,
+): string {
   const target = inTable ? escapeUrl(url).replace(/\|/g, "%7C") : escapeUrl(url);
-  return `[${text.replace(/\s/g, " ")}](${target})`;
+  return `[${text.replace(/\s/g, " ")}](${target}${titleSource(title, inTable)})`;
 }
 
-/** A URL as it reads back once written (`escapeUrl` encodes whitespace). */
+/** A URL as it reads back once written (`escapeUrl` encodes whitespace and control characters). */
 export function pmdUrl(url: string): string {
-  return url.replace(/\s/g, "%20");
-}
-
-/**
- * Do the written parts end in a `!` that no backslash escapes? An even run of
- * backslashes before it escapes only itself. Reads back from the end of the
- * parts only (a joined string would be flattened at every check), so checking
- * before every link stays linear in the paragraph.
- */
-function endsWithBareBang(parts: string[]): boolean {
-  let p = parts.length - 1;
-  while (p >= 0 && parts[p] === "") p--;
-  if (p < 0 || !parts[p].endsWith("!")) return false;
-  let slashes = 0;
-  let k = parts[p].length - 2;
-  while (p >= 0) {
-    const part = parts[p];
-    while (k >= 0 && part[k] === "\\") {
-      slashes++;
-      k--;
-    }
-    if (k >= 0) break;
-    p--;
-    k = p >= 0 ? parts[p].length - 1 : -1;
-  }
-  return slashes % 2 === 0;
+  return encodeUrlChars(url);
 }
 
 /** `*x*` with any edge whitespace moved outside the delimiters. */
@@ -178,30 +224,39 @@ function joinText(nodes: PhrasingContent[]): PhrasingContent[] {
  * before a link would make it an image, and a `{` right after an inline
  * directive would become its attribute block.
  */
-function writeChildren(children: PhrasingContent[], ctx: Ctx): string {
+function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): string {
   const out: string[] = [];
+  const inners: (string | null)[] = [];
   const nodes = joinText(children);
   nodes.forEach((n, k) => {
-    let w = writeInline(n, ctx);
+    const marked = n.type === "emphasis" || n.type === "strong";
+    const inner = marked ? writeChildren(n.children, ctx) : null;
+    inners.push(inner);
+    let w =
+      inner === null ? writeInline(n, ctx) : wrapMark(inner, n.type === "strong" ? "**" : "*");
     const prev = nodes[k - 1];
     // A `!` before a link, or before a raw run that starts as one, would
     // make it an image.
-    const linkLike = n.type === "link" || (n.type === "html" && n.value.startsWith("["));
-    if (linkLike && endsWithBareBang(out)) {
+    if (isLinkLike(n) && endsWithBareBang(out)) {
       let p = out.length - 1;
       while (out[p] === "") p--;
       out[p] = `${out[p].slice(0, -1)}\\!`;
     }
-    if (
-      n.type === "text" &&
-      prev?.type === "html" &&
-      prev.value.startsWith(":") &&
-      w.startsWith("{")
-    ) {
+    if (n.type === "text" && isInlineDirective(prev) && w.startsWith("{")) {
       w = `\\${w}`;
     }
     out.push(w);
   });
+  // Marks whose runs touch are read back with their neighbours, as one
+  // run's split depends on the run lengths on both sides (`**a***b*` is
+  // strong then emphasis; `*a****b*` is not).
+  const rejoins = (k: number) => {
+    const lo = Math.max(0, k - 1);
+    const hi = Math.min(out.length, k + 2);
+    const back = parseInlines(out.slice(lo, hi).join("")).nodes;
+    return markShape(back) === markShape(nodes.slice(lo, hi));
+  };
+  unflankedMarks(out, inners, nodes, ctx.report, edges, rejoins);
   return out.join("");
 }
 
@@ -216,7 +271,7 @@ function writeInline(node: PhrasingContent, ctx: Ctx): string {
     case "inlineCode":
       return codeSpan(node.value);
     case "link":
-      return `[${writeChildren(node.children, ctx)}](${escapeUrl(node.url)})`;
+      return `[${writeChildren(node.children, ctx, BRACKETS)}](${escapeUrl(node.url)}${titleSource(node.title, ctx.inTable)})`;
     case "break":
       return ctx.inTable ? " " : "\\\n";
     case "html":
@@ -236,18 +291,82 @@ function writeOther(node: PhrasingContent, ctx: Ctx): string {
 }
 
 /**
+ * What would start a block, or underline the line above as a heading, at the
+ * beginning of a paragraph line: a heading, a quote, a bullet, a table row, a
+ * directive, a section marker, a `~~~` fence, a line of `=` or of `-`.
+ */
+const LINE_START = /^(#{1,6}([ \t]|$)|>|[-+*]([ \t]|$)|\||:{2,}|%PMD:|~{3,}|=+[ \t]*$|-[- \t]*$)/;
+
+/**
  * Escape what would start a block at the beginning of a paragraph line, and
- * drop indentation (an indented line is an error in PMD).
+ * drop indentation (four columns of it would start a code block).
  */
 function escapeLineStart(line: string): string {
   const t = line.replace(/^[ \t]+/, "");
-  if (/^(#{1,6}( |$)|>|- |-$|---$|\||:{2,}|%PMD:|\+ )/.test(t)) return `\\${t}`;
-  const ord = /^(\d{1,9})\.( |$)/.exec(t);
+  if (LINE_START.test(t)) return `\\${t}`;
+  const ord = /^(\d{1,9})[.)]([ \t]|$)/.exec(t);
   if (ord) return `${ord[1]}\\${t.slice(ord[1].length)}`;
   return t;
 }
 
+/**
+ * The text of inline content with the marks on each stretch of it, as the
+ * editor holds them (marks per character, so `***x***` read as emphasis in
+ * strong or strong in emphasis is the same). Other nodes count by their
+ * text, so only a mark that moved or vanished differs.
+ */
+function markShape(nodes: readonly PhrasingContent[]): string {
+  const runs: [string, string][] = [];
+  const walk = (list: readonly PhrasingContent[], em: boolean, strong: boolean) => {
+    for (const n of list) {
+      if (n.type === "emphasis" || n.type === "strong") {
+        walk(n.children, em || n.type === "emphasis", strong || n.type === "strong");
+        continue;
+      }
+      if ("children" in n) {
+        walk(n.children as PhrasingContent[], em, strong);
+        continue;
+      }
+      const text = "value" in n && typeof n.value === "string" ? n.value : " ";
+      const marks = `${em ? "e" : ""}${strong ? "s" : ""}`;
+      const last = runs[runs.length - 1];
+      if (last && last[1] === marks) last[0] += text;
+      else runs.push([text, marks]);
+    }
+  };
+  walk(nodes, false, false);
+  return runs
+    .map(([text, marks]) => `${text.replace(/\s+/g, " ")}\u0002${marks}\u0003`)
+    .join("")
+    .trim();
+}
+
+/** Inline content with every emphasis and strong mark taken off. */
+function withoutMarks(nodes: readonly PhrasingContent[]): PhrasingContent[] {
+  return nodes.flatMap((n): PhrasingContent[] => {
+    if (n.type === "emphasis" || n.type === "strong") return withoutMarks(n.children);
+    if (n.type === "link") return [{ ...n, children: withoutMarks(n.children) }];
+    return [n];
+  });
+}
+
+/**
+ * A paragraph whose `*` runs would pair up other than as written (a mark
+ * nested against a neighbour's run, `***x*a*b*`) is written without its
+ * emphasis, and the loss reported, rather than read back with marks moved.
+ */
 function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
+  const lines = paragraphLines(children, ctx);
+  if (lines.length === 0) return lines;
+  const back = parseInlines(lines.map((l) => trimStartBy(l, isSpaceOrTab)).join("\n")).nodes;
+  if (markShape(back) === markShape(children)) return lines;
+  const plain = withoutMarks(children);
+  if (markShape(plain) === markShape(children)) return lines;
+  ctx.report.droppedMarks = true;
+  return paragraphLines(plain, ctx);
+}
+
+function paragraphLines(children: PhrasingContent[], ctx: Ctx): string[] {
   const rawBreak = rawBreakFor(children);
   // Only spaces, tabs and line ends: the reader keeps a no-break space at a
   // block's edge.
@@ -256,7 +375,22 @@ function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
     isLineSpace,
   );
   if (text === "") return [];
-  return text.split("\n").flatMap((line) => escapeLineStart(line).split(rawBreak));
+  // Two spaces at the end of a line would be a hard break. Only the text's
+  // own line ends are trimmed: a raw run's inner lines (split at
+  // `rawBreak`) are kept byte for byte.
+  const lines = text.split("\n");
+  return lines.flatMap((line, k) => {
+    const end = k < lines.length - 1 ? trimEndBy(line, isSpaceOrTab) : line;
+    return escapeLineStart(end).split(rawBreak);
+  });
+}
+
+/** A heading's text: a run of `#` at its end (after a space, or alone) would close the heading. */
+function escapeClosingRun(text: string): string {
+  const m = /(^|[ \t])(#+)$/.exec(text);
+  if (!m) return text;
+  const at = m.index + m[1].length;
+  return `${text.slice(0, at)}\\${text.slice(at)}`;
 }
 
 function writeHeading(node: Heading, ctx: Ctx): string[] {
@@ -264,67 +398,230 @@ function writeHeading(node: Heading, ctx: Ctx): string[] {
   // would turn it into heading text (SPEC 3.2), so it is always written last.
   const attrs = node.children.filter((c) => c.type === "html" && c.value.startsWith("{"));
   const prose = node.children.filter((c) => !attrs.includes(c));
-  const text = trimBy(
-    replaceBreakRuns(writeChildren(prose, { ...ctx, inHeading: true }), isLineSpace, " "),
-    isSpaceOrTab,
+  const text = escapeClosingRun(
+    trimBy(
+      replaceBreakRuns(writeChildren(prose, { ...ctx, inHeading: true }), isLineSpace, " "),
+      isSpaceOrTab,
+    ),
   );
   const tail = attrs.map((a) => (a as { value: string }).value).join(" ");
   const parts = [text, tail].filter((p) => p !== "");
   return [`${"#".repeat(node.depth)} ${parts.join(" ")}`];
 }
 
+/** An info string as written: backslashes and character references escaped. */
+function escapeInfo(info: string): string {
+  let out = "";
+  for (let i = 0; i < info.length; i++) {
+    const c = info[i];
+    out += c === "\\" || startsEntity(info, i) ? `\\${c}` : c;
+  }
+  return out;
+}
+
 function writeCode(node: Code): string[] {
   const lines = node.value === "" ? [] : node.value.split("\n");
-  let n = 3;
-  while (lines.some((l) => l === "`".repeat(n))) n++;
-  const fence = "`".repeat(n);
   // Meta without a language would be read as the language: it is dropped in
-  // normalization, so only a language leads the info string.
-  const info = node.lang ? [node.lang, node.meta].filter((x) => x).join(" ") : "";
+  // normalization, so only a language leads the info string. An info string
+  // after backticks holds no backtick, so one that does takes a tilde fence.
+  const info = node.lang ? escapeInfo([node.lang, node.meta].filter((x) => x).join(" ")) : "";
+  const ch = info.includes("`") ? "~" : "`";
+  // A line of at least as many fence characters (indented up to three
+  // spaces, with spaces after) would close the fence: it is made longer.
+  const closing = ch === "`" ? /^ {0,3}(`+)[ \t]*$/ : /^ {0,3}(~+)[ \t]*$/;
+  let n = 3;
+  for (const l of lines) {
+    const m = closing.exec(l);
+    if (m) n = Math.max(n, m[1].length + 1);
+  }
+  const fence = ch.repeat(n);
   // SPEC 3.1: a code line that begins with backslashes then `%PMD:` holds one
   // backslash fewer, so one more is written.
   const body = lines.map((l) => (/^\\*%PMD:/.test(l) ? `\\${l}` : l));
-  return [`${fence}${info}`, ...body, fence];
+  // An info string that starts with the fence character would lengthen the
+  // fence's run when read (`~~~` and `~x`): a space parts them.
+  return [`${fence}${info.startsWith(ch) ? " " : ""}${info}`, ...body, fence];
 }
 
 function prefixLines(lines: string[], first: string, rest: string): string[] {
   return lines.map((l, k) => {
-    // A list marker keeps its trailing space even on an empty first line: a
-    // bare `-` or `1.` is a paragraph, not an item.
+    // A list marker keeps its trailing space even on an empty first line.
+    // That is style: a bare `-` or `1.` reads as an empty item too.
     if (k === 0) return first + l;
     return l === "" ? rest.trimEnd() : rest + l;
   });
 }
 
-function joinBlocks(groups: string[][], blank: boolean): string[] {
-  const out: string[] = [];
-  for (const g of groups) {
-    if (g.length === 0) continue;
-    if (out.length > 0 && blank) out.push("");
-    out.push(...g);
+/**
+ * Must a blank line part these two blocks even in a tight item? A block of
+ * HTML takes in the lines after it up to a blank line; two tables (raw or
+ * not), or two quotes, run together into one. A paragraph goes on with, or
+ * is made a heading by, what cannot interrupt it: a rule, a list that starts
+ * empty or at a number other than 1, raw HTML of type 7 or another raw run,
+ * another paragraph. After a list or quote only a lazy line joins the
+ * paragraph inside it: another paragraph, or a raw run that starts no block.
+ * normalize.ts makes an item loose wherever this holds, so the two read back
+ * alike.
+ */
+export function needsBlank(prev: BlockContent | undefined, next: BlockContent): boolean {
+  if (!prev) return false;
+  // The reader keeps up to three columns of indent in a block's value.
+  if (prev.type === "html" && /^ {0,3}</.test(prev.value)) return htmlRunsOn(prev.value);
+  if (isTableLike(prev) && isTableLike(next)) return true;
+  if (prev.type === "blockquote" && next.type === "blockquote") return true;
+  if (prev.type === "paragraph") return continuesParagraph(next);
+  if (prev.type !== "list" && prev.type !== "blockquote") return false;
+  return next.type === "paragraph" || (next.type === "html" && !interruptsParagraph(next.value));
+}
+
+/**
+ * Would an HTML block go on over a line written straight after it? Types 6
+ * and 7 end only at a blank line; types 1 to 5 end on the line holding their
+ * end marker, so one closed on its last line ends there.
+ */
+function htmlRunsOn(value: string): boolean {
+  const lines = value.split("\n");
+  const type = htmlBlockStart(lines[0], false);
+  return type === 0 || type >= 6 || !htmlBlockEnds(type, lines[lines.length - 1]);
+}
+
+/** A table, or a raw run of table rows (a table the editor holds as text). */
+function isTableLike(n: BlockContent): boolean {
+  return n.type === "table" || (n.type === "html" && /^ {0,3}\|/.test(n.value));
+}
+
+/** Would `next`, written straight after a paragraph, go on with it (or make it a heading)? */
+function continuesParagraph(next: BlockContent): boolean {
+  if (next.type === "list") {
+    return startsBare(next) || (next.ordered === true && (next.start ?? 1) !== 1);
   }
+  if (next.type === "html") return !interruptsParagraph(next.value);
+  return next.type === "thematicBreak" || next.type === "paragraph";
+}
+
+/**
+ * Is a list's first item written with nothing after its marker: empty, or
+ * one whose first line would make the marker line a rule, written below a
+ * bare marker? Neither interrupts a paragraph (a bare `-` underlines it).
+ * Every marker the list could be written with is tried (`listChar` may pick
+ * `*` or `+` to part it from a list before it), so a yes can be one too many,
+ * which costs only a blank line, and normalize.ts asks the same question.
+ * Answers are kept per node: writing the first item asks this again of the
+ * lists inside it, so without the cache each level of nesting doubles the
+ * work. Nodes are not changed once read, so an answer cannot go stale.
+ */
+function startsBare(list: List): boolean {
+  let bare = bareCache.get(list);
+  if (bare === undefined) {
+    bare = firstItemBare(list);
+    bareCache.set(list, bare);
+  }
+  return bare;
+}
+
+const bareCache = new WeakMap<List, boolean>();
+
+function firstItemBare(list: List): boolean {
+  const first = list.children[0];
+  if (!first || first.children.length === 0) return true;
+  const content = writeItemContent(first, { report: newReport(), inTable: false });
+  if (content.length === 0) return true;
+  const chars = list.ordered ? ["."] : ["-", "*", "+"];
+  return chars.some((c) => itemLines(listMarker(list, 0, c), content).length > content.length);
+}
+
+/** Does a raw block's first line end a paragraph above it: a directive marker or HTML of type 1 to 6? */
+function interruptsParagraph(value: string): boolean {
+  const line = value.split("\n", 1)[0];
+  return (
+    isDirectiveOpen(line) !== null ||
+    isLeafDirective(line) !== null ||
+    isCloserLine(line) ||
+    htmlBlockStart(line, true) > 0
+  );
+}
+
+function joinBlocks(groups: string[][], blank: boolean, nodes?: BlockContent[]): string[] {
+  const out: string[] = [];
+  let prev: BlockContent | undefined;
+  groups.forEach((g, k) => {
+    if (g.length === 0) return;
+    const node = nodes?.[k];
+    const sep = blank || (node !== undefined && needsBlank(prev, node));
+    if (out.length > 0 && sep) out.push("");
+    out.push(...g);
+    prev = node;
+  });
   return out;
 }
 
-export function listMarker(list: List, index: number): string {
-  return list.ordered ? `${(list.start ?? 1) + index}. ` : "- ";
+export function listMarker(list: List, index: number, char = listChar(list)): string {
+  return list.ordered ? `${(list.start ?? 1) + index}${char} ` : `${char} `;
+}
+
+/**
+ * A list's bullet (`-`) or number delimiter (`.`), or the other one when the
+ * list just before used it: CommonMark joins two lists of one kind that only
+ * blank lines part, unless the bullet or delimiter changes.
+ */
+export function listChar(list: List, avoid = ""): string {
+  const options = list.ordered ? [".", ")"] : ["-", "*", "+"];
+  // With every option taken, at least differ from the list just before
+  // (`avoid` lists it first), which the new list would otherwise join.
+  return (
+    options.find((c) => !avoid.includes(c)) ?? options.find((c) => c !== avoid[0]) ?? options[0]
+  );
+}
+
+/** Sibling blocks written in order, each list told the marker of a list just before it. */
+function writeSiblings(nodes: BlockContent[], ctx: Ctx): string[][] {
+  let prev: BlockContent | undefined;
+  let prevChar: string | undefined;
+  return nodes.map((node) => {
+    const avoid =
+      node.type === "list" && prev?.type === "list" && prev.ordered === node.ordered
+        ? prevChar
+        : undefined;
+    const lines = writeBlockCtx(node, { ...ctx, listAvoid: avoid });
+    prevChar = node.type === "list" ? listChar(node, avoid) : undefined;
+    prev = node;
+    return lines;
+  });
 }
 
 function writeItemContent(item: ListItem, ctx: Ctx): string[] {
-  const groups = item.children.map((c) => writeBlockCtx(c as BlockContent, ctx));
-  return joinBlocks(groups, item.spread === true);
+  const nodes = item.children as BlockContent[];
+  return joinBlocks(writeSiblings(nodes, ctx), item.spread === true, nodes);
 }
 
-/** Lay an item's content lines under its marker, indented by its width. */
-export function itemLines(marker: string, content: string[]): string[] {
-  // An empty item keeps its marker's trailing space: a bare `-` is a paragraph.
+/**
+ * Lay an item's content lines under its marker, indented by `width` columns
+ * (the marker's length unless given). A first line that is a rule would make
+ * the marker line a rule: the marker then stands alone, the content below it.
+ */
+export function itemLines(marker: string, content: string[], width = marker.length): string[] {
+  // An empty item keeps its marker's trailing space (style: a bare `-` reads
+  // as an empty item too).
   if (content.length === 0) return [marker];
-  return prefixLines(content, marker, " ".repeat(marker.length));
+  const pad = " ".repeat(width);
+  // A first line that makes the marker line a rule with it (`- - -`, an
+  // item holding an item holding an empty item) goes below a bare marker.
+  const rule = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+  if (rule.test(content[0]) || rule.test(marker + content[0])) {
+    // A bare marker sets its content one column after it, whatever width
+    // the marker with its spaces had.
+    const bare = marker.trimEnd();
+    const under = " ".repeat(bare.length + 1);
+    return [bare, ...prefixLines(content, under, under)];
+  }
+  return prefixLines(content, marker, pad);
 }
 
 function writeList(node: List, ctx: Ctx): string[] {
+  const char = listChar(node, ctx.listAvoid);
+  const inner = { ...ctx, listAvoid: undefined };
   const groups = node.children.map((item, k) =>
-    itemLines(listMarker(node, k), writeItemContent(item, ctx)),
+    itemLines(listMarker(node, k, char), writeItemContent(item, inner)),
   );
   return joinBlocks(groups, node.spread === true);
 }
@@ -354,10 +651,7 @@ function writeTable(node: Table, ctx: Ctx): string[] {
 }
 
 function writeQuote(children: BlockContent[], ctx: Ctx): string[] {
-  const inner = joinBlocks(
-    children.map((c) => writeBlockCtx(c, ctx)),
-    true,
-  );
+  const inner = joinBlocks(writeSiblings(children, ctx), true);
   // A quote with nothing in it is a lone `>`, as the reader reads one.
   return inner.length === 0 ? [">"] : quoteLines(inner);
 }
@@ -395,10 +689,7 @@ function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
     return writeParagraph([node as unknown as PhrasingContent], ctx);
   }
   if ("children" in node) {
-    return joinBlocks(
-      (node.children as BlockContent[]).map((c) => writeBlockCtx(c, ctx)),
-      true,
-    );
+    return joinBlocks(writeSiblings(node.children as BlockContent[], ctx), true);
   }
   if ("value" in node && typeof node.value === "string")
     return writeParagraph([{ type: "text", value: node.value }], ctx);
@@ -406,8 +697,8 @@ function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
 }
 
 /** Write one block as PMD lines (relative to its container). */
-export function writeBlock(node: BlockContent, report: WriteReport): string[] {
-  return writeBlockCtx(node, { report, inTable: false });
+export function writeBlock(node: BlockContent, report: WriteReport, listAvoid?: string): string[] {
+  return writeBlockCtx(node, { report, inTable: false, listAvoid });
 }
 
 export function newReport(): WriteReport {
