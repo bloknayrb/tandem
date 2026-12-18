@@ -156,7 +156,7 @@ async function mergeIntoTrimmed(fromHash: string, toHash: string): Promise<Envel
     const source = await readWhole(fromHash);
     if (source === null) return "occupied";
     const tombstones = unionTombstones(source.tombstones, target.tombstones);
-    await writeEnvelopeUnreported({ ...source, docHash: toHash, tombstones });
+    await writeEnvelopeUnreported({ ...source, docHash: toHash, tombstones }, true);
   } catch (err) {
     // No old envelope (`moveEnvelopeFile` answers `occupied` before it looks),
     // or the trim vanished meanwhile: nothing moved either way.

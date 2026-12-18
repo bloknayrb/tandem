@@ -128,36 +128,71 @@ describe("annotation store retries a held envelope (#2623)", () => {
     expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE);
   });
 
-  it("a clear() during the retry wait stops the retry, so it cannot re-create the envelope", async () => {
-    setWriteRetryForTesting({ enabled: true, delaysMs: [150] });
+  /** A retry wait the test releases by hand, so these cases do not race a timer. */
+  function gatedWait() {
+    let release = () => {};
+    let waiting = false;
+    setWriteRetryForTesting({
+      enabled: true,
+      sleep: () =>
+        new Promise<void>((resolve) => {
+          waiting = true;
+          release = resolve;
+        }),
+    });
+    return { release: () => release(), isWaiting: () => waiting };
+  }
+
+  it("a clear() during the retry wait stops the retry quietly and leaves no envelope", async () => {
+    const gate = gatedWait();
     const rename = holdRename(RENAMES_PER_WRITE);
     const store = createStore(HASH_A, { filePath: FILE_A });
     store.queueWrite(() => docWith("cleared"));
     const flushing = store.flush();
 
-    await vi.waitFor(() => expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE));
-    await store.clear(); // inside the retry's 150 ms wait
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    const clearing = store.clear(); // queues its unlink behind the retrying write
+    gate.release();
 
-    await expect(flushing).rejects.toMatchObject({ code: "EPERM" });
+    await flushing; // gave up quietly: the user cleared it, not a failed save
+    await clearing;
     expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE); // no retry ran
+    expect(pushNotification).not.toHaveBeenCalled();
     await expect(fs.access(envelopePath())).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("a newer write queued during the wait supersedes the retry and lands last", async () => {
-    setWriteRetryForTesting({ enabled: true, delaysMs: [150] });
+  it("a write already queued behind the retry cannot land after a clear()", async () => {
+    const gate = gatedWait();
+    holdRename(RENAMES_PER_WRITE);
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    store.queueWrite(() => docWith("first"));
+    const first = store.flush();
+
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    store.queueWrite(() => docWith("second"));
+    const second = store.flush(); // queued behind the retrying write
+    const clearing = store.clear(); // queued behind both
+    gate.release();
+
+    await Promise.all([first, second, clearing]);
+    await expect(fs.access(envelopePath())).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("a newer write queued during the wait supersedes the retry, quietly, and lands", async () => {
+    const gate = gatedWait();
     const rename = holdRename(RENAMES_PER_WRITE);
     const store = createStore(HASH_A, { filePath: FILE_A });
     store.queueWrite(() => docWith("old"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE));
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
     store.queueWrite(() => docWith("new"));
     const second = store.flush();
+    gate.release();
 
-    // The stale snapshot stops retrying (reported as before #2623); the newer one is written.
-    await expect(first).rejects.toMatchObject({ code: "EPERM" });
-    await second;
+    await Promise.all([first, second]);
     expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE + 1);
+    expect(pushNotification).not.toHaveBeenCalled(); // the newer write carried the content
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["new"]);
   });
 });

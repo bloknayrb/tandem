@@ -24,10 +24,10 @@ import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash, ENVELOPE_FILENAME_RE } from "../annotations/doc-hash.js";
 import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
 import {
-  createStore,
   getAnnotationsDir,
   isStoreReadOnly,
   removeOldName,
+  writeEnvelopeUnreported,
 } from "../annotations/store.js";
 import { stripThreadFields } from "../annotations/thread-answers-trust.js";
 import { clientWritesUndoneGrant } from "../chat-client-writes.js";
@@ -1563,10 +1563,10 @@ export async function cleanupStaleTombstones(
     // filename must not write to a different path (which would orphan the
     // stale file and create a duplicate). The filename is the storage key.
     const rewritten = { ...doc, docHash: fileHash, tombstones: kept };
-    const store = createStore(fileHash, { filePath: doc.meta.filePath });
-    store.queueWrite(() => rewritten);
     try {
-      await store.flush();
+      // Unreported, like the orphan sweep: a boot trim nobody asked for never
+      // waits out a held file (#2623) and is not a failed save of the doc.
+      await writeEnvelopeUnreported(rewritten);
       compacted++;
     } catch (err) {
       console.error(`[Tandem] cleanupStaleTombstones: failed to rewrite ${file}:`, err);

@@ -614,16 +614,24 @@ export async function removeOldName(file: string): Promise<boolean> {
   return false;
 }
 
-async function performWrite(docHash: string, doc: AnnotationDocV1, gen?: number): Promise<void> {
+async function performWrite(
+  docHash: string,
+  doc: AnnotationDocV1,
+  gen: number,
+  retry: boolean,
+): Promise<void> {
   await ensureDirReady();
   const target = filePathFor(docHash);
   // Owner-only (#2266): the envelope quotes document text (`textSnapshot`).
-  await withTransientRetry(
+  const written = await withTransientRetry(
     () => atomicWrite(target, JSON.stringify(doc), { maxMode: PRIVATE_FILE_MODE }),
     // A held envelope is retried inside this serialized task (#2623), so a newer
-    // write waits behind it; the retry stops once a newer write or a clear lands.
-    () => gen !== undefined && writeGen.get(docHash) === gen,
+    // write waits behind it; the retry gives up once a newer write or a clear lands.
+    () => writeGen.get(docHash) === gen,
+    retry,
   );
+  if (!written)
+    return void console.error("[ANNOTATION-STORE] Superseded retry dropped: %s", docHash);
   // Success — clear transient failure state but LEAVE `lastNotifiedAt` in
   // place so a brief recovery + re-failure within 60s doesn't re-spam the
   // user. Also leave `disabled`/`persistentNotified` alone: those only clear
@@ -649,9 +657,7 @@ function bumpWriteGen(docHash: string): number {
 
 function queueDiskWrite(docHash: string, doc: AnnotationDocV1, retry = true): Promise<void> {
   const gen = bumpWriteGen(docHash);
-  return runSerialized(diskWrites, docHash, () =>
-    performWrite(docHash, doc, retry ? gen : undefined),
-  );
+  return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc, gen, retry));
 }
 
 function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => AnnotationDocV1): void {
@@ -699,12 +705,14 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
  * a failure throws to the caller, pushes no "Failed to save annotations"
  * notification and does not count toward disabling the document's writes. For
  * the boot sweep's trim (#2009), which no user action asked for and whose
- * failure leaves the original file intact. Throws in read-only mode and with
- * the feature off, where an ordinary write would be dropped.
+ * failure leaves the original file intact, and for the short-name merge on
+ * open. Throws in read-only mode and with the feature off, where an ordinary
+ * write would be dropped. `retry` (#2623) is off by default so a boot sweep
+ * never waits out a held file; the merge on open asks for it.
  */
-export async function writeEnvelopeUnreported(doc: AnnotationDocV1): Promise<void> {
+export async function writeEnvelopeUnreported(doc: AnnotationDocV1, retry = false): Promise<void> {
   if (isFeatureDisabled() || readOnly) throw new Error("annotation store is not writable");
-  await queueDiskWrite(doc.docHash, doc, false); // a boot sweep: no retry wait (#2623)
+  await queueDiskWrite(doc.docHash, doc, retry);
 }
 
 async function flushOne(docHash: string): Promise<void> {
@@ -863,17 +871,21 @@ async function clearOne(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
   // Drop any pending write so we don't immediately re-create the file.
   cancelPendingWriteOne(docHash);
-  bumpWriteGen(docHash); // a write retrying a held file must not re-create it (#2623)
+  // The unlink queues behind every write already queued, so none can land
+  // after it; the bump makes one retrying a held file give up first (#2623).
+  bumpWriteGen(docHash);
   const target = filePathFor(docHash);
-  try {
-    await fs.unlink(target);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") {
-      console.error(`[ANNOTATION-STORE] Failed to delete ${target}: ${(err as Error).message}`);
-      throw err;
+  await runSerialized(diskWrites, docHash, async () => {
+    try {
+      await fs.unlink(target);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") {
+        console.error(`[ANNOTATION-STORE] Failed to delete ${target}: ${(err as Error).message}`);
+        throw err;
+      }
     }
-  }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -954,6 +966,7 @@ export async function closeStore(docHash: string): Promise<void> {
     // preserved by the selective reset below.
   }
 
+  if (!diskWrites.has(docHash)) writeGen.delete(docHash);
   const state = failureState.get(docHash);
   if (state) {
     if (state.disabled || state.persistentNotified) {
