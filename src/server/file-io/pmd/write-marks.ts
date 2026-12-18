@@ -63,6 +63,7 @@ export function unflankedMarks(
   nodes: PhrasingContent[],
   report: { droppedMarks: boolean },
   edges?: Edges,
+  rejoins: (k: number) => boolean = () => false,
 ): void {
   // The text on either side of each piece, as far as flanking looks: the
   // last few characters before it (as already decided) and the first after
@@ -71,8 +72,9 @@ export function unflankedMarks(
   let tail = edges?.before ?? "";
   out.forEach((w, k) => {
     const inner = inners[k];
-    if (inner !== null && inner !== w && !markFlanks(w, tail, after[k])) {
-      out[k] = escapeJoins(inner, nodes, k);
+    const flank = inner !== null && inner !== w ? markFlanks(w, tail, after[k]) : "yes";
+    if (flank === "no" || (flank === "joins" && !rejoins(k))) {
+      out[k] = escapeJoins(inner as string, nodes, k);
       escapeBangBefore(out, k);
       report.droppedMarks = true;
     }
@@ -94,9 +96,11 @@ function endsWithBareStar(text: string): boolean {
 
 /**
  * Do a mark's `*` runs open and close where they stand, with `tail` the text
- * before it and `next` the first character after it?
+ * before it and `next` the first character after it? "joins" when they would,
+ * but one touches a neighbour's run (`**a***b*`): the two then read as one
+ * run, which may still split as written, so the caller reads them back.
  */
-function markFlanks(w: string, tail: string, next: string | undefined): boolean {
+function markFlanks(w: string, tail: string, next: string | undefined): "yes" | "no" | "joins" {
   // Flanking is judged on whole delimiter runs: a mark around a mark
   // (`***x***`) is one run of three on each side.
   const lead = w.indexOf("*");
@@ -113,7 +117,8 @@ function markFlanks(w: string, tail: string, next: string | undefined): boolean 
   const joinsAfter = end === w.length - 1 && next === "*";
   const inside = firstChar(w.slice(open));
   const insideEnd = lastChar(w.slice(0, close + 1));
-  return !joinsBefore && !joinsAfter && flanks(before, inside) && flanks(after, insideEnd);
+  if (!flanks(before, inside) || !flanks(after, insideEnd)) return "no";
+  return joinsBefore || joinsAfter ? "joins" : "yes";
 }
 
 /**

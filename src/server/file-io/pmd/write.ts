@@ -247,7 +247,16 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): st
     }
     out.push(w);
   });
-  unflankedMarks(out, inners, nodes, ctx.report, edges);
+  // Marks whose runs touch are read back with their neighbours, as one
+  // run's split depends on the run lengths on both sides (`**a***b*` is
+  // strong then emphasis; `*a****b*` is not).
+  const rejoins = (k: number) => {
+    const lo = Math.max(0, k - 1);
+    const hi = Math.min(out.length, k + 2);
+    const back = parseInlines(out.slice(lo, hi).join("")).nodes;
+    return markShape(back) === markShape(nodes.slice(lo, hi));
+  };
+  unflankedMarks(out, inners, nodes, ctx.report, edges, rejoins);
   return out.join("");
 }
 
@@ -429,7 +438,9 @@ function writeCode(node: Code): string[] {
   // SPEC 3.1: a code line that begins with backslashes then `%PMD:` holds one
   // backslash fewer, so one more is written.
   const body = lines.map((l) => (/^\\*%PMD:/.test(l) ? `\\${l}` : l));
-  return [`${fence}${info}`, ...body, fence];
+  // An info string that starts with the fence character would lengthen the
+  // fence's run when read (`~~~` and `~x`): a space parts them.
+  return [`${fence}${info.startsWith(ch) ? " " : ""}${info}`, ...body, fence];
 }
 
 function prefixLines(lines: string[], first: string, rest: string): string[] {

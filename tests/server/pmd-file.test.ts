@@ -3358,3 +3358,60 @@ describe("PMD save, spec 6c9d3d0 review round 12", () => {
     expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 13", () => {
+  const t = (value: string) => ({ type: "text", value }) as PhrasingContent;
+  const para = (children: PhrasingContent[]) => ({ type: "paragraph", children }) as Paragraph;
+
+  it("writes strong text running straight into emphasis, and the reverse", () => {
+    const strongEm = para([
+      { type: "strong", children: [t("foo")] },
+      { type: "emphasis", children: [t("bar")] },
+    ]);
+    const emStrong = para([
+      { type: "emphasis", children: [t("a")] },
+      { type: "strong", children: [t("b")] },
+    ]);
+    const report = newReport();
+    expect(writeBlock(strongEm, report)).toEqual(["**foo***bar*"]);
+    expect(writeBlock(emStrong, report)).toEqual(["*a***b**"]);
+    expect(report.droppedMarks).toBe(false);
+    const text = file("One.");
+    const tree = editorTree(text);
+    tree.children.push(strongEm);
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n**foo***bar*");
+  });
+
+  it("still drops a mark whose touching runs would not split as written", () => {
+    const report = newReport();
+    const lines = writeBlock(
+      para([
+        { type: "emphasis", children: [t("a")] },
+        { type: "emphasis", children: [t("b")] },
+      ]),
+      report,
+    );
+    expect(parseInlines(lines.join("\n")).nodes.map((n) => n.type)).not.toContain("strong");
+  });
+
+  it("remaps a comment line folded into a paragraph of comment lines", () => {
+    const oldBody = "a\n\nb\n\nc\n\nd\n\ne\n\nf\n\ng";
+    const newBody = `x\n\n${oldBody}`;
+    const lineMap = new Map(Array.from({ length: 13 }, (_, k) => [k + 1, k + 3]));
+    const r = remapComments(
+      [':: comment {#a at=3 quote="b"} ', ':: comment {#b at=7 quote="d"} '],
+      lineMap,
+      newBody,
+      oldBody,
+    );
+    expect(r.lines.join("\n")).toContain("at=5");
+    expect(r.lines.join("\n")).toContain("at=9");
+  });
+
+  it("parts a tilde fence from a language that starts with a tilde", () => {
+    const node = { type: "code", lang: "~`x", meta: null, value: "y" } as const;
+    const lines = writeBlock(node, newReport());
+    expect(lines[0]).toBe("~~~ ~`x");
+    expect(parseBody(lines.join("\n")).blocks[0].node).toMatchObject({ type: "code", lang: "~`x" });
+  });
+});

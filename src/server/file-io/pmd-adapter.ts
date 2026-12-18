@@ -58,7 +58,7 @@ function unsafeNotice(c: PmdLoadPayload["conditions"]): string {
 function issueCountNotice(count: number): string {
   return (
     `${count} line${count === 1 ? "" : "s"} of this file's text don't follow Portable ` +
-    "Markdown exactly (raw HTML, for one), so what doesn't is kept as written."
+    "Markdown exactly, so what doesn't is kept as written."
   );
 }
 

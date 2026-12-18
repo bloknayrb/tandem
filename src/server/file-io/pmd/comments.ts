@@ -643,9 +643,13 @@ function topLevelCommentLines(lines: string[]): Set<number> {
   let depth = 0;
   for (const b of parseBody(lines.join("\n")).blocks) {
     if (b.kind !== "leaf") continue;
-    const first = b.lines[0];
-    // The reader takes a comment opener indented up to three spaces.
-    if (depth === 0 && COMMENT_LINE.test(first.text.replace(/^ {0,3}/, ""))) out.add(first.abs);
+    // The reader takes a comment opener indented up to three spaces. One
+    // whose attribute block the body reader refuses (a space after `}`) is
+    // folded into a paragraph, yet is still a comment line to the remap.
+    const own = b.node.type === "paragraph" ? b.lines : b.lines.slice(0, 1);
+    for (const line of own) {
+      if (depth === 0 && COMMENT_LINE.test(line.text.replace(/^ {0,3}/, ""))) out.add(line.abs);
+    }
     if (b.marker === "open") depth++;
     else if (b.marker === "close") depth = Math.max(0, depth - 1);
   }
