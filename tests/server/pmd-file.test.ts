@@ -3517,3 +3517,40 @@ describe("PMD save, spec 6c9d3d0 review round 15", () => {
     expect(r.lines[2]).toContain("at=7");
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 16", () => {
+  const lineMap = new Map([
+    [1, 3],
+    [3, 5],
+    [5, 7],
+    [7, 9],
+  ]);
+  const oldBody = "a\n\nb\n\nc\n\nd";
+  const remap = (section: string[]) => remapComments(section, lineMap, `x\n\n${oldBody}`, oldBody);
+
+  it("keeps a raw tag before a hard break when the paragraph is edited", () => {
+    const text = file("<span>\\\nfoo");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    (p.children[p.children.length - 1] as { value: string }).value = "foo2";
+    const out = savePmd(text, tree);
+    expect(bodyOf(out.text).trimEnd()).toBe("<span>\\\nfoo2");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+
+  it("does not take a reply inside a malformed comment opener for a top-level comment", () => {
+    const r = remap([
+      '::: comment {#c1 at=3 quote="b"} ',
+      '::: comment {#c2 re=c1 at=7 quote="d"}',
+      ":::",
+      ":::",
+    ]);
+    expect(r.lines[0]).toContain("at=5");
+    expect(r.lines[1]).toContain("at=7");
+  });
+
+  it("does not take a comment line inside a list item for a top-level comment", () => {
+    const r = remap(["- see", '  ::: comment {#x at=3 quote="b"}', "  y", "  :::"]);
+    expect(r.lines[1]).toContain("at=3");
+  });
+});

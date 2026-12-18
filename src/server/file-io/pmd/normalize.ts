@@ -422,7 +422,6 @@ function code(node: Code, report: NormalizeReport): Code {
   return out;
 }
 
-/** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */
 /**
  * A raw run that starts a paragraph line (`<!-- note -->`, `<div>`) would be
  * read as an HTML block there, not as part of the paragraph, and the writer
@@ -447,10 +446,13 @@ function lineFrom(nodes: PhrasingContent[], k: number): string {
   const head = (nodes[k] as { value: string }).value;
   if (head.includes("\n")) return head.split("\n", 1)[0];
   const next = nodes[k + 1];
-  if (next === undefined || next.type === "break") return head;
+  if (next === undefined) return head;
+  // A hard break is written as a backslash ending this line.
+  if (next.type === "break") return `${head}\\`;
   return head + (next.type === "text" ? next.value.split("\n", 1)[0] : "x");
 }
 
+/** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */
 function lfOnly(s: string): string {
   return s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
 }

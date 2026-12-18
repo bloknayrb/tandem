@@ -646,7 +646,9 @@ function topLevelCommentLines(lines: string[]): Set<number> {
   const out = new Set<number>();
   let depth = 0;
   for (const b of parseBody(lines.join("\n")).blocks) {
-    if (depth === 0) blockCommentLines(b, lines, out);
+    // A malformed comment opener folded into a block still opens a thread:
+    // the depth it leaves open carries on to the blocks after it.
+    if (depth === 0) depth += blockCommentLines(b, lines, out);
     if (b.kind !== "leaf") continue;
     if (b.marker === "open") depth++;
     else if (b.marker === "close") depth = Math.max(0, depth - 1);
@@ -660,23 +662,27 @@ function topLevelCommentLines(lines: string[]): Set<number> {
  * a raw `::: table`, a list) directives are tracked line by line, so a reply
  * inside a comment that block swallowed is not taken for a top-level one.
  */
-function blockCommentLines(b: PmdBlock, lines: string[], out: Set<number>): void {
+function blockCommentLines(b: PmdBlock, lines: string[], out: Set<number>): number {
   // The reader takes a comment opener indented up to three spaces.
   const raw = (abs: number) => (lines[abs - 1] ?? "").replace(/^ {0,3}/, "");
   if (b.kind === "leaf" && b.marker !== undefined) {
     if (COMMENT_LINE.test(raw(b.lines[0].abs))) out.add(b.lines[0].abs);
-    return;
+    return 0;
   }
+  // In a list or quote, leading spaces are the container's indentation: only
+  // a line at column 0 (a lazy line the reader folded in) is a comment line.
+  const atTop = (abs: number) => (b.kind === "leaf" ? raw(abs) : (lines[abs - 1] ?? ""));
   const code = new Set<number>();
   codeLines(b, code);
   let depth = 0;
   for (const line of b.lines) {
     if (code.has(line.abs)) continue;
     const t = raw(line.abs);
-    if (depth === 0 && COMMENT_LINE.test(t)) out.add(line.abs);
+    if (depth === 0 && COMMENT_LINE.test(atTop(line.abs))) out.add(line.abs);
     if (isDirectiveOpen(t) !== null || /^:{3,} ?comment(?= |$)/.test(t)) depth++;
     else if (isCloserLine(t)) depth = Math.max(0, depth - 1);
   }
+  return depth;
 }
 
 /** The lines of every code block in `b`, at any depth of lists and quotes. */
