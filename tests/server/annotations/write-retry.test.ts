@@ -24,6 +24,7 @@ vi.mock(import("../../../src/server/notifications.js"), async (importOriginal) =
 }));
 
 import {
+  closeStore,
   createStore,
   getAnnotationsDir,
   resetForTesting,
@@ -227,6 +228,31 @@ describe("annotation store retries a held envelope (#2623)", () => {
     const rename = holdRename(RENAMES_PER_WRITE);
     await expect(writeEnvelopeUnreported(docWith("trim"))).rejects.toMatchObject({ code: "EPERM" });
     expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE);
+    expect(pushNotification).not.toHaveBeenCalled();
+  });
+
+  it("closeStore snapshots a write armed while it waited on a retry, before the close", async () => {
+    const gate = gatedWait();
+    holdRename(RENAMES_PER_WRITE);
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    store.queueWrite(() => docWith("a"));
+    const first = store.flush();
+
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    const closing = closeStore(HASH_A); // awaits the retrying write
+    let closed = false;
+    store.queueWrite(() => {
+      if (closed) throw new Error("snapshot after close: the tombstone ledger is gone");
+      return docWith("b");
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250)); // its timer fires and re-arms
+    gate.release();
+
+    await first;
+    await closing;
+    closed = true; // what clearFileSyncContext("close") does next
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["b"]);
     expect(pushNotification).not.toHaveBeenCalled();
   });
 });

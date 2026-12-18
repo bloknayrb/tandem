@@ -943,12 +943,16 @@ export function createStore(docHash: string, meta: { filePath: string }): DocSto
  */
 export async function closeStore(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
-  try {
-    await flushOne(docHash);
-  } catch {
-    // Swallow — a failing flush already notified via recordFailure; we still
-    // want to clean up transient state. Persistent failure flags are
-    // preserved by the selective reset below.
+  // Loop: a write armed while the flush awaited (re-armed behind a retrying
+  // write, #2623) must snapshot now, before the close drops the tombstone ledger.
+  for (let i = 0; i < 5 && (i === 0 || pending.has(docHash)); i++) {
+    try {
+      await flushOne(docHash);
+    } catch {
+      // Swallow — a failing flush already notified via recordFailure; we
+      // still want to clean up transient state. Persistent failure flags are
+      // preserved by the selective reset below.
+    }
   }
 
   const state = failureState.get(docHash);

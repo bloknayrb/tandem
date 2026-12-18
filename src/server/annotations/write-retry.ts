@@ -20,8 +20,11 @@ const DEFAULT_DELAYS_MS: readonly number[] = [250, 750, 2000];
 
 let delaysMs: readonly number[] = DEFAULT_DELAYS_MS;
 let enabled = process.platform === "win32";
-/** Unref'd, like the store's debounce timer: a retry wait never holds the process open. */
-const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+/**
+ * Ref'd on purpose: a caller is awaiting this write (unlike an unflushed
+ * debounce), so a natural exit waits the ≤3 s; `shutdown()` exits explicitly.
+ */
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 let sleep: (ms: number) => Promise<void> = realSleep;
 
 /** True for the error codes a held file produces on Windows. */
