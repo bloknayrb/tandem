@@ -93,8 +93,8 @@ import { fileURLToPath } from "node:url";
 import {
   CLAUDE_STREAM_JSON_FLAGS,
   SUPERVISOR_INITIAL_PROMPT,
-  serializeUserTurn,
 } from "../../src/shared/launcher/contract.js";
+import { serializeUserTurn } from "../../src/shared/launcher/stream-json-turn.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");

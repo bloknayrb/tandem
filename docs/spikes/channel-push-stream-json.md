@@ -127,7 +127,8 @@ the argument reds that test.
 Two shape decisions worth recording, because neither is forced by the finding:
 
 - **The wake turn carries no event payload** — just "call `tandem_checkInbox`".
-  A turn on stdin is indistinguishable from the user speaking, and making this a
+  A turn on stdin reaches the model in the user's slot (see the 2026-12-18
+  addendum on `isSynthetic` below), and making this a
   second content channel would race the pull path. Leaving `checkInbox` the only
   content route keeps `mode.ts#hideFromAI` authoritative even if the queue's
   gate were ever wrong, and it makes coalescing trivial — N events collapse to
@@ -165,3 +166,30 @@ This covers the auto-launcher's `-p` shape only — see below.
   `src/shared/launcher/contract.ts`). Still owed: capture a real ≥ 2.1.333
   supervised child's stdout and record when the lines appear and what they
   look like.
+
+## Addendum 2026-12-18: `isSynthetic` on supervisor turns (#2627)
+
+Claude Code 2.1.332 made a `claude -p` mid-turn message count as the user's
+where feature flags are not fetched (Bedrock, Vertex, Foundry, telemetry off),
+and asks integrators to mark relayed text `isSynthetic: true`. The supervisor
+now does, on every turn (`buildUserTurn` in `src/shared/launcher/stream-json-turn.ts`).
+Measured against Claude Code 2.1.352 on Linux, with the CLI pointed at a local
+server that captured the Messages API request bodies:
+
+- **Placement.** The field is top level, beside `type` and `message`, as the
+  Agent SDK's `SDKUserMessage` declares it (0.3.352; declared since SDK 0.1.0).
+- **Accepted.** A marked line starts a turn exactly as an unmarked control does.
+- **Mid-turn accounting unchanged.** Two marked turns, the second written while
+  the first request was still open, produced two `assistant` messages and two
+  `result` envelopes, the same as two unmarked turns. The supervisor's
+  `unresolvedTurns` count and receipt check read the same stream either way.
+- **What the model sees.** The marked text reaches the model as
+  `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\n<text>`, on an idle first
+  turn as well as mid-turn; the unmarked control is the bare text. The prompts
+  were already in Tandem's voice ("Tandem started you…", "Activity in Tandem…"),
+  so the label agrees with them.
+- **Not measured here.** Pre-2.1.332 CLIs (the field is in their SDK type, so
+  they most likely accept it and show plain user text), and a live model's
+  response to the labelled turns (the capture server answers in place of the
+  API).
+

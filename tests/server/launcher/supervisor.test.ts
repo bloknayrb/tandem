@@ -32,12 +32,14 @@ import {
 import {
   CLAUDE_STREAM_JSON_FLAGS,
   REAPER_NOT_FOUND_MARKER,
+  SUPERVISOR_GREETING_PROMPT,
   SUPERVISOR_INITIAL_PROMPT,
-  serializeUserTurn,
+  SUPERVISOR_WAKE_PROMPT,
   TANDEM_CLASSIFIER_GATED_TOOLS,
   TANDEM_MCP_ALLOW_RULES,
   TANDEM_PREAPPROVED_TOOLS,
 } from "../../../src/shared/launcher/contract.js";
+import { serializeUserTurn } from "../../../src/shared/launcher/stream-json-turn.js";
 import { NETWORK_PATHS } from "../../helpers/unc-fixtures.js";
 
 let tmpDir: string;
@@ -932,7 +934,22 @@ describe("serializeUserTurn — stdin envelope (#1267)", () => {
     expect(JSON.parse(line)).toEqual({
       type: "user",
       message: { role: "user", content: [{ type: "text", text: SUPERVISOR_INITIAL_PROMPT }] },
+      isSynthetic: true,
     });
+  });
+
+  // #2627: every supervisor turn is Tandem's, so it must carry the top-level
+  // marker. Nested under `message`, Claude Code ignores it.
+  it("marks every supervisor prompt isSynthetic at the top level", () => {
+    for (const text of [
+      SUPERVISOR_INITIAL_PROMPT,
+      SUPERVISOR_GREETING_PROMPT,
+      SUPERVISOR_WAKE_PROMPT,
+    ]) {
+      const obj = JSON.parse(serializeUserTurn(text));
+      expect(obj.isSynthetic).toBe(true);
+      expect(obj.message).not.toHaveProperty("isSynthetic");
+    }
   });
 });
 
