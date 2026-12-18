@@ -12,7 +12,7 @@ import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js
 import { parseAttrBlock, rewriteAttrBlock } from "../../src/server/file-io/pmd/attrs.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
-import { remapComments } from "../../src/server/file-io/pmd/comments.js";
+import { countComments, remapComments } from "../../src/server/file-io/pmd/comments.js";
 import {
   bodyText,
   looksLikePmd,
@@ -3714,5 +3714,24 @@ describe("PMD save, spec 6c9d3d0 review round 20", () => {
       oldBody,
     );
     expect(r.lines[1]).toContain("at=5");
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 21", () => {
+  it("does not count comment lines quoted in a code block toward the cap", () => {
+    const section = [
+      ':: comment {at=1 quote="a"} See:',
+      "",
+      "```",
+      ':: comment {at=2 quote="b"}',
+      ':: comment {at=3 quote="c"}',
+      "```",
+    ];
+    expect(countComments(section)).toBe(1);
+  });
+
+  it("judges flanking after a NUL as after U+FFFD, a symbol", () => {
+    const nodes = parseInlines('a\u0000*"b"*').nodes;
+    expect(nodes.map((n) => n.type)).toContain("emphasis");
   });
 });

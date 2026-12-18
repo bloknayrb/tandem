@@ -77,7 +77,8 @@ function isWs(c: string | undefined): boolean {
 }
 
 function isPunct(c: string | undefined): boolean {
-  return c !== undefined && UNICODE_PUNCT.test(c);
+  // U+0000 reads as U+FFFD (CommonMark 2.3), a symbol, after the inline read.
+  return c !== undefined && (c === "\0" || UNICODE_PUNCT.test(c));
 }
 
 function charBefore(s: string, i: number): string | undefined {

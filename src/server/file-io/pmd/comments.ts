@@ -64,10 +64,17 @@ const COMMENT_LINE = /^(:::|::) comment(?= |$)/;
 
 /** How many comments (replies included) a comments section holds. */
 export function countComments(lines: readonly string[]): number {
-  let n = 0;
   // The reader takes a comment opener indented up to three spaces.
-  for (const line of lines) if (COMMENT_LINE.test(line.replace(/^ {0,3}/, ""))) n++;
-  return n;
+  const at: number[] = [];
+  lines.forEach((line, k) => {
+    if (COMMENT_LINE.test(line.replace(/^ {0,3}/, ""))) at.push(k + 1);
+  });
+  if (at.length === 0) return 0;
+  // A comment line in a code or HTML block is that block's text, as the
+  // remap's top-level scan takes it.
+  const skip = new Set<number>();
+  for (const b of parseBody(lines.join("\n")).blocks) codeLines(b, skip);
+  return at.filter((n) => !skip.has(n)).length;
 }
 /** A quote shorter than this is too common to find again by its text alone. */
 const MIN_LED_QUOTE = 3;
