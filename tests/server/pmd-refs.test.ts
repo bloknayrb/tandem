@@ -1,0 +1,319 @@
+/**
+ * Portable Markdown, spec 7f38a44..c535290: links by reference and their
+ * definitions (SPEC 3.1, 3.3, section 4 `unused-definition` and
+ * `duplicate-definition`), the GitHub table rules (`bad-table`), and a code
+ * block with no closing line in a directive. One test per rule; the
+ * CommonMark examples themselves run in pmd-commonmark.test.ts.
+ */
+import type { Paragraph, PhrasingContent, Root } from "mdast";
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
+import {
+  isDefinitionsNode,
+  type PmdBlock,
+  parseBody,
+} from "../../src/server/file-io/pmd/blocks.js";
+import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
+import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
+import { parseInlines, referenceOf } from "../../src/server/file-io/pmd/inlines.js";
+import { normalizeForPmd } from "../../src/server/file-io/pmd/normalize.js";
+import { normalizeLabel, parseDefinitions } from "../../src/server/file-io/pmd/refs.js";
+import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
+import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
+
+function file(body: string): string {
+  return `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
+}
+
+function editorTree(text: string): Root {
+  const doc = new Y.Doc();
+  mdastToYDoc(doc, loadPmd(text).tree);
+  return yDocToMdast(doc);
+}
+
+/** The first paragraph's inline nodes, as read. */
+function inlinesOf(body: string): PhrasingContent[] {
+  const b = parseBody(body).blocks.find((x) => x.node.type === "paragraph") as PmdBlock;
+  return (b.node as Paragraph).children;
+}
+
+function refRun(body: string): ReturnType<typeof referenceOf> {
+  const run = inlinesOf(body).find((n) => n.type === "html");
+  return run && referenceOf(run);
+}
+
+function codes(body: string): string[] {
+  return parseBody(body).issues.map((i) => `${i.line}:${i.code}`);
+}
+
+describe("PMD spec pin", () => {
+  it("follows spec c535290", () => {
+    expect(PMD_SPEC_COMMIT).toBe("c535290b607260308ad88465952cb29bb41723d3");
+  });
+});
+
+describe("definitions (SPEC 3.1)", () => {
+  it("reads a definition at a paragraph start as no block, carried raw", () => {
+    const blocks = parseBody('[spec]: https://e.org/s "The spec"\nRead it.').blocks;
+    expect(blocks.map((b) => b.node.type)).toEqual(["html", "paragraph"]);
+    expect(isDefinitionsNode(blocks[0].node)).toBe(true);
+    expect(blocks[1].lines[0].abs).toBe(2);
+  });
+
+  it("takes a target and a title on the lines after the colon", () => {
+    const r = parseDefinitions('[a]:\n/u\n"t"\ntext');
+    expect(r.lines).toBe(3);
+    expect(r.defs[0].def).toEqual({ url: "/u", title: "t" });
+  });
+
+  it("ends a definition before a title line with something after it", () => {
+    const r = parseDefinitions('[a]: /u\n"t" more');
+    expect(r.lines).toBe(1);
+    expect(r.defs[0].def.title).toBeNull();
+  });
+
+  it("refuses a plain empty target but takes <>", () => {
+    expect(parseDefinitions("[a]:").lines).toBe(0);
+    expect(parseDefinitions("[a]: <>").defs[0].def.url).toBe("");
+  });
+
+  it("folds case and inner space, as commonmark.js does (ẞ is SS)", () => {
+    expect(normalizeLabel("[The  Spec]")).toBe(normalizeLabel("[the\nspec]"));
+    expect(normalizeLabel("[ẞ]")).toBe(normalizeLabel("[SS]"));
+  });
+
+  it("takes a name of 999 characters but not 1000", () => {
+    const n999 = "a".repeat(999);
+    expect(parseDefinitions(`[${n999}]: /u`).lines).toBe(1);
+    expect(parseDefinitions(`[${n999}a]: /u`).lines).toBe(0);
+  });
+
+  it("does not end a paragraph", () => {
+    expect(parseBody("text\n[a]: /u").blocks.map((b) => b.node.type)).toEqual(["paragraph"]);
+  });
+
+  it("makes no setext heading of definitions alone", () => {
+    expect(parseBody("[a]: /u\n===\n\n[a]").blocks.map((b) => b.node.type)).toEqual([
+      "html",
+      "paragraph",
+      "paragraph",
+    ]);
+    const heading = parseBody("[a]: /u\nTitle\n===\n\n[a]").blocks;
+    expect(heading.map((b) => b.node.type)).toEqual(["html", "heading", "paragraph"]);
+  });
+
+  it("gives a definition in a quote or list item its name for the whole body", () => {
+    expect(refRun("[a]\n\n> [a]: /q")?.url).toBe("/q");
+    expect(refRun("[a]\n\n- [a]: /l")?.url).toBe("/l");
+  });
+
+  it("lets the first of two definitions of a name count", () => {
+    expect(refRun("[a]\n\n[a]: /1\n[A]: /2")?.url).toBe("/1");
+  });
+});
+
+describe("links and images by reference (SPEC 3.3)", () => {
+  const defs = "\n\n[r]: /r 'T'\n[a]: /a";
+
+  it("reads the full, collapsed and shortcut forms as raw runs with their target", () => {
+    for (const src of ["[text][r]", "[r][]", "[r]", "[R]"]) {
+      const ref = refRun(`${src}${defs}`);
+      expect(ref, src).toMatchObject({ url: "/r", title: "T" });
+    }
+    const run = inlinesOf(`See [text][r].${defs}`)[1];
+    expect(run).toEqual({ type: "html", value: "[text][r]" });
+  });
+
+  it("reads brackets that name no definition as text", () => {
+    expect(inlinesOf(`[x] and a[i][j]${defs}`)).toEqual([
+      { type: "text", value: "[x] and a[i][j]" },
+    ]);
+  });
+
+  it("makes text of `[a][b]` when b has no definition, though a has one", () => {
+    expect(inlinesOf(`[a][b]${defs}`)).toEqual([{ type: "text", value: "[a][b]" }]);
+  });
+
+  it("falls back to the shortcut when the bracket after it is no name", () => {
+    const nodes = inlinesOf(`[a][b[c]]${defs}`);
+    expect(nodes[0]).toEqual({ type: "html", value: "[a]" });
+  });
+
+  it("lets a target in parentheses come first", () => {
+    const n = inlinesOf(`[r](/inline)${defs}`)[0];
+    expect(n).toMatchObject({ type: "link", url: "/inline" });
+    // A target that does not parse leaves the name.
+    expect(inlinesOf(`[r](not a link)${defs}`)[0]).toEqual({ type: "html", value: "[r]" });
+  });
+
+  it("takes no name from text that holds a bracket", () => {
+    expect(inlinesOf(`[a [b] c][]${defs}`).some((n) => n.type === "html")).toBe(false);
+  });
+
+  it("counts a link by reference as a link for the link-in-link rule", () => {
+    const nodes = inlinesOf(`[x [a] y](/u)${defs}`);
+    expect(nodes.some((n) => n.type === "link")).toBe(false);
+    expect(nodes.some((n) => n.type === "html" && n.value === "[a]")).toBe(true);
+  });
+
+  it("reads an image by reference as an object in passage text", () => {
+    const run = inlinesOf(`![alt][r]${defs}`)[0];
+    expect(run).toEqual({ type: "html", value: "![alt][r]" });
+    expect(referenceOf(run)).toMatchObject({ image: true, url: "/r" });
+    expect(parseInlines("![alt][r]", parseBody(defs).refs).text).toBe("\uFFFC");
+  });
+
+  it("gives the link text as passage text", () => {
+    const b = parseBody(`Read [the spec][r] now.${defs}`).blocks[0];
+    expect(b.kind === "leaf" && b.text).toBe("Read the spec now.");
+  });
+});
+
+describe("definition issues (SPEC 4)", () => {
+  it("reports a definition nothing names", () => {
+    expect(
+      codes(
+        'Read [the specification][spec] first.\n\n[spec]: https://e.org/spec\n[old]: https://e.org/old "Nothing names this"',
+      ),
+    ).toEqual(["4:unused-definition"]);
+  });
+
+  it("reports the second definition of a name", () => {
+    expect(
+      codes(
+        "Read [the specification][spec] first.\n\n[spec]: https://e.org/spec\n[Spec]: https://e.org/other",
+      ),
+    ).toEqual(["4:duplicate-definition"]);
+  });
+
+  it("counts a name used only in a table cell or a heading", () => {
+    expect(codes("| [a] |\n|---|\n\n[a]: /u")).toEqual([]);
+    expect(codes("# [a]\n\n[a]: /u")).toEqual([]);
+  });
+
+  it("checks nothing when the caller gives the body's definitions", () => {
+    const refs = parseBody("[a]\n\n[a]: /u").refs;
+    expect(parseBody("[a]: /u\n[a]: /v", { refs }).issues).toEqual([]);
+  });
+
+  it("reports them on open as places that do not follow PMD", () => {
+    expect(loadPmd(file("x\n\n[a]: /u")).issues.map((i) => i.code)).toEqual(["unused-definition"]);
+  });
+});
+
+describe("tables (SPEC 3.1, c535290)", () => {
+  it("takes only the rows above the delimiter row with its number of cells as header rows", () => {
+    const blocks = parseBody("| x |\n| a | b |\n| c | d |\n|---|---|\n| 1 | 2 |").blocks;
+    expect(blocks.map((b) => b.node.type)).toEqual(["paragraph", "html"]);
+    expect(blocks[1].lines[0].abs).toBe(2);
+  });
+
+  it("reads a delimiter row with no such row above it as text", () => {
+    expect(parseBody("| a |\n|---|---|").blocks.map((b) => b.node.type)).toEqual(["paragraph"]);
+  });
+
+  it("lets a delimiter-shaped line that starts no table be a header row", () => {
+    const b = parseBody("|-|\n|-|\n|-|").blocks;
+    expect(b.map((x) => x.node.type)).toEqual(["table"]);
+  });
+
+  it("pads a short row and cuts a long one, and reports both", () => {
+    const body = "| a | b |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |";
+    const b = parseBody(body).blocks[0];
+    expect(b.kind === "leaf" && b.cells).toEqual(["a", "b", "1", "", "1", "2"]);
+    expect(codes(body)).toEqual(["3:bad-table", "4:bad-table"]);
+  });
+
+  it("reads a row's text after its last pipe as a cell, and reports the row", () => {
+    const body = "| a | b |\n|---|---|\n| 1 | 2";
+    const b = parseBody(body).blocks[0];
+    expect(b.kind === "leaf" && b.cells).toEqual(["a", "b", "1", "2"]);
+    expect(codes(body)).toEqual(["3:bad-table"]);
+  });
+
+  it("still takes an attribute block after a row's last pipe", () => {
+    expect(codes("| a |\n|---|\n| 1 | {#r1}")).toEqual([]);
+  });
+});
+
+describe("a code block with no closing line (403fb94)", () => {
+  it("takes the line that would close its directive, which stays open", () => {
+    const r = parseBody("::: note\n```\ncode\n:::\n\npara");
+    expect(r.blocks.map((b) => b.node.type)).toEqual(["html", "code"]);
+    expect(r.issues.map((i) => i.code)).toEqual(["unclosed-directive", "unclosed-fence"]);
+  });
+});
+
+describe("saving a body with links by reference", () => {
+  const body = "Read [the spec][s] and [s] now.\n\n[s]: https://e.org/s\n\nOther text.";
+
+  it("saves an unedited file byte for byte", () => {
+    const text = file(body);
+    expect(savePmd(text, editorTree(text)).text).toBe(text);
+  });
+
+  it("keeps a reference as written when the paragraph around it is edited", () => {
+    const text = file(body);
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    const last = p.children[p.children.length - 1] as { value: string };
+    last.value = " now, please.";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("Read [the spec][s] and [s] now, please.");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("keeps a reference raw in a normalize that has the body's definitions, and not without", () => {
+    const tree = editorTree(file(body));
+    const refs = parseBody(body).refs;
+    const kept = normalizeForPmd(tree, undefined, refs).root.children[0] as Paragraph;
+    expect(kept.children.filter((n) => n.type === "html")).toHaveLength(2);
+    const lost = normalizeForPmd(tree, undefined, new Map()).root.children[0] as Paragraph;
+    expect(lost.children.filter((n) => n.type === "html")).toHaveLength(0);
+  });
+
+  it("refuses a save that deletes a definition an unedited paragraph still uses", () => {
+    const text = file(body);
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
+  });
+
+  it("escapes a `(` typed straight after a shortcut reference", () => {
+    const text = file("See [s] here.\n\n[s]: /u");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    (p.children[2] as { value: string }).value = "(note) here.";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See [s]\\(note) here.");
+  });
+
+  it("writes a shortcut reference with a link straight after it in its collapsed form", () => {
+    const refs = parseBody("[s]: /u").refs;
+    const tree: Root = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "html", value: "[s]" },
+            { type: "link", url: "/v", children: [{ type: "text", value: "x" }] },
+          ],
+        },
+      ],
+    };
+    const normal = normalizeForPmd(tree, undefined, refs).root.children[0];
+    expect(writeBlock(normal as Paragraph, newReport(refs))).toEqual(["[s][][x](/v)"]);
+  });
+
+  it("escapes a quoted line written straight under a definition", () => {
+    const text = file("[s]: /u\nfirst [s]");
+    const tree = editorTree(text);
+    const p = tree.children[1] as Paragraph;
+    p.children = [{ type: "text", value: '"quoted" ' }, ...p.children.slice(1)];
+    const out = savePmd(text, tree).text;
+    expect(out).toContain('[s]: /u\n\\"quoted" [s]');
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+});

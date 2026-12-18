@@ -1071,7 +1071,7 @@ describe("PMD save, ninth review round", () => {
       ],
     };
     const t0 = performance.now();
-    const { root: norm } = normalizeForPmd(root);
+    const { root: norm } = normalizeForPmd(root, undefined, new Map());
     writeBlock(norm.children[0] as Paragraph, newReport());
     expect(performance.now() - t0).toBeLessThan(3000);
   });
@@ -3270,7 +3270,7 @@ describe("PMD save, spec 6c9d3d0 review round 10", () => {
         },
       ],
     } as Root;
-    const out = normalizeForPmd(tree);
+    const out = normalizeForPmd(tree, undefined, new Map());
     const para = out.root.children[0] as Paragraph;
     expect(para.children).toContainEqual({
       type: "html",
@@ -3334,7 +3334,7 @@ describe("PMD save, spec 6c9d3d0 review round 12", () => {
         },
       ],
     } as Root;
-    const { root } = normalizeForPmd(tree);
+    const { root } = normalizeForPmd(tree, undefined, new Map());
     expect(((root.children[0] as List).children[0] as { spread?: boolean }).spread).toBe(false);
     expect(writeBlock(root.children[0] as List, newReport())).toEqual([
       "- <!-- todo -->",

@@ -4,7 +4,9 @@
  * the escapes a piece needs where it meets its neighbours. Split from
  * write.ts for size.
  */
+
 import type { PhrasingContent } from "mdast";
+import { matchLabel } from "./refs.js";
 
 /**
  * Do the written parts end in a `!` that no backslash escapes? An even run of
@@ -146,6 +148,12 @@ function escapeBangBefore(out: string[], k: number): void {
 }
 
 /** A link, or a raw run that starts as one: a `!` before it makes an image. */
+/** A raw run that is a link by reference in its shortest form, `[name]`. */
+export function isShortcutRef(n: PhrasingContent | undefined): boolean {
+  if (n?.type !== "html" || !n.value.startsWith("[") || !n.value.endsWith("]")) return false;
+  return matchLabel(n.value, 0) === n.value.length;
+}
+
 export function isLinkLike(n: PhrasingContent): boolean {
   return n.type === "link" || (n.type === "html" && n.value.startsWith("["));
 }

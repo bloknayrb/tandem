@@ -22,9 +22,10 @@ import type { Root } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
-import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
+import { isDefinitionsNode, parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { keyOf } from "../../src/server/file-io/pmd/canon.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
+import { referenceOf } from "../../src/server/file-io/pmd/inlines.js";
 import { emitBody, readBack } from "../../src/server/file-io/pmd/save.js";
 
 const require = createRequire(import.meta.url);
@@ -166,8 +167,29 @@ function reference(body: string): PNode[] {
   return project(out);
 }
 
+/**
+ * A link by reference is a raw run in PMD (the editor keeps it as written);
+ * compared as the link it reads as. A run of definitions is no block.
+ */
+function asRead(nodes: PNode[]): PNode[] {
+  return nodes
+    .filter((n) => !isDefinitionsNode(n))
+    .map((n) => {
+      const ref = referenceOf(n);
+      if (ref && !ref.image) {
+        return {
+          type: "link",
+          url: ref.url,
+          title: ref.title,
+          children: asRead((ref.children ?? []) as PNode[]),
+        };
+      }
+      return n.children ? { ...n, children: asRead(n.children) } : n;
+    });
+}
+
 function ours(body: string): PNode[] {
-  return project(parseBody(body).blocks.map((b) => b.node as unknown as PNode));
+  return project(asRead(parseBody(body).blocks.map((b) => b.node as unknown as PNode)));
 }
 
 // -- Random documents ------------------------------------------------------------
@@ -208,6 +230,13 @@ const INLINE_FRAGMENTS = [
   "<http://a.b>",
   "<a@b.c>",
   "a  ",
+  "[r]",
+  "[t][r]",
+  "[r][]",
+  "[R]",
+  "[x]",
+  "[r]: /u",
+  '[r]: </v> "t"',
   "#",
   "===",
   "---",
@@ -288,8 +317,8 @@ const NO_HTML = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS];
 
 // -- Tests -------------------------------------------------------------------------
 
-/** Syntax PMD reads its own way: references and images, attributes, tables, directives. */
-const PMD_OWN = /\]:|!\[|\{|\||%PMD|::|:[a-z][a-z0-9-]*\[/;
+/** Syntax PMD reads its own way: images, attributes, tables, directives. */
+const PMD_OWN = /!\[|\{|\||%PMD|::|:[a-z][a-z0-9-]*\[/;
 
 /**
  * A link with empty text (`[](u)`, `[]()`) is a raw run in PMD: the editor

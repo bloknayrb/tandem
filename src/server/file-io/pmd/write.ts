@@ -22,10 +22,12 @@ import type {
   PhrasingContent,
   Table,
 } from "mdast";
+import { definitionLines } from "./block-parse.js";
 import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
 import { matchEntity } from "./entities.js";
 import { htmlBlockEnds, htmlBlockStart } from "./html.js";
 import { parseInlines } from "./inlines.js";
+import { NO_REFS, type RefMap } from "./refs.js";
 import {
   absentMarkChar,
   isAnySpace,
@@ -42,12 +44,15 @@ import {
   endsWithBareBang,
   isInlineDirective,
   isLinkLike,
+  isShortcutRef,
   unflankedMarks,
 } from "./write-marks.js";
 
 export interface WriteReport {
   /** Text whose formatting PMD cannot express was written plain. */
   droppedMarks: boolean;
+  /** The definitions of the body being written, for reading written text back (SPEC 3.1). */
+  refs: RefMap;
 }
 
 interface Ctx {
@@ -245,6 +250,10 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): st
     if (n.type === "text" && isInlineDirective(prev) && w.startsWith("{")) {
       w = `\\${w}`;
     }
+    // A link by reference written `[name]` takes a `(` straight after it as
+    // its target and, starting a paragraph, a `:` as a definition's: either
+    // is escaped. (A link straight after it is kept off by `normalize.ts`.)
+    if (n.type === "text" && isShortcutRef(prev) && /^[(:]/.test(w)) w = `\\${w}`;
     out.push(w);
   });
   // Marks whose runs touch are read back with their neighbours, as one
@@ -253,7 +262,7 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): st
   const rejoins = (k: number) => {
     const lo = Math.max(0, k - 1);
     const hi = Math.min(out.length, k + 2);
-    const back = parseInlines(out.slice(lo, hi).join("")).nodes;
+    const back = parseInlines(out.slice(lo, hi).join(""), ctx.report.refs).nodes;
     return markShape(back) === markShape(nodes.slice(lo, hi));
   };
   unflankedMarks(out, inners, nodes, ctx.report, edges, rejoins);
@@ -358,7 +367,10 @@ function withoutMarks(nodes: readonly PhrasingContent[]): PhrasingContent[] {
 function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
   const lines = paragraphLines(children, ctx);
   if (lines.length === 0) return lines;
-  const back = parseInlines(lines.map((l) => trimStartBy(l, isSpaceOrTab)).join("\n")).nodes;
+  const back = parseInlines(
+    lines.map((l) => trimStartBy(l, isSpaceOrTab)).join("\n"),
+    ctx.report.refs,
+  ).nodes;
   if (markShape(back) === markShape(children)) return lines;
   const plain = withoutMarks(children);
   if (markShape(plain) === markShape(children)) return lines;
@@ -696,13 +708,25 @@ function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
   return [];
 }
 
+/**
+ * A paragraph's first line written straight under a raw block of link
+ * reference definitions: a title in quotes or parentheses there would be read
+ * as the last definition's title (SPEC 3.1), so its first mark is escaped,
+ * which reads the same as text.
+ */
+export function guardUnderDefinitions(line: string, prev: { type: string } | undefined): string {
+  if (!/^["'(]/.test(line) || prev?.type !== "html") return line;
+  const lines = (prev as unknown as { value: string }).value.split("\n").map((text) => ({ text }));
+  return definitionLines(lines) === lines.length ? `\\${line}` : line;
+}
+
 /** Write one block as PMD lines (relative to its container). */
 export function writeBlock(node: BlockContent, report: WriteReport, listAvoid?: string): string[] {
   return writeBlockCtx(node, { report, inTable: false, listAvoid });
 }
 
-export function newReport(): WriteReport {
-  return { droppedMarks: false };
+export function newReport(refs: RefMap = NO_REFS): WriteReport {
+  return { droppedMarks: false, refs };
 }
 
 /** For callers that write an item's content outside a whole-list write. */

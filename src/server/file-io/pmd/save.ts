@@ -26,13 +26,15 @@ import {
   type PmdItem,
   parseBody,
   type SrcLine,
+  treeRefs,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { dropColumns, isBlankText, leadingSpace } from "./columns.js";
 import { htmlCloser } from "./html.js";
-import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
+import { dropsInWrittenBlock, normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
+  guardUnderDefinitions,
   itemLines,
   listChar,
   listMarker,
@@ -281,6 +283,7 @@ function emitSiblings(
   entries.forEach((e, k) => {
     const lines = emitEntry(e, ctx, listAvoid(last, entries, k));
     if (lines.length === 0) return;
+    const before = last;
     last = { lines, node: e.node };
     // A code block copied with its fence unclosed (it ran to the end of its
     // container on disk) gets its closing fence once something follows it.
@@ -293,6 +296,9 @@ function emitSiblings(
           : 0
         : gapBefore(entries[k - 1], e, ctx, defaultGap);
     out.push(...gapLines(entries[k - 1], e, gap, ctx));
+    if (gap === 0 && !e.matched && e.node.type === "paragraph") {
+      lines[0] = { ...lines[0], text: guardUnderDefinitions(lines[0].text, before?.node) };
+    }
     out.push(...lines);
   });
   return out;
@@ -581,9 +587,11 @@ function trailingBlankLines(body: string, diskBlocks: PmdBlock[], hasBlocks: boo
 /** One save attempt in one mode, before the read-back check (exported for tests). */
 export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mode) {
   const disk = parseBody(diskBody);
-  const diskCanon = canonicalize(normalizeEach(disk.blocks.map((b) => b.node) as RootContent[]));
+  const diskCanon = canonicalize(
+    normalizeEach(disk.blocks.map((b) => b.node) as RootContent[], disk.refs),
+  );
   const diskLines = diskBody.split("\n");
-  const ctx: Ctx = { mode, report: newReport() };
+  const ctx: Ctx = { mode, report: newReport(treeRefs(editedCanon)) };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1).map((l) =>
     // A kept blank line (in the body or a list item) holding spaces or tabs
     // on disk is written as it was.
@@ -603,9 +611,11 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
 
 /** A body as the save's read-back sees it: canonical nodes, normalized. */
 export function readBack(body: string): RootContent[] {
-  const nodes = parseBody(body).blocks.map((b) => b.node) as RootContent[];
+  const parsed = parseBody(body);
+  const nodes = parsed.blocks.map((b) => b.node) as RootContent[];
   // Read from the written body, so its raw blocks are kept as read.
-  return canonicalize(normalizeForPmd({ type: "root", children: nodes }, "all").root.children);
+  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs);
+  return canonicalize(normal.root.children);
 }
 
 function sameKeys(a: string[], b: string[]): boolean {
@@ -643,23 +653,6 @@ function reshapedTarget(diskBody: string, editedCanon: RootContent[]): string[] 
   const { lines } = emitBody(diskBody, editedCanon, "rewrite");
   const back = readBack(lines.map((l) => l.text).join("\n"));
   return textSignature(back) === textSignature(editedCanon) ? back.map(keyOf) : null;
-}
-
-/**
- * Did normalizing drop marks from a top-level block the editor holds other
- * than as read from disk? A disk code span that normalizes to text is read so
- * from disk too and is not the user's loss; a mark PMD cannot hold that the
- * user added (strikethrough on unchanged text) is, even when the bytes written
- * end up the same. Blocks are compared before normalization, as the editor
- * holds them; a block holding an edit is judged whole.
- */
-function dropsInWrittenBlock(edited: Root, diskBody: string): boolean {
-  const diskNodes = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
-  const diskKeys = new Set(canonicalize(diskNodes).map(keyOf));
-  return edited.children.some((child) => {
-    if (!normalizeForPmd({ type: "root", children: [child] }).report.droppedMarks) return false;
-    return canonicalize([child]).some((n) => !diskKeys.has(keyOf(n)));
-  });
 }
 
 /** Raw block sources anywhere in a body, as the reader gives them. */
@@ -764,7 +757,8 @@ function directiveDepth(value: string): number {
 export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const diskRaw = rawSources(diskBody);
-  const normal = normalizeForPmd(edited, diskRaw);
+  const refs = treeRefs(edited.children);
+  const normal = normalizeForPmd(edited, diskRaw, refs, parseBody(diskBody).refs);
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
@@ -780,7 +774,7 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   lines.forEach((l, k) => {
     if (l.abs !== null) lineMap.set(l.abs, k + 1);
   });
-  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody)) {
+  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody, refs)) {
     ctx.report.droppedMarks = true;
   }
   return {

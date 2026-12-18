@@ -37,6 +37,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/inlines.ts",
   "src/server/file-io/pmd/normalize.ts",
   "src/server/file-io/pmd/pair.ts",
+  "src/server/file-io/pmd/refs.ts",
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/space.ts",
   "src/server/file-io/pmd/table.ts",
