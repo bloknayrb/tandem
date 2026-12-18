@@ -1,12 +1,68 @@
 /**
- * The annotation store's failure notice, split out of `store.ts` (#2623, the
- * file-size ratchet). The caller owns the per-doc failure state; this module
- * only throttles transient notices against its `lastNotifiedAt` and emits.
+ * The annotation store's per-doc write-failure state and its notices, split
+ * out of `store.ts` (#2623, the file-size ratchet): the transient toast, its
+ * throttle, the disable after N consecutive failures and the one-shot
+ * persistent notice.
  */
 
 import * as crypto from "node:crypto";
 import path from "node:path";
 import { pushNotification } from "../notifications.js";
+
+/** Consecutive failures after which a doc's writes are off until restart. */
+const DISABLE_AFTER_FAILURES = 3;
+
+/**
+ * Per-doc failure bookkeeping. Consolidated into a single map so the
+ * "transient toast / throttle / disable after N failures / persistent
+ * one-shot notice" state machine is legible in one place.
+ *
+ * Lifecycle asymmetry (see `closeStore`): `count` and `lastNotifiedAt` are
+ * transient — safe to clear on doc close so reopening gets a clean slate.
+ * `disabled` and `persistentNotified` MUST survive doc close: they encode
+ * "writes are off for this install until restart" UX, and clearing them on
+ * close would let a disabled doc re-arm its first-failure toast on every
+ * reopen.
+ */
+export interface DocFailureState {
+  count: number;
+  lastNotifiedAt: number;
+  disabled: boolean;
+  persistentNotified: boolean;
+}
+export const failureState = new Map<string, DocFailureState>();
+
+export function getOrInitFailureState(docHash: string): DocFailureState {
+  let state = failureState.get(docHash);
+  if (!state) {
+    state = { count: 0, lastNotifiedAt: 0, disabled: false, persistentNotified: false };
+    failureState.set(docHash, state);
+  }
+  return state;
+}
+
+/**
+ * Bump the per-doc failure counter and emit the appropriate notification.
+ * After `DISABLE_AFTER_FAILURES` consecutive failures, the doc is flagged
+ * `disabled` and a one-shot persistent notice fires (throttle bypassed);
+ * otherwise a throttled transient notice fires. Called from both the debounce
+ * timer in `scheduleWrite` and the synchronous flush path in `flushOne`.
+ */
+export function recordFailure(docHash: string, filePath: string, err: unknown): void {
+  const state = getOrInitFailureState(docHash);
+  state.count += 1;
+  if (state.count >= DISABLE_AFTER_FAILURES) {
+    state.disabled = true;
+    if (!state.persistentNotified) {
+      state.persistentNotified = true;
+      // Bypass throttle — persistent notice is a one-shot.
+      state.lastNotifiedAt = 0;
+      notifyFailure(state, docHash, filePath, err, "persistent");
+    }
+  } else {
+    notifyFailure(state, docHash, filePath, err, "transient");
+  }
+}
 
 /** Transient notices for one doc are throttled to one per this window. */
 const NOTIFY_THROTTLE_MS = 60_000;

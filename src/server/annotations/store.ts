@@ -12,7 +12,7 @@
  *     JSON `{pid, startedAtMs, app}` since #1077 (v2); legacy raw-PID files
  *     remain readable. A stuck read-only state is user-recoverable via
  *     `reclaimStoreLock` (POST /api/store/reclaim-lock).
- *   - After `DISABLE_AFTER_FAILURES` consecutive write failures for a doc,
+ *   - After `DISABLE_AFTER_FAILURES` (`failure-notice.ts`) consecutive write failures for a doc,
  *     that doc's writes are disabled in-memory until process restart. Toasts
  *     are throttled per-doc (`failure-notice.ts`) so a failing-disk burst
  *     doesn't flood the UI.
@@ -25,7 +25,12 @@ import path from "node:path";
 import { atomicWrite, runSerialized } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { resolveAppDataDir } from "../platform.js";
-import { notifyFailure } from "./failure-notice.js";
+import {
+  failureState,
+  getOrInitFailureState,
+  notifyFailure,
+  recordFailure,
+} from "./failure-notice.js";
 import {
   isLockFromPriorBoot,
   type LockfileContents,
@@ -81,7 +86,6 @@ export interface DocStore {
 // ---------------------------------------------------------------------------
 
 const DEBOUNCE_MS = 100;
-const DISABLE_AFTER_FAILURES = 3;
 const LOCK_FILE = "store.lock";
 
 /**
@@ -118,35 +122,6 @@ let lockHeld = false;
  * The stored `snapshotFn` is invoked when the timer fires (or `flush` runs).
  */
 const pending = new Map<string, { timer: NodeJS.Timeout; snapshotFn: () => AnnotationDocV1 }>();
-
-/**
- * Per-doc failure bookkeeping. Consolidated into a single map so the
- * "transient toast / throttle / disable after N failures / persistent
- * one-shot notice" state machine is legible in one place.
- *
- * Lifecycle asymmetry (see `closeStore`): `count` and `lastNotifiedAt` are
- * transient — safe to clear on doc close so reopening gets a clean slate.
- * `disabled` and `persistentNotified` MUST survive doc close: they encode
- * "writes are off for this install until restart" UX, and clearing them on
- * close would let a disabled doc re-arm its first-failure toast on every
- * reopen.
- */
-interface DocFailureState {
-  count: number;
-  lastNotifiedAt: number;
-  disabled: boolean;
-  persistentNotified: boolean;
-}
-const failureState = new Map<string, DocFailureState>();
-
-function getOrInitFailureState(docHash: string): DocFailureState {
-  let state = failureState.get(docHash);
-  if (!state) {
-    state = { count: 0, lastNotifiedAt: 0, disabled: false, persistentNotified: false };
-    failureState.set(docHash, state);
-  }
-  return state;
-}
 
 /**
  * Create (or tighten) the annotations directory once per run (#2266): `0700` on
@@ -460,29 +435,6 @@ export async function releaseStoreLock(): Promise<void> {
   lockHeld = false;
 }
 
-/**
- * Bump the per-doc failure counter and emit the appropriate notification.
- * After `DISABLE_AFTER_FAILURES` consecutive failures, the doc is flagged
- * `disabled` and a one-shot persistent notice fires (throttle bypassed);
- * otherwise a throttled transient notice fires. Called from both the debounce
- * timer in `scheduleWrite` and the synchronous flush path in `flushOne`.
- */
-function recordFailure(docHash: string, filePath: string, err: unknown): void {
-  const state = getOrInitFailureState(docHash);
-  state.count += 1;
-  if (state.count >= DISABLE_AFTER_FAILURES) {
-    state.disabled = true;
-    if (!state.persistentNotified) {
-      state.persistentNotified = true;
-      // Bypass throttle — persistent notice is a one-shot.
-      state.lastNotifiedAt = 0;
-      notifyFailure(state, docHash, filePath, err, "persistent");
-    }
-  } else {
-    notifyFailure(state, docHash, filePath, err, "transient");
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Core per-doc store implementation
 // ---------------------------------------------------------------------------
@@ -661,14 +613,14 @@ function queueDiskWrite(
  * tombstone ledger right after its flush. Only the chain's tail is replaced.
  */
 const waitingSnapshot = new Map<string, { doc: AnnotationDocV1; tail?: Promise<void> }>();
-/** Counts timer writes queued (any doc), so `closeStore` sees one queued during its flush. */
-let timerWritesQueued = 0;
+/** Timer writes queued per doc, so `closeStore` sees one queued during its flush. */
+const timerWritesQueued = new Map<string, number>();
 
 function queueTimerWrite(docHash: string, filePath: string, doc: AnnotationDocV1): void {
   const waiting = waitingSnapshot.get(docHash);
   if (waiting && diskWrites.get(docHash) === waiting.tail) return void (waiting.doc = doc);
   const entry: { doc: AnnotationDocV1; tail?: Promise<void> } = { doc };
-  timerWritesQueued++;
+  timerWritesQueued.set(docHash, (timerWritesQueued.get(docHash) ?? 0) + 1);
   waitingSnapshot.set(docHash, entry);
   runSerialized(diskWrites, docHash, () => {
     if (waitingSnapshot.get(docHash) === entry) waitingSnapshot.delete(docHash);
@@ -973,21 +925,26 @@ export function createStore(docHash: string, meta: { filePath: string }): DocSto
 export async function closeStore(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
   // Drain (#2623): a write armed or queued while the flush waited on a retrying
-  // write must snapshot, and land, before the close drops the tombstone ledger
-  // and a reopen reads the file. Stops at the first failure (one close, one
-  // counted failure); what is still pending then is dropped, never snapshotted
-  // after the ledger is gone. A failure was already notified via recordFailure.
-  let seen = timerWritesQueued;
-  for (let i = 0; i < 10; i++) {
+  // write must snapshot before the close drops the tombstone ledger, and land
+  // before a reopen reads the file. Failures are recorded by recordFailure.
+  let seen = timerWritesQueued.get(docHash);
+  let drained = false;
+  for (let i = 0; i < 10 && !drained; i++) {
     try {
       await flushOne(docHash); // nothing pending: waits for the queued writes
     } catch {
-      break;
+      // recorded by recordFailure; keep draining
     }
-    if (!pending.has(docHash) && timerWritesQueued === seen) break;
-    seen = timerWritesQueued;
+    drained = !pending.has(docHash) && timerWritesQueued.get(docHash) === seen;
+    seen = timerWritesQueued.get(docHash);
   }
-  cancelPendingWriteOne(docHash);
+  if (!drained) {
+    // Edits still arriving after the cap: snapshot the last now (synchronously,
+    // while the ledger exists) rather than drop it, then wait for every write.
+    if (pending.has(docHash)) flushOne(docHash).catch(() => {});
+    await diskWrites.get(docHash);
+  }
+  timerWritesQueued.delete(docHash);
 
   const state = failureState.get(docHash);
   if (state) {
@@ -1024,6 +981,7 @@ export function resetForTesting(): void {
   }
   diskWrites.clear();
   waitingSnapshot.clear();
+  timerWritesQueued.clear();
   setWriteRetryForTesting(undefined);
   failureState.clear();
   annotationsDirReady = false;
