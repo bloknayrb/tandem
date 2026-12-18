@@ -23,6 +23,18 @@ function container(text: string) {
 }
 
 describe("readBreakRules", () => {
+  it("reads long runs of spaces in linear time", () => {
+    const pad = " ".repeat(200_000);
+    const t = Date.now();
+    const rules = readBreakRules(`h2 { break-before: page${pad}x${pad}!${pad}important }`);
+    const c = container(
+      `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\nHi\n%PMD:form\nnotes: a${pad}b\n%PMD:end\n`,
+    );
+    expect(pmdViewData(c).form.notes).toBe(`a${pad}b`.slice(0, 2000));
+    expect(rules.at(-1)?.before).toBe(`page${pad}x`);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+
   it("reads a value marked !important", () => {
     const rules = readBreakRules("h2 { break-before: page !important }");
     expect(rules.at(-1)?.before).toBe("page");

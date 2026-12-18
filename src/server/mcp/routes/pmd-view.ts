@@ -36,7 +36,8 @@ interface Cached {
   path: string;
   mtimeMs: number;
   size: number;
-  data: PmdViewData;
+  /** Null when the parse failed: not tried again until the file changes. */
+  data: PmdViewData | null;
 }
 
 const cache = new Map<string, Cached>();
@@ -78,6 +79,7 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
     res.json(EMPTY);
     return;
   }
+  let stat: { mtimeMs: number; size: number } | null = null;
   try {
     const read = await readBounded(entry.filePath, entry.id);
     if (read === "too-large") {
@@ -85,16 +87,20 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
       return;
     }
     if ("data" in read) {
+      if (!read.data) throw new Error("parse failed for this version of the file");
       res.json(read.data);
       return;
     }
-    const { stat } = read;
+    stat = read.stat;
     const data = JSON.parse(await readPmdViewInWorker(decodePmd(read.bytes))) as PmdViewData;
-    cache.delete(entry.id);
-    cache.set(entry.id, { path: entry.filePath, mtimeMs: stat.mtimeMs, size: stat.size, data });
-    if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value as string);
+    remember(entry.id, entry.filePath, stat, data);
     res.json(data);
-  } catch {
+  } catch (err) {
+    // A file whose own parse failed (its own timeout included) is not parsed
+    // again until it changes, so a refetch on each focus cannot keep the queue
+    // busy. A busy queue (`PARSE_BUSY`) is someone else's work: try again later.
+    const busy = (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
+    if (stat && !busy) remember(entry.id, entry.filePath, stat, null);
     // A busy parse queue, a read error or a file that is no longer a `.pmd`.
     // The editor keeps what it drew; the body stays open and editable.
     res
@@ -103,12 +109,25 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
   }
 }
 
+function remember(
+  id: string,
+  filePath: string,
+  stat: { mtimeMs: number; size: number },
+  data: PmdViewData | null,
+): void {
+  cache.delete(id);
+  cache.set(id, { path: filePath, mtimeMs: stat.mtimeMs, size: stat.size, data });
+  if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value as string);
+}
+
 /** The cached answer when the file is unchanged, else its bytes read within the cap. */
 async function readBounded(
   filePath: string,
   docId: string,
 ): Promise<
-  { data: PmdViewData } | { bytes: Buffer; stat: { mtimeMs: number; size: number } } | "too-large"
+  | { data: PmdViewData | null }
+  | { bytes: Buffer; stat: { mtimeMs: number; size: number } }
+  | "too-large"
 > {
   // O_NONBLOCK is undefined on Windows, where FIFOs at a path do not arise.
   const handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));

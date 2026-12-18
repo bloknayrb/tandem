@@ -2,6 +2,10 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import {
+  HeadingCollapseExtension,
+  headingCollapseKey,
+} from "../../src/client/editor/extensions/heading-collapse";
 import { findBreaks } from "../../src/client/editor/extensions/pmd-breaks";
 import { PmdViewExtension, pmdViewKey } from "../../src/client/editor/extensions/pmd-view";
 import { headingText } from "../../src/client/utils/headings";
@@ -35,7 +39,7 @@ const heading = (level: number, ...content: JSONContent[]): JSONContent => ({
   content,
 });
 
-function makeEditor(content: JSONContent[], format = "pmd") {
+function makeEditor(content: JSONContent[], format = "pmd", collapse = false) {
   const element = document.createElement("div");
   document.body.appendChild(element);
   const editor = new Editor({
@@ -44,6 +48,7 @@ function makeEditor(content: JSONContent[], format = "pmd") {
     extensions: [
       ...buildSchemaExtensions(),
       PmdViewExtension.configure({ getFormat: () => format }),
+      ...(collapse ? [HeadingCollapseExtension.configure({ filePath: null })] : []),
     ],
   });
   editors.push(editor);
@@ -116,6 +121,27 @@ describe("style page breaks", () => {
     expect(
       findBreaks(editor.state.doc, readBreakRules("h1 { break-before: page }")).gaps.size,
     ).toBe(0);
+  });
+
+  it("draws no sheet inside a section the user has collapsed", () => {
+    const editor = makeEditor(
+      [
+        heading(2, txt("Part")),
+        heading(3, txt("One")),
+        para(txt("a")),
+        heading(3, txt("Two")),
+        para(txt("b")),
+        heading(2, txt("Next")),
+        para(txt("c")),
+      ],
+      "pmd",
+      true,
+    );
+    setData(editor, { breaks: readBreakRules("h3 { break-before: page }"), form: {} });
+    expect(editor.view.dom.querySelectorAll(".pmd-sheet-gap")).toHaveLength(2);
+    const hash = headingCollapseKey.getState(editor.state)?.headings[0].hash as string;
+    editor.view.dispatch(editor.state.tr.setMeta(headingCollapseKey, { type: "toggle", hash }));
+    expect(editor.view.dom.querySelectorAll(".pmd-sheet-gap")).toHaveLength(0);
   });
 
   it("does not count a directive's marker line as text before a break", () => {
@@ -252,6 +278,13 @@ describe("the held reveal", () => {
 });
 
 describe("a construct that fills its line", () => {
+  it("does the same when several constructs side by side fill the line", () => {
+    const editor = makeEditor([para(txt("x")), para(raw(":check{name=a}:check{name=b}"))]);
+    const line = editor.view.dom.querySelectorAll("p")[1];
+    expect(line.querySelectorAll(".pmd-field")).toHaveLength(2);
+    expect(line.querySelector(".pmd-anchor")?.textContent).toBe("}");
+  });
+
   it("leaves its last character in the line, unseen, as a caret target", () => {
     const editor = makeEditor([para(txt("x")), para(raw(":field{name=a}"))]);
     const dom = editor.view.dom;

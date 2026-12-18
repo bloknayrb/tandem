@@ -12,6 +12,7 @@ import {
   scanRawRun,
 } from "../../../shared/pmd/view";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../../shared/pmd/view-data";
+import { headingCollapseKey } from "./heading-collapse";
 import { type Breaks, findBreaks, markerOf } from "./pmd-breaks";
 
 /**
@@ -83,6 +84,8 @@ interface Ctx {
   pageBreakOff: Set<number>;
   /** Content range of the textblock being drawn. */
   block: Reveal;
+  /** End of the gapless run of widget constructs hidden from the block's start. */
+  covered: number;
 }
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
@@ -102,12 +105,16 @@ function hide(from: number, to: number, out: Decoration[]): void {
 }
 
 /**
- * Hide a construct drawn as a widget. When it is the textblock's whole content,
- * its last character stays in the line, unseen, so the caret has text to land on
- * (a line of nothing but hidden text has no caret target).
+ * Hide a construct drawn as a widget. When widget constructs side by side fill
+ * the textblock's whole content, the last one's last character stays in the
+ * line, unseen, so the caret has text to land on (a line of nothing but hidden
+ * text has no caret target). Parts arrive in order, so `ctx.covered` is how far
+ * from the block's start they have hidden without a gap.
  */
 function hidePart(from: number, to: number, ctx: Ctx, out: Decoration[]): void {
-  if (from !== ctx.block.from || to !== ctx.block.to) {
+  const contiguous = from === ctx.covered;
+  if (contiguous) ctx.covered = to;
+  if (!contiguous || to !== ctx.block.to) {
     hide(from, to, out);
     return;
   }
@@ -438,6 +445,7 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
   const start = pos + 1;
   const info = blockInfo(block);
   ctx.block = { from: start, to: start + block.content.size };
+  ctx.covered = start;
   for (const run of info.runs) {
     if (run.attrs) {
       // A link to `#id` finds its heading by this (Editor.svelte); never a DOM `id`,
@@ -491,6 +499,7 @@ export function buildPmdDecorations(
     form: data.form,
     pageBreakOff: breaks.pageBreakOff,
     block: { from: 0, to: 0 },
+    covered: -1,
   };
   for (const pos of breaks.gaps) {
     out.push(Decoration.widget(pos, sheetGap, { side: -1, ignoreSelection: true, key: "pmd-gap" }));
@@ -505,6 +514,25 @@ export function buildPmdDecorations(
     return true;
   });
   return DecorationSet.create(doc, out);
+}
+
+/**
+ * The breaks, less the gaps inside a section the user has collapsed: HeadingCollapse
+ * hides a collapsed heading's following blocks up to the next heading of the same
+ * or a higher level (its `buildHideDecorations`), and a gap there would draw an
+ * empty sheet under the heading.
+ */
+function visibleBreaks(state: EditorState, breaks: Breaks): Breaks {
+  const hc = headingCollapseKey.getState(state);
+  if (!hc || hc.collapsed.size === 0 || breaks.gaps.size === 0) return breaks;
+  const hidden: [number, number][] = [];
+  hc.headings.forEach((h, i) => {
+    if (!hc.collapsed.has(h.hash)) return;
+    const next = hc.headings.slice(i + 1).find((n) => n.level <= h.level);
+    hidden.push([h.pos, next ? next.pos : state.doc.content.size]);
+  });
+  const gaps = new Set([...breaks.gaps].filter((g) => !hidden.some(([a, b]) => g > a && g < b)));
+  return gaps.size === breaks.gaps.size ? breaks : { ...breaks, gaps };
 }
 
 function selectionReveal(state: EditorState): Reveal {
@@ -538,6 +566,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
     let last: {
       doc: PmNode;
       data: PmdViewData;
+      collapse: unknown;
       from: number;
       to: number;
       set: DecorationSet;
@@ -605,19 +634,29 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
             const st = pmdViewKey.getState(state);
             if (!st) return null;
             // A cursor tick from a collaborator changes nothing drawn here.
+            // The collapse decorations are rebuilt whenever a section folds.
+            const collapse = headingCollapseKey.getState(state)?.decoSet;
             const l = last;
             if (
               l &&
               l.doc === state.doc &&
               l.data === st.data &&
+              l.collapse === collapse &&
               l.from === st.reveal.from &&
               l.to === st.reveal.to
             ) {
               return l.set;
             }
-            const breaks = breaksFor(state.doc, st.data.breaks);
+            const breaks = visibleBreaks(state, breaksFor(state.doc, st.data.breaks));
             const set = buildPmdDecorations(state.doc, st.reveal, st.data, breaks);
-            last = { doc: state.doc, data: st.data, from: st.reveal.from, to: st.reveal.to, set };
+            last = {
+              doc: state.doc,
+              data: st.data,
+              collapse,
+              from: st.reveal.from,
+              to: st.reveal.to,
+              set,
+            };
             return set;
           },
           handleDOMEvents: {

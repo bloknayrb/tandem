@@ -21,7 +21,38 @@ import { getSection, type PmdContainer } from "./container.js";
 
 const COMPOUND = /^([a-z][a-z0-9-]*)?((?:[.#][A-Za-z0-9_-]+)*)$/;
 const LANG_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/;
-const ENTRY = /^([a-z][a-z0-9-]*):[ \t]*(.*?)[ \t]*$/;
+const ENTRY_NAME = /^[a-z][a-z0-9-]*$/;
+
+/*
+ * The parsing below uses string methods, never a regex that backtracks over a
+ * line: a file's form, meta and style lines are any length, and the parse
+ * runs on the worker every other request waits behind.
+ */
+
+/** `s` with spaces and tabs (only) taken off both ends. */
+function trimSpaceTab(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && (s[a] === " " || s[a] === "\t")) a++;
+  while (b > a && (s[b - 1] === " " || s[b - 1] === "\t")) b--;
+  return s.slice(a, b);
+}
+
+/** One `name: value` line, or null for a line that is not one. */
+function readEntry(line: string): [string, string] | null {
+  const colon = line.indexOf(":");
+  if (colon < 1) return null;
+  const name = line.slice(0, colon);
+  if (!ENTRY_NAME.test(name)) return null;
+  return [name, trimSpaceTab(line.slice(colon + 1))];
+}
+
+/** A declaration's value with a trailing `!important` dropped. */
+function withoutImportant(value: string): string {
+  if (!value.endsWith("important")) return value;
+  const rest = value.slice(0, -"important".length).trimEnd();
+  return rest.endsWith("!") ? rest.slice(0, -1).trimEnd() : value;
+}
 
 /** One compound, or null for a form outside LAYOUT 3.2's subset. */
 export function parseCompound(src: string): Compound | null {
@@ -121,11 +152,11 @@ function breakDecls(block: string): { before?: string; after?: string } {
     const value = decl
       .slice(colon + 1)
       .trim()
-      .toLowerCase()
-      // `page !important` still means page; importance itself is not weighed.
-      .replace(/\s*!\s*important$/, "");
-    if (prop === "break-before") out.before = value;
-    else if (prop === "break-after") out.after = value;
+      .toLowerCase();
+    // `page !important` still means page; importance itself is not weighed.
+    const plain = withoutImportant(value);
+    if (prop === "break-before") out.before = plain;
+    else if (prop === "break-after") out.after = plain;
   }
   return out;
 }
@@ -164,9 +195,9 @@ function entries(lines: readonly string[], max: number): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of lines) {
     if (out.size >= max) break;
-    const m = ENTRY.exec(line);
-    if (!m || out.has(m[1])) continue;
-    out.set(m[1], m[2].slice(0, MAX_FORM_VALUE));
+    const m = readEntry(line);
+    if (!m || out.has(m[0])) continue;
+    out.set(m[0], m[1].slice(0, MAX_FORM_VALUE));
   }
   return out;
 }

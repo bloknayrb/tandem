@@ -151,6 +151,28 @@ describe("GET /api/pmd/view", () => {
     expect(res._status).toBe(503);
   });
 
+  it("does not parse a file that failed again until it changes", async () => {
+    const good = pmd("name: Ada");
+    const path = open("slow", "x".repeat(good.length));
+    // A whole second, so setting it again matches the cached mtime exactly.
+    const stamp = new Date(Math.floor(statSync(path).mtimeMs / 1000) * 1000);
+    utimesSync(path, stamp, stamp);
+    let res = mockRes();
+    await handleGetPmdView(req("slow"), res);
+    expect(res._status).toBe(503);
+    // Same size and mtime: the cached failure answers, the file is not parsed.
+    writeFileSync(path, good);
+    utimesSync(path, stamp, stamp);
+    res = mockRes();
+    await handleGetPmdView(req("slow"), res);
+    expect(res._status).toBe(503);
+    const later = new Date(stamp.getTime() + 5000);
+    utimesSync(path, later, later);
+    res = mockRes();
+    await handleGetPmdView(req("slow"), res);
+    expect((res._json as PmdViewData).form.name).toBe("Ada");
+  });
+
   it("refuses a file past the size cap before reading it", async () => {
     const path = open("big", pmd("name: Ada"));
     truncateSync(path, MAX_FILE_SIZE + 1);

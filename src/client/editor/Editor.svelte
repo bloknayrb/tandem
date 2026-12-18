@@ -325,10 +325,16 @@ $effect(() => {
   // Only the latest request may answer: a slow first fetch must not draw
   // over the newer view a visibility refetch already sent.
   let latest = 0;
+  // An unchanged reply keeps the installed object, so the breaks and their
+  // per-block matches (cached by its identity) are not worked out again.
+  let lastJson = "";
   const load = () => {
     const ticket = ++latest;
     void fetchPmdView(id).then((data) => {
       if (cancelled || ticket !== latest || !data) return;
+      const json = JSON.stringify(data);
+      if (json === lastJson) return;
+      lastJson = json;
       send({ data });
       pmdLang = data.lang;
     });
