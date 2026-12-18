@@ -28,9 +28,9 @@ import {
   listMarkerOf,
   setextLevel,
   unindented,
-} from "./block-starts.js";
-import { dropColumns, isBlankText, leadingSpace } from "./columns.js";
-import { htmlBlockEnds, htmlBlockStart } from "./html.js";
+} from "../../../shared/pmd/block-starts.js";
+import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
+import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { isDelimiterLine } from "./table.js";
 
 export interface Line {
