@@ -3827,6 +3827,18 @@ describe("PMD save, spec 6c9d3d0 review round 22", () => {
     expect(back.some((c) => c.type === "paragraph")).toBe(true);
   });
 
+  it("reports an HTML end line once, not again on a later save (round 25)", () => {
+    const text = file("Intro.\n\n<!-- draft");
+    const tree = editorTree(text);
+    tree.children.push(para("New."));
+    const first = savePmd(text, tree);
+    expect(first.notices).toContainEqual({ kind: "html-closed", count: 1 });
+    // The editor still holds the block without its end line.
+    const again = savePmd(first.text, tree);
+    expect(again.changed).toBe(false);
+    expect(again.notices.map((n) => n.kind)).not.toContain("html-closed");
+  });
+
   it("reads the comment section only when the raw count passes the cap", () => {
     const section = [':: comment {at=1 quote="a"}', "```", ':: comment {at=2 quote="b"}', "```"];
     // Under the cap: no parse, no subtraction needed.

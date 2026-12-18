@@ -718,7 +718,7 @@ function closeRawDirectives(edited: Root, diskBody: string): { root: Root; count
  * block without it, and is told (`htmlClosed`). It runs on the normalized
  * tree, so an empty paragraph the save drops is not taken for a sibling.
  */
-function closeRawHtml(edited: Root): { root: Root; count: number } {
+function closeRawHtml(edited: Root, disk: Set<string>): { root: Root; count: number } {
   let count = 0;
   const fixAll = (nodes: RootContent[]): RootContent[] => {
     // Directives the raw blocks before each sibling leave open. A closer ends
@@ -732,8 +732,10 @@ function closeRawHtml(edited: Root): { root: Root; count: number } {
         depth = Math.max(0, depth + directiveDepth(node.value));
         const closer = ended ? undefined : htmlCloser(node.value);
         if (closer === undefined) return node;
-        count++;
-        return { ...node, value: `${node.value}\n${closer}` };
+        const value = `${node.value}\n${closer}`;
+        // Counted once: a later save of the same block finds it closed on disk.
+        if (!disk.has(value)) count++;
+        return { ...node, value };
       }
       if (node.type === "blockquote" || node.type === "list" || node.type === "listItem") {
         return { ...node, children: fixAll(node.children as RootContent[]) } as RootContent;
@@ -761,8 +763,9 @@ function directiveDepth(value: string): number {
 
 export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
-  const normal = normalizeForPmd(edited, rawSources(diskBody));
-  const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root);
+  const diskRaw = rawSources(diskBody);
+  const normal = normalizeForPmd(edited, diskRaw);
+  const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
   let found = firstMatching(diskBody, editedCanon, editedCanon.map(keyOf));
