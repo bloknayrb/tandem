@@ -12,9 +12,9 @@
  *     JSON `{pid, startedAtMs, app}` since #1077 (v2); legacy raw-PID files
  *     remain readable. A stuck read-only state is user-recoverable via
  *     `reclaimStoreLock` (POST /api/store/reclaim-lock).
- *   - After `DISABLE_AFTER_FAILURES` consecutive write failures for a doc,
+ *   - After `DISABLE_AFTER_FAILURES` (`failure-notice.ts`) consecutive write failures for a doc,
  *     that doc's writes are disabled in-memory until process restart. Toasts
- *     are throttled per-doc (`NOTIFY_THROTTLE_MS`) so a failing-disk burst
+ *     are throttled per-doc (`failure-notice.ts`) so a failing-disk burst
  *     doesn't flood the UI.
  *   - `TANDEM_ANNOTATION_STORE=off` short-circuits the entire module.
  */
@@ -24,8 +24,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { atomicWrite, runSerialized } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
-import { pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
+import {
+  failureState,
+  getOrInitFailureState,
+  notifyFailure,
+  recordFailure,
+} from "./failure-notice.js";
 import {
   isLockFromPriorBoot,
   type LockfileContents,
@@ -44,6 +49,7 @@ import {
   parseAnnotationDoc,
   SCHEMA_VERSION,
 } from "./schema.js";
+import { setWriteRetryForTesting, withTransientRetry } from "./write-retry.js";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -80,8 +86,6 @@ export interface DocStore {
 // ---------------------------------------------------------------------------
 
 const DEBOUNCE_MS = 100;
-const NOTIFY_THROTTLE_MS = 60_000;
-const DISABLE_AFTER_FAILURES = 3;
 const LOCK_FILE = "store.lock";
 
 /**
@@ -118,35 +122,6 @@ let lockHeld = false;
  * The stored `snapshotFn` is invoked when the timer fires (or `flush` runs).
  */
 const pending = new Map<string, { timer: NodeJS.Timeout; snapshotFn: () => AnnotationDocV1 }>();
-
-/**
- * Per-doc failure bookkeeping. Consolidated into a single map so the
- * "transient toast / throttle / disable after N failures / persistent
- * one-shot notice" state machine is legible in one place.
- *
- * Lifecycle asymmetry (see `closeStore`): `count` and `lastNotifiedAt` are
- * transient — safe to clear on doc close so reopening gets a clean slate.
- * `disabled` and `persistentNotified` MUST survive doc close: they encode
- * "writes are off for this install until restart" UX, and clearing them on
- * close would let a disabled doc re-arm its first-failure toast on every
- * reopen.
- */
-interface DocFailureState {
-  count: number;
-  lastNotifiedAt: number;
-  disabled: boolean;
-  persistentNotified: boolean;
-}
-const failureState = new Map<string, DocFailureState>();
-
-function getOrInitFailureState(docHash: string): DocFailureState {
-  let state = failureState.get(docHash);
-  if (!state) {
-    state = { count: 0, lastNotifiedAt: 0, disabled: false, persistentNotified: false };
-    failureState.set(docHash, state);
-  }
-  return state;
-}
 
 /**
  * Create (or tighten) the annotations directory once per run (#2266): `0700` on
@@ -461,85 +436,6 @@ export async function releaseStoreLock(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Notifications
-// ---------------------------------------------------------------------------
-
-function notifyFailure(
-  docHash: string,
-  filePath: string,
-  err: unknown,
-  kind: "transient" | "persistent",
-): void {
-  const now = Date.now();
-  const state = getOrInitFailureState(docHash);
-  if (kind === "transient" && now - state.lastNotifiedAt < NOTIFY_THROTTLE_MS) {
-    return; // Throttled
-  }
-  state.lastNotifiedAt = now;
-
-  const fileName = path.basename(filePath) || docHash;
-  // cr-4 (#1816 follow-up): this producer shares `type: "save-error"` with
-  // document-service.ts's save/save-as/rename notifications, which the
-  // client's `formatActivityMessage` (activityCenter.ts) renders by folding
-  // `errorCode` back into `message` as a "(CODE)" suffix. `message` here
-  // used to embed the RAW `err.message` too — Node's fs errors both name
-  // the code AND the absolute path ("EACCES: permission denied, open
-  // '/Users/…/x.md.annotations.json'") — so the tray/toast doubled the code
-  // and leaked the exact path #1816 went to some trouble to remove
-  // elsewhere. Keep `message` generic, the same shape document-service.ts's
-  // producers use, and let `errorCode` (still set below) carry the one
-  // technical detail through the shared formatter.
-  const message =
-    kind === "persistent"
-      ? `Annotation saving disabled for ${fileName}; restart Tandem to retry.`
-      : `Failed to save annotations for ${fileName}.`;
-
-  try {
-    pushNotification({
-      id: crypto.randomUUID(),
-      type: "save-error",
-      severity: "error",
-      message,
-      dedupKey: `annotation-store:${docHash}:${kind}`,
-      timestamp: now,
-      errorCode: (err as NodeJS.ErrnoException)?.code,
-    });
-  } catch (notifyErr) {
-    console.error("[ANNOTATION-STORE] pushNotification threw:", notifyErr);
-  }
-
-  // Mirror the RAW error (path + code intact) to stderr for power users
-  // debugging without the UI — the scrub above only affects what reaches
-  // the client-facing notification. `message` carries the user-named file
-  // basename, so it goes in as a `%s` argument, never as the format string
-  // itself (CodeQL js/tainted-format-string; same shape as document-service).
-  console.error("[ANNOTATION-STORE] %s", message, err);
-}
-
-/**
- * Bump the per-doc failure counter and emit the appropriate notification.
- * After `DISABLE_AFTER_FAILURES` consecutive failures, the doc is flagged
- * `disabled` and a one-shot persistent notice fires (throttle bypassed);
- * otherwise a throttled transient notice fires. Called from both the debounce
- * timer in `scheduleWrite` and the synchronous flush path in `flushOne`.
- */
-function recordFailure(docHash: string, filePath: string, err: unknown): void {
-  const state = getOrInitFailureState(docHash);
-  state.count += 1;
-  if (state.count >= DISABLE_AFTER_FAILURES) {
-    state.disabled = true;
-    if (!state.persistentNotified) {
-      state.persistentNotified = true;
-      // Bypass throttle — persistent notice is a one-shot.
-      state.lastNotifiedAt = 0;
-      notifyFailure(docHash, filePath, err, "persistent");
-    }
-  } else {
-    notifyFailure(docHash, filePath, err, "transient");
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Core per-doc store implementation
 // ---------------------------------------------------------------------------
 
@@ -670,17 +566,27 @@ export async function removeOldName(file: string): Promise<boolean> {
   return false;
 }
 
-async function performWrite(docHash: string, doc: AnnotationDocV1): Promise<void> {
+async function performWrite(
+  docHash: string,
+  doc: AnnotationDocV1,
+  retry: boolean,
+  reported = true,
+): Promise<void> {
   await ensureDirReady();
   const target = filePathFor(docHash);
   // Owner-only (#2266): the envelope quotes document text (`textSnapshot`).
-  await atomicWrite(target, JSON.stringify(doc), { maxMode: PRIVATE_FILE_MODE });
+  // A held envelope is retried inside this serialized task (#2623): a later
+  // write or a clear() waits behind it, so none can land out of order.
+  await withTransientRetry(
+    () => atomicWrite(target, JSON.stringify(doc), { maxMode: PRIVATE_FILE_MODE }),
+    retry,
+  );
   // Success — clear transient failure state but LEAVE `lastNotifiedAt` in
   // place so a brief recovery + re-failure within 60s doesn't re-spam the
   // user. Also leave `disabled`/`persistentNotified` alone: those only clear
   // on process restart (matching the "restart Tandem to retry" UX).
   const state = failureState.get(docHash);
-  if (state) state.count = 0;
+  if (state && reported) state.count = 0; // an unreported write never touches the accounting
 }
 
 /**
@@ -690,9 +596,37 @@ async function performWrite(docHash: string, doc: AnnotationDocV1): Promise<void
  * when the only write is a timer-fired one still in flight.
  */
 const diskWrites = new Map<string, Promise<void>>();
+function queueDiskWrite(
+  docHash: string,
+  doc: AnnotationDocV1,
+  retry = true,
+  reported = true,
+): Promise<void> {
+  return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc, retry, reported));
+}
 
-function queueDiskWrite(docHash: string, doc: AnnotationDocV1): Promise<void> {
-  return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc));
+/**
+ * A timer-fired snapshot still waiting at the tail of its doc's write queue.
+ * While a write retries a held file (#2623) the next snapshot replaces the
+ * waiting one rather than queue behind it, so edits during the hold cost one
+ * write, not a backlog. Taken at fire time, never later: the close drops the
+ * tombstone ledger right after its flush. Only the chain's tail is replaced.
+ */
+const waitingSnapshot = new Map<string, { doc: AnnotationDocV1; tail?: Promise<void> }>();
+/** Timer writes queued per doc, so `closeStore` sees one queued during its flush. */
+const timerWritesQueued = new Map<string, number>();
+
+function queueTimerWrite(docHash: string, filePath: string, doc: AnnotationDocV1): void {
+  const waiting = waitingSnapshot.get(docHash);
+  if (waiting && diskWrites.get(docHash) === waiting.tail) return void (waiting.doc = doc);
+  const entry: { doc: AnnotationDocV1; tail?: Promise<void> } = { doc };
+  timerWritesQueued.set(docHash, (timerWritesQueued.get(docHash) ?? 0) + 1);
+  waitingSnapshot.set(docHash, entry);
+  runSerialized(diskWrites, docHash, () => {
+    if (waitingSnapshot.get(docHash) === entry) waitingSnapshot.delete(docHash);
+    return performWrite(docHash, entry.doc, true);
+  }).catch((err) => recordFailure(docHash, filePath, err));
+  entry.tail = diskWrites.get(docHash);
 }
 
 function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => AnnotationDocV1): void {
@@ -722,9 +656,7 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
       recordFailure(docHash, filePath, err);
       return;
     }
-    queueDiskWrite(docHash, doc).catch((err) => {
-      recordFailure(docHash, filePath, err);
-    });
+    queueTimerWrite(docHash, filePath, doc);
   }, DEBOUNCE_MS);
 
   // Don't block process exit on a debounce timer — callers who care about
@@ -740,12 +672,14 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
  * a failure throws to the caller, pushes no "Failed to save annotations"
  * notification and does not count toward disabling the document's writes. For
  * the boot sweep's trim (#2009), which no user action asked for and whose
- * failure leaves the original file intact. Throws in read-only mode and with
- * the feature off, where an ordinary write would be dropped.
+ * failure leaves the original file intact, and for the short-name merge on
+ * open. Throws in read-only mode and with the feature off, where an ordinary
+ * write would be dropped. `retry` (#2623) is off by default so a boot sweep
+ * never waits out a held file; the merge on open asks for it.
  */
-export async function writeEnvelopeUnreported(doc: AnnotationDocV1): Promise<void> {
+export async function writeEnvelopeUnreported(doc: AnnotationDocV1, retry = false): Promise<void> {
   if (isFeatureDisabled() || readOnly) throw new Error("annotation store is not writable");
-  await queueDiskWrite(doc.docHash, doc);
+  await queueDiskWrite(doc.docHash, doc, retry, false);
 }
 
 async function flushOne(docHash: string): Promise<void> {
@@ -800,7 +734,8 @@ export async function preservePartialEnvelope(file: string, raw: string): Promis
 
 async function loadOne(docHash: string, filePath: string): Promise<AnnotationDocV1> {
   if (isFeatureDisabled()) return emptyDoc(docHash, filePath);
-
+  // Read after the queued writes, so a reload never merges a file one then replaces (#2623).
+  await diskWrites.get(docHash); // tails never reject
   const target = filePathFor(docHash);
   let raw: string;
   try {
@@ -856,7 +791,13 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
       );
     }
     // Throttled toast so a corrupt-on-boot doesn't silently swallow data.
-    notifyFailure(docHash, filePath, new Error("Annotation file was corrupt"), "transient");
+    notifyFailure(
+      getOrInitFailureState(docHash),
+      docHash,
+      filePath,
+      new Error("Annotation file was corrupt"),
+      "transient",
+    );
     return emptyDoc(docHash, filePath);
   }
 
@@ -898,16 +839,20 @@ async function clearOne(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
   // Drop any pending write so we don't immediately re-create the file.
   cancelPendingWriteOne(docHash);
+  // The unlink queues behind every write already queued, so none (not even
+  // one retrying a held file, #2623) can land after it.
   const target = filePathFor(docHash);
-  try {
-    await fs.unlink(target);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") {
-      console.error(`[ANNOTATION-STORE] Failed to delete ${target}: ${(err as Error).message}`);
-      throw err;
+  await runSerialized(diskWrites, docHash, async () => {
+    try {
+      await withTransientRetry(() => fs.unlink(target)); // a held file, too (#2623)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") {
+        console.error(`[ANNOTATION-STORE] Failed to delete ${target}: ${(err as Error).message}`);
+        throw err;
+      }
     }
-  }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -980,13 +925,26 @@ export function createStore(docHash: string, meta: { filePath: string }): DocSto
  */
 export async function closeStore(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
-  try {
-    await flushOne(docHash);
-  } catch {
-    // Swallow — a failing flush already notified via recordFailure; we still
-    // want to clean up transient state. Persistent failure flags are
-    // preserved by the selective reset below.
+  // Drain (#2623): a write armed or queued while the flush waited on a retrying
+  // write must snapshot before the close drops the tombstone ledger, and land
+  // before a reopen reads the file. Failures are recorded by recordFailure.
+  let seen = timerWritesQueued.get(docHash);
+  let drained = false;
+  for (let i = 0; i < 10 && !drained; i++) {
+    try {
+      await flushOne(docHash); // nothing pending: waits for the queued writes
+    } catch {
+      // recorded by recordFailure; keep draining
+    }
+    drained = !pending.has(docHash) && timerWritesQueued.get(docHash) === seen;
+    seen = timerWritesQueued.get(docHash);
   }
+  if (!drained) {
+    // Edits still arriving after the cap: snapshot the last now, while the ledger exists.
+    await diskWrites.get(docHash);
+    if (pending.has(docHash)) flushOne(docHash).catch(() => {});
+  }
+  timerWritesQueued.delete(docHash);
 
   const state = failureState.get(docHash);
   if (state) {
@@ -1022,6 +980,9 @@ export function resetForTesting(): void {
     void write.then(() => abandonedWrites.delete(write));
   }
   diskWrites.clear();
+  waitingSnapshot.clear();
+  timerWritesQueued.clear();
+  setWriteRetryForTesting(undefined);
   failureState.clear();
   annotationsDirReady = false;
   readOnly = false;
