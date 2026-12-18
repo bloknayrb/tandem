@@ -353,11 +353,11 @@ exports[`populate goldens (#2610) > md adapter > corpus fixtures/markdown-fideli
 exports[`populate goldens (#2610) > md adapter > corpus fixtures/welcome-snapshot.md 1`] = `
 {
   "blockCount": 22,
-  "blocksSha": "350f58eff600137d06b0d6cb14923b8d2941cd905f4c2433272e039d20f4997a",
-  "structure": "03e384894c9f902aa206b54cbbbdcd68d080a32e564cd571ba4a9b4edb853a6c",
-  "textLength": 4215,
-  "textSha": "52b638d6f56082d3e4fd87fef41fdad9575b5c3f77cb9c4a78f9584ab572b941",
-  "update": "173abd7a5c351262a78ae6213e67a25de803a5f17f19998933d696dacab43b59",
+  "blocksSha": "0a48a0122db17a586d7b0df2a0cc4e195dd0e1c5e05582eaaf74cb9a23cdc565",
+  "structure": "352095cbbb4ee22b000fbc7ee1fa6a4e2fe18ad92dffa0f1bd5e26d000aad8d2",
+  "textLength": 4261,
+  "textSha": "93b7380e080c7d5c7f072dc2f5cfd88e9f826d98402703118cf8e8dba99622f9",
+  "update": "e817014dc2024a709b6b29b2a8ccece67aa35b395db91b9d40fee73cbf8bbbe7",
 }
 `;
 
@@ -485,11 +485,11 @@ exports[`populate goldens (#2610) > md adapter > corpus roundtrip/tight-list.md 
 exports[`populate goldens (#2610) > md adapter > corpus sample/demo-script.md 1`] = `
 {
   "blockCount": 12,
-  "blocksSha": "2f3af0a8b5c14471b0496516ab4fc56421145b5cf2654a94b31cb12b71985c3e",
-  "structure": "243af7ddb0fab10e8b10f4d9c42a5a724c66d46b6a1b7ba69b62a97f5d69826c",
-  "textLength": 1387,
-  "textSha": "6f1dc114bc8ff3978cb519721c9bee845768fa3f52171b7ae88b91d99f3cc95b",
-  "update": "d81b223d6d3c83e398db972814bc16958cc939b2cd75bab49b75ba68ef6b4847",
+  "blocksSha": "65af58ed72304609993ff84c18b5cec5ab7d89ff76d31a43a01141aebe44cdee",
+  "structure": "241acf28a065321bfc20b3e4cbd5bbf4ca580c2ff28e8b7fb351155f20f78cb3",
+  "textLength": 1349,
+  "textSha": "b1f664850e44b8c5f07ef3737618aee4bb1c62744568585b19f14668ced1eb25",
+  "update": "e92f2601de2e386a0103bb475d177df663f58e5c6894c7ec24256641b77c561d",
 }
 `;
 
@@ -507,11 +507,11 @@ exports[`populate goldens (#2610) > md adapter > corpus sample/table-test.md 1`]
 exports[`populate goldens (#2610) > md adapter > corpus sample/welcome.md 1`] = `
 {
   "blockCount": 22,
-  "blocksSha": "350f58eff600137d06b0d6cb14923b8d2941cd905f4c2433272e039d20f4997a",
-  "structure": "03e384894c9f902aa206b54cbbbdcd68d080a32e564cd571ba4a9b4edb853a6c",
-  "textLength": 4215,
-  "textSha": "52b638d6f56082d3e4fd87fef41fdad9575b5c3f77cb9c4a78f9584ab572b941",
-  "update": "173abd7a5c351262a78ae6213e67a25de803a5f17f19998933d696dacab43b59",
+  "blocksSha": "0a48a0122db17a586d7b0df2a0cc4e195dd0e1c5e05582eaaf74cb9a23cdc565",
+  "structure": "352095cbbb4ee22b000fbc7ee1fa6a4e2fe18ad92dffa0f1bd5e26d000aad8d2",
+  "textLength": 4261,
+  "textSha": "93b7380e080c7d5c7f072dc2f5cfd88e9f826d98402703118cf8e8dba99622f9",
+  "update": "e817014dc2024a709b6b29b2a8ccece67aa35b395db91b9d40fee73cbf8bbbe7",
 }
 `;
 
@@ -720,7 +720,7 @@ exports[`populate goldens (#2610) > md adapter > reload over existing content 1`
   "structure": "84004c8df4ba048ef25a8a5025d504838714858462a4d43d1257c78f80f887c9",
   "textLength": 21779,
   "textSha": "ca69a080c60403613626c3646a38b57174378e035da032d5665f3d8ce1722e3d",
-  "update": "675c96a5d9aea41f3da2e201d30d9d0f110b6716da8b71ea8936e458dbf30d42",
+  "update": "25c25a577c1a3317783c891df76b7b761fb96e287e5933dde80347cbacc44de7",
 }
 `;
 
@@ -903,11 +903,11 @@ exports[`populate goldens (#2610) > txt adapter > corpus fixtures/markdown-fidel
 exports[`populate goldens (#2610) > txt adapter > corpus fixtures/welcome-snapshot.md 1`] = `
 {
   "blockCount": 53,
-  "blocksSha": "da5c3e4a948bbef4ae6bb35541d5e896782747b0fca3198c21f06d09c36c0e15",
-  "structure": "954c3edafaae2e18a50bcd3ab17fe7198fb65653d91e8768fad15bb25f725180",
-  "textLength": 4406,
-  "textSha": "aa058e425bcb65781c724f5ddce4064746ee0b31cfb4c2f8014849c133da424a",
-  "update": "d7f595b1314df1ea4ba9808bb790ccd8ac5c81a4213a1e7293b47022e2e9c609",
+  "blocksSha": "b08ea0f9aab3506099bde3aee1914bd5c55b6ced84dc5d562c35af366b29c1ec",
+  "structure": "cb517f22f53b873b23302cd8f54c46e66e46e842a3c624e6a49f5cb8e0eada5d",
+  "textLength": 4452,
+  "textSha": "6765c69a8caf3543d70bf18f3f9f93b9d50a34d8e4237081b17e7f58bcb4c25e",
+  "update": "b476628f4f75c6f876449665518fa1c900682563137362bfdd0741bfba2004d3",
 }
 `;
 
@@ -1035,11 +1035,11 @@ exports[`populate goldens (#2610) > txt adapter > corpus roundtrip/tight-list.md
 exports[`populate goldens (#2610) > txt adapter > corpus sample/demo-script.md 1`] = `
 {
   "blockCount": 24,
-  "blocksSha": "c70db18bce2f3bb02a6776d810f0adebab516b6d911885439135a5492f581dc9",
-  "structure": "e166ec4441c2ba7df9d7df9dfc4ffcf8a67756c3af833525f5fd7e960c7d61a7",
-  "textLength": 1399,
-  "textSha": "d611b11fc9d9c8d538542a6907929e41977b275b0c04f3cb44dead59706a337e",
-  "update": "66c97fcdfcf25db45bdec4138b511c9844077db1368e1d90370612b2dd6c65d0",
+  "blocksSha": "01f34e4d44445fd7521db4493285c8433ff3e83d9efbc2adb0e9e792fa6598ea",
+  "structure": "a59b04ebbae9dfa67893a1d1f558173ab5b9ec043232cf4c91e824d440d927cc",
+  "textLength": 1361,
+  "textSha": "16fee1c4da7315e6b2e446e8899ac52f436dd459bac09efee324bc3662c2c65d",
+  "update": "652a7e0427c5c9e2807f8277e7a330dfcb4f595290df292c263dd97d78e03ee9",
 }
 `;
 
@@ -1057,11 +1057,11 @@ exports[`populate goldens (#2610) > txt adapter > corpus sample/table-test.md 1`
 exports[`populate goldens (#2610) > txt adapter > corpus sample/welcome.md 1`] = `
 {
   "blockCount": 53,
-  "blocksSha": "da5c3e4a948bbef4ae6bb35541d5e896782747b0fca3198c21f06d09c36c0e15",
-  "structure": "954c3edafaae2e18a50bcd3ab17fe7198fb65653d91e8768fad15bb25f725180",
-  "textLength": 4406,
-  "textSha": "aa058e425bcb65781c724f5ddce4064746ee0b31cfb4c2f8014849c133da424a",
-  "update": "d7f595b1314df1ea4ba9808bb790ccd8ac5c81a4213a1e7293b47022e2e9c609",
+  "blocksSha": "b08ea0f9aab3506099bde3aee1914bd5c55b6ced84dc5d562c35af366b29c1ec",
+  "structure": "cb517f22f53b873b23302cd8f54c46e66e46e842a3c624e6a49f5cb8e0eada5d",
+  "textLength": 4452,
+  "textSha": "6765c69a8caf3543d70bf18f3f9f93b9d50a34d8e4237081b17e7f58bcb4c25e",
+  "update": "b476628f4f75c6f876449665518fa1c900682563137362bfdd0741bfba2004d3",
 }
 `;
 
