@@ -12,6 +12,10 @@
  *  - its first bytes are that type's signature, and its header names a size
  *    within `MAX_IMAGE_SIDE` and `MAX_IMAGE_PIXELS`, read from the header
  *    alone (no decode), so the editor can reserve the box before it loads;
+ *  - it is whole: every PNG chunk complete with an IDAT and an IEND, a GIF's
+ *    trailer, a JPEG's end-of-image marker, a WebP's full RIFF size. A browser
+ *    draws an image cut short as an empty or part-grey box and fires no
+ *    `error`, so the editor's fallback to the alternative text never runs;
  *  - the document is within `MAX_IMAGES` and `MAX_TOTAL_PIXELS` so far.
  *
  * Anything else is left out and the editor shows the image's alternative text.
@@ -80,11 +84,30 @@ type Size = { w: number; h: number } | null;
 function pngSize(b: Uint8Array): Size {
   const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   if (b.length < 24 || !sig.every((v, i) => b[i] === v) || !ascii(b, 12, "IHDR")) return null;
-  return { w: be32(b, 16), h: be32(b, 20) };
+  return pngComplete(b) ? { w: be32(b, 16), h: be32(b, 20) } : null;
+}
+
+/**
+ * Every chunk whole, at least one IDAT, and an IEND: a browser draws a PNG
+ * cut short as an empty box and fires no `error`, so a cut one never reaches
+ * it. (CRCs are the decoder's business.)
+ */
+function pngComplete(b: Uint8Array): boolean {
+  let idat = false;
+  for (let i = 8; i + 12 <= b.length; ) {
+    const next = i + 12 + be32(b, i);
+    if (next > b.length) return false;
+    if (ascii(b, i + 4, "IDAT")) idat = true;
+    if (ascii(b, i + 4, "IEND")) return idat;
+    i = next;
+  }
+  return false;
 }
 
 function gifSize(b: Uint8Array): Size {
   if (b.length < 10 || !(ascii(b, 0, "GIF87a") || ascii(b, 0, "GIF89a"))) return null;
+  // Its trailer byte, as for a PNG's IEND: a GIF cut short draws as an empty box.
+  if (b[b.length - 1] !== 0x3b) return null;
   return { w: le16(b, 6), h: le16(b, 8) };
 }
 
@@ -158,7 +181,10 @@ function jpegSize(b: Uint8Array): Size {
     const seg = jpegMarker(b, i);
     if (!seg) return null;
     // Start of scan: the frame header came first, or none did.
-    if (seg.m === 0xda) return size && orientation >= 5 ? { w: size.h, h: size.w } : size;
+    if (seg.m === 0xda) {
+      if (!jpegEnds(b, seg.at)) return null;
+      return size && orientation >= 5 ? { w: size.h, h: size.w } : size;
+    }
     if (seg.m === 0xe1 && orientation === 1) orientation = exifOrientation(b, seg.at, seg.len);
     if (isSof(seg.m)) {
       if (size || seg.len < 7) return null;
@@ -169,8 +195,20 @@ function jpegSize(b: Uint8Array): Size {
   return null;
 }
 
+/**
+ * An end-of-image marker after the scan, padding zeros after it allowed: a
+ * JPEG cut short draws as a part-grey box and fires no `error`.
+ */
+function jpegEnds(b: Uint8Array, scan: number): boolean {
+  let end = b.length;
+  while (end > scan && b[end - 1] === 0) end--;
+  return end - 2 > scan && b[end - 2] === 0xff && b[end - 1] === 0xd9;
+}
+
 function webpSize(b: Uint8Array): Size {
   if (b.length < 30 || !ascii(b, 0, "RIFF") || !ascii(b, 8, "WEBP")) return null;
+  // The RIFF size covers the whole file: one cut short holds less.
+  if (8 + (b[4] | (b[5] << 8) | (b[6] << 16) | (b[7] << 24)) > b.length) return null;
   if (ascii(b, 12, "VP8 ")) {
     if (b[23] !== 0x9d || b[24] !== 0x01 || b[25] !== 0x2a) return null;
     return { w: le16(b, 26) & 0x3fff, h: le16(b, 28) & 0x3fff };

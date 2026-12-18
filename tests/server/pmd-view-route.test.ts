@@ -105,13 +105,15 @@ function req(
   } as unknown as Request;
 }
 
-/** A PNG header of the given size: enough for the server's check. */
+/** A PNG of the given size, chunks empty: enough for the server's check. */
 function png(w: number, h: number): Buffer {
-  const b = Buffer.alloc(33);
+  const b = Buffer.alloc(57);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).copy(b);
   b.write("IHDR", 12, "latin1");
   b.writeUInt32BE(w, 16);
   b.writeUInt32BE(h, 20);
+  b.write("IDAT", 37, "latin1");
+  b.write("IEND", 49, "latin1");
   return b;
 }
 

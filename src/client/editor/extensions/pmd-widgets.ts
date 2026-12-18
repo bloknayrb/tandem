@@ -44,7 +44,7 @@ function imageEl(
   wrap.className = "pmd-image-wrap";
   wrap.contentEditable = "false";
   const el = document.createElement("img");
-  // A body the browser can't decode (the server checks the header only)
+  // A body the browser can't decode (the server checks the structure, not the pixels)
   // shows the description, never a broken-image icon, and the store keeps it
   // failed so a redraw draws the description too.
   el.addEventListener("error", () => {

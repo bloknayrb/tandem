@@ -41,10 +41,17 @@ export function png(w: number, h: number): Uint8Array {
     0,
     0,
     0,
+    ...[0, 0, 0, 0], // IHDR's CRC
+    ...chunk("IDAT"),
+    ...chunk("IEND"),
   );
 }
+/** An empty PNG chunk (its CRC is not checked). */
+function chunk(type: string): number[] {
+  return [0, 0, 0, 0, ...[...type].map((c) => c.charCodeAt(0)), 0, 0, 0, 0];
+}
 const gif = (w: number, h: number) =>
-  bytes(...[..."GIF89a"].map((c) => c.charCodeAt(0)), ...le16(w), ...le16(h), 0, 0, 0);
+  bytes(...[..."GIF89a"].map((c) => c.charCodeAt(0)), ...le16(w), ...le16(h), 0, 0, 0, 0x3b);
 function jpeg(w: number, h: number, sofs = 1): Uint8Array {
   const app0 = [0xff, 0xe0, 0, 4, 0, 0];
   const sof = [
@@ -65,8 +72,8 @@ function jpeg(w: number, h: number, sofs = 1): Uint8Array {
   const sos = [0xff, 0xda, 0, 2];
   return bytes(0xff, 0xd8, ...app0, ...Array(sofs).fill(sof).flat(), ...sos, 0, 0, 0xff, 0xd9);
 }
-const riff = (chunk: string, body: number[]) =>
-  bytes(
+const riff = (chunk: string, body: number[]) => {
+  const b = bytes(
     ...[..."RIFF"].map((c) => c.charCodeAt(0)),
     0,
     0,
@@ -81,6 +88,9 @@ const riff = (chunk: string, body: number[]) =>
     ...body,
     ...Array(16).fill(0),
   );
+  new DataView(b.buffer).setUint32(4, b.length - 8, true);
+  return b;
+};
 
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 
@@ -159,6 +169,21 @@ describe("imageSize", () => {
     expect(imageSize("image/jpeg", withExif(8, false))).toEqual({ w: 200, h: 300 });
     expect(imageSize("image/jpeg", withExif(3))).toEqual({ w: 300, h: 200 });
     expect(imageSize("image/jpeg", withExif(99))).toEqual({ w: 300, h: 200 });
+  });
+
+  it("refuses an image cut short, which a browser draws as an empty box without an error", () => {
+    const p = png(4, 4);
+    expect(imageSize("image/png", p.slice(0, 60 - 24))).toBeNull(); // header only
+    expect(imageSize("image/png", p.slice(0, p.length - 12))).toBeNull(); // no IEND
+    const noIdat = Uint8Array.from([...p.slice(0, 37), ...p.slice(49)]);
+    expect(imageSize("image/png", noIdat)).toBeNull();
+    const g = gif(4, 4);
+    expect(imageSize("image/gif", g.slice(0, -1))).toBeNull();
+    const j = jpeg(4, 4);
+    expect(imageSize("image/jpeg", j.slice(0, -2))).toBeNull();
+    expect(imageSize("image/jpeg", Uint8Array.from([...j, 0, 0]))).toEqual({ w: 4, h: 4 });
+    const w = riff("VP8X", [0, 0, 0, 0, 3, 0, 0, 3, 0, 0]);
+    expect(imageSize("image/webp", w.slice(0, -4))).toBeNull();
   });
 
   it("refuses a wrong signature, a type that lies, and a JPEG with no or two frame headers", () => {
