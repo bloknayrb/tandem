@@ -22,12 +22,15 @@ import type {
   PhrasingContent,
   Table,
 } from "mdast";
-import { definitionLines } from "./block-parse.js";
-import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
-import { matchEntity } from "./entities.js";
-import { htmlBlockEnds, htmlBlockStart } from "./html.js";
-import { parseInlines } from "./inlines.js";
-import { NO_REFS, type RefMap } from "./refs.js";
+import {
+  isCloserLine,
+  isDirectiveOpen,
+  isLeafDirective,
+} from "../../../shared/pmd/block-starts.js";
+import { matchEntity } from "../../../shared/pmd/entities.js";
+import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
+import { parseInlines } from "../../../shared/pmd/inlines.js";
+import { NO_REFS, type RefMap } from "../../../shared/pmd/refs.js";
 import {
   absentMarkChar,
   isAnySpace,
@@ -37,7 +40,8 @@ import {
   trimBy,
   trimEndBy,
   trimStartBy,
-} from "./space.js";
+} from "../../../shared/pmd/space.js";
+import { definitionLines } from "./block-parse.js";
 import {
   BRACKETS,
   type Edges,

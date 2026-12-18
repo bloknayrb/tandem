@@ -75,7 +75,7 @@ import {
 } from "../../src/server/file-io/doc-backup.js";
 import { getAdapter } from "../../src/server/file-io/index.js";
 import { recordSelfWrite, selfWroteSince, watchFile } from "../../src/server/file-watcher.js";
-import { extractText } from "../../src/server/mcp/document-model.js";
+import { docIdFromPath, extractText } from "../../src/server/mcp/document-model.js";
 import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
 import { pushNotification } from "../../src/server/notifications.js";
 import { resolveAppDataDir, SESSION_DIR } from "../../src/server/platform.js";
@@ -127,8 +127,27 @@ async function sessionExists(filePath: string): Promise<boolean> {
     .catch(() => false);
 }
 
-function docWith(text: string): Y.Doc {
+/**
+ * Yjs writes a client id as a varint of 1 to 5 bytes, in each item's origin, so
+ * the same text's sync state is 30-40% smaller under a small random `clientID`
+ * than a large one (#2674: the restore below measures 42,695 B at id 1 and
+ * 69,943 B at id 2^32-1, against a 61,440 B limit). A spec whose sizes straddle
+ * MAX_DOCUMENT_STATE_BYTES opens its file through this, so the bytes it
+ * measures are the same on every run.
+ */
+const PINNED_CLIENT_ID = 0xdeadbeef;
+
+async function openPinned(filePath: string): Promise<{ documentId: string }> {
+  // Created before the open, which then populates this Y.Doc rather than a new one.
+  getOrCreateDocument(docIdFromPath(filePath)).clientID = PINNED_CLIENT_ID;
+  const opened = await openFromDisk(filePath);
+  expect(getOrCreateDocument(opened.documentId).clientID).toBe(PINNED_CLIENT_ID);
+  return opened;
+}
+
+function docWith(text: string, clientID?: number): Y.Doc {
   const doc = new Y.Doc();
+  if (clientID !== undefined) doc.clientID = clientID;
   const adapter = getAdapter("txt");
   withInternal(doc, () => adapter.apply(doc, { format: "other", content: text, issues: [] }));
   return doc;
@@ -166,7 +185,6 @@ describe("open refuses a document whose sync state is over the limit", () => {
 
   it("leaves no Y.Doc, file-sync context or session for the refused id", async () => {
     const filePath = await writeFile("leak.txt", SHORT_LINES);
-    const { docIdFromPath } = await import("../../src/server/mcp/document-model.js");
     const id = docIdFromPath(filePath);
     await expect(openFromDisk(filePath)).rejects.toMatchObject({ code: "FILE_TOO_LARGE" });
     expect(getDocument(id)).toBeUndefined();
@@ -756,9 +774,9 @@ describe("reloads that would grow an open document past the limit are refused", 
     // Each half fits on its own; the second reload's tombstones push it over.
     const half = "x\n".repeat(1400);
     const filePath = await writeFile("history.txt", half);
-    const opened = await openFromDisk(filePath);
+    const opened = await openPinned(filePath);
     const before = extractText(getOrCreateDocument(opened.documentId));
-    const fresh = docWith(half.replaceAll("x", "y"));
+    const fresh = docWith(half.replaceAll("x", "y"), PINNED_CLIENT_ID);
     expect(syncStateBytes(fresh)).toBeLessThan(MAX_DOCUMENT_STATE_BYTES);
     fresh.destroy();
 
@@ -1000,7 +1018,7 @@ describe("a refused reload keeps and snapshots nothing", () => {
 describe("a restore re-checks just before its write", () => {
   it("refuses when the document grew past the limit during the backups, naming the kept edits", async () => {
     const filePath = await writeFile("grew-before-write.txt", "small");
-    const opened = await openFromDisk(filePath);
+    const opened = await openPinned(filePath);
     const doc = getOrCreateDocument(opened.documentId);
     withBrowser(doc, () =>
       getAdapter("txt").apply(doc, { format: "other", content: "edited", issues: [] }),
@@ -1012,10 +1030,12 @@ describe("a restore re-checks just before its write", () => {
     await fs.mkdir(path.dirname(snapshotPath), { recursive: true });
     await fs.writeFile(snapshotPath, backup);
     // Runs between the two checks, after the edits were kept: the user types a lot.
+    let grownBytes = 0;
     vi.mocked(snapshotBeforeFirstWrite).mockImplementationOnce(async () => {
       withBrowser(doc, () =>
         getAdapter("txt").apply(doc, { format: "other", content: "x\n".repeat(1400), issues: [] }),
       );
+      grownBytes = syncStateBytes(doc);
       return { kind: "skipped" } as never;
     });
 
@@ -1024,6 +1044,8 @@ describe("a restore re-checks just before its write", () => {
       actor: "user",
     }).catch((e: unknown) => e as Error & { code?: string; keptBackupNote?: string });
 
+    // The premise: the growth alone puts the document over the limit.
+    expect(grownBytes).toBeGreaterThan(MAX_DOCUMENT_STATE_BYTES);
     expect(err).toMatchObject({ code: "FILE_TOO_LARGE" });
     expect((err as { keptBackupNote?: string }).keptBackupNote).toMatch(/Version history/);
     expect(await fs.readFile(filePath, "utf-8")).toBe("small");

@@ -32,12 +32,10 @@ import type {
   RootContent,
   Table,
 } from "mdast";
-import { parseAttrBlock } from "./attrs.js";
-import { parseBody, VALIDITY_ONLY } from "./blocks.js";
-import { canonicalize, keyOf } from "./canon.js";
-import { htmlBlockStart } from "./html.js";
-import { parseInlines, referenceOf } from "./inlines.js";
-import type { RefMap } from "./refs.js";
+import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
+import { htmlBlockStart } from "../../../shared/pmd/html.js";
+import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
+import type { RefMap } from "../../../shared/pmd/refs.js";
 import {
   type CharTest,
   isAnySpace,
@@ -46,7 +44,9 @@ import {
   replaceBreakRuns,
   trimEndBy,
   trimStartBy,
-} from "./space.js";
+} from "../../../shared/pmd/space.js";
+import { parseBody, VALIDITY_ONLY } from "./blocks.js";
+import { canonicalize, keyOf } from "./canon.js";
 import {
   blankLinkSource,
   imageSource,

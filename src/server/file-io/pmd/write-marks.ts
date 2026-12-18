@@ -6,7 +6,7 @@
  */
 
 import type { PhrasingContent } from "mdast";
-import { matchLabel } from "./refs.js";
+import { matchLabel } from "../../../shared/pmd/refs.js";
 
 /**
  * Do the written parts end in a `!` that no backslash escapes? An even run of

@@ -25,9 +25,9 @@ import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js
 import { isDefinitionsNode, parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { keyOf } from "../../src/server/file-io/pmd/canon.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
-import { referenceOf } from "../../src/server/file-io/pmd/inlines.js";
 import { readBack } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody } from "../../src/server/file-io/pmd/save.js";
+import { referenceOf } from "../../src/shared/pmd/inlines.js";
 
 const require = createRequire(import.meta.url);
 

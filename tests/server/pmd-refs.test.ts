@@ -17,11 +17,11 @@ import {
 } from "../../src/server/file-io/pmd/blocks.js";
 import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
-import { parseInlines, referenceOf } from "../../src/server/file-io/pmd/inlines.js";
 import { normalizeForPmd } from "../../src/server/file-io/pmd/normalize.js";
-import { normalizeLabel, parseDefinitions } from "../../src/server/file-io/pmd/refs.js";
 import { PmdSaveError } from "../../src/server/file-io/pmd/save.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
+import { parseInlines, referenceOf } from "../../src/shared/pmd/inlines.js";
+import { normalizeLabel, parseDefinitions } from "../../src/shared/pmd/refs.js";
 
 function file(body: string): string {
   return `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;

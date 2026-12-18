@@ -1,0 +1,27 @@
+import { API_PMD_VIEW } from "../../shared/api-paths.js";
+import type { PmdViewData } from "../../shared/pmd/view-data.js";
+import { API_BASE } from "./fileUpload.js";
+
+/**
+ * What the editor draws from an open `.pmd`'s non-body sections (style
+ * breaks, form values, `lang`), or null when the server can't say. The
+ * editor then draws the body without them; nothing else depends on it.
+ */
+export async function fetchPmdView(documentId: string): Promise<PmdViewData | null> {
+  try {
+    const res = await fetch(
+      `${API_BASE}${API_PMD_VIEW}?documentId=${encodeURIComponent(documentId)}`,
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<PmdViewData>;
+    if (!Array.isArray(data.breaks) || typeof data.form !== "object" || data.form === null)
+      return null;
+    return {
+      breaks: data.breaks,
+      form: data.form,
+      ...(typeof data.lang === "string" ? { lang: data.lang } : {}),
+    };
+  } catch {
+    return null;
+  }
+}

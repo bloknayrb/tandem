@@ -17,7 +17,18 @@
  * makes the file not valid, `raw-html`, but is the user's).
  */
 import type { BlockContent, Heading, List, ListItem } from "mdast";
-import { attrId, parseAttrBlock } from "./attrs.js";
+import { attrId, parseAttrBlock } from "../../../shared/pmd/attrs.js";
+import {
+  atxOf,
+  isDirectiveOpen,
+  isLeafDirective,
+  unindented,
+} from "../../../shared/pmd/block-starts.js";
+import { dropColumns } from "../../../shared/pmd/columns.js";
+import { unescapeString } from "../../../shared/pmd/entities.js";
+import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
+import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
+import { isSpaceOrTab, trimBy, trimEndBy } from "../../../shared/pmd/space.js";
 import {
   definitionLines,
   type Issue,
@@ -27,15 +38,9 @@ import {
   type PNode,
   parseTree,
 } from "./block-parse.js";
-import { atxOf, isDirectiveOpen, isLeafDirective, unindented } from "./block-starts.js";
-import { dropColumns } from "./columns.js";
-import { unescapeString } from "./entities.js";
-import { inlineDirectiveIds, parseInlines } from "./inlines.js";
-import { parseDefinitions, type RefDef, type RefMap } from "./refs.js";
-import { isSpaceOrTab, trimBy, trimEndBy } from "./space.js";
 import { parseTableLines, tableToMdast } from "./table.js";
 
-export { isCloserLine, isDirectiveOpen } from "./block-starts.js";
+export { isCloserLine, isDirectiveOpen } from "../../../shared/pmd/block-starts.js";
 
 export interface SrcLine {
   text: string;

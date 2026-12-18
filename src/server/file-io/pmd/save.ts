@@ -18,6 +18,9 @@
  * section's `at=` attributes.
  */
 import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
+import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
+import { htmlCloser } from "../../../shared/pmd/html.js";
+import { sameRefs } from "../../../shared/pmd/refs.js";
 import {
   isCloserLine,
   isDirectiveOpen,
@@ -29,8 +32,6 @@ import {
   treeRefs,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { dropColumns, isBlankText, leadingSpace } from "./columns.js";
-import { htmlCloser } from "./html.js";
 import {
   diskReads,
   dropsInWrittenBlock,
@@ -40,7 +41,6 @@ import {
   textSignature,
 } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
-import { sameRefs } from "./refs.js";
 import {
   guardUnderDefinitions,
   itemLines,
