@@ -357,6 +357,30 @@ describe("GET /api/pmd/asset", () => {
     expect(parses.count).toBe(1);
   });
 
+  it("answers 503, which the editor retries, when the file can't be opened for now", async () => {
+    const path = open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    clearPmdViewCache();
+    rmSync(path);
+    const res = mockRes();
+    await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    expect(res._status).toBe(503);
+  });
+
+  it("shares one failed parse with the requests waiting on it", async () => {
+    const path = open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    clearPmdViewCache();
+    writeFileSync(path, "not a pmd file at all");
+    parses.count = 0;
+    const all = Array.from({ length: 4 }, () => mockRes());
+    await Promise.all(
+      all.map((res) => handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res)),
+    );
+    expect(all.map((r) => r._status)).toEqual([404, 404, 404, 404]);
+    expect(parses.count).toBe(1);
+  });
+
   it("refuses a no-cors request from another loopback port too", async () => {
     open("d", withImage("logo", png(4, 4)));
     const v = (await viewOf("d")).assets?.[0].v as string;

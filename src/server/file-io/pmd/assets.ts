@@ -107,10 +107,6 @@ function jpegMarker(b: Uint8Array, i: number): { m: number; at: number; len: num
   return len < 2 || i + len > b.length ? null : { m, at: i, len };
 }
 
-/**
- * The EXIF orientation (1–8) in an APP1 payload of `len` bytes at `at`, or 1.
- * Only IFD0's Orientation tag is read, within the segment.
- */
 /** Where the TIFF header of an APP1 Exif payload starts, and its byte order; null if none. */
 function tiffHeader(b: Uint8Array, at: number, len: number): { t: number; le: boolean } | null {
   const t = at + 2 + 6; // after the length and "Exif\0\0"
@@ -120,6 +116,10 @@ function tiffHeader(b: Uint8Array, at: number, len: number): { t: number; le: bo
   return b[t] === 0x4d && b[t + 1] === 0x4d ? { t, le: false } : null;
 }
 
+/**
+ * The EXIF orientation (1–8) in an APP1 payload of `len` bytes at `at`, or 1.
+ * Only IFD0's Orientation tag is read, within the segment.
+ */
 function exifOrientation(b: Uint8Array, at: number, len: number): number {
   const end = at + len;
   const head = tiffHeader(b, at, len);
@@ -219,11 +219,12 @@ export function readImageAssets(c: PmdContainer): PmdImageAssets {
     if (section.name !== "asset") continue;
     if (assets.length >= MAX_IMAGES) break;
     const parts = section.marker.split(" ");
-    if (parts.length !== 4) continue;
-    const [, id, type, encoding] = parts;
-    // A repeat is skipped whether or not the first was drawable: the first is the asset.
-    if (!PMD_ASSET_ID.test(id) || seen.has(id)) continue;
+    const [, id = "", type, encoding] = parts;
+    // A repeat is skipped whether or not the first was drawable, even with a
+    // malformed marker: the first is the asset.
+    if (seen.has(id)) continue;
     seen.add(id);
+    if (parts.length !== 4 || !PMD_ASSET_ID.test(id)) continue;
     if (encoding !== "base64" || !isImageType(type)) continue;
     const b64 = strictBase64(section.lines);
     if (b64 === null) continue;

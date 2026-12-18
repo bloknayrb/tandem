@@ -209,6 +209,8 @@ describe("readImageAssets", () => {
         ["%PMD:asset a image/png base64", [b64(png(1, 1))]],
         ["%PMD:asset b image/png base64", [b64(png(2, 2))]],
         ["%PMD:asset b image/png base64", [b64(png(3, 3))]],
+        ["%PMD:asset c image/png base64 extra", [b64(png(4, 4))]],
+        ["%PMD:asset c image/png base64", [b64(png(5, 5))]],
       ),
     );
     expect(got.assets.map((a) => [a.id, a.w])).toEqual([["b", 2]]);

@@ -134,20 +134,36 @@ describe("PmdAssetStore", () => {
     }
   });
 
-  it("drops a failed image at the next manifest, so its next draw tries again", async () => {
-    const f = vi
-      .fn()
-      .mockResolvedValueOnce(new Response("", { status: 404 }))
-      .mockResolvedValueOnce(new Response(new Uint8Array([1])));
-    const store = new PmdAssetStore("d", () => undefined, f as never);
-    store.setManifest([logo]);
-    store.lookup().get("logo");
-    await flush();
-    expect(store.lookup().get("logo")).toEqual({ state: "failed" });
-    store.setManifest([logo]);
-    expect(store.lookup().get("logo")).toEqual({ state: "pending" });
-    await flush();
-    expect(store.lookup().get("logo")).toMatchObject({ state: "url" });
+  it("tries an image that failed for want of an answer again at the next manifest, but not a 404", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = vi.fn().mockRejectedValue(new TypeError("network"));
+      const store = new PmdAssetStore("d", () => undefined, f as never);
+      store.setManifest([logo, { ...logo, id: "gone" }]);
+      f.mockImplementation(async (url: string) =>
+        url.includes("id=gone")
+          ? new Response("", { status: 404 })
+          : Promise.reject(new TypeError("network")),
+      );
+      store.lookup().get("logo");
+      store.lookup().get("gone");
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0] + RETRY_MS[1] + NOTIFY_MS);
+      expect(store.lookup().get("logo")).toEqual({ state: "failed" });
+      expect(store.lookup().get("gone")).toEqual({ state: "failed" });
+      const before = f.mock.calls.length;
+      f.mockImplementation(async () => new Response(new Uint8Array([1])));
+      store.setManifest([logo, { ...logo, id: "gone" }]);
+      expect(store.lookup().get("gone")).toEqual({ state: "failed" });
+      expect(store.lookup().get("logo")).toEqual({ state: "pending" });
+      await vi.advanceTimersByTimeAsync(NOTIFY_MS);
+      expect(f.mock.calls.length).toBe(before + 1);
+      expect(store.lookup().get("logo")).toMatchObject({ state: "url" });
+      // A new version of the refused image is a new entry.
+      store.setManifest([logo, { ...logo, id: "gone", v: "c".repeat(16) }]);
+      expect(store.lookup().get("gone")).toEqual({ state: "pending" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("draws a burst of images once", async () => {

@@ -63,8 +63,8 @@ interface CachedBytes extends Stamp {
 }
 
 const cache = new Map<string, Cached>();
-/** One parse at a time per document: concurrent requests wait for it and read the cache. */
-const inflight = new Map<string, Promise<unknown>>();
+/** One read and parse at a time per document: concurrent requests share its outcome. */
+const inflight = new Map<string, Promise<Loaded>>();
 const bytesCache = new Map<string, CachedBytes>();
 /** A handful of open `.pmd` tabs at most; the oldest entry goes first. */
 const MAX_CACHED = 32;
@@ -128,6 +128,12 @@ function findPmd(req: Request, res: Response): OpenPmd | null {
     return null;
   }
   return entry;
+}
+
+/** A failure worth trying again: the parse queue was busy, or the filesystem said no for now. */
+function isTransient(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" && (code === "PARSE_BUSY" || /^E[A-Z]+$/.test(code));
 }
 
 function unavailable(res: Response): void {
@@ -224,37 +230,50 @@ export async function handleGetPmdAsset(req: Request, res: Response): Promise<vo
     res.setHeader("Content-Length", String(bytes.length));
     res.status(200).end(bytes);
   } catch (err) {
-    // Only a busy parse queue is worth the editor's retry; a file that can't
-    // be read or parsed has no images to give.
-    if ((err as { code?: unknown } | null)?.code === "PARSE_BUSY") unavailable(res);
+    // A busy parse queue or a filesystem error (EBUSY while another program
+    // saves, EMFILE) is worth the editor's retry; a file that parses as no
+    // `.pmd` has no images to give.
+    if (isTransient(err)) unavailable(res);
     else notFound();
   }
 }
 
 type Loaded = "too-large" | { data: PmdViewData | null; bytes: Map<string, Buffer> | null };
 
+/** Whether `loaded` answers a request that does or doesn't need the assets' bytes. */
+function serves(loaded: Loaded, needBytes: boolean): boolean {
+  if (loaded === "too-large" || !needBytes || loaded.bytes) return true;
+  return (loaded.data?.assets?.length ?? 0) === 0;
+}
+
 /**
  * The file's view (and, with `needBytes`, its assets' bytes), from the caches
- * or one parse. A document's images are asked for at once, so a parse already
- * running for it is waited for and the cache read after it: one parse serves
- * them all.
+ * or one read and parse. A document's images are asked for at once, so one
+ * job per document covers the read and the parse, and a request that finds a
+ * job running shares its outcome, failure included, rather than reading the
+ * file again. Only a job that answered without the bytes this request needs
+ * (a cache hit for the view) is followed by one of its own.
  */
-async function load(entry: OpenPmd, needBytes: boolean, wait = true): Promise<Loaded> {
+async function load(entry: OpenPmd, needBytes: boolean): Promise<Loaded> {
   const running = inflight.get(entry.id);
-  if (running) await running.catch(() => undefined);
-  const read = await readBounded(entry.filePath, entry.id, needBytes, wait);
-  // Another request started the parse while this one opened the file: wait for it once.
-  if (read === "wait") return load(entry, needBytes, false);
-  if (read === "too-large" || "data" in read) return read;
-  // Or while it read: wait for that parse once, then read the cache.
-  if (wait && inflight.has(entry.id)) return load(entry, needBytes, false);
-  const job = parse(entry, read.bytes, read.stat);
+  if (running) {
+    const shared = await running;
+    if (serves(shared, needBytes)) return shared;
+    return load(entry, needBytes);
+  }
+  const job = readAndParse(entry, needBytes);
   inflight.set(entry.id, job);
   try {
     return await job;
   } finally {
     if (inflight.get(entry.id) === job) inflight.delete(entry.id);
   }
+}
+
+async function readAndParse(entry: OpenPmd, needBytes: boolean): Promise<Loaded> {
+  const read = await readBounded(entry.filePath, entry.id, needBytes);
+  if (read === "too-large" || "data" in read) return read;
+  return parse(entry, read.bytes, read.stat);
 }
 
 async function parse(
@@ -378,12 +397,10 @@ async function readBounded(
   filePath: string,
   docId: string,
   needBytes: boolean,
-  wait: boolean,
 ): Promise<
   | { data: PmdViewData | null; bytes: Map<string, Buffer> | null }
   | { bytes: Buffer; stat: { mtimeMs: number; size: number } }
   | "too-large"
-  | "wait"
 > {
   // O_NONBLOCK is undefined on Windows, where FIFOs at a path do not arise.
   const handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
@@ -392,8 +409,6 @@ async function readBounded(
     if (!stat.isFile()) throw new Error("not a file");
     const hit = cachedHit(docId, filePath, stat, needBytes);
     if (hit) return hit;
-    // Checked before the read, so requests that arrive together read the file once.
-    if (wait && inflight.has(docId)) return "wait";
     if (stat.size > MAX_FILE_SIZE) return "too-large";
     return await readAll(handle, stat);
   } finally {
