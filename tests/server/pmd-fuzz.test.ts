@@ -20,7 +20,7 @@ import type { Root } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
-import { attrValue, parseAttrBlock } from "../../src/server/file-io/pmd/attrs.js";
+import { attrValue, parseAttrBlock } from "../../src/shared/pmd/attrs.js";
 import { type PmdBlock, parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
 import { bodyText, parseContainer } from "../../src/server/file-io/pmd/container.js";

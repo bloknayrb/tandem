@@ -28,8 +28,8 @@ import {
   type SrcLine,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { dropColumns, isBlankText, leadingSpace } from "./columns.js";
-import { htmlCloser } from "./html.js";
+import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
+import { htmlCloser } from "../../../shared/pmd/html.js";
 import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {

@@ -32,10 +32,10 @@ import type {
   RootContent,
   Table,
 } from "mdast";
-import { parseAttrBlock } from "./attrs.js";
+import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { parseBody } from "./blocks.js";
-import { htmlBlockStart } from "./html.js";
-import { parseInlines } from "./inlines.js";
+import { htmlBlockStart } from "../../../shared/pmd/html.js";
+import { parseInlines } from "../../../shared/pmd/inlines.js";
 import {
   type CharTest,
   isAnySpace,
@@ -44,7 +44,7 @@ import {
   replaceBreakRuns,
   trimEndBy,
   trimStartBy,
-} from "./space.js";
+} from "../../../shared/pmd/space.js";
 import {
   blankLinkSource,
   imageSource,

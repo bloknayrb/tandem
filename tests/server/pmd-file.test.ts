@@ -9,7 +9,7 @@ import type { List, Paragraph, PhrasingContent, Root, RootContent, Table } from 
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
-import { parseAttrBlock, rewriteAttrBlock } from "../../src/server/file-io/pmd/attrs.js";
+import { parseAttrBlock, rewriteAttrBlock } from "../../src/shared/pmd/attrs.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
 import { countComments, remapComments } from "../../src/server/file-io/pmd/comments.js";
@@ -20,7 +20,7 @@ import {
   parseContainer,
 } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
-import { parseInlines } from "../../src/server/file-io/pmd/inlines.js";
+import { parseInlines } from "../../src/shared/pmd/inlines.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
 import { parseTableLines } from "../../src/server/file-io/pmd/table.js";
