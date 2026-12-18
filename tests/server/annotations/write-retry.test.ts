@@ -277,4 +277,59 @@ describe("annotation store retries a held envelope (#2623)", () => {
     await store.flush();
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["c"]);
   });
+
+  it("a write armed during a close whose timer fires after the retry still lands inside the close", async () => {
+    const gate = gatedWait();
+    holdRename(RENAMES_PER_WRITE);
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    store.queueWrite(() => docWith("a"));
+    const first = store.flush();
+
+    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
+    const closing = closeStore(HASH_A); // awaits the retrying write
+    let closed = false;
+    store.queueWrite(() => {
+      if (closed) throw new Error("snapshot after close: the tombstone ledger is gone");
+      return docWith("b");
+    });
+    gate.release(); // the retry ends before the 100 ms debounce fires
+
+    await first;
+    await closing;
+    closed = true; // what clearFileSyncContext("close") does next
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["b"]);
+    expect(pushNotification).not.toHaveBeenCalled();
+  });
+
+  it("clear() retries an unlink refused by a held file", async () => {
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    store.queueWrite(() => docWith("x"));
+    await store.flush();
+    const realUnlink = fs.unlink.bind(fs);
+    let left = 2;
+    vi.spyOn(fs, "unlink").mockImplementation(async (p) => {
+      if (left-- > 0) throw eperm();
+      return realUnlink(p);
+    });
+    await store.clear();
+    await expect(fs.access(envelopePath())).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("an unreported write's success does not reset the doc's failure count", async () => {
+    const enospc = () => Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+    const store = createStore(HASH_A, { filePath: FILE_A });
+    const failWrites = () => vi.spyOn(fs, "writeFile").mockRejectedValue(enospc());
+    for (let i = 0; i < 2; i++) {
+      failWrites();
+      store.queueWrite(() => docWith("x"));
+      await expect(store.flush()).rejects.toMatchObject({ code: "ENOSPC" });
+      vi.restoreAllMocks();
+    }
+    await writeEnvelopeUnreported(docWith("sweep"));
+    failWrites();
+    store.queueWrite(() => docWith("x"));
+    await expect(store.flush()).rejects.toMatchObject({ code: "ENOSPC" });
+    expect(store.isDisabled(HASH_A)).toBe(true); // third consecutive store failure
+  });
 });

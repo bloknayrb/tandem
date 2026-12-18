@@ -21,8 +21,9 @@ const DEFAULT_DELAYS_MS: readonly number[] = [250, 750, 2000];
 let delaysMs: readonly number[] = DEFAULT_DELAYS_MS;
 let enabled = process.platform === "win32";
 /**
- * Ref'd on purpose: a caller is awaiting this write (unlike an unflushed
- * debounce), so a natural exit waits the ≤3 s; `shutdown()` exits explicitly.
+ * Ref'd on purpose: the write it delays has already been snapshotted (a timer
+ * write too) or is awaited by a flush, so a natural exit waits out the ≤3 s
+ * rather than drop it; `shutdown()` ends with `process.exit`, which does not.
  */
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 let sleep: (ms: number) => Promise<void> = realSleep;
@@ -39,11 +40,15 @@ export function isTransientWriteError(err: unknown): boolean {
  * caller runs this inside its per-doc serialized write, so a later write waits
  * behind the retry rather than racing it.
  */
-export async function withTransientRetry(task: () => Promise<void>, retry = true): Promise<void> {
+export async function withTransientRetry(
+  task: () => Promise<unknown>,
+  retry = true,
+): Promise<void> {
   const delays = enabled && retry ? delaysMs : [];
   for (let attempt = 0; ; attempt++) {
     try {
-      return await task();
+      await task();
+      return;
     } catch (err) {
       const delay = delays[attempt];
       if (delay === undefined || !isTransientWriteError(err)) throw err;

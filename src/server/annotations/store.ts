@@ -614,7 +614,12 @@ export async function removeOldName(file: string): Promise<boolean> {
   return false;
 }
 
-async function performWrite(docHash: string, doc: AnnotationDocV1, retry: boolean): Promise<void> {
+async function performWrite(
+  docHash: string,
+  doc: AnnotationDocV1,
+  retry: boolean,
+  reported = true,
+): Promise<void> {
   await ensureDirReady();
   const target = filePathFor(docHash);
   // Owner-only (#2266): the envelope quotes document text (`textSnapshot`).
@@ -629,7 +634,7 @@ async function performWrite(docHash: string, doc: AnnotationDocV1, retry: boolea
   // user. Also leave `disabled`/`persistentNotified` alone: those only clear
   // on process restart (matching the "restart Tandem to retry" UX).
   const state = failureState.get(docHash);
-  if (state) state.count = 0;
+  if (state && reported) state.count = 0; // an unreported write never touches the accounting
 }
 
 /**
@@ -639,8 +644,13 @@ async function performWrite(docHash: string, doc: AnnotationDocV1, retry: boolea
  * when the only write is a timer-fired one still in flight.
  */
 const diskWrites = new Map<string, Promise<void>>();
-function queueDiskWrite(docHash: string, doc: AnnotationDocV1, retry = true): Promise<void> {
-  return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc, retry));
+function queueDiskWrite(
+  docHash: string,
+  doc: AnnotationDocV1,
+  retry = true,
+  reported = true,
+): Promise<void> {
+  return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc, retry, reported));
 }
 
 /**
@@ -714,7 +724,7 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
  */
 export async function writeEnvelopeUnreported(doc: AnnotationDocV1, retry = false): Promise<void> {
   if (isFeatureDisabled() || readOnly) throw new Error("annotation store is not writable");
-  await queueDiskWrite(doc.docHash, doc, retry);
+  await queueDiskWrite(doc.docHash, doc, retry, false);
 }
 
 async function flushOne(docHash: string): Promise<void> {
@@ -878,7 +888,7 @@ async function clearOne(docHash: string): Promise<void> {
   const target = filePathFor(docHash);
   await runSerialized(diskWrites, docHash, async () => {
     try {
-      await fs.unlink(target);
+      await withTransientRetry(() => fs.unlink(target)); // a held file, too (#2623)
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "ENOENT") {
@@ -959,8 +969,11 @@ export function createStore(docHash: string, meta: { filePath: string }): DocSto
  */
 export async function closeStore(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
+  // Flush again while a write is pending: one armed while the flush waited on a
+  // retrying write (#2623) must snapshot before the close drops the tombstone
+  // ledger. Stops at the first failure (one close, one counted failure).
   try {
-    await flushOne(docHash);
+    for (let i = 0; i < 10 && (i === 0 || pending.has(docHash)); i++) await flushOne(docHash);
   } catch {
     // Swallow — a failing flush already notified via recordFailure; we still
     // want to clean up transient state. Persistent failure flags are
