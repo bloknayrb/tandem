@@ -248,7 +248,7 @@ export class PmdWorkerRefusal extends Error {
   constructor(
     readonly refusal:
       | { pmdFile: PmdFileError["detail"] }
-      | { pmdSave: "refused" | "too-many-comments" },
+      | { pmdSave: "refused" | "too-many-comments"; missing?: string },
   ) {
     super("pmd-refusal");
     this.name = "PmdWorkerRefusal";

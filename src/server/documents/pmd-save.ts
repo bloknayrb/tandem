@@ -129,16 +129,27 @@ function invalidDisk(): PmdSaveRefusal {
   );
 }
 
+function saveRefusalText(refusal: { pmdSave: string; missing?: string }): string {
+  if (refusal.pmdSave === "too-many-comments") {
+    return `This file has too many comments for Tandem to keep in place while saving. ${EXPORT_HINT}`;
+  }
+  if (refusal.missing !== undefined) {
+    // The link as written (a name may hold up to 999 characters): its start.
+    const chars = Array.from(refusal.missing);
+    const link = chars.length > 60 ? `${chars.slice(0, 59).join("")}…` : refusal.missing;
+    return (
+      `The link ${link} names a definition that was removed. ` +
+      "Put the definition back, or delete the link, then save again."
+    );
+  }
+  return `Tandem couldn't write this edit without changing other text in the file. ${EXPORT_HINT}`;
+}
+
 /** Translate a worker failure into a save refusal, never the read copy of a parse limit. */
 function workerFailure(err: unknown): Error {
   if (err instanceof PmdWorkerRefusal) {
     if ("pmdFile" in err.refusal) return invalidDisk();
-    return new PmdSaveRefusal(
-      err.refusal.pmdSave === "too-many-comments"
-        ? `This file has too many comments for Tandem to keep in place while saving. ${EXPORT_HINT}`
-        : `Tandem couldn't write this edit without changing other text in the file. ${EXPORT_HINT}`,
-      "PMD_SAVE_REFUSED",
-    );
+    return new PmdSaveRefusal(saveRefusalText(err.refusal), "PMD_SAVE_REFUSED");
   }
   const code = (err as { code?: unknown } | null)?.code;
   if (code === "PARSE_BUSY") {

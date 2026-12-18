@@ -70,10 +70,15 @@ function indexed(b: PmdBlock, raw?: IndexedBlock["raw"]): IndexedBlock {
 /**
  * Link reference definitions are no block (SPEC 3.1): a comment whose `at`
  * names their first line, written when they read as the start of the
- * paragraph (or setext heading) under them, is on that block.
+ * paragraph (or setext heading) under them, is on that block. Definitions
+ * that make a paragraph on their own hold no block a comment can be on.
  */
 function definesAbove(b: PmdBlock): boolean {
   return b.kind === "leaf" && b.heads === true;
+}
+
+function definitionsOnly(b: PmdBlock): boolean {
+  return b.kind === "leaf" && b.definitions === true && b.heads !== true;
 }
 
 export function indexBody(body: string): BodyIndex {
@@ -108,6 +113,7 @@ export function indexBody(body: string): BodyIndex {
         deferred.push(b);
         continue;
       }
+      if (definitionsOnly(b)) continue;
       const e = add(b, raw && { start: raw.start, pos: raw.list.length });
       if (raw) raw.list.push(e);
       // The directive's own table (its first) is its passage text already.

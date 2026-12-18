@@ -32,7 +32,7 @@ import {
   treeRefs,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { diskReads } from "./disk-runs.js";
+import { diskReads, missingDefinition } from "./disk-runs.js";
 import {
   dropsInWrittenBlock,
   normalizeEach,
@@ -86,7 +86,8 @@ export interface SaveBodyResult {
 }
 
 export class PmdSaveError extends Error {
-  constructor() {
+  /** `missing`: a link (as written) whose definition the edit removed. */
+  constructor(readonly missing?: string) {
     super(
       "The edited document could not be written as Portable Markdown that reads back the same.",
     );
@@ -762,7 +763,8 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
   const diskRaw = rawSources(diskBody);
   const refs = treeRefs(edited.children);
-  const normal = normalizeForPmd(edited, diskRaw, refs, diskReads(diskBody));
+  const before = diskReads(diskBody);
+  const normal = normalizeForPmd(edited, diskRaw, refs, before);
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
@@ -772,7 +774,7 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
     if (target) found = firstMatching(diskBody, editedCanon, target);
     reshaped = found !== null;
   }
-  if (!found) throw new PmdSaveError();
+  if (!found) throw new PmdSaveError(missingDefinition(normal.root.children, refs, before));
   const { body, lines, ctx } = found;
   const lineMap = new Map<number, number>();
   lines.forEach((l, k) => {

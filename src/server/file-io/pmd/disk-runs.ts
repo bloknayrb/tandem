@@ -26,8 +26,11 @@ export interface DiskReads {
 
 type HtmlRun = { type: "html"; value: string };
 
-/** Past this a merged run is not split. */
-const SPLIT_MAX = 4000;
+/**
+ * Past this a merged run is not split: each start parses the rest of the
+ * run, so the cost grows with its square (about 0.2 s here at the cap).
+ */
+const SPLIT_MAX = 1000;
 
 export function diskReads(body: string): DiskReads {
   const disk = parseBody(body);
@@ -151,4 +154,30 @@ export function endsWithShortcut(n: PhrasingContent | undefined, maps: RefMap[])
     const last = parseInlines(n.value, m).nodes.at(-1);
     return last !== undefined && isShortcutRef(last) && referenceOf(last) !== undefined;
   });
+}
+
+/**
+ * An edited raw run (as written) that uses a definition the disk had and the
+ * edit removed, so a refused save can say which link lost its definition.
+ */
+export function missingDefinition(
+  nodes: readonly unknown[],
+  refs: RefMap,
+  before: DiskReads,
+): string | undefined {
+  const gone = [...before.refs].filter(([k]) => !refs.has(k));
+  const uses = (value: string, [k, def]: (typeof gone)[number]) =>
+    parseInlines(value, new Map([[k, def]])).nodes.some((r) => referenceOf(r) !== undefined);
+  const visit = (ns: readonly unknown[]): string | undefined => {
+    for (const n of ns) {
+      const run = n as HtmlRun;
+      const hit = run.type === "html" ? gone.find((g) => uses(run.value, g)) : undefined;
+      if (hit) return run.value;
+      const kids = (n as { children?: unknown[] }).children;
+      const inner = kids && visit(kids);
+      if (inner) return inner;
+    }
+    return undefined;
+  };
+  return gone.length === 0 ? undefined : visit(nodes);
 }

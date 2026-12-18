@@ -29,7 +29,7 @@ export type WorkerReply =
   /** `pmd-load` / `pmd-save`: the file is not one Tandem can read or merge into. */
   | { ok: false; pmdFile: PmdFileError["detail"] }
   /** `pmd-save`: the edit could not be written without changing other text. */
-  | { ok: false; pmdSave: "refused" | "too-many-comments" };
+  | { ok: false; pmdSave: "refused" | "too-many-comments"; missing?: string };
 
 interface Limits {
   maxDepth: number;
@@ -155,7 +155,11 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     return capped(JSON.stringify(payload), message.maxReplyChars);
   } catch (err) {
     if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
-    if (err instanceof PmdSaveError) return { ok: false, pmdSave: "refused" };
+    if (err instanceof PmdSaveError) {
+      return err.missing === undefined
+        ? { ok: false, pmdSave: "refused" }
+        : { ok: false, pmdSave: "refused", missing: err.missing };
+    }
     throw err;
   }
 }

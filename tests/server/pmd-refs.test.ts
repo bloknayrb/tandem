@@ -290,6 +290,19 @@ describe("saving a body with links by reference", () => {
     expect(() => savePmd(text, tree)).toThrow(PmdSaveError);
   });
 
+  it("names the removed definition a refused save still uses", () => {
+    const text = file("See [Docs].\n\n[docs]: /a");
+    const tree = editorTree(text);
+    tree.children.splice(1, 1);
+    let missing: string | undefined;
+    try {
+      savePmd(text, tree);
+    } catch (err) {
+      missing = (err as PmdSaveError).missing;
+    }
+    expect(missing).toBe("[Docs]");
+  });
+
   it("escapes a `(` typed straight after a shortcut reference", () => {
     const text = file("See [s] here.\n\n[s]: /u");
     const tree = editorTree(text);
@@ -419,7 +432,14 @@ describe("saving a body with links by reference", () => {
 
   it("gives definitions' lines to the paragraph under them only, not to a heading or closer", () => {
     expect(indexBody("[a]: /u\nAlpha.").starts.get(1)?.start).toBe(2);
-    expect(indexBody("[a]: /u\n# Heading").starts.get(1)?.kind).toBe("html");
+    expect(indexBody("[a]: /u\n# Heading").starts.get(1)).toBeUndefined();
+    expect(indexBody("[a]: /u\n# Heading").starts.get(2)?.kind).toBe("heading");
+  });
+  it("holds no block a comment can be on in definitions that make a paragraph alone", () => {
+    const ix = indexBody("[a]: /x\n\nText");
+    expect(ix.starts.get(1)).toBeUndefined();
+    expect(ix.owners.get(1)).toBeUndefined();
+    expect(ix.starts.get(3)?.kind).toBe("paragraph");
   });
   it("keeps merged references on a second save, from an editor not reloaded after the first", () => {
     const text = file("See [s] [t] now.\n\n[s]: /s\n[t]: /t");
@@ -595,5 +615,79 @@ describe("saving a body with links by reference", () => {
       { type: "text", value: ": it says" },
     ]);
     expect(writeBlock(start, newReport(refs))).toEqual(["[RFC]\\: it says"]);
+    const heading = {
+      type: "heading",
+      depth: 1,
+      children: [
+        { type: "html", value: "[RFC]" },
+        { type: "text", value: ": it says" },
+      ],
+    } as unknown as Paragraph;
+    expect(writeBlock(heading, newReport(refs))).toEqual(["# [RFC]: it says"]);
+    const inMark = para([
+      { type: "emphasis", children: start.children } as unknown as PhrasingContent,
+    ]);
+    expect(writeBlock(inMark, newReport(refs))).toEqual(["*[RFC]: it says*"]);
+  });
+
+  it("breaks a leading label only where the paragraph starts, not inside a mark", () => {
+    const refs = parseBody("[s]: /s").refs;
+    const tree: Root = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "text", value: "foo " },
+            {
+              type: "emphasis",
+              children: [
+                { type: "html", value: "[s]" },
+                { type: "html", value: ":mark[x]" },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const p = normalizeForPmd(tree, undefined, refs).root.children[0] as Paragraph;
+    expect((p.children[1] as { children: unknown[] }).children[0]).toEqual({
+      type: "html",
+      value: "[s]",
+    });
+  });
+
+  it("writes as text a directive run that text was typed against, even ending in a shortcut", () => {
+    const refs = parseBody("[s]: /s").refs;
+    const tree: Root = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "text", value: "abc" },
+            { type: "html", value: ":mark[x][s]" },
+            { type: "link", url: "/v", children: [{ type: "text", value: "y" }] },
+          ],
+        },
+      ],
+    };
+    const normal = normalizeForPmd(tree, undefined, refs);
+    const p = normal.root.children[0] as Paragraph;
+    expect(p.children[1]).toEqual({ type: "text", value: ":mark[x][s]" });
+    expect(normal.report.droppedMarks).toBe(true);
+  });
+
+  it("does not split a merged run past the cap, and saves it quickly", () => {
+    const n = 1300;
+    const text = file(`${Array(n).fill("[s]").join(" ")} end.\n\n[s]: /s`);
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
+    const merged = roundTrip(tree);
+    const started = performance.now();
+    const out = savePmd(text, merged).text;
+    expect(performance.now() - started).toBeLessThan(4000);
+    expect(loadPmd(out).issues).toEqual([]);
   });
 });

@@ -229,11 +229,28 @@ function joinText(nodes: PhrasingContent[]): PhrasingContent[] {
 }
 
 /**
+ * A link by reference written `[name]` (alone or ending a merged run) takes
+ * a `(` straight after it as its target and, as a paragraph's first node, a
+ * `:` as a definition's: text so written is escaped. (A link or a raw run
+ * straight after it is kept off by `normalize.ts`.)
+ */
+function takenByShortcut(w: string, prev: PhrasingContent | undefined, first: boolean, ctx: Ctx) {
+  const guarded = first ? /^[(:]/ : /^\(/;
+  return guarded.test(w) && endsWithShortcut(prev, [ctx.report.refs]);
+}
+
+/**
  * Join written siblings, escaping where two would run together: a `!` right
  * before a link would make it an image, and a `{` right after an inline
- * directive would become its attribute block.
+ * directive would become its attribute block. `starts`: the children start
+ * a paragraph (not a mark, a link, a heading or a cell).
  */
-function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): string {
+function writeChildren(
+  children: PhrasingContent[],
+  ctx: Ctx,
+  edges?: Edges,
+  starts = false,
+): string {
   const out: string[] = [];
   const inners: (string | null)[] = [];
   const nodes = joinText(children);
@@ -254,14 +271,7 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): st
     if (n.type === "text" && isInlineDirective(prev) && w.startsWith("{")) {
       w = `\\${w}`;
     }
-    // A link by reference written `[name]` (alone or ending a merged run)
-    // takes a `(` straight after it as its target and, as the first node, a
-    // `:` as a definition's: either is escaped. (A link or a raw run
-    // straight after it is kept off by `normalize.ts`.)
-    const guarded = k === 1 ? /^[(:]/ : /^\(/;
-    if (n.type === "text" && guarded.test(w) && endsWithShortcut(prev, [ctx.report.refs])) {
-      w = `\\${w}`;
-    }
+    if (n.type === "text" && takenByShortcut(w, prev, k === 1 && starts, ctx)) w = `\\${w}`;
     out.push(w);
   });
   // Marks whose runs touch are read back with their neighbours, as one
@@ -391,7 +401,11 @@ function paragraphLines(children: PhrasingContent[], ctx: Ctx): string[] {
   // Only spaces, tabs and line ends: the reader keeps a no-break space at a
   // block's edge.
   const text = trimBy(
-    replaceBreakRuns(writeChildren(children, { ...ctx, rawBreak }), isLineSpace, "\n"),
+    replaceBreakRuns(
+      writeChildren(children, { ...ctx, rawBreak }, undefined, true),
+      isLineSpace,
+      "\n",
+    ),
     isLineSpace,
   );
   if (text === "") return [];
