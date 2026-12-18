@@ -2765,8 +2765,8 @@ const MAX_PACKAGE_JSON_BYTES = 256 * 1024;
  * The Tandem version a bridge script belongs to, or null when it cannot be
  * told: an AppImage app-data copy by its `bin/<version>/` directory, an npm
  * install by the `tandem-editor` `package.json` three levels up
- * (`<package>/dist/stdio-bridge/index.js`). A desktop bundle ships no
- * `package.json`, so its script answers null — its path does not change across
+ * (`<package>/dist/stdio-bridge/index.js`). A desktop bundle's only
+ * `package.json` is the `dist/` module marker (#2763), so it answers null — its path does not change across
  * updates, so it never goes stale this way. The path came out of a config file,
  * so UNC is screened before any filesystem call.
  */
