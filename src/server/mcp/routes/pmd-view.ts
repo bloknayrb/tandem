@@ -131,13 +131,15 @@ function findPmd(req: Request, res: Response): OpenPmd | null {
 }
 
 /**
- * A failure worth trying again: the parse queue was busy, or the filesystem
- * said "not now". A missing or unreadable file (ENOENT, EACCES) is not one.
+ * A failure that won't pass: the file is gone or is not a regular file. Any
+ * other (a busy parse queue, a file another program holds open, which Windows
+ * reports as EBUSY, EPERM or EACCES, a network mount's EIO, a worker that
+ * exited) is worth the editor's retry.
  */
-const TRANSIENT = new Set(["PARSE_BUSY", "EBUSY", "EMFILE", "ENFILE", "EAGAIN"]);
-function isTransient(err: unknown): boolean {
+const PERMANENT = new Set(["ENOENT", "ENOTDIR", "EISDIR", "ELOOP", "ENAMETOOLONG", "ENOTREG"]);
+function isPermanent(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
-  return typeof code === "string" && TRANSIENT.has(code);
+  return typeof code === "string" && PERMANENT.has(code);
 }
 
 function unavailable(res: Response): void {
@@ -234,11 +236,11 @@ export async function handleGetPmdAsset(req: Request, res: Response): Promise<vo
     res.setHeader("Content-Length", String(bytes.length));
     res.status(200).end(bytes);
   } catch (err) {
-    // A busy parse queue or a passing filesystem refusal (EBUSY while another
-    // program saves, EMFILE) is worth the editor's retry; a file that is gone,
-    // unreadable or parses as no `.pmd` has no images to give.
-    if (isTransient(err)) unavailable(res);
-    else notFound();
+    // A file that is gone has no images to give; anything else may pass, and
+    // a 404 would keep the image as its description until the file changes.
+    // (A file whose own parse failed is answered above, from the cache.)
+    if (isPermanent(err)) notFound();
+    else unavailable(res);
   }
 }
 
@@ -300,12 +302,15 @@ async function parse(
     }
     return { data: payload.view, bytes };
   } catch (err) {
-    // A file whose own parse failed (its own timeout included) is not parsed
-    // again until it changes, so a refetch on each focus cannot keep the queue
-    // busy. A busy queue (`PARSE_BUSY`) is someone else's work: try again later.
+    // A file whose own parse failed (its own timeout or worker exit included)
+    // is not parsed again until it changes, so a refetch on each focus cannot
+    // keep the queue busy: answered as "no view" now and from the cache later.
+    // A busy queue (`PARSE_BUSY`) is someone else's work, and a short read a
+    // file mid-write: both worth trying again.
     const busy = (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
-    if (cacheable && !busy) remember(entry.id, entry.filePath, stat, null);
-    throw err;
+    if (!cacheable || busy) throw err;
+    remember(entry.id, entry.filePath, stat, null);
+    return { data: null, bytes: null };
   }
 }
 
@@ -413,7 +418,7 @@ async function readBounded(
   const handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) throw new Error("not a file");
+    if (!stat.isFile()) throw Object.assign(new Error("not a file"), { code: "ENOTREG" });
     const hit = cachedHit(docId, filePath, stat, needBytes);
     if (hit) return hit;
     if (stat.size > MAX_FILE_SIZE) return "too-large";

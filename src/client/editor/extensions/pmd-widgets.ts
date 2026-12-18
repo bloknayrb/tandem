@@ -29,18 +29,27 @@ export function token(cls: string, text: string, attrs: Record<string, string> =
  * reserved before it loads. A press on it puts the caret at the start of its
  * source, which then shows to edit: an image is not text the browser can place
  * a caret in.
+ *
+ * The widget's root is a wrapper span, so a swap inside it is a change ProseMirror
+ * ignores (a mutation inside a widget), never one it reads as typed text.
  */
 function imageEl(
   img: Extract<ImageState, { state: "url" }>,
   alt: string,
+  onBroken: () => void,
   view: EditorView,
   getPos: () => number | undefined,
 ): HTMLElement {
+  const wrap = document.createElement("span");
+  wrap.className = "pmd-image-wrap";
+  wrap.contentEditable = "false";
   const el = document.createElement("img");
   // A body the browser can't decode (the server checks the header only)
-  // shows the description, never a broken-image icon.
+  // shows the description, never a broken-image icon, and the store keeps it
+  // failed so a redraw draws the description too.
   el.addEventListener("error", () => {
     el.replaceWith(token("pmd-image", alt, { role: "img", "aria-label": alt }));
+    onBroken();
   });
   el.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
@@ -52,14 +61,14 @@ function imageEl(
     view.dispatch(view.state.tr.setSelection(caret)); // selection-ok: a collapsed caret, on the user's press
   });
   el.className = "pmd-image-img";
-  el.contentEditable = "false";
   el.draggable = false;
   // Never empty: an empty alt hides the image from a screen reader, which read its token.
   el.alt = alt;
   el.width = img.w;
   el.height = img.h;
   el.src = img.url;
-  return el;
+  wrap.append(el);
+  return wrap;
 }
 
 /**
@@ -80,7 +89,7 @@ export function imageDecoration(
   if (assetId && img?.state === "url") {
     return widget(
       from,
-      (view, getPos) => imageEl(img, label, view, getPos),
+      (view, getPos) => imageEl(img, label, () => images.broken(assetId, img.url), view, getPos),
       `img:${img.url}:${occurrence}:${alt}`,
     );
   }

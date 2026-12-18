@@ -9,6 +9,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -376,6 +377,24 @@ describe("GET /api/pmd/asset", () => {
     res = mockRes();
     await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
     expect(res._status).toBe(404);
+  });
+
+  it("answers 503 for a file another program holds (EPERM, EIO), so the editor tries again", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    clearPmdViewCache();
+    for (const code of ["EPERM", "EACCES", "EIO"]) {
+      const spy = vi
+        .spyOn(fs, "open")
+        .mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+      const res = mockRes();
+      await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+      spy.mockRestore();
+      expect(res._status).toBe(503);
+    }
+    const res = mockRes();
+    await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    expect(res._status).toBe(200);
   });
 
   it("shares one failed parse with the requests waiting on it", async () => {

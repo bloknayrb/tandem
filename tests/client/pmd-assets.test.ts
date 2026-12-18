@@ -167,6 +167,28 @@ describe("PmdAssetStore", () => {
     }
   });
 
+  it("keeps an image the browser could not decode failed until its version changes", async () => {
+    const f = okFetch();
+    const store = new PmdAssetStore("d", () => {}, f as never);
+    store.setManifest([logo]);
+    store.lookup().get("logo");
+    await flush();
+    store.lookup().broken("logo", "blob:test/other"); // a stale URL: ignored
+    expect(store.lookup().get("logo")).toEqual({ state: "url", url: "blob:test/1", w: 4, h: 2 });
+    store.lookup().broken("logo", "blob:test/1");
+    expect(revoked).toEqual(["blob:test/1"]);
+    expect(store.lookup().get("logo")).toEqual({ state: "failed" });
+    store.setManifest([logo]);
+    store.lookup().get("logo");
+    await flush();
+    expect(f).toHaveBeenCalledTimes(1);
+    store.setManifest([{ ...logo, v: "b".repeat(16) }]);
+    store.lookup().get("logo");
+    await flush();
+    expect(f).toHaveBeenCalledTimes(2);
+    store.destroy();
+  });
+
   it("runs at most MAX_FETCHES fetches at once", async () => {
     const pending: (() => void)[] = [];
     let live = 0;

@@ -22,8 +22,8 @@ import { API_BASE } from "./fileUpload.js";
  * - A busy server (503), a network error or a timeout is tried again twice, after 1 s
  *   and 3 s. An entry that failed that way is dropped at the next
  *   `setManifest` (each view refetch, on focus), so its next draw tries
- *   again. One the server refused outright (404) stays failed until its
- *   version changes.
+ *   again. One the server refused outright (404), or whose bytes the browser
+ *   could not decode (`broken`), stays failed until its version changes.
  *
  * `onChange` is called (after `NOTIFY_MS`, never during a draw) when entries
  * settle, so the editor draws again once for a burst of images, not per image.
@@ -37,6 +37,8 @@ export type ImageState =
 export interface ImageLookup {
   /** The image's state, starting its fetch if needed; undefined when it is not drawable. */
   get(id: string): ImageState | undefined;
+  /** The browser could not decode the image at `url`: it stays failed until its version changes. */
+  broken(id: string, url: string): void;
 }
 
 interface Entry {
@@ -52,8 +54,11 @@ const keyOf = (a: PmdAsset) => `${a.id}\u0000${a.v}`;
 
 /** Settles within this window are drawn together. */
 export const NOTIFY_MS = 50;
-/** Fetches in flight at once: the browser's own per-host limit, so none waits unseen. */
-export const MAX_FETCHES = 6;
+/**
+ * Fetches in flight at once: under the browser's six connections per host,
+ * which the notification stream and the editor's own requests share.
+ */
+export const MAX_FETCHES = 4;
 /** A fetch with no answer after this long counts as unreachable. */
 export const FETCH_TIMEOUT_MS = 20_000;
 /** Waits before the retries of a busy or unreachable fetch. */
@@ -123,6 +128,14 @@ export class PmdAssetStore {
         if (live) return live.state;
         this.start(asset);
         return { state: "pending" };
+      },
+      broken: (id, url) => {
+        const e = this.entries.get(id);
+        if (this.destroyed || !e || e.state.state !== "url" || e.state.url !== url) return;
+        URL.revokeObjectURL(url);
+        e.state = { state: "failed" };
+        e.retryable = false;
+        this.changed();
       },
     };
   }

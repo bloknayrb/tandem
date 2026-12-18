@@ -81,7 +81,7 @@ export interface PmdViewMeta {
 }
 
 /** No drawable images: every image shows its alternative text. */
-export const NO_IMAGES: ImageLookup = { get: () => undefined };
+export const NO_IMAGES: ImageLookup = { get: () => undefined, broken: () => {} };
 
 export const EMPTY_VIEW_DATA: PmdViewData = { breaks: [...DEFAULT_BREAK_RULES], form: {} };
 

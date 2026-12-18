@@ -379,8 +379,12 @@ describe("Enter in a raw line", () => {
 
 describe("images (PR C)", () => {
   const url = { state: "url" as const, url: "blob:test/1", w: 40, h: 20 };
-  function setImages(editor: Editor, map: Record<string, ImageState>) {
-    const images: ImageLookup = { get: (id) => map[id] };
+  function setImages(
+    editor: Editor,
+    map: Record<string, ImageState>,
+    broken: ImageLookup["broken"] = () => {},
+  ) {
+    const images: ImageLookup = { get: (id) => map[id], broken };
     editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { images }));
   }
 
@@ -443,11 +447,18 @@ describe("images (PR C)", () => {
     expect(editor.view.dom.querySelector("img")).toBeNull();
   });
 
-  it("shows the description in place of an image the browser can't decode", () => {
+  it("shows the description in place of an image the browser can't decode, without editing the text", async () => {
     const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
-    setImages(editor, { logo: url });
+    const broken = vi.fn();
+    setImages(editor, { logo: url }, broken);
+    const before = editor.state.doc.toJSON();
     const img = editor.view.dom.querySelector("img") as HTMLImageElement;
     img.dispatchEvent(new Event("error"));
+    expect(broken).toHaveBeenCalledWith("logo", "blob:test/1");
+    // Let ProseMirror's DOM observer see the swap: it must not read it as typing.
+    await new Promise((r) => setTimeout(r, 30));
+    editor.view.dispatch(editor.state.tr.setMeta("noop", true));
+    expect(editor.state.doc.toJSON()).toEqual(before);
     expect(editor.view.dom.querySelector("img")).toBeNull();
     expect(editor.view.dom.querySelector(".pmd-image")?.textContent).toBe("Logo");
   });
