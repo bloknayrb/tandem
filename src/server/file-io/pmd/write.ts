@@ -42,13 +42,13 @@ import {
   trimStartBy,
 } from "../../../shared/pmd/space.js";
 import { definitionLines } from "./block-parse.js";
+import { endsWithShortcut } from "./disk-runs.js";
 import {
   BRACKETS,
   type Edges,
   endsWithBareBang,
   isInlineDirective,
   isLinkLike,
-  isShortcutRef,
   unflankedMarks,
 } from "./write-marks.js";
 
@@ -254,10 +254,13 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): st
     if (n.type === "text" && isInlineDirective(prev) && w.startsWith("{")) {
       w = `\\${w}`;
     }
-    // A link by reference written `[name]` takes a `(` straight after it as
-    // its target and, starting a paragraph, a `:` as a definition's: either
-    // is escaped. (A link straight after it is kept off by `normalize.ts`.)
-    if (n.type === "text" && isShortcutRef(prev) && /^[(:]/.test(w)) w = `\\${w}`;
+    // A link by reference written `[name]` (alone or ending a merged run)
+    // takes a `(` straight after it as its target and, starting a paragraph,
+    // a `:` as a definition's: either is escaped. (A link or a raw run
+    // straight after it is kept off by `normalize.ts`.)
+    if (n.type === "text" && /^[(:]/.test(w) && endsWithShortcut(prev, [ctx.report.refs])) {
+      w = `\\${w}`;
+    }
     out.push(w);
   });
   // Marks whose runs touch are read back with their neighbours, as one
@@ -486,6 +489,7 @@ export function needsBlank(prev: BlockContent | undefined, next: BlockContent): 
   if (isTableLike(prev) && isTableLike(next)) return true;
   if (prev.type === "blockquote" && next.type === "blockquote") return true;
   if (prev.type === "paragraph") return continuesParagraph(next);
+  if (prev.type === "html" && isDefinitions(prev.value)) return joinsDefinitions(next);
   if (prev.type !== "list" && prev.type !== "blockquote") return false;
   return next.type === "paragraph" || (next.type === "html" && !interruptsParagraph(next.value));
 }
@@ -721,8 +725,21 @@ function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
  */
 export function guardUnderDefinitions(line: string, prev: { type: string } | undefined): string {
   if (!/^["'(]/.test(line) || prev?.type !== "html") return line;
-  const lines = (prev as unknown as { value: string }).value.split("\n").map((text) => ({ text }));
-  return definitionLines(lines) === lines.length ? `\\${line}` : line;
+  return isDefinitions((prev as unknown as { value: string }).value) ? `\\${line}` : line;
+}
+
+/**
+ * Definitions start a paragraph, so what cannot interrupt one would join it;
+ * a paragraph straight under them is theirs (`guardUnderDefinitions`).
+ */
+function joinsDefinitions(next: BlockContent): boolean {
+  return next.type !== "paragraph" && continuesParagraph(next);
+}
+
+/** Is a raw block's text link reference definitions alone? */
+function isDefinitions(value: string): boolean {
+  const lines = value.split("\n").map((text) => ({ text }));
+  return definitionLines(lines) === lines.length;
 }
 
 /** Write one block as PMD lines (relative to its container). */

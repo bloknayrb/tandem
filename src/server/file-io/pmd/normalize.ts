@@ -34,7 +34,7 @@ import type {
 } from "mdast";
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { htmlBlockStart } from "../../../shared/pmd/html.js";
-import type { RefMap } from "../../../shared/pmd/refs.js";
+import { matchLabel, parseDefinitions, type RefMap } from "../../../shared/pmd/refs.js";
 import {
   type CharTest,
   isAnySpace,
@@ -46,7 +46,7 @@ import {
 } from "../../../shared/pmd/space.js";
 import { parseBody, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { type DiskReads, diskReads, keptRaw } from "./disk-runs.js";
+import { type DiskReads, diskReads, endsWithShortcut, keptRaw } from "./disk-runs.js";
 import {
   blankLinkSource,
   imageSource,
@@ -55,7 +55,6 @@ import {
   writeBlock,
   needsBlank as writerNeedsBlank,
 } from "./write.js";
-import { isShortcutRef } from "./write-marks.js";
 
 export interface NormalizeReport {
   droppedMarks: boolean;
@@ -249,15 +248,20 @@ function phrasing(
   const out = place === "para" ? trimAroundBreaks(flat) : flat;
   // An inline directive only starts at a `:` that does not follow a letter,
   // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
+  const maps = report.before ? [report.refs, report.before.refs] : [report.refs];
   return out.map((n, k) => {
     // A link by reference written `[name]` would take a link or a `[` run
-    // straight after it as its name: `[name][]` reads the same and takes none.
-    const next = out[k + 1];
-    if (
-      isShortcutRef(n) &&
-      (next?.type === "link" || (next?.type === "html" && next.value.startsWith("[")))
-    ) {
-      return { type: "html", value: `${(n as { value: string }).value}[]` };
+    // straight after it as its name, and starting a paragraph a `:` run as
+    // a definition's target: `[name][]` reads the same and takes neither.
+    if (n.type === "html" && collapses(out, k) && endsWithShortcut(n, maps)) {
+      return { type: "html", value: `${n.value}[]` };
+    }
+    // The same inside a run the editor merged (`[s]:name[x]`).
+    if (k === 0 && n.type === "html" && firstLineDefines(out)) {
+      const label = matchLabel(n.value, 0);
+      if (label > 0 && n.value[label] === ":") {
+        return { type: "html", value: `${n.value.slice(0, label)}[]${n.value.slice(label)}` };
+      }
     }
     const prev = out[k - 1];
     const glued = prev?.type === "text" && /[A-Za-z0-9:]$/.test(prev.value);
@@ -265,6 +269,25 @@ function phrasing(
     report.droppedMarks = true;
     return { type: "text", value: n.value };
   });
+}
+
+/**
+ * Would node `k + 1` be taken by a shortcut reference ending node `k`: a link
+ * or `[` run as its name, or, for the first node, a `:` run as a
+ * definition's target (only when the whole first line then reads as one)?
+ */
+function collapses(out: PhrasingContent[], k: number): boolean {
+  const next = out[k + 1];
+  if (next?.type === "link") return true;
+  if (next?.type !== "html") return false;
+  if (next.value.startsWith("[")) return true;
+  return k === 0 && next.value.startsWith(":") && firstLineDefines(out);
+}
+
+/** Does a paragraph of these nodes start with a line that reads as a definition? */
+function firstLineDefines(out: PhrasingContent[]): boolean {
+  const line = out.map((n) => ("value" in n ? n.value : "\n")).join("");
+  return parseDefinitions(line.split("\n")[0]).defs.length > 0;
 }
 
 /**

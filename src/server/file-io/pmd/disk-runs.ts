@@ -14,6 +14,7 @@ import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
 import type { RefMap } from "../../../shared/pmd/refs.js";
 import { parseBody } from "./blocks.js";
+import { isShortcutRef } from "./write-marks.js";
 
 /** What the disk body read as: its definitions, and what its references read as. */
 export interface DiskReads {
@@ -23,8 +24,8 @@ export interface DiskReads {
 
 type HtmlRun = { type: "html"; value: string };
 
-/** Past this a merged run is not split: the split tries every piece. */
-const SPLIT_MAX = 400;
+/** Past this a merged run is not split. */
+const SPLIT_MAX = 4000;
 
 export function diskReads(body: string): DiskReads {
   const disk = parseBody(body);
@@ -79,7 +80,12 @@ function rawRunsOf(value: string, refs: RefMap): HtmlRun[] | null {
   return runs.map((n) => n.value).join("") === value ? runs : null;
 }
 
-/** `value` as pieces that each read alone as one run the disk reads, if it splits so. */
+/**
+ * `value` as pieces that each read alone as one run the disk reads, if it
+ * splits so. A piece starting at `i` ends where the first run read from `i`
+ * ends, or after its first bracket pair (`[s]` of a merged `[s][t]`), so
+ * each start costs a few parses.
+ */
 function splitInto(value: string, maps: RefMap[], before: DiskReads): string[] | null {
   if (value.length > SPLIT_MAX) return null;
   const one = (piece: string) =>
@@ -87,13 +93,39 @@ function splitInto(value: string, maps: RefMap[], before: DiskReads): string[] |
       const back = rawRunsOf(piece, m);
       return back?.length === 1 && onDisk(back[0], before);
     });
+  const ends = (i: number) => {
+    const out = new Set<number>();
+    const open = value[i] === "!" ? i + 1 : i;
+    const close = value[open] === "[" ? matchBracket(value, open) : -1;
+    if (close !== -1) out.add(close + 1);
+    for (const m of maps) {
+      const first = parseInlines(value.slice(i), m).nodes[0];
+      if (first?.type === "html" && value.startsWith(first.value, i))
+        out.add(i + first.value.length);
+    }
+    return out;
+  };
   const best: (string[] | null)[] = [[]];
   for (let i = 0; i < value.length; i++) {
     const at = best[i];
     if (!at) continue;
-    for (let j = i + 1; j <= value.length; j++) {
+    for (const j of ends(i)) {
       if (!best[j] && one(value.slice(i, j))) best[j] = [...at, value.slice(i, j)];
     }
   }
   return best[value.length] ?? null;
+}
+
+/**
+ * Does this raw run end in a link or image by reference in its shortest
+ * form (`[name]`)? The editor merges touching runs, so the reference can be
+ * the last of several in one run (`[s][][t]`).
+ */
+export function endsWithShortcut(n: PhrasingContent | undefined, maps: RefMap[]): boolean {
+  if (n?.type !== "html" || !n.value.endsWith("]")) return false;
+  if (isShortcutRef(n)) return true;
+  return maps.some((m) => {
+    const last = parseInlines(n.value, m).nodes.at(-1);
+    return last !== undefined && isShortcutRef(last) && referenceOf(last) !== undefined;
+  });
 }

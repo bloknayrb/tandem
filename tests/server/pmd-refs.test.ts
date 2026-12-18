@@ -458,4 +458,99 @@ describe("saving a body with links by reference", () => {
     expect(saved.text).toContain("See \\[s\\]\\[u\\] here.");
     expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
   });
+  it("escapes a `(` typed after a merged run that ends in a shortcut reference", () => {
+    const text = file("See [s][][t] now.\n\n[s]: /s\n[t]: /t");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    expect(p.children[1]).toEqual({ type: "html", value: "[s][][t]" });
+    (p.children[2] as { value: string }).value = "(1) now.";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See [s][][t]\\(1) now.");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("collapses a merged run's last shortcut reference before a link", () => {
+    const text = file("See [s][][t] now.\n\n[s]: /s\n[t]: /t");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children[2] = { type: "link", url: "/v", children: [{ type: "text", value: "x" }] };
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See [s][][t][][x](/v)");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("keeps a paragraph starting with a shortcut reference and a directive from reading as a definition", () => {
+    const text = file("[s] :name[x]\n\n[s]: /s");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
+    const out = savePmd(text, roundTrip(tree)).text;
+    expect(out).toContain("%PMD:body\n[s][]:name[x]\n");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("moves a comment named on a definitions line to its paragraph's line when lines above change", () => {
+    const text = file("Intro.\n\n[a]: /u\n[b]: /v\nPara [a].").replace(
+      "%PMD:end",
+      '%PMD:comments\n::: comment {at=3 by=x date=2026-01-01 quote="Para"}\nhi\n:::\n%PMD:end',
+    );
+    const tree = editorTree(text);
+    (tree.children[0] as Paragraph).children = [{ type: "text", value: "Intro\nmore." }];
+    tree.children[1] = { type: "html", value: "[a]: /u" };
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("Intro\nmore.\n\n[a]: /u\nPara [a].");
+    expect(out).toContain("::: comment {at=5 ");
+  });
+
+  it("writes a blank line between definitions and a list that cannot interrupt a paragraph", () => {
+    const refs = parseBody("[s]: /u").refs;
+    const item = {
+      type: "listItem",
+      spread: false,
+      children: [
+        { type: "html", value: "[s]: /u" },
+        {
+          type: "list",
+          ordered: true,
+          start: 2,
+          spread: false,
+          children: [
+            {
+              type: "listItem",
+              spread: false,
+              children: [{ type: "paragraph", children: [{ type: "text", value: "x" }] }],
+            },
+          ],
+        },
+      ],
+    };
+    const list = {
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [item],
+    } as unknown as Paragraph;
+    expect(writeBlock(list, newReport(refs))).toEqual(["- [s]: /u", "", "  2. x"]);
+  });
+
+  it("splits a long merged run of references in few parses", () => {
+    const names = Array.from({ length: 60 }, (_, k) => `n${k}`);
+    const body = `${names.map((n) => `[${n}]`).join(" ")} end.\n\n${names.map((n) => `[${n}]: /${n}`).join("\n")}`;
+    const text = file(body);
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
+    const merged = roundTrip(tree);
+    const started = performance.now();
+    const out = savePmd(text, merged).text;
+    expect(performance.now() - started).toBeLessThan(4000);
+    expect(out).toContain(`${names.map((n) => `[${n}]`).join("[]")} end.`);
+  });
+  it("saves byte for byte a paragraph starting with a shortcut reference and a directive", () => {
+    const text = file("[s]:name[x] here.\n\n[s]: /s\n\nOther.");
+    expect(savePmd(text, editorTree(text)).text).toBe(text);
+    const tree = editorTree(text);
+    (tree.children[2] as Paragraph).children = [{ type: "text", value: "Other edited." }];
+    expect(savePmd(text, tree).text).toContain("[s]:name[x] here.\n\n[s]: /s\n\nOther edited.");
+  });
 });
