@@ -1,7 +1,7 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
 import {
   type Marker,
@@ -252,7 +252,9 @@ function fieldState(
   part: DirectivePart,
   form: Record<string, string>,
 ): { on: boolean; shown: string } {
-  const filled = part.fieldName ? form[part.fieldName] : undefined;
+  // Own entries only: a field named `constructor` must not find Object's.
+  const filled =
+    part.fieldName && Object.hasOwn(form, part.fieldName) ? form[part.fieldName] : undefined;
   if (part.name === "field") return { on: false, shown: filled ?? "" };
   if (part.name === "check") return { on: filled === "yes", shown: "" };
   return { on: filled !== undefined && filled === part.value, shown: "" };
@@ -343,58 +345,96 @@ function decoratePart(
   else contentPart(from, to, part, base, text, out);
 }
 
+/** One raw run of a textblock, relative to the block's content start. */
+interface RunInfo {
+  at: number;
+  text: string;
+  /** The heading's attribute block, when this run is it. */
+  attrs: RawPart | null;
+  /** The whole heading is the attribute block (`# {.cover}`): never hidden. */
+  whole: boolean;
+  parts: RawPart[];
+}
+
+interface BlockInfo {
+  runs: RunInfo[];
+  /** Offsets of soft line ends, for a paragraph. */
+  softs: number[];
+}
+
+const blockCache = new WeakMap<PmNode, BlockInfo>();
+
+/** What a textblock holds to draw, cached by node identity; positions are added per build. */
+function blockInfo(block: PmNode): BlockInfo {
+  const cached = blockCache.get(block);
+  if (cached) return cached;
+  const runs = rawRuns(block, 0);
+  const isHeading = block.type.name === "heading";
+  const info: BlockInfo = {
+    runs: runs.map((run, k) => {
+      const last = k === runs.length - 1 && run.from + run.text.length === block.content.size;
+      const attrs = isHeading && last ? readHeadingAttrs(run.text) : null;
+      return {
+        at: run.from,
+        text: run.text,
+        attrs,
+        whole: attrs !== null && run.from === 0,
+        parts: attrs ? [] : scanRawRun(run.text),
+      };
+    }),
+    softs: block.type.name === "paragraph" ? softBreakOffsets(block) : [],
+  };
+  blockCache.set(block, info);
+  return info;
+}
+
+function decorateHeadingAttrs(run: RunInfo, from: number, ctx: Ctx, out: Decoration[]): void {
+  const to = from + run.text.length;
+  if (run.whole || touches(ctx.r, from, to)) return;
+  hide(from, to, out);
+  const id = run.attrs?.kind === "attrs" ? run.attrs.id : undefined;
+  if (!id) return;
+  out.push(
+    Decoration.widget(to, () => token("pmd-id-tag", `#${id}`), {
+      side: 1,
+      ignoreSelection: true,
+      marks: [],
+      key: `id:${id}`,
+    }),
+  );
+}
+
 function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration[]): void {
-  const { r } = ctx;
   if (block.attrs.markdownHtml || block.attrs.markdownRaw) return;
   const start = pos + 1;
-  const runs = rawRuns(block, start);
-  const isHeading = block.type.name === "heading";
-  runs.forEach((run, k) => {
-    const last = k === runs.length - 1 && run.from + run.text.length === pos + block.nodeSize - 1;
-    const attrs = isHeading && last ? readHeadingAttrs(run.text) : null;
-    if (attrs) {
-      const from = run.from;
-      const to = run.from + run.text.length;
+  const info = blockInfo(block);
+  for (const run of info.runs) {
+    if (run.attrs) {
       // A link to `#id` finds its heading by this (Editor.svelte); never a DOM `id`,
       // which a document could set to one of the app's own.
-      if (attrs.kind === "attrs" && attrs.id) {
-        out.push(Decoration.node(pos, pos + block.nodeSize, { "data-pmd-id": attrs.id }));
-      }
-      if (touches(r, from, to)) return;
-      hide(from, to, out);
-      if (attrs.kind === "attrs" && attrs.id) {
-        const id = attrs.id;
-        out.push(
-          Decoration.widget(to, () => token("pmd-id-tag", `#${id}`), {
-            side: 1,
-            ignoreSelection: true,
-            marks: [],
-            key: `id:${id}`,
-          }),
-        );
-      }
-      return;
+      const id = run.attrs.kind === "attrs" ? run.attrs.id : undefined;
+      if (id) out.push(Decoration.node(pos, pos + block.nodeSize, { "data-pmd-id": id }));
+      decorateHeadingAttrs(run, start + run.at, ctx, out);
+      continue;
     }
-    for (const part of scanRawRun(run.text)) decoratePart(part, run.from, run.text, ctx, out);
-  });
-  if (block.type.name === "paragraph") softBreaks(block, start, out);
+    for (const part of run.parts) decoratePart(part, start + run.at, run.text, ctx, out);
+  }
+  for (const i of info.softs) {
+    out.push(Decoration.inline(start + i, start + i + 1, { class: "pmd-soft" }));
+  }
 }
 
 /** A soft line end draws as a space, as LAYOUT 6.1 joins the lines; the text keeps its `\n`. */
-function softBreaks(block: PmNode, start: number, out: Decoration[]): void {
+function softBreakOffsets(block: PmNode): number[] {
+  const out: number[] = [];
   block.forEach((child, offset) => {
-    if (
-      !child.isText ||
-      child.marks.some((mk) => mk.type.name === "code" || mk.type.name === RAW_MARKDOWN_MARK)
-    )
+    if (!child.isText) return;
+    if (child.marks.some((mk) => mk.type.name === "code" || mk.type.name === RAW_MARKDOWN_MARK))
       return;
     const s = child.text ?? "";
-    for (let i = s.indexOf("\n"); i !== -1; i = s.indexOf("\n", i + 1)) {
-      out.push(
-        Decoration.inline(start + offset + i, start + offset + i + 1, { class: "pmd-soft" }),
-      );
-    }
+    for (let i = s.indexOf("\n"); i !== -1; i = s.indexOf("\n", i + 1)) out.push(offset + i);
   });
+  return out;
 }
 
 // -- Plugin -------------------------------------------------------------------
@@ -445,6 +485,27 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
 
   addProseMirrorPlugins() {
     const isPmd = () => this.options.getFormat() === "pmd";
+    let last: {
+      doc: PmNode;
+      data: PmdViewData;
+      from: number;
+      to: number;
+      set: DecorationSet;
+    } | null = null;
+    let release: (() => void) | null = null;
+    // The hold ends on mouseup, or on what ends a native drag instead (no mouseup follows one).
+    const RELEASE_EVENTS = ["mouseup", "dragend", "drop", "pointercancel", "blur"] as const;
+    const hold = (view: EditorView) => {
+      release?.();
+      view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: true }));
+      const done = () => {
+        for (const e of RELEASE_EVENTS) window.removeEventListener(e, done, true);
+        if (release === done) release = null;
+        if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
+      };
+      release = done;
+      for (const e of RELEASE_EVENTS) window.addEventListener(e, done, true);
+    };
     return [
       new Plugin<ViewState>({
         key: pmdViewKey,
@@ -458,8 +519,18 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
             const meta = tr.getMeta(pmdViewKey) as PmdViewMeta | undefined;
             const held = meta?.held ?? prev.held;
             const data = meta?.data ?? prev.data;
-            // Only the local selection reveals: a remote step never moves it.
-            if (held) return { reveal: prev.reveal, held, data };
+            // Only the local selection reveals: a remote step never moves it. A held
+            // reveal follows the text it covers through edits made during the hold.
+            if (held) {
+              const reveal = tr.docChanged
+                ? { from: tr.mapping.map(prev.reveal.from), to: tr.mapping.map(prev.reveal.to, -1) }
+                : prev.reveal;
+              return {
+                reveal: reveal.to < reveal.from ? { from: reveal.from, to: reveal.from } : reveal,
+                held,
+                data,
+              };
+            }
             return { reveal: selectionReveal(state), held, data };
           },
         },
@@ -467,17 +538,25 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
           decorations(state) {
             if (!isPmd()) return null;
             const st = pmdViewKey.getState(state);
-            return st ? buildPmdDecorations(state.doc, st.reveal, st.data) : null;
+            if (!st) return null;
+            // A cursor tick from a collaborator changes nothing drawn here.
+            const l = last;
+            if (
+              l &&
+              l.doc === state.doc &&
+              l.data === st.data &&
+              l.from === st.reveal.from &&
+              l.to === st.reveal.to
+            ) {
+              return l.set;
+            }
+            const set = buildPmdDecorations(state.doc, st.reveal, st.data);
+            last = { doc: state.doc, data: st.data, from: st.reveal.from, to: st.reveal.to, set };
+            return set;
           },
           handleDOMEvents: {
             mousedown(view) {
-              if (isPmd()) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: true }));
-              const release = () => {
-                window.removeEventListener("mouseup", release, true);
-                if (!view.isDestroyed)
-                  view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
-              };
-              if (isPmd()) window.addEventListener("mouseup", release, true);
+              if (isPmd()) hold(view);
               return false;
             },
             compositionstart(view) {

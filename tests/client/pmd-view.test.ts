@@ -134,6 +134,15 @@ describe("form values", () => {
     expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "true"]);
   });
 
+  it("never reads a value a field's name finds on Object's prototype", () => {
+    const editor = makeEditor([
+      para(txt("A "), raw(":field{name=constructor}"), txt(" B "), raw(":check{name=toString}")),
+    ]);
+    setData(editor, { breaks: [...DEFAULT_BREAK_RULES], form: {} });
+    expect(editor.view.dom.querySelector(".pmd-field-field")?.textContent).toBe("");
+    expect(editor.view.dom.querySelector(".pmd-field-check")?.hasAttribute("data-on")).toBe(false);
+  });
+
   it("draws empty fields with no form section", () => {
     const editor = makeEditor(DOC);
     expect(editor.view.dom.querySelector(".pmd-field-field")?.textContent).toBe("");
@@ -149,10 +158,36 @@ describe("ids and the outline", () => {
     expect(editor.view.dom.querySelector("#why")).toBeNull();
   });
 
+  it("shows a heading that is nothing but its attribute block, so the caret can reach it", () => {
+    const editor = makeEditor([para(txt("x")), heading(1, raw("{.cover}"))]);
+    editor.commands.setTextSelection(1);
+    const h1 = editor.view.dom.querySelector("h1");
+    expect(h1?.querySelector(".pmd-hide")).toBeNull();
+    expect(headingText(editor.state.doc.child(1))).toBe("{.cover}");
+  });
+
   it("leaves a heading's attribute block out of its outline text", () => {
     const editor = makeEditor(DOC);
     expect(headingText(editor.state.doc.child(2))).toBe("Why");
     expect(headingText(editor.state.doc.child(0))).toBe("Title");
+  });
+});
+
+describe("the held reveal", () => {
+  it("follows its construct through an edit made while the mouse is down", () => {
+    const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
+    editor.commands.setTextSelection(6);
+    editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { held: true }));
+    editor.view.dispatch(editor.state.tr.insertText("XYZ", 1));
+    expect(editor.view.dom.querySelector(".pmd-source")?.textContent).toBe(":mark[hi]");
+  });
+
+  it("is released by a drag's end as well as by mouseup", () => {
+    const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
+    editor.view.dom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(pmdViewKey.getState(editor.state)?.held).toBe(true);
+    window.dispatchEvent(new Event("dragend"));
+    expect(pmdViewKey.getState(editor.state)?.held).toBe(false);
   });
 });
 
@@ -178,8 +213,27 @@ describe("the document is never written", () => {
   });
 });
 
-describe("Enter at the end of a raw line", () => {
-  it("starts an ordinary paragraph", () => {
+describe("Enter in a raw line", () => {
+  it("at the start, adds an ordinary empty paragraph above the raw line", () => {
+    const editor = makeEditor([marker("::: note"), para(txt("x")), marker(":::")]);
+    editor.commands.setTextSelection(1);
+    editor.commands.splitBlock();
+    expect(editor.state.doc.child(0).attrs.markdownHtml).toBeNull();
+    expect(editor.state.doc.child(0).textContent).toBe("");
+    expect(editor.state.doc.child(1).attrs.markdownHtml).toBe(true);
+    expect(editor.state.doc.child(1).textContent).toBe("::: note");
+  });
+
+  it("in the middle, leaves the first half raw and the second ordinary", () => {
+    const editor = makeEditor([marker("::: note"), para(txt("x")), marker(":::")]);
+    editor.commands.setTextSelection(1 + 4);
+    editor.commands.splitBlock();
+    expect(editor.state.doc.child(0).attrs.markdownHtml).toBe(true);
+    expect(editor.state.doc.child(1).attrs.markdownHtml).toBeNull();
+    expect(editor.state.doc.child(1).textContent).toBe("note");
+  });
+
+  it("at the end, starts an ordinary paragraph", () => {
     const editor = makeEditor([marker("::: note"), para(txt("x")), marker(":::")]);
     editor.commands.setTextSelection(1 + "::: note".length);
     editor.commands.splitBlock();

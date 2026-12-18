@@ -1,14 +1,17 @@
+import { execFile } from "node:child_process";
 import {
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import type { Request, Response } from "express";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,7 +30,11 @@ vi.mock(
 );
 
 import { clearPmdViewCache, handleGetPmdView } from "../../src/server/mcp/routes/pmd-view.js";
+import { MAX_FILE_SIZE } from "../../src/shared/constants.js";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../src/shared/pmd/view-data.js";
+
+// `mkfifo` (coreutils) plants a FIFO, as in restore-backup.test.ts: Node has no binding for mknod.
+const execFileAsync = promisify(execFile);
 
 const dir = mkdtempSync(join(tmpdir(), "pmd-view-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -125,16 +132,44 @@ describe("GET /api/pmd/view", () => {
     expect((second._json as PmdViewData).form.name).toBe("Grace!");
   });
 
-  it("answers the default view for an upload or an unreadable file", async () => {
+  it("answers the default view for an upload", async () => {
     open("u", pmd("name: Ada"), { source: "upload" });
-    let res = mockRes();
+    const res = mockRes();
     await handleGetPmdView(req("u"), res);
     expect(res._json).toEqual({ breaks: [...DEFAULT_BREAK_RULES], form: {} });
-    open("bad", "not a pmd file");
-    res = mockRes();
-    await handleGetPmdView(req("bad"), res);
-    expect(res._json).toEqual({ breaks: [...DEFAULT_BREAK_RULES], form: {} });
   });
+
+  it("answers non-2xx, never the default view, when the file can't be read, so the editor keeps what it drew", async () => {
+    open("bad", "not a pmd file");
+    let res = mockRes();
+    await handleGetPmdView(req("bad"), res);
+    expect(res._status).toBe(503);
+    const gone = open("gone", pmd("name: Ada"));
+    rmSync(gone);
+    res = mockRes();
+    await handleGetPmdView(req("gone"), res);
+    expect(res._status).toBe(503);
+  });
+
+  it("refuses a file past the size cap before reading it", async () => {
+    const path = open("big", pmd("name: Ada"));
+    truncateSync(path, MAX_FILE_SIZE + 1);
+    const res = mockRes();
+    await handleGetPmdView(req("big"), res);
+    expect(res._status).toBe(413);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a FIFO swapped in at the path without blocking",
+    async () => {
+      const path = open("fifo", pmd("name: Ada"));
+      rmSync(path);
+      await execFileAsync("mkfifo", [path]);
+      const res = mockRes();
+      await handleGetPmdView(req("fifo"), res);
+      expect(res._status).toBe(503);
+    },
+  );
 });
 
 /**

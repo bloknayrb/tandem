@@ -63,6 +63,33 @@ function elementOf(node: PmNode): StyleElement | null {
   return type ? { type } : null;
 }
 
+const resolveCache = new WeakMap<
+  PmNode,
+  { rules: readonly BreakRule[]; key: string; b: { before: boolean; after: boolean } }
+>();
+
+function sig(el: StyleElement): string {
+  return `${el.type}#${el.id ?? ""}.${(el.classes ?? []).join(".")}`;
+}
+
+/**
+ * `resolveBreaks` for one block, cached by node identity: y-prosemirror keeps
+ * unchanged blocks' nodes, so a keystroke re-matches only the block it edits.
+ */
+function resolveFor(
+  node: PmNode,
+  rules: readonly BreakRule[],
+  el: StyleElement,
+  outer: readonly StyleElement[],
+): { before: boolean; after: boolean } {
+  const key = outer.map(sig).join(" ");
+  const hit = resolveCache.get(node);
+  if (hit && hit.rules === rules && hit.key === key) return hit.b;
+  const b = resolveBreaks(rules, el, outer);
+  resolveCache.set(node, { rules, key, b });
+  return b;
+}
+
 export interface Breaks {
   /** Positions between blocks where a new sheet starts. */
   gaps: Set<number>;
@@ -89,6 +116,7 @@ interface Open {
 
 /** A directive marker: an opener's after-break waits for its closer. */
 function markerBreaks(
+  node: PmNode,
   m: Exclude<Marker, { kind: "close" }>,
   pos: number,
   end: number,
@@ -98,7 +126,7 @@ function markerBreaks(
   out: Breaks,
 ): void {
   const el: StyleElement = { type: m.name, id: m.id, classes: m.classes };
-  const b = resolveBreaks(rules, el, outer);
+  const b = resolveFor(node, rules, el, outer);
   const pageBreak = m.kind === "leaf" && m.name === "page-break";
   if (pageBreak && !b.before) out.pageBreakOff.add(pos);
   // A page-break leaf that stays on draws its own gap; one more would double it.
@@ -118,7 +146,7 @@ function blockBreaks(
 ): void {
   const el = elementOf(node);
   if (!el) return;
-  const b = resolveBreaks(rules, el, outer);
+  const b = resolveFor(node, rules, el, outer);
   if (b.before) out.gaps.add(pos);
   if (b.after) out.gaps.add(end);
   if (!node.isTextblock && node.childCount > 0 && node.firstChild?.isBlock) {
@@ -142,7 +170,7 @@ function walk(
     if (m?.kind === "close") {
       if (stack.pop()?.after) out.gaps.add(end);
     } else if (m) {
-      markerBreaks(m, pos, end, outer, rules, stack, out);
+      markerBreaks(node, m, pos, end, outer, rules, stack, out);
     } else {
       blockBreaks(node, pos, end, outer, rules, out);
     }

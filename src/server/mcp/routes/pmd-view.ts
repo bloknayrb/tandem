@@ -1,5 +1,7 @@
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import type { Request, Response } from "express";
+import { MAX_FILE_SIZE } from "../../../shared/constants.js";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../../shared/pmd/view-data.js";
 import { isLoopback } from "../../auth/middleware.js";
 import { getOpenDocs } from "../../documents/registry.js";
@@ -21,6 +23,12 @@ import { decodePmd } from "../../file-io/pmd-adapter.js";
  * or channel route reads it (`tests/server/pmd-view-route.test.ts`).
  *
  * Loopback-only, like `/api/document/raw`: form values are the user's text.
+ *
+ * The read is bounded before it happens, like every other read of a document
+ * (#1982): opened non-blocking (a FIFO swapped in at the path cannot park a
+ * thread), refused unless a regular file within `MAX_FILE_SIZE`, sized from
+ * the opened handle. Any failure answers non-2xx, never the default view, so
+ * the editor keeps what it drew rather than wiping it on a busy parse queue.
  */
 
 interface Cached {
@@ -66,26 +74,59 @@ export async function handleGetPmdView(req: Request, res: Response): Promise<voi
     return;
   }
   try {
-    const stat = await fs.stat(entry.filePath);
-    const hit = cache.get(docId);
-    if (
-      hit &&
-      hit.path === entry.filePath &&
-      hit.mtimeMs === stat.mtimeMs &&
-      hit.size === stat.size
-    ) {
-      res.json(hit.data);
+    const read = await readBounded(entry.filePath, docId);
+    if (read === "too-large") {
+      res.status(413).json({ error: "FILE_TOO_LARGE", message: "The file is too large." });
       return;
     }
-    const text = decodePmd(await fs.readFile(entry.filePath));
-    const data = JSON.parse(await readPmdViewInWorker(text)) as PmdViewData;
+    if ("data" in read) {
+      res.json(read.data);
+      return;
+    }
+    const { stat } = read;
+    const data = JSON.parse(await readPmdViewInWorker(decodePmd(read.bytes))) as PmdViewData;
     cache.delete(docId);
     cache.set(docId, { path: entry.filePath, mtimeMs: stat.mtimeMs, size: stat.size, data });
     if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value as string);
     res.json(data);
   } catch {
-    // The body is open and editable whatever this read finds; the editor
-    // draws it without the style's breaks or the form's values.
-    res.json(EMPTY);
+    // A busy parse queue, a read error or a file that is no longer a `.pmd`.
+    // The editor keeps what it drew; the body stays open and editable.
+    res
+      .status(503)
+      .json({ error: "UNAVAILABLE", message: "Could not read the file's other sections." });
+  }
+}
+
+/** The cached answer when the file is unchanged, else its bytes read within the cap. */
+async function readBounded(
+  filePath: string,
+  docId: string,
+): Promise<
+  { data: PmdViewData } | { bytes: Buffer; stat: { mtimeMs: number; size: number } } | "too-large"
+> {
+  // O_NONBLOCK is undefined on Windows, where FIFOs at a path do not arise.
+  const handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error("not a file");
+    const hit = cache.get(docId);
+    if (hit && hit.path === filePath && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+      return { data: hit.data };
+    }
+    if (stat.size > MAX_FILE_SIZE) return "too-large";
+    const bytes = Buffer.alloc(stat.size);
+    let n = 0;
+    // One read may return short (network filesystems, interrupted reads).
+    while (n < bytes.length) {
+      const r = await handle.read(bytes, n, bytes.length - n, n);
+      if (r.bytesRead === 0) break;
+      n += r.bytesRead;
+    }
+    // Short: the file shrank after the stat. Answer what was read, but never cache it.
+    const key = n < bytes.length ? { mtimeMs: Number.NaN, size: -1 } : stat;
+    return { bytes: bytes.subarray(0, n), stat: key };
+  } finally {
+    await handle.close();
   }
 }

@@ -68,7 +68,7 @@ describe("readBreakRules", () => {
 
   it("finishes on an unclosed block or string", () => {
     expect(readBreakRules('h1 { content: "x; break-before: page').length).toBeGreaterThanOrEqual(1);
-    expect(readBreakRules("h1 { break-before: page").length).toBe(2);
+    expect(readBreakRules("h1 { break-before: page").at(-1)?.before).toBe("page");
   });
 });
 

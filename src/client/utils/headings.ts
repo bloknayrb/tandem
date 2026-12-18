@@ -26,7 +26,8 @@ export function headingText(node: PmNode): string {
   });
   const text = node.textContent;
   if (!tail || !readHeadingAttrs(tail)) return text;
-  return text.slice(0, tailFrom).trimEnd();
+  // `# {.cover}`: nothing but the block, which the editor then shows as written.
+  return text.slice(0, tailFrom).trimEnd() || text;
 }
 
 /**

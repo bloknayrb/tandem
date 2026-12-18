@@ -145,7 +145,9 @@ export function readBreakRules(css: string): BreakRule[] {
     i = end;
     // At-rules (`@page`, `@font-face`) hold no element rules that break.
     if (head.startsWith("@") || head === "") continue;
-    const { before, after } = breakDecls(src.slice(open + 1, end - 1));
+    // An unclosed last block runs to the end of the section, and keeps its last character.
+    const close = src[end - 1] === "}" ? end - 1 : end;
+    const { before, after } = breakDecls(src.slice(open + 1, close));
     if (before === undefined && after === undefined) continue;
     for (const chain of parseSelectors(head)) {
       rules.push({ chain, specificity: specificity(chain), order: order++, before, after });
