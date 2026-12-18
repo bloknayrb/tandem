@@ -614,30 +614,22 @@ export async function removeOldName(file: string): Promise<boolean> {
   return false;
 }
 
-async function performWrite(
-  docHash: string,
-  doc: AnnotationDocV1,
-  gen: number,
-  kind: WriteKind,
-): Promise<boolean> {
+async function performWrite(docHash: string, doc: AnnotationDocV1, retry: boolean): Promise<void> {
   await ensureDirReady();
   const target = filePathFor(docHash);
   // Owner-only (#2266): the envelope quotes document text (`textSnapshot`).
-  const written = await withTransientRetry(
+  // A held envelope is retried inside this serialized task (#2623): a later
+  // write or a clear() waits behind it, so none can land out of order.
+  await withTransientRetry(
     () => atomicWrite(target, JSON.stringify(doc), { maxMode: PRIVATE_FILE_MODE }),
-    // Retried inside this serialized task (#2623), so a newer write waits behind
-    // it; stops once a newer snapshot or a clear lands (a pruned entry never does).
-    () => (writeGen.get(docHash) ?? gen) === gen,
-    { retry: kind !== "unreported", quiet: kind === "snapshot" },
+    retry,
   );
-  if (!written) return false; // superseded: the caller waits for the newer write
   // Success — clear transient failure state but LEAVE `lastNotifiedAt` in
   // place so a brief recovery + re-failure within 60s doesn't re-spam the
   // user. Also leave `disabled`/`persistentNotified` alone: those only clear
   // on process restart (matching the "restart Tandem to retry" UX).
   const state = failureState.get(docHash);
   if (state) state.count = 0;
-  return true;
 }
 
 /**
@@ -647,29 +639,8 @@ async function performWrite(
  * when the only write is a timer-fired one still in flight.
  */
 const diskWrites = new Map<string, Promise<void>>();
-/** `snapshot` supersedes older writes; `unreported*` never does, and throws if stopped. */
-type WriteKind = "snapshot" | "unreported" | "unreported-retry";
-
-/** Bumped per doc by every queued snapshot write and every `clear()` (#2623). */
-const writeGen = new Map<string, number>();
-function bumpWriteGen(docHash: string): number {
-  const gen = (writeGen.get(docHash) ?? 0) + 1;
-  writeGen.set(docHash, gen);
-  return gen;
-}
-
-/** Resolves `false` when a newer snapshot superseded this one before it landed. */
-async function queueDiskWrite(
-  docHash: string,
-  doc: AnnotationDocV1,
-  kind: WriteKind = "snapshot",
-): Promise<boolean> {
-  const gen = kind === "snapshot" ? bumpWriteGen(docHash) : (writeGen.get(docHash) ?? 0);
-  let written = true;
-  await runSerialized(diskWrites, docHash, async () => {
-    written = await performWrite(docHash, doc, gen, kind);
-  });
-  return written;
+function queueDiskWrite(docHash: string, doc: AnnotationDocV1, retry = true): Promise<void> {
+  return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc, retry));
 }
 
 function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => AnnotationDocV1): void {
@@ -687,6 +658,9 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
     const entry = pending.get(docHash);
     pending.delete(docHash);
     if (!entry) return;
+    // A write for this doc is still running (maybe retrying a held file,
+    // #2623): wait, so edits coalesce into one snapshot instead of a backlog.
+    if (diskWrites.has(docHash)) return scheduleWrite(docHash, filePath, entry.snapshotFn);
     // Isolate thunk failures to the per-doc failure path. Without this, a
     // throw from `snapshot()` (e.g. a destroyed Y.Doc after a close race)
     // escapes the timer and hits `process.on("uncaughtException", ...)` in
@@ -724,7 +698,7 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
  */
 export async function writeEnvelopeUnreported(doc: AnnotationDocV1, retry = false): Promise<void> {
   if (isFeatureDisabled() || readOnly) throw new Error("annotation store is not writable");
-  await queueDiskWrite(doc.docHash, doc, retry ? "unreported-retry" : "unreported");
+  await queueDiskWrite(doc.docHash, doc, retry);
 }
 
 async function flushOne(docHash: string): Promise<void> {
@@ -747,15 +721,12 @@ async function flushOne(docHash: string): Promise<void> {
     recordFailure(docHash, "", err);
     throw err;
   }
-  let written: boolean;
   try {
-    written = await queueDiskWrite(docHash, doc);
+    await queueDiskWrite(docHash, doc);
   } catch (err) {
     recordFailure(docHash, doc.meta.filePath, err);
     throw err;
   }
-  // Superseded while retrying (#2623): wait for the newer write, which reports itself.
-  if (!written) await diskWrites.get(docHash);
 }
 
 /**
@@ -886,9 +857,8 @@ async function clearOne(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
   // Drop any pending write so we don't immediately re-create the file.
   cancelPendingWriteOne(docHash);
-  // The unlink queues behind every write already queued, so none can land
-  // after it; the bump makes one retrying a held file give up first (#2623).
-  bumpWriteGen(docHash);
+  // The unlink queues behind every write already queued, so none (not even
+  // one retrying a held file, #2623) can land after it.
   const target = filePathFor(docHash);
   await runSerialized(diskWrites, docHash, async () => {
     try {
@@ -901,7 +871,6 @@ async function clearOne(docHash: string): Promise<void> {
       }
     }
   });
-  writeGen.delete(docHash); // every write queued before the clear has settled
 }
 
 // ---------------------------------------------------------------------------
@@ -982,7 +951,6 @@ export async function closeStore(docHash: string): Promise<void> {
     // preserved by the selective reset below.
   }
 
-  writeGen.delete(docHash); // pruning only loses superseding, never a write
   const state = failureState.get(docHash);
   if (state) {
     if (state.disabled || state.persistentNotified) {
@@ -1017,7 +985,6 @@ export function resetForTesting(): void {
     void write.then(() => abandonedWrites.delete(write));
   }
   diskWrites.clear();
-  writeGen.clear();
   setWriteRetryForTesting(undefined);
   failureState.clear();
   annotationsDirReady = false;

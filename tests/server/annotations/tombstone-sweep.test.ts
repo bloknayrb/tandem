@@ -118,6 +118,41 @@ describe("cleanupStaleTombstones", () => {
     expect(envelope?.annotations).toHaveLength(1); // annotations untouched
   });
 
+  it("a failed rewrite keeps the file and is not a failed save of the doc (#2623)", async () => {
+    const stale = envelopeWithTombstones(HASH, FILE, [
+      { id: "stale", rev: 2, deletedAt: NOW - SESSION_MAX_AGE - 60_000 },
+    ]);
+    await writeEnvelope(stale);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rename = vi
+      .spyOn(fs, "rename")
+      .mockRejectedValue(Object.assign(new Error("EPERM"), { code: "EPERM" }));
+    vi.mocked(pushNotification).mockClear();
+    try {
+      expect(await cleanupStaleTombstones(new Set())).toBe(0);
+    } finally {
+      rename.mockRestore();
+      errorSpy.mockRestore();
+    }
+    expect((await readEnvelope(HASH))?.tombstones.map((t) => t.id)).toEqual(["stale"]);
+    expect(pushNotification).not.toHaveBeenCalled();
+    expect(createStore(HASH, { filePath: FILE }).isDisabled(HASH)).toBe(false);
+  });
+
+  it("is a no-op with the store feature off", async () => {
+    await writeEnvelope(
+      envelopeWithTombstones(HASH, FILE, [
+        { id: "stale", rev: 2, deletedAt: NOW - SESSION_MAX_AGE - 60_000 },
+      ]),
+    );
+    const errorSpy = vi.spyOn(console, "error");
+    process.env.TANDEM_ANNOTATION_STORE = "off";
+    expect(await cleanupStaleTombstones(new Set())).toBe(0);
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+    expect((await readEnvelope(HASH))?.tombstones.map((t) => t.id)).toEqual(["stale"]);
+  });
+
   it("respects the open-doc guard (never mutates an open doc's envelope)", async () => {
     await writeEnvelope(
       envelopeWithTombstones(HASH, FILE, [

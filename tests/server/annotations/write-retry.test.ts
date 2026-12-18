@@ -144,7 +144,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     return { release: () => release(), isWaiting: () => waiting };
   }
 
-  it("a clear() during the retry wait stops the retry quietly and leaves no envelope", async () => {
+  it("a clear() during the retry wait runs after it, so the envelope stays cleared", async () => {
     const gate = gatedWait();
     const rename = holdRename(RENAMES_PER_WRITE);
     const store = createStore(HASH_A, { filePath: FILE_A });
@@ -155,9 +155,9 @@ describe("annotation store retries a held envelope (#2623)", () => {
     const clearing = store.clear(); // queues its unlink behind the retrying write
     gate.release();
 
-    await flushing; // gave up quietly: the user cleared it, not a failed save
-    await clearing;
-    expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE); // no retry ran
+    await flushing; // the retry landed...
+    await clearing; // ...and the unlink ran after it
+    expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE + 1);
     expect(pushNotification).not.toHaveBeenCalled();
     await expect(fs.access(envelopePath())).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -179,7 +179,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     await expect(fs.access(envelopePath())).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("a newer write queued during the wait supersedes the retry, quietly, and lands", async () => {
+  it("a write flushed during the wait lands after the retry, in order", async () => {
     const gate = gatedWait();
     const rename = holdRename(RENAMES_PER_WRITE);
     const store = createStore(HASH_A, { filePath: FILE_A });
@@ -191,26 +191,42 @@ describe("annotation store retries a held envelope (#2623)", () => {
     const second = store.flush();
     gate.release();
 
-    await first; // resolves only once the newer write that superseded it has landed
-    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["new"]);
+    await first;
     await second;
-    expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE + 1);
-    expect(pushNotification).not.toHaveBeenCalled(); // the newer write carried the content
+    expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE + 2);
+    expect(pushNotification).not.toHaveBeenCalled();
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["new"]);
   });
 
-  it("an unreported write stopped by a clear() throws, so a caller keeps its source", async () => {
+  it("edits during a retry coalesce into one write instead of queueing a backlog", async () => {
     const gate = gatedWait();
-    holdRename(RENAMES_PER_WRITE);
+    const rename = holdRename(RENAMES_PER_WRITE);
     const store = createStore(HASH_A, { filePath: FILE_A });
-    const merging = writeEnvelopeUnreported(docWith("merged"), true);
+    store.queueWrite(() => docWith("a"));
+    const first = store.flush();
 
     await vi.waitFor(() => expect(gate.isWaiting()).toBe(true));
-    const clearing = store.clear();
+    store.queueWrite(() => docWith("b"));
+    await new Promise((resolve) => setTimeout(resolve, 250)); // its debounce fires and waits
+    store.queueWrite(() => docWith("c"));
     gate.release();
 
-    await expect(merging).rejects.toMatchObject({ code: "EPERM" });
-    await clearing;
-    await expect(fs.access(envelopePath())).rejects.toMatchObject({ code: "ENOENT" });
+    await first;
+    await store.flush();
+    // 3 failed renames, the retry of "a", then one write carrying "c"; "b" never queued.
+    expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE + 2);
+    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["c"]);
+  });
+
+  it("writeEnvelopeUnreported retries only when asked (the short-name merge)", async () => {
+    holdRename(RENAMES_PER_WRITE);
+    await writeEnvelopeUnreported(docWith("merged"), true);
+    expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["merged"]);
+
+    vi.restoreAllMocks();
+    const rename = holdRename(RENAMES_PER_WRITE);
+    await expect(writeEnvelopeUnreported(docWith("trim"))).rejects.toMatchObject({ code: "EPERM" });
+    expect(rename).toHaveBeenCalledTimes(RENAMES_PER_WRITE);
+    expect(pushNotification).not.toHaveBeenCalled();
   });
 });
