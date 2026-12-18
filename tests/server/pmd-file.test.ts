@@ -3210,3 +3210,46 @@ describe("PMD save, spec 6c9d3d0 review round 9", () => {
     expect(body.startsWith("1. a\n\n1) new")).toBe(true);
   });
 });
+
+describe("PMD save, spec 6c9d3d0 review round 10", () => {
+  it("saves a deeply nested tight outline without doubling the work per level", () => {
+    const depth = 20;
+    const lines = Array.from({ length: depth }, (_, k) => `${"  ".repeat(k)}- level ${k}`);
+    const text = file(lines.join("\n"));
+    const tree = editorTree(text);
+    let item = (tree.children[0] as List).children[0];
+    for (let k = 1; k < depth; k++) item = (item.children[1] as List).children[0];
+    ((item.children[0] as Paragraph).children[0] as { value: string }).value = "deepest";
+    const started = Date.now();
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(body).toContain(`${"  ".repeat(depth - 1)}- deepest`);
+    expect(body).toContain("- level 0\n  - level 1");
+  });
+
+  it("keeps a link's title when its text is blank", () => {
+    const link = { type: "link", url: "https://example.com", title: "Home" };
+    const tree = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "text", value: "See " },
+            { ...link, children: [{ type: "text", value: " " }] },
+            { type: "text", value: " here." },
+          ],
+        },
+      ],
+    } as Root;
+    const out = normalizeForPmd(tree);
+    const para = out.root.children[0] as Paragraph;
+    expect(para.children).toContainEqual({
+      type: "html",
+      value: '[ ](https://example.com "Home")',
+    });
+    expect(parseInlines('[ ](https://example.com "Home")').nodes).toEqual([
+      { type: "html", value: '[ ](https://example.com "Home")' },
+    ]);
+  });
+});

@@ -171,9 +171,14 @@ export function imageSource(node: Image, inTable = false): string {
  * keeps it as this exact raw run, since the editor's link mark has nothing to
  * sit on.
  */
-export function blankLinkSource(url: string, text: string, inTable = false): string {
+export function blankLinkSource(
+  url: string,
+  text: string,
+  inTable = false,
+  title: string | null = null,
+): string {
   const target = inTable ? escapeUrl(url).replace(/\|/g, "%7C") : escapeUrl(url);
-  return `[${text.replace(/\s/g, " ")}](${target})`;
+  return `[${text.replace(/\s/g, " ")}](${target}${titleSource(title, inTable)})`;
 }
 
 /** A URL as it reads back once written (`escapeUrl` encodes whitespace and control characters). */
@@ -470,12 +475,31 @@ function continuesParagraph(next: BlockContent): boolean {
  * Is a list's first item written with nothing after its marker: empty, or
  * one whose first line would make the marker line a rule, written below a
  * bare marker? Neither interrupts a paragraph (a bare `-` underlines it).
+ * Every marker the list could be written with is tried (`listChar` may pick
+ * `*` or `+` to part it from a list before it), so a yes can be one too many,
+ * which costs only a blank line, and normalize.ts asks the same question.
+ * Answers are kept per node: writing the first item asks this again of the
+ * lists inside it, so without the cache each level of nesting doubles the
+ * work. Nodes are not changed once read, so an answer cannot go stale.
  */
 function startsBare(list: List): boolean {
+  let bare = bareCache.get(list);
+  if (bare === undefined) {
+    bare = firstItemBare(list);
+    bareCache.set(list, bare);
+  }
+  return bare;
+}
+
+const bareCache = new WeakMap<List, boolean>();
+
+function firstItemBare(list: List): boolean {
   const first = list.children[0];
   if (!first || first.children.length === 0) return true;
   const content = writeItemContent(first, { report: newReport(), inTable: false });
-  return content.length === 0 || itemLines(listMarker(list, 0), content).length > content.length;
+  if (content.length === 0) return true;
+  const chars = list.ordered ? ["."] : ["-", "*", "+"];
+  return chars.some((c) => itemLines(listMarker(list, 0, c), content).length > content.length);
 }
 
 /** Does a raw block's first line end a paragraph above it: a directive marker or HTML of type 1 to 6? */

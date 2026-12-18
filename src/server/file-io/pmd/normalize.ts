@@ -159,7 +159,9 @@ function link(n: PhrasingContent & { type: "link" }, place: Place, report: Norma
   // Blank text reads back as a raw run (the reader's form), so it is one.
   if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
     const text = children.map((c) => (c as { value: string }).value).join("");
-    return [{ type: "html" as const, value: blankLinkSource(n.url, text, place === "cell") }];
+    return [
+      { type: "html" as const, value: blankLinkSource(n.url, text, place === "cell", title) },
+    ];
   }
   const url = place === "cell" ? pmdUrl(n.url).replace(/\|/g, "%7C") : pmdUrl(n.url);
   return [{ ...n, url, title, children }];
