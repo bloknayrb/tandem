@@ -14,7 +14,7 @@
  *     `reclaimStoreLock` (POST /api/store/reclaim-lock).
  *   - After `DISABLE_AFTER_FAILURES` consecutive write failures for a doc,
  *     that doc's writes are disabled in-memory until process restart. Toasts
- *     are throttled per-doc (`NOTIFY_THROTTLE_MS`) so a failing-disk burst
+ *     are throttled per-doc (`failure-notice.ts`) so a failing-disk burst
  *     doesn't flood the UI.
  *   - `TANDEM_ANNOTATION_STORE=off` short-circuits the entire module.
  */
@@ -24,8 +24,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { atomicWrite, runSerialized } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
-import { pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
+import { notifyFailure } from "./failure-notice.js";
 import {
   isLockFromPriorBoot,
   type LockfileContents,
@@ -44,6 +44,7 @@ import {
   parseAnnotationDoc,
   SCHEMA_VERSION,
 } from "./schema.js";
+import { setWriteRetryForTesting, withTransientRetry } from "./write-retry.js";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -80,7 +81,6 @@ export interface DocStore {
 // ---------------------------------------------------------------------------
 
 const DEBOUNCE_MS = 100;
-const NOTIFY_THROTTLE_MS = 60_000;
 const DISABLE_AFTER_FAILURES = 3;
 const LOCK_FILE = "store.lock";
 
@@ -460,62 +460,6 @@ export async function releaseStoreLock(): Promise<void> {
   lockHeld = false;
 }
 
-// ---------------------------------------------------------------------------
-// Notifications
-// ---------------------------------------------------------------------------
-
-function notifyFailure(
-  docHash: string,
-  filePath: string,
-  err: unknown,
-  kind: "transient" | "persistent",
-): void {
-  const now = Date.now();
-  const state = getOrInitFailureState(docHash);
-  if (kind === "transient" && now - state.lastNotifiedAt < NOTIFY_THROTTLE_MS) {
-    return; // Throttled
-  }
-  state.lastNotifiedAt = now;
-
-  const fileName = path.basename(filePath) || docHash;
-  // cr-4 (#1816 follow-up): this producer shares `type: "save-error"` with
-  // document-service.ts's save/save-as/rename notifications, which the
-  // client's `formatActivityMessage` (activityCenter.ts) renders by folding
-  // `errorCode` back into `message` as a "(CODE)" suffix. `message` here
-  // used to embed the RAW `err.message` too — Node's fs errors both name
-  // the code AND the absolute path ("EACCES: permission denied, open
-  // '/Users/…/x.md.annotations.json'") — so the tray/toast doubled the code
-  // and leaked the exact path #1816 went to some trouble to remove
-  // elsewhere. Keep `message` generic, the same shape document-service.ts's
-  // producers use, and let `errorCode` (still set below) carry the one
-  // technical detail through the shared formatter.
-  const message =
-    kind === "persistent"
-      ? `Annotation saving disabled for ${fileName}; restart Tandem to retry.`
-      : `Failed to save annotations for ${fileName}.`;
-
-  try {
-    pushNotification({
-      id: crypto.randomUUID(),
-      type: "save-error",
-      severity: "error",
-      message,
-      dedupKey: `annotation-store:${docHash}:${kind}`,
-      timestamp: now,
-      errorCode: (err as NodeJS.ErrnoException)?.code,
-    });
-  } catch (notifyErr) {
-    console.error("[ANNOTATION-STORE] pushNotification threw:", notifyErr);
-  }
-
-  // Mirror the RAW error (path + code intact) to stderr for power users
-  // debugging without the UI — the scrub above only affects what reaches
-  // the client-facing notification. `message` carries the user-named file
-  // basename, so it goes in as a `%s` argument, never as the format string
-  // itself (CodeQL js/tainted-format-string; same shape as document-service).
-  console.error("[ANNOTATION-STORE] %s", message, err);
-}
-
 /**
  * Bump the per-doc failure counter and emit the appropriate notification.
  * After `DISABLE_AFTER_FAILURES` consecutive failures, the doc is flagged
@@ -532,10 +476,10 @@ function recordFailure(docHash: string, filePath: string, err: unknown): void {
       state.persistentNotified = true;
       // Bypass throttle — persistent notice is a one-shot.
       state.lastNotifiedAt = 0;
-      notifyFailure(docHash, filePath, err, "persistent");
+      notifyFailure(state, docHash, filePath, err, "persistent");
     }
   } else {
-    notifyFailure(docHash, filePath, err, "transient");
+    notifyFailure(state, docHash, filePath, err, "transient");
   }
 }
 
@@ -670,11 +614,16 @@ export async function removeOldName(file: string): Promise<boolean> {
   return false;
 }
 
-async function performWrite(docHash: string, doc: AnnotationDocV1): Promise<void> {
+async function performWrite(docHash: string, doc: AnnotationDocV1, gen?: number): Promise<void> {
   await ensureDirReady();
   const target = filePathFor(docHash);
   // Owner-only (#2266): the envelope quotes document text (`textSnapshot`).
-  await atomicWrite(target, JSON.stringify(doc), { maxMode: PRIVATE_FILE_MODE });
+  await withTransientRetry(
+    () => atomicWrite(target, JSON.stringify(doc), { maxMode: PRIVATE_FILE_MODE }),
+    // A held envelope is retried inside this serialized task (#2623), so a newer
+    // write waits behind it; the retry stops once a newer write or a clear lands.
+    () => gen !== undefined && writeGen.get(docHash) === gen,
+  );
   // Success — clear transient failure state but LEAVE `lastNotifiedAt` in
   // place so a brief recovery + re-failure within 60s doesn't re-spam the
   // user. Also leave `disabled`/`persistentNotified` alone: those only clear
@@ -690,9 +639,19 @@ async function performWrite(docHash: string, doc: AnnotationDocV1): Promise<void
  * when the only write is a timer-fired one still in flight.
  */
 const diskWrites = new Map<string, Promise<void>>();
+/** Bumped per doc by every queued disk write and every `clear()` (#2623). */
+const writeGen = new Map<string, number>();
+function bumpWriteGen(docHash: string): number {
+  const gen = (writeGen.get(docHash) ?? 0) + 1;
+  writeGen.set(docHash, gen);
+  return gen;
+}
 
-function queueDiskWrite(docHash: string, doc: AnnotationDocV1): Promise<void> {
-  return runSerialized(diskWrites, docHash, () => performWrite(docHash, doc));
+function queueDiskWrite(docHash: string, doc: AnnotationDocV1, retry = true): Promise<void> {
+  const gen = bumpWriteGen(docHash);
+  return runSerialized(diskWrites, docHash, () =>
+    performWrite(docHash, doc, retry ? gen : undefined),
+  );
 }
 
 function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => AnnotationDocV1): void {
@@ -745,7 +704,7 @@ function scheduleWrite(docHash: string, filePath: string, snapshotFn: () => Anno
  */
 export async function writeEnvelopeUnreported(doc: AnnotationDocV1): Promise<void> {
   if (isFeatureDisabled() || readOnly) throw new Error("annotation store is not writable");
-  await queueDiskWrite(doc.docHash, doc);
+  await queueDiskWrite(doc.docHash, doc, false); // a boot sweep: no retry wait (#2623)
 }
 
 async function flushOne(docHash: string): Promise<void> {
@@ -856,7 +815,13 @@ async function loadOne(docHash: string, filePath: string): Promise<AnnotationDoc
       );
     }
     // Throttled toast so a corrupt-on-boot doesn't silently swallow data.
-    notifyFailure(docHash, filePath, new Error("Annotation file was corrupt"), "transient");
+    notifyFailure(
+      getOrInitFailureState(docHash),
+      docHash,
+      filePath,
+      new Error("Annotation file was corrupt"),
+      "transient",
+    );
     return emptyDoc(docHash, filePath);
   }
 
@@ -898,6 +863,7 @@ async function clearOne(docHash: string): Promise<void> {
   if (isFeatureDisabled()) return;
   // Drop any pending write so we don't immediately re-create the file.
   cancelPendingWriteOne(docHash);
+  bumpWriteGen(docHash); // a write retrying a held file must not re-create it (#2623)
   const target = filePathFor(docHash);
   try {
     await fs.unlink(target);
@@ -1022,6 +988,8 @@ export function resetForTesting(): void {
     void write.then(() => abandonedWrites.delete(write));
   }
   diskWrites.clear();
+  writeGen.clear();
+  setWriteRetryForTesting(undefined);
   failureState.clear();
   annotationsDirReady = false;
   readOnly = false;
