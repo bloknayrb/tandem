@@ -88,16 +88,16 @@ export function clearPmdViewCache(): void {
   bytesCache.clear();
 }
 
-/**
- * Drop the entries of documents no longer open: one can hold a form's values
- * or images, which may be personal, so it goes at the next request rather
- * than when others push it out.
- */
 /** Whether `id` is still an open document: a parse that outlives its tab caches nothing. */
 function isOpen(id: string): boolean {
   return [...getOpenDocs().values()].some((d) => d.id === id);
 }
 
+/**
+ * Drop the entries of documents no longer open: one can hold a form's values
+ * or images, which may be personal, so it goes at the next request rather
+ * than when others push it out.
+ */
 function forgetClosed(): void {
   const open = new Set([...getOpenDocs().values()].map((d) => d.id));
   for (const key of cache.keys()) if (!open.has(key)) cache.delete(key);
@@ -186,7 +186,8 @@ function assetGuard(req: Request, res: Response): boolean {
   // document of their own, never embedded by another site's page.
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox; frame-ancestors 'none'");
+  res.setHeader("X-Frame-Options", "DENY");
   // The editor's own fetch is CORS mode (or same-origin). An `<img>` on any
   // other page, another loopback port included, is a no-cors request from
   // another origin: refused before any work. A browser that sends no

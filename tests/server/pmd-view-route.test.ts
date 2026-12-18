@@ -286,7 +286,10 @@ describe("GET /api/pmd/asset", () => {
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(res.headers["x-content-type-options"]).toBe("nosniff");
     expect(res.headers["cross-origin-resource-policy"]).toBe("same-origin");
-    expect(res.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+    expect(res.headers["content-security-policy"]).toBe(
+      "default-src 'none'; sandbox; frame-ancestors 'none'",
+    );
+    expect(res.headers["x-frame-options"]).toBe("DENY");
   });
 
   it("serves the bytes after a fresh start too, parsing the file itself", async () => {

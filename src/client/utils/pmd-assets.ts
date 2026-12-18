@@ -124,6 +124,12 @@ export class PmdAssetStore {
         const asset = this.manifest.get(id);
         if (!asset) return undefined;
         const known = states.get(id);
+        // A URL revoked since this snapshot (broken, dropped) is never handed
+        // out again: the live state, or pending until the next snapshot.
+        if (known?.state === "url") {
+          const live = this.entries.get(id);
+          return live?.state === known ? known : (live?.state ?? { state: "pending" });
+        }
         if (known) return known;
         const live = this.entries.get(id);
         if (live) return live.state;

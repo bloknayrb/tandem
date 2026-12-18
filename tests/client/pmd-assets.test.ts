@@ -176,8 +176,11 @@ describe("PmdAssetStore", () => {
     await flush();
     store.lookup().broken("logo", "blob:test/other"); // a stale URL: ignored
     expect(store.lookup().get("logo")).toEqual({ state: "url", url: "blob:test/1", w: 4, h: 2 });
+    const old = store.lookup();
     store.lookup().broken("logo", "blob:test/1");
     expect(revoked).toEqual(["blob:test/1"]);
+    // The snapshot taken before never hands out the revoked URL.
+    expect(old.get("logo")).toEqual({ state: "failed" });
     expect(store.lookup().get("logo")).toEqual({ state: "failed" });
     store.setManifest([logo]);
     store.lookup().get("logo");
