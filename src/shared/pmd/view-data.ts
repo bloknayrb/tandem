@@ -37,6 +37,9 @@ export interface PmdViewData {
   assets?: PmdAsset[];
 }
 
+/** SPEC 2.2's asset id, capped at 128 characters (Tandem's cap). The one copy: reader, route, view. */
+export const PMD_ASSET_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+
 /** The image types the editor draws. Never SVG: an SVG is a document that can run script. */
 export const PMD_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 export type PmdImageType = (typeof PMD_IMAGE_TYPES)[number];

@@ -5,6 +5,7 @@ import type { Request, Response } from "express";
 import { MAX_FILE_SIZE } from "../../../shared/constants.js";
 import {
   DEFAULT_BREAK_RULES,
+  PMD_ASSET_ID,
   type PmdImageType,
   type PmdViewData,
 } from "../../../shared/pmd/view-data.js";
@@ -79,7 +80,6 @@ const CONTENT_TYPE: Record<PmdImageType, string> = {
   "image/gif": "image/gif",
   "image/webp": "image/webp",
 };
-const ASSET_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 const ASSET_VERSION = /^[0-9a-f]{16}$/;
 
 export function clearPmdViewCache(): void {
@@ -186,7 +186,7 @@ function assetGuard(req: Request, res: Response): boolean {
 function assetQuery(req: Request): { id: string; v: string } | null {
   const id = typeof req.query.id === "string" ? req.query.id : "";
   const v = typeof req.query.v === "string" ? req.query.v : "";
-  return ASSET_ID.test(id) && ASSET_VERSION.test(v) ? { id, v } : null;
+  return PMD_ASSET_ID.test(id) && ASSET_VERSION.test(v) ? { id, v } : null;
 }
 
 export async function handleGetPmdAsset(req: Request, res: Response): Promise<void> {
@@ -212,8 +212,8 @@ export async function handleGetPmdAsset(req: Request, res: Response): Promise<vo
       res.status(413).json({ error: "FILE_TOO_LARGE", message: "The file is too large." });
       return;
     }
-    if (!loaded.data) throw new Error("parse failed for this version of the file");
-    const asset = loaded.data.assets?.find((a) => a.id === id && a.v === v);
+    // A version of the file that could not be read has no images: not worth a retry.
+    const asset = loaded.data?.assets?.find((a) => a.id === id && a.v === v);
     const bytes = asset ? loaded.bytes?.get(id) : undefined;
     if (!asset) {
       notFound();
@@ -223,8 +223,11 @@ export async function handleGetPmdAsset(req: Request, res: Response): Promise<vo
     res.setHeader("Content-Type", CONTENT_TYPE[asset.type]);
     res.setHeader("Content-Length", String(bytes.length));
     res.status(200).end(bytes);
-  } catch {
-    unavailable(res);
+  } catch (err) {
+    // Only a busy parse queue is worth the editor's retry; a file that can't
+    // be read or parsed has no images to give.
+    if ((err as { code?: unknown } | null)?.code === "PARSE_BUSY") unavailable(res);
+    else notFound();
   }
 }
 
@@ -239,9 +242,11 @@ type Loaded = "too-large" | { data: PmdViewData | null; bytes: Map<string, Buffe
 async function load(entry: OpenPmd, needBytes: boolean, wait = true): Promise<Loaded> {
   const running = inflight.get(entry.id);
   if (running) await running.catch(() => undefined);
-  const read = await readBounded(entry.filePath, entry.id, needBytes);
+  const read = await readBounded(entry.filePath, entry.id, needBytes, wait);
+  // Another request started the parse while this one opened the file: wait for it once.
+  if (read === "wait") return load(entry, needBytes, false);
   if (read === "too-large" || "data" in read) return read;
-  // Another request started the parse while this one read: wait for it once.
+  // Or while it read: wait for that parse once, then read the cache.
   if (wait && inflight.has(entry.id)) return load(entry, needBytes, false);
   const job = parse(entry, read.bytes, read.stat);
   inflight.set(entry.id, job);
@@ -297,7 +302,12 @@ function remember(
 ): void {
   cache.delete(id);
   cache.set(id, { path: filePath, mtimeMs: stat.mtimeMs, size: stat.size, data });
-  if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value as string);
+  if (cache.size > MAX_CACHED) {
+    const oldest = cache.keys().next().value as string;
+    cache.delete(oldest);
+    // Bytes are served only beside their view: without it they can never be read.
+    bytesCache.delete(oldest);
+  }
 }
 
 function rememberBytes(
@@ -368,10 +378,12 @@ async function readBounded(
   filePath: string,
   docId: string,
   needBytes: boolean,
+  wait: boolean,
 ): Promise<
   | { data: PmdViewData | null; bytes: Map<string, Buffer> | null }
   | { bytes: Buffer; stat: { mtimeMs: number; size: number } }
   | "too-large"
+  | "wait"
 > {
   // O_NONBLOCK is undefined on Windows, where FIFOs at a path do not arise.
   const handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
@@ -380,6 +392,8 @@ async function readBounded(
     if (!stat.isFile()) throw new Error("not a file");
     const hit = cachedHit(docId, filePath, stat, needBytes);
     if (hit) return hit;
+    // Checked before the read, so requests that arrive together read the file once.
+    if (wait && inflight.has(docId)) return "wait";
     if (stat.size > MAX_FILE_SIZE) return "too-large";
     return await readAll(handle, stat);
   } finally {

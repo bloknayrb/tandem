@@ -381,11 +381,12 @@ describe("GET /api/pmd/asset", () => {
     open("c2", pmd("name: Ada"));
     await viewOf("c2");
     // Same size and mtime, unreadable bytes: remembered bytes would answer 200.
+    // An unreadable version has no images: 404, which the editor does not retry.
     open("c1", "x".repeat(statSync(path).size));
     utimesSync(path, stamp, stamp);
     const res = mockRes();
     await handleGetPmdAsset(req("c1", "127.0.0.1", { query: { id: "logo", v } }), res);
-    expect(res._status).toBe(503);
+    expect(res._status).toBe(404);
   });
 });
 

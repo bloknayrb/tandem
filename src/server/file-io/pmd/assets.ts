@@ -20,6 +20,7 @@
  */
 import { createHash } from "node:crypto";
 import {
+  PMD_ASSET_ID,
   PMD_IMAGE_TYPES,
   type PmdAsset,
   type PmdImageType,
@@ -30,8 +31,6 @@ export const MAX_IMAGE_SIDE = 16384;
 export const MAX_IMAGE_PIXELS = 40_000_000;
 export const MAX_IMAGES = 200;
 export const MAX_TOTAL_PIXELS = 200_000_000;
-/** SPEC 2.2's id shape, with a length cap of Tandem's. */
-const ASSET_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 /** A JPEG header walk stops here: real files reach their frame header in a few segments. */
 const MAX_JPEG_SEGMENTS = 1000;
 
@@ -223,7 +222,7 @@ export function readImageAssets(c: PmdContainer): PmdImageAssets {
     if (parts.length !== 4) continue;
     const [, id, type, encoding] = parts;
     // A repeat is skipped whether or not the first was drawable: the first is the asset.
-    if (!ASSET_ID.test(id) || seen.has(id)) continue;
+    if (!PMD_ASSET_ID.test(id) || seen.has(id)) continue;
     seen.add(id);
     if (encoding !== "base64" || !isImageType(type)) continue;
     const b64 = strictBase64(section.lines);

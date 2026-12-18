@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  FETCH_TIMEOUT_MS,
   type ImageLookup,
   NOTIFY_MS,
   PmdAssetStore,
@@ -103,6 +104,31 @@ describe("PmdAssetStore", () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(g).toHaveBeenCalledTimes(3);
       expect(other.lookup().get("logo")).toEqual({ state: "failed" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up on a fetch that never answers, and tries again", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = vi
+        .fn()
+        .mockImplementationOnce(
+          (_u: unknown, init?: RequestInit) =>
+            new Promise((_r, reject) =>
+              init?.signal?.addEventListener("abort", () =>
+                reject(new DOMException("aborted", "AbortError")),
+              ),
+            ),
+        )
+        .mockResolvedValueOnce(new Response(new Uint8Array([1])));
+      const store = new PmdAssetStore("d", () => undefined, f as never);
+      store.setManifest([logo]);
+      store.lookup().get("logo");
+      await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS + RETRY_MS[0] + NOTIFY_MS);
+      expect(f).toHaveBeenCalledTimes(2);
+      expect(store.lookup().get("logo")).toMatchObject({ state: "url" });
     } finally {
       vi.useRealTimers();
     }

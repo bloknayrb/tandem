@@ -6,8 +6,10 @@ import { API_BASE } from "./fileUpload.js";
  * The images of one open `.pmd`, as blob URLs the editor's `<img>` widgets
  * draw (pmd-render PR C). One store per document view.
  *
- * - Fetched only when an image is drawn (`get`), once per asset version, and
- *   never again on a decoration rebuild: an entry is pending, a URL, or failed.
+ * - Fetched when the editor first asks for it (`get`, which a decoration
+ *   build does for every image use in the document, folded or off-screen
+ *   too), once per asset version, and never again on a rebuild: an entry is
+ *   pending, a URL, or failed. The server caps a document at 200 images.
  * - The view's manifest (`setManifest`) is the list of what may be fetched; an
  *   entry whose id or version left it is aborted or revoked.
  * - A result that lands after its entry went (manifest change, `destroy`) is
@@ -15,7 +17,8 @@ import { API_BASE } from "./fileUpload.js";
  * - The Blob's type is the store's own, from `PMD_IMAGE_TYPES`, never the
  *   response's.
  *
- * - A busy server (503) or a network error is tried again twice, after 1 s
+ * - A fetch that has not answered in `FETCH_TIMEOUT_MS` is given up on.
+ * - A busy server (503), a network error or a timeout is tried again twice, after 1 s
  *   and 3 s. Any entry still failed is dropped at the next `setManifest`
  *   (each view refetch, on focus), so its next draw tries again.
  *
@@ -44,6 +47,8 @@ const keyOf = (a: PmdAsset) => `${a.id}\u0000${a.v}`;
 
 /** Settles within this window are drawn together. */
 export const NOTIFY_MS = 50;
+/** A fetch with no answer after this long counts as unreachable. */
+export const FETCH_TIMEOUT_MS = 20_000;
 /** Waits before the retries of a busy or unreachable fetch. */
 export const RETRY_MS = [1000, 3000] as const;
 
@@ -131,15 +136,30 @@ export class PmdAssetStore {
       this.changed();
     };
     const attempt = async (): Promise<Blob> => {
-      let res: Response;
+      // This try's own deadline, joined to the entry's abort by hand
+      // (AbortSignal.any is missing from older WebKit).
+      const ctl = new AbortController();
+      const stop = () => ctl.abort();
+      abort.signal.addEventListener("abort", stop);
+      const timer = setTimeout(stop, FETCH_TIMEOUT_MS);
       try {
-        res = await this.fetchImpl(url, { signal: abort.signal });
-      } catch (err) {
-        throw abort.signal.aborted ? err : new Retryable("network");
+        let res: Response;
+        try {
+          res = await this.fetchImpl(url, { signal: ctl.signal });
+        } catch (err) {
+          throw abort.signal.aborted ? err : new Retryable("network");
+        }
+        if (res.status === 503) throw new Retryable("busy");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        try {
+          return new Blob([await res.arrayBuffer()], { type });
+        } catch (err) {
+          throw abort.signal.aborted ? err : new Retryable("body");
+        }
+      } finally {
+        clearTimeout(timer);
+        abort.signal.removeEventListener("abort", stop);
       }
-      if (res.status === 503) throw new Retryable("busy");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return new Blob([await res.arrayBuffer()], { type });
     };
     void (async () => {
       for (let tries = 0; ; tries++) {
