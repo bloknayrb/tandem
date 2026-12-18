@@ -221,9 +221,15 @@ function collectHtml(st: Scan, text: string, at: number): void {
  */
 function holdsLink(nodes: PhrasingContent[]): boolean {
   return nodes.some(
-    (n) => n.type === "link" || ("children" in n && holdsLink(n.children as PhrasingContent[])),
+    (n) =>
+      n.type === "link" ||
+      blankLinks.has(n) ||
+      ("children" in n && holdsLink(n.children as PhrasingContent[])),
   );
 }
+
+/** Raw runs that are links with blank text (`[](u)`): a link all the same. */
+const blankLinks = new WeakSet<PhrasingContent>();
 
 /**
  * Source offsets (of the whole parse) of `[`s already found to hold a link.
@@ -249,8 +255,9 @@ function scanLink(st: Scan): boolean {
   // on, so the editor would lose it: it is carried as a raw run instead.
   const blank = inner.nodes.every((n) => n.type === "text" && n.value.trim() === "");
   if (blank) {
-    const value = st.s.slice(st.i, target.end);
-    push(st, { kind: "node", node: { type: "html", value }, text: inner.rawText });
+    const node: PhrasingContent = { type: "html", value: st.s.slice(st.i, target.end) };
+    blankLinks.add(node);
+    push(st, { kind: "node", node, text: inner.rawText });
     st.i = target.end;
     return true;
   }

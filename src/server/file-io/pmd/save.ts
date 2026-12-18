@@ -356,7 +356,10 @@ function styled(fresh: string, disk: ListBlock | undefined): string {
   if (!first) return fresh;
   // The disk's spaces after the marker too (`-   item`); a tab's width
   // depends on its column, so a fresh marker keeps one space there.
-  const out = /^ +$/.test(first[4]) ? fresh.replace(/ $/, first[4]) : fresh;
+  const spaced = /^ +$/.test(first[4]) ? fresh.replace(/ $/, first[4]) : fresh;
+  // And its indent: a fresh marker at column 0 in an indented list would
+  // take the disk items after it as its own children.
+  const out = `${first[1]}${spaced}`;
   if (!disk?.node.ordered) return out.replace("-", first[2]);
   return first[3] === ")" ? out.replace(".", ")") : out;
 }

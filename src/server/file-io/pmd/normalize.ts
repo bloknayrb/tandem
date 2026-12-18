@@ -11,13 +11,12 @@
  *   trailing `\` would read as a backslash); whitespace at a mark's edge is
  *   moved outside it, as the writer does;
  * - a mark PMD has no syntax for (strikethrough, …): its plain text, reported;
- * - inline code that cannot be fenced (an edge backtick, a `|` in a table
- *   cell): plain text, reported;
+ * - inline code holding a `|` in a table cell: plain text, reported;
  * - an image: the raw `![alt](url)` run the reader keeps images as (its title
  *   is dropped, reported as dropped formatting);
  * - a link: its title kept on one line (one holding a blank line cannot be
  *   written, so it is dropped and reported), whitespace in the URL written as
- *   `%20`, and a link with no URL becomes its text;
+ *   `%20`, and a link with no URL written with an empty target (`<>`);
  * - a task item: PMD has no checkbox, so the box is kept as the text `[x] ` or
  *   `[ ] ` at the start of the item, and reported.
  */
@@ -129,11 +128,10 @@ function hoistEdges(mark: PhrasingContent & { children: PhrasingContent[] }): Ph
 function inlineCode(value: string, place: Place, report: NormalizeReport): PhrasingContent[] {
   const v = value.replace(/\r\n?|\n/g, " ");
   if (v === "") return [];
-  // A code span cannot start or end with a backtick (it would join the fence),
-  // and a `|` in one would split a table cell: such code is written as text.
-  // A run of two backticks inside needs a fence of three, which at the start
-  // of a line would open a code block: such code is written as text too.
-  if (/^`|`$|``/.test(v) || (place === "cell" && v.includes("|"))) {
+  // A `|` in a code span would split a table cell: such code is written as
+  // text. Edge backticks are padded with a space by the writer, and a span's
+  // closing fence on its own line keeps it from opening a code block.
+  if (place === "cell" && v.includes("|")) {
     report.droppedMarks = true;
     return [{ type: "text", value: v }];
   }
@@ -398,7 +396,7 @@ function needsBlank(children: Nodes[]): boolean {
 function code(node: Code, report: NormalizeReport): Code {
   const value = lfOnly(node.value);
   // Edge whitespace is trimmed, as the reader trims the info string.
-  let lang = (node.lang ?? "").trim().replace(/^`+/, "").trim();
+  let lang = (node.lang ?? "").trim();
   let meta = node.meta ?? null;
   const space = lang.search(/\s/);
   if (space !== -1) {
@@ -410,8 +408,9 @@ function code(node: Code, report: NormalizeReport): Code {
   // only line ends (a fence info string is one line) and edges change.
   if (meta !== null) meta = meta.replace(/[\r\n]/g, " ").trim() || null;
   if (!lang) meta = null;
-  // Text moved from the language into meta is kept; stripped backticks,
-  // collapsed whitespace and meta with no language to carry it are lost.
+  // Text moved from the language into meta is kept; collapsed whitespace and
+  // meta with no language to carry it are lost. (A backtick in the language
+  // is kept: the writer then uses a tilde fence.)
   const info = (x: (string | null | undefined)[]) =>
     x
       .map((v) => v?.trim())

@@ -513,11 +513,11 @@ describe("PMD save, second review round", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("- a\n- \\[ \\]\n\nHello\n\n*x* y");
   });
 
-  it("writes inline code with an edge backtick as text", () => {
+  it("writes inline code with an edge backtick padded inside its fence", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({ type: "paragraph", children: [{ type: "inlineCode", value: "`a" }] });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n\\`a");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n`` `a ``");
   });
 
   it("saves a table cell holding a pipe in code or in a link URL", () => {
@@ -688,11 +688,12 @@ describe("PMD save, fourth review round", () => {
     expect(t("a* *b* c*")).toContain('"type":"emphasis"');
   });
 
-  it("writes inline code holding a double backtick as text", () => {
+  it("writes inline code holding a double backtick in a longer fence", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({ type: "paragraph", children: [{ type: "inlineCode", value: "a``b" }] });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\na\\`\\`b");
+    // At a line start, too: an info string after backticks holds no backtick.
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```a``b```");
   });
 
   it("pairs equally similar blocks in order", () => {
@@ -1340,12 +1341,12 @@ describe("PMD save, fourteenth review round", () => {
     expect(bodyOf(out)).toBe("One.\n\na\nb\n\n```\nx\ny\n```");
   });
 
-  it("saves a code block whose language holds a space or leading backticks", () => {
+  it("saves a code block whose language holds a space or leading backticks (tilde fence)", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({ type: "code", lang: "c sharp", meta: null, value: "x" });
     tree.children.push({ type: "code", lang: "``js", meta: null, value: "y" });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```c sharp\nx\n```\n\n```js\ny\n```");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```c sharp\nx\n```\n\n~~~``js\ny\n~~~");
   });
 
   it("keeps a disk quote the user emptied as a lone >", () => {
@@ -2166,7 +2167,7 @@ describe("PMD save, thirty-second review round", () => {
     const tree = editorTree(text);
     tree.children.push({ type: "code", lang: " `js", meta: null, value: "x" });
     tree.children.push({ type: "paragraph", children: [{ type: "text", value: "After." }] });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n```js\nx\n```\n\nAfter.");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\n~~~`js\nx\n~~~\n\nAfter.");
   });
 
   it("makes a leaf comment with no quote document-level when its block is deleted", () => {
@@ -3275,5 +3276,85 @@ describe("PMD save, spec 6c9d3d0 review round 10", () => {
     expect(parseInlines('[ ](https://example.com "Home")').nodes).toEqual([
       { type: "html", value: '[ ](https://example.com "Home")' },
     ]);
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 12", () => {
+  const para = (value: string) =>
+    ({ type: "paragraph", children: [{ type: "text", value }] }) as Paragraph;
+  const insertItem = (text: string, at: number) => {
+    const tree = editorTree(text);
+    (tree.children[0] as List).children.splice(at, 0, {
+      type: "listItem",
+      spread: false,
+      children: [para("new")],
+    });
+    return bodyOf(savePmd(text, tree).text).trimEnd();
+  };
+
+  it("indents a new item like the indented list it joins", () => {
+    expect(insertItem(file("  - a\n  - b"), 1)).toBe("  - a\n  - new\n  - b");
+    expect(insertItem(file("   1. a\n   2. b"), 1)).toBe("   1. a\n   2. new\n   3. b");
+  });
+
+  it("keeps a code span with an edge backtick when its paragraph is edited", () => {
+    const text = file("Type `` ` `` to quote.");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    (p.children[0] as { value: string }).value = "Press ";
+    const out = savePmd(text, tree);
+    expect(bodyOf(out.text).trimEnd()).toBe("Press `` ` `` to quote.");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
+  });
+
+  it("reads a link holding an empty link as text around the inner link", () => {
+    const nodes = parseInlines("[a [](u) b](v)").nodes;
+    expect(nodes.some((n) => n.type === "link")).toBe(false);
+    expect(nodes).toContainEqual({ type: "html", value: "[](u)" });
+  });
+
+  it("writes a paragraph straight after a closed HTML comment in a tight item", () => {
+    const tree = {
+      type: "root",
+      children: [
+        {
+          type: "list",
+          ordered: false,
+          spread: false,
+          children: [
+            {
+              type: "listItem",
+              spread: false,
+              children: [{ type: "html", value: "<!-- todo -->" }, para("text")],
+            },
+          ],
+        },
+      ],
+    } as Root;
+    const { root } = normalizeForPmd(tree);
+    expect(((root.children[0] as List).children[0] as { spread?: boolean }).spread).toBe(false);
+    expect(writeBlock(root.children[0] as List, newReport())).toEqual([
+      "- <!-- todo -->",
+      "  text",
+    ]);
+  });
+
+  it("leaves an underscore inside a word unescaped", () => {
+    const text = file("Call get_user_id here.");
+    const tree = editorTree(text);
+    ((tree.children[0] as Paragraph).children[0] as { value: string }).value =
+      "Call get_user_id there, _x_ and a_.";
+    expect(bodyOf(savePmd(text, tree).text).trimEnd()).toBe(
+      "Call get_user_id there, \\_x\\_ and a\\_.",
+    );
+  });
+
+  it("keeps a backtick at the start of a code block's language", () => {
+    const text = file("~~~ `js\nx\n~~~");
+    const tree = editorTree(text);
+    (tree.children[0] as { value: string }).value = "y";
+    const out = savePmd(text, tree);
+    expect(bodyOf(out.text).trimEnd()).toBe("~~~`js\ny\n~~~");
+    expect(out.notices.some((n) => n.kind === "marks-dropped")).toBe(false);
   });
 });

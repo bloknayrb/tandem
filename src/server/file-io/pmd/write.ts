@@ -24,7 +24,7 @@ import type {
 } from "mdast";
 import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
 import { matchEntity } from "./entities.js";
-import { htmlBlockStart } from "./html.js";
+import { htmlBlockEnds, htmlBlockStart } from "./html.js";
 import { parseInlines } from "./inlines.js";
 import {
   absentMarkChar,
@@ -78,7 +78,10 @@ function rawBreakFor(children: PhrasingContent[]): string {
   return "\n";
 }
 
-const ALWAYS_ESCAPE = /[\\*_`[\]]/;
+const ALWAYS_ESCAPE = /[\\*`[\]]/;
+
+/** A letter or digit: a `_` between two of these can neither open nor close emphasis. */
+const WORD_CHAR = /^[\p{L}\p{N}]$/u;
 
 /** Would a `&` here be read as a character written by name or number? */
 function startsEntity(value: string, i: number): boolean {
@@ -88,6 +91,9 @@ function startsEntity(value: string, i: number): boolean {
 function escapeChar(value: string, i: number, ctx: Ctx): boolean {
   const c = value[i];
   if (ALWAYS_ESCAPE.test(c)) return true;
+  // Inside a word (`snake_case`) a `_` stays bare; at a node's edge the
+  // character beyond is unknown, so it is escaped.
+  if (c === "_") return !(WORD_CHAR.test(value[i - 1] ?? "") && WORD_CHAR.test(value[i + 1] ?? ""));
   if (c === "&") return startsEntity(value, i);
   // A `<` before anything but whitespace could start an address or HTML.
   if (c === "<") return !/^[ \t\n]?$/.test(value[i + 1] ?? "");
@@ -449,12 +455,23 @@ function prefixLines(lines: string[], first: string, rest: string): string[] {
 export function needsBlank(prev: BlockContent | undefined, next: BlockContent): boolean {
   if (!prev) return false;
   // The reader keeps up to three columns of indent in a block's value.
-  if (prev.type === "html" && /^ {0,3}</.test(prev.value)) return true;
+  if (prev.type === "html" && /^ {0,3}</.test(prev.value)) return htmlRunsOn(prev.value);
   if (isTableLike(prev) && isTableLike(next)) return true;
   if (prev.type === "blockquote" && next.type === "blockquote") return true;
   if (prev.type === "paragraph") return continuesParagraph(next);
   if (prev.type !== "list" && prev.type !== "blockquote") return false;
   return next.type === "paragraph" || (next.type === "html" && !interruptsParagraph(next.value));
+}
+
+/**
+ * Would an HTML block go on over a line written straight after it? Types 6
+ * and 7 end only at a blank line; types 1 to 5 end on the line holding their
+ * end marker, so one closed on its last line ends there.
+ */
+function htmlRunsOn(value: string): boolean {
+  const lines = value.split("\n");
+  const type = htmlBlockStart(lines[0], false);
+  return type === 0 || type >= 6 || !htmlBlockEnds(type, lines[lines.length - 1]);
 }
 
 /** A table, or a raw run of table rows (a table the editor holds as text). */
