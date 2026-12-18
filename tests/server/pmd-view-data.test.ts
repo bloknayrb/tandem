@@ -23,6 +23,11 @@ function container(text: string) {
 }
 
 describe("readBreakRules", () => {
+  it("reads a value marked !important", () => {
+    const rules = readBreakRules("h2 { break-before: page !important }");
+    expect(rules.at(-1)?.before).toBe("page");
+  });
+
   it("keeps the default sheet's page-break rule first", () => {
     expect(readBreakRules("")).toEqual([...DEFAULT_BREAK_RULES]);
   });

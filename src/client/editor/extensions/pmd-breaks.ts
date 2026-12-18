@@ -103,10 +103,25 @@ export function findBreaks(doc: PmNode, rules: readonly BreakRule[]): Breaks {
   // With only the default sheet, the page-break leaves draw their own gaps.
   if (rules === DEFAULT_BREAK_RULES || rules.length <= DEFAULT_BREAK_RULES.length) return out;
   walk(doc, 0, [], rules, out);
-  // A break at the very start or end of the body starts no sheet.
-  out.gaps.delete(0);
-  out.gaps.delete(doc.content.size);
+  // A break with no text before it (or none after it) starts no sheet:
+  // that covers the body's very start and end, and the inside of a wrapper
+  // that opens or closes the body.
+  const [first, last] = textExtent(doc);
+  for (const gap of out.gaps) if (gap <= first || gap >= last) out.gaps.delete(gap);
   return out;
+}
+
+/** Where the first textblock starts and the last one ends. */
+function textExtent(doc: PmNode): [number, number] {
+  let first = -1;
+  let last = -1;
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    if (first < 0) first = pos;
+    last = pos + node.nodeSize;
+    return false;
+  });
+  return first < 0 ? [doc.content.size, 0] : [first, last];
 }
 
 interface Open {

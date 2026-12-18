@@ -116,6 +116,19 @@ describe("style page breaks", () => {
       findBreaks(editor.state.doc, readBreakRules("h1 { break-before: page }")).gaps.size,
     ).toBe(0);
   });
+
+  it("never draws a break with no text before or after it, inside a wrapper too", () => {
+    const editor = makeEditor([
+      { type: "blockquote", content: [para(txt("Quoted."))] },
+      para(txt("After.")),
+    ]);
+    // `blockquote p` breaks before at 1, inside the wrapper but still before any
+    // text; `p` breaks after the last paragraph, at the body's end.
+    const rules = readBreakRules("blockquote p { break-before: page }\np { break-after: page }");
+    const gaps = findBreaks(editor.state.doc, rules).gaps;
+    // Only the quoted paragraph's own break-after is left: text follows it.
+    expect([...gaps]).toEqual([editor.state.doc.child(0).nodeSize - 1]);
+  });
 });
 
 describe("form values", () => {
@@ -182,12 +195,34 @@ describe("the held reveal", () => {
     expect(editor.view.dom.querySelector(".pmd-source")?.textContent).toBe(":mark[hi]");
   });
 
+  it("keeps a composition held through a mouseup, and lets blur end it", () => {
+    const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
+    editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { ime: true }));
+    editor.view.dom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mouseup"));
+    expect(pmdViewKey.getState(editor.state)?.held).toBe(true);
+    editor.view.dom.dispatchEvent(new FocusEvent("blur"));
+    expect(pmdViewKey.getState(editor.state)?.held).toBe(false);
+  });
+
   it("is released by a drag's end as well as by mouseup", () => {
     const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
     editor.view.dom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     expect(pmdViewKey.getState(editor.state)?.held).toBe(true);
     window.dispatchEvent(new Event("dragend"));
     expect(pmdViewKey.getState(editor.state)?.held).toBe(false);
+  });
+});
+
+describe("a construct that fills its line", () => {
+  it("leaves its last character in the line, unseen, as a caret target", () => {
+    const editor = makeEditor([para(txt("x")), para(raw(":field{name=a}"))]);
+    const dom = editor.view.dom;
+    expect(dom.querySelector(".pmd-field")).not.toBeNull();
+    expect(dom.querySelector(".pmd-anchor")?.textContent).toBe("}");
+    expect(dom.querySelectorAll("p")[1].querySelector(".pmd-hide")?.textContent).toBe(
+      ":field{name=a",
+    );
   });
 });
 
@@ -224,13 +259,26 @@ describe("Enter in a raw line", () => {
     expect(editor.state.doc.child(1).textContent).toBe("::: note");
   });
 
-  it("in the middle, leaves the first half raw and the second ordinary", () => {
-    const editor = makeEditor([marker("::: note"), para(txt("x")), marker(":::")]);
-    editor.commands.setTextSelection(1 + 4);
+  it("in the middle, keeps both halves raw: both are existing source", () => {
+    const editor = makeEditor([marker("<div>\n<p>hi</p>"), para(txt("x"))]);
+    editor.commands.setTextSelection(1 + 5);
     editor.commands.splitBlock();
     expect(editor.state.doc.child(0).attrs.markdownHtml).toBe(true);
-    expect(editor.state.doc.child(1).attrs.markdownHtml).toBeNull();
-    expect(editor.state.doc.child(1).textContent).toBe("note");
+    expect(editor.state.doc.child(1).attrs.markdownHtml).toBe(true);
+    expect(editor.state.doc.child(1).textContent).toBe("\n<p>hi</p>");
+  });
+
+  it("in a list item, at the start, makes the new item's paragraph ordinary", () => {
+    const editor = makeEditor([
+      { type: "bulletList", content: [{ type: "listItem", content: [marker("<span>a</span>")] }] },
+    ]);
+    // doc > bulletList > listItem > paragraph: the text starts at 3.
+    editor.commands.setTextSelection(3);
+    editor.commands.splitListItem("listItem");
+    const list = editor.state.doc.child(0);
+    expect(list.childCount).toBe(2);
+    expect(list.child(0).child(0).attrs.markdownHtml).toBeNull();
+    expect(list.child(1).child(0).attrs.markdownHtml).toBe(true);
   });
 
   it("at the end, starts an ordinary paragraph", () => {

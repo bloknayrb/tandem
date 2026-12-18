@@ -121,7 +121,9 @@ function breakDecls(block: string): { before?: string; after?: string } {
     const value = decl
       .slice(colon + 1)
       .trim()
-      .toLowerCase();
+      .toLowerCase()
+      // `page !important` still means page; importance itself is not weighed.
+      .replace(/\s*!\s*important$/, "");
     if (prop === "break-before") out.before = value;
     else if (prop === "break-after") out.after = value;
   }

@@ -319,12 +319,17 @@ $effect(() => {
   pmdLang = undefined;
   if (!id || !isPmd) return;
   let cancelled = false;
-  const load = () =>
+  // Only the latest request may answer: a slow first fetch must not draw
+  // over the newer view a visibility refetch already sent.
+  let latest = 0;
+  const load = () => {
+    const ticket = ++latest;
     void fetchPmdView(id).then((data) => {
-      if (cancelled || !data) return;
+      if (cancelled || ticket !== latest || !data) return;
       send({ data });
       pmdLang = data.lang;
     });
+  };
   load();
   const onVisible = () => {
     if (document.visibilityState === "visible") load();

@@ -763,6 +763,12 @@ body.tandem-reduce-motion .tandem-editor .tandem-heading-chevron {
 .tandem-editor .pmd-hide {
   display: none;
 }
+/* The last character of a construct that fills its whole line: kept in the line,
+ * unseen, so the caret has text to land on. */
+.tandem-editor .pmd-anchor,
+.tandem-editor .pmd-anchor * {
+  color: transparent;
+}
 .tandem-editor .pmd-source {
   color: var(--tandem-fg-subtle);
   font-family: var(--tandem-font-mono);

@@ -11,7 +11,7 @@ import {
   scanRawRun,
 } from "../../../shared/pmd/view";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../../shared/pmd/view-data";
-import { findBreaks, markerOf } from "./pmd-breaks";
+import { type Breaks, findBreaks, markerOf } from "./pmd-breaks";
 
 /**
  * Draw a `.pmd` body's PMD constructs over their source (the pmd-render plan).
@@ -51,14 +51,25 @@ interface Reveal {
 interface ViewState {
   /** Selection range constructs reveal against; frozen while `held`. */
   reveal: Reveal;
+  /** The mouse hold or the IME hold is on. */
   held: boolean;
+  /** Mouse button down (or a native drag): ends on its own release events. */
+  mouse: boolean;
+  /** An IME is composing: ends on compositionend, or on blur. */
+  ime: boolean;
   /** The file's style breaks and form values, from `GET /api/pmd/view`. */
   data: PmdViewData;
 }
 
-/** A meta on a transaction: hold or release the reveal, or hand in the file's view data. */
+/**
+ * A meta on a transaction: hold or release the reveal, or hand in the file's view data.
+ * The two holds are separate, so a mouseup during a composition does not end it.
+ */
 export interface PmdViewMeta {
+  /** The mouse hold. */
   held?: boolean;
+  /** The IME hold. */
+  ime?: boolean;
   data?: PmdViewData;
 }
 
@@ -69,6 +80,8 @@ interface Ctx {
   r: Reveal;
   form: Record<string, string>;
   pageBreakOff: Set<number>;
+  /** Content range of the textblock being drawn. */
+  block: Reveal;
 }
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
@@ -85,6 +98,20 @@ function touches(r: Reveal, from: number, to: number): boolean {
 
 function hide(from: number, to: number, out: Decoration[]): void {
   if (to > from) out.push(Decoration.inline(from, to, { class: "pmd-hide" }));
+}
+
+/**
+ * Hide a construct drawn as a widget. When it is the textblock's whole content,
+ * its last character stays in the line, unseen, so the caret has text to land on
+ * (a line of nothing but hidden text has no caret target).
+ */
+function hidePart(from: number, to: number, ctx: Ctx, out: Decoration[]): void {
+  if (from !== ctx.block.from || to !== ctx.block.to) {
+    hide(from, to, out);
+    return;
+  }
+  hide(from, to - 1, out);
+  out.push(Decoration.inline(to - 1, to, { class: "pmd-anchor" }));
 }
 
 function widget(pos: number, make: () => HTMLElement, key: string): Decoration {
@@ -225,8 +252,8 @@ function rawRuns(block: PmNode, start: number): RawRun[] {
 
 type DirectivePart = Extract<RawPart, { kind: "directive" }>;
 
-function imagePart(from: number, to: number, alt: string, out: Decoration[]): void {
-  hide(from, to, out);
+function imagePart(from: number, to: number, alt: string, ctx: Ctx, out: Decoration[]): void {
+  hidePart(from, to, ctx, out);
   const label = alt || "Image";
   out.push(
     widget(
@@ -237,8 +264,8 @@ function imagePart(from: number, to: number, alt: string, out: Decoration[]): vo
   );
 }
 
-function pageRefPart(from: number, to: number, of: string, out: Decoration[]): void {
-  hide(from, to, out);
+function pageRefPart(from: number, to: number, of: string, ctx: Ctx, out: Decoration[]): void {
+  hidePart(from, to, ctx, out);
   const attrs = {
     "data-pmd-of": of,
     title: "Page numbers need page layout",
@@ -267,7 +294,7 @@ function fieldPart(
   ctx: Ctx,
   out: Decoration[],
 ): void {
-  hide(from, to, out);
+  hidePart(from, to, ctx, out);
   const name = part.name;
   const label = part.fieldName ?? "";
   const { on, shown } = fieldState(part, ctx.form);
@@ -298,11 +325,12 @@ function contentPart(
   part: DirectivePart,
   base: number,
   text: string,
+  ctx: Ctx,
   out: Decoration[],
 ): void {
   const content = part.content ? text.slice(part.content.from, part.content.to) : "";
   if (content === "") {
-    hide(from, to, out);
+    hidePart(from, to, ctx, out);
     const name = part.name;
     out.push(
       widget(from, () => token("pmd-token", name, { title: `${name} directive` }), `tok:${name}`),
@@ -338,11 +366,11 @@ function decoratePart(
     out.push(Decoration.inline(from, to, { class: "pmd-source" }));
     return;
   }
-  if (part.kind === "image") imagePart(from, to, text.slice(part.alt.from, part.alt.to), out);
+  if (part.kind === "image") imagePart(from, to, text.slice(part.alt.from, part.alt.to), ctx, out);
   else if (part.kind === "attrs") return;
-  else if (part.name === "page" && part.of) pageRefPart(from, to, part.of, out);
+  else if (part.name === "page" && part.of) pageRefPart(from, to, part.of, ctx, out);
   else if (FIELDS.has(part.name)) fieldPart(from, to, part, ctx, out);
-  else contentPart(from, to, part, base, text, out);
+  else contentPart(from, to, part, base, text, ctx, out);
 }
 
 /** One raw run of a textblock, relative to the block's content start. */
@@ -408,6 +436,7 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
   if (block.attrs.markdownHtml || block.attrs.markdownRaw) return;
   const start = pos + 1;
   const info = blockInfo(block);
+  ctx.block = { from: start, to: start + block.content.size };
   for (const run of info.runs) {
     if (run.attrs) {
       // A link to `#id` finds its heading by this (Editor.svelte); never a DOM `id`,
@@ -453,10 +482,15 @@ export function buildPmdDecorations(
   doc: PmNode,
   reveal: Reveal,
   data: PmdViewData = EMPTY_VIEW_DATA,
+  breaks: Breaks = findBreaks(doc, data.breaks),
 ): DecorationSet {
   const out: Decoration[] = [];
-  const breaks = findBreaks(doc, data.breaks);
-  const ctx: Ctx = { r: reveal, form: data.form, pageBreakOff: breaks.pageBreakOff };
+  const ctx: Ctx = {
+    r: reveal,
+    form: data.form,
+    pageBreakOff: breaks.pageBreakOff,
+    block: { from: 0, to: 0 },
+  };
   for (const pos of breaks.gaps) {
     out.push(Decoration.widget(pos, sheetGap, { side: -1, ignoreSelection: true, key: "pmd-gap" }));
   }
@@ -492,6 +526,15 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
       to: number;
       set: DecorationSet;
     } | null = null;
+    // The breaks walk every block, so they are kept apart from the reveal: a
+    // caret move rebuilds the decorations but not the breaks.
+    let lastBreaks: { doc: PmNode; rules: PmdViewData["breaks"]; breaks: Breaks } | null = null;
+    const breaksFor = (doc: PmNode, rules: PmdViewData["breaks"]): Breaks => {
+      if (lastBreaks?.doc === doc && lastBreaks.rules === rules) return lastBreaks.breaks;
+      const breaks = findBreaks(doc, rules);
+      lastBreaks = { doc, rules, breaks };
+      return breaks;
+    };
     let release: (() => void) | null = null;
     // The hold ends on mouseup, or on what ends a native drag instead (no mouseup follows one).
     const RELEASE_EVENTS = ["mouseup", "dragend", "drop", "pointercancel", "blur"] as const;
@@ -513,11 +556,15 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
           init: (_, state) => ({
             reveal: selectionReveal(state),
             held: false,
+            mouse: false,
+            ime: false,
             data: EMPTY_VIEW_DATA,
           }),
           apply: (tr, prev, _old, state) => {
             const meta = tr.getMeta(pmdViewKey) as PmdViewMeta | undefined;
-            const held = meta?.held ?? prev.held;
+            const mouse = meta?.held ?? prev.mouse;
+            const ime = meta?.ime ?? prev.ime;
+            const held = mouse || ime;
             const data = meta?.data ?? prev.data;
             // Only the local selection reveals: a remote step never moves it. A held
             // reveal follows the text it covers through edits made during the hold.
@@ -528,10 +575,12 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               return {
                 reveal: reveal.to < reveal.from ? { from: reveal.from, to: reveal.from } : reveal,
                 held,
+                mouse,
+                ime,
                 data,
               };
             }
-            return { reveal: selectionReveal(state), held, data };
+            return { reveal: selectionReveal(state), held, mouse, ime, data };
           },
         },
         props: {
@@ -550,7 +599,8 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
             ) {
               return l.set;
             }
-            const set = buildPmdDecorations(state.doc, st.reveal, st.data);
+            const breaks = breaksFor(state.doc, st.data.breaks);
+            const set = buildPmdDecorations(state.doc, st.reveal, st.data, breaks);
             last = { doc: state.doc, data: st.data, from: st.reveal.from, to: st.reveal.to, set };
             return set;
           },
@@ -560,15 +610,21 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               return false;
             },
             compositionstart(view) {
-              if (isPmd()) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: true }));
+              if (isPmd()) view.dispatch(view.state.tr.setMeta(pmdViewKey, { ime: true }));
               return false;
             },
             compositionend(view) {
               if (isPmd())
                 queueMicrotask(() => {
                   if (!view.isDestroyed)
-                    view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
+                    view.dispatch(view.state.tr.setMeta(pmdViewKey, { ime: false }));
                 });
+              return false;
+            },
+            // A composition cut short by focus leaving may send no compositionend.
+            blur(view) {
+              if (pmdViewKey.getState(view.state)?.ime)
+                view.dispatch(view.state.tr.setMeta(pmdViewKey, { ime: false }));
               return false;
             },
           },

@@ -32,12 +32,12 @@ import { ReplaceStep } from "@tiptap/pm/transform";
  * back as un-escaped source, corrupting the document.
  *
  * Splitting a raw line (Enter in a `.pmd` directive marker, an HTML block)
- * leaves one raw half: the other becomes an ordinary paragraph. Otherwise both
- * halves stayed raw, and whatever was typed into the new one saved unescaped,
- * as source the user never meant to write. `keepOnSplit: false` covers Enter
- * at the end; Tiptap's `splitBlock` copies every attribute at the start or
- * middle, so `clearRawOnSplit` below clears the half that is new: the empty
- * one, else the second.
+ * makes the new, empty half an ordinary paragraph. Otherwise it stayed raw,
+ * and whatever was typed into it saved unescaped, as source the user never
+ * meant to write. `keepOnSplit: false` covers Enter at the end; Tiptap copies
+ * every attribute at the start (and in a list item, `splitListItem` at any
+ * point), so `clearRawOnSplit` below covers those. A split in the middle
+ * leaves two halves of existing source, and both stay raw.
  */
 export const MarkdownHtmlExtension = Extension.create({
   name: "markdownHtml",
@@ -87,49 +87,70 @@ function isRaw(node: PmNode | null | undefined): node is PmNode {
   return !!node && node.type.name === "paragraph" && RAW_ATTRS.some((k) => node.attrs[k]);
 }
 
-/** A step that splits one textblock in two: an empty range replaced by `</p><p>`. */
-function splitAt(step: unknown): number | null {
+/**
+ * A step that splits a textblock in two, at any depth (`splitBlock` is depth 1,
+ * `splitListItem` depth 2): an empty range replaced by `d` closing and `d`
+ * opening tokens. Returns the split point and the depth.
+ */
+function splitAt(step: unknown): { at: number; depth: number } | null {
   if (!(step instanceof ReplaceStep) || step.from !== step.to) return null;
   const { slice } = step;
-  return slice.openStart === 1 && slice.openEnd === 1 && slice.content.childCount === 2
-    ? step.from
+  const d = slice.openStart;
+  return d >= 1 && slice.openEnd === d && slice.content.childCount === 2
+    ? { at: step.from, depth: d }
     : null;
 }
 
-/** Each split of a raw paragraph, mapped to the final document: the boundary between the halves. */
-function splitBoundaries(trs: readonly Transaction[]): number[] {
-  const found: number[] = [];
+/** Each split, as the end of the first half's text and the start of the second's, in the final document. */
+function splitHalves(trs: readonly Transaction[]): [number, number][] {
+  const found: [number, number][] = [];
   trs.forEach((tr, t) => {
     tr.steps.forEach((step, i) => {
-      const at = splitAt(step);
-      if (at === null) return;
-      // The boundary sits one past the split point once the step has run.
-      let pos = tr.mapping.slice(i + 1).map(at + 1);
-      for (const later of trs.slice(t + 1)) pos = later.mapping.map(pos);
-      found.push(pos);
+      const split = splitAt(step);
+      if (!split) return;
+      const rest = tr.mapping.slice(i + 1);
+      // After the step, the first half's text ends at `at`, the second's starts `2 * depth` later.
+      let end = rest.map(split.at, -1);
+      let start = rest.map(split.at + 2 * split.depth, 1);
+      for (const later of trs.slice(t + 1)) {
+        end = later.mapping.map(end, -1);
+        start = later.mapping.map(start, 1);
+      }
+      found.push([end, start]);
     });
   });
   return found;
 }
 
+/** The raw paragraph whose text holds `pos`, with its position, or null. */
+function rawAt(doc: PmNode, pos: number): { node: PmNode; at: number } | null {
+  if (pos < 0 || pos > doc.content.size) return null;
+  const $pos = doc.resolve(pos);
+  return isRaw($pos.parent) && $pos.depth > 0 ? { node: $pos.parent, at: $pos.before() } : null;
+}
+
+/**
+ * After a split of a raw paragraph, the half that is new and EMPTY becomes an
+ * ordinary paragraph. A half that holds text keeps its raw attributes: that
+ * text is existing source (the tail of an HTML block, of a footnote, of a
+ * directive line), and saving it as ordinary text would escape it.
+ */
 export function clearRawOnSplit(
   trs: readonly Transaction[],
   doc: PmNode,
   tr: Transaction,
 ): Transaction | null {
   if (!trs.some((t) => t.docChanged)) return null;
-  for (const pos of splitBoundaries(trs)) {
-    if (pos < 0 || pos > doc.content.size) continue;
-    const $pos = doc.resolve(pos);
-    const before = $pos.nodeBefore;
-    const after = $pos.nodeAfter;
-    if (!isRaw(before) || !isRaw(after)) continue;
-    const empty = before.content.size === 0;
-    const target = empty ? pos - before.nodeSize : pos;
-    const node = empty ? before : after;
-    const attrs = { ...node.attrs };
+  for (const [end, start] of splitHalves(trs)) {
+    const first = rawAt(doc, end);
+    const second = rawAt(doc, start);
+    if (!first || !second || first.at === second.at) continue;
+    const target =
+      first.node.content.size === 0 ? first : second.node.content.size === 0 ? second : null;
+    if (!target) continue;
+    const attrs = { ...target.node.attrs };
     for (const k of RAW_ATTRS) attrs[k] = null;
-    tr.setNodeMarkup(target, undefined, attrs);
+    tr.setNodeMarkup(target.at, undefined, attrs);
   }
   return tr.docChanged ? tr : null;
 }
