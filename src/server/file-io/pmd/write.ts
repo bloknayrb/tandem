@@ -608,7 +608,11 @@ export function itemLines(marker: string, content: string[], width = marker.leng
   // item holding an item holding an empty item) goes below a bare marker.
   const rule = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
   if (rule.test(content[0]) || rule.test(marker + content[0])) {
-    return [marker.trimEnd(), ...prefixLines(content, pad, pad)];
+    // A bare marker sets its content one column after it, whatever width
+    // the marker with its spaces had.
+    const bare = marker.trimEnd();
+    const under = " ".repeat(bare.length + 1);
+    return [bare, ...prefixLines(content, under, under)];
   }
   return prefixLines(content, marker, pad);
 }

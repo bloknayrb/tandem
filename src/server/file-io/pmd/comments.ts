@@ -28,7 +28,7 @@ import {
   uniqueHolder,
 } from "./anchor.js";
 import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
-import { parseBody } from "./blocks.js";
+import { type PmdBlock, parseBody } from "./blocks.js";
 import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
 
 export interface CommentRemapCounts {
@@ -636,24 +636,39 @@ function scanSection(lines: string[], ctx: LineContext): Scanned {
  * The lines (1-based) of the comments that sit at the section's top level,
  * read as the body reader reads a body: a comment line inside a code block,
  * or inside another directive, is that block's text, so directive depth
- * cannot drift from the reader's.
+ * cannot drift from the reader's. Any other line written as a comment line
+ * is one to the remap, wherever the reader put it: one whose attribute block
+ * the reader refuses (a space after `}`) is folded into the paragraph or
+ * quote before it, or swallowed by an HTML block, and still names a block.
  */
 function topLevelCommentLines(lines: string[]): Set<number> {
   const out = new Set<number>();
   let depth = 0;
   for (const b of parseBody(lines.join("\n")).blocks) {
-    if (b.kind !== "leaf") continue;
-    // The reader takes a comment opener indented up to three spaces. One
-    // whose attribute block the body reader refuses (a space after `}`) is
-    // folded into a paragraph, yet is still a comment line to the remap.
-    const own = b.node.type === "paragraph" ? b.lines : b.lines.slice(0, 1);
-    for (const line of own) {
-      if (depth === 0 && COMMENT_LINE.test(line.text.replace(/^ {0,3}/, ""))) out.add(line.abs);
+    if (depth === 0) {
+      const code = new Set<number>();
+      codeLines(b, code);
+      for (const line of b.lines) {
+        // The reader takes a comment opener indented up to three spaces.
+        const raw = (lines[line.abs - 1] ?? "").replace(/^ {0,3}/, "");
+        if (!code.has(line.abs) && COMMENT_LINE.test(raw)) out.add(line.abs);
+      }
     }
+    if (b.kind !== "leaf") continue;
     if (b.marker === "open") depth++;
     else if (b.marker === "close") depth = Math.max(0, depth - 1);
   }
   return out;
+}
+
+/** The lines of every code block in `b`, at any depth of lists and quotes. */
+function codeLines(b: PmdBlock, into: Set<number>): void {
+  if (b.kind === "leaf") {
+    if (b.node.type === "code") for (const l of b.lines) into.add(l.abs);
+    return;
+  }
+  const children = b.kind === "list" ? b.items.flatMap((it) => it.children) : b.children;
+  for (const c of children) codeLines(c, into);
 }
 
 function remapTopLevel(line: string, r: Scanned, ctx: LineContext): void {

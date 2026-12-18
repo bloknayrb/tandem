@@ -24,7 +24,7 @@ import { parseInlines } from "../../src/server/file-io/pmd/inlines.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
 import { parseTableLines } from "../../src/server/file-io/pmd/table.js";
-import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
+import { itemLines, newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 
 const FIXTURES = path.join(__dirname, "../fixtures/pmd");
 const SAMPLES = ["minimal", "article", "report", "invoice", "form"];
@@ -3413,5 +3413,58 @@ describe("PMD save, spec 6c9d3d0 review round 13", () => {
     const lines = writeBlock(node, newReport());
     expect(lines[0]).toBe("~~~ ~`x");
     expect(parseBody(lines.join("\n")).blocks[0].node).toMatchObject({ type: "code", lang: "~`x" });
+  });
+});
+
+describe("PMD save, spec 6c9d3d0 review round 14", () => {
+  it("remaps a comment line folded into a quote at the section's top level", () => {
+    const oldBody = "a\n\nb\n\nfoo";
+    const newBody = `x\n\n${oldBody}`;
+    const r = remapComments(
+      ["> see below", ':: comment {#h at=5 quote="foo"} '],
+      new Map([
+        [1, 3],
+        [3, 5],
+        [5, 7],
+      ]),
+      newBody,
+      oldBody,
+    );
+    expect(r.lines[1]).toContain("at=7");
+  });
+
+  it("lays a rule-led item under its bare marker's column", () => {
+    // The disk marker `1.  ` set column 4; alone on its line, `1.` sets 3.
+    expect(itemLines("1.  ", ["---", "", "    code"], 4)).toEqual([
+      "1.",
+      "   ---",
+      "",
+      "       code",
+    ]);
+  });
+
+  it("indents a rule-led item's content under its bare marker, not its old width", () => {
+    const text = file("1.  ---\n\n        code\n\n    after");
+    const tree = editorTree(text);
+    const item = (tree.children[0] as List).children[0];
+    const last = item.children[item.children.length - 1] as Paragraph;
+    (last.children[0] as { value: string }).value = "edited";
+    const body = bodyOf(savePmd(text, tree).text);
+    expect(loadPmd(file(body)).tree).toMatchObject({
+      children: [
+        {
+          type: "list",
+          children: [
+            {
+              children: [
+                { type: "thematicBreak" },
+                { type: "code", value: "code" },
+                { type: "paragraph", children: [{ value: "edited" }] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
   });
 });

@@ -388,10 +388,10 @@ function needsBlank(children: Nodes[]): boolean {
 /**
  * A code block as its fence can hold it. Line ends are LF (a carriage return
  * would make the file one Tandem refuses to overwrite). The reader takes the
- * language up to the first space and the fence from the leading backticks, so
- * a language's own leading backticks are dropped and anything after a space
- * in it goes to the meta; meta with no language would be read as the
- * language, so it is dropped.
+ * language up to the first space, so anything after a space in it goes to the
+ * meta; meta with no language would be read as the language, so it is
+ * dropped. A backtick in the language is kept: the writer then uses a tilde
+ * fence, after which an info string may hold one.
  */
 function code(node: Code, report: NormalizeReport): Code {
   const value = lfOnly(node.value);
