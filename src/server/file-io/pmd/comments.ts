@@ -20,6 +20,15 @@
  */
 
 import {
+  type AttrBlock,
+  attrId,
+  attrValue,
+  parseAttrBlock,
+  rewriteAttrBlock,
+} from "../../../shared/pmd/attrs.js";
+import { isCloserLine, isDirectiveOpen } from "../../../shared/pmd/block-starts.js";
+import { isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
+import {
   type BodyIndex,
   type IndexedBlock,
   indexBody,
@@ -27,10 +36,7 @@ import {
   quoteSurvives,
   uniqueHolder,
 } from "./anchor.js";
-import { type AttrBlock, attrId, attrValue, parseAttrBlock, rewriteAttrBlock } from "./attrs.js";
-import { isCloserLine, isDirectiveOpen } from "./block-starts.js";
 import { type ListBlock, type PmdBlock, parseBody, type QuoteBlock } from "./blocks.js";
-import { isBlankText, leadingSpace } from "./columns.js";
 import { PAIR_MIN_SAME_KIND, textSimilarity } from "./pair.js";
 
 export interface CommentRemapCounts {
