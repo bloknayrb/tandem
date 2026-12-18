@@ -348,6 +348,26 @@ export function loadPmdInWorker(
   );
 }
 
+/**
+ * Read what the editor draws from a `.pmd`'s non-body sections, in the worker
+ * (the file is untrusted structure). The body is not parsed. Resolves with
+ * `PmdViewData` as JSON.
+ */
+export function readPmdViewInWorker(
+  text: string,
+  limits: Partial<ParseLimits> = {},
+): Promise<string> {
+  const merged = { ...DEFAULT_LIMITS, ...limits };
+  return enqueue(text.length, merged, (limits, budgetCut) =>
+    runInWorker(
+      { kind: "pmd-view", text, ...wire(limits) },
+      limits,
+      budgetCut,
+      "Portable Markdown file",
+    ),
+  );
+}
+
 /** Most comments (replies included) a `.pmd` save will remap. */
 export const MAX_PMD_SAVE_COMMENTS = 2000;
 

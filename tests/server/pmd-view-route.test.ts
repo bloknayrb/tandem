@@ -1,0 +1,164 @@
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { Request, Response } from "express";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * `GET /api/pmd/view` (pmd-render plan, PR A): an open `.pmd`'s style breaks
+ * and form values, for the editor alone.
+ */
+
+const openDocs = new Map<
+  string,
+  { id: string; filePath: string; format: string; readOnly: boolean; source: "file" | "upload" }
+>();
+vi.mock(
+  import("../../src/server/documents/registry.js"),
+  () => ({ getOpenDocs: () => openDocs }) as never,
+);
+
+import { clearPmdViewCache, handleGetPmdView } from "../../src/server/mcp/routes/pmd-view.js";
+import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../src/shared/pmd/view-data.js";
+
+const dir = mkdtempSync(join(tmpdir(), "pmd-view-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+function mockRes() {
+  const res = {
+    _status: 200,
+    _json: undefined as unknown,
+    headers: {} as Record<string, string>,
+    setHeader(k: string, v: string) {
+      this.headers[k.toLowerCase()] = v;
+    },
+    status(code: number) {
+      this._status = code;
+      return this;
+    },
+    json(body: unknown) {
+      this._json = body;
+      return this;
+    },
+  };
+  return res as typeof res & Response;
+}
+
+function req(documentId: string | undefined, remoteAddress = "127.0.0.1"): Request {
+  return {
+    query: documentId ? { documentId } : {},
+    socket: { remoteAddress },
+    headers: {},
+  } as unknown as Request;
+}
+
+function pmd(form: string, style = ""): string {
+  return `%PMD-0.1\n%PMD:meta\ntitle: T\nlang: en\n%PMD:body\n# A {#a}\n${style ? `%PMD:style\n${style}\n` : ""}%PMD:form\n${form}\n%PMD:end\n`;
+}
+
+function open(
+  id: string,
+  text: string,
+  extra: Partial<{ format: string; source: "file" | "upload" }> = {},
+) {
+  const filePath = join(dir, `${id}.pmd`);
+  writeFileSync(filePath, text);
+  openDocs.set(id, { id, filePath, format: "pmd", readOnly: false, source: "file", ...extra });
+  return filePath;
+}
+
+beforeEach(() => {
+  openDocs.clear();
+  clearPmdViewCache();
+});
+
+describe("GET /api/pmd/view", () => {
+  it("refuses a caller that is not on this computer", async () => {
+    open("d", pmd("name: Ada"));
+    const res = mockRes();
+    await handleGetPmdView(req("d", "192.168.1.9"), res);
+    expect(res._status).toBe(403);
+  });
+
+  it("needs a documentId and an open .pmd", async () => {
+    let res = mockRes();
+    await handleGetPmdView(req(undefined), res);
+    expect(res._status).toBe(400);
+    res = mockRes();
+    await handleGetPmdView(req("missing"), res);
+    expect(res._status).toBe(404);
+    open("md", "# hi\n", { format: "md" });
+    res = mockRes();
+    await handleGetPmdView(req("md"), res);
+    expect(res._status).toBe(400);
+  });
+
+  it("answers the file's style breaks, form values and lang, never cached by the browser", async () => {
+    open("d", pmd("name: Ada\nterms: yes", "#a { break-before: page; }"));
+    const res = mockRes();
+    await handleGetPmdView(req("d"), res);
+    const data = res._json as PmdViewData;
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(data.form).toEqual({ name: "Ada", terms: "yes" });
+    expect(data.lang).toBe("en");
+    expect(data.breaks.at(-1)?.chain).toEqual([{ id: "a", classes: [] }]);
+  });
+
+  it("reads the file again once it changes on disk", async () => {
+    const path = open("d", pmd("name: Ada"));
+    const first = mockRes();
+    await handleGetPmdView(req("d"), first);
+    expect((first._json as PmdViewData).form.name).toBe("Ada");
+    writeFileSync(path, pmd("name: Grace!"));
+    const later = new Date(statSync(path).mtimeMs + 5000);
+    utimesSync(path, later, later);
+    const second = mockRes();
+    await handleGetPmdView(req("d"), second);
+    expect((second._json as PmdViewData).form.name).toBe("Grace!");
+  });
+
+  it("answers the default view for an upload or an unreadable file", async () => {
+    open("u", pmd("name: Ada"), { source: "upload" });
+    let res = mockRes();
+    await handleGetPmdView(req("u"), res);
+    expect(res._json).toEqual({ breaks: [...DEFAULT_BREAK_RULES], form: {} });
+    open("bad", "not a pmd file");
+    res = mockRes();
+    await handleGetPmdView(req("bad"), res);
+    expect(res._json).toEqual({ breaks: [...DEFAULT_BREAK_RULES], form: {} });
+  });
+});
+
+/**
+ * The route is the editor's: form values are the user's text, and they reach
+ * no AI path. Only the route table registers it, and no other server module
+ * reads the worker call behind it.
+ */
+describe("pmd view seam", () => {
+  const root = resolve(__dirname, "../../src/server");
+  function files(d: string): string[] {
+    return readdirSync(d).flatMap((n) => {
+      const p = join(d, n);
+      return statSync(p).isDirectory() ? files(p) : p.endsWith(".ts") ? [p] : [];
+    });
+  }
+  it("is imported only by the route table, and its worker call only by the route", () => {
+    const route: string[] = [];
+    const worker: string[] = [];
+    for (const f of files(root)) {
+      const src = readFileSync(f, "utf8");
+      if (/routes\/pmd-view\.js/.test(src)) route.push(f.slice(root.length + 1));
+      if (/readPmdViewInWorker/.test(src)) worker.push(f.slice(root.length + 1));
+    }
+    expect(route.sort()).toEqual(["mcp/api-routes.ts"]);
+    expect(worker.sort()).toEqual(["file-io/md-parse.ts", "mcp/routes/pmd-view.ts"]);
+  });
+});

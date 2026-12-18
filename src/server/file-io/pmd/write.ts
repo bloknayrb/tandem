@@ -22,7 +22,11 @@ import type {
   PhrasingContent,
   Table,
 } from "mdast";
-import { isCloserLine, isDirectiveOpen, isLeafDirective } from "../../../shared/pmd/block-starts.js";
+import {
+  isCloserLine,
+  isDirectiveOpen,
+  isLeafDirective,
+} from "../../../shared/pmd/block-starts.js";
 import { matchEntity } from "../../../shared/pmd/entities.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";

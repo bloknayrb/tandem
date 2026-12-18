@@ -1,0 +1,150 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parseContainer } from "../../src/server/file-io/pmd/container";
+import { parseCompound, pmdViewData, readBreakRules } from "../../src/server/file-io/pmd/view-data";
+import {
+  DEFAULT_BREAK_RULES,
+  MAX_BREAK_RULES,
+  matchesChain,
+  resolveBreaks,
+} from "../../src/shared/pmd/view-data";
+
+/**
+ * What the editor draws from a `.pmd`'s non-body sections (pmd-render plan,
+ * PR A): the style's page breaks matched by LAYOUT 3.2's cascade, the form's
+ * values (SPEC 2.3) and the meta's `lang`.
+ */
+
+function container(text: string) {
+  const parsed = parseContainer(text);
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.error));
+  return parsed.container;
+}
+
+describe("readBreakRules", () => {
+  it("keeps the default sheet's page-break rule first", () => {
+    expect(readBreakRules("")).toEqual([...DEFAULT_BREAK_RULES]);
+  });
+
+  it("reads break rules and skips at-rules, comments and rules with no break", () => {
+    const rules = readBreakRules(
+      [
+        "/* #skip { break-before: page } */",
+        '@font-face { font-family: "x{"; src: url(asset:a); }',
+        "@page { @bottom-center { content: counter(page); } }",
+        "body { font-size: 11pt; }",
+        "h1.cover { font-size: 28pt; break-after: page; }",
+        "#why, note p { break-before: page; page-label: decimal 1; }",
+      ].join("\n"),
+    );
+    expect(rules.slice(1).map((r) => [r.chain, r.before, r.after, r.specificity])).toEqual([
+      [[{ type: "h1", classes: ["cover"] }], undefined, "page", [0, 1, 1]],
+      [[{ id: "why", classes: [] }], "page", undefined, [1, 0, 0]],
+      [
+        [
+          { type: "note", classes: [] },
+          { type: "p", classes: [] },
+        ],
+        "page",
+        undefined,
+        [0, 0, 2],
+      ],
+    ]);
+  });
+
+  it("drops a selector outside the subset and keeps the rest of its list", () => {
+    const rules = readBreakRules("p:first-child, h2 > p, #a { break-before: page }");
+    expect(rules.slice(1).map((r) => r.chain)).toEqual([[{ id: "a", classes: [] }]]);
+  });
+
+  it("caps the number of rules", () => {
+    const css = Array.from(
+      { length: MAX_BREAK_RULES + 50 },
+      (_, i) => `#x${i} { break-before: page }`,
+    ).join("\n");
+    expect(readBreakRules(css)).toHaveLength(MAX_BREAK_RULES);
+  });
+
+  it("finishes on an unclosed block or string", () => {
+    expect(readBreakRules('h1 { content: "x; break-before: page').length).toBeGreaterThanOrEqual(1);
+    expect(readBreakRules("h1 { break-before: page").length).toBe(2);
+  });
+});
+
+describe("parseCompound", () => {
+  it.each([
+    ["h1", { type: "h1", classes: [] }],
+    [".a.b", { classes: ["a", "b"] }],
+    ["note#n.w", { type: "note", id: "n", classes: ["w"] }],
+  ])("reads %s", (src, want) => {
+    expect(parseCompound(src)).toEqual(want);
+  });
+  it.each(["", "#a#b", "p:hover", "*", "[x]"])("refuses %j", (src) => {
+    expect(parseCompound(src)).toBeNull();
+  });
+});
+
+describe("resolveBreaks", () => {
+  const rules = readBreakRules(
+    [
+      "#why { break-before: page }",
+      "h2 { break-before: auto }",
+      "page-break.soft { break-before: auto }",
+    ].join("\n"),
+  );
+
+  it("lets an id beat a type, whatever the order", () => {
+    expect(resolveBreaks(rules, { type: "h2", id: "why" }, [])).toEqual({
+      before: true,
+      after: false,
+    });
+    expect(resolveBreaks(rules, { type: "h2" }, [])).toEqual({ before: false, after: false });
+  });
+
+  it("lets the document's style turn the default page break off", () => {
+    expect(resolveBreaks(rules, { type: "page-break" }, []).before).toBe(true);
+    expect(resolveBreaks(rules, { type: "page-break", classes: ["soft"] }, []).before).toBe(false);
+  });
+
+  it("matches the descendant combinator through any depth", () => {
+    const chain = [
+      { type: "note", classes: [] },
+      { type: "p", classes: [] },
+    ];
+    expect(matchesChain(chain, { type: "p" }, [{ type: "note" }, { type: "blockquote" }])).toBe(
+      true,
+    );
+    expect(matchesChain(chain, { type: "p" }, [{ type: "blockquote" }])).toBe(false);
+  });
+
+  it("lets the later of two equal rules win", () => {
+    const r = readBreakRules("h1 { break-after: page }\nh1 { break-after: avoid }");
+    expect(resolveBreaks(r, { type: "h1" }, []).after).toBe(false);
+  });
+});
+
+describe("pmdViewData", () => {
+  it("reads the form's values and the meta's lang", () => {
+    const c = container(
+      "%PMD-0.1\n%PMD:meta\ntitle: T\nlang: pt-BR\n%PMD:body\nHi\n%PMD:form\nname: Ada\nname: second\nbad line\nterms: yes\n%PMD:end\n",
+    );
+    expect(pmdViewData(c)).toEqual({
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: { name: "Ada", terms: "yes" },
+      lang: "pt-BR",
+    });
+  });
+
+  it("leaves out a lang that is not a language tag", () => {
+    const c = container("%PMD-0.1\n%PMD:meta\nlang: not a tag\n%PMD:body\nHi\n%PMD:end\n");
+    expect(pmdViewData(c).lang).toBeUndefined();
+  });
+
+  it("reads the spec's article sample: the text starts on a new page at #why", () => {
+    const text = readFileSync(join(__dirname, "../fixtures/pmd/article.pmd"), "utf8");
+    const view = pmdViewData(container(text));
+    expect(resolveBreaks(view.breaks, { type: "h2", id: "why" }, []).before).toBe(true);
+    expect(view.lang).toBe("en");
+  });
+});

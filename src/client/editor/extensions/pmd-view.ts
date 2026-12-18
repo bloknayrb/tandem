@@ -8,9 +8,10 @@ import {
   pairMarkers,
   type RawPart,
   readHeadingAttrs,
-  readMarker,
   scanRawRun,
 } from "../../../shared/pmd/view";
+import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../../shared/pmd/view-data";
+import { findBreaks, markerOf } from "./pmd-breaks";
 
 /**
  * Draw a `.pmd` body's PMD constructs over their source (the pmd-render plan).
@@ -51,6 +52,23 @@ interface ViewState {
   /** Selection range constructs reveal against; frozen while `held`. */
   reveal: Reveal;
   held: boolean;
+  /** The file's style breaks and form values, from `GET /api/pmd/view`. */
+  data: PmdViewData;
+}
+
+/** A meta on a transaction: hold or release the reveal, or hand in the file's view data. */
+export interface PmdViewMeta {
+  held?: boolean;
+  data?: PmdViewData;
+}
+
+export const EMPTY_VIEW_DATA: PmdViewData = { breaks: [...DEFAULT_BREAK_RULES], form: {} };
+
+/** What one build reads besides the document. */
+interface Ctx {
+  r: Reveal;
+  form: Record<string, string>;
+  pageBreakOff: Set<number>;
 }
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
@@ -60,17 +78,6 @@ const KNOWN_BOXES = new Set(["note", "figure", "contents", "quote"]);
 
 /** Inline directive content holding markup is shown as source, not half-drawn. */
 const MARKUP = /[*_`\\&<[!]/;
-
-const markerCache = new WeakMap<PmNode, Marker | null>();
-
-function markerOf(node: PmNode): Marker | null {
-  if (node.type.name !== "paragraph" || !node.attrs.markdownHtml) return null;
-  const cached = markerCache.get(node);
-  if (cached !== undefined) return cached;
-  const m = readMarker(node.textContent);
-  markerCache.set(node, m);
-  return m;
-}
 
 function touches(r: Reveal, from: number, to: number): boolean {
   return r.from <= to && r.to >= from;
@@ -100,7 +107,7 @@ function boxClass(name: string): string {
 }
 
 /** Directive markers among one container's children, and the blocks they hold. */
-function decorateChildren(parent: PmNode, start: number, r: Reveal, out: Decoration[]): void {
+function decorateChildren(parent: PmNode, start: number, ctx: Ctx, out: Decoration[]): void {
   const kids: { node: PmNode; pos: number }[] = [];
   parent.forEach((node, offset) => kids.push({ node, pos: start + offset }));
   const markers = kids.map((k) => markerOf(k.node));
@@ -110,33 +117,17 @@ function decorateChildren(parent: PmNode, start: number, r: Reveal, out: Decorat
     const m = markers[i];
     const p = paired[i];
     const end = pos + node.nodeSize;
-    const inner = p.inside[p.inside.length - 1];
     if (m && p.paired) {
-      const shown = touches(r, pos, end);
+      const shown = touches(ctx.r, pos, end);
       if (m.kind === "close") {
-        out.push(
-          Decoration.node(pos, end, {
-            class: `pmd-marker pmd-close${shown ? " pmd-reveal" : ""}${closerBox(paired, markers, i)}`,
-          }),
-        );
-        return;
-      }
-      const leafCls = m.kind === "leaf" ? (m.name === "page-break" ? " pmd-page-break" : " pmd-leaf") : "";
-      const boxCls = m.kind === "open" ? ` pmd-open ${boxClass(m.name)}` : "";
-      out.push(
-        Decoration.node(pos, end, {
-          class: `pmd-marker${boxCls}${leafCls}${shown ? " pmd-reveal" : ""}`,
-          ...(m.lang ? { lang: m.lang } : {}),
-        }),
-      );
-      if (!shown) {
-        // Text starts one past the paragraph's opening position.
-        const t = pos + 1;
-        hide(t, t + m.nameAt.from, out);
-        if (m.attrs) hide(t + m.nameAt.to, t + m.attrs.to, out);
+        const cls = `pmd-marker pmd-close${shown ? " pmd-reveal" : ""}${closerBox(paired, markers, i)}`;
+        out.push(Decoration.node(pos, end, { class: cls }));
+      } else {
+        decorateMarker(m, pos, end, shown, ctx, out);
       }
       return;
     }
+    const inner = p.inside[p.inside.length - 1];
     if (inner) {
       const lang = langOf(markers, p.inside);
       out.push(
@@ -147,6 +138,34 @@ function decorateChildren(parent: PmNode, start: number, r: Reveal, out: Decorat
       );
     }
   });
+}
+
+type OpenOrLeaf = Exclude<Marker, { kind: "close" }>;
+
+/** An opener or a leaf: a labelled box edge, with its colons and attributes hidden. */
+function decorateMarker(
+  m: OpenOrLeaf,
+  pos: number,
+  end: number,
+  shown: boolean,
+  ctx: Ctx,
+  out: Decoration[],
+): void {
+  const band = m.name === "page-break" && !ctx.pageBreakOff.has(pos);
+  const leafCls = m.kind === "leaf" ? (band ? " pmd-page-break" : " pmd-leaf") : "";
+  const boxCls = m.kind === "open" ? ` pmd-open ${boxClass(m.name)}` : "";
+  out.push(
+    Decoration.node(pos, end, {
+      class: `pmd-marker${boxCls}${leafCls}${shown ? " pmd-reveal" : ""}`,
+      ...(m.lang ? { lang: m.lang } : {}),
+      ...(m.id ? { "data-pmd-id": m.id } : {}),
+    }),
+  );
+  if (shown) return;
+  // Text starts one past the paragraph's opening position.
+  const t = pos + 1;
+  hide(t, t + m.nameAt.from, out);
+  if (m.attrs) hide(t + m.nameAt.to, t + m.attrs.to, out);
 }
 
 /** The innermost `lang` among the directives a block sits inside. */
@@ -204,66 +223,97 @@ function rawRuns(block: PmNode, start: number): RawRun[] {
   return runs;
 }
 
-function decoratePart(part: RawPart, base: number, text: string, r: Reveal, out: Decoration[]): void {
-  const from = base + part.at.from;
-  const to = base + part.at.to;
-  if (touches(r, from, to)) {
-    out.push(Decoration.inline(from, to, { class: "pmd-source" }));
-    return;
+type DirectivePart = Extract<RawPart, { kind: "directive" }>;
+
+function imagePart(from: number, to: number, alt: string, out: Decoration[]): void {
+  hide(from, to, out);
+  const label = alt || "Image";
+  out.push(
+    widget(
+      from,
+      () => token("pmd-image", label, { role: "img", "aria-label": label }),
+      `img:${alt}`,
+    ),
+  );
+}
+
+function pageRefPart(from: number, to: number, of: string, out: Decoration[]): void {
+  hide(from, to, out);
+  const attrs = {
+    "data-pmd-of": of,
+    title: "Page numbers need page layout",
+    "aria-label": `Page of ${of}`,
+  };
+  out.push(widget(from, () => token("pmd-page-ref", "p. –", attrs), `page:${of}`));
+}
+
+/** SPEC 2.3: a field shows its text, a check is ticked by `yes`, a choice by its own value. */
+function fieldState(
+  part: DirectivePart,
+  form: Record<string, string>,
+): { on: boolean; shown: string } {
+  const filled = part.fieldName ? form[part.fieldName] : undefined;
+  if (part.name === "field") return { on: false, shown: filled ?? "" };
+  if (part.name === "check") return { on: filled === "yes", shown: "" };
+  return { on: filled !== undefined && filled === part.value, shown: "" };
+}
+
+function fieldPart(
+  from: number,
+  to: number,
+  part: DirectivePart,
+  ctx: Ctx,
+  out: Decoration[],
+): void {
+  hide(from, to, out);
+  const name = part.name;
+  const label = part.fieldName ?? "";
+  const { on, shown } = fieldState(part, ctx.form);
+  const attrs: Record<string, string> = {
+    "aria-label": `Form field ${label}`,
+    "data-pmd-field": label,
+  };
+  if (on) attrs["data-on"] = "";
+  if (name !== "field") {
+    attrs.role = name === "check" ? "checkbox" : "radio";
+    attrs["aria-checked"] = String(on);
   }
-  if (part.kind === "image") {
-    const alt = text.slice(part.alt.from, part.alt.to);
-    hide(from, to, out);
-    out.push(widget(from, () => token("pmd-image", alt || "Image", { role: "img", "aria-label": alt || "Image" }), `img:${alt}`));
-    return;
-  }
-  if (part.kind === "attrs") return;
-  const content = part.content ? text.slice(part.content.from, part.content.to) : null;
-  if (part.name === "page" && part.of) {
-    hide(from, to, out);
-    const of = part.of;
-    out.push(
-      widget(
-        from,
-        () =>
-          token("pmd-page-ref", "p. –", {
-            "data-pmd-of": of,
-            title: "Page numbers need page layout",
-            "aria-label": `Page of ${of}`,
-          }),
-        `page:${of}`,
-      ),
-    );
-    return;
-  }
-  if (part.name === "field" || part.name === "check" || part.name === "choice") {
+  out.push(
+    widget(
+      from,
+      () => token(`pmd-field pmd-field-${name}`, shown, attrs),
+      `${name}:${label}:${part.value ?? ""}:${on}:${shown}`,
+    ),
+  );
+}
+
+const FIELDS = new Set(["field", "check", "choice"]);
+
+/** An inline directive with content (`:mark[...]`), or with none, drawn as a token. */
+function contentPart(
+  from: number,
+  to: number,
+  part: DirectivePart,
+  base: number,
+  text: string,
+  out: Decoration[],
+): void {
+  const content = part.content ? text.slice(part.content.from, part.content.to) : "";
+  if (content === "") {
     hide(from, to, out);
     const name = part.name;
-    const label = part.fieldName ?? "";
     out.push(
-      widget(
-        from,
-        () => token(`pmd-field pmd-field-${name}`, "", { "aria-label": `Form field ${label}`, "data-pmd-field": label }),
-        `${name}:${label}:${part.value ?? ""}`,
-      ),
+      widget(from, () => token("pmd-token", name, { title: `${name} directive` }), `tok:${name}`),
     );
     return;
   }
-  if (content === null || content === "" || MARKUP.test(content)) {
-    if (content === null || content === "") {
-      hide(from, to, out);
-      const name = part.name;
-      out.push(widget(from, () => token("pmd-token", name, { title: `${name} directive` }), `tok:${name}`));
-    }
-    // Content with markup in it stays as source rather than drawn half-parsed.
-    return;
-  }
-  const cf = base + (part.content?.from ?? 0);
-  const ct = base + (part.content?.to ?? 0);
+  // Content with markup in it stays as source rather than drawn half-parsed.
+  if (MARKUP.test(content) || !part.content) return;
+  const cf = base + part.content.from;
+  const ct = base + part.content.to;
   hide(from, cf, out);
   hide(ct, to, out);
-  const cls =
-    part.name === "mark" ? "pmd-mark" : part.name === "span" ? "pmd-span" : "pmd-unknown";
+  const cls = part.name === "mark" ? "pmd-mark" : part.name === "span" ? "pmd-span" : "pmd-unknown";
   out.push(
     Decoration.inline(cf, ct, {
       class: `pmd-content ${cls}`,
@@ -273,7 +323,28 @@ function decoratePart(part: RawPart, base: number, text: string, r: Reveal, out:
   );
 }
 
-function decorateTextblock(block: PmNode, pos: number, r: Reveal, out: Decoration[]): void {
+function decoratePart(
+  part: RawPart,
+  base: number,
+  text: string,
+  ctx: Ctx,
+  out: Decoration[],
+): void {
+  const from = base + part.at.from;
+  const to = base + part.at.to;
+  if (touches(ctx.r, from, to)) {
+    out.push(Decoration.inline(from, to, { class: "pmd-source" }));
+    return;
+  }
+  if (part.kind === "image") imagePart(from, to, text.slice(part.alt.from, part.alt.to), out);
+  else if (part.kind === "attrs") return;
+  else if (part.name === "page" && part.of) pageRefPart(from, to, part.of, out);
+  else if (FIELDS.has(part.name)) fieldPart(from, to, part, ctx, out);
+  else contentPart(from, to, part, base, text, out);
+}
+
+function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration[]): void {
+  const { r } = ctx;
   if (block.attrs.markdownHtml || block.attrs.markdownRaw) return;
   const start = pos + 1;
   const runs = rawRuns(block, start);
@@ -284,15 +355,27 @@ function decorateTextblock(block: PmNode, pos: number, r: Reveal, out: Decoratio
     if (attrs) {
       const from = run.from;
       const to = run.from + run.text.length;
+      // A link to `#id` finds its heading by this (Editor.svelte); never a DOM `id`,
+      // which a document could set to one of the app's own.
+      if (attrs.kind === "attrs" && attrs.id) {
+        out.push(Decoration.node(pos, pos + block.nodeSize, { "data-pmd-id": attrs.id }));
+      }
       if (touches(r, from, to)) return;
       hide(from, to, out);
       if (attrs.kind === "attrs" && attrs.id) {
         const id = attrs.id;
-        out.push(Decoration.widget(to, () => token("pmd-id-tag", `#${id}`), { side: 1, ignoreSelection: true, marks: [], key: `id:${id}` }));
+        out.push(
+          Decoration.widget(to, () => token("pmd-id-tag", `#${id}`), {
+            side: 1,
+            ignoreSelection: true,
+            marks: [],
+            key: `id:${id}`,
+          }),
+        );
       }
       return;
     }
-    for (const part of scanRawRun(run.text)) decoratePart(part, run.from, run.text, r, out);
+    for (const part of scanRawRun(run.text)) decoratePart(part, run.from, run.text, ctx, out);
   });
   if (block.type.name === "paragraph") softBreaks(block, start, out);
 }
@@ -300,25 +383,50 @@ function decorateTextblock(block: PmNode, pos: number, r: Reveal, out: Decoratio
 /** A soft line end draws as a space, as LAYOUT 6.1 joins the lines; the text keeps its `\n`. */
 function softBreaks(block: PmNode, start: number, out: Decoration[]): void {
   block.forEach((child, offset) => {
-    if (!child.isText || child.marks.some((mk) => mk.type.name === "code" || mk.type.name === RAW_MARKDOWN_MARK)) return;
+    if (
+      !child.isText ||
+      child.marks.some((mk) => mk.type.name === "code" || mk.type.name === RAW_MARKDOWN_MARK)
+    )
+      return;
     const s = child.text ?? "";
     for (let i = s.indexOf("\n"); i !== -1; i = s.indexOf("\n", i + 1)) {
-      out.push(Decoration.inline(start + offset + i, start + offset + i + 1, { class: "pmd-soft" }));
+      out.push(
+        Decoration.inline(start + offset + i, start + offset + i + 1, { class: "pmd-soft" }),
+      );
     }
   });
 }
 
 // -- Plugin -------------------------------------------------------------------
 
-export function buildPmdDecorations(doc: PmNode, reveal: Reveal): DecorationSet {
+/** A new sheet starting between two blocks, where the style asks for a page break. */
+function sheetGap(): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "pmd-sheet-gap";
+  el.contentEditable = "false";
+  el.setAttribute("role", "separator");
+  el.setAttribute("aria-label", "Page break");
+  return el;
+}
+
+export function buildPmdDecorations(
+  doc: PmNode,
+  reveal: Reveal,
+  data: PmdViewData = EMPTY_VIEW_DATA,
+): DecorationSet {
   const out: Decoration[] = [];
-  decorateChildren(doc, 0, reveal, out);
+  const breaks = findBreaks(doc, data.breaks);
+  const ctx: Ctx = { r: reveal, form: data.form, pageBreakOff: breaks.pageBreakOff };
+  for (const pos of breaks.gaps) {
+    out.push(Decoration.widget(pos, sheetGap, { side: -1, ignoreSelection: true, key: "pmd-gap" }));
+  }
+  decorateChildren(doc, 0, ctx, out);
   doc.descendants((node, pos) => {
     if (node.isTextblock) {
-      decorateTextblock(node, pos, reveal, out);
+      decorateTextblock(node, pos, ctx, out);
       return false;
     }
-    if (node.childCount > 0 && node.firstChild?.isBlock) decorateChildren(node, pos + 1, reveal, out);
+    if (node.childCount > 0 && node.firstChild?.isBlock) decorateChildren(node, pos + 1, ctx, out);
     return true;
   });
   return DecorationSet.create(doc, out);
@@ -341,27 +449,33 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
       new Plugin<ViewState>({
         key: pmdViewKey,
         state: {
-          init: (_, state) => ({ reveal: selectionReveal(state), held: false }),
+          init: (_, state) => ({
+            reveal: selectionReveal(state),
+            held: false,
+            data: EMPTY_VIEW_DATA,
+          }),
           apply: (tr, prev, _old, state) => {
-            const meta = tr.getMeta(pmdViewKey) as { held: boolean } | undefined;
-            const held = meta ? meta.held : prev.held;
+            const meta = tr.getMeta(pmdViewKey) as PmdViewMeta | undefined;
+            const held = meta?.held ?? prev.held;
+            const data = meta?.data ?? prev.data;
             // Only the local selection reveals: a remote step never moves it.
-            if (held) return { reveal: prev.reveal, held };
-            return { reveal: selectionReveal(state), held };
+            if (held) return { reveal: prev.reveal, held, data };
+            return { reveal: selectionReveal(state), held, data };
           },
         },
         props: {
           decorations(state) {
             if (!isPmd()) return null;
             const st = pmdViewKey.getState(state);
-            return st ? buildPmdDecorations(state.doc, st.reveal) : null;
+            return st ? buildPmdDecorations(state.doc, st.reveal, st.data) : null;
           },
           handleDOMEvents: {
             mousedown(view) {
               if (isPmd()) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: true }));
               const release = () => {
                 window.removeEventListener("mouseup", release, true);
-                if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
+                if (!view.isDestroyed)
+                  view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
               };
               if (isPmd()) window.addEventListener("mouseup", release, true);
               return false;
@@ -371,9 +485,11 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               return false;
             },
             compositionend(view) {
-              if (isPmd()) queueMicrotask(() => {
-                if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
-              });
+              if (isPmd())
+                queueMicrotask(() => {
+                  if (!view.isDestroyed)
+                    view.dispatch(view.state.tr.setMeta(pmdViewKey, { held: false }));
+                });
               return false;
             },
           },

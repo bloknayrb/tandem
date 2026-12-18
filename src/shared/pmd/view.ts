@@ -21,7 +21,15 @@ export interface Span {
 }
 
 export type Marker =
-  | { kind: "open" | "leaf"; name: string; id?: string; lang?: string; nameAt: Span; attrs?: Span }
+  | {
+      kind: "open" | "leaf";
+      name: string;
+      id?: string;
+      classes?: string[];
+      lang?: string;
+      nameAt: Span;
+      attrs?: Span;
+    }
   | { kind: "close" };
 
 /**
@@ -44,6 +52,7 @@ export function readMarker(text: string): Marker | null {
     kind: open ? "open" : "leaf",
     name,
     id: block ? attrId(block) : undefined,
+    classes: block ? attrClasses(block) : undefined,
     lang: block ? attrValue(block, "lang") : undefined,
     nameAt: { from: nameFrom, to: nameFrom + name.length },
     attrs: attrsFrom === -1 ? undefined : { from: attrsFrom, to: text.length },
@@ -103,9 +112,13 @@ export type RawPart =
       value?: string;
     }
   | { kind: "image"; at: Span; alt: Span; assetId?: string }
-  | { kind: "attrs"; at: Span; id?: string };
+  | { kind: "attrs"; at: Span; id?: string; classes?: string[] };
 
 const NAME = /[a-z][a-z0-9-]*/y;
+
+function attrClasses(block: AttrBlock): string[] {
+  return block.items.filter((x) => x.kind === "class").map((x) => x.key);
+}
 
 function attrsAt(s: string, i: number): AttrBlock | null {
   return s[i] === "{" ? parseAttrBlock(s, i) : null;
@@ -125,20 +138,25 @@ function directiveAt(s: string, i: number): RawPart | null {
     j = close + 1;
   }
   const block = attrsAt(s, j);
-  const attrs = block ? { from: j, to: block.end } : undefined;
-  if (block) j = block.end;
   if (!content && !block) return null;
   return {
     kind: "directive",
     name: m[0],
-    at: { from: i, to: j },
+    at: { from: i, to: block ? block.end : j },
     content,
-    attrs,
-    id: block ? attrId(block) : undefined,
-    of: block ? attrValue(block, "of") : undefined,
-    lang: block ? attrValue(block, "lang") : undefined,
-    fieldName: block ? attrValue(block, "name") : undefined,
-    value: block ? attrValue(block, "value") : undefined,
+    ...(block ? directiveAttrs(block, j) : {}),
+  };
+}
+
+/** What a directive's attribute block says, for the parts the editor draws. */
+function directiveAttrs(block: AttrBlock, from: number) {
+  return {
+    attrs: { from, to: block.end },
+    id: attrId(block),
+    of: attrValue(block, "of"),
+    lang: attrValue(block, "lang"),
+    fieldName: attrValue(block, "name"),
+    value: attrValue(block, "value"),
   };
 }
 
@@ -190,5 +208,10 @@ export function scanRawRun(s: string): RawPart[] {
 export function readHeadingAttrs(s: string): RawPart | null {
   const block = attrsAt(s, 0);
   if (!block || block.end !== s.length) return null;
-  return { kind: "attrs", at: { from: 0, to: s.length }, id: attrId(block) };
+  return {
+    kind: "attrs",
+    at: { from: 0, to: s.length },
+    id: attrId(block),
+    classes: attrClasses(block),
+  };
 }

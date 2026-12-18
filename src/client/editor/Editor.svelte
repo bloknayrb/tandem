@@ -12,6 +12,7 @@ import { licenseStore } from "../hooks/useLicense.svelte";
 import { createTandemSettings } from "../hooks/useTandemSettings.svelte";
 import { readStoredName, subscribeToUserName } from "../hooks/useUserName";
 import { attributeActivity } from "../status/attributed-activity";
+import { fetchPmdView } from "../utils/pmd-view";
 import { openServerPath } from "../utils/server-paths";
 import { installContextMenu } from "./context-menu/install";
 // Schema-defining extensions (nodes + marks + static plugins) live in one shared
@@ -27,7 +28,12 @@ import { FindReplaceExtension } from "./extensions/find-replace";
 import { HeadingCollapseExtension } from "./extensions/heading-collapse";
 import { PlaintextBreaksExtension } from "./extensions/plaintext-breaks";
 import { PmdMarksExtension } from "./extensions/pmd-marks";
-import { PmdViewExtension } from "./extensions/pmd-view";
+import {
+  EMPTY_VIEW_DATA,
+  PmdViewExtension,
+  type PmdViewMeta,
+  pmdViewKey,
+} from "./extensions/pmd-view";
 import { RevealFlashExtension } from "./extensions/reveal-flash";
 import { SelectionDecorationExtension } from "./extensions/selection-decoration";
 import { SlashCommandExtension } from "./slash-menu";
@@ -295,6 +301,41 @@ $effect(() => {
   if (ed && !ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(awarenessPluginKey, true));
 });
 
+// -- .pmd: the file's style breaks and form values (pmd-render plan) ---------
+// Fetched per document, and again when the window comes back (the style or
+// form may have been edited in another program). Cleared first so a tab
+// switch never draws one file's breaks over another's body.
+let pmdLang = $state<string | undefined>(undefined);
+$effect(() => {
+  const ed = editor;
+  // The Hocuspocus room name is the document id (registry.ts).
+  const id = provider.configuration.name;
+  const isPmd = format === "pmd";
+  if (!ed || ed.isDestroyed) return;
+  const send = (meta: PmdViewMeta) => {
+    if (!ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta(pmdViewKey, meta));
+  };
+  send({ data: EMPTY_VIEW_DATA });
+  pmdLang = undefined;
+  if (!id || !isPmd) return;
+  let cancelled = false;
+  const load = () =>
+    void fetchPmdView(id).then((data) => {
+      if (cancelled || !data) return;
+      send({ data });
+      pmdLang = data.lang;
+    });
+  load();
+  const onVisible = () => {
+    if (document.visibilityState === "visible") load();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  return () => {
+    cancelled = true;
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+});
+
 // -- A5: spellcheck toggling without recreating the editor ------------------
 // `setOptions({ editorProps })` replaces `editorProps` wholesale (not a
 // shallow merge), so `makeEditorProps` always rebuilds the full object
@@ -429,6 +470,27 @@ function handleEditorAuxClick(e: MouseEvent) {
   interceptAnchorGesture(e, openHref);
 }
 
+// A `.pmd` link to `#id` goes to the block with that id (LAYOUT 4.1). The id is
+// hidden source text, so the browser's own fragment scroll finds nothing; the
+// view layer marks the block with `data-pmd-id` instead.
+function followPmdFragment(e: MouseEvent): boolean {
+  if (format !== "pmd" || !editorRoot || !(e.target instanceof Element)) return false;
+  const href = e.target.closest("a[href]")?.getAttribute("href");
+  if (!href?.startsWith("#") || href.length < 2) return false;
+  let frag: string;
+  try {
+    frag = decodeURIComponent(href.slice(1));
+  } catch {
+    return false;
+  }
+  const target = editorRoot.querySelector(`[data-pmd-id="${CSS.escape(frag)}"]`);
+  if (!target) return false;
+  e.preventDefault();
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+  return true;
+}
+
 function handleEditorClick(e: MouseEvent) {
   // --- Anchor intercept (closes #479, #1420) -------------------------------
   // We want to own every anchor click except in-page fragments: relative links
@@ -437,6 +499,7 @@ function handleEditorClick(e: MouseEvent) {
   // dropped so they can't navigate the editor frame. The body lives in
   // `utils/anchor-intercept.ts` because `auxclick` needs the identical decision
   // and the button/modifier matrix is a security invariant worth unit-testing.
+  if (followPmdFragment(e)) return;
   if (interceptAnchorGesture(e, openHref)) return;
 
   // --- Annotation click ----------------------------------------------------
@@ -500,6 +563,7 @@ function handleEditorClick(e: MouseEvent) {
   role="presentation"
   data-testid="editor-root"
   class:tandem-paged={isPaged}
+  lang={format === "pmd" ? pmdLang : undefined}
 ></div>
 <LinkEditor
   open={showContextLinkEditor}

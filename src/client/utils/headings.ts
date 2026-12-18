@@ -1,6 +1,33 @@
 import type { Editor } from "@tiptap/core";
+import type { Node as PmNode } from "@tiptap/pm/model";
+import { RAW_MARKDOWN_MARK } from "../../shared/constants";
+import { readHeadingAttrs } from "../../shared/pmd/view";
 
 export type HeadingEntry = { text: string; level: number; pos: number };
+
+/**
+ * A heading's text as the reader sees it: a `.pmd` heading's attribute block
+ * (`## Why {#why}`, kept as its last raw run) is drawn hidden, so the outline
+ * leaves it out too.
+ */
+export function headingText(node: PmNode): string {
+  let tail = "";
+  let tailFrom = 0;
+  let at = 0;
+  node.forEach((child) => {
+    const raw = child.isText && child.marks.some((mk) => mk.type.name === RAW_MARKDOWN_MARK);
+    if (raw) {
+      if (tail === "") tailFrom = at;
+      tail += child.text ?? "";
+    } else {
+      tail = "";
+    }
+    at += child.isText ? (child.text ?? "").length : child.textContent.length;
+  });
+  const text = node.textContent;
+  if (!tail || !readHeadingAttrs(tail)) return text;
+  return text.slice(0, tailFrom).trimEnd();
+}
 
 /**
  * Every heading in the document, nested ones included — for NAVIGATION.
@@ -19,7 +46,7 @@ export function walkHeadings(ed: Editor): HeadingEntry[] {
   ed.state.doc.descendants((node, pos) => {
     if (node.type.name !== "heading") return true;
     if (node.attrs.level <= 3) {
-      result.push({ text: node.textContent, level: node.attrs.level as number, pos });
+      result.push({ text: headingText(node), level: node.attrs.level as number, pos });
     }
     // A heading holds only inline content — nothing under it can be a heading.
     return false;
@@ -52,7 +79,7 @@ export function walkSectionHeadings(ed: Editor): HeadingEntry[] {
   ed.state.doc.forEach((node, offset) => {
     if (node.type.name !== "heading") return;
     if (node.attrs.level <= 3) {
-      result.push({ text: node.textContent, level: node.attrs.level as number, pos: offset });
+      result.push({ text: headingText(node), level: node.attrs.level as number, pos: offset });
     }
   });
   return result;

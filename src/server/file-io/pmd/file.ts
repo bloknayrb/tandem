@@ -14,6 +14,7 @@
  * changes another section records the layout again or takes it out).
  */
 import type { Root, RootContent } from "mdast";
+import { htmlCloser } from "../../../shared/pmd/html.js";
 import {
   isCloserLine,
   isDirectiveOpen,
@@ -36,7 +37,6 @@ import {
   withSection,
 } from "./container.js";
 import { openersAtTop, verifyWritten } from "./gate.js";
-import { htmlCloser } from "../../../shared/pmd/html.js";
 import { textSignature } from "./normalize.js";
 import { PmdSaveError, type SaveBodyResult, saveBody } from "./save.js";
 

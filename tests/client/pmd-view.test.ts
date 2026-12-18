@@ -1,0 +1,189 @@
+import { Editor, type JSONContent } from "@tiptap/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { findBreaks } from "../../src/client/editor/extensions/pmd-breaks";
+import { PmdViewExtension, pmdViewKey } from "../../src/client/editor/extensions/pmd-view";
+import { headingText } from "../../src/client/utils/headings";
+import { readBreakRules } from "../../src/server/file-io/pmd/view-data";
+import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../src/shared/pmd/view-data";
+
+/**
+ * The `.pmd` view layer (pmd-render plan, PR A): it draws over the source and
+ * never writes the document. Each case runs against the document as the
+ * reader builds it: marker lines as `markdownHtml` paragraphs, inline
+ * constructs and heading ids as `rawMarkdown` runs.
+ */
+
+const editors: Editor[] = [];
+
+const raw = (text: string): JSONContent => ({
+  type: "text",
+  text,
+  marks: [{ type: "rawMarkdown" }],
+});
+const txt = (text: string): JSONContent => ({ type: "text", text });
+const marker = (text: string): JSONContent => ({
+  type: "paragraph",
+  attrs: { markdownHtml: true },
+  content: [txt(text)],
+});
+const para = (...content: JSONContent[]): JSONContent => ({ type: "paragraph", content });
+const heading = (level: number, ...content: JSONContent[]): JSONContent => ({
+  type: "heading",
+  attrs: { level },
+  content,
+});
+
+function makeEditor(content: JSONContent[], format = "pmd") {
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const editor = new Editor({
+    element,
+    content: { type: "doc", content },
+    extensions: [
+      ...buildSchemaExtensions(),
+      PmdViewExtension.configure({ getFormat: () => format }),
+    ],
+  });
+  editors.push(editor);
+  return editor;
+}
+
+function setData(editor: Editor, data: PmdViewData) {
+  editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { data }));
+}
+
+afterEach(() => {
+  for (const e of editors.splice(0)) e.destroy();
+  document.body.innerHTML = "";
+});
+
+const DOC = [
+  heading(1, txt("Title")),
+  para(txt("Intro.")),
+  heading(2, txt("Why "), raw("{#why .big}")),
+  para(txt("Name: "), raw(":field{name=full-name}")),
+  para(raw(":check{name=terms}"), txt(" I accept.")),
+  para(
+    raw(":choice{name=size value=s}"),
+    txt(" small "),
+    raw(":choice{name=size value=l}"),
+    txt(" large"),
+  ),
+  marker("::: note {#n1}"),
+  para(txt("Inside.")),
+  marker(":::"),
+  marker(":: page-break"),
+  para(txt("End.")),
+];
+
+describe("style page breaks", () => {
+  it("draws a new sheet where the style breaks, and none with only the default sheet", () => {
+    const editor = makeEditor(DOC);
+    expect(editor.view.dom.querySelectorAll(".pmd-sheet-gap")).toHaveLength(0);
+    setData(editor, {
+      breaks: readBreakRules("#why { break-before: page }\nnote { break-after: page }"),
+      form: {},
+    });
+    const gaps = editor.view.dom.querySelectorAll(".pmd-sheet-gap");
+    expect(gaps).toHaveLength(2);
+    expect(gaps[0].nextElementSibling?.tagName).toBe("H2");
+    expect(gaps[1].previousElementSibling?.textContent).toBe(":::");
+  });
+
+  it("matches a heading's classes and a directive's ancestors", () => {
+    const editor = makeEditor(DOC);
+    const b = findBreaks(
+      editor.state.doc,
+      readBreakRules("h2.big { break-before: page }\nnote p { break-after: page }"),
+    );
+    const h2 = editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize;
+    expect(b.gaps.has(h2)).toBe(true);
+    expect(b.gaps.size).toBe(2);
+  });
+
+  it("lets the style turn a page-break leaf off, and draws it as a plain leaf", () => {
+    const editor = makeEditor(DOC);
+    expect(editor.view.dom.querySelector(".pmd-page-break")).not.toBeNull();
+    setData(editor, { breaks: readBreakRules("page-break { break-before: auto }"), form: {} });
+    expect(editor.view.dom.querySelector(".pmd-page-break")).toBeNull();
+    expect(editor.view.dom.querySelectorAll(".pmd-leaf")).toHaveLength(1);
+  });
+
+  it("never draws a break at the start of the body", () => {
+    const editor = makeEditor(DOC);
+    expect(
+      findBreaks(editor.state.doc, readBreakRules("h1 { break-before: page }")).gaps.size,
+    ).toBe(0);
+  });
+});
+
+describe("form values", () => {
+  it("shows a field's text, ticks a check by yes and a choice by its value", () => {
+    const editor = makeEditor(DOC);
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: { "full-name": "Ada Lovelace", terms: "yes", size: "l" },
+    });
+    const dom = editor.view.dom;
+    expect(dom.querySelector('.pmd-field-field[data-pmd-field="full-name"]')?.textContent).toBe(
+      "Ada Lovelace",
+    );
+    expect(dom.querySelector(".pmd-field-check")?.hasAttribute("data-on")).toBe(true);
+    const choices = [...dom.querySelectorAll(".pmd-field-choice")];
+    expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+  });
+
+  it("draws empty fields with no form section", () => {
+    const editor = makeEditor(DOC);
+    expect(editor.view.dom.querySelector(".pmd-field-field")?.textContent).toBe("");
+    expect(editor.view.dom.querySelector(".pmd-field-check")?.hasAttribute("data-on")).toBe(false);
+  });
+});
+
+describe("ids and the outline", () => {
+  it("marks a heading and a directive with their ids, never as a DOM id", () => {
+    const editor = makeEditor(DOC);
+    expect(editor.view.dom.querySelector('[data-pmd-id="why"]')?.tagName).toBe("H2");
+    expect(editor.view.dom.querySelector('[data-pmd-id="n1"]')?.textContent).toBe("::: note {#n1}");
+    expect(editor.view.dom.querySelector("#why")).toBeNull();
+  });
+
+  it("leaves a heading's attribute block out of its outline text", () => {
+    const editor = makeEditor(DOC);
+    expect(headingText(editor.state.doc.child(2))).toBe("Why");
+    expect(headingText(editor.state.doc.child(0))).toBe("Title");
+  });
+});
+
+describe("the document is never written", () => {
+  it("leaves the text and the save path's input alone", () => {
+    const editor = makeEditor(DOC);
+    const before = JSON.stringify(editor.getJSON());
+    setData(editor, {
+      breaks: readBreakRules("#why { break-before: page }"),
+      form: { "full-name": "Ada" },
+    });
+    editor.commands.setTextSelection(3);
+    expect(JSON.stringify(editor.getJSON())).toBe(before);
+  });
+
+  it("draws nothing for a document that is not .pmd", () => {
+    const editor = makeEditor(DOC, "md");
+    setData(editor, {
+      breaks: readBreakRules("#why { break-before: page }"),
+      form: { "full-name": "Ada" },
+    });
+    expect(editor.view.dom.querySelector(".pmd-sheet-gap, .pmd-field, [data-pmd-id]")).toBeNull();
+  });
+});
+
+describe("Enter at the end of a raw line", () => {
+  it("starts an ordinary paragraph", () => {
+    const editor = makeEditor([marker("::: note"), para(txt("x")), marker(":::")]);
+    editor.commands.setTextSelection(1 + "::: note".length);
+    editor.commands.splitBlock();
+    expect(editor.state.doc.child(0).attrs.markdownHtml).toBe(true);
+    expect(editor.state.doc.child(1).attrs.markdownHtml).toBeNull();
+  });
+});

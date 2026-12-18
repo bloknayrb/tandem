@@ -19,6 +19,16 @@
 import type { BlockContent, Heading, List, ListItem } from "mdast";
 import { attrId, parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import {
+  atxOf,
+  isDirectiveOpen,
+  isLeafDirective,
+  unindented,
+} from "../../../shared/pmd/block-starts.js";
+import { dropColumns } from "../../../shared/pmd/columns.js";
+import { unescapeString } from "../../../shared/pmd/entities.js";
+import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
+import { isSpaceOrTab, trimBy, trimEndBy } from "../../../shared/pmd/space.js";
+import {
   type Issue,
   type Line,
   type PCont,
@@ -26,11 +36,6 @@ import {
   type PNode,
   parseTree,
 } from "./block-parse.js";
-import { atxOf, isDirectiveOpen, isLeafDirective, unindented } from "../../../shared/pmd/block-starts.js";
-import { dropColumns } from "../../../shared/pmd/columns.js";
-import { unescapeString } from "../../../shared/pmd/entities.js";
-import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
-import { isSpaceOrTab, trimBy, trimEndBy } from "../../../shared/pmd/space.js";
 import { parseTableLines, tableToMdast } from "./table.js";
 
 export { isCloserLine, isDirectiveOpen } from "../../../shared/pmd/block-starts.js";

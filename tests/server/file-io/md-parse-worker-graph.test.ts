@@ -32,6 +32,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/pair.ts",
   "src/server/file-io/pmd/save.ts",
   "src/server/file-io/pmd/table.ts",
+  "src/server/file-io/pmd/view-data.ts",
   "src/server/file-io/pmd/write-marks.ts",
   "src/server/file-io/pmd/write.ts",
   "src/server/mcp/document-model.ts",
@@ -48,6 +49,7 @@ const REACHABLE = [
   "src/shared/pmd/inline-spans.ts",
   "src/shared/pmd/inlines.ts",
   "src/shared/pmd/space.ts",
+  "src/shared/pmd/view-data.ts",
   "src/shared/positions/types.ts",
   "src/shared/positions/ydoc.ts",
 ];

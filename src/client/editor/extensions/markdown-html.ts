@@ -27,6 +27,11 @@ import { Extension } from "@tiptap/core";
  * pasted/loaded HTML — it is a server-Y.Doc-only attribute. Re-deriving it from
  * the DOM would let pasted content masquerade as raw passthrough and serialize
  * back as un-escaped source, corrupting the document.
+ *
+ * `keepOnSplit: false`: Enter at the end of a raw line (a `.pmd` directive
+ * marker, an HTML block) starts an ordinary paragraph. Kept on split, the new
+ * paragraph was raw too, and whatever was typed into it saved unescaped, as
+ * source the user never meant to write.
  */
 export const MarkdownHtmlExtension = Extension.create({
   name: "markdownHtml",
@@ -38,16 +43,19 @@ export const MarkdownHtmlExtension = Extension.create({
         attributes: {
           markdownHtml: {
             default: null,
+            keepOnSplit: false,
             parseHTML: () => null,
             renderHTML: () => ({}),
           },
           markdownRaw: {
             default: null,
+            keepOnSplit: false,
             parseHTML: () => null,
             renderHTML: (attrs) => (attrs.markdownRaw ? { "data-markdown-raw": "" } : {}),
           },
           markdownFrontmatter: {
             default: null,
+            keepOnSplit: false,
             parseHTML: () => null,
             renderHTML: (attrs) =>
               attrs.markdownFrontmatter ? { "data-markdown-frontmatter": "" } : {},

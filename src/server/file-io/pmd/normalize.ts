@@ -33,7 +33,6 @@ import type {
   Table,
 } from "mdast";
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
-import { parseBody } from "./blocks.js";
 import { htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
 import {
@@ -45,6 +44,7 @@ import {
   trimEndBy,
   trimStartBy,
 } from "../../../shared/pmd/space.js";
+import { parseBody } from "./blocks.js";
 import {
   blankLinkSource,
   imageSource,
