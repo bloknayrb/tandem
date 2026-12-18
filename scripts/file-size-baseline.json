@@ -238,7 +238,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/launcher/contract.ts": {
-      "lines": 918,
+      "lines": 895,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/sse-consumer.ts": {

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Claude Code session Tandem starts for you no longer receives Tandem's own wake-up and greeting messages as if you had typed them: they are now marked as coming from Tandem, which Claude Code 2.1.332 and later asks for (#2627). Older Claude Code versions most likely show them as before.
+
 ## [1.1.0] - 2026-12-17
 
 ### What's New
