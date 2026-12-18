@@ -553,4 +553,47 @@ describe("saving a body with links by reference", () => {
     (tree.children[2] as Paragraph).children = [{ type: "text", value: "Other edited." }];
     expect(savePmd(text, tree).text).toContain("[s]:name[x] here.\n\n[s]: /s\n\nOther edited.");
   });
+  it("splits two merged references whose names share a target", () => {
+    const text = file("See [docs] [guide] now.\n\n[docs]: /x\n[guide]: /x");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
+    const out = savePmd(text, roundTrip(tree)).text;
+    expect(out).toContain("See [docs][][guide] now.");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("applies both rewrites to a first run that starts as a definition and ends before a link", () => {
+    const refs = parseBody("[s]: /s\n[t]: /t").refs;
+    const tree: Root = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "html", value: "[s]:name[x][t]" },
+            { type: "link", url: "/v", children: [{ type: "text", value: "y" }] },
+          ],
+        },
+      ],
+    };
+    const p = normalizeForPmd(tree, undefined, refs).root.children[0] as Paragraph;
+    expect(p.children[0]).toEqual({ type: "html", value: "[s][]:name[x][t][]" });
+  });
+
+  it("escapes a `:` after a shortcut reference only where a definition could start", () => {
+    const refs = parseBody("[RFC]: /r").refs;
+    const para = (children: PhrasingContent[]) => ({ type: "paragraph", children }) as Paragraph;
+    const mid = para([
+      { type: "text", value: "see " },
+      { type: "html", value: "[RFC]" },
+      { type: "text", value: ": it says" },
+    ]);
+    expect(writeBlock(mid, newReport(refs))).toEqual(["see [RFC]: it says"]);
+    const start = para([
+      { type: "html", value: "[RFC]" },
+      { type: "text", value: ": it says" },
+    ]);
+    expect(writeBlock(start, newReport(refs))).toEqual(["[RFC]\\: it says"]);
+  });
 });

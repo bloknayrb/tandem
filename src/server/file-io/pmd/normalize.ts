@@ -253,15 +253,12 @@ function phrasing(
     // A link by reference written `[name]` would take a link or a `[` run
     // straight after it as its name, and starting a paragraph a `:` run as
     // a definition's target: `[name][]` reads the same and takes neither.
-    if (n.type === "html" && collapses(out, k) && endsWithShortcut(n, maps)) {
-      return { type: "html", value: `${n.value}[]` };
-    }
-    // The same inside a run the editor merged (`[s]:name[x]`).
-    if (k === 0 && n.type === "html" && firstLineDefines(out)) {
-      const label = matchLabel(n.value, 0);
-      if (label > 0 && n.value[label] === ":") {
-        return { type: "html", value: `${n.value.slice(0, label)}[]${n.value.slice(label)}` };
-      }
+    // Both rewrites may apply to one run the editor merged.
+    if (n.type === "html") {
+      const value = k === 0 && firstLineDefines(out) ? labelBreak(n.value) : n.value;
+      const collapse = collapses(out, k) && endsWithShortcut(n, maps);
+      if (value !== n.value || collapse)
+        return { type: "html", value: collapse ? `${value}[]` : value };
     }
     const prev = out[k - 1];
     const glued = prev?.type === "text" && /[A-Za-z0-9:]$/.test(prev.value);
@@ -282,6 +279,14 @@ function collapses(out: PhrasingContent[], k: number): boolean {
   if (next?.type !== "html") return false;
   if (next.value.startsWith("[")) return true;
   return k === 0 && next.value.startsWith(":") && firstLineDefines(out);
+}
+
+/** `[s]:…` as `[s][]:…`, so a leading label is no definition's. */
+function labelBreak(value: string): string {
+  const label = matchLabel(value, 0);
+  return label > 0 && value[label] === ":"
+    ? `${value.slice(0, label)}[]${value.slice(label)}`
+    : value;
 }
 
 /** Does a paragraph of these nodes start with a line that reads as a definition? */

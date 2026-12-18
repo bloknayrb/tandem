@@ -255,10 +255,11 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): st
       w = `\\${w}`;
     }
     // A link by reference written `[name]` (alone or ending a merged run)
-    // takes a `(` straight after it as its target and, starting a paragraph,
-    // a `:` as a definition's: either is escaped. (A link or a raw run
+    // takes a `(` straight after it as its target and, as the first node, a
+    // `:` as a definition's: either is escaped. (A link or a raw run
     // straight after it is kept off by `normalize.ts`.)
-    if (n.type === "text" && /^[(:]/.test(w) && endsWithShortcut(prev, [ctx.report.refs])) {
+    const guarded = k === 1 ? /^[(:]/ : /^\(/;
+    if (n.type === "text" && guarded.test(w) && endsWithShortcut(prev, [ctx.report.refs])) {
       w = `\\${w}`;
     }
     out.push(w);

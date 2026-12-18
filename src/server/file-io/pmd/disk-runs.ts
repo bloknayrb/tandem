@@ -20,6 +20,8 @@ import { isShortcutRef } from "./write-marks.js";
 export interface DiskReads {
   refs: RefMap;
   readings: ReadonlySet<string>;
+  /** The references as spelled on disk. */
+  spellings: ReadonlySet<string>;
 }
 
 type HtmlRun = { type: "html"; value: string };
@@ -30,16 +32,20 @@ const SPLIT_MAX = 4000;
 export function diskReads(body: string): DiskReads {
   const disk = parseBody(body);
   const readings = new Set<string>();
+  const spellings = new Set<string>();
   const visit = (nodes: readonly unknown[]) => {
     for (const n of nodes) {
       const r = readingOf(n as HtmlRun);
-      if (r !== undefined) readings.add(r);
+      if (r !== undefined) {
+        readings.add(r);
+        spellings.add((n as HtmlRun).value);
+      }
       const kids = (n as { children?: unknown[] }).children;
       if (kids) visit(kids);
     }
   };
   visit(disk.blocks.map((b) => b.node));
-  return { refs: disk.refs, readings };
+  return { refs: disk.refs, readings, spellings };
 }
 
 /** A reference run's text and target (an image's too), or undefined for any other run. */
@@ -59,11 +65,25 @@ function readingOf(n: HtmlRun): string | undefined {
 export function keptRaw(value: string, refs: RefMap, before?: DiskReads): PhrasingContent[] | null {
   if (!before) return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
   const maps = [refs, before.refs];
+  const split = () => splitInto(value, maps, before);
   for (const m of maps) {
     const back = rawRunsOf(value, m);
-    if (back?.every((n) => onDisk(n, before))) return [{ type: "html", value }];
+    if (!back?.every((n) => onDisk(n, before))) continue;
+    // A reference read the same but spelled as on no run of the disk may be
+    // two merged whose first alone reads so (`[docs][guide]`, where both
+    // names share a target): split it when it splits into more runs.
+    if (back.some((n) => readingOf(n) !== undefined && !before.spellings.has(n.value))) {
+      const pieces = split();
+      if (pieces && pieces.length > back.length) return html(pieces);
+    }
+    return [{ type: "html", value }];
   }
-  return splitInto(value, maps, before)?.map((v) => ({ type: "html", value: v })) ?? null;
+  const pieces = split();
+  return pieces ? html(pieces) : null;
+}
+
+function html(values: string[]): PhrasingContent[] {
+  return values.map((value) => ({ type: "html", value }));
 }
 
 /** A run the disk reads: any run that is no reference, and a reference read the same. */
@@ -110,7 +130,10 @@ function splitInto(value: string, maps: RefMap[], before: DiskReads): string[] |
     const at = best[i];
     if (!at) continue;
     for (const j of ends(i)) {
-      if (!best[j] && one(value.slice(i, j))) best[j] = [...at, value.slice(i, j)];
+      // The most pieces: a merged run that also reads whole is split.
+      if ((best[j]?.length ?? -1) <= at.length && one(value.slice(i, j))) {
+        best[j] = [...at, value.slice(i, j)];
+      }
     }
   }
   return best[value.length] ?? null;
