@@ -29,13 +29,16 @@ vi.mock(
   () => ({ getOpenDocs: () => openDocs }) as never,
 );
 
-const parses = vi.hoisted(() => ({ count: 0 }));
+const parses = vi.hoisted(() => ({ count: 0, busy: false }));
 vi.mock(import("../../src/server/file-io/md-parse.js"), async (importOriginal) => {
   const m = await importOriginal();
   return {
     ...m,
     readPmdViewInWorker: (...a: Parameters<typeof m.readPmdViewInWorker>) => {
       parses.count++;
+      if (parses.busy) {
+        return Promise.reject(Object.assign(new Error("busy"), { code: "PARSE_BUSY" }));
+      }
       return m.readPmdViewInWorker(...a);
     },
   };
@@ -357,14 +360,22 @@ describe("GET /api/pmd/asset", () => {
     expect(parses.count).toBe(1);
   });
 
-  it("answers 503, which the editor retries, when the file can't be opened for now", async () => {
+  it("answers 503, which the editor retries, for a busy parse queue, and 404 for a file that is gone", async () => {
     const path = open("d", withImage("logo", png(4, 4)));
     const v = (await viewOf("d")).assets?.[0].v as string;
     clearPmdViewCache();
-    rmSync(path);
-    const res = mockRes();
-    await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    parses.busy = true;
+    let res = mockRes();
+    try {
+      await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    } finally {
+      parses.busy = false;
+    }
     expect(res._status).toBe(503);
+    rmSync(path);
+    res = mockRes();
+    await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+    expect(res._status).toBe(404);
   });
 
   it("shares one failed parse with the requests waiting on it", async () => {

@@ -17,7 +17,8 @@ import { API_BASE } from "./fileUpload.js";
  * - The Blob's type is the store's own, from `PMD_IMAGE_TYPES`, never the
  *   response's.
  *
- * - A fetch that has not answered in `FETCH_TIMEOUT_MS` is given up on.
+ * - At most `MAX_FETCHES` run at once (the rest wait their turn), and a fetch
+ *   that has not answered `FETCH_TIMEOUT_MS` after it starts is given up on.
  * - A busy server (503), a network error or a timeout is tried again twice, after 1 s
  *   and 3 s. An entry that failed that way is dropped at the next
  *   `setManifest` (each view refetch, on focus), so its next draw tries
@@ -51,6 +52,8 @@ const keyOf = (a: PmdAsset) => `${a.id}\u0000${a.v}`;
 
 /** Settles within this window are drawn together. */
 export const NOTIFY_MS = 50;
+/** Fetches in flight at once: the browser's own per-host limit, so none waits unseen. */
+export const MAX_FETCHES = 6;
 /** A fetch with no answer after this long counts as unreachable. */
 export const FETCH_TIMEOUT_MS = 20_000;
 /** Waits before the retries of a busy or unreachable fetch. */
@@ -65,6 +68,8 @@ export class PmdAssetStore {
   private destroyed = false;
   private notifyQueued = false;
   private snapshot: ImageLookup;
+  private running = 0;
+  private waiting: (() => void)[] = [];
 
   constructor(
     private readonly documentId: string,
@@ -140,29 +145,11 @@ export class PmdAssetStore {
       this.changed();
     };
     const attempt = async (): Promise<Blob> => {
-      // This try's own deadline, joined to the entry's abort by hand
-      // (AbortSignal.any is missing from older WebKit).
-      const ctl = new AbortController();
-      const stop = () => ctl.abort();
-      abort.signal.addEventListener("abort", stop);
-      const timer = setTimeout(stop, FETCH_TIMEOUT_MS);
+      await this.slot();
       try {
-        let res: Response;
-        try {
-          res = await this.fetchImpl(url, { signal: ctl.signal });
-        } catch (err) {
-          throw abort.signal.aborted ? err : new Retryable("network");
-        }
-        if (res.status === 503) throw new Retryable("busy");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        try {
-          return new Blob([await res.arrayBuffer()], { type });
-        } catch (err) {
-          throw abort.signal.aborted ? err : new Retryable("body");
-        }
+        return await this.fetchOnce(url, type as string, abort);
       } finally {
-        clearTimeout(timer);
-        abort.signal.removeEventListener("abort", stop);
+        this.release();
       }
     };
     void (async () => {
@@ -185,6 +172,52 @@ export class PmdAssetStore {
         }
       }
     })();
+  }
+
+  /** One try: its own deadline, from when it gets a slot. */
+  private async fetchOnce(url: string, type: string, abort: AbortController): Promise<Blob> {
+    // Dropped while it waited for a slot: nothing to fetch.
+    if (abort.signal.aborted) throw new DOMException("aborted", "AbortError");
+    // This try's own deadline, joined to the entry's abort by hand
+    // (AbortSignal.any is missing from older WebKit).
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    abort.signal.addEventListener("abort", stop);
+    const timer = setTimeout(stop, FETCH_TIMEOUT_MS);
+    try {
+      let res: Response;
+      try {
+        res = await this.fetchImpl(url, { signal: ctl.signal });
+      } catch (err) {
+        throw abort.signal.aborted ? err : new Retryable("network");
+      }
+      if (res.status === 503) throw new Retryable("busy");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      try {
+        return new Blob([await res.arrayBuffer()], { type });
+      } catch (err) {
+        throw abort.signal.aborted ? err : new Retryable("body");
+      }
+    } finally {
+      clearTimeout(timer);
+      abort.signal.removeEventListener("abort", stop);
+    }
+  }
+
+  /** Wait for one of the `MAX_FETCHES` slots. */
+  private async slot(): Promise<void> {
+    if (this.running < MAX_FETCHES) {
+      this.running++;
+      return;
+    }
+    await new Promise<void>((r) => this.waiting.push(r));
+  }
+
+  /** Hand the slot to the next waiting fetch, or free it. */
+  private release(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.running--;
   }
 
   private changed(): void {

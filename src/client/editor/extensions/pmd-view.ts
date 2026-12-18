@@ -1,12 +1,6 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import {
-  type EditorState,
-  Plugin,
-  PluginKey,
-  TextSelection,
-  type Transaction,
-} from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
@@ -18,9 +12,10 @@ import {
   scanRawRun,
 } from "../../../shared/pmd/view";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../../shared/pmd/view-data";
-import type { ImageLookup, ImageState } from "../../utils/pmd-assets";
+import type { ImageLookup } from "../../utils/pmd-assets";
 import { headingCollapseKey } from "./heading-collapse";
 import { type Breaks, findBreaks, markerOf } from "./pmd-breaks";
+import { imageDecoration, token, widget } from "./pmd-widgets";
 
 /**
  * Draw a `.pmd` body's PMD constructs over their source (the pmd-render plan).
@@ -139,23 +134,6 @@ function hidePart(from: number, to: number, ctx: Ctx, out: Decoration[]): void {
   }
   hide(from, to - 1, out);
   out.push(Decoration.inline(to - 1, to, { class: "pmd-anchor" }));
-}
-
-function widget(
-  pos: number,
-  make: (view: EditorView, getPos: () => number | undefined) => HTMLElement,
-  key: string,
-): Decoration {
-  return Decoration.widget(pos, make, { side: -1, ignoreSelection: true, marks: [], key });
-}
-
-function token(cls: string, text: string, attrs: Record<string, string> = {}): HTMLElement {
-  const el = document.createElement("span");
-  el.className = cls;
-  el.contentEditable = "false";
-  el.textContent = text;
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  return el;
 }
 
 // -- Blocks -------------------------------------------------------------------
@@ -283,45 +261,7 @@ function rawRuns(block: PmNode, start: number): RawRun[] {
 
 type DirectivePart = Extract<RawPart, { kind: "directive" }>;
 
-/**
- * A checked image asset drawn at its own size (CSS caps the width); the box is
- * reserved before it loads. A press on it puts the caret at the start of its
- * source, which then shows to edit: an image is not text the browser can place
- * a caret in.
- */
-function imageEl(
-  img: Extract<ImageState, { state: "url" }>,
-  alt: string,
-  view: EditorView,
-  getPos: () => number | undefined,
-): HTMLElement {
-  const el = document.createElement("img");
-  el.addEventListener("mousedown", (e) => {
-    if (e.button !== 0) return;
-    const pos = getPos();
-    if (pos === undefined || view.isDestroyed) return;
-    e.preventDefault();
-    view.focus();
-    const caret = TextSelection.create(view.state.doc, pos); // selection-ok: collapsed caret, user press
-    view.dispatch(view.state.tr.setSelection(caret)); // selection-ok: a collapsed caret, on the user's press
-  });
-  el.className = "pmd-image-img";
-  el.contentEditable = "false";
-  el.draggable = false;
-  // Never empty: an empty alt hides the image from a screen reader, which read its token.
-  el.alt = alt;
-  el.width = img.w;
-  el.height = img.h;
-  el.src = img.url;
-  return el;
-}
-
-/**
- * An image: the asset itself once the store has it, else its alternative text
- * (while it loads, and for good when it is not a drawable asset of the file).
- * The key holds the state, so the widget is redrawn when the image arrives,
- * and the occurrence, so two of the same asset are two widgets.
- */
+/** An image's source, hidden, with the image (or its description) drawn in its place. */
 function imagePart(
   from: number,
   to: number,
@@ -332,27 +272,7 @@ function imagePart(
   out: Decoration[],
 ): void {
   hidePart(from, to, ctx, out);
-  const label = alt || "Image";
-  const img = assetId ? ctx.images.get(assetId) : undefined;
-  if (assetId && img?.state === "url") {
-    out.push(
-      widget(
-        from,
-        (view, getPos) => imageEl(img, label, view, getPos),
-        `img:${img.url}:${occurrence}:${alt}`,
-      ),
-    );
-    return;
-  }
-  const state = img?.state ?? "none";
-  const cls = state === "pending" ? "pmd-image pmd-image-pending" : "pmd-image";
-  out.push(
-    widget(
-      from,
-      () => token(cls, label, { role: "img", "aria-label": label }),
-      `img:${state}:${alt}`,
-    ),
-  );
+  out.push(imageDecoration(from, alt, assetId, occurrence, ctx.images));
 }
 
 function pageRefPart(from: number, to: number, of: string, ctx: Ctx, out: Decoration[]): void {

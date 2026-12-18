@@ -443,6 +443,15 @@ describe("images (PR C)", () => {
     expect(editor.view.dom.querySelector("img")).toBeNull();
   });
 
+  it("shows the description in place of an image the browser can't decode", () => {
+    const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
+    setImages(editor, { logo: url });
+    const img = editor.view.dom.querySelector("img") as HTMLImageElement;
+    img.dispatchEvent(new Event("error"));
+    expect(editor.view.dom.querySelector("img")).toBeNull();
+    expect(editor.view.dom.querySelector(".pmd-image")?.textContent).toBe("Logo");
+  });
+
   it("shows the source, not the image, under the caret", () => {
     const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
     setImages(editor, { logo: url });

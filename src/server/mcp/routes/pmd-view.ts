@@ -130,10 +130,14 @@ function findPmd(req: Request, res: Response): OpenPmd | null {
   return entry;
 }
 
-/** A failure worth trying again: the parse queue was busy, or the filesystem said no for now. */
+/**
+ * A failure worth trying again: the parse queue was busy, or the filesystem
+ * said "not now". A missing or unreadable file (ENOENT, EACCES) is not one.
+ */
+const TRANSIENT = new Set(["PARSE_BUSY", "EBUSY", "EMFILE", "ENFILE", "EAGAIN"]);
 function isTransient(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
-  return typeof code === "string" && (code === "PARSE_BUSY" || /^E[A-Z]+$/.test(code));
+  return typeof code === "string" && TRANSIENT.has(code);
 }
 
 function unavailable(res: Response): void {
@@ -230,9 +234,9 @@ export async function handleGetPmdAsset(req: Request, res: Response): Promise<vo
     res.setHeader("Content-Length", String(bytes.length));
     res.status(200).end(bytes);
   } catch (err) {
-    // A busy parse queue or a filesystem error (EBUSY while another program
-    // saves, EMFILE) is worth the editor's retry; a file that parses as no
-    // `.pmd` has no images to give.
+    // A busy parse queue or a passing filesystem refusal (EBUSY while another
+    // program saves, EMFILE) is worth the editor's retry; a file that is gone,
+    // unreadable or parses as no `.pmd` has no images to give.
     if (isTransient(err)) unavailable(res);
     else notFound();
   }
@@ -363,6 +367,9 @@ function cachedHit(
 ): { data: PmdViewData | null; bytes: Map<string, Buffer> | null } | null {
   const hit = cache.get(docId);
   if (!hit || !sameFile(hit, filePath, stat)) return null;
+  // Used: to the back of the view LRU, whose eviction also drops the bytes.
+  cache.delete(docId);
+  cache.set(docId, hit);
   const held = bytesCache.get(docId);
   const bytes = held && sameFile(held, filePath, stat) ? held.assets : null;
   if (held && bytes) {

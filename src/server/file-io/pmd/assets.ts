@@ -17,6 +17,9 @@
  * Anything else is left out and the editor shows the image's alternative text.
  * The first asset of a repeated id wins (a repeat makes the file invalid).
  * GIF and WebP frame counts are not read: an animation draws like any other.
+ * Only a JPEG's EXIF orientation is applied to its size; a PNG or WebP that
+ * carries one (rare) gets the stored size, and CSS's `height: auto` keeps the
+ * drawn image's own proportions once it loads.
  */
 import { createHash } from "node:crypto";
 import {

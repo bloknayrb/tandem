@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FETCH_TIMEOUT_MS,
   type ImageLookup,
+  MAX_FETCHES,
   NOTIFY_MS,
   PmdAssetStore,
   RETRY_MS,
@@ -166,6 +167,35 @@ describe("PmdAssetStore", () => {
     }
   });
 
+  it("runs at most MAX_FETCHES fetches at once", async () => {
+    const pending: (() => void)[] = [];
+    let live = 0;
+    let peak = 0;
+    const f = vi.fn(
+      () =>
+        new Promise<Response>((r) => {
+          live++;
+          peak = Math.max(peak, live);
+          pending.push(() => {
+            live--;
+            r(new Response(new Uint8Array([1])));
+          });
+        }),
+    );
+    const store = new PmdAssetStore("d", () => undefined, f as never);
+    const ids = Array.from({ length: MAX_FETCHES + 4 }, (_, i) => `i${i}`);
+    store.setManifest(ids.map((id) => ({ ...logo, id })));
+    for (const id of ids) store.lookup().get(id);
+    await flush();
+    expect(f).toHaveBeenCalledTimes(MAX_FETCHES);
+    while (pending.length) {
+      pending.shift()?.();
+      await flush();
+    }
+    expect(f).toHaveBeenCalledTimes(ids.length);
+    expect(peak).toBe(MAX_FETCHES);
+  });
+
   it("draws a burst of images once", async () => {
     const f = okFetch();
     const onChange = vi.fn();
@@ -205,6 +235,7 @@ describe("PmdAssetStore", () => {
     const store = new PmdAssetStore("d", onChange, f as never);
     store.setManifest([logo]);
     store.lookup().get("logo");
+    await flush();
     const signal = (f.mock.calls[0][1] as RequestInit).signal as AbortSignal;
     store.destroy();
     expect(signal.aborted).toBe(true);
