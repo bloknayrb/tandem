@@ -580,7 +580,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
       lastBreaks = { doc, rules, breaks };
       return breaks;
     };
-    let release: (() => void) | null = null;
+    let release: ((e?: Event) => void) | null = null;
     // The hold ends on mouseup, or on what ends a native drag instead (no mouseup follows one).
     const RELEASE_EVENTS = ["mouseup", "dragend", "drop", "pointercancel", "blur"] as const;
     const hold = (view: EditorView) => {
@@ -600,6 +600,17 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
     return [
       new Plugin<ViewState>({
         key: pmdViewKey,
+        // An editor destroyed mid-press (tab closed, editor rebuilt) drops its hold's
+        // window listeners, which would otherwise pin the old view until a release.
+        // A plugin view is also destroyed and made again when the plugin set changes,
+        // with the editor alive; the hold stays then. The editor is marked destroyed
+        // only after its plugin views go, hence the microtask.
+        view: (v) => ({
+          destroy: () =>
+            queueMicrotask(() => {
+              if (v.isDestroyed) release?.();
+            }),
+        }),
         state: {
           init: (_, state) => ({
             reveal: selectionReveal(state),

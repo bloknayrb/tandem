@@ -151,6 +151,24 @@ describe("GET /api/pmd/view", () => {
     expect(res._status).toBe(503);
   });
 
+  it("forgets a closed document's view at the next request", async () => {
+    const text = pmd("secret: 42");
+    const path = open("c1", text);
+    const stamp = new Date(Math.floor(statSync(path).mtimeMs / 1000) * 1000);
+    utimesSync(path, stamp, stamp);
+    await handleGetPmdView(req("c1"), mockRes());
+    openDocs.delete("c1");
+    open("c2", pmd("name: Ada"));
+    await handleGetPmdView(req("c2"), mockRes());
+    // Reopened with the same size and mtime but unreadable bytes: a remembered
+    // view would answer 200; a forgotten one reads the file and fails.
+    open("c1", "x".repeat(text.length));
+    utimesSync(path, stamp, stamp);
+    const res = mockRes();
+    await handleGetPmdView(req("c1"), res);
+    expect(res._status).toBe(503);
+  });
+
   it("does not parse a file that failed again until it changes", async () => {
     const good = pmd("name: Ada");
     const path = open("slow", "x".repeat(good.length));

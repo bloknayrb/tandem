@@ -11,7 +11,7 @@
  */
 import { type AttrBlock, attrId, attrValue, parseAttrBlock } from "./attrs.js";
 import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
-import { clearHtmlCache } from "./html.js";
+import { clearHtmlCache, matchAutolink, matchInlineHtml } from "./html.js";
 import { clearSpanCache, matchBracket, matchTarget } from "./inline-spans.js";
 
 /** A span of a string, `from` inclusive and `to` exclusive. */
@@ -175,6 +175,11 @@ function imageAt(s: string, i: number): RawPart | null {
   };
 }
 
+/** End of the autolink or inline HTML at `i` (a `<`), or -1. */
+function htmlOrAutolinkEnd(s: string, i: number): number {
+  return matchAutolink(s, i)?.end ?? matchInlineHtml(s, i);
+}
+
 /**
  * The constructs in one raw run's text, in order. Adjacent raw runs reach
  * the editor as one text node, so the scan walks the whole string; text that
@@ -185,6 +190,13 @@ export function scanRawRun(s: string): RawPart[] {
   try {
     let i = 0;
     while (i < s.length) {
+      // An autolink or inline HTML is skipped whole, as the reader does: a
+      // `:mark[x]` inside a tag's attribute value is not a construct.
+      const skip = s[i] === "<" ? htmlOrAutolinkEnd(s, i) : -1;
+      if (skip > i) {
+        i = skip;
+        continue;
+      }
       const part = directiveAt(s, i) ?? imageAt(s, i);
       if (part) {
         parts.push(part);

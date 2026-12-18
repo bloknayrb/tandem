@@ -64,6 +64,12 @@ describe("pairMarkers", () => {
 });
 
 describe("scanRawRun", () => {
+  it("skips inline HTML and autolinks whole, as the reader does", () => {
+    expect(scanRawRun('<span title=" :mark[x]">')).toEqual([]);
+    expect(scanRawRun("<https://e.x/:mark[x]>")).toEqual([]);
+    expect(scanRawRun('<b title="a"> :mark[y]')).toHaveLength(1);
+  });
+
   it("finds a directive's content and attributes", () => {
     const s = ":mark[unaudited]";
     const [p] = scanRawRun(s);

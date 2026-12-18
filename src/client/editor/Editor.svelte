@@ -502,7 +502,10 @@ function followPmdFragment(e: MouseEvent): boolean {
   const target = editorRoot.querySelector(`[data-pmd-id="${CSS.escape(frag)}"]`);
   if (!target) return false;
   e.preventDefault();
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Tandem's own Reduce motion setting, or the OS one (as SidePanel does).
+  const reduce =
+    settingsState.settings.reduceMotion ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   target.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
   return true;
 }

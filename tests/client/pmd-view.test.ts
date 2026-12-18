@@ -1,6 +1,6 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import {
   HeadingCollapseExtension,
@@ -256,6 +256,22 @@ describe("the held reveal", () => {
     expect(pmdViewKey.getState(editor.state)?.held).toBe(true);
     window.dispatchEvent(new FocusEvent("blur"));
     expect(pmdViewKey.getState(editor.state)?.held).toBe(false);
+  });
+
+  it("drops its window listeners when the editor is destroyed mid-press", async () => {
+    const editor = makeEditor([para(txt("ab "), raw(":mark[hi]"))]);
+    const removed: string[] = [];
+    const spy = vi.spyOn(window, "removeEventListener").mockImplementation(function (
+      this: Window,
+      type: string,
+    ) {
+      removed.push(type);
+    } as never);
+    editor.view.dom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    editor.destroy();
+    await Promise.resolve();
+    spy.mockRestore();
+    expect(removed).toEqual(expect.arrayContaining(["mouseup", "dragend", "blur"]));
   });
 
   it("keeps a composition held through a mouseup, and lets blur end it", () => {

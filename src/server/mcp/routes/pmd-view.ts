@@ -50,8 +50,19 @@ export function clearPmdViewCache(): void {
   cache.clear();
 }
 
+/**
+ * Drop the entries of documents no longer open: one can hold a form's values,
+ * which may be personal, so it goes at the next request rather than when 32
+ * others push it out.
+ */
+function forgetClosed(): void {
+  const open = new Set([...getOpenDocs().values()].map((d) => d.id));
+  for (const key of cache.keys()) if (!open.has(key)) cache.delete(key);
+}
+
 export async function handleGetPmdView(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "no-store");
+  forgetClosed();
   if (!isLoopback(req.socket.remoteAddress)) {
     res.status(403).json({ error: "FORBIDDEN", message: "Loopback only." });
     return;
