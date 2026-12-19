@@ -11,10 +11,17 @@ import {
   readHeadingAttrs,
   scanRawRun,
 } from "../../../shared/pmd/view";
-import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../../shared/pmd/view-data";
+import {
+  DEFAULT_BREAK_RULES,
+  type NumberRule,
+  type PmdViewData,
+} from "../../../shared/pmd/view-data";
 import type { ImageLookup } from "../../utils/pmd-assets";
+import { annotationPluginKey } from "./annotation";
+import { findReplaceKey } from "./find-replace";
 import { headingCollapseKey } from "./heading-collapse";
 import { type Breaks, findBreaks, markerOf } from "./pmd-breaks";
+import { decorateTable } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
 
 /**
@@ -100,6 +107,23 @@ interface Ctx {
    * widget's key does not change when the caret reveals an earlier use.
    */
   uses: Map<string, number>;
+  numbers: readonly NumberRule[];
+  /** Ranges that show a drawn table's source: annotations and the active find match. */
+  marks: Overlays;
+}
+
+/** What another plugin draws over the text, which a drawn table would cover. */
+export interface Overlays {
+  annotations: DecorationSet | null;
+  find: Reveal | null;
+}
+
+const NO_OVERLAYS: Overlays = { annotations: null, find: null };
+const NO_NUMBERS: readonly NumberRule[] = [];
+
+function overlaid(o: Overlays, from: number, to: number): boolean {
+  if (o.find && touches(o.find, from, to)) return true;
+  return (o.annotations?.find(from, to).length ?? 0) > 0;
 }
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
@@ -450,7 +474,14 @@ function decorateHeadingAttrs(run: RunInfo, from: number, ctx: Ctx, out: Decorat
 }
 
 function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration[]): void {
-  if (block.attrs.markdownHtml || block.attrs.markdownRaw) return;
+  if (block.attrs.markdownHtml) {
+    const from = pos + 1;
+    const to = from + block.content.size;
+    const shown = touches(ctx.r, from, to) || overlaid(ctx.marks, from, to);
+    decorateTable(block, pos, shown, ctx.numbers, pmdViewKey, out);
+    return;
+  }
+  if (block.attrs.markdownRaw) return;
   const start = pos + 1;
   const info = blockInfo(block);
   ctx.block = { from: start, to: start + block.content.size };
@@ -502,6 +533,7 @@ export function buildPmdDecorations(
   data: PmdViewData = EMPTY_VIEW_DATA,
   breaks: Breaks = findBreaks(doc, data.breaks),
   images: ImageLookup = NO_IMAGES,
+  marks: Overlays = NO_OVERLAYS,
 ): DecorationSet {
   const out: Decoration[] = [];
   const ctx: Ctx = {
@@ -512,6 +544,8 @@ export function buildPmdDecorations(
     covered: -1,
     images,
     uses: new Map(),
+    numbers: data.numbers ?? NO_NUMBERS,
+    marks,
   };
   for (const pos of breaks.gaps) {
     out.push(Decoration.widget(pos, sheetGap, { side: -1, ignoreSelection: true, key: "pmd-gap" }));
@@ -547,6 +581,21 @@ function visibleBreaks(state: EditorState, breaks: Breaks): Breaks {
   return gaps.size === breaks.gaps.size ? breaks : { ...breaks, gaps };
 }
 
+/** The annotations and the active find match, read from their own plugins. */
+function overlaysOf(state: EditorState): Overlays {
+  const ann = annotationPluginKey.getState(state);
+  const fr = findReplaceKey.getState(state);
+  const active = fr && fr.activeIndex >= 0 ? fr.matches[fr.activeIndex] : undefined;
+  return {
+    annotations: ann instanceof DecorationSet ? ann : null,
+    find: active ? { from: active.from, to: active.to } : null,
+  };
+}
+
+function sameRange(a: Reveal | null, b: Reveal | null): boolean {
+  return a === b || (a !== null && b !== null && a.from === b.from && a.to === b.to);
+}
+
 function selectionReveal(state: EditorState): Reveal {
   return { from: state.selection.from, to: state.selection.to };
 }
@@ -580,6 +629,8 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
       data: PmdViewData;
       images: ImageLookup;
       collapse: unknown;
+      annotations: DecorationSet | null;
+      find: Reveal | null;
       from: number;
       to: number;
       set: DecorationSet;
@@ -663,6 +714,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
             // A cursor tick from a collaborator changes nothing drawn here.
             // The collapse decorations are rebuilt whenever a section folds.
             const collapse = headingCollapseKey.getState(state)?.decoSet;
+            const marks = overlaysOf(state);
             const l = last;
             if (
               l &&
@@ -670,18 +722,29 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               l.data === st.data &&
               l.images === st.images &&
               l.collapse === collapse &&
+              l.annotations === marks.annotations &&
+              sameRange(l.find, marks.find) &&
               l.from === st.reveal.from &&
               l.to === st.reveal.to
             ) {
               return l.set;
             }
             const breaks = visibleBreaks(state, breaksFor(state.doc, st.data.breaks));
-            const set = buildPmdDecorations(state.doc, st.reveal, st.data, breaks, st.images);
+            const set = buildPmdDecorations(
+              state.doc,
+              st.reveal,
+              st.data,
+              breaks,
+              st.images,
+              marks,
+            );
             last = {
               doc: state.doc,
               data: st.data,
               images: st.images,
               collapse,
+              annotations: marks.annotations,
+              find: marks.find,
               from: st.reveal.from,
               to: st.reveal.to,
               set,

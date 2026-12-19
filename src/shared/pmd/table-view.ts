@@ -155,40 +155,55 @@ function directiveFrame(lines: { text: string; at: number }[], attrs?: string): 
     captionSide: "bottom",
   };
   // Column lines, then a caption or the table, then a caption if none came first.
-  let stage: "columns" | "before" | "table" | "after" = "columns";
-  let paragraphs = 0;
-  let inCaption = false;
+  const walk: Walk = { stage: "columns", paragraphs: 0, inCaption: false };
   for (let k = 1; k < end; k++) {
-    const { text, at } = lines[k];
-    if (text === "") {
-      inCaption = false;
-      if (stage === "table") stage = "after";
-      continue;
-    }
-    const leaf = isLeafDirective(text);
-    if (leaf) {
-      if (stage !== "columns" || leaf[1] !== "column") return null;
-      const block = leaf[2] === undefined ? EMPTY_ATTRS : parseAttrBlock(leaf[2], 0);
-      if (!block) return null;
-      frame.columns.push(block);
-      continue;
-    }
-    if (text.startsWith("|")) {
-      if (stage === "after" || (inCaption && stage === "before")) return null;
-      if (stage === "before") frame.captionSide = "top";
-      stage = "table";
-      frame.tableLines.push(text);
-      frame.tableAt.push(at);
-      continue;
-    }
-    if (stage === "table" || isDirectiveOpen(text) || isCloserLine(text)) return null;
-    // A caption is one paragraph, before the table or after it.
-    if (!inCaption && ++paragraphs > 1) return null;
-    inCaption = true;
-    if (stage === "columns") stage = "before";
-    frame.caption.push(text.trim());
+    if (!frameLine(frame, walk, lines[k].text, lines[k].at)) return null;
   }
   return frame.tableLines.length === 0 ? null : frame;
+}
+
+interface Walk {
+  stage: "columns" | "before" | "table" | "after";
+  paragraphs: number;
+  inCaption: boolean;
+}
+
+/** A `:: column {…}` line: only before the caption and the table. */
+function columnLine(frame: Frame, w: Walk, leaf: RegExpMatchArray): boolean {
+  if (w.stage !== "columns" || leaf[1] !== "column") return false;
+  const block = leaf[2] === undefined ? EMPTY_ATTRS : parseAttrBlock(leaf[2], 0);
+  if (!block) return false;
+  frame.columns.push(block);
+  return true;
+}
+
+/** A table line: the table is one run of them, after a caption only if a blank line ends it. */
+function tableLine(frame: Frame, w: Walk, text: string, at: number): boolean {
+  if (w.stage === "after" || (w.inCaption && w.stage === "before")) return false;
+  if (w.stage === "before") frame.captionSide = "top";
+  w.stage = "table";
+  frame.tableLines.push(text);
+  frame.tableAt.push(at);
+  return true;
+}
+
+/** One line inside a `::: table` directive, into `frame`; false when it can't be there. */
+function frameLine(frame: Frame, w: Walk, text: string, at: number): boolean {
+  if (text === "") {
+    w.inCaption = false;
+    if (w.stage === "table") w.stage = "after";
+    return true;
+  }
+  const leaf = isLeafDirective(text);
+  if (leaf) return columnLine(frame, w, leaf);
+  if (text.startsWith("|")) return tableLine(frame, w, text, at);
+  if (w.stage === "table" || isDirectiveOpen(text) || isCloserLine(text)) return false;
+  // A caption is one paragraph, before the table or after it.
+  if (!w.inCaption && ++w.paragraphs > 1) return false;
+  w.inCaption = true;
+  if (w.stage === "columns") w.stage = "before";
+  frame.caption.push(text.trim());
+  return true;
 }
 
 const EMPTY_ATTRS: AttrBlock = { items: [], start: 0, end: 0 };

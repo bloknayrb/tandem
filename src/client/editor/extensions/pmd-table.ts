@@ -1,0 +1,198 @@
+import type { Node as PmNode } from "@tiptap/pm/model";
+import { type PluginKey, TextSelection } from "@tiptap/pm/state";
+import { Decoration, type EditorView } from "@tiptap/pm/view";
+import {
+  readTableBlock,
+  type TableCellView,
+  type TableRowView,
+  type TableView,
+} from "../../../shared/pmd/table-view";
+import {
+  formatNumber,
+  type NumberFormat,
+  type NumberRule,
+  resolveNumberFormat,
+  type StyleElement,
+} from "../../../shared/pmd/view-data";
+
+/**
+ * A `.pmd`'s raw table blocks drawn as tables (pmd-render PR B).
+ *
+ * A table Tandem's editor table can't hold reaches the editor as one raw
+ * paragraph of source lines. While the local selection (and every annotation
+ * and the active find match) stays out of it, its source is hidden but for an
+ * unseen last character (the caret's landing place) and a real `<table>` is
+ * drawn in its place. Text from the file only ever becomes `textContent`, never
+ * markup, a class or an attribute name. A press on a cell puts the caret on
+ * that cell's source, which then shows to edit.
+ */
+
+const viewCache = new WeakMap<PmNode, TableView | null>();
+
+/** The table a raw paragraph holds, or null; cached by node identity. */
+export function tableViewOf(node: PmNode): TableView | null {
+  if (node.type.name !== "paragraph" || !node.attrs.markdownHtml) return null;
+  const hit = viewCache.get(node);
+  if (hit !== undefined) return hit;
+  // Offsets into the text are document offsets only when the block is all text.
+  let allText = node.childCount > 0;
+  node.forEach((child) => {
+    if (!child.isText) allText = false;
+  });
+  const view = allText ? readTableBlock(node.textContent) : null;
+  viewCache.set(node, view);
+  return view;
+}
+
+interface Drawn {
+  rules: readonly NumberRule[];
+  key: string;
+  /** Number cells as shown (LAYOUT 7.3); a cell missing here shows as written. */
+  shown: Map<TableCellView, string>;
+}
+
+const drawnCache = new WeakMap<PmNode, Drawn>();
+const nodeIds = new WeakMap<PmNode, number>();
+let nextId = 0;
+
+function formatSig(f: NumberFormat): string {
+  return `${f.decimal}\u0000${f.group ?? ""}\u0000${f.minus}`;
+}
+
+/** The number cells' shown text and the widget's key, cached by node and rules. */
+function drawnFor(node: PmNode, t: TableView, rules: readonly NumberRule[]): Drawn {
+  const hit = drawnCache.get(node);
+  if (hit && hit.rules === rules) return hit;
+  let id = nodeIds.get(node);
+  if (id === undefined) {
+    id = nextId++;
+    nodeIds.set(node, id);
+  }
+  const shown = new Map<TableCellView, string>();
+  const sigs: string[] = [];
+  const table: StyleElement = { type: "table", id: t.id, classes: t.classes };
+  for (const row of t.body) {
+    const tr: StyleElement = { type: "tr", id: row.id, classes: row.classes };
+    for (const cell of row.cells) {
+      if (cell.numberRaw === undefined || cell.decimals === undefined) continue;
+      const td: StyleElement = { type: "td", classes: t.columns[cell.col]?.classes ?? [] };
+      const f = resolveNumberFormat(rules, td, [table, tr]);
+      const text = formatNumber(cell.numberRaw, cell.decimals, f);
+      if (text === null) continue;
+      shown.set(cell, text);
+      sigs.push(formatSig(f));
+    }
+  }
+  const drawn = { rules, key: `table:${id}:${sigs.join("\u0001")}`, shown };
+  drawnCache.set(node, drawn);
+  return drawn;
+}
+
+function cellEl(
+  cell: TableCellView,
+  shown: string | undefined,
+  pressAt: (e: MouseEvent, at: number) => void,
+): HTMLElement {
+  const el = document.createElement(cell.header ? "th" : "td");
+  if (cell.scope) el.setAttribute("scope", cell.scope);
+  if (cell.colspan > 1) el.colSpan = cell.colspan;
+  if (cell.rowspan > 1) el.rowSpan = cell.rowspan;
+  if (cell.align) el.style.textAlign = cell.align;
+  else if (shown !== undefined) el.style.textAlign = "end";
+  el.textContent = shown ?? cell.text;
+  el.addEventListener("mousedown", (e) => pressAt(e, cell.at));
+  return el;
+}
+
+function rowEl(
+  row: TableRowView,
+  drawn: Drawn,
+  pressAt: (e: MouseEvent, at: number) => void,
+): HTMLElement {
+  const tr = document.createElement("tr");
+  // A link to `#id` finds the row by this (Editor.svelte), only while it is drawn.
+  if (row.id) tr.setAttribute("data-pmd-id", row.id);
+  for (const cell of row.cells) tr.append(cellEl(cell, drawn.shown.get(cell), pressAt));
+  return tr;
+}
+
+function tableEl(
+  t: TableView,
+  drawn: Drawn,
+  pressAt: (e: MouseEvent, at: number) => void,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "pmd-table-wrap";
+  wrap.contentEditable = "false";
+  const table = document.createElement("table");
+  table.className = "pmd-table";
+  if (t.caption !== undefined) {
+    const cap = document.createElement("caption");
+    cap.textContent = t.caption;
+    cap.style.captionSide = t.captionSide;
+    table.append(cap);
+  }
+  const thead = document.createElement("thead");
+  for (const row of t.head) thead.append(rowEl(row, drawn, pressAt));
+  const tbody = document.createElement("tbody");
+  for (const row of t.body) tbody.append(rowEl(row, drawn, pressAt));
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
+}
+
+/**
+ * Decorations for one raw paragraph that reads as a table, or false when it
+ * does not (then it is drawn as any raw paragraph is). `shown` is whether its
+ * source shows: the local selection, an annotation or the active find match is
+ * in it.
+ */
+export function decorateTable(
+  node: PmNode,
+  pos: number,
+  shown: boolean,
+  rules: readonly NumberRule[],
+  metaKey: PluginKey,
+  out: Decoration[],
+): boolean {
+  const t = tableViewOf(node);
+  if (!t) return false;
+  const end = pos + node.nodeSize;
+  const idAttr = t.id ? { "data-pmd-id": t.id } : {};
+  if (shown) {
+    out.push(Decoration.node(pos, end, { class: "pmd-table-source", ...idAttr }));
+    return true;
+  }
+  const start = pos + 1;
+  const last = start + node.content.size;
+  out.push(Decoration.node(pos, end, { class: "pmd-table-drawn", ...idAttr }));
+  out.push(Decoration.inline(start, last - 1, { class: "pmd-hide" }));
+  out.push(Decoration.inline(last - 1, last, { class: "pmd-anchor" }));
+  const drawn = drawnFor(node, t, rules);
+  const make = (view: EditorView, getPos: () => number | undefined) => {
+    const pressAt = (e: MouseEvent, at: number) => {
+      // Shift extends a selection; only a plain press moves the caret.
+      if (e.button !== 0 || e.shiftKey) return;
+      const p = getPos();
+      if (p === undefined || view.isDestroyed) return;
+      e.preventDefault();
+      view.focus();
+      const target = Math.min(p + at, view.state.doc.content.size);
+      const caret = TextSelection.create(view.state.doc, target); // selection-ok: collapsed caret, user press
+      // The press never reaches the view's own mousedown (stopEvent), so no hold is
+      // taken; any left over is let go in the same step so the source shows at once.
+      view.dispatch(view.state.tr.setSelection(caret).setMeta(metaKey, { held: false })); // selection-ok: a collapsed caret, on the user's press
+    };
+    return tableEl(t, drawn, pressAt);
+  };
+  out.push(
+    Decoration.widget(start, make, {
+      side: -1,
+      ignoreSelection: true,
+      marks: [],
+      key: drawn.key,
+      stopEvent: () => true,
+    }),
+  );
+  return true;
+}

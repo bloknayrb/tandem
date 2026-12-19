@@ -1,0 +1,231 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Editor, type JSONContent } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { FindReplaceExtension } from "../../src/client/editor/extensions/find-replace";
+import { findBreaks } from "../../src/client/editor/extensions/pmd-breaks";
+import {
+  buildPmdDecorations,
+  PmdViewExtension,
+  pmdViewKey,
+} from "../../src/client/editor/extensions/pmd-view";
+import { readBreakRules, readNumberRules } from "../../src/server/file-io/pmd/view-data";
+import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../src/shared/pmd/view-data";
+
+/**
+ * pmd-render PR B: a raw table block drawn as a real table while the caret,
+ * an annotation and the active find match are out of it; the source shows
+ * otherwise. The document is never written.
+ */
+
+const editors: Editor[] = [];
+
+const invoice = readFileSync(join(__dirname, "../fixtures/pmd/invoice.pmd"), "utf8");
+const style = invoice.slice(invoice.indexOf("%PMD:style\n") + 11);
+
+/** The fixture's `::: table` blocks, as the editor's raw paragraph holds them. */
+function tables(): string[] {
+  const body = invoice.slice(invoice.indexOf("%PMD:body\n") + 10, invoice.indexOf("%PMD:style"));
+  const out: string[] = [];
+  const lines = body.split("\n");
+  for (let k = 0; k < lines.length; k++) {
+    if (!lines[k].startsWith("::: table")) continue;
+    let e = k + 1;
+    while (lines[e] !== ":::") e++;
+    out.push(lines.slice(k, e + 1).join("\n"));
+    k = e;
+  }
+  return out;
+}
+
+const rawBlock = (text: string): JSONContent => ({
+  type: "paragraph",
+  attrs: { markdownHtml: true },
+  content: [{ type: "text", text }],
+});
+const para = (text: string): JSONContent => ({
+  type: "paragraph",
+  content: [{ type: "text", text }],
+});
+
+function makeEditor(content: JSONContent[], format = "pmd", find = false) {
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const editor = new Editor({
+    element,
+    content: { type: "doc", content },
+    extensions: [
+      ...buildSchemaExtensions(),
+      PmdViewExtension.configure({ getFormat: () => format }),
+      ...(find ? [FindReplaceExtension] : []),
+    ],
+  });
+  editors.push(editor);
+  return editor;
+}
+
+function setData(editor: Editor, data: PmdViewData) {
+  editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { data }));
+}
+
+/** Put the caret in the first paragraph, out of the table. */
+function caretAtStart(editor: Editor) {
+  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1)));
+}
+
+afterEach(() => {
+  for (const e of editors.splice(0)) e.destroy();
+  document.body.innerHTML = "";
+});
+
+const cellTexts = (row: Element) => [...row.children].map((c) => c.textContent);
+
+describe("drawing a raw table (PR B)", () => {
+  it("draws the table in place of its source, with caption, scopes and joins", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    const dom = editor.view.dom;
+    const table = dom.querySelector("table.pmd-table") as HTMLTableElement;
+    expect(table).not.toBeNull();
+    const caption = table.querySelector("caption") as HTMLElement;
+    expect(caption.textContent).toBe("Order lines and totals, in euros.");
+    expect(caption.style.captionSide).toBe("bottom");
+    expect(cellTexts(table.querySelector("thead tr") as Element)).toEqual([
+      "Item",
+      "Qty",
+      "Unit price",
+      "Net",
+    ]);
+    const body = [...table.querySelectorAll("tbody tr")].map(
+      (r) => [...r.children] as HTMLElement[],
+    );
+    expect(body).toHaveLength(7);
+    expect(body[0][0].tagName).toBe("TH");
+    expect(body[0][0].getAttribute("scope")).toBe("row");
+    expect(body[4][0].getAttribute("colspan")).toBe("3");
+    // The source is hidden but for its last character, the caret's landing place.
+    const p = dom.querySelector(".pmd-table-drawn") as HTMLElement;
+    expect(p.getAttribute("data-pmd-id")).toBe("order");
+    expect(p.querySelector(".pmd-anchor")?.textContent).toBe(":");
+    expect(p.querySelector(".pmd-hide")?.textContent?.startsWith("::: table")).toBe(true);
+  });
+
+  it("marks the table's rows with their ids, as link targets", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    expect(editor.view.dom.querySelector('tr[data-pmd-id="total"]')).not.toBeNull();
+  });
+
+  it("formats number cells with the style's marks, and leaves other cells as written", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    const first = () => [...(editor.view.dom.querySelector("tbody tr") as Element).children];
+    // No style yet: the default marks, no grouping.
+    expect([first()[1].textContent, first()[2].textContent]).toEqual(["1200", "4.50"]);
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: {},
+      numbers: readNumberRules(style),
+    });
+    expect([first()[0].textContent, first()[1].textContent, first()[2].textContent]).toEqual([
+      "Paper, A4, 80 g",
+      "1.200",
+      "4,50",
+    ]);
+  });
+
+  it("shows the source while the caret is in it, and draws it again when the caret leaves", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    expect(editor.view.dom.querySelector("table.pmd-table")).not.toBeNull();
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 12)));
+    expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
+    expect(editor.view.dom.querySelector(".pmd-table-source")?.getAttribute("data-pmd-id")).toBe(
+      "order",
+    );
+    caretAtStart(editor);
+    expect(editor.view.dom.querySelector("table.pmd-table")).not.toBeNull();
+  });
+
+  it("puts the caret on a pressed cell's source, which then shows", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    const cell = editor.view.dom.querySelector("tbody tr td") as HTMLElement;
+    cell.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    const { from } = editor.state.selection;
+    const start = 9 + 1; // "Before." paragraph is 9 positions; the table's text starts one in.
+    expect(order.slice(from - start)).toMatch(/^ ?1200 \|/);
+    expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
+  });
+
+  it("shows the source while the active find match is in it", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)], "pmd", true);
+    caretAtStart(editor);
+    expect(editor.view.dom.querySelector("table.pmd-table")).not.toBeNull();
+    editor.commands.find({
+      query: "Paper",
+      caseSensitive: false,
+      wholeWord: false,
+      regexMode: false,
+    });
+    expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
+    editor.commands.find({
+      query: "Before",
+      caseSensitive: false,
+      wholeWord: false,
+      regexMode: false,
+    });
+    expect(editor.view.dom.querySelector("table.pmd-table")).not.toBeNull();
+  });
+
+  it("shows the source while an annotation is drawn over its text", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    const doc = editor.state.doc;
+    const reveal = { from: 1, to: 1 };
+    const classes = (set: DecorationSet) =>
+      set.find().map((d) => (d.spec as { key?: string }).key ?? "");
+    const plain = buildPmdDecorations(doc, reveal);
+    expect(classes(plain).some((k) => k.startsWith("table:"))).toBe(true);
+    const annotations = DecorationSet.create(doc, [
+      Decoration.inline(40, 44, { class: "tandem-highlight" }),
+    ]);
+    const marked = buildPmdDecorations(doc, reveal, undefined, undefined, undefined, {
+      annotations,
+      find: null,
+    });
+    expect(classes(marked).some((k) => k.startsWith("table:"))).toBe(false);
+  });
+
+  it("leaves a block that does not read as a table as source", () => {
+    const editor = makeEditor([para("Before."), rawBlock("::: table\n| a | b |\n| - |\n:::")]);
+    caretAtStart(editor);
+    expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
+  });
+
+  it("never writes the document, and draws nothing for a file that is not .pmd", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    expect(editor.state.doc.child(1).textContent).toBe(order);
+    const md = makeEditor([para("Before."), rawBlock(order)], "md");
+    caretAtStart(md);
+    expect(md.view.dom.querySelector("table.pmd-table")).toBeNull();
+  });
+
+  it("lets the style break pages before a raw table, by its id", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order), para("After.")]);
+    const breaks = findBreaks(editor.state.doc, readBreakRules("#order { break-before: page }"));
+    expect([...breaks.gaps]).toEqual([9]);
+  });
+});

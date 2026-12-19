@@ -7,6 +7,7 @@ import {
   resolveBreaks,
   type StyleElement,
 } from "../../../shared/pmd/view-data";
+import { tableViewOf } from "./pmd-table";
 
 /**
  * Where a `.pmd`'s style puts page breaks (LAYOUT 3.3, 8.1), as editor
@@ -59,6 +60,9 @@ function elementOf(node: PmNode): StyleElement | null {
   if (node.type.name === "heading") {
     return { type: `h${node.attrs.level as number}`, ...headingAttrs(node) };
   }
+  // A raw table block is the table it holds (LAYOUT 3.1), with the directive's id and classes.
+  const t = tableViewOf(node);
+  if (t) return { type: "table", id: t.id, classes: t.classes };
   const type = TYPES[node.type.name];
   return type ? { type } : null;
 }
