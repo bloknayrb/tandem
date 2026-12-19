@@ -45,7 +45,7 @@ import {
   trimEndBy,
   trimStartBy,
 } from "../../../shared/pmd/space.js";
-import { parseBody, VALIDITY_ONLY } from "./blocks.js";
+import { parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { type DiskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
 import {
@@ -212,7 +212,12 @@ function image(n: PhrasingContent & { type: "image" }, place: Place, report: Nor
   return [{ type: "html" as const, value: imageSource({ ...n, alt }, place === "cell") }];
 }
 
-function one(n: PhrasingContent, place: Place, report: NormalizeReport): PhrasingContent[] {
+function one(
+  n: PhrasingContent,
+  place: Place,
+  report: NormalizeReport,
+  inLink = false,
+): PhrasingContent[] {
   switch (n.type) {
     case "text":
       return [{ ...n, value: cleanText(n.value, place) }];
@@ -228,12 +233,14 @@ function one(n: PhrasingContent, place: Place, report: NormalizeReport): Phrasin
       return link(n, place, report);
     case "emphasis":
     case "strong":
-      return hoistEdges({ ...n, children: phrasing(n.children, place, report) });
+      return hoistEdges({ ...n, children: phrasing(n.children, place, report, inLink) });
     default:
       // A mark PMD has no syntax for (strikethrough, a footnote reference)
       // is written as its plain text.
       report.droppedMarks = true;
-      if ("children" in n) return phrasing(n.children as PhrasingContent[], place, report);
+      if ("children" in n) {
+        return phrasing(n.children as PhrasingContent[], place, report, inLink);
+      }
       if ("value" in n && typeof n.value === "string") return [{ type: "text", value: n.value }];
       return [];
   }
@@ -249,7 +256,7 @@ function phrasing(
   // the link and the outer one text, so it is written as its text, before
   // anything below respells it.
   const flat = nodes
-    .flatMap((n) => one(n, place, report))
+    .flatMap((n) => one(n, place, report, inLink))
     .map((n) => {
       if (!inLink || n.type !== "html" || !readsAsLink(n.value, report.refs)) return n;
       report.droppedMarks = true;
@@ -558,6 +565,9 @@ function rawBlock(source: string, report: NormalizeReport): Nodes | Nodes[] | nu
   const value = lfOnly(source);
   if (value.trim() === "") return null;
   if (report.diskRaw === "all" || report.diskRaw?.has(value)) return { type: "html", value };
+  // Definition lines keep their indentation, which a re-read from column 0
+  // could take as code (a tab inside a quote), so they are written as they are.
+  if (readsAsDefinitions(value)) return { type: "html", value };
   const parsed = parseBody(value, { refs: report.refs });
   const back = parsed.blocks;
   const node = back[0]?.node;

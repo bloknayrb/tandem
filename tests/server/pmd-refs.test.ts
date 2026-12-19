@@ -496,6 +496,26 @@ describe("saving a body with links by reference", () => {
     expect(saved.text).toContain("See [\\[s\\]\\[t\\] now.](https://b)");
   });
 
+  it("writes a link by reference under a mark inside a new link as its text", () => {
+    const text = file("See [s] now.\n\n[s]: /s");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    const [see, ref, now] = p.children;
+    const strong = { type: "strong" as const, children: [ref] };
+    p.children = [see, { type: "link", url: "https://b", children: [strong, now] }];
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("See [**\\[s\\]** now.](https://b)");
+  });
+
+  it("saves byte for byte a definition after a tab inside a quote", () => {
+    const text = file("> \t[a]: /u\n\nSee [a].");
+    expect(savePmd(text, editorTree(text)).text).toBe(text);
+    const tree = editorTree(text);
+    const p = tree.children[1] as Paragraph;
+    (p.children[2] as { value: string }).value = ", edited.";
+    expect(savePmd(text, tree).text).toContain("> \t[a]: /u\n\nSee [a], edited.");
+  });
+
   it("counts no definition as used inside an object directive's content, HTML or not", () => {
     for (const content of ["see [docs]", "see [docs] <b>"]) {
       expect(codes(`:field[${content}]\n\n[docs]: /a`)).toContain("3:unused-definition");

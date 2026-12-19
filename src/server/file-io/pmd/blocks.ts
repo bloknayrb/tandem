@@ -311,12 +311,32 @@ function holdsBodyDefinitions(value: string, depth: number): RefMap | null {
   if (keptUnread(value, depth)) return null;
   const lines = value.split("\n").map((text) => ({ text }));
   const n = definitionLines(lines);
+  if (n === lines.length && readsAsDefinitions(value)) return definitionsOf(lines);
   if (n === 0 && isDirectiveOpen(lines[0].text)?.[1] !== "table") return null;
   const read = parseBody(value);
   if (n > 0 && n < lines.length && read.issues.some((i) => !VALIDITY_ONLY.has(i.code))) {
     return null;
   }
   return read.refs;
+}
+
+/**
+ * Does a raw block of definition lines read as definitions wherever it is
+ * written? Its lines keep the indentation they had inside a quote or an item,
+ * where a leading tab can be under four columns; only four leading spaces
+ * make code everywhere.
+ */
+export function readsAsDefinitions(value: string): boolean {
+  const lines = value.split("\n").map((text) => ({ text }));
+  return definitionLines(lines) === lines.length && !/^ {4}/.test(value);
+}
+
+/** The definitions of definition lines, read as the reader does: each line unindented. */
+function definitionsOf(lines: { text: string }[]): RefMap {
+  const out = new Map<string, RefDef>();
+  const flat = lines.map((l) => l.text.replace(/^[ \t]+/, "")).join("\n");
+  for (const d of parseDefinitions(flat).defs) if (!out.has(d.key)) out.set(d.key, d.def);
+  return out;
 }
 
 /**
