@@ -79,30 +79,44 @@ function readingOf(n: HtmlRun): string | undefined {
 export function keptRaw(value: string, refs: RefMap, before?: DiskReads): PhrasingContent[] | null {
   if (!before) return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
   const maps = [refs, before.refs];
-  // A run that may need splitting but costs too much to try is written as
-  // text (and the loss reported): kept whole, merged references would read
-  // as fewer links than the editor shows, and the read-back cannot tell.
-  // A short run is always affordable, so one edited link is never lost to the budget.
-  const cost = value.length * value.length;
-  const affordable =
-    value.length <= SPLIT_MAX && (cost <= SPLIT_FREE || before.splitBudget.left > 0);
   for (const m of maps) {
     const back = rawRunsOf(value, m);
     if (!back?.every((n) => onDisk(n, before))) continue;
-    // A reference read the same but spelled as on no run of the disk may be
-    // two merged whose first alone reads so (`[docs][guide]`, where both
-    // names share a target): split it when it splits into more runs.
-    if (back.some((n) => readingOf(n) !== undefined && !before.spellings.has(n.value))) {
-      if (!affordable) return null;
-      const pieces = splitInto(value, maps, before);
-      if (pieces && pieces.length > back.length) return html(pieces);
-    }
-    return [{ type: "html", value }];
+    const pieces = splitOdd(back, maps, before);
+    if (!pieces) return null;
+    return pieces.length > back.length ? html(pieces) : [{ type: "html", value }];
   }
-  if (!affordable) return null;
+  // A run that may need splitting but costs too much to try is written as
+  // text (and the loss reported): kept whole, merged references would read
+  // as fewer links than the editor shows, and the read-back cannot tell.
+  if (!affordable(value, before)) return null;
   const pieces = splitInto(value, maps, before);
   if (pieces) return html(pieces);
   return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
+}
+
+/**
+ * The pieces of a run whose every piece reads as a run of the disk, split
+ * where a reference read the same is spelled as on no run of the disk: it may
+ * be two merged whose first alone reads so (`[docs][guide]`, where both names
+ * share a target). Only those references are split, each at its own cost, so
+ * a long image beside one costs nothing. Null when such a reference is too
+ * long to try: the run is then written as text, and the loss reported.
+ */
+function splitOdd(back: HtmlRun[], maps: RefMap[], before: DiskReads): string[] | null {
+  const out: string[] = [];
+  for (const n of back) {
+    if (readingOf(n) === undefined || before.spellings.has(n.value)) out.push(n.value);
+    else if (!affordable(n.value, before)) return null;
+    else out.push(...(splitInto(n.value, maps, before) ?? [n.value]));
+  }
+  return out;
+}
+
+/** Can splitting `value` be tried? A short run always can, so one edited link is never lost to the budget. */
+function affordable(value: string, before: DiskReads): boolean {
+  const cost = value.length * value.length;
+  return value.length <= SPLIT_MAX && (cost <= SPLIT_FREE || before.splitBudget.left > 0);
 }
 
 /** The disk reads with splitting's budget whole again, for a second pass judged as the first. */

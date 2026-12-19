@@ -442,6 +442,22 @@ describe("saving a body with links by reference", () => {
     expect((err as PmdSaveError).removedDefinition).toBe(true);
   });
 
+  it("keeps a long image merged with a reference spelled as on no run of the disk", () => {
+    const img = `![big](data:image/png;base64,${"A".repeat(5000)})`;
+    const text = file(`${img}[s][] more\n\n[s]: /a`);
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    // The editor still holds the spelling from before a save wrote `[s][]`.
+    p.children = [
+      { type: "html", value: `${img}[s]` },
+      { type: "text", value: " more, edited" },
+    ];
+    const saved = savePmd(text, tree);
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+    expect(saved.text).toContain(`${img}[s] more, edited`);
+    expect(loadPmd(saved.text).issues).toEqual([]);
+  });
+
   it("counts the id of a directive inside a link by reference's text", () => {
     const run = inlinesOf("[see :abbr[X]{#a}][ref]\n\n[ref]: /u").find((n) => n.type === "html");
     expect(inlineDirectiveIds(run)).toEqual(["a"]);
@@ -594,8 +610,9 @@ describe("saving a body with links by reference", () => {
   });
 
   it("caps what splitting merged runs costs across one save", () => {
-    const para = Array(300).fill("[s]").join(" ");
-    const text = file(`${Array(6).fill(para).join("\n\n")}\n\n[s]: /s`);
+    // Merged, `[s][t]` reads as one link to /t, which the disk has no run of.
+    const para = Array(150).fill("[s] [t]").join(" ");
+    const text = file(`${Array(6).fill(para).join("\n\n")}\n\n[s]: /s\n[t]: /t`);
     const tree = editorTree(text);
     for (const c of tree.children) {
       if (c.type !== "paragraph") continue;
@@ -606,7 +623,7 @@ describe("saving a body with links by reference", () => {
     const saved = savePmd(text, merged);
     // Past the budget, merged runs are written as text and the loss reported.
     expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
-    expect(saved.text).toContain(`${Array(300).fill("[s]").join("[]")}\n`);
+    expect(saved.text).toContain(`${Array(150).fill("[s][][t]").join("[]")}\n`);
   });
 
   it("reads no definition from a table directive kept unread, too deep", () => {
@@ -621,8 +638,8 @@ describe("saving a body with links by reference", () => {
   });
 
   it("keeps a short edited link once the split budget is spent", () => {
-    const para = Array(300).fill("[s]").join(" ");
-    const text = file(`${Array(6).fill(para).join("\n\n")}\n\nSee [old][s].\n\n[s]: /s`);
+    const para = Array(150).fill("[s] [t]").join(" ");
+    const text = file(`${Array(6).fill(para).join("\n\n")}\n\nSee [old][s].\n\n[s]: /s\n[t]: /t`);
     const tree = editorTree(text);
     for (const c of tree.children) {
       if (c.type !== "paragraph") continue;
@@ -971,8 +988,8 @@ describe("saving a body with links by reference", () => {
   });
 
   it("writes as text, and says so, a merged run past the cap, quickly", () => {
-    const n = 1300;
-    const text = file(`${Array(n).fill("[s]").join(" ")} end.\n\n[s]: /s`);
+    const n = 650;
+    const text = file(`${Array(n).fill("[s] [t]").join(" ")} end.\n\n[s]: /s\n[t]: /t`);
     const tree = editorTree(text);
     const p = tree.children[0] as Paragraph;
     p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
@@ -981,6 +998,6 @@ describe("saving a body with links by reference", () => {
     const saved = savePmd(text, merged);
     expect(performance.now() - started).toBeLessThan(4000);
     expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
-    expect(saved.text).toContain("\\[s\\]\\[s\\]");
+    expect(saved.text).toContain("\\[s\\]\\[t\\]");
   });
 });
