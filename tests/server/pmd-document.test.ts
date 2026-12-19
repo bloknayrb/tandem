@@ -267,7 +267,7 @@ describe(".pmd open, edit and Save", () => {
     expect(edit.error, JSON.stringify(edit)).toBeFalsy();
     const saved = await call("tandem_save");
     expect(JSON.stringify(saved)).toContain(
-      "A link in the text names a link definition that was removed.",
+      "Text in the document uses a link definition that was removed.",
     );
     expect(JSON.stringify(saved)).not.toContain("Docs");
     expect(await fs.readFile(p, "utf-8")).toBe(body);

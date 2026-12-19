@@ -484,6 +484,24 @@ describe("saving a body with links by reference", () => {
     expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
   });
 
+  it("writes merged links by reference inside a new link as their text, unrespelled", () => {
+    // On disk two links; the editor merged them, so they split back as two.
+    const text = file("See [s] [t] now.\n\n[s]: /s\n[t]: /t");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    const ref = { type: "html" as const, value: "[s][t]" };
+    const now = { type: "text" as const, value: " now." };
+    p.children = [p.children[0], { type: "link", url: "https://b", children: [ref, now] }];
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("See [\\[s\\]\\[t\\] now.](https://b)");
+  });
+
+  it("counts no definition as used inside an object directive's content, HTML or not", () => {
+    for (const content of ["see [docs]", "see [docs] <b>"]) {
+      expect(codes(`:field[${content}]\n\n[docs]: /a`)).toContain("3:unused-definition");
+    }
+  });
+
   it("escapes a setext heading's quoted line under definitions an edit rewrote", () => {
     const text = file('- [a]: /x "t"\n  "Quoted"\n  ===\n- next [a]');
     const tree = editorTree(text);

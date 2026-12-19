@@ -285,9 +285,15 @@ function resolveRef(
   return def ? { key, def, end } : null;
 }
 
-/** Read text kept raw (an image description, an object directive's content) only for the HTML in it. */
+/**
+ * Read an object directive's content, kept raw, only for the HTML in it. It
+ * holds no links, so it resolves no names and uses no definitions, whether or
+ * not it holds HTML.
+ */
 function collectHtml(st: Scan, text: string, at: number): void {
-  if (text.includes("<")) parseInlinesAt(text, st.depth + 1, st, at, BRACKETS);
+  if (!text.includes("<")) return;
+  const plain: Scan = { ...st, refs: NO_REFS, used: new Set() };
+  parseInlinesAt(text, st.depth + 1, plain, at, BRACKETS);
 }
 
 /**

@@ -166,13 +166,7 @@ function linkTitle(title: string | null | undefined, report: NormalizeReport): s
 
 function link(n: PhrasingContent & { type: "link" }, place: Place, report: NormalizeReport) {
   const title = linkTitle(n.title, report);
-  // A link by reference (or a raw run holding a link) inside a link would be
-  // the link and the outer one text, so it is written as its text.
-  const children = phrasing(n.children, place, report).map((c) => {
-    if (c.type !== "html" || !readsAsLink(c.value, report.refs)) return c;
-    report.droppedMarks = true;
-    return { type: "text" as const, value: c.value };
-  });
+  const children = phrasing(n.children, place, report, true);
   // Blank text reads back as a raw run (the reader's form), so it is one.
   if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
     const text = children.map((c) => (c as { value: string }).value).join("");
@@ -249,8 +243,18 @@ function phrasing(
   nodes: PhrasingContent[],
   place: Place,
   report: NormalizeReport,
+  inLink = false,
 ): PhrasingContent[] {
-  const flat = nodes.flatMap((n) => one(n, place, report));
+  // A link by reference (or a raw run holding a link) inside a link would be
+  // the link and the outer one text, so it is written as its text, before
+  // anything below respells it.
+  const flat = nodes
+    .flatMap((n) => one(n, place, report))
+    .map((n) => {
+      if (!inLink || n.type !== "html" || !readsAsLink(n.value, report.refs)) return n;
+      report.droppedMarks = true;
+      return { type: "text" as const, value: n.value };
+    });
   // At every level, inside marks too, since a mark can span a hard break.
   const out = place === "para" ? trimAroundBreaks(flat) : flat;
   return out.map((n, k) => {
