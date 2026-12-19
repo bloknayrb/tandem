@@ -1003,6 +1003,22 @@ describe("saving a body with links by reference", () => {
     expect(saved.text).toContain(`${img}[s][][t] more`);
   });
 
+  it("refuses a save that edits a link's text and removes its definition", () => {
+    const text = file("See [the docs][d] now.\n\n[d]: /a");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    const run = p.children.find((n) => n.type === "html") as { value: string };
+    run.value = "[the doc][d]";
+    tree.children.splice(1, 1);
+    let err: unknown;
+    try {
+      savePmd(text, tree);
+    } catch (e) {
+      err = e;
+    }
+    expect((err as PmdSaveError).removedDefinition).toBe(true);
+  });
+
   it("escapes a `:` after a shortcut reference only where a definition could start", () => {
     const refs = parseBody("[RFC]: /r").refs;
     const para = (children: PhrasingContent[]) => ({ type: "paragraph", children }) as Paragraph;

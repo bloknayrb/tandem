@@ -92,15 +92,29 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
   if (affordable(value, before)) {
     const pieces = splitInto(value, maps, before);
     if (pieces) return html(pieces);
-    return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
+    return readsRaw(value, maps) ? [{ type: "html", value }] : null;
   }
   // Too long to split whole (a long image beside merged references): split
   // only its references, each at its own cost, keeping one that splits into
   // no runs of the disk (an edited link) as it reads.
-  const back = rawRunsOf(value, refs);
+  const back = readsRaw(value, maps);
   const pieces = back && splitOdd(back, maps, before);
   if (!back || !pieces) return null;
   return pieces.length > back.length ? html(pieces) : [{ type: "html", value }];
+}
+
+/**
+ * The raw runs a run reads as, under the edited definitions or else the
+ * disk's. One that reads so only under the disk's uses a definition the edit
+ * removed, and is kept raw so that `usesRemovedDefinition` refuses the save
+ * rather than the link being written as text.
+ */
+function readsRaw(value: string, maps: RefMap[]): HtmlRun[] | null {
+  for (const m of maps) {
+    const back = rawRunsOf(value, m);
+    if (back) return back;
+  }
+  return null;
 }
 
 /**
