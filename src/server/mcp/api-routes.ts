@@ -28,6 +28,7 @@ import {
   API_OPEN,
   API_OWNERSHIP,
   API_OWNERSHIP_OWNERS,
+  API_PMD_ASSET,
   API_PMD_VIEW,
   API_READ_ONLY_FILE_RESOLVE,
   API_REMOVE_ANNOTATION,
@@ -75,7 +76,7 @@ import {
   handleOwnersList,
   ownershipRouteGate,
 } from "./routes/ownership.js";
-import { handleGetPmdView } from "./routes/pmd-view.js";
+import { handleGetPmdAsset, handleGetPmdView } from "./routes/pmd-view.js";
 import { handleResolveReadOnlyFile } from "./routes/read-only-file.js";
 import { handleRemoveAnnotation } from "./routes/remove-annotation.js";
 import { handleRename } from "./routes/rename.js";
@@ -524,6 +525,8 @@ export function registerApiRoutes(
   app.get(API_DOCUMENT_COMPARE, mw, handleGetDocumentCompare);
   // A .pmd's style breaks and form values for the editor: loopback-only by hand.
   app.get(API_PMD_VIEW, mw, handleGetPmdView);
+  // One of its checked image assets, by the version the view named: loopback-only by hand.
+  app.get(API_PMD_ASSET, mw, handleGetPmdAsset);
   app.options(API_DOCUMENT_RELOAD, mw);
   app.post(API_DOCUMENT_RELOAD, mw, largeBody, handleReloadFromMarkdown);
 

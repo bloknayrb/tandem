@@ -9,6 +9,7 @@ import {
 import { findBreaks } from "../../src/client/editor/extensions/pmd-breaks";
 import { PmdViewExtension, pmdViewKey } from "../../src/client/editor/extensions/pmd-view";
 import { headingText } from "../../src/client/utils/headings";
+import type { ImageLookup, ImageState } from "../../src/client/utils/pmd-assets";
 import { readBreakRules } from "../../src/server/file-io/pmd/view-data";
 import { DEFAULT_BREAK_RULES, type PmdViewData } from "../../src/shared/pmd/view-data";
 
@@ -373,5 +374,115 @@ describe("Enter in a raw line", () => {
     editor.commands.splitBlock();
     expect(editor.state.doc.child(0).attrs.markdownHtml).toBe(true);
     expect(editor.state.doc.child(1).attrs.markdownHtml).toBeNull();
+  });
+});
+
+describe("images (PR C)", () => {
+  const url = { state: "url" as const, url: "blob:test/1", w: 40, h: 20 };
+  function setImages(
+    editor: Editor,
+    map: Record<string, ImageState>,
+    broken: ImageLookup["broken"] = () => {},
+  ) {
+    const images: ImageLookup = { get: (id) => map[id], broken };
+    editor.view.dispatch(editor.state.tr.setMeta(pmdViewKey, { images }));
+  }
+
+  it("draws a checked asset as an image at its size, twice when used twice", () => {
+    const editor = makeEditor([
+      para(txt("See "), raw("![Logo](asset:logo)"), txt(" and "), raw("![Logo again](asset:logo)")),
+    ]);
+    expect(editor.view.dom.querySelector("img")).toBeNull();
+    expect(editor.view.dom.querySelectorAll(".pmd-image")).toHaveLength(2);
+    setImages(editor, { logo: url });
+    const imgs = [...editor.view.dom.querySelectorAll<HTMLImageElement>("img.pmd-image-img")];
+    expect(imgs.map((i) => [i.getAttribute("src"), i.alt, i.width, i.height])).toEqual([
+      ["blob:test/1", "Logo", 40, 20],
+      ["blob:test/1", "Logo again", 40, 20],
+    ]);
+    expect(editor.view.dom.querySelector(".pmd-image")).toBeNull();
+  });
+
+  it("labels an image with no description 'Image', and keeps later uses' elements when an earlier one is revealed", () => {
+    const editor = makeEditor([
+      para(txt("See "), raw("![](asset:logo)"), txt(" and "), raw("![Again](asset:logo)")),
+    ]);
+    setImages(editor, { logo: url });
+    const [first, second] = editor.view.dom.querySelectorAll<HTMLImageElement>("img");
+    expect(first.alt).toBe("Image");
+    editor.commands.setTextSelection(6);
+    const after = editor.view.dom.querySelectorAll<HTMLImageElement>("img");
+    expect(after).toHaveLength(1);
+    expect(after[0]).toBe(second);
+  });
+
+  it("shows the alternative text while loading, on failure, and for an image that is not an asset", () => {
+    const editor = makeEditor([
+      para(
+        txt("See "),
+        raw("![Wait](asset:a)"),
+        txt(" "),
+        raw("![Broken](asset:b)"),
+        txt(" "),
+        raw("![Web](https://x.test/p.png)"),
+      ),
+    ]);
+    setImages(editor, { a: { state: "pending" }, b: { state: "failed" } });
+    const tokens = [...editor.view.dom.querySelectorAll(".pmd-image")];
+    expect(tokens.map((t) => [t.textContent, t.classList.contains("pmd-image-pending")])).toEqual([
+      ["Wait", true],
+      ["Broken", false],
+      ["Web", false],
+    ]);
+    expect(editor.view.dom.querySelector("img")).toBeNull();
+  });
+
+  it("puts the caret at the image's source when the image is pressed", () => {
+    const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
+    setImages(editor, { logo: url });
+    const img = editor.view.dom.querySelector("img") as HTMLImageElement;
+    img.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    expect(editor.state.selection.from).toBe(3);
+    window.dispatchEvent(new MouseEvent("mouseup"));
+    expect(editor.view.dom.querySelector("img")).toBeNull();
+  });
+
+  it("leaves a shift-press on an image to ProseMirror, which extends the selection", () => {
+    const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
+    setImages(editor, { logo: url });
+    const img = editor.view.dom.querySelector("img") as HTMLImageElement;
+    const ev = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      shiftKey: true,
+    });
+    img.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it("shows the description in place of an image the browser can't decode, without editing the text", async () => {
+    const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
+    const broken = vi.fn();
+    setImages(editor, { logo: url }, broken);
+    const before = editor.state.doc.toJSON();
+    const img = editor.view.dom.querySelector("img") as HTMLImageElement;
+    img.dispatchEvent(new Event("error"));
+    expect(broken).toHaveBeenCalledWith("logo", "blob:test/1");
+    // Let ProseMirror's DOM observer see the swap: it must not read it as typing.
+    await new Promise((r) => setTimeout(r, 30));
+    editor.view.dispatch(editor.state.tr.setMeta("noop", true));
+    expect(editor.state.doc.toJSON()).toEqual(before);
+    expect(editor.view.dom.querySelector("img")).toBeNull();
+    expect(editor.view.dom.querySelector(".pmd-image")?.textContent).toBe("Logo");
+  });
+
+  it("shows the source, not the image, under the caret", () => {
+    const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
+    setImages(editor, { logo: url });
+    expect(editor.view.dom.querySelector("img")).not.toBeNull();
+    editor.commands.setTextSelection(5);
+    expect(editor.view.dom.querySelector("img")).toBeNull();
+    expect(editor.view.dom.querySelector(".pmd-source")?.textContent).toBe("![Logo](asset:logo)");
   });
 });
