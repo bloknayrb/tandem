@@ -52,7 +52,8 @@ function imageEl(
     onBroken();
   });
   el.addEventListener("mousedown", (e) => {
-    if (e.button !== 0) return;
+    // Shift extends a selection: ProseMirror's own handling does that.
+    if (e.button !== 0 || e.shiftKey) return;
     const pos = getPos();
     if (pos === undefined || view.isDestroyed) return;
     e.preventDefault();

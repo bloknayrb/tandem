@@ -195,7 +195,10 @@ function assetGuard(req: Request, res: Response): boolean {
   res.setHeader("X-Frame-Options", "DENY");
   // The editor's own fetch is CORS mode (or same-origin). An `<img>` on any
   // other page, another loopback port included, is a no-cors request from
-  // another origin: refused before any work. A browser that sends no
+  // another origin: refused before any work. (A CORS fetch from a localhost
+  // origin is answered, as every /api GET is under the CORS allowlist, and
+  // the view route already gives the same page the manifest: the bytes are
+  // no more exposed than the rest of the open document.) A browser that sends no
   // Sec-Fetch headers gets past this, and CORP still keeps the bytes from it.
   const site = req.headers["sec-fetch-site"];
   if (req.headers["sec-fetch-mode"] === "no-cors" && site !== undefined && site !== "same-origin") {

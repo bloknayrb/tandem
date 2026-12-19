@@ -1,5 +1,10 @@
 import { API_PMD_VIEW } from "../../shared/api-paths.js";
-import { PMD_IMAGE_TYPES, type PmdAsset, type PmdViewData } from "../../shared/pmd/view-data.js";
+import {
+  PMD_ASSET_ID,
+  PMD_IMAGE_TYPES,
+  type PmdAsset,
+  type PmdViewData,
+} from "../../shared/pmd/view-data.js";
 import { API_BASE } from "./fileUpload.js";
 
 /**
@@ -33,7 +38,9 @@ function isAsset(a: unknown): a is PmdAsset {
     typeof x === "object" &&
     x !== null &&
     typeof x.id === "string" &&
+    PMD_ASSET_ID.test(x.id) &&
     typeof x.v === "string" &&
+    /^[0-9a-f]{16}$/.test(x.v) &&
     (PMD_IMAGE_TYPES as readonly unknown[]).includes(x.type) &&
     Number.isInteger(x.w) &&
     Number.isInteger(x.h) &&

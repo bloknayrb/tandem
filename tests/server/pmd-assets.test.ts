@@ -285,5 +285,10 @@ describe("readImageAssets", () => {
     ]);
     // 32 Mpx each: a seventh would pass 200 Mpx, so it is left out.
     expect(readImageAssets(container(...big)).assets).toHaveLength(6);
+    // Nothing after the budget is reached, even a small one: the cut is in file order.
+    const after: [string, string[]] = ["%PMD:asset small image/gif base64", [b64(gif(1, 1))]];
+    expect(readImageAssets(container(...big, after)).assets.map((a) => a.id)).not.toContain(
+      "small",
+    );
   });
 });

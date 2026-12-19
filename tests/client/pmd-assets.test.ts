@@ -248,6 +248,25 @@ describe("PmdAssetStore", () => {
     expect(revoked).toEqual(["blob:test/1", "blob:test/2"]);
   });
 
+  it("clears a waiting retry's timer on destroy", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = vi.fn(async () => new Response("", { status: 503 }));
+      const store = new PmdAssetStore("d", () => undefined, f as never);
+      store.setManifest([logo]);
+      store.lookup().get("logo");
+      await vi.advanceTimersByTimeAsync(10);
+      expect(f).toHaveBeenCalledTimes(1);
+      store.destroy();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0] + RETRY_MS[1]);
+      expect(f).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("aborts a fetch in flight on destroy, and never keeps a URL made after it", async () => {
     let resolve: (r: Response) => void = () => undefined;
     const f = vi.fn(

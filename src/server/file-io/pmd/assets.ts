@@ -305,7 +305,9 @@ export function readImageAssets(c: PmdContainer): PmdImageAssets {
     if (b64 === null) continue;
     const bytes = Buffer.from(b64, "base64");
     const size = imageSize(type, bytes);
-    if (!sizeOk(size) || pixels + size.w * size.h > MAX_TOTAL_PIXELS) continue;
+    if (!sizeOk(size)) continue;
+    // Past the document's pixel budget nothing more is drawn, in file order.
+    if (pixels + size.w * size.h > MAX_TOTAL_PIXELS) break;
     pixels += size.w * size.h;
     const v = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
     assets.push({ id, type, w: size.w, h: size.h, v });

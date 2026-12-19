@@ -447,6 +447,20 @@ describe("images (PR C)", () => {
     expect(editor.view.dom.querySelector("img")).toBeNull();
   });
 
+  it("leaves a shift-press on an image to ProseMirror, which extends the selection", () => {
+    const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
+    setImages(editor, { logo: url });
+    const img = editor.view.dom.querySelector("img") as HTMLImageElement;
+    const ev = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      shiftKey: true,
+    });
+    img.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
   it("shows the description in place of an image the browser can't decode, without editing the text", async () => {
     const editor = makeEditor([para(txt("x "), raw("![Logo](asset:logo)"))]);
     const broken = vi.fn();

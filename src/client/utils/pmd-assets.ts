@@ -65,6 +65,20 @@ export const FETCH_TIMEOUT_MS = 20_000;
 /** Waits before the retries of a busy or unreachable fetch. */
 export const RETRY_MS = [1000, 3000] as const;
 
+/** Resolves after `ms`, or at once when `signal` aborts (its timer cleared). */
+function abortableWait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}
+
 /** A fetch failure worth retrying: a busy server, or no answer at all. */
 class Retryable extends Error {}
 
@@ -186,7 +200,7 @@ export class PmdAssetStore {
             settle({ state: "failed" });
             return;
           }
-          await new Promise((r) => setTimeout(r, RETRY_MS[tries]));
+          await abortableWait(RETRY_MS[tries], abort.signal);
           if (abort.signal.aborted) return;
         }
       }
