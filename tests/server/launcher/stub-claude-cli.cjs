@@ -232,6 +232,12 @@ function turnProblems(line) {
     return { problems: ["stdin line is not a JSON object"], text: null };
   }
   if (obj.type !== "user") problems.push(`type is ${JSON.stringify(obj.type)}, expected "user"`);
+  // #2627: every supervisor turn is Tandem-authored, so it must carry the
+  // top-level marker, strictly `true`, where the Agent SDK's SDKUserMessage
+  // declares it (a truthy value or a copy under `message` does not pass).
+  if (obj.isSynthetic !== true) {
+    problems.push(`isSynthetic is ${JSON.stringify(obj.isSynthetic)}, expected true at the top level`);
+  }
   const message = obj.message;
   let text = null;
   if (message === null || typeof message !== "object") {

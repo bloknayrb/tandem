@@ -94,8 +94,9 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // "if you cannot see the start of this conversation, do not arm". Concluding hand-started from
   // ABSENCE was wrong because a compaction drops exactly the turn that would have said otherwise
   // — and the supervised double-wake does NOT present as "every wake arrives twice" (the
-  // supervisor writes a stdin USER TURN, `contract.ts:319`: "indistinguishable from the user
-  // speaking"), so the stand-down bullet was never its recovery. A spurious watch also silences
+  // supervisor writes a stdin USER TURN, which the contract then called "indistinguishable from the
+  // user speaking"; since #2627 it is marked `isSynthetic` and Claude Code labels it non-user), so
+  // the stand-down bullet was never its recovery. A spurious watch also silences
   // the zero-subscriber advisory process-globally, so the cost is not confined to the session
   // that armed. (b) A retraction bullet: the no-arm clause rides every wake turn, so it must
   // also stand a watch DOWN, not only prevent one. Before that, to 20 by the arm-trigger group: this

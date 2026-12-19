@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Claude Code session Tandem starts for you no longer receives Tandem's own wake-up and greeting messages as if you had typed them: they are now marked as coming from Tandem, which Claude Code 2.1.332 and later asks for (#2627). Older Claude Code versions most likely show them as before.
 - **Desktop: the app no longer depends on a `package.json` file above its install folder (#2763).** The desktop app's server code now carries its own marker saying how Node should load it. Before, Node looked in the folders above the app for one, so a stray `package.json` in your home folder (left by an `npm install` run there, for example) added a warning to `tandem.log`, and one declaring `"type": "commonjs"` would have stopped Tandem's server from starting.
 
 ## [1.1.0] - 2026-12-17
