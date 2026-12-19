@@ -428,6 +428,26 @@ describe("GET /api/pmd/asset", () => {
     expect(res._status).toBe(200);
   });
 
+  it("tries a crashing parse once more for the same version, then stops", async () => {
+    open("d", withImage("logo", png(4, 4)));
+    const v = (await viewOf("d")).assets?.[0].v as string;
+    clearPmdViewCache();
+    parses.crash = true;
+    parses.count = 0;
+    const statuses: number[] = [];
+    try {
+      for (let k = 0; k < 4; k++) {
+        const res = mockRes();
+        await handleGetPmdAsset(req("d", "127.0.0.1", { query: { id: "logo", v } }), res);
+        statuses.push(res._status);
+      }
+    } finally {
+      parses.crash = false;
+    }
+    expect(statuses).toEqual([503, 404, 404, 404]);
+    expect(parses.count).toBe(2);
+  });
+
   it("caches nothing for a document closed while its parse ran", async () => {
     open("d", withImage("logo", png(4, 4)));
     const v = (await viewOf("d")).assets?.[0].v as string;

@@ -82,8 +82,12 @@ const CONTENT_TYPE: Record<PmdImageType, string> = {
 };
 const ASSET_VERSION = /^[0-9a-f]{16}$/;
 
+/** The file version whose last parse failed for no reason of its own, per document. */
+const failedOnce = new Map<string, string>();
+
 export function clearPmdViewCache(): void {
   cache.clear();
+  failedOnce.clear();
   inflight.clear();
   bytesCache.clear();
 }
@@ -102,6 +106,7 @@ function forgetClosed(): void {
   const open = new Set([...getOpenDocs().values()].map((d) => d.id));
   for (const key of cache.keys()) if (!open.has(key)) cache.delete(key);
   for (const key of bytesCache.keys()) if (!open.has(key)) bytesCache.delete(key);
+  for (const key of failedOnce.keys()) if (!open.has(key)) failedOnce.delete(key);
 }
 
 type OpenPmd = { id: string; filePath: string; source: string };
@@ -312,10 +317,19 @@ async function parse(
     // A file whose own parse failed (the worker refused it, or it hit a
     // parse limit: time or memory) is not parsed again until it changes, so a
     // refetch on each focus cannot keep the queue busy: answered as "no view"
-    // now and from the cache later. Anything else (a busy queue, a short read
-    // of a file mid-write, a worker that crashed or never started) is not the
-    // file's fault, and is worth trying again.
-    if (!cacheable || !ownFailure(err)) throw err;
+    // now and from the cache later. A busy queue or a short read of a file
+    // mid-write is not the file's fault, and is always worth trying again.
+    const busy = (err as { code?: unknown } | null)?.code === "PARSE_BUSY";
+    if (!cacheable || busy) throw err;
+    // Not the file's fault, as far as can be told (a worker that exited, a
+    // reply that won't parse): one more try for this version, then treated
+    // as the file's own, so a focus refetch cannot start a worker every time.
+    const key = `${entry.filePath}\u0000${stat.mtimeMs}\u0000${stat.size}`;
+    if (!ownFailure(err) && failedOnce.get(entry.id) !== key) {
+      failedOnce.set(entry.id, key);
+      throw err;
+    }
+    failedOnce.delete(entry.id);
     if (isOpen(entry.id)) remember(entry.id, entry.filePath, stat, null);
     return { data: null, bytes: null };
   }

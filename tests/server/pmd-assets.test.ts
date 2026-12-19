@@ -50,8 +50,21 @@ export function png(w: number, h: number): Uint8Array {
 function chunk(type: string): number[] {
   return [0, 0, 0, 0, ...[...type].map((c) => c.charCodeAt(0)), 0, 0, 0, 0];
 }
+/** A GIF: header (no colour table), one image of one data sub-block, the trailer. */
 const gif = (w: number, h: number) =>
-  bytes(...[..."GIF89a"].map((c) => c.charCodeAt(0)), ...le16(w), ...le16(h), 0, 0, 0, 0x3b);
+  bytes(
+    ...[..."GIF89a"].map((c) => c.charCodeAt(0)),
+    ...le16(w),
+    ...le16(h),
+    0,
+    0,
+    0,
+    ...[0x2c, 0, 0, 0, 0, ...le16(w), ...le16(h), 0],
+    2,
+    ...[2, 0x4c, 0x01],
+    0,
+    0x3b,
+  );
 function jpeg(w: number, h: number, sofs = 1): Uint8Array {
   const app0 = [0xff, 0xe0, 0, 4, 0, 0];
   const sof = [
@@ -179,11 +192,30 @@ describe("imageSize", () => {
     expect(imageSize("image/png", noIdat)).toBeNull();
     const g = gif(4, 4);
     expect(imageSize("image/gif", g.slice(0, -1))).toBeNull();
+    expect(imageSize("image/gif", g.slice(0, -4))).toBeNull(); // cut inside the image data
     const j = jpeg(4, 4);
     expect(imageSize("image/jpeg", j.slice(0, -2))).toBeNull();
-    expect(imageSize("image/jpeg", Uint8Array.from([...j, 0, 0]))).toEqual({ w: 4, h: 4 });
     const w = riff("VP8X", [0, 0, 0, 0, 3, 0, 0, 3, 0, 0]);
     expect(imageSize("image/webp", w.slice(0, -4))).toBeNull();
+    const huge = Uint8Array.from(w);
+    huge[7] = 0x80; // a RIFF size past 2 GiB, read unsigned
+    expect(imageSize("image/webp", huge)).toBeNull();
+  });
+
+  it("allows bytes after a whole image's end, as browsers do", () => {
+    const tail = [0x0a, 0x53, 0x45, 0x46, 0x54, 0xff, 0x00, 0x3b];
+    expect(imageSize("image/jpeg", Uint8Array.from([...jpeg(4, 4), ...tail]))).toEqual({
+      w: 4,
+      h: 4,
+    });
+    expect(imageSize("image/gif", Uint8Array.from([...gif(4, 4), ...tail]))).toEqual({
+      w: 4,
+      h: 4,
+    });
+    expect(imageSize("image/png", Uint8Array.from([...png(4, 4), ...tail]))).toEqual({
+      w: 4,
+      h: 4,
+    });
   });
 
   it("refuses a wrong signature, a type that lies, and a JPEG with no or two frame headers", () => {

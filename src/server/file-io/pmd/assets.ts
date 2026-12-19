@@ -13,7 +13,8 @@
  *    within `MAX_IMAGE_SIDE` and `MAX_IMAGE_PIXELS`, read from the header
  *    alone (no decode), so the editor can reserve the box before it loads;
  *  - it is whole: every PNG chunk complete with an IDAT and an IEND, a GIF's
- *    trailer, a JPEG's end-of-image marker, a WebP's full RIFF size. A browser
+ *    blocks walked to its trailer, a JPEG's end-of-image marker after its
+ *    scan, a WebP's full RIFF size (bytes after the end are allowed). A browser
  *    draws an image cut short as an empty or part-grey box and fires no
  *    `error`, so the editor's fallback to the alternative text never runs;
  *  - the document is within `MAX_IMAGES` and `MAX_TOTAL_PIXELS` so far.
@@ -105,10 +106,36 @@ function pngComplete(b: Uint8Array): boolean {
 }
 
 function gifSize(b: Uint8Array): Size {
-  if (b.length < 10 || !(ascii(b, 0, "GIF87a") || ascii(b, 0, "GIF89a"))) return null;
-  // Its trailer byte, as for a PNG's IEND: a GIF cut short draws as an empty box.
-  if (b[b.length - 1] !== 0x3b) return null;
-  return { w: le16(b, 6), h: le16(b, 8) };
+  if (b.length < 13 || !(ascii(b, 0, "GIF87a") || ascii(b, 0, "GIF89a"))) return null;
+  // As for a PNG's IEND: a GIF cut short draws as an empty box.
+  return gifComplete(b) ? { w: le16(b, 6), h: le16(b, 8) } : null;
+}
+
+/** Past a run of GIF data sub-blocks starting at `i` (each a length byte, then that many). */
+function gifSubBlocks(b: Uint8Array, i: number): number {
+  while (i < b.length && b[i] !== 0) i += b[i] + 1;
+  return i + 1;
+}
+
+/**
+ * The block structure walked to its trailer (0x3B), with at least one image:
+ * bytes after the trailer are allowed, as browsers allow them.
+ */
+function gifComplete(b: Uint8Array): boolean {
+  const table = (flags: number) => (flags & 0x80 ? 3 << ((flags & 7) + 1) : 0);
+  let i = 13 + table(b[10]);
+  let image = false;
+  while (i < b.length) {
+    const block = b[i];
+    if (block === 0x3b) return image;
+    if (block === 0x21) i = gifSubBlocks(b, i + 2);
+    else if (block === 0x2c && i + 10 <= b.length) {
+      // Descriptor, its local colour table, the LZW minimum code size, then the data.
+      i = gifSubBlocks(b, i + 10 + table(b[i + 9]) + 1);
+      image = true;
+    } else return false;
+  }
+  return false;
 }
 
 /** Start-of-frame markers: C0–CF less DHT (C4), JPG (C8) and DAC (CC). */
@@ -196,19 +223,26 @@ function jpegSize(b: Uint8Array): Size {
 }
 
 /**
- * An end-of-image marker after the scan, padding zeros after it allowed: a
- * JPEG cut short draws as a part-grey box and fires no `error`.
+ * An end-of-image marker somewhere after the first scan: a JPEG cut short
+ * draws as a part-grey box and fires no `error`. Scan data stuffs every 0xFF
+ * (FF 00), so FF D9 there is the end; bytes after it are allowed, as browsers
+ * allow them (a phone's trailer, a motion photo's video).
  */
 function jpegEnds(b: Uint8Array, scan: number): boolean {
-  let end = b.length;
-  while (end > scan && b[end - 1] === 0) end--;
-  return end - 2 > scan && b[end - 2] === 0xff && b[end - 1] === 0xd9;
+  for (
+    let i = b.indexOf(0xff, scan + 2);
+    i !== -1 && i + 1 < b.length;
+    i = b.indexOf(0xff, i + 1)
+  ) {
+    if (b[i + 1] === 0xd9) return true;
+  }
+  return false;
 }
 
 function webpSize(b: Uint8Array): Size {
   if (b.length < 30 || !ascii(b, 0, "RIFF") || !ascii(b, 8, "WEBP")) return null;
   // The RIFF size covers the whole file: one cut short holds less.
-  if (8 + (b[4] | (b[5] << 8) | (b[6] << 16) | (b[7] << 24)) > b.length) return null;
+  if (8 + ((b[4] | (b[5] << 8) | (b[6] << 16) | (b[7] << 24)) >>> 0) > b.length) return null;
   if (ascii(b, 12, "VP8 ")) {
     if (b[23] !== 0x9d || b[24] !== 0x01 || b[25] !== 0x2a) return null;
     return { w: le16(b, 26) & 0x3fff, h: le16(b, 28) & 0x3fff };
