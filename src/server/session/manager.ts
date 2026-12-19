@@ -24,10 +24,11 @@ import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash, ENVELOPE_FILENAME_RE } from "../annotations/doc-hash.js";
 import { isPartialParse, parseAnnotationDoc } from "../annotations/schema.js";
 import {
-  createStore,
   getAnnotationsDir,
+  isStoreFeatureDisabled,
   isStoreReadOnly,
   removeOldName,
+  writeEnvelopeUnreported,
 } from "../annotations/store.js";
 import { stripThreadFields } from "../annotations/thread-answers-trust.js";
 import { clientWritesUndoneGrant } from "../chat-client-writes.js";
@@ -1503,9 +1504,8 @@ export function isDeterministicAnnotationId(id: string): boolean {
  *     a re-delete replaces rather than appends. The orphan sweep, which runs
  *     first, honours the same predicate: it trims an envelope untouched for
  *     `SESSION_MAX_AGE` down to these tombstones rather than unlinking it.
- *   - The rewrite is routed through the store's `queueWrite`/`flush` (atomic
- *     write + debounce coalescing), never a raw `fs.writeFile`.
- *   - No-op in read-only mode.
+ *   - Rewritten via `writeEnvelopeUnreported` (#2623), never raw `fs.writeFile`.
+ *   - No-op in read-only mode and with the store feature off.
  *
  * @param openDocHashes docHashes of documents currently open (skip these).
  * @returns count of envelopes whose tombstone array was compacted.
@@ -1513,7 +1513,7 @@ export function isDeterministicAnnotationId(id: string): boolean {
 export async function cleanupStaleTombstones(
   openDocHashes: ReadonlySet<string> = new Set(),
 ): Promise<number> {
-  if (isStoreReadOnly()) return 0;
+  if (isStoreReadOnly() || isStoreFeatureDisabled()) return 0;
 
   const dir = getAnnotationsDir();
   let files: string[];
@@ -1563,10 +1563,10 @@ export async function cleanupStaleTombstones(
     // filename must not write to a different path (which would orphan the
     // stale file and create a duplicate). The filename is the storage key.
     const rewritten = { ...doc, docHash: fileHash, tombstones: kept };
-    const store = createStore(fileHash, { filePath: doc.meta.filePath });
-    store.queueWrite(() => rewritten);
     try {
-      await store.flush();
+      // Unreported, like the orphan sweep: a boot trim nobody asked for never
+      // waits out a held file (#2623) and is not a failed save of the doc.
+      await writeEnvelopeUnreported(rewritten);
       compacted++;
     } catch (err) {
       console.error(`[Tandem] cleanupStaleTombstones: failed to rewrite ${file}:`, err);

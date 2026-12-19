@@ -1,4 +1,5 @@
 import { BYO_MODELS_ENABLED } from "../../shared/constants";
+import { isInProgressMarker } from "../../shared/sanitize";
 import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
 
 /**
@@ -104,7 +105,7 @@ export function createReplyDetector(
         // The ack-before-work reply (#2165) means "working on it", which the
         // pickup row already shows. The answer that follows is the one to
         // announce.
-        if (message.inProgress === true) continue;
+        if (isInProgressMarker(message.inProgress)) continue;
         // Tandem's one-time hello (`greeting: true`, #2227) is NOT skipped like
         // an ack: it is announced, as "Tandem's Claude is ready" rather than
         // "Claude replied" — `buildNotificationText` words it.
