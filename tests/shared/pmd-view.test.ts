@@ -5,6 +5,7 @@ import {
   readMarker,
   scanRawRun,
 } from "../../src/shared/pmd/view.js";
+import { formatNumber } from "../../src/shared/pmd/view-data.js";
 
 describe("readMarker", () => {
   it("reads an opener with its name and attribute spans", () => {
@@ -121,5 +122,34 @@ describe("readHeadingAttrs", () => {
     expect(readHeadingAttrs("{.title}")).toMatchObject({ id: undefined });
     expect(readHeadingAttrs("{#a} x")).toBeNull();
     expect(readHeadingAttrs("<b>")).toBeNull();
+  });
+});
+
+describe("formatNumber", () => {
+  const f = { decimal: ",", group: ".", minus: "\u2212" };
+  it("shows LAYOUT 7.3's example", () => {
+    expect(formatNumber("-1234567.50", 2, f)).toBe("\u22121.234.567,50");
+  });
+  it("adds, drops and changes no digit, and groups only the integer part", () => {
+    expect(formatNumber("1238.00", 2, f)).toBe("1.238,00");
+    expect(formatNumber("123", 0, f)).toBe("123");
+    expect(formatNumber("-0.05", 2, f)).toBe("\u22120,05");
+    expect(formatNumber("0.1234", 4, { ...f, group: null })).toBe("0,1234");
+  });
+  it("leaves a cell not written in SPEC 3.5's one way as it is", () => {
+    for (const raw of [
+      "1238",
+      "1,238.00",
+      ".50",
+      "-0.00",
+      "+1.00",
+      "01.00",
+      "1e3",
+      " 1.00",
+      "\\-5",
+    ])
+      expect(formatNumber(raw, 2, f)).toBeNull();
+    expect(formatNumber("12.5", 0, f)).toBeNull();
+    expect(formatNumber("1234567890123456789", 0, f)).toBeNull();
   });
 });

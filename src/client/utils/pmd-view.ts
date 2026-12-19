@@ -9,7 +9,8 @@ import { API_BASE } from "./fileUpload.js";
 
 /**
  * What the editor draws from an open `.pmd`'s non-body sections (style
- * breaks, form values, `lang`, image manifest), or null when the server can't say. The
+ * breaks and number marks, form values, `lang`, image manifest), or null when the server
+ * can't say. The
  * editor then draws the body without them; nothing else depends on it.
  */
 export async function fetchPmdView(documentId: string): Promise<PmdViewData | null> {
@@ -24,6 +25,7 @@ export async function fetchPmdView(documentId: string): Promise<PmdViewData | nu
     return {
       breaks: data.breaks,
       form: data.form,
+      ...(Array.isArray(data.numbers) ? { numbers: data.numbers } : {}),
       ...(typeof data.lang === "string" ? { lang: data.lang } : {}),
       assets: Array.isArray(data.assets) ? data.assets.filter(isAsset) : [],
     };

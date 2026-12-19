@@ -71,7 +71,7 @@ const MAX_CACHED = 32;
 /** Decoded asset bytes held across every document; the least recently used go first. */
 export const MAX_ASSET_BYTES = 64 * 1024 * 1024;
 
-const EMPTY: PmdViewData = { breaks: [...DEFAULT_BREAK_RULES], form: {} };
+const EMPTY: PmdViewData = { breaks: [...DEFAULT_BREAK_RULES], numbers: [], form: {} };
 
 /** A fixed table: the response's type never comes from the file. */
 const CONTENT_TYPE: Record<PmdImageType, string> = {

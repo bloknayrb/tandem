@@ -2,12 +2,18 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseContainer } from "../../src/server/file-io/pmd/container";
-import { parseCompound, pmdViewData, readBreakRules } from "../../src/server/file-io/pmd/view-data";
+import {
+  parseCompound,
+  pmdViewData,
+  readBreakRules,
+  readNumberRules,
+} from "../../src/server/file-io/pmd/view-data";
 import {
   DEFAULT_BREAK_RULES,
   MAX_BREAK_RULES,
   matchesChain,
   resolveBreaks,
+  resolveNumberFormat,
 } from "../../src/shared/pmd/view-data";
 
 /**
@@ -141,6 +147,33 @@ describe("resolveBreaks", () => {
   });
 });
 
+describe("readNumberRules", () => {
+  it("reads the three marks with their case, and none for no groups", () => {
+    const [r] = readNumberRules(
+      'table { number-decimal: ","; number-group: "."; number-minus: "−" }',
+    );
+    expect(r).toMatchObject({ decimal: ",", group: ".", minus: "−" });
+    expect(readNumberRules("td.x { number-group: NONE }")[0].group).toBeNull();
+  });
+
+  it("skips a mark LAYOUT 7.3 does not allow, keeping an earlier one", () => {
+    const [r] = readNumberRules(
+      'td { number-decimal: ","; number-decimal: "1"; number-group: "\\"; number-minus: "toolong" }',
+    );
+    expect(r).toMatchObject({ decimal: "," });
+    expect(r.group).toBeUndefined();
+    expect(r.minus).toBeUndefined();
+    expect(readNumberRules('td { number-decimal: "" }')).toEqual([]);
+  });
+
+  it("reads the invoice sample's style", () => {
+    const text = readFileSync(join(__dirname, "../fixtures/pmd/invoice.pmd"), "utf8");
+    const view = pmdViewData(container(text));
+    const f = resolveNumberFormat(view.numbers ?? [], { type: "td" }, [{ type: "table" }]);
+    expect(f).toEqual({ decimal: ",", group: ".", minus: "-" });
+  });
+});
+
 describe("pmdViewData", () => {
   it("reads the form's values and the meta's lang", () => {
     const c = container(
@@ -148,6 +181,7 @@ describe("pmdViewData", () => {
     );
     expect(pmdViewData(c)).toEqual({
       breaks: [...DEFAULT_BREAK_RULES],
+      numbers: [],
       form: { name: "Ada", terms: "yes" },
       lang: "pt-BR",
     });

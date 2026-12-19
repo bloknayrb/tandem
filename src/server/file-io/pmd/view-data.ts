@@ -15,6 +15,8 @@ import {
   MAX_BREAK_RULES,
   MAX_FORM_ENTRIES,
   MAX_FORM_VALUE,
+  MAX_NUMBER_RULES,
+  type NumberRule,
   type PmdViewData,
 } from "../../../shared/pmd/view-data.js";
 import { getSection, type PmdContainer } from "./container.js";
@@ -161,13 +163,14 @@ function breakDecls(block: string): { before?: string; after?: string } {
   return out;
 }
 
-/** The rules of a style section that set a break, after the default sheet's. */
-export function readBreakRules(css: string): BreakRule[] {
-  const rules: BreakRule[] = [...DEFAULT_BREAK_RULES];
+/**
+ * Each element rule of a style section, in order: its selector text and the
+ * text of its block. `visit` returns false to stop.
+ */
+function eachRule(css: string, visit: (head: string, block: string) => boolean): void {
   const src = stripComments(css);
-  let order = rules.length;
   let i = 0;
-  while (i < src.length && rules.length < MAX_BREAK_RULES) {
+  while (i < src.length) {
     const open = src.indexOf("{", i);
     if (open === -1) break;
     const prelude = src.slice(i, open);
@@ -176,17 +179,74 @@ export function readBreakRules(css: string): BreakRule[] {
     const head = (semi === -1 ? prelude : prelude.slice(semi + 1)).trim();
     const end = blockEnd(src, open);
     i = end;
-    // At-rules (`@page`, `@font-face`) hold no element rules that break.
+    // At-rules (`@page`, `@font-face`) hold no element rules.
     if (head.startsWith("@") || head === "") continue;
     // An unclosed last block runs to the end of the section, and keeps its last character.
     const close = src[end - 1] === "}" ? end - 1 : end;
-    const { before, after } = breakDecls(src.slice(open + 1, close));
-    if (before === undefined && after === undefined) continue;
+    if (!visit(head, src.slice(open + 1, close))) return;
+  }
+}
+
+/** The rules of a style section that set a break, after the default sheet's. */
+export function readBreakRules(css: string): BreakRule[] {
+  const rules: BreakRule[] = [...DEFAULT_BREAK_RULES];
+  let order = rules.length;
+  eachRule(css, (head, block) => {
+    const { before, after } = breakDecls(block);
+    if (before === undefined && after === undefined) return true;
     for (const chain of parseSelectors(head)) {
       rules.push({ chain, specificity: specificity(chain), order: order++, before, after });
-      if (rules.length >= MAX_BREAK_RULES) break;
+      if (rules.length >= MAX_BREAK_RULES) return false;
     }
+    return true;
+  });
+  return rules;
+}
+
+/**
+ * A mark (LAYOUT 7.3): one or more characters between double quotes, none a
+ * digit or a control character (a quote or a backslash can't be written).
+ * Capped short, because a drawn table repeats it in every number.
+ */
+function readMark(value: string): string | undefined {
+  if (value.length < 3 || value[0] !== '"' || value[value.length - 1] !== '"') return undefined;
+  const mark = value.slice(1, -1);
+  if (mark.length > MAX_MARK || /[0-9"\\\u0000-\u001f\u007f-\u009f]/.test(mark)) return undefined;
+  return mark;
+}
+
+const MAX_MARK = 4;
+
+/** The number marks one rule's block sets; a value it can't read is skipped. */
+function numberDecls(block: string): Omit<NumberRule, "chain" | "specificity" | "order"> {
+  const out: Omit<NumberRule, "chain" | "specificity" | "order"> = {};
+  for (const decl of block.split(";")) {
+    const colon = decl.indexOf(":");
+    if (colon === -1) continue;
+    const prop = decl.slice(0, colon).trim().toLowerCase();
+    if (!prop.startsWith("number-")) continue;
+    // The mark keeps its case; only `!important` and `none` are matched without it.
+    const value = withoutImportant(decl.slice(colon + 1).trim());
+    if (prop === "number-group" && value.toLowerCase() === "none") out.group = null;
+    else if (prop === "number-group") out.group = readMark(value) ?? out.group;
+    else if (prop === "number-decimal") out.decimal = readMark(value) ?? out.decimal;
+    else if (prop === "number-minus") out.minus = readMark(value) ?? out.minus;
   }
+  return out;
+}
+
+/** The rules of a style section that set a number mark. */
+export function readNumberRules(css: string): NumberRule[] {
+  const rules: NumberRule[] = [];
+  eachRule(css, (head, block) => {
+    const d = numberDecls(block);
+    if (d.decimal === undefined && d.group === undefined && d.minus === undefined) return true;
+    for (const chain of parseSelectors(head)) {
+      rules.push({ chain, specificity: specificity(chain), order: rules.length, ...d });
+      if (rules.length >= MAX_NUMBER_RULES) return false;
+    }
+    return true;
+  });
   return rules;
 }
 
@@ -208,6 +268,7 @@ export function pmdViewData(c: PmdContainer): PmdViewData {
   const lang = entries(getSection(c, "meta")?.lines ?? [], 1000).get("lang");
   return {
     breaks: readBreakRules(style),
+    numbers: readNumberRules(style),
     form: Object.fromEntries(form),
     ...(lang !== undefined && LANG_TAG.test(lang) ? { lang } : {}),
   };

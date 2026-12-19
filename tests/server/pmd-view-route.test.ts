@@ -196,7 +196,7 @@ describe("GET /api/pmd/view", () => {
     open("u", pmd("name: Ada"), { source: "upload" });
     const res = mockRes();
     await handleGetPmdView(req("u"), res);
-    expect(res._json).toEqual({ breaks: [...DEFAULT_BREAK_RULES], form: {} });
+    expect(res._json).toEqual({ breaks: [...DEFAULT_BREAK_RULES], numbers: [], form: {} });
   });
 
   it("answers non-2xx, never the default view, when the file can't be read, so the editor keeps what it drew", async () => {
