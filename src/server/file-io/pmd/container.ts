@@ -19,7 +19,7 @@ export const PMD_SUPPORTED_VERSION = "0.1";
  * main branch on weekdays and opens a "PMD spec:" PR that moves it; it never
  * merges one.
  */
-export const PMD_SPEC_COMMIT = "6c9d3d0e860766533d571d5b162874ff4a4ab6ef";
+export const PMD_SPEC_COMMIT = "c535290b607260308ad88465952cb29bb41723d3";
 
 /** Section names in the order the spec requires them. */
 const ORDER = [

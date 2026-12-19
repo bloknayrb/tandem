@@ -21,7 +21,7 @@
  */
 
 import { THREAD_ANSWER_KEY_MAX, THREAD_ANSWERS_MAX } from "../../shared/constants.js";
-import { isHeldInSoloMarker } from "../../shared/sanitize.js";
+import { isHeldInSoloMarker, isInProgressMarker } from "../../shared/sanitize.js";
 import type { AnnotationReply } from "../../shared/types.js";
 import { hideFromAI, type ModeState } from "../mode.js";
 
@@ -105,7 +105,7 @@ export function isFinalClaudeThreadReply(row: unknown): boolean {
   return (
     reply.author === "claude" &&
     reply.agentIdentity === undefined &&
-    reply.inProgress !== true &&
+    !isInProgressMarker(reply.inProgress) &&
     Array.isArray(reply.answers)
   );
 }

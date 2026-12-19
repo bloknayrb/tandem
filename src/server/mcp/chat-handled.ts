@@ -14,22 +14,40 @@
  * While ownership is off nothing calls this: master's rule (`answeredChatIds`
  * in `awareness.ts`, with its received-sweep) stays.
  *
- * Imports types and constants only, so `document-service.ts` (the boot's
- * carried-over capture) and `awareness.ts` share it without a cycle.
+ * Imports types and the leaf `shared/sanitize.ts` only, so
+ * `document-service.ts` (the boot's carried-over capture) and `awareness.ts`
+ * share it without a cycle.
+ *
+ * Chat rows are never sanitized, so `inProgress` and `superseded` are read
+ * through their fail-closed predicates (#2625): a malformed marker leaves the
+ * message owed rather than settling it.
  */
 
 import type * as Y from "yjs";
+import { isInProgressMarker, isSupersededMarker } from "../../shared/sanitize.js";
 import type { ChatMessage } from "../../shared/types.js";
+
+/** A Claude row that is neither an acknowledgement nor superseded (`settleBound`). */
+export function isCountedClaudeRow(row: Partial<ChatMessage>): boolean {
+  return (
+    row.author === "claude" &&
+    !isInProgressMarker(row.inProgress) &&
+    !isSupersededMarker(row.superseded)
+  );
+}
+
+/** A Claude acknowledgement not yet superseded (the re-owe sweep's targets). */
+export function isLiveClaudeAck(row: Partial<ChatMessage>): boolean {
+  return (
+    row.author === "claude" &&
+    isInProgressMarker(row.inProgress) &&
+    !isSupersededMarker(row.superseded)
+  );
+}
 
 /** Whether `msg` is a real Claude final reply whose `replyTo` and `settles` count. */
 function isFinalClaudeReply(msg: Partial<ChatMessage>): boolean {
-  return (
-    msg.author === "claude" &&
-    !msg.agentIdentity &&
-    msg.chatNotice === undefined &&
-    msg.inProgress !== true &&
-    msg.superseded !== true
-  );
+  return isCountedClaudeRow(msg) && !msg.agentIdentity && msg.chatNotice === undefined;
 }
 
 /** The keys of the user chat messages handled by this rule. */

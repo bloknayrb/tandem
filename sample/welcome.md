@@ -1,6 +1,6 @@
 # Welcome to Tandem
 
-Tandem lets you work on documents with an AI — by default Claude, but any MCP-capable client can connect over MCP. You can highlight text and your AI sees it directly, no copy-paste needed. Because Tandem speaks MCP, your AI brings all its knowledge and tools to the document.
+Tandem lets you work on documents with an AI — by default Claude, but any MCP-capable client can connect over MCP. You can highlight text and your AI sees it directly, and its suggested rewrites wait beside your words until you decide. Because Tandem speaks MCP, your AI brings all its knowledge and tools to the document.
 
 ## Getting Started
 

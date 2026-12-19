@@ -69,7 +69,7 @@ import {
 } from "../sessions/ownership-refusal.js";
 import { getDocument, getOrCreateDocument } from "../yjs/provider.js";
 import { channelVisibleReplies } from "./annotations.js";
-import { settledChatIds } from "./chat-handled.js";
+import { isCountedClaudeRow, isLiveClaudeAck, settledChatIds } from "./chat-handled.js";
 import { getCurrentDoc, getOpenDocs } from "./document.js";
 import { getDocumentStore, YDocStore } from "./document-store.js";
 import { isGreetingReply } from "./greeting-reply.js";
@@ -2831,9 +2831,7 @@ function settleBound(
   const row = chatMap.get(rowKey);
   if (typeof row !== "object" || row === null) return undefined;
   const reply = row as Partial<ChatMessage>;
-  if (reply.author !== "claude" || reply.inProgress === true || reply.superseded === true) {
-    return undefined;
-  }
+  if (!isCountedClaudeRow(reply)) return undefined;
   if (typeof reply.replyTo !== "string") return undefined;
   const target = chatMap.get(reply.replyTo) as Partial<ChatMessage> | undefined;
   const entry = deliveryRegistry.lookup("c", reply.replyTo, 0);
@@ -2955,7 +2953,7 @@ function reOweChat(keys: readonly string[]): void {
   chatMap.forEach((value, key) => {
     if (typeof value !== "object" || value === null) return;
     const row = value as Partial<ChatMessage>;
-    if (row.author !== "claude" || row.inProgress !== true || row.superseded === true) return;
+    if (!isLiveClaudeAck(row)) return;
     if (typeof row.replyTo === "string" && dueSet.has(row.replyTo)) acknowledgements.push(key);
   });
   if (writes.length === 0 && acknowledgements.length === 0) return;

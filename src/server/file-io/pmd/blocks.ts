@@ -17,23 +17,33 @@
  * makes the file not valid, `raw-html`, but is the user's).
  */
 import type { BlockContent, Heading, List, ListItem } from "mdast";
-import { attrId, parseAttrBlock } from "./attrs.js";
+import { attrId, parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import {
+  atxOf,
+  isCloserLine,
+  isDirectiveOpen,
+  isLeafDirective,
+  listMarkerOf,
+  unindented,
+} from "../../../shared/pmd/block-starts.js";
+import { dropColumns } from "../../../shared/pmd/columns.js";
+import { unescapeString } from "../../../shared/pmd/entities.js";
+import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
+import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
+import { isSpaceOrTab, trimBy, trimEndBy } from "../../../shared/pmd/space.js";
+import {
+  definitionLines,
   type Issue,
   type Line,
+  MAX_DEPTH,
   type PCont,
   type PLeaf,
   type PNode,
   parseTree,
 } from "./block-parse.js";
-import { atxOf, isDirectiveOpen, isLeafDirective, unindented } from "./block-starts.js";
-import { dropColumns } from "./columns.js";
-import { unescapeString } from "./entities.js";
-import { inlineDirectiveIds, parseInlines } from "./inlines.js";
-import { isSpaceOrTab, trimBy, trimEndBy } from "./space.js";
 import { parseTableLines, tableToMdast } from "./table.js";
 
-export { isCloserLine, isDirectiveOpen } from "./block-starts.js";
+export { isCloserLine, isDirectiveOpen } from "../../../shared/pmd/block-starts.js";
 
 export interface SrcLine {
   text: string;
@@ -45,8 +55,19 @@ export interface SrcLine {
 
 export interface PmdIssue {
   line: number;
-  code: Issue["code"];
+  code: Issue["code"] | "bad-table" | "unused-definition" | "duplicate-definition";
 }
+
+/**
+ * Issues that make a file not valid (SPEC 4) but leave what it reads as it
+ * is: a block holding one still reads back, so they never stop a reparse.
+ */
+export const VALIDITY_ONLY: ReadonlySet<PmdIssue["code"]> = new Set<PmdIssue["code"]>([
+  "raw-html",
+  "bad-table",
+  "unused-definition",
+  "duplicate-definition",
+]);
 
 interface BlockBase {
   /** The block's lines, relative to its container. */
@@ -75,6 +96,13 @@ export interface LeafBlock extends BlockBase {
   /** A fenced code block: its opening run (e.g. "```" or "~~~~"), and whether a line closed it. */
   fence?: string;
   closed?: boolean;
+  /**
+   * Link reference definitions (SPEC 3.1), carried raw: no block of the
+   * document, so no comment is on one and it has no passage text.
+   */
+  definitions?: true;
+  /** Definitions whose paragraph's other lines follow them as the next block. */
+  heads?: true;
 }
 
 export interface ListBlock extends BlockBase {
@@ -108,6 +136,20 @@ export interface PmdItem {
 export interface ParseBodyResult {
   blocks: PmdBlock[];
   issues: PmdIssue[];
+  /** The body's definitions, by normalized name (first of a name wins). */
+  refs: RefMap;
+  /** The names of definitions a link or image by reference uses, table cells included. */
+  used: ReadonlySet<string>;
+}
+
+export interface ParseBodyOptions {
+  /**
+   * The definitions of the body this text is a part of. A caller that reads
+   * one block or line of a body passes them, so a link by reference reads as
+   * it does in the whole body. Given, the text's own definitions are not
+   * checked (`unused-definition`, `duplicate-definition`).
+   */
+  refs?: RefMap;
 }
 
 function rawNode(lines: SrcLine[]): BlockContent {
@@ -141,6 +183,16 @@ function directiveIds(line: SrcLine): string[] {
 
 interface Ctx {
   issues: PmdIssue[];
+  refs: RefMap;
+  /** Names that links and images by reference used. */
+  used: Set<string>;
+}
+
+/** Parse inline source with the body's definitions, noting the names it uses. */
+function inlines(ctx: Ctx, source: string): ReturnType<typeof parseInlines> {
+  const r = parseInlines(source, ctx.refs);
+  for (const k of r.refsUsed) ctx.used.add(k);
+  return r;
 }
 
 /** Inline source of paragraph lines: indentation and the last line's end spaces dropped. */
@@ -187,7 +239,7 @@ function headingLeaf(
   const { prose, attrs, id } = splitAttrs(source);
   // The space before an attribute block stays the text's, as written, so a
   // heading made a paragraph keeps the two apart.
-  const inl = parseInlines(attrs === null ? trimEndBy(prose, isSpaceOrTab) : prose);
+  const inl = inlines(ctx, attrs === null ? trimEndBy(prose, isSpaceOrTab) : prose);
   htmlIssues(ctx, sourceLines, prose, inl.html);
   const children = [...inl.nodes];
   if (attrs !== null) children.push({ type: "html", value: attrs });
@@ -210,24 +262,137 @@ function atxLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
   return headingLeaf(ctx, leaf.lines, atx.depth, atxContent(atx.content), leaf.lines);
 }
 
-function setextLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
-  const textLines = leaf.lines.slice(0, -1);
-  return headingLeaf(ctx, leaf.lines, leaf.setext as number, inlineSource(textLines), textLines);
+const definitionNodes = new WeakSet<object>();
+
+/**
+ * The definitions an edited tree holds, first of a name winning in document
+ * order. The reader carries them only as raw blocks (and inside a raw `table`
+ * directive), so each raw block is read again as a body of its own.
+ */
+export function treeRefs(nodes: readonly { type: string }[]): RefMap {
+  const out = new Map<string, RefDef>();
+  // `depth`: the containers around (quotes, list items and directives, whose
+  // marker lines are raw blocks of their own), as the reader counts them.
+  const visit = (list: readonly { type: string }[], outer: number) => {
+    let depth = outer;
+    for (const n of list) {
+      if (n.type === "html" && typeof (n as { value?: unknown }).value === "string") {
+        // As normalize's `rawBlock` writes it: line ends as `\n`.
+        const value = (n as unknown as { value: string }).value.replace(/\r\n?/g, "\n");
+        depth = Math.max(outer, depth + directiveStep(value));
+        const refs = value.includes("]:") ? holdsBodyDefinitions(value, depth) : null;
+        for (const [k, d] of refs ?? []) if (!out.has(k)) out.set(k, d);
+      } else if (n.type === "blockquote" || n.type === "list" || n.type === "listItem") {
+        const inner = n.type === "list" ? depth : depth + 1;
+        visit((n as unknown as { children: { type: string }[] }).children, inner);
+      }
+    }
+  };
+  visit(nodes, 0);
+  return out;
 }
 
-function paraLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
-  const source = inlineSource(leaf.lines);
-  const inl = parseInlines(source);
-  htmlIssues(ctx, leaf.lines, source, inl.html);
+/** A directive's opener (+1) or closer (-1) as a one-line raw block; a `table` one is whole. */
+export function directiveStep(value: string): number {
+  if (value.includes("\n")) return 0;
+  const open = isDirectiveOpen(value);
+  if (open) return open[1] === "table" ? 0 : 1;
+  return isCloserLine(value) ? -1 : 0;
+}
+
+/**
+ * A raw block whose definitions the body reads: definitions alone, an edited
+ * raw block that starts with them and reads back cleanly (normalize's
+ * `rawBlock` writes those as blocks, the rest as text), or a raw `table`
+ * directive the reader could open. Other directives' content is not raw:
+ * only their marker lines are.
+ */
+function holdsBodyDefinitions(value: string, depth: number): RefMap | null {
+  if (keptUnread(value, depth)) return null;
+  const lines = value.split("\n").map((text) => ({ text }));
+  const n = definitionLines(lines);
+  if (n === lines.length && readsAsDefinitions(value)) return definitionsOf(lines);
+  if (n === 0 && isDirectiveOpen(lines[0].text)?.[1] !== "table") return null;
+  const read = parseBody(value);
+  if (n > 0 && n < lines.length && read.issues.some((i) => !VALIDITY_ONLY.has(i.code))) {
+    return null;
+  }
+  return read.refs;
+}
+
+/**
+ * Does a raw block of definition lines read as definitions wherever it is
+ * written? Its lines keep the indentation they had inside a quote or an item,
+ * where a leading tab can be under four columns; only four leading spaces
+ * make code everywhere.
+ */
+export function readsAsDefinitions(value: string): boolean {
+  const lines = value.split("\n").map((text) => ({ text }));
+  return definitionLines(lines) === lines.length && !/^ {4}/.test(value);
+}
+
+/** The definitions of definition lines, read as the reader does: each line unindented. */
+function definitionsOf(lines: { text: string }[]): RefMap {
+  const out = new Map<string, RefDef>();
+  const flat = lines.map((l) => l.text.replace(/^[ \t]+/, "")).join("\n");
+  for (const d of parseDefinitions(flat).defs) if (!out.has(d.key)) out.set(d.key, d.def);
+  return out;
+}
+
+/**
+ * Is a raw block one the reader keeps unread, too deep: in `MAX_DEPTH`
+ * containers, a line that would open one more (a quote, a list item or a
+ * directive) is kept as raw text. Leaves there are still read.
+ */
+export function keptUnread(value: string, depth: number): boolean {
+  if (depth < MAX_DEPTH) return false;
+  const first = value.split("\n", 1)[0];
+  const t = unindented(first);
+  return t !== null && (t.startsWith(">") || listMarkerOf(t) !== null || !!isDirectiveOpen(first));
+}
+
+/** Is this node, as the reader made it, a run of link reference definitions? */
+export function isDefinitionsNode(node: unknown): boolean {
+  return typeof node === "object" && node !== null && definitionNodes.has(node);
+}
+
+/** The raw block of a paragraph's first `n` lines, which are definitions. */
+function definitionsLeaf(lines: SrcLine[], n: number, heads: boolean): LeafBlock[] {
+  if (n === 0) return [];
+  const own = lines.slice(0, n);
+  const node = rawNode(own);
+  definitionNodes.add(node);
+  const leaf: LeafBlock = { kind: "leaf", node, lines: own, gap: 0, definitions: true };
+  return [heads ? { ...leaf, heads: true } : leaf];
+}
+
+function setextLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
+  const textLines = leaf.lines.slice(0, -1);
+  // The block parser made no heading of definitions alone, so text is left.
+  const n = definitionLines(textLines);
+  const rest = textLines.slice(n);
+  const heading = headingLeaf(
+    ctx,
+    leaf.lines.slice(n),
+    leaf.setext as number,
+    inlineSource(rest),
+    rest,
+  );
+  return [...definitionsLeaf(leaf.lines, n, true), heading];
+}
+
+function paraLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
+  const n = definitionLines(leaf.lines);
+  const lines = leaf.lines.slice(n);
+  if (lines.length === 0) return definitionsLeaf(leaf.lines, n, false);
+  const source = inlineSource(lines);
+  const inl = inlines(ctx, source);
+  htmlIssues(ctx, lines, source, inl.html);
   const node: BlockContent = { type: "paragraph", children: inl.nodes };
-  return {
-    kind: "leaf",
-    node,
-    lines: leaf.lines,
-    gap: 0,
-    text: inl.text,
-    ids: inlineDirectiveIds(node),
-  };
+  return [
+    ...definitionsLeaf(leaf.lines, n, true),
+    { kind: "leaf", node, lines, gap: 0, text: inl.text, ids: inlineDirectiveIds(node) },
+  ];
 }
 
 function fenceLeaf(leaf: PLeaf): LeafBlock {
@@ -255,9 +420,14 @@ function indentedCodeLeaf(leaf: PLeaf): LeafBlock {
 }
 
 function tableLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
-  const table = parseTableLines(leaf.lines.map((l) => unindented(l.text, l.col) ?? l.text));
+  const table = parseTableLines(
+    leaf.lines.map((l) => unindented(l.text, l.col) ?? l.text),
+    ctx.refs,
+  );
+  for (const k of table.refsUsed) ctx.used.add(k);
   for (const k of table.htmlRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "raw-html" });
-  const node = tableToMdast(table) ?? rawNode(leaf.lines);
+  for (const k of table.badRows) ctx.issues.push({ line: leaf.lines[k].abs, code: "bad-table" });
+  const node = tableToMdast(table, ctx.refs) ?? rawNode(leaf.lines);
   return { kind: "leaf", node, lines: leaf.lines, gap: 0, cells: table.cellTexts, ids: table.ids };
 }
 
@@ -270,7 +440,7 @@ function rawLeaf(leaf: PLeaf, marker?: LeafBlock["marker"]): LeafBlock {
   return out;
 }
 
-function toLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock {
+function toLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock | LeafBlock[] {
   switch (leaf.kind) {
     case "para":
       return paraLeaf(ctx, leaf);
@@ -414,7 +584,7 @@ function directiveOf(ctx: Ctx, d: PCont, frame: Line[]): PmdBlock[] {
 }
 
 function blocksOf(ctx: Ctx, n: PNode, frame: Line[]): PmdBlock[] {
-  if (n.t === "leaf") return [toLeaf(ctx, n)];
+  if (n.t === "leaf") return ([] as LeafBlock[]).concat(toLeaf(ctx, n));
   if (n.kind === "quote") return [quoteOf(ctx, n, frame)];
   if (n.kind === "list") return [listOf(ctx, n, frame)];
   return directiveOf(ctx, n, frame);
@@ -459,12 +629,57 @@ function replaceNul(node: unknown): void {
   if (Array.isArray(n.children)) for (const c of n.children) replaceNul(c);
 }
 
+interface FoundDefinition {
+  key: string;
+  def: RefDef;
+  line: number;
+}
+
+/** A paragraph's (or setext heading's text's) definitions, with their lines. */
+function leafDefinitions(leaf: PLeaf): FoundDefinition[] {
+  const lines = leaf.kind === "setext" ? leaf.lines.slice(0, -1) : leaf.lines;
+  if (definitionLines(lines) === 0) return [];
+  const content = lines.map((l) => l.text.replace(/^[ \t]+/, "")).join("\n");
+  let at = 0;
+  let line = 0;
+  return parseDefinitions(content).defs.map((d) => {
+    const found = { key: d.key, def: d.def, line: lines[line].abs };
+    for (; at < d.end; at++) if (content[at] === "\n") line++;
+    return found;
+  });
+}
+
+/** Every definition of the body, in document order. */
+function collectDefinitions(c: PCont, out: FoundDefinition[]): void {
+  for (const n of c.children) {
+    if (n.t === "cont") collectDefinitions(n, out);
+    else if (n.kind === "para" || n.kind === "setext") out.push(...leafDefinitions(n));
+  }
+}
+
 /** Parse a body section's text into blocks. Line 1 is the first body line. */
-export function parseBody(body: string): ParseBodyResult {
+export function parseBody(body: string, opts: ParseBodyOptions = {}): ParseBodyResult {
   const { root, issues } = parseTree(body);
-  const ctx: Ctx = { issues: [] };
+  const found: FoundDefinition[] = [];
+  collectDefinitions(root, found);
+  const own = new Map<string, RefDef>();
+  const defIssues: PmdIssue[] = [];
+  const firstLine = new Map<string, number>();
+  for (const f of found) {
+    if (own.has(f.key)) defIssues.push({ line: f.line, code: "duplicate-definition" });
+    else {
+      own.set(f.key, f.def);
+      firstLine.set(f.key, f.line);
+    }
+  }
+  const ctx: Ctx = { issues: [], refs: opts.refs ?? own, used: new Set() };
   const blocks = toBlocks(ctx, root, 1);
   if (body.includes("\0")) blocks.forEach(replaceNulIn);
-  const all = [...issues, ...ctx.issues].sort((a, b) => a.line - b.line);
-  return { blocks, issues: all };
+  if (opts.refs === undefined) {
+    for (const [key, line] of firstLine) {
+      if (!ctx.used.has(key)) defIssues.push({ line, code: "unused-definition" });
+    }
+  } else defIssues.length = 0;
+  const all = [...issues, ...ctx.issues, ...defIssues].sort((a, b) => a.line - b.line);
+  return { blocks, issues: all, refs: ctx.refs, used: ctx.used };
 }
