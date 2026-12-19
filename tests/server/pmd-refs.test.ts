@@ -474,6 +474,32 @@ describe("saving a body with links by reference", () => {
     expect(saved.text).toContain(`${Array(300).fill("[s]").join("[]")}\n`);
   });
 
+  it("reads no definition from a table directive kept unread, too deep", () => {
+    const q = "> ".repeat(32);
+    const deep = `${q}::: table\n${q}[foo]: /x\n${q}:::`;
+    const text = file(`${deep}\n\nSee [foo].\n\nOther.`);
+    const tree = editorTree(text);
+    const last = tree.children[tree.children.length - 1] as Paragraph;
+    (last.children[0] as { value: string }).value = "Other edited.";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("\n\nSee [foo].\n\nOther edited.");
+  });
+
+  it("keeps a short edited link once the split budget is spent", () => {
+    const para = Array(300).fill("[s]").join(" ");
+    const text = file(`${Array(6).fill(para).join("\n\n")}\n\nSee [old][s].\n\n[s]: /s`);
+    const tree = editorTree(text);
+    for (const c of tree.children) {
+      if (c.type !== "paragraph") continue;
+      c.children = c.children.filter((n) => !(n.type === "text" && n.value === " "));
+      for (const n of c.children)
+        if (n.type === "html") n.value = n.value.replace("[old]", "[new]");
+    }
+    const saved = savePmd(text, roundTrip(tree));
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(saved.text).toContain("See [new][s].");
+  });
+
   it("splits two touching references the editor merged, so each keeps its target", () => {
     const text = file("See [s] [t] now.\n\n[s]: /s\n[t]: /t");
     const tree = editorTree(text);

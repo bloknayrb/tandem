@@ -34,6 +34,9 @@ type HtmlRun = { type: "html"; value: string };
  */
 const SPLIT_MAX = 1000;
 
+/** A split this cheap (a run of 200 characters) is not counted against the budget. */
+const SPLIT_FREE = 200 * 200;
+
 /** Splitting's cost in one save: about four runs at the cap. */
 const SPLIT_BUDGET = 4 * SPLIT_MAX * SPLIT_MAX;
 
@@ -79,7 +82,10 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
   // A run that may need splitting but costs too much to try is written as
   // text (and the loss reported): kept whole, merged references would read
   // as fewer links than the editor shows, and the read-back cannot tell.
-  const affordable = value.length <= SPLIT_MAX && before.splitBudget.left > 0;
+  // A short run is always affordable, so one edited link is never lost to the budget.
+  const cost = value.length * value.length;
+  const affordable =
+    value.length <= SPLIT_MAX && (cost <= SPLIT_FREE || before.splitBudget.left > 0);
   for (const m of maps) {
     const back = rawRunsOf(value, m);
     if (!back?.every((n) => onDisk(n, before))) continue;
@@ -129,7 +135,7 @@ function rawRunsOf(value: string, refs: RefMap): HtmlRun[] | null {
  * each start costs a few parses.
  */
 function splitInto(value: string, maps: RefMap[], before: DiskReads): string[] | null {
-  before.splitBudget.left -= value.length * value.length;
+  if (value.length * value.length > SPLIT_FREE) before.splitBudget.left -= value.length ** 2;
   const one = (piece: string) =>
     maps.some((m) => {
       const back = rawRunsOf(piece, m);

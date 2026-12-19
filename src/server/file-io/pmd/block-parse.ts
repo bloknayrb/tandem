@@ -109,7 +109,7 @@ export interface PCont {
 
 export type PNode = PLeaf | PCont;
 
-const MAX_DEPTH = 32;
+export const MAX_DEPTH = 32;
 
 interface State {
   chain: PCont[];

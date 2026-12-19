@@ -33,6 +33,7 @@ import {
   definitionLines,
   type Issue,
   type Line,
+  MAX_DEPTH,
   type PCont,
   type PLeaf,
   type PNode,
@@ -266,28 +267,33 @@ const definitionNodes = new WeakSet<object>();
  */
 export function treeRefs(nodes: readonly { type: string }[]): RefMap {
   const out = new Map<string, RefDef>();
-  const visit = (list: readonly { type: string }[]) => {
+  // `depth`: the containers around (quotes and list items), as the reader counts them.
+  const visit = (list: readonly { type: string }[], depth: number) => {
     for (const n of list) {
       if (n.type === "html" && typeof (n as { value?: unknown }).value === "string") {
         const value = (n as unknown as { value: string }).value;
-        if (!value.includes("]:") || !holdsBodyDefinitions(value)) continue;
+        if (!value.includes("]:") || !holdsBodyDefinitions(value, depth)) continue;
         for (const [k, d] of parseBody(value).refs) if (!out.has(k)) out.set(k, d);
       } else if (n.type === "blockquote" || n.type === "list" || n.type === "listItem") {
-        visit((n as unknown as { children: { type: string }[] }).children);
+        const inner = n.type === "list" ? depth : depth + 1;
+        visit((n as unknown as { children: { type: string }[] }).children, inner);
       }
     }
   };
-  visit(nodes);
+  visit(nodes, 0);
   return out;
 }
 
 /**
  * A raw block whose definitions the body reads: definitions alone, or a raw
- * directive. A raw block the reader kept unread (too deep) defines nothing.
+ * `table` directive the reader could open (one in `MAX_DEPTH` containers is
+ * kept unread, too deep, and defines nothing). Other directives' content is
+ * not raw: only their marker lines are.
  */
-function holdsBodyDefinitions(value: string): boolean {
+function holdsBodyDefinitions(value: string, depth: number): boolean {
   const lines = value.split("\n").map((text) => ({ text }));
-  return definitionLines(lines) === lines.length || /^ {0,3}:{3,}/.test(value);
+  if (definitionLines(lines) === lines.length) return true;
+  return depth < MAX_DEPTH && isDirectiveOpen(value.split("\n", 1)[0])?.[1] === "table";
 }
 
 /** Is this node, as the reader made it, a run of link reference definitions? */
