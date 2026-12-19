@@ -376,6 +376,35 @@ describe("saving a body with links by reference", () => {
     }
   });
 
+  it("keeps a definition whose raw block gained a line of text", () => {
+    const text = file("See [Docs].\n\n[docs]: /a");
+    const tree = editorTree(text);
+    const defs = tree.children[1] as unknown as { type: string; value: string };
+    expect(defs.type).toBe("html");
+    defs.value = "[docs]: /a\nMore text";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See [Docs].");
+    expect(out).toContain("[docs]: /a\n\nMore text");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("does not refuse for a removed definition's use in a table directive too deep to read", () => {
+    for (const n of [31, 32]) {
+      const table = "::: table\n| [x] |\n| --- |\n:::\n";
+      const body = `${"::: note\n".repeat(n)}${table}${":::\n".repeat(n)}\n[x]: /x`;
+      const text = file(body);
+      const tree = editorTree(text);
+      tree.children.splice(-1, 1);
+      let err: unknown;
+      try {
+        savePmd(text, tree);
+      } catch (e) {
+        err = e;
+      }
+      expect(err instanceof PmdSaveError && err.removedDefinition).toBe(n < 32);
+    }
+  });
+
   it("counts the id of a directive inside a link by reference's text", () => {
     const run = inlinesOf("[see :abbr[X]{#a}][ref]\n\n[ref]: /u").find((n) => n.type === "html");
     expect(inlineDirectiveIds(run)).toEqual(["a"]);

@@ -291,7 +291,7 @@ export function treeRefs(nodes: readonly { type: string }[]): RefMap {
 }
 
 /** A directive's opener (+1) or closer (-1) as a one-line raw block; a `table` one is whole. */
-function directiveStep(value: string): number {
+export function directiveStep(value: string): number {
   if (value.includes("\n")) return 0;
   const open = isDirectiveOpen(value);
   if (open) return open[1] === "table" ? 0 : 1;
@@ -306,8 +306,12 @@ function directiveStep(value: string): number {
  */
 function holdsBodyDefinitions(value: string, depth: number): boolean {
   const lines = value.split("\n").map((text) => ({ text }));
-  if (definitionLines(lines) === lines.length) return true;
-  return depth < MAX_DEPTH && isDirectiveOpen(value.split("\n", 1)[0])?.[1] === "table";
+  const n = definitionLines(lines);
+  if (n === lines.length) return true;
+  if (depth >= MAX_DEPTH) return false;
+  // An edited raw block that starts with definitions is written as them and
+  // what follows (normalize's `rawBlock`), so it defines them too.
+  return n > 0 || isDirectiveOpen(lines[0].text)?.[1] === "table";
 }
 
 /** Is this node, as the reader made it, a run of link reference definitions? */
