@@ -9,10 +9,12 @@
  * half: given the text of a raw paragraph or run, where each part of the
  * construct is. Offsets are into the string it is given.
  */
+
 import { type AttrBlock, attrId, attrValue, parseAttrBlock } from "./attrs.js";
 import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
 import { clearHtmlCache, matchAutolink, matchInlineHtml } from "./html.js";
 import { clearSpanCache, matchBracket, matchTarget } from "./inline-spans.js";
+import { PMD_ASSET_ID } from "./view-data.js";
 
 /** A span of a string, `from` inclusive and `to` exclusive. */
 export interface Span {
@@ -166,12 +168,12 @@ function imageAt(s: string, i: number): RawPart | null {
   if (close === -1 || s[close + 1] !== "(") return null;
   const target = matchTarget(s, close + 1);
   if (!target) return null;
-  const asset = /^asset:([a-z0-9][a-z0-9._-]*)$/.exec(target.url);
+  const id = target.url.startsWith("asset:") ? target.url.slice("asset:".length) : "";
   return {
     kind: "image",
     at: { from: i, to: target.end },
     alt: { from: i + 2, to: close },
-    assetId: asset ? asset[1] : undefined,
+    assetId: PMD_ASSET_ID.test(id) ? id : undefined,
   };
 }
 

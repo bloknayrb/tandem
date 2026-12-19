@@ -33,6 +33,26 @@ export interface PmdViewData {
   form: Record<string, string>;
   /** The meta section's `lang`, when it has the shape of a language tag. */
   lang?: string;
+  /** The file's image assets that passed the server's checks (`GET /api/pmd/asset`). */
+  assets?: PmdAsset[];
+}
+
+/** SPEC 2.2's asset id, capped at 128 characters (Tandem's cap). The one copy: reader, route, view. */
+export const PMD_ASSET_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+
+/** The image types the editor draws. Never SVG: an SVG is a document that can run script. */
+export const PMD_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export type PmdImageType = (typeof PMD_IMAGE_TYPES)[number];
+
+/** One image asset (SPEC 2.2) the editor may draw, with its size from the file's own header. */
+export interface PmdAsset {
+  id: string;
+  type: PmdImageType;
+  /** Pixel width and height, read from the image header (no decode). */
+  w: number;
+  h: number;
+  /** A short hash of the bytes: the asset's version, part of its URL. */
+  v: string;
 }
 
 /** An element as the style sees it (LAYOUT 3.1). */
