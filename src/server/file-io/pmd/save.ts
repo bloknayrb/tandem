@@ -299,8 +299,10 @@ function emitSiblings(
           : 0
         : gapBefore(entries[k - 1], e, ctx, defaultGap);
     out.push(...gapLines(entries[k - 1], e, gap, ctx));
-    // A paragraph written, or kept, straight under definitions written anew.
-    const guard = !e.matched || entries[k - 1]?.matched === false;
+    // A paragraph written, kept under definitions written anew, or newly next to them.
+    const prev = entries[k - 1];
+    const guard =
+      !e.matched || prev?.matched === false || !prev || keepsDiskGap(prev, e) === undefined;
     if (gap === 0 && guard && e.node.type === "paragraph") {
       lines[0] = { ...lines[0], text: guardUnderDefinitions(lines[0].text, before?.node) };
     }

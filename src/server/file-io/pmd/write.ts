@@ -739,11 +739,13 @@ function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
  * which reads the same as text.
  */
 export function guardUnderDefinitions(line: string, prev: { type: string } | undefined): string {
-  if (!/^["'(]/.test(line) || prev?.type !== "html") return line;
+  const lead = /^[ \t]*/.exec(line)?.[0] ?? "";
+  if (!/^["'(]/.test(line.slice(lead.length)) || prev?.type !== "html") return line;
   const value = (prev as unknown as { value: string }).value;
   if (!isDefinitions(value)) return line;
   // A definition takes one title: under one that has it, nothing is taken.
-  return parseDefinitions(value).defs.at(-1)?.def.title != null ? line : `\\${line}`;
+  if (parseDefinitions(value).defs.at(-1)?.def.title != null) return line;
+  return `${lead}\\${line.slice(lead.length)}`;
 }
 
 /**

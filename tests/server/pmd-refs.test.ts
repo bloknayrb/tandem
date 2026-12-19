@@ -439,6 +439,25 @@ describe("saving a body with links by reference", () => {
     expect(out).toContain("See \\[1\\] here.\n\n__Other__.\n\n[1]: https://x");
   });
 
+  it("guards a kept paragraph a deletion leaves straight under kept definitions in a tight item", () => {
+    const text = file('- [a]: /x\n  # H\n  "quoted"\n- b');
+    const tree = editorTree(text);
+    const item = (tree.children[0] as { children: { children: unknown[] }[] }).children[0];
+    item.children.splice(1, 1);
+    const out = savePmd(text, tree).text;
+    expect(out).toContain('- [a]: /x\n  \\"quoted"\n- b');
+  });
+
+  it("reads no definition from a raw block the reader kept unread, too deep", () => {
+    const deep = `${"> ".repeat(40)}[a]: /x`;
+    const text = file(`${deep}\n\nSee [a].\n\nOther.`);
+    const tree = editorTree(text);
+    const last = tree.children[tree.children.length - 1] as Paragraph;
+    (last.children[0] as { value: string }).value = "Other edited.";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("\n\nSee [a].\n\nOther edited.");
+  });
+
   it("caps what splitting merged runs costs across one save", () => {
     const para = Array(300).fill("[s]").join(" ");
     const text = file(`${Array(12).fill(para).join("\n\n")}\n\n[s]: /s`);

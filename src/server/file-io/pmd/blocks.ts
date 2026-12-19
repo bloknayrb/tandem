@@ -270,7 +270,7 @@ export function treeRefs(nodes: readonly { type: string }[]): RefMap {
     for (const n of list) {
       if (n.type === "html" && typeof (n as { value?: unknown }).value === "string") {
         const value = (n as unknown as { value: string }).value;
-        if (!value.includes("]:")) continue;
+        if (!value.includes("]:") || !holdsBodyDefinitions(value)) continue;
         for (const [k, d] of parseBody(value).refs) if (!out.has(k)) out.set(k, d);
       } else if (n.type === "blockquote" || n.type === "list" || n.type === "listItem") {
         visit((n as unknown as { children: { type: string }[] }).children);
@@ -279,6 +279,15 @@ export function treeRefs(nodes: readonly { type: string }[]): RefMap {
   };
   visit(nodes);
   return out;
+}
+
+/**
+ * A raw block whose definitions the body reads: definitions alone, or a raw
+ * directive. A raw block the reader kept unread (too deep) defines nothing.
+ */
+function holdsBodyDefinitions(value: string): boolean {
+  const lines = value.split("\n").map((text) => ({ text }));
+  return definitionLines(lines) === lines.length || /^ {0,3}:{3,}/.test(value);
 }
 
 /** Is this node, as the reader made it, a run of link reference definitions? */
