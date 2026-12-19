@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Images in a `.pmd` show as pictures.** An image stored in the file (a PNG, JPEG, GIF or WebP asset) now draws in the text at its own size, shrunk to fit the page width, instead of as its description. Tandem checks each one before it is shown: an SVG, an image whose contents don't match its type, one larger than 16,384 pixels a side or 40 megapixels, and anything past 200 images or 200 megapixels in one file shows its description instead, as does an image that isn't stored in the file. Put the cursor on an image to edit its source. A `.pmd` opened by upload shows descriptions only.
+
 ### Fixed
 
 - **Desktop: the app no longer depends on a `package.json` file above its install folder (#2763).** The desktop app's server code now carries its own marker saying how Node should load it. Before, Node looked in the folders above the app for one, so a stray `package.json` in your home folder (left by an `npm install` run there, for example) added a warning to `tandem.log`, and one declaring `"type": "commonjs"` would have stopped Tandem's server from starting.
