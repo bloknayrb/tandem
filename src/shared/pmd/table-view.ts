@@ -1,0 +1,355 @@
+/**
+ * A raw table block of a `.pmd` as the editor draws it (pmd-render PR B):
+ * the tables Tandem's GFM editor table can't hold (a `::: table` directive,
+ * several header rows, row attributes, joined cells) reach the editor as one
+ * raw paragraph whose text is the source lines joined by `\n`. This reads
+ * that text into rows and cells, or answers null, and the table stays source.
+ *
+ * Pure and shared, so it is tested apart from the drawing. Never throws; any
+ * shape it can't read exactly (SPEC 3.5) is null, never a guess.
+ */
+import { type AttrBlock, attrId, attrValue, parseAttrBlock } from "./attrs.js";
+import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
+import { parseInlines } from "./inlines.js";
+import { alignOf, parseTableLines, type Row, rowAttrBlock } from "./table.js";
+
+export type CellAlign = "left" | "right" | "center" | null;
+
+export interface TableCellView {
+  /** SPEC 2.4 text: what is drawn (no inline formatting in this PR). */
+  text: string;
+  header: boolean;
+  scope?: "col" | "row" | "colgroup" | "rowgroup";
+  colspan: number;
+  rowspan: number;
+  align: CellAlign;
+  /** Column index, for the column's classes and number type. */
+  col: number;
+  /** For a body cell of a number column: the cell as written, for `formatNumber`. */
+  numberRaw?: string;
+  decimals?: number;
+  /** Offset of the cell's text in the block's text: a click puts the caret there. */
+  at: number;
+}
+
+export interface TableRowView {
+  cells: TableCellView[];
+  /** The row attribute block's id: a link target while the table is drawn. */
+  id?: string;
+  classes: string[];
+}
+
+export interface TableColumnView {
+  classes: string[];
+  type?: string;
+  decimals: number;
+}
+
+export interface TableView {
+  id?: string;
+  classes: string[];
+  caption?: string;
+  captionSide: "top" | "bottom";
+  head: TableRowView[];
+  body: TableRowView[];
+  columns: TableColumnView[];
+}
+
+/** Bigger tables stay source: drawing them would cost every rebuild. */
+export const MAX_TABLE_COLUMNS = 200;
+export const MAX_TABLE_ROWS = 5000;
+export const MAX_TABLE_CELLS = 20_000;
+
+interface Frame {
+  /** The table directive's opener block, or null for a bare table. */
+  opener: AttrBlock | null;
+  columns: AttrBlock[];
+  tableLines: string[];
+  /** Offset in the block's text of each table line. */
+  tableAt: number[];
+  caption: string[];
+  captionSide: "top" | "bottom";
+}
+
+/** The block's text as a table to draw, or null to leave it as source. */
+export function readTableBlock(text: string): TableView | null {
+  const frame = frameOf(text);
+  if (!frame) return null;
+  const t = parseTableLines(frame.tableLines);
+  const d = t.delimiterAt;
+  if (d < 1 || t.badRows.length > 0 || t.htmlRows.length > 0) return null;
+  const width = t.rows[d].cells.length;
+  const rows = t.rows.filter((_, k) => k !== d);
+  if (width > MAX_TABLE_COLUMNS || rows.length > MAX_TABLE_ROWS) return null;
+  if (width * rows.length > MAX_TABLE_CELLS) return null;
+  if (rows.some((r) => r.cells.length !== width)) return null;
+  const columns = columnsOf(frame.columns, width);
+  if (!columns) return null;
+  const headerCols = headerColumns(frame.opener, width);
+  if (headerCols === null) return null;
+  const align = t.rows[d].cells.map(alignOf) as CellAlign[];
+  const lines = frame.tableLines.filter((_, k) => k !== d);
+  const at = frame.tableAt.filter((_, k) => k !== d);
+  const grid = rows.map((r, k) => cellsOf(r, lines[k], at[k], t.cellTexts.slice(k * width)));
+  const spans = frame.opener ? joins(grid, d, width) : noJoins(grid);
+  if (!spans) return null;
+  const views = rows.map((r, k) => rowView(r, k, grid[k], spans, d, headerCols, align, columns));
+  const caption = frame.caption.join(" ").trim();
+  return {
+    ...(frame.opener ? openerFacts(frame.opener) : { classes: [] }),
+    ...(caption ? { caption: parseInlines(caption).text } : {}),
+    captionSide: frame.captionSide,
+    head: views.slice(0, d),
+    body: views.slice(d),
+    columns,
+  };
+}
+
+// -- Frame ----------------------------------------------------------------------
+
+const OPEN_INDENT = /^ {0,3}/;
+
+/** Split the block into directive lines, caption and table, or null. */
+function frameOf(text: string): Frame | null {
+  const raw = text.split("\n");
+  const indent = OPEN_INDENT.exec(raw[0])?.[0].length ?? 0;
+  const lines: { text: string; at: number }[] = [];
+  let offset = 0;
+  for (const line of raw) {
+    // Every line de-indented by the first line's indentation, or it isn't one table.
+    const blank = line.trim() === "";
+    if (!blank && line.slice(0, indent).trim() !== "") return null;
+    lines.push({ text: blank ? "" : line.slice(indent), at: offset + (blank ? 0 : indent) });
+    offset += line.length + 1;
+  }
+  const open = isDirectiveOpen(lines[0].text);
+  if (!open) return bareFrame(lines);
+  if (open[1] !== "table") return null;
+  return directiveFrame(lines, open[2]);
+}
+
+function bareFrame(lines: { text: string; at: number }[]): Frame | null {
+  if (!lines.every((l) => l.text.startsWith("|"))) return null;
+  return {
+    opener: null,
+    columns: [],
+    tableLines: lines.map((l) => l.text),
+    tableAt: lines.map((l) => l.at),
+    caption: [],
+    captionSide: "bottom",
+  };
+}
+
+function directiveFrame(lines: { text: string; at: number }[], attrs?: string): Frame | null {
+  const opener = attrs === undefined ? EMPTY_ATTRS : parseAttrBlock(attrs, 0);
+  if (!opener) return null;
+  let end = lines.length - 1;
+  while (end > 0 && lines[end].text === "") end--;
+  if (end < 1 || !isCloserLine(lines[end].text)) return null;
+  const frame: Frame = {
+    opener,
+    columns: [],
+    tableLines: [],
+    tableAt: [],
+    caption: [],
+    captionSide: "bottom",
+  };
+  // Column lines, then a caption or the table, then a caption if none came first.
+  let stage: "columns" | "before" | "table" | "after" = "columns";
+  let paragraphs = 0;
+  let inCaption = false;
+  for (let k = 1; k < end; k++) {
+    const { text, at } = lines[k];
+    if (text === "") {
+      inCaption = false;
+      if (stage === "table") stage = "after";
+      continue;
+    }
+    const leaf = isLeafDirective(text);
+    if (leaf) {
+      if (stage !== "columns" || leaf[1] !== "column") return null;
+      const block = leaf[2] === undefined ? EMPTY_ATTRS : parseAttrBlock(leaf[2], 0);
+      if (!block) return null;
+      frame.columns.push(block);
+      continue;
+    }
+    if (text.startsWith("|")) {
+      if (stage === "after" || (inCaption && stage === "before")) return null;
+      if (stage === "before") frame.captionSide = "top";
+      stage = "table";
+      frame.tableLines.push(text);
+      frame.tableAt.push(at);
+      continue;
+    }
+    if (stage === "table" || isDirectiveOpen(text) || isCloserLine(text)) return null;
+    // A caption is one paragraph, before the table or after it.
+    if (!inCaption && ++paragraphs > 1) return null;
+    inCaption = true;
+    if (stage === "columns") stage = "before";
+    frame.caption.push(text.trim());
+  }
+  return frame.tableLines.length === 0 ? null : frame;
+}
+
+const EMPTY_ATTRS: AttrBlock = { items: [], start: 0, end: 0 };
+
+function openerFacts(opener: AttrBlock): { id?: string; classes: string[] } {
+  const id = attrId(opener);
+  return { ...(id ? { id } : {}), classes: classesOf(opener) };
+}
+
+function classesOf(block: AttrBlock): string[] {
+  return block.items.filter((x) => x.kind === "class").map((x) => x.key);
+}
+
+/** `header-columns=N`, or null when it is not a whole number within the width. */
+function headerColumns(opener: AttrBlock | null, width: number): number | null {
+  const v = opener ? attrValue(opener, "header-columns") : undefined;
+  if (v === undefined) return 0;
+  if (!/^(0|[1-9][0-9]{0,2})$/.test(v)) return null;
+  const n = Number(v);
+  return n <= width ? n : null;
+}
+
+/** One entry per column, or null when the column lines don't match the width. */
+function columnsOf(lines: AttrBlock[], width: number): TableColumnView[] | null {
+  if (lines.length === 0)
+    return Array.from({ length: width }, () => ({ classes: [], decimals: 0 }));
+  if (lines.length !== width) return null;
+  const out: TableColumnView[] = [];
+  for (const b of lines) {
+    const type = attrValue(b, "type");
+    const dec = attrValue(b, "decimals");
+    if (dec !== undefined && !/^(0|[1-9][0-9]?)$/.test(dec)) return null;
+    out.push({ classes: classesOf(b), ...(type ? { type } : {}), decimals: Number(dec ?? 0) });
+  }
+  return out;
+}
+
+// -- Cells ----------------------------------------------------------------------
+
+interface RawCell {
+  raw: string;
+  text: string;
+  at: number;
+}
+
+/** Each cell's trimmed source, text and offset in the block's text. */
+function cellsOf(row: Row, line: string, lineAt: number, texts: string[]): RawCell[] {
+  const starts = cellStarts(line);
+  return row.cells.map((c, i) => {
+    const lead = c.length - c.trimStart().length;
+    return { raw: c.trim(), text: texts[i] ?? "", at: lineAt + (starts[i] ?? 0) + lead };
+  });
+}
+
+/** Offsets in `line` where each cell's source starts (just past its pipe). */
+function cellStarts(line: string): number[] {
+  const out = [1];
+  for (let i = 1; i < line.length; i++) {
+    if (line[i] === "\\") i++;
+    else if (line[i] === "|") out.push(i + 1);
+  }
+  return out;
+}
+
+interface Spans {
+  /** Per place: the row and column of the cell it belongs to. */
+  owner: [number, number][][];
+  /** Per drawn cell (top-left of its span): its colspan and rowspan. */
+  size: Map<string, [number, number]>;
+}
+
+function noJoins(grid: RawCell[][]): Spans {
+  const size = new Map<string, [number, number]>();
+  grid.forEach((r, i) => {
+    r.forEach((_, j) => size.set(`${i},${j}`, [1, 1]));
+  });
+  return { owner: grid.map((r, i) => r.map((_, j) => [i, j] as [number, number])), size };
+}
+
+/**
+ * SPEC 3.5's joins inside a table directive: a cell that is exactly `<` joins
+ * the cell to its left, `^` the cell above. Null for a shape that is not a
+ * set of rectangles, a `<` first in its row, or a `^` in the first header row
+ * or the first body row (no span crosses the header's edge).
+ */
+function joins(grid: RawCell[][], headRows: number, width: number): Spans | null {
+  const owner: [number, number][][] = [];
+  for (let i = 0; i < grid.length; i++) {
+    owner.push([]);
+    for (let j = 0; j < width; j++) {
+      const raw = grid[i][j].raw;
+      if (raw === "<") {
+        if (j === 0) return null;
+        owner[i].push(owner[i][j - 1]);
+      } else if (raw === "^") {
+        if (i === 0 || i === headRows) return null;
+        owner[i].push(owner[i - 1][j]);
+      } else owner[i].push([i, j]);
+    }
+  }
+  const box = new Map<string, { r0: number; c0: number; r1: number; c1: number; n: number }>();
+  owner.forEach((r, i) => {
+    r.forEach(([oi, oj], j) => {
+      const key = `${oi},${oj}`;
+      const b = box.get(key) ?? { r0: i, c0: j, r1: i, c1: j, n: 0 };
+      b.r0 = Math.min(b.r0, i);
+      b.c0 = Math.min(b.c0, j);
+      b.r1 = Math.max(b.r1, i);
+      b.c1 = Math.max(b.c1, j);
+      b.n++;
+      box.set(key, b);
+    });
+  });
+  const size = new Map<string, [number, number]>();
+  for (const [key, b] of box) {
+    const [oi, oj] = key.split(",").map(Number);
+    const rows = b.r1 - b.r0 + 1;
+    const cols = b.c1 - b.c0 + 1;
+    if (b.r0 !== oi || b.c0 !== oj || rows * cols !== b.n) return null;
+    if (oi < headRows && b.r1 >= headRows) return null;
+    size.set(key, [cols, rows]);
+  }
+  return { owner, size };
+}
+
+function rowView(
+  row: Row,
+  i: number,
+  cells: RawCell[],
+  spans: Spans,
+  headRows: number,
+  headerCols: number,
+  align: CellAlign[],
+  columns: TableColumnView[],
+): TableRowView {
+  const head = i < headRows;
+  const out: TableCellView[] = [];
+  cells.forEach((c, j) => {
+    const span = spans.size.get(`${i},${j}`);
+    if (!span) return; // a joined place
+    const [colspan, rowspan] = span;
+    const header = head || j < headerCols;
+    const cell: TableCellView = {
+      text: c.text,
+      header,
+      colspan,
+      rowspan,
+      align: align[j],
+      col: j,
+      at: c.at,
+    };
+    if (head) cell.scope = colspan > 1 ? "colgroup" : "col";
+    else if (header) cell.scope = rowspan > 1 ? "rowgroup" : "row";
+    const column = columns[j];
+    if (!header && column.type === "number" && colspan === 1 && rowspan === 1) {
+      cell.numberRaw = c.raw;
+      cell.decimals = column.decimals;
+    }
+    out.push(cell);
+  });
+  const block = rowAttrBlock(row);
+  const id = block ? attrId(block) : undefined;
+  return { cells: out, ...(id ? { id } : {}), classes: block ? classesOf(block) : [] };
+}

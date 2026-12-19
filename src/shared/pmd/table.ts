@@ -12,7 +12,7 @@
  * because a comment can quote a passage in any table's cell (SPEC 2.4).
  */
 import type { AlignType } from "mdast";
-import { attrId, parseAttrBlock } from "./attrs.js";
+import { type AttrBlock, attrId, parseAttrBlock } from "./attrs.js";
 import { inlineDirectiveIds, parseInlines } from "./inlines.js";
 import { NO_REFS, type RefMap } from "./refs.js";
 
@@ -94,10 +94,16 @@ export function rowCellCount(line: string): number {
   return cellsOf(splitRow(line)).length;
 }
 
-function rowAttrId(row: Row): string | undefined {
-  if (!row.trailer.startsWith("{")) return undefined;
+/** A row's attribute block (after its last pipe), or null. */
+export function rowAttrBlock(row: Row): AttrBlock | null {
+  if (!row.trailer.startsWith("{")) return null;
   const block = parseAttrBlock(row.trailer, 0);
-  return block && block.end === row.trailer.length ? attrId(block) : undefined;
+  return block && block.end === row.trailer.length ? block : null;
+}
+
+function rowAttrId(row: Row): string | undefined {
+  const block = rowAttrBlock(row);
+  return block ? attrId(block) : undefined;
 }
 
 /** The delimiter row: the first that has a row with its number of cells straight above it. */
