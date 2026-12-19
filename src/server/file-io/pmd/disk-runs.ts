@@ -22,6 +22,8 @@ export interface DiskReads {
   readings: ReadonlySet<string>;
   /** The references as spelled on disk. */
   spellings: ReadonlySet<string>;
+  /** What splitting may still cost in this save (a run's length squared each). */
+  splitBudget: { left: number };
 }
 
 type HtmlRun = { type: "html"; value: string };
@@ -31,6 +33,9 @@ type HtmlRun = { type: "html"; value: string };
  * run, so the cost grows with its square (about 0.2 s here at the cap).
  */
 const SPLIT_MAX = 1000;
+
+/** Splitting's cost in one save: about four runs at the cap. */
+const SPLIT_BUDGET = 4 * SPLIT_MAX * SPLIT_MAX;
 
 export function diskReads(body: string): DiskReads {
   const disk = parseBody(body);
@@ -48,7 +53,7 @@ export function diskReads(body: string): DiskReads {
     }
   };
   visit(disk.blocks.map((b) => b.node));
-  return { refs: disk.refs, readings, spellings };
+  return { refs: disk.refs, readings, spellings, splitBudget: { left: SPLIT_BUDGET } };
 }
 
 /** A reference run's text and target (an image's too), or undefined for any other run. */
@@ -64,6 +69,9 @@ function readingOf(n: HtmlRun): string | undefined {
  * The raw runs to write for an editor raw run, or null when it no longer
  * reads as raw runs (it is then written as text). With no disk reads (the
  * read-back, the disk side of matching) a run reading as raw runs is kept.
+ * The disk's readings decide only how a merged run splits: a run edited to
+ * read as no run of the disk (a link's text or name changed) is kept as long
+ * as it reads as raw runs under the edited definitions.
  */
 export function keptRaw(value: string, refs: RefMap, before?: DiskReads): PhrasingContent[] | null {
   if (!before) return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
@@ -82,7 +90,8 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
     return [{ type: "html", value }];
   }
   const pieces = split();
-  return pieces ? html(pieces) : null;
+  if (pieces) return html(pieces);
+  return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
 }
 
 function html(values: string[]): PhrasingContent[] {
@@ -110,7 +119,8 @@ function rawRunsOf(value: string, refs: RefMap): HtmlRun[] | null {
  * each start costs a few parses.
  */
 function splitInto(value: string, maps: RefMap[], before: DiskReads): string[] | null {
-  if (value.length > SPLIT_MAX) return null;
+  if (value.length > SPLIT_MAX || before.splitBudget.left <= 0) return null;
+  before.splitBudget.left -= value.length * value.length;
   const one = (piece: string) =>
     maps.some((m) => {
       const back = rawRunsOf(piece, m);

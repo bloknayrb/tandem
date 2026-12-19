@@ -538,9 +538,12 @@ function moveComment(
   // again goes rather than come to cover a whole block.
   if (lost && isHighlight(line, block)) return goneWithLine(line, block, ctx);
   const set: Record<string, string | null> = {};
-  // `at` may name a definitions line above its block (`indexBody`), so it is
-  // compared as written; only a block that moved counts as moved.
-  if (target.start !== at) set.at = String(target.start);
+  // `at` may name a definitions line above its block (`indexBody`): it is
+  // kept as written while it still names the block; only a block that moved
+  // counts as moved.
+  if (target.start !== at && ctx.now.starts.get(at)?.start !== target.start) {
+    set.at = String(target.start);
+  }
   if (target.start !== b.start) ctx.counts.moved++;
   if (lost) {
     set.quote = null;

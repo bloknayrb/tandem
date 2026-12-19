@@ -410,6 +410,42 @@ describe("saving a body with links by reference", () => {
     expect(out).toContain("New top.\n\n[a]: /u\nAlpha beta [a].");
     expect(out).toContain("::: comment {at=4 ");
   });
+  it("keeps as written a comment named on a definitions line while it still names the block", () => {
+    const text = file("[a]: /u\nPara one [a].\n\nOther.").replace(
+      "%PMD:end",
+      '%PMD:comments\n::: comment {at=1 by=x date=2026-01-01 quote="one"}\nhi\n:::\n%PMD:end',
+    );
+    const tree = editorTree(text);
+    const last = tree.children[tree.children.length - 1] as Paragraph;
+    (last.children[0] as { value: string }).value = "Other edited.";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("Other edited.");
+    expect(out).toContain("::: comment {at=1 ");
+  });
+
+  it("leaves a kept paragraph alone under rewritten definitions whose last has a title", () => {
+    const text = file('[a]: /u "t"\n(see)\n\nOther.');
+    const tree = editorTree(text);
+    (tree.children[0] as unknown as { value: string }).value = '[a]: /v "t"';
+    const out = savePmd(text, tree).text;
+    expect(out).toContain('[a]: /v "t"\n(see)\n\nOther.');
+  });
+
+  it("caps what splitting merged runs costs across one save", () => {
+    const para = Array(300).fill("[s]").join(" ");
+    const text = file(`${Array(12).fill(para).join("\n\n")}\n\n[s]: /s`);
+    const tree = editorTree(text);
+    for (const c of tree.children) {
+      if (c.type !== "paragraph") continue;
+      c.children = c.children.filter((n) => !(n.type === "text" && n.value === " "));
+    }
+    const merged = roundTrip(tree);
+    const started = performance.now();
+    const out = savePmd(text, merged).text;
+    expect(performance.now() - started).toBeLessThan(4000);
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
   it("splits two touching references the editor merged, so each keeps its target", () => {
     const text = file("See [s] [t] now.\n\n[s]: /s\n[t]: /t");
     const tree = editorTree(text);
@@ -510,15 +546,31 @@ describe("saving a body with links by reference", () => {
     expect(out).toContain("See [s][][t][] now.");
     expect(loadPmd(out).issues).toEqual([]);
   });
-  it("tells the user when a merged reference it cannot split is saved as text", () => {
+  it("keeps a reference edited to read as no run of the disk, while it still reads as one", () => {
     const text = file("See [s] here.\n\n[s]: /s\n[u]: /u");
     const tree = editorTree(text);
     const p = tree.children[0] as Paragraph;
     p.children[1] = { type: "html", value: "[s][u]" };
     const saved = savePmd(text, tree);
-    expect(saved.text).toContain("See \\[s\\]\\[u\\] here.");
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(saved.text).toContain("See [s][u] here.");
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
   });
+
+  it("keeps a link by reference whose text or image description was edited", () => {
+    const text = file(
+      "Read [the specs][s] and ![old][logo].\n\n[s]: https://e.org/s\n[logo]: /l.png",
+    );
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    for (const c of p.children) {
+      if (c.type !== "html") continue;
+      c.value = c.value.replace("the specs", "the spec").replace("![old]", "![new]");
+    }
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("Read [the spec][s] and ![new][logo].");
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
   it("escapes a `(` typed after a merged run that ends in a shortcut reference", () => {
     const text = file("See [s][][t] now.\n\n[s]: /s\n[t]: /t");
     const tree = editorTree(text);

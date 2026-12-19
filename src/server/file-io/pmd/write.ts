@@ -30,7 +30,7 @@ import {
 import { matchEntity } from "../../../shared/pmd/entities.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
-import { NO_REFS, type RefMap } from "../../../shared/pmd/refs.js";
+import { NO_REFS, parseDefinitions, type RefMap } from "../../../shared/pmd/refs.js";
 import {
   absentMarkChar,
   isAnySpace,
@@ -740,7 +740,10 @@ function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
  */
 export function guardUnderDefinitions(line: string, prev: { type: string } | undefined): string {
   if (!/^["'(]/.test(line) || prev?.type !== "html") return line;
-  return isDefinitions((prev as unknown as { value: string }).value) ? `\\${line}` : line;
+  const value = (prev as unknown as { value: string }).value;
+  if (!isDefinitions(value)) return line;
+  // A definition takes one title: under one that has it, nothing is taken.
+  return parseDefinitions(value).defs.at(-1)?.def.title != null ? line : `\\${line}`;
 }
 
 /**
