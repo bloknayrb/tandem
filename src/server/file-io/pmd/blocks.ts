@@ -20,6 +20,7 @@ import type { BlockContent, Heading, List, ListItem } from "mdast";
 import { attrId, parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import {
   atxOf,
+  isCloserLine,
   isDirectiveOpen,
   isLeafDirective,
   unindented,
@@ -136,6 +137,8 @@ export interface ParseBodyResult {
   issues: PmdIssue[];
   /** The body's definitions, by normalized name (first of a name wins). */
   refs: RefMap;
+  /** The names of definitions a link or image by reference uses, table cells included. */
+  used: ReadonlySet<string>;
 }
 
 export interface ParseBodyOptions {
@@ -267,11 +270,14 @@ const definitionNodes = new WeakSet<object>();
  */
 export function treeRefs(nodes: readonly { type: string }[]): RefMap {
   const out = new Map<string, RefDef>();
-  // `depth`: the containers around (quotes and list items), as the reader counts them.
-  const visit = (list: readonly { type: string }[], depth: number) => {
+  // `depth`: the containers around (quotes, list items and directives, whose
+  // marker lines are raw blocks of their own), as the reader counts them.
+  const visit = (list: readonly { type: string }[], outer: number) => {
+    let depth = outer;
     for (const n of list) {
       if (n.type === "html" && typeof (n as { value?: unknown }).value === "string") {
         const value = (n as unknown as { value: string }).value;
+        depth = Math.max(outer, depth + directiveStep(value));
         if (!value.includes("]:") || !holdsBodyDefinitions(value, depth)) continue;
         for (const [k, d] of parseBody(value).refs) if (!out.has(k)) out.set(k, d);
       } else if (n.type === "blockquote" || n.type === "list" || n.type === "listItem") {
@@ -282,6 +288,14 @@ export function treeRefs(nodes: readonly { type: string }[]): RefMap {
   };
   visit(nodes, 0);
   return out;
+}
+
+/** A directive's opener (+1) or closer (-1) as a one-line raw block; a `table` one is whole. */
+function directiveStep(value: string): number {
+  if (value.includes("\n")) return 0;
+  const open = isDirectiveOpen(value);
+  if (open) return open[1] === "table" ? 0 : 1;
+  return isCloserLine(value) ? -1 : 0;
 }
 
 /**
@@ -626,5 +640,5 @@ export function parseBody(body: string, opts: ParseBodyOptions = {}): ParseBodyR
     }
   } else defIssues.length = 0;
   const all = [...issues, ...ctx.issues, ...defIssues].sort((a, b) => a.line - b.line);
-  return { blocks, issues: all, refs: ctx.refs };
+  return { blocks, issues: all, refs: ctx.refs, used: ctx.used };
 }

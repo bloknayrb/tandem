@@ -765,6 +765,7 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   const refs = treeRefs(edited.children);
   const before = diskReads(diskBody);
   const normal = normalizeForPmd(edited, diskRaw, refs, before);
+  if (usesRemovedDefinition(normal.root.children, refs, before)) throw new PmdSaveError(true);
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
@@ -774,7 +775,7 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
     if (target) found = firstMatching(diskBody, editedCanon, target);
     reshaped = found !== null;
   }
-  if (!found) throw new PmdSaveError(usesRemovedDefinition(normal.root.children, refs, before));
+  if (!found) throw new PmdSaveError();
   const { body, lines, ctx } = found;
   const lineMap = new Map<number, number>();
   lines.forEach((l, k) => {

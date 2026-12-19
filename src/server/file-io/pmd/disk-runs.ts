@@ -13,6 +13,7 @@ import type { PhrasingContent } from "mdast";
 import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
 import type { RefMap } from "../../../shared/pmd/refs.js";
+import { MAX_DEPTH } from "./block-parse.js";
 import { parseBody } from "./blocks.js";
 import { isShortcutRef } from "./write-marks.js";
 
@@ -185,10 +186,12 @@ export function endsWithShortcut(n: PhrasingContent | undefined, maps: RefMap[])
 const INLINE_PARENTS = new Set(["paragraph", "heading", "tableCell", "emphasis", "strong", "link"]);
 
 /**
- * Does an edited raw run inside text use a definition the disk had and the
- * edit removed? Then a refused save can say so (never quoting the text:
- * save refusals reach logs and Claude). Each run is read once, against the
- * removed definitions alone; raw blocks are not searched.
+ * Does an edited raw run use a definition the disk had and the edit removed?
+ * A raw block (a raw table, say) reads the same before and after, so the
+ * read-back cannot see its links turn to text: the save is refused, with a
+ * reason that never quotes the text (save refusals reach logs and Claude).
+ * Each run is read once, against the removed definitions alone; a raw block
+ * in `MAX_DEPTH` containers, which the reader keeps unread, is skipped.
  */
 export function usesRemovedDefinition(
   nodes: readonly unknown[],
@@ -196,14 +199,19 @@ export function usesRemovedDefinition(
   before: DiskReads,
 ): boolean {
   const gone: RefMap = new Map([...before.refs].filter(([k]) => !refs.has(k)));
-  const visit = (ns: readonly unknown[], inline: boolean): boolean =>
+  const visit = (ns: readonly unknown[], inline: boolean, depth: number): boolean =>
     ns.some((n) => {
       const node = n as { type: string; value?: unknown; children?: unknown[] };
-      if (inline && node.type === "html" && typeof node.value === "string") {
-        if (parseInlines(node.value, gone).nodes.some((r) => referenceOf(r) !== undefined))
-          return true;
+      if (node.type === "html" && typeof node.value === "string") {
+        if (inline) return parseInlines(node.value, gone).nodes.some(isReference);
+        return depth < MAX_DEPTH && parseBody(node.value, { refs: gone }).used.size > 0;
       }
-      return node.children !== undefined && visit(node.children, INLINE_PARENTS.has(node.type));
+      const inner = node.type === "blockquote" || node.type === "listItem" ? depth + 1 : depth;
+      return (
+        node.children !== undefined && visit(node.children, INLINE_PARENTS.has(node.type), inner)
+      );
     });
-  return gone.size > 0 && visit(nodes, false);
+  return gone.size > 0 && visit(nodes, false, 0);
 }
+
+const isReference = (n: unknown) => referenceOf(n) !== undefined;

@@ -14,6 +14,7 @@ import {
   isDefinitionsNode,
   type PmdBlock,
   parseBody,
+  treeRefs,
 } from "../../src/server/file-io/pmd/blocks.js";
 import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
 import { diskReads, usesRemovedDefinition } from "../../src/server/file-io/pmd/disk-runs.js";
@@ -337,6 +338,42 @@ describe("saving a body with links by reference", () => {
     const out = savePmd(text, tree).text;
     expect(out).toContain("[a]: /u\n\\(see)\n\nOther.");
     expect(loadPmd(out).issues.map((i) => i.code)).toEqual(["unused-definition"]);
+  });
+
+  it("refuses a save that removes a definition a raw table's cell uses", () => {
+    for (const table of [
+      "| [d] | x |\n| --- | --- |\n| y |",
+      "::: table\n| [d] | x |\n| --- | --- |\n:::",
+    ]) {
+      const text = file(`${table}\n\n[d]: /u`);
+      const tree = editorTree(text);
+      tree.children.splice(-1, 1);
+      let err: unknown;
+      try {
+        savePmd(text, tree);
+      } catch (e) {
+        err = e;
+      }
+      expect((err as PmdSaveError).removedDefinition).toBe(true);
+    }
+  });
+
+  it("leaves a kept paragraph unescaped under an indented definition that has its title", () => {
+    const text = file('[a]: /u\n      [b]: /v "t"\n"Hello"\n\nOther.');
+    const tree = editorTree(text);
+    const defs = tree.children[0] as unknown as { type: string; value: string };
+    expect(defs.type).toBe("html");
+    defs.value = '[a]: /x\n      [b]: /v "t"';
+    expect(savePmd(text, tree).text).toContain('[b]: /v "t"\n"Hello"\n\nOther.');
+  });
+
+  it("reads a table directive's definitions as the reader does, nested in other directives", () => {
+    for (const n of [31, 32]) {
+      const body = `${"::: note\n".repeat(n)}::: table\n| [t] |\n| --- |\n\n[t]: /t\n:::\n${":::\n".repeat(n)}`;
+      const edited = [...treeRefs(editorTree(file(body)).children).keys()];
+      expect(edited).toEqual([...parseBody(body).refs.keys()]);
+      expect(edited).toEqual(n < 32 ? ["T"] : []);
+    }
   });
 
   it("counts the id of a directive inside a link by reference's text", () => {

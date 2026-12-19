@@ -744,7 +744,9 @@ export function guardUnderDefinitions(line: string, prev: { type: string } | und
   const value = (prev as unknown as { value: string }).value;
   if (!isDefinitions(value)) return line;
   // A definition takes one title: under one that has it, nothing is taken.
-  if (parseDefinitions(value).defs.at(-1)?.def.title != null) return line;
+  // Read as the reader does, each line without its indentation.
+  const unindented = value.replace(/^[ \t]+/gm, "");
+  if (parseDefinitions(unindented).defs.at(-1)?.def.title != null) return line;
   return `${lead}\\${line.slice(lead.length)}`;
 }
 
