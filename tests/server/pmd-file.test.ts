@@ -9,7 +9,6 @@ import type { List, Paragraph, PhrasingContent, Root, RootContent, Table } from 
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
-import { parseAttrBlock, rewriteAttrBlock } from "../../src/server/file-io/pmd/attrs.js";
 import { parseBody } from "../../src/server/file-io/pmd/blocks.js";
 import { canonicalize } from "../../src/server/file-io/pmd/canon.js";
 import { countComments, remapComments } from "../../src/server/file-io/pmd/comments.js";
@@ -20,11 +19,12 @@ import {
   parseContainer,
 } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
-import { parseInlines } from "../../src/server/file-io/pmd/inlines.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
 import { parseTableLines } from "../../src/server/file-io/pmd/table.js";
 import { itemLines, newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
+import { parseAttrBlock, rewriteAttrBlock } from "../../src/shared/pmd/attrs.js";
+import { parseInlines } from "../../src/shared/pmd/inlines.js";
 
 const FIXTURES = path.join(__dirname, "../fixtures/pmd");
 const SAMPLES = ["minimal", "article", "report", "invoice", "form"];
@@ -1071,7 +1071,7 @@ describe("PMD save, ninth review round", () => {
       ],
     };
     const t0 = performance.now();
-    const { root: norm } = normalizeForPmd(root);
+    const { root: norm } = normalizeForPmd(root, undefined, new Map());
     writeBlock(norm.children[0] as Paragraph, newReport());
     expect(performance.now() - t0).toBeLessThan(3000);
   });
@@ -3270,7 +3270,7 @@ describe("PMD save, spec 6c9d3d0 review round 10", () => {
         },
       ],
     } as Root;
-    const out = normalizeForPmd(tree);
+    const out = normalizeForPmd(tree, undefined, new Map());
     const para = out.root.children[0] as Paragraph;
     expect(para.children).toContainEqual({
       type: "html",
@@ -3334,7 +3334,7 @@ describe("PMD save, spec 6c9d3d0 review round 12", () => {
         },
       ],
     } as Root;
-    const { root } = normalizeForPmd(tree);
+    const { root } = normalizeForPmd(tree, undefined, new Map());
     expect(((root.children[0] as List).children[0] as { spread?: boolean }).spread).toBe(false);
     expect(writeBlock(root.children[0] as List, newReport())).toEqual([
       "- <!-- todo -->",

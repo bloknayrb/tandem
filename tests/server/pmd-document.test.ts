@@ -256,6 +256,23 @@ describe(".pmd open, edit and Save", () => {
     expect(await keptEditsNotice(p, appData, backups)).toBeNull();
   });
 
+  it("a save refused for a removed definition says so without quoting the text", async () => {
+    const body = FILE.replace("A single paragraph.", "See [Docs].\n\n[docs]: /a");
+    const p = await writeFixture("refs.pmd", body);
+    await openFromDisk(p);
+    const text = await call("tandem_getTextContent");
+    const content = (text.data as { text: string }).text;
+    const from = content.indexOf("[docs]: /a");
+    const edit = await call("tandem_edit", { from, to: from + "[docs]: /a".length, newText: "" });
+    expect(edit.error, JSON.stringify(edit)).toBeFalsy();
+    const saved = await call("tandem_save");
+    expect(JSON.stringify(saved)).toContain(
+      "Text in the document uses a link definition that was removed.",
+    );
+    expect(JSON.stringify(saved)).not.toContain("Docs");
+    expect(await fs.readFile(p, "utf-8")).toBe(body);
+  });
+
   it("a save whose file vanished before it was read is skipped, never an error", async () => {
     const p = await writeFixture("vanished.pmd", FILE);
     const opened = await openFromDisk(p);

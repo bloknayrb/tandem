@@ -19,8 +19,12 @@ import { countComments } from "./pmd/comments.js";
 import { getSection, parseContainer } from "./pmd/container.js";
 import { loadPmd, PmdFileError, savePmd } from "./pmd/file.js";
 import { PmdSaveError } from "./pmd/save.js";
+import { pmdViewData } from "./pmd/view-data.js";
 
 export type LimitReason = "parse-depth" | "parse-memory" | "block-count";
+
+/** Why a `pmd-save` was refused. */
+export type PmdSaveRefusalKind = "refused" | "too-many-comments" | "removed-definition";
 
 export type WorkerReply =
   | { ok: true; json: string }
@@ -28,7 +32,7 @@ export type WorkerReply =
   /** `pmd-load` / `pmd-save`: the file is not one Tandem can read or merge into. */
   | { ok: false; pmdFile: PmdFileError["detail"] }
   /** `pmd-save`: the edit could not be written without changing other text. */
-  | { ok: false; pmdSave: "refused" | "too-many-comments" };
+  | { ok: false; pmdSave: PmdSaveRefusalKind };
 
 interface Limits {
   maxDepth: number;
@@ -39,6 +43,7 @@ interface Limits {
 export type WorkerRequest =
   | ({ kind: "md"; text: string } & Limits)
   | ({ kind: "pmd-load"; text: string; maxBlocks: number } & Limits)
+  | ({ kind: "pmd-view"; text: string } & Limits)
   | ({ kind: "pmd-save"; diskText: string; editedJson: string; maxComments: number } & Limits);
 
 /** What `pmd-load` answers with, as JSON. */
@@ -76,6 +81,11 @@ export function reply(message: WorkerRequest): WorkerReply {
       return pmdLoad(message);
     case "pmd-save":
       return pmdSave(message);
+    case "pmd-view": {
+      const parsed = parseContainer(message.text);
+      if (!parsed.ok) return { ok: false, pmdFile: parsed.error };
+      return capped(JSON.stringify(pmdViewData(parsed.container)), message.maxReplyChars);
+    }
   }
 }
 
@@ -148,7 +158,9 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     return capped(JSON.stringify(payload), message.maxReplyChars);
   } catch (err) {
     if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
-    if (err instanceof PmdSaveError) return { ok: false, pmdSave: "refused" };
+    if (err instanceof PmdSaveError) {
+      return { ok: false, pmdSave: err.removedDefinition ? "removed-definition" : "refused" };
+    }
     throw err;
   }
 }

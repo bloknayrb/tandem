@@ -169,7 +169,7 @@ a property of its body, not something knowable at the mount, so a mutation-shape
 require exactly the per-route inventory this replaces. (The example this paragraph used to
 give, `GET /api/channel-permission` evicting expired entries, was deleted with the permission
 relay in #1885; the reason never depended on it.) Reads keep their existing per-route posture —
-`document/raw`, `document/compare` and `diagnostics` refuse a non-loopback caller by hand, while `info`,
+`document/raw`, `document/compare`, `pmd/view` and `diagnostics` refuse a non-loopback caller by hand, while `info`,
 `sessions`, `backups`, `launcher/status`, `models` and `integrations` scrub their payload
 instead. (`launcher/status`'s loopback-only fields include `busy`, whether Tandem's launched
 Claude has a turn in flight, and `attached`, whether its own MCP connection is live — activity

@@ -55,7 +55,7 @@ import { Worker } from "node:worker_threads";
 import { isShuttingDown } from "../shutdown-state.js";
 import { startupRestoreStartedAt } from "../startup-notices.js";
 import type { MarkdownRoot as Root } from "./markdown.js";
-import type { WorkerReply, WorkerRequest } from "./md-parse-worker.js";
+import type { PmdSaveRefusalKind, WorkerReply, WorkerRequest } from "./md-parse-worker.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import type { PmdFileError } from "./pmd/file.js";
@@ -246,9 +246,7 @@ function workerSource(): { url: URL; execArgv?: string[] } {
 /** A worker's refusal of a Portable Markdown job, carried to the caller as typed data. */
 export class PmdWorkerRefusal extends Error {
   constructor(
-    readonly refusal:
-      | { pmdFile: PmdFileError["detail"] }
-      | { pmdSave: "refused" | "too-many-comments" },
+    readonly refusal: { pmdFile: PmdFileError["detail"] } | { pmdSave: PmdSaveRefusalKind },
   ) {
     super("pmd-refusal");
     this.name = "PmdWorkerRefusal";
@@ -341,6 +339,26 @@ export function loadPmdInWorker(
   return enqueue(text.length, merged, (limits, budgetCut) =>
     runInWorker(
       { kind: "pmd-load", text, maxBlocks, ...wire(limits) },
+      limits,
+      budgetCut,
+      "Portable Markdown file",
+    ),
+  );
+}
+
+/**
+ * Read what the editor draws from a `.pmd`'s non-body sections, in the worker
+ * (the file is untrusted structure). The body is not parsed. Resolves with
+ * `PmdViewData` as JSON.
+ */
+export function readPmdViewInWorker(
+  text: string,
+  limits: Partial<ParseLimits> = {},
+): Promise<string> {
+  const merged = { ...DEFAULT_LIMITS, ...limits };
+  return enqueue(text.length, merged, (limits, budgetCut) =>
+    runInWorker(
+      { kind: "pmd-view", text, ...wire(limits) },
       limits,
       budgetCut,
       "Portable Markdown file",

@@ -38,7 +38,7 @@ import {
 import { snapshotBeforeFirstWrite } from "../file-io/doc-backup.js";
 import { atomicWrite } from "../file-io/index.js";
 import { PmdWorkerRefusal, savePmdInWorker } from "../file-io/md-parse.js";
-import type { PmdSavePayload } from "../file-io/md-parse-worker.js";
+import type { PmdSavePayload, PmdSaveRefusalKind } from "../file-io/md-parse-worker.js";
 import { yDocToMdast } from "../file-io/mdast-ydoc.js";
 import type { PmdNotice } from "../file-io/pmd/file.js";
 import { decodePmd } from "../file-io/pmd-adapter.js";
@@ -129,16 +129,26 @@ function invalidDisk(): PmdSaveRefusal {
   );
 }
 
+/** Content-free by construction, like every refusal here: it reaches logs and Claude. */
+function saveRefusalText(kind: PmdSaveRefusalKind): string {
+  if (kind === "too-many-comments") {
+    return `This file has too many comments for Tandem to keep in place while saving. ${EXPORT_HINT}`;
+  }
+  if (kind === "removed-definition") {
+    return (
+      "Text in the document uses a link definition that was removed. " +
+      "Undo the deletion or type the definition back as it was, or delete the link or image that uses it, then save again. " +
+      EXPORT_HINT
+    );
+  }
+  return `Tandem couldn't write this edit without changing other text in the file. ${EXPORT_HINT}`;
+}
+
 /** Translate a worker failure into a save refusal, never the read copy of a parse limit. */
 function workerFailure(err: unknown): Error {
   if (err instanceof PmdWorkerRefusal) {
     if ("pmdFile" in err.refusal) return invalidDisk();
-    return new PmdSaveRefusal(
-      err.refusal.pmdSave === "too-many-comments"
-        ? `This file has too many comments for Tandem to keep in place while saving. ${EXPORT_HINT}`
-        : `Tandem couldn't write this edit without changing other text in the file. ${EXPORT_HINT}`,
-      "PMD_SAVE_REFUSED",
-    );
+    return new PmdSaveRefusal(saveRefusalText(err.refusal.pmdSave), "PMD_SAVE_REFUSED");
   }
   const code = (err as { code?: unknown } | null)?.code;
   if (code === "PARSE_BUSY") {

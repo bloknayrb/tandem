@@ -622,6 +622,44 @@ describe("AnnotationReplyRecordSchemaV1 — heldInSolo marker (#2481)", () => {
   });
 });
 
+describe("AnnotationReplyRecordSchemaV1 — inProgress marker (#2625)", () => {
+  const ackReply = {
+    id: "rep_ack",
+    annotationId: "ann_1_abc",
+    author: "claude" as const,
+    text: "On it.",
+    timestamp: 1_700_000_000_200,
+    rev: 0,
+    answers: ["c:0"],
+  };
+
+  // `.catch(undefined)` made a malformed marker absent, so a restored
+  // acknowledgement read as a FINAL answer and settled its `answers`. It now
+  // reads set, as the live readers do, and the row is kept.
+  it.each([
+    ['the string "true"', "true"],
+    ["1", 1],
+    ["null", null],
+  ])("keeps a reply whose marker is %s and normalises it to true", (_l, marker) => {
+    const row = { ...ackReply, inProgress: marker };
+    const parsed = AnnotationReplyRecordSchemaV1.safeParse(row);
+    expect(parsed.success).toBe(true);
+    expect((parsed.data as Record<string, unknown>).inProgress).toBe(true);
+    const doc = parseAnnotationDoc({ ...validDoc, replies: [row] });
+    if (!doc.ok) throw new Error(`expected ok, got ${doc.error}`);
+    expect(doc.doc.replies).toHaveLength(1);
+  });
+
+  it("keeps `false` and leaves an absent marker absent", () => {
+    const kept = AnnotationReplyRecordSchemaV1.safeParse({ ...ackReply, inProgress: false });
+    expect(kept.success).toBe(true);
+    expect(kept.data?.inProgress).toBe(false);
+    const absent = AnnotationReplyRecordSchemaV1.safeParse(ackReply);
+    expect(absent.success).toBe(true);
+    expect(absent.data).not.toHaveProperty("inProgress");
+  });
+});
+
 describe("AnnotationReplyRecordSchemaV1 — private (#2594)", () => {
   const privReply = {
     id: "rep_priv",
