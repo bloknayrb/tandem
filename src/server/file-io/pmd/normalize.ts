@@ -35,7 +35,7 @@ import type {
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { htmlBlockStart } from "../../../shared/pmd/html.js";
 import { readsAsLink } from "../../../shared/pmd/inlines.js";
-import { matchLabel, parseDefinitions, type RefMap } from "../../../shared/pmd/refs.js";
+import { type RefMap } from "../../../shared/pmd/refs.js";
 import {
   type CharTest,
   isAnySpace,
@@ -48,6 +48,7 @@ import {
 import { parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { type DiskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
+import { breakLeadingLabel } from "./leading-label.js";
 import {
   blankLinkSource,
   imageSource,
@@ -288,37 +289,6 @@ function mapsOf(report: NormalizeReport) {
 }
 
 /**
- * A paragraph whose first line would read as a definition, from a raw run
- * `[s]:…` or `[s]` then a `:` run, has the label written `[s][]`, which
- * reads the same and defines nothing (both may apply to a run the editor
- * merged). Run on the trimmed children, so the first node is the one written
- * first.
- */
-function breakLeadingLabel(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
-  const [first, next] = nodes;
-  if (first?.type !== "html" || !firstLineDefines(nodes)) return nodes;
-  const value = labelBreak(first.value);
-  const collapse =
-    next?.type === "html" && next.value.startsWith(":") && endsWithShortcut(first, mapsOf(report));
-  if (value === first.value && !collapse) return nodes;
-  return [{ type: "html", value: collapse ? `${value}[]` : value }, ...nodes.slice(1)];
-}
-
-/** `[s]:…` as `[s][]:…`, so a leading label is no definition's. */
-function labelBreak(value: string): string {
-  const label = matchLabel(value, 0);
-  return label > 0 && value[label] === ":"
-    ? `${value.slice(0, label)}[]${value.slice(label)}`
-    : value;
-}
-
-/** Does a paragraph of these nodes start with a line that reads as a definition? */
-function firstLineDefines(out: PhrasingContent[]): boolean {
-  const line = out.map((n) => ("value" in n ? n.value : "\n")).join("");
-  return parseDefinitions(line.split("\n")[0]).defs.length > 0;
-}
-
-/**
  * Whitespace a block edge loses. A paragraph or heading keeps other Unicode
  * whitespace (a no-break space) at its edges, since the reader strips only
  * spaces and tabs there; a table cell's text is trimmed whole (`table.ts`).
@@ -531,7 +501,7 @@ function lfOnly(s: string): string {
 function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "paragraph") {
     const children = blockLikeRunsAsText(
-      breakLeadingLabel(trimEdges(phrasing(node.children, "para", report)), report),
+      breakLeadingLabel(trimEdges(phrasing(node.children, "para", report)), mapsOf(report)),
       report,
     );
     return children.length === 0 ? null : ({ ...node, children } as T);

@@ -682,7 +682,7 @@ describe("saving a body with links by reference", () => {
     expect(out).toContain("\n\nSee [a].\n\nOther edited.");
   });
 
-  it("caps what splitting merged runs costs across one save", () => {
+  it("splits long merged runs by reference by their references alone, losing nothing", () => {
     // Merged, `[s][t]` reads as one link to /t, which the disk has no run of.
     const para = Array(150).fill("[s] [t]").join(" ");
     const text = file(`${Array(6).fill(para).join("\n\n")}\n\n[s]: /s\n[t]: /t`);
@@ -694,9 +694,9 @@ describe("saving a body with links by reference", () => {
     const merged = roundTrip(tree);
     // Asserted by what is written, not by time (a coverage run is slow).
     const saved = savePmd(text, merged);
-    // Past the budget, merged runs are written as text and the loss reported.
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
-    expect(saved.text).toContain(`${Array(150).fill("[s][][t]").join("[]")}\n`);
+    // Too long to split whole, each splits at its references, at their cost.
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+    expect(saved.text.split(`${Array(150).fill("[s][][t]").join("[]")}\n`)).toHaveLength(7);
   });
 
   it("reads no definition from a table directive kept unread, too deep", () => {
@@ -710,7 +710,7 @@ describe("saving a body with links by reference", () => {
     expect(out).toContain("\n\nSee [foo].\n\nOther edited.");
   });
 
-  it("keeps a short edited link once the split budget is spent", () => {
+  it("keeps a short edited link beside long merged runs", () => {
     const para = Array(150).fill("[s] [t]").join(" ");
     const text = file(`${Array(6).fill(para).join("\n\n")}\n\nSee [old][s].\n\n[s]: /s\n[t]: /t`);
     const tree = editorTree(text);
@@ -721,7 +721,7 @@ describe("saving a body with links by reference", () => {
         if (n.type === "html") n.value = n.value.replace("[old]", "[new]");
     }
     const saved = savePmd(text, roundTrip(tree));
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
     expect(saved.text).toContain("See [new][s].");
   });
 
@@ -970,6 +970,39 @@ describe("saving a body with links by reference", () => {
     expect(p.children[0]).toEqual({ type: "html", value: "[s][]:name[x][t][]" });
   });
 
+  it("leaves a first run alone when a mark after it ends any definition it could start", () => {
+    const refs = parseBody("[s]: /s").refs;
+    const tree = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "html", value: "[s]:abbr[X]" },
+            { type: "text", value: " " },
+            { type: "emphasis", children: [{ type: "text", value: "a" }] },
+          ],
+        },
+      ],
+    } as unknown as Root;
+    const p = normalizeForPmd(tree, undefined, refs).root.children[0] as Paragraph;
+    expect(p.children[0]).toEqual({ type: "html", value: "[s]:abbr[X]" });
+  });
+
+  it("splits a long image's merged references when they read as no run of the disk", () => {
+    const img = `![big](data:image/png;base64,${"A".repeat(2000)})`;
+    const text = file(`${img}[s] [t] more\n\n[s]: /s\n[t]: /t`);
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    p.children = [
+      { type: "html", value: `${img}[s][t]` },
+      { type: "text", value: " more" },
+    ];
+    const saved = savePmd(text, tree);
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+    expect(saved.text).toContain(`${img}[s][][t] more`);
+  });
+
   it("escapes a `:` after a shortcut reference only where a definition could start", () => {
     const refs = parseBody("[RFC]: /r").refs;
     const para = (children: PhrasingContent[]) => ({ type: "paragraph", children }) as Paragraph;
@@ -1060,7 +1093,7 @@ describe("saving a body with links by reference", () => {
     expect(normal.report.droppedMarks).toBe(true);
   });
 
-  it("writes as text, and says so, a merged run past the cap, quickly", () => {
+  it("splits a long merged run at its references, quickly", () => {
     const n = 650;
     const text = file(`${Array(n).fill("[s] [t]").join(" ")} end.\n\n[s]: /s\n[t]: /t`);
     const tree = editorTree(text);
@@ -1070,7 +1103,7 @@ describe("saving a body with links by reference", () => {
     const started = performance.now();
     const saved = savePmd(text, merged);
     expect(performance.now() - started).toBeLessThan(4000);
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
-    expect(saved.text).toContain("\\[s\\]\\[t\\]");
+    expect(saved.notices).not.toContainEqual({ kind: "marks-dropped" });
+    expect(saved.text).toContain(`${Array(650).fill("[s][][t]").join("[]")} end.`);
   });
 });

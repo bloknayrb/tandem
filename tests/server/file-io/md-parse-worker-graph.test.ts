@@ -29,6 +29,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/disk-runs.ts",
   "src/server/file-io/pmd/file.ts",
   "src/server/file-io/pmd/gate.ts",
+  "src/server/file-io/pmd/leading-label.ts",
   "src/server/file-io/pmd/normalize.ts",
   "src/server/file-io/pmd/pair.ts",
   "src/server/file-io/pmd/save-error.ts",

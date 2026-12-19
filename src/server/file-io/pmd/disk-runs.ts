@@ -89,10 +89,18 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
   // A run that may need splitting but costs too much to try is written as
   // text (and the loss reported): kept whole, merged references would read
   // as fewer links than the editor shows, and the read-back cannot tell.
-  if (!affordable(value, before)) return null;
-  const pieces = splitInto(value, maps, before);
-  if (pieces) return html(pieces);
-  return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
+  if (affordable(value, before)) {
+    const pieces = splitInto(value, maps, before);
+    if (pieces) return html(pieces);
+    return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
+  }
+  // Too long to split whole (a long image beside merged references): split
+  // only its references, each at its own cost, keeping one that splits into
+  // no runs of the disk (an edited link) as it reads.
+  const back = rawRunsOf(value, refs);
+  const pieces = back && splitOdd(back, maps, before);
+  if (!back || !pieces) return null;
+  return pieces.length > back.length ? html(pieces) : [{ type: "html", value }];
 }
 
 /**
