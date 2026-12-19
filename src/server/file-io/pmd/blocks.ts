@@ -31,6 +31,7 @@ import { unescapeString } from "../../../shared/pmd/entities.js";
 import { inlineDirectiveIds, parseInlines } from "../../../shared/pmd/inlines.js";
 import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
 import { isSpaceOrTab, trimBy, trimEndBy } from "../../../shared/pmd/space.js";
+import { parseTableLines } from "../../../shared/pmd/table.js";
 import {
   definitionLines,
   type Issue,
@@ -41,7 +42,7 @@ import {
   type PNode,
   parseTree,
 } from "./block-parse.js";
-import { parseTableLines, tableToMdast } from "./table.js";
+import { tableToMdast } from "./table.js";
 
 export { isCloserLine, isDirectiveOpen } from "../../../shared/pmd/block-starts.js";
 

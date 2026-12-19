@@ -54,6 +54,7 @@ const REACHABLE = [
   "src/shared/pmd/inlines.ts",
   "src/shared/pmd/refs.ts",
   "src/shared/pmd/space.ts",
+  "src/shared/pmd/table.ts",
   "src/shared/pmd/view-data.ts",
   "src/shared/positions/types.ts",
   "src/shared/positions/ydoc.ts",

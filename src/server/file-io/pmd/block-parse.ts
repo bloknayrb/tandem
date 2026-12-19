@@ -32,7 +32,7 @@ import {
 import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseDefinitions } from "../../../shared/pmd/refs.js";
-import { isDelimiterLine, rowCellCount } from "./table.js";
+import { isDelimiterLine, rowCellCount } from "../../../shared/pmd/table.js";
 
 export interface Line {
   text: string;

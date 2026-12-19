@@ -21,7 +21,7 @@ import {
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
-import { parseTableLines } from "../../src/server/file-io/pmd/table.js";
+import { parseTableLines } from "../../src/shared/pmd/table.js";
 import { itemLines, newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 import { parseAttrBlock, rewriteAttrBlock } from "../../src/shared/pmd/attrs.js";
 import { parseInlines } from "../../src/shared/pmd/inlines.js";
