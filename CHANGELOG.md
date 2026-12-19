@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Images in a `.pmd` show as pictures.** An image stored in the file (a PNG, JPEG, GIF or WebP asset) now draws in the text at its own size, shrunk to fit the page width, instead of as its description. Tandem checks each one before it is shown: an SVG, an image whose contents don't match its type, one larger than 16,384 pixels a side or 40 megapixels, and anything past 200 images or 200 megapixels in one file shows its description instead, as does an image that isn't stored in the file. Put the cursor on an image to edit its source. A `.pmd` opened by upload shows descriptions only.
 
+### Fixed
+
+- The Claude Code session Tandem starts for you no longer receives Tandem's own wake-up and greeting messages as if you had typed them: they are now marked as coming from Tandem, which Claude Code 2.1.332 and later asks for (#2627). Older Claude Code versions most likely show them as before.
+
 ## [1.1.0] - 2026-12-17
 
 ### What's New

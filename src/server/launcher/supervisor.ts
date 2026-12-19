@@ -50,11 +50,11 @@ import {
   SUPERVISOR_GREETING_PROMPT,
   SUPERVISOR_INITIAL_PROMPT,
   SUPERVISOR_WAKE_PROMPT,
-  serializeUserTurn,
   type TandemClaudeAfterSetup,
   type WorkingDirectoryIgnored,
 } from "../../shared/launcher/contract.js";
 import { parseReceiptEnvelope } from "../../shared/launcher/stream-envelope.js";
+import { serializeUserTurn } from "../../shared/launcher/stream-json-turn.js";
 import { OWNER_HANDLE_ENV, OWNER_HANDLE_URL_ENV } from "../../shared/owner-handle.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { isStoreLockHeld } from "../annotations/store.js";
