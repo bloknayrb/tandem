@@ -1,10 +1,13 @@
 /**
  * PMD inline reader (SPEC 3.3): CommonMark 0.31.2's inlines, with inline
- * directives added and reference links left as text (SPEC 3.6). Written by
- * hand so that PMD's directives and its passage text sit in the same pass.
+ * directives added. Written by hand so that PMD's directives and its passage
+ * text sit in the same pass. A link or an image by reference reads only when
+ * the body defines its name (SPEC 3.1), so the caller passes the body's
+ * definitions; one that names none is text.
  *
  * Output is mdast phrasing content in the shapes `mdastToYDoc` takes. Images,
- * inline directives and HTML become `html` nodes holding their exact source,
+ * links and images by reference, inline directives and HTML become `html`
+ * nodes holding their exact source,
  * which Tandem stores as a raw run (ADR-042) and writes back byte for byte.
  *
  * Alongside the nodes it computes the passage text SPEC 2.4 defines for
@@ -27,6 +30,14 @@ import {
   matchTarget,
   runEnd,
 } from "./inline-spans.js";
+import {
+  isLabelText,
+  matchLabel,
+  NO_REFS,
+  normalizeLabel,
+  type RefDef,
+  type RefMap,
+} from "./refs.js";
 import { absentMarkChar, isSpaceOrTab, trimEndBy, trimLineEnds } from "./space.js";
 
 export const OBJECT_CHAR = "\uFFFC";
@@ -69,6 +80,8 @@ export interface InlineResult {
   text: string;
   /** Offsets in the source where HTML starts (SPEC 4, `raw-html`). */
   html: number[];
+  /** Normalized names of the definitions the links and images by reference here use. */
+  refsUsed: string[];
 }
 
 /** The start and the end of the text count as whitespace. */
@@ -109,6 +122,10 @@ interface Scan {
   base: number;
   /** Offsets of HTML found, shared by the nested scans of one parse. */
   html: number[];
+  /** The body's definitions (SPEC 3.1). */
+  refs: RefMap;
+  /** Names the links and images by reference used, shared like `html`. */
+  used: Set<string>;
   /**
    * The text around `s` in its source, for flanking at its edges: link text
    * sits between `[` and `]`. Absent: the start or end of the source.
@@ -202,8 +219,14 @@ function scanImage(st: Scan): boolean {
   const close = matchBracket(st.s, st.i + 1);
   if (close === -1) return false;
   const target = matchTarget(st.s, close + 1);
-  if (!target) return false;
-  const node: PhrasingContent = { type: "html", value: st.s.slice(st.i, target.end) };
+  const ref = target ? null : resolveRef(st, st.i + 1, close);
+  const end = target ? target.end : ref?.end;
+  if (end === undefined) return false;
+  const node: PhrasingContent = { type: "html", value: st.s.slice(st.i, end) };
+  if (ref) {
+    referenceRuns.set(node, { ...ref.def, image: true });
+    st.used.add(ref.key);
+  }
   // The description is kept raw, but HTML in it still makes the file not
   // valid, and a link in it makes a link around the image text (SPEC 3.3).
   const desc = st.s.slice(st.i + 2, close);
@@ -212,13 +235,65 @@ function scanImage(st: Scan): boolean {
     if (holdsLink(inner.nodes)) linkRuns.add(node);
   }
   push(st, { kind: "node", node, text: OBJECT_CHAR });
-  st.i = target.end;
+  st.i = end;
   return true;
 }
 
-/** Read text kept raw (an image description, an object directive's content) only for the HTML in it. */
+/** What a link or an image by reference reads as: its definition's target and title. */
+export interface ReferenceRead extends RefDef {
+  image?: true;
+  /** A link's text, as read. */
+  children?: PhrasingContent[];
+}
+
+/**
+ * The raw runs that are links or images by reference, with what they read as.
+ * The editor holds such a run as written (so its definition stays used); the
+ * reading is kept here for the tests and for a renderer that asks for it.
+ */
+const referenceRuns = new WeakMap<PhrasingContent, ReferenceRead>();
+
+export function referenceOf(node: unknown): ReferenceRead | undefined {
+  return referenceRuns.get(node as PhrasingContent);
+}
+
+/**
+ * The definition a link or an image by reference names, after the bracket
+ * pair `open`..`close` (SPEC 3.3, as commonmark.js `parseCloseBracket` reads
+ * it): `[name]` straight after (a name that names nothing makes the brackets
+ * text), else `[]` or nothing with the text itself as the name.
+ */
+function resolveRef(
+  st: Scan,
+  open: number,
+  close: number,
+): { key: string; def: RefDef; end: number } | null {
+  if (st.refs.size === 0) return null;
+  const s = st.s;
+  const labelEnd = matchLabel(s, close + 1);
+  let key: string;
+  let end: number;
+  if (labelEnd !== -1 && labelEnd - close - 1 > 2) {
+    key = normalizeLabel(s.slice(close + 1, labelEnd));
+    end = labelEnd;
+  } else {
+    if (!isLabelText(s, open, close)) return null;
+    key = normalizeLabel(s.slice(open, close + 1));
+    end = labelEnd !== -1 ? labelEnd : close + 1;
+  }
+  const def = st.refs.get(key);
+  return def ? { key, def, end } : null;
+}
+
+/**
+ * Read an object directive's content, kept raw, only for the HTML in it. It
+ * holds no links, so it resolves no names and uses no definitions, whether or
+ * not it holds HTML.
+ */
 function collectHtml(st: Scan, text: string, at: number): void {
-  if (text.includes("<")) parseInlinesAt(text, st.depth + 1, st, at, BRACKETS);
+  if (!text.includes("<")) return;
+  const plain: Scan = { ...st, refs: NO_REFS, used: new Set() };
+  parseInlinesAt(text, st.depth + 1, plain, at, BRACKETS);
 }
 
 /**
@@ -239,6 +314,18 @@ function holdsLink(nodes: PhrasingContent[]): boolean {
 const linkRuns = new WeakSet<PhrasingContent>();
 
 /**
+ * Does raw source, read with these definitions, hold a link: a link by
+ * reference, or a raw run that is or holds a link? Inside another link it
+ * would be the link, and the outer one text (SPEC 3.3).
+ */
+export function readsAsLink(source: string, refs: RefMap): boolean {
+  return parseInlines(source, refs).nodes.some((n) => {
+    const ref = referenceOf(n);
+    return (ref !== undefined && !ref.image) || linkRuns.has(n);
+  });
+}
+
+/**
  * Source offsets (of the whole parse) of `[`s already found to hold a link.
  * The scan goes on inside such a bracket, where each inner `[` would parse
  * its text again: without this, nested links take time doubling with depth.
@@ -249,8 +336,10 @@ function scanLink(st: Scan): boolean {
   if (holdingLink.has(st.base + st.i)) return false;
   const close = matchBracket(st.s, st.i);
   if (close === -1) return false;
+  // A target in parentheses comes first, then a name (SPEC 3.3).
   const target = matchTarget(st.s, close + 1);
-  if (!target) return false;
+  const ref = target ? null : resolveRef(st, st.i, close);
+  if (!target && !ref) return false;
   const inner = parseInlinesAt(st.s.slice(st.i + 1, close), st.depth + 1, st, st.i + 1, BRACKETS);
   // Of two links one in the other, the inner one is the link: the outer
   // bracket is text, and the scan goes on inside it.
@@ -258,6 +347,17 @@ function scanLink(st: Scan): boolean {
     holdingLink.add(st.base + st.i);
     return false;
   }
+  if (ref) {
+    // Carried as written, so the name stays and its definition stays used.
+    const node: PhrasingContent = { type: "html", value: st.s.slice(st.i, ref.end) };
+    linkRuns.add(node);
+    referenceRuns.set(node, { ...ref.def, children: inner.nodes });
+    st.used.add(ref.key);
+    push(st, { kind: "node", node, text: inner.rawText });
+    st.i = ref.end;
+    return true;
+  }
+  if (!target) return false;
   // A link with no visible text has nothing for the editor's link mark to sit
   // on, so the editor would lose it: it is carried as a raw run instead.
   const blank = inner.nodes.every((n) => n.type === "text" && n.value.trim() === "");
@@ -311,6 +411,9 @@ function directiveId(value: string): string | undefined {
 export function inlineDirectiveIds(node: unknown): string[] {
   const n = node as { type?: string; value?: string; children?: unknown[] };
   if (n.type === "html" && typeof n.value === "string") {
+    // A link by reference is one run; a directive in its text is its own.
+    const text = referenceRuns.get(node as PhrasingContent)?.children;
+    if (text) return text.flatMap(inlineDirectiveIds);
     const id = directiveId(n.value);
     return id ? [id] : [];
   }
@@ -599,10 +702,13 @@ function parseInlinesAt(
   outer: Scan | null = null,
   offset = 0,
   edges?: Edges,
+  top?: { refs: RefMap; used: Set<string> },
 ): RawInlineResult {
   const base = outer ? outer.base + offset : 0;
   const html = outer ? outer.html : [];
-  const st: Scan = { s, i: 0, items: [], buf: "", depth, base, html, edges };
+  const refs = outer ? outer.refs : (top?.refs ?? NO_REFS);
+  const used = outer ? outer.used : (top?.used ?? new Set<string>());
+  const st: Scan = { s, i: 0, items: [], buf: "", depth, base, html, refs, used, edges };
   while (st.i < s.length) scanOne(st);
   flush(st);
   const items = processEmphasis(st.items, depth);
@@ -618,18 +724,27 @@ function parseInlinesAt(
   };
 }
 
-/** Parse a run of PMD inline source (lines joined by `\n`). */
-export function parseInlines(source: string): InlineResult {
+/**
+ * Parse a run of PMD inline source (lines joined by `\n`). `refs`: the
+ * definitions of the body it is in, for links and images by reference.
+ */
+export function parseInlines(source: string, refs: RefMap = NO_REFS): InlineResult {
   clearSpanCache();
   clearHtmlCache();
   holdingLink.clear();
   hardBreakMark = absentMarkChar(source) ?? "\u0000";
   try {
-    const r = parseInlinesAt(source, 0);
+    const used = new Set<string>();
+    const r = parseInlinesAt(source, 0, null, 0, undefined, { refs, used });
     // A link's text is scanned once for its own sake and again where its
     // outer bracket turned out to be text: each offset counts once.
     const html = [...new Set(r.html)].sort((x, y) => x - y);
-    return { nodes: r.nodes, text: normalizePassageText(r.rawText, hardBreakMark), html };
+    return {
+      nodes: r.nodes,
+      text: normalizePassageText(r.rawText, hardBreakMark),
+      html,
+      refsUsed: [...used],
+    };
   } finally {
     holdingLink.clear();
     clearSpanCache();

@@ -122,7 +122,7 @@ function skipSpace(s: string, from: number): number {
 }
 
 /** `<target>`: no line end, no unescaped `<`. End past the `>`, or -1. */
-function angleTarget(s: string, from: number): number {
+export function angleTarget(s: string, from: number): number {
   let i = from + 1;
   while (i < s.length) {
     const c = s[i];
@@ -138,7 +138,7 @@ function angleTarget(s: string, from: number): number {
 }
 
 /** A target written as it is: no space or control character, parentheses balanced. */
-function plainTarget(s: string, from: number): number {
+export function plainTarget(s: string, from: number): number {
   let depth = 0;
   let i = from;
   while (i < s.length) {
@@ -166,7 +166,7 @@ function blankLineAfter(s: string, nl: number): boolean {
 }
 
 /** A title between `"`, `'` or parentheses, with no blank line in it. End past its close, or -1. */
-function matchTitle(s: string, from: number): number {
+export function matchTitle(s: string, from: number): number {
   const open = s[from];
   const close = open === "(" ? ")" : open;
   let i = from + 1;

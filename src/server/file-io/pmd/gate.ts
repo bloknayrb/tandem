@@ -18,8 +18,8 @@ import type { RootContent } from "mdast";
 import { isCloserLine, isDirectiveOpen, parseBody } from "./blocks.js";
 import { keyOf } from "./canon.js";
 import { bodyText, type PmdContainer, parseContainer } from "./container.js";
-import { textSignature } from "./normalize.js";
-import { PmdSaveError, readBack } from "./save.js";
+import { readBack, textSignature } from "./normalize.js";
+import { PmdSaveError } from "./save.js";
 
 function isTableOpener(text: string): boolean {
   return isDirectiveOpen(text)?.[1] === "table";
