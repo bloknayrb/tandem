@@ -12,6 +12,7 @@ import {
   type BreakRule,
   type Compound,
   DEFAULT_BREAK_RULES,
+  isNumberMark,
   MAX_BREAK_RULES,
   MAX_FORM_ENTRIES,
   MAX_FORM_VALUE,
@@ -203,19 +204,12 @@ export function readBreakRules(css: string): BreakRule[] {
   return rules;
 }
 
-/**
- * A mark (LAYOUT 7.3): one or more characters between double quotes, none a
- * digit or a control character (a quote or a backslash can't be written).
- * Capped short, because a drawn table repeats it in every number.
- */
+/** A mark (LAYOUT 7.3) between double quotes, if `isNumberMark` allows it. */
 function readMark(value: string): string | undefined {
   if (value.length < 3 || value[0] !== '"' || value[value.length - 1] !== '"') return undefined;
   const mark = value.slice(1, -1);
-  if (mark.length > MAX_MARK || /[0-9"\\\u0000-\u001f\u007f-\u009f]/.test(mark)) return undefined;
-  return mark;
+  return isNumberMark(mark) ? mark : undefined;
 }
-
-const MAX_MARK = 4;
 
 /** The number marks one rule's block sets; a value it can't read is skipped. */
 function numberDecls(block: string): Omit<NumberRule, "chain" | "specificity" | "order"> {

@@ -10,6 +10,8 @@ import {
 } from "../../src/server/file-io/pmd/view-data";
 import {
   DEFAULT_BREAK_RULES,
+  isNumberMark,
+  isNumberRule,
   MAX_BREAK_RULES,
   matchesChain,
   resolveBreaks,
@@ -164,6 +166,38 @@ describe("readNumberRules", () => {
     expect(r.group).toBeUndefined();
     expect(r.minus).toBeUndefined();
     expect(readNumberRules('td { number-decimal: "" }')).toEqual([]);
+  });
+
+  it("skips a mark that could make an amount read differently: other digits, bidi, invisible, combining", () => {
+    for (const mark of [
+      "\uFF11",
+      "\u0663",
+      "\u00B2",
+      "\u202E",
+      "\u2066",
+      "\u200B",
+      "\u0338",
+      "\uE000",
+      ";",
+    ]) {
+      expect(readNumberRules(`td { number-group: "${mark}" }`)).toEqual([]);
+      expect(isNumberMark(mark)).toBe(false);
+    }
+    // Spaces a document may group with are fine.
+    expect(readNumberRules('td { number-group: "\u2009" }')[0].group).toBe("\u2009");
+    expect(isNumberMark("'")).toBe(true);
+  });
+
+  it("lets the editor drop a malformed number rule from the server", () => {
+    const good = readNumberRules('td.x { number-decimal: "," }')[0];
+    const bad = [
+      {},
+      { ...good, chain: [{}] },
+      { ...good, decimal: "\uFF11" },
+      { ...good, specificity: [1] },
+      null,
+    ];
+    expect([good, ...bad].filter(isNumberRule)).toEqual([good]);
   });
 
   it("reads the invoice sample's style", () => {

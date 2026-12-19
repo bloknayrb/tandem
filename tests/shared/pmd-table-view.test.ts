@@ -150,4 +150,11 @@ describe("readTableBlock", () => {
     const big = [row(100), `|${"---|".repeat(100)}`, ...Array(201).fill(row(100))].join("\n");
     expect(readTableBlock(big)).toBeNull();
   });
+
+  it("refuses a table past the caps before parsing its cells", () => {
+    const rows = Array.from({ length: 5001 }, () => "| x |").join("\n");
+    expect(readTableBlock(`| h |\n| - |\n${rows}`)).toBeNull();
+    const wide = `|${" a |".repeat(201)}\n|${" - |".repeat(201)}\n|${" b |".repeat(201)}`;
+    expect(readTableBlock(wide)).toBeNull();
+  });
 });

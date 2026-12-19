@@ -46,6 +46,7 @@ export function tableViewOf(node: PmNode): TableView | null {
 
 interface Drawn {
   rules: readonly NumberRule[];
+  outer: string;
   key: string;
   /** Number cells as shown (LAYOUT 7.3); a cell missing here shows as written. */
   shown: Map<TableCellView, string>;
@@ -59,10 +60,20 @@ function formatSig(f: NumberFormat): string {
   return `${f.decimal}\u0000${f.group ?? ""}\u0000${f.minus}`;
 }
 
-/** The number cells' shown text and the widget's key, cached by node and rules. */
-function drawnFor(node: PmNode, t: TableView, rules: readonly NumberRule[]): Drawn {
+function elSig(el: StyleElement): string {
+  return `${el.type}#${el.id ?? ""}.${(el.classes ?? []).join(".")}`;
+}
+
+/** The number cells' shown text and the widget's key, cached by node, rules and place. */
+function drawnFor(
+  node: PmNode,
+  t: TableView,
+  rules: readonly NumberRule[],
+  outer: readonly StyleElement[],
+): Drawn {
+  const place = outer.map(elSig).join(" ");
   const hit = drawnCache.get(node);
-  if (hit && hit.rules === rules) return hit;
+  if (hit && hit.rules === rules && hit.outer === place) return hit;
   let id = nodeIds.get(node);
   if (id === undefined) {
     id = nextId++;
@@ -76,14 +87,14 @@ function drawnFor(node: PmNode, t: TableView, rules: readonly NumberRule[]): Dra
     for (const cell of row.cells) {
       if (cell.numberRaw === undefined || cell.decimals === undefined) continue;
       const td: StyleElement = { type: "td", classes: t.columns[cell.col]?.classes ?? [] };
-      const f = resolveNumberFormat(rules, td, [table, tr]);
+      const f = resolveNumberFormat(rules, td, [...outer, table, tr]);
       const text = formatNumber(cell.numberRaw, cell.decimals, f);
       if (text === null) continue;
       shown.set(cell, text);
       sigs.push(formatSig(f));
     }
   }
-  const drawn = { rules, key: `table:${id}:${sigs.join("\u0001")}`, shown };
+  const drawn = { rules, outer: place, key: `table:${id}:${sigs.join("\u0001")}`, shown };
   drawnCache.set(node, drawn);
   return drawn;
 }
@@ -138,6 +149,11 @@ function tableEl(
   for (const row of t.body) tbody.append(rowEl(row, drawn, pressAt));
   table.append(thead, tbody);
   wrap.append(table);
+  // A press off the cells (the caption, the borders) puts the caret at the block's start;
+  // a cell's own press has already moved it.
+  wrap.addEventListener("mousedown", (e) => {
+    if (!e.defaultPrevented) pressAt(e, 0);
+  });
   return wrap;
 }
 
@@ -145,13 +161,14 @@ function tableEl(
  * Decorations for one raw paragraph that reads as a table, or false when it
  * does not (then it is drawn as any raw paragraph is). `shown` is whether its
  * source shows: the local selection, an annotation or the active find match is
- * in it.
+ * in it. `outer` is what the block sits inside, outermost first (`tableAncestors`).
  */
 export function decorateTable(
   node: PmNode,
   pos: number,
   shown: boolean,
   rules: readonly NumberRule[],
+  outer: readonly StyleElement[],
   metaKey: PluginKey,
   out: Decoration[],
 ): boolean {
@@ -168,7 +185,7 @@ export function decorateTable(
   out.push(Decoration.node(pos, end, { class: "pmd-table-drawn", ...idAttr }));
   out.push(Decoration.inline(start, last - 1, { class: "pmd-hide" }));
   out.push(Decoration.inline(last - 1, last, { class: "pmd-anchor" }));
-  const drawn = drawnFor(node, t, rules);
+  const drawn = drawnFor(node, t, rules, outer);
   const make = (view: EditorView, getPos: () => number | undefined) => {
     const pressAt = (e: MouseEvent, at: number) => {
       // Shift extends a selection; only a plain press moves the caret.

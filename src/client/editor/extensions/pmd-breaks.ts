@@ -7,7 +7,6 @@ import {
   resolveBreaks,
   type StyleElement,
 } from "../../../shared/pmd/view-data";
-import { tableViewOf } from "./pmd-table";
 
 /**
  * Where a `.pmd`'s style puts page breaks (LAYOUT 3.3, 8.1), as editor
@@ -56,13 +55,35 @@ function headingAttrs(node: PmNode): { id?: string; classes?: string[] } {
   return a?.kind === "attrs" ? { id: a.id, classes: a.classes } : {};
 }
 
+const rawTableCache = new WeakMap<PmNode, StyleElement | null>();
+
+/**
+ * A raw block that is a table by its grammar (LAYOUT 3.1), with a `::: table`
+ * directive's id and classes: a `::: table` opener, or pipe rows. Drawn or not
+ * (past the draw caps, or a shape the drawing leaves as source), it is a `table`.
+ */
+function rawTableOf(node: PmNode): StyleElement | null {
+  if (node.type.name !== "paragraph" || !node.attrs.markdownHtml) return null;
+  const hit = rawTableCache.get(node);
+  if (hit !== undefined) return hit;
+  const text = node.textContent;
+  const nl = text.indexOf("\n");
+  const first = nl === -1 ? "" : text.slice(0, nl).trimStart();
+  const m = first ? readMarker(first) : null;
+  let el: StyleElement | null = null;
+  if (m?.kind === "open" && m.name === "table")
+    el = { type: "table", id: m.id, classes: m.classes };
+  else if (first.startsWith("|")) el = { type: "table" };
+  rawTableCache.set(node, el);
+  return el;
+}
+
 function elementOf(node: PmNode): StyleElement | null {
   if (node.type.name === "heading") {
     return { type: `h${node.attrs.level as number}`, ...headingAttrs(node) };
   }
-  // A raw table block is the table it holds (LAYOUT 3.1), with the directive's id and classes.
-  const t = tableViewOf(node);
-  if (t) return { type: "table", id: t.id, classes: t.classes };
+  const table = rawTableOf(node);
+  if (table) return table;
   const type = TYPES[node.type.name];
   return type ? { type } : null;
 }
@@ -197,4 +218,42 @@ function walk(
   });
   // An unclosed directive runs to the end of its container.
   for (const open of stack) if (open.after) out.gaps.add(start + parent.content.size);
+}
+
+const ancestorsCache = new WeakMap<PmNode, Map<number, StyleElement[]>>();
+
+/**
+ * For each raw table block, the elements it sits inside (LAYOUT 3.1), outermost
+ * first, as `walk` builds them for the breaks: a drawn table's number marks
+ * inherit through them. Cached by document.
+ */
+export function tableAncestors(doc: PmNode): Map<number, StyleElement[]> {
+  const hit = ancestorsCache.get(doc);
+  if (hit) return hit;
+  const out = new Map<number, StyleElement[]>();
+  ancestorsWalk(doc, 0, [], out);
+  ancestorsCache.set(doc, out);
+  return out;
+}
+
+function ancestorsWalk(
+  parent: PmNode,
+  start: number,
+  ancestors: StyleElement[],
+  out: Map<number, StyleElement[]>,
+): void {
+  const stack: StyleElement[] = [];
+  parent.forEach((node, offset) => {
+    const pos = start + offset;
+    const m = markerOf(node);
+    if (m?.kind === "close") stack.pop();
+    else if (m?.kind === "open") stack.push({ type: m.name, id: m.id, classes: m.classes });
+    if (m) return;
+    const outer = [...ancestors, ...stack];
+    const el = elementOf(node);
+    if (!el) return;
+    if (el.type === "table" && node.isTextblock) out.set(pos, outer);
+    else if (!node.isTextblock && node.childCount > 0 && node.firstChild?.isBlock)
+      ancestorsWalk(node, pos + 1, [...outer, el], out);
+  });
 }

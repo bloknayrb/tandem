@@ -1,5 +1,6 @@
 import { API_PMD_VIEW } from "../../shared/api-paths.js";
 import {
+  isNumberRule,
   PMD_ASSET_ID,
   PMD_IMAGE_TYPES,
   type PmdAsset,
@@ -25,7 +26,7 @@ export async function fetchPmdView(documentId: string): Promise<PmdViewData | nu
     return {
       breaks: data.breaks,
       form: data.form,
-      ...(Array.isArray(data.numbers) ? { numbers: data.numbers } : {}),
+      ...(Array.isArray(data.numbers) ? { numbers: data.numbers.filter(isNumberRule) } : {}),
       ...(typeof data.lang === "string" ? { lang: data.lang } : {}),
       assets: Array.isArray(data.assets) ? data.assets.filter(isAsset) : [],
     };

@@ -11,7 +11,14 @@
 import { type AttrBlock, attrId, attrValue, parseAttrBlock } from "./attrs.js";
 import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
 import { parseInlines } from "./inlines.js";
-import { alignOf, parseTableLines, type Row, rowAttrBlock } from "./table.js";
+import {
+  alignOf,
+  isDelimiterLine,
+  parseTableLines,
+  type Row,
+  rowAttrBlock,
+  rowCellCount,
+} from "./table.js";
 
 export type CellAlign = "left" | "right" | "center" | null;
 
@@ -60,6 +67,21 @@ export const MAX_TABLE_COLUMNS = 200;
 export const MAX_TABLE_ROWS = 5000;
 export const MAX_TABLE_CELLS = 20_000;
 
+/**
+ * The caps checked before the parse, which reads every cell's inlines: the line
+ * count, and the delimiter row's width times it. Cheap (one split per line at
+ * most), so a huge table costs a keystroke in it nothing.
+ */
+function tooBig(lines: string[]): boolean {
+  if (lines.length - 1 > MAX_TABLE_ROWS) return true;
+  const d = lines.findIndex(isDelimiterLine);
+  return d >= 0 && overCaps(rowCellCount(lines[d]), lines.length - 1);
+}
+
+function overCaps(width: number, rows: number): boolean {
+  return width > MAX_TABLE_COLUMNS || rows > MAX_TABLE_ROWS || width * rows > MAX_TABLE_CELLS;
+}
+
 interface Frame {
   /** The table directive's opener block, or null for a bare table. */
   opener: AttrBlock | null;
@@ -74,14 +96,13 @@ interface Frame {
 /** The block's text as a table to draw, or null to leave it as source. */
 export function readTableBlock(text: string): TableView | null {
   const frame = frameOf(text);
-  if (!frame) return null;
+  if (!frame || tooBig(frame.tableLines)) return null;
   const t = parseTableLines(frame.tableLines);
   const d = t.delimiterAt;
   if (d < 1 || t.badRows.length > 0 || t.htmlRows.length > 0) return null;
   const width = t.rows[d].cells.length;
   const rows = t.rows.filter((_, k) => k !== d);
-  if (width > MAX_TABLE_COLUMNS || rows.length > MAX_TABLE_ROWS) return null;
-  if (width * rows.length > MAX_TABLE_CELLS) return null;
+  if (overCaps(width, rows.length)) return null;
   if (rows.some((r) => r.cells.length !== width)) return null;
   const columns = columnsOf(frame.columns, width);
   if (!columns) return null;

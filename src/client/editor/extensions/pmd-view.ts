@@ -20,7 +20,7 @@ import type { ImageLookup } from "../../utils/pmd-assets";
 import { annotationPluginKey } from "./annotation";
 import { findReplaceKey } from "./find-replace";
 import { headingCollapseKey } from "./heading-collapse";
-import { type Breaks, findBreaks, markerOf } from "./pmd-breaks";
+import { type Breaks, findBreaks, markerOf, tableAncestors } from "./pmd-breaks";
 import { decorateTable } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
 
@@ -108,6 +108,7 @@ interface Ctx {
    */
   uses: Map<string, number>;
   numbers: readonly NumberRule[];
+  doc: PmNode;
   /** Ranges that show a drawn table's source: annotations and the active find match. */
   marks: Overlays;
 }
@@ -478,7 +479,9 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
     const from = pos + 1;
     const to = from + block.content.size;
     const shown = touches(ctx.r, from, to) || overlaid(ctx.marks, from, to);
-    decorateTable(block, pos, shown, ctx.numbers, pmdViewKey, out);
+    // The places matter only for number marks, so the walk is skipped without them.
+    const outer = ctx.numbers.length > 0 ? (tableAncestors(ctx.doc).get(pos) ?? []) : [];
+    decorateTable(block, pos, shown, ctx.numbers, outer, pmdViewKey, out);
     return;
   }
   if (block.attrs.markdownRaw) return;
@@ -545,6 +548,7 @@ export function buildPmdDecorations(
     images,
     uses: new Map(),
     numbers: data.numbers ?? NO_NUMBERS,
+    doc,
     marks,
   };
   for (const pos of breaks.gaps) {

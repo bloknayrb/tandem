@@ -47,6 +47,50 @@ export interface NumberFormat {
   minus: string;
 }
 
+/**
+ * A number mark Tandem draws (LAYOUT 7.3, "none a digit"): 1 to 4 characters,
+ * none a digit of any script, a numeric character, a combining mark, a control,
+ * format (bidi, zero-width), private-use or unassigned character, a line or
+ * paragraph separator, a quote, a backslash or a semicolon (which ends a
+ * declaration). Anything else could make the drawn amount read differently
+ * from the source. The reader and the editor's fetch both check it.
+ */
+const BAD_MARK = /[\p{N}\p{M}\p{C}\p{Zl}\p{Zp}"\\;]/u;
+
+export function isNumberMark(mark: unknown): mark is string {
+  return (
+    typeof mark === "string" &&
+    [...mark].length >= 1 &&
+    [...mark].length <= 4 &&
+    !BAD_MARK.test(mark)
+  );
+}
+
+/** A number rule as the editor's fetch accepts it; anything else is dropped. */
+export function isNumberRule(x: unknown): x is NumberRule {
+  const r = x as Partial<NumberRule> | null;
+  if (typeof r !== "object" || r === null) return false;
+  if (!Array.isArray(r.chain) || !r.chain.every(isCompound)) return false;
+  if (!Array.isArray(r.specificity) || r.specificity.length !== 3) return false;
+  if (!r.specificity.every((n) => typeof n === "number") || typeof r.order !== "number")
+    return false;
+  if (r.decimal !== undefined && !isNumberMark(r.decimal)) return false;
+  if (r.minus !== undefined && !isNumberMark(r.minus)) return false;
+  return r.group === undefined || r.group === null || isNumberMark(r.group);
+}
+
+function isCompound(x: unknown): x is Compound {
+  const c = x as Partial<Compound> | null;
+  return (
+    typeof c === "object" &&
+    c !== null &&
+    (c.type === undefined || typeof c.type === "string") &&
+    (c.id === undefined || typeof c.id === "string") &&
+    Array.isArray(c.classes) &&
+    c.classes.every((k) => typeof k === "string")
+  );
+}
+
 export const DEFAULT_NUMBER_FORMAT: NumberFormat = { decimal: ".", group: null, minus: "-" };
 
 export interface PmdViewData {

@@ -206,6 +206,44 @@ describe("drawing a raw table (PR B)", () => {
     expect(classes(marked).some((k) => k.startsWith("table:"))).toBe(false);
   });
 
+  it("inherits number marks from the directive a table sits in", () => {
+    const [order] = tables();
+    const editor = makeEditor([
+      para("Before."),
+      {
+        type: "paragraph",
+        attrs: { markdownHtml: true },
+        content: [{ type: "text", text: "::: note {.de}" }],
+      },
+      rawBlock(order),
+      {
+        type: "paragraph",
+        attrs: { markdownHtml: true },
+        content: [{ type: "text", text: ":::" }],
+      },
+    ]);
+    caretAtStart(editor);
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: {},
+      numbers: readNumberRules('.de { number-decimal: ","; number-group: "." }'),
+    });
+    const cells = [...(editor.view.dom.querySelector("tbody tr") as Element).children];
+    expect([cells[1].textContent, cells[2].textContent]).toEqual(["1.200", "4,50"]);
+  });
+
+  it("puts the caret at the block's start when the caption is pressed", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    const caption = editor.view.dom.querySelector("table.pmd-table caption") as HTMLElement;
+    caption.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }),
+    );
+    expect(editor.state.selection.from).toBe(10);
+    expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
+  });
+
   it("leaves a block that does not read as a table as source", () => {
     const editor = makeEditor([para("Before."), rawBlock("::: table\n| a | b |\n| - |\n:::")]);
     caretAtStart(editor);
@@ -220,6 +258,18 @@ describe("drawing a raw table (PR B)", () => {
     const md = makeEditor([para("Before."), rawBlock(order)], "md");
     caretAtStart(md);
     expect(md.view.dom.querySelector("table.pmd-table")).toBeNull();
+  });
+
+  it("breaks pages by a table's id and type even when it is too big to draw", () => {
+    const rows = Array.from({ length: 5001 }, (_, k) => `| r${k} |`).join("\n");
+    const big = `::: table {#big}\n| h |\n| - |\n${rows}\n:::`;
+    const editor = makeEditor([para("Before."), rawBlock(big), para("After.")]);
+    caretAtStart(editor);
+    expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
+    const byId = findBreaks(editor.state.doc, readBreakRules("#big { break-before: page }"));
+    expect([...byId.gaps]).toEqual([9]);
+    const asP = findBreaks(editor.state.doc, readBreakRules("p { break-after: page }"));
+    expect(asP.gaps.has(9 + editor.state.doc.child(1).nodeSize)).toBe(false);
   });
 
   it("lets the style break pages before a raw table, by its id", () => {
