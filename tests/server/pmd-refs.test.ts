@@ -647,6 +647,16 @@ describe("saving a body with links by reference", () => {
     expect(out).toContain("::: comment {at=1 ");
   });
 
+  it("gives back a typed definition once, however often it was typed", () => {
+    const text = file("See [Docs].\n\n[docs]: /a\n\nOther.");
+    const tree = editorTree(text);
+    const typed = () =>
+      ({ type: "paragraph", children: [{ type: "text", value: "[docs]: /a" }] }) as Paragraph;
+    tree.children.splice(1, 1, typed(), typed());
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See [Docs].\n\n[docs]: /a\n\n\\[docs\\]: /a");
+  });
+
   it("leaves a kept paragraph alone under rewritten definitions whose last has a title", () => {
     const text = file('[a]: /u "t"\n(see)\n\nOther.');
     const tree = editorTree(text);

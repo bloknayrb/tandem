@@ -12,7 +12,7 @@
 import type { Nodes, PhrasingContent, Root } from "mdast";
 import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
-import { parseDefinitions, type RefMap } from "../../../shared/pmd/refs.js";
+import { parseDefinitions, type RefDef, type RefMap } from "../../../shared/pmd/refs.js";
 import { directiveStep, keptUnread, parseBody, treeRefs } from "./blocks.js";
 import { isShortcutRef } from "./write-marks.js";
 
@@ -308,7 +308,7 @@ export function usesRemovedDefinition(
  */
 export function typedDefinitions(tree: Root, before: DiskReads): Root {
   if (before.refs.size === 0) return tree;
-  const own = treeRefs(tree.children);
+  const own = new Map(treeRefs(tree.children));
   const visit = (n: Nodes): Nodes[] => {
     if (n.type === "paragraph" || n.type === "heading") {
       const text = plainText(n.children);
@@ -343,23 +343,25 @@ function legacyKey(n: { type: string; depth?: number }, text: string): string {
 /**
  * A text paragraph's leading definitions as a raw block, and the rest as a
  * paragraph (itself visited), or null when its first lines are not, whole,
- * definitions that each name a disk definition as it is and no definition the
- * tree already holds.
+ * definitions that each name a disk definition as it is, once, and no
+ * definition the tree already holds (or an earlier paragraph gave back).
  */
 function leadingDefinitions(
   text: string,
   before: DiskReads,
-  own: RefMap,
+  own: Map<string, RefDef>,
   visit: (n: Nodes) => Nodes[],
 ): Nodes[] | null {
   const lines = text.split("\n");
   const read = parseDefinitions(lines.map((l) => l.replace(/^[ \t]+/, "")).join("\n"));
   if (read.defs.length === 0) return null;
+  const keys = new Set(read.defs.map((d) => d.key));
   const matches = read.defs.every(({ key, def }) => {
     const d = before.refs.get(key);
     return d !== undefined && d.url === def.url && d.title === def.title && !own.has(key);
   });
-  if (!matches) return null;
+  if (!matches || keys.size !== read.defs.length) return null;
+  for (const k of keys) own.set(k, before.refs.get(k) as RefDef);
   const defs: Nodes = { type: "html", value: lines.slice(0, read.lines).join("\n") };
   if (read.lines === lines.length) return [defs];
   const rest = lines.slice(read.lines).join("\n");
