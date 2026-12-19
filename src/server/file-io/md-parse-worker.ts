@@ -25,13 +25,16 @@ import { pmdViewData } from "./pmd/view-data.js";
 
 export type LimitReason = "parse-depth" | "parse-memory" | "block-count";
 
+/** Why a `pmd-save` was refused. */
+export type PmdSaveRefusalKind = "refused" | "too-many-comments" | "removed-definition";
+
 export type WorkerReply =
   | { ok: true; json: string }
   | { ok: false; reason: LimitReason }
   /** `pmd-load` / `pmd-save`: the file is not one Tandem can read or merge into. */
   | { ok: false; pmdFile: PmdFileError["detail"] }
   /** `pmd-save`: the edit could not be written without changing other text. */
-  | { ok: false; pmdSave: "refused" | "too-many-comments" };
+  | { ok: false; pmdSave: PmdSaveRefusalKind };
 
 interface Limits {
   maxDepth: number;
@@ -171,7 +174,9 @@ function pmdSave(message: Extract<WorkerRequest, { kind: "pmd-save" }>): WorkerR
     return capped(JSON.stringify(payload), message.maxReplyChars);
   } catch (err) {
     if (err instanceof PmdFileError) return { ok: false, pmdFile: err.detail };
-    if (err instanceof PmdSaveError) return { ok: false, pmdSave: "refused" };
+    if (err instanceof PmdSaveError) {
+      return { ok: false, pmdSave: err.removedDefinition ? "removed-definition" : "refused" };
+    }
     throw err;
   }
 }

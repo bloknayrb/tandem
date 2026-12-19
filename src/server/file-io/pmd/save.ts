@@ -20,6 +20,7 @@
 import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
 import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
 import { htmlCloser } from "../../../shared/pmd/html.js";
+import { sameRefs } from "../../../shared/pmd/refs.js";
 import {
   isCloserLine,
   isDirectiveOpen,
@@ -28,11 +29,24 @@ import {
   type PmdItem,
   parseBody,
   type SrcLine,
+  treeRefs,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { normalizeEach, normalizeForPmd, textSignature } from "./normalize.js";
+import { diskReads, typedDefinitions, usesRemovedDefinition } from "./disk-runs.js";
+import { PmdSaveError } from "./save-error.js";
+
+export { PmdSaveError };
+
+import {
+  dropsInWrittenBlock,
+  normalizeEach,
+  normalizeForPmd,
+  readBack,
+  textSignature,
+} from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
+  guardUnderDefinitions,
   itemLines,
   listChar,
   listMarker,
@@ -73,15 +87,6 @@ export interface SaveBodyResult {
   htmlClosed: number;
   /** The edit as verified: the canonical nodes the body read back as. */
   verified: RootContent[];
-}
-
-export class PmdSaveError extends Error {
-  constructor() {
-    super(
-      "The edited document could not be written as Portable Markdown that reads back the same.",
-    );
-    this.name = "PmdSaveError";
-  }
 }
 
 interface Ctx {
@@ -281,6 +286,7 @@ function emitSiblings(
   entries.forEach((e, k) => {
     const lines = emitEntry(e, ctx, listAvoid(last, entries, k));
     if (lines.length === 0) return;
+    const before = last;
     last = { lines, node: e.node };
     // A code block copied with its fence unclosed (it ran to the end of its
     // container on disk) gets its closing fence once something follows it.
@@ -293,6 +299,14 @@ function emitSiblings(
           : 0
         : gapBefore(entries[k - 1], e, ctx, defaultGap);
     out.push(...gapLines(entries[k - 1], e, gap, ctx));
+    // A paragraph written, kept under definitions written anew, or newly next to them.
+    const prev = entries[k - 1];
+    const guard =
+      !e.matched || prev?.matched === false || !prev || keepsDiskGap(prev, e) === undefined;
+    if (gap === 0 && guard && (e.node.type === "paragraph" || e.node.type === "heading")) {
+      const rest = lines.slice(1).map((l) => l.text);
+      lines[0] = { ...lines[0], text: guardUnderDefinitions(lines[0].text, before?.node, rest) };
+    }
     out.push(...lines);
   });
   return out;
@@ -580,10 +594,14 @@ function trailingBlankLines(body: string, diskBlocks: PmdBlock[], hasBlocks: boo
 
 /** One save attempt in one mode, before the read-back check (exported for tests). */
 export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mode) {
-  const disk = parseBody(diskBody);
-  const diskCanon = canonicalize(normalizeEach(disk.blocks.map((b) => b.node) as RootContent[]));
+  // Disk blocks read under the edited definitions, as copies are read back.
+  const refs = treeRefs(editedCanon);
+  const disk = parseBody(diskBody, { refs });
+  const diskCanon = canonicalize(
+    normalizeEach(disk.blocks.map((b) => b.node) as RootContent[], refs),
+  );
   const diskLines = diskBody.split("\n");
-  const ctx: Ctx = { mode, report: newReport() };
+  const ctx: Ctx = { mode, report: newReport(refs) };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1).map((l) =>
     // A kept blank line (in the body or a list item) holding spaces or tabs
     // on disk is written as it was.
@@ -601,33 +619,31 @@ export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mod
   return { lines, ctx };
 }
 
-/** A body as the save's read-back sees it: canonical nodes, normalized. */
-export function readBack(body: string): RootContent[] {
-  const nodes = parseBody(body).blocks.map((b) => b.node) as RootContent[];
-  // Read from the written body, so its raw blocks are kept as read.
-  return canonicalize(normalizeForPmd({ type: "root", children: nodes }, "all").root.children);
-}
-
-function sameKeys(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((k, i) => k === b[i]);
-}
-
 interface Attempt {
   body: string;
   lines: OutLine[];
   ctx: Ctx;
 }
 
-/** The first mode whose output reads back with exactly `target`'s keys. */
+/**
+ * The first mode whose output reads back with exactly `target`'s keys and
+ * defines exactly the edited tree's link names: written text that reads as a
+ * new definition would retarget a reference its keys still match. Both
+ * sides go through `treeRefs`, so a raw block read its own way counts alike.
+ */
 function firstMatching(
   diskBody: string,
   editedCanon: RootContent[],
   target: string[],
 ): Attempt | null {
+  const refs = treeRefs(editedCanon);
   for (const mode of ["preserve", "spaced", "rewrite"] as const) {
     const { lines, ctx } = emitBody(diskBody, editedCanon, mode);
     const body = lines.map((l) => l.text).join("\n");
-    if (sameKeys(readBack(body).map(keyOf), target)) return { body, lines, ctx };
+    const back = readBack(body);
+    const keys = back.map(keyOf);
+    const same = keys.length === target.length && keys.every((k, i) => k === target[i]);
+    if (same && sameRefs(treeRefs(back), refs)) return { body, lines, ctx };
   }
   return null;
 }
@@ -643,23 +659,6 @@ function reshapedTarget(diskBody: string, editedCanon: RootContent[]): string[] 
   const { lines } = emitBody(diskBody, editedCanon, "rewrite");
   const back = readBack(lines.map((l) => l.text).join("\n"));
   return textSignature(back) === textSignature(editedCanon) ? back.map(keyOf) : null;
-}
-
-/**
- * Did normalizing drop marks from a top-level block the editor holds other
- * than as read from disk? A disk code span that normalizes to text is read so
- * from disk too and is not the user's loss; a mark PMD cannot hold that the
- * user added (strikethrough on unchanged text) is, even when the bytes written
- * end up the same. Blocks are compared before normalization, as the editor
- * holds them; a block holding an edit is judged whole.
- */
-function dropsInWrittenBlock(edited: Root, diskBody: string): boolean {
-  const diskNodes = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
-  const diskKeys = new Set(canonicalize(diskNodes).map(keyOf));
-  return edited.children.some((child) => {
-    if (!normalizeForPmd({ type: "root", children: [child] }).report.droppedMarks) return false;
-    return canonicalize([child]).some((n) => !diskKeys.has(keyOf(n)));
-  });
 }
 
 /** Raw block sources anywhere in a body, as the reader gives them. */
@@ -762,9 +761,13 @@ function directiveDepth(value: string): number {
 }
 
 export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
-  const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
+  const before = diskReads(diskBody);
+  const { root: closed, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
+  const edited = typedDefinitions(closed, before);
   const diskRaw = rawSources(diskBody);
-  const normal = normalizeForPmd(edited, diskRaw);
+  const refs = treeRefs(edited.children);
+  const normal = normalizeForPmd(edited, diskRaw, refs, before);
+  if (usesRemovedDefinition(normal.root.children, refs, before)) throw new PmdSaveError(true);
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);
   const editedCanon = canonicalize(closedRoot.children);
   let reshaped = false;
@@ -780,7 +783,7 @@ export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
   lines.forEach((l, k) => {
     if (l.abs !== null) lineMap.set(l.abs, k + 1);
   });
-  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody)) {
+  if (normal.report.droppedMarks && dropsInWrittenBlock(edited, diskBody, refs, before)) {
     ctx.report.droppedMarks = true;
   }
   return {

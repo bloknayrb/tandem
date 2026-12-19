@@ -55,7 +55,7 @@ import { Worker } from "node:worker_threads";
 import { isShuttingDown } from "../shutdown-state.js";
 import { startupRestoreStartedAt } from "../startup-notices.js";
 import type { MarkdownRoot as Root } from "./markdown.js";
-import type { WorkerReply, WorkerRequest } from "./md-parse-worker.js";
+import type { PmdSaveRefusalKind, WorkerReply, WorkerRequest } from "./md-parse-worker.js";
 import { mdParser } from "./md-parser.js";
 import { stripPositionsAndMeasureDepth } from "./md-tree.js";
 import type { PmdFileError } from "./pmd/file.js";
@@ -246,9 +246,7 @@ function workerSource(): { url: URL; execArgv?: string[] } {
 /** A worker's refusal of a Portable Markdown job, carried to the caller as typed data. */
 export class PmdWorkerRefusal extends Error {
   constructor(
-    readonly refusal:
-      | { pmdFile: PmdFileError["detail"] }
-      | { pmdSave: "refused" | "too-many-comments" },
+    readonly refusal: { pmdFile: PmdFileError["detail"] } | { pmdSave: PmdSaveRefusalKind },
   ) {
     super("pmd-refusal");
     this.name = "PmdWorkerRefusal";

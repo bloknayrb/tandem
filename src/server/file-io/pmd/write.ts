@@ -30,6 +30,7 @@ import {
 import { matchEntity } from "../../../shared/pmd/entities.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseInlines } from "../../../shared/pmd/inlines.js";
+import { NO_REFS, parseDefinitions, type RefMap } from "../../../shared/pmd/refs.js";
 import {
   absentMarkChar,
   isAnySpace,
@@ -40,6 +41,8 @@ import {
   trimEndBy,
   trimStartBy,
 } from "../../../shared/pmd/space.js";
+import { definitionLines } from "./block-parse.js";
+import { endsWithShortcut } from "./disk-runs.js";
 import {
   BRACKETS,
   type Edges,
@@ -52,6 +55,8 @@ import {
 export interface WriteReport {
   /** Text whose formatting PMD cannot express was written plain. */
   droppedMarks: boolean;
+  /** The definitions of the body being written, for reading written text back (SPEC 3.1). */
+  refs: RefMap;
 }
 
 interface Ctx {
@@ -224,11 +229,28 @@ function joinText(nodes: PhrasingContent[]): PhrasingContent[] {
 }
 
 /**
+ * A link by reference written `[name]` (alone or ending a merged run) takes
+ * a `(` straight after it as its target and, as a paragraph's first node, a
+ * `:` as a definition's: text so written is escaped. (A link or a raw run
+ * straight after it is kept off by `normalize.ts`.)
+ */
+function takenByShortcut(w: string, prev: PhrasingContent | undefined, first: boolean, ctx: Ctx) {
+  const guarded = first ? /^[(:]/ : /^\(/;
+  return guarded.test(w) && endsWithShortcut(prev, [ctx.report.refs]);
+}
+
+/**
  * Join written siblings, escaping where two would run together: a `!` right
  * before a link would make it an image, and a `{` right after an inline
- * directive would become its attribute block.
+ * directive would become its attribute block. `starts`: the children start
+ * a paragraph (not a mark, a link, a heading or a cell).
  */
-function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): string {
+function writeChildren(
+  children: PhrasingContent[],
+  ctx: Ctx,
+  edges?: Edges,
+  starts = false,
+): string {
   const out: string[] = [];
   const inners: (string | null)[] = [];
   const nodes = joinText(children);
@@ -249,6 +271,7 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): st
     if (n.type === "text" && isInlineDirective(prev) && w.startsWith("{")) {
       w = `\\${w}`;
     }
+    if (n.type === "text" && takenByShortcut(w, prev, k === 1 && starts, ctx)) w = `\\${w}`;
     out.push(w);
   });
   // Marks whose runs touch are read back with their neighbours, as one
@@ -257,7 +280,7 @@ function writeChildren(children: PhrasingContent[], ctx: Ctx, edges?: Edges): st
   const rejoins = (k: number) => {
     const lo = Math.max(0, k - 1);
     const hi = Math.min(out.length, k + 2);
-    const back = parseInlines(out.slice(lo, hi).join("")).nodes;
+    const back = parseInlines(out.slice(lo, hi).join(""), ctx.report.refs).nodes;
     return markShape(back) === markShape(nodes.slice(lo, hi));
   };
   unflankedMarks(out, inners, nodes, ctx.report, edges, rejoins);
@@ -362,7 +385,10 @@ function withoutMarks(nodes: readonly PhrasingContent[]): PhrasingContent[] {
 function writeParagraph(children: PhrasingContent[], ctx: Ctx): string[] {
   const lines = paragraphLines(children, ctx);
   if (lines.length === 0) return lines;
-  const back = parseInlines(lines.map((l) => trimStartBy(l, isSpaceOrTab)).join("\n")).nodes;
+  const back = parseInlines(
+    lines.map((l) => trimStartBy(l, isSpaceOrTab)).join("\n"),
+    ctx.report.refs,
+  ).nodes;
   if (markShape(back) === markShape(children)) return lines;
   const plain = withoutMarks(children);
   if (markShape(plain) === markShape(children)) return lines;
@@ -375,7 +401,11 @@ function paragraphLines(children: PhrasingContent[], ctx: Ctx): string[] {
   // Only spaces, tabs and line ends: the reader keeps a no-break space at a
   // block's edge.
   const text = trimBy(
-    replaceBreakRuns(writeChildren(children, { ...ctx, rawBreak }), isLineSpace, "\n"),
+    replaceBreakRuns(
+      writeChildren(children, { ...ctx, rawBreak }, undefined, true),
+      isLineSpace,
+      "\n",
+    ),
     isLineSpace,
   );
   if (text === "") return [];
@@ -474,6 +504,7 @@ export function needsBlank(prev: BlockContent | undefined, next: BlockContent): 
   if (isTableLike(prev) && isTableLike(next)) return true;
   if (prev.type === "blockquote" && next.type === "blockquote") return true;
   if (prev.type === "paragraph") return continuesParagraph(next);
+  if (prev.type === "html" && isDefinitions(prev.value)) return joinsDefinitions(next);
   if (prev.type !== "list" && prev.type !== "blockquote") return false;
   return next.type === "paragraph" || (next.type === "html" && !interruptsParagraph(next.value));
 }
@@ -553,7 +584,9 @@ function joinBlocks(groups: string[][], blank: boolean, nodes?: BlockContent[]):
     const node = nodes?.[k];
     const sep = blank || (node !== undefined && needsBlank(prev, node));
     if (out.length > 0 && sep) out.push("");
-    out.push(...g);
+    const first =
+      out.length > 0 && !sep && (node?.type === "paragraph" || node?.type === "heading");
+    out.push(first ? guardUnderDefinitions(g[0], prev, g.slice(1)) : g[0], ...g.slice(1));
     prev = node;
   });
   return out;
@@ -700,13 +733,52 @@ function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
   return [];
 }
 
+/**
+ * A paragraph's first line written straight under a raw block of link
+ * reference definitions: a title in quotes or parentheses there could be read
+ * as the last definition's title (SPEC 3.1), so its first mark is escaped,
+ * which reads the same as text. `rest` is the paragraph's other lines, which
+ * a title opened on the first line may run on into.
+ */
+export function guardUnderDefinitions(
+  line: string,
+  prev: { type: string } | undefined,
+  rest: readonly string[] = [],
+): string {
+  const lead = /^[ \t]*/.exec(line)?.[0] ?? "";
+  if (!/^["'(]/.test(line.slice(lead.length)) || prev?.type !== "html") return line;
+  const value = (prev as unknown as { value: string }).value;
+  if (!isDefinitions(value)) return line;
+  // Read as the reader does, each line without its indentation: escape only
+  // when the definitions would take more lines with the paragraph under them.
+  const flat = (text: string) => text.replace(/^[ \t]+/gm, "");
+  const alone = parseDefinitions(flat(value)).lines;
+  const joined = parseDefinitions(flat([value, line, ...rest].join("\n"))).lines;
+  return joined > alone ? `${lead}\\${line.slice(lead.length)}` : line;
+}
+
+/**
+ * Definitions start a paragraph, so what cannot interrupt one would join it;
+ * a paragraph straight under them is theirs (`guardUnderDefinitions`).
+ */
+function joinsDefinitions(next: BlockContent): boolean {
+  // Under definitions alone, a rule is never a setext underline.
+  return next.type !== "paragraph" && next.type !== "thematicBreak" && continuesParagraph(next);
+}
+
+/** Is a raw block's text link reference definitions alone? */
+function isDefinitions(value: string): boolean {
+  const lines = value.split("\n").map((text) => ({ text }));
+  return definitionLines(lines) === lines.length;
+}
+
 /** Write one block as PMD lines (relative to its container). */
 export function writeBlock(node: BlockContent, report: WriteReport, listAvoid?: string): string[] {
   return writeBlockCtx(node, { report, inTable: false, listAvoid });
 }
 
-export function newReport(): WriteReport {
-  return { droppedMarks: false };
+export function newReport(refs: RefMap = NO_REFS): WriteReport {
+  return { droppedMarks: false, refs };
 }
 
 /** For callers that write an item's content outside a whole-list write. */
