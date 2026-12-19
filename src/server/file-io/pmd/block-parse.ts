@@ -31,7 +31,8 @@ import {
 } from "../../../shared/pmd/block-starts.js";
 import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
-import { isDelimiterLine } from "./table.js";
+import { parseDefinitions } from "../../../shared/pmd/refs.js";
+import { isDelimiterLine, rowCellCount } from "./table.js";
 
 export interface Line {
   text: string;
@@ -108,7 +109,7 @@ export interface PCont {
 
 export type PNode = PLeaf | PCont;
 
-const MAX_DEPTH = 32;
+export const MAX_DEPTH = 32;
 
 interface State {
   chain: PCont[];
@@ -260,11 +261,14 @@ function viewsOf(st: State, v0: Line, idx: number): Line[] {
 // -- Tables ----------------------------------------------------------------------
 
 /**
- * Does a table start at line `i` in container `c` (the chain up to it)? It
- * does if every line after it, in the same container, starts with a pipe down
- * to a delimiter row. A run is scanned once per container.
+ * Does a table start at line `i` in container `c` (the chain up to it)? A
+ * run of lines that start with a pipe holds a table at its first delimiter
+ * row that has a row with as many cells straight above it; the table starts
+ * at the first of the rows above with that many cells (its header rows), and
+ * what is above them is a paragraph (SPEC 3.1). A delimiter row with no such
+ * row above is text. A run is scanned once per container.
  */
-function tableStartsAt(st: State, upTo: number, i: number): boolean {
+function tableStartsAt(st: State, upTo: number, i: number, first: string): boolean {
   const c = st.chain[upTo];
   let memo = st.tables.get(c);
   if (!memo) {
@@ -275,17 +279,25 @@ function tableStartsAt(st: State, upTo: number, i: number): boolean {
   if (known !== undefined) return known;
   const chain = st.chain.slice(0, upTo + 1);
   const run: number[] = [i];
-  let found = -1;
+  const texts: string[] = [first];
   for (let j = i + 1; j < st.lines.length; j++) {
     const m = matchChain(chain, { text: st.lines[j], abs: j + 1, col: 0 });
     if (m.idx !== upTo) break;
     const t = unindented(m.v.text, m.v.col);
     if (t === null || !t.startsWith("|")) break;
-    if (isDelimiterLine(t)) found = j;
     run.push(j);
+    texts.push(t);
   }
-  // Every line before the last delimiter row of the run starts a table.
-  for (const j of run) memo.set(j, found > j);
+  const counts = texts.map(rowCellCount);
+  let start = -1;
+  for (let k = 1; k < texts.length && start === -1; k++) {
+    if (!isDelimiterLine(texts[k]) || counts[k - 1] !== counts[k]) continue;
+    let h = k - 1;
+    while (h > 0 && counts[h - 1] === counts[k]) h--;
+    start = h;
+  }
+  // Lines before the table's first header row start none; the table takes the rest.
+  run.forEach((j, k) => memo.set(j, start !== -1 && k >= start));
   return memo.get(i) as boolean;
 }
 
@@ -301,7 +313,7 @@ interface Ctx {
 }
 
 function startsTable(ctx: Ctx, t: string): boolean {
-  return t.startsWith("|") && tableStartsAt(ctx.st, ctx.at, ctx.i);
+  return t.startsWith("|") && tableStartsAt(ctx.st, ctx.at, ctx.i, t);
 }
 
 /**
@@ -496,7 +508,12 @@ function tryLeafStart(ctx: Ctx, t: string, interrupting: boolean): boolean {
   }
   if (tryHtml(ctx, t, interrupting)) return true;
   const para = paraTip(ctx);
-  const level = para ? setextLevel(t) : 0;
+  // Under definitions alone a setext underline is no heading (it has no
+  // text). At most two such checks per paragraph: one that finds definitions
+  // alone adds the underline as text, which no definition can hold.
+  const under = para ? setextLevel(t) : 0;
+  const level =
+    under !== 0 && definitionLines(para?.lines ?? []) < (para?.lines.length ?? 0) ? under : 0;
   if (para && level !== 0) {
     para.lines.push(ctx.v);
     para.kind = "setext";
@@ -509,6 +526,15 @@ function tryLeafStart(ctx: Ctx, t: string, interrupting: boolean): boolean {
     return true;
   }
   return false;
+}
+
+/**
+ * How many of a paragraph's first lines are link reference definitions
+ * (SPEC 3.1): they are no part of its text.
+ */
+export function definitionLines(lines: { text: string }[]): number {
+  if (!lines[0]?.text.replace(/^[ \t]+/, "").startsWith("[")) return 0;
+  return parseDefinitions(lines.map((l) => l.text.replace(/^[ \t]+/, "")).join("\n")).lines;
 }
 
 function lineContinuesParagraph(ctx: Ctx): void {

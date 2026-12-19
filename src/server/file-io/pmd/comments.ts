@@ -518,7 +518,13 @@ function unchanged(b: IndexedBlock, ctx: LineContext): boolean {
 }
 
 /** The comment on disk block `b`, rewritten for where it goes. */
-function moveComment(line: string, block: AttrBlock, b: IndexedBlock, ctx: LineContext) {
+function moveComment(
+  line: string,
+  block: AttrBlock,
+  at: number,
+  b: IndexedBlock,
+  ctx: LineContext,
+) {
   // A highlight is its quote and means nothing without an anchor, so a
   // stale one follows its block as before rather than be deleted.
   if (staleQuote(b, block) && !unchanged(b, ctx) && !isHighlight(line, block)) {
@@ -532,7 +538,10 @@ function moveComment(line: string, block: AttrBlock, b: IndexedBlock, ctx: LineC
   // again goes rather than come to cover a whole block.
   if (lost && isHighlight(line, block)) return goneWithLine(line, block, ctx);
   const set: Record<string, string | null> = {};
-  if (target.start !== b.start) {
+  // `at` may name a definitions line above its block (`indexBody`): it is
+  // kept as written while it still names the block, and a comment counts as
+  // moved exactly when its `at` is rewritten.
+  if (target.start !== at && ctx.now.starts.get(at)?.start !== target.start) {
     set.at = String(target.start);
     ctx.counts.moved++;
   }
@@ -553,7 +562,7 @@ function remapLine(line: string, ctx: LineContext): string | null {
   const outside = outOfRange(line, block, at, ctx);
   if (outside !== undefined) return outside;
   const b = ctx.disk.starts.get(at);
-  return b ? moveComment(line, block, b, ctx) : brokenAnchor(line, block, at, ctx);
+  return b ? moveComment(line, block, at, b, ctx) : brokenAnchor(line, block, at, ctx);
 }
 
 /**

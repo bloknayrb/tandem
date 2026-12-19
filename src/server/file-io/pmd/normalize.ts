@@ -34,7 +34,8 @@ import type {
 } from "mdast";
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
 import { htmlBlockStart } from "../../../shared/pmd/html.js";
-import { parseInlines } from "../../../shared/pmd/inlines.js";
+import { readsAsLink } from "../../../shared/pmd/inlines.js";
+import { type RefMap } from "../../../shared/pmd/refs.js";
 import {
   type CharTest,
   isAnySpace,
@@ -44,7 +45,10 @@ import {
   trimEndBy,
   trimStartBy,
 } from "../../../shared/pmd/space.js";
-import { parseBody } from "./blocks.js";
+import { parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
+import { canonicalize, keyOf } from "./canon.js";
+import { type DiskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
+import { breakLeadingLabel } from "./leading-label.js";
 import {
   blankLinkSource,
   imageSource,
@@ -65,6 +69,15 @@ export interface NormalizeReport {
    * the top level), which is no edit of the user's.
    */
   diskRaw?: Set<string> | "all";
+  /** The definitions of the body these blocks are in (SPEC 3.1). */
+  refs: RefMap;
+  /**
+   * What the disk body read as. Its definitions: a link by reference that
+   * read on disk but names nothing now (its definition was deleted or
+   * renamed) is kept as written, so the save's read-back refuses it rather
+   * than writing it as text. What its references read as (`disk-runs.ts`).
+   */
+  before?: DiskReads;
 }
 
 /** Where phrasing sits: a paragraph keeps line breaks; a heading or table cell is one line. */
@@ -154,7 +167,7 @@ function linkTitle(title: string | null | undefined, report: NormalizeReport): s
 
 function link(n: PhrasingContent & { type: "link" }, place: Place, report: NormalizeReport) {
   const title = linkTitle(n.title, report);
-  const children = phrasing(n.children, place, report);
+  const children = phrasing(n.children, place, report, true);
   // Blank text reads back as a raw run (the reader's form), so it is one.
   if (children.every((c) => c.type === "text" && c.value.trim() === "")) {
     const text = children.map((c) => (c as { value: string }).value).join("");
@@ -185,15 +198,8 @@ function rawRun(source: string, place: Place, report: NormalizeReport): Phrasing
   // Touching raw runs (`![a](x)![b](y)`) are one run in the editor, which
   // marks raw text alike and so merges neighbours: it stays raw if it reads
   // back as raw runs alone that join to the same text.
-  const back = parseInlines(value).nodes;
-  const raw = back.every((n) => n.type === "html");
-  if (
-    back.length > 0 &&
-    raw &&
-    back.map((n) => (n as { value: string }).value).join("") === value
-  ) {
-    return [{ type: "html", value }];
-  }
+  const kept = keptRaw(value, report.refs, report.before);
+  if (kept) return kept;
   report.droppedMarks = true;
   return [{ type: "text", value }];
 }
@@ -207,7 +213,12 @@ function image(n: PhrasingContent & { type: "image" }, place: Place, report: Nor
   return [{ type: "html" as const, value: imageSource({ ...n, alt }, place === "cell") }];
 }
 
-function one(n: PhrasingContent, place: Place, report: NormalizeReport): PhrasingContent[] {
+function one(
+  n: PhrasingContent,
+  place: Place,
+  report: NormalizeReport,
+  inLink = false,
+): PhrasingContent[] {
   switch (n.type) {
     case "text":
       return [{ ...n, value: cleanText(n.value, place) }];
@@ -223,12 +234,14 @@ function one(n: PhrasingContent, place: Place, report: NormalizeReport): Phrasin
       return link(n, place, report);
     case "emphasis":
     case "strong":
-      return hoistEdges({ ...n, children: phrasing(n.children, place, report) });
+      return hoistEdges({ ...n, children: phrasing(n.children, place, report, inLink) });
     default:
       // A mark PMD has no syntax for (strikethrough, a footnote reference)
       // is written as its plain text.
       report.droppedMarks = true;
-      if ("children" in n) return phrasing(n.children as PhrasingContent[], place, report);
+      if ("children" in n) {
+        return phrasing(n.children as PhrasingContent[], place, report, inLink);
+      }
       if ("value" in n && typeof n.value === "string") return [{ type: "text", value: n.value }];
       return [];
   }
@@ -238,19 +251,41 @@ function phrasing(
   nodes: PhrasingContent[],
   place: Place,
   report: NormalizeReport,
+  inLink = false,
 ): PhrasingContent[] {
-  const flat = nodes.flatMap((n) => one(n, place, report));
+  // A link by reference (or a raw run holding a link) inside a link would be
+  // the link and the outer one text, so it is written as its text, before
+  // anything below respells it.
+  const flat = nodes
+    .flatMap((n) => one(n, place, report, inLink))
+    .map((n) => {
+      if (!inLink || n.type !== "html" || !readsAsLink(n.value, report.refs)) return n;
+      report.droppedMarks = true;
+      return { type: "text" as const, value: n.value };
+    });
   // At every level, inside marks too, since a mark can span a hard break.
   const out = place === "para" ? trimAroundBreaks(flat) : flat;
-  // An inline directive only starts at a `:` that does not follow a letter,
-  // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
   return out.map((n, k) => {
+    if (n.type !== "html") return n;
+    // An inline directive only starts at a `:` that does not follow a letter,
+    // digit or colon (SPEC 3.3); one that now does is read, and so kept, as text.
     const prev = out[k - 1];
-    const glued = prev?.type === "text" && /[A-Za-z0-9:]$/.test(prev.value);
-    if (n.type !== "html" || !n.value.startsWith(":") || !glued) return n;
-    report.droppedMarks = true;
-    return { type: "text", value: n.value };
+    if (n.value.startsWith(":") && prev?.type === "text" && /[A-Za-z0-9:]$/.test(prev.value)) {
+      report.droppedMarks = true;
+      return { type: "text", value: n.value };
+    }
+    // A link by reference written `[name]` would take a link or a `[` run
+    // straight after it as its name: `[name][]` reads the same and does not.
+    const next = out[k + 1];
+    const takes = next?.type === "link" || (next?.type === "html" && next.value.startsWith("["));
+    return takes && endsWithShortcut(n, mapsOf(report))
+      ? { type: "html", value: `${n.value}[]` }
+      : n;
   });
+}
+
+function mapsOf(report: NormalizeReport) {
+  return report.before ? [report.refs, report.before.refs] : [report.refs];
 }
 
 /**
@@ -341,7 +376,7 @@ function headingChildren(nodes: PhrasingContent[], report: NormalizeReport): Phr
   );
   const out: PhrasingContent[] =
     prose.length === 0 ? tail : [...prose, { type: "text", value: " " }, ...tail];
-  if (attrsReadBack(out, attrs)) return out;
+  if (attrsReadBack(out, attrs, report.refs)) return out;
   // The reader takes the first ` {` on the line, and one inside a code span
   // or raw run (written unescaped) would hide the attribute block: it is
   // written as text instead.
@@ -353,9 +388,13 @@ function headingChildren(nodes: PhrasingContent[], report: NormalizeReport): Phr
 }
 
 /** Does the heading, as written, still read its attribute block back? */
-function attrsReadBack(children: PhrasingContent[], attrs: PhrasingContent[]): boolean {
-  const line = writeBlock({ type: "heading", depth: 1, children }, newReport())[0] ?? "";
-  const node = parseBody(line).blocks[0]?.node;
+function attrsReadBack(
+  children: PhrasingContent[],
+  attrs: PhrasingContent[],
+  refs: RefMap,
+): boolean {
+  const line = writeBlock({ type: "heading", depth: 1, children }, newReport(refs))[0] ?? "";
+  const node = parseBody(line, { refs }).blocks[0]?.node;
   const last = node?.type === "heading" ? node.children[node.children.length - 1] : undefined;
   const want = attrs.map((a) => (a as { value: string }).value).join(" ");
   return last?.type === "html" && last.value === want;
@@ -462,7 +501,7 @@ function lfOnly(s: string): string {
 function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
   if (node.type === "paragraph") {
     const children = blockLikeRunsAsText(
-      trimEdges(phrasing(node.children, "para", report)),
+      breakLeadingLabel(trimEdges(phrasing(node.children, "para", report)), mapsOf(report)),
       report,
     );
     return children.length === 0 ? null : ({ ...node, children } as T);
@@ -496,7 +535,10 @@ function rawBlock(source: string, report: NormalizeReport): Nodes | Nodes[] | nu
   const value = lfOnly(source);
   if (value.trim() === "") return null;
   if (report.diskRaw === "all" || report.diskRaw?.has(value)) return { type: "html", value };
-  const parsed = parseBody(value);
+  // Definition lines keep their indentation, which a re-read from column 0
+  // could take as code (a tab inside a quote), so they are written as they are.
+  if (readsAsDefinitions(value)) return { type: "html", value };
+  const parsed = parseBody(value, { refs: report.refs });
   const back = parsed.blocks;
   const node = back[0]?.node;
   if (back.length === 1 && node?.type === "html" && node.value === value) {
@@ -504,7 +546,7 @@ function rawBlock(source: string, report: NormalizeReport): Nodes | Nodes[] | nu
   }
   // HTML reads (as a raw block or run) but makes the file not valid PMD; it
   // still reads back, so it does not stop the reparse.
-  const blocking = parsed.issues.filter((i) => i.code !== "raw-html");
+  const blocking = parsed.issues.filter((i) => !VALIDITY_ONLY.has(i.code));
   if (blocking.length === 0 && back.length > 0) {
     report.reparsed = true;
     return blocks(
@@ -586,13 +628,17 @@ function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
 
 export function normalizeForPmd(
   root: Root,
-  diskRaw?: Set<string> | "all",
+  diskRaw: Set<string> | "all" | undefined,
+  refs: RefMap,
+  before?: DiskReads,
 ): { root: Root; report: NormalizeReport } {
   const report: NormalizeReport = {
     droppedMarks: false,
     tasksAsText: false,
     reparsed: false,
     diskRaw,
+    refs,
+    before,
   };
   return { root: { ...root, children: blocks(root.children, report) }, report };
 }
@@ -603,13 +649,14 @@ export function normalizeForPmd(
  * Used for the disk side of matching: an untouched block whose source has,
  * say, trailing whitespace must still match its normalized edited twin.
  */
-export function normalizeEach(nodes: RootContent[]): RootContent[] {
+export function normalizeEach(nodes: RootContent[], refs: RefMap): RootContent[] {
   // Read from disk, so every raw block in them is one the disk holds.
   const report: NormalizeReport = {
     droppedMarks: false,
     tasksAsText: false,
     reparsed: false,
     diskRaw: "all",
+    refs,
   };
   return nodes.map((n) => block(n, report) ?? n);
 }
@@ -684,4 +731,38 @@ function markOf(n: { type?: string }): string {
  */
 export function textSignature(nodes: RootContent[]): string {
   return nodes.map(signatureOf).join(" ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Did normalizing drop marks from a top-level block the editor holds other
+ * than as read from disk? A disk code span that normalizes to text is read so
+ * from disk too and is not the user's loss; a mark PMD cannot hold that the
+ * user added (strikethrough on unchanged text) is, even when the bytes written
+ * end up the same. Blocks are compared before normalization, as the editor
+ * holds them; a block holding an edit is judged whole.
+ */
+export function dropsInWrittenBlock(
+  edited: Root,
+  diskBody: string,
+  refs: RefMap,
+  before: DiskReads,
+): boolean {
+  const diskNodes = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
+  const diskKeys = new Set(canonicalize(diskNodes).map(keyOf));
+  // Judged with the disk reads, as the save normalized (with its own budget).
+  const again = freshBudget(before);
+  return edited.children.some((child) => {
+    const one = normalizeForPmd({ type: "root", children: [child] }, undefined, refs, again);
+    if (!one.report.droppedMarks) return false;
+    return canonicalize([child]).some((n) => !diskKeys.has(keyOf(n)));
+  });
+}
+
+/** A body as the save's read-back sees it: canonical nodes, normalized. */
+export function readBack(body: string): RootContent[] {
+  const parsed = parseBody(body);
+  const nodes = parsed.blocks.map((b) => b.node) as RootContent[];
+  // Read from the written body, so its raw blocks are kept as read.
+  const normal = normalizeForPmd({ type: "root", children: nodes }, "all", parsed.refs);
+  return canonicalize(normal.root.children);
 }
