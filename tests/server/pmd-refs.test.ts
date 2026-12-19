@@ -431,6 +431,14 @@ describe("saving a body with links by reference", () => {
     expect(out).toContain('[a]: /v "t"\n(see)\n\nOther.');
   });
 
+  it("saves a new definition whose name an untouched paragraph holds as text", () => {
+    const text = file("See [1] here.\n\n__Other__.");
+    const tree = editorTree(text);
+    tree.children.push({ type: "html", value: "[1]: https://x" } as never);
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See \\[1\\] here.\n\n__Other__.\n\n[1]: https://x");
+  });
+
   it("caps what splitting merged runs costs across one save", () => {
     const para = Array(300).fill("[s]").join(" ");
     const text = file(`${Array(12).fill(para).join("\n\n")}\n\n[s]: /s`);
@@ -441,9 +449,11 @@ describe("saving a body with links by reference", () => {
     }
     const merged = roundTrip(tree);
     const started = performance.now();
-    const out = savePmd(text, merged).text;
+    const saved = savePmd(text, merged);
     expect(performance.now() - started).toBeLessThan(4000);
-    expect(loadPmd(out).issues).toEqual([]);
+    // Past the budget, merged runs are written as text and the loss reported.
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(saved.text).toContain(`${Array(300).fill("[s]").join("[]")}\n`);
   });
 
   it("splits two touching references the editor merged, so each keeps its target", () => {
@@ -784,7 +794,7 @@ describe("saving a body with links by reference", () => {
     expect(normal.report.droppedMarks).toBe(true);
   });
 
-  it("does not split a merged run past the cap, and saves it quickly", () => {
+  it("writes as text, and says so, a merged run past the cap, quickly", () => {
     const n = 1300;
     const text = file(`${Array(n).fill("[s]").join(" ")} end.\n\n[s]: /s`);
     const tree = editorTree(text);
@@ -792,8 +802,9 @@ describe("saving a body with links by reference", () => {
     p.children = p.children.filter((c) => !(c.type === "text" && c.value === " "));
     const merged = roundTrip(tree);
     const started = performance.now();
-    const out = savePmd(text, merged).text;
+    const saved = savePmd(text, merged);
     expect(performance.now() - started).toBeLessThan(4000);
-    expect(loadPmd(out).issues).toEqual([]);
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(saved.text).toContain("\\[s\\]\\[s\\]");
   });
 });

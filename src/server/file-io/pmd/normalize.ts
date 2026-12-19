@@ -46,7 +46,7 @@ import {
 } from "../../../shared/pmd/space.js";
 import { parseBody, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { type DiskReads, endsWithShortcut, keptRaw } from "./disk-runs.js";
+import { type DiskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
 import {
   blankLinkSource,
   imageSource,
@@ -758,9 +758,10 @@ export function dropsInWrittenBlock(
 ): boolean {
   const diskNodes = parseBody(diskBody).blocks.map((b) => b.node) as RootContent[];
   const diskKeys = new Set(canonicalize(diskNodes).map(keyOf));
-  // Judged with the disk reads, as the save normalized.
+  // Judged with the disk reads, as the save normalized (with its own budget).
+  const again = freshBudget(before);
   return edited.children.some((child) => {
-    const one = normalizeForPmd({ type: "root", children: [child] }, undefined, refs, before);
+    const one = normalizeForPmd({ type: "root", children: [child] }, undefined, refs, again);
     if (!one.report.droppedMarks) return false;
     return canonicalize([child]).some((n) => !diskKeys.has(keyOf(n)));
   });

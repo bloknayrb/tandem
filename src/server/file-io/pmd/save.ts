@@ -33,6 +33,10 @@ import {
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { diskReads, usesRemovedDefinition } from "./disk-runs.js";
+import { PmdSaveError } from "./save-error.js";
+
+export { PmdSaveError };
+
 import {
   dropsInWrittenBlock,
   normalizeEach,
@@ -83,16 +87,6 @@ export interface SaveBodyResult {
   htmlClosed: number;
   /** The edit as verified: the canonical nodes the body read back as. */
   verified: RootContent[];
-}
-
-export class PmdSaveError extends Error {
-  /** `removedDefinition`: an edited link names a definition the edit removed. */
-  constructor(readonly removedDefinition = false) {
-    super(
-      "The edited document could not be written as Portable Markdown that reads back the same.",
-    );
-    this.name = "PmdSaveError";
-  }
 }
 
 interface Ctx {
@@ -597,12 +591,14 @@ function trailingBlankLines(body: string, diskBlocks: PmdBlock[], hasBlocks: boo
 
 /** One save attempt in one mode, before the read-back check (exported for tests). */
 export function emitBody(diskBody: string, editedCanon: RootContent[], mode: Mode) {
-  const disk = parseBody(diskBody);
+  // Disk blocks read under the edited definitions, as copies are read back.
+  const refs = treeRefs(editedCanon);
+  const disk = parseBody(diskBody, { refs });
   const diskCanon = canonicalize(
-    normalizeEach(disk.blocks.map((b) => b.node) as RootContent[], disk.refs),
+    normalizeEach(disk.blocks.map((b) => b.node) as RootContent[], refs),
   );
   const diskLines = diskBody.split("\n");
-  const ctx: Ctx = { mode, report: newReport(treeRefs(editedCanon)) };
+  const ctx: Ctx = { mode, report: newReport(refs) };
   const lines = emitSiblings(disk.blocks, diskCanon, editedCanon, ctx, 1).map((l) =>
     // A kept blank line (in the body or a list item) holding spaces or tabs
     // on disk is written as it was.

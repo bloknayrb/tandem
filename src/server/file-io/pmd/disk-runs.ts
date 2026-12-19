@@ -76,7 +76,10 @@ function readingOf(n: HtmlRun): string | undefined {
 export function keptRaw(value: string, refs: RefMap, before?: DiskReads): PhrasingContent[] | null {
   if (!before) return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
   const maps = [refs, before.refs];
-  const split = () => splitInto(value, maps, before);
+  // A run that may need splitting but costs too much to try is written as
+  // text (and the loss reported): kept whole, merged references would read
+  // as fewer links than the editor shows, and the read-back cannot tell.
+  const affordable = value.length <= SPLIT_MAX && before.splitBudget.left > 0;
   for (const m of maps) {
     const back = rawRunsOf(value, m);
     if (!back?.every((n) => onDisk(n, before))) continue;
@@ -84,14 +87,21 @@ export function keptRaw(value: string, refs: RefMap, before?: DiskReads): Phrasi
     // two merged whose first alone reads so (`[docs][guide]`, where both
     // names share a target): split it when it splits into more runs.
     if (back.some((n) => readingOf(n) !== undefined && !before.spellings.has(n.value))) {
-      const pieces = split();
+      if (!affordable) return null;
+      const pieces = splitInto(value, maps, before);
       if (pieces && pieces.length > back.length) return html(pieces);
     }
     return [{ type: "html", value }];
   }
-  const pieces = split();
+  if (!affordable) return null;
+  const pieces = splitInto(value, maps, before);
   if (pieces) return html(pieces);
   return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;
+}
+
+/** The disk reads with splitting's budget whole again, for a second pass judged as the first. */
+export function freshBudget(before: DiskReads): DiskReads {
+  return { ...before, splitBudget: { left: SPLIT_BUDGET } };
 }
 
 function html(values: string[]): PhrasingContent[] {
@@ -119,7 +129,6 @@ function rawRunsOf(value: string, refs: RefMap): HtmlRun[] | null {
  * each start costs a few parses.
  */
 function splitInto(value: string, maps: RefMap[], before: DiskReads): string[] | null {
-  if (value.length > SPLIT_MAX || before.splitBudget.left <= 0) return null;
   before.splitBudget.left -= value.length * value.length;
   const one = (piece: string) =>
     maps.some((m) => {
