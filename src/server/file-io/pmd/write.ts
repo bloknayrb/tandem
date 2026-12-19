@@ -585,7 +585,7 @@ function joinBlocks(groups: string[][], blank: boolean, nodes?: BlockContent[]):
     const sep = blank || (node !== undefined && needsBlank(prev, node));
     if (out.length > 0 && sep) out.push("");
     const first = out.length > 0 && !sep && node?.type === "paragraph";
-    out.push(first ? guardUnderDefinitions(g[0], prev) : g[0], ...g.slice(1));
+    out.push(first ? guardUnderDefinitions(g[0], prev, g.slice(1)) : g[0], ...g.slice(1));
     prev = node;
   });
   return out;
@@ -734,20 +734,26 @@ function writeOtherBlock(node: BlockContent, ctx: Ctx): string[] {
 
 /**
  * A paragraph's first line written straight under a raw block of link
- * reference definitions: a title in quotes or parentheses there would be read
+ * reference definitions: a title in quotes or parentheses there could be read
  * as the last definition's title (SPEC 3.1), so its first mark is escaped,
- * which reads the same as text.
+ * which reads the same as text. `rest` is the paragraph's other lines, which
+ * a title opened on the first line may run on into.
  */
-export function guardUnderDefinitions(line: string, prev: { type: string } | undefined): string {
+export function guardUnderDefinitions(
+  line: string,
+  prev: { type: string } | undefined,
+  rest: readonly string[] = [],
+): string {
   const lead = /^[ \t]*/.exec(line)?.[0] ?? "";
   if (!/^["'(]/.test(line.slice(lead.length)) || prev?.type !== "html") return line;
   const value = (prev as unknown as { value: string }).value;
   if (!isDefinitions(value)) return line;
-  // A definition takes one title: under one that has it, nothing is taken.
-  // Read as the reader does, each line without its indentation.
-  const unindented = value.replace(/^[ \t]+/gm, "");
-  if (parseDefinitions(unindented).defs.at(-1)?.def.title != null) return line;
-  return `${lead}\\${line.slice(lead.length)}`;
+  // Read as the reader does, each line without its indentation: escape only
+  // when the definitions would take more lines with the paragraph under them.
+  const flat = (text: string) => text.replace(/^[ \t]+/gm, "");
+  const alone = parseDefinitions(flat(value)).lines;
+  const joined = parseDefinitions(flat([value, line, ...rest].join("\n"))).lines;
+  return joined > alone ? `${lead}\\${line.slice(lead.length)}` : line;
 }
 
 /**
@@ -755,7 +761,8 @@ export function guardUnderDefinitions(line: string, prev: { type: string } | und
  * a paragraph straight under them is theirs (`guardUnderDefinitions`).
  */
 function joinsDefinitions(next: BlockContent): boolean {
-  return next.type !== "paragraph" && continuesParagraph(next);
+  // Under definitions alone, a rule is never a setext underline.
+  return next.type !== "paragraph" && next.type !== "thematicBreak" && continuesParagraph(next);
 }
 
 /** Is a raw block's text link reference definitions alone? */

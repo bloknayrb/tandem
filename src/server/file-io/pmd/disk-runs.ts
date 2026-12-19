@@ -13,8 +13,7 @@ import type { PhrasingContent } from "mdast";
 import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
 import type { RefMap } from "../../../shared/pmd/refs.js";
-import { MAX_DEPTH } from "./block-parse.js";
-import { directiveStep, parseBody } from "./blocks.js";
+import { directiveStep, keptUnread, parseBody } from "./blocks.js";
 import { isShortcutRef } from "./write-marks.js";
 
 /** What the disk body read as: its definitions, and what its references read as. */
@@ -191,8 +190,7 @@ const INLINE_PARENTS = new Set(["paragraph", "heading", "tableCell", "emphasis",
  * read-back cannot see its links turn to text: the save is refused, with a
  * reason that never quotes the text (save refusals reach logs and Claude).
  * Each run is read once, against the removed definitions alone; a raw block
- * in `MAX_DEPTH` containers (directives counted), which the reader keeps
- * unread, is skipped.
+ * the reader keeps unread, too deep (`keptUnread`), is skipped.
  */
 export function usesRemovedDefinition(
   nodes: readonly unknown[],
@@ -209,7 +207,9 @@ export function usesRemovedDefinition(
       if (node.type === "html" && typeof node.value === "string") {
         if (inline) return parseInlines(node.value, gone).nodes.some(isReference);
         depth = Math.max(outer, depth + directiveStep(node.value));
-        return depth < MAX_DEPTH && parseBody(node.value, { refs: gone }).used.size > 0;
+        return (
+          !keptUnread(node.value, depth) && parseBody(node.value, { refs: gone }).used.size > 0
+        );
       }
       const inner = node.type === "blockquote" || node.type === "listItem" ? depth + 1 : depth;
       return (

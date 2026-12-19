@@ -304,7 +304,8 @@ function emitSiblings(
     const guard =
       !e.matched || prev?.matched === false || !prev || keepsDiskGap(prev, e) === undefined;
     if (gap === 0 && guard && e.node.type === "paragraph") {
-      lines[0] = { ...lines[0], text: guardUnderDefinitions(lines[0].text, before?.node) };
+      const rest = lines.slice(1).map((l) => l.text);
+      lines[0] = { ...lines[0], text: guardUnderDefinitions(lines[0].text, before?.node, rest) };
     }
     out.push(...lines);
   });

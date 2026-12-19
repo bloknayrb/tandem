@@ -5,7 +5,7 @@
  * block with no closing line in a directive. One test per rule; the
  * CommonMark examples themselves run in pmd-commonmark.test.ts.
  */
-import type { Paragraph, PhrasingContent, Root } from "mdast";
+import type { List, Paragraph, PhrasingContent, Root } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
@@ -405,6 +405,43 @@ describe("saving a body with links by reference", () => {
     }
   });
 
+  it("reads an edited definitions block with CRLF line ends as written", () => {
+    const text = file("See [Docs].\n\n[docs]: /a");
+    const tree = editorTree(text);
+    const defs = tree.children[1] as unknown as { value: string };
+    defs.value = "[docs]: /a\r\n[g]: /b";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See [Docs].\n\n[docs]: /a\n[g]: /b");
+  });
+
+  it("says a definition was removed when its edited block is written as text", () => {
+    const text = file("See [Docs].\n\n[docs]: /a");
+    const tree = editorTree(text);
+    const defs = tree.children[1] as unknown as { value: string };
+    defs.value = "[docs]: /a\n::: note";
+    let err: unknown;
+    try {
+      savePmd(text, tree);
+    } catch (e) {
+      err = e;
+    }
+    expect((err as PmdSaveError).removedDefinition).toBe(true);
+  });
+
+  it("refuses for a removed definition's use in a raw table inside the deepest quote", () => {
+    const q = "> ".repeat(32);
+    const text = file(`${q}| [a] | x |\n${q}| --- | --- |\n${q}| y |\n\n[a]: /u`);
+    const tree = editorTree(text);
+    tree.children.splice(-1, 1);
+    let err: unknown;
+    try {
+      savePmd(text, tree);
+    } catch (e) {
+      err = e;
+    }
+    expect((err as PmdSaveError).removedDefinition).toBe(true);
+  });
+
   it("counts the id of a directive inside a link by reference's text", () => {
     const run = inlinesOf("[see :abbr[X]{#a}][ref]\n\n[ref]: /u").find((n) => n.type === "html");
     expect(inlineDirectiveIds(run)).toEqual(["a"]);
@@ -441,10 +478,42 @@ describe("saving a body with links by reference", () => {
     const text = file("[s]: /u\nfirst [s]");
     const tree = editorTree(text);
     const p = tree.children[1] as Paragraph;
-    p.children = [{ type: "text", value: '"quoted" ' }, ...p.children.slice(1)];
+    // A title opened on the first line and closed on the second.
+    p.children = [{ type: "text", value: '"quoted\nstill"\n' }, ...p.children.slice(1)];
     const out = savePmd(text, tree).text;
-    expect(out).toContain('[s]: /u\n\\"quoted" [s]');
+    expect(out).toContain('[s]: /u\n\\"quoted\nstill"\n[s]');
     expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("leaves a line under a definition unescaped when it could not be a title", () => {
+    const text = file('[a]: /u "t"\n"Quoted" text [a]');
+    const tree = editorTree(text);
+    const defs = tree.children[0] as unknown as { type: string; value: string };
+    expect(defs.type).toBe("html");
+    defs.value = "[a]: /v";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain('[a]: /v\n"Quoted" text [a]');
+    expect(loadPmd(out).issues).toEqual([]);
+  });
+
+  it("keeps a tight item tight when a rule follows its definitions", () => {
+    const refs = parseBody("[a]: /u").refs;
+    const item = (children: unknown[]) => ({ type: "listItem", spread: false, children });
+    const list = {
+      type: "list",
+      ordered: false,
+      spread: false,
+      children: [
+        item([{ type: "html", value: "[a]: /u" }, { type: "thematicBreak" }]),
+        item([{ type: "paragraph", children: [{ type: "text", value: "next" }] }]),
+      ],
+    };
+    const root = { type: "root", children: [list] } as unknown as Root;
+    const normal = normalizeForPmd(root, undefined, refs).root;
+    const lines = writeBlock(normal.children[0] as Paragraph, newReport(refs));
+    expect(lines).toEqual(["- [a]: /u", "  ---", "- next"]);
+    const back = parseBody(lines.join("\n")).blocks[0].node as unknown as List;
+    expect(back.spread).toBe(false);
   });
   it("refuses a save whose written text would read as a new definition", () => {
     const text = file("x [a]:note[y]\n\nSee [a].\n\n[a]: /u");
@@ -603,17 +672,14 @@ describe("saving a body with links by reference", () => {
             { type: "html", value: "[s]: /u" },
             {
               type: "paragraph",
-              children: [
-                { type: "text", value: '"quoted" ' },
-                { type: "html", value: "[s]" },
-              ],
+              children: [{ type: "text", value: '"quoted"' }],
             },
           ],
         },
       ],
     } as unknown as Paragraph;
     const lines = writeBlock(list, newReport(refs));
-    expect(lines).toEqual(["- [s]: /u", '  \\"quoted" [s]']);
+    expect(lines).toEqual(["- [s]: /u", '  \\"quoted"']);
     expect(parseBody(lines.join("\n")).refs.get("S")).toEqual({ url: "/u", title: null });
   });
 

@@ -23,6 +23,7 @@ import {
   isCloserLine,
   isDirectiveOpen,
   isLeafDirective,
+  listMarkerOf,
   unindented,
 } from "../../../shared/pmd/block-starts.js";
 import { dropColumns } from "../../../shared/pmd/columns.js";
@@ -276,10 +277,11 @@ export function treeRefs(nodes: readonly { type: string }[]): RefMap {
     let depth = outer;
     for (const n of list) {
       if (n.type === "html" && typeof (n as { value?: unknown }).value === "string") {
-        const value = (n as unknown as { value: string }).value;
+        // As normalize's `rawBlock` writes it: line ends as `\n`.
+        const value = (n as unknown as { value: string }).value.replace(/\r\n?/g, "\n");
         depth = Math.max(outer, depth + directiveStep(value));
-        if (!value.includes("]:") || !holdsBodyDefinitions(value, depth)) continue;
-        for (const [k, d] of parseBody(value).refs) if (!out.has(k)) out.set(k, d);
+        const refs = value.includes("]:") ? holdsBodyDefinitions(value, depth) : null;
+        for (const [k, d] of refs ?? []) if (!out.has(k)) out.set(k, d);
       } else if (n.type === "blockquote" || n.type === "list" || n.type === "listItem") {
         const inner = n.type === "list" ? depth : depth + 1;
         visit((n as unknown as { children: { type: string }[] }).children, inner);
@@ -299,19 +301,34 @@ export function directiveStep(value: string): number {
 }
 
 /**
- * A raw block whose definitions the body reads: definitions alone, or a raw
- * `table` directive the reader could open (one in `MAX_DEPTH` containers is
- * kept unread, too deep, and defines nothing). Other directives' content is
- * not raw: only their marker lines are.
+ * A raw block whose definitions the body reads: definitions alone, an edited
+ * raw block that starts with them and reads back cleanly (normalize's
+ * `rawBlock` writes those as blocks, the rest as text), or a raw `table`
+ * directive the reader could open. Other directives' content is not raw:
+ * only their marker lines are.
  */
-function holdsBodyDefinitions(value: string, depth: number): boolean {
+function holdsBodyDefinitions(value: string, depth: number): RefMap | null {
+  if (keptUnread(value, depth)) return null;
   const lines = value.split("\n").map((text) => ({ text }));
   const n = definitionLines(lines);
-  if (n === lines.length) return true;
-  if (depth >= MAX_DEPTH) return false;
-  // An edited raw block that starts with definitions is written as them and
-  // what follows (normalize's `rawBlock`), so it defines them too.
-  return n > 0 || isDirectiveOpen(lines[0].text)?.[1] === "table";
+  if (n === 0 && isDirectiveOpen(lines[0].text)?.[1] !== "table") return null;
+  const read = parseBody(value);
+  if (n > 0 && n < lines.length && read.issues.some((i) => !VALIDITY_ONLY.has(i.code))) {
+    return null;
+  }
+  return read.refs;
+}
+
+/**
+ * Is a raw block one the reader keeps unread, too deep: in `MAX_DEPTH`
+ * containers, a line that would open one more (a quote, a list item or a
+ * directive) is kept as raw text. Leaves there are still read.
+ */
+export function keptUnread(value: string, depth: number): boolean {
+  if (depth < MAX_DEPTH) return false;
+  const first = value.split("\n", 1)[0];
+  const t = unindented(first);
+  return t !== null && (t.startsWith(">") || listMarkerOf(t) !== null || !!isDirectiveOpen(first));
 }
 
 /** Is this node, as the reader made it, a run of link reference definitions? */
