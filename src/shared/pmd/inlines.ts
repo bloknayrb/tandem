@@ -308,6 +308,18 @@ function holdsLink(nodes: PhrasingContent[]): boolean {
 const linkRuns = new WeakSet<PhrasingContent>();
 
 /**
+ * Does raw source, read with these definitions, hold a link: a link by
+ * reference, or a raw run that is or holds a link? Inside another link it
+ * would be the link, and the outer one text (SPEC 3.3).
+ */
+export function readsAsLink(source: string, refs: RefMap): boolean {
+  return parseInlines(source, refs).nodes.some((n) => {
+    const ref = referenceOf(n);
+    return (ref !== undefined && !ref.image) || linkRuns.has(n);
+  });
+}
+
+/**
  * Source offsets (of the whole parse) of `[`s already found to hold a link.
  * The scan goes on inside such a bracket, where each inner `[` would parse
  * its text again: without this, nested links take time doubling with depth.

@@ -458,6 +458,41 @@ describe("saving a body with links by reference", () => {
     expect(loadPmd(saved.text).issues).toEqual([]);
   });
 
+  it("refuses a save that removes a definition used only inside a directive or an image description", () => {
+    for (const run of [":abbr[the [docs]]{title=x}", "![a [docs] b](x.png)"]) {
+      const text = file(`Read ${run}.\n\n[docs]: /a`);
+      const tree = editorTree(text);
+      tree.children.splice(-1, 1);
+      let err: unknown;
+      try {
+        savePmd(text, tree);
+      } catch (e) {
+        err = e;
+      }
+      expect((err as PmdSaveError).removedDefinition).toBe(true);
+    }
+  });
+
+  it("writes a link by reference inside a new link as its text", () => {
+    const text = file("See [docs] now.\n\n[docs]: /a");
+    const tree = editorTree(text);
+    const p = tree.children[0] as Paragraph;
+    const [see, ref, now] = p.children;
+    p.children = [see, { type: "link", url: "https://b", children: [ref, now] }];
+    const saved = savePmd(text, tree);
+    expect(saved.text).toContain("See [\\[docs\\] now.](https://b)");
+    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
+  it("escapes a setext heading's quoted line under definitions an edit rewrote", () => {
+    const text = file('- [a]: /x "t"\n  "Quoted"\n  ===\n- next [a]');
+    const tree = editorTree(text);
+    const list = tree.children[0] as unknown as { children: { children: { value: string }[] }[] };
+    list.children[0].children[0].value = "[a]: /y";
+    const out = savePmd(text, tree).text;
+    expect(out).toContain('- [a]: /y\n  \\"Quoted"\n  ===\n- next [a]');
+  });
+
   it("counts the id of a directive inside a link by reference's text", () => {
     const run = inlinesOf("[see :abbr[X]{#a}][ref]\n\n[ref]: /u").find((n) => n.type === "html");
     expect(inlineDirectiveIds(run)).toEqual(["a"]);

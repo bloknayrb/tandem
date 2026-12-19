@@ -219,7 +219,7 @@ export function usesRemovedDefinition(
     return ns.some((n) => {
       const node = n as { type: string; value?: unknown; children?: unknown[] };
       if (node.type === "html" && typeof node.value === "string") {
-        if (inline) return parseInlines(node.value, gone).nodes.some(isReference);
+        if (inline) return parseInlines(node.value, gone).refsUsed.length > 0;
         depth = Math.max(outer, depth + directiveStep(node.value));
         return (
           !keptUnread(node.value, depth) && parseBody(node.value, { refs: gone }).used.size > 0
@@ -233,5 +233,3 @@ export function usesRemovedDefinition(
   };
   return gone.size > 0 && visit(nodes, false, 0);
 }
-
-const isReference = (n: unknown) => referenceOf(n) !== undefined;

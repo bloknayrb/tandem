@@ -303,7 +303,7 @@ function emitSiblings(
     const prev = entries[k - 1];
     const guard =
       !e.matched || prev?.matched === false || !prev || keepsDiskGap(prev, e) === undefined;
-    if (gap === 0 && guard && e.node.type === "paragraph") {
+    if (gap === 0 && guard && (e.node.type === "paragraph" || e.node.type === "heading")) {
       const rest = lines.slice(1).map((l) => l.text);
       lines[0] = { ...lines[0], text: guardUnderDefinitions(lines[0].text, before?.node, rest) };
     }
