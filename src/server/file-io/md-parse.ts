@@ -351,7 +351,7 @@ export function loadPmdInWorker(
 /**
  * Read what the editor draws from a `.pmd`'s non-body sections, in the worker
  * (the file is untrusted structure). The body is not parsed. Resolves with
- * `PmdViewData` as JSON.
+ * `PmdViewPayload` (the view and its image assets' base64) as JSON.
  */
 export function readPmdViewInWorker(
   text: string,

@@ -54,6 +54,8 @@ export const API_DOCUMENT_RAW = "/api/document/raw";
 export const API_DOCUMENT_COMPARE = "/api/document/compare";
 // What the editor draws from an open .pmd's non-body sections (style breaks, form values).
 export const API_PMD_VIEW = "/api/pmd/view";
+// One checked image asset of an open .pmd, for the editor to draw.
+export const API_PMD_ASSET = "/api/pmd/asset";
 export const API_DOCUMENT_RELOAD = "/api/document/reload";
 // Pre-overwrite document backups (#1086). GET lists a document's restorable
 // snapshots; POST restores one through the reload lifecycle.
