@@ -1045,6 +1045,45 @@ describe("saving a body with links by reference", () => {
     expect((err as PmdSaveError).removedDefinition).toBe(true);
   });
 
+  it("keeps the links of a session that held references as text (before links by reference)", () => {
+    const text = file("# About [docs]\n\nSee [docs].\n\n[docs]: /a\nRead it.\n\nOther.");
+    const t = (value: string) => [{ type: "text", value }] as PhrasingContent[];
+    const tree: Root = {
+      type: "root",
+      children: [
+        { type: "heading", depth: 1, children: t("About [docs]") },
+        { type: "paragraph", children: t("See [docs].") },
+        { type: "paragraph", children: t("[docs]: /a\nRead it.") },
+        { type: "paragraph", children: t("Other, edited.") },
+      ],
+    };
+    const out = savePmd(text, tree).text;
+    expect(out).toContain(
+      "# About [docs]\n\nSee [docs].\n\n[docs]: /a\nRead it.\n\nOther, edited.",
+    );
+    expect(out).not.toContain("\\[");
+  });
+
+  it("leaves as text a paragraph the disk shows as text, though it reads as a disk definition", () => {
+    const text = file(
+      "Write it like this:\n\n\\[docs\\]: /a\n\nSee [docs].\n\n[docs]: /a\n\nOther.",
+    );
+    const tree = editorTree(text);
+    const last = tree.children[tree.children.length - 1] as Paragraph;
+    last.children = [{ type: "text", value: "Other, edited." }];
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("Write it like this:\n\n\\[docs\\]: /a\n\nSee [docs].");
+    expect(out).toContain("[docs]: /a\n\nOther, edited.");
+  });
+
+  it("does not make a typed definition of a name the tree still defines", () => {
+    const text = file("See [docs].\n\n[docs]: /a\n\nOther.");
+    const tree = editorTree(text);
+    tree.children[2] = { type: "paragraph", children: [{ type: "text", value: "[docs]: /a" }] };
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See [docs].\n\n[docs]: /a\n\n\\[docs\\]: /a");
+  });
+
   it("escapes a `:` after a shortcut reference only where a definition could start", () => {
     const refs = parseBody("[RFC]: /r").refs;
     const para = (children: PhrasingContent[]) => ({ type: "paragraph", children }) as Paragraph;

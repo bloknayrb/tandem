@@ -13,7 +13,7 @@ import type { Nodes, PhrasingContent, Root } from "mdast";
 import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
 import { parseDefinitions, type RefMap } from "../../../shared/pmd/refs.js";
-import { directiveStep, keptUnread, parseBody } from "./blocks.js";
+import { directiveStep, keptUnread, parseBody, treeRefs } from "./blocks.js";
 import { isShortcutRef } from "./write-marks.js";
 
 /** What the disk body read as: its definitions, and what its references read as. */
@@ -22,6 +22,14 @@ export interface DiskReads {
   readings: ReadonlySet<string>;
   /** The references as spelled on disk. */
   spellings: ReadonlySet<string>;
+  /**
+   * Each disk paragraph or heading of text and reference runs only, keyed by
+   * its type and its runs' text as one string (what a reader without links
+   * by reference made of it), to its runs.
+   */
+  legacy: ReadonlyMap<string, PhrasingContent[]>;
+  /** The text of each disk paragraph or heading of plain text only. */
+  texts: ReadonlySet<string>;
   /** What splitting may still cost in this save (a run's length squared each). */
   splitBudget: { left: number };
 }
@@ -44,8 +52,11 @@ export function diskReads(body: string): DiskReads {
   const disk = parseBody(body);
   const readings = new Set<string>();
   const spellings = new Set<string>();
+  const legacy = new Map<string, PhrasingContent[]>();
+  const texts = new Set<string>();
   const visit = (nodes: readonly unknown[]) => {
     for (const n of nodes) {
+      noteLeaf(n as Nodes, legacy, texts);
       const r = readingOf(n as HtmlRun);
       if (r !== undefined) {
         readings.add(r);
@@ -56,7 +67,30 @@ export function diskReads(body: string): DiskReads {
     }
   };
   visit(disk.blocks.map((b) => b.node));
-  return { refs: disk.refs, readings, spellings, splitBudget: { left: SPLIT_BUDGET } };
+  return {
+    refs: disk.refs,
+    readings,
+    spellings,
+    legacy,
+    texts,
+    splitBudget: { left: SPLIT_BUDGET },
+  };
+}
+
+/** Record a disk paragraph or heading for `typedDefinitions`. */
+function noteLeaf(n: Nodes, legacy: Map<string, PhrasingContent[]>, texts: Set<string>): void {
+  if (n.type !== "paragraph" && n.type !== "heading") return;
+  let refs = 0;
+  let flat = "";
+  for (const c of n.children) {
+    if (c.type === "text") flat += c.value;
+    else if (c.type === "html" && referenceOf(c)) {
+      flat += c.value;
+      refs++;
+    } else return;
+  }
+  if (refs === 0) texts.add(flat);
+  else legacy.set(legacyKey(n, flat), n.children);
 }
 
 /** A reference run's text and target (an image's too), or undefined for any other run. */
@@ -257,21 +291,31 @@ export function usesRemovedDefinition(
 }
 
 /**
- * The edited tree with each paragraph of plain text that is definitions the
- * disk has, each to the same target and title, made the raw block the reader
- * makes of them. Such text is a definition typed back after a deletion, or one
- * a session from before links by reference held as text (only a session with
- * unsaved edits outlives the model bump); written as text, it would be
- * escaped and every link that uses it would break.
+ * The edited tree with plain text the disk reads as links by reference made
+ * the runs and raw blocks the reader makes of it. Such text is a definition
+ * typed back after a deletion, or text a session from before links by
+ * reference held (only a session with unsaved edits outlives the model bump,
+ * and every save re-stamps it, so the save cannot tell which): written as
+ * text, it would be escaped and every link using it would break.
+ *
+ * - A paragraph or heading whose text is, character for character, the source
+ *   of one the disk reads with reference runs gets the disk's runs.
+ * - A paragraph whose leading lines are definitions the disk has, to the same
+ *   target and title, gets them as a raw block, if the tree holds none of
+ *   those names already (it would be a duplicate, not a lost definition).
+ * - Text a disk paragraph shows as text (an escaped `\[docs\]: /a`) is left
+ *   alone: it is what the user sees, not a definition.
  */
 export function typedDefinitions(tree: Root, before: DiskReads): Root {
   if (before.refs.size === 0) return tree;
-  const visit = (n: Nodes): Nodes => {
-    if (n.type === "paragraph") {
-      const text = n.children.every((c) => c.type === "text")
-        ? n.children.map((c) => (c as { value: string }).value).join("")
-        : "";
-      return text && diskDefinitions(text, before.refs) ? { type: "html", value: text } : n;
+  const own = treeRefs(tree.children);
+  const visit = (n: Nodes): Nodes[] => {
+    if (n.type === "paragraph" || n.type === "heading") {
+      const text = plainText(n.children);
+      if (text === undefined || before.texts.has(text)) return [n];
+      const runs = before.legacy.get(legacyKey(n, text));
+      if (runs) return [{ ...n, children: structuredClone(runs) } as Nodes];
+      return n.type === "paragraph" ? (leadingDefinitions(text, before, own, visit) ?? [n]) : [n];
     }
     if (
       n.type !== "root" &&
@@ -279,20 +323,45 @@ export function typedDefinitions(tree: Root, before: DiskReads): Root {
       n.type !== "list" &&
       n.type !== "listItem"
     ) {
-      return n;
+      return [n];
     }
-    return { ...n, children: (n.children as Nodes[]).map(visit) } as Nodes;
+    return [{ ...n, children: (n.children as Nodes[]).flatMap(visit) } as Nodes];
   };
-  return visit(tree) as Root;
+  return visit(tree)[0] as Root;
 }
 
-/** Is this text, whole, definitions that each name a disk definition as it is? */
-function diskDefinitions(text: string, disk: RefMap): boolean {
+/** The text of runs that are all plain text, or undefined. */
+function plainText(children: readonly PhrasingContent[]): string | undefined {
+  if (!children.every((c) => c.type === "text")) return undefined;
+  return children.map((c) => (c as { value: string }).value).join("");
+}
+
+function legacyKey(n: { type: string; depth?: number }, text: string): string {
+  return `${n.type}${n.depth ?? ""}\u0000${text}`;
+}
+
+/**
+ * A text paragraph's leading definitions as a raw block, and the rest as a
+ * paragraph (itself visited), or null when its first lines are not, whole,
+ * definitions that each name a disk definition as it is and no definition the
+ * tree already holds.
+ */
+function leadingDefinitions(
+  text: string,
+  before: DiskReads,
+  own: RefMap,
+  visit: (n: Nodes) => Nodes[],
+): Nodes[] | null {
   const lines = text.split("\n");
   const read = parseDefinitions(lines.map((l) => l.replace(/^[ \t]+/, "")).join("\n"));
-  if (read.defs.length === 0 || read.lines !== lines.length) return false;
-  return read.defs.every(({ key, def }) => {
-    const d = disk.get(key);
-    return d !== undefined && d.url === def.url && d.title === def.title;
+  if (read.defs.length === 0) return null;
+  const matches = read.defs.every(({ key, def }) => {
+    const d = before.refs.get(key);
+    return d !== undefined && d.url === def.url && d.title === def.title && !own.has(key);
   });
+  if (!matches) return null;
+  const defs: Nodes = { type: "html", value: lines.slice(0, read.lines).join("\n") };
+  if (read.lines === lines.length) return [defs];
+  const rest = lines.slice(read.lines).join("\n");
+  return [defs, ...visit({ type: "paragraph", children: [{ type: "text", value: rest }] })];
 }

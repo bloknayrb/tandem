@@ -137,7 +137,8 @@ function saveRefusalText(kind: PmdSaveRefusalKind): string {
   if (kind === "removed-definition") {
     return (
       "Text in the document uses a link definition that was removed. " +
-      "Undo the deletion or type the definition back as it was, or delete the link or image that uses it, then save again."
+      "Undo the deletion or type the definition back as it was, or delete the link or image that uses it, then save again. " +
+      EXPORT_HINT
     );
   }
   return `Tandem couldn't write this edit without changing other text in the file. ${EXPORT_HINT}`;
