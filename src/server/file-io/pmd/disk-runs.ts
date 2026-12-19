@@ -9,10 +9,10 @@
  * target), never by its spelling, and a merged run is split back into pieces
  * that each read as a run the disk reads.
  */
-import type { PhrasingContent } from "mdast";
+import type { Nodes, PhrasingContent, Root } from "mdast";
 import { matchBracket } from "../../../shared/pmd/inline-spans.js";
 import { parseInlines, referenceOf } from "../../../shared/pmd/inlines.js";
-import type { RefMap } from "../../../shared/pmd/refs.js";
+import { parseDefinitions, type RefMap } from "../../../shared/pmd/refs.js";
 import { directiveStep, keptUnread, parseBody } from "./blocks.js";
 import { isShortcutRef } from "./write-marks.js";
 
@@ -254,4 +254,45 @@ export function usesRemovedDefinition(
     });
   };
   return gone.size > 0 && visit(nodes, false, 0);
+}
+
+/**
+ * The edited tree with each paragraph of plain text that is definitions the
+ * disk has, each to the same target and title, made the raw block the reader
+ * makes of them. Such text is a definition typed back after a deletion, or one
+ * a session from before links by reference held as text (only a session with
+ * unsaved edits outlives the model bump); written as text, it would be
+ * escaped and every link that uses it would break.
+ */
+export function typedDefinitions(tree: Root, before: DiskReads): Root {
+  if (before.refs.size === 0) return tree;
+  const visit = (n: Nodes): Nodes => {
+    if (n.type === "paragraph") {
+      const text = n.children.every((c) => c.type === "text")
+        ? n.children.map((c) => (c as { value: string }).value).join("")
+        : "";
+      return text && diskDefinitions(text, before.refs) ? { type: "html", value: text } : n;
+    }
+    if (
+      n.type !== "root" &&
+      n.type !== "blockquote" &&
+      n.type !== "list" &&
+      n.type !== "listItem"
+    ) {
+      return n;
+    }
+    return { ...n, children: (n.children as Nodes[]).map(visit) } as Nodes;
+  };
+  return visit(tree) as Root;
+}
+
+/** Is this text, whole, definitions that each name a disk definition as it is? */
+function diskDefinitions(text: string, disk: RefMap): boolean {
+  const lines = text.split("\n");
+  const read = parseDefinitions(lines.map((l) => l.replace(/^[ \t]+/, "")).join("\n"));
+  if (read.defs.length === 0 || read.lines !== lines.length) return false;
+  return read.defs.every(({ key, def }) => {
+    const d = disk.get(key);
+    return d !== undefined && d.url === def.url && d.title === def.title;
+  });
 }

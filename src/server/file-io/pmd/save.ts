@@ -32,7 +32,7 @@ import {
   treeRefs,
 } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
-import { diskReads, usesRemovedDefinition } from "./disk-runs.js";
+import { diskReads, typedDefinitions, usesRemovedDefinition } from "./disk-runs.js";
 import { PmdSaveError } from "./save-error.js";
 
 export { PmdSaveError };
@@ -761,10 +761,11 @@ function directiveDepth(value: string): number {
 }
 
 export function saveBody(diskBody: string, editedIn: Root): SaveBodyResult {
-  const { root: edited, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
+  const before = diskReads(diskBody);
+  const { root: closed, count: rawClosed } = closeRawDirectives(editedIn, diskBody);
+  const edited = typedDefinitions(closed, before);
   const diskRaw = rawSources(diskBody);
   const refs = treeRefs(edited.children);
-  const before = diskReads(diskBody);
   const normal = normalizeForPmd(edited, diskRaw, refs, before);
   if (usesRemovedDefinition(normal.root.children, refs, before)) throw new PmdSaveError(true);
   const { root: closedRoot, count: htmlClosed } = closeRawHtml(normal.root, diskRaw);

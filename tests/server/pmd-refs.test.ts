@@ -1019,6 +1019,32 @@ describe("saving a body with links by reference", () => {
     expect((err as PmdSaveError).removedDefinition).toBe(true);
   });
 
+  it("keeps a definition an older session holds as text", () => {
+    const text = file("See [Docs].\n\n[docs]: /a\n\nOther.");
+    const tree = editorTree(text);
+    tree.children[1] = { type: "paragraph", children: [{ type: "text", value: "[docs]: /a" }] };
+    (tree.children[2] as Paragraph).children = [{ type: "text", value: "Other, edited." }];
+    const out = savePmd(text, tree).text;
+    expect(out).toContain("See [Docs].\n\n[docs]: /a\n\nOther, edited.");
+  });
+
+  it("takes a definition typed back as it was, and not one typed to a new target", () => {
+    const text = file("See [Docs].\n\n[docs]: /a");
+    const typed = (value: string) => {
+      const tree = editorTree(text);
+      tree.children[1] = { type: "paragraph", children: [{ type: "text", value }] };
+      return tree;
+    };
+    expect(savePmd(text, typed("[docs]: /a")).text).toBe(text);
+    let err: unknown;
+    try {
+      savePmd(text, typed("[docs]: /b"));
+    } catch (e) {
+      err = e;
+    }
+    expect((err as PmdSaveError).removedDefinition).toBe(true);
+  });
+
   it("escapes a `:` after a shortcut reference only where a definition could start", () => {
     const refs = parseBody("[RFC]: /r").refs;
     const para = (children: PhrasingContent[]) => ({ type: "paragraph", children }) as Paragraph;
