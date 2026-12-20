@@ -88,6 +88,12 @@ function tooBig(lines: string[]): boolean {
   return d >= 0 && overCaps(rowCellCount(lines[d]), lines.length - 1);
 }
 
+/** The caption's text, or null when it holds HTML (invalid, SPEC 4, as in a cell). */
+function captionText(lines: string[]): string | null {
+  const read = parseInlines(lines.join(" ").trim());
+  return read.html.length > 0 ? null : read.text;
+}
+
 /**
  * Bracketed text left in a cell or the caption may be a link by reference
  * (`[Acme][acme]`, `[acme]`), which only the body's definitions resolve. The
@@ -96,6 +102,11 @@ function tooBig(lines: string[]): boolean {
  */
 function mayUseReference(texts: string[]): boolean {
   return texts.some((c) => /\[[^\]]*\]/.test(c));
+}
+
+/** Every row the delimiter's width, and the table inside the caps. */
+function evenRows(rows: Row[], width: number): boolean {
+  return !overCaps(width, rows.length) && rows.every((r) => r.cells.length === width);
 }
 
 function overCaps(width: number, rows: number): boolean {
@@ -120,12 +131,11 @@ export function readTableBlock(text: string): TableView | null {
   const t = parseTableLines(frame.tableLines);
   const d = t.delimiterAt;
   if (d < 1 || t.badRows.length > 0 || t.htmlRows.length > 0) return null;
-  const caption = parseInlines(frame.caption.join(" ").trim()).text;
-  if (mayUseReference([...t.cellTexts, caption])) return null;
+  const caption = captionText(frame.caption);
+  if (caption === null || mayUseReference([...t.cellTexts, caption])) return null;
   const width = t.rows[d].cells.length;
   const rows = t.rows.filter((_, k) => k !== d);
-  if (overCaps(width, rows.length)) return null;
-  if (rows.some((r) => r.cells.length !== width)) return null;
+  if (!evenRows(rows, width)) return null;
   const columns = columnsOf(frame.columns, width);
   if (!columns) return null;
   const headerCols = headerColumns(frame.opener, width);

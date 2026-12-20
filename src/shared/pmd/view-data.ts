@@ -48,25 +48,27 @@ export interface NumberFormat {
 }
 
 /**
- * A number mark Tandem draws (LAYOUT 7.3, "none a digit"): 1 to 4 characters,
- * none a digit of any script, a numeric character, a letter (`l` and `O` read as
- * digits), a combining mark, a control, format (bidi, zero-width), private-use
- * or unassigned character, a line or paragraph separator, a plus sign (a `+`
- * minus would flip the sign shown), a quote, a backslash or a semicolon (which
- * ends a declaration). A minus or a decimal mark must show: not spaces alone.
- * Anything else could make the drawn amount read differently from the source.
- * The reader and the editor's fetch both check it; `resolveNumberFormat` also
- * drops a group mark equal to the decimal mark.
+ * The number marks Tandem draws (LAYOUT 7.3): one character each, from a short
+ * list per mark, so no style can make a drawn amount read differently from its
+ * source (a blank or `+`-like minus, a digit-like mark, a minus the same as the
+ * decimal point). The three lists share no character, and `resolveNumberFormat`
+ * drops a group mark that is the decimal mark. A mark off its list is skipped,
+ * by the reader and by the editor's fetch; the number then uses the default.
  */
-const BAD_MARK = /[\p{N}\p{L}\p{M}\p{C}\p{Zl}\p{Zp}+\uFF0B\uFE62"'\\;]/u;
+const MARKS: Record<NumberProp, ReadonlySet<string>> = {
+  // Full stop, comma, middle dot, Arabic decimal separator.
+  decimal: new Set([".", ",", "\u00B7", "\u066B"]),
+  // Full stop, comma, apostrophe, right single quote, space, no-break space,
+  // narrow no-break space, thin space, Arabic thousands separator.
+  group: new Set([".", ",", "'", "\u2019", " ", "\u00A0", "\u202F", "\u2009", "\u066C"]),
+  // Hyphen-minus, minus sign, figure dash, en dash.
+  minus: new Set(["-", "\u2212", "\u2012", "\u2013"]),
+};
 
 export type NumberProp = "decimal" | "group" | "minus";
 
-export function isNumberMark(mark: unknown, prop: NumberProp = "group"): mark is string {
-  if (typeof mark !== "string") return false;
-  const n = [...mark].length;
-  if (n < 1 || n > 4 || BAD_MARK.test(mark)) return false;
-  return prop === "group" || !/^\p{Zs}+$/u.test(mark);
+export function isNumberMark(mark: unknown, prop: NumberProp): mark is string {
+  return typeof mark === "string" && MARKS[prop].has(mark);
 }
 
 /** A number rule as the editor's fetch accepts it; anything else is dropped. */
@@ -79,7 +81,7 @@ export function isNumberRule(x: unknown): x is NumberRule {
     return false;
   if (r.decimal !== undefined && !isNumberMark(r.decimal, "decimal")) return false;
   if (r.minus !== undefined && !isNumberMark(r.minus, "minus")) return false;
-  return r.group === undefined || r.group === null || isNumberMark(r.group);
+  return r.group === undefined || r.group === null || isNumberMark(r.group, "group");
 }
 
 function isCompound(x: unknown): x is Compound {

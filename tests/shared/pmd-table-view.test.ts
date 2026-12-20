@@ -171,4 +171,8 @@ describe("readTableBlock", () => {
       readTableBlock("| a |\n| - |\n| [Acme](https://a.example) |")?.body[0].cells[0].text,
     ).toBe("Acme");
   });
+
+  it("leaves a table whose caption holds HTML as source, as for a cell", () => {
+    expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nTotal <b>net</b>\n:::")).toBeNull();
+  });
 });
