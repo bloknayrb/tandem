@@ -428,7 +428,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
 
 ### Settings — Appearance tab
 - `theme-{*}-btn`, `default-tab-{chat,annotations}-btn`,
-  `text-size-{*}-btn`, `accent-hue-slider`,
+  `text-size-{*}-btn`, `accent-hue-slider`, `accent-hue-console-note`,
   `density-{*}-btn`, `reduce-motion-toggle`, `appearance-formatting-bar` (1.11),
   `appearance-uniform-tab-width`, `appearance-scroll-pill`,
   `appearance-rail-hover-reveal` (floating-rail hover reveal),
