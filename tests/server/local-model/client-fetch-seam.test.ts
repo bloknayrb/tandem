@@ -5,15 +5,15 @@ import {
   localModelFetchForHarness,
   setLocalModelFetchForHarness,
 } from "../../../src/server/local-model/ollama-client.js";
-import { loopbackFetch } from "../../../src/shared/loopback-fetch.js";
+import { localOrLanFetch } from "../../../src/shared/loopback-fetch.js";
 
 /**
- * #1123 / #2422: the local-model client posts through `clientFetch`, which is
- * `loopbackFetch` unless the measurement harness has wrapped it (its fetch tap
- * and its fingerprint's scripted stub). The setter is a way around
- * `loopbackFetch`, so who may call it is pinned here: nothing in `src/`, and in
- * `probe/` only the two harness files that need it. Both wrap the `fetch` they
- * read and put it back.
+ * #1123 / #2422 / #2778: the local-model client posts through `clientFetch`,
+ * which is `localOrLanFetch` unless the measurement harness has wrapped it (its
+ * fetch tap and its fingerprint's scripted stub). The setter is a way around
+ * `localOrLanFetch`, so who may call it is pinned here: nothing in `src/`, and
+ * in `probe/` only the two harness files that need it. Both wrap the `fetch`
+ * they read and put it back.
  */
 const ROOT = resolve(__dirname, "../../..");
 const SETTER = /\bsetLocalModelFetchForHarness\b/;
@@ -29,14 +29,14 @@ const rel = (p: string) => p.slice(ROOT.length + 1).replace(/\\/g, "/");
 
 afterEach(() => setLocalModelFetchForHarness(null));
 
-describe("the local-model client's fetch seam (#1123, #2422)", () => {
-  it("starts as loopbackFetch, and null puts loopbackFetch back", () => {
-    expect(localModelFetchForHarness()).toBe(loopbackFetch);
-    const wrapper = vi.fn(loopbackFetch);
+describe("the local-model client's fetch seam (#1123, #2422, #2778)", () => {
+  it("starts as localOrLanFetch, and null puts localOrLanFetch back", () => {
+    expect(localModelFetchForHarness()).toBe(localOrLanFetch);
+    const wrapper = vi.fn(localOrLanFetch);
     setLocalModelFetchForHarness(wrapper);
     expect(localModelFetchForHarness()).toBe(wrapper);
     setLocalModelFetchForHarness(null);
-    expect(localModelFetchForHarness()).toBe(loopbackFetch);
+    expect(localModelFetchForHarness()).toBe(localOrLanFetch);
   });
 
   it("nothing in src/ calls the setter; it is defined only in ollama-client.ts", () => {
@@ -53,8 +53,8 @@ describe("the local-model client's fetch seam (#1123, #2422)", () => {
       "clientFetch: typeof fetch =",
       "clientFetch =",
     ]);
-    expect(src).toMatch(/let clientFetch: typeof fetch = loopbackFetch;/);
-    expect(src).toMatch(/\n {2}clientFetch = next \?\? loopbackFetch;\n/);
+    expect(src).toMatch(/let clientFetch: typeof fetch = localOrLanFetch;/);
+    expect(src).toMatch(/\n {2}clientFetch = next \?\? localOrLanFetch;\n/);
     expect(src.match(/\bsetLocalModelFetchForHarness\(/g)).toHaveLength(1); // the definition
   });
 

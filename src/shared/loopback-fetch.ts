@@ -48,9 +48,14 @@
  */
 
 import { Agent, fetch as undiciFetch } from "undici";
+import { isPrivateLanHost } from "./models/local-endpoint.js";
 
 /** The loopback hosts Tandem writes. `URL.hostname` keeps the IPv6 brackets. */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "[::1]"]);
+
+/** Connect timeout for private-LAN model servers (a blackholed LAN IP drops SYN
+ *  packets instead of returning ECONNREFUSED immediately like loopback). */
+const LAN_CONNECT_TIMEOUT_MS = 10_000;
 
 type FetchInput = string | URL | Request;
 
@@ -71,6 +76,14 @@ export function isLoopbackTarget(input: FetchInput): boolean {
   return url !== undefined && LOOPBACK_HOSTS.has(url.hostname);
 }
 
+/** Whether `input` names loopback (`127.0.0.1` / `[::1]`) or a private LAN IP
+ *  literal (RFC 1918 IPv4 or RFC 4193 IPv6 ULA). */
+export function isLocalOrPrivateTarget(input: FetchInput): boolean {
+  const url = targetUrl(input);
+  if (url === undefined) return false;
+  return LOOPBACK_HOSTS.has(url.hostname) || isPrivateLanHost(url.hostname);
+}
+
 // Lazy: nothing is allocated in a program that never makes the request.
 let agent: Agent | undefined;
 function proxyFreeAgent(): Agent {
@@ -78,17 +91,19 @@ function proxyFreeAgent(): Agent {
   return agent;
 }
 
-/**
- * Drop-in `fetch`. Loopback targets use undici with a proxy-free agent; every
- * other target uses the global `fetch`, looked up at call time.
- *
- * undici's `fetch` is a different implementation from the global one, and its
- * `Request` is a different class, so a global `Request` handed to it would
- * throw. A loopback `Request` is therefore unpacked into its URL and the init
- * it carries (an explicit `init` still wins, as it does in `fetch`).
- */
-export const loopbackFetch: typeof fetch = async (input, init) => {
-  if (!isLoopbackTarget(input)) return globalThis.fetch(input, init);
+// Isolated from `proxyFreeAgent()` so slow/blackholed LAN model servers never
+// share connection-pool state with Tandem's own loopback MCP/SSE traffic.
+let lanAgent: Agent | undefined;
+function proxyFreeLanAgent(): Agent {
+  lanAgent ??= new Agent({ connect: { timeout: LAN_CONNECT_TIMEOUT_MS } });
+  return lanAgent;
+}
+
+async function fetchViaAgent(
+  input: FetchInput,
+  init: RequestInit | undefined,
+  dispatcher: Agent,
+): Promise<Response> {
   let target: string | URL = input as string | URL;
   let merged = init;
   if (typeof Request !== "undefined" && input instanceof Request) {
@@ -109,6 +124,33 @@ export const loopbackFetch: typeof fetch = async (input, init) => {
     ...(merged as Parameters<typeof undiciFetch>[1]),
     // The point of the module. undici's `fetch` with no dispatcher shares
     // Node's global one, and so follows an environment proxy.
-    dispatcher: proxyFreeAgent(),
+    dispatcher,
   }) as unknown as Promise<Response>;
+}
+
+/**
+ * Drop-in `fetch`. Loopback targets use undici with a proxy-free agent; every
+ * other target uses the global `fetch`, looked up at call time.
+ *
+ * undici's `fetch` is a different implementation from the global one, and its
+ * `Request` is a different class, so a global `Request` handed to it would
+ * throw. A loopback `Request` is therefore unpacked into its URL and the init
+ * it carries (an explicit `init` still wins, as it does in `fetch`).
+ */
+export const loopbackFetch: typeof fetch = async (input, init) => {
+  if (!isLoopbackTarget(input)) return globalThis.fetch(input, init);
+  return fetchViaAgent(input, init, proxyFreeAgent());
+};
+
+/**
+ * Drop-in `fetch` for the local-model client (#2778): bypasses environment
+ * proxies for loopback AND private LAN IP literals (RFC 1918 + IPv6 ULA), so
+ * document prompts never leak through `HTTP_PROXY` / `NODE_USE_ENV_PROXY=1`.
+ * Public targets still delegate to `globalThis.fetch` (never an unrestricted
+ * proxy bypass).
+ */
+export const localOrLanFetch: typeof fetch = async (input, init) => {
+  if (isLoopbackTarget(input)) return fetchViaAgent(input, init, proxyFreeAgent());
+  if (isLocalOrPrivateTarget(input)) return fetchViaAgent(input, init, proxyFreeLanAgent());
+  return globalThis.fetch(input, init);
 };

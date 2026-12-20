@@ -37,7 +37,7 @@ export function modelRowName(entry: {
 
 /** S1: what can be used. */
 export const LOCAL_SERVERS_LINE =
-  "Tandem can use a model server on this computer that offers the OpenAI-compatible chat API, such as Ollama, LM Studio or llama.cpp. Hugging Face models can be used through one of these if the server runs them. Tandem does not download models.";
+  "Tandem can use a model server on this computer or your local network that offers the OpenAI-compatible chat API, such as Ollama, LM Studio or llama.cpp. Hugging Face models can be used through one of these if the server runs them. Tandem does not download models.";
 
 /**
  * S2: what to expect. A capability statement, true while nothing is sent.
@@ -60,7 +60,7 @@ export function endpointHint(prefill: string): string {
     prefill === ""
       ? "including its port, for example http://127.0.0.1 followed by the port"
       : `for example ${prefill}`;
-  return `The server's address on this computer, ${example}. Leave off /chat/completions; a trailing /v1 is ignored.`;
+  return `The server's address on this computer or your local network, ${example}. Leave off /chat/completions; a trailing /v1 is ignored.`;
 }
 
 /** The first-run window's title, and its dialog's accessible name (#1123,
@@ -70,16 +70,16 @@ export const PICKER_TITLE = "Add a local model (optional)";
 /** The first-run window's subtitle (#1123 item 21; the name is S6's, kept so
  *  the dark test still finds it absent). Two sentences; no step count. */
 export const PICKER_LOCAL_SUBTITLE =
-  "Chat stays set to Claude. Your model server must be running on this computer for Tandem to use the model; you can also add models any time in Settings → Models.";
+  "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models.";
 
 /** Under the first-run window's Model ID field (V8): names no model. */
 export const PICKER_MODEL_ID_HINT = "The model's name exactly as your server lists it.";
 
-/** The first-run window's address reasons (26a). Same rule as U3 and U4, with
- *  the field named as that window labels it (R-a). */
+/** The first-run window's address reasons (26a, #2778). Same rule as U3 and U4,
+ *  with the field named as that window labels it (R-a). */
 const PICKER_ADDRESS_REASON = {
   notThisComputer:
-    "The Endpoint URL must start with http:// and name this computer as 127.0.0.1, localhost or [::1], with no user name or password.",
+    "The Endpoint URL must start with http:// and name this computer (127.0.0.1, localhost or [::1]) or a private LAN IP address (such as 192.168.1.50), with no user name or password.",
   incomplete:
     "The Endpoint URL is not a complete address. Check it, including the port number (for example http://127.0.0.1:11434).",
 } as const;
@@ -99,9 +99,9 @@ export function pickerSaveReason(fields: { endpoint: string; modelId: string }):
   return addressReason(fields.endpoint, PICKER_ADDRESS_REASON);
 }
 
-/** The add-model window's Save reasons (#1123, ADR-039 P10(5), V2, V9). Each
- *  is true in every state it shows in, and none says the server will accept
- *  the entry. */
+/** The add-model window's Save reasons (#1123, ADR-039 P10(5), V2, V9, #2778).
+ *  Each is true in every state it shows in, and none says the server will
+ *  accept the entry. */
 export const MODEL_SAVE_REASON = {
   /** U1: no Model ID (the first-run window's sentence for that state). */
   noModelId: "Enter a Model ID to save.",
@@ -109,7 +109,7 @@ export const MODEL_SAVE_REASON = {
   noEndpoint: "Enter an Endpoint to save.",
   /** U3: any refusal U4 does not cover; each fails a part it names. */
   notThisComputer:
-    "The Endpoint must start with http:// and name this computer as 127.0.0.1, localhost or [::1], with no user name or password.",
+    "The Endpoint must start with http:// and name this computer (127.0.0.1, localhost or [::1]) or a private LAN IP address (such as 192.168.1.50), with no user name or password.",
   /** U4: starts with http:// but is not a complete address. */
   incomplete:
     "The Endpoint is not a complete address. Check it, including the port number (for example http://127.0.0.1:11434).",

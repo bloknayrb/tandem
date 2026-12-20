@@ -144,7 +144,7 @@ describe("ModelEditModal — Save's reason (P10(5), V2, V9)", () => {
   const U1 = "Enter a Model ID to save.";
   const U2 = "Enter an Endpoint to save.";
   const U3 =
-    "The Endpoint must start with http:// and name this computer as 127.0.0.1, localhost or [::1], with no user name or password.";
+    "The Endpoint must start with http:// and name this computer (127.0.0.1, localhost or [::1]) or a private LAN IP address (such as 192.168.1.50), with no user name or password.";
   const U4 =
     "The Endpoint is not a complete address. Check it, including the port number (for example http://127.0.0.1:11434).";
 
@@ -220,7 +220,7 @@ describe("ModelEditModal — Save's reason (P10(5), V2, V9)", () => {
     ["localhost:11434", U3],
     ["https://127.0.0.1:1234", U3],
     ["http://u:p@127.0.0.1:1234", U3],
-    ["http://192.168.1.5:11434", U3],
+    ["http://ollama.example.com:11434", U3],
     ["http://localhost.example:1", U3],
     ["http://0.0.0.0:1", U3],
     ["", U2],
@@ -228,6 +228,7 @@ describe("ModelEditModal — Save's reason (P10(5), V2, V9)", () => {
     ["http://127.0.0.1:1234", null],
     ["http://localhost:1234", null],
     ["http://[::1]:1234", null],
+    ["http://192.168.1.5:11434", null],
     ["  http://127.0.0.1:1  ", null],
   ];
 
@@ -275,7 +276,7 @@ describe("ModelEditModal — Save's reason (P10(5), V2, V9)", () => {
 
   it("first match: Model ID blank and the address refused gives U1", async () => {
     const v = mountMode("Add");
-    await fill(v, "", "http://192.168.1.5:11434");
+    await fill(v, "", "http://ollama.example.com:11434");
     expectRow(v, "Add", U1);
   });
 
