@@ -182,6 +182,11 @@ describe("readTableBlock", () => {
     expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nTotals\n===\n:::")).toBeNull();
   });
 
+  it("shows an escaped pipe in a code span as a pipe, as GFM reads a cell", () => {
+    const t = readTableBlock("| a |\n| - |\n| `x\\|y` |");
+    expect(t?.body[0].cells[0].text).toBe("x|y");
+  });
+
   it("leaves a table whose caption holds HTML as source, as for a cell", () => {
     expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nTotal <b>net</b>\n:::")).toBeNull();
   });

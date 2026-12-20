@@ -1,7 +1,9 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { deleteDirection } from "../../src/client/editor/extensions/raw-join-guard";
 
 /**
  * Backspace and Delete never join raw source with ordinary text (raw-join-guard.ts):
@@ -139,10 +141,68 @@ describe("raw join guard", () => {
     ]);
   });
 
+  it("makes a raw end block the deletion empties ordinary", () => {
+    const editor = makeEditor([raw("<div>x</div>"), para("hello world")]);
+    // From the start of the raw block to after "hello ".
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 14 + 6 + 1)),
+    );
+    editor.view.someProp("handleTextInput", (f) =>
+      f(editor.view, 1, 21, "#", () => editor.state.tr),
+    );
+    expect(texts(editor)).toEqual([
+      ["#", false],
+      ["world", false],
+    ]);
+  });
+
+  it("refuses any other local replace across the seam, and never a remote one", () => {
+    const editor = makeEditor([para("Hello world."), raw("<div>abc</div>")]);
+    const before = editor.state.doc;
+    // Enter over the seam: splitBlock deletes the selection first.
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 7, 21)),
+    );
+    editor.commands.splitBlock();
+    expect(editor.state.doc.eq(before)).toBe(true);
+    // A paste (or any replace) across it.
+    editor.view.dispatch(editor.state.tr.insertText("pasted", 7, 21));
+    expect(editor.state.doc.eq(before)).toBe(true);
+    // The same step from the shared document goes through.
+    editor.view.dispatch(editor.state.tr.insertText("x", 7, 21).setMeta(ySyncPluginKey, {}));
+    expect(editor.state.doc.childCount).toBe(1);
+  });
+
   it("leaves joins between two ordinary paragraphs alone", () => {
     const editor = makeEditor([para("One."), para("Two.")]);
     caret(editor, 7);
     press(editor, "Backspace");
     expect(texts(editor)).toEqual([["One.Two.", false]]);
+  });
+});
+
+describe("which keys delete which way", () => {
+  const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", init);
+  const onMac = (mac: boolean) =>
+    Object.defineProperty(navigator, "platform", {
+      value: mac ? "MacIntel" : "Win32",
+      configurable: true,
+    });
+
+  afterEach(() => onMac(false));
+
+  it("reads Backspace back and Delete forward with any modifier", () => {
+    onMac(false);
+    expect(deleteDirection(key({ key: "Backspace", shiftKey: true }))).toBe(-1);
+    expect(deleteDirection(key({ key: "Delete", ctrlKey: true }))).toBe(1);
+    expect(deleteDirection(key({ key: "d", ctrlKey: true }))).toBe(0);
+  });
+
+  it("reads macOS's own delete keys as its keymap binds them", () => {
+    onMac(true);
+    expect(deleteDirection(key({ key: "h", ctrlKey: true }))).toBe(-1);
+    expect(deleteDirection(key({ key: "d", ctrlKey: true }))).toBe(1);
+    expect(deleteDirection(key({ key: "∂", code: "KeyD", altKey: true }))).toBe(1);
+    expect(deleteDirection(key({ key: "Backspace", ctrlKey: true, altKey: true }))).toBe(1);
   });
 });

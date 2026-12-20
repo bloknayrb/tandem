@@ -345,8 +345,17 @@ function cellsOf(row: Row, line: string, lineAt: number, texts: string[]): RawCe
   const starts = cellStarts(line);
   return row.cells.map((c, i) => {
     const lead = c.length - c.trimStart().length;
-    return { raw: c.trim(), text: texts[i] ?? "", at: lineAt + (starts[i] ?? 0) + lead };
+    const raw = c.trim();
+    return { raw, text: shownText(raw, texts[i] ?? ""), at: lineAt + (starts[i] ?? 0) + lead };
   });
+}
+
+/**
+ * A cell's text as drawn. A `\|` is a pipe in the cell, read before the inlines
+ * (GFM 4.10), so one inside a code span shows as `|`, not `\|`.
+ */
+function shownText(raw: string, text: string): string {
+  return raw.includes("\\|") ? parseInlines(raw.replace(/\\\|/g, "|")).text : text;
 }
 
 /** Offsets in `line` where each cell's source starts (just past its pipe). */
