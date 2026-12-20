@@ -17,6 +17,7 @@ import {
   MAX_FORM_ENTRIES,
   MAX_FORM_VALUE,
   MAX_NUMBER_RULES,
+  type NumberProp,
   type NumberRule,
   type PmdViewData,
 } from "../../../shared/pmd/view-data.js";
@@ -204,11 +205,13 @@ export function readBreakRules(css: string): BreakRule[] {
   return rules;
 }
 
-/** A mark (LAYOUT 7.3) between double quotes, if `isNumberMark` allows it. */
-function readMark(value: string): string | undefined {
-  if (value.length < 3 || value[0] !== '"' || value[value.length - 1] !== '"') return undefined;
+/** A mark (LAYOUT 7.3) as a CSS string in either quote, if `isNumberMark` allows it. */
+function readMark(value: string, prop: NumberProp): string | undefined {
+  const q = value[0];
+  if (value.length < 3 || (q !== '"' && q !== "'") || value[value.length - 1] !== q)
+    return undefined;
   const mark = value.slice(1, -1);
-  return isNumberMark(mark) ? mark : undefined;
+  return isNumberMark(mark, prop) ? mark : undefined;
 }
 
 /** The number marks one rule's block sets; a value it can't read is skipped. */
@@ -222,9 +225,9 @@ function numberDecls(block: string): Omit<NumberRule, "chain" | "specificity" | 
     // The mark keeps its case; only `!important` and `none` are matched without it.
     const value = withoutImportant(decl.slice(colon + 1).trim());
     if (prop === "number-group" && value.toLowerCase() === "none") out.group = null;
-    else if (prop === "number-group") out.group = readMark(value) ?? out.group;
-    else if (prop === "number-decimal") out.decimal = readMark(value) ?? out.decimal;
-    else if (prop === "number-minus") out.minus = readMark(value) ?? out.minus;
+    else if (prop === "number-group") out.group = readMark(value, "group") ?? out.group;
+    else if (prop === "number-decimal") out.decimal = readMark(value, "decimal") ?? out.decimal;
+    else if (prop === "number-minus") out.minus = readMark(value, "minus") ?? out.minus;
   }
   return out;
 }

@@ -109,21 +109,22 @@ interface Ctx {
   uses: Map<string, number>;
   numbers: readonly NumberRule[];
   doc: PmNode;
-  /** Ranges that show a drawn table's source: annotations and the active find match. */
+  /** What shows a drawn table's source: annotations and find matches. */
   marks: Overlays;
 }
 
 /** What another plugin draws over the text, which a drawn table would cover. */
 export interface Overlays {
   annotations: DecorationSet | null;
-  find: Reveal | null;
+  /** Every find match while find is open. */
+  find: DecorationSet | null;
 }
 
 const NO_OVERLAYS: Overlays = { annotations: null, find: null };
 const NO_NUMBERS: readonly NumberRule[] = [];
 
 function overlaid(o: Overlays, from: number, to: number): boolean {
-  if (o.find && touches(o.find, from, to)) return true;
+  if ((o.find?.find(from, to).length ?? 0) > 0) return true;
   return (o.annotations?.find(from, to).length ?? 0) > 0;
 }
 
@@ -479,9 +480,9 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
     const from = pos + 1;
     const to = from + block.content.size;
     const shown = touches(ctx.r, from, to) || overlaid(ctx.marks, from, to);
-    // The places matter only for number marks, so the walk is skipped without them.
-    const outer = ctx.numbers.length > 0 ? (tableAncestors(ctx.doc).get(pos) ?? []) : [];
-    decorateTable(block, pos, shown, ctx.numbers, outer, pmdViewKey, out);
+    // The places matter only to a drawn table's number marks: walked only then.
+    const outerOf = () => tableAncestors(ctx.doc).get(pos) ?? [];
+    decorateTable(block, pos, shown, ctx.numbers, outerOf, pmdViewKey, out);
     return;
   }
   if (block.attrs.markdownRaw) return;
@@ -585,19 +586,14 @@ function visibleBreaks(state: EditorState, breaks: Breaks): Breaks {
   return gaps.size === breaks.gaps.size ? breaks : { ...breaks, gaps };
 }
 
-/** The annotations and the active find match, read from their own plugins. */
+/** The annotations and the find matches, read from their own plugins. */
 function overlaysOf(state: EditorState): Overlays {
   const ann = annotationPluginKey.getState(state);
   const fr = findReplaceKey.getState(state);
-  const active = fr && fr.activeIndex >= 0 ? fr.matches[fr.activeIndex] : undefined;
   return {
     annotations: ann instanceof DecorationSet ? ann : null,
-    find: active ? { from: active.from, to: active.to } : null,
+    find: fr && fr.matches.length > 0 ? fr.decoSet : null,
   };
-}
-
-function sameRange(a: Reveal | null, b: Reveal | null): boolean {
-  return a === b || (a !== null && b !== null && a.from === b.from && a.to === b.to);
 }
 
 function selectionReveal(state: EditorState): Reveal {
@@ -634,7 +630,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
       images: ImageLookup;
       collapse: unknown;
       annotations: DecorationSet | null;
-      find: Reveal | null;
+      find: DecorationSet | null;
       from: number;
       to: number;
       set: DecorationSet;
@@ -727,7 +723,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               l.images === st.images &&
               l.collapse === collapse &&
               l.annotations === marks.annotations &&
-              sameRange(l.find, marks.find) &&
+              l.find === marks.find &&
               l.from === st.reveal.from &&
               l.to === st.reveal.to
             ) {

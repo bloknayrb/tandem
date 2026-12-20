@@ -49,22 +49,24 @@ export interface NumberFormat {
 
 /**
  * A number mark Tandem draws (LAYOUT 7.3, "none a digit"): 1 to 4 characters,
- * none a digit of any script, a numeric character, a combining mark, a control,
- * format (bidi, zero-width), private-use or unassigned character, a line or
- * paragraph separator, a plus sign (a `+` minus would flip the sign shown), a
- * quote, a backslash or a semicolon (which ends a declaration). The reader and
- * the editor's fetch both check it; `resolveNumberFormat` also drops a group
- * mark equal to the decimal mark.
+ * none a digit of any script, a numeric character, a letter (`l` and `O` read as
+ * digits), a combining mark, a control, format (bidi, zero-width), private-use
+ * or unassigned character, a line or paragraph separator, a plus sign (a `+`
+ * minus would flip the sign shown), a quote, a backslash or a semicolon (which
+ * ends a declaration). A minus or a decimal mark must show: not spaces alone.
+ * Anything else could make the drawn amount read differently from the source.
+ * The reader and the editor's fetch both check it; `resolveNumberFormat` also
+ * drops a group mark equal to the decimal mark.
  */
-const BAD_MARK = /[\p{N}\p{M}\p{C}\p{Zl}\p{Zp}+\uFF0B\uFE62"\\;]/u;
+const BAD_MARK = /[\p{N}\p{L}\p{M}\p{C}\p{Zl}\p{Zp}+\uFF0B\uFE62"'\\;]/u;
 
-export function isNumberMark(mark: unknown): mark is string {
-  return (
-    typeof mark === "string" &&
-    [...mark].length >= 1 &&
-    [...mark].length <= 4 &&
-    !BAD_MARK.test(mark)
-  );
+export type NumberProp = "decimal" | "group" | "minus";
+
+export function isNumberMark(mark: unknown, prop: NumberProp = "group"): mark is string {
+  if (typeof mark !== "string") return false;
+  const n = [...mark].length;
+  if (n < 1 || n > 4 || BAD_MARK.test(mark)) return false;
+  return prop === "group" || !/^\p{Zs}+$/u.test(mark);
 }
 
 /** A number rule as the editor's fetch accepts it; anything else is dropped. */
@@ -75,8 +77,8 @@ export function isNumberRule(x: unknown): x is NumberRule {
   if (!Array.isArray(r.specificity) || r.specificity.length !== 3) return false;
   if (!r.specificity.every((n) => typeof n === "number") || typeof r.order !== "number")
     return false;
-  if (r.decimal !== undefined && !isNumberMark(r.decimal)) return false;
-  if (r.minus !== undefined && !isNumberMark(r.minus)) return false;
+  if (r.decimal !== undefined && !isNumberMark(r.decimal, "decimal")) return false;
+  if (r.minus !== undefined && !isNumberMark(r.minus, "minus")) return false;
   return r.group === undefined || r.group === null || isNumberMark(r.group);
 }
 
@@ -188,8 +190,6 @@ export function resolveBreaks(
   }
   return { before: before?.before === "page", after: after?.after === "page" };
 }
-
-type NumberProp = "decimal" | "group" | "minus";
 
 /** The rule that sets `prop` on `el` itself, if any. */
 function winnerFor(

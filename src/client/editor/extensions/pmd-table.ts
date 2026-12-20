@@ -69,6 +69,9 @@ function formatSig(f: NumberFormat): string {
  */
 const MAX_FORMAT_WORK = 2_000_000;
 
+/** The body every block sits in: marks a style sets on `body` reach every table. */
+const BODY: StyleElement = { type: "body", classes: [] };
+
 function cellKey(row: TableRowView, col: number): string {
   return `${row.id ?? ""}\u0000${row.classes.join(".")}\u0000${col}`;
 }
@@ -90,13 +93,13 @@ function formatsFor(
     }
   }
   // Each resolve visits every rule for each of 3 marks at each level, at worst.
-  if (wanted.size * rules.length * 3 * (outer.length + 3) > MAX_FORMAT_WORK) return null;
+  if (wanted.size * rules.length * 3 * (outer.length + 4) > MAX_FORMAT_WORK) return null;
   const table: StyleElement = { type: "table", id: t.id, classes: t.classes };
   const out = new Map<string, NumberFormat>();
   for (const [key, { row, col }] of wanted) {
     const tr: StyleElement = { type: "tr", id: row.id, classes: row.classes };
     const td: StyleElement = { type: "td", classes: t.columns[col]?.classes ?? [] };
-    out.set(key, resolveNumberFormat(rules, td, [...outer, table, tr]));
+    out.set(key, resolveNumberFormat(rules, td, [BODY, ...outer, table, tr]));
   }
   return out;
 }
@@ -202,36 +205,38 @@ function tableEl(
  * Decorations for one raw paragraph that reads as a table, or false when it
  * does not (then it is drawn as any raw paragraph is). `shown` is whether its
  * source shows: the local selection, an annotation or the active find match is
- * in it. `outer` is what the block sits inside, outermost first (`tableAncestors`).
+ * in it. `outerOf` gives what the block sits inside, outermost first
+ * (`tableAncestors`), asked only for a drawn table with number rules.
  */
 export function decorateTable(
   node: PmNode,
   pos: number,
   shown: boolean,
   rules: readonly NumberRule[],
-  outer: readonly StyleElement[],
+  outerOf: () => readonly StyleElement[],
   metaKey: PluginKey,
   out: Decoration[],
 ): boolean {
   const end = pos + node.nodeSize;
-  if (shown) {
-    // Read by its grammar alone: the block is being edited, and parsing every cell
-    // on each keystroke would cost a big table's typing.
+  // While shown the block is read by its grammar alone: it is being edited, and
+  // parsing every cell on each keystroke would cost a big table's typing.
+  const t = shown ? null : tableViewOf(node);
+  if (!t) {
+    // Shown, or a table the drawing leaves as source (past the caps, an odd shape):
+    // the source, in mono, still a link target by the directive's id.
     const el = rawTableOf(node);
     if (!el) return false;
     const idAttr = el.id ? { "data-pmd-id": el.id } : {};
     out.push(Decoration.node(pos, end, { class: "pmd-table-source", ...idAttr }));
     return true;
   }
-  const t = tableViewOf(node);
-  if (!t) return false;
   const idAttr = t.id ? { "data-pmd-id": t.id } : {};
   const start = pos + 1;
   const last = start + node.content.size;
   out.push(Decoration.node(pos, end, { class: "pmd-table-drawn", ...idAttr }));
   out.push(Decoration.inline(start, last - 1, { class: "pmd-hide" }));
   out.push(Decoration.inline(last - 1, last, { class: "pmd-anchor" }));
-  const drawn = drawnFor(node, t, rules, outer);
+  const drawn = drawnFor(node, t, rules, rules.length > 0 ? outerOf() : []);
   const make = (view: EditorView, getPos: () => number | undefined) => {
     const pressAt = (e: MouseEvent, at: number) => {
       // Shift extends a selection; only a plain press moves the caret.

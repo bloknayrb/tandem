@@ -185,7 +185,7 @@ describe("readNumberRules", () => {
     }
     // Spaces a document may group with are fine.
     expect(readNumberRules('td { number-group: "\u2009" }')[0].group).toBe("\u2009");
-    expect(isNumberMark("'")).toBe(true);
+    expect(isNumberMark("\u00A0")).toBe(true);
   });
 
   it("refuses a plus sign as a mark, and drops a group mark equal to the decimal mark", () => {
@@ -195,6 +195,21 @@ describe("readNumberRules", () => {
       decimal: ".",
       group: null,
       minus: "-",
+    });
+  });
+
+  it("refuses a blank minus or decimal mark, and letters that read as digits", () => {
+    expect(readNumberRules('td { number-minus: " " }')).toEqual([]);
+    expect(readNumberRules('td { number-decimal: "\u2009" }')).toEqual([]);
+    expect(readNumberRules('td { number-group: "l" }')).toEqual([]);
+    expect(readNumberRules('td { number-minus: "\u3164" }')).toEqual([]);
+    expect(readNumberRules('td { number-group: " " }')[0].group).toBe(" ");
+  });
+
+  it("reads a mark in single quotes too", () => {
+    expect(readNumberRules("table { number-decimal: ','; number-group: '.' }")[0]).toMatchObject({
+      decimal: ",",
+      group: ".",
     });
   });
 

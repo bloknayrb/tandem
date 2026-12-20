@@ -166,7 +166,7 @@ describe("drawing a raw table (PR B)", () => {
     expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
   });
 
-  it("shows the source while the active find match is in it", () => {
+  it("shows the source while a find match is in it", () => {
     const [order] = tables();
     const editor = makeEditor([para("Before."), rawBlock(order)], "pmd", true);
     caretAtStart(editor);
@@ -184,6 +184,11 @@ describe("drawing a raw table (PR B)", () => {
       wholeWord: false,
       regexMode: false,
     });
+    expect(editor.view.dom.querySelector("table.pmd-table")).not.toBeNull();
+    // A match that is not the active one shows the source too, so it can be seen.
+    editor.commands.find({ query: "e", caseSensitive: false, wholeWord: false, regexMode: false });
+    expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
+    editor.commands.findClose();
     expect(editor.view.dom.querySelector("table.pmd-table")).not.toBeNull();
   });
 
@@ -230,6 +235,29 @@ describe("drawing a raw table (PR B)", () => {
     });
     const cells = [...(editor.view.dom.querySelector("tbody tr") as Element).children];
     expect([cells[1].textContent, cells[2].textContent]).toEqual(["1.200", "4,50"]);
+  });
+
+  it("lets marks set on body reach a drawn table", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: {},
+      numbers: readNumberRules('body { number-decimal: ","; number-group: "." }'),
+    });
+    const cells = [...(editor.view.dom.querySelector("tbody tr") as Element).children];
+    expect([cells[1].textContent, cells[2].textContent]).toEqual(["1.200", "4,50"]);
+  });
+
+  it("keeps a table too big to draw a link target by its id, with the caret elsewhere", () => {
+    const rows = Array.from({ length: 5001 }, (_, k) => `| r${k} |`).join("\n");
+    const editor = makeEditor([
+      para("Before."),
+      rawBlock(`::: table {#big}\n| h |\n| - |\n${rows}\n:::`),
+    ]);
+    caretAtStart(editor);
+    expect(editor.view.dom.querySelector('[data-pmd-id="big"]')).not.toBeNull();
   });
 
   it("puts the caret at the block's start when the caption is pressed", () => {
