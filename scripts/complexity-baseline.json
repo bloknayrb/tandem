@@ -40,7 +40,7 @@
     "src/client/hooks/useIntegrationWizard.svelte.ts|Async arrow function#2": 16,
     "src/client/hooks/useRadioGroup.svelte.ts|Arrow function": 18,
     "src/client/hooks/useTandemSettings.ts|Function 'loadSettings'": 52,
-    "src/client/hooks/useTandemSettings.ts|Function 'normalizeKnownFields'": 48,
+    "src/client/hooks/useTandemSettings.ts|Function 'normalizeKnownFields'": 45,
     "src/client/hooks/useTandemSettings.ts|Function 'parseModels'": 32,
     "src/client/notifications/chimes.ts|Async function 'request'": 16,
     "src/client/ownership/owner-view.ts|Function 'readChatOwner'": 20,

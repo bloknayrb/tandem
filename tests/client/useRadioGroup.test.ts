@@ -159,4 +159,27 @@ describe("createRadioGroup — roving focus (the shipped hook's one extra behavi
     expect(document.activeElement).toBe(radios[1]);
     container.remove();
   });
+
+  it("reads a values getter on every key press, so a radio added while mounted is reachable", () => {
+    let values: readonly string[] = ["light", "dark"];
+    const { container } = mountGroup(["light", "dark", "console"]);
+    const setValue = vi.fn();
+    const { handleKeyDown, tabIndexFor } = createRadioGroup(
+      () => "dark",
+      () => values,
+      setValue,
+    );
+    container.addEventListener("keydown", handleKeyDown);
+
+    const press = () =>
+      container.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    press();
+    expect(setValue).toHaveBeenLastCalledWith("light");
+
+    values = ["light", "dark", "console"];
+    press();
+    expect(setValue).toHaveBeenLastCalledWith("console");
+    expect(tabIndexFor("dark")).toBe(0);
+    container.remove();
+  });
 });

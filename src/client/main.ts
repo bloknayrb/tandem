@@ -4,6 +4,7 @@ import { initializeStore } from "./hooks/useModels.svelte";
 import Root from "./Root.svelte";
 import { initCrashReporting } from "./sentry";
 import "./actions/scroll-fade.css";
+import "./shell/console-theme.css";
 
 // Global context-menu allowlist (#994) — installed once, for the app's
 // lifetime, before mount. Suppresses the WebView's default menu everywhere

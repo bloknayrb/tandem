@@ -1,0 +1,205 @@
+/*
+ * Console theme shapes — the LCARS-style easter egg (see console-unlock.svelte.ts).
+ *
+ * Colours come only from the console block's tokens in index.html
+ * (`--tandem-lcars-*` and the semantic families); this file holds shapes.
+ * Every rule but the swatch is scoped to `:root[data-theme="console"]`, whose
+ * weight (0,3,0) beats a component's scoped class (0,2,0) without !important.
+ *
+ * Case: uppercase is for static chrome labels only. File names, card bodies
+ * and chat text keep the user's own case.
+ */
+
+/* The brand menu's swatch must show Console's colour while the user is still
+   in another theme, so this one rule is unscoped. TitleBar's scoped
+   `.brand-theme-dot` sets no background, so nothing outranks it. */
+.brand-theme-sw[data-theme-swatch="console"] .brand-theme-dot {
+  background: var(--tandem-swatch-console);
+}
+
+/* ---- Frame: the two LCARS elbows ---------------------------------------
+   Fixed, decorative and click-through. The top elbow runs along the window's
+   top edge and down the left; the bottom one closes the frame. A thick border
+   plus a large outer radius gives the elbow its inner curve for free. */
+:root[data-theme="console"] body::before,
+:root[data-theme="console"] body::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  width: calc(100vw - 172px);
+  height: 50vh;
+  border-left: 10px solid var(--tandem-lcars-orange);
+  pointer-events: none;
+  z-index: 1;
+}
+:root[data-theme="console"] body::before {
+  top: 0;
+  border-top: 8px solid var(--tandem-lcars-orange);
+  border-top-left-radius: 40px;
+}
+:root[data-theme="console"] body::after {
+  bottom: 0;
+  width: calc(100vw - 180px);
+  border-left-color: var(--tandem-lcars-lilac);
+  border-bottom: 8px solid var(--tandem-lcars-lilac);
+  border-bottom-left-radius: 40px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="console"] body:not(.tandem-reduce-motion)::before,
+  :root[data-theme="console"] body:not(.tandem-reduce-motion)::after {
+    animation-name: tandem-console-sweep;
+    animation-duration: 400ms;
+    animation-timing-function: ease-out;
+  }
+}
+@keyframes tandem-console-sweep {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+/* The OS owns every colour in Windows High Contrast; drop the decoration. */
+@media (forced-colors: active) {
+  :root[data-theme="console"] body::before,
+  :root[data-theme="console"] body::after {
+    display: none;
+  }
+}
+
+/* Form controls default to the system face; give them Antonio unless a
+   component chose a face itself (`:where` keeps this at element weight). */
+:where(:root[data-theme="console"]) :is(button, input, select, textarea) {
+  font-family: var(--tandem-font-sans);
+}
+
+/* Move the whole app clear of the left frame bar, so nothing flush with the
+   window edge (rails, the editor column) is drawn under it. Horizontal only:
+   the app's root is 100vh tall, and the top and bottom bands sit over the
+   title bar's drag strip and the empty edge under the status pills. */
+:root[data-theme="console"] #root {
+  padding-left: 10px;
+}
+
+/* ---- Focus: on the LCARS blocks the orange accent ring would vanish, so
+   there it sits on the black gap outside the block. Scoped to the blocks:
+   other rings are inset on purpose (overflow-clipped groups, rail seams). */
+:root[data-theme="console"] :is(.tab-add-pill, .rail-tab, .mode-toggle button):focus-visible {
+  outline-offset: 2px;
+}
+/* TabItem rings itself in --tandem-border, which the tab re-points to
+   transparent below; give it a real colour. */
+:root[data-theme="console"] .tab-pill:focus-visible {
+  outline: 2px solid var(--tandem-lcars-periwinkle);
+  outline-offset: 2px;
+}
+
+/* ---- Title bar: tabs are tan blocks, the active one orange. -------------
+   TabItem paints itself with inline styles from tokens, so the tab re-points
+   those tokens on itself rather than fighting the inline declarations. */
+:root[data-theme="console"] .tab-pill {
+  --tandem-surface: var(--tandem-lcars-tan);
+  --tandem-surface-muted: var(--tandem-lcars-tan);
+  --tandem-fg: var(--tandem-lcars-ink);
+  --tandem-fg-muted: var(--tandem-lcars-ink);
+  --tandem-fg-subtle: var(--tandem-lcars-ink);
+  --tandem-border: transparent;
+  --tandem-shadow-1: none;
+  /* The unsaved dot and saved tick would vanish on a tan/orange block. */
+  --tandem-warning: var(--tandem-lcars-ink);
+  --tandem-success: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .tab-pill[data-active="true"] {
+  --tandem-surface: var(--tandem-lcars-orange);
+  --tandem-surface-muted: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .tab-add-pill {
+  background: var(--tandem-lcars-peach);
+  color: var(--tandem-lcars-ink);
+  border-color: transparent;
+}
+
+:root[data-theme="console"] .mode-toggle {
+  background: var(--tandem-lcars-bluegrey);
+  border-color: transparent;
+}
+:root[data-theme="console"] .mode-toggle .thumb {
+  background: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .mode-toggle button {
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] :is(.mode-toggle button, .rail-tab) {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* ---- Floating chrome: black pills ringed in LCARS colour; elevation
+   shadows would vanish on #000 anyway. */
+:root[data-theme="console"] .tandem-floating-pill {
+  --c7-pill-shadow: none;
+  border: 2px solid var(--tandem-lcars-bluegrey);
+}
+:root[data-theme="console"] .tandem-status-pill {
+  border-color: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .tandem-floating-pill {
+  border-color: var(--tandem-lcars-periwinkle);
+}
+
+/* ---- Side panel: Annotations / Chat as blocks. -------------------------- */
+:root[data-theme="console"] .rail-tabs-track {
+  background: transparent;
+  border-color: transparent;
+  gap: 6px;
+}
+:root[data-theme="console"] .rail-tab {
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  border-radius: var(--tandem-r-pill);
+}
+:root[data-theme="console"] .rail-tab.on {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+}
+
+/* ---- Cards: a bracket bar on the left, coloured by kind; a note's bar is
+   broken, the console's mark for "private". */
+:root[data-theme="console"] :is(.tandem-annotation-card, .chat-bubble) {
+  border: 0;
+  border-left: 10px solid var(--tandem-lcars-periwinkle);
+  border-radius: var(--tandem-r-5) var(--tandem-r-2) var(--tandem-r-2) var(--tandem-r-5);
+}
+/* Drop the resting shadow only: a card's focus and review-target rings are
+   box-shadows too, and must survive. */
+:root[data-theme="console"]
+  :is(.tandem-annotation-card, .chat-bubble):not(:focus-visible, .is-review-target) {
+  box-shadow: none;
+}
+:root[data-theme="console"] .tandem-annotation-card[data-annotation-type="highlight"] {
+  border-left-color: var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] .tandem-annotation-card[data-annotation-type="note"] {
+  border-left-color: var(--tandem-lcars-lilac);
+  border-left-style: dashed;
+}
+
+/* ---- Chat: Claude's lines bracket from the left, yours from the right. -- */
+:root[data-theme="console"] .chat-bubble {
+  border-left-color: var(--tandem-lcars-peach);
+}
+:root[data-theme="console"] .chat-bubble.user {
+  border-left: 0;
+  border-right: 10px solid var(--tandem-lcars-orange);
+  border-radius: var(--tandem-r-2) var(--tandem-r-5) var(--tandem-r-5) var(--tandem-r-2);
+}
+
+/* ---- Document: headings in orange, as console section titles. ---------- */
+:root[data-theme="console"] .ProseMirror h1,
+:root[data-theme="console"] .ProseMirror h2 {
+  color: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .ProseMirror h3 {
+  color: var(--tandem-lcars-peach);
+}

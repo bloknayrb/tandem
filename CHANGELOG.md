@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A hidden colour scheme.** There is a fifth one now, and it isn't in the menu until you find it. Hint: the Tandem mark in the top-left corner likes attention.
 - **Images in a `.pmd` show as pictures.** An image stored in the file (a PNG, JPEG, GIF or WebP asset) now draws in the text at its own size, shrunk to fit the page width, instead of as its description. Tandem checks each one before it is shown: an SVG, an image whose contents don't match its type, one larger than 16,384 pixels a side or 40 megapixels, and anything past 200 images or 200 megapixels in one file shows its description instead, as does an image that isn't stored in the file. Put the cursor on an image to edit its source. A `.pmd` opened by upload shows descriptions only.
 
 ### Fixed

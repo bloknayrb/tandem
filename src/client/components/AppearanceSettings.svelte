@@ -7,6 +7,7 @@ import type {
   TextSize,
   ThemePreference,
 } from "../hooks/useTandemSettings.svelte";
+import { settingsThemeValues } from "../shell/theme-options";
 import { disabledControlStyle } from "../utils/colors";
 import "./settings-card.css";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
@@ -14,6 +15,14 @@ import type { SettingsTabContext } from "./SettingsModal.svelte";
 type Props = SettingsTabContext;
 
 let { settings, onUpdate, readOnly }: Props = $props();
+
+const THEME_LABEL: Record<ThemePreference, string> = {
+  light: "Light",
+  warm: "Warm",
+  dark: "Dark",
+  system: "System",
+  console: "Console",
+};
 
 const sectionLabelStyle =
   "font-size: 11px; font-weight: 600; color: var(--tandem-fg); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;";
@@ -52,7 +61,7 @@ function cardStyle(selected: boolean, disabled?: boolean): string {
 // holds it, for both the hook's arrow-key path and its `activate()` click path.
 const themeRg = createRadioGroup<ThemePreference>(
   () => settings.theme,
-  ["light", "warm", "dark", "system"] as const,
+  () => settingsThemeValues(settings.theme),
   (t) => onUpdate({ theme: t }),
   () => readOnly,
 );
@@ -86,7 +95,7 @@ const densityRg = createRadioGroup<Density>(
     onkeydown={themeRg.handleKeyDown}
     style="display: flex; gap: var(--tandem-space-2);"
   >
-    {#each (["light", "warm", "dark", "system"] as const) as t (t)}
+    {#each settingsThemeValues(settings.theme) as t (t)}
       <button
         data-testid={`theme-${t}-btn`}
         role="radio"
@@ -97,7 +106,7 @@ const densityRg = createRadioGroup<Density>(
         class="settings-card"
         style={cardStyle(settings.theme === t, readOnly)}
       >
-        {t === "light" ? "Light" : t === "warm" ? "Warm" : t === "dark" ? "Dark" : "System"}
+        {THEME_LABEL[t]}
       </button>
     {/each}
   </div>
@@ -214,11 +223,19 @@ const densityRg = createRadioGroup<Density>(
       step="1"
       aria-labelledby="settings-accent-color-label"
       value={settings.accentHue}
-      disabled={readOnly}
+      disabled={readOnly || settings.theme === "console"}
       oninput={(e) => onUpdate({ accentHue: Number((e.target as HTMLInputElement).value) })}
-      style="flex: 1; accent-color: var(--tandem-accent); {disabledControlStyle(readOnly, 'auto')}"
+      style="flex: 1; accent-color: var(--tandem-accent); {disabledControlStyle(readOnly || settings.theme === 'console', 'auto')}"
     />
   </div>
+  {#if settings.theme === "console"}
+    <div
+      data-testid="accent-hue-console-note"
+      style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);"
+    >
+      Console keeps its own orange. Pick another theme to change the accent.
+    </div>
+  {/if}
 </div>
 
 <!-- Density -->

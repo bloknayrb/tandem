@@ -1,3 +1,4 @@
+accent-hue-console-note
 accent-hue-slider
 accept-blocked-{*}
 accept-btn-{*}

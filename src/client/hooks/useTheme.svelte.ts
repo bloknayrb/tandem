@@ -1,5 +1,11 @@
 import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
 import type { TandemNotification } from "@shared/types.js";
+import { untrack } from "svelte";
+import {
+  consoleUnlock,
+  installConsoleUnlock,
+  rememberConsoleUnlocked,
+} from "../shell/console-unlock.svelte.js";
 import type { SystemLightVariant, ThemePreference } from "./useTandemSettings.js";
 import { initTauriTheme, setNativeTheme, tauriTheme } from "./useTauriTheme.svelte.js";
 import type { ResolvedTheme } from "./useTheme.js";
@@ -65,12 +71,21 @@ export function resolveTheme(
  *   light: oklch(0.985 0.004 80)  ≈ #fafaf9
  *   dark:  oklch(0.18 0.012 270)  ≈ #1c1c24
  *   warm:  oklch(0.945 0.012 70)  ≈ #f1ead9
+ *   console: #000000 (exact)
+ * and the pre-paint script in index.html (pinned by theme-color-meta.test.ts).
  */
+export const THEME_COLOR_META: Readonly<Record<ResolvedTheme, string>> = {
+  light: "#fafaf9",
+  dark: "#1c1c24",
+  warm: "#f1ead9",
+  console: "#000000",
+};
+
 function syncThemeColorMeta(resolved: ResolvedTheme): void {
   try {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (meta) {
-      meta.content = resolved === "dark" ? "#1c1c24" : resolved === "warm" ? "#f1ead9" : "#fafaf9";
+      meta.content = THEME_COLOR_META[resolved];
     }
   } catch {
     // Guard against SSR or DOM-less test environments where document may throw.
@@ -163,6 +178,12 @@ export function createTheme(
   // onThemeChanged subscription with no compile error.
   initTauriTheme(push);
 
+  // The Console easter egg's brand-mark click counter. The effect owns the
+  // listener so HMR and repeated calls never stack two (each click would then
+  // count twice); it is skipped once unlocked, and the unlock re-runs the
+  // effect, whose teardown removes it.
+  $effect(() => (consoleUnlock.unlocked ? undefined : installConsoleUnlock(push)));
+
   $effect(() => {
     const pref = getPref();
     const lightVariant = getLightVariant();
@@ -198,6 +219,11 @@ export function createTheme(
     //
     // All native read-backs are written through the async `acceptReadback`
     // gate in useTauriTheme.svelte.ts instead.
+
+    // A saved Console choice keeps Console listed after the user switches
+    // away, even if the unlock flag was lost (storage cleared, another origin).
+    // Untracked read, so the theme effect never subscribes to the flag.
+    if (pref === "console" && !untrack(() => consoleUnlock.unlocked)) rememberConsoleUnlocked();
 
     return applyTheme(pref, lightVariant);
   });

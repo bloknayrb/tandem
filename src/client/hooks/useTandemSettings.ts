@@ -53,7 +53,9 @@ export const EDITOR_MEASURE_LABEL: Readonly<Record<EditorMeasure, string>> = {
   full: "Full",
 };
 
-export type ThemePreference = "light" | "dark" | "warm" | "system";
+export type ThemePreference = "light" | "dark" | "warm" | "console" | "system";
+/** Every saved value `theme` accepts; anything else falls back to the default. */
+export const THEMES: readonly ThemePreference[] = ["light", "dark", "warm", "console", "system"];
 /**
  * When `theme === "system"` and the OS reports a LIGHT appearance, this picks
  * which light-family theme to resolve to: the neutral `"light"` (default,
@@ -679,13 +681,7 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
       parsed.textSize === "s" || parsed.textSize === "m" || parsed.textSize === "l"
         ? parsed.textSize
         : DEFAULTS.textSize,
-    theme:
-      parsed.theme === "light" ||
-      parsed.theme === "dark" ||
-      parsed.theme === "warm" ||
-      parsed.theme === "system"
-        ? parsed.theme
-        : DEFAULTS.theme,
+    theme: isOneOf(THEMES, parsed.theme) ? parsed.theme : DEFAULTS.theme,
     systemLightVariant: parsed.systemLightVariant === "warm" ? "warm" : DEFAULTS.systemLightVariant,
     accentHue:
       typeof parsed.accentHue === "number" && parsed.accentHue >= 0 && parsed.accentHue <= 360
