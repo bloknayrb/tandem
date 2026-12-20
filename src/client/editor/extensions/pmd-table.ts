@@ -348,7 +348,9 @@ export function decorateTable(
       view.focus();
       const target = Math.min(p + at, view.state.doc.content.size);
       // Shift extends the selection from its anchor to the pressed cell's source.
-      const anchor = e.shiftKey ? view.state.selection.anchor : target;
+      // Only a text selection's anchor is in text (Select All's or a node's is not).
+      const sel = view.state.selection;
+      const anchor = e.shiftKey && sel instanceof TextSelection ? sel.anchor : target;
       const caret = TextSelection.create(view.state.doc, anchor, target); // selection-ok: a collapsed caret on a press; a shift-press extends the user's own selection to the cell
       // The press never reaches the view's own mousedown (stopEvent), so no hold is
       // taken; any left over is let go in the same step so the source shows at once.

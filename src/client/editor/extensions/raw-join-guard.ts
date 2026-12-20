@@ -35,9 +35,11 @@ import { isRaw, RAW_ATTRS } from "./markdown-html";
  * Android input, paste, cut, drop, a suggestion's Accept), and a paste of more
  * than one block inside a raw block with text after the caret, is refused outright by
  * `filterTransaction` (`joinsRaw`), and a caller that must know checks that the
- * document changed. A refused DOM-born change is redrawn by ProseMirror itself:
- * the DOM observer marked the touched views dirty, and `updateState` with the
- * unchanged state rebuilds every view that no longer matches. A remote step
+ * document changed. Cut is the exception: it copies, then deletes as Backspace
+ * would. A refused DOM-born change is redrawn: the DOM observer marked the
+ * touched views dirty, and `updateState` with the unchanged state (called
+ * here, since Tiptap skips it for a refused transaction) rebuilds every view
+ * that no longer matches. A remote step
  * (`ySync`) is never refused: it is already in the shared document.
  */
 export const RawJoinGuardExtension = Extension.create({
@@ -46,10 +48,23 @@ export const RawJoinGuardExtension = Extension.create({
   priority: 1000,
 
   addProseMirrorPlugins() {
+    let current: EditorView | null = null;
     return [
       new Plugin({
         key: new PluginKey("rawJoinGuard"),
-        filterTransaction: (tr) => !joinsRaw(tr),
+        view(view) {
+          current = view;
+          return { destroy: () => void (current = null) };
+        },
+        filterTransaction: (tr) => {
+          if (!joinsRaw(tr)) return true;
+          // Tiptap returns before `updateState` when its root transaction is
+          // filtered out, so a change the browser already made would stay on
+          // screen. Redraw once the dispatch is over.
+          const view = current;
+          if (view) queueMicrotask(() => redraw(view));
+          return false;
+        },
         props: {
           handleKeyDown(view, event) {
             const dir = deleteDirection(event);
@@ -61,7 +76,29 @@ export const RawJoinGuardExtension = Extension.create({
             const tr = rawJoinStep($from, $to, -1, view);
             if (tr === undefined) return false;
             if (tr) view.dispatch(tr.insertText(text, $from.pos).scrollIntoView());
+            else redraw(view); // the browser may already have typed it
             return true;
+          },
+          handleDOMEvents: {
+            // ProseMirror's cut writes the clipboard, then deletes the selection,
+            // which the filter refuses at a seam. The split delete follows it, so
+            // Cut moves text the way Backspace removes it; across containers,
+            // where Backspace does nothing, Cut does nothing either.
+            cut(view, event) {
+              const { state } = view;
+              const { $from, $to } = state.selection;
+              if ($from.pos === $to.pos) return false;
+              const tr = rawJoinStep($from, $to, -1, view);
+              if (tr === undefined) return false;
+              if (!tr) {
+                event.preventDefault();
+                return true;
+              }
+              queueMicrotask(() => {
+                if (view.state === state) view.dispatch(tr.setMeta("uiEvent", "cut"));
+              });
+              return false;
+            },
           },
         },
       }),
@@ -201,6 +238,11 @@ function seamNeighbour($pos: ResolvedPos, dir: -1 | 1): { node: PmNode } | null 
   const node = parent.child(k);
   if (!node.isTextblock || node.content.size === 0) return null;
   return kindOf(node) === kindOf(block) ? null : { node };
+}
+
+/** Rebuilds every view whose DOM no longer matches the (unchanged) state. */
+function redraw(view: EditorView): void {
+  if (!view.isDestroyed) view.updateState(view.state);
 }
 
 /** A raw-markdown block the "Show raw markdown" switch is hiding (editor.css). */

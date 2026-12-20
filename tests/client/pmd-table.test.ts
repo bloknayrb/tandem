@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Editor, type JSONContent } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
@@ -474,6 +474,19 @@ describe("drawing a raw table (PR B)", () => {
       new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, shiftKey: true }),
     );
     expect(editor.state.selection.anchor).toBe(1);
+    expect(editor.state.selection.head).toBeGreaterThan(10);
+  });
+
+  it("puts a collapsed caret on a shift-press when the selection is not text", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)));
+    const cell = editor.view.dom.querySelector("tbody tr td") as HTMLElement;
+    cell.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, shiftKey: true }),
+    );
+    expect(editor.state.selection).toBeInstanceOf(TextSelection);
+    expect(editor.state.selection.empty).toBe(true);
     expect(editor.state.selection.head).toBeGreaterThan(10);
   });
 

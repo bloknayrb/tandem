@@ -3,7 +3,7 @@ import { Fragment, Slice } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import { ReplaceAroundStep } from "@tiptap/pm/transform";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { deleteDirection } from "../../src/client/editor/extensions/raw-join-guard";
@@ -300,6 +300,49 @@ describe("raw join guard", () => {
     } as Annotation;
     expect(applySuggestion(ann, editor, new Y.Doc())).toBe(false);
     expect(editor.state.doc.eq(before)).toBe(true);
+  });
+
+  it("redraws after refusing a change, since Tiptap skips the redraw", async () => {
+    const editor = makeEditor([para("Prose."), raw("<div>x</div>")]);
+    const spy = vi.spyOn(editor.view, "updateState");
+    editor.view.dispatch(editor.state.tr.delete(3, 13));
+    expect(editor.state.doc.childCount).toBe(2);
+    await Promise.resolve();
+    expect(spy).toHaveBeenCalledWith(editor.view.state);
+  });
+
+  it("cuts across the seam as Backspace deletes, after the clipboard is written", async () => {
+    const editor = makeEditor([para("Prose."), raw("<div>x</div>")]);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 4, 14)),
+    );
+    const event = new Event("cut", { cancelable: true });
+    const handled = editor.view.someProp("handleDOMEvents", (h) =>
+      h.cut?.(editor.view, event as ClipboardEvent),
+    );
+    expect(handled).toBeFalsy(); // ProseMirror's own cut still writes the clipboard
+    editor.view.dispatch(editor.state.tr.deleteSelection()); // ...and its delete is refused
+    await Promise.resolve();
+    expect(texts(editor)).toEqual([
+      ["Pro", false],
+      ["x</div>", true],
+    ]);
+  });
+
+  it("does nothing on a cut across containers, where Backspace does nothing", () => {
+    const editor = makeEditor([
+      { type: "blockquote", content: [para("Prose.")] },
+      raw("<div>x</div>"),
+    ]);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 5, 16)),
+    );
+    const event = new Event("cut", { cancelable: true });
+    const handled = editor.view.someProp("handleDOMEvents", (h) =>
+      h.cut?.(editor.view, event as ClipboardEvent),
+    );
+    expect(handled).toBe(true);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it("leaves joins between two ordinary paragraphs alone", () => {

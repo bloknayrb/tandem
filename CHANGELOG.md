@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Backspace and Delete no longer merge source with ordinary text.** Pressed between a paragraph and a block kept as source (an HTML block in a Markdown file; a directive line or a table in a `.pmd`), the key used to merge the two, and the next save then wrote the source as escaped text, or your text as raw source. The caret now steps into the neighbouring block instead (with any modifier held too), and deleting or typing over a selection that crosses the seam keeps the two blocks apart. Any other edit that would merge them (Enter, paste, cut) is not made.
+- **Backspace and Delete no longer merge source with ordinary text.** Pressed between a paragraph and a block kept as source (an HTML block in a Markdown file; a directive line or a table in a `.pmd`), the key used to merge the two, and the next save then wrote the source as escaped text, or your text as raw source. The caret now steps into the neighbouring block instead (with any modifier held too), and deleting or typing over a selection that crosses the seam keeps the two blocks apart; Cut does the same after copying. Any other edit that would merge them (Enter, paste) is not made.
 
 ## [1.1.0] - 2026-12-17
 
