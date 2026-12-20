@@ -2900,7 +2900,7 @@ const review = useAnnotationReview({
       message:
         reason === "no-editor"
           ? "Couldn't apply the suggestion — the editor isn't open. Switch out of source view and try again. The annotation was left pending."
-          : "Couldn't apply the suggestion — the text has changed. The annotation was left pending.",
+          : "Couldn't apply the suggestion — the text has changed, or the change would merge source with ordinary text. The annotation was left pending.",
       dedupKey: `suggestion-apply-failed:${ann.id}`,
       timestamp: Date.now(),
     }),

@@ -1,5 +1,7 @@
 import { Editor, type JSONContent } from "@tiptap/core";
+import { Fragment, Slice } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
+import { ReplaceAroundStep } from "@tiptap/pm/transform";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
@@ -86,11 +88,88 @@ describe("raw join guard", () => {
         ["Prose.", false],
       ]);
       expect(editor.state.selection.from).toBe(13);
+      // Shift-Delete off macOS is Cut, so it is left to the cut (and the filter).
+      if (mods.shiftKey) continue;
       caret(editor, 13);
       press(editor, "Delete", mods);
       expect(editor.state.doc.childCount).toBe(2);
       expect(editor.state.selection.from).toBe(15);
     }
+  });
+
+  it("refuses moving a heading into a list's last raw paragraph", () => {
+    const editor = makeEditor([
+      { type: "bulletList", content: [{ type: "listItem", content: [raw("<b>x</b>")] }] },
+      heading("Totals"),
+    ]);
+    const before = editor.state.doc;
+    const start = before.child(0).nodeSize + 1; // start of "Totals"
+    caret(editor, start);
+    press(editor, "Backspace"); // the list keymap's own join
+    expect(editor.state.doc.eq(before)).toBe(true);
+    // ProseMirror's `deleteBarrier` (its last branch, reached where the heading
+    // cannot be wrapped into the list) moves the heading's text in one
+    // ReplaceAroundStep whose range ends past the heading. Built as it builds it.
+    const list = before.child(0);
+    const item = list.child(0);
+    const end = Fragment.from(
+      list.copy(Fragment.from(item.copy(Fragment.from(item.child(0).copy())))),
+    );
+    const cut = list.nodeSize;
+    const size = before.child(1).nodeSize;
+    const tr = editor.state.tr.step(
+      new ReplaceAroundStep(
+        cut - 3,
+        cut + size,
+        cut + 1,
+        cut + size - 1,
+        new Slice(end, 3, 0),
+        0,
+        true,
+      ),
+    );
+    expect(tr.doc.textContent).toBe("<b>x</b>Totals"); // the merge it would make
+    editor.view.dispatch(tr);
+    expect(editor.state.doc.eq(before)).toBe(true);
+  });
+
+  it("refuses a multi-block paste inside a raw block, and allows one at its end", () => {
+    const editor = makeEditor([raw("<div>x</div>")]);
+    const { schema } = editor.state;
+    const two = new Slice(
+      Fragment.from([
+        schema.node("paragraph", null, schema.text("a")),
+        schema.node("paragraph", null, schema.text("b")),
+      ]),
+      1,
+      1,
+    );
+    const before = editor.state.doc;
+    editor.view.dispatch(editor.state.tr.replace(6, 6, two));
+    expect(editor.state.doc.eq(before)).toBe(true);
+    // One block's text pasted inside stays in the raw block.
+    editor.view.dispatch(
+      editor.state.tr.replace(
+        6,
+        6,
+        new Slice(Fragment.from(schema.node("paragraph", null, schema.text("a"))), 1, 1),
+      ),
+    );
+    expect(texts(editor)).toEqual([["<div>ax</div>", true]]);
+    // At the block's end no raw text follows, so nothing changes kind.
+    editor.view.dispatch(editor.state.tr.replace(14, 14, two));
+    expect(texts(editor)).toEqual([
+      ["<div>ax</div>a", true],
+      ["b", false],
+    ]);
+  });
+
+  it("still lets Enter split a raw block in the middle", () => {
+    const editor = makeEditor([raw("<div>x</div>")]);
+    caret(editor, 6);
+    press(editor, "Enter");
+    expect(editor.state.doc.childCount).toBe(2);
+    expect(editor.state.doc.child(1).textContent).toBe("x</div>");
   });
 
   it("guards a heading beside raw source too", () => {
@@ -246,6 +325,8 @@ describe("which keys delete which way", () => {
     expect(deleteDirection(key({ key: "Backspace", shiftKey: true }))).toBe(-1);
     expect(deleteDirection(key({ key: "Delete", ctrlKey: true }))).toBe(1);
     expect(deleteDirection(key({ key: "d", ctrlKey: true }))).toBe(0);
+    // Shift-Delete is Cut off macOS.
+    expect(deleteDirection(key({ key: "Delete", shiftKey: true }))).toBe(0);
   });
 
   it("reads macOS's own delete keys as its keymap binds them", () => {

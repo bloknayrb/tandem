@@ -291,14 +291,14 @@ function applyAsBlocks(
   const { lines, collapse } = plaintextBlockPlan(editor, from, newText);
   const asBlocks = collapse ? [lines.join(" ")] : lines;
 
-  //  Splitting is only correct where the receiving textblock is a direct child of  the doc — the
-  // same predicate, and the same measured reason, as the undo path's  `canRestoreBlockBoundary`:
-  // inside a list item a split yields ONE item holding  two paragraphs where two items belong, and
-  // inside a table cell it is worse.  The undo path has refused this since #1486; accept did not,
-  // which made two  halves of one feature disagree about the same document shape. Declining lets
+  // Splitting is only correct where the receiving textblock is a direct child of the doc: the
+  // same predicate, and the same measured reason, as the undo path's `canRestoreBlockBoundary`.
+  // Inside a list item a split yields ONE item holding two paragraphs where two items belong, and
+  // inside a table cell it is worse. The undo path has refused this since #1486; accept did not,
+  // which made two halves of one feature disagree about the same document shape. Declining lets
   // the caller fall back to the hard-break path.
   //
-  //  A heading needs no check: it collapses to a single block, so there is no  boundary to invent.
+  // A heading needs no check: it collapses to a single block, so there is no boundary to invent.
   if (asBlocks.length > 1 && !canRestoreBlockBoundary(editor, from)) return null;
 
   const nodes = asBlocks.map((line) =>

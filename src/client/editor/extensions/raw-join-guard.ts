@@ -13,7 +13,9 @@ import { isRaw, RAW_ATTRS } from "./markdown-html";
  * so the second block's surviving text would save as the wrong kind: raw
  * source escaped as prose, prose unescaped as source, an HTML line glued into
  * the frontmatter. A join that carries no text across (an empty block, or a
- * deletion that takes the rest of the second block) is fine and goes ahead. Every variant of the two keys is caught here, before the core keymap
+ * deletion that takes the rest of the second block) is fine and goes ahead.
+ *
+ * Every variant of the two keys is caught here, before the core keymap
  * (Shift, Mod and Alt with either key, and macOS's Ctrl-H and Ctrl-D), so none
  * reaches `joinBackward`, `joinForward` or `deleteSelection` across the seam.
  *
@@ -30,7 +32,8 @@ import { isRaw, RAW_ATTRS } from "./markdown-html";
  * what is typed into it next is never saved as source.
  *
  * Every other way to replace across the seam (Enter, an input rule, IME or
- * Android input, paste, cut, drop, a suggestion's Accept) is refused outright by
+ * Android input, paste, cut, drop, a suggestion's Accept), and a paste of more
+ * than one block inside a raw block with text after the caret, is refused outright by
  * `filterTransaction` (`joinsRaw`), and a caller that must know checks that the
  * document changed. A refused DOM-born change is redrawn by ProseMirror itself:
  * the DOM observer marked the touched views dirty, and `updateState` with the
@@ -74,15 +77,18 @@ export const RawJoinGuardExtension = Extension.create({
 export function deleteDirection(e: KeyboardEvent): -1 | 0 | 1 {
   const mac = isMacOS();
   if (e.key === "Backspace") return mac && e.ctrlKey && e.altKey ? 1 : -1;
-  if (e.key === "Delete") return 1;
-  if (!mac || e.metaKey) return 0;
+  // Shift-Delete off macOS is Cut: the cut runs, and the filter judges it.
+  if (e.key === "Delete") return !mac && e.shiftKey ? 0 : 1;
+  return mac && !e.metaKey ? macDeleteDirection(e) : 0;
+}
+
+/** macOS's own delete keys besides Backspace and Delete. */
+function macDeleteDirection(e: KeyboardEvent): -1 | 0 | 1 {
   // Option-D types a character, so it is known by its key code.
   if (e.altKey && !e.ctrlKey && e.code === "KeyD") return 1;
-  if (e.ctrlKey && !e.altKey) {
-    if (e.key === "h") return -1;
-    if (e.key === "d") return 1;
-  }
-  return 0;
+  if (!e.ctrlKey || e.altKey) return 0;
+  if (e.key === "h") return -1;
+  return e.key === "d" ? 1 : 0;
 }
 
 /** True when the key was handled here (a step, a split delete, or nothing done). */
@@ -136,15 +142,32 @@ function splitDelete(tr: Transaction, $from: ResolvedPos, $to: ResolvedPos): Tra
   return tr.setSelection(TextSelection.create(tr.doc, $from.pos)); // selection-ok: a caret where the deleted text began, on the user's key
 }
 
-/** Whether a local step of `tr` replaces across a raw seam (see the module header). */
+/**
+ * Whether a local step of `tr` would leave a block's surviving text in a
+ * textblock of another kind (see the module header). Three shapes reach it: a
+ * replace whose range ends in another block (a join), a replace at or inside a
+ * raw block whose slice ends in a new block (a multi-block paste: the raw
+ * block's tail would land in the slice's last, ordinary block), and a
+ * `ReplaceAroundStep` that moves a block's content into another textblock
+ * (`deleteBarrier`'s join of a heading into a list's last paragraph).
+ */
 export function joinsRaw(tr: Transaction): boolean {
   if (!tr.docChanged || tr.getMeta(ySyncPluginKey)) return false;
   return tr.steps.some((step, i) => {
-    if (!(step instanceof ReplaceStep || step instanceof ReplaceAroundStep)) return false;
-    const { from, to } = step as unknown as { from: number; to: number };
-    if (from === to) return false;
     const doc = tr.docs[i];
-    return crossesSeam(doc.resolve(from), doc.resolve(to));
+    if (step instanceof ReplaceAroundStep) {
+      const { from, to, gapFrom } = step as unknown as Record<string, number>;
+      const $from = doc.resolve(from);
+      return crossesSeam($from, doc.resolve(to)) || crossesSeam($from, doc.resolve(gapFrom));
+    }
+    if (!(step instanceof ReplaceStep)) return false;
+    const { to } = step as unknown as { to: number };
+    const $to = doc.resolve(to);
+    if (!$to.parent.isTextblock || $to.pos === $to.end()) return false;
+    // Where the text after `to` sits once the step is made.
+    const after = tr.docs[i + 1] ?? tr.doc;
+    const $tail = after.resolve(step.getMap().map(to, 1));
+    return $tail.parent.isTextblock && kindOf($tail.parent) !== kindOf($to.parent);
   });
 }
 
