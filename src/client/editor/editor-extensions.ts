@@ -17,6 +17,7 @@ import { FootnoteRefMark } from "./extensions/footnote-ref";
 import { ListItemCheckbox } from "./extensions/list-item-checkbox";
 import { ListSpreadExtension } from "./extensions/list-spread";
 import { MarkdownHtmlExtension } from "./extensions/markdown-html";
+import { RawJoinGuardExtension } from "./extensions/raw-join-guard";
 import { RawMarkdownMark } from "./extensions/raw-markdown";
 import { runColumnCommandWithReindex } from "./extensions/table-align-commands";
 import { TableColumnAlignExtension } from "./extensions/table-column-align";
@@ -429,6 +430,8 @@ export function buildSchemaExtensions(): AnyExtension[] {
     // extension's header comment.
     TableColumnAlignExtension,
     MarkdownHtmlExtension,
+    // Backspace and Delete never join raw source with ordinary text.
+    RawJoinGuardExtension,
     // Inline mark for verbatim markdown source (footnote/reference refs, inline
     // image/html). Name must match the server `rawMarkdown` delta key so it
     // round-trips through y-prosemirror. See raw-markdown.ts / #981.
