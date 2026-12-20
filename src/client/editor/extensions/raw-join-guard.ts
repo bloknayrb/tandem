@@ -166,7 +166,11 @@ function rawJoinStep(
     return state.tr.setSelection(TextSelection.create(state.doc, at)); // selection-ok: a caret step into the neighbour, on the user's key
   }
   if (!crossesSeam($from, $to)) return undefined;
-  if ($from.depth !== $to.depth || $from.node(-1) !== $to.node(-1)) return null;
+  if ($from.depth !== $to.depth || $from.node(-1) !== $to.node(-1)) {
+    // From a block's very start the native delete takes that block whole, so
+    // it merges nothing (and the filter still judges it).
+    return $from.pos === $from.start() ? undefined : null;
+  }
   return splitDelete(state.tr, $from, $to, typing);
 }
 

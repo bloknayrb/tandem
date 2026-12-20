@@ -16,7 +16,14 @@ export class RefusedChange extends Error {
   }
 }
 
-/** As `ranChange`, but throws `RefusedChange` when the document did not change. */
+/**
+ * As `ranChange`, but throws when it is false: `RefusedChange` when the document
+ * did not change, a plain error when a command failed after an earlier one in
+ * the chain had already changed it.
+ */
 export function runChange(editor: { state: { doc: unknown } }, run: () => boolean): void {
-  if (!ranChange(editor, run)) throw new RefusedChange();
+  const before = editor.state.doc;
+  const ran = run();
+  if (editor.state.doc === before) throw new RefusedChange();
+  if (!ran) throw new Error("part of the edit failed");
 }

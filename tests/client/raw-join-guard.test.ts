@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { deleteDirection } from "../../src/client/editor/extensions/raw-join-guard";
+import { RefusedChange, runChange } from "../../src/client/editor/utils/applied-run";
 import { applySuggestion } from "../../src/client/panels/useAnnotationReview.svelte";
 import type { Annotation } from "../../src/shared/types";
 
@@ -415,6 +416,24 @@ describe("raw join guard", () => {
     ]);
   });
 
+  it("leaves a delete from a block's start across containers to the native path", () => {
+    const editor = makeEditor([
+      raw("<div>a</div>"),
+      { type: "bulletList", content: [{ type: "listItem", content: [para("item text")] }] },
+    ]);
+    // From the very start of the raw block to after "item ".
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 22)),
+    );
+    press(editor, "Backspace");
+    expect(editor.state.doc.textContent).toBe("text");
+    let raws = 0;
+    editor.state.doc.descendants((n) => {
+      if (n.attrs.markdownHtml) raws++;
+    });
+    expect(raws).toBe(0);
+  });
+
   it("does nothing on a cut across containers, where Backspace does nothing", () => {
     const editor = makeEditor([
       { type: "blockquote", content: [para("Prose.")] },
@@ -467,5 +486,18 @@ describe("which keys delete which way", () => {
     expect(deleteDirection(key({ key: "∂", code: "KeyD", altKey: true }))).toBe(1);
     expect(deleteDirection(key({ key: "Î", code: "KeyD", altKey: true, shiftKey: true }))).toBe(0);
     expect(deleteDirection(key({ key: "Backspace", ctrlKey: true, altKey: true }))).toBe(1);
+  });
+});
+
+describe("runChange", () => {
+  it("tells a refused change from a chain that failed partway", () => {
+    const editor = { state: { doc: {} as unknown } };
+    expect(() => runChange(editor, () => true)).toThrow(RefusedChange);
+    const partial = () => {
+      editor.state.doc = {};
+      return false;
+    };
+    expect(() => runChange(editor, partial)).toThrow("part of the edit failed");
+    expect(() => runChange(editor, partial)).not.toThrow(RefusedChange);
   });
 });
