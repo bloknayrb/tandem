@@ -223,11 +223,19 @@ const densityRg = createRadioGroup<Density>(
       step="1"
       aria-labelledby="settings-accent-color-label"
       value={settings.accentHue}
-      disabled={readOnly}
+      disabled={readOnly || settings.theme === "console"}
       oninput={(e) => onUpdate({ accentHue: Number((e.target as HTMLInputElement).value) })}
-      style="flex: 1; accent-color: var(--tandem-accent); {disabledControlStyle(readOnly, 'auto')}"
+      style="flex: 1; accent-color: var(--tandem-accent); {disabledControlStyle(readOnly || settings.theme === 'console', 'auto')}"
     />
   </div>
+  {#if settings.theme === "console"}
+    <div
+      data-testid="accent-hue-console-note"
+      style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);"
+    >
+      Console keeps its own orange. Pick another theme to change the accent.
+    </div>
+  {/if}
 </div>
 
 <!-- Density -->

@@ -74,14 +74,24 @@
   font-family: var(--tandem-font-sans);
 }
 
-/* Clear the left frame bar. */
-:root[data-theme="console"] .title-bar-left {
-  margin-left: var(--tandem-space-2);
+/* Move the whole app clear of the left frame bar, so nothing flush with the
+   window edge (rails, the editor column) is drawn under it. Horizontal only:
+   the app's root is 100vh tall, and the top and bottom bands sit over the
+   title bar's drag strip and the empty edge under the status pills. */
+:root[data-theme="console"] #root {
+  padding-left: 10px;
 }
 
-/* ---- Focus: the accent ring is orange, the same as many blocks, so it sits
-   on the black gap outside the block instead of on it. */
-:root[data-theme="console"] :focus-visible {
+/* ---- Focus: on the LCARS blocks the orange accent ring would vanish, so
+   there it sits on the black gap outside the block. Scoped to the blocks:
+   other rings are inset on purpose (overflow-clipped groups, rail seams). */
+:root[data-theme="console"] :is(.tab-add-pill, .rail-tab, .mode-toggle button):focus-visible {
+  outline-offset: 2px;
+}
+/* TabItem rings itself in --tandem-border, which the tab re-points to
+   transparent below; give it a real colour. */
+:root[data-theme="console"] .tab-pill:focus-visible {
+  outline: 2px solid var(--tandem-lcars-periwinkle);
   outline-offset: 2px;
 }
 
@@ -103,9 +113,6 @@
 :root[data-theme="console"] .tab-pill[data-active="true"] {
   --tandem-surface: var(--tandem-lcars-orange);
   --tandem-surface-muted: var(--tandem-lcars-orange);
-}
-:root[data-theme="console"] .tab-pill .tab-close-fade {
-  display: none;
 }
 :root[data-theme="console"] .tab-add-pill {
   background: var(--tandem-lcars-peach);
@@ -163,6 +170,11 @@
   border: 0;
   border-left: 10px solid var(--tandem-lcars-periwinkle);
   border-radius: var(--tandem-r-5) var(--tandem-r-2) var(--tandem-r-2) var(--tandem-r-5);
+}
+/* Drop the resting shadow only: a card's focus and review-target rings are
+   box-shadows too, and must survive. */
+:root[data-theme="console"]
+  :is(.tandem-annotation-card, .chat-bubble):not(:focus-visible, .is-review-target) {
   box-shadow: none;
 }
 :root[data-theme="console"] .tandem-annotation-card[data-annotation-type="highlight"] {
