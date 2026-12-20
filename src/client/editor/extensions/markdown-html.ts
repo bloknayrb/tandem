@@ -38,6 +38,9 @@ import { ReplaceStep } from "@tiptap/pm/transform";
  * every attribute at the start (and in a list item, `splitListItem` at any
  * point), so `clearRawOnSplit` below covers those. A split in the middle
  * leaves two halves of existing source, and both stay raw.
+ *
+ * Backspace and Delete never join raw source with ordinary text: see
+ * raw-join-guard.ts.
  */
 export const MarkdownHtmlExtension = Extension.create({
   name: "markdownHtml",
@@ -81,7 +84,7 @@ export const MarkdownHtmlExtension = Extension.create({
   },
 });
 
-const RAW_ATTRS = ["markdownHtml", "markdownRaw", "markdownFrontmatter"] as const;
+export const RAW_ATTRS = ["markdownHtml", "markdownRaw", "markdownFrontmatter"] as const;
 
 function isRaw(node: PmNode | null | undefined): node is PmNode {
   return !!node && node.type.name === "paragraph" && RAW_ATTRS.some((k) => node.attrs[k]);

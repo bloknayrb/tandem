@@ -3,6 +3,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { AddMarkStep, ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { crossesSeam } from "./raw-join-guard";
 
 /**
  * Keep marks Portable Markdown 0.1 has no syntax for out of a `.pmd` document.
@@ -121,6 +122,8 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
           handleTextInput(view, from, to, text) {
             if (!isPmd() || view.composing) return false;
             const $from = view.state.doc.resolve(from);
+            // Typing over a raw seam is the raw join guard's to handle.
+            if (from !== to && crossesSeam($from, view.state.doc.resolve(to))) return false;
             const before =
               $from.parent.textBetween(
                 Math.max(0, $from.parentOffset - 500),

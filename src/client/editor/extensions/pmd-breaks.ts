@@ -55,10 +55,35 @@ function headingAttrs(node: PmNode): { id?: string; classes?: string[] } {
   return a?.kind === "attrs" ? { id: a.id, classes: a.classes } : {};
 }
 
+const rawTableCache = new WeakMap<PmNode, StyleElement | null>();
+
+/**
+ * A raw block that is a table by its grammar (LAYOUT 3.1), with a `::: table`
+ * directive's id and classes: a `::: table` opener, or pipe rows. Drawn or not
+ * (past the draw caps, or a shape the drawing leaves as source), it is a `table`.
+ */
+export function rawTableOf(node: PmNode): StyleElement | null {
+  if (node.type.name !== "paragraph" || !node.attrs.markdownHtml) return null;
+  const hit = rawTableCache.get(node);
+  if (hit !== undefined) return hit;
+  const text = node.textContent;
+  const nl = text.indexOf("\n");
+  const first = nl === -1 ? "" : text.slice(0, nl).trimStart();
+  const m = first ? readMarker(first) : null;
+  let el: StyleElement | null = null;
+  if (m?.kind === "open" && m.name === "table")
+    el = { type: "table", id: m.id, classes: m.classes };
+  else if (first.startsWith("|")) el = { type: "table" };
+  rawTableCache.set(node, el);
+  return el;
+}
+
 function elementOf(node: PmNode): StyleElement | null {
   if (node.type.name === "heading") {
     return { type: `h${node.attrs.level as number}`, ...headingAttrs(node) };
   }
+  const table = rawTableOf(node);
+  if (table) return table;
   const type = TYPES[node.type.name];
   return type ? { type } : null;
 }
@@ -69,7 +94,7 @@ const resolveCache = new WeakMap<
 >();
 
 function sig(el: StyleElement): string {
-  return `${el.type}#${el.id ?? ""}.${(el.classes ?? []).join(".")}`;
+  return `${el.type}#${el.id ?? ""}\u0000${(el.classes ?? []).join("\u0000")}`;
 }
 
 /**
@@ -193,4 +218,52 @@ function walk(
   });
   // An unclosed directive runs to the end of its container.
   for (const open of stack) if (open.after) out.gaps.add(start + parent.content.size);
+}
+
+const outerIndexes = new WeakMap<PmNode, Map<number, StyleElement[]>>();
+
+/**
+ * What each raw table sits inside (LAYOUT 3.1), outermost first, by its position,
+ * as `walk` builds it for the breaks: each container on the way down, and the
+ * directives open before it among each container's children. A drawn table's
+ * number marks inherit through these. One walk per document, kept while the
+ * document is (a caret move or another build of the same document reuses it).
+ */
+export function tableOuters(doc: PmNode): Map<number, StyleElement[]> {
+  let index = outerIndexes.get(doc);
+  if (!index) {
+    index = new Map();
+    indexWalk(doc, 0, [], index);
+    outerIndexes.set(doc, index);
+  }
+  return index;
+}
+
+function indexWalk(
+  parent: PmNode,
+  start: number,
+  ancestors: StyleElement[],
+  index: Map<number, StyleElement[]>,
+): void {
+  const stack: StyleElement[] = [];
+  let outer = ancestors;
+  parent.forEach((node, offset) => {
+    const m = markerOf(node);
+    if (m?.kind === "close" || m?.kind === "open") {
+      if (m.kind === "close") stack.pop();
+      else stack.push({ type: m.name, id: m.id, classes: m.classes });
+      outer = [...ancestors, ...stack];
+      return;
+    }
+    if (m) return;
+    if (rawTableOf(node)) {
+      index.set(start + offset, outer);
+      return;
+    }
+    // As `blockBreaks`: a container with no style element is not walked into.
+    const el = elementOf(node);
+    if (el && !node.isTextblock && node.childCount > 0 && node.firstChild?.isBlock) {
+      indexWalk(node, start + offset + 1, [...outer, el], index);
+    }
+  });
 }

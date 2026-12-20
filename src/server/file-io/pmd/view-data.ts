@@ -12,9 +12,13 @@ import {
   type BreakRule,
   type Compound,
   DEFAULT_BREAK_RULES,
+  isNumberMark,
   MAX_BREAK_RULES,
   MAX_FORM_ENTRIES,
   MAX_FORM_VALUE,
+  MAX_NUMBER_RULES,
+  type NumberProp,
+  type NumberRule,
   type PmdViewData,
 } from "../../../shared/pmd/view-data.js";
 import { getSection, type PmdContainer } from "./container.js";
@@ -49,7 +53,7 @@ function readEntry(line: string): [string, string] | null {
 
 /** A declaration's value with a trailing `!important` dropped. */
 function withoutImportant(value: string): string {
-  if (!value.endsWith("important")) return value;
+  if (!value.toLowerCase().endsWith("important")) return value;
   const rest = value.slice(0, -"important".length).trimEnd();
   return rest.endsWith("!") ? rest.slice(0, -1).trimEnd() : value;
 }
@@ -142,10 +146,47 @@ function blockEnd(css: string, open: number): number {
   return css.length;
 }
 
+/** `url(` with an unquoted address, in any case; CSS ends it at `)`. */
+const UNQUOTED_URL = /^url\(\s*(?![\s"'])/i;
+
+/**
+ * One rule's block split at each `;` outside a string or an unquoted `url(...)`
+ * (a `;` in either ends nothing, and a quote inside such a url starts no string).
+ */
+function splitDecls(block: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < block.length; i = skipped(block, i) + 1) {
+    if (block[i] === ";") {
+      out.push(block.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(block.slice(start));
+  return out;
+}
+
+/** Where a string or an unquoted url starting at `i` ends (its last character), else `i`. */
+function skipped(block: string, i: number): number {
+  const c = block[i];
+  if (c === '"' || c === "'") {
+    let j = i + 1;
+    while (j < block.length && block[j] !== c && block[j] !== "\n") j += block[j] === "\\" ? 2 : 1;
+    return j;
+  }
+  if ((c === "u" || c === "U") && !/[\w-]/.test(block[i - 1] ?? "")) {
+    if (UNQUOTED_URL.test(block.slice(i, i + 64))) {
+      const close = block.indexOf(")", i);
+      return close === -1 ? block.length : close;
+    }
+  }
+  return i;
+}
+
 /** The value of each break declaration in one rule's block. */
 function breakDecls(block: string): { before?: string; after?: string } {
   const out: { before?: string; after?: string } = {};
-  for (const decl of block.split(";")) {
+  for (const decl of splitDecls(block)) {
     const colon = decl.indexOf(":");
     if (colon === -1) continue;
     const prop = decl.slice(0, colon).trim().toLowerCase();
@@ -161,13 +202,14 @@ function breakDecls(block: string): { before?: string; after?: string } {
   return out;
 }
 
-/** The rules of a style section that set a break, after the default sheet's. */
-export function readBreakRules(css: string): BreakRule[] {
-  const rules: BreakRule[] = [...DEFAULT_BREAK_RULES];
+/**
+ * Each element rule of a style section, in order: its selector text and the
+ * text of its block. `visit` returns false to stop.
+ */
+function eachRule(css: string, visit: (head: string, block: string) => boolean): void {
   const src = stripComments(css);
-  let order = rules.length;
   let i = 0;
-  while (i < src.length && rules.length < MAX_BREAK_RULES) {
+  while (i < src.length) {
     const open = src.indexOf("{", i);
     if (open === -1) break;
     const prelude = src.slice(i, open);
@@ -176,17 +218,109 @@ export function readBreakRules(css: string): BreakRule[] {
     const head = (semi === -1 ? prelude : prelude.slice(semi + 1)).trim();
     const end = blockEnd(src, open);
     i = end;
-    // At-rules (`@page`, `@font-face`) hold no element rules that break.
+    // At-rules (`@page`, `@font-face`) hold no element rules.
     if (head.startsWith("@") || head === "") continue;
     // An unclosed last block runs to the end of the section, and keeps its last character.
     const close = src[end - 1] === "}" ? end - 1 : end;
-    const { before, after } = breakDecls(src.slice(open + 1, close));
-    if (before === undefined && after === undefined) continue;
+    if (!visit(head, src.slice(open + 1, close))) return;
+  }
+}
+
+/** The rules of a style section that set a break, after the default sheet's. */
+export function readBreakRules(css: string): BreakRule[] {
+  const rules: BreakRule[] = [...DEFAULT_BREAK_RULES];
+  let order = rules.length;
+  eachRule(css, (head, block) => {
+    const { before, after } = breakDecls(block);
+    if (before === undefined && after === undefined) return true;
     for (const chain of parseSelectors(head)) {
       rules.push({ chain, specificity: specificity(chain), order: order++, before, after });
-      if (rules.length >= MAX_BREAK_RULES) break;
+      if (rules.length >= MAX_BREAK_RULES) return false;
     }
+    return true;
+  });
+  return rules;
+}
+
+/** A mark (LAYOUT 7.3) as a CSS string in either quote, escapes decoded, if `isNumberMark` allows it. */
+function readMark(value: string, prop: NumberProp): string | undefined {
+  const q = value[0];
+  if (value.length < 3 || (q !== '"' && q !== "'") || value[value.length - 1] !== q)
+    return undefined;
+  const mark = cssUnescape(value.slice(1, -1));
+  return mark !== null && isNumberMark(mark, prop) ? mark : undefined;
+}
+
+/**
+ * A CSS string's escapes decoded (CSS Syntax 4.3.7): `\` and 1 to 6 hex digits,
+ * one whitespace after them dropped, or `\` and any other character for itself.
+ * Null for an escape that names no character a mark could be (0, a surrogate,
+ * past U+10FFFF) or a trailing `\`.
+ */
+function cssUnescape(s: string): string | null {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== "\\") {
+      out += s[i];
+      continue;
+    }
+    const hex = /^[0-9a-fA-F]{1,6}/.exec(s.slice(i + 1, i + 7));
+    if (hex) {
+      const cp = Number.parseInt(hex[0], 16);
+      if (cp === 0 || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff) return null;
+      out += String.fromCodePoint(cp);
+      i += hex[0].length;
+      if (/^[ \t\n]$/.test(s[i + 1] ?? "")) i++;
+    } else if (i + 1 < s.length) {
+      out += s[++i];
+    } else return null;
   }
+  return out;
+}
+
+type NumberDecls = Omit<NumberRule, "chain" | "specificity" | "order">;
+
+// A Map, so a property named after an Object member (`constructor`) finds nothing.
+const NUMBER_PROPS = new Map<string, NumberProp>([
+  ["number-decimal", "decimal"],
+  ["number-group", "group"],
+  ["number-minus", "minus"],
+]);
+
+/**
+ * The number marks one rule's block sets; a value it can't read is skipped.
+ * A trailing `!important` is read past and not weighed: LAYOUT 3.2 has none,
+ * so a later declaration in the block wins, as for the breaks.
+ */
+function numberDecls(block: string): NumberDecls {
+  const out: NumberDecls = {};
+  for (const decl of splitDecls(block)) {
+    const colon = decl.indexOf(":");
+    if (colon === -1) continue;
+    const prop = NUMBER_PROPS.get(decl.slice(0, colon).trim().toLowerCase());
+    if (!prop) continue;
+    // The mark keeps its case; only `!important` and `none` are matched without it.
+    const value = withoutImportant(decl.slice(colon + 1).trim());
+    const mark = prop === "group" && value.toLowerCase() === "none" ? null : readMark(value, prop);
+    if (mark === undefined) continue;
+    if (prop === "group") out.group = mark;
+    else if (mark !== null) out[prop] = mark;
+  }
+  return out;
+}
+
+/** The rules of a style section that set a number mark. */
+export function readNumberRules(css: string): NumberRule[] {
+  const rules: NumberRule[] = [];
+  eachRule(css, (head, block) => {
+    const d = numberDecls(block);
+    if (d.decimal === undefined && d.group === undefined && d.minus === undefined) return true;
+    for (const chain of parseSelectors(head)) {
+      rules.push({ chain, specificity: specificity(chain), order: rules.length, ...d });
+      if (rules.length >= MAX_NUMBER_RULES) return false;
+    }
+    return true;
+  });
   return rules;
 }
 
@@ -208,6 +342,7 @@ export function pmdViewData(c: PmdContainer): PmdViewData {
   const lang = entries(getSection(c, "meta")?.lines ?? [], 1000).get("lang");
   return {
     breaks: readBreakRules(style),
+    numbers: readNumberRules(style),
     form: Object.fromEntries(form),
     ...(lang !== undefined && LANG_TAG.test(lang) ? { lang } : {}),
   };

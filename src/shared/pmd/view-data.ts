@@ -27,8 +27,93 @@ export interface BreakRule {
   after?: string;
 }
 
+/**
+ * A style rule that sets a number mark (LAYOUT 7.3), with its cascade place.
+ * `group: null` is `number-group: none`.
+ */
+export interface NumberRule {
+  chain: Compound[];
+  specificity: [number, number, number];
+  order: number;
+  decimal?: string;
+  group?: string | null;
+  minus?: string;
+}
+
+/** How a number cell is shown (LAYOUT 7.3); `group: null` means no groups. */
+export interface NumberFormat {
+  decimal: string;
+  group: string | null;
+  minus: string;
+}
+
+/**
+ * The number marks Tandem draws (LAYOUT 7.3): one character each, from a short
+ * list per mark, so no style can make a drawn amount read differently from its
+ * source (a blank or `+`-like minus, a digit-like mark, a minus the same as the
+ * decimal point). The minus list shares no character with the other two; the
+ * decimal and group lists overlap (`.`, `,`), so `resolveNumberFormat` drops a
+ * group mark that is the decimal mark, which keeps the point readable. A mark off its list is skipped,
+ * by the reader and by the editor's fetch; the number then uses the default.
+ */
+const MARKS: Record<NumberProp, ReadonlySet<string>> = {
+  // Full stop, comma, middle dot, Arabic decimal separator.
+  decimal: new Set([".", ",", "\u00B7", "\u066B"]),
+  // Full stop, comma, apostrophe, right single quote, space, no-break space,
+  // narrow no-break space, thin space, Arabic thousands separator.
+  group: new Set([".", ",", "'", "\u2019", " ", "\u00A0", "\u202F", "\u2009", "\u066C"]),
+  // Hyphen-minus, minus sign, figure dash, en dash.
+  minus: new Set(["-", "\u2212", "\u2012", "\u2013"]),
+};
+
+export type NumberProp = "decimal" | "group" | "minus";
+
+export function isNumberMark(mark: unknown, prop: NumberProp): mark is string {
+  return typeof mark === "string" && MARKS[prop].has(mark);
+}
+
+/** A number rule as the editor's fetch accepts it; anything else is dropped. */
+export function isNumberRule(x: unknown): x is NumberRule {
+  const r = x as Partial<NumberRule> | null;
+  if (typeof r !== "object" || r === null) return false;
+  if (!Array.isArray(r.chain) || !r.chain.every(isCompound)) return false;
+  return isRanked(r) && marksOk(r);
+}
+
+function isRanked(r: Partial<NumberRule>): boolean {
+  const sp = r.specificity;
+  return (
+    Array.isArray(sp) &&
+    sp.length === 3 &&
+    sp.every((n) => typeof n === "number") &&
+    typeof r.order === "number"
+  );
+}
+
+function marksOk(r: Partial<NumberRule>): boolean {
+  if (r.decimal !== undefined && !isNumberMark(r.decimal, "decimal")) return false;
+  if (r.minus !== undefined && !isNumberMark(r.minus, "minus")) return false;
+  return r.group === undefined || r.group === null || isNumberMark(r.group, "group");
+}
+
+function isCompound(x: unknown): x is Compound {
+  const c = x as Partial<Compound> | null;
+  return (
+    typeof c === "object" &&
+    c !== null &&
+    (c.type === undefined || typeof c.type === "string") &&
+    (c.id === undefined || typeof c.id === "string") &&
+    Array.isArray(c.classes) &&
+    c.classes.every((k) => typeof k === "string")
+  );
+}
+
+export const DEFAULT_NUMBER_FORMAT: NumberFormat = { decimal: ".", group: null, minus: "-" };
+
 export interface PmdViewData {
   breaks: BreakRule[];
+  /** Rules that set number marks; drawn tables read them. Absent: none. */
+  numbers?: NumberRule[];
   /** `name: value` entries of the form section (SPEC 2.3). */
   form: Record<string, string>;
   /** The meta section's `lang`, when it has the shape of a language tag. */
@@ -64,6 +149,7 @@ export interface StyleElement {
 
 /** Rules can be many; a cap keeps a hostile file from making every draw slow. */
 export const MAX_BREAK_RULES = 1000;
+export const MAX_NUMBER_RULES = 1000;
 export const MAX_FORM_ENTRIES = 2000;
 export const MAX_FORM_VALUE = 2000;
 
@@ -90,7 +176,12 @@ export function matchesChain(
   return true;
 }
 
-function beats(r: BreakRule, than: BreakRule): boolean {
+interface Ranked {
+  specificity: [number, number, number];
+  order: number;
+}
+
+function beats(r: Ranked, than: Ranked): boolean {
   for (let i = 0; i < 3; i++) {
     if (r.specificity[i] !== than.specificity[i]) return r.specificity[i] > than.specificity[i];
   }
@@ -112,6 +203,72 @@ export function resolveBreaks(
     if (r.after !== undefined && (!after || beats(r, after))) after = r;
   }
   return { before: before?.before === "page", after: after?.after === "page" };
+}
+
+/** The rule that sets `prop` on `el` itself, if any. */
+function winnerFor(
+  rules: readonly NumberRule[],
+  prop: NumberProp,
+  el: StyleElement,
+  ancestors: readonly StyleElement[],
+): NumberRule | undefined {
+  let best: NumberRule | undefined;
+  for (const r of rules) {
+    if (r[prop] === undefined || !matchesChain(r.chain, el, ancestors)) continue;
+    if (!best || beats(r, best)) best = r;
+  }
+  return best;
+}
+
+/**
+ * The number marks `el` (a `td`) is shown with. The properties are inherited
+ * (LAYOUT 3.3, 7.3): one no rule sets on the cell comes from its row, then
+ * its table, and so on out.
+ */
+export function resolveNumberFormat(
+  rules: readonly NumberRule[],
+  el: StyleElement,
+  ancestors: readonly StyleElement[],
+): NumberFormat {
+  const out: NumberFormat = { ...DEFAULT_NUMBER_FORMAT };
+  if (rules.length === 0) return out;
+  const path = [...ancestors, el];
+  for (const prop of ["decimal", "group", "minus"] as const) {
+    for (let k = path.length - 1; k >= 0; k--) {
+      const r = winnerFor(rules, prop, path[k], path.slice(0, k));
+      if (!r) continue;
+      if (prop === "group") out.group = r.group ?? null;
+      else out[prop] = r[prop] as string;
+      break;
+    }
+  }
+  // A group mark the same as the decimal mark leaves no readable decimal point.
+  if (out.group === out.decimal) out.group = null;
+  return out;
+}
+
+const NUMBER = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/;
+
+/**
+ * A number cell's text as shown (LAYOUT 7.3), or null when the cell does not
+ * hold a number written in SPEC 3.5's one way for `decimals` (then it is shown
+ * as written). No digit is added, dropped or changed.
+ */
+export function formatNumber(raw: string, decimals: number, f: NumberFormat): string | null {
+  const m = NUMBER.exec(raw);
+  if (!m) return null;
+  const [, sign, int, frac = ""] = m;
+  if (frac.length !== decimals || (decimals === 0 && raw.includes("."))) return null;
+  if (int.length + frac.length > 18) return null;
+  if (sign && /^0*$/.test(int + frac)) return null;
+  let grouped = int;
+  if (f.group !== null && int.length > 3) {
+    const parts: string[] = [];
+    for (let end = int.length; end > 0; end -= 3)
+      parts.unshift(int.slice(Math.max(0, end - 3), end));
+    grouped = parts.join(f.group);
+  }
+  return `${sign ? f.minus : ""}${grouped}${frac ? f.decimal + frac : ""}`;
 }
 
 /** The page break the default stylesheet gives (LAYOUT 9). */

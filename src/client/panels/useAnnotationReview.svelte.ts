@@ -16,6 +16,7 @@ import { isPendingReviewTarget } from "../../shared/types";
 import { SKIP_AUTO_DISMISS_META } from "../editor/extensions/annotation-auto-dismiss";
 import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
 import { revealRange } from "../editor/reveal-range";
+import { RefusedChange, ranChange, runChange } from "../editor/utils/applied-run";
 import type { RestoreBreak } from "../editor/utils/literal-content";
 import { literalInlineContent, literalRestoreContent } from "../editor/utils/literal-content";
 import { annotationToPmRange, flatTextForPmRange, pmDocFlatText } from "../positions";
@@ -290,16 +291,14 @@ function applyAsBlocks(
   const { lines, collapse } = plaintextBlockPlan(editor, from, newText);
   const asBlocks = collapse ? [lines.join(" ")] : lines;
 
-  // Splitting is only correct where the receiving textblock is a direct child of
-  // the doc — the same predicate, and the same measured reason, as the undo path's
-  // `canRestoreBlockBoundary`: inside a list item a split yields ONE item holding
-  // two paragraphs where two items belong, and inside a table cell it is worse.
-  // The undo path has refused this since #1486; accept did not, which made two
-  // halves of one feature disagree about the same document shape. Declining lets
+  // Splitting is only correct where the receiving textblock is a direct child of the doc: the
+  // same predicate, and the same measured reason, as the undo path's `canRestoreBlockBoundary`.
+  // Inside a list item a split yields ONE item holding two paragraphs where two items belong, and
+  // inside a table cell it is worse. The undo path has refused this since #1486; accept did not,
+  // which made two halves of one feature disagree about the same document shape. Declining lets
   // the caller fall back to the hard-break path.
   //
-  // A heading needs no check: it collapses to a single block, so there is no
-  // boundary to invent.
+  // A heading needs no check: it collapses to a single block, so there is no boundary to invent.
   if (asBlocks.length > 1 && !canRestoreBlockBoundary(editor, from)) return null;
 
   const nodes = asBlocks.map((line) =>
@@ -311,7 +310,7 @@ function applyAsBlocks(
       content: line.length > 0 ? [{ type: "text", text: line, ...(marks ? { marks } : {}) }] : [],
     }),
   );
-  return (
+  return ranChange(editor, () =>
     editor
       .chain()
       .focus()
@@ -323,7 +322,7 @@ function applyAsBlocks(
         tr.replace(from, to, new Slice(Fragment.from(nodes), 1, 1));
         return true;
       })
-      .run()
+      .run(),
   );
 }
 
@@ -419,12 +418,10 @@ export function applySuggestion(
     // nobody had edited: a range spanning a heading's `"## "`, a hard break
     // inside a heading, and a range containing a block leaf.
     //
-    // Inside the `try` on purpose. Since #1826 `resolveAnnotation` writes the
-    // `accepted` status only AFTER this returns true, so a throw escaping here
-    // would strand the annotation `pending` with the guard's refusal lost and
-    // no `onApplyFailed` toast. Nothing on this path throws today —
-    // `flatOffsetToPmPos` clamps — but the guard would otherwise be silently
-    // relying on that.
+    // Inside the `try` on purpose. Since #1826 `resolveAnnotation` writes the `accepted` status
+    // only AFTER this returns true, so a throw escaping here would strand the annotation `pending`
+    // with the guard's refusal lost and no `onApplyFailed` toast. Nothing on this path throws today
+    // — `flatOffsetToPmPos` clamps — but the guard would otherwise be silently relying on that.
     const target = checkSuggestionTarget(ann, editor.state.doc, ydoc);
     if (target.kind === "unresolvable") {
       console.warn("[SidePanel] Could not resolve range for suggestion", ann.id);
@@ -464,23 +461,20 @@ export function applySuggestion(
     // #1460: in a plaintext document a multi-line suggestion has to become
     // BLOCKS, not hard breaks.
     //
-    // `literalInlineContent` renders every newline as a `hardBreak`, which is
-    // right for markdown — that is what a suggestion string means, and the
-    // serializer writes it as a trailing `\`. A plaintext file has no way to
-    // spell it: save joins blocks with `\n`, so a hardBreak and a block boundary
-    // produce identical bytes, and the next open reads the bytes. Accepting a
-    // two-line suggestion would leave a document whose model disagrees with its
-    // own file.
+    // `literalInlineContent` renders every newline as a `hardBreak`, which is right for markdown —
+    // that is what a suggestion string means, and the serializer writes it as a trailing `\`. A
+    // plaintext file has no way to spell it: save joins blocks with `\n`, so a hardBreak and a
+    // block boundary produce identical bytes, and the next open reads the bytes. Accepting a
+    // two-line suggestion would leave a document whose model disagrees with its own file.
     //
     // A code block is exempt on both counts — it stores newlines literally and
     // its content expression admits no hardBreak, so there is nothing to convert.
     if (isPlaintextFormat(format) && !inCode && LINE_ENDING_TEST.test(newText)) {
       const asBlocks = applyAsBlocks(editor, resolved.from, resolved.to, newText, marks);
-      // `null` = declined because splitting there would invent structure. Fall
-      // through to the hard-break path rather than refusing the accept: inside a
-      // list or a table the plaintext file has already lost that structure on the
-      // next reload, so a hardBreak there is no new loss, while a split would
-      // rewrite the container in a way the user did not ask for.
+      // `null` = declined because splitting there would invent structure. Fall through to the hard-
+      // break path rather than refusing the accept: inside a list or a table the plaintext file has
+      // already lost that structure on the next reload, so a hardBreak there is no new loss, while
+      // a split would rewrite the container in a way the user did not ask for.
       if (asBlocks !== null) return asBlocks;
     }
 
@@ -502,7 +496,7 @@ export function applySuggestion(
     // length, so `[]` falls through to `schema.nodeFromJSON([])`, throws, and is
     // caught into an empty fragment plus a `[tiptap warn]: Invalid content.`
     if (content.length > 0) chain = chain.insertContentAt(resolved.from, content);
-    return chain.run();
+    return ranChange(editor, () => chain.run());
   } catch (err) {
     console.error("[SidePanel] Editor mutation failed for suggestion", ann.id, err);
     return false;
@@ -802,6 +796,18 @@ export function useAnnotationReview({
     recentlyResolved = next;
   }
 
+  /** A refused restore (it would merge source with text) is permanent; anything else may pass. */
+  function revertFailed(err: unknown, ann: Annotation, id: string): false {
+    if (err instanceof RefusedChange) {
+      onUndoFailed?.(ann, "block-structure");
+      removeFromResolved(id);
+    } else {
+      console.warn(`[undo] Failed to revert text for annotation ${id}:`, err);
+      scheduleRemoval(id);
+    }
+    return false;
+  }
+
   function undoResolveAnnotation(id: string): boolean {
     const y = getYdoc();
     if (!y) return false;
@@ -851,40 +857,33 @@ export function useAnnotationReview({
             return false;
           }
           const currentText = rangeText(editor, resolved.from, resolved.to);
-          // Compared against what accept ACTUALLY WROTE, not against
-          // `suggestedText` — in a plaintext document those differ (#1460): a
-          // heading's lines are joined with spaces, and every line ending is
-          // normalized to `"\n"`. Comparing the raw suggestion made a heading
-          // accept permanently un-undoable while looking like a transient
-          // "text changed" decline.
+          // Compared against what accept ACTUALLY WROTE, not against `suggestedText` — in a
+          // plaintext document those differ (#1460): a heading's lines are joined with spaces, and
+          // every line ending is normalized to `"\n"`. Comparing the raw suggestion made a heading
+          // accept permanently un-undoable while looking like a transient "text changed" decline.
           const expectedText = appliedProjection(editor, resolved.from, newText, getFormat?.());
           if (currentText !== expectedText) {
             console.warn(`[undo] Text changed since accept for annotation ${id}, skipping`);
             scheduleRemoval(id);
             return false;
           }
-          // Deliberately NOT tagged with AUTHORSHIP_ORIGIN_META, so this falls
-          // to the `"user"` default. `textSnapshot` is the document's PRIOR
-          // content, whose author this site does not know: usually the user,
-          // but Claude if an earlier `tandem_edit` wrote it and then suggested
-          // a revision on top. The correct answer is to restore the authorship
-          // entry the accept reaped, which needs the durable/`relRange` work in
-          // #1471 — until then the common case is right and the rare one is
-          // #1388's inversion in miniature. Tracked there, not silently left.
-          // Same literal-content treatment as accept (#1477): restoring through
-          // a raw string put back a literal newline where the snapshot recorded
-          // a hard break as "\n", so undo could not restore what accept took
-          // away even when the range was right.
+          // Deliberately NOT tagged with AUTHORSHIP_ORIGIN_META, so this falls to the `"user"`
+          // default. `textSnapshot` is the document's PRIOR content, whose author this site does
+          // not know: usually the user, but Claude if an earlier `tandem_edit` wrote it and then
+          // suggested a revision on top. The correct answer is to restore the authorship entry the
+          // accept reaped, which needs the durable/`relRange` work in #1471 — until then the common
+          // case is right and the rare one is #1388's inversion in miniature. Tracked there, not
+          // silently left. Same literal-content treatment as accept (#1477): restoring through a
+          // raw string put back a literal newline where the snapshot recorded a hard break as "\n",
+          // so undo could not restore what accept took away even when the range was right.
           //
-          // What accept and undo need differs, though, and `literalRestoreContent`
-          // is where they part (#1486). Accept reads a suggestion string, where
-          // every "\n" can only mean a hard break. Undo restores what was
-          // ACTUALLY there, and a flat "\n" could have been a block boundary, a
-          // hard break or a soft wrap — three things that serialize three
-          // different ways. `textSnapshotBreaks` carries the distinction the
-          // string threw away; absent (a record written before this, or the
-          // common single-block annotation) means "all literal", which is what
-          // the code here did before.
+          // What accept and undo need differs, though, and `literalRestoreContent` is where they
+          // part (#1486). Accept reads a suggestion string, where every "\n" can only mean a hard
+          // break. Undo restores what was ACTUALLY there, and a flat "\n" could have been a block
+          // boundary, a hard break or a soft wrap — three things that serialize three different
+          // ways. `textSnapshotBreaks` carries the distinction the string threw away; absent (a
+          // record written before this, or the common single-block annotation) means "all literal",
+          // which is what the code here did before.
           const inCode = isCodeContext(editor, resolved.from);
           const restored = literalRestoreContent(
             oldText,
@@ -938,15 +937,17 @@ export function useAnnotationReview({
             const { schema } = editor.state;
             const nodes = restored.content.map((json) => schema.nodeFromJSON(json));
             const slice = new Slice(Fragment.from(nodes), 1, 1);
-            editor
-              .chain()
-              .focus()
-              .setMeta(SKIP_AUTO_DISMISS_META, true)
-              .command(({ tr }) => {
-                tr.replace(resolved.from, resolved.to, slice);
-                return true;
-              })
-              .run();
+            runChange(editor, () =>
+              editor
+                .chain()
+                .focus()
+                .setMeta(SKIP_AUTO_DISMISS_META, true)
+                .command(({ tr }) => {
+                  tr.replace(resolved.from, resolved.to, slice);
+                  return true;
+                })
+                .run(),
+            );
           } else {
             let chain = editor
               .chain()
@@ -956,13 +957,11 @@ export function useAnnotationReview({
             if (restored.content.length > 0) {
               chain = chain.insertContentAt(resolved.from, restored.content);
             }
-            chain.run();
+            runChange(editor, () => chain.run());
           }
         }
       } catch (err) {
-        console.warn(`[undo] Failed to revert text for annotation ${id}:`, err);
-        scheduleRemoval(id);
-        return false;
+        return revertFailed(err, ann, id);
       }
     }
 

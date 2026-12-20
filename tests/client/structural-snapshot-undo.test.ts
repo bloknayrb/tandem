@@ -131,6 +131,33 @@ describe("#1486: undo restores block boundaries", () => {
     expect(hardBreaks(editor), "no hard break stands in for the boundary").toBe(0);
   });
 
+  it("declines, once and for good, a restore the raw join guard refuses", () => {
+    // Two blocks put back inside raw source, with source after them: the tail
+    // would land in the second, ordinary paragraph, so the guard refuses it.
+    const ann = acceptedAnnotation({
+      suggestedText: "MERGED",
+      textSnapshot: "alpha\nbravo",
+      textSnapshotBreaks: [{ at: 5, kind: "block" }],
+    });
+    const { editor, declined, review } = setup(
+      {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: { markdownHtml: true },
+            content: [{ type: "text", text: "MERGED</div>" }],
+          },
+        ],
+      } as unknown as string,
+      ann,
+    );
+
+    expect(review.undoResolveAnnotation("a1")).toBe(false);
+    expect(editor.state.doc.textContent).toBe("MERGED</div>");
+    expect(declined).toEqual([{ id: "a1", reason: "block-structure" }]);
+  });
+
   it("restores a hard break as a hard break, not a paragraph split", () => {
     const ann = acceptedAnnotation({
       suggestedText: "MERGED",

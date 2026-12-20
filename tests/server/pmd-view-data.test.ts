@@ -2,12 +2,20 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseContainer } from "../../src/server/file-io/pmd/container";
-import { parseCompound, pmdViewData, readBreakRules } from "../../src/server/file-io/pmd/view-data";
+import {
+  parseCompound,
+  pmdViewData,
+  readBreakRules,
+  readNumberRules,
+} from "../../src/server/file-io/pmd/view-data";
 import {
   DEFAULT_BREAK_RULES,
+  isNumberMark,
+  isNumberRule,
   MAX_BREAK_RULES,
   matchesChain,
   resolveBreaks,
+  resolveNumberFormat,
 } from "../../src/shared/pmd/view-data";
 
 /**
@@ -33,6 +41,19 @@ describe("readBreakRules", () => {
     expect(pmdViewData(c).form.notes).toBe(`a${pad}b`.slice(0, 2000));
     expect(rules.at(-1)?.before).toBe(`page${pad}x`);
     expect(Date.now() - t).toBeLessThan(2000);
+  });
+
+  it("never reads a declaration out of another property's string", () => {
+    expect(readNumberRules(`td { content: "x; number-decimal: ','; y: " }`)).toEqual([]);
+    const breaks = readBreakRules(`h2 { content: 'a; break-before: page; b' }`);
+    expect(breaks.filter((r) => r.chain[0]?.type === "h2")).toEqual([]);
+    expect(readNumberRules(`td { content: "a;b"; number-decimal: "," }`)[0]?.decimal).toBe(",");
+    // A quote in an unquoted url starts no string: CSS ends the url at `)`.
+    expect(
+      readNumberRules(`td { background: url(it's.png); number-decimal: "," }`)[0]?.decimal,
+    ).toBe(",");
+    const kept = readBreakRules(`h2 { background: URL(a'b.png); break-before: page }`);
+    expect(kept.some((r) => r.chain[0]?.type === "h2")).toBe(true);
   });
 
   it("reads a value marked !important", () => {
@@ -141,6 +162,127 @@ describe("resolveBreaks", () => {
   });
 });
 
+describe("readNumberRules", () => {
+  it("reads the three marks with their case, and none for no groups", () => {
+    const [r] = readNumberRules(
+      'table { number-decimal: ","; number-group: "."; number-minus: "−" }',
+    );
+    expect(r).toMatchObject({ decimal: ",", group: ".", minus: "−" });
+    expect(readNumberRules("td.x { number-group: NONE }")[0].group).toBeNull();
+  });
+
+  it("skips a mark LAYOUT 7.3 does not allow, keeping an earlier one", () => {
+    const [r] = readNumberRules(
+      'td { number-decimal: ","; number-decimal: "1"; number-group: "\\"; number-minus: "toolong" }',
+    );
+    expect(r).toMatchObject({ decimal: "," });
+    expect(r.group).toBeUndefined();
+    expect(r.minus).toBeUndefined();
+    expect(readNumberRules('td { number-decimal: "" }')).toEqual([]);
+  });
+
+  it("skips a mark that could make an amount read differently: other digits, bidi, invisible, combining", () => {
+    for (const mark of [
+      "\uFF11",
+      "\u0663",
+      "\u00B2",
+      "\u202E",
+      "\u2066",
+      "\u200B",
+      "\u0338",
+      "\uE000",
+      ";",
+    ]) {
+      expect(readNumberRules(`td { number-group: "${mark}" }`)).toEqual([]);
+      expect(isNumberMark(mark, "group")).toBe(false);
+    }
+    // Spaces a document may group with are fine.
+    expect(readNumberRules('td { number-group: "\u2009" }')[0].group).toBe("\u2009");
+    expect(isNumberMark("\u00A0", "group")).toBe(true);
+  });
+
+  it("refuses a plus sign as a mark, and drops a group mark equal to the decimal mark", () => {
+    expect(readNumberRules('td { number-minus: "+" }')).toEqual([]);
+    const r = readNumberRules('td { number-decimal: "."; number-group: "." }');
+    expect(resolveNumberFormat(r, { type: "td" }, [])).toEqual({
+      decimal: ".",
+      group: null,
+      minus: "-",
+    });
+  });
+
+  it("refuses a blank minus or decimal mark, and letters that read as digits", () => {
+    expect(readNumberRules('td { number-minus: " " }')).toEqual([]);
+    expect(readNumberRules('td { number-decimal: "\u2009" }')).toEqual([]);
+    expect(readNumberRules('td { number-group: "l" }')).toEqual([]);
+    expect(readNumberRules('td { number-minus: "\u3164" }')).toEqual([]);
+    expect(readNumberRules('td { number-group: " " }')[0].group).toBe(" ");
+  });
+
+  it("draws only marks from each mark's own list, so a minus is never a decimal point", () => {
+    for (const minus of [".", ",", "\u2800", "\u2795", "\u207A", "--"]) {
+      expect(readNumberRules(`td { number-minus: "${minus}" }`)).toEqual([]);
+    }
+    expect(readNumberRules('td { number-decimal: "-" }')).toEqual([]);
+    expect(readNumberRules('td { number-minus: "\u2212" }')[0].minus).toBe("\u2212");
+    expect(readNumberRules('td { number-decimal: "\u066B" }')[0].decimal).toBe("\u066B");
+  });
+
+  it("reads a mark in single quotes too", () => {
+    expect(readNumberRules("table { number-decimal: ','; number-group: '.' }")[0]).toMatchObject({
+      decimal: ",",
+      group: ".",
+    });
+  });
+
+  it("ignores a property named after an Object member", () => {
+    const text =
+      'td { constructor: "."; toString: ","; __proto__: "." }\ntd { number-decimal: "," }';
+    expect(() => readNumberRules(text)).not.toThrow();
+    expect(readNumberRules(text)).toHaveLength(1);
+  });
+
+  it("decodes a mark's CSS escapes", () => {
+    const [r] = readNumberRules('table { number-group: "\\202F"; number-decimal: "\\2C " }');
+    expect(r).toMatchObject({ group: "\u202F", decimal: "," });
+    expect(readNumberRules('td { number-group: "\\0" }')).toEqual([]);
+  });
+
+  it("reads past !important without weighing it (LAYOUT 3.2 has none)", () => {
+    const r = readNumberRules(
+      'td { number-decimal: "," !important }\n#order td { number-decimal: "." }',
+    );
+    const f = resolveNumberFormat(r, { type: "td" }, [{ type: "table", id: "order" }]);
+    expect(f.decimal).toBe(".");
+    // A later mark in the same block wins, as for any declaration.
+    const [same] = readNumberRules('td { number-decimal: "," !important; number-decimal: "." }');
+    expect(same.decimal).toBe(".");
+  });
+
+  it("reads a mark marked !IMPORTANT in any case", () => {
+    expect(readNumberRules('td { number-decimal: "," !IMPORTANT }')[0].decimal).toBe(",");
+  });
+
+  it("lets the editor drop a malformed number rule from the server", () => {
+    const good = readNumberRules('td.x { number-decimal: "," }')[0];
+    const bad = [
+      {},
+      { ...good, chain: [{}] },
+      { ...good, decimal: "\uFF11" },
+      { ...good, specificity: [1] },
+      null,
+    ];
+    expect([good, ...bad].filter(isNumberRule)).toEqual([good]);
+  });
+
+  it("reads the invoice sample's style", () => {
+    const text = readFileSync(join(__dirname, "../fixtures/pmd/invoice.pmd"), "utf8");
+    const view = pmdViewData(container(text));
+    const f = resolveNumberFormat(view.numbers ?? [], { type: "td" }, [{ type: "table" }]);
+    expect(f).toEqual({ decimal: ",", group: ".", minus: "-" });
+  });
+});
+
 describe("pmdViewData", () => {
   it("reads the form's values and the meta's lang", () => {
     const c = container(
@@ -148,6 +290,7 @@ describe("pmdViewData", () => {
     );
     expect(pmdViewData(c)).toEqual({
       breaks: [...DEFAULT_BREAK_RULES],
+      numbers: [],
       form: { name: "Ada", terms: "yes" },
       lang: "pt-BR",
     });

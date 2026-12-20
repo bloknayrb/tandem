@@ -996,3 +996,31 @@ body.tandem-reduce-motion .tandem-editor .pmd-id-tag {
 .tandem-editor .pmd-field-field:not(:empty) {
   color: var(--tandem-fg);
 }
+
+/* A raw table block drawn as a table (pmd-render PR B). The source line under it
+ * keeps one unseen character for the caret; the source itself shows in mono so
+ * its pipes line up while it is edited. */
+/* As wide as its table (up to the page), so a press beside a narrow table lands on
+   the paragraph, not on the wrap: a press on the wrap itself is on its scrollbar. */
+.tandem-editor .pmd-table-wrap {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: normal;
+  cursor: text;
+}
+.tandem-editor .pmd-table caption {
+  padding: var(--tandem-space-2) 0;
+  color: var(--tandem-fg-muted);
+  font-size: 0.92em;
+  text-align: start;
+}
+.tandem-editor .pmd-table-drawn .pmd-anchor {
+  font-size: 0.5em;
+  line-height: 1;
+}
+.tandem-editor .pmd-table-source {
+  font-family: var(--tandem-font-mono);
+  font-size: 0.92em;
+}
