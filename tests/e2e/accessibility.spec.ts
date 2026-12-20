@@ -591,12 +591,6 @@ const SURFACES: Surface[] = [
       [TRIAL_BANNER_TEXT]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
       [TRIAL_BANNER_BUY]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
     },
-    // In Console "Buy a license" sits clear of the launcher, so only the text is under it.
-    themeWaivers: {
-      console: {
-        [TRIAL_BANNER_TEXT]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
-      },
-    },
     open: async (page) => {
       await bootEditor(page);
       await page.locator("[data-testid='open-file-btn']").click();
