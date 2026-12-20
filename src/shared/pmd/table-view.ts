@@ -17,6 +17,7 @@ import {
   isLeafDirective,
   isRule,
   listMarkerOf,
+  setextLevel,
   unindented,
 } from "./block-starts.js";
 import { htmlBlockStart } from "./html.js";
@@ -260,7 +261,7 @@ function tableLine(frame: Frame, w: Walk, text: string, at: number): boolean {
 /**
  * A line the body's reader would start some other block with: a caption is one
  * plain paragraph, never a guess at one (an indented pipe row, a heading, a list
- * item, a quote, a fence, HTML, a rule, a directive).
+ * item, a quote, a fence, HTML, a rule, a setext underline, a directive).
  */
 function startsOtherBlock(text: string): boolean {
   if (isDirectiveOpen(text) || isCloserLine(text)) return true;
@@ -270,6 +271,7 @@ function startsOtherBlock(text: string): boolean {
     t.startsWith(">") ||
     atxOf(t) !== null ||
     isRule(t) ||
+    setextLevel(t) !== 0 ||
     fenceOpenOf(t) !== null ||
     listMarkerOf(t) !== null ||
     htmlBlockStart(t, true) !== 0

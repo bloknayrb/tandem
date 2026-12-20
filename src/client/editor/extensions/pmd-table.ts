@@ -237,6 +237,7 @@ function drawnFor(
 function cellEl(
   cell: TableCellView,
   shown: string | undefined,
+  numeric: boolean,
   pressAt: (e: MouseEvent, at: number) => void,
 ): HTMLElement {
   const el = document.createElement(cell.header ? "th" : "td");
@@ -244,7 +245,8 @@ function cellEl(
   if (cell.colspan > 1) el.colSpan = cell.colspan;
   if (cell.rowspan > 1) el.rowSpan = cell.rowspan;
   if (cell.align) el.style.textAlign = cell.align;
-  else if (shown !== undefined) el.style.textAlign = "end";
+  // A number column lines up at the end, formatted or shown as written alike.
+  else if (numeric) el.style.textAlign = "end";
   // A grouped amount never breaks at a group space: it would read as two numbers.
   if (shown !== undefined) el.style.whiteSpace = "nowrap";
   el.textContent = shown ?? cell.text;
@@ -254,13 +256,17 @@ function cellEl(
 
 function rowEl(
   row: TableRowView,
+  t: TableView,
   drawn: Drawn,
   pressAt: (e: MouseEvent, at: number) => void,
 ): HTMLElement {
   const tr = document.createElement("tr");
   // A link to `#id` finds the row by this (Editor.svelte), only while it is drawn.
   if (row.id) tr.setAttribute("data-pmd-id", row.id);
-  for (const cell of row.cells) tr.append(cellEl(cell, drawn.shown.get(cell), pressAt));
+  for (const cell of row.cells) {
+    const numeric = !cell.header && t.columns[cell.col]?.type === "number";
+    tr.append(cellEl(cell, drawn.shown.get(cell), numeric, pressAt));
+  }
   return tr;
 }
 
@@ -281,9 +287,9 @@ function tableEl(
     table.append(cap);
   }
   const thead = document.createElement("thead");
-  for (const row of t.head) thead.append(rowEl(row, drawn, pressAt));
+  for (const row of t.head) thead.append(rowEl(row, t, drawn, pressAt));
   const tbody = document.createElement("tbody");
-  for (const row of t.body) tbody.append(rowEl(row, drawn, pressAt));
+  for (const row of t.body) tbody.append(rowEl(row, t, drawn, pressAt));
   table.append(thead, tbody);
   wrap.append(table);
   // A press on the caption or the table's borders puts the caret at the block's start;

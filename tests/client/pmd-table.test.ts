@@ -81,6 +81,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+/** A real key press (Tiptap's keyboardShortcut keeps only the steps, not a caret move). */
+function press(editor: Editor, key: string) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  editor.view.someProp("handleKeyDown", (f) => f(editor.view, event));
+}
+
 const cellTexts = (row: Element) => [...row.children].map((c) => c.textContent);
 
 describe("drawing a raw table (PR B)", () => {
@@ -280,6 +286,38 @@ describe("drawing a raw table (PR B)", () => {
     wrap.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
     expect(editor.state.selection.from).toBe(1);
     expect(editor.view.dom.querySelector("table.pmd-table")).not.toBeNull();
+  });
+
+  it("lines a number column up at the end, cells shown as written included", () => {
+    const text =
+      "::: table\n:: column\n:: column {type=number decimals=2}\n| a | b |\n| - | - |\n| x | 4.50 |\n| y | 12 |\n:::";
+    const editor = makeEditor([para("Before."), rawBlock(text)]);
+    caretAtStart(editor);
+    const rows = [...editor.view.dom.querySelectorAll("tbody tr")];
+    const cells = rows.map((r) => r.children[1] as HTMLElement);
+    expect(cells.map((c) => c.textContent)).toEqual(["4.50", "12"]);
+    expect(cells.map((c) => c.style.textAlign)).toEqual(["end", "end"]);
+    expect((rows[0].children[0] as HTMLElement).style.textAlign).toBe("");
+  });
+
+  it("never joins a drawn table's hidden source into the paragraph beside it", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Intro."), rawBlock(order), para("After.")]);
+    // Delete at the end of "Intro." steps into the table instead of joining.
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 7)));
+    press(editor, "Delete");
+    expect(editor.state.doc.childCount).toBe(3);
+    expect(editor.state.doc.child(1).attrs.markdownHtml).toBe(true);
+    expect(editor.state.selection.from).toBe(9);
+    // Backspace at the start of "After." steps back into it.
+    const after = editor.state.doc.content.size - "After.".length - 1;
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, after)),
+    );
+    press(editor, "Backspace");
+    expect(editor.state.doc.childCount).toBe(3);
+    expect(editor.state.doc.child(2).textContent).toBe("After.");
+    expect(editor.state.selection.from).toBe(after - 2);
   });
 
   it("shows numbers as written when working out their marks would cost too much", () => {

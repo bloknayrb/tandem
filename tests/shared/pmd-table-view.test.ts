@@ -178,6 +178,10 @@ describe("readTableBlock", () => {
     expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nSee :page{of=why}.\n:::")).toBeNull();
   });
 
+  it("leaves a table whose caption has a setext underline as source: that is a heading", () => {
+    expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nTotals\n===\n:::")).toBeNull();
+  });
+
   it("leaves a table whose caption holds HTML as source, as for a cell", () => {
     expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nTotal <b>net</b>\n:::")).toBeNull();
   });

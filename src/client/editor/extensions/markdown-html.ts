@@ -1,6 +1,12 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import {
+  type EditorState,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 
 /**
@@ -38,6 +44,12 @@ import { ReplaceStep } from "@tiptap/pm/transform";
  * every attribute at the start (and in a list item, `splitListItem` at any
  * point), so `clearRawOnSplit` below covers those. A split in the middle
  * leaves two halves of existing source, and both stay raw.
+ *
+ * Backspace or Delete never joins a raw paragraph and an ordinary one that both
+ * hold text: the joined block keeps one side's attributes, so the other side's
+ * text would save escaped (raw source turned prose) or unescaped (prose turned
+ * source). The key moves the caret into the neighbour instead (`rawBoundary`),
+ * which in a `.pmd` also shows a drawn table's source.
  */
 export const MarkdownHtmlExtension = Extension.create({
   name: "markdownHtml",
@@ -69,6 +81,19 @@ export const MarkdownHtmlExtension = Extension.create({
         },
       },
     ];
+  },
+
+  addKeyboardShortcuts() {
+    const stop = (dir: -1 | 1) => () => {
+      const to = rawBoundary(this.editor.state, dir);
+      if (to === null) return false;
+      // Through a command, so the step joins the key's own transaction.
+      return this.editor.commands.command(({ tr }) => {
+        tr.setSelection(TextSelection.create(tr.doc, to)).scrollIntoView(); // selection-ok: a caret step into the neighbour, on the user's key
+        return true;
+      });
+    };
+    return { Backspace: stop(-1), Delete: stop(1) };
   },
 
   addProseMirrorPlugins() {
@@ -153,4 +178,25 @@ export function clearRawOnSplit(
     tr.setNodeMarkup(target.at, undefined, attrs);
   }
   return tr.docChanged ? tr : null;
+}
+
+/**
+ * Where the caret goes instead of a join, when Backspace (`dir` -1, at the start
+ * of a paragraph) or Delete (1, at its end) would join it with a sibling
+ * paragraph of the other kind, raw against ordinary, both holding text: the
+ * near edge of that sibling. Null when the key may do its usual work.
+ */
+export function rawBoundary(state: EditorState, dir: -1 | 1): number | null {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.depth === 0) return null;
+  const block = $from.parent;
+  if (block.type.name !== "paragraph" || block.content.size === 0) return null;
+  if ($from.parentOffset !== (dir < 0 ? 0 : block.content.size)) return null;
+  const parent = $from.node(-1);
+  const k = $from.index(-1) + dir;
+  if (k < 0 || k >= parent.childCount) return null;
+  const other = parent.child(k);
+  if (other.type.name !== "paragraph" || other.content.size === 0) return null;
+  if (isRaw(other) === isRaw(block)) return null;
+  return dir < 0 ? $from.before() - 1 : $from.after() + 1;
 }

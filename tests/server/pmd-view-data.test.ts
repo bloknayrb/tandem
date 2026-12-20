@@ -48,6 +48,12 @@ describe("readBreakRules", () => {
     const breaks = readBreakRules(`h2 { content: 'a; break-before: page; b' }`);
     expect(breaks.filter((r) => r.chain[0]?.type === "h2")).toEqual([]);
     expect(readNumberRules(`td { content: "a;b"; number-decimal: "," }`)[0]?.decimal).toBe(",");
+    // A quote in an unquoted url starts no string: CSS ends the url at `)`.
+    expect(
+      readNumberRules(`td { background: url(it's.png); number-decimal: "," }`)[0]?.decimal,
+    ).toBe(",");
+    const kept = readBreakRules(`h2 { background: URL(a'b.png); break-before: page }`);
+    expect(kept.some((r) => r.chain[0]?.type === "h2")).toBe(true);
   });
 
   it("reads a value marked !important", () => {
@@ -242,15 +248,15 @@ describe("readNumberRules", () => {
     expect(readNumberRules('td { number-group: "\\0" }')).toEqual([]);
   });
 
-  it("lets an !important mark win over a more specific plain one", () => {
+  it("reads past !important without weighing it (LAYOUT 3.2 has none)", () => {
     const r = readNumberRules(
       'td { number-decimal: "," !important }\n#order td { number-decimal: "." }',
     );
     const f = resolveNumberFormat(r, { type: "td" }, [{ type: "table", id: "order" }]);
-    expect(f.decimal).toBe(",");
-    // A later plain mark in the same block does not replace an important one.
+    expect(f.decimal).toBe(".");
+    // A later mark in the same block wins, as for any declaration.
     const [same] = readNumberRules('td { number-decimal: "," !important; number-decimal: "." }');
-    expect(same.decimal).toBe(",");
+    expect(same.decimal).toBe(".");
   });
 
   it("reads a mark marked !IMPORTANT in any case", () => {
