@@ -362,6 +362,7 @@ describe("launcher stream-json protocol — fresh spawn (#1267)", () => {
       expect(JSON.parse(turn.raw)).toEqual({
         type: "user",
         message: { role: "user", content: [{ type: "text", text: SUPERVISOR_INITIAL_PROMPT }] },
+        isSynthetic: true,
       });
     } finally {
       await sup.stop();

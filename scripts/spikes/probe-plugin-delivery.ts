@@ -93,8 +93,10 @@ import { fileURLToPath } from "node:url";
 import {
   CLAUDE_STREAM_JSON_FLAGS,
   SUPERVISOR_INITIAL_PROMPT,
-  serializeUserTurn,
 } from "../../src/shared/launcher/contract.js";
+// Since #2627 this turn carries `isSynthetic: true`, which Claude Code 2.1.300+ shows the model as
+// "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]". Results recorded before then used unmarked turns.
+import { serializeUserTurn } from "../../src/shared/launcher/stream-json-turn.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");

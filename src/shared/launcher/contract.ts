@@ -881,38 +881,15 @@ export function isTandemClaudeAfterSetup(v: unknown): v is TandemClaudeAfterSetu
  * session.
  *
  * Deliberately carries NO event payload. The channel shim's notifications embed
- * the event content (`formatEventContent`), but a turn injected on stdin is
- * indistinguishable from the user speaking, and this path must not become a
- * second content channel racing the pull path. `tandem_checkInbox` stays the
- * single authority on what the AI may see, so `mode.ts#hideFromAI` still gets
+ * the event content (`formatEventContent`), but a turn injected on stdin reaches
+ * the model in the user's slot, and this path must not become a second content
+ * channel racing the pull path. The `isSynthetic` marker (`stream-json-turn.ts`)
+ * is a label the CLI may honour, not a content gate: a CLI that ignores it shows
+ * the text as plain user input. `tandem_checkInbox` stays the single authority
+ * on what the AI may see, so `mode.ts#hideFromAI` still gets
  * the last word even if the queue's Solo gate were ever wrong. A content-free
  * nudge is also what makes coalescing trivial: N events collapse to one turn
  * instead of a concatenation that grows without bound. */
 export const SUPERVISOR_WAKE_PROMPT =
   "Activity in Tandem may need your attention. Call tandem_checkInbox. " +
   `${SUPERVISOR_NO_UNASKED_WORK_CLAUSE} ${SUPERVISOR_ACK_CLAUSE} ${SUPERVISOR_NO_ARM_CLAUSE}`;
-
-/** One `stream-json` user turn as the Claude CLI accepts it on stdin. */
-export interface StreamJsonUserTurn {
-  type: "user";
-  message: {
-    role: "user";
-    content: Array<{ type: "text"; text: string }>;
-  };
-}
-
-/** Build a `stream-json` user-turn envelope. Single definition so the writer
- * (`supervisor.ts`) and the harness that asserts on the received bytes can
- * never drift apart. */
-export function buildUserTurn(text: string): StreamJsonUserTurn {
-  return {
-    type: "user",
-    message: { role: "user", content: [{ type: "text", text }] },
-  };
-}
-
-/** Serialized form written to the CLI's stdin — one JSON object, newline
- * terminated. The newline is the frame delimiter, not cosmetic. */
-export function serializeUserTurn(text: string): string {
-  return `${JSON.stringify(buildUserTurn(text))}\n`;
-}

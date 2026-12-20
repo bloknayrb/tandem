@@ -102,7 +102,7 @@ import {
 } from "./transport-registry.js";
 
 // Injected by tsup at build time; absent in tsx dev and vitest, where createRequire
-// reads ../../package.json. Tauri pkg has no package.json — define is the only source.
+// reads ../../package.json. Tauri's only package.json is the dist/ module marker — define only.
 declare const __APP_VERSION__: string;
 const esmRequire = createRequire(import.meta.url);
 function _readVersionFromDisk(): string {

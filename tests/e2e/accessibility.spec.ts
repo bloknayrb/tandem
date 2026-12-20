@@ -149,7 +149,7 @@ async function scan(page: Page) {
  * revision of this file relied on. It would break if a second `applyTheme()`
  * caller ever appeared.
  */
-async function setTheme(page: Page, theme: "light" | "dark" | "warm") {
+async function setTheme(page: Page, theme: "light" | "dark" | "warm" | "console") {
   await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
 }
 
@@ -298,6 +298,17 @@ const BRAND_MENU_COVER =
 // The launcher's shell and its columns: CI saw the banner text under both
 // `div.nt-morph.open…` and `div.ntl-col.ntl-right`.
 const LAUNCHER_COVER = /^partly covered by <div\.(?:nt-morph\.open|ntl-col)\b[^>]*>$/;
+const PALETTE_AA = '[data-testid="display-menu-trigger"] <span.dm-glyph> "Aa"';
+/** A formatting-bar node behind the open palette, partly under its see-through panel. */
+function paletteSeeThroughWaiver(why: string): IncompleteWaiver {
+  return {
+    reason: `behind the open command palette, partly under its see-through panel ${why}`,
+    expect: /^partly visible under <div\.palette-modal\[data-testid="command-palette"\]>$/,
+  };
+}
+
+const THEMES = ["light", "dark", "warm", "console"] as const;
+type Theme = (typeof THEMES)[number];
 
 type Surface = {
   name: string;
@@ -321,6 +332,15 @@ type Surface = {
    * descriptor and applying in every theme. See `ModalScope`.
    */
   incompleteWaivers?: Record<string, IncompleteWaiver>;
+  /**
+   * The whole waiver set for one theme, REPLACING `incompleteWaivers` there.
+   * For geometry only that theme has: Console sets everything in Antonio, a
+   * narrower face, so the trial banner, the formatting bar and the popovers
+   * over them sit elsewhere, and a node one popover covers in the other themes
+   * is clear of it (or the reverse). Replacing rather than merging lets a theme
+   * drop a base waiver that would go stale there.
+   */
+  themeWaivers?: Partial<Record<Theme, Record<string, IncompleteWaiver>>>;
   /** This surface is an open `aria-modal`; the page behind it is out of scope. See `ModalScope`. */
   modal?: ModalScope;
 };
@@ -514,6 +534,13 @@ const SURFACES: Surface[] = [
     incompleteWaivers: {
       [TRIAL_BANNER_TEXT]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),
     },
+    // Console's narrower banner text pulls "Buy a license" left, under the menu too.
+    themeWaivers: {
+      console: {
+        [TRIAL_BANNER_TEXT]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),
+        [TRIAL_BANNER_BUY]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),
+      },
+    },
     open: async (page) => {
       await bootEditor(page);
       await page.locator("[data-testid='titlebar-brand-menu']").click();
@@ -531,10 +558,15 @@ const SURFACES: Surface[] = [
     // open modal like every other node here; only the see-through part keeps
     // the sampler from grading it, so this waiver names exactly that reason.
     incompleteWaivers: {
-      '[data-testid="display-menu-trigger"] <span.dm-glyph> "Aa"': {
-        reason:
-          "behind the open command palette, partly under its see-through panel since the bar moved below the trial banner (#2708)",
-        expect: /^partly visible under <div\.palette-modal\[data-testid="command-palette"\]>$/,
+      [PALETTE_AA]: paletteSeeThroughWaiver("since the bar moved below the trial banner (#2708)"),
+    },
+    // Console's narrower formatting-bar labels put "H1" under the panel too.
+    themeWaivers: {
+      console: {
+        [PALETTE_AA]: paletteSeeThroughWaiver("since the bar moved below the trial banner (#2708)"),
+        '[data-testid="formatting-bar-track"] <span> "H1"': paletteSeeThroughWaiver(
+          "in Console, whose narrower face moves the bar's labels",
+        ),
       },
     },
     open: async (page) => {
@@ -662,7 +694,7 @@ const SEEDED_BROWSER =
 // warm numbers. token-contrast and editor-contrast cover warm as declared token
 // pairs; axe is the only instrument here that sees what a component actually
 // composites and paints.
-for (const theme of ["light", "dark", "warm"] as const) {
+for (const theme of THEMES) {
   test.describe(`WCAG AA — ${theme} mode`, () => {
     for (const surface of SURFACES) {
       test(`${surface.name} has no violations`, async ({ page }) => {
@@ -692,7 +724,7 @@ for (const theme of ["light", "dark", "warm"] as const) {
           // measured from computed style, proven covered by pixels, or excused
           // as behind an open modal, or by a keyed waiver. See `ModalScope`.
           const ccNodes = results.incomplete.find((e) => e.id === "color-contrast")?.nodes ?? [];
-          const waivers = surface.incompleteWaivers ?? {};
+          const waivers = surface.themeWaivers?.[theme] ?? surface.incompleteWaivers ?? {};
           const samples = await sampleIncompleteNodes(
             page,
             ccNodes.map((n) => ({

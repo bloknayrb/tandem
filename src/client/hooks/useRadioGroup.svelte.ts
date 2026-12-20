@@ -17,13 +17,18 @@ export interface RadioGroupHandlers<T extends string> {
  *
  * `currentTarget` must be the radiogroup container element, passed as `e.currentTarget`
  * from the Svelte `on:keydown` handler (or equivalent).
+ *
+ * `values` may be a getter when the rendered set of radios can change while
+ * mounted (the Theme group gains Console once unlocked); it is read on every
+ * key press so the keyboard order always matches the DOM order.
  */
 export function createRadioGroup<T extends string>(
   getValue: () => T,
-  values: readonly T[],
+  values: readonly T[] | (() => readonly T[]),
   setValue: (next: T) => void,
   isDisabled?: (v: T) => boolean,
 ): RadioGroupHandlers<T> {
+  const getValues = typeof values === "function" ? values : () => values;
   const handleKeyDown = (e: KeyboardEvent) => {
     const { key } = e;
     if (
@@ -36,7 +41,8 @@ export function createRadioGroup<T extends string>(
     ) {
       return;
     }
-    const enabled = isDisabled ? values.filter((v) => !isDisabled(v)) : values;
+    const all = getValues();
+    const enabled = isDisabled ? all.filter((v) => !isDisabled(v)) : all;
     if (enabled.length === 0) return;
     e.preventDefault();
 
@@ -55,14 +61,15 @@ export function createRadioGroup<T extends string>(
     // Index-based focus — no data attributes needed, no selector injection.
     const container = (e as KeyboardEvent & { currentTarget: HTMLElement }).currentTarget;
     const radios = container?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
-    const domIdx = values.indexOf(nextValue);
+    const domIdx = all.indexOf(nextValue);
     radios?.[domIdx]?.focus();
   };
 
   const tabIndexFor = (v: T): 0 | -1 => {
     if (isDisabled?.(v)) return -1;
     const value = getValue();
-    const enabled = isDisabled ? values.filter((x) => !isDisabled(x)) : values;
+    const all = getValues();
+    const enabled = isDisabled ? all.filter((x) => !isDisabled(x)) : all;
     // If the current value happens to be disabled, fall back to the first enabled value.
     const tabStop = isDisabled?.(value) ? enabled[0] : value;
     return v === tabStop ? 0 : -1;

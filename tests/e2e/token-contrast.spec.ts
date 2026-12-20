@@ -20,7 +20,7 @@ import { expect, type Page, test } from "@playwright/test";
  * produced a confident, wrong "this token passes at 6.22:1" during this work.
  */
 
-const THEMES = ["light", "dark", "warm"] as const;
+const THEMES = ["light", "dark", "warm", "console"] as const;
 
 /** Families carrying a full fg/bg/border set. */
 const FAMILIES = ["success", "warning", "error", "info", "suggestion", "accent"] as const;

@@ -26,7 +26,7 @@ import { expect, type Page, test } from "@playwright/test";
  *    a confident wrong answer — a mistake this work made once already.
  */
 
-const THEMES = ["light", "dark", "warm"] as const;
+const THEMES = ["light", "dark", "warm", "console"] as const;
 
 const HIGHLIGHTS = ["yellow", "green", "blue", "pink"] as const;
 
