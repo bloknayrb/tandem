@@ -273,7 +273,7 @@ describe("drawing a raw table (PR B)", () => {
   });
 
   it("shows numbers as written when working out their marks would cost too much", () => {
-    const rows = Array.from({ length: 600 }, (_, k) => `| r${k} | 1200 | {#r${k}}`).join("\n");
+    const rows = Array.from({ length: 600 }, (_, k) => `| r${k} | 1200 | {.c${k}}`).join("\n");
     const text = `::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | -: |\n${rows}\n:::`;
     const editor = makeEditor([para("Before."), rawBlock(text)]);
     caretAtStart(editor);
@@ -308,12 +308,12 @@ describe("drawing a raw table (PR B)", () => {
     expect((rows[1].children[1] as HTMLElement).style.whiteSpace).toBe("nowrap");
   });
 
-  it("shares one number-format budget across all the tables of a build", () => {
+  it("shares one number-format budget across all the tables of a build", async () => {
     const table = (n: number) =>
       rawBlock(
-        `::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | - |\n${Array.from(
+        `::: table\n:: column\n:: column {type=number}\n| a${n} | b |\n| - | - |\n${Array.from(
           { length: 150 },
-          (_, k) => `| r | 1200 | {#t${n}r${k}}`,
+          (_, k) => `| r | 1200 | {.c${k}}`,
         ).join("\n")}\n:::`,
       );
     const editor = makeEditor([para("Before."), table(1), table(2), table(3), table(4)]);
@@ -330,9 +330,44 @@ describe("drawing a raw table (PR B)", () => {
       );
     // Each table alone fits; together they don't, so the later ones show as written...
     expect(firsts()).toEqual(["1,200", "1,200", "1200", "1200"]);
-    // ...until a later build, where the ones already worked out cost nothing.
-    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 2)));
+    // ...until the build the plugin asks for next, where the ones worked out cost nothing.
+    await new Promise((r) => setTimeout(r, 0));
     expect(firsts()).toEqual(["1,200", "1,200", "1,200", "1,200"]);
+  });
+
+  it("does not count row ids and classes no rule names in what the marks cost", () => {
+    const rows = Array.from({ length: 600 }, (_, k) => `| r${k} | 1200 | {#r${k} .x${k}}`).join(
+      "\n",
+    );
+    const text = `::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | -: |\n${rows}\n:::`;
+    const editor = makeEditor([para("Before."), rawBlock(text)]);
+    caretAtStart(editor);
+    const css = Array.from({ length: 1000 }, (_, k) => `.c${k} td { number-group: " " }`).join(
+      "\n",
+    );
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: {},
+      numbers: [...readNumberRules(css), ...readNumberRules('table { number-group: "," }')],
+    });
+    const cell = editor.view.dom.querySelector("tbody tr td:nth-child(2)") as HTMLElement;
+    expect(cell.textContent).toBe("1,200");
+  });
+
+  it("scrolls to the caret when a pressed cell's source replaces the drawing", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    let scrolled = false;
+    editor.view.setProps({
+      dispatchTransaction(tr) {
+        if (tr.scrolledIntoView) scrolled = true;
+        editor.view.updateState(editor.view.state.apply(tr));
+      },
+    });
+    const cell = editor.view.dom.querySelector("tbody tr td") as HTMLElement;
+    cell.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    expect(scrolled).toBe(true);
   });
 
   it("counts a selector's classes in what working out the marks costs", () => {

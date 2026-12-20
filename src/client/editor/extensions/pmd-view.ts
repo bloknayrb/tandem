@@ -20,8 +20,8 @@ import type { ImageLookup } from "../../utils/pmd-assets";
 import { annotationPluginKey } from "./annotation";
 import { findReplaceKey } from "./find-replace";
 import { headingCollapseKey } from "./heading-collapse";
-import { type Breaks, findBreaks, markerOf, outerAt } from "./pmd-breaks";
-import { decorateTable, type FormatBudget, MAX_FORMAT_WORK } from "./pmd-table";
+import { type Breaks, findBreaks, markerOf, tableOuters } from "./pmd-breaks";
+import { decorateTable, type FormatBudget, laterBuild, MAX_FORMAT_WORK } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
 
 /**
@@ -485,7 +485,7 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
     const to = from + block.content.size;
     const shown = touches(ctx.r, from, to) || overlaid(ctx.marks, from, to);
     // The place matters only to a drawn table's number marks: read only then.
-    const outerOf = () => outerAt(ctx.doc, pos);
+    const outerOf = () => tableOuters(ctx.doc).get(pos) ?? [];
     decorateTable(block, pos, shown, ctx.numbers, outerOf, ctx.budget, pmdViewKey, out);
     return;
   }
@@ -542,6 +542,7 @@ export function buildPmdDecorations(
   breaks: Breaks = findBreaks(doc, data.breaks),
   images: ImageLookup = NO_IMAGES,
   marks: Overlays = NO_OVERLAYS,
+  budget: FormatBudget = { left: MAX_FORMAT_WORK },
 ): DecorationSet {
   const out: Decoration[] = [];
   const ctx: Ctx = {
@@ -554,7 +555,7 @@ export function buildPmdDecorations(
     uses: new Map(),
     numbers: data.numbers ?? NO_NUMBERS,
     doc,
-    budget: { left: MAX_FORMAT_WORK },
+    budget,
     marks,
   };
   for (const pos of breaks.gaps) {
@@ -638,8 +639,12 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
       find: DecorationSet | null;
       from: number;
       to: number;
+      pass: number;
+      deferred: boolean;
       set: DecorationSet;
     } | null = null;
+    let pass = 0;
+    const buildAgain = laterBuild(pmdViewKey, () => pass++);
     // The breaks walk every block, so they are kept apart from the reveal: a
     // caret move rebuilds the decorations but not the breaks.
     let lastBreaks: { doc: PmNode; rules: PmdViewData["breaks"]; breaks: Breaks } | null = null;
@@ -675,6 +680,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
         // with the editor alive; the hold stays then. The editor is marked destroyed
         // only after its plugin views go, hence the microtask.
         view: (v) => ({
+          update: () => buildAgain(v, last?.deferred === true),
           destroy: () =>
             queueMicrotask(() => {
               if (v.isDestroyed) release?.();
@@ -730,11 +736,13 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               l.annotations === marks.annotations &&
               l.find === marks.find &&
               l.from === st.reveal.from &&
-              l.to === st.reveal.to
+              l.to === st.reveal.to &&
+              l.pass === pass
             ) {
               return l.set;
             }
             const breaks = visibleBreaks(state, breaksFor(state.doc, st.data.breaks));
+            const budget: FormatBudget = { left: MAX_FORMAT_WORK };
             const set = buildPmdDecorations(
               state.doc,
               st.reveal,
@@ -742,6 +750,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               breaks,
               st.images,
               marks,
+              budget,
             );
             last = {
               doc: state.doc,
@@ -752,6 +761,8 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
               find: marks.find,
               from: st.reveal.from,
               to: st.reveal.to,
+              pass,
+              deferred: budget.deferred === true,
               set,
             };
             return set;

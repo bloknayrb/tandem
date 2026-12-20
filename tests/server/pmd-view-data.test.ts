@@ -43,6 +43,13 @@ describe("readBreakRules", () => {
     expect(Date.now() - t).toBeLessThan(2000);
   });
 
+  it("never reads a declaration out of another property's string", () => {
+    expect(readNumberRules(`td { content: "x; number-decimal: ','; y: " }`)).toEqual([]);
+    const breaks = readBreakRules(`h2 { content: 'a; break-before: page; b' }`);
+    expect(breaks.filter((r) => r.chain[0]?.type === "h2")).toEqual([]);
+    expect(readNumberRules(`td { content: "a;b"; number-decimal: "," }`)[0]?.decimal).toBe(",");
+  });
+
   it("reads a value marked !important", () => {
     const rules = readBreakRules("h2 { break-before: page !important }");
     expect(rules.at(-1)?.before).toBe("page");

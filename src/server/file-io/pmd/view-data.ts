@@ -146,10 +146,31 @@ function blockEnd(css: string, open: number): number {
   return css.length;
 }
 
+/** One rule's block split at each `;` outside a string (a `;` in a string ends nothing). */
+function splitDecls(block: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  let i = 0;
+  while (i < block.length) {
+    const c = block[i];
+    if (c === '"' || c === "'") {
+      i++;
+      while (i < block.length && block[i] !== c && block[i] !== "\n")
+        i += block[i] === "\\" ? 2 : 1;
+    } else if (c === ";") {
+      out.push(block.slice(start, i));
+      start = i + 1;
+    }
+    i++;
+  }
+  out.push(block.slice(start));
+  return out;
+}
+
 /** The value of each break declaration in one rule's block. */
 function breakDecls(block: string): { before?: string; after?: string } {
   const out: { before?: string; after?: string } = {};
-  for (const decl of block.split(";")) {
+  for (const decl of splitDecls(block)) {
     const colon = decl.indexOf(":");
     if (colon === -1) continue;
     const prop = decl.slice(0, colon).trim().toLowerCase();
@@ -258,7 +279,7 @@ const NUMBER_PROPS = new Map<string, NumberProp>([
 function numberDecls(block: string): NumberDecls {
   const out: NumberDecls = {};
   const important = new Set<NumberProp>();
-  for (const decl of block.split(";")) {
+  for (const decl of splitDecls(block)) {
     const colon = decl.indexOf(":");
     if (colon === -1) continue;
     const prop = NUMBER_PROPS.get(decl.slice(0, colon).trim().toLowerCase());

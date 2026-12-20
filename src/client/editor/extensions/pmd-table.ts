@@ -72,10 +72,32 @@ export const MAX_FORMAT_WORK = 10_000_000;
 
 export interface FormatBudget {
   left: number;
+  /** A table that would fit a fresh budget was left as written: build again. */
+  deferred?: boolean;
+}
+
+/**
+ * After a build whose budget deferred a table, asks for another in a later task
+ * (`bump` makes the next build miss its memo). Each build formats a budget's
+ * worth more, so the tables are all formatted without one long redraw.
+ */
+export function laterBuild(metaKey: PluginKey, bump: () => void) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return (view: EditorView, deferred: boolean): void => {
+    if (!deferred || timer !== null) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (view.isDestroyed) return;
+      bump();
+      view.dispatch(view.state.tr.setMeta(metaKey, {}));
+    }, 0);
+  };
 }
 
 /** The body every block sits in: marks a style sets on `body` reach every table. */
 const BODY: StyleElement = { type: "body", classes: [] };
+
+const NO_RULES: readonly NumberRule[] = [];
 
 /** What matching every rule once against one cell costs, by its selectors' sizes. */
 function rulesWeight(
@@ -96,14 +118,43 @@ function rulesWeight(
   return weight;
 }
 
-function cellKey(row: TableRowView, col: number): string {
-  return `${row.id ?? ""}\u0001${row.classes.join("\u0000")}\u0001${col}`;
+/** The ids and classes some rule names: an element's others can match nothing. */
+interface Named {
+  ids: Set<string>;
+  classes: Set<string>;
+}
+
+const namedCache = new WeakMap<readonly NumberRule[], Named>();
+
+function namedBy(rules: readonly NumberRule[]): Named {
+  let hit = namedCache.get(rules);
+  if (!hit) {
+    hit = { ids: new Set(), classes: new Set() };
+    for (const r of rules) {
+      for (const c of r.chain) {
+        if (c.id !== undefined) hit.ids.add(c.id);
+        for (const k of c.classes) hit.classes.add(k);
+      }
+    }
+    namedCache.set(rules, hit);
+  }
+  return hit;
+}
+
+/** A row as the rules can see it: only the id and classes some rule names. */
+function trOf(row: TableRowView, named: Named): StyleElement {
+  const id = row.id !== undefined && named.ids.has(row.id) ? row.id : undefined;
+  return { type: "tr", id, classes: row.classes.filter((k) => named.classes.has(k)) };
+}
+
+function cellKey(tr: StyleElement, col: number): string {
+  return `${tr.id ?? ""}\u0001${(tr.classes ?? []).join("\u0000")}\u0001${col}`;
 }
 
 /**
  * The number format of each (row, number column) the table has, resolved once
- * per distinct row id and classes, or null when that would cost more than
- * MAX_FORMAT_WORK.
+ * per distinct row id and classes that a rule names, or null when that would
+ * cost more than the budget has left.
  */
 function formatsFor(
   t: TableView,
@@ -111,22 +162,27 @@ function formatsFor(
   outer: readonly StyleElement[],
   budget: FormatBudget,
 ): Map<string, NumberFormat> | null {
-  const wanted = new Map<string, { row: TableRowView; col: number }>();
+  const named = namedBy(rules);
+  const wanted = new Map<string, { tr: StyleElement; col: number }>();
   for (const row of t.body) {
+    const tr = trOf(row, named);
     for (const cell of row.cells) {
-      if (cell.numberRaw !== undefined) wanted.set(cellKey(row, cell.col), { row, col: cell.col });
+      if (cell.numberRaw !== undefined) wanted.set(cellKey(tr, cell.col), { tr, col: cell.col });
     }
   }
   // Each resolve visits every rule for each of 3 marks at each level, at worst, and
   // a visit costs its chain, its classes against the elements' and the ancestors.
   const levels = outer.length + 4;
   const cost = wanted.size * 3 * levels * rulesWeight(rules, t, outer, levels);
-  if (cost > budget.left) return null;
+  if (cost > budget.left) {
+    // One that no budget could hold stays as written; asking again would loop.
+    if (cost <= MAX_FORMAT_WORK) budget.deferred = true;
+    return null;
+  }
   budget.left -= cost;
   const table: StyleElement = { type: "table", id: t.id, classes: t.classes };
   const out = new Map<string, NumberFormat>();
-  for (const [key, { row, col }] of wanted) {
-    const tr: StyleElement = { type: "tr", id: row.id, classes: row.classes };
+  for (const [key, { tr, col }] of wanted) {
     const td: StyleElement = { type: "td", classes: t.columns[col]?.classes ?? [] };
     out.set(key, resolveNumberFormat(rules, td, [BODY, ...outer, table, tr]));
   }
@@ -157,10 +213,12 @@ function drawnFor(
   const sigs: string[] = [];
   const formats = formatsFor(t, rules, outer, budget);
   if (formats) {
+    const named = namedBy(rules);
     for (const row of t.body) {
+      const tr = trOf(row, named);
       for (const cell of row.cells) {
         if (cell.numberRaw === undefined || cell.decimals === undefined) continue;
-        const f = formats.get(cellKey(row, cell.col)) ?? DEFAULT_NUMBER_FORMAT;
+        const f = formats.get(cellKey(tr, cell.col)) ?? DEFAULT_NUMBER_FORMAT;
         const text = formatNumber(cell.numberRaw, cell.decimals, f);
         if (text === null) continue;
         shown.set(cell, text);
@@ -169,9 +227,9 @@ function drawnFor(
     }
   }
   const drawn = { rules, outer: place, key: `table:${id}:${sigs.join("\u0001")}`, shown };
-  // A table the budget refused is not kept, so the next build (any caret move or
-  // edit), where tables already worked out cost nothing, formats it: a hostile
-  // style's tables are formatted a budget's worth per redraw, never all at once.
+  // A table the budget refused is not kept, and the budget is marked deferred: the
+  // plugin builds again on its own, where tables already worked out cost nothing,
+  // so a hostile style's tables are formatted a budget's worth per build.
   if (formats) drawnCache.set(node, drawn);
   return drawn;
 }
@@ -240,7 +298,7 @@ function tableEl(
  * Decorations for one raw paragraph that reads as a table, or false when it
  * does not (then it is drawn as any raw paragraph is). `shown` is whether its
  * source shows: the local selection, an annotation or a find match is in it. `outerOf` gives what the block sits inside, outermost first
- * (`outerAt`), asked only for a drawn table with number rules.
+ * (`tableOuters`), asked only for a drawn table with a number column and rules.
  */
 export function decorateTable(
   node: PmNode,
@@ -271,7 +329,9 @@ export function decorateTable(
   out.push(Decoration.node(pos, end, { class: "pmd-table-drawn", ...idAttr }));
   out.push(Decoration.inline(start, last - 1, { class: "pmd-hide" }));
   out.push(Decoration.inline(last - 1, last, { class: "pmd-anchor" }));
-  const drawn = drawnFor(node, t, rules, rules.length > 0 ? outerOf() : [], budget);
+  // Only a table with a number column asks where it sits: that reads the document.
+  const numbered = rules.length > 0 && t.columns.some((c) => c.type === "number");
+  const drawn = drawnFor(node, t, numbered ? rules : NO_RULES, numbered ? outerOf() : [], budget);
   const make = (view: EditorView, getPos: () => number | undefined) => {
     const pressAt = (e: MouseEvent, at: number) => {
       if (e.button !== 0) return;
@@ -285,7 +345,9 @@ export function decorateTable(
       const caret = TextSelection.create(view.state.doc, anchor, target); // selection-ok: a collapsed caret on a press; a shift-press extends the user's own selection to the cell
       // The press never reaches the view's own mousedown (stopEvent), so no hold is
       // taken; any left over is let go in the same step so the source shows at once.
-      view.dispatch(view.state.tr.setSelection(caret).setMeta(metaKey, { held: false })); // selection-ok: a collapsed caret, on the user's press
+      // The source replaces the drawing, so the caret's line may move off screen.
+      const tr = view.state.tr.setSelection(caret).setMeta(metaKey, { held: false }); // selection-ok: a collapsed caret, on the user's press
+      view.dispatch(tr.scrollIntoView());
     };
     return tableEl(t, drawn, pressAt);
   };

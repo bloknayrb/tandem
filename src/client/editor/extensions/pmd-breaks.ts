@@ -220,30 +220,50 @@ function walk(
   for (const open of stack) if (open.after) out.gaps.add(start + parent.content.size);
 }
 
+const outerIndexes = new WeakMap<PmNode, Map<number, StyleElement[]>>();
+
 /**
- * What the block at `pos` sits inside (LAYOUT 3.1), outermost first, as `walk`
- * builds it for the breaks: each container on the way down, and the directives
- * open before it among each container's children. A drawn table's number marks
- * inherit through these. Reads only the blocks before `pos` in each container
- * on the path (markers cached by node), never the whole document.
+ * What each raw table sits inside (LAYOUT 3.1), outermost first, by its position,
+ * as `walk` builds it for the breaks: each container on the way down, and the
+ * directives open before it among each container's children. A drawn table's
+ * number marks inherit through these. One walk per document, kept while the
+ * document is (a caret move or another build of the same document reuses it).
  */
-export function outerAt(doc: PmNode, pos: number): StyleElement[] {
-  const r = doc.resolve(pos);
-  const out: StyleElement[] = [];
-  for (let d = 0; d <= r.depth; d++) {
-    const parent = r.node(d);
-    const stack: StyleElement[] = [];
-    for (let k = 0; k < r.index(d); k++) {
-      const m = markerOf(parent.child(k));
-      if (m?.kind === "close") stack.pop();
-      else if (m?.kind === "open") stack.push({ type: m.name, id: m.id, classes: m.classes });
-    }
-    out.push(...stack);
-    if (d === r.depth) break;
-    // As `blockBreaks`: a container with no style element is not walked into.
-    const el = elementOf(r.node(d + 1));
-    if (!el) return [];
-    out.push(el);
+export function tableOuters(doc: PmNode): Map<number, StyleElement[]> {
+  let index = outerIndexes.get(doc);
+  if (!index) {
+    index = new Map();
+    indexWalk(doc, 0, [], index);
+    outerIndexes.set(doc, index);
   }
-  return out;
+  return index;
+}
+
+function indexWalk(
+  parent: PmNode,
+  start: number,
+  ancestors: StyleElement[],
+  index: Map<number, StyleElement[]>,
+): void {
+  const stack: StyleElement[] = [];
+  let outer = ancestors;
+  parent.forEach((node, offset) => {
+    const m = markerOf(node);
+    if (m?.kind === "close" || m?.kind === "open") {
+      if (m.kind === "close") stack.pop();
+      else stack.push({ type: m.name, id: m.id, classes: m.classes });
+      outer = [...ancestors, ...stack];
+      return;
+    }
+    if (m) return;
+    if (rawTableOf(node)) {
+      index.set(start + offset, outer);
+      return;
+    }
+    // As `blockBreaks`: a container with no style element is not walked into.
+    const el = elementOf(node);
+    if (el && !node.isTextblock && node.childCount > 0 && node.firstChild?.isBlock) {
+      indexWalk(node, start + offset + 1, [...outer, el], index);
+    }
+  });
 }

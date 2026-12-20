@@ -20,7 +20,7 @@ import {
   unindented,
 } from "./block-starts.js";
 import { htmlBlockStart } from "./html.js";
-import { parseInlines } from "./inlines.js";
+import { OBJECT_CHAR, parseInlines } from "./inlines.js";
 import {
   alignOf,
   isDelimiterLine,
@@ -105,14 +105,16 @@ function captionText(lines: string[]): string | null {
 }
 
 /**
- * Bracketed text left in a cell or the caption may be a link by reference
- * (`[Acme][acme]`, `[acme]`), which only the body's definitions resolve. The
- * editor has none, so such a table stays source rather than show `[Acme][acme]`
- * where the server's text is `Acme`.
+ * Text a drawn cell can't show as written keeps the table as source:
+ * - bracketed text may be a link by reference (`[Acme][acme]`, `[acme]`), which
+ *   only the body's definitions resolve, and the editor has none;
+ * - an object (a form field, check, choice, page reference or image) reads as
+ *   OBJECT_CHAR in passage text (SPEC 2.4), which would draw as a box.
  */
-function mayUseReference(texts: string[]): boolean {
+function cannotDraw(texts: string[]): boolean {
   // Linear: a regular expression here backtracks on a long run of `[`.
   return texts.some((c) => {
+    if (c.includes(OBJECT_CHAR)) return true;
     const open = c.indexOf("[");
     return open !== -1 && c.indexOf("]", open) !== -1;
   });
@@ -146,7 +148,7 @@ export function readTableBlock(text: string): TableView | null {
   const d = t.delimiterAt;
   if (d < 1 || t.badRows.length > 0 || t.htmlRows.length > 0) return null;
   const caption = captionText(frame.caption);
-  if (caption === null || mayUseReference([...t.cellTexts, caption])) return null;
+  if (caption === null || cannotDraw([...t.cellTexts, caption])) return null;
   const width = t.rows[d].cells.length;
   const rows = t.rows.filter((_, k) => k !== d);
   if (!evenRows(rows, width)) return null;

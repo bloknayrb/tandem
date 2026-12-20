@@ -172,6 +172,12 @@ describe("readTableBlock", () => {
     ).toBe("Acme");
   });
 
+  it("leaves a table whose cells or caption hold a form field, page reference or image as source", () => {
+    expect(readTableBlock("| q | a |\n| - | - |\n| Name | :field{name=full-name} |")).toBeNull();
+    expect(readTableBlock("| a |\n| - |\n| :page{of=why} |")).toBeNull();
+    expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nSee :page{of=why}.\n:::")).toBeNull();
+  });
+
   it("leaves a table whose caption holds HTML as source, as for a cell", () => {
     expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nTotal <b>net</b>\n:::")).toBeNull();
   });
