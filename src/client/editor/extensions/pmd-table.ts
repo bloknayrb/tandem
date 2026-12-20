@@ -169,7 +169,9 @@ function drawnFor(
     }
   }
   const drawn = { rules, outer: place, key: `table:${id}:${sigs.join("\u0001")}`, shown };
-  // A table the budget refused is not kept, so a later build with work to spare formats it.
+  // A table the budget refused is not kept, so the next build (any caret move or
+  // edit), where tables already worked out cost nothing, formats it: a hostile
+  // style's tables are formatted a budget's worth per redraw, never all at once.
   if (formats) drawnCache.set(node, drawn);
   return drawn;
 }
@@ -238,7 +240,7 @@ function tableEl(
  * Decorations for one raw paragraph that reads as a table, or false when it
  * does not (then it is drawn as any raw paragraph is). `shown` is whether its
  * source shows: the local selection, an annotation or a find match is in it. `outerOf` gives what the block sits inside, outermost first
- * (`tableAncestors`), asked only for a drawn table with number rules.
+ * (`outerAt`), asked only for a drawn table with number rules.
  */
 export function decorateTable(
   node: PmNode,
@@ -280,7 +282,7 @@ export function decorateTable(
       const target = Math.min(p + at, view.state.doc.content.size);
       // Shift extends the selection from its anchor to the pressed cell's source.
       const anchor = e.shiftKey ? view.state.selection.anchor : target;
-      const caret = TextSelection.create(view.state.doc, anchor, target); // selection-ok: the user's press (shift extends)
+      const caret = TextSelection.create(view.state.doc, anchor, target); // selection-ok: a collapsed caret on a press; a shift-press extends the user's own selection to the cell
       // The press never reaches the view's own mousedown (stopEvent), so no hold is
       // taken; any left over is let go in the same step so the source shows at once.
       view.dispatch(view.state.tr.setSelection(caret).setMeta(metaKey, { held: false })); // selection-ok: a collapsed caret, on the user's press

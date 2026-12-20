@@ -111,7 +111,11 @@ function captionText(lines: string[]): string | null {
  * where the server's text is `Acme`.
  */
 function mayUseReference(texts: string[]): boolean {
-  return texts.some((c) => /\[[^\]]*\]/.test(c));
+  // Linear: a regular expression here backtracks on a long run of `[`.
+  return texts.some((c) => {
+    const open = c.indexOf("[");
+    return open !== -1 && c.indexOf("]", open) !== -1;
+  });
 }
 
 /** Every row the delimiter's width, and the table inside the caps. */

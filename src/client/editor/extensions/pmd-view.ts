@@ -20,7 +20,7 @@ import type { ImageLookup } from "../../utils/pmd-assets";
 import { annotationPluginKey } from "./annotation";
 import { findReplaceKey } from "./find-replace";
 import { headingCollapseKey } from "./heading-collapse";
-import { type Breaks, findBreaks, markerOf, tableAncestors } from "./pmd-breaks";
+import { type Breaks, findBreaks, markerOf, outerAt } from "./pmd-breaks";
 import { decorateTable, type FormatBudget, MAX_FORMAT_WORK } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
 
@@ -484,8 +484,8 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
     const from = pos + 1;
     const to = from + block.content.size;
     const shown = touches(ctx.r, from, to) || overlaid(ctx.marks, from, to);
-    // The places matter only to a drawn table's number marks: walked only then.
-    const outerOf = () => tableAncestors(ctx.doc).get(pos) ?? [];
+    // The place matters only to a drawn table's number marks: read only then.
+    const outerOf = () => outerAt(ctx.doc, pos);
     decorateTable(block, pos, shown, ctx.numbers, outerOf, ctx.budget, pmdViewKey, out);
     return;
   }

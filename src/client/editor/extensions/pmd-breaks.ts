@@ -220,40 +220,30 @@ function walk(
   for (const open of stack) if (open.after) out.gaps.add(start + parent.content.size);
 }
 
-const ancestorsCache = new WeakMap<PmNode, Map<number, StyleElement[]>>();
-
 /**
- * For each raw table block, the elements it sits inside (LAYOUT 3.1), outermost
- * first, as `walk` builds them for the breaks: a drawn table's number marks
- * inherit through them. Cached by document.
+ * What the block at `pos` sits inside (LAYOUT 3.1), outermost first, as `walk`
+ * builds it for the breaks: each container on the way down, and the directives
+ * open before it among each container's children. A drawn table's number marks
+ * inherit through these. Reads only the blocks before `pos` in each container
+ * on the path (markers cached by node), never the whole document.
  */
-export function tableAncestors(doc: PmNode): Map<number, StyleElement[]> {
-  const hit = ancestorsCache.get(doc);
-  if (hit) return hit;
-  const out = new Map<number, StyleElement[]>();
-  ancestorsWalk(doc, 0, [], out);
-  ancestorsCache.set(doc, out);
+export function outerAt(doc: PmNode, pos: number): StyleElement[] {
+  const r = doc.resolve(pos);
+  const out: StyleElement[] = [];
+  for (let d = 0; d <= r.depth; d++) {
+    const parent = r.node(d);
+    const stack: StyleElement[] = [];
+    for (let k = 0; k < r.index(d); k++) {
+      const m = markerOf(parent.child(k));
+      if (m?.kind === "close") stack.pop();
+      else if (m?.kind === "open") stack.push({ type: m.name, id: m.id, classes: m.classes });
+    }
+    out.push(...stack);
+    if (d === r.depth) break;
+    // As `blockBreaks`: a container with no style element is not walked into.
+    const el = elementOf(r.node(d + 1));
+    if (!el) return [];
+    out.push(el);
+  }
   return out;
-}
-
-function ancestorsWalk(
-  parent: PmNode,
-  start: number,
-  ancestors: StyleElement[],
-  out: Map<number, StyleElement[]>,
-): void {
-  const stack: StyleElement[] = [];
-  parent.forEach((node, offset) => {
-    const pos = start + offset;
-    const m = markerOf(node);
-    if (m?.kind === "close") stack.pop();
-    else if (m?.kind === "open") stack.push({ type: m.name, id: m.id, classes: m.classes });
-    if (m) return;
-    const outer = [...ancestors, ...stack];
-    const el = elementOf(node);
-    if (!el) return;
-    if (el.type === "table" && node.isTextblock) out.set(pos, outer);
-    else if (!node.isTextblock && node.childCount > 0 && node.firstChild?.isBlock)
-      ancestorsWalk(node, pos + 1, [...outer, el], out);
-  });
 }
