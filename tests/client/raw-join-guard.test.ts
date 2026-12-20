@@ -272,6 +272,17 @@ describe("raw join guard", () => {
     ]);
   });
 
+  it("leaves a keypress of Enter to ProseMirror, which never types it", () => {
+    const editor = makeEditor([para("hello world"), raw("<div>x</div>")]);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 3, 19)),
+    );
+    const event = new KeyboardEvent("keypress", { key: "Enter", bubbles: true, cancelable: true });
+    Object.defineProperty(event, "charCode", { value: 13 });
+    expect(editor.view.someProp("handleKeyPress", (f) => f(editor.view, event))).toBeFalsy();
+    expect(editor.state.doc.textContent).toBe("hello world<div>x</div>");
+  });
+
   it("judges DOM-observed input by its own range, not the selection", () => {
     const editor = makeEditor([para("hello world"), raw("<div>x</div>")]);
     editor.view.dispatch(
@@ -450,11 +461,11 @@ describe("which keys delete which way", () => {
   it("reads macOS's own delete keys as its keymap binds them", () => {
     onMac(true);
     expect(deleteDirection(key({ key: "h", code: "KeyH", ctrlKey: true }))).toBe(-1);
-    expect(deleteDirection(key({ key: "H", code: "KeyH", ctrlKey: true, shiftKey: true }))).toBe(
-      -1,
-    ); // Caps Lock or Shift
+    expect(deleteDirection(key({ key: "H", code: "KeyH", ctrlKey: true }))).toBe(-1); // Caps Lock
+    expect(deleteDirection(key({ key: "H", code: "KeyH", ctrlKey: true, shiftKey: true }))).toBe(0);
     expect(deleteDirection(key({ key: "d", code: "KeyD", ctrlKey: true }))).toBe(1);
     expect(deleteDirection(key({ key: "∂", code: "KeyD", altKey: true }))).toBe(1);
+    expect(deleteDirection(key({ key: "Î", code: "KeyD", altKey: true, shiftKey: true }))).toBe(0);
     expect(deleteDirection(key({ key: "Backspace", ctrlKey: true, altKey: true }))).toBe(1);
   });
 });

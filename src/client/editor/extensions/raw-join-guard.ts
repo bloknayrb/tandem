@@ -77,8 +77,10 @@ export const RawJoinGuardExtension = Extension.create({
           // would have its change refused and the keystroke lost.
           handleKeyPress(view, event) {
             if (!event.charCode || (event.ctrlKey && !event.altKey) || event.metaKey) return false;
+            const text = String.fromCharCode(event.charCode);
+            if (/[\r\n]/.test(text)) return false; // as ProseMirror's own keypress skips it
             const { from, to } = view.state.selection;
-            return typeOver(view, from, to, String.fromCharCode(event.charCode), false);
+            return typeOver(view, from, to, text, false);
           },
           // DOM-observed input (IME, Android, autocorrect), by the changed range.
           handleTextInput: (view, from, to, text) => typeOver(view, from, to, text, true),
@@ -126,6 +128,8 @@ export function deleteDirection(e: KeyboardEvent): -1 | 0 | 1 {
 
 /** macOS's own delete keys besides Backspace and Delete. */
 function macDeleteDirection(e: KeyboardEvent): -1 | 0 | 1 {
+  // Tiptap's mac keymap binds none of these with Shift (Shift-Option-D types Î).
+  if (e.shiftKey) return 0;
   // Option-D types a character, so it is known by its key code.
   if (e.altKey && !e.ctrlKey && e.code === "KeyD") return 1;
   if (!e.ctrlKey || e.altKey) return 0;
