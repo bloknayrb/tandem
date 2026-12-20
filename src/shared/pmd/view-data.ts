@@ -53,8 +53,9 @@ export interface NumberFormat {
  * The number marks Tandem draws (LAYOUT 7.3): one character each, from a short
  * list per mark, so no style can make a drawn amount read differently from its
  * source (a blank or `+`-like minus, a digit-like mark, a minus the same as the
- * decimal point). The three lists share no character, and `resolveNumberFormat`
- * drops a group mark that is the decimal mark. A mark off its list is skipped,
+ * decimal point). The minus list shares no character with the other two; the
+ * decimal and group lists overlap (`.`, `,`), so `resolveNumberFormat` drops a
+ * group mark that is the decimal mark, which keeps the point readable. A mark off its list is skipped,
  * by the reader and by the editor's fetch; the number then uses the default.
  */
 const MARKS: Record<NumberProp, ReadonlySet<string>> = {

@@ -222,6 +222,13 @@ describe("readNumberRules", () => {
     });
   });
 
+  it("ignores a property named after an Object member", () => {
+    const text =
+      'td { constructor: "."; toString: ","; __proto__: "." }\ntd { number-decimal: "," }';
+    expect(() => readNumberRules(text)).not.toThrow();
+    expect(readNumberRules(text)).toHaveLength(1);
+  });
+
   it("decodes a mark's CSS escapes", () => {
     const [r] = readNumberRules('table { number-group: "\\202F"; number-decimal: "\\2C " }');
     expect(r).toMatchObject({ group: "\u202F", decimal: "," });

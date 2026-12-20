@@ -318,20 +318,36 @@ describe("drawing a raw table (PR B)", () => {
       );
     const editor = makeEditor([para("Before."), table(1), table(2), table(3), table(4)]);
     caretAtStart(editor);
-    const css = Array.from({ length: 1000 }, (_, k) => `.c${k} td { number-group: "," }`).join(
-      "\n",
-    );
+    const css = Array.from({ length: 300 }, (_, k) => `.c${k} td { number-group: "," }`).join("\n");
     setData(editor, {
       breaks: [...DEFAULT_BREAK_RULES],
       form: {},
       numbers: [...readNumberRules(css), ...readNumberRules('table { number-group: "," }')],
     });
-    // Each table alone fits; together they don't, so the later ones show as written.
-    const firsts = [...editor.view.dom.querySelectorAll("table.pmd-table")].map(
-      (t) => t.querySelector("tbody tr")?.children[1].textContent,
-    );
-    expect(firsts[0]).toBe("1,200");
-    expect(firsts.at(-1)).toBe("1200");
+    const firsts = () =>
+      [...editor.view.dom.querySelectorAll("table.pmd-table")].map(
+        (t) => t.querySelector("tbody tr")?.children[1].textContent,
+      );
+    // Each table alone fits; together they don't, so the later ones show as written...
+    expect(firsts()).toEqual(["1,200", "1,200", "1200", "1200"]);
+    // ...until a later build, where the ones already worked out cost nothing.
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 2)));
+    expect(firsts()).toEqual(["1,200", "1,200", "1,200", "1,200"]);
+  });
+
+  it("counts a selector's classes in what working out the marks costs", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    const many = `td${".a".repeat(1000)}`;
+    const css = Array.from({ length: 1000 }, () => `${many} { number-group: " " }`).join("\n");
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: {},
+      numbers: [...readNumberRules('table { number-group: "," }'), ...readNumberRules(css)],
+    });
+    const cells = [...(editor.view.dom.querySelector("tbody tr") as Element).children];
+    expect(cells[1].textContent).toBe("1200");
   });
 
   it("extends the selection to a cell on a shift-press", () => {

@@ -21,8 +21,8 @@ import { rawTableOf } from "./pmd-breaks";
  * A `.pmd`'s raw table blocks drawn as tables (pmd-render PR B).
  *
  * A table Tandem's editor table can't hold reaches the editor as one raw
- * paragraph of source lines. While the local selection (and every annotation
- * and the active find match) stays out of it, its source is hidden but for an
+ * paragraph of source lines. While the local selection, every annotation and
+ * every find match stay out of it, its source is hidden but for an
  * unseen last character (the caret's landing place) and a real `<table>` is
  * drawn in its place. Text from the file only ever becomes `textContent`, never
  * markup, a class or an attribute name. A press on a cell puts the caret on
@@ -63,12 +63,12 @@ function formatSig(f: NumberFormat): string {
 }
 
 /**
- * How many rule visits working out number formats may cost in one build of the
+ * How much work (selector parts compared) working out number formats may cost in one build of the
  * decorations, across all its tables: past it a table's numbers show as written
  * (a hostile style with many rules over big or many tables would otherwise hold
  * the editor for seconds on each redraw). A table already worked out costs nothing.
  */
-export const MAX_FORMAT_WORK = 2_000_000;
+export const MAX_FORMAT_WORK = 10_000_000;
 
 export interface FormatBudget {
   left: number;
@@ -76,6 +76,25 @@ export interface FormatBudget {
 
 /** The body every block sits in: marks a style sets on `body` reach every table. */
 const BODY: StyleElement = { type: "body", classes: [] };
+
+/** What matching every rule once against one cell costs, by its selectors' sizes. */
+function rulesWeight(
+  rules: readonly NumberRule[],
+  t: TableView,
+  outer: readonly StyleElement[],
+  levels: number,
+): number {
+  let most = t.classes.length;
+  for (const el of outer) most = Math.max(most, el.classes?.length ?? 0);
+  for (const row of t.body) most = Math.max(most, row.classes.length);
+  for (const col of t.columns) most = Math.max(most, col.classes.length);
+  let weight = 0;
+  for (const r of rules) {
+    weight += 1 + levels;
+    for (const c of r.chain) weight += 1 + c.classes.length * Math.max(most, 1);
+  }
+  return weight;
+}
 
 function cellKey(row: TableRowView, col: number): string {
   return `${row.id ?? ""}\u0001${row.classes.join("\u0000")}\u0001${col}`;
@@ -98,8 +117,10 @@ function formatsFor(
       if (cell.numberRaw !== undefined) wanted.set(cellKey(row, cell.col), { row, col: cell.col });
     }
   }
-  // Each resolve visits every rule for each of 3 marks at each level, at worst.
-  const cost = wanted.size * rules.length * 3 * (outer.length + 4);
+  // Each resolve visits every rule for each of 3 marks at each level, at worst, and
+  // a visit costs its chain, its classes against the elements' and the ancestors.
+  const levels = outer.length + 4;
+  const cost = wanted.size * 3 * levels * rulesWeight(rules, t, outer, levels);
   if (cost > budget.left) return null;
   budget.left -= cost;
   const table: StyleElement = { type: "table", id: t.id, classes: t.classes };
@@ -148,7 +169,8 @@ function drawnFor(
     }
   }
   const drawn = { rules, outer: place, key: `table:${id}:${sigs.join("\u0001")}`, shown };
-  drawnCache.set(node, drawn);
+  // A table the budget refused is not kept, so a later build with work to spare formats it.
+  if (formats) drawnCache.set(node, drawn);
   return drawn;
 }
 
@@ -215,8 +237,7 @@ function tableEl(
 /**
  * Decorations for one raw paragraph that reads as a table, or false when it
  * does not (then it is drawn as any raw paragraph is). `shown` is whether its
- * source shows: the local selection, an annotation or the active find match is
- * in it. `outerOf` gives what the block sits inside, outermost first
+ * source shows: the local selection, an annotation or a find match is in it. `outerOf` gives what the block sits inside, outermost first
  * (`tableAncestors`), asked only for a drawn table with number rules.
  */
 export function decorateTable(

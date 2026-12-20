@@ -243,11 +243,12 @@ function cssUnescape(s: string): string | null {
 
 type NumberDecls = Omit<NumberRule, "chain" | "specificity" | "order">;
 
-const NUMBER_PROPS: Record<string, NumberProp> = {
-  "number-decimal": "decimal",
-  "number-group": "group",
-  "number-minus": "minus",
-};
+// A Map, so a property named after an Object member (`constructor`) finds nothing.
+const NUMBER_PROPS = new Map<string, NumberProp>([
+  ["number-decimal", "decimal"],
+  ["number-group", "group"],
+  ["number-minus", "minus"],
+]);
 
 /**
  * The number marks one rule's block sets; a value it can't read is skipped.
@@ -260,7 +261,7 @@ function numberDecls(block: string): NumberDecls {
   for (const decl of block.split(";")) {
     const colon = decl.indexOf(":");
     if (colon === -1) continue;
-    const prop = NUMBER_PROPS[decl.slice(0, colon).trim().toLowerCase()];
+    const prop = NUMBER_PROPS.get(decl.slice(0, colon).trim().toLowerCase());
     if (!prop) continue;
     // The mark keeps its case; only `!important` and `none` are matched without it.
     const raw = decl.slice(colon + 1).trim();
