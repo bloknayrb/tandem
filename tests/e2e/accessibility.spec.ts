@@ -149,7 +149,7 @@ async function scan(page: Page) {
  * revision of this file relied on. It would break if a second `applyTheme()`
  * caller ever appeared.
  */
-async function setTheme(page: Page, theme: "light" | "dark" | "warm") {
+async function setTheme(page: Page, theme: "light" | "dark" | "warm" | "console") {
   await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
 }
 
@@ -662,7 +662,7 @@ const SEEDED_BROWSER =
 // warm numbers. token-contrast and editor-contrast cover warm as declared token
 // pairs; axe is the only instrument here that sees what a component actually
 // composites and paints.
-for (const theme of ["light", "dark", "warm"] as const) {
+for (const theme of ["light", "dark", "warm", "console"] as const) {
   test.describe(`WCAG AA — ${theme} mode`, () => {
     for (const surface of SURFACES) {
       test(`${surface.name} has no violations`, async ({ page }) => {

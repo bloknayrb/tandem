@@ -7,7 +7,7 @@ import ModeToggle from "../editor/toolbar/ModeToggle.svelte";
 import { type ThemePreference } from "../hooks/useTandemSettings.svelte";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
-import { THEME_OPTIONS } from "./theme-options";
+import { brandMenuThemeOptions } from "./theme-options";
 
 interface Props {
   /**
@@ -264,7 +264,7 @@ function chooseHelp() {
         {#if onSetTheme}
           <div class="brand-menu-heading">Color scheme</div>
           <div class="brand-theme-grid" role="group" aria-label="Color scheme">
-            {#each THEME_OPTIONS as opt (opt.value)}
+            {#each brandMenuThemeOptions(theme) as opt (opt.value)}
               <button
                 type="button"
                 class="brand-theme-sw"

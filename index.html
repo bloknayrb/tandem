@@ -92,6 +92,13 @@
         src: url("/fonts/sono-latin.woff2") format("woff2");
       }
       @font-face {
+        font-family: "Antonio";
+        font-style: normal;
+        font-weight: 100 700;
+        font-display: swap;
+        src: url("/fonts/antonio-latin.woff2") format("woff2");
+      }
+      @font-face {
         font-family: "SN Pro";
         font-style: normal;
         font-weight: 400 700;
@@ -224,6 +231,7 @@
         --tandem-swatch-light: oklch(1 0 0);
         --tandem-swatch-dark: oklch(0.22 0.012 280);
         --tandem-swatch-warm: oklch(0.945 0.012 70);
+        --tandem-swatch-console: #ff9900;
         --tandem-h-fmtbar: 36px;
         --tandem-page-bg: #e8e8e8;
         --tandem-page-paper: #ffffff;
@@ -756,6 +764,100 @@
           -1px 0 1px rgba(0, 0, 0, 0.28);
       }
 
+      /* Console theme — the hidden LCARS-style easter egg (unlocked by
+         clicking the brand mark 7 times; src/client/shell/console-unlock.svelte.ts).
+         Black field, orange/tan/lilac/periwinkle blocks, Antonio type.
+         data-theme is one value, so nothing here inherits from dark: every
+         token dark overrides is restated. Kept directly after dark's block
+         (pressed-toggle-state.test.ts slices warm → high-contrast and expects
+         no inset there) and before the high-contrast overlay, which must win.
+         The accent is fixed orange, so the accent-hue slider has no effect in
+         Console. Shell shapes (elbows, pills, brackets) live in
+         src/client/shell/console-theme.css, which uses only these tokens. */
+      [data-theme="console"] {
+        --tandem-lcars-orange: #ff9900;
+        --tandem-lcars-tan: #ffcc99;
+        --tandem-lcars-peach: #ff9966;
+        --tandem-lcars-lilac: #cc99cc;
+        --tandem-lcars-periwinkle: #9999ff;
+        --tandem-lcars-bluegrey: #9999cc;
+        --tandem-lcars-ink: #000000;
+        --tandem-font-sans: "Antonio", "SN Pro", "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --tandem-font-serif: var(--tandem-font-sans);
+        --tandem-r-3: 10px;
+        --tandem-r-4: 14px;
+        --tandem-r-5: 20px;
+        --tandem-bg: #000000;
+        --tandem-fg: #ffcc99;
+        --tandem-surface: #0b0b0b;
+        --tandem-surface-muted: #111111;
+        --tandem-surface-sunk: #000000;
+        --tandem-border: #5c5c8a;
+        --tandem-border-strong: #9999cc;
+        --tandem-fg-muted: #e6c3a3;
+        --tandem-fg-subtle: #ccb3cc;
+        --tandem-fg-faint: #b3b3d9;
+        --tandem-accent: #ff9900;
+        --tandem-accent-hover: #ffad33;
+        --tandem-accent-fg: #000000;
+        --tandem-accent-bg: #332000;
+        --tandem-accent-fg-strong: #ffcc66;
+        --tandem-accent-border: #cc7a00;
+        --tandem-author-user: #99ccff;
+        --tandem-author-claude: #ff9966;
+        --tandem-author-claude-fg: #1a0a00;
+        --tandem-author-user-bg: #0c1d2e;
+        --tandem-author-claude-bg: #2e1509;
+        --tandem-claude-focus-bg: color-mix(in srgb, var(--tandem-author-claude) 12%, transparent);
+        --tandem-claude-focus-border: color-mix(in srgb, var(--tandem-author-claude) 45%, transparent);
+        --tandem-agent-openai: oklch(0.80 0.11 160);
+        --tandem-agent-gemini: oklch(0.78 0.12 285);
+        --tandem-agent-local-ollama: oklch(0.80 0.10 200);
+        --tandem-agent-local-llamacpp: oklch(0.80 0.12 330);
+        --tandem-author-claude-fg-strong: #ffb38c;
+        --tandem-author-claude-border: #b3664d;
+        --tandem-filetype-txt: #ccb3cc;
+        --tandem-filetype-html: #99cc99;
+        --tandem-success: #66cc99;
+        --tandem-success-fg: #000000;
+        --tandem-success-fg-strong: #b3f0cc;
+        --tandem-success-bg: #08261a;
+        --tandem-success-border: #2d6b4a;
+        --tandem-warning: #ffcc66;
+        --tandem-warning-fg: #000000;
+        --tandem-warning-fg-strong: #ffe0a3;
+        --tandem-warning-bg: #2e2000;
+        --tandem-warning-border: #806000;
+        --tandem-error: #cc6666;
+        --tandem-error-fg: #000000;
+        --tandem-error-fg-strong: #ff9e9e;
+        --tandem-error-bg: #2e0b0b;
+        --tandem-error-border: #803333;
+        --tandem-info: #99ccff;
+        --tandem-info-fg: #000000;
+        --tandem-info-fg-strong: #cce5ff;
+        --tandem-info-bg: #0b2236;
+        --tandem-info-border: #336699;
+        --tandem-suggestion: #cc99cc;
+        --tandem-suggestion-fg-strong: #e6cce6;
+        --tandem-suggestion-bg: #241624;
+        --tandem-suggestion-border: #664466;
+        --tandem-selection-blurred-bg: color-mix(in srgb, var(--tandem-accent) 32%, transparent);
+        --tandem-scrollbar-track: #000000;
+        --tandem-scrollbar-thumb: #5c5c8a;
+        --tandem-highlight-yellow: rgba(255, 220, 0, 0.38);
+        --tandem-highlight-green: rgba(72, 200, 80, 0.38);
+        --tandem-highlight-blue: rgba(56, 168, 255, 0.38);
+        --tandem-highlight-pink: rgba(240, 80, 160, 0.38);
+        --tandem-page-bg: #000000;
+        --tandem-page-paper: #0b0b0b;
+        --tandem-page-shadow: 0 0 0 1px #5c5c8a;
+        /* Same two-layer recess as dark: a black inset alone vanishes on #000. */
+        --tandem-shadow-inset: inset 0 1px 3px rgba(0, 0, 0, 0.45),
+          inset 0 -1px 2px rgba(255, 255, 255, 0.10);
+        --tandem-rail-shadow-left: none;
+        --tandem-rail-shadow-right: none;
+      }
       /* Warm canvas theme — v7 floating chrome. OKLCH values come straight
          from calm-v7.css. Foundational tokens only: surface family + border
          + scrollbars + page metaphor + the shared pill-shadow used by every
@@ -825,7 +927,7 @@
 
       /* Windows High Contrast — let the OS drive everything. */
       @media (forced-colors: active) {
-        :root, [data-theme="dark"] {
+        :root, [data-theme="dark"], [data-theme="console"] {
           --tandem-bg: Canvas;
           --tandem-fg: CanvasText;
           --tandem-surface: Canvas;
@@ -935,7 +1037,7 @@
           var parsed = stored ? JSON.parse(stored) : null;
           var pref = parsed && parsed.theme;
           var theme;
-          if (pref === "dark" || pref === "light" || pref === "warm") {
+          if (pref === "dark" || pref === "light" || pref === "warm" || pref === "console") {
             // Explicit preference wins (incl. Warm, previously unrecognized here).
             theme = pref;
           } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
@@ -948,14 +1050,16 @@
           document.documentElement.dataset.theme = theme;
           // Seed reflects the raw OS appearance (light/dark) consumed by the Svelte
           // theme bridge; "warm" derives from a light OS.
-          window.__TANDEM_INITIAL_THEME__ = theme === "warm" ? "light" : theme;
+          // Console seeds "dark", the native theme Rust forces for it.
+          window.__TANDEM_INITIAL_THEME__ =
+            theme === "warm" ? "light" : theme === "console" ? "dark" : theme;
           // Sync theme-color meta tag so the browser chrome (mobile address bar,
           // PWA title bar) matches the app surface color from the first paint.
           var metaTheme = document.querySelector('meta[name="theme-color"]');
           if (metaTheme) {
             metaTheme.setAttribute(
               "content",
-              theme === "dark" ? "#1c1c24" : theme === "warm" ? "#f1ead9" : "#fafaf9",
+              theme === "dark" ? "#1c1c24" : theme === "warm" ? "#f1ead9" : theme === "console" ? "#000000" : "#fafaf9",
             );
           }
         } catch (e) { /* incognito / storage disabled — no-op, Svelte resolves on mount */ }

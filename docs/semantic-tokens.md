@@ -9,7 +9,7 @@ aliases: [Semantic tokens, Design tokens, CSS tokens]
 
 Reference for Tandem's CSS custom property families. The summary lives in `CLAUDE.md > Semantic Tokens`. This document covers every family by name; `index.html` (`:root`, about 139 distinct `--tandem-*` tokens) stays the authority on individual tokens and their values.
 
-Token families are defined in `index.html`: `:root` (light theme, and every token's default), then override blocks for `[data-theme="dark"]`, `[data-theme="warm"]` (neutrals, page and scrollbar tokens only; everything else inherits light), `[data-density="compact"]` / `[data-density="spacious"]` (the spacing scale), `[data-high-contrast="true"]` (borders and muted text), and a `forced-colors` media block that hands colours to the OS. Lint: `npm run check:tokens` (also runs on pre-commit via lint-staged) scans `src/client/` for raw hex/rgba violations.
+Token families are defined in `index.html`: `:root` (light theme, and every token's default), then override blocks for `[data-theme="dark"]`, `[data-theme="console"]` (the hidden LCARS-style theme: every token dark overrides, plus the `--tandem-lcars-*` palette that `src/client/shell/console-theme.css` draws its shapes with), `[data-theme="warm"]` (neutrals, page and scrollbar tokens only; everything else inherits light), `[data-density="compact"]` / `[data-density="spacious"]` (the spacing scale), `[data-high-contrast="true"]` (borders and muted text), and a `forced-colors` media block that hands colours to the OS. Lint: `npm run check:tokens` (also runs on pre-commit via lint-staged) scans `src/client/` for raw hex/rgba violations.
 
 ## Status families
 

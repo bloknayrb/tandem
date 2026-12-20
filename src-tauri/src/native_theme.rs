@@ -73,7 +73,7 @@ enum ThemePrefResolution {
     Native(tauri::Theme),
     /// Explicit "follow the OS" — clears any forced native theme.
     System,
-    /// Not one of the four known `ThemePreference` values. Falls back to the
+    /// Not one of the known `ThemePreference` values. Falls back to the
     /// same "follow the OS" behavior as `System`, but logs, because this
     /// path means the client and server enum have drifted.
     Unrecognized,
@@ -81,7 +81,7 @@ enum ThemePrefResolution {
 
 fn resolve_theme_pref(pref: &str) -> ThemePrefResolution {
     match pref {
-        "dark" => ThemePrefResolution::Native(tauri::Theme::Dark),
+        "dark" | "console" => ThemePrefResolution::Native(tauri::Theme::Dark),
         "light" | "warm" => ThemePrefResolution::Native(tauri::Theme::Light),
         "system" => ThemePrefResolution::System,
         _ => ThemePrefResolution::Unrecognized,
@@ -93,7 +93,8 @@ fn resolve_theme_pref(pref: &str) -> ThemePrefResolution {
 /// is the branch for `"system"`, and it matters: without it, `window.theme()`
 /// (which `get_app_theme` reads) would keep reporting the last forced value
 /// forever, even after the user returns to "system" (#992). `"warm"` is a
-/// light-family theme with no native analog and maps to `Light`. A genuinely
+/// light-family theme with no native analog and maps to `Light`; `"console"`
+/// (the hidden black LCARS-style theme) maps to `Dark`. A genuinely
 /// unrecognized preference string also falls back to `None` (follow the OS)
 /// rather than panicking or leaving a stale forced theme in place, but logs
 /// loudly — see `resolve_theme_pref` for the distinction.
@@ -698,6 +699,7 @@ mod theme_pref_tests {
             ("dark", Some(tauri::Theme::Dark)),
             ("light", Some(tauri::Theme::Light)),
             ("warm", Some(tauri::Theme::Light)),
+            ("console", Some(tauri::Theme::Dark)),
             ("system", None),
         ] {
             assert_eq!(theme_pref_to_native(pref), expected, "pref={pref}");
@@ -915,7 +917,7 @@ mod theme_pref_tests {
 
     #[test]
     fn applied_macos_forces_on_explicit_and_releases_on_system() {
-        for pref in ["dark", "light", "warm"] {
+        for pref in ["dark", "light", "warm", "console"] {
             let action = native_theme_action(pref, false, NativeHost::MacOs);
             assert_eq!(
                 applied_native_theme(pref, action, None),
@@ -949,7 +951,7 @@ mod theme_pref_tests {
 
     #[test]
     fn applied_windows_explicit_pref_under_high_contrast_is_declined() {
-        for pref in ["dark", "light", "warm"] {
+        for pref in ["dark", "light", "warm", "console"] {
             let action = native_theme_action(pref, true, NativeHost::Windows);
             assert_eq!(action, NativeThemeAction::SetAppMode(AppMode::AllowDark));
             assert_eq!(

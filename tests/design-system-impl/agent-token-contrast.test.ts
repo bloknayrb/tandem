@@ -41,7 +41,7 @@ const INDEX_HTML = readFileSync(join(ROOT, "index.html"), "utf-8");
 
 type Block = Map<string, string>;
 
-function themeBlocks(): { root: Block; dark: Block; warm: Block } {
+function themeBlocks(): { root: Block; dark: Block; warm: Block; console: Block } {
   const css = [...INDEX_HTML.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]
     .map((m) => stripCssComments(m[1]))
     .join("\n");
@@ -50,6 +50,7 @@ function themeBlocks(): { root: Block; dark: Block; warm: Block } {
     ":root": undefined,
     '[data-theme="dark"]': undefined,
     '[data-theme="warm"]': undefined,
+    '[data-theme="console"]': undefined,
   };
   ast.walkRules((rule) => {
     // Top-level rules only: the forced-colors block's `:root, [data-theme="dark"]`
@@ -67,8 +68,10 @@ function themeBlocks(): { root: Block; dark: Block; warm: Block } {
   const root = wanted[":root"];
   const dark = wanted['[data-theme="dark"]'];
   const warm = wanted['[data-theme="warm"]'];
-  if (!root || !dark || !warm) throw new Error("index.html is missing a :root, dark or warm block");
-  return { root, dark, warm };
+  const consoleBlock = wanted['[data-theme="console"]'];
+  if (!root || !dark || !warm || !consoleBlock)
+    throw new Error("index.html is missing a :root, dark, warm or console block");
+  return { root, dark, warm, console: consoleBlock };
 }
 
 const BLOCKS = themeBlocks();
@@ -77,6 +80,7 @@ const THEMES = {
   // The dark and warm blocks override :root; anything they omit inherits it.
   dark: [BLOCKS.dark, BLOCKS.root],
   warm: [BLOCKS.warm, BLOCKS.root],
+  console: [BLOCKS.console, BLOCKS.root],
 } as const;
 type Theme = keyof typeof THEMES;
 
@@ -269,7 +273,7 @@ const NON_TEXT_GROUNDS: Ground[] = [
   plain("--tandem-page-bg"),
 ];
 
-const THEME_NAMES: Theme[] = ["light", "warm", "dark"];
+const THEME_NAMES: Theme[] = ["light", "warm", "dark", "console"];
 
 describe("local agent tokens are readable (ADR-039 item 20)", () => {
   it("covers both local tokens", () => {

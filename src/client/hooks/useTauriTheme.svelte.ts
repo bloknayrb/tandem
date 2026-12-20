@@ -592,8 +592,8 @@ function acceptReadback(seqAtIssue: number, next: "light" | "dark"): void {
  * pushes identically on every platform, on every `settings.theme` change:
  * an explicit preference forces that theme, and `"system"` clears the
  * override so native surfaces resume following the OS. The raw, UNRESOLVED
- * `ThemePreference` (`"light" | "dark" | "warm" | "system"`) is sent; Rust
- * resolves `"warm"` to a native theme and maps `"system"` to "no override".
+ * `ThemePreference` (`"light" | "dark" | "warm" | "console" | "system"`) is sent;
+ * Rust resolves `"warm"` and `"console"` natively and maps `"system"` to "no override".
  *
  * `lastPush.pref` dedupes so the effect this feeds (`createTheme`'s merged
  * `$effect`, which also reruns on `lightVariant` churn) doesn't re-push an
