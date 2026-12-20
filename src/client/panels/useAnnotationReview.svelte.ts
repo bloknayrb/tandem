@@ -16,6 +16,7 @@ import { isPendingReviewTarget } from "../../shared/types";
 import { SKIP_AUTO_DISMISS_META } from "../editor/extensions/annotation-auto-dismiss";
 import { AUTHORSHIP_ORIGIN_META } from "../editor/extensions/authorship";
 import { revealRange } from "../editor/reveal-range";
+import { ranChange, runChange } from "../editor/utils/applied-run";
 import type { RestoreBreak } from "../editor/utils/literal-content";
 import { literalInlineContent, literalRestoreContent } from "../editor/utils/literal-content";
 import { annotationToPmRange, flatTextForPmRange, pmDocFlatText } from "../positions";
@@ -290,16 +291,14 @@ function applyAsBlocks(
   const { lines, collapse } = plaintextBlockPlan(editor, from, newText);
   const asBlocks = collapse ? [lines.join(" ")] : lines;
 
-  // Splitting is only correct where the receiving textblock is a direct child of
-  // the doc — the same predicate, and the same measured reason, as the undo path's
-  // `canRestoreBlockBoundary`: inside a list item a split yields ONE item holding
-  // two paragraphs where two items belong, and inside a table cell it is worse.
-  // The undo path has refused this since #1486; accept did not, which made two
-  // halves of one feature disagree about the same document shape. Declining lets
+  //  Splitting is only correct where the receiving textblock is a direct child of  the doc — the
+  // same predicate, and the same measured reason, as the undo path's  `canRestoreBlockBoundary`:
+  // inside a list item a split yields ONE item holding  two paragraphs where two items belong, and
+  // inside a table cell it is worse.  The undo path has refused this since #1486; accept did not,
+  // which made two  halves of one feature disagree about the same document shape. Declining lets
   // the caller fall back to the hard-break path.
   //
-  // A heading needs no check: it collapses to a single block, so there is no
-  // boundary to invent.
+  //  A heading needs no check: it collapses to a single block, so there is no  boundary to invent.
   if (asBlocks.length > 1 && !canRestoreBlockBoundary(editor, from)) return null;
 
   const nodes = asBlocks.map((line) =>
@@ -311,7 +310,7 @@ function applyAsBlocks(
       content: line.length > 0 ? [{ type: "text", text: line, ...(marks ? { marks } : {}) }] : [],
     }),
   );
-  return (
+  return ranChange(editor, () =>
     editor
       .chain()
       .focus()
@@ -323,7 +322,7 @@ function applyAsBlocks(
         tr.replace(from, to, new Slice(Fragment.from(nodes), 1, 1));
         return true;
       })
-      .run()
+      .run(),
   );
 }
 
@@ -476,11 +475,10 @@ export function applySuggestion(
     // its content expression admits no hardBreak, so there is nothing to convert.
     if (isPlaintextFormat(format) && !inCode && LINE_ENDING_TEST.test(newText)) {
       const asBlocks = applyAsBlocks(editor, resolved.from, resolved.to, newText, marks);
-      // `null` = declined because splitting there would invent structure. Fall
-      // through to the hard-break path rather than refusing the accept: inside a
-      // list or a table the plaintext file has already lost that structure on the
-      // next reload, so a hardBreak there is no new loss, while a split would
-      // rewrite the container in a way the user did not ask for.
+      // `null` = declined because splitting there would invent structure. Fall through to the hard-
+      // break path rather than refusing the accept: inside a list or a table the plaintext file has
+      // already lost that structure on the next reload, so a hardBreak there is no new loss, while
+      // a split would rewrite the container in a way the user did not ask for.
       if (asBlocks !== null) return asBlocks;
     }
 
@@ -502,7 +500,7 @@ export function applySuggestion(
     // length, so `[]` falls through to `schema.nodeFromJSON([])`, throws, and is
     // caught into an empty fragment plus a `[tiptap warn]: Invalid content.`
     if (content.length > 0) chain = chain.insertContentAt(resolved.from, content);
-    return chain.run();
+    return ranChange(editor, () => chain.run());
   } catch (err) {
     console.error("[SidePanel] Editor mutation failed for suggestion", ann.id, err);
     return false;
@@ -938,15 +936,17 @@ export function useAnnotationReview({
             const { schema } = editor.state;
             const nodes = restored.content.map((json) => schema.nodeFromJSON(json));
             const slice = new Slice(Fragment.from(nodes), 1, 1);
-            editor
-              .chain()
-              .focus()
-              .setMeta(SKIP_AUTO_DISMISS_META, true)
-              .command(({ tr }) => {
-                tr.replace(resolved.from, resolved.to, slice);
-                return true;
-              })
-              .run();
+            runChange(editor, () =>
+              editor
+                .chain()
+                .focus()
+                .setMeta(SKIP_AUTO_DISMISS_META, true)
+                .command(({ tr }) => {
+                  tr.replace(resolved.from, resolved.to, slice);
+                  return true;
+                })
+                .run(),
+            );
           } else {
             let chain = editor
               .chain()
@@ -956,7 +956,7 @@ export function useAnnotationReview({
             if (restored.content.length > 0) {
               chain = chain.insertContentAt(resolved.from, restored.content);
             }
-            chain.run();
+            runChange(editor, () => chain.run());
           }
         }
       } catch (err) {

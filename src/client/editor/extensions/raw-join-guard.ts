@@ -7,11 +7,13 @@ import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { isRaw, RAW_ATTRS } from "./markdown-html";
 
 /**
- * Backspace and Delete never join raw source (a paragraph carrying
- * `markdownHtml`, `markdownRaw` or `markdownFrontmatter`) with an ordinary
- * textblock. The joined block keeps one side's attributes, so the other side's
- * text would save escaped (raw source turned prose) or unescaped (prose turned
- * source). Every variant of the two keys is caught here, before the core keymap
+ * No edit joins text of one kind into a textblock of another: ordinary text,
+ * an HTML block (`markdownHtml`), raw markdown (`markdownRaw`) and frontmatter
+ * (`markdownFrontmatter`). The joined block keeps the first block's attributes,
+ * so the second block's surviving text would save as the wrong kind: raw
+ * source escaped as prose, prose unescaped as source, an HTML line glued into
+ * the frontmatter. A join that carries no text across (an empty block, or a
+ * deletion that takes the rest of the second block) is fine and goes ahead. Every variant of the two keys is caught here, before the core keymap
  * (Shift, Mod and Alt with either key, and macOS's Ctrl-H and Ctrl-D), so none
  * reaches `joinBackward`, `joinForward` or `deleteSelection` across the seam.
  *
@@ -28,9 +30,11 @@ import { isRaw, RAW_ATTRS } from "./markdown-html";
  * what is typed into it next is never saved as source.
  *
  * Every other way to replace across the seam (Enter, an input rule, IME or
- * Android input, paste, cut, drop) is refused outright by `filterTransaction`:
- * any local step whose range starts in one textblock and ends in another, with
- * raw and ordinary text among those it touches (`joinsRaw`). A remote step
+ * Android input, paste, cut, drop, a suggestion's Accept) is refused outright by
+ * `filterTransaction` (`joinsRaw`), and a caller that must know checks that the
+ * document changed. A refused DOM-born change is redrawn by ProseMirror itself:
+ * the DOM observer marked the touched views dirty, and `updateState` with the
+ * unchanged state rebuilds every view that no longer matches. A remote step
  * (`ySync`) is never refused: it is already in the shared document.
  */
 export const RawJoinGuardExtension = Extension.create({
@@ -107,10 +111,7 @@ function rawJoinStep(
     const at = dir < 0 ? $from.before() - 1 : $from.after() + 1;
     return state.tr.setSelection(TextSelection.create(state.doc, at)); // selection-ok: a caret step into the neighbour, on the user's key
   }
-  if ($from.parent === $to.parent || !$from.parent.isTextblock || !$to.parent.isTextblock) {
-    return undefined;
-  }
-  if (!mixed(state.doc, $from.pos, $to.pos)) return undefined;
+  if (!crossesSeam($from, $to)) return undefined;
   if ($from.depth !== $to.depth || $from.node(-1) !== $to.node(-1)) return null;
   return splitDelete(state.tr, $from, $to);
 }
@@ -143,16 +144,29 @@ export function joinsRaw(tr: Transaction): boolean {
     const { from, to } = step as unknown as { from: number; to: number };
     if (from === to) return false;
     const doc = tr.docs[i];
-    const $a = doc.resolve(from);
-    const $b = doc.resolve(to);
-    if ($a.parent === $b.parent || !$a.parent.isTextblock || !$b.parent.isTextblock) return false;
-    return mixed(doc, from, to);
+    return crossesSeam(doc.resolve(from), doc.resolve(to));
   });
 }
 
 /**
- * The sibling textblock the key would join the caret's block with, when one of
- * the two is raw and the other is not and both hold text; else null.
+ * Whether replacing `$a`..`$b` would carry text of one kind into a textblock of
+ * another: the range ends in a different textblock, of another kind, and some
+ * of that block's text is left after it to be joined.
+ */
+function crossesSeam($a: ResolvedPos, $b: ResolvedPos): boolean {
+  if ($a.parent === $b.parent || !$a.parent.isTextblock || !$b.parent.isTextblock) return false;
+  return kindOf($a.parent) !== kindOf($b.parent) && $b.pos < $b.end();
+}
+
+/** Which kind of text a textblock holds, as its raw attributes say. */
+function kindOf(node: PmNode): string {
+  if (node.attrs.markdownFrontmatter) return "frontmatter";
+  return RAW_ATTRS.find((k) => node.attrs[k]) ?? "";
+}
+
+/**
+ * The sibling textblock the key would join the caret's block with, when the two
+ * are of different kinds and both hold text; else null.
  */
 function seamNeighbour($pos: ResolvedPos, dir: -1 | 1): { node: PmNode } | null {
   const block = $pos.parent;
@@ -163,24 +177,11 @@ function seamNeighbour($pos: ResolvedPos, dir: -1 | 1): { node: PmNode } | null 
   if (k < 0 || k >= parent.childCount) return null;
   const node = parent.child(k);
   if (!node.isTextblock || node.content.size === 0) return null;
-  return isRaw(node) === isRaw(block) ? null : { node };
+  return kindOf(node) === kindOf(block) ? null : { node };
 }
 
 /** A raw-markdown block the "Show raw markdown" switch is hiding (editor.css). */
 function hiddenRaw(node: PmNode, view: EditorView): boolean {
   const rawMd = !!node.attrs.markdownRaw || !!node.attrs.markdownFrontmatter;
   return rawMd && view.dom.closest(".hide-raw-md") !== null;
-}
-
-/** Whether the textblocks the range touches are raw and ordinary both. */
-function mixed(doc: PmNode, from: number, to: number): boolean {
-  let raw = false;
-  let plain = false;
-  doc.nodesBetween(from, to, (node) => {
-    if (!node.isTextblock) return true;
-    if (isRaw(node)) raw = true;
-    else plain = true;
-    return false;
-  });
-  return raw && plain;
 }

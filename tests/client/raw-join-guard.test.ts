@@ -2,8 +2,11 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
+import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { deleteDirection } from "../../src/client/editor/extensions/raw-join-guard";
+import { applySuggestion } from "../../src/client/panels/useAnnotationReview.svelte";
+import type { Annotation } from "../../src/shared/types";
 
 /**
  * Backspace and Delete never join raw source with ordinary text (raw-join-guard.ts):
@@ -171,6 +174,53 @@ describe("raw join guard", () => {
     // The same step from the shared document goes through.
     editor.view.dispatch(editor.state.tr.insertText("x", 7, 21).setMeta(ySyncPluginKey, {}));
     expect(editor.state.doc.childCount).toBe(1);
+  });
+
+  it("lets an empty line beside raw source be removed", () => {
+    const editor = makeEditor([raw("<div>x</div>"), { type: "paragraph" }]);
+    caret(editor, 15); // in the empty paragraph
+    editor.commands.joinBackward();
+    expect(texts(editor)).toEqual([["<div>x</div>", true]]);
+  });
+
+  it("treats frontmatter beside an HTML block as a seam", () => {
+    const editor = makeEditor([
+      raw("---\ntitle: x\n---", "markdownFrontmatter"),
+      raw("<div>a</div>"),
+    ]);
+    const start = editor.state.doc.child(0).nodeSize + 1;
+    caret(editor, start);
+    press(editor, "Backspace");
+    expect(editor.state.doc.childCount).toBe(2);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, start)),
+    );
+    editor.commands.joinBackward();
+    expect(editor.state.doc.childCount).toBe(2);
+  });
+
+  it("lets a selection between two ordinary paragraphs pass over raw source", () => {
+    const editor = makeEditor([para("Hello world."), raw("<div>abc</div>"), para("Tail.")]);
+    const tail = editor.state.doc.content.size - "Tail.".length - 1;
+    editor.view.dispatch(editor.state.tr.insertText("X", 7, tail + 2));
+    expect(texts(editor)).toEqual([["Hello Xil.", false]]);
+  });
+
+  it("does not report a suggestion accepted when the join is refused", () => {
+    const editor = makeEditor([para("Hello world."), raw("<div>abc</div>")]);
+    const before = editor.state.doc;
+    const ann = {
+      id: "a1",
+      type: "comment",
+      author: "claude",
+      status: "pending",
+      content: "why",
+      suggestedText: "X",
+      timestamp: 0,
+      range: { from: 6, to: 19 },
+    } as Annotation;
+    expect(applySuggestion(ann, editor, new Y.Doc())).toBe(false);
+    expect(editor.state.doc.eq(before)).toBe(true);
   });
 
   it("leaves joins between two ordinary paragraphs alone", () => {
