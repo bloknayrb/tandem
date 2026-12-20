@@ -9,7 +9,14 @@ export function ranChange(editor: { state: { doc: unknown } }, run: () => boolea
   return run() && editor.state.doc !== before;
 }
 
-/** As `ranChange`, but throws when the document did not change. */
+/** Thrown by `runChange`: a permanent refusal, not a moment to try again. */
+export class RefusedChange extends Error {
+  constructor() {
+    super("the edit was refused");
+  }
+}
+
+/** As `ranChange`, but throws `RefusedChange` when the document did not change. */
 export function runChange(editor: { state: { doc: unknown } }, run: () => boolean): void {
-  if (!ranChange(editor, run)) throw new Error("the edit was refused");
+  if (!ranChange(editor, run)) throw new RefusedChange();
 }

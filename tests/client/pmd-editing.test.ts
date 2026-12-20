@@ -113,6 +113,26 @@ describe("PmdMarksExtension", () => {
     },
   );
 
+  it("leaves typing over a raw seam to the raw join guard", () => {
+    const editor = makeEditor("pmd", {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "a ~~x~" }] },
+        {
+          type: "paragraph",
+          attrs: { markdownRaw: true },
+          content: [{ type: "text", text: "::: note" }],
+        },
+      ],
+    } as unknown as string);
+    const view = editor.view;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 7, 12)));
+    view.someProp("handleTextInput", (f) => f(view, 7, 12, "~", () => view.state.tr));
+    expect(view.state.doc.child(0).textContent).toBe("a ~~x~~");
+    expect(view.state.doc.child(1).textContent).toBe(" note");
+    expect(view.state.doc.child(1).attrs.markdownRaw).toBe(true);
+  });
+
   it("lets the same typed ~~draft~~ become strike on .md (the control)", () => {
     const editor = makeEditor("md", "<p>~~draft~</p>");
     const view = editor.view;

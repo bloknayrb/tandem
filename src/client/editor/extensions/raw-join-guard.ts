@@ -4,7 +4,7 @@ import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/s
 import { ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import { isRaw, RAW_ATTRS } from "./markdown-html";
+import { RAW_ATTRS } from "./markdown-html";
 
 /**
  * No edit joins text of one kind into a textblock of another: ordinary text,
@@ -28,8 +28,9 @@ import { isRaw, RAW_ATTRS } from "./markdown-html";
  *   the key does nothing rather than merge.
  *
  * Typing over such a selection does the same, then inserts the text where the
- * selection began. A raw end block the deletion empties becomes ordinary, so
- * what is typed into it next is never saved as source.
+ * selection began. A selection from a block's very start takes that block whole,
+ * as an ordinary delete would, so no emptied block is left behind (and nothing
+ * typed lands in an emptied raw block). The last block always keeps text.
  *
  * Every other way to replace across the seam (Enter, an input rule, IME or
  * Android input, paste, cut, drop, a suggestion's Accept), and a paste of more
@@ -124,8 +125,9 @@ function macDeleteDirection(e: KeyboardEvent): -1 | 0 | 1 {
   // Option-D types a character, so it is known by its key code.
   if (e.altKey && !e.ctrlKey && e.code === "KeyD") return 1;
   if (!e.ctrlKey || e.altKey) return 0;
-  if (e.key === "h") return -1;
-  return e.key === "d" ? 1 : 0;
+  // By key code, as Tiptap's keymap matches them, so Caps Lock and Shift agree.
+  if (e.code === "KeyH") return -1;
+  return e.code === "KeyD" ? 1 : 0;
 }
 
 /** True when the key was handled here (a step, a split delete, or nothing done). */
@@ -150,7 +152,7 @@ function rawJoinStep(
   if ($from.pos === $to.pos) {
     const other = seamNeighbour($from, dir);
     if (!other) return undefined;
-    if (hiddenRaw(other.node, view)) return null;
+    if (hiddenRaw(other.node, view) || collapsedAway(view, other.pos)) return null;
     const at = dir < 0 ? $from.before() - 1 : $from.after() + 1;
     return state.tr.setSelection(TextSelection.create(state.doc, at)); // selection-ok: a caret step into the neighbour, on the user's key
   }
@@ -166,16 +168,14 @@ function rawJoinStep(
 function splitDelete(tr: Transaction, $from: ResolvedPos, $to: ResolvedPos): Transaction {
   // Back to front, so each position is still good when its turn comes.
   tr.delete($to.start(), $to.pos);
+  if ($from.pos === $from.start()) {
+    // The first block goes whole, as an ordinary delete would take it; the last
+    // keeps its text and kind.
+    tr.delete($from.before(), $to.before());
+    return tr.setSelection(TextSelection.create(tr.doc, $from.pos)); // selection-ok: a caret where the deleted text began, on the user's key
+  }
   if ($to.before() > $from.after()) tr.delete($from.after(), $to.before());
   tr.delete($from.pos, $from.end());
-  // A raw end block left empty becomes ordinary, as `clearRawOnSplit` does.
-  for (const at of [$from.before(), tr.mapping.map($to.before(), 1)]) {
-    const node = tr.doc.nodeAt(at);
-    if (!node || !isRaw(node) || node.content.size > 0) continue;
-    const attrs = { ...node.attrs };
-    for (const k of RAW_ATTRS) attrs[k] = null;
-    tr.setNodeMarkup(at, undefined, attrs);
-  }
   return tr.setSelection(TextSelection.create(tr.doc, $from.pos)); // selection-ok: a caret where the deleted text began, on the user's key
 }
 
@@ -213,7 +213,7 @@ export function joinsRaw(tr: Transaction): boolean {
  * another: the range ends in a different textblock, of another kind, and some
  * of that block's text is left after it to be joined.
  */
-function crossesSeam($a: ResolvedPos, $b: ResolvedPos): boolean {
+export function crossesSeam($a: ResolvedPos, $b: ResolvedPos): boolean {
   if ($a.parent === $b.parent || !$a.parent.isTextblock || !$b.parent.isTextblock) return false;
   return kindOf($a.parent) !== kindOf($b.parent) && $b.pos < $b.end();
 }
@@ -228,7 +228,7 @@ function kindOf(node: PmNode): string {
  * The sibling textblock the key would join the caret's block with, when the two
  * are of different kinds and both hold text; else null.
  */
-function seamNeighbour($pos: ResolvedPos, dir: -1 | 1): { node: PmNode } | null {
+function seamNeighbour($pos: ResolvedPos, dir: -1 | 1): { node: PmNode; pos: number } | null {
   const block = $pos.parent;
   if ($pos.depth === 0 || !block.isTextblock || block.content.size === 0) return null;
   if ($pos.parentOffset !== (dir < 0 ? 0 : block.content.size)) return null;
@@ -237,7 +237,14 @@ function seamNeighbour($pos: ResolvedPos, dir: -1 | 1): { node: PmNode } | null 
   if (k < 0 || k >= parent.childCount) return null;
   const node = parent.child(k);
   if (!node.isTextblock || node.content.size === 0) return null;
-  return kindOf(node) === kindOf(block) ? null : { node };
+  if (kindOf(node) === kindOf(block)) return null;
+  return { node, pos: dir < 0 ? $pos.before() - node.nodeSize : $pos.after() };
+}
+
+/** A block inside a heading section the user has collapsed (heading-collapse.ts). */
+function collapsedAway(view: EditorView, pos: number): boolean {
+  const dom = view.nodeDOM(pos);
+  return dom instanceof HTMLElement && dom.closest(".tandem-heading-collapsed-hidden") !== null;
 }
 
 /** Rebuilds every view whose DOM no longer matches the (unchanged) state. */

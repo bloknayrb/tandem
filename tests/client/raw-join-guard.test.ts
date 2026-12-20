@@ -223,7 +223,7 @@ describe("raw join guard", () => {
     ]);
   });
 
-  it("makes a raw end block the deletion empties ordinary", () => {
+  it("takes a block whole when the selection starts at its start", () => {
     const editor = makeEditor([raw("<div>x</div>"), para("hello world")]);
     // From the start of the raw block to after "hello ".
     editor.view.dispatch(
@@ -232,10 +232,18 @@ describe("raw join guard", () => {
     editor.view.someProp("handleTextInput", (f) =>
       f(editor.view, 1, 21, "#", () => editor.state.tr),
     );
-    expect(texts(editor)).toEqual([
-      ["#", false],
-      ["world", false],
-    ]);
+    expect(texts(editor)).toEqual([["#world", false]]);
+  });
+
+  it("never steps into raw source inside a collapsed heading section", () => {
+    const editor = makeEditor([heading("A"), raw("<div>x</div>"), heading("B")]);
+    const raw0 = editor.state.doc.child(0).nodeSize;
+    const start = raw0 + editor.state.doc.child(1).nodeSize + 1; // start of "B"
+    (editor.view.nodeDOM(raw0) as HTMLElement).classList.add("tandem-heading-collapsed-hidden");
+    caret(editor, start);
+    press(editor, "Backspace");
+    expect(editor.state.selection.from).toBe(start);
+    expect(editor.state.doc.childCount).toBe(3);
   });
 
   it("refuses any other local replace across the seam, and never a remote one", () => {
@@ -374,8 +382,11 @@ describe("which keys delete which way", () => {
 
   it("reads macOS's own delete keys as its keymap binds them", () => {
     onMac(true);
-    expect(deleteDirection(key({ key: "h", ctrlKey: true }))).toBe(-1);
-    expect(deleteDirection(key({ key: "d", ctrlKey: true }))).toBe(1);
+    expect(deleteDirection(key({ key: "h", code: "KeyH", ctrlKey: true }))).toBe(-1);
+    expect(deleteDirection(key({ key: "H", code: "KeyH", ctrlKey: true, shiftKey: true }))).toBe(
+      -1,
+    ); // Caps Lock or Shift
+    expect(deleteDirection(key({ key: "d", code: "KeyD", ctrlKey: true }))).toBe(1);
     expect(deleteDirection(key({ key: "∂", code: "KeyD", altKey: true }))).toBe(1);
     expect(deleteDirection(key({ key: "Backspace", ctrlKey: true, altKey: true }))).toBe(1);
   });
