@@ -776,7 +776,10 @@ jobs:
           app="${apps[0]}"
           sidecar="$app/Contents/MacOS/node-sidecar"
           entry="$app/Contents/Resources/dist/server/index.js"
-          for f in "$sidecar" "$entry"; do
+          # The ESM module-type marker (#2763): without it Node takes the
+          # bundles' module type from whatever package.json sits above the app.
+          marker="$app/Contents/Resources/dist/package.json"
+          for f in "$sidecar" "$entry" "$marker"; do
             if [ ! -e "$f" ]; then
               echo "::error::Smoke: missing required bundle file: $f"
               exit 1

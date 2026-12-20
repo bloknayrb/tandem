@@ -62,6 +62,7 @@
       "../dist/channel/": "dist/channel/",
       "../dist/stdio-bridge/": "dist/stdio-bridge/",
       "../dist/client/": "dist/client/",
+      "resources/dist-package.json": "dist/package.json",
       "../sample/": "sample/",
       "../skills/": "skills/",
       "../CHANGELOG.md": "CHANGELOG.md",
