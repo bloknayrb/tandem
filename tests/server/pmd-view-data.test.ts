@@ -188,6 +188,20 @@ describe("readNumberRules", () => {
     expect(isNumberMark("'")).toBe(true);
   });
 
+  it("refuses a plus sign as a mark, and drops a group mark equal to the decimal mark", () => {
+    expect(readNumberRules('td { number-minus: "+" }')).toEqual([]);
+    const r = readNumberRules('td { number-decimal: "."; number-group: "." }');
+    expect(resolveNumberFormat(r, { type: "td" }, [])).toEqual({
+      decimal: ".",
+      group: null,
+      minus: "-",
+    });
+  });
+
+  it("reads a mark marked !IMPORTANT in any case", () => {
+    expect(readNumberRules('td { number-decimal: "," !IMPORTANT }')[0].decimal).toBe(",");
+  });
+
   it("lets the editor drop a malformed number rule from the server", () => {
     const good = readNumberRules('td.x { number-decimal: "," }')[0];
     const bad = [

@@ -62,7 +62,7 @@ const rawTableCache = new WeakMap<PmNode, StyleElement | null>();
  * directive's id and classes: a `::: table` opener, or pipe rows. Drawn or not
  * (past the draw caps, or a shape the drawing leaves as source), it is a `table`.
  */
-function rawTableOf(node: PmNode): StyleElement | null {
+export function rawTableOf(node: PmNode): StyleElement | null {
   if (node.type.name !== "paragraph" || !node.attrs.markdownHtml) return null;
   const hit = rawTableCache.get(node);
   if (hit !== undefined) return hit;

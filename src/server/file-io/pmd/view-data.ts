@@ -52,7 +52,7 @@ function readEntry(line: string): [string, string] | null {
 
 /** A declaration's value with a trailing `!important` dropped. */
 function withoutImportant(value: string): string {
-  if (!value.endsWith("important")) return value;
+  if (!value.toLowerCase().endsWith("important")) return value;
   const rest = value.slice(0, -"important".length).trimEnd();
   return rest.endsWith("!") ? rest.slice(0, -1).trimEnd() : value;
 }

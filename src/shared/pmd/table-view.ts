@@ -74,8 +74,28 @@ export const MAX_TABLE_CELLS = 20_000;
  */
 function tooBig(lines: string[]): boolean {
   if (lines.length - 1 > MAX_TABLE_ROWS) return true;
+  // Any one row, and all of them, short enough in pipes: an escaped pipe counts too,
+  // so the bounds are doubled; a row of the wrong width is refused after the parse.
+  let pipes = 0;
+  for (const line of lines) {
+    let n = 0;
+    for (let i = line.indexOf("|"); i !== -1; i = line.indexOf("|", i + 1)) n++;
+    if (n > 2 * (MAX_TABLE_COLUMNS + 1)) return true;
+    pipes += n;
+  }
+  if (pipes > 2 * (MAX_TABLE_CELLS + lines.length)) return true;
   const d = lines.findIndex(isDelimiterLine);
   return d >= 0 && overCaps(rowCellCount(lines[d]), lines.length - 1);
+}
+
+/**
+ * Bracketed text left in a cell or the caption may be a link by reference
+ * (`[Acme][acme]`, `[acme]`), which only the body's definitions resolve. The
+ * editor has none, so such a table stays source rather than show `[Acme][acme]`
+ * where the server's text is `Acme`.
+ */
+function mayUseReference(texts: string[]): boolean {
+  return texts.some((c) => /\[[^\]]*\]/.test(c));
 }
 
 function overCaps(width: number, rows: number): boolean {
@@ -100,6 +120,8 @@ export function readTableBlock(text: string): TableView | null {
   const t = parseTableLines(frame.tableLines);
   const d = t.delimiterAt;
   if (d < 1 || t.badRows.length > 0 || t.htmlRows.length > 0) return null;
+  const caption = parseInlines(frame.caption.join(" ").trim()).text;
+  if (mayUseReference([...t.cellTexts, caption])) return null;
   const width = t.rows[d].cells.length;
   const rows = t.rows.filter((_, k) => k !== d);
   if (overCaps(width, rows.length)) return null;
@@ -111,14 +133,15 @@ export function readTableBlock(text: string): TableView | null {
   const align = t.rows[d].cells.map(alignOf) as CellAlign[];
   const lines = frame.tableLines.filter((_, k) => k !== d);
   const at = frame.tableAt.filter((_, k) => k !== d);
-  const grid = rows.map((r, k) => cellsOf(r, lines[k], at[k], t.cellTexts.slice(k * width)));
+  const grid = rows.map((r, k) =>
+    cellsOf(r, lines[k], at[k], t.cellTexts.slice(k * width, (k + 1) * width)),
+  );
   const spans = frame.opener ? joins(grid, d, width) : noJoins(grid);
   if (!spans) return null;
   const views = rows.map((r, k) => rowView(r, k, grid[k], spans, d, headerCols, align, columns));
-  const caption = frame.caption.join(" ").trim();
   return {
     ...(frame.opener ? openerFacts(frame.opener) : { classes: [] }),
-    ...(caption ? { caption: parseInlines(caption).text } : {}),
+    ...(caption ? { caption } : {}),
     captionSide: frame.captionSide,
     head: views.slice(0, d),
     body: views.slice(d),

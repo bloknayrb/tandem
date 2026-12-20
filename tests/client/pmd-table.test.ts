@@ -244,6 +244,27 @@ describe("drawing a raw table (PR B)", () => {
     expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
   });
 
+  it("shows numbers as written when working out their marks would cost too much", () => {
+    const rows = Array.from({ length: 600 }, (_, k) => `| r${k} | 1200 | {#r${k}}`).join("\n");
+    const text = `::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | -: |\n${rows}\n:::`;
+    const editor = makeEditor([para("Before."), rawBlock(text)]);
+    caretAtStart(editor);
+    const css = Array.from({ length: 1000 }, (_, k) => `.c${k} td { number-group: "," }`).join(
+      "\n",
+    );
+    setData(editor, { breaks: [...DEFAULT_BREAK_RULES], form: {}, numbers: readNumberRules(css) });
+    const cell = editor.view.dom.querySelector("tbody tr td:nth-child(2)") as HTMLElement;
+    expect(cell.textContent).toBe("1200");
+    // A modest style over the same table is worked out.
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: {},
+      numbers: readNumberRules('table { number-group: "," }'),
+    });
+    const again = editor.view.dom.querySelector("tbody tr td:nth-child(2)") as HTMLElement;
+    expect(again.textContent).toBe("1,200");
+  });
+
   it("leaves a block that does not read as a table as source", () => {
     const editor = makeEditor([para("Before."), rawBlock("::: table\n| a | b |\n| - |\n:::")]);
     caretAtStart(editor);

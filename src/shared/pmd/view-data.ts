@@ -51,11 +51,12 @@ export interface NumberFormat {
  * A number mark Tandem draws (LAYOUT 7.3, "none a digit"): 1 to 4 characters,
  * none a digit of any script, a numeric character, a combining mark, a control,
  * format (bidi, zero-width), private-use or unassigned character, a line or
- * paragraph separator, a quote, a backslash or a semicolon (which ends a
- * declaration). Anything else could make the drawn amount read differently
- * from the source. The reader and the editor's fetch both check it.
+ * paragraph separator, a plus sign (a `+` minus would flip the sign shown), a
+ * quote, a backslash or a semicolon (which ends a declaration). The reader and
+ * the editor's fetch both check it; `resolveNumberFormat` also drops a group
+ * mark equal to the decimal mark.
  */
-const BAD_MARK = /[\p{N}\p{M}\p{C}\p{Zl}\p{Zp}"\\;]/u;
+const BAD_MARK = /[\p{N}\p{M}\p{C}\p{Zl}\p{Zp}+\uFF0B\uFE62"\\;]/u;
 
 export function isNumberMark(mark: unknown): mark is string {
   return (
@@ -227,6 +228,8 @@ export function resolveNumberFormat(
       break;
     }
   }
+  // A group mark the same as the decimal mark leaves no readable decimal point.
+  if (out.group === out.decimal) out.group = null;
   return out;
 }
 

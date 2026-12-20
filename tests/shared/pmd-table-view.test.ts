@@ -157,4 +157,18 @@ describe("readTableBlock", () => {
     const wide = `|${" a |".repeat(201)}\n|${" - |".repeat(201)}\n|${" b |".repeat(201)}`;
     expect(readTableBlock(wide)).toBeNull();
   });
+
+  it("refuses a row with more pipes than any table may have, before parsing", () => {
+    const long = `|${"x|".repeat(500)}`;
+    expect(readTableBlock(`| h |\n| - |\n${long}`)).toBeNull();
+  });
+
+  it("leaves a table whose cells or caption may use a link by reference as source", () => {
+    expect(readTableBlock("| a |\n| - |\n| [Acme][acme] |")).toBeNull();
+    expect(readTableBlock("::: table\n| a |\n| - |\n| x |\n\nSee [acme].\n:::")).toBeNull();
+    // An inline link reads as its text, so the table draws.
+    expect(
+      readTableBlock("| a |\n| - |\n| [Acme](https://a.example) |")?.body[0].cells[0].text,
+    ).toBe("Acme");
+  });
 });

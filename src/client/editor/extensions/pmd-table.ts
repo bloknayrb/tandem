@@ -8,12 +8,14 @@ import {
   type TableView,
 } from "../../../shared/pmd/table-view";
 import {
+  DEFAULT_NUMBER_FORMAT,
   formatNumber,
   type NumberFormat,
   type NumberRule,
   resolveNumberFormat,
   type StyleElement,
 } from "../../../shared/pmd/view-data";
+import { rawTableOf } from "./pmd-breaks";
 
 /**
  * A `.pmd`'s raw table blocks drawn as tables (pmd-render PR B).
@@ -60,6 +62,45 @@ function formatSig(f: NumberFormat): string {
   return `${f.decimal}\u0000${f.group ?? ""}\u0000${f.minus}`;
 }
 
+/**
+ * How many rule visits working out a table's number formats may cost: past it the
+ * numbers show as written (a hostile style with many rules over a big table
+ * would otherwise hold the editor for seconds on each redraw).
+ */
+const MAX_FORMAT_WORK = 2_000_000;
+
+function cellKey(row: TableRowView, col: number): string {
+  return `${row.id ?? ""}\u0000${row.classes.join(".")}\u0000${col}`;
+}
+
+/**
+ * The number format of each (row, number column) the table has, resolved once
+ * per distinct row id and classes, or null when that would cost more than
+ * MAX_FORMAT_WORK.
+ */
+function formatsFor(
+  t: TableView,
+  rules: readonly NumberRule[],
+  outer: readonly StyleElement[],
+): Map<string, NumberFormat> | null {
+  const wanted = new Map<string, { row: TableRowView; col: number }>();
+  for (const row of t.body) {
+    for (const cell of row.cells) {
+      if (cell.numberRaw !== undefined) wanted.set(cellKey(row, cell.col), { row, col: cell.col });
+    }
+  }
+  // Each resolve visits every rule for each of 3 marks at each level, at worst.
+  if (wanted.size * rules.length * 3 * (outer.length + 3) > MAX_FORMAT_WORK) return null;
+  const table: StyleElement = { type: "table", id: t.id, classes: t.classes };
+  const out = new Map<string, NumberFormat>();
+  for (const [key, { row, col }] of wanted) {
+    const tr: StyleElement = { type: "tr", id: row.id, classes: row.classes };
+    const td: StyleElement = { type: "td", classes: t.columns[col]?.classes ?? [] };
+    out.set(key, resolveNumberFormat(rules, td, [...outer, table, tr]));
+  }
+  return out;
+}
+
 function elSig(el: StyleElement): string {
   return `${el.type}#${el.id ?? ""}.${(el.classes ?? []).join(".")}`;
 }
@@ -81,17 +122,17 @@ function drawnFor(
   }
   const shown = new Map<TableCellView, string>();
   const sigs: string[] = [];
-  const table: StyleElement = { type: "table", id: t.id, classes: t.classes };
-  for (const row of t.body) {
-    const tr: StyleElement = { type: "tr", id: row.id, classes: row.classes };
-    for (const cell of row.cells) {
-      if (cell.numberRaw === undefined || cell.decimals === undefined) continue;
-      const td: StyleElement = { type: "td", classes: t.columns[cell.col]?.classes ?? [] };
-      const f = resolveNumberFormat(rules, td, [...outer, table, tr]);
-      const text = formatNumber(cell.numberRaw, cell.decimals, f);
-      if (text === null) continue;
-      shown.set(cell, text);
-      sigs.push(formatSig(f));
+  const formats = formatsFor(t, rules, outer);
+  if (formats) {
+    for (const row of t.body) {
+      for (const cell of row.cells) {
+        if (cell.numberRaw === undefined || cell.decimals === undefined) continue;
+        const f = formats.get(cellKey(row, cell.col)) ?? DEFAULT_NUMBER_FORMAT;
+        const text = formatNumber(cell.numberRaw, cell.decimals, f);
+        if (text === null) continue;
+        shown.set(cell, text);
+        sigs.push(formatSig(f));
+      }
     }
   }
   const drawn = { rules, outer: place, key: `table:${id}:${sigs.join("\u0001")}`, shown };
@@ -172,14 +213,19 @@ export function decorateTable(
   metaKey: PluginKey,
   out: Decoration[],
 ): boolean {
-  const t = tableViewOf(node);
-  if (!t) return false;
   const end = pos + node.nodeSize;
-  const idAttr = t.id ? { "data-pmd-id": t.id } : {};
   if (shown) {
+    // Read by its grammar alone: the block is being edited, and parsing every cell
+    // on each keystroke would cost a big table's typing.
+    const el = rawTableOf(node);
+    if (!el) return false;
+    const idAttr = el.id ? { "data-pmd-id": el.id } : {};
     out.push(Decoration.node(pos, end, { class: "pmd-table-source", ...idAttr }));
     return true;
   }
+  const t = tableViewOf(node);
+  if (!t) return false;
+  const idAttr = t.id ? { "data-pmd-id": t.id } : {};
   const start = pos + 1;
   const last = start + node.content.size;
   out.push(Decoration.node(pos, end, { class: "pmd-table-drawn", ...idAttr }));
