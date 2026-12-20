@@ -223,16 +223,83 @@ describe("raw join guard", () => {
     ]);
   });
 
-  it("takes a block whole when the selection starts at its start", () => {
-    const editor = makeEditor([raw("<div>x</div>"), para("hello world")]);
+  it("takes a block whole on Backspace from its start, and keeps it for typing", () => {
+    const sel = (e: Editor) =>
+      e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, 1, 21)));
     // From the start of the raw block to after "hello ".
+    const keyed = makeEditor([raw("<div>x</div>"), para("hello world")]);
+    sel(keyed);
+    press(keyed, "Backspace");
+    expect(texts(keyed)).toEqual([["world", false]]);
+
+    const typed = makeEditor([raw("<div>x</div>"), para("hello world")]);
+    sel(typed);
+    typed.view.someProp("handleTextInput", (f) => f(typed.view, 1, 21, "#", () => typed.state.tr));
+    // The emptied raw block took the text and became ordinary first.
+    expect(texts(typed)).toEqual([
+      ["#", false],
+      ["world", false],
+    ]);
+  });
+
+  it("keeps text typed from an ordinary block's start out of the raw block", () => {
+    const editor = makeEditor([para("hello world"), raw("<div>x</div>")]);
     editor.view.dispatch(
-      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 14 + 6 + 1)),
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 19)),
     );
     editor.view.someProp("handleTextInput", (f) =>
-      f(editor.view, 1, 21, "#", () => editor.state.tr),
+      f(editor.view, 1, 19, "Hi", () => editor.state.tr),
     );
-    expect(texts(editor)).toEqual([["#world", false]]);
+    expect(texts(editor)).toEqual([
+      ["Hi", false],
+      ["x</div>", true],
+    ]);
+  });
+
+  it("types over the seam at the key press, ahead of Tiptap's input rules", () => {
+    const editor = makeEditor([para("a **bold*"), raw("<div>x</div>")]);
+    // From the end of "a **bold*" into the raw block, after "<div>".
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 10, 17)),
+    );
+    const event = new KeyboardEvent("keypress", { key: "*", bubbles: true, cancelable: true });
+    Object.defineProperty(event, "charCode", { value: 42 }); // jsdom drops it from the init
+    const handled = editor.view.someProp("handleKeyPress", (f) => f(editor.view, event));
+    expect(handled).toBe(true);
+    expect(texts(editor)).toEqual([
+      ["a **bold**", false],
+      ["x</div>", true],
+    ]);
+  });
+
+  it("judges DOM-observed input by its own range, not the selection", () => {
+    const editor = makeEditor([para("hello world"), raw("<div>x</div>")]);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 3, 19)),
+    );
+    // A change inside "hello" while the selection still crosses the seam.
+    const handled = editor.view.someProp("handleTextInput", (f) =>
+      f(editor.view, 2, 4, "EL", () => editor.state.tr),
+    );
+    expect(handled).toBeFalsy();
+  });
+
+  it("does nothing on a cut in a read-only view", async () => {
+    const editor = makeEditor([para("Prose."), raw("<div>x</div>")]);
+    editor.setEditable(false);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 4, 14)),
+    );
+    const event = new Event("cut", { cancelable: true });
+    const handled = editor.view.someProp("handleDOMEvents", (h) =>
+      h.cut?.(editor.view, event as ClipboardEvent),
+    );
+    expect(handled).toBeFalsy();
+    await Promise.resolve();
+    expect(texts(editor)).toEqual([
+      ["Prose.", false],
+      ["<div>x</div>", true],
+    ]);
   });
 
   it("never steps into raw source inside a collapsed heading section", () => {

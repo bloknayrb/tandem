@@ -2921,7 +2921,7 @@ const review = useAnnotationReview({
       message:
         reason === "truncated-snapshot"
           ? "Couldn't undo this suggestion — only part of the original text was saved, so restoring it would delete the rest. The suggestion stays applied."
-          : "Couldn't undo this suggestion — the original spanned a paragraph break that can't be put back without reshaping the surrounding structure. The suggestion stays applied.",
+          : "Couldn't undo this suggestion — putting the original back would reshape the surrounding structure (a paragraph break, or source joined to ordinary text). The suggestion stays applied.",
       dedupKey: `suggestion-undo-failed:${ann.id}`,
       timestamp: Date.now(),
     }),

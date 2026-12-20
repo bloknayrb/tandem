@@ -185,6 +185,9 @@ describe("readTableBlock", () => {
   it("shows an escaped pipe in a code span as a pipe, as GFM reads a cell", () => {
     const t = readTableBlock("| a |\n| - |\n| `x\\|y` |");
     expect(t?.body[0].cells[0].text).toBe("x|y");
+    // An escaped backslash then an escaped pipe: cmark-gfm's unescape_pipes takes
+    // the backslash before the pipe only, and the inlines read `\\` as `\`.
+    expect(readTableBlock("| a |\n| - |\n| a\\\\\\|b |")?.body[0].cells[0].text).toBe("a\\|b");
   });
 
   it("leaves a table whose caption holds HTML as source, as for a cell", () => {

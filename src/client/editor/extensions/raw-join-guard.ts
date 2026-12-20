@@ -28,9 +28,10 @@ import { RAW_ATTRS } from "./markdown-html";
  *   the key does nothing rather than merge.
  *
  * Typing over such a selection does the same, then inserts the text where the
- * selection began. A selection from a block's very start takes that block whole,
- * as an ordinary delete would, so no emptied block is left behind (and nothing
- * typed lands in an emptied raw block). The last block always keeps text.
+ * selection began (caught at the key press, ahead of Tiptap's input rules). With
+ * the key, a selection from a block's very start takes that block whole, as an
+ * ordinary delete would; typing keeps it, emptied, to take the text, and an
+ * emptied raw block becomes ordinary first, so the text is never saved as source.
  *
  * Every other way to replace across the seam (Enter, an input rule, IME or
  * Android input, paste, cut, drop, a suggestion's Accept), and a paste of more
@@ -71,21 +72,24 @@ export const RawJoinGuardExtension = Extension.create({
             const dir = deleteDirection(event);
             return dir !== 0 && guardRawJoin(view, dir);
           },
-          handleTextInput(view, _from, _to, text) {
-            const { $from, $to } = view.state.selection;
-            if ($from.pos === $to.pos) return false;
-            const tr = rawJoinStep($from, $to, -1, view);
-            if (tr === undefined) return false;
-            if (tr) view.dispatch(tr.insertText(text, $from.pos).scrollIntoView());
-            else redraw(view); // the browser may already have typed it
-            return true;
+          // Typing goes here first: Tiptap's input rules sit ahead of every
+          // extension's `handleTextInput`, and one that matched across the seam
+          // would have its change refused and the keystroke lost.
+          handleKeyPress(view, event) {
+            if (!event.charCode || (event.ctrlKey && !event.altKey) || event.metaKey) return false;
+            const { from, to } = view.state.selection;
+            return typeOver(view, from, to, String.fromCharCode(event.charCode), false);
           },
+          // DOM-observed input (IME, Android, autocorrect), by the changed range.
+          handleTextInput: (view, from, to, text) => typeOver(view, from, to, text, true),
           handleDOMEvents: {
             // ProseMirror's cut writes the clipboard, then deletes the selection,
             // which the filter refuses at a seam. The split delete follows it, so
             // Cut moves text the way Backspace removes it; across containers,
             // where Backspace does nothing, Cut does nothing either.
             cut(view, event) {
+              // ProseMirror's own cut runs only in an editable view.
+              if (!view.editable) return false;
               const { state } = view;
               const { $from, $to } = state.selection;
               if ($from.pos === $to.pos) return false;
@@ -147,6 +151,7 @@ function rawJoinStep(
   $to: ResolvedPos,
   dir: -1 | 1,
   view: EditorView,
+  typing = false,
 ): Transaction | null | undefined {
   const { state } = view;
   if ($from.pos === $to.pos) {
@@ -158,17 +163,45 @@ function rawJoinStep(
   }
   if (!crossesSeam($from, $to)) return undefined;
   if ($from.depth !== $to.depth || $from.node(-1) !== $to.node(-1)) return null;
-  return splitDelete(state.tr, $from, $to);
+  return splitDelete(state.tr, $from, $to, typing);
+}
+
+/**
+ * Types `text` over `from`..`to` when that range crosses a seam: the split
+ * delete, then the text in the block where the range began. True when handled
+ * (typed, or nothing done across containers).
+ */
+function typeOver(
+  view: EditorView,
+  from: number,
+  to: number,
+  text: string,
+  typed: boolean,
+): boolean {
+  if (from === to) return false;
+  const { doc } = view.state;
+  const tr = rawJoinStep(doc.resolve(from), doc.resolve(to), -1, view, true);
+  if (tr === undefined) return false;
+  if (tr) view.dispatch(tr.insertText(text, from).scrollIntoView());
+  else if (typed) redraw(view); // the browser may already have typed it
+  return true;
 }
 
 /**
  * Deletes a selection between sibling textblocks inside each block (and the
- * blocks wholly between), keeping the two end blocks apart.
+ * blocks wholly between), keeping the two end blocks apart. For typing
+ * (`keepFirst`) the first block stays, emptied if need be, to take the text;
+ * an emptied raw one becomes ordinary, so what is typed is not saved as source.
  */
-function splitDelete(tr: Transaction, $from: ResolvedPos, $to: ResolvedPos): Transaction {
+function splitDelete(
+  tr: Transaction,
+  $from: ResolvedPos,
+  $to: ResolvedPos,
+  keepFirst: boolean,
+): Transaction {
   // Back to front, so each position is still good when its turn comes.
   tr.delete($to.start(), $to.pos);
-  if ($from.pos === $from.start()) {
+  if ($from.pos === $from.start() && !keepFirst) {
     // The first block goes whole, as an ordinary delete would take it; the last
     // keeps its text and kind.
     tr.delete($from.before(), $to.before());
@@ -176,6 +209,9 @@ function splitDelete(tr: Transaction, $from: ResolvedPos, $to: ResolvedPos): Tra
   }
   if ($to.before() > $from.after()) tr.delete($from.after(), $to.before());
   tr.delete($from.pos, $from.end());
+  if ($from.pos === $from.start() && kindOf($from.parent) !== "") {
+    tr.setNodeMarkup($from.before(), undefined, { ...$from.parent.attrs, ...ORDINARY });
+  }
   return tr.setSelection(TextSelection.create(tr.doc, $from.pos)); // selection-ok: a caret where the deleted text began, on the user's key
 }
 
@@ -217,6 +253,9 @@ export function crossesSeam($a: ResolvedPos, $b: ResolvedPos): boolean {
   if ($a.parent === $b.parent || !$a.parent.isTextblock || !$b.parent.isTextblock) return false;
   return kindOf($a.parent) !== kindOf($b.parent) && $b.pos < $b.end();
 }
+
+/** The raw attributes, all cleared. */
+const ORDINARY = Object.fromEntries(RAW_ATTRS.map((k) => [k, null]));
 
 /** Which kind of text a textblock holds, as its raw attributes say. */
 function kindOf(node: PmNode): string {
