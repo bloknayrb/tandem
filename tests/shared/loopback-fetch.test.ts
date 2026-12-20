@@ -260,12 +260,36 @@ describe("localOrLanFetch (#2778)", () => {
     }
   });
 
-  it("bypasses globalThis.fetch for loopback and private LAN targets", async () => {
+  it("bypasses globalThis.fetch for loopback targets", async () => {
     const port = await listen((_req, res) => res.end("local-ok"));
     const globalSpy = vi.fn(async () => new Response("global"));
     vi.stubGlobal("fetch", globalSpy);
     const res = await localOrLanFetch(`http://127.0.0.1:${port}/`);
     expect(await res.text()).toBe("local-ok");
     expect(globalSpy).not.toHaveBeenCalled();
+  });
+
+  it("bypasses globalThis.fetch and the global dispatcher for private LAN IPv4 and IPv6 ULA targets", async () => {
+    const globalSpy = vi.fn(async () => new Response("global"));
+    vi.stubGlobal("fetch", globalSpy);
+    const previous = getGlobalDispatcher();
+    const blocked = new MockAgent();
+    blocked.disableNetConnect();
+    setGlobalDispatcher(blocked);
+    try {
+      for (const url of [
+        "http://192.168.1.50:11434/v1/chat/completions",
+        "http://10.0.0.5:11434/v1/chat/completions",
+        "http://[fd00::1]:11434/v1/chat/completions",
+      ]) {
+        await expect(localOrLanFetch(url, { signal: AbortSignal.abort() })).rejects.toMatchObject({
+          name: "AbortError",
+        });
+      }
+      expect(globalSpy).not.toHaveBeenCalled();
+    } finally {
+      setGlobalDispatcher(previous);
+      await blocked.close();
+    }
   });
 });

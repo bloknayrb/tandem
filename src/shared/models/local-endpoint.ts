@@ -134,7 +134,7 @@ export function validateEndpoint(endpoint: string): EndpointValidation {
   if (isPrivateLanIpv6(url.hostname)) {
     return { ok: true, url, scope: "lan" };
   }
-  if (isPrivateLanIpv4(url.hostname) && rawHttpIpv4Host(endpoint) === url.hostname) {
+  if (isPrivateLanIpv4(url.hostname) && rawHttpIpv4Host(endpoint.trim()) === url.hostname) {
     return { ok: true, url, scope: "lan" };
   }
   return { ok: false, code: "NON_LOCAL_HOST", message: REJECT_MESSAGE };

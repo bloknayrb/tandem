@@ -26,7 +26,6 @@ import type { AgentIdentity } from "../../shared/types.js";
 
 export {
   type EndpointRejectCode,
-  type EndpointScope,
   type EndpointValidation,
   validateEndpoint,
 } from "../../shared/models/local-endpoint.js";

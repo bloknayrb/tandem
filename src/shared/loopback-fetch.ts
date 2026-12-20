@@ -9,22 +9,27 @@
  * header can be read. The choice is fixed when the process starts, so nothing
  * Tandem does afterwards can switch it off on the global `fetch`.
  *
- * So a request whose host is `127.0.0.1` or `[::1]` is made through undici's
- * own `fetch` and a plain `Agent`, which reads no proxy variable at all. Any
- * other host goes to the global `fetch` exactly as before: with
- * `LAN_BIND_ENABLED` on, `tokenMayGoTo` admits any URL, and a real proxy may
- * then be what the user needs. `localhost` is deliberately not matched; Tandem
- * only ever writes the two IP literals (`resolveTandemUrl`).
+ * So `loopbackFetch` sends a request whose host is `127.0.0.1` or `[::1]`
+ * through undici's own `fetch` and a plain `Agent`, which reads no proxy
+ * variable at all. Any other host goes to the global `fetch` exactly as before:
+ * with `LAN_BIND_ENABLED` on, `tokenMayGoTo` admits any URL, and a real proxy
+ * may then be what the user needs. `localhost` is deliberately not matched;
+ * Tandem only ever writes the two IP literals (`resolveTandemUrl`).
  *
- * Used by the programs that carry the auth token, the owner handle or a
- * licence to the local server: the stdio bridge's MCP transport and preflight,
- * `authFetch` (the channel shim, the monitor and the SSE consumer),
- * `tandem rotate-token`, and the licence commands (`tandem activate` /
- * `deactivate`). The SSE body streams as before. In the server (#1123): the
- * local-model client, whose POST carries the chat prompt and so the
- * document's text, and the start-up instance probe (`probeHealthOnce`), which
- * decides whether `freePort` may kill a port's listener (#1758).
- * Redirects are not touched: the caller's `redirect` mode passes through.
+ * `localOrLanFetch` (#2778) extends that proxy-free routing to private LAN IP
+ * literals (RFC 1918 IPv4 and RFC 4193 IPv6 ULA) through an isolated undici
+ * `Agent` (`proxyFreeLanAgent`, with a 10 s connect timeout), while still
+ * delegating public targets to the global `fetch`.
+ *
+ * `loopbackFetch` is used by the programs that carry the auth token, the owner
+ * handle or a licence to the local server: the stdio bridge's MCP transport and
+ * preflight, `authFetch` (the channel shim, the monitor and the SSE consumer),
+ * `tandem rotate-token`, the licence commands (`tandem activate` / `deactivate`),
+ * and the start-up instance probe (`probeHealthOnce`), which decides whether
+ * `freePort` may kill a port's listener (#1758). `localOrLanFetch` is used by
+ * the local-model client (`ollama-client.ts`), whose POST carries the chat
+ * prompt and so the document's text. Redirects are not touched: the caller's
+ * `redirect` mode passes through.
  *
  * Importing this module evaluates the installed undici, whose `lib/global.js`
  * sets `Symbol.for("undici.globalDispatcher.1")` to a plain undici `Agent` when

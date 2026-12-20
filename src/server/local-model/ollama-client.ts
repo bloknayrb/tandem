@@ -10,10 +10,10 @@
  *  - "native": Ollama-native       POST {endpoint}/api/chat
  *  For both, one trailing `/v1` in the saved address is dropped first (`baseUrl`).
  *
- * Hardening beyond the spike's client (security review #1123):
- *  - endpoint comes from config, validated to loopback at the fetch boundary
- *    (validate-at-use, not just at config time);
- *  - `redirect: "error"` — a 3xx must not be followed off the loopback host;
+ * Hardening beyond the spike's client (security review #1123, #2778):
+ *  - endpoint comes from config, validated to loopback or a private LAN IP
+ *    literal at the fetch boundary (validate-at-use, not just at config time);
+ *  - `redirect: "error"` — a 3xx must not be followed off the validated host;
  *  - a mandatory bounded reader caps the response (content-length is untrusted);
  *  - the caller's AbortSignal is honored alongside the per-request timeout;
  *  - error bodies are kept on stderr, never folded into the thrown message that
@@ -230,11 +230,11 @@ async function readBoundedText(res: Response, capBytes: number): Promise<string>
 }
 
 /**
- * POST JSON to a validated loopback URL with timeout + abort, then hand the OK
- * response to `consume`. Single-sources the loopback-security contract —
- * `redirect:"error"`, the dual-signal (caller + timeout) abort merge, and the
- * body-free HTTP-error redaction (the body is never logged, thrown or tagged:
- * only the status is, #1123 item 31) — so the streaming
+ * POST JSON to a validated loopback or private LAN URL with timeout + abort,
+ * then hand the OK response to `consume`. Single-sources the outbound-security
+ * contract — `redirect:"error"`, the dual-signal (caller + timeout) abort
+ * merge, and the body-free HTTP-error redaction (the body is never logged,
+ * thrown or tagged: only the status is, #1123 item 31) — so the streaming
  * (`fetchStream`) and non-streaming (`postJson`) callers can never drift. The
  * timeout timer is held across `consume` (a streamed read must run under it), so
  * the deadline bounds the whole request+read, not just the connect.
@@ -258,15 +258,15 @@ async function postLoopback<T>(
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
-      // A redirect to a non-loopback host would defeat the allowlist — never follow.
+      // A redirect to another host would defeat the allowlist — never follow.
       redirect: "error",
       signal,
     };
     let res: Response;
     try {
-      // `loopbackFetch` (above), never the global `fetch`: under Node's environment
-      // proxy that would send this loopback request, prompt and all, through the
-      // proxy (#2422).
+      // `localOrLanFetch` (above), never the global `fetch`: under Node's
+      // environment proxy that would send this local/LAN request, prompt and
+      // all, through the proxy (#2422, #2778).
       res = await clientFetch(url, init);
     } catch (err) {
       throw tagUnlessAbort(err, { kind: "unreachable" });
@@ -292,7 +292,7 @@ async function postLoopback<T>(
   }
 }
 
-/** POST JSON to a validated loopback URL with timeout + abort + bounded read. */
+/** POST JSON to a validated loopback or private LAN URL with timeout + abort + bounded read. */
 async function postJson(
   url: string,
   payload: unknown,
@@ -648,7 +648,7 @@ export async function chat(opts: ChatOpts): Promise<ChatResult> {
   const maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
 
   // Validate-at-use: re-check the endpoint immediately before issuing the fetch,
-  // so a config relocated server-side (M1a) can't drift past the loopback gate.
+  // so a config relocated server-side (M1a) can't drift past the loopback/LAN gate.
   const validated = validateEndpoint(config.endpoint);
   if (!validated.ok) throw new Error(`invalid local-model endpoint (${validated.code})`);
 
