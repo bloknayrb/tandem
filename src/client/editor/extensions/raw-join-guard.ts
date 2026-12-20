@@ -24,7 +24,8 @@ import { RAW_ATTRS } from "./markdown-html";
  *   "Show raw markdown" being off is never entered: the key does nothing.
  * - With a selection across the seam, between sibling textblocks, the key
  *   deletes the selected text inside each block and the blocks wholly inside,
- *   keeping the two end blocks apart. Across containers (a list into a quote)
+ *   keeping the two end blocks apart, and a directive's fence lines with them
+ *   (`tailStart`). Across containers (a list into a quote)
  *   the key does nothing rather than merge.
  *
  * Typing over such a selection does the same, then inserts the text where the
@@ -208,7 +209,7 @@ function splitDelete(
   keepFirst: boolean,
 ): Transaction {
   // Back to front, so each position is still good when its turn comes.
-  tr.delete($to.start(), $to.pos);
+  tr.delete(headEnd($to), $to.pos);
   if ($from.pos === $from.start() && !keepFirst) {
     // The first block goes whole, as an ordinary delete would take it; the last
     // keeps its text and kind.
@@ -216,11 +217,40 @@ function splitDelete(
     return tr.setSelection(TextSelection.create(tr.doc, $from.pos)); // selection-ok: a caret where the deleted text began, on the user's key
   }
   if ($to.before() > $from.after()) tr.delete($from.after(), $to.before());
-  tr.delete($from.pos, $from.end());
-  if ($from.pos === $from.start() && kindOf($from.parent) !== "") {
+  const end = tailStart($from);
+  tr.delete($from.pos, end);
+  if ($from.pos === $from.start() && end === $from.end() && kindOf($from.parent) !== "") {
     tr.setNodeMarkup($from.before(), undefined, { ...$from.parent.attrs, ...ORDINARY });
   }
   return tr.setSelection(TextSelection.create(tr.doc, $from.pos)); // selection-ok: a caret where the deleted text began, on the user's key
+}
+
+/**
+ * A directive's fence lines (`::: table` … `:::`) are its structure, not text
+ * the user picked: a delete that runs out of a raw block keeps its closing fence,
+ * and one that runs into a raw block keeps its opening fence, so a drawn table
+ * still draws. Where the end of `$from`'s block's deletion falls.
+ */
+function tailStart($from: ResolvedPos): number {
+  const text = rawText($from.parent);
+  const nl = text?.lastIndexOf("\n") ?? -1;
+  if (!text || nl < 0 || !/^:{3,}\s*$/.test(text.slice(nl + 1))) return $from.end();
+  return Math.max($from.pos, $from.start() + nl);
+}
+
+/** Where the deletion in `$to`'s block starts (see `tailStart`). */
+function headEnd($to: ResolvedPos): number {
+  const text = rawText($to.parent);
+  const nl = text?.indexOf("\n") ?? -1;
+  if (!text || nl < 0 || !/^:{3,}/.test(text)) return $to.start();
+  return Math.min($to.pos, $to.start() + nl + 1);
+}
+
+/** A raw block's text, when it is plain text throughout (offsets match). */
+function rawText(block: PmNode): string | null {
+  if (kindOf(block) === "") return null;
+  const text = block.textContent;
+  return text.length === block.content.size ? text : null;
 }
 
 /**

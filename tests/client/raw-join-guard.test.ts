@@ -416,6 +416,28 @@ describe("raw join guard", () => {
     ]);
   });
 
+  it("keeps a directive's fences when a delete runs out of it or into it", () => {
+    const table = "::: table\n| a |\n| - |\n| 1 |\n\nTotals here.\n:::";
+    const out = makeEditor([raw(table), para("Every number")]);
+    const capEnd = 1 + table.indexOf("here.");
+    const tail = 1 + table.length + 2 + 6; // after "Every "
+    out.view.dispatch(out.state.tr.setSelection(TextSelection.create(out.state.doc, capEnd, tail)));
+    press(out, "Backspace");
+    expect(texts(out)).toEqual([
+      ["::: table\n| a |\n| - |\n| 1 |\n\nTotals \n:::", true],
+      ["number", false],
+    ]);
+
+    const into = makeEditor([para("Before text"), raw(table)]);
+    const inRow = 1 + 11 + 2 + table.indexOf("| 1"); // at "| 1 |"
+    into.view.dispatch(into.state.tr.setSelection(TextSelection.create(into.state.doc, 7, inRow)));
+    press(into, "Backspace");
+    expect(texts(into)).toEqual([
+      ["Before", false],
+      ["::: table\n| 1 |\n\nTotals here.\n:::", true],
+    ]);
+  });
+
   it("leaves a delete from a block's start across containers to the native path", () => {
     const editor = makeEditor([
       raw("<div>a</div>"),
