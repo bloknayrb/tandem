@@ -222,6 +222,23 @@ describe("readNumberRules", () => {
     });
   });
 
+  it("decodes a mark's CSS escapes", () => {
+    const [r] = readNumberRules('table { number-group: "\\202F"; number-decimal: "\\2C " }');
+    expect(r).toMatchObject({ group: "\u202F", decimal: "," });
+    expect(readNumberRules('td { number-group: "\\0" }')).toEqual([]);
+  });
+
+  it("lets an !important mark win over a more specific plain one", () => {
+    const r = readNumberRules(
+      'td { number-decimal: "," !important }\n#order td { number-decimal: "." }',
+    );
+    const f = resolveNumberFormat(r, { type: "td" }, [{ type: "table", id: "order" }]);
+    expect(f.decimal).toBe(",");
+    // A later plain mark in the same block does not replace an important one.
+    const [same] = readNumberRules('td { number-decimal: "," !important; number-decimal: "." }');
+    expect(same.decimal).toBe(",");
+  });
+
   it("reads a mark marked !IMPORTANT in any case", () => {
     expect(readNumberRules('td { number-decimal: "," !IMPORTANT }')[0].decimal).toBe(",");
   });

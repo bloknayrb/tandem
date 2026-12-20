@@ -94,7 +94,7 @@ const resolveCache = new WeakMap<
 >();
 
 function sig(el: StyleElement): string {
-  return `${el.type}#${el.id ?? ""}.${(el.classes ?? []).join(".")}`;
+  return `${el.type}#${el.id ?? ""}\u0000${(el.classes ?? []).join("\u0000")}`;
 }
 
 /**

@@ -175,4 +175,13 @@ describe("readTableBlock", () => {
   it("leaves a table whose caption holds HTML as source, as for a cell", () => {
     expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nTotal <b>net</b>\n:::")).toBeNull();
   });
+
+  it("takes only a plain paragraph as a caption, never a heading, list or quote", () => {
+    for (const line of ["# Totals", "- item", "> quoted", "  | x |", "---", "```"]) {
+      expect(readTableBlock(`::: table\n| a |\n| - |\n| 1 |\n\n${line}\n:::`)).toBeNull();
+    }
+    expect(readTableBlock("::: table\n| a |\n| - |\n| 1 |\n\nTotals.\n:::")?.caption).toBe(
+      "Totals.",
+    );
+  });
 });

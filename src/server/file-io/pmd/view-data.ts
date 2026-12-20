@@ -205,30 +205,75 @@ export function readBreakRules(css: string): BreakRule[] {
   return rules;
 }
 
-/** A mark (LAYOUT 7.3) as a CSS string in either quote, if `isNumberMark` allows it. */
+/** A mark (LAYOUT 7.3) as a CSS string in either quote, escapes decoded, if `isNumberMark` allows it. */
 function readMark(value: string, prop: NumberProp): string | undefined {
   const q = value[0];
   if (value.length < 3 || (q !== '"' && q !== "'") || value[value.length - 1] !== q)
     return undefined;
-  const mark = value.slice(1, -1);
-  return isNumberMark(mark, prop) ? mark : undefined;
+  const mark = cssUnescape(value.slice(1, -1));
+  return mark !== null && isNumberMark(mark, prop) ? mark : undefined;
 }
 
-/** The number marks one rule's block sets; a value it can't read is skipped. */
-function numberDecls(block: string): Omit<NumberRule, "chain" | "specificity" | "order"> {
-  const out: Omit<NumberRule, "chain" | "specificity" | "order"> = {};
+/**
+ * A CSS string's escapes decoded (CSS Syntax 4.3.7): `\` and 1 to 6 hex digits,
+ * one whitespace after them dropped, or `\` and any other character for itself.
+ * Null for an escape that names no character a mark could be (0, a surrogate,
+ * past U+10FFFF) or a trailing `\`.
+ */
+function cssUnescape(s: string): string | null {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== "\\") {
+      out += s[i];
+      continue;
+    }
+    const hex = /^[0-9a-fA-F]{1,6}/.exec(s.slice(i + 1, i + 7));
+    if (hex) {
+      const cp = Number.parseInt(hex[0], 16);
+      if (cp === 0 || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff) return null;
+      out += String.fromCodePoint(cp);
+      i += hex[0].length;
+      if (/^[ \t\n]$/.test(s[i + 1] ?? "")) i++;
+    } else if (i + 1 < s.length) {
+      out += s[++i];
+    } else return null;
+  }
+  return out;
+}
+
+type NumberDecls = Omit<NumberRule, "chain" | "specificity" | "order">;
+
+const NUMBER_PROPS: Record<string, NumberProp> = {
+  "number-decimal": "decimal",
+  "number-group": "group",
+  "number-minus": "minus",
+};
+
+/**
+ * The number marks one rule's block sets; a value it can't read is skipped.
+ * A mark marked `!important` is kept in `important`, and a later plain one in
+ * the same block does not replace it (CSS Cascade 6.4).
+ */
+function numberDecls(block: string): NumberDecls {
+  const out: NumberDecls = {};
+  const important = new Set<NumberProp>();
   for (const decl of block.split(";")) {
     const colon = decl.indexOf(":");
     if (colon === -1) continue;
-    const prop = decl.slice(0, colon).trim().toLowerCase();
-    if (!prop.startsWith("number-")) continue;
+    const prop = NUMBER_PROPS[decl.slice(0, colon).trim().toLowerCase()];
+    if (!prop) continue;
     // The mark keeps its case; only `!important` and `none` are matched without it.
-    const value = withoutImportant(decl.slice(colon + 1).trim());
-    if (prop === "number-group" && value.toLowerCase() === "none") out.group = null;
-    else if (prop === "number-group") out.group = readMark(value, "group") ?? out.group;
-    else if (prop === "number-decimal") out.decimal = readMark(value, "decimal") ?? out.decimal;
-    else if (prop === "number-minus") out.minus = readMark(value, "minus") ?? out.minus;
+    const raw = decl.slice(colon + 1).trim();
+    const value = withoutImportant(raw);
+    const imp = value !== raw;
+    if (important.has(prop) && !imp) continue;
+    const mark = prop === "group" && value.toLowerCase() === "none" ? null : readMark(value, prop);
+    if (mark === undefined) continue;
+    if (prop === "group") out.group = mark;
+    else if (mark !== null) out[prop] = mark;
+    if (imp) important.add(prop);
   }
+  if (important.size > 0) out.important = [...important];
   return out;
 }
 

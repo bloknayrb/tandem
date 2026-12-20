@@ -38,6 +38,8 @@ export interface NumberRule {
   decimal?: string;
   group?: string | null;
   minus?: string;
+  /** The marks this rule sets `!important`: they win over any plain one. */
+  important?: NumberProp[];
 }
 
 /** How a number cell is shown (LAYOUT 7.3); `group: null` means no groups. */
@@ -76,12 +78,29 @@ export function isNumberRule(x: unknown): x is NumberRule {
   const r = x as Partial<NumberRule> | null;
   if (typeof r !== "object" || r === null) return false;
   if (!Array.isArray(r.chain) || !r.chain.every(isCompound)) return false;
-  if (!Array.isArray(r.specificity) || r.specificity.length !== 3) return false;
-  if (!r.specificity.every((n) => typeof n === "number") || typeof r.order !== "number")
-    return false;
+  return isRanked(r) && marksOk(r);
+}
+
+function isRanked(r: Partial<NumberRule>): boolean {
+  const sp = r.specificity;
+  return (
+    Array.isArray(sp) &&
+    sp.length === 3 &&
+    sp.every((n) => typeof n === "number") &&
+    typeof r.order === "number"
+  );
+}
+
+function marksOk(r: Partial<NumberRule>): boolean {
+  const imp = r.important;
+  if (imp !== undefined && !(Array.isArray(imp) && imp.every(isNumberProp))) return false;
   if (r.decimal !== undefined && !isNumberMark(r.decimal, "decimal")) return false;
   if (r.minus !== undefined && !isNumberMark(r.minus, "minus")) return false;
   return r.group === undefined || r.group === null || isNumberMark(r.group, "group");
+}
+
+function isNumberProp(p: unknown): p is NumberProp {
+  return typeof p === "string" && Object.hasOwn(MARKS, p);
 }
 
 function isCompound(x: unknown): x is Compound {
@@ -201,9 +220,15 @@ function winnerFor(
   ancestors: readonly StyleElement[],
 ): NumberRule | undefined {
   let best: NumberRule | undefined;
+  let bestImp = false;
   for (const r of rules) {
     if (r[prop] === undefined || !matchesChain(r.chain, el, ancestors)) continue;
-    if (!best || beats(r, best)) best = r;
+    const imp = r.important?.includes(prop) ?? false;
+    // An `!important` mark beats a plain one whatever their specificity (CSS Cascade 6.4).
+    if (!best || (imp && !bestImp) || (imp === bestImp && beats(r, best))) {
+      best = r;
+      bestImp = imp;
+    }
   }
   return best;
 }

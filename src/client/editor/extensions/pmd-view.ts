@@ -21,7 +21,7 @@ import { annotationPluginKey } from "./annotation";
 import { findReplaceKey } from "./find-replace";
 import { headingCollapseKey } from "./heading-collapse";
 import { type Breaks, findBreaks, markerOf, tableAncestors } from "./pmd-breaks";
-import { decorateTable } from "./pmd-table";
+import { decorateTable, type FormatBudget, MAX_FORMAT_WORK } from "./pmd-table";
 import { imageDecoration, token, widget } from "./pmd-widgets";
 
 /**
@@ -109,6 +109,8 @@ interface Ctx {
   uses: Map<string, number>;
   numbers: readonly NumberRule[];
   doc: PmNode;
+  /** Number-format work left in this build, shared by its tables. */
+  budget: FormatBudget;
   /** What shows a drawn table's source: annotations and find matches. */
   marks: Overlays;
 }
@@ -124,8 +126,10 @@ const NO_OVERLAYS: Overlays = { annotations: null, find: null };
 const NO_NUMBERS: readonly NumberRule[] = [];
 
 function overlaid(o: Overlays, from: number, to: number): boolean {
-  if ((o.find?.find(from, to).length ?? 0) > 0) return true;
-  return (o.annotations?.find(from, to).length ?? 0) > 0;
+  // `find` also returns a decoration that only touches an end: count real overlap.
+  const covers = (d: Decoration) => d.from < to && d.to > from;
+  if (o.find?.find(from, to).some(covers)) return true;
+  return o.annotations?.find(from, to).some(covers) ?? false;
 }
 
 export const pmdViewKey = new PluginKey<ViewState>("pmdView");
@@ -482,7 +486,7 @@ function decorateTextblock(block: PmNode, pos: number, ctx: Ctx, out: Decoration
     const shown = touches(ctx.r, from, to) || overlaid(ctx.marks, from, to);
     // The places matter only to a drawn table's number marks: walked only then.
     const outerOf = () => tableAncestors(ctx.doc).get(pos) ?? [];
-    decorateTable(block, pos, shown, ctx.numbers, outerOf, pmdViewKey, out);
+    decorateTable(block, pos, shown, ctx.numbers, outerOf, ctx.budget, pmdViewKey, out);
     return;
   }
   if (block.attrs.markdownRaw) return;
@@ -550,6 +554,7 @@ export function buildPmdDecorations(
     uses: new Map(),
     numbers: data.numbers ?? NO_NUMBERS,
     doc,
+    budget: { left: MAX_FORMAT_WORK },
     marks,
   };
   for (const pos of breaks.gaps) {

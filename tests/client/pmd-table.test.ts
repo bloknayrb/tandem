@@ -293,6 +293,75 @@ describe("drawing a raw table (PR B)", () => {
     expect(again.textContent).toBe("1,200");
   });
 
+  it("keeps rows whose classes join to the same text apart", () => {
+    const text =
+      "::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | - |\n| x | 1200 | {.a.b}\n| y | 1200 | {.a .b}\n:::";
+    const editor = makeEditor([para("Before."), rawBlock(text)]);
+    caretAtStart(editor);
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: {},
+      numbers: readNumberRules('.a td { number-group: "," }'),
+    });
+    const rows = [...editor.view.dom.querySelectorAll("tbody tr")];
+    expect(rows.map((r) => r.children[1].textContent)).toEqual(["1200", "1,200"]);
+    expect((rows[1].children[1] as HTMLElement).style.whiteSpace).toBe("nowrap");
+  });
+
+  it("shares one number-format budget across all the tables of a build", () => {
+    const table = (n: number) =>
+      rawBlock(
+        `::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | - |\n${Array.from(
+          { length: 150 },
+          (_, k) => `| r | 1200 | {#t${n}r${k}}`,
+        ).join("\n")}\n:::`,
+      );
+    const editor = makeEditor([para("Before."), table(1), table(2), table(3), table(4)]);
+    caretAtStart(editor);
+    const css = Array.from({ length: 1000 }, (_, k) => `.c${k} td { number-group: "," }`).join(
+      "\n",
+    );
+    setData(editor, {
+      breaks: [...DEFAULT_BREAK_RULES],
+      form: {},
+      numbers: [...readNumberRules(css), ...readNumberRules('table { number-group: "," }')],
+    });
+    // Each table alone fits; together they don't, so the later ones show as written.
+    const firsts = [...editor.view.dom.querySelectorAll("table.pmd-table")].map(
+      (t) => t.querySelector("tbody tr")?.children[1].textContent,
+    );
+    expect(firsts[0]).toBe("1,200");
+    expect(firsts.at(-1)).toBe("1200");
+  });
+
+  it("extends the selection to a cell on a shift-press", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    const cell = editor.view.dom.querySelector("tbody tr td") as HTMLElement;
+    cell.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, shiftKey: true }),
+    );
+    expect(editor.state.selection.anchor).toBe(1);
+    expect(editor.state.selection.head).toBeGreaterThan(10);
+  });
+
+  it("draws a table when an annotation only touches its edge", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    const doc = editor.state.doc;
+    const annotations = DecorationSet.create(doc, [
+      Decoration.inline(1, 10, { class: "tandem-highlight" }),
+    ]);
+    const set = buildPmdDecorations(doc, { from: 1, to: 1 }, undefined, undefined, undefined, {
+      annotations,
+      find: null,
+    });
+    expect(
+      set.find().some((d) => ((d.spec as { key?: string }).key ?? "").startsWith("table:")),
+    ).toBe(true);
+  });
+
   it("leaves a block that does not read as a table as source", () => {
     const editor = makeEditor([para("Before."), rawBlock("::: table\n| a | b |\n| - |\n:::")]);
     caretAtStart(editor);

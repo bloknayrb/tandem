@@ -63,17 +63,22 @@ function formatSig(f: NumberFormat): string {
 }
 
 /**
- * How many rule visits working out a table's number formats may cost: past it the
- * numbers show as written (a hostile style with many rules over a big table
- * would otherwise hold the editor for seconds on each redraw).
+ * How many rule visits working out number formats may cost in one build of the
+ * decorations, across all its tables: past it a table's numbers show as written
+ * (a hostile style with many rules over big or many tables would otherwise hold
+ * the editor for seconds on each redraw). A table already worked out costs nothing.
  */
-const MAX_FORMAT_WORK = 2_000_000;
+export const MAX_FORMAT_WORK = 2_000_000;
+
+export interface FormatBudget {
+  left: number;
+}
 
 /** The body every block sits in: marks a style sets on `body` reach every table. */
 const BODY: StyleElement = { type: "body", classes: [] };
 
 function cellKey(row: TableRowView, col: number): string {
-  return `${row.id ?? ""}\u0000${row.classes.join(".")}\u0000${col}`;
+  return `${row.id ?? ""}\u0001${row.classes.join("\u0000")}\u0001${col}`;
 }
 
 /**
@@ -85,6 +90,7 @@ function formatsFor(
   t: TableView,
   rules: readonly NumberRule[],
   outer: readonly StyleElement[],
+  budget: FormatBudget,
 ): Map<string, NumberFormat> | null {
   const wanted = new Map<string, { row: TableRowView; col: number }>();
   for (const row of t.body) {
@@ -93,7 +99,9 @@ function formatsFor(
     }
   }
   // Each resolve visits every rule for each of 3 marks at each level, at worst.
-  if (wanted.size * rules.length * 3 * (outer.length + 4) > MAX_FORMAT_WORK) return null;
+  const cost = wanted.size * rules.length * 3 * (outer.length + 4);
+  if (cost > budget.left) return null;
+  budget.left -= cost;
   const table: StyleElement = { type: "table", id: t.id, classes: t.classes };
   const out = new Map<string, NumberFormat>();
   for (const [key, { row, col }] of wanted) {
@@ -105,7 +113,7 @@ function formatsFor(
 }
 
 function elSig(el: StyleElement): string {
-  return `${el.type}#${el.id ?? ""}.${(el.classes ?? []).join(".")}`;
+  return `${el.type}\u0001${el.id ?? ""}\u0001${(el.classes ?? []).join("\u0000")}`;
 }
 
 /** The number cells' shown text and the widget's key, cached by node, rules and place. */
@@ -114,6 +122,7 @@ function drawnFor(
   t: TableView,
   rules: readonly NumberRule[],
   outer: readonly StyleElement[],
+  budget: FormatBudget,
 ): Drawn {
   const place = outer.map(elSig).join(" ");
   const hit = drawnCache.get(node);
@@ -125,7 +134,7 @@ function drawnFor(
   }
   const shown = new Map<TableCellView, string>();
   const sigs: string[] = [];
-  const formats = formatsFor(t, rules, outer);
+  const formats = formatsFor(t, rules, outer, budget);
   if (formats) {
     for (const row of t.body) {
       for (const cell of row.cells) {
@@ -154,6 +163,8 @@ function cellEl(
   if (cell.rowspan > 1) el.rowSpan = cell.rowspan;
   if (cell.align) el.style.textAlign = cell.align;
   else if (shown !== undefined) el.style.textAlign = "end";
+  // A grouped amount never breaks at a group space: it would read as two numbers.
+  if (shown !== undefined) el.style.whiteSpace = "nowrap";
   el.textContent = shown ?? cell.text;
   el.addEventListener("mousedown", (e) => pressAt(e, cell.at));
   return el;
@@ -214,6 +225,7 @@ export function decorateTable(
   shown: boolean,
   rules: readonly NumberRule[],
   outerOf: () => readonly StyleElement[],
+  budget: FormatBudget,
   metaKey: PluginKey,
   out: Decoration[],
 ): boolean {
@@ -236,17 +248,18 @@ export function decorateTable(
   out.push(Decoration.node(pos, end, { class: "pmd-table-drawn", ...idAttr }));
   out.push(Decoration.inline(start, last - 1, { class: "pmd-hide" }));
   out.push(Decoration.inline(last - 1, last, { class: "pmd-anchor" }));
-  const drawn = drawnFor(node, t, rules, rules.length > 0 ? outerOf() : []);
+  const drawn = drawnFor(node, t, rules, rules.length > 0 ? outerOf() : [], budget);
   const make = (view: EditorView, getPos: () => number | undefined) => {
     const pressAt = (e: MouseEvent, at: number) => {
-      // Shift extends a selection; only a plain press moves the caret.
-      if (e.button !== 0 || e.shiftKey) return;
+      if (e.button !== 0) return;
       const p = getPos();
       if (p === undefined || view.isDestroyed) return;
       e.preventDefault();
       view.focus();
       const target = Math.min(p + at, view.state.doc.content.size);
-      const caret = TextSelection.create(view.state.doc, target); // selection-ok: collapsed caret, user press
+      // Shift extends the selection from its anchor to the pressed cell's source.
+      const anchor = e.shiftKey ? view.state.selection.anchor : target;
+      const caret = TextSelection.create(view.state.doc, anchor, target); // selection-ok: the user's press (shift extends)
       // The press never reaches the view's own mousedown (stopEvent), so no hold is
       // taken; any left over is let go in the same step so the source shows at once.
       view.dispatch(view.state.tr.setSelection(caret).setMeta(metaKey, { held: false })); // selection-ok: a collapsed caret, on the user's press

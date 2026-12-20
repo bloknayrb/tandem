@@ -9,7 +9,17 @@
  * shape it can't read exactly (SPEC 3.5) is null, never a guess.
  */
 import { type AttrBlock, attrId, attrValue, parseAttrBlock } from "./attrs.js";
-import { isCloserLine, isDirectiveOpen, isLeafDirective } from "./block-starts.js";
+import {
+  atxOf,
+  fenceOpenOf,
+  isCloserLine,
+  isDirectiveOpen,
+  isLeafDirective,
+  isRule,
+  listMarkerOf,
+  unindented,
+} from "./block-starts.js";
+import { htmlBlockStart } from "./html.js";
 import { parseInlines } from "./inlines.js";
 import {
   alignOf,
@@ -241,6 +251,25 @@ function tableLine(frame: Frame, w: Walk, text: string, at: number): boolean {
   return true;
 }
 
+/**
+ * A line the body's reader would start some other block with: a caption is one
+ * plain paragraph, never a guess at one (an indented pipe row, a heading, a list
+ * item, a quote, a fence, HTML, a rule, a directive).
+ */
+function startsOtherBlock(text: string): boolean {
+  if (isDirectiveOpen(text) || isCloserLine(text)) return true;
+  const t = unindented(text);
+  if (t === null || t !== text) return true;
+  return (
+    t.startsWith(">") ||
+    atxOf(t) !== null ||
+    isRule(t) ||
+    fenceOpenOf(t) !== null ||
+    listMarkerOf(t) !== null ||
+    htmlBlockStart(t, true) !== 0
+  );
+}
+
 /** One line inside a `::: table` directive, into `frame`; false when it can't be there. */
 function frameLine(frame: Frame, w: Walk, text: string, at: number): boolean {
   if (text === "") {
@@ -251,7 +280,7 @@ function frameLine(frame: Frame, w: Walk, text: string, at: number): boolean {
   const leaf = isLeafDirective(text);
   if (leaf) return columnLine(frame, w, leaf);
   if (text.startsWith("|")) return tableLine(frame, w, text, at);
-  if (w.stage === "table" || isDirectiveOpen(text) || isCloserLine(text)) return false;
+  if (w.stage === "table" || startsOtherBlock(text)) return false;
   // A caption is one paragraph, before the table or after it.
   if (!w.inCaption && ++w.paragraphs > 1) return false;
   w.inCaption = true;
