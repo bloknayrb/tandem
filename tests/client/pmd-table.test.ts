@@ -272,6 +272,16 @@ describe("drawing a raw table (PR B)", () => {
     expect(editor.view.dom.querySelector("table.pmd-table")).toBeNull();
   });
 
+  it("leaves the drawing up for a press on the wrap itself, its scrollbar", () => {
+    const [order] = tables();
+    const editor = makeEditor([para("Before."), rawBlock(order)]);
+    caretAtStart(editor);
+    const wrap = editor.view.dom.querySelector(".pmd-table-wrap") as HTMLElement;
+    wrap.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    expect(editor.state.selection.from).toBe(1);
+    expect(editor.view.dom.querySelector("table.pmd-table")).not.toBeNull();
+  });
+
   it("shows numbers as written when working out their marks would cost too much", () => {
     const rows = Array.from({ length: 600 }, (_, k) => `| r${k} | 1200 | {.c${k}}`).join("\n");
     const text = `::: table\n:: column\n:: column {type=number}\n| a | b |\n| - | -: |\n${rows}\n:::`;
@@ -333,6 +343,38 @@ describe("drawing a raw table (PR B)", () => {
     // ...until the build the plugin asks for next, where the ones worked out cost nothing.
     await new Promise((r) => setTimeout(r, 0));
     expect(firsts()).toEqual(["1,200", "1,200", "1,200", "1,200"]);
+  });
+
+  it("stops asking for builds once the document is no longer a .pmd", async () => {
+    let format = "pmd";
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    const rows = Array.from({ length: 150 }, (_, k) => `| r | 1200 | {.c${k}}`).join("\n");
+    const table = (n: number) =>
+      rawBlock(
+        `::: table\n:: column\n:: column {type=number}\n| a${n} | b |\n| - | - |\n${rows}\n:::`,
+      );
+    const editor = new Editor({
+      element,
+      content: { type: "doc", content: [para("Before."), table(1), table(2), table(3), table(4)] },
+      extensions: [
+        ...buildSchemaExtensions(),
+        PmdViewExtension.configure({ getFormat: () => format }),
+      ],
+    });
+    editors.push(editor);
+    caretAtStart(editor);
+    let dispatched = 0;
+    editor.on("transaction", () => {
+      dispatched++;
+    });
+    const css = Array.from({ length: 300 }, (_, k) => `.c${k} td { number-group: "," }`).join("\n");
+    // The data makes the .pmd build defer a table; switched to .md, nothing asks again.
+    setData(editor, { breaks: [...DEFAULT_BREAK_RULES], form: {}, numbers: readNumberRules(css) });
+    format = "md";
+    const before = dispatched;
+    for (let k = 0; k < 5; k++) await new Promise((r) => setTimeout(r, 0));
+    expect(dispatched - before).toBeLessThanOrEqual(1);
   });
 
   it("does not count row ids and classes no rule names in what the marks cost", () => {

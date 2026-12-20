@@ -286,10 +286,11 @@ function tableEl(
   for (const row of t.body) tbody.append(rowEl(row, drawn, pressAt));
   table.append(thead, tbody);
   wrap.append(table);
-  // A press off the cells (the caption, the borders) puts the caret at the block's start;
-  // a cell's own press has already moved it.
+  // A press on the caption or the table's borders puts the caret at the block's start;
+  // a cell's own press has already moved it. One on the wrap itself is on its
+  // scrollbar (a wide table), which must scroll, not show the source.
   wrap.addEventListener("mousedown", (e) => {
-    if (!e.defaultPrevented) pressAt(e, 0);
+    if (!e.defaultPrevented && e.target !== wrap) pressAt(e, 0);
   });
   return wrap;
 }

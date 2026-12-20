@@ -680,7 +680,7 @@ export const PmdViewExtension = Extension.create<PmdViewOptions>({
         // with the editor alive; the hold stays then. The editor is marked destroyed
         // only after its plugin views go, hence the microtask.
         view: (v) => ({
-          update: () => buildAgain(v, last?.deferred === true),
+          update: () => buildAgain(v, isPmd() && last?.deferred === true),
           destroy: () =>
             queueMicrotask(() => {
               if (v.isDestroyed) release?.();
