@@ -114,7 +114,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/lifecycle.ts": {
-      "lines": 1773,
+      "lines": 1767,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/store.ts": {
@@ -198,7 +198,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/awareness.ts": {
-      "lines": 4513,
+      "lines": 4502,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/document-model.ts": {
@@ -214,7 +214,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/mcp/server.ts": {
-      "lines": 1552,
+      "lines": 1547,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/models/chat-answerer.ts": {
@@ -246,7 +246,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/shared/types.ts": {
-      "lines": 853,
+      "lines": 846,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     }
   }

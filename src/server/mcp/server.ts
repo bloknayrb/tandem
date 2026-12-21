@@ -63,6 +63,7 @@ import {
   shouldLogUnboundHandle,
 } from "../sessions/owner-handle-bind.js";
 import {
+  LOCAL_OWNER_ID,
   noteTransportChanged,
   noteTransportRegistered,
   ownSpawnRoutingActive,
@@ -851,10 +852,7 @@ export async function startMcpServerStdio(
   ports: { wsPort: number; mcpPort: number },
   transport: Transport = new StdioServerTransport(),
 ): Promise<void> {
-  // Licence admission (#1521). Stdio server mode is reached only by
-  // hand-setting `TANDEM_TRANSPORT=stdio`; refused at start with a raw
-  // responder that answers every request with the same error `/mcp` sends.
-  // Not re-checked mid-session — an accepted residual for an env-only mode.
+  // Licence admission (#1521; env-only `TANDEM_TRANSPORT=stdio`, refused at start).
   const refusal = aiRefusal();
   if (refusal) {
     console.error("[Tandem] Stdio MCP refused: AI features are unlicensed");
@@ -868,25 +866,22 @@ export async function startMcpServerStdio(
     await transport.start();
     return;
   }
-  const server = createMcpServer({
-    version: APP_VERSION,
-    transport: "stdio",
-    wsPort: ports.wsPort,
-    mcpPort: ports.mcpPort,
-  });
+  const server = createMcpServer({ version: APP_VERSION, transport: "stdio", ...ports });
   await server.connect(transport);
+  const origOnMessage = transport.onmessage;
+  if (origOnMessage) {
+    let stdioClientName: string | undefined;
+    transport.onmessage = (msg, extra) => {
+      if (isInitializeRequest(msg)) stdioClientName = readClientName(msg);
+      return runWithMcpContext(
+        { ownerId: LOCAL_OWNER_ID, ...(stdioClientName ? { clientName: stdioClientName } : {}) },
+        () => origOnMessage(msg, extra),
+      );
+    };
+  }
 }
 
-/**
- * Snapshot the number of registered MCP tools from a server instance.
- *
- * Uses `_registeredTools`, a private field of McpServer (SDK 1.30.0, plain object keyed
- * by tool name). Returns null if the field is absent or not a plain object — callers
- * should log and surface null rather than silently returning 0.
- *
- * NOTE: This relies on a private SDK field. If the SDK renames it, this returns null
- * (not 0), which is surfaced to the client so maintainers can detect shape drift.
- */
+/** Snapshot registered MCP tool count via SDK `_registeredTools` (null on shape drift). */
 function snapshotToolCount(server: McpServer): number | null {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const tools = (server as any)._registeredTools;
@@ -1093,10 +1088,10 @@ export async function startMcpServerHttp(
       {
         claudeSessionId: entry.claudeSessionId,
         mcpSessionId: entry.sessionId,
-        // The TCP peer, never the Host header (#1952). Per request, not per session:
-        // a session id is a bearer value any peer holding it can present.
+        // TCP peer, never Host header (#1952); per request, not per session.
         peerIsLoopback: isLoopback(req.socket.remoteAddress),
         ...(entry.ownerId !== undefined ? { ownerId: entry.ownerId } : {}),
+        ...(entry.clientName !== undefined ? { clientName: entry.clientName } : {}),
       },
       () => entry.transport.handleRequest(req, res, body),
     );

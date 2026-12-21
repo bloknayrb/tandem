@@ -47,6 +47,7 @@
  * disk: only rows still in the pruned (200-row) snapshot.
  */
 
+import { isLocalModelIdentity } from "../../shared/client-attribution.js";
 import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
 import type { TandemEvent } from "../events/types.js";
 import {
@@ -177,14 +178,13 @@ export function withheldForLocalPeriod(event: TandemEvent): boolean {
   return inLocalPeriod() || markedEvents.has(event);
 }
 
-/** Is a record local-model activity? Its `agentIdentity` stamp is the only
- *  mark (every production local-model write carries it). */
+/** Is a record local-model activity? Only a `local-*` `agentIdentity` counts. */
 export function isLocalModelRecord(record: unknown): boolean {
   if (!honourLocalPeriodRecords()) return false;
   return (
     typeof record === "object" &&
     record !== null &&
-    (record as { agentIdentity?: unknown }).agentIdentity !== undefined
+    isLocalModelIdentity((record as { agentIdentity?: unknown }).agentIdentity)
   );
 }
 

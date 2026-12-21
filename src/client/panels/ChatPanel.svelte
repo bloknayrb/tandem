@@ -626,7 +626,7 @@ async function exportChat() {
               : 'var(--tandem-fg-muted)'}; text-transform: uppercase;"
           >
             {msg.author === "claude"
-              ? agentBylineLabel(msg.agentIdentity, agentLabel.family)
+              ? agentBylineLabel(msg.agentIdentity, agentLabel.family, msg.clientAttribution)
               : "You"}
           </span>
           {#if msg.documentId}
