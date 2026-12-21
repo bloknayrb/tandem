@@ -34,7 +34,7 @@ export function resolveAcpReaperPath(): string {
       ? "tandem-reaper-x86_64-pc-windows-msvc.exe"
       : process.platform === "darwin"
         ? `tandem-reaper-${process.arch === "arm64" ? "aarch64" : "x86_64"}-apple-darwin`
-        : "tandem-reaper-x86_64-unknown-linux-gnu",
+        : `tandem-reaper-${process.arch === "arm64" ? "aarch64" : "x86_64"}-unknown-linux-gnu`,
   );
   if (fs.existsSync(tauriDevBin) && process.env.NODE_ENV !== "production") return tauriDevBin;
   throw new Error(`${ACP_REAPER_NOT_FOUND_MARKER} (checked ${adjacent})`);

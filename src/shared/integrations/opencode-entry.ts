@@ -46,10 +46,11 @@ export function hasBlockingJsoncSibling(configPath: string): boolean {
   const jsoncPath = `${configPath}c`;
   try {
     const st = fs.lstatSync(jsoncPath);
-    if (!st.isFile()) return true;
-    const raw = fs.readFileSync(jsoncPath, "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    return !isPlainJsonObject(parsed);
+    if (!st.isFile() || st.size > MAX_CLIENT_CONFIG_BYTES) return true;
+    // OpenCode reads `opencode.jsonc` alongside `opencode.json`; refuse mutating a
+    // sibling `opencode.json` whenever `opencode.jsonc` is present so we never shadow
+    // or conflict with the user's JSONC file.
+    return true;
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return false;
     return true;

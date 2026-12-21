@@ -85,11 +85,15 @@ import {
   type ChatRefusalWhy,
   type ChatReplyRefusal,
   chatReplyRefusal,
+  type LossCause,
+  type OwnershipRefusalReason,
   type PostRefusalInput,
   type PostRefusalReason,
   postRefusal,
   unlinkedReplyRefusal,
 } from "./ownership-refusal.js";
+
+export type { LossCause, OwnershipRefusalReason };
 
 /**
  * How a record was identified (ownership design §2, §3.1). Server-derived.
@@ -195,34 +199,11 @@ export type OwnershipChangeCause =
   | "release"
   | "assign";
 
-/**
- * Why a record lost a document, for the causes that block it from claiming
- * the document again without a `tandem_open` (ownership design §5.3).
- * `released` and `assigned` came with the controls that cause them (#2358 PR
- * 5a). `released` is the one recorded on a change to unowned: Release must
- * last while Tandem's Claude is not present (ownership design §5.3).
- */
-export type LossCause = "taken" | "taken back" | "released" | "assigned";
-
 /** What a refusal may say about a record: its label and display kind, never its id. */
 export interface HolderView {
   readonly label: string;
   readonly displayKind: DisplayKind;
 }
-
-/** The `reason` a `NOT_DOC_OWNER` refusal carries (ownership design §5.3), as far as PR 1c reaches. */
-export type OwnershipRefusalReason =
-  | "switch"
-  | "answered"
-  | "lost"
-  | "held"
-  | "claimed"
-  | "default"
-  | "not-present"
-  | "chat"
-  | "post"
-  /** A rule-0 child record on a document Tandem's Claude holds (#2358 PR 3b-2b3b; design §5.3). */
-  | "unbound-child";
 
 /** A refused ownership decision. `holder` is null when no record holds the document, or its record is gone. */
 export interface OwnershipRefusal {
@@ -877,9 +858,17 @@ function noteOwnSpawnEnded(boundMcpSessionIds: readonly string[]): void {
   if (!ownSpawnRoutingActive()) return;
   const bound = new Set(boundMcpSessionIds);
   total("noteOwnSpawnEnded", undefined, () => {
-    for (const record of repointTransports(TANDEM_OWNER_ID, toPrivateRecord, bound)) {
-      record.fromOwnTeardown = true;
-    }
+    for (const r of repointTransports(TANDEM_OWNER_ID, toPrivateRecord, bound))
+      r.fromOwnTeardown = true;
+  });
+}
+
+/** Move ended ACP child transports off the ACP record onto child-private records (ADR-060). */
+export function noteAcpSpawnEnded(ownerId: string, boundMcpSessionIds: readonly string[]): void {
+  if (!ownershipEnabled()) return;
+  const bound = new Set(boundMcpSessionIds);
+  total("noteAcpSpawnEnded", undefined, () => {
+    repointTransports(ownerId, toPrivateRecord, bound);
   });
 }
 
@@ -896,8 +885,12 @@ function repointTransports(
   const moved = new Set<OwnerRecord>();
   for (const entry of transportView()) {
     const sid = entry.sessionId;
-    if (entry.ownerId !== fromOwnerId || sid === undefined) continue;
-    if (only !== undefined && !only.has(sid)) continue;
+    if (
+      entry.ownerId !== fromOwnerId ||
+      sid === undefined ||
+      (only !== undefined && !only.has(sid))
+    )
+      continue;
     const next = to(sid);
     const record = ensureRecord(next.ownerId, next.recordKind);
     record.clientName = entry.clientName;
@@ -5932,30 +5925,34 @@ export function setGraceMsForTests(ms: number): void {
 export function resetOwnershipForTests(): void {
   for (const record of records.values()) clearGrace(record);
   for (const ownerId of [...reOweRetries.keys()]) clearReOweRetry(ownerId);
-  records.clear();
-  carriedOver.clear();
-  chatAnswerer.clear();
-  replierByRow.clear();
-  threadRepliesByRecord.clear();
-  recordHoldsStateCalls = 0;
-  ownerByDoc.clear();
+  for (const c of [
+    records,
+    carriedOver,
+    chatAnswerer,
+    replierByRow,
+    threadRepliesByRecord,
+    ownerByDoc,
+    lossByDoc,
+    answererByItem,
+    ownerByMessage,
+    lossByMessage,
+    handedByRecord,
+    messageClock,
+    chatWaitingPublished,
+    pendingClaims,
+    lastLogAt,
+    reopenRoundOwed,
+  ])
+    c.clear();
   handoverSeq.clear();
-  lossByDoc.clear();
-  answererByItem.clear();
-  ownerByMessage.clear();
-  lossByMessage.clear();
-  handedByRecord.clear();
-  messageClock.clear();
-  chatWaitingPublished.clear();
+  recordHoldsStateCalls = 0;
   chatStateMemo = undefined;
-  pendingClaims.clear();
   compositeObserver = undefined;
   noticeFaultForTests = undefined;
   claimCheckForTests = undefined;
   pollClaimAppliedForTests = undefined;
   scopeReadForTests = undefined;
   resetDocOpQueuesForTests();
-  lastLogAt.clear();
   transportMode = undefined;
   transportView = () => [];
   presenceSource = () => false;
@@ -5979,6 +5976,5 @@ export function resetOwnershipForTests(): void {
   launcherFactsSource = () => undefined;
   oldestWaitingProbe = () => null;
   roundOpener = undefined;
-  reopenRoundOwed.clear();
   graceMs = DEFAULT_GRACE_MS;
 }

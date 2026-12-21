@@ -246,7 +246,7 @@ async function startLauncherSupervisor(): Promise<void> {
       // local model answers it. Never held while dark (guard 1 reads Claude
       // until primed, and priming happens only under the flag).
       localPeriod: { held: inLocalPeriod, subscribe: subscribeLocalPeriod },
-      acpHeld: acpServer.isAcpHeldForClaudeLauncher,
+      acpPeriod: acpServer.acpPeriodForClaudeLauncher,
       // The waiting decision (#2358 PR 3b-2b1c-a): a start-or-wake pass asks
       // it before it wakes or starts anything. Read only flag on.
       workWaiting: tandemWorkWaiting,
@@ -1204,7 +1204,6 @@ async function main() {
       ({ runBootSweep }) => runBootSweep(isStoreReadOnly()).catch(failed("Channel entry refresh")),
       failed("Boot sweep module load"),
     );
-
     // Auto-launcher: spawn Claude Code as a managed child via tandem-reaper.
     // HTTP mode only. Gated by integrations.json having a claude-code entry
     // with apply !== "skip". Kill switch: TANDEM_DISABLE_LAUNCHER=1 for
@@ -1214,6 +1213,7 @@ async function main() {
     // precedence and is the only thing the tests pin; re-testing the raw env
     // var here would be a second source of truth that CI could not catch
     // drifting from the first.
+    acpServer.primeAcpManagedAgent();
     if (launcherUnavailableReason === "deferred-autostart") {
       console.error(
         "[Tandem] Autostart launch — deferring the Claude Code launcher until the window is opened",
@@ -1221,7 +1221,7 @@ async function main() {
     } else if (launcherUnavailableReason !== "disabled-by-env") {
       await startLauncherSupervisor();
     }
-    acpServer.initAcpServer({ mcpPort, stopClaudeLauncher: () => launcherSupervisor?.stop() });
+    acpServer.initAcpServer({ mcpPort });
   } else {
     // Ownership (#2358): stdio mode answers every tool call as one `local`
     // record (ownership design §3.1 rule 4). Then the boot default rule, as in

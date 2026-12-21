@@ -121,6 +121,9 @@ function scrubStatusForCaller(req: Request, raw: AcpStatusResponse): AcpStatusRe
   };
 }
 
+const MAX_SSE_SUBSCRIBERS = 16;
+const VALID_START_MODES = new Set(["auto", "on-click", "off"]);
+
 export function registerAcpRoutes(
   app: Express,
   largeBody: Handler,
@@ -128,8 +131,17 @@ export function registerAcpRoutes(
   deps: AcpRoutesDeps,
 ): void {
   const baseDir = deps.appDataDir ?? resolveAppDataDir();
+  let activeSseSubscribers = 0;
 
-  app.options(API_ACP_STATUS, mw);
+  const darkOptions: Handler = (_req, res, next) => {
+    if (!acpEnabled()) {
+      sendDisabled(res);
+      return;
+    }
+    next();
+  };
+
+  app.options(API_ACP_STATUS, darkOptions, mw);
   app.get(API_ACP_STATUS, mw, (req: Request, res: Response) => {
     if (!acpEnabled()) {
       sendDisabled(res);
@@ -149,7 +161,7 @@ export function registerAcpRoutes(
     res.json(scrubStatusForCaller(req, s));
   });
 
-  app.options(API_ACP_START, mw);
+  app.options(API_ACP_START, darkOptions, mw);
   app.post(API_ACP_START, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
@@ -169,7 +181,7 @@ export function registerAcpRoutes(
     res.json(next);
   });
 
-  app.options(API_ACP_STOP, mw);
+  app.options(API_ACP_STOP, darkOptions, mw);
   app.post(API_ACP_STOP, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
@@ -177,7 +189,7 @@ export function registerAcpRoutes(
     res.json({ ok: true });
   });
 
-  app.options(API_ACP_RELAUNCH, mw);
+  app.options(API_ACP_RELAUNCH, darkOptions, mw);
   app.post(API_ACP_RELAUNCH, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
@@ -197,7 +209,7 @@ export function registerAcpRoutes(
     res.json(next);
   });
 
-  app.options(API_ACP_CANCEL, mw);
+  app.options(API_ACP_CANCEL, darkOptions, mw);
   app.post(API_ACP_CANCEL, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
@@ -205,46 +217,66 @@ export function registerAcpRoutes(
     res.json({ ok: true, cancelled });
   });
 
-  app.options(API_ACP_PERMISSIONS, mw);
+  app.options(API_ACP_PERMISSIONS, darkOptions, mw);
   app.get(API_ACP_PERMISSIONS, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
     res.json({ pending: sup ? sup.permissions.listPending() : [] });
   });
 
-  app.options(API_ACP_PERMISSIONS_STREAM, mw);
+  app.options(API_ACP_PERMISSIONS_STREAM, darkOptions, mw);
   app.get(API_ACP_PERMISSIONS_STREAM, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow, true)) return;
+    if (activeSseSubscribers >= MAX_SSE_SUBSCRIBERS) {
+      res.status(429).json({ error: "TOO_MANY_STREAMS", message: "Too many permission streams." });
+      return;
+    }
+    activeSseSubscribers += 1;
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
     res.flushHeaders?.();
 
+    const safeWrite = (chunk: string): void => {
+      if (res.writableEnded || res.destroyed) return;
+      try {
+        res.write(chunk);
+      } catch {
+        // peer closed mid-write; close listener cleans up
+      }
+    };
+
     const sup = deps.getSupervisor();
     const writeSnapshot = (pending: unknown) => {
-      res.write(`data: ${JSON.stringify({ pending })}\n\n`);
+      safeWrite(`event: permissions\ndata: ${JSON.stringify({ pending })}\n\n`);
     };
     writeSnapshot(sup ? sup.permissions.listPending() : []);
     const unsub = sup ? sup.permissions.subscribe((items) => writeSnapshot(items)) : () => {};
     const keepalive = setInterval(() => {
-      res.write(": ping\n\n");
+      safeWrite(": ping\n\n");
     }, 25_000);
     keepalive.unref?.();
 
+    let closed = false;
     req.on("close", () => {
+      if (closed) return;
+      closed = true;
+      activeSseSubscribers = Math.max(0, activeSseSubscribers - 1);
       clearInterval(keepalive);
       unsub();
     });
   });
 
-  app.options(API_ACP_PERMISSIONS_DECIDE, mw);
+  app.options(API_ACP_PERMISSIONS_DECIDE, darkOptions, mw);
   app.post(API_ACP_PERMISSIONS_DECIDE, mw, largeBody, (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const body = (req.body ?? {}) as Partial<AcpPermissionDecisionRequest>;
     if (
       typeof body.requestId !== "string" ||
       body.requestId.length === 0 ||
-      (body.outcome !== "selected" && body.outcome !== "cancelled")
+      (body.outcome !== "selected" && body.outcome !== "cancelled") ||
+      (body.outcome === "selected" &&
+        (typeof body.optionId !== "string" || body.optionId.length === 0))
     ) {
       res
         .status(400)
@@ -269,7 +301,7 @@ export function registerAcpRoutes(
     res.json({ ok: true, requestId: result.requestId });
   });
 
-  app.options(API_ACP_MANAGED_AGENT, mw);
+  app.options(API_ACP_MANAGED_AGENT, darkOptions, mw);
   app.get(API_ACP_MANAGED_AGENT, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
     res.json({ agent: getManagedAgent() });
@@ -288,7 +320,7 @@ export function registerAcpRoutes(
     res.json({ agent: next });
   });
 
-  app.options(API_ACP_SETTINGS, mw);
+  app.options(API_ACP_SETTINGS, darkOptions, mw);
   app.get(API_ACP_SETTINGS, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
     res.json(readAcpSettings(baseDir));
@@ -296,6 +328,19 @@ export function registerAcpRoutes(
   app.post(API_ACP_SETTINGS, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const body = (req.body ?? {}) as AcpSettingsPatch;
+    if (body.startMode !== undefined && !VALID_START_MODES.has(body.startMode)) {
+      res.status(400).json({ error: "BAD_REQUEST", message: "Invalid startMode." });
+      return;
+    }
+    if (
+      body.idleTimeoutMs !== undefined &&
+      (typeof body.idleTimeoutMs !== "number" ||
+        !Number.isFinite(body.idleTimeoutMs) ||
+        body.idleTimeoutMs < 0)
+    ) {
+      res.status(400).json({ error: "BAD_REQUEST", message: "Invalid idleTimeoutMs." });
+      return;
+    }
     if (typeof body.workingDirectory === "string" && body.workingDirectory.length > 0) {
       if (resolveRouteCwd(body.workingDirectory) === null) {
         res.status(400).json({
@@ -313,7 +358,7 @@ export function registerAcpRoutes(
     res.json(updated);
   });
 
-  app.options(API_ACP_WORKING_DIRECTORY, mw);
+  app.options(API_ACP_WORKING_DIRECTORY, darkOptions, mw);
   app.post(API_ACP_WORKING_DIRECTORY, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const body = (req.body ?? {}) as { workingDirectory?: string | null };

@@ -3,7 +3,6 @@ import { type ChildProcess, spawn } from "node:child_process";
 import type {
   AcpConfigOptionSummary,
   AcpErrorCode,
-  AcpSettings,
   AcpStatusResponse,
   AcpSupervisorState,
 } from "../../shared/acp/contract.js";
@@ -17,17 +16,17 @@ import {
   removeClaudeChatMessage,
   updateClaudeChatMessage,
 } from "../mcp/awareness.js";
+import { inLocalPeriod, withheldForLocalPeriod } from "../models/local-period.js";
 import { resolveAppDataDir } from "../platform.js";
 import { type AcpSpawnBind, endAcpSpawn, registerAcpSpawn } from "../sessions/acp-handle-bind.js";
 import { acpEnabled } from "./acp-flag.js";
 import { markChatClaimedByAcp } from "./acp-period.js";
 import { readAcpSettings } from "./acp-settings.js";
 import { createOpenCodeAdapter } from "./adapters/opencode.js";
-import type { AcpAgentAdapter } from "./adapters/types.js";
 import { finalizeAcpChatReply } from "./chat-stream.js";
 import { gracefulStopAcpChild } from "./child-stop.js";
 import { getManagedAgent, isAcpManagedAgentSelected } from "./managed-agent.js";
-import { type AcpPermissionBroker, createAcpPermissionBroker } from "./permissions.js";
+import { createAcpPermissionBroker } from "./permissions.js";
 import {
   ACP_PROTOCOL_VERSION,
   AcpInitializeResultSchema,
@@ -38,12 +37,15 @@ import {
   extractChunkText,
 } from "./protocol.js";
 import { ACP_REAPER_NOT_FOUND_MARKER, resolveAcpReaperPath } from "./reaper-path.js";
+import type { AcpSupervisor, AcpSupervisorOptions } from "./supervisor-types.js";
 import {
   AcpRpcError,
   type AcpTransport,
   createAcpTransport,
   JSONRPC_METHOD_NOT_FOUND,
 } from "./transport.js";
+
+export type { AcpSupervisor, AcpSupervisorOptions } from "./supervisor-types.js";
 
 /**
  * Managed ACP v1 child supervisor (OpenCode v1, ADR-060).
@@ -53,8 +55,9 @@ import {
  * - Home-confined `cwd` via `resolveRouteCwd()` (never bare `resolveSafeCwd()`).
  * - Dedicated ACP owner handle via `acp-handle-bind.ts` (never Claude's singleton).
  * - Subscribes `"internal"` on event queue (D2=B) + explicit `shouldForwardExternally`
- *   (Solo privacy) + `decideRefusal()` (`aiRefusal`) at spawn, relaunch, prompt,
- *   `allow_*` permission decision, streaming chunks, and licence deactivation.
+ *   (Solo privacy) + `inLocalPeriod()`/`withheldForLocalPeriod()` + `decideRefusal()`
+ *   (`aiRefusal`) at spawn, relaunch, prompt, `allow_*` permission decision, streaming
+ *   chunks, and licence deactivation.
  * - Non-empty flush streaming (`appendClaudeChatMessage` → `updateClaudeChatMessage`
  *   → `finalizeAcpChatReply`), single-flight FIFO prompt queue, watchdog paused
  *   while permissions are pending, `turnCancelling` guard before `session/cancel`.
@@ -71,44 +74,6 @@ interface QueuedPrompt {
   replyTo?: string;
   documentId?: string;
   resolve: () => void;
-}
-
-export interface AcpSupervisorOptions {
-  adapter?: AcpAgentAdapter;
-  mcpPort?: number;
-  appDataDir?: string;
-  reaperPath?: () => string;
-  stdioBridge?: () => { command: string; script: string } | null;
-  decideRefusal?: () => AiRefusal | null;
-  permissionTimeoutMs?: number;
-  watchdogMs?: number;
-  readSettings?: () => AcpSettings;
-  isSelected?: () => boolean;
-  onStatusChange?: (status: AcpStatusResponse) => void;
-  appendChat?: typeof appendClaudeChatMessage;
-  updateChat?: typeof updateClaudeChatMessage;
-  finalizeChat?: typeof finalizeAcpChatReply;
-  removeChat?: typeof removeClaudeChatMessage;
-}
-
-export interface AcpSupervisor {
-  readonly permissions: AcpPermissionBroker;
-  status(): AcpStatusResponse;
-  start(opts?: { force?: boolean }): Promise<AcpStatusResponse>;
-  stop(): Promise<void>;
-  relaunch(): Promise<AcpStatusResponse>;
-  cancelActiveTurn(): Promise<boolean>;
-  enqueuePrompt(text: string, opts?: { replyTo?: string; documentId?: string }): Promise<void>;
-  notifyWorkingDirectoryChanged(cwd: string | undefined): Promise<void>;
-  onLicenseDeactivated(): Promise<void>;
-  onLicenseActivated(): void;
-  attachEvents(): void;
-  detachEvents(): void;
-  decidePermission(
-    requestId: string,
-    outcome: "selected" | "cancelled",
-    optionId?: string,
-  ): { ok: true; requestId: string } | { ok: false; code: string; refusal?: AiRefusal };
 }
 
 function buildRefusalView(r: AiRefusal): NonNullable<AcpStatusResponse["refusal"]> {
@@ -148,11 +113,12 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
   let spawnBind: AcpSpawnBind | null = null;
   let spawnEpoch = 0;
   let stderrTail = "";
-  let startPromise: Promise<AcpStatusResponse> | null = null;
+  let lifecycleChain: Promise<unknown> = Promise.resolve();
   let stopping = false;
 
   // Turn / streaming state
   const promptQueue: QueuedPrompt[] = [];
+  let pumping = false;
   let turnActive = false;
   let turnCancelling = false;
   let turnAccumulatedText = "";
@@ -166,6 +132,21 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
 
   const emitStatus = (): void => {
     opts.onStatusChange?.(status());
+  };
+
+  const withLifecycleLock = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = lifecycleChain.then(fn, fn);
+    lifecycleChain = run.catch(() => {});
+    return run;
+  };
+
+  const recordUnlicensed = (refusal: AiRefusal): AcpStatusResponse => {
+    activeRefusal = refusal;
+    lastError = "unlicensed";
+    lastErrorDetail = refusal.message;
+    state = "unlicensed";
+    emitStatus();
+    return status();
   };
 
   const clearStreamTimer = (): void => {
@@ -372,17 +353,10 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
       return status();
     }
     const refusal = getDecideRefusal();
-    if (refusal !== null) {
-      activeRefusal = refusal;
-      lastError = "unlicensed";
-      lastErrorDetail = refusal.message;
-      state = "unlicensed";
-      emitStatus();
-      return status();
-    }
+    if (refusal !== null) return recordUnlicensed(refusal);
     activeRefusal = null;
     const settings = readSettings();
-    if (!force && settings.startMode === "off") {
+    if (!force && (settings.startMode === "off" || inLocalPeriod())) {
       state = "stopped";
       emitStatus();
       return status();
@@ -539,48 +513,58 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     }
   };
 
-  const stopProcess = async (): Promise<void> => {
+  const abortInFlightHandshake = (): void => {
+    spawnEpoch += 1;
+    stopping = true;
+    permissions.cancelAll();
+    if (transport && activeSessionId && turnActive) {
+      turnCancelling = true;
+      transport.notify("session/cancel", { sessionId: activeSessionId });
+    }
+    transport?.close("ACP stop requested");
+  };
+
+  const stopProcessLocked = async (): Promise<void> => {
     const proc = child;
-    const tx = transport;
+    const stopEpoch = spawnEpoch;
     if (!proc) {
       cleanupChildState("stopped");
       return;
     }
     stopping = true;
     permissions.cancelAll();
-    if (tx && activeSessionId && turnActive) {
+    if (transport && activeSessionId && turnActive) {
       turnCancelling = true;
-      tx.notify("session/cancel", { sessionId: activeSessionId });
+      transport.notify("session/cancel", { sessionId: activeSessionId });
     }
-    tx?.close("ACP stop requested");
-
+    transport?.close("ACP stop requested");
     await gracefulStopAcpChild(proc);
-    cleanupChildState("stopped");
+    if (stopEpoch === spawnEpoch) cleanupChildState("stopped");
   };
 
   const stopWithError = async (code: AcpErrorCode, detail: string): Promise<void> => {
-    await stopProcess();
+    spawnEpoch += 1;
+    await stopProcessLocked();
     lastError = code;
     lastErrorDetail = detail;
     state = "error";
     emitStatus();
   };
 
-  const start = async (startOpts?: { force?: boolean }): Promise<AcpStatusResponse> => {
-    if (startPromise) return startPromise;
-    startPromise = startInternal(startOpts?.force === true).finally(() => {
-      startPromise = null;
+  const start = (startOpts?: { force?: boolean }): Promise<AcpStatusResponse> =>
+    withLifecycleLock(() => startInternal(startOpts?.force === true));
+
+  const stop = (): Promise<void> => {
+    abortInFlightHandshake();
+    return withLifecycleLock(() => stopProcessLocked());
+  };
+
+  const relaunch = (): Promise<AcpStatusResponse> => {
+    abortInFlightHandshake();
+    return withLifecycleLock(async () => {
+      await stopProcessLocked();
+      return startInternal(true);
     });
-    return startPromise;
-  };
-
-  const stop = async (): Promise<void> => {
-    await stopProcess();
-  };
-
-  const relaunch = async (): Promise<AcpStatusResponse> => {
-    await stopProcess();
-    return start({ force: true });
   };
 
   const cancelActiveTurn = async (): Promise<boolean> => {
@@ -594,11 +578,7 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
   const runPrompt = async (item: QueuedPrompt): Promise<void> => {
     const refusal = getDecideRefusal();
     if (refusal !== null) {
-      activeRefusal = refusal;
-      lastError = "unlicensed";
-      lastErrorDetail = refusal.message;
-      state = "unlicensed";
-      emitStatus();
+      recordUnlicensed(refusal);
       return;
     }
     if (child === null || transport === null || activeSessionId === null) {
@@ -638,7 +618,11 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
           } else {
             removeChat(turnChatId);
           }
-        } else if (turnAccumulatedText.trim().length > 0 && !turnCancelling) {
+        } else if (
+          turnAccumulatedText.trim().length > 0 &&
+          !turnCancelling &&
+          getDecideRefusal() === null
+        ) {
           const chatOpts = {
             clientAttribution: "opencode" as const,
             ...(turnReplyTo ? { replyTo: turnReplyTo } : {}),
@@ -663,15 +647,20 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
   };
 
   const pumpQueue = async (): Promise<void> => {
-    if (turnActive) return;
-    while (promptQueue.length > 0) {
-      const next = promptQueue.shift();
-      if (!next) break;
-      try {
-        await runPrompt(next);
-      } finally {
-        next.resolve();
+    if (pumping || turnActive) return;
+    pumping = true;
+    try {
+      while (promptQueue.length > 0) {
+        const next = promptQueue.shift();
+        if (!next) break;
+        try {
+          await runPrompt(next);
+        } finally {
+          next.resolve();
+        }
       }
+    } finally {
+      pumping = false;
     }
   };
 
@@ -679,14 +668,10 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     text: string,
     promptOpts?: { replyTo?: string; documentId?: string },
   ): Promise<void> => {
-    if (!acpEnabled()) return Promise.resolve();
+    if (!acpEnabled() || inLocalPeriod()) return Promise.resolve();
     const refusal = getDecideRefusal();
     if (refusal !== null) {
-      activeRefusal = refusal;
-      lastError = "unlicensed";
-      lastErrorDetail = refusal.message;
-      state = "unlicensed";
-      emitStatus();
+      recordUnlicensed(refusal);
       return Promise.resolve();
     }
     if (promptOpts?.replyTo) markChatClaimedByAcp(promptOpts.replyTo);
@@ -704,10 +689,10 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
   const attachEvents = (): void => {
     if (eventCallback !== null) return;
     eventCallback = (event: TandemEvent) => {
-      if (!acpEnabled() || !isSelected()) return;
+      if (!acpEnabled() || !isSelected() || inLocalPeriod()) return;
       if (event.type !== "chat:message") return;
-      // Solo privacy gate (explicit because subscription is "internal" under ADR-060 D2=B).
-      if (!shouldForwardExternally(event)) return;
+      // Solo & local-period privacy gates (explicit under ADR-060 D2=B "internal" sub).
+      if (!shouldForwardExternally(event) || withheldForLocalPeriod(event)) return;
       const { messageId, text } = event.payload;
       if (typeof text !== "string" || text.length === 0) return;
       if (readSettings().startMode === "off") return;
@@ -736,18 +721,13 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     }
   };
 
-  const onLicenseDeactivated = async (): Promise<void> => {
-    const refusal = getDecideRefusal();
-    if (refusal !== null) {
-      activeRefusal = refusal;
-      lastError = "unlicensed";
-      lastErrorDetail = refusal.message;
-    }
-    await stopProcess();
-    if (refusal !== null) {
-      state = "unlicensed";
-      emitStatus();
-    }
+  const onLicenseDeactivated = (): Promise<void> => {
+    abortInFlightHandshake();
+    return withLifecycleLock(async () => {
+      const refusal = getDecideRefusal();
+      await stopProcessLocked();
+      if (refusal !== null) recordUnlicensed(refusal);
+    });
   };
 
   const onLicenseActivated = (): void => {

@@ -7,7 +7,9 @@
  * offers a copyable install command + "Check again" rather than downloading
  * and executing a third-party install script.
  */
+import { onDestroy } from "svelte";
 import { createOpencodeCliStatus } from "../hooks/useOpencodeCliStatus.svelte.js";
+import { MCP_BASE_URL } from "../utils/backend-ports.js";
 
 interface Props {
   active: boolean;
@@ -17,16 +19,23 @@ interface Props {
 let { active, onRecheck }: Props = $props();
 
 const INSTALL_CMD = "curl -fsSL https://opencode.ai/install | bash";
-const opencodeCli = createOpencodeCliStatus(() => active);
+const opencodeCli = createOpencodeCliStatus(() => active, MCP_BASE_URL);
 
 let copied = $state(false);
 let rechecking = $state(false);
+let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+onDestroy(() => {
+  if (copyTimer !== null) clearTimeout(copyTimer);
+});
 
 async function copyInstallCmd() {
   try {
     await navigator.clipboard?.writeText(INSTALL_CMD);
     copied = true;
-    setTimeout(() => {
+    if (copyTimer !== null) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      copyTimer = null;
       copied = false;
     }, 2000);
   } catch {

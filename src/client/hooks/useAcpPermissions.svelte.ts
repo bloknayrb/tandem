@@ -51,7 +51,8 @@ export function createAcpPermissionsStore(opts?: {
   let error = $state<string | null>(null);
 
   let destroyed = false;
-  let seq = 0;
+  let refreshSeq = 0;
+  let connectSeq = 0;
   let source: EventSource | null = null;
   let seenIds = new Set<string>();
 
@@ -68,6 +69,7 @@ export function createAcpPermissionsStore(opts?: {
   }
 
   function disconnect(): void {
+    connectSeq += 1;
     if (source !== null) {
       source.close();
       source = null;
@@ -76,15 +78,15 @@ export function createAcpPermissionsStore(opts?: {
 
   async function refresh(): Promise<void> {
     if (!isEnabled || destroyed || !getActive()) return;
-    const mySeq = ++seq;
+    const mySeq = ++refreshSeq;
     try {
       const res = await fetch(`${API_BASE}${API_ACP_PERMISSIONS}`, {
         headers: await desktopAcpAuthHeaders(),
       });
-      if (destroyed || mySeq !== seq) return;
+      if (destroyed || mySeq !== refreshSeq) return;
       if (!res.ok) return;
       const body = (await res.json()) as { pending?: AcpPermissionRequestView[] };
-      if (destroyed || mySeq !== seq) return;
+      if (destroyed || mySeq !== refreshSeq) return;
       if (Array.isArray(body.pending)) applyPendingList(body.pending);
     } catch {
       // transient network error; SSE will reconcile
@@ -94,9 +96,9 @@ export function createAcpPermissionsStore(opts?: {
   async function connect(): Promise<void> {
     if (!isEnabled || destroyed || !getActive()) return;
     if (source !== null || typeof EventSource === "undefined") return;
-    const mySeq = ++seq;
+    const mySeq = ++connectSeq;
     const token = await getDesktopAcpToken();
-    if (destroyed || mySeq !== seq || !getActive()) return;
+    if (destroyed || mySeq !== connectSeq || source !== null || !getActive()) return;
     const qs = token ? `?desktopToken=${encodeURIComponent(token)}` : "";
     const es = new EventSource(`${API_BASE}${API_ACP_PERMISSIONS_STREAM}${qs}`);
     source = es;

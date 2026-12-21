@@ -2,6 +2,7 @@ import type { Express, Request } from "express";
 
 import { TANDEM_ACP_HANDLE_HEADER } from "../../shared/acp/contract.js";
 import type { Handler } from "../mcp/routes/_shared.js";
+import { inLocalPeriod, subscribeLocalPeriod } from "../models/local-period.js";
 import type { OwnWindowPolicy } from "../models/own-window.js";
 import { resolveAppDataDir } from "../platform.js";
 import {
@@ -10,10 +11,16 @@ import {
   confirmAcpBind,
   judgeAcpBind,
   noteAcpBoundTransportRemoved,
+  setAcpSpawnEndedListener,
 } from "../sessions/acp-handle-bind.js";
+import { noteAcpSpawnEnded } from "../sessions/ownership.js";
 import { acpEnabled } from "./acp-flag.js";
 import { registerAcpRoutes } from "./api-routes.js";
-import { isAcpManagedAgentSelected, primeManagedAgent } from "./managed-agent.js";
+import {
+  isAcpManagedAgentSelected,
+  onManagedAgentChanged,
+  primeManagedAgent,
+} from "./managed-agent.js";
 import { type AcpSupervisor, createAcpSupervisor } from "./supervisor.js";
 
 /**
@@ -26,39 +33,74 @@ import { type AcpSupervisor, createAcpSupervisor } from "./supervisor.js";
 
 let acpSupervisor: AcpSupervisor | null = null;
 let onSwitchCallback: ((agent: "claude" | "opencode") => Promise<void> | void) | undefined;
-let stopClaudeCallback: (() => Promise<void> | undefined) | undefined;
+let unsubLocalPeriod: (() => void) | null = null;
 
 export function getAcpSupervisor(): AcpSupervisor | null {
   return acpSupervisor;
+}
+
+/** Prime `managed-agent.json` BEFORE Claude's launcher boots (no-op while dark). */
+export function primeAcpManagedAgent(appDataDir?: string): void {
+  if (!acpEnabled()) return;
+  primeManagedAgent(appDataDir ?? resolveAppDataDir());
 }
 
 export function isAcpHeldForClaudeLauncher(): boolean {
   return acpEnabled() && isAcpManagedAgentSelected();
 }
 
+/** Subscribe to whether Claude's launcher is held by OpenCode ACP (mirrors `subscribeLocalPeriod`). */
+export function subscribeAcpHeld(cb: (held: boolean) => void): () => void {
+  return onManagedAgentChanged((agent) => cb(acpEnabled() && agent === "opencode"));
+}
+
+/** Combined seam passed to Claude's launcher supervisor. */
+export const acpPeriodForClaudeLauncher = {
+  held: isAcpHeldForClaudeLauncher,
+  subscribe: subscribeAcpHeld,
+};
+
 export function initAcpServer(opts: {
   mcpPort: number;
   appDataDir?: string;
-  stopClaudeLauncher?: () => Promise<void> | undefined;
   onManagedAgentSwitched?: (agent: "claude" | "opencode") => Promise<void> | void;
 }): AcpSupervisor | null {
   if (!acpEnabled()) return null;
   const appDataDir = opts.appDataDir ?? resolveAppDataDir();
   primeManagedAgent(appDataDir);
-  stopClaudeCallback = opts.stopClaudeLauncher;
   onSwitchCallback = opts.onManagedAgentSwitched;
+  setAcpSpawnEndedListener(noteAcpSpawnEnded);
   acpSupervisor = createAcpSupervisor({
     mcpPort: opts.mcpPort,
     appDataDir,
   });
   acpSupervisor.attachEvents();
-  if (isAcpManagedAgentSelected() && acpSupervisor.status().startMode === "auto") {
+  unsubLocalPeriod?.();
+  unsubLocalPeriod = subscribeLocalPeriod((change) => {
+    if (change.to === "local") {
+      void acpSupervisor?.stop();
+    } else if (
+      change.to === "claude" &&
+      isAcpManagedAgentSelected() &&
+      acpSupervisor?.status().startMode === "auto"
+    ) {
+      void acpSupervisor.start();
+    }
+  });
+  if (
+    isAcpManagedAgentSelected() &&
+    !inLocalPeriod() &&
+    acpSupervisor.status().startMode === "auto"
+  ) {
     void acpSupervisor.start();
   }
   return acpSupervisor;
 }
 
 export async function stopAcpServerForShutdown(): Promise<void> {
+  unsubLocalPeriod?.();
+  unsubLocalPeriod = null;
+  setAcpSpawnEndedListener(undefined);
   if (!acpSupervisor) return;
   const sup = acpSupervisor;
   sup.detachEvents();
@@ -94,9 +136,12 @@ export function mountAcpApiRoutes(
     onManagedAgentSwitched: async (agent) => {
       if (agent === "claude") {
         await acpSupervisor?.stop();
-      } else if (agent === "opencode") {
-        await stopClaudeCallback?.();
-        if (acpSupervisor?.status().startMode === "auto") void acpSupervisor.start();
+      } else if (
+        agent === "opencode" &&
+        !inLocalPeriod() &&
+        acpSupervisor?.status().startMode === "auto"
+      ) {
+        void acpSupervisor.start();
       }
       await onSwitchCallback?.(agent);
     },

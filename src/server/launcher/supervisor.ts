@@ -74,6 +74,7 @@ import {
   type SpawnBind,
 } from "../sessions/owner-handle-bind.js";
 import type { LauncherFacts } from "../sessions/ownership.js";
+import { createLineFramer } from "./line-framer.js";
 import { resolveLauncherReaperPath } from "./reaper-path.js";
 import {
   buildRunMcpConfig,
@@ -355,7 +356,7 @@ interface SupervisorOpts {
     ) => () => void;
   };
   /** ADR-060: holds Claude auto-start/wake and presence while a managed ACP agent is selected. */
-  acpHeld?: () => boolean;
+  acpPeriod?: { held: () => boolean; subscribe: (cb: (held: boolean) => void) => () => void };
   /**
    * The address this server's MCP listener actually bound (#2358 PR 3a,
    * Ruling D14) — `httpServer.address()`, wired in `index.ts` (a source pin
@@ -1678,43 +1679,7 @@ export function childEnv(
   return env;
 }
 
-/**
- * Newline framer for a child's stdout/stderr.
- *
- * `data` events carry arbitrary byte-range chunks, not lines: a single
- * stream-json object routinely arrives split across two events, and two small
- * objects routinely arrive glued into one. Parsing a raw chunk therefore
- * fails, unpredictably, under exactly the load that matters.
- *
- * Callers MUST feed this pre-decoded strings (`stream.setEncoding("utf8")`),
- * never `chunk.toString()` — a multi-byte character straddling a chunk
- * boundary is corrupted by per-chunk decoding, and the corruption survives
- * reassembly here.
- *
- * `flush()` emits any trailing partial line, for the case where the stream
- * ends without a final newline. Exported for unit testing.
- */
-export function createLineFramer(onLine: (line: string) => void): {
-  push(text: string): void;
-  flush(): void;
-} {
-  let buffer = "";
-  return {
-    push(text: string): void {
-      buffer += text;
-      const parts = buffer.split("\n");
-      // The last element is either "" (chunk ended on a newline) or a partial
-      // line still awaiting its terminator — carry it to the next push.
-      buffer = parts.pop() ?? "";
-      for (const line of parts) onLine(line);
-    },
-    flush(): void {
-      const rest = buffer;
-      buffer = "";
-      if (rest) onLine(rest);
-    },
-  };
-}
+export { createLineFramer };
 
 export function createSupervisor(opts: SupervisorOpts): Supervisor {
   const subscribeToEvents = opts.subscribeToEvents ?? defaultSubscribeToEvents;
@@ -1767,7 +1732,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   /** ADR-060: true while a managed ACP agent (OpenCode) is the selected managed agent. */
   function acpHeld(): boolean {
     try {
-      return opts.acpHeld?.() === true;
+      return opts.acpPeriod?.held() === true;
     } catch {
       return false;
     }
@@ -3273,6 +3238,40 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     });
   }
   opts.localPeriod?.subscribe(onLocalPeriodChange);
+  // ADR-060: hold/unhold Claude cleanly when switching managed CLI agent without
+  // tripping permanent `shuttingDown` or `presenceSuppressed` shutdown latches.
+  opts.acpPeriod?.subscribe((held) => {
+    if (shuttingDown) return;
+    withLock(async () => {
+      if (shuttingDown) return;
+      if (held && acpHeld()) {
+        heldStarts.clear();
+        setCause(activeTurnDelivery?.record, "deliberate");
+        judgeActiveAtRelease();
+        releaseTurnDelivery();
+        disarmGapWatch();
+        await stopInternal();
+        recomputePresence(true);
+        return;
+      }
+      if (!held && !acpHeld()) {
+        recomputePresence(true);
+        if (userStopped || isAlive() || breakerTripped || localHeld()) return;
+        const settings = await readSettingsNow();
+        if (shuttingDown || userStopped || isAlive() || acpHeld() || localHeld()) return;
+        if (settings.startMode === "auto") {
+          await startInternal(stopEpoch, settings, "boot").catch((err) =>
+            onRestartFailed(err, stopEpoch),
+          );
+        } else if (settings.startMode === "on-click") {
+          setStandby("awaiting-start");
+          armGapWatch();
+        }
+      }
+    }).catch((err: unknown) => {
+      console.error("[Launcher] Handling managed-agent switch failed:", err);
+    });
+  });
 
   /**
    * Mint this spawn's owner handle and write its run files (#2358 PR 3a,

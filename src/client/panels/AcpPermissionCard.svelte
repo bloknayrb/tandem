@@ -55,6 +55,7 @@ function labelForOption(kind: AcpPermissionOptionKind): string {
     {/if}
     {#each pending as req (req.requestId)}
       {@const busy = decidingId === req.requestId}
+      {@const safeOptions = req.options.filter((o) => o.kind in OPTION_LABEL)}
       <div class="acp-perm-card" data-testid="acp-permission-card" data-request-id={req.requestId}>
         <div class="acp-perm-header">
           <span class="acp-perm-badge">OpenCode permission</span>
@@ -68,25 +69,28 @@ function labelForOption(kind: AcpPermissionOptionKind): string {
         {/if}
         {#if req.locations && req.locations.length > 0}
           <div class="acp-perm-locations" data-testid="acp-permission-locations">
-            {#each req.locations as loc (loc)}
+            {#each req.locations as loc, locIdx (locIdx)}
               <span class="acp-perm-loc">{loc}</span>
             {/each}
           </div>
         {/if}
         {#if req.diffs && req.diffs.length > 0}
           <div class="acp-perm-diffs" data-testid="acp-permission-diffs">
-            {#each req.diffs as diff, idx (diff.path ?? idx)}
+            {#each req.diffs as diff, idx (idx)}
               {#if diff.path}
                 <div class="acp-perm-diff-path">{diff.path}</div>
               {/if}
+              {#if diff.oldText}
+                <pre class="acp-perm-pre">- {diff.oldText}</pre>
+              {/if}
               {#if diff.newText}
-                <pre class="acp-perm-pre">{diff.newText}</pre>
+                <pre class="acp-perm-pre">+ {diff.newText}</pre>
               {/if}
             {/each}
           </div>
         {/if}
         <div class="acp-perm-actions">
-          {#each req.options as opt (opt.optionId)}
+          {#each safeOptions as opt (opt.optionId)}
             {@const isAllow = opt.kind === "allow_once"}
             <button
               type="button"
@@ -98,7 +102,7 @@ function labelForOption(kind: AcpPermissionOptionKind): string {
               {labelForOption(opt.kind)}
             </button>
           {/each}
-          {#if req.options.length === 0}
+          {#if safeOptions.length === 0}
             <button
               type="button"
               class="acp-perm-btn acp-perm-btn-deny"

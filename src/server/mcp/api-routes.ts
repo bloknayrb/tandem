@@ -208,7 +208,12 @@ export function createApiMiddleware(extraHosts: string[] = []): Handler {
     // tauri.localhost origin sends preflight for cross-origin requests, and
     // omitting DELETE here silently breaks secret deletion.
     res.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-    res.header("Access-Control-Allow-Headers", "Content-Type");
+    res.header(
+      "Access-Control-Allow-Headers",
+      req.path.startsWith("/api/acp/")
+        ? "Content-Type, X-Tandem-Desktop-Acp-Token"
+        : "Content-Type",
+    );
     if (req.method === "OPTIONS") {
       res.sendStatus(204);
       return;

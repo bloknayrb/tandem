@@ -34,6 +34,16 @@ export function createOpenCodeAdapter(opts: OpenCodeAdapterOptions = {}): AcpAge
       if (opts.launchOverride) return opts.launchOverride();
       const resolved = resolveOpencodeLaunch();
       if (resolved.command !== null) {
+        const mergeNoProxy = (existing: string | undefined): string => {
+          const parts = (existing ?? "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          for (const host of ["127.0.0.1", "::1"]) {
+            if (!parts.includes(host)) parts.push(host);
+          }
+          return parts.join(",");
+        };
         return {
           ok: true,
           spec: {
@@ -42,8 +52,8 @@ export function createOpenCodeAdapter(opts: OpenCodeAdapterOptions = {}): AcpAge
             envOverrides: {
               NO_COLOR: "1",
               OPENCODE_DISABLE_AUTOUPDATE: "1",
-              NO_PROXY: "127.0.0.1,::1",
-              no_proxy: "127.0.0.1,::1",
+              NO_PROXY: mergeNoProxy(process.env.NO_PROXY),
+              no_proxy: mergeNoProxy(process.env.no_proxy),
             },
           },
         };

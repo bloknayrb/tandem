@@ -30,7 +30,30 @@
  * because the decision that produces them is.
  */
 
-import type { ChangeCause, HolderView, LossCause, OwnershipRefusalReason } from "./ownership.js";
+import type { ChangeCause, HolderView } from "./ownership.js";
+
+/**
+ * Why a record lost a document, for the refusal message when it tries to edit
+ * the document again without a `tandem_open` (ownership design §5.3).
+ * `released` and `assigned` came with the controls that cause them (#2358 PR
+ * 5a). `released` is the one recorded on a change to unowned: Release must
+ * last while Tandem's Claude is not present (ownership design §5.3).
+ */
+export type LossCause = "taken" | "taken back" | "released" | "assigned";
+
+/** The `reason` a `NOT_DOC_OWNER` refusal carries (ownership design §5.3), as far as PR 1c reaches. */
+export type OwnershipRefusalReason =
+  | "switch"
+  | "answered"
+  | "lost"
+  | "held"
+  | "claimed"
+  | "default"
+  | "not-present"
+  | "chat"
+  | "post"
+  /** A rule-0 child record on a document Tandem's Claude holds (#2358 PR 3b-2b3b; design §5.3). */
+  | "unbound-child";
 
 /**
  * How many change notices a record keeps, as `changed`'s description names it.

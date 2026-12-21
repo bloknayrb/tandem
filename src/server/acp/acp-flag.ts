@@ -1,6 +1,6 @@
 // Managed OpenCode via Agent Client Protocol (ACP, #2764, ADR-060), ships DARK.
 // `__ACP_ENABLED__` is injected by tsup (see tsup.config.ts) from `ACP_ENABLED`
-// in src/shared/constants.ts into the server + cli bundles. The define-less
+// in src/shared/acp/contract.ts into the server + cli bundles. The define-less
 // bundles (stdio-bridge, channel, monitor) and `src/shared` never import this
 // module; `tests/server/acp-module-seam.test.ts` pins that.
 

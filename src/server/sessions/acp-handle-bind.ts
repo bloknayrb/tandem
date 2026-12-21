@@ -29,7 +29,9 @@ interface AcpSpawnState {
 let nextSerial = 1;
 const spawns = new Map<number, AcpSpawnState>();
 let current: AcpSpawnState | null = null;
-let spawnEndedListener: ((boundMcpSessionIds: readonly string[]) => void) | undefined;
+let spawnEndedListener:
+  | ((ownerId: string, boundMcpSessionIds: readonly string[]) => void)
+  | undefined;
 
 export function mintAcpHandle(): string {
   return `acp_${randomBytes(16).toString("hex")}`;
@@ -66,7 +68,7 @@ export function endAcpSpawn(spawn: Pick<AcpSpawnBind, "serial">): void {
   if (current === state) current = null;
   if (bound.length > 0 && spawnEndedListener) {
     try {
-      spawnEndedListener(bound);
+      spawnEndedListener(state.ownerId, bound);
     } catch (err) {
       console.error("[Tandem][ACP] spawn-ended listener failed:", err);
     }
@@ -108,7 +110,7 @@ export function noteAcpBoundTransportRemoved(mcpSessionId: string): void {
 }
 
 export function setAcpSpawnEndedListener(
-  listener: ((boundMcpSessionIds: readonly string[]) => void) | undefined,
+  listener: ((ownerId: string, boundMcpSessionIds: readonly string[]) => void) | undefined,
 ): void {
   spawnEndedListener = listener;
 }

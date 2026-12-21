@@ -22,12 +22,8 @@ import { acpEnabled } from "./acp-flag.js";
  * `EventSource` on the permission stream, which cannot set custom headers).
  */
 
-export function desktopAcpTokenRequired(
-  argv: readonly string[] = process.argv,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const expected = env[TANDEM_DESKTOP_ACP_TOKEN_ENV];
-  return isTauriSidecar(argv) && typeof expected === "string" && expected.length > 0;
+export function desktopAcpTokenRequired(argv: readonly string[] = process.argv): boolean {
+  return isTauriSidecar(argv);
 }
 
 export function verifyDesktopAcpToken(
@@ -35,8 +31,9 @@ export function verifyDesktopAcpToken(
   opts?: { allowQueryParam?: boolean; argv?: readonly string[]; env?: NodeJS.ProcessEnv },
 ): boolean {
   const env = opts?.env ?? process.env;
-  if (!desktopAcpTokenRequired(opts?.argv ?? process.argv, env)) return true;
-  const expected = env[TANDEM_DESKTOP_ACP_TOKEN_ENV] as string;
+  if (!desktopAcpTokenRequired(opts?.argv ?? process.argv)) return true;
+  const expected = env[TANDEM_DESKTOP_ACP_TOKEN_ENV];
+  if (typeof expected !== "string" || expected.length === 0) return false;
   const rawHeader = req.headers[TANDEM_DESKTOP_ACP_HEADER];
   let presented: string | undefined = typeof rawHeader === "string" ? rawHeader : undefined;
   if (presented === undefined && opts?.allowQueryParam && req.query) {

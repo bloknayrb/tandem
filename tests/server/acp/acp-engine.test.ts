@@ -491,10 +491,12 @@ describe("ACP HTTP API routes (dark 404, own-window + D5 desktop token, CWD vali
         body: "{}",
       });
       expect(res.status, `POST ${p} must 404 when dark`).toBe(404);
+      const optRes = await fetch(`${base}${p}`, { method: "OPTIONS" });
+      expect(optRes.status, `OPTIONS ${p} must 404 when dark`).toBe(404);
     }
   });
 
-  it("enforces own-window origin, validates workingDirectory inside home, and checks D5 desktop token on Tauri sidecars", async () => {
+  it("enforces own-window origin, validates workingDirectory inside home, emits named SSE event: permissions, and fails closed on missing D5 desktop token", async () => {
     process.env.TANDEM_ACP = "1";
     const base = `http://127.0.0.1:${port}`;
 
@@ -511,6 +513,21 @@ describe("ACP HTTP API routes (dark 404, own-window + D5 desktop token, CWD vali
     expect(ownPerms.status).toBe(200);
     expect(await ownPerms.json()).toEqual({ pending: [] });
 
+    // Real HTTP SSE stream emits named `event: permissions` frame (Finding #1 regression pin)
+    const ac = new AbortController();
+    const sseRes = await fetch(`${base}${API_ACP_PERMISSIONS_STREAM}`, {
+      headers: { Origin: base },
+      signal: ac.signal,
+    });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get("content-type")).toContain("text/event-stream");
+    const reader = sseRes.body!.getReader();
+    const firstChunk = await reader.read();
+    const sseText = new TextDecoder().decode(firstChunk.value);
+    ac.abort();
+    expect(sseText).toContain("event: permissions\n");
+    expect(sseText).toContain('data: {"pending":[]}\n\n');
+
     // Invalid CWD outside home rejected with 400 INVALID_CWD
     const badCwd = await fetch(`${base}${API_ACP_WORKING_DIRECTORY}`, {
       method: "POST",
@@ -520,8 +537,19 @@ describe("ACP HTTP API routes (dark 404, own-window + D5 desktop token, CWD vali
     expect(badCwd.status).toBe(400);
     expect(await badCwd.json()).toMatchObject({ code: "INVALID_CWD" });
 
-    // D5 token verifier: required when --tauri-sidecar + env token set
+    // Invalid settings startMode rejected with 400
+    const badSettings = await fetch(`${base}${API_ACP_SETTINGS}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: base },
+      body: JSON.stringify({ startMode: "bogus" }),
+    });
+    expect(badSettings.status).toBe(400);
+
+    // D5 token verifier: fail-closed when --tauri-sidecar is set and env token is missing
     const sidecarArgv = ["node", "dist/server/index.js", "--tauri-sidecar"];
+    expect(verifyDesktopAcpToken({ headers: {}, query: {} }, { argv: sidecarArgv, env: {} })).toBe(
+      false,
+    );
     const env = { [TANDEM_DESKTOP_ACP_TOKEN_ENV]: "secret-desktop-launch-token" };
     expect(verifyDesktopAcpToken({ headers: {}, query: {} }, { argv: sidecarArgv, env })).toBe(
       false,

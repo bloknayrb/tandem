@@ -8,20 +8,28 @@ const GRACEFUL_TERM_MS = 3_500;
  * close stdin (EOF) -> SIGTERM after 1.5s -> SIGKILL after 5s total.
  */
 export function gracefulStopAcpChild(proc: ChildProcess): Promise<void> {
+  if (proc.exitCode !== null || proc.signalCode !== null) {
+    return Promise.resolve();
+  }
   return new Promise<void>((resolve) => {
     let settled = false;
+    const onStdinError = (): void => {};
     const done = (): void => {
       if (settled) return;
       settled = true;
       clearTimeout(termTimer);
       clearTimeout(killTimer);
+      proc.stdin?.off("error", onStdinError);
       resolve();
     };
     proc.once("exit", done);
-    try {
-      proc.stdin?.end();
-    } catch {
-      // ignore already closed stdin
+    if (proc.stdin) {
+      proc.stdin.on("error", onStdinError);
+      try {
+        proc.stdin.end();
+      } catch {
+        // ignore already closed stdin
+      }
     }
     const termTimer = setTimeout(() => {
       try {

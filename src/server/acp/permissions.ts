@@ -147,6 +147,8 @@ function mapAllowedOptionKind(kind: string): AcpPermissionOptionKind | null {
   return null;
 }
 
+const MAX_PENDING_PERMISSIONS = 32;
+
 export function createAcpPermissionBroker(opts?: {
   timeoutMs?: number;
   now?: () => number;
@@ -176,13 +178,15 @@ export function createAcpPermissionBroker(opts?: {
     if (u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update") return;
     if (!u.toolCallId) return;
     const prev = toolCalls.get(u.toolCallId);
-    const locations = u.locations ? extractLocations(u.locations) : (prev?.locations ?? []);
+    const extractedLocations = u.locations ? extractLocations(u.locations) : [];
+    const locations = extractedLocations.length > 0 ? extractedLocations : (prev?.locations ?? []);
     const contentBlocks = Array.isArray(u.content)
       ? u.content
       : u.content
         ? [u.content]
         : undefined;
-    const diffs = contentBlocks ? extractDiffs(contentBlocks) : (prev?.diffs ?? []);
+    const extractedDiffs = contentBlocks ? extractDiffs(contentBlocks) : [];
+    const diffs = extractedDiffs.length > 0 ? extractedDiffs : (prev?.diffs ?? []);
     const commandPreview = extractCommandPreview(u.rawInput) ?? prev?.commandPreview;
     toolCalls.delete(u.toolCallId);
     toolCalls.set(u.toolCallId, {
@@ -204,6 +208,9 @@ export function createAcpPermissionBroker(opts?: {
     activeSessionId: string | null,
   ): Promise<AcpPermissionWireResult> => {
     if (activeSessionId === null || params.sessionId !== activeSessionId) {
+      return Promise.resolve({ outcome: { outcome: "cancelled" } });
+    }
+    if (pending.size >= MAX_PENDING_PERMISSIONS) {
       return Promise.resolve({ outcome: { outcome: "cancelled" } });
     }
 

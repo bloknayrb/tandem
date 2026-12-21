@@ -26,48 +26,47 @@ let busy = $state(false);
 let cwdDraft = $state("");
 let cwdNotice = $state<string | null>(null);
 let loaded = $state(false);
+let destroyed = false;
 
 onDestroy(() => {
+  destroyed = true;
   store.destroy();
 });
 
 $effect(() => {
   if (!enabled) return;
   void store.refresh().then((st) => {
-    if (st?.workingDirectory) cwdDraft = st.workingDirectory;
+    if (destroyed) return;
+    cwdDraft = st?.workingDirectory ?? "";
     loaded = true;
   });
 });
 
-async function selectAgent(agent: ManagedAgentKind): Promise<void> {
+async function runAction(fn: () => Promise<unknown>): Promise<void> {
   busy = true;
-  cwdNotice = null;
   try {
-    await store.setManagedAgent(agent);
+    await fn();
   } finally {
-    busy = false;
+    if (!destroyed) busy = false;
   }
+}
+
+async function selectAgent(agent: ManagedAgentKind): Promise<void> {
+  cwdNotice = null;
+  await runAction(() => store.setManagedAgent(agent));
 }
 
 async function selectStartMode(mode: AcpStartMode): Promise<void> {
-  busy = true;
-  try {
-    await store.updateSettings({ startMode: mode });
-  } finally {
-    busy = false;
-  }
+  await runAction(() => store.updateSettings({ startMode: mode }));
 }
 
 async function saveWorkingDirectory(): Promise<void> {
-  busy = true;
   cwdNotice = null;
-  try {
+  await runAction(async () => {
     const trimmed = cwdDraft.trim();
     const res = await store.setWorkingDirectory(trimmed.length > 0 ? trimmed : null);
-    if (!res.ok) cwdNotice = res.error ?? "Couldn't save OpenCode working directory.";
-  } finally {
-    busy = false;
-  }
+    if (!destroyed && !res.ok) cwdNotice = res.error ?? "Couldn't save OpenCode working directory.";
+  });
 }
 </script>
 
@@ -117,7 +116,7 @@ async function saveWorkingDirectory(): Promise<void> {
               class="acp-small-btn"
               data-testid="settings-opencode-start"
               disabled={busy}
-              onclick={() => store.start()}
+              onclick={() => runAction(() => store.start())}
             >
               Start
             </button>
@@ -126,7 +125,7 @@ async function saveWorkingDirectory(): Promise<void> {
               class="acp-small-btn"
               data-testid="settings-opencode-stop"
               disabled={busy}
-              onclick={() => store.stop()}
+              onclick={() => runAction(() => store.stop())}
             >
               Stop
             </button>
@@ -135,7 +134,7 @@ async function saveWorkingDirectory(): Promise<void> {
               class="acp-small-btn"
               data-testid="settings-opencode-relaunch"
               disabled={busy}
-              onclick={() => store.relaunch()}
+              onclick={() => runAction(() => store.relaunch())}
             >
               Relaunch
             </button>
