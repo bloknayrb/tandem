@@ -18,6 +18,10 @@ let {
 } = $props();
 </script>
 
+{#if footer}
+  <!-- Keep the painted elbow out of the controls' contrast background. -->
+  <span class="console-elbow" aria-hidden="true"></span>
+{/if}
 <div class="title-bar-actions">
   {#if defaultModelLabel && onOpenModelsSettings}
     <button

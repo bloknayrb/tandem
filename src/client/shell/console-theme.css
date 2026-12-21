@@ -34,7 +34,7 @@
   z-index: var(--tandem-z-base);
 }
 :root[data-theme="console"] .title-bar-spacer-fixed::before,
-:root[data-theme="console"] .status-dock::before {
+:root[data-theme="console"] .console-elbow::before {
   content: "";
   position: absolute;
   left: 0;
@@ -60,7 +60,10 @@
     radial-gradient(circle at bottom right, transparent 39px, currentColor 40px) top left / 40px
     40px no-repeat padding-box;
 }
-:root[data-theme="console"] .status-dock::before {
+:root[data-theme="console"] .console-elbow {
+  display: contents;
+}
+:root[data-theme="console"] .console-elbow::before {
   bottom: 0;
   height: calc(var(--tandem-status-clearance-total) - var(--tandem-space-3) - 6px);
   color: var(--tandem-lcars-red);
@@ -80,7 +83,7 @@
 @media (prefers-reduced-motion: no-preference) {
   :root[data-theme="console"]
     body:not(.tandem-reduce-motion)
-    :is(.title-bar-spacer-fixed, .status-dock)::before,
+    :is(.title-bar-spacer-fixed, .console-elbow)::before,
   :root[data-theme="console"] body:not(.tandem-reduce-motion) .title-bar-center > div::after {
     animation-name: tandem-console-sweep;
     animation-duration: 400ms;
@@ -135,48 +138,157 @@
   font: 600 21px var(--tandem-font-sans);
   letter-spacing: 0.14em;
 }
-:root[data-theme="console"] .brand-menu {
+/* Repeat the frame inside the menu. Each rail segment belongs to the
+   button beside it so the entire coloured row is one hit target. */
+:root[data-theme="console"] .brand-menu.tandem-floating-pill {
+  --spine: 30px;
+  --cut: 5px;
   width: min(300px, calc(100vw - 32px));
-  max-height: calc(100vh - 70px);
+  /* The title buttons start 16px below the window's top edge. */
+  --menu-top: max(54px, var(--tandem-banner-stack-bottom, 0px));
+  top: calc(var(--menu-top) - 16px);
+  max-height: calc(100vh - var(--menu-top) - 12px);
   overflow-y: auto;
   left: auto;
   right: 0;
-  padding: 6px;
-  border-radius: 16px 0 16px 0;
-  background: var(--tandem-lcars-ink);
-}
-:root[data-theme="console"] .brand-menu-heading,
-:root[data-theme="console"] .brand-menu-item,
-:root[data-theme="console"] .brand-theme-sw {
-  background: var(--tandem-lcars-blue);
-  color: var(--tandem-lcars-ink);
+  padding: 8px;
+  gap: var(--cut);
   border: 0;
   border-radius: 0;
-  text-transform: uppercase;
-  font-size: 14px;
+  box-shadow: none;
+  background: var(--tandem-lcars-ink);
 }
-:root[data-theme="console"] .brand-menu-heading,
-:root[data-theme="console"] .brand-theme-sw.on {
-  background: var(--tandem-lcars-orange);
-  color: var(--tandem-lcars-ink);
+:root[data-theme="console"] .brand-menu > * {
+  flex-shrink: 0;
 }
 :root[data-theme="console"] .brand-menu-heading {
-  padding: 6px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 0;
+  color: var(--tandem-lcars-orange);
+  font: 600 18px / 24px var(--tandem-font-sans);
+  letter-spacing: 0.08em;
+}
+:root[data-theme="console"] .brand-menu-heading::before,
+:root[data-theme="console"] .brand-menu::after {
+  content: "";
+  color: var(--tandem-lcars-orange);
+  flex: 1 0 auto;
+  height: 42px;
+  border-top-left-radius: 42px;
+  background:
+    linear-gradient(currentColor 0 0) top / 100% 24px no-repeat,
+    linear-gradient(currentColor 0 0) left / var(--spine) 100% no-repeat,
+    radial-gradient(circle at bottom right, transparent 17px, currentColor 18px)
+    calc(var(--spine) - 2px) bottom / 20px 20px no-repeat;
+}
+:root[data-theme="console"] .brand-menu-heading::after {
+  content: "";
+  width: 24px;
+  height: 24px;
+  border-radius: 0 16px 16px 0;
+  background: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .brand-theme-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cut);
+  padding: 0;
+}
+:root[data-theme="console"] .brand-theme-sw,
+:root[data-theme="console"] .brand-menu-item {
+  --band: var(--tandem-lcars-bluegrey);
+  display: flex;
+  align-items: stretch;
+  gap: var(--cut);
+  min-height: 34px;
+  background: transparent;
+  color: var(--tandem-lcars-ink);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font: 600 15px / 1 var(--tandem-font-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+}
+:root[data-theme="console"] .brand-theme-sw[data-theme-swatch="light"] {
+  --band: var(--tandem-lcars-blue);
+}
+:root[data-theme="console"] .brand-theme-sw[data-theme-swatch="dark"] {
+  --band: var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"] .brand-theme-sw[data-theme-swatch="warm"] {
+  --band: var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] .brand-theme-sw.on {
+  --band: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .brand-theme-sw .brand-theme-dot {
+  box-sizing: border-box;
+  width: var(--spine);
+  height: auto;
+  border: 0 solid var(--band);
+  border-width: 11px 5px;
+  border-radius: 0;
+}
+:root[data-theme="console"] .brand-theme-label,
+:root[data-theme="console"] .brand-menu-item > span,
+:root[data-theme="console"] .brand-menu-kbd {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  padding: 0 16px;
+  color: var(--tandem-lcars-ink);
+  background: var(--band);
+  border-radius: 0 22px 22px 0;
+}
+:root[data-theme="console"] .brand-theme-sw.on .brand-theme-label::before {
+  content: "";
+  margin-right: auto;
+  width: 12px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 0 3px 3px;
+  transform: translateY(-2px) rotate(-45deg);
+}
+:root[data-theme="console"] .brand-menu-divider {
+  height: 9px;
+  margin: 0;
+  background: linear-gradient(to right, var(--tandem-lcars-red) var(--spine), transparent 0);
 }
 :root[data-theme="console"] .brand-menu-item {
-  min-height: 40px;
-  background: var(--tandem-lcars-tan);
-  margin-top: 4px;
+  --band: var(--tandem-lcars-lilac);
+  min-height: 38px;
 }
 :root[data-theme="console"] .brand-menu-item:last-child {
-  background: var(--tandem-lcars-lilac);
+  --band: var(--tandem-lcars-peach);
 }
-:root[data-theme="console"] :is(.brand-menu-kbd, .brand-theme-label) {
-  color: var(--tandem-lcars-ink);
-}
-:root[data-theme="console"] .brand-theme-dot {
+:root[data-theme="console"] .brand-menu-item > span {
   border-radius: 0;
-  box-shadow: 0 0 0 1px var(--tandem-lcars-ink);
+  padding: 0 10px;
+}
+:root[data-theme="console"] .brand-menu-kbd {
+  flex: 0 0 62px;
+  justify-content: center;
+  padding: 0;
+  font: inherit;
+}
+:root[data-theme="console"] .brand-menu::after {
+  flex: none;
+  color: var(--tandem-lcars-red);
+  transform: scaleY(-1);
+  border-top-right-radius: 12px;
+}
+:root[data-theme="console"]
+  .brand-menu
+  :is(.brand-theme-sw, .brand-menu-item):is(:hover, :focus-visible) {
+  filter: none;
+  text-decoration: none;
+}
+:root[data-theme="console"] .brand-menu button:is(:hover, :focus-visible) > span:last-of-type {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -4px;
 }
 :root[data-theme="console"] .tab-scroll-mask {
   padding: 4px 0 !important;
@@ -902,7 +1014,7 @@
 @media (forced-colors: active) {
   :root[data-theme="console"] .title-bar-spacer-fixed::before,
   :root[data-theme="console"] .title-bar-center > div::after,
-  :root[data-theme="console"] .status-dock::before,
+  :root[data-theme="console"] .console-elbow::before,
   :root[data-theme="console"] .status-dock::after,
   :root[data-theme="console"]
     .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
@@ -982,7 +1094,7 @@
     right: var(--console-inset);
     bottom: 4px;
   }
-  :root[data-theme="console"] .status-dock::before {
+  :root[data-theme="console"] .console-elbow::before {
     display: none;
   }
   :root[data-theme="console"] .activity-anchor {

@@ -94,7 +94,7 @@ test("Console moves existing controls and keeps the outline actions and selectio
     const outlineWidth = await page
       .getByTestId("left-outline-rail")
       .evaluate((el) => el.style.width);
-    for (const selector of [".title-bar-spacer-fixed", ".status-dock"]) {
+    for (const selector of [".title-bar-spacer-fixed", ".console-elbow"]) {
       const width = await page
         .locator(selector)
         .evaluate((el) => getComputedStyle(el, "::before").borderLeftWidth);
@@ -107,7 +107,7 @@ test("Console moves existing controls and keeps the outline actions and selectio
       const title = document.querySelector(".title-bar-spacer-fixed")!;
       const dock = document.querySelector(".status-dock")!;
       const upper = getComputedStyle(title, "::before");
-      const lower = getComputedStyle(dock, "::before");
+      const lower = getComputedStyle(dock.querySelector(".console-elbow")!, "::before");
       const bounds = (selector: string) => {
         const { top, height } = document.querySelector(selector)!.getBoundingClientRect();
         return [top, height];
@@ -144,7 +144,14 @@ test("Console moves existing controls and keeps the outline actions and selectio
     expect(await region(".tab-pill")).toBe("false");
     expect(await region(".tab-add-pill")).toBe("false");
     await page.locator(BRAND).click();
-    await expect(page.getByTestId("titlebar-brand-menu-popover")).toBeInViewport({ ratio: 1 });
+    const menu = page.getByTestId("titlebar-brand-menu-popover");
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("End");
+    await expect(menu.getByTestId("brand-menu-shortcuts")).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(menu.getByTestId("brand-menu-settings")).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(menu.locator(CONSOLE_SWATCH)).toBeFocused();
     await page.keyboard.press("Escape");
 
     for (const [action, modal] of [
