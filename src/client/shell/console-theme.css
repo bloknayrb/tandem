@@ -1278,6 +1278,7 @@
   --rail-column: 1;
   --body-column: 2;
   --rail-width: 10px;
+  container: chat-frame / inline-size;
   display: grid;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
   border: none;
@@ -1301,36 +1302,138 @@
   background: var(--rail-color, var(--channel));
   border-radius: 0 0 5px 5px;
 }
-:root[data-theme="console"] .chat-bubble.user .chat-message-actions {
-  justify-content: flex-end;
-}
 :root[data-theme="console"] .chat-bubble > .chat-byline {
   grid-area: 1 / 1 / 2 / -1;
-  background: var(--channel);
-  padding: 6px 16px;
-  margin-bottom: 0;
-  border-radius: 18px 16px 16px 0;
-  flex-wrap: wrap;
+  margin: 0;
+  min-width: 0;
+  align-items: stretch !important;
+  gap: 4px !important;
 }
-:root[data-theme="console"] .chat-bubble.user > .chat-byline {
-  border-radius: 16px 18px 0 16px;
+:root[data-theme="console"] .chat-bubble.user .chat-byline {
+  flex-direction: row-reverse;
+}
+:root[data-theme="console"] .chat-byline > span {
+  display: flex;
+  align-items: center;
+  font-size: 13px !important;
+  line-height: 1.2;
+  color: var(--tandem-lcars-ink) !important;
+}
+:root[data-theme="console"] .chat-byline > span:first-child {
+  background: var(--channel);
+  border-radius: 23px 0 0;
+  padding: 6px 12px 6px 22px;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+:root[data-theme="console"] .user .chat-byline > span:first-child {
+  border-radius: 0 23px 0 0;
+  padding-inline: 12px 22px;
+}
+:root[data-theme="console"] .chat-byline .chat-document-name {
+  flex: 1;
+  min-width: 0;
+  align-self: center;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: transparent !important;
+  color: var(--tandem-lcars-tan) !important;
+}
+:root[data-theme="console"] .chat-byline .chat-time {
+  margin: 0 0 0 auto !important;
+  padding: 4px 10px;
+  border-radius: 0 16px 16px 0;
+  background: var(--tandem-lcars-lilac);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="console"] .user .chat-byline .chat-time {
+  margin: 0 auto 0 0 !important;
+  border-radius: 16px 0 0 16px;
+  background: var(--tandem-lcars-bluegrey);
+}
+@container chat-frame (width < 205px) {
+  :root[data-theme="console"] .chat-bubble > .chat-byline {
+    display: grid !important;
+    grid-template-columns: 48% minmax(0, 1fr);
+    gap: 2px 4px !important;
+  }
+  :root[data-theme="console"] .user > .chat-byline {
+    grid-template-columns: minmax(0, 1fr) 48%;
+  }
+  :root[data-theme="console"] .chat-bubble .chat-byline > span:first-child {
+    grid-column: var(--rail-column);
+    grid-row: 1 / 3;
+    justify-content: center;
+    padding-inline: 6px;
+    letter-spacing: 0.02em;
+  }
+  :root[data-theme="console"] .chat-byline .chat-time {
+    grid-row: 1;
+    padding: 3px 6px;
+  }
+  :root[data-theme="console"] .chat-byline .chat-document-name {
+    grid-row: 2;
+  }
+}
+/* The inside bend lives in the same grid cell as the inset text. */
+:root[data-theme="console"] .chat-bubble::after {
+  content: "";
+  grid-column: var(--body-column);
+  grid-row: 2;
+  justify-self: start;
+  pointer-events: none;
+  width: 14px;
+  height: 14px;
+  background: radial-gradient(circle at bottom right, transparent 13px, var(--channel) 14px);
+}
+:root[data-theme="console"] .chat-bubble.user::after {
+  justify-self: end;
+  transform: scaleX(-1);
 }
 :root[data-theme="console"] .chat-message-body {
   display: block;
   grid-column: var(--body-column);
   grid-row: 2;
   min-width: 0;
-  padding: 4px 10px 8px;
+  padding: 8px 12px 0;
 }
-:root[data-theme="console"] .chat-bubble > .chat-byline > span {
-  color: var(--tandem-lcars-ink) !important;
-  background: transparent !important;
-  font-size: 14px !important;
-  overflow-wrap: anywhere;
+:root[data-theme="console"] .chat-message-actions {
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
 }
-:root[data-theme="console"] .chat-bubble > .chat-byline > span:last-child {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+:root[data-theme="console"] .user .chat-message-actions {
+  flex-direction: row-reverse;
+}
+:root[data-theme="console"] .chat-message-actions::before {
+  content: "";
+  flex: 1;
+  height: 4px;
+  background: var(--channel);
+}
+:root[data-theme="console"] .chat-message-actions button {
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+  padding: 4px 14px;
+  min-height: 24px;
+  font: 600 12px / 1.2 var(--tandem-font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 0 14px 14px 0;
+}
+:root[data-theme="console"] .user .chat-message-actions button {
+  border-radius: 14px 0 0 14px;
+}
+:root[data-theme="console"] .chat-message-actions button:is(:hover, :focus-visible):enabled {
+  background: var(--channel);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .chat-insert-detail {
+  display: none;
 }
 :root[data-theme="console"] .chat-input-area .chat-textarea {
   background: var(--tandem-lcars-ink);

@@ -631,12 +631,14 @@ async function exportChat() {
           </span>
           {#if msg.documentId}
             <span
+              class="chat-document-name"
+              title={getDocFileName(msg.documentId) ?? msg.documentId}
               style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-muted); background: var(--tandem-surface-muted); padding: 1px 6px; border-radius: var(--tandem-r-2);"
             >
               {getDocFileName(msg.documentId) ?? msg.documentId}
             </span>
           {/if}
-          <span style="font-size: 10px; color: var(--tandem-fg-subtle); margin-left: auto;">
+          <span class="chat-time" style="font-size: 10px; color: var(--tandem-fg-subtle); margin-left: auto;">
             {new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
         </div>
@@ -670,7 +672,8 @@ async function exportChat() {
               onclick={() => onInsert(msg)}
               disabled={!canInsert}
               title={canInsert ? "Insert message into the open document" : "Open an editable formatted document to insert"}
-            >Insert into open document</button>
+              aria-label="Insert into open document"
+            >Insert<span class="chat-insert-detail"> into open document</span></button>
           </div>
         </div>
       </div>

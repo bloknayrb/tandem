@@ -304,6 +304,16 @@ test("Console chat headers meet their rails even when the byline wraps", async (
           { width, zoom },
         );
         expect(gap).toBe(0);
+        const byline = bubble.locator(".chat-byline");
+        const lines = await byline.locator("span:first-child").evaluate((sender) => {
+          const text = document.createRange();
+          text.selectNodeContents(sender);
+          return text.getClientRects().length;
+        });
+        expect(lines).toBe(1);
+        await expect(
+          bubble.getByRole("button", { name: "Insert into open document" }),
+        ).toBeVisible();
       }
     }
   } finally {
