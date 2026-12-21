@@ -101,6 +101,33 @@ test("Console moves existing controls and keeps the outline actions and selectio
       expect(width).toBe(outlineWidth);
     }
 
+    // Compare painted bands, not just button boxes. A black bottom border
+    // used to shorten the active heading and mute keys at Windows scaling.
+    const frame = await page.evaluate(() => {
+      const title = document.querySelector(".title-bar-spacer-fixed")!;
+      const dock = document.querySelector(".status-dock")!;
+      const upper = getComputedStyle(title, "::before");
+      const lower = getComputedStyle(dock, "::before");
+      const bounds = (selector: string) => {
+        const { top, height } = document.querySelector(selector)!.getBoundingClientRect();
+        return [top, height];
+      };
+      const bottomHeight = parseFloat(lower.borderBottomWidth);
+      return {
+        upper: [
+          title.getBoundingClientRect().top + parseFloat(upper.top),
+          parseFloat(upper.borderTopWidth),
+        ],
+        tab: bounds(".tab-pill"),
+        add: bounds(".tab-add-pill"),
+        lower: [dock.getBoundingClientRect().bottom - bottomHeight, bottomHeight],
+        mode: bounds(".mode-toggle"),
+      };
+    });
+    expect(frame.tab).toEqual(frame.upper);
+    expect(frame.add).toEqual(frame.upper);
+    expect(frame.mode).toEqual(frame.lower);
+
     const region = (selector: string) =>
       page
         .locator(selector)
@@ -135,6 +162,17 @@ test("Console moves existing controls and keeps the outline actions and selectio
       await expect(page.getByTestId(modal)).toBeHidden();
       if (action === "Settings") await expect(button).toBeFocused();
     }
+    await page.locator(".tiptap h1").first().click();
+    const keys = page.locator(".tandem-fmtbar-wrap .tandem-toolbar-ctl:visible");
+    await expect(keys.first()).toBeVisible();
+    const edges = await keys.evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { top, bottom } = button.getBoundingClientRect();
+        return [top, bottom - parseFloat(getComputedStyle(button).borderBottomWidth)];
+      }),
+    );
+    for (const edge of edges) expect(edge).toEqual(edges[0]);
+
     for (const width of [800, 1199, 1200, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       const track = page.getByTestId("formatting-bar-track");
