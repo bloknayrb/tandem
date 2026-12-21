@@ -239,6 +239,7 @@ function handleHighlight(color: HighlightColor) {
       <button
         type="button"
         class="fmtbar-source tandem-toolbar-ctl"
+        data-console-word={sourceViewActive ? "RETURN" : "SOURCE"}
         class:on={sourceViewActive}
         data-testid="formatbar-source-toggle"
         aria-label={sourceViewActive ? "Return to formatted editor" : "View Markdown source"}

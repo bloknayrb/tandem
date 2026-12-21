@@ -977,10 +977,10 @@ function dismissPopup() {
   editor?.chain().focus().run();
 }
 
-function openAnnotateMode() {
+function openAnnotateMode(intent: AnnotationComposerIntent = null) {
   // Ordinary toolbar entry uses the product default and must not inherit a
   // prior native-menu Private Note / Comment intent.
-  annotationIntent = null;
+  annotationIntent = intent;
   annotateMode = true;
   requestAnimationFrame(() => textareaEl?.focus());
 }
@@ -1263,7 +1263,6 @@ function handleComposerKeyDown(e: KeyboardEvent) {
           <button
             type="button"
             data-testid="popup-annotate-btn"
-            aria-label="Annotate"
             onmousedown={(e) => {
               e.preventDefault();
               openAnnotateMode();
@@ -1276,8 +1275,12 @@ function handleComposerKeyDown(e: KeyboardEvent) {
               <path d="M12 20h9" />
               <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" />
             </svg>
-            Annotate
+            <span class="ordinary-action">Annotate</span>
+            <span class="console-action">{aiDisabled ? "Annotate" : "Comment"}</span>
           </button>
+          <button type="button" class="console-action console-note tandem-toolbar-ctl"
+            onmousedown={(e) => { e.preventDefault(); openAnnotateMode("note"); }}
+            onclick={onKeyActivate(() => openAnnotateMode("note"))}>Note</button>
         </div>
       </div>
       </div>
@@ -1586,14 +1589,9 @@ function handleComposerKeyDown(e: KeyboardEvent) {
     border-color: var(--tandem-border-strong);
   }
 
-  /* Colour-neutral by #1444's rule: authorship/destination colour belongs only
-     on controls that set or change `audience`. Annotate sets none — it opens a
-     composer that defaults to outbound (openAnnotateMode clears the intent and
-     defaultAnnotationIntent resolves null → "comment"), so the private/you blue
-     it used to wear asserted the opposite of what the button does. */
-  /* Resting metrics come from .tandem-toolbar-ctl (toolbar-chrome.css); only
-     the deltas live here. Scoped selectors are (0,2,0) against the shared
-     (0,1,0), so every override below wins on specificity, not order. */
+  /* Ordinary Annotate uses the default audience (#1444). Only the explicit
+     Console Note action selects the private audience before opening. */
+  .console-action { display: none; }
   .popup-annotate-btn {
     padding: 0 15px;
     border-color: var(--tandem-border-strong);
@@ -1612,10 +1610,10 @@ function handleComposerKeyDown(e: KeyboardEvent) {
       transition: none;
     }
   }
-  .popup-annotate-btn:hover {
+  .popup-annotate-btn:hover, .console-note:hover {
     background: var(--tandem-surface-sunk);
   }
-  .popup-annotate-btn:focus-visible {
+  .popup-annotate-btn:focus-visible, .console-note:focus-visible {
     outline: 2px solid var(--tandem-accent);
     outline-offset: 1px;
   }

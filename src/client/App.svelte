@@ -185,6 +185,8 @@ import { resolveWithUndoToast } from "./panels/resolve-with-undo-toast";
 import { setThreadAnswersContext } from "./panels/thread-answers-context";
 import { useAnnotationReview } from "./panels/useAnnotationReview.svelte";
 import { createChatResume } from "./panels/useChatResume.svelte";
+import CollaborationControls from "./shell/CollaborationControls.svelte";
+import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
 import { addressedAiNotice, noticeAction } from "./status/addressed-ai-notice.js";
@@ -1314,6 +1316,8 @@ $effect(() => {
   window.addEventListener("tandem:launcher-changed", onChanged);
   return () => window.removeEventListener("tandem:launcher-changed", onChanged);
 });
+const consoleTheme = $derived(settingsState.settings.theme === "console");
+let settingsOpener = $state<HTMLButtonElement | null>(null);
 let settingsBtnEl = $state<HTMLButtonElement | null>(null);
 
 // Dev-only test hook for E2E specs that need to open the SettingsModal
@@ -1343,6 +1347,23 @@ if (import.meta.env.DEV) {
   };
 }
 let paletteOpen = $state(false);
+
+function togglePalette() {
+  // #1824: guard every opening path, but never prevent closing.
+  if (
+    !untrack(() => paletteOpen) &&
+    (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen)
+  ) {
+    return;
+  }
+  // #1123 (RW-2, RW-8): its own guard line, so the pin above stays exact.
+  if (!untrack(() => paletteOpen) && modelPickerOpen) return;
+  // ADR-057 PR 2: nor over the Version history. Its own line, same reason.
+  if (!untrack(() => paletteOpen) && versionHistoryOpen) return;
+  // ADR-057 PR 4: nor over the compare view. Same reason.
+  if (!untrack(() => paletteOpen) && compareOpen) return;
+  paletteOpen = !untrack(() => paletteOpen);
+}
 let fileOpenDialogOpen = $state(false);
 
 // Open-file action: native picker in Tauri, FileOpenDialog modal in the
@@ -1374,24 +1395,22 @@ function requestOpenFile(): Promise<void> {
 const updateAvailable = createUpdateAvailable();
 
 function openSettingsModalWithAck() {
-  // cr-3 (#1713 follow-up): the effect above only closes Settings on the
-  // false→true transition of shouldShowWizard — it does not re-fire while
-  // the wizard is already showing, so it can't stop a later Settings open
-  // from every entry point routed through here (keyboard shortcut, toolbar,
-  // command palette, the model-chip shortcut). Refuse instead.
+  // #1713: prevent every entry point from opening over an already visible wizard.
   if (shouldShowWizard) return;
   // #1123 (RW-2): nor over the first-run local-model window.
   if (modelPickerOpen) return;
+  const active = document.activeElement;
+  settingsOpener =
+    consoleTheme &&
+    active instanceof HTMLButtonElement &&
+    active.matches(".console-footer button, .model-chip")
+      ? active
+      : null;
   updateAvailable.acknowledge();
   settingsModalOpen = true;
 }
 
-// #1123 Label decision L2: the title bar's chip shows only while chat is set
-// to the local model (the pill's own `localChatSetting`), the licence does not
-// refuse AI, the list has loaded and the saved Default is an enabled local
-// model. The whole decision is `resolveDefaultModelChip` (unit-tested); the
-// `? : null` wrapper at the prop keeps the chip hidden while dark. Pinned by
-// tests/client/app-model-chip-wiring.test.ts.
+// Keep one gate for both placements (#1123).
 const defaultModelLabel = $derived(
   resolveDefaultModelChip({
     defaultModelId: modelsStore.defaultModelId,
@@ -1401,6 +1420,7 @@ const defaultModelLabel = $derived(
     aiOff: aiReadiness.aiNotice !== null,
   }),
 );
+const modelChip = $derived(BYO_MODELS_ENABLED ? defaultModelLabel : null);
 
 // `initialTabId` is applied only on the closed → open transition, so a
 // mid-open chip click leaves the user's current tab alone.
@@ -2193,24 +2213,7 @@ const dispatch: Partial<Record<ShortcutId, ShortcutHandler>> = {
   },
   "toggle-palette": (e) => {
     e.preventDefault();
-    // #1824 item I / cr-2: same class as #1713's wizard/settings stacking
-    // bug — guard the OPEN path only, so an already-open palette still
-    // closes regardless of any other modal. Covers every focus-trapping or
-    // exclusive surface the palette could otherwise stack over: Settings,
-    // Help, the first-run wizard, and the file-open dialog.
-    if (
-      !untrack(() => paletteOpen) &&
-      (settingsModalOpen || showHelp || shouldShowWizard || fileOpenDialogOpen)
-    ) {
-      return;
-    }
-    // #1123 (RW-2, RW-8): its own guard line, so the pin above stays exact.
-    if (!untrack(() => paletteOpen) && modelPickerOpen) return;
-    // ADR-057 PR 2: nor over the Version history. Its own line, same reason.
-    if (!untrack(() => paletteOpen) && versionHistoryOpen) return;
-    // ADR-057 PR 4: nor over the compare view. Same reason.
-    if (!untrack(() => paletteOpen) && compareOpen) return;
-    paletteOpen = !untrack(() => paletteOpen);
+    togglePalette();
   },
   "new-scratchpad": (e) => {
     // Slightly looser than `shouldIgnoreShortcut`: only the tagName check, no
@@ -2610,22 +2613,8 @@ const documentWorkspace = createDocumentWorkspace({
 const editorScrollTabIndex = $derived(
   isReadOnly && !documentWorkspace.inSourceView ? 0 : undefined,
 );
-/**
- * Pre-narrowed to a plain boolean so `ScrollPill`'s effect subscribes to THIS
- * derived (which equality-checks its own value) rather than to `activeTab`,
- * whose identity churns whenever the tab array updates for unrelated reasons —
- * that would rebuild every listener and drop any drag in flight.
- *
- * Excluded in source view: `SourceView`'s textarea is its own scroller with its
- * own native bar, so a second affordance 5px outboard of it is noise. The
- * exclusion is also working around a defect it did not cause —
- * `.source-view-container`'s `height: 100%` resolves against the scroller's
- * CONTENT box, so `.editor-scroll` reports phantom overflow of exactly its own
- * padding for the whole session (which also leaves `scroll-fade`'s mask on a
- * surface that never scrolls). Fixing that height resolution would let this
- * term go away; until then the pill declines rather than scrubbing ~100px of
- * nothing.
- */
+/** A stable boolean avoids interrupting a drag on unrelated tab updates.
+ * SourceView scrolls its own textarea. The padded outer scroller reports phantom overflow. */
 const scrollPillEnabled = $derived(
   settingsState.settings.scrollPill && !!activeTab && !documentWorkspace.inSourceView,
 );
@@ -3048,6 +3037,7 @@ function dismissModelPicker() {
 </script>
 
 <div
+  style:--console-col={consoleTheme && effectiveLeftVisible ? `${dragResizeLeft.width}px` : undefined}
   data-tandem-mode={modeState.tandemMode}
   style="display: flex; flex-direction: column; height: 100vh; background: var(--tandem-bg); color: var(--tandem-fg);"
 >
@@ -3061,7 +3051,7 @@ function dismissModelPicker() {
     }}
     onOpenSettings={openSettingsModalWithAck}
     updateAvailable={updateAvailable.showDot}
-    defaultModelLabel={BYO_MODELS_ENABLED ? defaultModelLabel : null}
+    defaultModelLabel={modelChip}
     onOpenModelsSettings={openModelsSettings}
     bind:settingsBtn={settingsBtnEl}
     center={titleBarTabs}
@@ -3275,6 +3265,15 @@ function dismissModelPicker() {
             headings={headingsState.headings}
             visible={true}
           />
+          {#if consoleTheme}
+            <ConsoleFooter
+              editor={documentWorkspace.inSourceView ? null : editor}
+              labels={effectiveShortcutLabels}
+              onCommands={togglePalette}
+              onHelp={() => { if (!modelPickerOpen) showHelp = true; }}
+              onSettings={openSettingsModalWithAck}
+            />
+          {/if}
           {@render edgeCollapse("left", toggleLeftPanel)}
         </div>
         <PeekStrip
@@ -3445,50 +3444,57 @@ function dismissModelPicker() {
       </div>
     </div>
 
-    <StatusBar
-      connected={yjsSync.connected}
-      connectionStatus={yjsSync.connectionStatus}
-      reconnectAttempts={yjsSync.reconnectAttempts}
-      disconnectedSince={yjsSync.disconnectedSince}
-      claudeStatus={claudeActivity.status}
-      claudeStatusBy={claudeActivity.statusBy}
-      claudeActive={claudeActivity.active}
-      aiLiveIndicator={aiReadiness.liveIndicator}
-      aiState={aiReadiness.state}
-      aiLauncherRunning={aiReadiness.launcherRunning}
-      aiLauncherCwd={aiReadiness.launcherCwd}
-      aiLauncherBusy={aiReadiness.launcherBusy}
-      aiLauncherAttached={aiReadiness.launcherAttached}
-      aiLocalChat={localChatSetting}
-      aiLauncherRestarting={aiReadiness.launcherRestarting}
-      aiLauncherStarting={aiReadiness.launcherStarting}
-      aiLauncherStandby={aiReadiness.launcherStandby}
-      aiLauncherStandbyRecent={aiReadiness.launcherStandbyRecent}
-      aiSessionCount={aiReadiness.sessionCount}
-      aiLauncherFailure={aiReadiness.launcherFailure}
-      aiLauncherFailureDismissed={launcherFailureShown === null}
-      onDismissLauncherFailure={dismissLauncherFailure}
-      aiChip={aiReadiness.chip}
-      onConnectAi={connectAi}
-      onRestartClaude={restartClaude}
-      onStartClaude={startClaude}
-      startTakeBack={ownerTakeBackText}
-      onOpenLicenseSettings={openLicenseSettings}
-      aiNotice={aiReadiness.aiNotice}
-      soloMode={modeState.tandemMode === "solo"}
-      pushDelivery={aiReadiness.pushDelivery}
-      claudeWorkingTool={claudeActivity.working?.tool ?? null}
-      claudeWorkingBy={claudeActivity.workingBy}
-      readOnly={isReadOnly}
-      saving={saveStore.saving}
-      lastSaveOk={saveStore.lastSaveOk}
-      {editor}
-      {heldCount}
-      {cwdDriftView}
-      onRelaunchInFolder={relaunchInDriftFolder}
-      onDismissDrift={dismissDriftNudge}
-      onOptOutDrift={optOutOfDriftNudgePermanently}
-    />
+    <div class="status-dock" style:display={consoleTheme ? undefined : "contents"}>
+      {#if consoleTheme}
+        <CollaborationControls footer tandemMode={modeState.tandemMode}
+          onModeChange={modeState.setTandemMode} defaultModelLabel={modelChip}
+          onOpenModelsSettings={openModelsSettings} />
+      {/if}
+      <StatusBar
+        connected={yjsSync.connected}
+        connectionStatus={yjsSync.connectionStatus}
+        reconnectAttempts={yjsSync.reconnectAttempts}
+        disconnectedSince={yjsSync.disconnectedSince}
+        claudeStatus={claudeActivity.status}
+        claudeStatusBy={claudeActivity.statusBy}
+        claudeActive={claudeActivity.active}
+        aiLiveIndicator={aiReadiness.liveIndicator}
+        aiState={aiReadiness.state}
+        aiLauncherRunning={aiReadiness.launcherRunning}
+        aiLauncherCwd={aiReadiness.launcherCwd}
+        aiLauncherBusy={aiReadiness.launcherBusy}
+        aiLauncherAttached={aiReadiness.launcherAttached}
+        aiLocalChat={localChatSetting}
+        aiLauncherRestarting={aiReadiness.launcherRestarting}
+        aiLauncherStarting={aiReadiness.launcherStarting}
+        aiLauncherStandby={aiReadiness.launcherStandby}
+        aiLauncherStandbyRecent={aiReadiness.launcherStandbyRecent}
+        aiSessionCount={aiReadiness.sessionCount}
+        aiLauncherFailure={aiReadiness.launcherFailure}
+        aiLauncherFailureDismissed={launcherFailureShown === null}
+        onDismissLauncherFailure={dismissLauncherFailure}
+        aiChip={aiReadiness.chip}
+        onConnectAi={connectAi}
+        onRestartClaude={restartClaude}
+        onStartClaude={startClaude}
+        startTakeBack={ownerTakeBackText}
+        onOpenLicenseSettings={openLicenseSettings}
+        aiNotice={aiReadiness.aiNotice}
+        soloMode={modeState.tandemMode === "solo"}
+        pushDelivery={aiReadiness.pushDelivery}
+        claudeWorkingTool={claudeActivity.working?.tool ?? null}
+        claudeWorkingBy={claudeActivity.workingBy}
+        readOnly={isReadOnly}
+        saving={saveStore.saving}
+        lastSaveOk={saveStore.lastSaveOk}
+        {editor}
+        {heldCount}
+        {cwdDriftView}
+        onRelaunchInFolder={relaunchInDriftFolder}
+        onDismissDrift={dismissDriftNudge}
+        onOptOutDrift={optOutOfDriftNudgePermanently}
+      />
+    </div>
 
     <SettingsModal
       open={settingsModalOpen}
@@ -3500,8 +3506,8 @@ function dismissModelPicker() {
       }}
       settings={settingsState.settings}
       onUpdate={settingsState.updateSettings}
-      returnFocusEl={settingsBtnEl}
-      triggerEl={settingsBtnEl}
+      returnFocusEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
+      triggerEl={settingsOpener ?? settingsBtnEl}
       connected={yjsSync.connected}
       reconnectAttempts={yjsSync.reconnectAttempts}
       initialTabId={nextSettingsTabId}
@@ -4071,23 +4077,8 @@ function dismissModelPicker() {
 {/snippet}
 
 <style>
-  /* Measured wrapper for the top-of-shell banners (see markup above).
-
-     `flex-shrink: 0` is DEFENSIVE, and the reason is narrower than it looks:
-     wrapping does not by itself make the stack shrinkable, because a column
-     flex item with `overflow: visible` gets `min-height: auto`, whose
-     content-based minimum is its full min-content height — the same floor each
-     banner already had as a direct child. It earns its place as the guard for
-     the one case that WOULD shrink: adding `overflow: hidden` here drops that
-     automatic minimum to 0, at which point the wrapper compresses while its
-     block children overflow, getBoundingClientRect() under-reports the height,
-     and the pill lands back on the banner text.
-
-     So: no `overflow: hidden` (it also clips the banners' slide-in, which
-     translates from -100% over the titlebar, and their box-shadow), and no
-     `display: contents` (it erases the box entirely — ResizeObserver skips
-     box-less elements and getBoundingClientRect returns zeros). No padding,
-     border, margin or gap either, per rule 2 of the index.html contract. */
+  /* Preserve the measured banner height and slide-in. No clipping, display:contents,
+     or extra spacing (index.html banner clearance contract). */
   .banner-stack {
     flex-shrink: 0;
   }

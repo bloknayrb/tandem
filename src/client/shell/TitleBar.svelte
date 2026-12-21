@@ -3,10 +3,10 @@ import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
 import type { Window as TauriWindow } from "@tauri-apps/api/window";
 import { onDestroy, onMount, type Snippet } from "svelte";
 import type { TandemMode } from "../../shared/types";
-import ModeToggle from "../editor/toolbar/ModeToggle.svelte";
 import { type ThemePreference } from "../hooks/useTandemSettings.svelte";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
+import CollaborationControls from "./CollaborationControls.svelte";
 import { brandMenuThemeOptions } from "./theme-options";
 
 interface Props {
@@ -332,34 +332,8 @@ function chooseHelp() {
 
   <div class="title-bar-spacer" data-tauri-drag-region></div>
 
-  <div class="title-bar-actions">
-    {#if defaultModelLabel && onOpenModelsSettings}
-      <button
-        type="button"
-        class="model-chip"
-        data-testid="titlebar-default-model"
-        aria-label={`Chat is set to your local model: ${defaultModelLabel}. Open Settings → Models.`}
-        title={`Chat is set to your local model: ${defaultModelLabel}`}
-        onclick={onOpenModelsSettings}
-      >
-        <span class="model-chip-dot" aria-hidden="true"></span>
-        <span class="model-chip-label">{defaultModelLabel}</span>
-      </button>
-    {/if}
-  </div>
-
-  <!-- Keep the collaboration toggle immediately beside the native window
-       controls. Dynamic titlebar content lives to its left, so Connect/Restart,
-       source-view eligibility, and document format can no longer move this
-       control's bounding box. -->
-  {#if tandemMode && onModeChange}
-    <div
-      class="title-bar-mode"
-      class:native-window-row={isTauriRuntime()}
-      data-tauri-drag-region="false"
-    >
-      <ModeToggle {tandemMode} {onModeChange} />
-    </div>
+  {#if theme !== "console"}
+    <CollaborationControls {tandemMode} {onModeChange} {defaultModelLabel} {onOpenModelsSettings} />
   {/if}
 
   {#if isTauriRuntime()}
@@ -702,68 +676,6 @@ function chooseHelp() {
   }
 
   .brand-theme-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .title-bar-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-2);
-    padding: 0 var(--tandem-space-2);
-    flex-shrink: 0;
-    /* Same z-index lift reason as .title-bar-center — buttons need to sit
-       above decorum's overlay drag-region to receive clicks. */
-    position: relative;
-    z-index: var(--tandem-z-titlebar);
-  }
-
-  .title-bar-mode {
-    display: inline-flex;
-    align-items: center;
-    flex: 0 0 auto;
-    position: relative;
-    z-index: var(--tandem-z-titlebar);
-  }
-  .title-bar-mode.native-window-row {
-    height: 30px;
-    margin-top: -14px;
-    align-self: flex-start;
-  }
-
-  /* #659 default-model chip. Sits in the right action cluster; clicking
-     opens Settings → Models. Compact so it doesn't crowd the toolbar; the
-     accent-tinted dot signals "active model" without occupying the same
-     visual slot as the Claude-active status dot on the brand side. */
-  .model-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 22px;
-    padding: 0 8px;
-    margin: 0 4px;
-    background: var(--tandem-surface);
-    border: 1px solid var(--tandem-border);
-    border-radius: var(--tandem-r-pill);
-    color: var(--tandem-fg-muted);
-    font-size: 11px;
-    font-weight: 500;
-    cursor: pointer;
-    max-width: 160px;
-  }
-  .model-chip:hover {
-    background: var(--tandem-surface-muted);
-    color: var(--tandem-fg);
-  }
-  .model-chip-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: var(--tandem-r-circle);
-    background: var(--tandem-accent);
-    flex-shrink: 0;
-  }
-  .model-chip-label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -1,52 +1,69 @@
-/*
- * Console theme shapes — the LCARS-style easter egg (see console-unlock.svelte.ts).
- *
- * Colours come only from the console block's tokens in index.html
- * (`--tandem-lcars-*` and the semantic families); this file holds shapes.
- * Every rule but the swatch is scoped to `:root[data-theme="console"]`, whose
- * weight (0,3,0) beats a component's scoped class (0,2,0) without !important.
- *
- * Case: uppercase is for static chrome labels only. File names, card bodies
- * and chat text keep the user's own case.
- */
-
-/* The brand menu's swatch must show Console's colour while the user is still
-   in another theme, so this one rule is unscoped. TitleBar's scoped
-   `.brand-theme-dot` sets no background, so nothing outranks it. */
+/* Console chrome. Keep the structural layout independent of decoration so
+   forced colors can remove the strokes without moving any hit targets. */
 .brand-theme-sw[data-theme-swatch="console"] .brand-theme-dot {
   background: var(--tandem-swatch-console);
 }
-
-/* ---- Frame: the two LCARS elbows ---------------------------------------
-   Fixed, decorative and click-through. The top elbow runs along the window's
-   top edge and down the left; the bottom one closes the frame. A thick border
-   plus a large outer radius gives the elbow its inner curve for free. */
-:root[data-theme="console"] body::before,
-:root[data-theme="console"] body::after {
+:root[data-theme="console"] {
+  --console-inset: clamp(6px, 1.1vw, 16px);
+  --console-col: 24px;
+}
+:root[data-theme="console"] [data-tandem-mode] {
+  padding-inline: var(--console-inset);
+  box-sizing: border-box;
+}
+:where(:root[data-theme="console"]) :is(button, input, select, textarea) {
+  font-family: var(--tandem-font-sans);
+}
+:root[data-theme="console"] .title-bar {
+  padding: 14px 0 4px;
+  gap: 6px;
+}
+:root[data-theme="console"] .title-bar-spacer-fixed {
+  flex-basis: min(calc(var(--console-col) + 40px), 42vw);
+  position: relative;
+  z-index: var(--tandem-z-base);
+}
+:root[data-theme="console"] .title-bar-spacer-fixed::before,
+:root[data-theme="console"] .status-dock::before {
   content: "";
-  position: fixed;
+  position: absolute;
   left: 0;
-  width: calc(100vw - 172px);
-  height: 50vh;
-  border-left: 10px solid var(--tandem-lcars-orange);
+  width: min(calc(var(--console-col) + 40px), 42vw);
+  height: 100%;
+  box-sizing: border-box;
+  border-left: min(var(--console-col), calc(42vw - 40px)) solid;
   pointer-events: none;
-  z-index: 1;
 }
-:root[data-theme="console"] body::before {
-  top: 0;
-  border-top: 8px solid var(--tandem-lcars-orange);
-  border-top-left-radius: 40px;
+:root[data-theme="console"] .title-bar-spacer-fixed::before {
+  top: 1px;
+  height: calc(100% + var(--tandem-rail-top-clearance) + 3px);
+  z-index: var(--tandem-z-base);
+  color: var(--tandem-lcars-orange);
+  border-top: 30px solid;
+  border-top-left-radius: 60px;
+  background:
+    radial-gradient(circle at bottom right, transparent 39px, currentColor 40px) top left / 40px
+    40px no-repeat padding-box;
 }
-:root[data-theme="console"] body::after {
+:root[data-theme="console"] .status-dock::before {
   bottom: 0;
-  width: calc(100vw - 180px);
-  border-left-color: var(--tandem-lcars-lilac);
-  border-bottom: 8px solid var(--tandem-lcars-lilac);
-  border-bottom-left-radius: 40px;
+  height: calc(var(--tandem-status-clearance-total) - var(--tandem-space-3) - 4px);
+  color: var(--tandem-lcars-red);
+  border-bottom: 30px solid;
+  border-bottom-left-radius: 45px;
+}
+:root[data-theme="console"] .title-bar-center > div::after {
+  content: "";
+  flex: 1;
+  border-top: 30px solid var(--tandem-lcars-red);
+  margin-left: 6px;
+  pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-theme="console"] body:not(.tandem-reduce-motion)::before,
-  :root[data-theme="console"] body:not(.tandem-reduce-motion)::after {
+  :root[data-theme="console"]
+    body:not(.tandem-reduce-motion)
+    :is(.title-bar-spacer-fixed, .status-dock)::before,
+  :root[data-theme="console"] body:not(.tandem-reduce-motion) .title-bar-center > div::after {
     animation-name: tandem-console-sweep;
     animation-duration: 400ms;
     animation-timing-function: ease-out;
@@ -57,149 +74,855 @@
     clip-path: inset(0 100% 0 0);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(0);
   }
 }
-/* The OS owns every colour in Windows High Contrast; drop the decoration. */
-@media (forced-colors: active) {
-  :root[data-theme="console"] body::before,
-  :root[data-theme="console"] body::after {
-    display: none;
-  }
+:root[data-theme="console"] .title-bar-left {
+  order: 1;
+  z-index: var(--tandem-z-titlebar);
 }
-
-/* Form controls default to the system face; give them Antonio unless a
-   component chose a face itself (`:where` keeps this at element weight). */
-:where(:root[data-theme="console"]) :is(button, input, select, textarea) {
-  font-family: var(--tandem-font-sans);
+:root[data-theme="console"] .title-bar-spacer-sm {
+  order: 2;
+  flex-basis: 6px;
 }
-
-/* Move the whole app clear of the left frame bar, so nothing flush with the
-   window edge (rails, the editor column) is drawn under it. Horizontal only:
-   the app's root is 100vh tall, and the top and bottom bands sit over the
-   title bar's drag strip and the empty edge under the status pills. */
-:root[data-theme="console"] #root {
-  padding-left: 10px;
+:root[data-theme="console"] .title-bar-controls {
+  order: 3;
+  gap: 2px;
+  margin: 0;
 }
-
-/* ---- Focus: on the LCARS blocks the orange accent ring would vanish, so
-   there it sits on the black gap outside the block. Scoped to the blocks:
-   other rings are inset on purpose (overflow-clipped groups, rail seams). */
-:root[data-theme="console"] :is(.tab-add-pill, .rail-tab, .mode-toggle button):focus-visible {
-  outline-offset: 2px;
+:root[data-theme="console"] .title-bar-btn {
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
 }
-/* TabItem rings itself in --tandem-border, which the tab re-points to
-   transparent below; give it a real colour. */
-:root[data-theme="console"] .tab-pill:focus-visible {
-  outline: 2px solid var(--tandem-lcars-periwinkle);
-  outline-offset: 2px;
+:root[data-theme="console"] .title-bar-close {
+  background: var(--tandem-lcars-red);
+  border-radius: 0 20px 20px 0;
 }
-
-/* ---- Title bar: tabs are tan blocks, the active one orange. -------------
-   TabItem paints itself with inline styles from tokens, so the tab re-points
-   those tokens on itself rather than fighting the inline declarations. */
+:root[data-theme="console"] .brand-mark {
+  display: none;
+}
+:root[data-theme="console"] .brand-btn {
+  width: auto;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  color: var(--tandem-lcars-orange);
+  border-radius: 0;
+}
+:root[data-theme="console"] .brand-btn::after {
+  content: "TANDEM ▾";
+  font: 600 21px var(--tandem-font-sans);
+  letter-spacing: 0.14em;
+}
+:root[data-theme="console"] .brand-menu {
+  width: min(300px, calc(100vw - 32px));
+  max-height: calc(100vh - 70px);
+  overflow-y: auto;
+  left: auto;
+  right: 0;
+  padding: 6px;
+  border-radius: 16px 0 16px 0;
+  background: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .brand-menu-heading,
+:root[data-theme="console"] .brand-menu-item,
+:root[data-theme="console"] .brand-theme-sw {
+  background: var(--tandem-lcars-blue);
+  color: var(--tandem-lcars-ink);
+  border: 0;
+  border-radius: 0;
+  text-transform: uppercase;
+  font-size: 14px;
+}
+:root[data-theme="console"] .brand-menu-heading,
+:root[data-theme="console"] .brand-theme-sw.on {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .brand-menu-heading {
+  padding: 6px;
+}
+:root[data-theme="console"] .brand-menu-item {
+  min-height: 40px;
+  background: var(--tandem-lcars-tan);
+  margin-top: 4px;
+}
+:root[data-theme="console"] .brand-menu-item:last-child {
+  background: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] :is(.brand-menu-kbd, .brand-theme-label) {
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .brand-theme-dot {
+  border-radius: 0;
+  box-shadow: 0 0 0 1px var(--tandem-lcars-ink);
+}
 :root[data-theme="console"] .tab-pill {
+  --tandem-r-pill: 0px;
   --tandem-surface: var(--tandem-lcars-tan);
-  --tandem-surface-muted: var(--tandem-lcars-tan);
+  --tandem-surface-muted: var(--tandem-surface);
   --tandem-fg: var(--tandem-lcars-ink);
   --tandem-fg-muted: var(--tandem-lcars-ink);
   --tandem-fg-subtle: var(--tandem-lcars-ink);
   --tandem-border: transparent;
   --tandem-shadow-1: none;
-  /* The unsaved dot and saved tick would vanish on a tan/orange block. */
   --tandem-warning: var(--tandem-lcars-ink);
   --tandem-success: var(--tandem-lcars-ink);
 }
-:root[data-theme="console"] .tab-pill[data-active="true"] {
+:root[data-theme="console"] .tab-flip:nth-child(3n + 2) .tab-pill {
+  --tandem-surface: var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"] .tab-flip:nth-child(3n) .tab-pill {
+  --tandem-surface: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .tab-flip .tab-pill[data-active="true"] {
   --tandem-surface: var(--tandem-lcars-orange);
-  --tandem-surface-muted: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .tab-pill .tab-close {
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+  border-radius: 0;
+}
+:root[data-theme="console"] .tab-pill .tab-owner-badge {
+  color: var(--tandem-lcars-ink);
+  background: transparent;
 }
 :root[data-theme="console"] .tab-add-pill {
-  background: var(--tandem-lcars-peach);
+  background: var(--tandem-lcars-blue);
   color: var(--tandem-lcars-ink);
   border-color: transparent;
+  border-radius: 0;
 }
-
+:root[data-theme="console"] .status-dock {
+  position: fixed;
+  bottom: var(--tandem-space-3);
+  left: var(--console-inset);
+  right: calc(160px + var(--console-inset));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: min(calc(var(--console-col) + 46px), 42vw);
+  z-index: var(--tandem-z-sticky);
+  min-height: 30px;
+}
+:root[data-theme="console"] .status-dock::after {
+  content: "";
+  flex: 1;
+  border-top: 30px solid var(--tandem-lcars-periwinkle);
+  pointer-events: none;
+}
+:root[data-theme="console"] .status-dock .title-bar-mode {
+  order: -1;
+}
+:root[data-theme="console"] .status-dock .title-bar-actions {
+  padding: 0;
+}
+:root[data-theme="console"] .status-dock .title-bar-actions:empty {
+  display: none;
+}
+:root[data-theme="console"] .model-chip {
+  background: var(--tandem-lcars-lilac);
+  color: var(--tandem-lcars-ink);
+  border: none;
+  height: 30px;
+  margin: 0;
+  border-radius: 0;
+  max-width: 130px;
+}
+:root[data-theme="console"] .model-chip-dot {
+  background: var(--tandem-lcars-ink);
+}
 :root[data-theme="console"] .mode-toggle {
   background: var(--tandem-lcars-bluegrey);
   border-color: transparent;
+  border-radius: 0;
 }
 :root[data-theme="console"] .mode-toggle .thumb {
+  background: transparent;
+}
+:root[data-theme="console"] .mode-toggle button.on {
   background: var(--tandem-lcars-orange);
+  border-radius: 0;
 }
 :root[data-theme="console"] .mode-toggle button {
   color: var(--tandem-lcars-ink);
-}
-:root[data-theme="console"] :is(.mode-toggle button, .rail-tab) {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-
-/* ---- Floating chrome: black pills ringed in LCARS colour; elevation
-   shadows would vanish on #000 anyway. */
 :root[data-theme="console"] .tandem-floating-pill {
   --c7-pill-shadow: none;
   border: 2px solid var(--tandem-lcars-bluegrey);
 }
-:root[data-theme="console"] .tandem-status-pill {
-  border-color: var(--tandem-lcars-lilac);
+:root[data-theme="console"] .status-dock .tandem-status-pill {
+  --tandem-font-mono: var(--tandem-font-sans);
+  position: static !important;
+  min-width: 0;
+  max-width: 100% !important;
+  background: var(--tandem-lcars-ink);
+  border: none;
+  border-radius: 0;
+  font-size: 14px !important;
+  padding: 4px !important;
+  overflow-x: auto !important;
 }
-:root[data-theme="console"] .tandem-fmtbar-wrap .tandem-floating-pill {
-  border-color: var(--tandem-lcars-periwinkle);
+:root[data-theme="console"] .activity-anchor {
+  right: var(--console-inset);
+}
+:root[data-theme="console"] .activity-anchor .activity-shell:not(.open) {
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+  border-radius: 0 20px 20px 0;
+  border: 0;
+}
+:root[data-theme="console"] .activity-anchor .pill-row {
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+  height: 30px;
+  text-transform: uppercase;
+  font-size: 14px;
+}
+@media (max-width: 980px) {
+  :root[data-theme="console"] .status-dock {
+    padding-left: 32px;
+  }
+  :root[data-theme="console"] .status-dock::before {
+    width: 26px;
+    border-left-width: 20px;
+  }
+  :root[data-theme="console"] .model-chip {
+    max-width: 80px;
+  }
 }
 
-/* ---- Side panel: Annotations / Chat as blocks. -------------------------- */
+/* The outline list scrolls independently of its real commands. */
+:root[data-theme="console"] .rail-shell {
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .rail-shell.collapsed {
+  width: 24px;
+}
+:root[data-theme="console"] .rail-shell .peek-strip {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .rail-shell .peek-strip-right {
+  background: var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"] .peek-strip :is(.peek-label, .peek-chevron) {
+  color: var(--tandem-lcars-ink);
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .rail-full-left > div:first-child {
+  padding-bottom: 0 !important;
+}
+:root[data-theme="console"] .rail-full-left nav {
+  min-height: 0;
+}
+:root[data-theme="console"] .outline-header-label {
+  text-transform: uppercase;
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+  text-align: right;
+  padding: 6px 14px;
+  font-size: 15px;
+}
+:root[data-theme="console"] .outline-search-pill {
+  background: var(--tandem-lcars-ink);
+  border: 2px solid var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y {
+  padding: 0 !important;
+  background: var(--tandem-lcars-red);
+  mask-image: none;
+}
+:root[data-theme="console"] .rail-full-left ul {
+  background: var(--tandem-lcars-ink);
+  padding-bottom: 6px !important;
+}
+:root[data-theme="console"] .rail-full-left li {
+  --row: var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] .rail-full-left li + li {
+  margin-top: 6px;
+}
+:root[data-theme="console"] .rail-full-left li:nth-child(4n + 2) {
+  --row: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .rail-full-left li:nth-child(4n + 3) {
+  --row: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .rail-full-left li:nth-child(4n) {
+  --row: var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"] .outline-item {
+  --tandem-accent: var(--tandem-lcars-ink);
+  --tandem-fg: var(--tandem-lcars-ink);
+  --tandem-fg-muted: var(--tandem-lcars-ink);
+  --tandem-fg-subtle: var(--tandem-lcars-ink);
+  background: var(--row) !important;
+  min-height: clamp(36px, 7vh, 80px);
+  text-align: right !important;
+  align-items: flex-end !important;
+  border-radius: 0;
+  font-size: 15px !important;
+}
+:root[data-theme="console"] .outline-number {
+  display: inline;
+  margin-right: 0.4em;
+}
+:root[data-theme="console"] .outline-item[aria-current] {
+  --row: var(--tandem-lcars-orange);
+  box-shadow: inset 5px 0 var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .console-footer {
+  display: grid;
+  gap: 6px;
+  padding: 0 12px 0 0;
+  max-height: 60%;
+  overflow-y: auto;
+  background: var(--tandem-lcars-ink);
+  text-transform: uppercase;
+  flex: none;
+}
+:root[data-theme="console"] .console-footer span {
+  background: var(--tandem-lcars-red);
+  text-align: right;
+  color: var(--tandem-lcars-ink);
+  padding: 6px 12px;
+}
+:root[data-theme="console"] .console-footer button {
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+  text-transform: uppercase;
+  border: 0;
+  font-size: 14px;
+  padding: 8px;
+  min-height: clamp(28px, 5vh, 48px);
+}
+:root[data-theme="console"] .console-footer button + button {
+  background: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .console-footer button:last-child {
+  background: var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] .console-footer kbd {
+  font: inherit;
+}
+:root[data-theme="console"] .rail-shell-right:not(.collapsed) .rail-full-right {
+  box-sizing: border-box;
+  padding-right: 24px;
+}
+:root[data-theme="console"] .rail-shell-right:not(.collapsed) .panel-edge-collapse-right::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  border-radius: 0 36px 14px 14px;
+  pointer-events: none;
+  background: linear-gradient(
+    var(--tandem-lcars-orange) 0 20%,
+    var(--tandem-lcars-ink) 20% calc(20% + 6px),
+    var(--tandem-lcars-bluegrey) calc(20% + 6px) 28%,
+    var(--tandem-lcars-ink) 28% calc(28% + 6px),
+    var(--tandem-lcars-periwinkle) calc(28% + 6px)
+  );
+}
+:root[data-theme="console"] .rail-shell-right:not(.collapsed) .panel-edge-collapse-right::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  right: 0;
+  top: 0;
+  width: 24px;
+  height: 32px;
+  opacity: 1;
+  background: var(--tandem-lcars-orange);
+  border-radius: 0 32px 0 0;
+}
+:root[data-theme="console"] .rail-tabs-row {
+  margin: 0 0 12px;
+}
 :root[data-theme="console"] .rail-tabs-track {
   background: transparent;
-  border-color: transparent;
+  border: 0;
   gap: 6px;
+  padding: 0;
+  min-width: 0;
 }
 :root[data-theme="console"] .rail-tab {
   background: var(--tandem-lcars-bluegrey);
   color: var(--tandem-lcars-ink);
-  border-radius: var(--tandem-r-pill);
+  border-radius: 0;
+  min-height: 32px;
+  text-transform: uppercase;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+:root[data-theme="console"] .rail-tab:first-child {
+  border-radius: 18px 0 0 0;
 }
 :root[data-theme="console"] .rail-tab.on {
-  background: var(--tandem-lcars-orange);
+  background: var(--tandem-lcars-blue);
+  color: var(--tandem-lcars-ink);
+  box-shadow: inset 0 -3px var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .rail-tab:hover:not(.on) {
   color: var(--tandem-lcars-ink);
 }
 
-/* ---- Cards: a bracket bar on the left, coloured by kind; a note's bar is
-   broken, the console's mark for "private". */
-:root[data-theme="console"] :is(.tandem-annotation-card, .chat-bubble) {
-  border: 0;
-  border-left: 10px solid var(--tandem-lcars-periwinkle);
-  border-radius: var(--tandem-r-5) var(--tandem-r-2) var(--tandem-r-2) var(--tandem-r-5);
+/* A single control strip. Black gutters separate tasks, fine cuts separate
+   keys. Round the outside keys only so open menus can leave the strip. */
+:root[data-theme="console"] .tandem-fmtbar-wrap {
+  --key-size: 30px;
+  --cut: 2px;
+  --group-gap: 6px;
 }
-/* Drop the resting shadow only: a card's focus and review-target rings are
-   box-shadows too, and must survive. */
+/* Spend only spare space on aligning the tools with the document.
+   Yield the entire offset before the toolbar track starts to clip. */
+:root[data-theme="console"] .tandem-fmtbar-wrap::before {
+  content: "";
+  flex: 0 1 var(--console-col);
+  pointer-events: none;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap > .tandem-floating-pill {
+  flex: none;
+  background: var(--tandem-lcars-ink);
+  border: 0;
+  border-radius: 0;
+  gap: var(--cut);
+}
 :root[data-theme="console"]
-  :is(.tandem-annotation-card, .chat-bubble):not(:focus-visible, .is-review-target) {
+  .tandem-fmtbar-wrap
+  :is(.format-tools, [data-testid="formatting-bar-track"], .highlight-picker-wrap) {
+  gap: var(--cut) !important;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .tandem-toolbar-sep {
+  width: var(--group-gap);
+  margin: 0;
+  background: transparent;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .tandem-toolbar-ctl {
+  color: var(--tandem-lcars-ink);
+  background: var(--key-fill, var(--tandem-lcars-tan));
+  border: 0;
+  border-radius: 0;
+  height: var(--key-size);
+  min-width: var(--key-size);
+  padding-inline: 6px;
+  flex: none;
+  font: 600 14px / 1 var(--tandem-font-sans);
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"] {
+  --key-fill: var(--tandem-lcars-bluegrey);
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"]:first-child {
+  border-radius: 20px 0 0 20px;
+  padding-left: 12px;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="heading"] {
+  --key-fill: var(--tandem-lcars-peach);
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="heading"] svg {
+  color: currentColor !important;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="block"] {
+  --key-fill: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .highlight-picker-wrap {
+  --key-fill: var(--tandem-lcars-peach);
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .highlight-swatch-preview {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--tandem-lcars-ink);
+  border-radius: 50%;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .split {
+  background: var(--tandem-lcars-ink);
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: var(--cut);
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .split-div {
+  display: none;
+}
+:root[data-theme="console"]
+  .tandem-fmtbar-wrap
+  :is(.dm-trigger, .half-main, .half-caret, .fmtbar-source) {
+  --key-fill: var(--tandem-lcars-blue);
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .half-caret {
+  min-width: 20px;
+  padding: 0 3px;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .fmtbar-hide {
+  --key-fill: var(--tandem-lcars-red);
+  border-radius: 0 20px 20px 0;
+  padding-right: 12px;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .tandem-toolbar-ctl:disabled {
+  opacity: 1;
+  background: color-mix(
+    in srgb,
+    var(--key-fill, var(--tandem-lcars-tan)) 68%,
+    var(--tandem-lcars-ink)
+  );
+  cursor: default;
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap .tandem-toolbar-ctl:enabled:hover {
+  filter: none;
+  text-decoration: none;
+  background: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"]
+  .tandem-fmtbar-wrap
+  .tandem-toolbar-ctl:is(.is-active, .on, [aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+  border-bottom: 4px solid var(--tandem-lcars-ink);
   box-shadow: none;
 }
-:root[data-theme="console"] .tandem-annotation-card[data-annotation-type="highlight"] {
-  border-left-color: var(--tandem-lcars-tan);
+:root[data-theme="console"] .tandem-fmtbar-wrap .tandem-toolbar-ctl:focus-visible {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px var(--tandem-lcars-periwinkle);
+}
+@media (min-width: 1200px) {
+  :root[data-theme="console"] .tandem-fmtbar-wrap {
+    --key-size: 32px;
+    --group-gap: 7px;
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-word] {
+    padding-inline: 10px;
+    width: auto;
+    white-space: nowrap;
+  }
+  :root[data-theme="console"]
+    .tandem-fmtbar-wrap
+    [data-console-word]:not(.half-main)
+    > :is(svg, .dm-glyph, span) {
+    display: none;
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-word]::after {
+    content: attr(data-console-word);
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap .half-main svg {
+    width: 15px;
+  }
+}
+@media (max-width: 900px) {
+  :root[data-theme="console"] .tandem-fmtbar-wrap {
+    --key-size: 27px;
+    --cut: 1px;
+    --group-gap: 4px;
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap .tandem-toolbar-ctl {
+    padding-inline: 5px;
+  }
+}
+:root[data-theme="console"] .selection-popup .popup-swatch {
+  border-radius: 0;
+}
+:root[data-theme="console"] .selection-popup :is(.popup-annotate-btn, .audience-seg) {
+  background: var(--tandem-lcars-blue);
+  color: var(--tandem-lcars-ink);
+  border-radius: 0;
+}
+:root[data-theme="console"] .selection-popup .audience-seg[aria-pressed="true"],
+:root[data-theme="console"] .selection-popup .popup-annotate-btn {
+  background: var(--tandem-lcars-orange);
+}
+
+/* A fade would wash out the first and last lines of the colored cards. */
+:root[data-theme="console"] .rail-full-right [data-testid="annotation-list-scroll-container"] {
+  mask-image: none;
+}
+/* Leave compact, clamped and private stub layouts in charge of their own visibility. */
+:root[data-theme="console"] .tandem-annotation-card[data-density="full"] {
+  --band: var(--tandem-lcars-orange);
+  /* Inline closed opacity would dim the entire header below AA. The status
+     badge still distinguishes closed records. */
+  opacity: 1 !important;
+  border: 0;
+  border-left: 10px solid var(--band);
+  border-radius: 14px 0 0 14px;
+  padding: 0 10px 8px;
+}
+:root[data-theme="console"] .tandem-annotation-card[data-density="full"]:not(.is-review-target) {
+  background: var(--tandem-lcars-ink) !important;
+}
+:root[data-theme="console"] .tandem-annotation-card[data-suggestion] {
+  --band: var(--tandem-lcars-lilac);
 }
 :root[data-theme="console"] .tandem-annotation-card[data-annotation-type="note"] {
-  border-left-color: var(--tandem-lcars-lilac);
+  --band: var(--tandem-lcars-blue);
   border-left-style: dashed;
 }
+:root[data-theme="console"] .tandem-annotation-card[data-annotation-type="highlight"] {
+  --band: var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] [data-density="full"] .ach-row {
+  background: var(--band);
+  margin: 0 -10px 8px;
+  padding: 4px 8px;
+  gap: 6px;
+  border-left: 4px solid var(--tandem-lcars-ink);
+  flex-wrap: wrap;
+  overflow: visible;
+  min-height: 25px;
+}
+:root[data-theme="console"]
+  [data-density="full"]
+  :is(.ach-type, .ach-author, .ach-time, .ach-badge, .ach-edited, .ach-edit-btn) {
+  color: var(--tandem-lcars-ink);
+  font: 500 14px var(--tandem-font-sans);
+  flex-wrap: wrap;
+}
+:root[data-theme="console"] [data-density="full"] .ach-type {
+  text-transform: uppercase;
+}
+:root[data-theme="console"] [data-density="full"] .ach-badge-word {
+  position: static;
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  margin-left: 4px;
+}
+:root[data-theme="console"] [data-density="full"] .aca-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-inline: -5px;
+}
+:root[data-theme="console"] [data-density="full"] .aca-row::after {
+  content: "";
+  border-top: 26px solid var(--band);
+  border-radius: 0 15px 15px 0;
+  flex: 1;
+  pointer-events: none;
+}
+:root[data-theme="console"] [data-density="full"] :is(.aca-btn, [data-testid^="reply-btn-"]) {
+  color: var(--tandem-lcars-ink) !important;
+  background: var(--tandem-lcars-tan) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 5px 10px !important;
+  font: 500 14px var(--tandem-font-sans) !important;
+  text-transform: uppercase;
+}
+:root[data-theme="console"]
+  [data-density="full"]
+  :is(.aca-btn--resolve, .aca-btn--reject, .aca-btn--ghost) {
+  background: var(--tandem-lcars-bluegrey) !important;
+}
+:root[data-theme="console"] [data-density="full"] .aca-btn.aca-remove {
+  background: var(--tandem-lcars-red) !important;
+  order: 1;
+}
+:root[data-theme="console"] [data-density="full"] .aca-btn.aca-btn--armed {
+  outline: 2px solid var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] .art-replies {
+  border-left: 4px solid var(--band);
+  padding-left: 8px;
+}
 
-/* ---- Chat: Claude's lines bracket from the left, yours from the right. -- */
-:root[data-theme="console"] .chat-bubble {
-  border-left-color: var(--tandem-lcars-peach);
+:root[data-theme="console"] .chat-bubble:is(.user, .claude),
+:root[data-theme="console"] .chat-bubble.claude.identified {
+  border: none;
+  border-left: 4px solid var(--tandem-lcars-orange);
+  background: transparent;
+  border-radius: 0;
+  padding: 0 10px;
+  color: var(--tandem-lcars-tan);
+  box-shadow: none;
 }
 :root[data-theme="console"] .chat-bubble.user {
-  border-left: 0;
-  border-right: 10px solid var(--tandem-lcars-orange);
-  border-radius: var(--tandem-r-2) var(--tandem-r-5) var(--tandem-r-5) var(--tandem-r-2);
+  border-left: none;
+  border-right: 4px solid var(--tandem-lcars-blue);
+  text-align: right;
 }
-
-/* ---- Document: headings in orange, as console section titles. ---------- */
-:root[data-theme="console"] .ProseMirror h1,
-:root[data-theme="console"] .ProseMirror h2 {
+:root[data-theme="console"] .chat-bubble.user .chat-message-actions {
+  justify-content: flex-end;
+}
+:root[data-theme="console"] .chat-bubble > div:first-child > span:last-child {
+  color: var(--tandem-lcars-orange) !important;
+  font-size: 13px !important;
+}
+:root[data-theme="console"] .chat-bubble.user > div:first-child > span:last-child {
+  color: var(--tandem-lcars-blue) !important;
+}
+:root[data-theme="console"] .chat-input-area .chat-textarea {
+  background: var(--tandem-lcars-ink);
+  border: 2px solid var(--tandem-lcars-periwinkle);
+  border-radius: 0;
+}
+:root[data-theme="console"] .chat-input-area .chat-send-btn {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+  border-radius: 0;
+}
+:root[data-theme="console"] .ProseMirror :is(h1, h2) {
   color: var(--tandem-lcars-orange);
 }
 :root[data-theme="console"] .ProseMirror h3 {
   color: var(--tandem-lcars-peach);
+}
+
+:root[data-theme="console"]
+  :is(
+    .title-bar-btn,
+    .brand-btn,
+    .brand-theme-sw,
+    .brand-menu-item,
+    .tab-add-pill,
+    .outline-item,
+    .console-footer button,
+    .aca-btn,
+    .rail-tab,
+    .tandem-toolbar-ctl,
+    .chat-send-btn
+  ):hover:not(:disabled) {
+  filter: brightness(1.15);
+  text-decoration: underline;
+}
+:root[data-theme="console"]
+  :is(
+    .tab-pill,
+    .tab-close,
+    .tab-add-pill,
+    .brand-btn,
+    .brand-theme-sw,
+    .brand-menu-item,
+    .model-chip,
+    .title-bar-btn,
+    .rail-tab,
+    .mode-toggle button,
+    .outline-item,
+    .console-footer button,
+    .aca-btn,
+    .tandem-toolbar-ctl,
+    .chat-send-btn,
+    .pill-row,
+    .audience-seg,
+    [data-testid^="reply-btn-"]
+  ):focus-visible {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px var(--tandem-lcars-periwinkle);
+}
+@media (forced-colors: active) {
+  :root[data-theme="console"] .title-bar-spacer-fixed::before,
+  :root[data-theme="console"] .title-bar-center > div::after,
+  :root[data-theme="console"] .status-dock::before,
+  :root[data-theme="console"] .status-dock::after,
+  :root[data-theme="console"] .rail-shell-right:not(.collapsed) .panel-edge-collapse-right::before,
+  :root[data-theme="console"] .rail-shell-right:not(.collapsed) .panel-edge-collapse-right::after,
+  :root[data-theme="console"] [data-density="full"] .aca-row::after {
+    display: none;
+  }
+  :root[data-theme="console"] :is(button, [role="tab"]):focus-visible {
+    outline: 2px solid Highlight !important;
+  }
+  :root[data-theme="console"]
+    :is(
+      button[aria-pressed="true"],
+      button[aria-current],
+      button[aria-checked="true"],
+      .rail-tab.on,
+      .is-active.toolbar-btn
+    ) {
+    border: 2px solid Highlight !important;
+  }
+}
+
+:root[data-theme="console"] .selection-popup .popup-annotate-btn :is(svg, .ordinary-action) {
+  display: none;
+}
+:root[data-theme="console"] .selection-popup .console-action {
+  display: inline-flex;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .selection-popup .console-note {
+  background: var(--tandem-lcars-blue);
+  color: var(--tandem-lcars-ink);
+  border-radius: 0;
+}
+:root[data-theme="console"] .selection-popup .is-annotate-row {
+  border-color: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .selection-popup .popup-swatch-tray {
+  order: 1;
+}
+:root[data-theme="console"] .status-dock .status-warning-pill {
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+  border-radius: 0;
+}
+:root[data-theme="console"] .status-dock .status-faint {
+  opacity: 1;
+}
+:root[data-theme="console"] .rail-full-right {
+  --tandem-surface-muted: var(--tandem-lcars-ink);
+  --tandem-surface: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .tandem-annotation-card[data-density="full"] .ach-badge-word {
+  font-size: 13px;
+}
+:root[data-theme="console"] .chat-bubble.claude.identified {
+  border-left-color: var(--chat-agent-color);
+}
+:root[data-theme="console"] .chat-bubble {
+  font-size: 16px;
+}
+:root[data-theme="console"] .rail-full-right .tandem-annotation-card {
+  font-size: 16px;
+}
+@media (min-width: 1200px) {
+  :root[data-theme="console"] .tandem-editor {
+    font-size: calc(var(--tandem-editor-font-size, 17px) * 1.18);
+  }
+}
+@media (max-width: 1199px) {
+  :root[data-theme="console"] .title-bar-spacer-fixed::before {
+    height: 40px;
+    border-top-left-radius: 40px;
+    background: none;
+  }
+}
+@media (max-width: 680px) {
+  :root[data-theme="console"] .title-bar-spacer-fixed {
+    flex-basis: 28px;
+  }
+  :root[data-theme="console"] .title-bar-spacer-fixed::before {
+    width: 28px;
+    border-left-width: 20px;
+  }
+  :root[data-theme="console"] .status-dock {
+    padding-left: 0;
+    right: var(--console-inset);
+    bottom: 4px;
+  }
+  :root[data-theme="console"] .status-dock::before {
+    display: none;
+  }
+  :root[data-theme="console"] .activity-anchor {
+    bottom: 44px;
+  }
+  :root[data-theme="console"] .status-dock .model-chip {
+    max-width: 70px;
+  }
 }

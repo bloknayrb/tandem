@@ -312,6 +312,7 @@ function handleKeyDown(e: KeyboardEvent) {
             <button
               bind:this={itemEls[i]}
               class="outline-item"
+              aria-current={isActive ? "location" : undefined}
               data-testid={`outline-heading-${entry.level}-${i}`}
               tabindex={focusedIndex === i || (focusedIndex === -1 && i === 0) ? 0 : -1}
               onclick={() => jumpTo(entry, i)}
@@ -345,7 +346,7 @@ function handleKeyDown(e: KeyboardEvent) {
                   : ""}
               ></span>
               <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                {entry.text || "(untitled)"}
+                <span class="outline-number" aria-hidden="true">{String(i + 1).padStart(2, "0")} </span>{entry.text || "(untitled)"}
               </span>
               {#if count > 0}
                 <span
@@ -376,6 +377,7 @@ function handleKeyDown(e: KeyboardEvent) {
 </nav>
 
 <style>
+  .outline-number { display: none; }
   .outline-search-pill {
     display: flex;
     align-items: center;

@@ -534,13 +534,8 @@ const SURFACES: Surface[] = [
     incompleteWaivers: {
       [TRIAL_BANNER_TEXT]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),
     },
-    // Console's narrower banner text pulls "Buy a license" left, under the menu too.
-    themeWaivers: {
-      console: {
-        [TRIAL_BANNER_TEXT]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),
-        [TRIAL_BANNER_BUY]: trialBannerWaiver("brand menu", BRAND_MENU_COVER),
-      },
-    },
+    // The Console menu now opens at the opposite end of the title bar.
+    themeWaivers: { console: {} },
     open: async (page) => {
       await bootEditor(page);
       await page.locator("[data-testid='titlebar-brand-menu']").click();
@@ -560,15 +555,8 @@ const SURFACES: Surface[] = [
     incompleteWaivers: {
       [PALETTE_AA]: paletteSeeThroughWaiver("since the bar moved below the trial banner (#2708)"),
     },
-    // Console's narrower formatting-bar labels put "H1" under the panel too.
-    themeWaivers: {
-      console: {
-        [PALETTE_AA]: paletteSeeThroughWaiver("since the bar moved below the trial banner (#2708)"),
-        '[data-testid="formatting-bar-track"] <span> "H1"': paletteSeeThroughWaiver(
-          "in Console, whose narrower face moves the bar's labels",
-        ),
-      },
-    },
+    // Console uses a word label instead of the Aa glyph.
+    themeWaivers: { console: {} },
     open: async (page) => {
       await bootEditor(page);
       await page.keyboard.press("Control+Shift+P");
@@ -702,10 +690,17 @@ for (const theme of THEMES) {
         // in its final palette rather than transitioning into it while axe
         // reads the pixels. Re-applied after open because the app's own
         // `$effect` sets the attribute from the settings store during boot.
-        await page.addInitScript(
-          (t) => document.documentElement.setAttribute("data-theme", t),
-          theme,
-        );
+        await page.addInitScript((t) => {
+          // The Console dock and outline actions depend on the preference too.
+          if (t === "console") {
+            const key = "tandem:settings";
+            localStorage.setItem(
+              key,
+              JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), theme: t }),
+            );
+          }
+          document.documentElement.setAttribute("data-theme", t);
+        }, theme);
         try {
           await surface.open(page);
           await setTheme(page, theme);

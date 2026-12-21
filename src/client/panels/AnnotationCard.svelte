@@ -268,6 +268,7 @@ function onCardClick(event: MouseEvent) {
   data-annotation-id={annotation.id}
   data-annotation-type={annotation.type}
   data-density={resolvedDensity}
+  data-suggestion={hasSuggestedText || undefined}
   data-claude-typing={claudeTyping ? "true" : undefined}
   role="listitem"
   aria-label={cardLabel}

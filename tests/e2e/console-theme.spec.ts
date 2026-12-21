@@ -1,4 +1,12 @@
+import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import {
+  cleanupAllOpenDocuments,
+  cleanupFixtureDir,
+  createFixtureDir,
+  McpTestClient,
+  selectTextStable,
+} from "./helpers";
 
 /**
  * The Console theme easter egg, end to end: seven clicks on the brand mark
@@ -48,4 +56,103 @@ test("seven brand-mark clicks unlock Console, and choosing it applies the theme"
   await expect(page.locator("html")).toHaveAttribute("data-theme", "console");
   await page.locator(BRAND).click();
   await expect(page.locator(CONSOLE_SWATCH)).toHaveAttribute("aria-checked", "true");
+});
+
+test("Console moves existing controls and keeps the outline actions and selection operable", async ({
+  page,
+}) => {
+  const dir = createFixtureDir("sample.md");
+  const mcp = new McpTestClient();
+  await mcp.connect();
+  try {
+    await mcp.callTool("tandem_open", { filePath: path.join(dir, "sample.md") });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => {
+      const key = "tandem:settings";
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          ...JSON.parse(localStorage.getItem(key) ?? "{}"),
+          theme: "console",
+          formattingBarVisible: true,
+        }),
+      );
+    });
+    await boot(page);
+    await expect(page.locator(".tiptap p").first()).toContainText("first paragraph");
+    if (!(await page.getByTestId("outline-panel").isVisible()))
+      await page.keyboard.press("Alt+Shift+ArrowLeft");
+    const footer = page.locator(".console-footer");
+    await expect(footer).toBeVisible();
+    await expect(page.getByTestId("mode-toggle")).toHaveCount(1);
+    await expect(page.locator(".status-dock").getByTestId("mode-toggle")).toBeVisible();
+    await expect(page.locator(".outline-item").first()).toHaveCSS("text-transform", "none");
+
+    const region = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return target
+            ?.closest("[data-tauri-drag-region]")
+            ?.getAttribute("data-tauri-drag-region");
+        });
+    await expect.poll(() => region(".title-bar-spacer-fixed")).toBe("");
+    expect(await region(BRAND)).toBe("false");
+    expect(await region(".tab-pill")).toBe("false");
+    expect(await region(".tab-add-pill")).toBe("false");
+    await page.locator(BRAND).click();
+    await expect(page.getByTestId("titlebar-brand-menu-popover")).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+
+    for (const [action, modal] of [
+      ["Commands", "command-palette"],
+      ["Shortcuts", "help-modal"],
+      ["Settings", "settings-modal-scrim"],
+    ] as const) {
+      const button = footer.getByRole("button", { name: new RegExp(action, "i") });
+      await button.click();
+      await expect(page.getByTestId(modal)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId(modal)).toBeHidden();
+      if (action === "Settings") await expect(button).toBeFocused();
+    }
+    for (const width of [800, 1199, 1200, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const track = page.getByTestId("formatting-bar-track");
+      await expect
+        .poll(() => track.evaluate((el) => el.scrollWidth - el.clientWidth))
+        .toBeLessThanOrEqual(1);
+      const link = track.getByRole("button", { name: "Link", exact: true });
+      expect(await link.evaluate((el) => getComputedStyle(el, "::after").content)).toBe(
+        width >= 1200 ? '"LINK"' : "none",
+      );
+      // Link and the color picker require a nonempty selection.
+      await page.locator(".tiptap").click();
+      await selectTextStable(page.locator(".tiptap p").first());
+      await link.click({ trial: true, timeout: 4000 });
+      const picker = page.getByTestId("toolbar-highlight-color-toggle");
+      await expect(picker).toBeEnabled();
+      // Preserve the PM selection through pointer-down (formatting-bar-popovers.spec.ts).
+      await picker.dispatchEvent("mousedown");
+      const swatches = page.locator(".highlight-picker-popover .highlight-picker-swatch");
+      await swatches.first().click({ trial: true, timeout: 4000 });
+      await swatches.last().click({ trial: true, timeout: 4000 });
+      await page.getByTestId("color-picker-close").click({ timeout: 4000 });
+    }
+    await page.locator(".tiptap").click();
+    await selectTextStable(page.locator(".tiptap p").first());
+    await page
+      .locator(".selection-popup")
+      .getByRole("button", { name: "Note", exact: true })
+      .click();
+    await expect(page.getByTestId("popup-note-submit")).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await page.goto("about:blank");
+    await cleanupAllOpenDocuments(mcp);
+    await mcp.close();
+    cleanupFixtureDir(dir);
+  }
 });
