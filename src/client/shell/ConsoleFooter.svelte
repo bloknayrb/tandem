@@ -25,9 +25,16 @@ $effect(() => {
   const viewport = content.closest<HTMLElement>(".editor-scroll");
   if (!viewport) return;
   const update = () => {
-    const range = viewport.scrollHeight - viewport.clientHeight;
+    // The editor reserves trailing scroll space for outline jumps. Reading
+    // progress reaches 100% when the content is visible, before that spacer.
+    const lastBlock = content.lastElementChild ?? content;
+    const range =
+      viewport.scrollTop +
+      lastBlock.getBoundingClientRect().bottom -
+      viewport.getBoundingClientRect().top -
+      viewport.clientHeight;
     progress =
-      range > 0 ? Math.round(Math.max(0, Math.min(1, viewport.scrollTop / range)) * 100) : null;
+      range > 0 ? Math.round(Math.max(0, Math.min(1, viewport.scrollTop / range)) * 100) : 100;
   };
   const observer = new ResizeObserver(update);
   observer.observe(content);
@@ -43,8 +50,15 @@ $effect(() => {
 
 <div class="console-footer">
   {#if progress !== null}
-    <span aria-label="Document scroll position" role="meter" aria-valuenow={progress}
-      aria-valuemin="0" aria-valuemax="100">{progress}% read</span>
+    <div class="console-progress" aria-label="Document scroll position" role="meter"
+      aria-valuenow={progress} aria-valuemin="0" aria-valuemax="100">
+      <span>{progress}% read</span>
+      <div class="console-progress-segments" aria-hidden="true">
+        {#each Array(10) as _, index (index)}
+          <i style:--segment-fill={`${Math.max(0, Math.min(100, (progress - index * 10) * 10))}%`}></i>
+        {/each}
+      </div>
+    </div>
   {/if}
   <button type="button" onclick={onCommands}>Commands <kbd>{labels.get("toggle-palette")}</kbd></button>
   <button type="button" onclick={onHelp}>Shortcuts <kbd>?</kbd></button>

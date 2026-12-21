@@ -527,13 +527,27 @@
   --tandem-surface: var(--tandem-lcars-tan);
 }
 :root[data-theme="console"] .tab-pill .tab-close {
-  background: var(--tandem-lcars-tan);
+  right: 0;
+  top: 0;
+  margin: 0;
+  width: 24px;
+  height: 100%;
+  background: var(--tandem-lcars-red);
   color: var(--tandem-lcars-ink);
+  border: 0;
+  border-left: 3px solid var(--tandem-lcars-ink);
   border-radius: 0;
 }
+:root[data-theme="console"] .tab-pill .tab-close::after {
+  inset: 0;
+}
 :root[data-theme="console"] .tab-pill .tab-owner-badge {
+  height: 100%;
   color: var(--tandem-lcars-ink);
-  background: transparent;
+  background: var(--tandem-lcars-peach);
+  border: 0;
+  border-right: 3px solid var(--tandem-lcars-ink);
+  border-radius: 0;
 }
 :root[data-theme="console"] .nt-wrap .tab-add-pill {
   height: var(--console-band);
@@ -647,8 +661,42 @@
   border: none;
   border-radius: 0;
   font-size: 14px !important;
-  padding: 0 4px !important;
-  overflow-x: auto !important;
+  padding: 0 !important;
+  gap: 4px !important;
+  flex-wrap: wrap;
+  overflow: visible !important;
+}
+:root[data-theme="console"] .status-dock .status-faint,
+:root[data-theme="console"] .status-dock .status-faint > div {
+  gap: 4px !important;
+  flex-wrap: wrap;
+}
+:root[data-theme="console"] .status-dock .status-dot + .status-label-fade {
+  color: var(--tandem-lcars-ink) !important;
+}
+:root[data-theme="console"] .status-dock .status-sync,
+:root[data-theme="console"] .status-dock .status-ai-indicator {
+  box-sizing: border-box;
+  min-height: var(--console-band);
+  max-width: 100%;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: 0;
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+  white-space: normal;
+}
+:root[data-theme="console"] .status-dock .status-ai-indicator {
+  background: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"] .status-dock .status-ai-indicator .status-label-fade {
+  color: var(--tandem-lcars-ink) !important;
+}
+:root[data-theme="console"] .status-dock [data-testid="status-ai-session-count"] {
+  white-space: nowrap;
 }
 :root[data-theme="console"] .activity-anchor {
   right: var(--console-inset);
@@ -824,14 +872,38 @@
   font-size: 15px;
 }
 :root[data-theme="console"] .outline-search-pill {
+  gap: 5px;
   background: var(--tandem-lcars-ink);
   border: 0;
   border-radius: 0;
-  border-bottom: 2px solid var(--tandem-lcars-periwinkle);
+  padding: 0;
+  align-items: stretch;
+}
+:root[data-theme="console"] .outline-search-icon {
+  display: none;
+}
+:root[data-theme="console"] .console-search-label {
+  display: grid;
+  align-items: end;
+  padding: 6px 10px;
+  border-radius: 14px 0 0 14px;
+  background: var(--tandem-lcars-periwinkle);
+  color: var(--tandem-lcars-ink);
+  font-size: 13px;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .outline-search-input {
+  min-width: 0;
+  padding: 5px 6px;
+  background: var(--tandem-surface-muted);
+}
+:root[data-theme="console"] .outline-search-pill:focus-within {
+  outline: 2px solid var(--tandem-lcars-orange);
+  outline-offset: 2px;
 }
 :root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y {
   padding: 0 !important;
-  background: var(--tandem-lcars-red);
+  background: var(--tandem-lcars-ink);
   mask-image: none;
 }
 :root[data-theme="console"] .rail-full-left ul {
@@ -886,11 +958,25 @@
   text-transform: uppercase;
   flex: none;
 }
-:root[data-theme="console"] .console-footer span {
-  background: var(--tandem-lcars-red);
+:root[data-theme="console"] .console-progress {
+  display: grid;
+  gap: 6px;
+  padding: 6px 12px 10px;
+  color: var(--tandem-lcars-tan);
   text-align: right;
-  color: var(--tandem-lcars-ink);
-  padding: 6px 12px;
+}
+:root[data-theme="console"] .console-progress-segments {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 3px;
+}
+:root[data-theme="console"] .console-progress-segments i {
+  height: 8px;
+  background: linear-gradient(
+    to right,
+    var(--tandem-lcars-orange) var(--segment-fill),
+    var(--tandem-lcars-red) var(--segment-fill)
+  );
 }
 :root[data-theme="console"] .console-footer button {
   background: var(--tandem-lcars-bluegrey);
@@ -929,30 +1015,19 @@
   right: 0;
   top: 0;
   bottom: 0;
-  width: 18px;
-  border-radius: 0 36px 14px 14px;
-  pointer-events: none;
-  background: linear-gradient(
-    var(--tandem-lcars-orange) 0 20%,
-    var(--tandem-lcars-ink) 20% calc(20% + 6px),
-    var(--tandem-lcars-bluegrey) calc(20% + 6px) 28%,
-    var(--tandem-lcars-ink) 28% calc(28% + 6px),
-    var(--tandem-lcars-periwinkle) calc(28% + 6px)
-  );
-}
-:root[data-theme="console"]
-  .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
-  .panel-edge-collapse-right::before {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  right: 0;
-  top: 0;
   width: 24px;
-  height: 32px;
-  opacity: 1;
-  background: var(--tandem-lcars-orange);
-  border-radius: 0 32px 0 0;
+  border-radius: 0 24px 10px 0;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--tandem-lcars-orange) 0 0) top / 100% 32px no-repeat,
+    linear-gradient(
+      var(--tandem-lcars-orange) 0 20%,
+      var(--tandem-lcars-ink) 20% calc(20% + 6px),
+      var(--tandem-lcars-bluegrey) calc(20% + 6px) 28%,
+      var(--tandem-lcars-ink) 28% calc(28% + 6px),
+      var(--tandem-lcars-periwinkle) calc(28% + 6px)
+    )
+    right / 18px 100% no-repeat;
 }
 :root[data-theme="console"] .rail-tabs-row {
   margin: 0 0 12px;
@@ -1175,7 +1250,30 @@
     padding: 0 6px;
   }
 }
+@media (max-width: 1100px) {
+  /* The toolbar gets a continuous row across the console when there is
+     insufficient room to fit it beside the outline. Terminate the upper
+     elbow above that row so the first tool never cuts into orange. */
+  :root[data-theme="console"]:has(.tandem-fmtbar-wrap) .title-bar-spacer-fixed::before {
+    height: max(var(--console-band), calc(var(--tandem-fmtbar-top, 52px) - 16px));
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap {
+    left: var(--console-inset) !important;
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap::before {
+    display: none;
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap .tandem-floating-pill {
+    justify-content: center;
+  }
+}
 @media (max-width: 900px) {
+  :root[data-theme="console"] .status-dock {
+    right: var(--console-inset);
+  }
+  :root[data-theme="console"] .activity-anchor {
+    bottom: calc(var(--tandem-space-3) + var(--console-band) + 5px);
+  }
   :root[data-theme="console"] .tandem-fmtbar-wrap {
     --key-size: 27px;
     --cut: 1px;
@@ -1239,30 +1337,46 @@
      badge still distinguishes closed records. */
   opacity: 1 !important;
   border: 0;
-  border-left: 16px solid var(--band);
-  border-radius: 18px 0 0 18px;
-  padding: 0 10px 8px;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 10px;
+  border-radius: 20px 0 0 10px;
+  padding: 0 0 9px;
+}
+:root[data-theme="console"]
+  .tandem-annotation-card[data-density="full"]
+  > .console-annotation-rail {
+  display: block;
+  position: absolute;
+  inset: 20px auto 0 0;
+  width: 10px;
+  background: var(--band);
+  border-radius: 0 0 0 10px;
+  pointer-events: none;
+}
+:root[data-theme="console"]
+  .tandem-annotation-card[data-density="full"]
+  > :not(.ach-row, .console-annotation-rail) {
+  grid-column: 2;
 }
 :root[data-theme="console"] .tandem-annotation-card[data-density="full"]:not(.is-review-target) {
-  background: var(--tandem-lcars-ink) !important;
+  background-color: var(--tandem-lcars-ink) !important;
 }
 :root[data-theme="console"] .tandem-annotation-card[data-suggestion] {
   --band: var(--tandem-lcars-lilac);
 }
 :root[data-theme="console"] .tandem-annotation-card[data-annotation-type="note"] {
   --band: var(--tandem-lcars-blue);
-  border-left-style: dashed;
 }
 :root[data-theme="console"] .tandem-annotation-card[data-annotation-type="highlight"] {
   --band: var(--tandem-lcars-tan);
 }
 :root[data-theme="console"] [data-density="full"] .ach-row {
+  grid-column: 1 / -1;
   background: var(--band);
-  margin: 0 -10px 9px;
-  padding: 5px 10px;
-  border-radius: 0 16px 16px 0;
+  margin: 0 0 8px;
+  padding: 5px 12px 5px 22px;
+  border-radius: 20px 16px 16px 0;
   gap: 6px;
-  border-left: 4px solid var(--tandem-lcars-ink);
   flex-wrap: wrap;
   overflow: visible;
   min-height: 25px;
@@ -1296,13 +1410,19 @@
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
-  margin-inline: -5px;
+}
+:root[data-theme="console"] [data-density="full"] > .art-root {
+  display: block;
+  min-width: 0;
 }
 :root[data-theme="console"] [data-density="full"] .aca-row::after {
   content: "";
-  border-top: 26px solid var(--band);
-  border-radius: 0 15px 15px 0;
-  flex: 1;
+  align-self: center;
+  height: 5px;
+  border: 0;
+  background: var(--band);
+  border-radius: 0 4px 4px 0;
+  flex: 1 0 14px;
   pointer-events: none;
 }
 :root[data-theme="console"] [data-density="full"] :is(.aca-btn, [data-testid^="reply-btn-"]) {
@@ -1338,6 +1458,9 @@
   --rail-column: 1;
   --body-column: 2;
   --rail-width: 10px;
+  --bend: 14px;
+  --rail-side: left;
+  --bend-corner: bottom right;
   container: chat-frame / inline-size;
   display: grid;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
@@ -1352,15 +1475,31 @@
   --channel: var(--tandem-lcars-blue);
   --rail-column: 2;
   --body-column: 1;
+  --rail-side: right;
+  --bend-corner: bottom left;
   grid-template-columns: minmax(0, 1fr) var(--rail-width);
   text-align: right;
 }
 :root[data-theme="console"] .chat-bubble:is(.user, .claude)::before {
   content: "";
-  grid-column: var(--rail-column);
+  grid-column: 1 / -1;
   grid-row: 2;
-  background: var(--rail-color, var(--channel));
+  justify-self: start;
+  width: calc(var(--rail-width) + var(--bend));
+  pointer-events: none;
+  background:
+    linear-gradient(var(--rail-color, var(--channel)) 0 0) var(--rail-side) / var(--rail-width) 100%
+    no-repeat,
+    radial-gradient(
+      circle at var(--bend-corner),
+      transparent calc(var(--bend) - 1px),
+      var(--rail-color, var(--channel)) var(--bend)
+    )
+    top var(--rail-side) / 100% var(--bend) no-repeat;
   border-radius: 0 0 5px 5px;
+}
+:root[data-theme="console"] .chat-bubble.user::before {
+  justify-self: end;
 }
 :root[data-theme="console"] .chat-bubble > .chat-byline {
   grid-area: 1 / 1 / 2 / -1;
@@ -1439,21 +1578,6 @@
     grid-row: 2;
   }
 }
-/* The inside bend lives in the same grid cell as the inset text. */
-:root[data-theme="console"] .chat-bubble::after {
-  content: "";
-  grid-column: var(--body-column);
-  grid-row: 2;
-  justify-self: start;
-  pointer-events: none;
-  width: 14px;
-  height: 14px;
-  background: radial-gradient(circle at bottom right, transparent 13px, var(--channel) 14px);
-}
-:root[data-theme="console"] .chat-bubble.user::after {
-  justify-self: end;
-  transform: scaleX(-1);
-}
 :root[data-theme="console"] .chat-message-body {
   display: block;
   grid-column: var(--body-column);
@@ -1495,15 +1619,38 @@
 :root[data-theme="console"] .chat-insert-detail {
   display: none;
 }
-:root[data-theme="console"] .chat-input-area .chat-textarea {
+:root[data-theme="console"] .chat-input-area {
+  gap: 5px;
   background: var(--tandem-lcars-ink);
-  border: 2px solid var(--tandem-lcars-periwinkle);
-  border-radius: 0;
+  border: 0;
+  align-items: stretch;
+}
+:root[data-theme="console"] .chat-input-area .chat-textarea {
+  background: var(--tandem-surface-muted);
+  border: 0;
+  border-left: 8px solid var(--tandem-lcars-periwinkle);
+  border-radius: 12px 0 0;
+  box-shadow: none;
+}
+:root[data-theme="console"] .chat-input-area .chat-textarea:focus {
+  border-color: var(--tandem-lcars-orange);
+  outline: 1px solid var(--tandem-lcars-periwinkle);
 }
 :root[data-theme="console"] .chat-input-area .chat-send-btn {
+  width: 54px;
+  height: auto;
+  min-height: 36px;
   background: var(--tandem-lcars-orange);
   color: var(--tandem-lcars-ink);
-  border-radius: 0;
+  border-radius: 0 19px 19px 0;
+  font: 600 14px var(--tandem-font-sans);
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .chat-send-btn svg {
+  display: none !important;
+}
+:root[data-theme="console"] .console-send-label {
+  display: inline;
 }
 :root[data-theme="console"] .ProseMirror :is(h1, h2) {
   color: var(--tandem-lcars-orange);
@@ -1645,5 +1792,91 @@
   }
   :root[data-theme="console"] .status-dock .model-chip {
     max-width: 70px;
+  }
+}
+:root[data-theme="console"] .editor-end-marker {
+  gap: 4px;
+  align-items: flex-start;
+}
+:root[data-theme="console"] .editor-end-marker::before,
+:root[data-theme="console"] .editor-end-marker::after {
+  content: "";
+  flex: 1;
+  max-width: 130px;
+  height: 8px;
+  margin-top: 8px;
+  background: var(--tandem-lcars-periwinkle);
+  border-radius: 6px 0 0 6px;
+}
+:root[data-theme="console"] .editor-end-marker::after {
+  max-width: 40px;
+  background: var(--tandem-lcars-red);
+  border-radius: 0 6px 6px 0;
+}
+:root[data-theme="console"] .editor-end-pill {
+  font-size: 13px;
+  line-height: 24px;
+  padding: 0 9px;
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  border-radius: 0;
+}
+:root[data-theme="console"] .toast-stack {
+  right: var(--console-inset);
+  bottom: calc(var(--tandem-space-3) + var(--console-band) + 7px);
+  max-width: min(360px, calc(100vw - var(--console-inset) * 2));
+}
+:root[data-theme="console"] .toast-card {
+  --alert-band: var(--tandem-lcars-bluegrey);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: stretch;
+  gap: 5px;
+  padding: 0;
+  background: var(--tandem-lcars-ink);
+  border: 0;
+  border-bottom: 4px solid var(--alert-band);
+  border-radius: 16px 0 0;
+  box-shadow: none;
+}
+:root[data-theme="console"] .toast-card.warning {
+  --alert-band: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .toast-card.error {
+  --alert-band: var(--tandem-lcars-red);
+}
+:root[data-theme="console"] .toast-card .glyph {
+  display: grid;
+  align-content: end;
+  width: auto;
+  height: auto;
+  padding: 8px 10px;
+  border-radius: 16px 0 0;
+  background: var(--alert-band);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .toast-card .glyph svg {
+  display: none;
+}
+:root[data-theme="console"] .console-alert-label {
+  display: inline;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .toast-card .body {
+  padding-block: 6px;
+}
+:root[data-theme="console"] .toast-card .action,
+:root[data-theme="console"] .toast-card .dismiss {
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .toast-card .dismiss {
+  margin: 5px;
+}
+@media (max-width: 900px) {
+  :root[data-theme="console"] .toast-stack {
+    bottom: calc(var(--tandem-space-3) + var(--console-band) * 2 + 12px);
   }
 }

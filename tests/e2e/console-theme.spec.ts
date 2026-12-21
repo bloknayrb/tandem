@@ -350,6 +350,8 @@ test("Console keeps scrolling text and the last line above the footer", async ({
     await expect(page.locator(".console-readout")).toContainText("322 words");
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const viewport = page.getByTestId("editor-scroll-container");
+    const readingProgress = page.getByRole("meter", { name: "Document scroll position" });
+    await expect(readingProgress.locator(".console-progress-segments i")).toHaveCount(10);
     for (const width of [1440, 800]) {
       await page.setViewportSize({ width, height: 720 });
       await viewport.evaluate((el) => {
@@ -373,6 +375,11 @@ test("Console keeps scrolling text and the last line above the footer", async ({
       expect(await last.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
         footerTop,
       );
+      await expect(readingProgress).toHaveAttribute("aria-valuenow", "100");
+      await viewport.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await expect(readingProgress).toHaveAttribute("aria-valuenow", "0");
     }
   } finally {
     await page.goto("about:blank");

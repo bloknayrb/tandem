@@ -673,7 +673,7 @@ async function exportChat() {
               disabled={!canInsert}
               title={canInsert ? "Insert message into the open document" : "Open an editable formatted document to insert"}
               aria-label="Insert into open document"
-            >Insert<span class="chat-insert-detail"> into open document</span></button>
+            >Insert<span class="chat-insert-detail">{" into open document"}</span></button>
           </div>
         </div>
       </div>
@@ -908,6 +908,7 @@ async function exportChat() {
       onkeydown={handleKeyDown}
       disabled={aiDisabled}
       placeholder={aiDisabled ? AI_OFF_TITLE : "Message your AI…"}
+      aria-label="Message your AI"
       rows={1}
       class="chat-textarea"
       data-multiline={composerMultiline}
@@ -921,6 +922,7 @@ async function exportChat() {
       title="Send · Enter"
       data-testid="chat-send-btn"
     >
+      <span class="console-send-label" aria-hidden="true" hidden>Send</span>
       <svg
         width="16"
         height="16"

@@ -274,6 +274,7 @@ function handleKeyDown(e: KeyboardEvent) {
        sits inside the input padding. -->
   <div style="padding: var(--tandem-space-3) var(--tandem-space-3) var(--tandem-space-2);">
     <div class="outline-search-pill">
+      <span class="console-search-label" aria-hidden="true" hidden>Search</span>
       <svg
         class="outline-search-icon"
         width="14"
