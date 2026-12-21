@@ -600,6 +600,7 @@ describe("an ownerId is never published (ADR-054; OwnerRecord.ownerId)", () => {
       "src/server/mcp/response.ts",
       "src/server/mcp/server.ts",
       "src/server/mcp/transport-registry.ts",
+      "src/server/sessions/acp-handle-bind.ts",
       "src/server/sessions/caller.ts",
       "src/server/sessions/context.ts",
       "src/server/sessions/ownership.ts",

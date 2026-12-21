@@ -23,6 +23,7 @@ import type {
   ClientAttribution,
 } from "../../shared/types.js";
 import { generateMessageId } from "../../shared/utils.js";
+import { isChatClaimedByAcp } from "../acp/acp-period.js";
 import type { ReconciledDoc } from "../annotations/key-identity.js";
 import { isClaudeFacing, narrowForChannel } from "../annotations/projection.js";
 import { nextRev } from "../annotations/schema.js";
@@ -2476,7 +2477,7 @@ function inTimestampOrder(chatMap: Y.Map<unknown>, keys: readonly string[]): str
   };
   return [...keys].sort((a, b) => at(a) - at(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
-
+const isWithheldChat = (key: string): boolean => isLocalPeriodChat(key) || isChatClaimedByAcp(key);
 /**
  * Collect the unread user chat from CTRL_ROOM WITHOUT stamping it (PR #2225
  * review): the stamp waits until the whole response validates.
@@ -2511,9 +2512,9 @@ function collectUnreadChat(poll: PollScope): UnreadChat {
     const msg = value as Partial<ChatMessage>;
     if (msg.author !== "user" || msg.read) return;
     if (handled?.has(key)) return;
-    // Local-period chat is never handed to Claude (#1123 A2, R2.1): skipped
-    // before `admit`, so it is neither returned, stamped nor counted.
-    if (isLocalPeriodChat(key)) return;
+    // Local-period and ACP-claimed chat is never handed to Claude (#1123 A2, ADR-060):
+    // skipped before `admit`, so it is neither returned, stamped nor counted.
+    if (isWithheldChat(key)) return;
     // Ownership (the chat owners PR, R4.1): only what this caller owns or
     // may take now. Every message reads "owns" while ownership is off.
     const documentId = chatDocumentOf(msg);
@@ -2691,7 +2692,7 @@ export function unansweredUserChatKeys(): string[] {
   chatMap.forEach((value, key) => {
     if (typeof value !== "object" || value === null) return;
     if ((value as Partial<ChatMessage>).author !== "user") return;
-    if (answered.has(key) || isLocalPeriodChat(key)) return;
+    if (answered.has(key) || isWithheldChat(key)) return;
     keys.push(key);
   });
   return keys;
@@ -2742,7 +2743,7 @@ export const ownershipChatSide = Object.freeze({
     return chatRowsOwedToFreshReader({
       rows,
       handled: settledChatIds(chatMap),
-      isLocalPeriodChat,
+      isLocalPeriodChat: isWithheldChat,
       writtenSince: waitingWrittenSince,
     });
   },
@@ -2760,7 +2761,7 @@ export const ownershipChatSide = Object.freeze({
     return {
       ...(documentId !== undefined ? { documentId } : {}),
       documentOpen: documentId !== undefined && getOpenDocs().has(documentId),
-      localPeriod: isLocalPeriodChat(key),
+      localPeriod: isWithheldChat(key),
       // #2358 PR 5d: the published pickup and stall clock. Only a flag-on
       // ownership decision calls this member.
       ...(timestamp !== undefined
@@ -2847,7 +2848,7 @@ function addSettles(
       if (listed.has(key) || fresh.includes(key)) continue;
       const msg = chatMap.get(key);
       if (typeof msg !== "object" || msg === null) continue;
-      if ((msg as Partial<ChatMessage>).author !== "user" || isLocalPeriodChat(key)) continue;
+      if ((msg as Partial<ChatMessage>).author !== "user" || isWithheldChat(key)) continue;
       if (!owns(key)) continue;
       fresh.push(key);
     }
@@ -2905,7 +2906,7 @@ function unhandledUserChat(keep: (msg: Partial<ChatMessage>) => boolean): string
     if (typeof value !== "object" || value === null) return;
     const msg = value as Partial<ChatMessage>;
     if (msg.author !== "user" || !keep(msg)) return;
-    if (handled.has(key) || isLocalPeriodChat(key)) return;
+    if (handled.has(key) || isWithheldChat(key)) return;
     keys.push(key);
   });
   return keys;
@@ -2921,9 +2922,7 @@ function reOweChat(keys: readonly string[]): void {
     const live = chatMap.get(key);
     if (typeof live !== "object" || live === null) return false;
     return (
-      (live as Partial<ChatMessage>).author === "user" &&
-      !handled.has(key) &&
-      !isLocalPeriodChat(key)
+      (live as Partial<ChatMessage>).author === "user" && !handled.has(key) && !isWithheldChat(key)
     );
   });
   for (const key of due) {
@@ -2981,7 +2980,7 @@ function collectCursorChat(view: ScopeView, poll: PollScope): UnreadChat {
     if (typeof value !== "object" || value === null) return;
     const msg = value as Partial<ChatMessage>;
     if (msg.author !== "user" || answered.has(key)) return;
-    if (isLocalPeriodChat(key)) return; // #1123 A2, R2.1 — see `collectUnreadChat`
+    if (isWithheldChat(key)) return; // #1123 A2, ADR-060 — see `collectUnreadChat`
     // Ownership (the chat owners PR, R4.1), as in `collectUnreadChat`.
     const documentId = chatDocumentOf(msg);
     const scope = poll.chatScopeOf(key, documentId);

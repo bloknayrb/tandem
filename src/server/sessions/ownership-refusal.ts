@@ -79,6 +79,8 @@ export function holderPhrase(holder: HolderView | null): string {
   switch (holder.displayKind) {
     case "Tandem's Claude":
       return "Tandem's Claude";
+    case "OpenCode":
+      return "OpenCode";
     case "terminal":
       return `The terminal session ${holder.label}`;
     case "Claude Desktop":

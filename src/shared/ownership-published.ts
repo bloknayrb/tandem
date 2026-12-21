@@ -17,7 +17,12 @@
  */
 
 /** What the badge may call a record (ownership design §10.3): a closed list. */
-export type PublishedDisplayKind = "Tandem's Claude" | "terminal" | "Claude Desktop" | "other app";
+export type PublishedDisplayKind =
+  | "Tandem's Claude"
+  | "OpenCode"
+  | "terminal"
+  | "Claude Desktop"
+  | "other app";
 
 /** How the holder came to hold the document (ownership design §4.1). */
 export type PublishedOwnershipKind = "default" | "claimed" | "opened" | "assigned";

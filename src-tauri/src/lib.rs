@@ -35,6 +35,7 @@ mod autostart;
 mod autostart_win;
 mod context_menu;
 mod cowork_commands;
+mod desktop_acp_token;
 mod native_theme;
 mod notifications;
 // The updater's macOS floor guard (#2687).
@@ -180,12 +181,10 @@ pub(crate) use startup_rejection::{
 // which no CI leg and no `cargo test` can see.
 #[cfg(test)]
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
 use std::time::Duration;
 
-use tauri::Url;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, Url};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_prevent_default::Flags;
@@ -1851,6 +1850,7 @@ pub fn run() {
             cowork_commands::cowork_set_lan_ip_override,
             cowork_commands::cowork_retry_admin_elevation,
             sidecar::restart_sidecar,
+            desktop_acp_token::get_desktop_acp_token,
             startup_rejection::get_startup_rejection,
             pending_update::get_pending_update_hint,
             check_for_update_now,

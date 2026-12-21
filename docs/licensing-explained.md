@@ -453,7 +453,7 @@ Two more, of the same kind:
 > decision, so this list cannot silently go short.
 
 An **AI surface** is any path by which a model reads document state, writes it, or learns that it
-changed. Six exist:
+changed. Seven exist:
 
 | # | Surface | Admission point | Refused since #1521 |
 |---|---|---|---|
@@ -463,6 +463,7 @@ changed. Six exist:
 | 4 | Chat | `appendClaudeChatMessage()`, plus `/api/channel-*`; also Tandem's switch-back line (#1123 part B, a Tandem notice, not a model's words) | yes |
 | 5 | Event push / wake | `pushEvent` and `subscribe(cb, "external")` (SSE, wake socket, supervisor) | yes; the launcher's spawn too |
 | 6 | Local-model collaborator | `onEvent`, per run | yes |
+| 7 | Managed ACP agent (OpenCode, ADR-060) | `src/server/acp/supervisor.ts` (`start`, `relaunch`, `enqueuePrompt`, `allow_once`) | yes — refuses spawn/turn/approval and tears down on deactivation |
 
 **Row 2 is free.** The bridge registers no handlers and forwards raw messages, so refusing at row 1
 also refuses Claude Desktop and Cowork. It only needed to stop calling a licence refusal "session

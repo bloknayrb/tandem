@@ -62,6 +62,7 @@ import { randomUUID } from "node:crypto";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { applyAcpHandleHeader } from "../shared/acp/contract.js";
 import {
   CLAUDE_SESSION_HEADER,
   redirectConsoleToStderr,
@@ -528,6 +529,7 @@ export async function runMcpStdio(): Promise<void> {
   // stderr (Claude Code captures that into its own logs).
   const ownerHandle = ownerHandleForUpstream(baseUrl, process.env);
   if (ownerHandle !== undefined) upstreamHeaders[OWNER_HANDLE_HEADER] = ownerHandle;
+  applyAcpHandleHeader(baseUrl, process.env, upstreamHeaders);
 
   /**
    * Build an upstream transport. Extracted so a reconnect cannot drift from
@@ -1826,16 +1828,12 @@ export async function runMcpStdio(): Promise<void> {
   }
 }
 
-export function getRequestId(msg: JSONRPCMessage): string | number | undefined {
-  const m = msg as { id?: unknown; method?: unknown };
-  if (typeof m.method !== "string") return undefined;
-  if (typeof m.id === "string" || typeof m.id === "number") return m.id;
-  return undefined;
-}
-
-export function getResponseId(msg: JSONRPCMessage): string | number | undefined {
-  const m = msg as { id?: unknown; method?: unknown };
-  if (typeof m.method === "string") return undefined;
-  if (typeof m.id === "string" || typeof m.id === "number") return m.id;
-  return undefined;
-}
+const pickRpcId = (m: { id?: unknown; method?: unknown }, wantMethod: boolean) =>
+  (typeof m.method === "string") === wantMethod &&
+  (typeof m.id === "string" || typeof m.id === "number")
+    ? m.id
+    : undefined;
+export const getRequestId = (msg: JSONRPCMessage) =>
+  pickRpcId(msg as { id?: unknown; method?: unknown }, true);
+export const getResponseId = (msg: JSONRPCMessage) =>
+  pickRpcId(msg as { id?: unknown; method?: unknown }, false);

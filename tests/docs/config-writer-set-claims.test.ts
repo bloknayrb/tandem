@@ -277,6 +277,10 @@ const CONFIG_API_REFERENCES = [
  */
 const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/cli/rotate-token.ts": 4,
+  // ADR-060: both files write Tandem's own app-data root (`acp-settings.json`
+  // and `managed-agent.json`), never a Claude or OpenCode user config file.
+  "src/server/acp/acp-settings.ts": 1,
+  "src/server/acp/managed-agent.ts": 1,
   // #1787: the app-data ownership stamp. THREE durable writes, not one — the
   // `fs.cp` one-time legacy migration is in the counted idiom set alongside the
   // stamp's own `atomicWrite`, and the review added a third: the migration's

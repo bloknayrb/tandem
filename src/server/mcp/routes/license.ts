@@ -8,6 +8,7 @@ import {
   LICENSE_SAVED_STATE_UNREADABLE_MESSAGE,
   type LicenseUnverifiableCode,
 } from "../../../shared/license-copy.js";
+import { onAcpLicenseActivated, onAcpLicenseDeactivated } from "../../acp/server-wiring.js";
 import { isLoopback } from "../../auth/middleware.js";
 import {
   assertLoopbackForMutation,
@@ -307,6 +308,7 @@ export function makeActivateLicenseHandler(
     // from `buildPlan` on a bad `integrations.json`, which is not the key's fault.
     try {
       await deps.getSupervisor?.()?.resumeAfterLicence();
+      onAcpLicenseActivated();
     } catch (err) {
       console.error("[License] Activated, but resuming the launcher failed:", err);
     }
@@ -395,6 +397,8 @@ export function makeDeactivateLicenseHandler(
         .json({ error: LICENSE_REMOVE_FAILED, message: LICENSE_REMOVE_FAILED_MESSAGE });
       return;
     }
+
+    await onAcpLicenseDeactivated();
 
     // Same shaping as GET /api/license/status, so the client can `set()` it.
     // A throw re-reading the state still answers the removal, which happened.

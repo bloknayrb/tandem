@@ -28,6 +28,13 @@ import type { BoundTransport, BoundTransportKind } from "../../shared/launcher/c
 import { AI_REFUSAL_RECONNECT_HINT, LICENSE_REQUIRED_RPC_CODE } from "../../shared/license-copy.js";
 import { type LocalModelState, MODELS_DEV_ORIGIN_ENV } from "../../shared/models/contract.js";
 import { OWNER_HANDLE_HEADER } from "../../shared/owner-handle.js";
+import { acpOwnWindowGate } from "../acp/desktop-token.js";
+import {
+  confirmAcpTransportBind,
+  judgeAcpBindFromRequest,
+  mountAcpApiRoutes,
+  noteAcpTransportClosed,
+} from "../acp/server-wiring.js";
 import { createAuthMiddleware, isLoopback } from "../auth/middleware.js";
 import { getTokenFilePath, tokenFileIsAuthoritative } from "../auth/token-store.js";
 import { isNonLoopback } from "../bind-check.js";
@@ -52,6 +59,7 @@ import {
 import { ownershipEnabled } from "../ownership-flag.js";
 import { isTauriSidecar, resolveAppDataDir, SESSION_DIR } from "../platform.js";
 import { resolveWelcomeSamplePath } from "../sample-path.js";
+import type { AcpBindCandidate } from "../sessions/acp-handle-bind.js";
 import { runWithMcpContext } from "../sessions/context.js";
 import { sessionIdForLog } from "../sessions/log-id.js";
 import {
@@ -88,6 +96,7 @@ import { getGenerationId } from "./document-service.js";
 import { registerApplyTools } from "./docx-apply.js";
 import { registerNavigationTools } from "./navigation.js";
 import { clearAllClaudePresence } from "./presence-expiry.js";
+import { findChangelogPath, findLicensePath, findRepoFile } from "./repo-files.js";
 import type { DiagnosticsHandlerDeps } from "./routes/diagnostics.js";
 import { makeHealthHandler } from "./routes/health.js";
 import { installSchemaDialectStrip } from "./schema-dialect.js";
@@ -101,6 +110,8 @@ import {
   type McpSessionRegistry,
   readClientName,
 } from "./transport-registry.js";
+
+export { findChangelogPath, findLicensePath, findRepoFile };
 
 // Injected by tsup at build time; absent in tsx dev and vitest, where createRequire
 // reads ../../package.json. Tauri's only package.json is the dist/ module marker — define only.
@@ -131,77 +142,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // dist/server/ → dist/client/ (tsup bundles server into dist/server/index.js)
 const CLIENT_DIST = join(__dirname, "../client");
 
-// Resolve a file relative to the repo/package root. Checks direct __dirname-relative
-// paths first so the function works reliably in the packaged Tauri sidecar layout,
-// where package.json does NOT exist alongside the bundle (breaking the walk-based anchor).
-//
-// Layout reference:
-//   dev:        src/server/mcp/  →  ../../<file>  (repo root)
-//   bundled:    dist/server/     →  ../../<file>  (repo root)
-//   Tauri pkg:  resource_dir/dist/server/  →  ../../<file>  (resource_dir root)
-//               Files must be present in resource_dir via tauri.conf.json resources.
-//
-// Falls back to a package.json-anchored walk for unusual layouts.
-export function findRepoFile(startDir: string, relPath: string): string | undefined {
-  // Fast direct probes (covers all three layouts above)
-  for (const prefix of ["../..", ".."]) {
-    const candidate = join(startDir, prefix, relPath);
-    if (existsSync(candidate)) return candidate;
-  }
-  // Fallback: walk up looking for package.json + file co-located at relPath
-  // (covers unusual / monorepo layouts). Capped at 5 levels.
-  let dir = startDir;
-  for (let i = 0; i < 5; i++) {
-    const candidate = join(dir, relPath);
-    if (existsSync(candidate) && existsSync(join(dir, "package.json"))) {
-      return candidate;
-    }
-    const parent = join(dir, "..");
-    if (parent === dir) break; // filesystem root
-    dir = parent;
-  }
-  return undefined;
-}
-
-/** @deprecated Use findRepoFile(startDir, "CHANGELOG.md") instead. Kept for test compatibility. */
-export function findChangelogPath(startDir: string): string | undefined {
-  return findRepoFile(startDir, "CHANGELOG.md");
-}
-/**
- * Directories holding Tandem's own auto-opened documents, for the #1282 drift
- * preview's exclusion list. Canonicalized with the JS realpath, which resolves
- * a junction but KEEPS a Windows 8.3 short name — so an entry here can be a
- * short spelling of a folder the candidate names by its long one. The consumer
- * (`previewCwdDrift`) therefore compares the native form of both sides rather
- * than these strings as they stand (#2400); do not rely on this list being in
- * any one spelling.
- *
- * Warns when it resolves to nothing. Three `undefined`-tolerant seams sit
- * between `findRepoFile` and the consumer (`string | undefined` constants, an
- * optional dep, a `?? []` default), and the failure they would let through is
- * user-visible and specific: `welcome.md` opens on first run and `CHANGELOG.md`
- * after every upgrade, both from inside the app bundle, which on Windows lives
- * under `%LOCALAPPDATA%` — i.e. inside home, passing every other check. So a
- * silently empty list means every desktop user's first run opens with a
- * suggestion to move Claude into Tandem's install directory.
- *
- * **Two sample directories, not one, and the second is the one that matters.**
- * `BUNDLED_WELCOME_PATH` (`findRepoFile`) lands in the *resource* dir. But the
- * welcome document opened on first run and by Replay tutorial is
- * `resolveWelcomeSamplePath()` (`../sample-path.ts`), and the Tauri shell sets
- * `TANDEM_DATA_DIR` to the app-data dir and copies `sample/*` into it. So on a
- * packaged desktop first run the open document is the app-data copy,
- * in a directory this list did not contain — and that path is inside home on all
- * three platforms (`%APPDATA%`, `~/Library/Application Support`, `~/.local/share`),
- * so it passes the home-confinement check, differs from the launcher's default
- * `$HOME`, and misses the exact-match exclusion. The result was the amber pill on
- * every desktop first run, offering to permanently repoint the launcher at
- * Tandem's own sample folder — the precise failure this exclusion exists to stop.
- *
- * Invisible in dev and in every test: `TANDEM_DATA_DIR` is unset there, which
- * collapses the two into the package-root `sample/`. The opened sample dir comes
- * from that resolver, not a restated join, so list and document cannot drift.
- */
 export function resolveBundledDocDirs(): string[] {
   const dirs = [
     CHANGELOG_PATH === undefined ? undefined : dirname(CHANGELOG_PATH),
@@ -231,27 +171,6 @@ const WORKFLOWS_PATH: string | undefined = findRepoFile(__dirname, "docs/workflo
 // Replay tutorial and the first-run auto-open use `resolveWelcomeSamplePath()` (#2605).
 const BUNDLED_WELCOME_PATH: string | undefined = findRepoFile(__dirname, "sample/welcome.md");
 const LICENSE_PATH: string | undefined = findLicensePath(__dirname);
-
-/**
- * The licence text this copy ships with. The desktop bundle carries it as
- * `LICENSE.txt` (tauri.conf.json `bundle.resources`), because `/api/open`
- * refuses an extensionless file; a dev checkout and the npm package carry the
- * repository's bare `LICENSE`. The `.txt` name is tried first so the bundle
- * resolves to the copy Settings can open. A bare `LICENSE` is still reported
- * (the About tab shows its path) but the client offers no open action for it.
- *
- * `LICENSE.txt` gets only the one direct probe, never `findRepoFile`'s ancestor
- * walk: the bundle is the one layout that has it, always at `../..`, and the
- * walk accepts any ancestor holding `package.json` beside the file. For an npm
- * install inside a project that walk would reach the project root, so a
- * project's own `LICENSE.txt` would beat this package's `LICENSE` and be shown
- * (and opened) as Tandem's.
- */
-export function findLicensePath(startDir: string): string | undefined {
-  const bundled = join(startDir, "../..", "LICENSE.txt");
-  if (existsSync(bundled)) return bundled;
-  return findRepoFile(startDir, "LICENSE");
-}
 
 // One McpServer per live transport session, keyed by Mcp-Session-Id (#438
 // §3.2). The SDK's Protocol.connect() throws if a server already has a
@@ -421,6 +340,8 @@ interface TransportIdentity {
    * transport's callback (R3.5). Decides the bind fact, never the record.
    */
   ownerHandle?: { candidate: BindCandidate | null };
+  /** ADR-060: managed ACP agent handle bind candidate judged from `X-Tandem-Acp-Handle`. */
+  acpBind?: AcpBindCandidate | null;
 }
 
 /** Send a JSON-RPC error response. */
@@ -617,7 +538,7 @@ async function openSession(
   identity: TransportIdentity,
   handshake: (transport: StreamableHTTPServerTransport) => Promise<void>,
 ): Promise<void> {
-  const { claudeSessionId, clientId, clientName, ownerHandle } = identity;
+  const { claudeSessionId, clientId, clientName, ownerHandle, acpBind } = identity;
   const server = buildServer();
 
   const transport = new StreamableHTTPServerTransport({
@@ -634,7 +555,7 @@ async function openSession(
       // before. The record itself is created only once `add` has resolved
       // (`noteTransportRegistered`), because `add` may first await an LRU
       // eviction whose removal re-judges the same record.
-      const routeAfterBind = ownSpawnRoutingActive();
+      const routeAfterBind = ownSpawnRoutingActive() || Boolean(acpBind);
       const owner = routeAfterBind
         ? undefined
         : resolveTransportRecord({ mcpSessionId: sessionId, claudeSessionId, clientId });
@@ -663,9 +584,11 @@ async function openSession(
         );
       // Synchronous from `add` to here, so the entry is never seen unrouted.
       const entry = routeAfterBind ? registry.get(sessionId) : undefined;
+      const acpOwner = entry ? confirmAcpTransportBind(acpBind, sessionId) : null;
       const routed =
-        entry &&
-        resolveTransportRecord({ mcpSessionId: sessionId, claudeSessionId, clientId, bound });
+        acpOwner ??
+        (entry &&
+          resolveTransportRecord({ mcpSessionId: sessionId, claudeSessionId, clientId, bound }));
       if (entry && routed) {
         entry.ownerId = routed.ownerId;
         noteTransportRegistered(routed.ownerId, { recordKind: routed.recordKind, clientName });
@@ -674,6 +597,7 @@ async function openSession(
     // Fires on DELETE /mcp. Dropping the entry here (rather than only in the
     // DELETE route) also covers session closes the SDK initiates itself.
     onsessionclosed: async (sessionId) => {
+      noteAcpTransportClosed(sessionId);
       await registry.close(sessionId);
       console.error(
         `[Tandem] MCP session closed: ${sessionIdForLog(sessionId)} — ${registry.size} live`,
@@ -971,6 +895,7 @@ export async function startMcpServerHttp(
       noteTransportChanged(entry.ownerId);
       // PR 3a (R3.4): a removed transport's bind fact goes with it.
       if (entry.boundSpawn !== undefined) noteBoundTransportRemoved(entry.sessionId);
+      noteAcpTransportClosed(entry.sessionId);
     },
   });
   sessions = registry;
@@ -1146,6 +1071,7 @@ export async function startMcpServerHttp(
       const rawHandle = ownershipEnabled() ? readOwnerHandleHeader(req) : undefined;
       const ownerHandle =
         rawHandle !== undefined ? { candidate: judgeBind(rawHandle, claudeSessionId) } : undefined;
+      const acpBind = judgeAcpBindFromRequest(req);
       // From the element that IS the initialize, in a batch too (#2199).
       const clientName = readClientName(
         Array.isArray(body) ? body.find(isInitializeRequest) : body,
@@ -1164,6 +1090,7 @@ export async function startMcpServerHttp(
             clientId,
             clientName,
             ...(ownerHandle !== undefined ? { ownerHandle } : {}),
+            ...(acpBind !== null ? { acpBind } : {}),
           },
           (transport) =>
             runWithMcpContext(
@@ -1386,6 +1313,7 @@ export async function startMcpServerHttp(
       mw: lanAwareApiMiddleware,
       largeBody,
       ...ownWindowGates(modelsOwnWindow),
+      acpOwnWindowGate: acpOwnWindowGate(modelsOwnWindow),
     }),
   );
 
@@ -1498,6 +1426,9 @@ export async function startMcpServerHttp(
     ownWindow: modelsOwnWindow,
     localModelResolvesNow: modelsWiring?.localModelResolvesNow,
   });
+
+  // --- Managed ACP agent endpoints (ADR-060; 404 while dark) ---
+  mountAcpApiRoutes(app, largeBody, lanAwareApiMiddleware, modelsOwnWindow);
 
   // Serve built client assets when present (populated by `vite build`).
   // Registered after every /mcp, /api, /health and channel route, so those are

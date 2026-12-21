@@ -64,6 +64,7 @@ import {
   type PublishedChatMessageOwner,
   type PublishedChatOwners,
   type PublishedChatReleaseTo,
+  type PublishedDisplayKind,
   type PublishedOwnerFields,
 } from "../../shared/ownership-published.js";
 import { CLAUDE_DESKTOP_CLIENT_NAME, claudeIdKey } from "../mcp/transport-registry.js";
@@ -101,6 +102,7 @@ import {
  */
 export type RecordKind =
   | "tandem"
+  | "acp"
   | "claude"
   | "bridge"
   | "http"
@@ -109,7 +111,7 @@ export type RecordKind =
   | "child-private";
 
 /** What the badge may call a record (ownership design §10.3): a closed list. */
-export type DisplayKind = "Tandem's Claude" | "terminal" | "Claude Desktop" | "other app";
+export type DisplayKind = PublishedDisplayKind;
 
 /**
  * The cause words of `tandem_checkInbox`'s `ownership.changed` (the change-notice PR, Requirement
@@ -1286,20 +1288,15 @@ const CHAT_CLOSE_FAILED =
  * 3b-2b3a); a name decides only among the other two kinds. Nothing renders it before PR 5.
  */
 export function displayKindOf(record: Pick<OwnerRecord, "recordKind" | "clientName">): DisplayKind {
-  switch (record.recordKind) {
-    case "tandem":
-      return "Tandem's Claude";
-    case "claude":
-    case "local":
-    case "unbound-child":
-    case "child-private":
-      return "terminal";
-    case "bridge":
-      return record.clientName === CLAUDE_DESKTOP_CLIENT_NAME ? "Claude Desktop" : "other app";
-    case "http":
-      if (record.clientName === CLAUDE_DESKTOP_CLIENT_NAME) return "Claude Desktop";
-      return record.clientName === CLAUDE_CODE_CLIENT_NAME ? "terminal" : "other app";
+  if (record.recordKind === "tandem") return "Tandem's Claude";
+  if (record.recordKind === "acp") return "OpenCode";
+  if (record.recordKind === "bridge" || record.recordKind === "http") {
+    if (record.clientName === CLAUDE_DESKTOP_CLIENT_NAME) return "Claude Desktop";
+    return record.recordKind === "http" && record.clientName === CLAUDE_CODE_CLIENT_NAME
+      ? "terminal"
+      : "other app";
   }
+  return "terminal";
 }
 
 /** The record for `ownerId`, created (with a fresh label) if it is new. */

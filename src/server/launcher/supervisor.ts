@@ -30,6 +30,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { TANDEM_DESKTOP_ACP_TOKEN_ENV } from "../../shared/acp/contract.js";
 import { DELIVERY_STALL_MS } from "../../shared/constants.js";
 
 import type { TandemEvent } from "../../shared/events/types.js";
@@ -73,6 +74,7 @@ import {
   type SpawnBind,
 } from "../sessions/owner-handle-bind.js";
 import type { LauncherFacts } from "../sessions/ownership.js";
+import { resolveLauncherReaperPath } from "./reaper-path.js";
 import {
   buildRunMcpConfig,
   buildRunSettings,
@@ -352,6 +354,8 @@ interface SupervisorOpts {
       cb: (change: { to: "local" } | { to: "claude"; asked: boolean }) => void,
     ) => () => void;
   };
+  /** ADR-060: holds Claude auto-start/wake and presence while a managed ACP agent is selected. */
+  acpHeld?: () => boolean;
   /**
    * The address this server's MCP listener actually bound (#2358 PR 3a,
    * Ruling D14) — `httpServer.address()`, wired in `index.ts` (a source pin
@@ -1603,6 +1607,7 @@ export const TANDEM_SECRET_ENV_KEYS = [
   "TANDEM_AUTH_TOKEN",
   "CLAUDE_PLUGIN_OPTION_AUTH_TOKEN",
   "TANDEM_SENTRY_DSN",
+  TANDEM_DESKTOP_ACP_TOKEN_ENV,
   OWNER_HANDLE_ENV,
   OWNER_HANDLE_URL_ENV,
 ] as const;
@@ -1755,6 +1760,14 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   function localHeld(): boolean {
     try {
       return opts.localPeriod?.held() === true;
+    } catch {
+      return false;
+    }
+  }
+  /** ADR-060: true while a managed ACP agent (OpenCode) is the selected managed agent. */
+  function acpHeld(): boolean {
+    try {
+      return opts.acpHeld?.() === true;
     } catch {
       return false;
     }
@@ -2309,6 +2322,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // `owedByMessage` is always true (the watch is the only queuer), as
       // master's `messageStartQueued` always was here.
       if (
+        acpHeld() ||
         !owedByMessage ||
         shuttingDown ||
         standby === undefined ||
@@ -2379,6 +2393,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
    * while the live standby is Off or nothing is waiting.
    */
   async function startOrWakeStep(): Promise<void> {
+    if (acpHeld()) return;
     const cause = startOrWakeCause ?? "document";
     // Waiting first: nothing waiting, nothing is woken or started (R2.4).
     if (!workIsWaiting()) return;
@@ -2431,7 +2446,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   function startOrWake(cause: StartOrWakeCause): void {
     try {
       if (!ownershipEnabled()) return;
-      if (shuttingDown || standby === "off") return;
+      if (shuttingDown || standby === "off" || acpHeld()) return;
       if (decideRefusal() !== null) return;
       startOrWakeOwed = true;
       startOrWakeCause = START_OR_WAKE_CAUSES.has(cause) ? cause : "other";
@@ -2705,7 +2720,13 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       const noError = lastError === undefined || restartTimer !== null || launching > 0; // (v)
       if (!noBreaker || !noError) presenceErrorLatch = true;
       const present =
-        bound && isConfigured && notOff && noBreaker && noError && !presenceErrorLatch;
+        bound &&
+        isConfigured &&
+        notOff &&
+        noBreaker &&
+        noError &&
+        !presenceErrorLatch &&
+        !acpHeld();
       const trip = tripAtOnce;
       tripAtOnce = false;
       if (presenceSuppressed) {
@@ -3077,34 +3098,6 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       };
     }
     return { cwd, fromOverride: false, workingDirectoryIgnored: undefined };
-  }
-
-  function reaperPath(): string {
-    const exeName = process.platform === "win32" ? "tandem-reaper.exe" : "tandem-reaper";
-    // TANDEM_REAPER_PATH is honored only in dev/test runtimes — both
-    // NODE_ENV !== "production" AND not a Tauri sidecar build. Belt-and-suspenders
-    // against a malicious shell rc redirecting the reaper inside a packaged sidecar
-    // where NODE_ENV may not always be set to "production".
-    if (
-      process.env.NODE_ENV !== "production" &&
-      process.env.TANDEM_TAURI_SIDECAR !== "1" &&
-      process.env.TANDEM_REAPER_PATH &&
-      fs.existsSync(process.env.TANDEM_REAPER_PATH)
-    ) {
-      return process.env.TANDEM_REAPER_PATH;
-    }
-    // 1. Same directory as the running Node binary (npm install layout).
-    const adjacent = path.join(path.dirname(process.execPath), exeName);
-    if (fs.existsSync(adjacent)) return adjacent;
-    // 2. Tauri sidecar layout (resourceDir/binaries/).
-    if (process.env.TANDEM_TAURI_SIDECAR) {
-      const tauriBin = path.join(path.dirname(process.execPath), "binaries", exeName);
-      if (fs.existsSync(tauriBin)) return tauriBin;
-    }
-    // 3. Dev: top-level reaper crate output.
-    const devPath = path.resolve(process.cwd(), "reaper", "target", "release", exeName);
-    if (fs.existsSync(devPath) && process.env.NODE_ENV !== "production") return devPath;
-    throw new Error(`${REAPER_NOT_FOUND_MARKER} (checked ${adjacent})`);
   }
 
   /**
@@ -3507,7 +3500,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // included; a reaper that vanished is the more actionable of the two.
     let reaper: string;
     try {
-      reaper = reaperPath();
+      reaper = resolveLauncherReaperPath();
     } catch (err) {
       run?.discard();
       setLastError("binary-not-found");
@@ -4925,6 +4918,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // held start runs at the switch back, not when the message arrives.
     // Before the run files (#2358 PR 3a): a held start writes none and mints
     // no owner handle.
+    if (acpHeld()) return;
     if (localHeld()) {
       holdForLocalPeriod(kind);
       return;
@@ -4962,6 +4956,10 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // The local period may have begun during the write: the start is held,
       // and what the write made is discarded first (its handle stops binding,
       // its files are deleted), so a held start leaves neither behind.
+      if (acpHeld()) {
+        run?.discard();
+        return;
+      }
       if (localHeld()) {
         run?.discard();
         holdForLocalPeriod(kind);

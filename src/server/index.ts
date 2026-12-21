@@ -11,6 +11,7 @@ import {
   LAN_BIND_ENABLED,
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
 } from "../shared/constants.js";
+import * as acpServer from "./acp/server-wiring.js";
 import { docHash } from "./annotations/doc-hash.js";
 import { cleanupOrphanedAnnotationFiles, logOrphanSweep } from "./annotations/orphan-sweep.js";
 import {
@@ -213,7 +214,6 @@ async function startLauncherSupervisor(): Promise<void> {
   try {
     const { createSupervisor } = await import("./launcher/supervisor.js");
     const { inLocalPeriod, subscribeLocalPeriod } = await import("./models/local-period.js");
-    const { resolveAppDataDir } = await import("./platform.js");
     // Assigned before `start()` so a supervisor that spawned a reaper and then
     // threw is still reachable by `shutdown()`. Once a supervisor exists, the
     // status route reads its own `lastError`, which `start()` records on a
@@ -246,6 +246,7 @@ async function startLauncherSupervisor(): Promise<void> {
       // local model answers it. Never held while dark (guard 1 reads Claude
       // until primed, and priming happens only under the flag).
       localPeriod: { held: inLocalPeriod, subscribe: subscribeLocalPeriod },
+      acpHeld: acpServer.isAcpHeldForClaudeLauncher,
       // The waiting decision (#2358 PR 3b-2b1c-a): a start-or-wake pass asks
       // it before it wakes or starts anything. Read only flag on.
       workWaiting: tandemWorkWaiting,
@@ -374,6 +375,7 @@ async function shutdown(signal: string) {
     // so its loop stops issuing writes during shutdown. The run's AbortController
     // cancels the in-flight model fetch, so this unwinds promptly.
     await stopLocalModelCollaborator();
+    await acpServer.stopAcpServerForShutdown();
     // Stop the timer BEFORE the flush so it can't fire concurrently with it
     // (the savingDocs lock would make that safe per-doc, but redundant saves
     // during teardown are pure noise).
@@ -461,9 +463,7 @@ async function shutdown(signal: string) {
   } catch (err) {
     console.error("[Tandem] releaseStoreLock on shutdown failed:", err);
   }
-  if (httpServer) {
-    httpServer.close();
-  }
+  if (httpServer) httpServer.close();
   process.exit(0);
 }
 process.on("SIGTERM", () => shutdown("SIGTERM"));
@@ -573,7 +573,6 @@ async function main() {
     const { sweepBackupsOnStartup } = await import("./integrations/backup.js");
     const { sweepBrokenIntegrationsBackupsOnStartup } = await import("./integrations/storage.js");
     const { sweepBrokenModelsBackupsOnStartup } = await import("./models/store.js");
-    const { resolveAppDataDir } = await import("./platform.js");
     const appDataDir = resolveAppDataDir();
     await sweepBackupsOnStartup(appDataDir);
     await sweepBrokenIntegrationsBackupsOnStartup(appDataDir);
@@ -590,7 +589,6 @@ async function main() {
   try {
     const { ensureTrialStarted } = await import("./license/license-state.js");
     const { GATE_ENABLED } = await import("./license/gate-flag.js");
-    const { resolveAppDataDir } = await import("./platform.js");
     await ensureTrialStarted(resolveAppDataDir(), () => Date.now(), GATE_ENABLED);
   } catch (err) {
     console.error(
@@ -1223,6 +1221,7 @@ async function main() {
     } else if (launcherUnavailableReason !== "disabled-by-env") {
       await startLauncherSupervisor();
     }
+    acpServer.initAcpServer({ mcpPort, stopClaudeLauncher: () => launcherSupervisor?.stop() });
   } else {
     // Ownership (#2358): stdio mode answers every tool call as one `local`
     // record (ownership design §3.1 rule 4). Then the boot default rule, as in

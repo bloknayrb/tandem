@@ -33,6 +33,7 @@ import type {
 
 const DISPLAY_KINDS: ReadonlySet<string> = new Set<PublishedDisplayKind>([
   "Tandem's Claude",
+  "OpenCode",
   "terminal",
   "Claude Desktop",
   "other app",
