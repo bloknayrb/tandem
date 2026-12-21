@@ -240,7 +240,11 @@ function chooseHelp() {
       aria-expanded={brandMenuOpen}
       onclick={toggleBrandMenu}
     >
-      <img class="brand-mark" src="/logo.png" alt="" width="32" height="32" />
+      {#if theme === "console"}
+        Tandem menu
+      {:else}
+        <img class="brand-mark" src="/logo.png" alt="" width="32" height="32" />
+      {/if}
       {#if isTauriRuntime() && updateAvailable}
         <span
           class="titlebar-settings-dot"
@@ -304,9 +308,12 @@ function chooseHelp() {
             role="menuitem"
             onclick={chooseHelp}
           >
-            <span>Keyboard Shortcuts</span>
+            <span>{theme === "console" ? "Shortcuts" : "Keyboard Shortcuts"}</span>
             <kbd class="brand-menu-kbd">?</kbd>
           </button>
+        {/if}
+        {#if theme === "console"}
+          <span class="brand-menu-foot" aria-hidden="true"></span>
         {/if}
       </div>
     {/if}

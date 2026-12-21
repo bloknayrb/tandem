@@ -128,12 +128,15 @@ test("Console moves existing controls and keeps the outline actions and selectio
         ],
         tab: bounds(".tab-pill"),
         add: bounds(".tab-add-pill"),
+        menu: bounds(".brand-btn"),
         lower: [dock.getBoundingClientRect().bottom - bottomHeight, bottomHeight],
         mode: bounds(".mode-toggle"),
       };
     });
     expect(frame.tab).toEqual(frame.upper);
     expect(frame.add).toEqual(frame.upper);
+    expect(frame.menu).toEqual(frame.upper);
+    await expect(page.locator(BRAND)).toHaveText("Tandem menu");
     expect(frame.mode).toEqual(frame.lower);
 
     // The entire segmented strip is a single opener. Its display rules must

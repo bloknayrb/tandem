@@ -212,11 +212,18 @@
 :root[data-theme="console"] .status-dock .tandem-status-pill {
   text-transform: uppercase;
 }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root[data-theme="console"]
-    body:not(.tandem-reduce-motion)
-    :is(.console-readout i, .rail-tab.on, .console-footer button) {
+@media (forced-colors: none) {
+  :is(.console-readout i, .rail-tab.on, .console-footer button):where([data-theme="console"] *) {
     animation: console-light 240ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :is(.console-readout i, .rail-tab.on, .console-footer button):where([data-theme="console"] *) {
+      animation: none;
+    }
+  }
+  body.tandem-reduce-motion
+    :is(.console-readout i, .rail-tab.on, .console-footer button):where([data-theme="console"] *) {
+    animation: none;
   }
   :root[data-theme="console"]
     body:not(.tandem-reduce-motion)
@@ -247,9 +254,11 @@
   order: 1;
   z-index: var(--tandem-z-titlebar);
 }
+/* The red band is already a drag surface. Let the title bar's gap
+   separate the menu key from both it and the window controls. */
+:root[data-theme="console"] .title-bar-spacer:not(.title-bar-spacer-fixed),
 :root[data-theme="console"] .title-bar-spacer-sm {
-  order: 2;
-  flex-basis: 6px;
+  display: none;
 }
 :root[data-theme="console"] .title-bar-controls {
   order: 3;
@@ -267,28 +276,39 @@
   background: var(--tandem-lcars-red);
   border-radius: 0 20px 20px 0;
 }
-:root[data-theme="console"] .brand-mark {
-  display: none;
-}
 :root[data-theme="console"] .brand-btn {
-  width: auto;
-  height: 32px;
+  width: clamp(106px, 10vw, 152px);
+  height: var(--console-band);
   margin: 0;
-  padding: 0 8px;
-  color: var(--tandem-lcars-orange);
+  padding: 0 12px 5px;
+  place-items: end;
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+  font: 600 15px / 1.2 var(--tandem-font-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  white-space: nowrap;
+  border-radius: 0 18px 18px 0;
+}
+:root[data-theme="console"] .title-bar:has(.title-bar-controls) .brand-btn {
   border-radius: 0;
 }
-:root[data-theme="console"] .brand-btn::after {
-  content: "TANDEM ▾";
-  font: 600 21px var(--tandem-font-sans);
-  letter-spacing: 0.14em;
+:root[data-theme="console"] .brand-btn[aria-expanded="true"] {
+  background: var(--tandem-lcars-peach);
+}
+:root[data-theme="console"] .brand-btn .titlebar-settings-dot {
+  left: 6px;
+  right: auto;
+  top: 6px;
 }
 /* Repeat the frame inside the menu. Each rail segment belongs to the
    button beside it so the entire coloured row is one hit target. */
 :root[data-theme="console"] .brand-menu.tandem-floating-pill {
   --spine: 30px;
-  --cut: 5px;
-  width: min(300px, calc(100vw - 32px));
+  --cut: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: min(312px, calc(100vw - 32px));
   /* The title buttons start 16px below the window's top edge. */
   --menu-top: max(54px, var(--tandem-banner-stack-bottom, 0px));
   top: calc(var(--menu-top) - 16px);
@@ -296,15 +316,16 @@
   overflow-y: auto;
   left: auto;
   right: 0;
-  padding: 8px;
+  padding: 6px;
   gap: var(--cut);
   border: 0;
   border-radius: 0;
   box-shadow: none;
   background: var(--tandem-lcars-ink);
 }
-:root[data-theme="console"] .brand-menu > * {
-  flex-shrink: 0;
+:root[data-theme="console"] .brand-menu > :not(.brand-menu-item),
+:root[data-theme="console"] .brand-theme-sw:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 :root[data-theme="console"] .brand-menu-heading {
   display: flex;
@@ -315,18 +336,17 @@
   font: 600 18px / 24px var(--tandem-font-sans);
   letter-spacing: 0.08em;
 }
-:root[data-theme="console"] .brand-menu-heading::before,
-:root[data-theme="console"] .brand-menu::after {
+:root[data-theme="console"] .brand-menu-heading::before {
   content: "";
   color: var(--tandem-lcars-orange);
   flex: 1 0 auto;
-  height: 42px;
-  border-top-left-radius: 42px;
+  height: 34px;
+  border-top-left-radius: 34px;
   background:
     linear-gradient(currentColor 0 0) top / 100% 24px no-repeat,
     linear-gradient(currentColor 0 0) left / var(--spine) 100% no-repeat,
-    radial-gradient(circle at bottom right, transparent 17px, currentColor 18px)
-    calc(var(--spine) - 2px) bottom / 20px 20px no-repeat;
+    radial-gradient(circle at bottom right, transparent 10px, currentColor 11px)
+    calc(var(--spine) - 2px) bottom / 12px 12px no-repeat;
 }
 :root[data-theme="console"] .brand-menu-heading::after {
   content: "";
@@ -336,7 +356,7 @@
   background: var(--tandem-lcars-orange);
 }
 :root[data-theme="console"] .brand-theme-grid {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--cut);
   padding: 0;
 }
@@ -346,7 +366,7 @@
   display: flex;
   align-items: stretch;
   gap: var(--cut);
-  min-height: 34px;
+  min-height: 32px;
   background: transparent;
   color: var(--tandem-lcars-ink);
   padding: 0;
@@ -398,32 +418,32 @@
   transform: translateY(-2px) rotate(-45deg);
 }
 :root[data-theme="console"] .brand-menu-divider {
-  height: 9px;
-  margin: 0;
-  background: linear-gradient(to right, var(--tandem-lcars-red) var(--spine), transparent 0);
+  display: none;
 }
 :root[data-theme="console"] .brand-menu-item {
   --band: var(--tandem-lcars-lilac);
-  min-height: 38px;
+  min-height: 36px;
+  font-size: 13px;
 }
-:root[data-theme="console"] .brand-menu-item:last-child {
+:root[data-theme="console"] .brand-menu-item:last-of-type {
   --band: var(--tandem-lcars-peach);
 }
 :root[data-theme="console"] .brand-menu-item > span {
   border-radius: 0;
-  padding: 0 10px;
+  padding: 0 6px;
+  white-space: normal;
+  text-align: right;
 }
 :root[data-theme="console"] .brand-menu-kbd {
-  flex: 0 0 62px;
+  flex: 0 0 48px;
   justify-content: center;
   padding: 0;
   font: inherit;
 }
-:root[data-theme="console"] .brand-menu::after {
-  flex: none;
-  color: var(--tandem-lcars-red);
-  transform: scaleY(-1);
-  border-top-right-radius: 12px;
+:root[data-theme="console"] .brand-menu-foot {
+  height: 20px;
+  background: var(--tandem-lcars-red);
+  border-radius: 0 0 12px 24px;
 }
 :root[data-theme="console"]
   .brand-menu
