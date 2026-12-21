@@ -175,6 +175,7 @@ function handleHighlight(color: HighlightColor) {
     class="tandem-floating-pill"
     style="display: inline-flex; align-items: center; padding: var(--tandem-space-1); user-select: none; pointer-events: auto; -webkit-app-region: no-drag; max-width: calc(100% - var(--tandem-space-6));"
   >
+    <span class="console-history-elbow" aria-hidden="true" hidden></span>
     <!-- The format controls live in a clipped track so a narrow window
          truncates buttons rather than wrapping. The Decorations split button is
          intentionally OUTSIDE that track: it must never truncate.

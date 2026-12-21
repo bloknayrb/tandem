@@ -579,6 +579,10 @@ const SURFACES: Surface[] = [
       [TRIAL_BANNER_TEXT]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
       [TRIAL_BANNER_BUY]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER),
     },
+    // Growing into the editor keeps the Buy link clear in Console.
+    themeWaivers: {
+      console: { [TRIAL_BANNER_TEXT]: trialBannerWaiver("new-tab launcher", LAUNCHER_COVER) },
+    },
     open: async (page) => {
       await bootEditor(page);
       await page.locator("[data-testid='open-file-btn']").click();

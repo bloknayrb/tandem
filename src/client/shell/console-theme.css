@@ -90,6 +90,151 @@
     animation-timing-function: ease-out;
   }
 }
+
+/* Panel frames use the same asymmetric sweep and squared-off controls as
+   the workspace. Keep the native modal bounds and scroll owners intact. */
+:root[data-theme="console"]
+  :is(.settings-modal, .shortcut-modal, .palette-modal, .dm-menu, .menu-wrap .menu) {
+  --tandem-surface: var(--tandem-lcars-ink);
+  --tandem-surface-muted: var(--tandem-lcars-ink);
+  --tandem-r-3: 0px;
+  --tandem-shadow-4: none;
+  background: var(--tandem-lcars-ink) !important;
+  border: 0 !important;
+  border-left: 16px solid var(--tandem-lcars-orange) !important;
+  border-block: 8px solid var(--tandem-lcars-orange) !important;
+  border-bottom-color: var(--tandem-lcars-red) !important;
+  border-radius: 32px 0 0 32px !important;
+  box-shadow: 0 0 0 5px var(--tandem-lcars-ink) !important;
+}
+:root[data-theme="console"]
+  :is(
+    .settings-modal-sidebar-title,
+    .shortcut-modal h2,
+    .shortcut-section h3,
+    .menu-wrap .menu-head,
+    .dm-head
+  ) {
+  font: 600 18px / 1.25 var(--tandem-font-sans);
+  color: var(--tandem-lcars-orange);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+:root[data-theme="console"] :is(.dm-menu, .menu-wrap .menu) {
+  padding: 6px;
+  max-height: calc(100vh - var(--tandem-fmtbar-top) - 86px);
+  overflow-y: auto;
+  border-left-width: 12px !important;
+}
+:root[data-theme="console"] :is(.dm-item, .menu-wrap .mi, .settings-modal-nav-btn) {
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  border: none;
+  margin-block: 3px;
+  border-radius: 0 18px 18px 0;
+  font: 500 15px / 1.25 var(--tandem-font-sans);
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  min-height: 32px;
+}
+:root[data-theme="console"]
+  :is(.dm-item, .menu-wrap .mi, .settings-modal-nav-btn)
+  :is(svg, .dm-label, .mi-label, .mi-tag, kbd) {
+  color: inherit;
+}
+:root[data-theme="console"] :is(.dm-item, .menu-wrap .mi, .settings-modal-nav-btn):hover {
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] :is(.dm-item, .menu-wrap .mi)[aria-checked="true"],
+:root[data-theme="console"] .settings-modal-nav-btn[aria-current="page"] {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+  box-shadow: inset 6px 0 var(--tandem-lcars-ink);
+}
+:root[data-theme="console"]
+  :is(
+    .dm-item,
+    .menu-wrap .mi,
+    .settings-modal-nav-btn,
+    [data-testid="status-word-count"]
+  ):focus-visible {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -4px;
+}
+:root[data-theme="console"] .settings-modal-sidebar-nav {
+  gap: 0;
+}
+:root[data-theme="console"] .settings-modal-nav-btn {
+  justify-content: flex-end;
+  padding-right: 16px;
+}
+:root[data-theme="console"] .settings-modal-nav-btn svg {
+  margin-right: auto;
+}
+:root[data-theme="console"] .console-sound-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 10px;
+  accent-color: var(--tandem-lcars-orange);
+  font-size: 16px;
+}
+:root[data-theme="console"] .palette-modal .palette-item {
+  border-left: 8px solid var(--tandem-lcars-bluegrey);
+  margin-block: 3px;
+}
+:root[data-theme="console"] .palette-modal .palette-item[aria-selected="true"] {
+  border-color: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] :is(.palette-kbd, .shortcut-keys kbd) {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-blue);
+  color: var(--tandem-lcars-ink);
+  font: 500 14px / 1.25 var(--tandem-font-sans);
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .status-dock :is(.status-dot, .claude-dot) {
+  width: 14px !important;
+  height: 8px !important;
+  border-radius: 0 !important;
+}
+:root[data-theme="console"] .status-dock [data-testid="status-word-count"] {
+  padding: 0 10px !important;
+  background: var(--tandem-lcars-blue) !important;
+  color: var(--tandem-lcars-ink) !important;
+  height: var(--console-band);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+:root[data-theme="console"] .status-dock .tandem-status-pill {
+  text-transform: uppercase;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-theme="console"]
+    body:not(.tandem-reduce-motion)
+    :is(.console-readout i, .rail-tab.on, .console-footer button) {
+    animation: console-light 240ms ease-out;
+  }
+  :root[data-theme="console"]
+    body:not(.tandem-reduce-motion)
+    :is(.console-readout i, .console-footer button + button) {
+    animation-delay: 70ms;
+  }
+  :root[data-theme="console"] body:not(.tandem-reduce-motion) .console-footer button:last-child {
+    animation-delay: 140ms;
+  }
+}
+@keyframes console-light {
+  35% {
+    filter: brightness(1.35);
+  }
+  to {
+    filter: brightness(1);
+  }
+}
 @keyframes tandem-console-sweep {
   from {
     clip-path: inset(0 100% 0 0);
@@ -342,6 +487,31 @@
 :root[data-theme="console"] .editor-column-wrap {
   margin-bottom: var(--tandem-status-clearance-total);
 }
+:root[data-theme="console"] .editor-column-wrap:has(.console-readout) {
+  container: editor-pane / inline-size;
+  --readout-bottom: calc(var(--tandem-rail-top-clearance) + 32px);
+}
+/* Find occupies the readout row. Keep the row reserved so opening it
+   never moves the search result underneath the cursor. */
+:root[data-theme="console"] .editor-column-wrap:has(.fr-anchor) .console-readout {
+  visibility: hidden;
+}
+:root[data-theme="console"] .console-readout ~ .editor-scroll {
+  margin-top: var(--readout-bottom);
+  padding-top: 10px !important;
+}
+:root[data-theme="console"] .console-readout ~ .scroll-pill-track {
+  top: calc(var(--readout-bottom) + 12px);
+}
+:root[data-theme="console"] .tandem-editor {
+  --tandem-h1-size: 2.2em;
+  --tandem-h2-size: 1.55em;
+  --tandem-h1-tracking: 0.015em;
+  line-height: 1.5;
+}
+:root[data-theme="console"] .tandem-editor :is(h1, h2):first-child {
+  margin-block-start: 0;
+}
 :root[data-theme="console"] .status-dock {
   position: fixed;
   bottom: var(--tandem-space-3);
@@ -417,7 +587,7 @@
   border: none;
   border-radius: 0;
   font-size: 14px !important;
-  padding: 4px !important;
+  padding: 0 4px !important;
   overflow-x: auto !important;
 }
 :root[data-theme="console"] .activity-anchor {
@@ -637,8 +807,10 @@
   font-size: 17px !important;
 }
 :root[data-theme="console"] .outline-number {
-  display: inline;
-  margin-right: 0.4em;
+  display: block;
+  font: 500 13px / 1.2 var(--tandem-font-sans);
+  letter-spacing: 0.09em;
+  margin-bottom: 3px;
 }
 :root[data-theme="console"] .outline-item[aria-current] {
   --row: var(--tandem-lcars-orange);
@@ -802,9 +974,30 @@
 :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"] {
   --key-fill: var(--tandem-lcars-periwinkle);
 }
-:root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"]:first-child {
-  border-radius: 20px 0 0 20px;
-  padding-left: 12px;
+@media (min-width: 1200px) {
+  :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"]:first-child {
+    border-radius: 24px 0 0;
+    padding-left: 16px;
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap .console-history-elbow {
+    /* Keep the return outside the clipped track and off the text's ancestors
+       so each control's background remains measurable for contrast. */
+    display: block;
+    position: absolute;
+    top: calc(100% - var(--tandem-space-1));
+    left: var(--tandem-space-1);
+    width: 30px;
+    height: 12px;
+    background: radial-gradient(
+      circle at bottom right,
+      transparent 11px,
+      var(--tandem-lcars-periwinkle) 12px
+    );
+    pointer-events: none;
+  }
+}
+:root[data-theme="console"] .tandem-fmtbar-wrap > .tandem-floating-pill {
+  position: relative;
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="heading"] {
   --key-fill: var(--tandem-lcars-peach);
@@ -1005,8 +1198,9 @@
 }
 :root[data-theme="console"] [data-density="full"] .ach-row {
   background: var(--band);
-  margin: 0 -10px 8px;
-  padding: 4px 8px;
+  margin: 0 -10px 9px;
+  padding: 5px 10px;
+  border-radius: 0 16px 16px 0;
   gap: 6px;
   border-left: 4px solid var(--tandem-lcars-ink);
   flex-wrap: wrap;
@@ -1020,7 +1214,14 @@
   font: 500 14px var(--tandem-font-sans);
   flex-wrap: wrap;
 }
+:root[data-theme="console"] [data-density="full"] .ach-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding-left: 6px;
+  border-left: 2px solid currentColor;
+}
 :root[data-theme="console"] [data-density="full"] .ach-type {
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 :root[data-theme="console"] [data-density="full"] .ach-badge-word {
@@ -1070,30 +1271,52 @@
   padding-left: 8px;
 }
 
-:root[data-theme="console"] .chat-bubble:is(.user, .claude),
-:root[data-theme="console"] .chat-bubble.claude.identified {
+:root[data-theme="console"] .chat-bubble:is(.user, .claude) {
+  --channel: var(--tandem-lcars-orange);
+  --rail: 10px;
+  --gutter: 10px;
+  --join: calc(var(--rail) + var(--gutter));
   border: none;
-  border-left: 4px solid var(--tandem-lcars-orange);
-  background: transparent;
-  border-radius: 0;
-  padding: 0 10px;
+  border-left: var(--rail) solid var(--channel);
+  background: var(--tandem-lcars-ink);
+  border-radius: 18px 0 0 5px;
+  padding: 0 var(--gutter) 8px;
   color: var(--tandem-lcars-tan);
   box-shadow: none;
 }
 :root[data-theme="console"] .chat-bubble.user {
+  --channel: var(--tandem-lcars-blue);
   border-left: none;
-  border-right: 4px solid var(--tandem-lcars-blue);
+  border-right: var(--rail) solid var(--channel);
+  border-radius: 0 18px 5px 0;
   text-align: right;
 }
 :root[data-theme="console"] .chat-bubble.user .chat-message-actions {
   justify-content: flex-end;
 }
-:root[data-theme="console"] .chat-bubble > div:first-child > span:last-child {
-  color: var(--tandem-lcars-orange) !important;
-  font-size: 13px !important;
+:root[data-theme="console"] .chat-bubble > div:first-child {
+  /* Paint through the curved border to the outer edge. The square lower
+     corner continues into the rail even when the byline wraps. */
+  background: var(--channel);
+  padding: 6px var(--gutter) 6px var(--join);
+  margin-inline: calc(-1 * var(--join)) calc(-1 * var(--gutter));
+  border-radius: 18px 16px 16px 0;
+  flex-wrap: wrap;
 }
-:root[data-theme="console"] .chat-bubble.user > div:first-child > span:last-child {
-  color: var(--tandem-lcars-blue) !important;
+:root[data-theme="console"] .chat-bubble.user > div:first-child {
+  padding-inline: var(--gutter) var(--join);
+  margin-inline: calc(-1 * var(--gutter)) calc(-1 * var(--join));
+  border-radius: 16px 18px 0 16px;
+}
+:root[data-theme="console"] .chat-bubble > div:first-child > span {
+  color: var(--tandem-lcars-ink) !important;
+  background: transparent !important;
+  font-size: 14px !important;
+  overflow-wrap: anywhere;
+}
+:root[data-theme="console"] .chat-bubble > div:first-child > span:last-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 :root[data-theme="console"] .chat-input-area .chat-textarea {
   background: var(--tandem-lcars-ink);

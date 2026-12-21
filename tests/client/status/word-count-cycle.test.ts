@@ -97,6 +97,8 @@ describe("word-count-cycle — getCount derivations", () => {
       state: {
         doc: {
           textContent,
+          content: { size: textContent.length },
+          textBetween: () => textContent,
           forEach: (cb: (node: { type: { name: string }; textContent: string }) => void) => {
             for (const n of nodes)
               cb({ type: { name: n.type ?? "paragraph" }, textContent: n.text });

@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
+  clearChat,
   createFixtureDir,
   McpTestClient,
   selectTextStable,
@@ -84,6 +85,10 @@ test("Console moves existing controls and keeps the outline actions and selectio
     });
     await boot(page);
     await expect(page.locator(".tiptap p").first()).toContainText("first paragraph");
+    const readout = page.locator(".console-readout");
+    await expect(readout).toContainText("Section 01");
+    await expect(readout).toContainText("Test Document");
+    await expect(readout).toContainText("37 words");
     const footer = page.locator(".console-footer");
     await expect(footer).toBeVisible();
     await expect(page.getByTestId("mode-toggle")).toHaveCount(1);
@@ -183,6 +188,14 @@ test("Console moves existing controls and keeps the outline actions and selectio
       const button = footer.getByRole("button", { name: new RegExp(action, "i") });
       await button.click();
       await expect(page.getByTestId(modal)).toBeVisible();
+      if (action === "Settings") {
+        await page.getByTestId("settings-modal-tab-appearance").click();
+        const sound = page.getByRole("checkbox", { name: "Console control sounds" });
+        await expect(sound).not.toBeChecked();
+        await sound.check();
+        await expect(sound).toBeChecked();
+        await sound.uncheck();
+      }
       if (action === "Commands") {
         await expect(page.getByTestId(modal).getByText("Toggle left panel")).toHaveCount(0);
       }
@@ -190,6 +203,11 @@ test("Console moves existing controls and keeps the outline actions and selectio
       await expect(page.getByTestId(modal)).toBeHidden();
       if (action === "Settings") await expect(button).toBeFocused();
     }
+    await page.locator(".outline-item").nth(1).click();
+    await expect(readout).toContainText("Section 02");
+    await expect(readout).toContainText("Section One");
+    await page.locator(".outline-item").first().click();
+    await expect(readout).toContainText("Section 01");
     await page.locator(".tiptap h1").first().click();
     const keys = page.locator(".tandem-fmtbar-wrap .tandem-toolbar-ctl:visible");
     await expect(keys.first()).toBeVisible();
@@ -247,6 +265,46 @@ test("Console moves existing controls and keeps the outline actions and selectio
   }
 });
 
+test("Console chat headers meet their rails even when the byline wraps", async ({ page }) => {
+  const dir = createFixtureDir("sample.md");
+  const mcp = new McpTestClient();
+  await mcp.connect();
+  try {
+    await mcp.callTool("tandem_open", { filePath: path.join(dir, "sample.md") });
+    await page.addInitScript(() => {
+      const key = "tandem:settings";
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), theme: "console" }),
+      );
+    });
+    await boot(page);
+    await page.getByTestId("chat-tab").click();
+    await page.locator(".chat-textarea").fill("Review this paragraph.");
+    await page.locator(".chat-textarea").press("Enter");
+    await mcp.callTool("tandem_reply", { text: "The introduction is clear." });
+    for (const author of ["user", "claude"]) {
+      const bubble = page.locator(`.chat-bubble.${author}`).last();
+      await expect(bubble).toBeVisible();
+      for (const width of ["auto", "140px"]) {
+        const gap = await bubble.evaluate((el, size) => {
+          (el as HTMLElement).style.width = size;
+          const frame = el.getBoundingClientRect();
+          const header = el.firstElementChild!.getBoundingClientRect();
+          return Math.max(Math.abs(header.left - frame.left), Math.abs(header.right - frame.right));
+        }, width);
+        expect(gap).toBeLessThan(1);
+      }
+    }
+  } finally {
+    await page.goto("about:blank");
+    await clearChat("console-theme");
+    await cleanupAllOpenDocuments(mcp);
+    await mcp.close();
+    cleanupFixtureDir(dir);
+  }
+});
+
 test("Console keeps scrolling text and the last line above the footer", async ({ page }) => {
   const dir = createFixtureDir();
   const filePath = path.join(dir, "scroll.md");
@@ -265,6 +323,8 @@ test("Console keeps scrolling text and the last line above the footer", async ({
     await boot(page);
     const last = page.locator(".tiptap p").filter({ hasText: "Final line." });
     await expect(last).toBeVisible();
+    await expect(page.locator(".console-readout")).toContainText("Document");
+    await expect(page.locator(".console-readout")).toContainText("322 words");
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const viewport = page.getByTestId("editor-scroll-container");
     for (const width of [1440, 800]) {

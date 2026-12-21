@@ -77,7 +77,13 @@ export function saveMode(mode: WordCountMode): void {
  */
 export function getCount(editor: TiptapEditor | null, mode: WordCountMode): number {
   if (!editor || editor.isDestroyed) return 0;
-  const text = editor.state.doc.textContent;
+  // textContent joins adjacent paragraphs into a single word. Preserve raw
+  // character counts, but separate blocks for the text-based estimates.
+  const doc = editor.state.doc;
+  const text =
+    mode === "characters" || mode === "paragraphs"
+      ? doc.textContent
+      : doc.textBetween(0, doc.content.size, " ", " ");
   switch (mode) {
     case "characters":
       return text.length;

@@ -16,6 +16,7 @@ interface Props {
       and threaded down here (#832) — see that hook's doc comment for why
       OutlinePanel must not compute it independently. */
   headings: HeadingEntry[];
+  onSectionChange?: (index: number) => void;
   annotations?: Annotation[];
   /** The active tab's Y.Doc, so annotation positions resolve through the
       CRDT-anchored `relRange` rather than a possibly-stale flat offset (#2002).
@@ -32,6 +33,7 @@ interface Props {
 let {
   editor,
   headings,
+  onSectionChange,
   annotations = [],
   ydoc = null,
   focusTrigger = 0,
@@ -70,13 +72,17 @@ $effect(() => {
 // Scroll-spy: track which heading is currently visible.
 $effect(() => {
   const ed = editor;
-  if (!ed || ed.isDestroyed) return;
+  if (!ed || ed.isDestroyed) {
+    onSectionChange?.(-1);
+    return;
+  }
 
   const scrollEl = (ed.view.dom.closest(".editor-scroll") ??
     ed.view.dom.parentElement) as HTMLElement | null;
 
   function updateScrollSpy() {
     if (!ed || ed.isDestroyed || headings.length === 0) {
+      onSectionChange?.(-1);
       scrollSpyIndex = -1;
       return;
     }
@@ -97,12 +103,23 @@ $effect(() => {
       }
     }
     scrollSpyIndex = activeIdx;
+    onSectionChange?.(activeIdx);
   }
 
   updateScrollSpy();
 
   scrollEl?.addEventListener("scroll", updateScrollSpy);
-  return () => scrollEl?.removeEventListener("scroll", updateScrollSpy);
+  // Text size and panel width can reflow the current section without scrolling.
+  const observer =
+    onSectionChange && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(updateScrollSpy)
+      : null;
+  observer?.observe(ed.view.dom);
+  if (scrollEl) observer?.observe(scrollEl);
+  return () => {
+    observer?.disconnect();
+    scrollEl?.removeEventListener("scroll", updateScrollSpy);
+  };
 });
 
 // Drive find-replace from search input.
@@ -346,7 +363,7 @@ function handleKeyDown(e: KeyboardEvent) {
                   : ""}
               ></span>
               <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                <span class="outline-number" aria-hidden="true">{String(i + 1).padStart(2, "0")} </span>{entry.text || "(untitled)"}
+                <span class="outline-number" aria-hidden="true">{String(i + 1).padStart(2, "0")}{#if onSectionChange}<span title="Document position">–{String(entry.pos).padStart(4, "0")}</span>{/if} </span>{entry.text || "(untitled)"}
               </span>
               {#if count > 0}
                 <span

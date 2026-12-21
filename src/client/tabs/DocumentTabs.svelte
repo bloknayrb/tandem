@@ -1197,6 +1197,13 @@ function shouldOpenRight(): boolean {
   const rect = openBtnEl.getBoundingClientRect();
   const vw = window.innerWidth;
   const width = Math.min(NT_MENU_MAX_WIDTH, vw - 2 * NT_VIEWPORT_MARGIN);
+  // Keep the permanent Console outline and its search field usable when
+  // the launcher can grow into the document column instead.
+  if (
+    document.documentElement.dataset.theme === "console" &&
+    rect.left + width <= vw - NT_VIEWPORT_MARGIN
+  )
+    return true;
   if (rect.right - width >= NT_VIEWPORT_MARGIN) return false; // fits growing left
   if (rect.left + width <= vw - NT_VIEWPORT_MARGIN) return true; // fits growing right
   return vw - rect.left > rect.right; // neither fits — pick the side with more room

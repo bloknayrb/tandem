@@ -187,6 +187,8 @@ import { useAnnotationReview } from "./panels/useAnnotationReview.svelte";
 import { createChatResume } from "./panels/useChatResume.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
+import ConsoleReadout from "./shell/ConsoleReadout.svelte";
+import { consoleSounds } from "./shell/console-sounds";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
 import { addressedAiNotice, noticeAction } from "./status/addressed-ai-notice.js";
@@ -2937,10 +2939,7 @@ const marginPositions = createMarginPositions({
   getLayerEl: () => marginLayerEl,
   getEnabled: () => editorStage.effectivelyOn,
 });
-// #832: single instance for the whole app — OutlinePanel and the left
-// PeekStrip both read from this, rather than each running their own
-// `walkHeadings()` + `ed.on("update")` subscription. See the hook's doc
-// comment for why a second instance (e.g. inside PeekStrip) would be wrong.
+let sectionIndex = $state(-1);
 const headingsState = createHeadings({ getEditor: () => editor });
 // Replies feed the bubble reply count + thread preview. We observe the raw
 // Y.Map here; MarginColumn applies the `getVisibleReplies()` ADR-027 filter
@@ -3038,7 +3037,7 @@ function dismissModelPicker() {
 
 <div
   style:--console-width={consoleTheme ? `${dragResizeLeft.width}px` : undefined}
-  data-tandem-mode={modeState.tandemMode}
+  data-tandem-mode={modeState.tandemMode} use:consoleSounds={consoleTheme}
   style="display: flex; flex-direction: column; height: 100vh; background: var(--tandem-bg); color: var(--tandem-fg);"
 >
   <TitleBar
@@ -3263,6 +3262,7 @@ function dismissModelPicker() {
             {editor}
             ydoc={activeTab?.ydoc ?? null}
             headings={headingsState.headings}
+            onSectionChange={consoleTheme ? (i: number) => { sectionIndex = i; } : undefined}
             visible={true}
           />
           {#if consoleTheme}
@@ -3747,10 +3747,10 @@ function dismissModelPicker() {
 {/snippet}
 
 {#snippet editorColumn()}
-  <!-- Non-scrolling offset parent for the floating find bar: anchors it to the
-       editor column's top-right so it floats above the doc and never scrolls
-       away. `.editor-scroll` keeps all its bindings, handlers, and styles. -->
   <div class="editor-column-wrap">
+    {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView && activeTab.format !== "docx"}
+      <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
+    {/if}
     <!-- `role="main"`, not `region`: this is the document being edited, so it
          is the page's main content. As a bare region it satisfied no landmark
          rule, and axe's `page-has-main` / `landmark-one-main` both fired —
