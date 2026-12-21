@@ -63,7 +63,6 @@ import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { resyncCheckbox } from "../utils/checkbox-sync.js";
 import { closeReasonOf, type WizardCloseReason } from "../utils/model-first-run.js";
 import IntegrationTargetCard from "./IntegrationTargetCard.svelte";
-import OpencodeInstallHint from "./OpencodeInstallHint.svelte";
 import {
   computeDoneHeaderState,
   type PushSupportNote,
@@ -74,6 +73,7 @@ import {
   tandemClaudeNeedsSignIn,
 } from "./integration-wizard-helpers.js";
 import LiveRegion from "./LiveRegion.svelte";
+import OpencodeInstallHint from "./OpencodeInstallHint.svelte";
 import PushRoutesInfo from "./PushRoutesInfo.svelte";
 import SettingsTandemClaudeSection from "./settings-tabs/SettingsTandemClaudeSection.svelte";
 

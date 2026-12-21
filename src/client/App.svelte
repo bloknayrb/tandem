@@ -74,6 +74,7 @@ import { highlightRemoverForTab } from "./editor/toolbar/highlight-remover";
 import Toolbar from "./editor/toolbar/Toolbar.svelte";
 import { bumpBackupsRevision } from "./hooks/backupsRevision.svelte";
 import { createAccentHue } from "./hooks/useAccentHue.svelte";
+import { createAcpAppBridge } from "./hooks/useAcpAppBridge.svelte";
 import {
   AI_CTA,
   type AiCtaAction,
@@ -243,7 +244,11 @@ onDestroy(() => scratchpadPersistence.destroy());
 // install refuses the AI, never the editor, so a transition needs no provider
 // rebuild. Dark builds (the default until v1.0) poll once and go quiet.
 licenseStore.start();
-onDestroy(() => licenseStore.stop());
+const acp = createAcpAppBridge();
+onDestroy(() => {
+  licenseStore.stop();
+  acp.destroy();
+});
 
 // In-memory closed-tab history for Ctrl+Alt+T (reopen closed tab). Lifetime is
 // the app session; resets on reload. See useClosedTabStack.ts for rationale.
@@ -1046,6 +1051,7 @@ $effect(() => {
       pushDelivery: aiReadiness.pushDelivery,
       startingForMessage: viaKey === "chat" && chatResumeState.pending,
       via: via === "comment" ? "comment" : "chat",
+      acpActive: acp.active,
       // Re-read after the await, like every input here.
       localPeriod: localPeriodNow,
     });
@@ -1068,6 +1074,7 @@ $effect(() => {
         pushDelivery: aiReadiness.pushDelivery,
         startingForMessage: viaKey === "chat" && chatResumeState.pending,
         via: "chat",
+        acpActive: acp.active,
         localPeriod: localPeriodAfterRead,
       });
     }
@@ -3321,16 +3328,9 @@ function dismissModelPicker() {
         ontransitionend={(e) => onRailShellTransitionEnd("right", e)}
       >
         {#if railFloat.right || railFloatClosing.right || railContent.revealOpen}
-          <div
-            class="rail-float-shadow rail-float-shadow-right"
-            style={`width: ${dragResizeRight.width}px;`}
-            aria-hidden="true"
-          ></div>
+          <div class="rail-float-shadow rail-float-shadow-right" style={`width: ${dragResizeRight.width}px;`} aria-hidden="true"></div>
         {/if}
-        <div
-          class="rail-full rail-full-right"
-          style={`width: ${dragResizeRight.width}px;`}
-        >
+        <div class="rail-full rail-full-right" style={`width: ${dragResizeRight.width}px;`}>
           {@render edgeCollapse("right", toggleRightPanel)}
           <div class="rail-tabs-row">
             <div class="rail-tabs-track">
@@ -3348,23 +3348,21 @@ function dismissModelPicker() {
               >
                 Annotations
                 {#if layoutModel.activeRailTab !== "annotations" && layoutModel.pendingAnnotationBadge > 0}
-                  <span class="rail-tab-badge">
-                    {layoutModel.pendingAnnotationBadge > 9 ? "9+" : layoutModel.pendingAnnotationBadge}
-                  </span>
+                  <span class="rail-tab-badge">{layoutModel.pendingAnnotationBadge > 9 ? "9+" : layoutModel.pendingAnnotationBadge}</span>
                 {/if}
               </button>
               <button
                 data-testid="chat-tab"
                 aria-current={layoutModel.activeRailTab === "chat" ? "page" : undefined}
                 class={"rail-tab" + (layoutModel.activeRailTab === "chat" ? " on" : "")}
+                data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
                 onmousedown={() => railContent.captureSelectionForChat()}
                 onclick={() => layoutModel.selectRailTab("chat")}
               >
                 Chat
-                {#if layoutModel.activeRailTab !== "chat" && chatState.unreadCount > 0}
-                  <span class="rail-tab-badge">
-                    {chatState.unreadCount > 9 ? "9+" : chatState.unreadCount}
-                  </span>
+                {#if layoutModel.activeRailTab !== "chat" && chatState.unreadCount + acp.pendingPermissionCount > 0}
+                  {@const chatBadge = chatState.unreadCount + acp.pendingPermissionCount}
+                  <span class="rail-tab-badge">{chatBadge > 9 ? "9+" : chatBadge}</span>
                 {/if}
               </button>
             </div>
@@ -3408,6 +3406,7 @@ function dismissModelPicker() {
             pickupClock={yjsSync.chatOwners}
             messageOwners={yjsSync.chatOwners}
             ownershipSummary={yjsSync.ownershipSummary}
+            acpControls={acp.chatControls}
           />
           <PanelSlot
             kind="side"
@@ -3426,21 +3425,19 @@ function dismissModelPicker() {
             visible={layoutModel.activeRailTab === "annotations"}
           />
         </div>
-        <PeekStrip
-          side="right"
-          collapsed={!effectiveRightVisible}
-          kind="annotations"
-          annotations={visibleAnnotations}
-          onActivate={toggleRightPanel}
-        />
-        {#if !effectiveRightVisible && chatState.unreadCount > 0}
+        <PeekStrip side="right" collapsed={!effectiveRightVisible} kind="annotations" annotations={visibleAnnotations} onActivate={toggleRightPanel} />
+        {#if !effectiveRightVisible && chatState.unreadCount + acp.pendingPermissionCount > 0}
+          {@const peekBadge = chatState.unreadCount + acp.pendingPermissionCount}
           <button
             type="button"
             class="chat-unread-peek"
-            aria-label={`${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
+            data-acp-permission={acp.pendingPermissionCount > 0 ? "true" : undefined}
+            aria-label={acp.pendingPermissionCount > 0
+              ? `${acp.pendingPermissionCount} pending OpenCode permission request${acp.pendingPermissionCount === 1 ? "" : "s"}`
+              : `${chatState.unreadCount} unread chat message${chatState.unreadCount === 1 ? "" : "s"}`}
             title="Focus Chat"
             onclick={focusChat}
-          >{chatState.unreadCount > 9 ? "9+" : chatState.unreadCount}</button>
+          >{peekBadge > 9 ? "9+" : peekBadge}</button>
         {/if}
       </div>
     </div>

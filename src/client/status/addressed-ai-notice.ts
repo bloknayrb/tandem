@@ -138,8 +138,14 @@ export function addressedAiNotice(input: {
   via?: "chat" | "comment";
   /** Rule 7: chat is set to the local model (the editor's local period). */
   localPeriod?: boolean;
+  /** ADR-060: managed OpenCode ACP handles chat; suppress Claude-specific no-agent/no-push warnings. */
+  acpActive?: boolean;
 }): AddressedAiNotice | null {
   const today = todaysNotice(input);
+  if (input.acpActive === true && input.via !== "comment") {
+    if (today?.kind === "no-agent" || today?.kind === "no-push") return null;
+    return today;
+  }
   if (input.localPeriod !== true) return today;
   // Rule 7. Solo, `offline` and `ai-off` stand as today.
   if (input.soloMode) return today;

@@ -1,3 +1,4 @@
+import { ACP_ENABLED, type AcpSupervisorState } from "../../shared/acp/contract";
 import { BYO_MODELS_ENABLED, DELIVERY_STALL_MS } from "../../shared/constants";
 import { DEFAULT_RUN_DEADLINE_MS, effectiveLocalRun } from "../../shared/local-run";
 import { isInProgressMarker, isSupersededMarker } from "../../shared/sanitize";
@@ -36,7 +37,18 @@ export type ChatPickup =
   /** A run that stopped, with no reply row and no notice row for the message. */
   | { kind: "local-stopped" }
   /** Sent by this window to its local model; no run recorded yet (Ruling B-a). */
-  | { kind: "local-sent" };
+  | { kind: "local-sent" }
+  /** ADR-060: managed OpenCode ACP is actively streaming or executing a turn. */
+  | { kind: "acp-working" }
+  /** ADR-060: managed OpenCode ACP is waiting for a user permission decision. */
+  | { kind: "acp-waiting-permission" };
+
+export interface AcpPickupInputs {
+  readonly active: boolean;
+  readonly state: AcpSupervisorState;
+  readonly pendingPermissions: number;
+  readonly enabled?: boolean;
+}
 
 /**
  * What the pickup row needs beyond the chat map for a message a local model
@@ -80,7 +92,12 @@ export function chatPickup(
   now: number,
   local: LocalPickupInputs | null = null,
   clock: PickupClock = NO_CLOCK,
+  acp: AcpPickupInputs | null = null,
 ): ChatPickup | null {
+  if ((acp?.enabled ?? ACP_ENABLED) && acp?.active) {
+    if (acp.pendingPermissions > 0) return { kind: "acp-waiting-permission" };
+    if (acp.state === "busy" || acp.state === "starting") return { kind: "acp-working" };
+  }
   // Only the latest user message is a candidate, so answering it can never
   // resurrect an older one as pending.
   let latest: ChatMessage | null = null;
@@ -205,6 +222,8 @@ const PICKUP_TEXT = {
   "local-working": "Your local model is working on this…",
   "local-stopped": "Your local model stopped without answering.",
   "local-sent": "Sent to your local model",
+  "acp-working": "OpenCode is working on this…",
+  "acp-waiting-permission": "OpenCode needs your permission",
 } as const satisfies Record<ChatPickup["kind"], string>;
 
 /** Is this one of the local model's rows (#1123 part B)? */

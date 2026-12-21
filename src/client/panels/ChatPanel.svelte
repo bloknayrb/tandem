@@ -9,12 +9,14 @@ import { scrollFade } from "../actions/scrollFade.svelte.js";
 import LiveRegion from "../components/LiveRegion.svelte";
 import { SR_ONLY_STYLE } from "../components/live-region.js";
 import { revealFlatRange } from "../editor/reveal-range";
+import type { AcpChatControlsData } from "../hooks/useAcpAppBridge.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { AI_CTA } from "../hooks/useAiReadiness.svelte";
 import { type ComposerLine, messageControlView } from "../ownership/owner-view";
 import { agentColor } from "../utils/agent-color";
 import { agentBylineLabel } from "../utils/agentLabel";
 import { AI_OFF_TITLE } from "../utils/license-ui";
+import AcpChatControls from "./AcpChatControls.svelte";
 import ChatMessageOwnerLine from "./ChatMessageOwnerLine.svelte";
 import { CLAUDE_CODE_OFFER_TEXT, showClaudeCodeOffer } from "./chat-claude-code-offer";
 import { localChatDateLabel } from "./chat-export";
@@ -149,6 +151,7 @@ interface Props {
    */
   messageOwners: ReadonlyMap<string, PublishedChatMessageOwner>;
   ownershipSummary: OwnershipSummary | null;
+  acpControls?: AcpChatControlsData | null;
 }
 
 let {
@@ -187,6 +190,7 @@ let {
   pickupClock,
   messageOwners,
   ownershipSummary,
+  acpControls = null,
 }: Props = $props();
 
 /** Render a row as a notice (#1123 part B, R6.1). Flag-gated: a dark editor
@@ -264,15 +268,22 @@ $effect(() => {
 let now = $state(Date.now());
 // Either row replaces the pickup row (one answer to "what is happening with my
 // message"); the template and the live region put the resume row first.
+const acpActive = $derived(acpControls?.active === true);
 const pickup = $derived(
   tandemClaudeResume || tandemClaudeGreetingLate
     ? null
-    : chatPickup(messages, Math.max(now, Date.now()), localPickup, pickupClock),
+    : chatPickup(
+        messages,
+        Math.max(now, Date.now()),
+        localPickup,
+        pickupClock,
+        acpControls?.pickup ?? null,
+      ),
 );
 const pickupKind = $derived(pickup?.kind ?? null);
 // Beside the pickup row, not instead of it: "still waiting" stays true.
 const claudeCodeOffer = $derived(
-  showClaudeCodeOffer(claudeCodeOfferEligible, messages.length, pickup, localPeriod),
+  showClaudeCodeOffer(claudeCodeOfferEligible, messages.length, pickup, localPeriod || acpActive),
 );
 // The primitive, for the scroll effect: `chatResume` returns a new object on
 // every recompute, and an effect reading the object would scroll a reader who
@@ -895,6 +906,7 @@ async function exportChat() {
       {/if}
     </div>
   {/if}
+  <AcpChatControls controls={acpControls} {aiDisabled} />
   <div class="chat-input-area">
     <textarea
       bind:this={internalInputEl}
@@ -902,7 +914,7 @@ async function exportChat() {
       oninput={(e) => (inputText = (e.target as HTMLTextAreaElement).value)}
       onkeydown={handleKeyDown}
       disabled={aiDisabled}
-      placeholder={aiDisabled ? AI_OFF_TITLE : "Message your AI…"}
+      placeholder={aiDisabled ? AI_OFF_TITLE : acpActive ? "Message OpenCode…" : "Message your AI…"}
       rows={1}
       class="chat-textarea"
       data-multiline={composerMultiline}
@@ -912,24 +924,11 @@ async function exportChat() {
       onclick={sendMessage}
       disabled={!inputText.trim() || aiDisabled}
       class="chat-send-btn"
-      aria-label="Send message"
-      title="Send · Enter"
+      aria-label={acpActive ? "Send to OpenCode" : "Send message"}
+      title={acpActive ? "Send to OpenCode · Enter" : "Send · Enter"}
       data-testid="chat-send-btn"
     >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        style="display:block"
-        aria-hidden="true"
-      >
-        <path d="M14 2L2 8l4 2 2 4 2-4 4-8z" />
-      </svg>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"><path d="M14 2L2 8l4 2 2 4 2-4 4-8z" /></svg>
     </button>
   </div>
 </div>
