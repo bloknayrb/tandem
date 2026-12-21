@@ -337,6 +337,11 @@
   color: var(--tandem-lcars-ink);
   border-radius: 0;
 }
+/* End the scroll viewport above the footer, including the gaps between
+   controls. Padding alone would still let lines pass behind it mid-scroll. */
+:root[data-theme="console"] .editor-column-wrap {
+  margin-bottom: var(--tandem-status-clearance-total);
+}
 :root[data-theme="console"] .status-dock {
   position: fixed;
   bottom: var(--tandem-space-3);

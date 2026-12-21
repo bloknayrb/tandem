@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -238,6 +239,58 @@ test("Console moves existing controls and keeps the outline actions and selectio
       .getByRole("button", { name: "Note", exact: true })
       .click();
     await expect(page.getByTestId("popup-note-submit")).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await page.goto("about:blank");
+    await cleanupAllOpenDocuments(mcp);
+    await mcp.close();
+    cleanupFixtureDir(dir);
+  }
+});
+
+test("Console keeps scrolling text and the last line above the footer", async ({ page }) => {
+  const dir = createFixtureDir();
+  const filePath = path.join(dir, "scroll.md");
+  writeFileSync(filePath, "A line of text.\n\n".repeat(80) + "Final line.\n", "utf8");
+  const mcp = new McpTestClient();
+  await mcp.connect();
+  try {
+    await mcp.callTool("tandem_open", { filePath });
+    await page.addInitScript(() => {
+      const key = "tandem:settings";
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), theme: "console" }),
+      );
+    });
+    await boot(page);
+    const last = page.locator(".tiptap p").filter({ hasText: "Final line." });
+    await expect(last).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const viewport = page.getByTestId("editor-scroll-container");
+    for (const width of [1440, 800]) {
+      await page.setViewportSize({ width, height: 720 });
+      await viewport.evaluate((el) => {
+        el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+      });
+      await expect(last).not.toBeInViewport();
+      const footerTop = await page
+        .locator(".status-dock")
+        .evaluate((el) => el.getBoundingClientRect().top);
+      expect(
+        await viewport.evaluate((el) => el.getBoundingClientRect().bottom),
+      ).toBeLessThanOrEqual(footerTop);
+      // The trailing 70vh spacer lets outline navigation scroll past the last
+      // line. Check the moment that line reaches the bottom of the viewport.
+      await last.evaluate((el) => {
+        el.scrollIntoView({ block: "end", behavior: "instant" });
+        // Allow one pixel for fractional line heights at integer scroll offsets.
+        el.closest(".editor-scroll")!.scrollTop += 1;
+      });
+      await expect(last).toBeInViewport({ ratio: 1 });
+      expect(await last.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+        footerTop,
+      );
+    }
   } finally {
     await page.goto("about:blank");
     await cleanupAllOpenDocuments(mcp);
