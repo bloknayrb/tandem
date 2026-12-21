@@ -90,6 +90,255 @@
     animation-timing-function: ease-out;
   }
 }
+/* Activity extends the footer into a vertically segmented event log. */
+:root[data-theme="console"] .activity-anchor .activity-shell.open {
+  width: min(380px, calc(100vw - var(--console-inset) * 2));
+  background: var(--tandem-lcars-ink);
+  border: 0;
+  border-radius: 24px 0 17px 0;
+  box-shadow: none;
+}
+:root[data-theme="console"] .activity-shell .tray-head {
+  gap: 4px;
+  padding: 0;
+}
+:root[data-theme="console"] .activity-shell .tray-head > :is(.label, .num, button) {
+  display: flex;
+  align-items: end;
+  min-height: 30px;
+  padding: 4px 10px;
+  color: var(--tandem-lcars-ink);
+  font: 600 14px / 1.2 var(--tandem-font-sans);
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .activity-shell .tray-head .label {
+  padding-left: 27px;
+  background: var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"] .activity-shell .tray-head .num {
+  background: var(--tandem-lcars-bluegrey);
+  flex: 1;
+}
+:root[data-theme="console"] .activity-shell .tray-head .spacer {
+  display: none;
+}
+:root[data-theme="console"] .activity-shell .tray-head button {
+  background: var(--tandem-lcars-tan);
+  border-radius: 0;
+}
+:root[data-theme="console"] .activity-shell .tray-list {
+  padding: 7px 4px 4px 10px;
+  border-left: 8px solid var(--tandem-lcars-periwinkle);
+  mask-image: none;
+}
+:root[data-theme="console"] .activity-shell .toast-row {
+  --event-fill: var(--tandem-lcars-blue);
+  display: grid;
+  grid-template-columns: minmax(72px, max-content) minmax(0, 1fr) max-content 26px;
+  gap: 3px;
+  padding: 0;
+  margin: 0 0 10px;
+  border-radius: 0;
+}
+:root[data-theme="console"] .activity-shell .toast-row.warning {
+  --event-fill: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .activity-shell .toast-row.error {
+  --event-fill: var(--tandem-lcars-red);
+}
+:root[data-theme="console"] .activity-shell .toast-row .glyph {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  justify-content: space-between;
+  gap: 6px;
+  height: 26px;
+  width: auto;
+  padding: 0 8px 0 11px;
+  border-radius: 13px 0 0;
+  background: var(--event-fill);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .activity-shell .console-event-label {
+  display: inline;
+  font: 600 13px var(--tandem-font-sans);
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .activity-shell .toast-row :is(.body, .msg-row) {
+  display: contents;
+}
+:root[data-theme="console"] .activity-shell .toast-row .msg {
+  grid-area: 2 / 1 / auto / -1;
+  min-width: 0;
+  border-left: 5px solid var(--event-fill);
+  padding: 4px 8px 5px;
+  color: var(--tandem-lcars-tan);
+  line-height: 1.4;
+}
+:root[data-theme="console"] .activity-shell .toast-row .badge {
+  grid-area: 1 / 2;
+  justify-self: start;
+  align-self: center;
+  border-radius: 0;
+}
+:root[data-theme="console"] .activity-shell .toast-row .ts {
+  grid-area: 1 / 3;
+  padding: 0 8px;
+  align-self: stretch;
+  display: grid;
+  align-items: center;
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  font: 500 13px var(--tandem-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="console"] .activity-shell .toast-row .dismiss {
+  grid-area: 1 / 4;
+  height: 26px;
+  width: 26px;
+  opacity: 1;
+  border-radius: 0 13px 13px 0;
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .activity-shell .toast-row .action {
+  grid-area: 3 / 1 / auto / -1;
+  justify-self: start;
+  margin-left: 5px;
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-tan);
+  color: var(--tandem-lcars-ink);
+  text-transform: uppercase;
+}
+:root[data-theme="console"]
+  .activity-shell
+  :is(.tray-head button, .toast-row .action, .toast-row .dismiss):hover {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .activity-shell.open .pill-row {
+  border-top: 3px solid var(--tandem-lcars-ink);
+}
+@media (min-width: 780px) {
+  :root[data-theme="console"]:has(.activity-shell.open) .toast-stack {
+    right: calc(var(--console-inset) + 390px);
+  }
+}
+
+/* Give the selection tools flat keys while leaving the dropdowns free to
+   paint outside their row and the composer free to grow in place. */
+:root[data-theme="console"] .selection-popup.tandem-floating-pill {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+:root[data-theme="console"] .selection-popup .popup-format-col .pill-row {
+  background: var(--tandem-lcars-ink);
+  border: 0;
+  border-radius: 14px 0 0 14px;
+  box-shadow: none;
+  padding: 3px;
+  gap: 3px;
+}
+:root[data-theme="console"] .selection-popup .format-tools {
+  display: flex;
+  gap: 2px !important;
+}
+:root[data-theme="console"] .selection-popup .pill-row .tandem-toolbar-ctl {
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 0;
+  padding-inline: 6px;
+  background: var(--popup-key, var(--tandem-lcars-tan));
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .selection-popup [data-console-group="heading"] {
+  --popup-key: var(--tandem-lcars-peach);
+}
+:root[data-theme="console"]
+  .selection-popup
+  :is([data-console-group="list"], [data-console-group="block"]) {
+  --popup-key: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"]
+  .selection-popup
+  .pill-row
+  :is(.split, [data-testid="display-menu-trigger"]) {
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-blue);
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .selection-popup .pill-row .split button {
+  background: transparent;
+  color: var(--tandem-lcars-ink);
+  border-radius: 0;
+}
+:root[data-theme="console"] .selection-popup .pill-row .tandem-toolbar-sep {
+  width: 3px;
+  margin: 0;
+  background: transparent;
+}
+:root[data-theme="console"] .selection-popup .pill-row .popup-swap-btn {
+  --popup-key: var(--tandem-lcars-red);
+  border-radius: 0 15px 15px 0;
+}
+:root[data-theme="console"] .selection-popup .pill-row .popup-annotate-btn {
+  --popup-key: var(--tandem-lcars-orange);
+  border-radius: 14px 0 0 14px;
+  padding-inline: 12px;
+}
+:root[data-theme="console"] .selection-popup .pill-row .console-note {
+  --popup-key: var(--tandem-lcars-blue);
+}
+:root[data-theme="console"]
+  .selection-popup
+  .pill-row
+  .tandem-toolbar-ctl:is(.is-active, [aria-pressed="true"], :hover:enabled) {
+  box-shadow: inset 0 0 0 2px var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .selection-popup .popup-swatch-tray {
+  border-radius: 0;
+  background: var(--tandem-lcars-ink);
+  gap: 3px;
+  padding: 0 3px;
+}
+:root[data-theme="console"] .selection-popup .popup-swatch {
+  width: 24px;
+  height: 26px;
+}
+:root[data-theme="console"] .selection-popup.tandem-floating-pill.is-annotate {
+  background: var(--tandem-lcars-ink);
+  border: 0;
+  border-left: 8px solid var(--tandem-lcars-orange);
+  border-radius: 18px 0 0;
+}
+:root[data-theme="console"]
+  .selection-popup
+  :is(.composer-input, .composer-audience, .composer-actions button) {
+  border-radius: 0;
+}
+:root[data-theme="console"] .selection-popup .audience-thumb {
+  display: none;
+}
+:root[data-theme="console"] .selection-popup .composer-audience .audience-seg[aria-pressed="true"] {
+  background: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .selection-popup .composer-btn {
+  border: 0;
+  border-radius: 0 14px 14px 0;
+  background: var(--tandem-lcars-peach);
+  color: var(--tandem-lcars-ink);
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .selection-popup .composer-btn .composer-kbd {
+  color: inherit;
+}
+:root[data-theme="console"] .selection-popup .composer-btn:disabled {
+  background: var(--tandem-lcars-bluegrey);
+  opacity: 0.65;
+}
 
 /* Panel frames use the same asymmetric sweep and squared-off controls as
    the workspace. Keep the native modal bounds and scroll owners intact. */

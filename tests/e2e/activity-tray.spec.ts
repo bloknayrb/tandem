@@ -103,6 +103,27 @@ test("warning notification pops a transient toast AND lands in the tray", async 
   );
 });
 
+test("Console activity separates severity, time, and the event message", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 720 });
+  await page.addInitScript(() => {
+    localStorage.setItem("tandem:settings", JSON.stringify({ theme: "console" }));
+  });
+  await openEditor(page);
+  await pushNotification(page, {
+    id: "console-warn",
+    type: "annotation-error",
+    severity: "warning",
+    message: "This document changed on disk while you had unsaved edits.",
+  });
+  await page.getByTestId("activity-pill").click();
+  const row = page.getByTestId("activity-row-console-warn");
+  await expect(row.getByText(/^warning$/i)).toBeVisible();
+  await expect(row).toContainText("This document changed on disk");
+  await row.getByRole("button", { name: "Dismiss activity item" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(row).toHaveCount(0);
+});
+
 test("dismissing the pop leaves the tray entry; dismissing the row removes it", async ({
   page,
 }) => {
