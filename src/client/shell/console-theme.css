@@ -1273,48 +1273,62 @@
 
 :root[data-theme="console"] .chat-bubble:is(.user, .claude) {
   --channel: var(--tandem-lcars-orange);
-  --rail: 10px;
-  --gutter: 10px;
-  --join: calc(var(--rail) + var(--gutter));
+  /* Header and rail share the same outer grid line. A border and a
+     compensating margin round differently at fractional display scales. */
+  --rail-column: 1;
+  --body-column: 2;
+  --rail-width: 10px;
+  display: grid;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
   border: none;
-  border-left: var(--rail) solid var(--channel);
+  padding: 0;
   background: var(--tandem-lcars-ink);
-  border-radius: 18px 0 0 5px;
-  padding: 0 var(--gutter) 8px;
+  border-radius: 0;
   color: var(--tandem-lcars-tan);
   box-shadow: none;
 }
 :root[data-theme="console"] .chat-bubble.user {
   --channel: var(--tandem-lcars-blue);
-  border-left: none;
-  border-right: var(--rail) solid var(--channel);
-  border-radius: 0 18px 5px 0;
+  --rail-column: 2;
+  --body-column: 1;
+  grid-template-columns: minmax(0, 1fr) var(--rail-width);
   text-align: right;
+}
+:root[data-theme="console"] .chat-bubble:is(.user, .claude)::before {
+  content: "";
+  grid-column: var(--rail-column);
+  grid-row: 2;
+  background: var(--rail-color, var(--channel));
+  border-radius: 0 0 5px 5px;
 }
 :root[data-theme="console"] .chat-bubble.user .chat-message-actions {
   justify-content: flex-end;
 }
-:root[data-theme="console"] .chat-bubble > div:first-child {
-  /* Paint through the curved border to the outer edge. The square lower
-     corner continues into the rail even when the byline wraps. */
+:root[data-theme="console"] .chat-bubble > .chat-byline {
+  grid-area: 1 / 1 / 2 / -1;
   background: var(--channel);
-  padding: 6px var(--gutter) 6px var(--join);
-  margin-inline: calc(-1 * var(--join)) calc(-1 * var(--gutter));
+  padding: 6px 16px;
+  margin-bottom: 0;
   border-radius: 18px 16px 16px 0;
   flex-wrap: wrap;
 }
-:root[data-theme="console"] .chat-bubble.user > div:first-child {
-  padding-inline: var(--gutter) var(--join);
-  margin-inline: calc(-1 * var(--gutter)) calc(-1 * var(--join));
+:root[data-theme="console"] .chat-bubble.user > .chat-byline {
   border-radius: 16px 18px 0 16px;
 }
-:root[data-theme="console"] .chat-bubble > div:first-child > span {
+:root[data-theme="console"] .chat-message-body {
+  display: block;
+  grid-column: var(--body-column);
+  grid-row: 2;
+  min-width: 0;
+  padding: 4px 10px 8px;
+}
+:root[data-theme="console"] .chat-bubble > .chat-byline > span {
   color: var(--tandem-lcars-ink) !important;
   background: transparent !important;
   font-size: 14px !important;
   overflow-wrap: anywhere;
 }
-:root[data-theme="console"] .chat-bubble > div:first-child > span:last-child {
+:root[data-theme="console"] .chat-bubble > .chat-byline > span:last-child {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -1441,7 +1455,7 @@
   font-size: 13px;
 }
 :root[data-theme="console"] .chat-bubble.claude.identified {
-  border-left-color: var(--chat-agent-color);
+  --rail-color: var(--chat-agent-color);
 }
 :root[data-theme="console"] .chat-bubble {
   font-size: 16px;

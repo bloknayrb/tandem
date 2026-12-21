@@ -286,14 +286,24 @@ test("Console chat headers meet their rails even when the byline wraps", async (
     for (const author of ["user", "claude"]) {
       const bubble = page.locator(`.chat-bubble.${author}`).last();
       await expect(bubble).toBeVisible();
-      for (const width of ["auto", "140px"]) {
-        const gap = await bubble.evaluate((el, size) => {
-          (el as HTMLElement).style.width = size;
-          const frame = el.getBoundingClientRect();
-          const header = el.firstElementChild!.getBoundingClientRect();
-          return Math.max(Math.abs(header.left - frame.left), Math.abs(header.right - frame.right));
-        }, width);
-        expect(gap).toBeLessThan(1);
+      for (const [width, zoom] of [
+        ["auto", "1"],
+        ["140px", "1.25"],
+        ["140px", "1.5"],
+      ]) {
+        const gap = await bubble.evaluate(
+          (el, size) => {
+            Object.assign((el as HTMLElement).style, size);
+            const frame = el.getBoundingClientRect();
+            const header = el.firstElementChild!.getBoundingClientRect();
+            return Math.max(
+              Math.abs(header.left - frame.left),
+              Math.abs(header.right - frame.right),
+            );
+          },
+          { width, zoom },
+        );
+        expect(gap).toBe(0);
       }
     }
   } finally {

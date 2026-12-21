@@ -613,7 +613,7 @@ async function exportChat() {
           : undefined}
       >
         <!-- Author + doc badge -->
-        <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 4px;">
+        <div class="chat-byline" style="display: flex; gap: 6px; align-items: center;">
           <!-- A local-model chat author keeps its per-agent token; an
                identity-less Claude message uses the canonical coral author
                token, matching the bubble tint and the rest of authorship UI. -->
@@ -641,35 +641,37 @@ async function exportChat() {
           </span>
         </div>
 
-        <!-- Anchor quote -->
-        {#if msg.anchor}
-          <button
-            type="button"
-            onclick={() => scrollToAnchor(msg.anchor!, msg.documentId)}
-            class="chat-anchor-quote"
-            data-testid="chat-anchor-quote-{msg.id}"
-            style="background: var(--tandem-accent-bg); border: none; border-left: 3px solid var(--tandem-accent-border); padding: 4px 8px; margin-bottom: 6px; font: inherit; color: var(--tandem-accent-fg-strong); cursor: pointer; text-align: left; width: 100%; font-size: var(--tandem-text-sm); border-radius: 0 var(--tandem-r-2) var(--tandem-r-2) 0;"
-            title="Click to scroll to this text"
-          >
-            {msg.anchor.textSnapshot}
-          </button>
-        {/if}
+        <div class="chat-message-body">
+          <!-- Anchor quote -->
+          {#if msg.anchor}
+            <button
+              type="button"
+              onclick={() => scrollToAnchor(msg.anchor!, msg.documentId)}
+              class="chat-anchor-quote"
+              data-testid="chat-anchor-quote-{msg.id}"
+              style="background: var(--tandem-accent-bg); border: none; border-left: 3px solid var(--tandem-accent-border); padding: 4px 8px; margin-bottom: 6px; font: inherit; color: var(--tandem-accent-fg-strong); cursor: pointer; text-align: left; width: 100%; font-size: var(--tandem-text-sm); border-radius: 0 var(--tandem-r-2) var(--tandem-r-2) 0;"
+              title="Click to scroll to this text"
+            >
+              {msg.anchor.textSnapshot}
+            </button>
+          {/if}
 
-        <!-- Message text -->
-        {#if msg.author === "claude"}
-          <div class="chat-markdown tandem-markdown">
-            {@html renderMarkdown(msg.text)}
+          <!-- Message text -->
+          {#if msg.author === "claude"}
+            <div class="chat-markdown tandem-markdown">
+              {@html renderMarkdown(msg.text)}
+            </div>
+          {:else}
+            <div style="white-space: pre-wrap; word-break: break-word;">{msg.text}</div>
+          {/if}
+          <div class="chat-message-actions">
+            <button
+              type="button"
+              onclick={() => onInsert(msg)}
+              disabled={!canInsert}
+              title={canInsert ? "Insert message into the open document" : "Open an editable formatted document to insert"}
+            >Insert into open document</button>
           </div>
-        {:else}
-          <div style="white-space: pre-wrap; word-break: break-word;">{msg.text}</div>
-        {/if}
-        <div class="chat-message-actions">
-          <button
-            type="button"
-            onclick={() => onInsert(msg)}
-            disabled={!canInsert}
-            title={canInsert ? "Insert message into the open document" : "Open an editable formatted document to insert"}
-          >Insert into open document</button>
         </div>
       </div>
       {@const control =
@@ -960,6 +962,12 @@ async function exportChat() {
     color: var(--tandem-fg);
     font-size: var(--tandem-text-base);
     box-shadow: var(--tandem-shadow-1);
+  }
+  .chat-byline {
+    margin-bottom: 4px;
+  }
+  .chat-message-body {
+    display: contents;
   }
   .chat-bubble.user {
     background: var(--tandem-accent-bg);
