@@ -252,6 +252,7 @@ function dismissLinkInput() {
     {#if showHistory}
       <ToolbarButton
         ariaLabel="Undo"
+        word="UNDO"
         consoleGroup="history"
         shortcut="Ctrl+Z"
         disabled={!canUndo}
@@ -267,6 +268,7 @@ function dismissLinkInput() {
       </ToolbarButton>
       <ToolbarButton
         ariaLabel="Redo"
+        word="REDO"
         consoleGroup="history"
         shortcut="Ctrl+Shift+Z"
         disabled={!canRedo}
@@ -285,6 +287,7 @@ function dismissLinkInput() {
 
     <ToolbarButton
       label="B"
+      word="BOLD"
       shortcut="Ctrl+B"
       disabled={isDisabled}
       active={isActiveBold}
@@ -295,6 +298,7 @@ function dismissLinkInput() {
     />
     <ToolbarButton
       label="I"
+      word="ITALIC"
       shortcut="Ctrl+I"
       disabled={isDisabled}
       active={isActiveItalic}
@@ -306,6 +310,7 @@ function dismissLinkInput() {
     {#if offersStrike}
       <ToolbarButton
         label="S"
+        word="STRIKE"
         shortcut="Ctrl+Shift+X"
         disabled={isDisabled}
         active={isActiveStrike}
@@ -317,6 +322,7 @@ function dismissLinkInput() {
     {/if}
     <ToolbarButton
       label="<>"
+      word="INLINE"
       shortcut="Ctrl+E"
       disabled={isDisabled}
       active={isActiveCode}
@@ -460,8 +466,9 @@ function dismissLinkInput() {
     </div>
 
     <ToolbarButton
-      consoleGroup="block"
+      consoleGroup="list"
       ariaLabel="Bullet list"
+      word="BULLETS"
       shortcut="Ctrl+Shift+8"
       disabled={isDisabled}
       active={isActiveBulletList}
@@ -479,8 +486,9 @@ function dismissLinkInput() {
       {/snippet}
     </ToolbarButton>
     <ToolbarButton
-      consoleGroup="block"
+      consoleGroup="list"
       ariaLabel="Ordered list"
+      word="NUMBERS"
       shortcut="Ctrl+Shift+7"
       disabled={isDisabled}
       active={isActiveOrderedList}
@@ -516,6 +524,7 @@ function dismissLinkInput() {
     {#if showRule}
       <ToolbarButton
         label="—"
+        word="RULE"
         consoleGroup="block"
         ariaLabel="Horizontal rule"
         disabled={isDisabled}

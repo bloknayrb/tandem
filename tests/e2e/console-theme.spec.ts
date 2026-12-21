@@ -200,7 +200,7 @@ test("Console moves existing controls and keeps the outline actions and selectio
     );
     for (const edge of edges) expect(edge).toEqual(edges[0]);
 
-    for (const width of [800, 1199, 1200, 1440]) {
+    for (const width of [800, 1199, 1200, 1360, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       const track = page.getByTestId("formatting-bar-track");
       await expect
@@ -210,6 +210,14 @@ test("Console moves existing controls and keeps the outline actions and selectio
       expect(await link.evaluate((el) => getComputedStyle(el, "::after").content)).toBe(
         width >= 1200 ? '"LINK"' : "none",
       );
+      for (const group of ["history", "list"]) {
+        const key = track.locator(`[data-console-group="${group}"]`).first();
+        if (width < 1360) await expect(key.locator("svg")).toBeVisible();
+        else
+          expect(await key.evaluate((el) => getComputedStyle(el, "::after").content)).toMatch(
+            /[A-Z]/,
+          );
+      }
       // Link and the color picker require a nonempty selection.
       await page.locator(".tiptap").click();
       await selectTextStable(page.locator(".tiptap p").first());

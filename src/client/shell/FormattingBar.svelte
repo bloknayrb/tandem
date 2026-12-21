@@ -258,6 +258,7 @@ function handleHighlight(color: HighlightColor) {
       <button
         type="button"
         class="fmtbar-hide tandem-toolbar-ctl"
+        data-console-word="HIDE"
         data-testid="formatbar-hide-btn"
         title="Hide formatting bar"
         aria-label="Hide formatting bar"

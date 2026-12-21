@@ -752,6 +752,7 @@
    keys. Round the outside keys only so open menus can leave the strip. */
 :root[data-theme="console"] .tandem-fmtbar-wrap {
   justify-content: flex-start !important;
+  right: calc(var(--console-inset) - 4px) !important;
   --key-size: 30px;
   --cut: 2px;
   --group-gap: 6px;
@@ -764,7 +765,7 @@
   pointer-events: none;
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap > .tandem-floating-pill {
-  flex: none;
+  flex: 1 0 auto;
   background: var(--tandem-lcars-ink);
   border: 0;
   border-radius: 24px;
@@ -794,7 +795,7 @@
   text-transform: uppercase;
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"] {
-  --key-fill: var(--tandem-lcars-bluegrey);
+  --key-fill: var(--tandem-lcars-periwinkle);
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"]:first-child {
   border-radius: 20px 0 0 20px;
@@ -806,17 +807,19 @@
 :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="heading"] svg {
   color: currentColor !important;
 }
-:root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="block"] {
+:root[data-theme="console"]
+  .tandem-fmtbar-wrap
+  :is([data-console-group="block"], [data-console-group="list"]) {
   --key-fill: var(--tandem-lcars-lilac);
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap .highlight-picker-wrap {
   --key-fill: var(--tandem-lcars-peach);
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap .highlight-swatch-preview {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 12px;
   border: 2px solid var(--tandem-lcars-ink);
-  border-radius: 50%;
+  border-radius: 0;
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap .split {
   background: var(--tandem-lcars-ink);
@@ -837,6 +840,12 @@
   min-width: 20px;
   padding: 0 3px;
 }
+:root[data-theme="console"] .tandem-fmtbar-wrap .tandem-toolbar-sep:has(+ .fmtbar-hide) {
+  flex: 1;
+  min-width: 0;
+  height: var(--key-size);
+  background: var(--tandem-lcars-bluegrey);
+}
 :root[data-theme="console"] .tandem-fmtbar-wrap .fmtbar-hide {
   --key-fill: var(--tandem-lcars-red);
   border-radius: 0 20px 20px 0;
@@ -846,7 +855,7 @@
   opacity: 1;
   background: color-mix(
     in srgb,
-    var(--key-fill, var(--tandem-lcars-tan)) 68%,
+    var(--key-fill, var(--tandem-lcars-tan)) 83%,
     var(--tandem-lcars-ink)
   );
   cursor: default;
@@ -873,25 +882,39 @@
 }
 @media (min-width: 1200px) {
   :root[data-theme="console"] .tandem-fmtbar-wrap {
-    --key-size: 32px;
-    --group-gap: 7px;
+    --key-size: var(--console-band);
+    --group-gap: 3px;
+    --cut: 3px;
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap .fmtbar-hide[data-console-word] {
+    padding-right: 16px;
+  }
+  :root[data-theme="console"] .tandem-fmtbar-wrap .toolbar-btn[data-console-word] {
+    /* The compact glyphs carry inline type styles, including strikethrough. */
+    font: 600 14px / 1 var(--tandem-font-sans) !important;
+    text-decoration: none !important;
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-word] {
-    padding-inline: 10px;
+    padding: 0 clamp(4px, 1.8vw - 18px, 11px) 7px;
+    align-items: flex-end;
     width: auto;
     white-space: nowrap;
   }
-  :root[data-theme="console"]
-    .tandem-fmtbar-wrap
-    [data-console-word]:not(.half-main)
-    > :is(svg, .dm-glyph, span) {
-    display: none;
+  :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-word] > :is(svg, .dm-glyph, span) {
+    display: var(--glyph-display, none);
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-word]::after {
-    content: attr(data-console-word);
+    content: var(--word-content, attr(data-console-word));
   }
-  :root[data-theme="console"] .tandem-fmtbar-wrap .half-main svg {
-    width: 15px;
+}
+@media (min-width: 1200px) and (max-width: 1359px) {
+  :root[data-theme="console"]
+    .tandem-fmtbar-wrap
+    :is([data-console-group="history"], [data-console-group="list"]) {
+    --glyph-display: block;
+    --word-content: none;
+    align-items: center;
+    padding: 0 6px;
   }
 }
 @media (max-width: 900px) {

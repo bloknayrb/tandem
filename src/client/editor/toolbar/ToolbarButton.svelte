@@ -6,7 +6,7 @@ import "./toolbar-chrome.css";
 interface Props {
   /** When provided as a snippet, the snippet is rendered inside the button.
    * Otherwise `label` is rendered as a plain string. */
-  consoleGroup?: "history" | "heading" | "block";
+  consoleGroup?: "history" | "heading" | "block" | "list";
   word?: string;
   label?: string;
   children?: Snippet;
@@ -84,7 +84,7 @@ const titleAttr = $derived(
   onclick={onClick}
   {style}
 >
-  {#if children}{@render children()}{:else}{label}{/if}
+  {#if children}{@render children()}{:else if word}<span>{label}</span>{:else}{label}{/if}
 </button>
 
 <style>
