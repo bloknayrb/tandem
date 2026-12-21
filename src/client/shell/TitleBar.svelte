@@ -350,39 +350,71 @@ function chooseHelp() {
         type="button"
         class="title-bar-btn"
         aria-label="Minimize"
+        title={theme === "console" ? "Minimize" : undefined}
         disabled={win === null}
         onclick={minimize}
       >
-        <svg
-          width="10"
-          height="1"
-          viewBox="0 0 10 1"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <rect width="10" height="1" fill="currentColor" />
-        </svg>
+        {#if theme === "console"}
+          Min<span class="window-verb-tail">imize</span>
+        {:else}
+          <svg
+            width="10"
+            height="1"
+            viewBox="0 0 10 1"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <rect width="10" height="1" fill="currentColor" />
+          </svg>
+        {/if}
       </button>
       <button
         type="button"
         class="title-bar-btn"
         aria-label={isMaximized ? "Restore" : "Maximize"}
+        title={theme === "console" ? (isMaximized ? "Restore" : "Maximize") : undefined}
         disabled={win === null}
         onclick={toggleMaximize}
       >
-        {#if isMaximized}
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 10 10"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path
-              d="M3 0H10V7H7V10H0V3H3V0ZM3 3H1V9H6V7H3V3ZM4 1V6H9V1H4Z"
-              fill="currentColor"
-            />
-          </svg>
+        {#if theme === "console"}
+          {#if isMaximized}Restore{:else}Max<span class="window-verb-tail">imize</span>{/if}
+        {:else}
+          {#if isMaximized}
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M3 0H10V7H7V10H0V3H3V0ZM3 3H1V9H6V7H3V3ZM4 1V6H9V1H4Z"
+                fill="currentColor"
+              />
+            </svg>
+          {:else}
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M0 0H10V10H0V0ZM1 2V9H9V2H1Z" fill="currentColor" />
+            </svg>
+          {/if}
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="title-bar-btn title-bar-close"
+        aria-label="Close"
+        title={theme === "console" ? "Close" : undefined}
+        disabled={win === null}
+        onclick={closeWindow}
+      >
+        {#if theme === "console"}
+          Close
         {:else}
           <svg
             width="10"
@@ -391,29 +423,12 @@ function chooseHelp() {
             aria-hidden="true"
             focusable="false"
           >
-            <path d="M0 0H10V10H0V0ZM1 2V9H9V2H1Z" fill="currentColor" />
+            <path
+              d="M1 0L0 1L4 5L0 9L1 10L5 6L9 10L10 9L6 5L10 1L9 0L5 4L1 0Z"
+              fill="currentColor"
+            />
           </svg>
         {/if}
-      </button>
-      <button
-        type="button"
-        class="title-bar-btn title-bar-close"
-        aria-label="Close"
-        disabled={win === null}
-        onclick={closeWindow}
-      >
-        <svg
-          width="10"
-          height="10"
-          viewBox="0 0 10 10"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            d="M1 0L0 1L4 5L0 9L1 10L5 6L9 10L10 9L6 5L10 1L9 0L5 4L1 0Z"
-            fill="currentColor"
-          />
-        </svg>
       </button>
     </div>
   {/if}

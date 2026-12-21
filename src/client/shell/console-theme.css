@@ -264,17 +264,57 @@
   order: 3;
   align-self: center;
   height: var(--console-band);
-  gap: 2px;
+  gap: 4px;
   margin: 0;
 }
-:root[data-theme="console"] .title-bar-btn {
+:root[data-theme="console"] .title-bar-controls .title-bar-btn {
+  box-sizing: border-box;
+  width: clamp(74px, 6vw, 94px);
   height: var(--console-band);
-  background: var(--tandem-lcars-bluegrey);
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 0 10px 5px;
+  background: var(--key-color, var(--tandem-lcars-bluegrey));
   color: var(--tandem-lcars-ink);
+  font: 600 15px / 1.2 var(--tandem-font-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  white-space: nowrap;
 }
-:root[data-theme="console"] .title-bar-close {
-  background: var(--tandem-lcars-red);
+:root[data-theme="console"] .title-bar-controls .title-bar-btn:nth-child(2) {
+  --key-color: var(--tandem-lcars-blue);
+}
+:root[data-theme="console"] .title-bar-controls .title-bar-close {
+  --key-color: var(--tandem-lcars-red);
+  width: clamp(68px, 5vw, 80px);
+  padding-right: 16px;
   border-radius: 0 20px 20px 0;
+}
+:root[data-theme="console"] .title-bar-controls .title-bar-btn:enabled:hover {
+  background: var(--tandem-lcars-peach);
+  color: var(--tandem-lcars-ink);
+  text-decoration: none;
+  filter: none;
+}
+:root[data-theme="console"] .title-bar-controls .title-bar-close:enabled:hover {
+  background: var(--tandem-lcars-red);
+  filter: brightness(1.25);
+}
+/* Keep the same target when Max becomes Restore so the tab strip stays put. */
+@media (width < 1050px) {
+  :root[data-theme="console"] .window-verb-tail {
+    display: none;
+  }
+  :root[data-theme="console"] .title-bar-controls .title-bar-btn {
+    width: 60px;
+    padding-inline: 6px;
+  }
+  :root[data-theme="console"] .title-bar-controls .title-bar-btn:first-child {
+    width: 44px;
+  }
+  :root[data-theme="console"] .title-bar-controls .title-bar-close {
+    padding-right: 14px;
+  }
 }
 :root[data-theme="console"] .brand-btn {
   width: clamp(106px, 10vw, 152px);
