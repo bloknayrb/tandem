@@ -15,6 +15,7 @@ import { type ComposerLine, messageControlView } from "../ownership/owner-view";
 import { agentColor } from "../utils/agent-color";
 import { agentBylineLabel } from "../utils/agentLabel";
 import { AI_OFF_TITLE } from "../utils/license-ui";
+import ChatDateDivider from "./ChatDateDivider.svelte";
 import ChatMessageOwnerLine from "./ChatMessageOwnerLine.svelte";
 import { CLAUDE_CODE_OFFER_TEXT, showClaudeCodeOffer } from "./chat-claude-code-offer";
 import { localChatDateLabel } from "./chat-export";
@@ -572,9 +573,7 @@ async function exportChat() {
     {/if}
     {#each messages as msg, index (msg.id)}
       {#if index === 0 || localChatDateLabel(messages[index - 1].timestamp) !== localChatDateLabel(msg.timestamp)}
-        <div class="chat-date-divider" role="separator">
-          <span>{localChatDateLabel(msg.timestamp)}</span>
-        </div>
+        <ChatDateDivider label={localChatDateLabel(msg.timestamp)} />
       {/if}
       {#if isNotice(msg)}
         <!-- A notice row (#1123 part B, R6): the server's own line, not a
@@ -1032,21 +1031,6 @@ async function exportChat() {
     color: var(--tandem-error-fg-strong);
     background: var(--tandem-error-bg);
     font-size: var(--tandem-text-sm);
-  }
-  .chat-date-divider {
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-2);
-    margin: var(--tandem-space-3) 0;
-    color: var(--tandem-fg-subtle);
-    font-size: var(--tandem-text-xs);
-  }
-  .chat-date-divider::before,
-  .chat-date-divider::after {
-    content: "";
-    height: 1px;
-    flex: 1;
-    background: var(--tandem-border);
   }
 
   /* The pickup row and the resume rows (#2196) share everything but colour. */

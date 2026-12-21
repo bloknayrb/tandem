@@ -366,9 +366,6 @@ const launcherDown = $derived(
     : null,
 );
 
-// #1282. A sibling of the AI indicator rather than part of it — see
-// `cwdDriftPill` for why, and why it is composed by the caller rather than here.
-
 /**
  * The AI indicator's actionable content — title, aria-label, and onclick —
  * keyed together off `aiChip` as ONE lookup. Previously these were three

@@ -29,6 +29,7 @@ import {
 } from "../utils/recentFiles.js";
 import { openServerPath } from "../utils/server-paths.js";
 import NewTabMenu from "./NewTabMenu.svelte";
+import { newTabMenuOpensRight } from "./new-tab-placement";
 import TabItem from "./TabItem.svelte";
 import TabOwnerPopover from "./TabOwnerPopover.svelte";
 import {
@@ -1162,7 +1163,13 @@ function toggleNewTabMenu() {
   if (opening) {
     recentFiles = openableRecentFiles(loadRecentFilesCached());
     previouslyFocused = document.activeElement as HTMLElement | null;
-    openRight = shouldOpenRight();
+    openRight = openBtnEl
+      ? newTabMenuOpensRight(
+          openBtnEl.getBoundingClientRect(),
+          window.innerWidth,
+          document.documentElement.dataset.theme === "console",
+        )
+      : false;
   } else {
     closeMenu();
     return;
@@ -1190,25 +1197,6 @@ function closeMenu() {
 // 100vw - 16px)`. Default = grow left (return false). Flip to grow right only when the
 // menu would clip the left viewport edge growing left AND growing right has the room;
 // if neither side fits the full width (very narrow window), grow toward the larger gap.
-const NT_MENU_MAX_WIDTH = 460;
-const NT_VIEWPORT_MARGIN = 8;
-function shouldOpenRight(): boolean {
-  if (!openBtnEl) return false;
-  const rect = openBtnEl.getBoundingClientRect();
-  const vw = window.innerWidth;
-  const width = Math.min(NT_MENU_MAX_WIDTH, vw - 2 * NT_VIEWPORT_MARGIN);
-  // Keep the permanent Console outline and its search field usable when
-  // the launcher can grow into the document column instead.
-  if (
-    document.documentElement.dataset.theme === "console" &&
-    rect.left + width <= vw - NT_VIEWPORT_MARGIN
-  )
-    return true;
-  if (rect.right - width >= NT_VIEWPORT_MARGIN) return false; // fits growing left
-  if (rect.left + width <= vw - NT_VIEWPORT_MARGIN) return true; // fits growing right
-  return vw - rect.left > rect.right; // neither fits — pick the side with more room
-}
-
 // Body mount lifecycle (A29 box-collapse close). Open → mount immediately. Close →
 // keep the body mounted while the shell collapses, then unmount when it finishes so
 // the height can animate down instead of snapping the instant the content leaves.
