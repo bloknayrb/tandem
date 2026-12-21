@@ -6,6 +6,7 @@
 :root[data-theme="console"] {
   --console-inset: clamp(6px, 1.1vw, 16px);
   --console-col: 24px;
+  --tandem-status-clearance-total: calc(68px + var(--tandem-space-3));
 }
 :root[data-theme="console"] [data-tandem-mode] {
   padding-inline: var(--console-inset);
@@ -47,10 +48,13 @@
 }
 :root[data-theme="console"] .status-dock::before {
   bottom: 0;
-  height: calc(var(--tandem-status-clearance-total) - var(--tandem-space-3) - 4px);
+  height: calc(var(--tandem-status-clearance-total) - var(--tandem-space-3) - 6px);
   color: var(--tandem-lcars-red);
   border-bottom: 30px solid;
-  border-bottom-left-radius: 45px;
+  border-bottom-left-radius: 60px;
+  background:
+    radial-gradient(circle at top right, transparent 31px, currentColor 32px) bottom left / 32px
+    32px no-repeat padding-box;
 }
 :root[data-theme="console"] .title-bar-center > div::after {
   content: "";
@@ -158,6 +162,7 @@
   box-shadow: 0 0 0 1px var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .tab-pill {
+  letter-spacing: 0.06em;
   --tandem-r-pill: 0px;
   --tandem-surface: var(--tandem-lcars-tan);
   --tandem-surface-muted: var(--tandem-surface);
@@ -176,7 +181,7 @@
   --tandem-surface: var(--tandem-lcars-lilac);
 }
 :root[data-theme="console"] .tab-flip .tab-pill[data-active="true"] {
-  --tandem-surface: var(--tandem-lcars-orange);
+  --tandem-surface: var(--tandem-lcars-tan);
 }
 :root[data-theme="console"] .tab-pill .tab-close {
   background: var(--tandem-lcars-tan);
@@ -330,7 +335,9 @@
 }
 :root[data-theme="console"] .outline-search-pill {
   background: var(--tandem-lcars-ink);
-  border: 2px solid var(--tandem-lcars-periwinkle);
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid var(--tandem-lcars-periwinkle);
 }
 :root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y {
   padding: 0 !important;
@@ -363,10 +370,11 @@
   --tandem-fg-subtle: var(--tandem-lcars-ink);
   background: var(--row) !important;
   min-height: clamp(36px, 7vh, 80px);
+  letter-spacing: 0.035em;
   text-align: right !important;
   align-items: flex-end !important;
   border-radius: 0;
-  font-size: 15px !important;
+  font-size: 17px !important;
 }
 :root[data-theme="console"] .outline-number {
   display: inline;
@@ -379,7 +387,7 @@
 :root[data-theme="console"] .console-footer {
   display: grid;
   gap: 6px;
-  padding: 0 12px 0 0;
+  padding: 0;
   max-height: 60%;
   overflow-y: auto;
   background: var(--tandem-lcars-ink);
@@ -402,8 +410,8 @@
   flex-wrap: wrap;
   text-transform: uppercase;
   border: 0;
-  font-size: 14px;
-  padding: 8px;
+  font-size: 16px;
+  padding: 8px 12px 6px 16px;
   min-height: clamp(28px, 5vh, 48px);
 }
 :root[data-theme="console"] .console-footer button + button {
@@ -468,12 +476,12 @@
   letter-spacing: 0.04em;
 }
 :root[data-theme="console"] .rail-tab:first-child {
-  border-radius: 18px 0 0 0;
+  border-radius: 18px 0 0 18px;
 }
 :root[data-theme="console"] .rail-tab.on {
   background: var(--tandem-lcars-blue);
   color: var(--tandem-lcars-ink);
-  box-shadow: inset 0 -3px var(--tandem-lcars-ink);
+  box-shadow: none;
 }
 :root[data-theme="console"] .rail-tab:hover:not(.on) {
   color: var(--tandem-lcars-ink);
@@ -482,6 +490,7 @@
 /* A single control strip. Black gutters separate tasks, fine cuts separate
    keys. Round the outside keys only so open menus can leave the strip. */
 :root[data-theme="console"] .tandem-fmtbar-wrap {
+  justify-content: flex-start !important;
   --key-size: 30px;
   --cut: 2px;
   --group-gap: 6px;
@@ -490,14 +499,14 @@
    Yield the entire offset before the toolbar track starts to clip. */
 :root[data-theme="console"] .tandem-fmtbar-wrap::before {
   content: "";
-  flex: 0 1 var(--console-col);
+  flex: 0 1 calc(var(--console-col) + var(--console-inset) + 22px);
   pointer-events: none;
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap > .tandem-floating-pill {
   flex: none;
   background: var(--tandem-lcars-ink);
   border: 0;
-  border-radius: 0;
+  border-radius: 24px;
   gap: var(--cut);
 }
 :root[data-theme="console"]
@@ -645,6 +654,36 @@
   background: var(--tandem-lcars-orange);
 }
 
+/* Keep the filter and review controls on the same grid as the card actions. */
+:root[data-theme="console"]
+  :is(
+    [data-testid="annotation-sort-toggle"],
+    [data-testid="filter-bar-toggle"],
+    [data-testid="bulk-accept-btn"],
+    [data-testid="bulk-dismiss-btn"]
+  ) {
+  background: var(--tandem-lcars-bluegrey) !important;
+  color: var(--tandem-lcars-ink) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  min-height: 26px;
+  text-transform: uppercase;
+  font-size: 14px !important;
+}
+:root[data-theme="console"]
+  :is([data-testid="bulk-accept-btn"], [data-testid="filter-bar-toggle"][aria-expanded="true"]) {
+  background: var(--tandem-lcars-tan) !important;
+}
+:root[data-theme="console"]
+  :is(
+    [data-testid="bulk-accept-btn"],
+    [data-testid="bulk-dismiss-btn"],
+    [data-testid="annotation-sort-toggle"],
+    [data-testid="filter-bar-toggle"]
+  ):enabled:hover {
+  background: var(--tandem-lcars-orange) !important;
+}
+
 /* A fade would wash out the first and last lines of the colored cards. */
 :root[data-theme="console"] .rail-full-right [data-testid="annotation-list-scroll-container"] {
   mask-image: none;
@@ -656,8 +695,8 @@
      badge still distinguishes closed records. */
   opacity: 1 !important;
   border: 0;
-  border-left: 10px solid var(--band);
-  border-radius: 14px 0 0 14px;
+  border-left: 16px solid var(--band);
+  border-radius: 18px 0 0 18px;
   padding: 0 10px 8px;
 }
 :root[data-theme="console"] .tandem-annotation-card[data-density="full"]:not(.is-review-target) {
@@ -876,6 +915,7 @@
   opacity: 1;
 }
 :root[data-theme="console"] .rail-full-right {
+  --tandem-r-pill: 0px;
   --tandem-surface-muted: var(--tandem-lcars-ink);
   --tandem-surface: var(--tandem-lcars-ink);
 }
@@ -889,18 +929,11 @@
   font-size: 16px;
 }
 :root[data-theme="console"] .rail-full-right .tandem-annotation-card {
-  font-size: 16px;
+  font-size: 18px;
 }
 @media (min-width: 1200px) {
   :root[data-theme="console"] .tandem-editor {
-    font-size: calc(var(--tandem-editor-font-size, 17px) * 1.18);
-  }
-}
-@media (max-width: 1199px) {
-  :root[data-theme="console"] .title-bar-spacer-fixed::before {
-    height: 40px;
-    border-top-left-radius: 40px;
-    background: none;
+    font-size: calc(var(--tandem-editor-font-size, 17px) * 1.35);
   }
 }
 @media (max-width: 680px) {
