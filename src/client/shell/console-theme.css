@@ -5,15 +5,23 @@
 }
 :root[data-theme="console"] {
   --console-inset: clamp(6px, 1.1vw, 16px);
-  --console-col: 24px;
   --tandem-status-clearance-total: calc(68px + var(--tandem-space-3));
 }
 :root[data-theme="console"] [data-tandem-mode] {
+  --console-col: min(var(--console-width, 200px), calc(42vw - 40px), max(200px, 100vw - 670px));
   padding-inline: var(--console-inset);
   box-sizing: border-box;
 }
 :where(:root[data-theme="console"]) :is(button, input, select, textarea) {
   font-family: var(--tandem-font-sans);
+}
+:root[data-theme="console"] :is(.rail-shell-left, .rail-full-left) {
+  max-width: var(--console-col);
+}
+/* Banners take up real space between the title and outline. Keep their
+   text beside the elbow and extend the orange leg past their measured edge. */
+:root[data-theme="console"] .banner-stack {
+  margin-left: calc(var(--console-col) + 46px);
 }
 :root[data-theme="console"] .title-bar {
   padding: 14px 0 4px;
@@ -37,7 +45,10 @@
 }
 :root[data-theme="console"] .title-bar-spacer-fixed::before {
   top: 1px;
-  height: calc(100% + var(--tandem-rail-top-clearance) + 3px);
+  height: calc(
+    max(100% + 3px, var(--tandem-banner-stack-bottom, 0px) - 15px) +
+    var(--tandem-rail-top-clearance)
+  );
   z-index: var(--tandem-z-base);
   color: var(--tandem-lcars-orange);
   border-top: 30px solid;
@@ -287,13 +298,6 @@
   font-size: 14px;
 }
 @media (max-width: 980px) {
-  :root[data-theme="console"] .status-dock {
-    padding-left: 32px;
-  }
-  :root[data-theme="console"] .status-dock::before {
-    width: 26px;
-    border-left-width: 20px;
-  }
   :root[data-theme="console"] .model-chip {
     max-width: 80px;
   }
@@ -301,6 +305,8 @@
 
 /* The outline list scrolls independently of its real commands. */
 :root[data-theme="console"] .rail-shell {
+  --tandem-rail-inner-radius: 0px;
+  --tandem-surface-muted: var(--tandem-lcars-ink);
   border-radius: 0;
   box-shadow: none;
   background: var(--tandem-lcars-ink);
@@ -423,11 +429,15 @@
 :root[data-theme="console"] .console-footer kbd {
   font: inherit;
 }
-:root[data-theme="console"] .rail-shell-right:not(.collapsed) .rail-full-right {
+:root[data-theme="console"]
+  .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+  .rail-full-right {
   box-sizing: border-box;
   padding-right: 24px;
 }
-:root[data-theme="console"] .rail-shell-right:not(.collapsed) .panel-edge-collapse-right::after {
+:root[data-theme="console"]
+  .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+  .panel-edge-collapse-right::after {
   content: "";
   position: absolute;
   right: 0;
@@ -444,7 +454,9 @@
     var(--tandem-lcars-periwinkle) calc(28% + 6px)
   );
 }
-:root[data-theme="console"] .rail-shell-right:not(.collapsed) .panel-edge-collapse-right::before {
+:root[data-theme="console"]
+  .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+  .panel-edge-collapse-right::before {
   content: "";
   position: absolute;
   pointer-events: none;
@@ -868,8 +880,12 @@
   :root[data-theme="console"] .title-bar-center > div::after,
   :root[data-theme="console"] .status-dock::before,
   :root[data-theme="console"] .status-dock::after,
-  :root[data-theme="console"] .rail-shell-right:not(.collapsed) .panel-edge-collapse-right::before,
-  :root[data-theme="console"] .rail-shell-right:not(.collapsed) .panel-edge-collapse-right::after,
+  :root[data-theme="console"]
+    .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+    .panel-edge-collapse-right::before,
+  :root[data-theme="console"]
+    .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+    .panel-edge-collapse-right::after,
   :root[data-theme="console"] [data-density="full"] .aca-row::after {
     display: none;
   }
@@ -937,13 +953,6 @@
   }
 }
 @media (max-width: 680px) {
-  :root[data-theme="console"] .title-bar-spacer-fixed {
-    flex-basis: 28px;
-  }
-  :root[data-theme="console"] .title-bar-spacer-fixed::before {
-    width: 28px;
-    border-left-width: 20px;
-  }
   :root[data-theme="console"] .status-dock {
     padding-left: 0;
     right: var(--console-inset);

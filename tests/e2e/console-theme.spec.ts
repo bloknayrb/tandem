@@ -75,18 +75,31 @@ test("Console moves existing controls and keeps the outline actions and selectio
           ...JSON.parse(localStorage.getItem(key) ?? "{}"),
           theme: "console",
           formattingBarVisible: true,
+          leftPanelVisible: false,
         }),
       );
     });
     await boot(page);
     await expect(page.locator(".tiptap p").first()).toContainText("first paragraph");
-    if (!(await page.getByTestId("outline-panel").isVisible()))
-      await page.keyboard.press("Alt+Shift+ArrowLeft");
     const footer = page.locator(".console-footer");
     await expect(footer).toBeVisible();
     await expect(page.getByTestId("mode-toggle")).toHaveCount(1);
     await expect(page.locator(".status-dock").getByTestId("mode-toggle")).toBeVisible();
     await expect(page.locator(".outline-item").first()).toHaveCSS("text-transform", "none");
+
+    await expect(page.getByTestId("panel-edge-collapse-left")).toHaveCount(0);
+    await page.keyboard.press("Alt+Shift+ArrowLeft");
+    await expect(page.getByTestId("outline-panel")).toBeVisible();
+    await expect(page.getByTestId("peek-strip-left")).toBeHidden();
+    const outlineWidth = await page
+      .getByTestId("left-outline-rail")
+      .evaluate((el) => el.style.width);
+    for (const selector of [".title-bar-spacer-fixed", ".status-dock"]) {
+      const width = await page
+        .locator(selector)
+        .evaluate((el) => getComputedStyle(el, "::before").borderLeftWidth);
+      expect(width).toBe(outlineWidth);
+    }
 
     const region = (selector: string) =>
       page
@@ -115,6 +128,9 @@ test("Console moves existing controls and keeps the outline actions and selectio
       const button = footer.getByRole("button", { name: new RegExp(action, "i") });
       await button.click();
       await expect(page.getByTestId(modal)).toBeVisible();
+      if (action === "Commands") {
+        await expect(page.getByTestId(modal).getByText("Toggle left panel")).toHaveCount(0);
+      }
       await page.keyboard.press("Escape");
       await expect(page.getByTestId(modal)).toBeHidden();
       if (action === "Settings") await expect(button).toBeFocused();

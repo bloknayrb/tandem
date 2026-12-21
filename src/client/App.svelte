@@ -1816,10 +1816,7 @@ const dragResizeRight = createDragResize({
   getVisible: () => effectiveRightVisible,
 });
 
-// Panel visibility + tab-move semantics are encapsulated by `layoutModel`
-// (ADR-037). The model owns the orphan-rail rule, the solo-mode override
-// for the right rail, and the `soloRailHidden`-clearing side-effect when
-// toggling the right panel back on in solo mode.
+// LayoutModel owns Console pinning and the solo-mode override (ADR-037).
 const effectiveLeftVisible = $derived(layoutModel.leftVisible);
 const effectiveRightVisible = $derived(layoutModel.rightVisible);
 // After a keyboard-driven toggle the activated element unmounts (collapse
@@ -1838,9 +1835,7 @@ function focusToggleTarget(side: "left" | "right", nextVisible: boolean) {
   });
 }
 const toggleLeftPanel = () => {
-  // Clear the transient float BEFORE the visibility commit so there is never a
-  // frame with both `.collapsed.floating` and an expanded inline width (Svelte
-  // batches both writes into one DOM update).
+  // Clear the float before committing an expanded width.
   pinFromFloat("left");
   railFloat.left = false;
   const nextVisible = !layoutModel.leftVisible;
@@ -2056,6 +2051,11 @@ $effect(() => {
   const lv = effectiveLeftVisible;
   const rv = effectiveRightVisible;
   untrack(() => {
+    if (lv && !prevRailVisible.left) {
+      clearTimeout(hoverTimer.left);
+      cancelFloatClose("left");
+      railFloat.left = false;
+    }
     handleRailVisChange("left", lv);
     handleRailVisChange("right", rv);
   });
@@ -3037,7 +3037,7 @@ function dismissModelPicker() {
 </script>
 
 <div
-  style:--console-col={consoleTheme && effectiveLeftVisible ? `${dragResizeLeft.width}px` : undefined}
+  style:--console-width={consoleTheme ? `${dragResizeLeft.width}px` : undefined}
   data-tandem-mode={modeState.tandemMode}
   style="display: flex; flex-direction: column; height: 100vh; background: var(--tandem-bg); color: var(--tandem-fg);"
 >
@@ -3274,7 +3274,7 @@ function dismissModelPicker() {
               onSettings={openSettingsModalWithAck}
             />
           {/if}
-          {@render edgeCollapse("left", toggleLeftPanel)}
+          {#if !consoleTheme}{@render edgeCollapse("left", toggleLeftPanel)}{/if}
         </div>
         <PeekStrip
           side="left"
@@ -3597,7 +3597,7 @@ function dismissModelPicker() {
       {editor}
       annotations={visibleAnnotations}
       onFocusAnnotation={(id) => railContent.setActiveAnnotationId(id)}
-      actionDetails={paletteDetails}
+      actionDetails={paletteDetails} outlinePinned={consoleTheme}
     />
 
     <ToastContainer

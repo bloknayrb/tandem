@@ -87,7 +87,7 @@ export interface LayoutModelOptions {
 }
 
 export interface LayoutModel {
-  /** Effective visibility (`settings.leftPanelVisible`, no solo override on the left). */
+  /** Console pins the outline without changing the saved panel preference. */
   readonly leftVisible: boolean;
   /** Effective visibility — `settings.rightPanelVisible && !(solo && soloRailHidden)`. */
   readonly rightVisible: boolean;
@@ -125,7 +125,8 @@ export interface LayoutModel {
 export function createLayoutModel(opts: LayoutModelOptions): LayoutModel {
   const { settingsState, modeState } = opts;
 
-  const leftVisible = $derived(settingsState.settings.leftPanelVisible);
+  const pinnedOutline = $derived(settingsState.settings.theme === "console");
+  const leftVisible = $derived(pinnedOutline || settingsState.settings.leftPanelVisible);
   const rightVisible = $derived(
     settingsState.settings.rightPanelVisible &&
       !(modeState.tandemMode === "solo" && settingsState.settings.soloRailHidden),
@@ -172,6 +173,7 @@ export function createLayoutModel(opts: LayoutModelOptions): LayoutModel {
   );
 
   function toggleLeft(): boolean {
+    if (pinnedOutline) return false;
     return settingsState.updateSettings({
       leftPanelVisible: !settingsState.settings.leftPanelVisible,
     });
