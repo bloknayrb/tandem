@@ -60,6 +60,7 @@ import {
   API_INTEGRATIONS_EXISTING,
   API_INTEGRATIONS_FIRST_RUN,
   API_INTEGRATIONS_INSTALL_CLAUDE_CODE,
+  API_INTEGRATIONS_OPENCODE_CLI_STATUS,
   API_INTEGRATIONS_WALKTHROUGH_CONFIRM,
   type ApplyItemErrorCode,
   type ApplyItemResult,
@@ -84,15 +85,19 @@ import {
   ERROR_CODE_WALKTHROUGH_VERSION_MISMATCH,
   ERROR_CODE_WRITE_FAILED,
   type InstallClaudeCodeResponse,
+  type OpencodeCliStatusResponse,
   type WalkthroughConfirmRequest,
 } from "../../shared/integrations/contract.js";
+import {
+  detectOpencodeCli,
+  isOpencodeBareNameLaunchable,
+} from "../../shared/integrations/detect-opencode-cli.js";
 import type { TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
 import { isLoopback } from "../auth/middleware.js";
 import { isLocalhostOrigin } from "../mcp/api-routes.js";
 import {
   type Handler,
   isLoopbackRequest,
-  type PeerRequest,
   scrubPathForCaller,
   scrubUrlForCaller,
 } from "../mcp/routes/_shared.js";
@@ -106,31 +111,23 @@ import {
   detectTargets,
   installSkill,
   isBareNameLaunchable,
-  type McpEntry,
   PathRejectedError,
   type RemovableEntry,
   recordSkillInstallOutcome,
   shouldRegisterChannelShim,
   warmClaudeCodeBridge,
 } from "./apply.js";
-import {
-  type EntryValidation,
-  type ExistingMcpInstall,
-  type readExistingTandemEntries,
-} from "./existing-config.js";
+import { type readExistingTandemEntries } from "./existing-config.js";
 import {
   ClaudeInstallError,
   installClaudeCli,
   UnsupportedPlatformError,
 } from "./install-claude-cli.js";
 import { type Keychain, KeychainUnavailableError } from "./keychain.js";
+import { applyOpencodeConfig, removeOpencodeTandemEntry } from "./opencode-config.js";
 import { type IntegrationConfig, IntegrationsFileSchema } from "./schema.js";
-import {
-  currencyWhenSettled,
-  readSetupState,
-  scrubCurrency,
-  staleEntryCheckState,
-} from "./stale-entry-nudge.js";
+import { scrubExistingInstalls } from "./scrub-response.js";
+import { currencyWhenSettled, readSetupState, staleEntryCheckState } from "./stale-entry-nudge.js";
 import { IntegrationsFutureSchemaError, type IntegrationsStore } from "./storage.js";
 import type { WalkthroughVia } from "./walkthrough.js";
 
@@ -141,6 +138,7 @@ export {
   API_INTEGRATIONS_EXISTING,
   API_INTEGRATIONS_FIRST_RUN,
   API_INTEGRATIONS_INSTALL_CLAUDE_CODE,
+  API_INTEGRATIONS_OPENCODE_CLI_STATUS,
   API_INTEGRATIONS_WALKTHROUGH_CONFIRM,
 } from "../../shared/integrations/contract.js";
 /** Express route pattern — `:ref` is filled in by the client via {@link apiIntegrationsSecretPath}. */
@@ -191,6 +189,9 @@ export interface IntegrationsRoutesDeps {
    * `detectClaudeCli`: the real one reads the test process's own PATH.
    */
   isBareNameLaunchable?: typeof isBareNameLaunchable;
+  /** Optional OpenCode CLI probe overrides (ADR-060 D4). */
+  detectOpencodeCli?: typeof detectOpencodeCli;
+  isOpencodeBareNameLaunchable?: typeof isOpencodeBareNameLaunchable;
   /**
    * Optional installer-runner override. Production leaves this undefined.
    * Tests inject a stub so the install route never downloads + executes the
@@ -359,6 +360,9 @@ export function registerIntegrationsRoutes(
   app.options(API_INTEGRATIONS_CLAUDE_CLI_STATUS, mw);
   app.get(API_INTEGRATIONS_CLAUDE_CLI_STATUS, mw, makeGetClaudeCliStatusHandler(deps));
 
+  app.options(API_INTEGRATIONS_OPENCODE_CLI_STATUS, mw);
+  app.get(API_INTEGRATIONS_OPENCODE_CLI_STATUS, mw, makeGetOpencodeCliStatusHandler(deps));
+
   app.options(API_INTEGRATIONS_INSTALL_CLAUDE_CODE, mw);
   // No body parser — the install route takes no request body.
   app.post(API_INTEGRATIONS_INSTALL_CLAUDE_CODE, mw, makePostInstallClaudeCodeHandler(deps));
@@ -505,146 +509,6 @@ export function assertOriginAllowlistedIfPresent(
   if (req.headers.origin === undefined) return false;
   return assertOriginAllowlisted(req, res, routeLabel, friendlyMessage);
 }
-
-/**
- * Scrub the two GET responses below for non-loopback callers (#1294).
- *
- * Both routes are ungated — no origin check, no loopback check — deliberately,
- * so the wizard can read them; that makes them the widest-reaching disclosure
- * of the four surfaces in #1294. `readOneTarget` has no request context at all
- * and neither handler used to keep one, which is exactly how the existing
- * basename convention was missed here.
- *
- * `errorMessage` is replaced wholesale rather than pattern-scrubbed: it is a
- * raw `readFile` failure, and Node's formatting embeds the path it was reading.
- * `status` already carries the actionable signal, so the enum loses nothing a
- * caller can act on.
- *
- * `configPath` is not the only path here. The surfaced `tandemEntry` /
- * `channelEntry` are what Tandem itself wrote — `{ command: <absolute node
- * binary>, args: [<absolute dist/channel/index.js>] }` (apply.ts
- * `buildMcpEntries`) — so leaving them raw discloses the username and the whole
- * install layout on exactly the route this scrub exists for. `extractEntry`
- * strips only `env`/`headers`; it is a secrets filter, not a path filter.
- * Validation `reason` strings embed the same paths (`JSON.stringify(args)`,
- * `got '<command>'`), so they are replaced by status-derived copy the way
- * `errorMessage` is — `status` is the field the wizard actually branches on.
- */
-function scrubExistingInstalls(req: PeerRequest, installs: ExistingMcpInstall[]) {
-  if (isLoopbackRequest(req)) return installs;
-  return installs.map((install) => ({
-    ...install,
-    target: { ...install.target, configPath: scrubPathForCaller(req, install.target.configPath) },
-    ...(install.tandemEntry === undefined
-      ? {}
-      : { tandemEntry: scrubMcpEntry(req, install.tandemEntry) }),
-    ...(install.channelEntry === undefined
-      ? {}
-      : { channelEntry: scrubMcpEntry(req, install.channelEntry) }),
-    ...(install.tandemValidation === undefined
-      ? {}
-      : { tandemValidation: scrubValidation(install.tandemValidation) }),
-    ...(install.channelValidation === undefined
-      ? {}
-      : { channelValidation: scrubValidation(install.channelValidation) }),
-    ...(install.tandemCurrency && { tandemCurrency: scrubCurrency(install.tandemCurrency) }),
-    ...(install.channelCurrency && { channelCurrency: scrubCurrency(install.channelCurrency) }),
-    ...(install.errorMessage === undefined
-      ? {}
-      : { errorMessage: "Could not read the configuration file." }),
-  }));
-}
-
-/**
- * Reduce every caller-visible field of a surfaced MCP entry: `command` and each
- * `args` element to a basename, `url` to its scheme + authority, `type` to the
- * one literal the interface declares, and a non-string `args` element to a
- * fixed placeholder. Every key below is both allowlisted AND type-checked, and
- * that pairing is the point — see the last paragraph.
- *
- * `url` used to be passed through on the premise that it "is a loopback http URL
- * by construction". It is not, and the next paragraph of this very comment is
- * what refuted it (#1558): `entry` is whatever `extractEntry` CAST out of the
- * user's config file, so `url` is arbitrary content — an entry reading
- * `http://user:s3cr3t@example.internal/mcp` is exactly the shape that gets
- * flagged `invalid-url`, and it was served with its userinfo intact. "By
- * construction" describes entries Tandem WRITES (`buildMcpEntries`); this
- * function surfaces entries it READS. The asymmetry was the sharp part:
- * `scrubValidation` below already replaces the `reason`, which embeds the same
- * string, while the raw url travelled in the field beside it.
- *
- * Rebuilt from an explicit field list rather than `{...entry, command, args}`,
- * because `entry` is not a validated `McpEntry` — `extractEntry` casts whatever
- * `mcpServers.<name>` held in the user's config file, minus `env`/`headers`. A
- * spread therefore re-exports every key that file happened to carry (a
- * hand-added `cwd` is an absolute path, and `env`/`headers` would come back the
- * day `extractEntry` stops stripping them). An allowlist cannot regress that
- * way; the four keys below are the whole of what any consumer reads.
- *
- * AN ALLOWLIST ONLY HELPS WHEN EVERY ALLOWLISTED KEY IS ALSO TYPE-CHECKED.
- * `type` is the proof, and it was found in review of this very fix: the list
- * had always been four keys, but `type` was copied on an `!== undefined` test
- * alone, so `{ type: { cwd: "/home/alice/…", token: "…" } }` in the config file
- * crossed to a LAN caller verbatim — the same disclosure as `url`, through a key
- * the allowlist had "covered" since #1294. The interface declares one literal
- * for it, and the only reader of it anywhere in `src/` is `validateTandemEntry`,
- * which tests it for that same literal — so the emitted value is narrowed to it
- * rather than merely proven to be a string. Any key added here needs the same
- * treatment: an `in` or `!== undefined` guard proves a key exists, never what it
- * holds.
- */
-function scrubMcpEntry(req: PeerRequest, entry: McpEntry): McpEntry {
-  return {
-    ...(entry.type === "http" ? { type: "http" as const } : {}),
-    ...(typeof entry.url === "string" ? urlField(scrubUrlForCaller(req, entry.url)) : {}),
-    ...(typeof entry.command === "string"
-      ? { command: scrubPathForCaller(req, entry.command) }
-      : {}),
-    ...(Array.isArray(entry.args)
-      ? {
-          args: entry.args.map((a) =>
-            typeof a === "string" ? scrubPathForCaller(req, a) : NON_STRING_ARG,
-          ),
-        }
-      : {}),
-  };
-}
-
-/** `{ url }`, or nothing at all when the scrub had no authority to emit. */
-function urlField(url: string | undefined): { url?: string } {
-  return url === undefined ? {} : { url };
-}
-
-/**
- * Stand-in for a non-string `args` element, which `extractEntry`'s cast permits
- * (a number, an object embedding paths) and which therefore must not be
- * serialized as-is any more than `url` may be.
- *
- * Substituted rather than dropped, so the emitted array keeps the length of the
- * one in the config file. Nothing in `src/` renders an argument count today, and
- * every reader of `args` that exists is a shape check comparing its length to an
- * expected arity — all of them server-side, on the unscrubbed entry. The
- * preservation is therefore for whatever reads the RESPONSE: dropping an element
- * would hand a consumer that counts arguments an undercount, a number that is
- * WRONG rather than one that is withheld, on the one surface this scrub exists
- * to make honest. Separator-free, so it is inert under `crossBasename` if a
- * future caller routes it through the path scrub.
- */
-const NON_STRING_ARG = "[non-string]";
-
-/** Path-free replacement for an {@link EntryValidation} reason. */
-function scrubValidation(v: EntryValidation): EntryValidation {
-  if (v.reason === undefined) return v;
-  return { status: v.status, reason: VALIDATION_REASON[v.status] };
-}
-
-const VALIDATION_REASON: Record<EntryValidation["status"], string> = {
-  valid: "Entry matches the expected shape.",
-  "invalid-shape": "Entry does not match the expected shape.",
-  "invalid-url": "Entry url is not a loopback http URL.",
-  "invalid-command": "Entry command is not the expected launcher.",
-  "invalid-args": "Entry arguments do not match the expected shape.",
-};
 
 function makeGetExistingHandler(deps: IntegrationsRoutesDeps): Handler {
   return async (req: Request, res: Response) => {
@@ -974,7 +838,7 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
       const wantedIds = new Set(body.data.ids);
       const removals = body.data.removals ?? {};
       const results: ApplyItemResult[] = [];
-      let anyApplied = false;
+      let anyClaudeApplied = false;
       let claudeCodeApplied = false;
 
       const errorResult = (
@@ -1064,41 +928,53 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
           }
         }
 
-        // No third argument, so this is always false since Track E made the
-        // shim opt-in — the wizard writes the tandem HTTP entry and nothing
-        // else. There is deliberately NO wizard checkbox: the CLI flag is the
-        // only opt-in, and any docs claiming otherwise are wrong (that claim
-        // was in three places until 2026-08-09).
-        //
-        // This route never REMOVES the shim either — `remove` below comes from
-        // the user's confirmed diff, not from `applyOpsForCli` — so an existing
-        // entry survives a wizard apply. That is the intended asymmetry.
-        const withChannelShim = (deps.shouldRegisterChannelShim ?? shouldRegisterChannelShim)(
-          entry.kind,
-          CHANNEL_DIST,
-        );
-        // Claude Code's entry is the stdio bridge on a system Node (#2358 PR
-        // 2b). Probe for that Node here, asynchronously: the builder itself
-        // never probes (it reads what a probe left, else takes the running
-        // Node). Memoized, so only the first apply pays.
-        if (entry.kind === "claude-code") await warmClaudeCodeBridge();
-        const create = buildMcpEntries(CHANNEL_DIST, {
-          token,
-          targetKind: entry.kind,
-          withChannelShim,
-        });
-        const ops: ApplyOps = {
-          create,
-          remove: removals[entry.id] ?? [],
-        };
-
         try {
-          await applyConfig(target.configPath, ops);
-          results.push({ id: entry.id, status: "applied" });
-          anyApplied = true;
-          // Results carry no kind, so track it here. A skipped entry does
-          // not count: the launcher does not launch `apply: "skip"`.
-          if (entry.kind === "claude-code") claudeCodeApplied = true;
+          if (entry.kind === "opencode") {
+            if ((removals[entry.id] ?? []).includes("tandem")) {
+              await removeOpencodeTandemEntry(target.configPath);
+            } else {
+              await applyOpencodeConfig(target.configPath, {
+                url: entry.url,
+                authToken: token,
+              });
+            }
+            results.push({ id: entry.id, status: "applied" });
+          } else {
+            // No third argument, so this is always false since Track E made the
+            // shim opt-in — the wizard writes the tandem HTTP entry and nothing
+            // else. There is deliberately NO wizard checkbox: the CLI flag is the
+            // only opt-in, and any docs claiming otherwise are wrong (that claim
+            // was in three places until 2026-08-09).
+            //
+            // This route never REMOVES the shim either — `remove` below comes from
+            // the user's confirmed diff, not from `applyOpsForCli` — so an existing
+            // entry survives a wizard apply. That is the intended asymmetry.
+            const withChannelShim = (deps.shouldRegisterChannelShim ?? shouldRegisterChannelShim)(
+              entry.kind,
+              CHANNEL_DIST,
+            );
+            // Claude Code's entry is the stdio bridge on a system Node (#2358 PR
+            // 2b). Probe for that Node here, asynchronously: the builder itself
+            // never probes (it reads what a probe left, else takes the running
+            // Node). Memoized, so only the first apply pays.
+            if (entry.kind === "claude-code") await warmClaudeCodeBridge();
+            const create = buildMcpEntries(CHANNEL_DIST, {
+              token,
+              targetKind: entry.kind,
+              withChannelShim,
+            });
+            const ops: ApplyOps = {
+              create,
+              remove: removals[entry.id] ?? [],
+            };
+
+            await applyConfig(target.configPath, ops);
+            results.push({ id: entry.id, status: "applied" });
+            anyClaudeApplied = true;
+            // Results carry no kind, so track it here. A skipped entry does
+            // not count: the launcher does not launch `apply: "skip"`.
+            if (entry.kind === "claude-code") claudeCodeApplied = true;
+          }
         } catch (err) {
           if (err instanceof PathRejectedError) {
             // err.message embeds the resolved realpath — keep it for the
@@ -1150,8 +1026,9 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         }
       }
 
-      // Skill install runs once if anything applied (per-user side effect).
-      if (anyApplied) {
+      // Skill install runs once if any Claude target applied (per-user side effect).
+      // Deliberately skipped for OpenCode-only applies so we never create ~/.claude/.
+      if (anyClaudeApplied) {
         try {
           const skill = await (deps.installSkill ?? installSkill)();
           // A decline (#1790: a NEWER skill is on disk) is not a failed
@@ -1361,6 +1238,25 @@ function makeGetClaudeCliStatusHandler(deps: IntegrationsRoutesDeps): Handler {
       res.json(body);
     } catch (err) {
       sendInternal(res, err, "Failed to probe Claude CLI status");
+    }
+  };
+}
+
+/**
+ * GET /api/integrations/opencode-cli-status (ADR-060 D4).
+ * Enum-only binary probe — never returns resolved paths (F6).
+ */
+function makeGetOpencodeCliStatusHandler(deps: IntegrationsRoutesDeps): Handler {
+  return async (_req: Request, res: Response) => {
+    try {
+      const presence = (deps.detectOpencodeCli ?? detectOpencodeCli)();
+      const body: OpencodeCliStatusResponse = {
+        presence,
+        bareNameLaunchable: (deps.isOpencodeBareNameLaunchable ?? isOpencodeBareNameLaunchable)(),
+      };
+      res.json(body);
+    } catch (err) {
+      sendInternal(res, err, "Failed to probe OpenCode CLI status");
     }
   };
 }

@@ -153,6 +153,15 @@ const ClaudeDesktopIntegration = BaseIntegrationFields.extend({
  * `integrations.json` setting `apply: "create"` on an `other-mcp` entry
  * is rejected at parse time, not silently no-op'd at runtime.
  */
+const OpenCodeIntegration = BaseIntegrationFields.extend({
+  kind: z.literal("opencode"),
+  configPath: AbsolutePath,
+  transport: z.literal("http"),
+  url: LoopbackUrl,
+  apply: ApplyIntent.optional(),
+  workingDirectory: AbsolutePath.optional(),
+}).strict();
+
 const OtherMcpIntegration = BaseIntegrationFields.extend({
   kind: z.literal("other-mcp"),
   transport: z.union([z.literal("http"), z.literal("stdio")]),
@@ -174,6 +183,7 @@ export const IntegrationConfigSchema = z
   .discriminatedUnion("kind", [
     ClaudeCodeIntegration,
     ClaudeDesktopIntegration,
+    OpenCodeIntegration,
     OtherMcpIntegration,
   ])
   .superRefine((val, ctx) => {
@@ -304,6 +314,21 @@ export const IntegrationsFileV2Schema = z
         ClaudeCodeIntegrationV2,
         ClaudeDesktopIntegrationV2,
         OtherMcpIntegrationV2,
+      ]),
+    ),
+    defaultIntegrationId: z.string().min(1).optional(),
+  })
+  .strict();
+
+/** v3 input shape for the v3→v4 migration (adds `opencode` kind in v4). */
+export const IntegrationsFileV3Schema = z
+  .object({
+    schemaVersion: z.literal(3),
+    integrations: z.array(
+      z.discriminatedUnion("kind", [
+        ClaudeCodeIntegration,
+        ClaudeDesktopIntegration,
+        OtherMcpIntegration,
       ]),
     ),
     defaultIntegrationId: z.string().min(1).optional(),

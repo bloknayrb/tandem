@@ -20,7 +20,7 @@ import {
 import { Y_MAP_CHAT } from "../../src/shared/constants.js";
 import { withMcp } from "../../src/shared/origins.js";
 import { sanitizeAnnotation } from "../../src/shared/sanitize.js";
-import type { ChatMessage } from "../../src/shared/types.js";
+import type { ChatMessage, FlatOffset } from "../../src/shared/types.js";
 
 describe("MCP/ACP client attribution (#2115, #2455, ADR-060 D1)", () => {
   it("classifies known Claude, OpenCode, and other MCP client names", () => {
@@ -49,16 +49,17 @@ describe("MCP/ACP client attribution (#2115, #2455, ADR-060 D1)", () => {
       author: "claude" as const,
       type: "comment",
       audience: "outbound" as const,
-      range: { from: 0, to: 5 },
+      range: { from: 0 as FlatOffset, to: 5 as FlatOffset },
       content: "note",
       status: "pending" as const,
       timestamp: 1000,
     };
-    expect(sanitizeAnnotation({ ...base, clientAttribution: "opencode" }).clientAttribution).toBe(
-      "opencode",
-    );
     expect(
-      sanitizeAnnotation({ ...base, clientAttribution: "spoofed" as never }).clientAttribution,
+      sanitizeAnnotation({ ...base, clientAttribution: "opencode" }, () => {}).clientAttribution,
+    ).toBe("opencode");
+    expect(
+      sanitizeAnnotation({ ...base, clientAttribution: "spoofed" as never }, () => {})
+        .clientAttribution,
     ).toBeUndefined();
   });
 

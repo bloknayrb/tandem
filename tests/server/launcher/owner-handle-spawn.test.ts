@@ -191,7 +191,7 @@ function makeSupervisor(extra: Partial<Opts> = {}): Supervisor {
 
 async function writeIntegration(): Promise<void> {
   const file: IntegrationsFile = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     integrations: [
       {
         kind: "claude-code",

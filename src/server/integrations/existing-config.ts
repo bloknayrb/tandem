@@ -54,6 +54,7 @@ import {
   type McpEntry,
 } from "./apply.js";
 import { currentEntryExpectation } from "./entry-expectation.js";
+import { readOpencodeTandemEntry } from "./opencode-config.js";
 import { LoopbackUrl } from "./schema.js";
 
 export type ExistingConfigReadStatus = "ok" | "missing" | "malformed" | "error";
@@ -137,8 +138,8 @@ export interface ExistingMcpInstall {
  * being widened into validity by a later "accept trailing tokens" change.
  */
 export function validateTandemEntry(entry: McpEntry): EntryValidation {
-  // HTTP variant: { type: "http", url: "http://127.0.0.1:..." }
-  if (entry.type === "http" || typeof entry.url === "string") {
+  // HTTP / OpenCode remote variant: { type: "http" | "remote", url: "http://127.0.0.1:..." }
+  if (entry.type === "http" || entry.type === "remote" || typeof entry.url === "string") {
     if (typeof entry.url !== "string" || entry.url.length === 0) {
       return { status: "invalid-shape", reason: "HTTP entry missing url" };
     }
@@ -247,6 +248,16 @@ async function readOneTarget(
   target: DetectedTarget,
   exp: EntryExpectation | null,
 ): Promise<ExistingMcpInstall> {
+  if (target.kind === "opencode") {
+    const res = readOpencodeTandemEntry(target.configPath);
+    return {
+      target,
+      status: res.status,
+      ...(res.tandemEntry ? { tandemEntry: res.tandemEntry } : {}),
+      ...(res.tandemEntry ? { tandemValidation: validateTandemEntry(res.tandemEntry) } : {}),
+      ...(res.errorMessage ? { errorMessage: res.errorMessage } : {}),
+    };
+  }
   // Size cap BEFORE the read (#1823 item 5). This runs request-driven from
   // `GET /api/integrations/existing` and parses SYNCHRONOUSLY, so a
   // multi-megabyte `~/.claude.json` — the routinely-large population #1801

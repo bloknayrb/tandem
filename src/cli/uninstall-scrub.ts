@@ -79,7 +79,7 @@ import {
   detectRemovalTargets,
   isClaudePackageName,
   pathRejectionReason,
-  removeConfigEntries,
+  removeTargetConfigEntries,
 } from "../server/integrations/apply.js";
 import { systemBin } from "../server/platform.js";
 import { assertSafeWorkspacePath } from "./win-path-guard.js";
@@ -984,7 +984,7 @@ export async function scrubMcpConfigs(
 
   for (const target of targets) {
     try {
-      const result = await removeConfigEntries(target.configPath, ["tandem", "tandem-channel"]);
+      const result = await removeTargetConfigEntries(target, ["tandem", "tandem-channel"]);
       switch (result.status) {
         case "removed":
           logger.info(`removed ${result.removed.join(", ")} from ${target.configPath}`);

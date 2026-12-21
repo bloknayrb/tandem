@@ -11,6 +11,7 @@ import {
   detectionRefusal,
   detectTargets,
   installSkill,
+  MCP_URL,
   PACKAGE_ROOT,
   PathRejectedError,
   resolveChannelShimIntent,
@@ -18,6 +19,7 @@ import {
   validateChannelShimPrereq,
   warmClaudeCodeBridge,
 } from "../server/integrations/apply.js";
+import { applyOpencodeConfig } from "../server/integrations/opencode-config.js";
 import { readTokenFromFile } from "../shared/auth/token-file.js";
 import { resolveAuthTokenCandidate } from "../shared/cli-runtime.js";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../shared/constants.js";
@@ -39,8 +41,10 @@ export function parseTargetArgs(args: string[]): {
   unknown: string[];
 } {
   const raw = args.filter((a) => a.startsWith("--target=")).map((a) => a.slice("--target=".length));
-  const targets = raw.filter((t): t is TargetKind => t === "claude-code" || t === "claude-desktop");
-  const unknown = raw.filter((t) => t !== "claude-code" && t !== "claude-desktop");
+  const isTarget = (t: string): t is TargetKind =>
+    t === "claude-code" || t === "claude-desktop" || t === "opencode";
+  const targets = raw.filter(isTarget);
+  const unknown = raw.filter((t) => !isTarget(t));
   return { targets, unknown };
 }
 
@@ -219,27 +223,34 @@ async function applySetup(opts: SetupOptions): Promise<void> {
     }
   }
 
-  // Skill install is per-user, not per-integration — run it on any --apply
-  // invocation (contrarian review S5), even when no targets were written.
-  console.error("\nInstalling Claude Code skill...");
-  try {
-    const result = await installSkill();
-    if (!result.written) {
-      // The remedy names DELETING the file, never "upgrade Tandem to move it":
-      // no Tandem version moves a `version: 999` file, so that would be a
-      // dead-end fix line.
+  const opencodeOnly =
+    opts.targets !== undefined &&
+    opts.targets.length > 0 &&
+    opts.targets.every((t) => t === "opencode");
+
+  if (!opencodeOnly) {
+    // Skill install is per-user, not per-integration — run it on any --apply
+    // invocation (contrarian review S5), even when no targets were written.
+    console.error("\nInstalling Claude Code skill...");
+    try {
+      const result = await installSkill();
+      if (!result.written) {
+        // The remedy names DELETING the file, never "upgrade Tandem to move it":
+        // no Tandem version moves a `version: 999` file, so that would be a
+        // dead-end fix line.
+        console.error(
+          `  \x1b[33m⚠\x1b[0m kept the installed skill (v${result.onDiskVersion} on disk is newer ` +
+            `than this install's v${result.bundledVersion}) — delete ` +
+            "~/.claude/skills/tandem/SKILL.md and re-run to replace it",
+        );
+      } else {
+        console.error("  \x1b[32m✓\x1b[0m ~/.claude/skills/tandem/SKILL.md");
+      }
+    } catch (err) {
       console.error(
-        `  \x1b[33m⚠\x1b[0m kept the installed skill (v${result.onDiskVersion} on disk is newer ` +
-          `than this install's v${result.bundledVersion}) — delete ` +
-          "~/.claude/skills/tandem/SKILL.md and re-run to replace it",
+        `  \x1b[33m⚠\x1b[0m Could not install skill: ${err instanceof Error ? err.message : String(err)}`,
       );
-    } else {
-      console.error("  \x1b[32m✓\x1b[0m ~/.claude/skills/tandem/SKILL.md");
     }
-  } catch (err) {
-    console.error(
-      `  \x1b[33m⚠\x1b[0m Could not install skill: ${err instanceof Error ? err.message : String(err)}`,
-    );
   }
 
   if (targets.length > 0 && outcome.failures < targets.length) {
@@ -439,6 +450,14 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
 
   for (const t of targets) {
     try {
+      if (t.kind === "opencode") {
+        await applyOpencodeConfig(t.configPath, {
+          url: `${MCP_URL}/mcp`,
+          authToken: token,
+        });
+        console.error(`  \x1b[32m✓\x1b[0m ${t.label}`);
+        continue;
+      }
       // Opt-in since Track E: absent the flag this writes the tandem HTTP entry
       // and nothing else. It was default-on for Claude Code from #985 until an
       // inert shim was found suppressing the very signal built to warn about it.

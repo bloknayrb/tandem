@@ -121,7 +121,10 @@ const WD_IGNORED_COPY: Record<WorkingDirectoryIgnored["reason"], string> = {
  * know whether an integration exists, so claiming "no AI connected" would
  * be a guess).
  */
-const showConnectCallout = $derived(wdLoaded && !hasIntegration && !lastLoadError);
+let hasOpencodeIntegration = $state(false);
+const showConnectCallout = $derived(
+  wdLoaded && !hasIntegration && !hasOpencodeIntegration && !lastLoadError,
+);
 
 // Mounted-guard for async fetch — matches the pattern in TitleBar.svelte
 // (search "mounted = true" / "if (!mounted) return"). Without it,
@@ -153,6 +156,7 @@ async function loadWorkingDirectory() {
       integrations?: { kind?: string; workingDirectory?: string }[];
     };
     if (!mounted) return;
+    hasOpencodeIntegration = file.integrations?.some((i) => i.kind === "opencode") ?? false;
     const entry = file.integrations?.find((i) => i.kind === "claude-code");
     if (entry) {
       hasIntegration = true;

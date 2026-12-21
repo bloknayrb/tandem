@@ -118,7 +118,7 @@ const statusLine = $derived.by((): StatusLine => {
     data-testid="integration-wizard-pick-{slug}"
   />
   <span class="itc-icon" aria-hidden="true">
-    {#if install.target.kind === "claude-code"}
+    {#if install.target.kind === "claude-code" || install.target.kind === "opencode"}
       <!-- Terminal: window frame + prompt chevron + cursor bar -->
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" />

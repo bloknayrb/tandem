@@ -321,6 +321,9 @@ integration-wizard-keep-setup
 integration-wizard-keychain-fallback
 integration-wizard-models-setup
 integration-wizard-more
+integration-wizard-opencode-copy
+integration-wizard-opencode-hint
+integration-wizard-opencode-recheck
 integration-wizard-pick-{*}
 integration-wizard-plugin
 integration-wizard-plugin-commands

@@ -193,6 +193,15 @@ const WRITER_SITES: Record<
       "read-modify-write cycle and never a Claude config file — named in the #1599 " +
       "entry in docs/security.md so the accepted scope is unchanged.",
   },
+  "src/server/integrations/opencode-config.ts": {
+    sites: 4,
+    disposition: "covered",
+    why:
+      "ADR-060 D3 (#2764, re-accepted by Bryan 2026-12-20): isolated writer/remover for OpenCode's " +
+      "`opencode.json` (two `atomicWriteOpencodeJson` calls, plus its internal `writeFile` and " +
+      "`rename`). Enforces `assertPathSafe`, refuses symlinks and comment-bearing `.jsonc`, " +
+      "backs up via `reserveBackup`, and never imports `token-file.ts`.",
+  },
   "src/server/integrations/walkthrough.ts": {
     sites: 1,
     disposition: "out-of-scope",
@@ -228,9 +237,10 @@ const WRITER_SITES: Record<
  * writer set repo-wide without pinning every unrelated `writeFile` in `src/`.
  */
 const CONFIG_API =
-  /\b(applyConfig|applyConfigWithToken|removeConfigEntries|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget)\b/;
+  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeOpencodeTandemEntry|removeTargetConfigEntries|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigPath|opencodeConfigTarget)\b/;
 
 const CONFIG_API_REFERENCES = [
+  "src/cli/doctor-opencode.ts",
   "src/cli/doctor.ts",
   "src/cli/rotate-token.ts",
   "src/cli/setup.ts",
@@ -238,6 +248,7 @@ const CONFIG_API_REFERENCES = [
   "src/server/integrations/api-routes.ts",
   "src/server/integrations/apply.ts",
   "src/server/integrations/existing-config.ts",
+  "src/server/integrations/opencode-config.ts",
   // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
   // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
   "src/server/integrations/stale-entry-nudge.ts",
@@ -309,6 +320,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/integrations/apply.ts": 10,
   "src/server/integrations/backup.ts": 3,
   "src/server/integrations/install-claude-cli.ts": 2,
+  "src/server/integrations/opencode-config.ts": 4,
   "src/server/integrations/storage.ts": 8,
   // #2198: `v1-walkthrough.json`, same app-data root, never a Claude config.
   "src/server/integrations/bridge-copy.ts": 2,

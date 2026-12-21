@@ -63,6 +63,7 @@ import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { resyncCheckbox } from "../utils/checkbox-sync.js";
 import { closeReasonOf, type WizardCloseReason } from "../utils/model-first-run.js";
 import IntegrationTargetCard from "./IntegrationTargetCard.svelte";
+import OpencodeInstallHint from "./OpencodeInstallHint.svelte";
 import {
   computeDoneHeaderState,
   type PushSupportNote,
@@ -1158,24 +1159,21 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   </div>
                 {/if}
                 <p class="iw-hint-text">
-                  If you use Claude Code or Claude Desktop, open it once, then check again. To
-                  connect a different MCP-compatible app manually, point it at:
+                  If you use Claude Code, Claude Desktop, or OpenCode, open it once, then check
+                  again. To connect a different MCP-compatible app manually, point it at:
                 </p>
                 <code class="iw-code">{MCP_BASE_URL}/mcp</code>
+                <OpencodeInstallHint active={open && wizard.step === "connect"} onRecheck={async () => { await wizard.refreshDetected({ pickNewOfKind: "opencode" }); }} />
               </div>
             {:else}
               <p class="iw-intro">
-                We'll add a small entry to Claude's settings file so Claude can read and edit the
-                documents you have open in Tandem. Nothing else is touched, and you can undo this
-                any time.
+                We'll add a small entry to your AI client's settings file so it can read and edit
+                the documents you have open in Tandem. Nothing else is touched, and you can undo
+                this any time.
               </p>
               <div class="iw-cards">
                 {#each wizard.existing as install (install.target.configPath)}
-                  <IntegrationTargetCard
-                    {install}
-                    selected={isPicked(install)}
-                    onToggle={() => togglePicked(install)}
-                  />
+                  <IntegrationTargetCard {install} selected={isPicked(install)} onToggle={() => togglePicked(install)} />
                 {/each}
               </div>
 

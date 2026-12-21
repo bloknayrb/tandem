@@ -63,6 +63,7 @@ import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
 import * as currency from "./doctor-entry-currency.js";
+import { checkOpencodeCliOutcome, checkOpencodeMcpConfigOutcome } from "./doctor-opencode.js";
 import {
   evaluateNodeSecurity,
   isOlderTriplet,
@@ -2739,15 +2740,6 @@ function checkTandemPlugin(r: Recorder): void {
   }
 }
 
-function checkClaudeCli(r: Recorder): void {
-  const result = evaluateClaudeCli(detectClaudeCli(), isBareNameLaunchable());
-  if (result.status === "pass") {
-    r.pass(result.message);
-  } else {
-    r.warn(result.message, result.fix);
-  }
-}
-
 // ── Check: port status ──────────────────────────────────────────────
 
 function probePort(port: number, timeoutMs = 2000): Promise<boolean> {
@@ -3940,7 +3932,15 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
     checkDesktopMcpConfig(r, cliAvailable, rows, opts.homeOverride),
   );
   await r.check("node-toolchain", () => checkNodeToolchain(r));
-  await r.check("claude-cli", () => checkClaudeCli(r));
+  await r.check("claude-cli", () =>
+    recordEvaluation(r, evaluateClaudeCli(detectClaudeCli(), isBareNameLaunchable())),
+  );
+  await r.check("opencode-cli", () =>
+    recordEvaluation(r, checkOpencodeCliOutcome(opts.homeOverride)),
+  );
+  await r.check("opencode-mcp-config", () =>
+    recordEvaluation(r, checkOpencodeMcpConfigOutcome(opts.homeOverride)),
+  );
   await r.check("tandem-plugin", () => checkTandemPlugin(r));
   await r.check("annotation-store", () => checkAnnotationStore(r, opts.listArchivePaths ?? false));
   await r.check("integrations-file", () => checkIntegrationsFile(r));

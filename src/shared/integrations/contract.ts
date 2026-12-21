@@ -40,18 +40,18 @@ export function apiModelsSecretPath(ref: string): string {
 
 // --- Schema version ----------------------------------------------------------
 
-export const INTEGRATIONS_SCHEMA_VERSION = 3 as const;
+export const INTEGRATIONS_SCHEMA_VERSION = 4 as const;
 
-// --- Integration kinds (mirrors src/server/integrations/schema.ts v3 union) --
+// --- Integration kinds (mirrors src/server/integrations/schema.ts v4 union) --
 
 /**
  * Per-integration apply intent (added in v3). Controls whether
- * `POST /api/integrations/apply` writes this entry to Claude's config:
- *   - `"create"` (default for claude-code/desktop): write the entry.
+ * `POST /api/integrations/apply` writes this entry to the client's config:
+ *   - `"create"` (default for claude-code/desktop/opencode): write the entry.
  *   - `"update"`: same as create, but the wizard surfaced a diff against
  *     an existing entry that the user confirmed.
  *   - `"skip"`: persist Tandem's knowledge of the integration but don't
- *     write/overwrite Claude's config (preserves user-edited entries the
+ *     write/overwrite the client's config (preserves user-edited entries the
  *     wizard couldn't validate, or `other-mcp` entries Tandem can't apply).
  *
  * `other-mcp` integrations are constrained to `"skip"` by the schema —
@@ -88,6 +88,19 @@ export interface ClaudeDesktopIntegration {
   apply?: ApplyIntent;
 }
 
+export interface OpenCodeIntegration {
+  kind: "opencode";
+  id: string;
+  label: string;
+  configPath: string;
+  transport: "http";
+  url: string;
+  tokenSecretRef?: string;
+  apply?: ApplyIntent;
+  /** Optional cwd for managed `opencode acp` sessions (ADR-060). Absolute paths only. */
+  workingDirectory?: string;
+}
+
 export interface OtherMcpIntegration {
   kind: "other-mcp";
   id: string;
@@ -104,6 +117,7 @@ export interface OtherMcpIntegration {
 export type IntegrationConfig =
   | ClaudeCodeIntegration
   | ClaudeDesktopIntegration
+  | OpenCodeIntegration
   | OtherMcpIntegration;
 
 export interface IntegrationsFile {
@@ -119,7 +133,7 @@ export type ExistingConfigReadStatus = "ok" | "missing" | "malformed" | "error";
 export interface DetectedTarget {
   label: string;
   configPath: string;
-  kind: "claude-code" | "claude-desktop";
+  kind: "claude-code" | "claude-desktop" | "opencode";
 }
 
 /**
@@ -207,7 +221,7 @@ export type TargetPushSupport = "none" | "possible";
  * `"possible"`, which would re-hide the fact rather than correct it.
  */
 export function targetPushSupport(kind: DetectedTarget["kind"]): TargetPushSupport {
-  return kind === "claude-desktop" ? "none" : "possible";
+  return kind === "claude-code" ? "possible" : "none";
 }
 
 export interface ExistingMcpInstall {
@@ -406,3 +420,13 @@ export interface InstallClaudeCodeResponse extends BareNameLaunchable {
   /** Presence re-probed after the installer exits — usually `INSTALLED_NOT_ON_PATH`. */
   presence: ClaudeCliPresence;
 }
+
+// --- OpenCode CLI status (ADR-060 D4: probe only, manual install UX) ---------
+
+/** Read-only probe of whether the `opencode` CLI binary is present (enum-only, F6). */
+export const API_INTEGRATIONS_OPENCODE_CLI_STATUS = "/api/integrations/opencode-cli-status";
+
+export type OpencodeCliPresence = ClaudeCliPresence;
+
+/** GET /api/integrations/opencode-cli-status response (enum-only, never includes paths). */
+export type OpencodeCliStatusResponse = ClaudeCliStatusResponse;
