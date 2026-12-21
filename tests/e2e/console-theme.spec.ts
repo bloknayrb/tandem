@@ -76,6 +76,8 @@ test("Console moves existing controls and keeps the outline actions and selectio
           theme: "console",
           formattingBarVisible: true,
           leftPanelVisible: false,
+          rightPanelVisible: true,
+          railHoverReveal: true,
         }),
       );
     });
@@ -127,6 +129,24 @@ test("Console moves existing controls and keeps the outline actions and selectio
     expect(frame.tab).toEqual(frame.upper);
     expect(frame.add).toEqual(frame.upper);
     expect(frame.mode).toEqual(frame.lower);
+
+    // The entire segmented strip is a single opener. Its display rules must
+    // yield to the floating layer before the user pins the panel again.
+    const strip = page.getByTestId("peek-strip-right");
+    await page.mouse.move(700, 400);
+    await page.keyboard.press("Alt+Shift+ArrowRight");
+    await expect(strip).toBeVisible();
+    await expect(strip.locator(".peek-label")).toHaveCSS("opacity", "1");
+    await expect(strip.locator(".console-peek-chat")).toBeVisible();
+    await strip.hover();
+    await expect(page.getByTestId("rail-float-right")).toBeVisible();
+    await expect(strip).toBeHidden();
+    await page.mouse.move(700, 400);
+    await page.locator(".tiptap").click();
+    await expect(strip).toBeVisible();
+    await strip.click();
+    await expect(page.getByTestId("panel-edge-collapse-right")).toBeVisible();
+    await expect(strip).toBeHidden();
 
     const region = (selector: string) =>
       page

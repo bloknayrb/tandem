@@ -445,19 +445,134 @@
   box-shadow: none;
   background: var(--tandem-lcars-ink);
 }
-:root[data-theme="console"] .rail-shell.collapsed {
-  width: 24px;
+/* The collapsed panel keeps one hit target. The floating panel hides that
+   target, so only style the strip while it is actually exposed. */
+:root[data-theme="console"] .rail-shell-right.collapsed {
+  width: 36px;
 }
-:root[data-theme="console"] .rail-shell .peek-strip {
-  background: var(--tandem-lcars-orange);
+:root[data-theme="console"]
+  .rail-shell-right.collapsed:not(.rail-floating-chrome)
+  .peek-strip-right {
+  container: console-peek / size;
+  width: 100%;
+  padding: 0;
+  gap: 5px;
+  align-items: stretch;
   color: var(--tandem-lcars-ink);
+  background: var(--tandem-lcars-ink);
+  font: 600 15px / 1 var(--tandem-font-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
-:root[data-theme="console"] .rail-shell .peek-strip-right {
+:root[data-theme="console"] .peek-strip-right .peek-chevron {
+  display: grid;
+  place-items: end center;
+  padding-bottom: 10px;
+  flex: 0 0 clamp(44px, 9vh, 80px);
+  box-sizing: border-box;
+  background: var(--tandem-lcars-orange);
+  border-top-right-radius: 36px;
+  opacity: 1;
+  font-size: 0;
+}
+:root[data-theme="console"] .peek-strip-right .peek-chevron::after {
+  content: "";
+  border-block: 7px solid transparent;
+  border-right: 10px solid currentColor;
+}
+:root[data-theme="console"] .peek-strip-right :is(.peek-label, .console-peek-chat) {
+  position: static;
+  display: flex;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  align-items: center;
+  justify-content: flex-start;
+  flex: none;
+  padding: 14px 0;
+  background: var(--tandem-lcars-blue);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  border-radius: 0;
+  opacity: 1;
+}
+:root[data-theme="console"] .peek-strip-right .peek-label {
+  order: 1;
+}
+:root[data-theme="console"] .peek-strip-right .console-peek-chat {
+  order: 3;
+  background: var(--tandem-lcars-bluegrey);
+}
+:root[data-theme="console"] .peek-strip-right .peek-content {
+  order: 2;
+  padding: 0;
+  max-height: max(30px, 22%);
+  min-height: 30px;
+  gap: 4px;
+  opacity: 1;
+}
+:root[data-theme="console"] .peek-strip-right .peek-content::before {
+  content: attr(data-count);
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 100%;
+  background: var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] .peek-strip-right .peek-dot {
+  width: 100%;
+  height: 10px;
+  border-radius: 0;
+  opacity: 1;
+  transform: none;
+}
+:root[data-theme="console"] .peek-strip-right::before,
+:root[data-theme="console"] .peek-strip-right::after {
+  content: "";
+  order: 4;
+  flex: 1;
   background: var(--tandem-lcars-periwinkle);
 }
-:root[data-theme="console"] .peek-strip :is(.peek-label, .peek-chevron) {
+:root[data-theme="console"] .peek-strip-right::after {
+  order: 5;
+  flex: 0 0 44px;
+  border-radius: 0 0 20px 20px;
+  background: var(--tandem-lcars-red);
+}
+:root[data-theme="console"] .peek-strip-right:hover .peek-chevron {
+  background: var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] .rail-shell-right:not(.rail-floating-chrome) .chat-unread-peek {
+  inset: auto 0 0;
+  transform: none;
+  width: 100%;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 0 20px 20px;
+  background: var(--tandem-lcars-orange);
   color: var(--tandem-lcars-ink);
-  text-transform: uppercase;
+  font: 600 16px var(--tandem-font-sans);
+}
+/* Banners and density can shrink the rail independently of the viewport. */
+@container console-peek (height < 365px) {
+  :root[data-theme="console"] .peek-strip-right :is(.peek-label, .console-peek-chat) {
+    padding: 8px 0;
+    font-size: 13px;
+  }
+  :root[data-theme="console"] .peek-strip-right .peek-chevron {
+    flex-basis: 44px;
+  }
+}
+@container console-peek (height < 290px) {
+  :root[data-theme="console"] .peek-strip-right :is(.peek-label, .console-peek-chat) {
+    display: none;
+  }
+}
+@container console-peek (height < 140px) {
+  :root[data-theme="console"] .peek-strip-right .peek-content {
+    display: none;
+  }
 }
 :root[data-theme="console"] .rail-full-left > div:first-child {
   padding-bottom: 0 !important;
