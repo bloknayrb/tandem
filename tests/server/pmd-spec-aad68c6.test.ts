@@ -16,6 +16,7 @@ import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
 import { parseInlines } from "../../src/shared/pmd/inlines.js";
+import { opensTable, parseTableLines } from "../../src/shared/pmd/table.js";
 
 function file(body: string): string {
   return `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
@@ -265,6 +266,15 @@ describe("boxes (SPEC 3.1, 6b090c2 and aad68c6)", () => {
     expect(item.children.map((c) => c.type)).toEqual(["paragraph"]);
   });
 
+  it("removes a box before text that would read as a definition without it", () => {
+    const out = saved("- [ ] [foo]: /u\n\n[foo]: /x", (tree) => {
+      firstList(tree).children[0].checked = null;
+    });
+    const item = itemsOf(out)[0];
+    expect(item.checked ?? null).toBeNull();
+    expect(item.children.map((c) => c.type)).toEqual(["paragraph"]);
+  });
+
   it("keeps a link by reference `[x]` at an item's start from reading as a box", () => {
     const out = saved("- [x] text\n- see\n\n[x]: /u", (tree) => {
       const items = firstList(tree).children;
@@ -301,6 +311,19 @@ describe("table rows without edge pipes (SPEC 3.1, 51172ab)", () => {
   it("needs a pipe that is not escaped in the row above the delimiter row", () => {
     expect(parseBody("a \\| b\n|-").blocks.map((b) => b.node.type)).toEqual(["paragraph"]);
     expect(parseBody("a \\| b\n|-").issues).toEqual([]);
+  });
+
+  it("reads a row with no pipe as one cell, never as a row id", () => {
+    expect(parseTableLines(["| a |", "|---|", "{#dup}"]).ids).toEqual([]);
+    expect(parseTableLines(["| a |", "|---|", "| 1 | {#row}"]).ids).toEqual(["row"]);
+  });
+
+  it("tells a table's first two lines without parsing a cell", () => {
+    expect(opensTable("a | b", "--|--")).toBe(true);
+    expect(opensTable("| a |", "|---|")).toBe(true);
+    expect(opensTable("a \\| b", "|-")).toBe(false);
+    expect(opensTable("a | b", "--")).toBe(false);
+    expect(opensTable("a | b", "text")).toBe(false);
   });
 
   it("starts no table on a lazy line", () => {

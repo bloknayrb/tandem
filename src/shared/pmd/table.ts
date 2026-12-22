@@ -123,7 +123,8 @@ export function rowCellCount(line: string): number {
 
 /** A row's attribute block (after its last pipe), or null. */
 export function rowAttrBlock(row: Row): AttrBlock | null {
-  if (!row.trailer.startsWith("{")) return null;
+  // A line with no pipe is one cell (`trailingCell`), never an id.
+  if (!row.piped || !row.trailer.startsWith("{")) return null;
   const block = parseAttrBlock(row.trailer, 0);
   return block && block.end === row.trailer.length ? block : null;
 }
@@ -142,6 +143,17 @@ function delimiterOf(rows: Row[]): number {
       isDelimiterRow(r) &&
       cellsOf(rows[k - 1]).length === cellsOf(r).length,
   );
+}
+
+/**
+ * Do two lines open a table: a header row with a pipe, then a delimiter row
+ * of the same width? A cheap test for a raw block's first two lines, which
+ * parses no cell.
+ */
+export function opensTable(header: string, delimiter: string): boolean {
+  const head = splitRow(header);
+  const delim = splitRow(delimiter);
+  return head.piped && isDelimiterRow(delim) && cellsOf(head).length === cellsOf(delim).length;
 }
 
 export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTable {

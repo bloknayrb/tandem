@@ -358,13 +358,15 @@ function escapeLineStart(line: string): string {
 
 /**
  * Would a line read as something else written straight after a list marker:
- * a block start (`- # a` is a heading), a box (`- [x] a`), or anything the
+ * a block start (`- # a` is a heading), a box (`- [x] a`), a definition, or anything the
  * line-start escape guards? An item that lost its box keeps such a first
  * line only below the marker, so the save writes it afresh.
  */
 export function rereadsOnMarker(text: string): boolean {
   const t = text.replace(/^[ \t]+/, "");
-  return escapeLineStart(t) !== t || boxOf(t) !== null || startsBlock(t);
+  // `[`: after a box a definition line is text (SPEC 3.1), so `- [ ] [a]: /u`
+  // would turn into a definition. Any `[` goes afresh, which is cheap and safe.
+  return escapeLineStart(t) !== t || boxOf(t) !== null || startsBlock(t) || t.startsWith("[");
 }
 
 /**

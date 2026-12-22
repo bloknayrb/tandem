@@ -163,14 +163,14 @@ describe("strikethrough shortcut", () => {
   }
 
   it("strikes on Ctrl+Shift+X, the chord the toolbar names", () => {
-    const editor = makeEditor(".pmd");
+    const editor = makeEditor("pmd");
     editor.commands.setTextSelection({ from: 1, to: 6 });
     press(editor, "X");
     expect(markNames(editor)).toContain("strike");
   });
 
   it("leaves Ctrl+Shift+S to Save As: no strike from that chord", () => {
-    for (const format of [".pmd", ".md"]) {
+    for (const format of ["pmd", "md"]) {
       const editor = makeEditor(format);
       editor.commands.setTextSelection({ from: 1, to: 6 });
       press(editor, "S");

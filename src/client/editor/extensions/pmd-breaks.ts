@@ -1,7 +1,7 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
 import { startsBlock } from "../../../shared/pmd/block-starts";
-import { parseTableLines } from "../../../shared/pmd/table";
+import { opensTable } from "../../../shared/pmd/table";
 import { type Marker, readHeadingAttrs, readMarker } from "../../../shared/pmd/view";
 import {
   type BreakRule,
@@ -75,15 +75,18 @@ export function rawTableOf(node: PmNode): StyleElement | null {
   let el: StyleElement | null = null;
   if (m?.kind === "open" && m.name === "table")
     el = { type: "table", id: m.id, classes: m.classes };
-  else if (
-    first.includes("|") &&
-    !startsBlock(first) &&
-    parseTableLines(text.split("\n")).delimiterAt >= 0
-  )
+  else if (first.includes("|") && !startsBlock(first) && opensTable(first, secondLine(text, nl)))
     // Pipe rows, with or without a pipe at each end (spec 51172ab).
     el = { type: "table" };
   rawTableCache.set(node, el);
   return el;
+}
+
+/** The line after the first (`nl` is the first newline), or "" for none. */
+function secondLine(text: string, nl: number): string {
+  if (nl === -1) return "";
+  const end = text.indexOf("\n", nl + 1);
+  return text.slice(nl + 1, end === -1 ? undefined : end);
 }
 
 function elementOf(node: PmNode): StyleElement | null {
