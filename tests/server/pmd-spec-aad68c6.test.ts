@@ -4,7 +4,7 @@
  * (51172ab). One test per changed rule, read and saved; the CommonMark
  * examples run in pmd-commonmark.test.ts.
  */
-import type { List, ListItem, Paragraph, PhrasingContent, Root } from "mdast";
+import type { Blockquote, List, ListItem, Paragraph, PhrasingContent, Root } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
@@ -167,6 +167,29 @@ describe("boxes (SPEC 3.1, 6b090c2 and aad68c6)", () => {
     const item = itemsOf("- [x]\n  more")[0];
     expect(item.checked).toBe(true);
     expect(item.children.map((c) => c.type)).toEqual(["paragraph"]);
+  });
+
+  it("counts the column after a box alone in columns, a tab in the indent too", () => {
+    // Inside the quote the line is `\t- [x]`: the tab reaches column 2, the
+    // marker ends at 3, so the content column is 4 and `more` (at 3) is not in the item.
+    const quote = parseBody("> \t- [x]\n>    more").blocks[0].node as Blockquote;
+    expect(quote.children.map((c) => c.type)).toEqual(["list", "paragraph"]);
+    expect((quote.children[0] as List).children[0].children).toEqual([]);
+  });
+
+  it("lays typed text under a box alone after a tab-indented marker by columns", () => {
+    const out = saved("> \t- [x]\n> \t- z", (tree) => {
+      const item = ((tree.children[0] as Blockquote).children[0] as List).children[0];
+      item.spread = true;
+      item.children = [
+        { type: "paragraph", children: [{ type: "text", value: "a" }] },
+        { type: "paragraph", children: [{ type: "text", value: "b" }] },
+      ];
+    });
+    const quote = parseBody(out).blocks[0].node as Blockquote;
+    const item = (quote.children[0] as List).children[0];
+    expect(item.checked).toBe(true);
+    expect(item.children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
   });
 
   it("does not count the box toward the content column", () => {
@@ -374,6 +397,9 @@ describe("table rows without edge pipes (SPEC 3.1, 51172ab)", () => {
     expect(opensTable("a | b\n--")).toBe(false);
     expect(opensTable("a | b\ntext\n--|--")).toBe(false);
     expect(opensTable("a | b")).toBe(false);
+    // Header rows above the one next to the delimiter row are closed, as the reader asks.
+    expect(opensTable("x | y\n| a | b |\n|--|--|")).toBe(false);
+    expect(opensTable("| x | y |\na | b\n--|--")).toBe(true);
   });
 
   it("starts no table on a lazy line", () => {

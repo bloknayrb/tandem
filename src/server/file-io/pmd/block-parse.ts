@@ -426,7 +426,9 @@ function closeDirective(ctx: Ctx): void {
 }
 
 /** The marker as written and the item's first content line. */
-function itemFirstLine(ctx: Ctx, m: ListMarker): { marker: string; w: number; content: Line } {
+/** An item's first line: its marker, content column and content; `base` is the column after the marker itself. */
+type FirstLine = { marker: string; w: number; base: number; content: Line };
+function itemFirstLine(ctx: Ctx, m: ListMarker): FirstLine {
   const v = ctx.v;
   const lead = leadingSpace(v.text, v.col);
   const afterAt = lead.chars + m.length;
@@ -437,6 +439,7 @@ function itemFirstLine(ctx: Ctx, m: ListMarker): { marker: string; w: number; co
     return {
       marker: v.text.slice(0, afterAt),
       w: base + 1,
+      base,
       content: { text: "", abs: v.abs, col: v.col + base + 1 },
     };
   }
@@ -445,6 +448,7 @@ function itemFirstLine(ctx: Ctx, m: ListMarker): { marker: string; w: number; co
     return {
       marker: v.text.slice(0, afterAt + sp.chars),
       w: base + sp.cols,
+      base,
       content: { text: after.slice(sp.chars), abs: v.abs, col: markerCol + sp.cols },
     };
   }
@@ -452,7 +456,7 @@ function itemFirstLine(ctx: Ctx, m: ListMarker): { marker: string; w: number; co
   const text = dropColumns(after, markerCol, 1);
   const marker =
     text.length < after.length ? v.text.slice(0, afterAt + 1) : v.text.slice(0, afterAt);
-  return { marker, w: base + 1, content: { text, abs: v.abs, col: markerCol + 1 } };
+  return { marker, w: base + 1, base, content: { text, abs: v.abs, col: markerCol + 1 } };
 }
 
 function sameList(c: PCont, m: ListMarker): boolean {
@@ -501,7 +505,7 @@ function startBoxed(
   ctx: Ctx,
   item: PCont,
   box: { checked: boolean; length: number },
-  first: { w: number; content: Line },
+  first: { base: number; content: Line },
 ): void {
   const text = first.content.text;
   const rest = text.slice(box.length);
@@ -509,7 +513,8 @@ function startBoxed(
   item.box = { text: text.slice(0, box.length), checked: box.checked, alone };
   item.startedBlank = false;
   if (alone) {
-    item.contentCol = (item.marker as string).trimEnd().length + 1;
+    // One column after the marker, counted in columns (a tab in the indent).
+    item.contentCol = first.base + 1;
     return;
   }
   ctx.v = {
