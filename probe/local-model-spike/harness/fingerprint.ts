@@ -168,7 +168,7 @@ export async function computeFingerprint(): Promise<FingerprintResult> {
   };
 
   const realFetch = globalThis.fetch;
-  // The client posts through its own `fetch` (`loopbackFetch`, #2422), not
+  // The client posts through its own `fetch` (`localOrLanFetch`, #2422), not
   // `globalThis.fetch`, so the scripted stub is installed there.
   const realClientFetch = localModelFetchForHarness();
   const realSetTimeout = globalThis.setTimeout;

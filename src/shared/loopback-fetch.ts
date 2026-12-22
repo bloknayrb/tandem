@@ -18,8 +18,8 @@
  *
  * `localOrLanFetch` (#2778) extends that proxy-free routing to private LAN IP
  * literals (RFC 1918 IPv4 and RFC 4193 IPv6 ULA) through an isolated undici
- * `Agent` (`proxyFreeLanAgent`, with a 10 s connect timeout), while still
- * delegating public targets to the global `fetch`.
+ * `Agent` (`proxyFreeLanAgent`), while still delegating public targets to the
+ * global `fetch`.
  *
  * `loopbackFetch` is used by the programs that carry the auth token, the owner
  * handle or a licence to the local server: the stdio bridge's MCP transport and
@@ -58,10 +58,6 @@ import { isPrivateLanHost } from "./models/local-endpoint.js";
 /** The loopback hosts Tandem writes. `URL.hostname` keeps the IPv6 brackets. */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "[::1]"]);
 
-/** Connect timeout for private-LAN model servers (a blackholed LAN IP drops SYN
- *  packets instead of returning ECONNREFUSED immediately like loopback). */
-const LAN_CONNECT_TIMEOUT_MS = 10_000;
-
 type FetchInput = string | URL | Request;
 
 /** The URL a `fetch` input names, or undefined when it does not parse. */
@@ -97,10 +93,11 @@ function proxyFreeAgent(): Agent {
 }
 
 // Isolated from `proxyFreeAgent()` so slow/blackholed LAN model servers never
-// share connection-pool state with Tandem's own loopback MCP/SSE traffic.
+// share connection-pool state with Tandem's own loopback MCP/SSE traffic. The
+// pool is the only difference: both keep undici's own 10 s connect timeout.
 let lanAgent: Agent | undefined;
 function proxyFreeLanAgent(): Agent {
-  lanAgent ??= new Agent({ connect: { timeout: LAN_CONNECT_TIMEOUT_MS } });
+  lanAgent ??= new Agent();
   return lanAgent;
 }
 
