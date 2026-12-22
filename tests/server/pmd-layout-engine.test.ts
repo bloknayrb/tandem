@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
 import {
   checkPageSvg,
   PmdEngineError,
@@ -15,6 +16,7 @@ const fixture = (name: string) => readFileSync(path.join(root, "tests/fixtures/p
 const pin = JSON.parse(readFileSync(path.join(root, "vendor/pmd-web/pin.json"), "utf8")) as {
   sha256: string;
   maxMemoryBytes: number;
+  specCommit: string;
 };
 const wasm = readFileSync(path.join(root, "vendor/pmd-web/pmd.wasm"));
 let module: WebAssembly.Module;
@@ -31,6 +33,12 @@ function layout(text: string): PmdLayout {
 describe("the vendored module", () => {
   it("is the file pin.json names", () => {
     expect(createHash("sha256").update(wasm).digest("hex")).toBe(pin.sha256);
+  });
+
+  it("implements the spec version Tandem's reader follows", () => {
+    // A spec bump moves PMD_SPEC_COMMIT; the engine must be rebuilt from a
+    // pmd-rs commit whose spec submodule matches (scripts/build-pmd-wasm.mjs).
+    expect(pin.specCommit).toBe(PMD_SPEC_COMMIT);
   });
 
   it("imports nothing", () => {
