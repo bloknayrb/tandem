@@ -47,11 +47,11 @@ import {
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
 import {
   countsUp,
-  itemMarker,
-  itemWidth,
   type ListAt,
-  spacedIfFilled,
+  markerEnd,
+  markerOf,
   untabbed,
+  widthAfter,
 } from "./save-markers.js";
 import {
   newReport,
@@ -62,7 +62,7 @@ import {
   writeItemBlocks,
 } from "./write.js";
 import { guardUnderDefinitions } from "./write-definitions.js";
-import { aloneBoxColumn, boxSpelling, itemLines, textOnBoxLine } from "./write-items.js";
+import { boxSpelling, itemLines, textOnBoxLine } from "./write-items.js";
 
 export interface OutLine {
   text: string;
@@ -397,7 +397,7 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt)
     // Matched, the item has the disk's box too, and its content lines hold it.
     if (marker === e.disk.marker) return copied(e.disk);
     // A renumbered marker keeps a box alone on its line one column after it.
-    const w = e.disk.box?.alone ? aloneBoxColumn(marker) : width;
+    const w = e.disk.box?.alone ? markerEnd(marker, e.disk) + 1 : width;
     return layItem(marker, itemContentCopy(e.disk), w, e.disk);
   }
   const lay = (content: OutLine[], disk?: PmdItem) =>
@@ -414,23 +414,6 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt)
   }
   const fresh = written(writeItemBlocks(e.node, ctx.report));
   return keepOrigin(lay(fresh), e.disk, e.noOrigin);
-}
-
-/** The marker to write for an item, and the width its content goes at. */
-function markerOf(
-  e: ItemEntry,
-  list: List,
-  index: number,
-  at: ListAt,
-): { marker: string; width: number } {
-  const kept = spacedIfFilled(itemMarker(e.disk, list, index, at), e.disk, list.children[index]);
-  // A box alone on its line set the content one column after the marker;
-  // with the box gone, the marker's own spaces set it, as counted by length.
-  if (e.disk?.box?.alone === true && e.node.checked == null) {
-    const marker = untabbed(kept);
-    return { marker, width: itemWidth(marker, undefined) };
-  }
-  return { marker: kept, width: itemWidth(kept, e.disk) };
 }
 
 /**
@@ -472,13 +455,19 @@ function layBoxed(
     // inline, the content column is the marker's as written, spaces and all,
     // counted by length, so with no tab in them.
     if (was?.alone)
-      return layInlineBox(untabbed(spaced), box, content, untabbed(spaced).length, disk);
+      return layInlineBox(
+        untabbed(spaced),
+        box,
+        content,
+        widthAfter(untabbed(spaced), boxed),
+        disk,
+      );
     const w = spaced !== marker ? spaced.length : width;
     return layInlineBox(spaced, box, content, w, disk);
   }
   const keptLine = was?.alone ? (disk?.lines[0]?.abs ?? null) : null;
   const head = { text: (spaced + box).trimEnd(), abs: keptLine };
-  const under = aloneBoxColumn(marker);
+  const under = markerEnd(marker, boxed) + 1;
   return [
     head,
     ...layItem(marker, [{ text: "", abs: null }, ...content], under, disk, true).slice(1),

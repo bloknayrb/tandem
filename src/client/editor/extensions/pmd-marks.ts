@@ -3,6 +3,7 @@ import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { AddMarkStep, ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { isRaw } from "./markdown-html";
 import { crossesSeam } from "./raw-join-guard";
 
 /**
@@ -23,6 +24,11 @@ import { crossesSeam } from "./raw-join-guard";
  *      the marks is followed by one that removes them from the document. A
  *      remote change (the server's, through Yjs) does not set this off; the
  *      save writes such a mark as plain text and reports it.
+ *   4. **Source shown as text** (a raw block: a table, a directive) saves
+ *      as its plain text, so a mark there would lose its delimiters: in one,
+ *      text is typed as typed (no input rule takes it, a mark's or a
+ *      block's) and any formatting mark or link a local change adds is taken
+ *      off again.
  *
  * A paste (HTML, or Markdown text read by `markdownToSlice`) is the third
  * case: `appendTransaction` runs inside the same dispatch, before the view
@@ -53,6 +59,46 @@ const MARK_SHORTCUTS = ["Mod-u", "Mod-U", "Mod-.", "Mod-,", "Mod-Shift-h"];
 const TYPED_SYNTAX = [/(?:^|\s)(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/];
 
 const pmdMarksKey = new PluginKey("pmdMarks");
+
+/** Marks a raw block's text would lose: it saves as plain text. */
+const RAW_LOST_MARKS = ["bold", "italic", "strike", "code", "link", ...PMD_UNSUPPORTED_MARKS];
+
+/**
+ * The ranges, in the last transaction's document, that local transactions
+ * changed or marked (a mark step maps nothing, so its own range counts).
+ */
+function touchedRanges(trs: readonly Transaction[]): [number, number][] {
+  const out: [number, number][] = [];
+  trs.forEach((tr, t) => {
+    if (tr.getMeta(ySyncPluginKey)) return;
+    const later = (pos: number, assoc: number, i: number) => {
+      let p = tr.mapping.slice(i + 1).map(pos, assoc);
+      for (const next of trs.slice(t + 1)) p = next.mapping.map(p, assoc);
+      return p;
+    };
+    tr.steps.forEach((step, i) => {
+      if (step instanceof AddMarkStep) out.push([later(step.from, -1, i), later(step.to, 1, i)]);
+      else
+        step
+          .getMap()
+          .forEach((_a, _b, from, to) => out.push([later(from, -1, i), later(to, 1, i)]));
+    });
+  });
+  return out;
+}
+
+/** Take formatting marks off raw blocks inside `ranges`. */
+function unmarkRaw(tr: Transaction, ranges: [number, number][]): void {
+  const doc = tr.doc;
+  const types = RAW_LOST_MARKS.map((n) => doc.type.schema.marks[n]).filter((m) => m !== undefined);
+  for (const [from, to] of ranges) {
+    doc.nodesBetween(Math.max(0, from), Math.min(doc.content.size, to), (node, pos) => {
+      if (!isRaw(node)) return true;
+      for (const type of types) tr.removeMark(pos + 1, pos + node.nodeSize - 1, type);
+      return false;
+    });
+  }
+}
 
 function unsupported(n: PmNode): boolean {
   return n.marks.some((m) => PMD_UNSUPPORTED_MARKS.has(m.type.name));
@@ -110,6 +156,13 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
             const $from = view.state.doc.resolve(from);
             // Typing over a raw seam is the raw join guard's to handle.
             if (from !== to && crossesSeam($from, view.state.doc.resolve(to))) return false;
+            // Source shown as text takes no input rule at all: not a mark's, and
+            // not a block's (`[x] ` would tick the item it sits in).
+            const raw: boolean = isRaw($from.parent);
+            if (raw) {
+              view.dispatch(view.state.tr.insertText(text, from, to));
+              return true;
+            }
             const before =
               $from.parent.textBetween(
                 Math.max(0, $from.parentOffset - 500),
@@ -121,10 +174,24 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
             view.dispatch(view.state.tr.insertText(text, from, to));
             return true;
           },
+          // A paste into source shown as text goes in as its text, so
+          // no Markdown read or paste rule turns `~~x~~` into a mark that the
+          // guard below would then take off, delimiters and all.
+          handlePaste(view, event) {
+            if (!isPmd()) return false;
+            const { $from, $to } = view.state.selection;
+            if (!isRaw($from.parent) || $from.parent !== $to.parent) return false;
+            const text = event.clipboardData?.getData("text/plain")?.replace(/\r\n?/g, "\n");
+            if (!text) return false;
+            view.dispatch(view.state.tr.insertText(text, $from.pos, $to.pos).scrollIntoView());
+            return true;
+          },
         },
         appendTransaction(trs, _old, state) {
-          if (!isPmd() || !trs.some(addsUnsupported)) return null;
+          if (!isPmd()) return null;
           const tr = state.tr;
+          unmarkRaw(tr, touchedRanges(trs));
+          if (!trs.some(addsUnsupported)) return tr.docChanged ? tr : null;
           for (const name of PMD_UNSUPPORTED_MARKS) {
             const type = state.schema.marks[name];
             if (type) tr.removeMark(0, state.doc.content.size, type);

@@ -74,7 +74,7 @@ function splitRow(text: string): Row {
     }
     cur += c;
   }
-  return { cells, trailer: cur.trim(), lead, piped };
+  return { cells, trailer: trimBy(cur, isSpaceOrTab), lead, piped };
 }
 
 /** A delimiter row: a pipe, and every cell as GitHub counts them dashes (`:--`, `-:`). */
@@ -154,13 +154,19 @@ function delimiterOf(rows: Row[]): number {
  * line that cannot be a header row).
  */
 export function opensTable(text: string): boolean {
-  let above: Row | null = null;
+  const heads: Row[] = [];
   for (let at = 0; at <= text.length; ) {
     const nl = text.indexOf("\n", at);
     const row = splitRow(text.slice(at, nl === -1 ? undefined : nl));
-    if (above && isDelimiterRow(row) && cellsOf(above).length === cellsOf(row).length) return true;
+    const above = heads[heads.length - 1];
+    if (above && isDelimiterRow(row) && cellsOf(above).length === cellsOf(row).length) {
+      // As `headerStart` (block-parse.ts) reads them: header rows above the
+      // one next to the delimiter row are closed and as wide.
+      const width = cellsOf(row).length;
+      return heads.slice(0, -1).every((h) => isClosed(h) && cellsOf(h).length === width);
+    }
     if (!row.piped || nl === -1) return false;
-    above = row;
+    heads.push(row);
     at = nl + 1;
   }
   return false;

@@ -113,8 +113,8 @@ export const TANDEM_SUPPORT_EMAIL = "support@tandem.ink";
 /**
  * The switch for the local-model collaborator and its UI (ADR-039, #1123): the
  * Settings → Models tab, the first-run window, the chat-answerer control and the
- * server-side loop that lets a model on this computer answer chat and, if the
- * user allows it, comment and suggest changes. On since 0.32. Cloud providers
+ * server-side loop that lets a model on this computer or the local network
+ * answer chat and, if the user allows it, comment and suggest changes. On since 0.32. Cloud providers
  * stay hidden in the UI (ADR-039 P4). Turning it back off is its own reviewed
  * release, not a one-line revert: a dark build after a lit one misreads what the
  * lit build left behind (chat sent during a local period is handed to Claude,

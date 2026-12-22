@@ -122,3 +122,38 @@ export interface ListAt {
 export function untabbed(marker: string): string {
   return marker.includes("\t") ? marker.replace(/[ \t]+$/, " ") : marker;
 }
+
+/**
+ * The column after a marker's own characters (its spacing left out). While
+ * it is the disk's marker over a box alone on its line, the reader's count
+ * (in columns, so a tab in the indent counts as it reads); else its length.
+ */
+export function markerEnd(marker: string, disk: PmdItem | undefined): number {
+  const own = marker.trimEnd();
+  if (disk?.box?.alone && own === disk.marker.trimEnd()) {
+    return disk.contentCol - 1;
+  }
+  return own.length;
+}
+
+/** The content column after a marker whose spacing holds no tab: one space at least. */
+export function widthAfter(marker: string, disk: PmdItem | undefined): number {
+  return markerEnd(marker, disk) + Math.max(1, marker.length - marker.trimEnd().length);
+}
+
+/** The marker to write for an item, and the width its content goes at. */
+export function markerOf(
+  e: { disk?: PmdItem; node: ListItem },
+  list: List,
+  index: number,
+  at: ListAt,
+): { marker: string; width: number } {
+  const kept = spacedIfFilled(itemMarker(e.disk, list, index, at), e.disk, list.children[index]);
+  // A box alone on its line set the content one column after the marker;
+  // with the box gone, the marker's own spaces set it, as counted by length.
+  if (e.disk?.box?.alone === true && e.node.checked == null) {
+    const marker = untabbed(kept);
+    return { marker, width: widthAfter(marker, e.disk) };
+  }
+  return { marker: kept, width: itemWidth(kept, e.disk) };
+}

@@ -3,6 +3,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { makeEditorProps } from "../../src/client/editor/editor-props";
 import {
   PMD_UNSUPPORTED_MARKS,
   PmdMarksExtension,
@@ -142,6 +143,148 @@ describe("PmdMarksExtension", () => {
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
     view.someProp("handleTextInput", (f) => f(view, end, end, "~", () => view.state.tr));
     expect(editor.getText()).toBe("draft");
+    expect(markNames(editor)).toContain("strike");
+  });
+});
+
+describe("a raw block in a .pmd (saved as its plain text)", () => {
+  const raw = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        attrs: { markdownHtml: true },
+        content: [{ type: "text", text: "| a |" }],
+      },
+    ],
+  };
+
+  function typeText(editor: Editor, text: string) {
+    for (const ch of text) {
+      const { from, to } = editor.state.selection;
+      const handled = editor.view.someProp("handleTextInput", (f) =>
+        f(editor.view, from, to, ch, () => editor.state.tr.insertText(ch, from, to)),
+      );
+      if (!handled) editor.view.dispatch(editor.state.tr.insertText(ch, from, to));
+    }
+  }
+
+  it("keeps typed `~~x~~` as typed, tildes and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    typeText(editor, " ~~old~~");
+    expect(editor.state.doc.textContent).toBe("| a | ~~old~~");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("takes off a mark a command adds there", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.toggleStrike();
+    editor.commands.toggleBold();
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("takes off a link added there", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.setLink({ href: "https://example.com" });
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("takes no block input rule: `[x] ` stays text, the item unticked", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { markdownHtml: true },
+                  content: [{ type: "text", text: "| a |" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    editor.commands.setTextSelection(3);
+    typeText(editor, "[x] ");
+    expect(editor.state.doc.textContent).toBe("[x] | a |");
+    let checked: unknown = null;
+    editor.state.doc.descendants((n) => {
+      if (n.type.name === "listItem") checked = n.attrs.checked ?? null;
+    });
+    expect(checked).not.toBe(true);
+  });
+
+  it("pastes one line as its text, `~~` and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    const event = { clipboardData: { getData: () => "~~old~~" } } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| a |~~old~~");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("pastes several lines as their text, delimiters and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    const event = {
+      clipboardData: { getData: () => "~~old~~ text\r\n**more**" },
+    } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| a |~~old~~ text\n**more**");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("pastes a URL over selected source as text, not a lost link", () => {
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    const editor = new Editor({
+      element,
+      extensions: [
+        ...buildSchemaExtensions(),
+        PmdMarksExtension.configure({ getFormat: () => "pmd" }),
+      ],
+      editorProps: makeEditorProps(true, () => "pmd"),
+    });
+    editors.push(editor);
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    const event = {
+      clipboardData: { getData: () => "https://example.com" },
+    } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| https://example.com |");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("leaves a Markdown document's raw block alone", () => {
+    const editor = makeEditor("md");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.toggleStrike();
     expect(markNames(editor)).toContain("strike");
   });
 });

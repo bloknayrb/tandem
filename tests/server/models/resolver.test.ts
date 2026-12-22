@@ -136,8 +136,17 @@ describe("resolveLocalModelConfig (via server-side registry)", () => {
     expect(resolveLocalModelConfig()).toBeNull();
   });
 
-  it("non-loopback endpoint → null (SSRF defense at resolve time)", async () => {
-    await persistModelsFile(fileWith([{ ...local, endpoint: "http://10.0.0.5:11434" }], "m-local"));
+  it("private LAN IP endpoint resolves (RFC 1918, #2778)", async () => {
+    await persistModelsFile(
+      fileWith([{ ...local, endpoint: "http://192.168.1.50:11434" }], "m-local"),
+    );
+    expect(resolveLocalModelConfig()?.endpoint).toBe("http://192.168.1.50:11434");
+  });
+
+  it("public host endpoint → null (SSRF defense at resolve time)", async () => {
+    await persistModelsFile(
+      fileWith([{ ...local, endpoint: "http://ollama.example.com:11434" }], "m-local"),
+    );
     expect(resolveLocalModelConfig()).toBeNull();
   });
 
@@ -210,7 +219,7 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
     MALFORMED_URL: "not a url",
     NON_HTTP: "https://127.0.0.1:11434",
     HAS_CREDENTIALS: "http://alice:s3cretpw@127.0.0.1:11434",
-    NON_LOOPBACK_HOST: "http://10.0.0.5:11434",
+    NON_LOCAL_HOST: "http://ollama.example.com:11434",
   };
 
   type Unusable = Extract<LocalModelResolution, { kind: "unusable" }>;
@@ -368,15 +377,15 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
       expect(missing.reason).toBe("no-endpoint");
       expect(missing.detail).toContain("m-local");
 
-      await persistModelsFile(fileWith([{ ...local, endpoint: REJECTED.NON_LOOPBACK_HOST }], null));
+      await persistModelsFile(fileWith([{ ...local, endpoint: REJECTED.NON_LOCAL_HOST }], null));
       const rejected = unusableNow();
       expect(rejected.reason).toBe("endpoint-rejected");
-      expect(rejected.detail).toContain("NON_LOOPBACK_HOST");
+      expect(rejected.detail).toContain("NON_LOCAL_HOST");
 
       // And it is the SAME state as that entry marked default: one notice, not
       // a second one when the user then marks it.
       await persistModelsFile(
-        fileWith([{ ...local, endpoint: REJECTED.NON_LOOPBACK_HOST }], "m-local"),
+        fileWith([{ ...local, endpoint: REJECTED.NON_LOCAL_HOST }], "m-local"),
       );
       expect(unusableNow()).toEqual(rejected);
     });
@@ -401,7 +410,7 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
         fileWith(
           [
             { ...local, endpoint: undefined },
-            { ...local2, endpoint: REJECTED.NON_LOOPBACK_HOST },
+            { ...local2, endpoint: REJECTED.NON_LOCAL_HOST },
           ],
           null,
         ),
@@ -458,7 +467,7 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
 
     const ENDPOINTS: Record<EndpointKind, string | undefined> = {
       good: "http://127.0.0.1:11434",
-      rejected: "http://10.0.0.5:11434",
+      rejected: "http://ollama.example.com:11434",
       missing: undefined,
     };
 
@@ -584,7 +593,7 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
 
     it("another usable local model does not rescue a rejected default", async () => {
       await persistModelsFile(
-        fileWith([{ ...local, endpoint: REJECTED.NON_LOOPBACK_HOST }, local2], "m-local"),
+        fileWith([{ ...local, endpoint: REJECTED.NON_LOCAL_HOST }, local2], "m-local"),
       );
       expect(unusableNow().reason).toBe("endpoint-rejected");
     });
@@ -618,11 +627,11 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
     const rejectedFile = (endpoint: string) => fileWith([{ ...local, endpoint }], "m-local");
 
     it("stateKey is stable for the same state, across calls and across a rewrite", async () => {
-      await persistModelsFile(rejectedFile(REJECTED.NON_LOOPBACK_HOST));
+      await persistModelsFile(rejectedFile(REJECTED.NON_LOCAL_HOST));
       const first = unusableNow();
       expect(unusableNow().stateKey).toBe(first.stateKey);
       await persistModelsFile(fileWith([], null));
-      await persistModelsFile(rejectedFile(REJECTED.NON_LOOPBACK_HOST));
+      await persistModelsFile(rejectedFile(REJECTED.NON_LOCAL_HOST));
       expect(unusableNow().stateKey).toBe(first.stateKey);
       expect(first.stateKey).toMatch(/^[0-9a-f]{64}$/); // a hash, not a description
     });
@@ -632,7 +641,7 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
       const noDefault = unusableNow();
       await persistModelsFile(fileWith([{ ...local, endpoint: undefined }], "m-local"));
       const noEndpoint = unusableNow();
-      await persistModelsFile(rejectedFile(REJECTED.NON_LOOPBACK_HOST));
+      await persistModelsFile(rejectedFile(REJECTED.NON_LOCAL_HOST));
       const rejected = unusableNow();
 
       expect([noDefault.reason, noEndpoint.reason, rejected.reason]).toEqual([
@@ -644,9 +653,9 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
     });
 
     it("stateKey changes when the rejected endpoint string changes, even with the same code", async () => {
-      await persistModelsFile(rejectedFile("http://10.0.0.5:11434"));
+      await persistModelsFile(rejectedFile("http://ollama.example.com:11434"));
       const a = unusableNow();
-      await persistModelsFile(rejectedFile("http://10.0.0.6:11434"));
+      await persistModelsFile(rejectedFile("http://other.example.com:11434"));
       const b = unusableNow();
       expect(b.reason).toBe(a.reason);
       expect(b.detail).toBe(a.detail); // same id, same code
@@ -770,7 +779,7 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
         fileWith([{ ...local, endpoint: undefined }], "m-local"),
         fileWith([{ ...local, endpoint: undefined }], null),
         fileWith([{ ...local, endpoint: REJECTED.HAS_CREDENTIALS }], "m-local"),
-        fileWith([{ ...local, endpoint: REJECTED.NON_LOOPBACK_HOST }], null),
+        fileWith([{ ...local, endpoint: REJECTED.NON_LOCAL_HOST }], null),
       ];
       for (const state of states) {
         await persistModelsFile(state);
@@ -819,7 +828,7 @@ describe("resolveLocalModel — every registry state (#1123)", () => {
     }
 
     const REFUSED_ADDRESSES = [
-      "http://192.168.1.10:1234",
+      "http://ollama.example.com:1234",
       "http://0.0.0.0:1234",
       "http://[::ffff:127.0.0.1]:1234",
       "http://user:pw@127.0.0.1:1234",
