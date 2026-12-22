@@ -3,6 +3,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { makeEditorProps } from "../../src/client/editor/editor-props";
 import {
   PMD_UNSUPPORTED_MARKS,
   PmdMarksExtension,
@@ -236,6 +237,46 @@ describe("a raw block in a .pmd (saved as its plain text)", () => {
     );
     expect(handled).toBe(true);
     expect(editor.state.doc.textContent).toBe("| a |~~old~~");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("pastes several lines as their text, delimiters and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    const event = {
+      clipboardData: { getData: () => "~~old~~ text\r\n**more**" },
+    } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| a |~~old~~ text\n**more**");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("pastes a URL over selected source as text, not a lost link", () => {
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    const editor = new Editor({
+      element,
+      extensions: [
+        ...buildSchemaExtensions(),
+        PmdMarksExtension.configure({ getFormat: () => "pmd" }),
+      ],
+      editorProps: makeEditorProps(true, () => "pmd"),
+    });
+    editors.push(editor);
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    const event = {
+      clipboardData: { getData: () => "https://example.com" },
+    } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| https://example.com |");
     expect(markNames(editor)).toEqual([]);
   });
 

@@ -174,15 +174,15 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
             view.dispatch(view.state.tr.insertText(text, from, to));
             return true;
           },
-          // A one-line paste into source shown as text goes in as its text, so
+          // A paste into source shown as text goes in as its text, so
           // no Markdown read or paste rule turns `~~x~~` into a mark that the
           // guard below would then take off, delimiters and all.
           handlePaste(view, event) {
             if (!isPmd()) return false;
             const { $from, $to } = view.state.selection;
             if (!isRaw($from.parent) || $from.parent !== $to.parent) return false;
-            const text = event.clipboardData?.getData("text/plain");
-            if (!text || /[\r\n]/.test(text)) return false;
+            const text = event.clipboardData?.getData("text/plain")?.replace(/\r\n?/g, "\n");
+            if (!text) return false;
             view.dispatch(view.state.tr.insertText(text, $from.pos, $to.pos).scrollIntoView());
             return true;
           },
