@@ -267,6 +267,15 @@ const TableWithAlignment = Table.extend({
   },
 });
 
+/**
+ * Subscript without its stock `Mod-,`: that is Tandem's Settings shortcut, and
+ * with the caret in the editor one press did both (#2802). The mark itself is
+ * unchanged, so an imported or pasted subscript still shows.
+ */
+const SubscriptWithoutShortcut = Subscript.extend({
+  addKeyboardShortcuts: () => ({}),
+});
+
 export function buildSchemaExtensions(): AnyExtension[] {
   return [
     // `listItem:false` disables StarterKit's stock ListItem so our
@@ -296,7 +305,7 @@ export function buildSchemaExtensions(): AnyExtension[] {
     // the marked text on sync (see DOCX_INLINE_MARKS). Underline → Mod-u.
     Underline,
     Superscript,
-    Subscript,
+    SubscriptWithoutShortcut,
     // Footnote reference mark — REQUIRED client-side or y-prosemirror deletes the
     // marked `[N]` text on sync (see DOCX_INLINE_MARKS / #1123 Tier-A #3 PR 2).
     FootnoteRefMark,

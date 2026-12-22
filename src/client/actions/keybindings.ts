@@ -142,10 +142,8 @@ export const DEFAULT_BINDINGS: Record<RemappableShortcutId, ShortcutChord> = {
  *     machine-readable export, so this slice is a REVIEWED, version-pinned
  *     constant (`@tiptap/starter-kit` + `@tiptap/extension-link` in
  *     package.json). A Tiptap MAJOR bump requires re-auditing this list. The
- *     Tiptap heading (`Ctrl+Alt+1..6`) and list (`Ctrl+Shift+7/8`) chords are
- *     omitted because the matcher's pick-tab family already claims every
- *     `Ctrl+Digit1..9`, so `claimedByFixedShortcut` covers them. (`Ctrl+Digit0`
- *     is NOT pick-tab — it is reserved separately below as Reset zoom.)
+ *     heading (`Ctrl+Alt+1..6`) and list (`Ctrl+Shift+7/8`) chords are listed
+ *     because pick-tab claims only the plain `Ctrl+Digit1..9` (#1777, #2802).
  *
  * Note: `Ctrl+Alt+M` is NOT reserved here — it is the default of the
  * remappable `comment-on-selection`, not a separate editor binding.
@@ -175,6 +173,18 @@ export const RESERVED_CHORDS: ReadonlyArray<{ chord: ShortcutChord; label: strin
   { chord: { ctrlOrMeta: true, alt: false, shift: true, code: "KeyZ" }, label: "Redo" },
   { chord: { ctrlOrMeta: true, alt: false, shift: false, code: "KeyK" }, label: "Add link" },
   { chord: { ctrlOrMeta: true, alt: false, shift: true, code: "KeyB" }, label: "Blockquote" },
+  {
+    chord: { ctrlOrMeta: true, alt: false, shift: true, code: "Digit7" },
+    label: "Numbered list",
+  },
+  {
+    chord: { ctrlOrMeta: true, alt: false, shift: true, code: "Digit8" },
+    label: "Bulleted list",
+  },
+  ...[1, 2, 3, 4, 5, 6].map((level) => ({
+    chord: { ctrlOrMeta: true, alt: true, shift: false, code: `Digit${level}` },
+    label: `Heading ${level}`,
+  })),
 ];
 
 /** Crosswalk from registry action id → RemappableShortcutId for Help / catalog
