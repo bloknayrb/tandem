@@ -50,7 +50,7 @@ interface Props {
    */
   defaultModelLabel?: string | null;
   /** Click handler for the default-model chip. Receives no args. */
-  onOpenModelsSettings?: () => void;
+  onOpenModelsSettings?: (e: MouseEvent) => void;
 }
 
 let {

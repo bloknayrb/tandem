@@ -1278,9 +1278,9 @@ function handleComposerKeyDown(e: KeyboardEvent) {
             <span class="ordinary-action">Annotate</span>
             <span class="console-action">{aiDisabled ? "Annotate" : "Comment"}</span>
           </button>
-          <button type="button" class="console-action console-note tandem-toolbar-ctl"
+          {#if !aiDisabled}<button type="button" class="console-action console-note tandem-toolbar-ctl"
             onmousedown={(e) => { e.preventDefault(); openAnnotateMode("note"); }}
-            onclick={onKeyActivate(() => openAnnotateMode("note"))}>Note</button>
+            onclick={onKeyActivate(() => openAnnotateMode("note"))}>Note</button>{/if}
         </div>
       </div>
       </div>

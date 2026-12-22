@@ -149,6 +149,7 @@ import { createWindowAttention } from "./hooks/useWindowAttention.svelte";
 import { createYjsSync } from "./hooks/yjsSync.svelte";
 import { createEditorStageModel } from "./layout/editor-stage.svelte";
 import { createLayoutModel } from "./layout/model.svelte";
+import { outlinePinnedNotice } from "./layout/outline-pinned-notice";
 import { createRailContentModel } from "./layout/rail-content.svelte";
 import { createNotifierBackend } from "./notifications/backend";
 import { createChatAttention } from "./notifications/chat-attention";
@@ -1396,12 +1397,13 @@ function requestOpenFile(): Promise<void> {
 // the `showDot` getter loses reactivity when pulled out.
 const updateAvailable = createUpdateAvailable();
 
-function openSettingsModalWithAck() {
+function openSettingsModalWithAck(e?: Event) {
   // #1713: prevent every entry point from opening over an already visible wizard.
   if (shouldShowWizard) return;
   // #1123 (RW-2): nor over the first-run local-model window.
   if (modelPickerOpen) return;
-  const active = document.activeElement;
+  // Safari doesn't focus a clicked button, so prefer the click's own target.
+  const active = e?.currentTarget ?? document.activeElement;
   settingsOpener =
     consoleTheme &&
     active instanceof HTMLButtonElement &&
@@ -1428,9 +1430,9 @@ const modelChip = $derived(BYO_MODELS_ENABLED ? defaultModelLabel : null);
 // mid-open chip click leaves the user's current tab alone.
 let nextSettingsTabId = $state<string | null>(null);
 
-function openModelsSettings() {
+function openModelsSettings(e?: Event) {
   if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.models;
-  openSettingsModalWithAck();
+  openSettingsModalWithAck(e);
 }
 
 /** Settings → Claude Code (#2358 PR 5b): the composer line's "No AI will answer" pointer. */
@@ -1837,15 +1839,13 @@ function focusToggleTarget(side: "left" | "right", nextVisible: boolean) {
   });
 }
 const toggleLeftPanel = () => {
+  if (consoleTheme) return notifications.push(outlinePinnedNotice());
   // Clear the float before committing an expanded width.
   pinFromFloat("left");
   railFloat.left = false;
   const nextVisible = !layoutModel.leftVisible;
   // A refused write (read-only settings blob, #659) means the rail does not
-  // move, so there is no replacement element to chase focus into. **A
-  // defensive skip of a state change that did not happen, not a focus fix**:
-  // both ids `focusToggleTarget` can build are always mounted and merely
-  // hidden, so the unguarded call resolved a hidden element and did nothing.
+  // move, so there is no focus to chase (its ids are always mounted anyway).
   // #1985's deduplicated refusal notification is the user-visible signal.
   if (!layoutModel.toggleLeft()) return;
   focusToggleTarget("left", nextVisible);

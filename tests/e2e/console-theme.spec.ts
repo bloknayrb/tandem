@@ -204,7 +204,26 @@ test("Console moves existing controls and keeps the outline actions and selectio
       }
       await page.keyboard.press("Escape");
       await expect(page.getByTestId(modal)).toBeHidden();
-      if (action === "Settings") await expect(button).toBeFocused();
+      if (action === "Settings") {
+        await expect(button).toBeFocused();
+        // Safari leaves focus on the body when a button is clicked.
+        await button.evaluate((el: HTMLButtonElement) => {
+          el.blur();
+          el.click();
+        });
+        await expect(page.getByTestId(modal)).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId(modal)).toBeHidden();
+        await expect(button).toBeFocused();
+      }
+    }
+    // The outline is pinned here, so its shortcut says why nothing moved.
+    await page.keyboard.press("Alt+Shift+ArrowLeft");
+    await expect(
+      page.getByText("The outline stays open in the Console theme.").first(),
+    ).toBeVisible();
+    for (const name of ["Bold", "Italic", "Strikethrough", "Inline code"]) {
+      await expect(page.getByRole("button", { name, exact: true }).first()).toBeAttached();
     }
     await page.locator(".outline-item").nth(1).click();
     await expect(readout).toContainText("Section 02");

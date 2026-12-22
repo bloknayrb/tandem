@@ -110,13 +110,20 @@ $effect(() => {
 
   scrollEl?.addEventListener("scroll", updateScrollSpy);
   // Text size and panel width can reflow the current section without scrolling.
+  // Typing resizes the document on every line wrap, so wait for it to settle:
+  // the sweep measures every heading.
+  let reflowTimer: ReturnType<typeof setTimeout> | undefined;
   const observer =
     onSectionChange && typeof ResizeObserver !== "undefined"
-      ? new ResizeObserver(updateScrollSpy)
+      ? new ResizeObserver(() => {
+          clearTimeout(reflowTimer);
+          reflowTimer = setTimeout(updateScrollSpy, 150);
+        })
       : null;
   observer?.observe(ed.view.dom);
   if (scrollEl) observer?.observe(scrollEl);
   return () => {
+    clearTimeout(reflowTimer);
     observer?.disconnect();
     scrollEl?.removeEventListener("scroll", updateScrollSpy);
   };

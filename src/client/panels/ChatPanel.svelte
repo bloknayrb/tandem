@@ -907,7 +907,7 @@ async function exportChat() {
       onkeydown={handleKeyDown}
       disabled={aiDisabled}
       placeholder={aiDisabled ? AI_OFF_TITLE : "Message your AI…"}
-      aria-label="Message your AI"
+      aria-label={aiDisabled ? AI_OFF_TITLE : "Message your AI"}
       rows={1}
       class="chat-textarea"
       data-multiline={composerMultiline}

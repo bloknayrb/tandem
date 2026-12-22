@@ -287,6 +287,7 @@ function dismissLinkInput() {
 
     <ToolbarButton
       label="B"
+      ariaLabel="Bold"
       word="BOLD"
       shortcut="Ctrl+B"
       disabled={isDisabled}
@@ -298,6 +299,7 @@ function dismissLinkInput() {
     />
     <ToolbarButton
       label="I"
+      ariaLabel="Italic"
       word="ITALIC"
       shortcut="Ctrl+I"
       disabled={isDisabled}
@@ -310,6 +312,7 @@ function dismissLinkInput() {
     {#if offersStrike}
       <ToolbarButton
         label="S"
+        ariaLabel="Strikethrough"
         word="STRIKE"
         shortcut="Ctrl+Shift+X"
         disabled={isDisabled}
@@ -322,6 +325,7 @@ function dismissLinkInput() {
     {/if}
     <ToolbarButton
       label="<>"
+      ariaLabel="Inline code"
       word="INLINE"
       shortcut="Ctrl+E"
       disabled={isDisabled}

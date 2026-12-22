@@ -13,7 +13,7 @@ let {
   tandemMode?: TandemMode;
   onModeChange?: (mode: TandemMode) => void;
   defaultModelLabel?: string | null;
-  onOpenModelsSettings?: () => void;
+  onOpenModelsSettings?: (e: MouseEvent) => void;
   footer?: boolean;
 } = $props();
 </script>

@@ -13,7 +13,7 @@ let {
   labels: ReadonlyMap<RemappableShortcutId, string>;
   onCommands: () => void;
   onHelp: () => void;
-  onSettings: () => void;
+  onSettings: (e: MouseEvent) => void;
 } = $props();
 
 let progress = $state<number | null>(null);

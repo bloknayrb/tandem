@@ -1190,10 +1190,6 @@ function closeMenu() {
   showRecent = false;
 }
 
-// Open-direction edge guard. The menu width matches the CSS clamp `min(460px,
-// 100vw - 16px)`. Default = grow left (return false). Flip to grow right only when the
-// menu would clip the left viewport edge growing left AND growing right has the room;
-// if neither side fits the full width (very narrow window), grow toward the larger gap.
 // Body mount lifecycle (A29 box-collapse close). Open → mount immediately. Close →
 // keep the body mounted while the shell collapses, then unmount when it finishes so
 // the height can animate down instead of snapping the instant the content leaves.
