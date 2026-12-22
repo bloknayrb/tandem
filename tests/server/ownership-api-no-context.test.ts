@@ -152,7 +152,6 @@ const EXCLUDED: Record<string, string> = {
   "post API_ACP_PERMISSIONS_DECIDE": "ACP permission decision; ships dark, takes no document",
   "post API_ACP_MANAGED_AGENT": "ACP managed agent selection; ships dark, takes no document",
   "post API_ACP_SETTINGS": "ACP settings; ships dark, takes no document",
-  "post API_ACP_WORKING_DIRECTORY": "ACP working directory; ships dark, takes no document",
 };
 
 let httpServer: Server | undefined;

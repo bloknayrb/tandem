@@ -92,6 +92,7 @@ import {
   postRefusal,
   unlinkedReplyRefusal,
 } from "./ownership-refusal.js";
+import { tandemAgentName } from "./tandem-agent-name.js";
 
 export type { LossCause, OwnershipRefusalReason };
 
@@ -106,7 +107,6 @@ export type { LossCause, OwnershipRefusalReason };
  */
 export type RecordKind =
   | "tandem"
-  | "acp"
   | "claude"
   | "bridge"
   | "http"
@@ -863,15 +863,6 @@ function noteOwnSpawnEnded(boundMcpSessionIds: readonly string[]): void {
   });
 }
 
-/** Move ended ACP child transports off the ACP record onto child-private records (ADR-060). */
-export function noteAcpSpawnEnded(ownerId: string, boundMcpSessionIds: readonly string[]): void {
-  if (!ownershipEnabled()) return;
-  const bound = new Set(boundMcpSessionIds);
-  total("noteAcpSpawnEnded", undefined, () => {
-    repointTransports(ownerId, toPrivateRecord, bound);
-  });
-}
-
 /**
  * Move `fromOwnerId`'s registered transports (only those in `only`, when
  * given) to the records `to` names, creating each, and re-judge them. The
@@ -1281,8 +1272,7 @@ const CHAT_CLOSE_FAILED =
  * 3b-2b3a); a name decides only among the other two kinds. Nothing renders it before PR 5.
  */
 export function displayKindOf(record: Pick<OwnerRecord, "recordKind" | "clientName">): DisplayKind {
-  if (record.recordKind === "tandem") return "Tandem's Claude";
-  if (record.recordKind === "acp") return "OpenCode";
+  if (record.recordKind === "tandem") return tandemAgentName();
   if (record.recordKind === "bridge" || record.recordKind === "http") {
     if (record.clientName === CLAUDE_DESKTOP_CLIENT_NAME) return "Claude Desktop";
     return record.recordKind === "http" && record.clientName === CLAUDE_CODE_CLIENT_NAME
@@ -2449,10 +2439,9 @@ function presenceOnlyChat(): string[] {
 export function noteTandemRunStart(): void {
   if (!ownershipEnabled()) return;
   total("noteTandemRunStart", undefined, () => {
-    for (const documentId of heldDocumentIds(TANDEM_OWNER_ID)) handOver(documentId);
     // The chat each re-owe step owed again, for the wake's delivery rounds
     // (#2358 PR 3b-2b5; handover gap (d)).
-    const reOwed = reOweTandemChat();
+    const reOwed = reOweTandemWork();
     for (const documentId of [...openDocumentIds()]) {
       if (!takeBackApplies(documentId)) continue;
       let deferred = false;
@@ -2484,20 +2473,27 @@ export function noteTandemRunStart(): void {
   });
 }
 
-/**
- * §6.5 over the unanswered chat Tandem's Claude owns (the self re-owe).
- * Returns the keys it re-owed (none when the re-owe failed). Never throws.
- */
-function reOweTandemChat(): string[] {
+/** The self re-owe (step 1 above); also what a managed agent's failed turn was
+ *  handed (ADR-060). Returns the chat keys re-owed. */
+export function reOweTandemWork(): string[] {
+  if (!ownershipEnabled()) return [];
+  return total<string[]>("reOweTandemWork", [], () => {
+    for (const documentId of heldDocumentIds(TANDEM_OWNER_ID)) handOver(documentId);
+    const keys = unansweredTandemChat();
+    return keys.length > 0 && reOweChat(keys) ? keys : [];
+  });
+}
+
+/** The unanswered user chat the `tandem` record owns. Never throws. */
+export function unansweredTandemChat(): string[] {
   try {
-    const keys = chatSide.unhandledKeys().filter((key) => {
+    return chatSide.unhandledKeys().filter((key) => {
       if (carriedOver.has(key)) return false;
       const facts = chatSide.message(key);
       if (facts === undefined) return false;
       const standing = messageStanding(key, facts);
       return standing.kind === "owned" && standing.ownerId === TANDEM_OWNER_ID;
     });
-    return keys.length > 0 && reOweChat(keys) ? keys : [];
   } catch {
     logLimited("chat-reowe-failed", CHAT_REOWE_FAILED);
     return [];

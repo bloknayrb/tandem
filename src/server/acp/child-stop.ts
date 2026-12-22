@@ -1,52 +1,53 @@
 import type { ChildProcess } from "node:child_process";
 
-const GRACEFUL_EOF_MS = 1_500;
-const GRACEFUL_TERM_MS = 3_500;
+/** How long each step of a stop waits before the next, harder one. */
+export interface StopTimings {
+  eofMs: number;
+  termMs: number;
+  killMs: number;
+}
+
+/** `termMs` outlasts the reaper's own `GRACE_PERIOD_SECS`: on macOS a reaper
+ *  killed before it has killed its child leaves the child running. */
+export const STOP_TIMINGS: StopTimings = { eofMs: 1_500, termMs: 6_000, killMs: 5_000 };
+
+export function hasExited(proc: ChildProcess): boolean {
+  return proc.exitCode !== null || proc.signalCode !== null;
+}
+
+/** Whether `proc` exits within `ms`. */
+export function exitedWithin(proc: ChildProcess, ms: number): Promise<boolean> {
+  if (hasExited(proc)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const onExit = (): void => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      proc.off("exit", onExit);
+      resolve(hasExited(proc));
+    }, ms);
+    proc.once("exit", onExit);
+  });
+}
 
 /**
- * Gracefully stop a spawned ACP child process (reaper + OpenCode):
- * close stdin (EOF) -> SIGTERM after 1.5s -> SIGKILL after 5s total.
+ * Stop an agent's child process (the reaper and the agent under it): close its
+ * stdin, then SIGTERM, then SIGKILL. Resolves only once it is known whether it
+ * exited, because two agents must never run at once.
  */
-export function gracefulStopAcpChild(proc: ChildProcess): Promise<void> {
-  if (proc.exitCode !== null || proc.signalCode !== null) {
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve) => {
-    let settled = false;
-    const onStdinError = (): void => {};
-    const done = (): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(termTimer);
-      clearTimeout(killTimer);
-      proc.stdin?.off("error", onStdinError);
-      resolve();
-    };
-    proc.once("exit", done);
-    if (proc.stdin) {
-      proc.stdin.on("error", onStdinError);
-      try {
-        proc.stdin.end();
-      } catch {
-        // ignore already closed stdin
-      }
-    }
-    const termTimer = setTimeout(() => {
-      try {
-        proc.kill("SIGTERM");
-      } catch {
-        done();
-      }
-    }, GRACEFUL_EOF_MS);
-    const killTimer = setTimeout(() => {
-      try {
-        proc.kill("SIGKILL");
-      } catch {
-        // ignore
-      }
-      done();
-    }, GRACEFUL_EOF_MS + GRACEFUL_TERM_MS);
-    termTimer.unref?.();
-    killTimer.unref?.();
-  });
+export async function stopAcpChild(
+  proc: ChildProcess,
+  timings: StopTimings = STOP_TIMINGS,
+): Promise<boolean> {
+  // A child that never started has no pid and will never emit `exit`.
+  if (hasExited(proc) || proc.pid === undefined) return true;
+  const ignore = (): void => {};
+  proc.stdin?.on("error", ignore);
+  proc.stdin?.end();
+  if (await exitedWithin(proc, timings.eofMs)) return true;
+  proc.kill("SIGTERM");
+  if (await exitedWithin(proc, timings.termMs)) return true;
+  proc.kill("SIGKILL");
+  return exitedWithin(proc, timings.killMs);
 }

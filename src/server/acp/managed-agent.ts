@@ -3,14 +3,19 @@ import path from "node:path";
 import type { ManagedAgentKind } from "../../shared/acp/contract.js";
 import { atomicWriteConfigFile, readBoundedJsonFileSync } from "../integrations/storage.js";
 import { resolveAppDataDir } from "../platform.js";
+import { setTandemAgentName } from "../sessions/tandem-agent-name.js";
 import { acpEnabled } from "./acp-flag.js";
 
 /**
- * Persisted managed CLI agent selector (`<app-data>/managed-agent.json`, ADR-060).
+ * Which agent Tandem runs itself (`<app-data>/managed-agent.json`, ADR-060).
  *
  * Deliberately stored in its own file outside `<app-data>/launcher/` (preserving
  * `#2439`) and completely separate from `chat-answerer.json` (preserving `#2410`).
- * Always returns `"claude"` when `acpEnabled()` is false (dark guard).
+ * Always `"claude"` while `acpEnabled()` is false (dark guard).
+ *
+ * A switch is several steps (`agent-switch.ts`), so writing the choice and
+ * taking it up are separate here. While `switching` is set neither agent may
+ * start: the choice still names the old one, whose child is on its way out.
  */
 
 export const MANAGED_AGENT_FILE_NAME = "managed-agent.json";
@@ -22,9 +27,8 @@ interface ManagedAgentFile {
   agent: ManagedAgentKind;
 }
 
-let cachedAgent: ManagedAgentKind = "claude";
-let primed = false;
-const listeners = new Set<(agent: ManagedAgentKind) => void>();
+let selected: ManagedAgentKind = "claude";
+let switching = false;
 
 export function managedAgentPath(baseDir: string = resolveAppDataDir()): string {
   return path.join(baseDir, MANAGED_AGENT_FILE_NAME);
@@ -37,64 +41,49 @@ function parseManagedAgent(raw: unknown): ManagedAgentKind {
   return rec.agent === "opencode" ? "opencode" : "claude";
 }
 
-/** Prime the in-memory selector from disk once at server boot (no-op while dark). */
+/** Read the choice from disk once at server boot (no-op while dark). */
 export function primeManagedAgent(baseDir: string = resolveAppDataDir()): ManagedAgentKind {
-  if (!acpEnabled()) {
-    cachedAgent = "claude";
-    primed = false;
-    return "claude";
-  }
-  const parsed = readBoundedJsonFileSync(managedAgentPath(baseDir), MAX_BYTES);
-  cachedAgent = parseManagedAgent(parsed);
-  primed = true;
-  return cachedAgent;
+  if (!acpEnabled()) return "claude";
+  selectManagedAgent(
+    parseManagedAgent(readBoundedJsonFileSync(managedAgentPath(baseDir), MAX_BYTES)),
+  );
+  return selected;
 }
 
-/** Current effective managed CLI agent. Always `"claude"` while dark or unprimed. */
+/** The chosen agent. Always `"claude"` while dark. */
 export function getManagedAgent(): ManagedAgentKind {
-  if (!acpEnabled() || !primed) return "claude";
-  return cachedAgent;
+  return acpEnabled() ? selected : "claude";
 }
 
-/** True iff managed OpenCode ACP is currently selected and enabled. */
 export function isAcpManagedAgentSelected(): boolean {
   return getManagedAgent() === "opencode";
 }
 
-/** Persist and apply a managed agent switch (`"claude"` | `"opencode"`). */
-export async function setManagedAgent(
+/** Write the choice to disk. The running server does not take it up yet. */
+export async function saveManagedAgent(
   agent: ManagedAgentKind,
   baseDir: string = resolveAppDataDir(),
-): Promise<ManagedAgentKind> {
-  if (!acpEnabled()) return "claude";
-  const next: ManagedAgentKind = agent === "opencode" ? "opencode" : "claude";
-  const payload: ManagedAgentFile = { version: MANAGED_AGENT_VERSION, agent: next };
+): Promise<void> {
+  const payload: ManagedAgentFile = { version: MANAGED_AGENT_VERSION, agent };
   await atomicWriteConfigFile(managedAgentPath(baseDir), `${JSON.stringify(payload, null, 2)}\n`);
-  const changed = cachedAgent !== next;
-  cachedAgent = next;
-  primed = true;
-  if (changed) {
-    for (const cb of listeners) {
-      try {
-        cb(next);
-      } catch (err) {
-        console.error("[Tandem][ACP] managed-agent listener failed:", err);
-      }
-    }
-  }
-  return next;
 }
 
-export function onManagedAgentChanged(cb: (agent: ManagedAgentKind) => void): () => void {
-  listeners.add(cb);
-  return () => {
-    listeners.delete(cb);
-  };
+/** Take the choice up in this process. */
+export function selectManagedAgent(agent: ManagedAgentKind): void {
+  selected = agent;
+  setTandemAgentName(agent === "opencode" ? "OpenCode" : "Tandem's Claude");
+}
+
+export function setAgentSwitching(on: boolean): void {
+  switching = on;
+}
+
+export function isAgentSwitching(): boolean {
+  return switching;
 }
 
 /** Test-only reset. */
 export function resetManagedAgentForTests(): void {
-  cachedAgent = "claude";
-  primed = false;
-  listeners.clear();
+  selectManagedAgent("claude");
+  switching = false;
 }

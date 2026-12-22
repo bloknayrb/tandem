@@ -473,7 +473,8 @@ const tagPrefix = $derived(ownerBadge && ownerTag ? `${ownerTag} ` : "");
     font-size: var(--tandem-text-2xs);
     line-height: 1;
   }
-  .tab-owner-badge[data-kind="Tandem's Claude"] {
+  .tab-owner-badge[data-kind="Tandem's Claude"],
+  .tab-owner-badge[data-kind="OpenCode"] {
     color: var(--tandem-author-claude-fg-strong);
     background: var(--tandem-author-claude-bg);
     border-color: var(--tandem-author-claude-border);

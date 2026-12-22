@@ -31,6 +31,7 @@
  */
 
 import type { ChangeCause, HolderView } from "./ownership.js";
+import { tandemAgentName } from "./tandem-agent-name.js";
 
 /**
  * Why a record lost a document, for the refusal message when it tries to edit
@@ -179,10 +180,10 @@ const EMPTY_ACTIVITY =
 function takenBackNote(names: readonly string[], named = false): string {
   if (names.length === 0) return "";
   if (named) {
-    return " Tandem's Claude took this document back from you, so an earlier request from the user does not count: call tandem_open on it only if the user asks you again after that.";
+    return ` ${tandemAgentName()} took this document back from you, so an earlier request from the user does not count: call tandem_open on it only if the user asks you again after that.`;
   }
   const one = names.length === 1;
-  return ` Tandem's Claude took ${names.join(", ")} back from you, so an earlier request from the user does not count for ${one ? "it" : "them"}: call tandem_open on ${one ? "it" : "one of them"} only if the user asks you again after that.`;
+  return ` ${tandemAgentName()} took ${names.join(", ")} back from you, so an earlier request from the user does not count for ${one ? "it" : "them"}: call tandem_open on ${one ? "it" : "one of them"} only if the user asks you again after that.`;
 }
 
 /**
@@ -319,17 +320,19 @@ const LEAVE = "Leave this document.";
  * other row's copy for such a record. The document form is the design's
  * text; the message form names the message and says not to reply.
  */
-const UNBOUND_CHILD_WHY =
-  "This connection shares Tandem's Claude's conversation but is not its own Tandem connection: either it is your second Tandem toolset, so use the other one, or this conversation was resumed outside Tandem, so";
-export const UNBOUND_CHILD_DOCUMENT = `Tandem's Claude answers this document. ${UNBOUND_CHILD_WHY} leave this document unless the user assigns it to you from its tab.`;
-const UNBOUND_CHILD_MESSAGE = `Tandem's Claude answers this message. ${UNBOUND_CHILD_WHY} do not reply to it. Nothing was sent.`;
+const unboundChildWhy = () =>
+  `This connection shares ${tandemAgentName()}'s conversation but is not its own Tandem connection: either it is your second Tandem toolset, so use the other one, or this conversation was resumed outside Tandem, so`;
+const unboundChildDocument = () =>
+  `${tandemAgentName()} answers this document. ${unboundChildWhy()} leave this document unless the user assigns it to you from its tab.`;
+const unboundChildMessage = () =>
+  `${tandemAgentName()} answers this message. ${unboundChildWhy()} do not reply to it. Nothing was sent.`;
 
 function body(input: NotDocOwnerInput): string {
   const holder = holderPhrase(input.holder);
   // A Tandem's Claude that is not present holds nothing and takes nothing, so
   // a remedy that says "call tandem_open" would loop: say the one true thing.
   if (input.callerIsTandem && input.reason === "not-present") {
-    return `Tandem's Claude is turned off or stopped, so it holds no documents now. ${LEAVE}`;
+    return `${tandemAgentName()} is turned off or stopped, so it holds no documents now. ${LEAVE}`;
   }
   switch (input.reason) {
     case "switch":
@@ -344,7 +347,7 @@ function body(input: NotDocOwnerInput): string {
         return `A session the user is working with has this document now; leave it.`;
       }
       if (input.cause === "taken back") {
-        return "Tandem's Claude took this document back. You can still read it. Do not tandem_open it again unless the user asks you again after this point.";
+        return `${tandemAgentName()} took this document back. You can still read it. Do not tandem_open it again unless the user asks you again after this point.`;
       }
       if (input.cause === "released") return RELEASED;
       return `${holder} has this document now. ${ONLY_THE_USER}`;
@@ -352,20 +355,20 @@ function body(input: NotDocOwnerInput): string {
       return `${holder} is working on this document. ${ONLY_THE_USER}`;
     case "claimed":
       return input.family === "answer"
-        ? `${holder} picked this document up while Tandem's Claude was away, and answers its comments. Do not answer this, and do not take the document because of it. If the user asked you in your own conversation to say something here, call tandem_open on it first.`
-        : `${holder} picked this document up while Tandem's Claude was away. Call tandem_open on it ${IF_ASKED}. ${NOT_A_REQUEST}`;
+        ? `${holder} picked this document up while ${tandemAgentName()} was away, and answers its comments. Do not answer this, and do not take the document because of it. If the user asked you in your own conversation to say something here, call tandem_open on it first.`
+        : `${holder} picked this document up while ${tandemAgentName()} was away. Call tandem_open on it ${IF_ASKED}. ${NOT_A_REQUEST}`;
     case "default":
       return input.family === "answer"
-        ? "Tandem's Claude answers this document's comments and chat. Do not answer this, and do not take the document because of it. If the user asked you in your own conversation to say something here, call tandem_open on it first."
-        : `Tandem's Claude is answering this document. Call tandem_open on it ${IF_ASKED}. ${NOT_A_REQUEST}`;
+        ? `${tandemAgentName()} answers this document's comments and chat. Do not answer this, and do not take the document because of it. If the user asked you in your own conversation to say something here, call tandem_open on it first.`
+        : `${tandemAgentName()} is answering this document. Call tandem_open on it ${IF_ASKED}. ${NOT_A_REQUEST}`;
     case "not-present":
-      return `Tandem's Claude is turned off or stopped, so it holds no documents now. ${LEAVE}`;
+      return `${tandemAgentName()} is turned off or stopped, so it holds no documents now. ${LEAVE}`;
     case "chat":
       return chatRefusalText("holder", input.holder);
     case "post":
       return postRefusalText({ reason: "post", holder: input.holder });
     case "unbound-child":
-      return UNBOUND_CHILD_DOCUMENT;
+      return unboundChildDocument();
   }
 }
 
@@ -407,11 +410,11 @@ function chatRefusalText(why: ChatRefusalWhy, holder: HolderView | null): string
     case "local":
       return "A local model answers this message, not Claude. Nothing was sent. Do not reply to it.";
     case "not-present":
-      return CHAT_NOT_PRESENT;
+      return chatNotPresent();
     case "answered":
       return `${holderPhrase(holder)} already answered this. Do not answer it again.`;
     case "unbound-child":
-      return UNBOUND_CHILD_MESSAGE;
+      return unboundChildMessage();
     case "released":
       return MESSAGE_RELEASED;
     case "reassigned":
@@ -439,8 +442,8 @@ export const MESSAGE_RELEASED =
 export const MESSAGE_REASSIGNED =
   "This message was assigned to another session, so it is not yours to answer. Nothing was sent. Do not reply to it.";
 
-const CHAT_NOT_PRESENT =
-  "Tandem's Claude is turned off or stopped, so it answers no chat now. Nothing was sent.";
+const chatNotPresent = () =>
+  `${tandemAgentName()} is turned off or stopped, so it answers no chat now. Nothing was sent.`;
 
 const CHAT_BUSY =
   "This message is not yours to answer right now: an operation on its document is still running. Nothing was sent. If a later tandem_checkInbox hands it to you, answer it then.";
@@ -547,26 +550,26 @@ function postRefusalBody(input: PostRefusalInput, holder: string): string {
       return `${input.holder ? `${holder} answers chat that is not about a document. ` : ""}${steps} Do not open or take a document in order to post. ${POST_OUTLET}`;
     }
     case "not-present":
-      return "Tandem's Claude is turned off or stopped, so it cannot post to chat now. Nothing was sent. Do not retry.";
+      return `${tandemAgentName()} is turned off or stopped, so it cannot post to chat now. Nothing was sent. Do not retry.`;
     case "unbound-child":
-      return `${UNBOUND_CHILD_DOCUMENT} Nothing was sent.`;
+      return `${unboundChildDocument()} Nothing was sent.`;
     case "held":
       return `${holder} is working on this document. ${ONLY_THE_USER} ${POST_OUTLET}`;
     case "claimed":
-      return `${holder} picked this document up while Tandem's Claude was away, and answers its comments and chat. Do not take the document in order to post about it. ${POST_OUTLET}`;
+      return `${holder} picked this document up while ${tandemAgentName()} was away, and answers its comments and chat. Do not take the document in order to post about it. ${POST_OUTLET}`;
     case "default":
-      return `Tandem's Claude answers this document's comments and chat. Do not take the document in order to post about it. ${POST_OUTLET}`;
+      return `${tandemAgentName()} answers this document's comments and chat. Do not take the document in order to post about it. ${POST_OUTLET}`;
     case "lost":
       if (input.callerIsTandem && input.cause === "released") {
-        return "This document was released from Tandem's Claude, and nobody holds it now. Nothing was sent.";
+        return `This document was released from ${tandemAgentName()}, and nobody holds it now. Nothing was sent.`;
       }
       if (input.callerIsTandem) {
         return input.holder
           ? "A session the user is working with has this document now; leave it. Nothing was sent."
-          : "This document was taken from Tandem's Claude, and nobody holds it now. Nothing was sent.";
+          : `This document was taken from ${tandemAgentName()}, and nobody holds it now. Nothing was sent.`;
       }
       if (input.cause === "taken back") {
-        return `Tandem's Claude took this document back. You can still read it. Do not tandem_open it again unless the user asks you again after this point. ${POST_OUTLET}`;
+        return `${tandemAgentName()} took this document back. You can still read it. Do not tandem_open it again unless the user asks you again after this point. ${POST_OUTLET}`;
       }
       if (input.cause === "released") return `${RELEASED} ${POST_OUTLET}`;
       return input.holder

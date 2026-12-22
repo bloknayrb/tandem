@@ -62,7 +62,6 @@ import { randomUUID } from "node:crypto";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
-import { applyAcpHandleHeader } from "../shared/acp/contract.js";
 import {
   CLAUDE_SESSION_HEADER,
   redirectConsoleToStderr,
@@ -529,7 +528,6 @@ export async function runMcpStdio(): Promise<void> {
   // stderr (Claude Code captures that into its own logs).
   const ownerHandle = ownerHandleForUpstream(baseUrl, process.env);
   if (ownerHandle !== undefined) upstreamHeaders[OWNER_HANDLE_HEADER] = ownerHandle;
-  applyAcpHandleHeader(baseUrl, process.env, upstreamHeaders);
 
   /**
    * Build an upstream transport. Extracted so a reconnect cannot drift from

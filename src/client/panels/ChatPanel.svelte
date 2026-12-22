@@ -13,6 +13,7 @@ import type { AcpChatControlsData } from "../hooks/useAcpAppBridge.svelte";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { AI_CTA } from "../hooks/useAiReadiness.svelte";
 import { type ComposerLine, messageControlView } from "../ownership/owner-view";
+import { tandemAgentName } from "../status/tandem-agent.svelte";
 import { agentColor } from "../utils/agent-color";
 import { agentBylineLabel } from "../utils/agentLabel";
 import { AI_OFF_TITLE } from "../utils/license-ui";
@@ -198,9 +199,8 @@ let {
  *  renders a restored notice row exactly as before. */
 const isNotice = (msg: ChatMessage) => BYO_MODELS_ENABLED && isChatNoticeRow(msg);
 
-// One lookup for the control's copy, keyed like the prop. A double click needs
-// no guard here: both actions take the launcher claim before any request, so
-// a second click while the first is in flight is refused with a notice.
+// Keyed like the prop. A double click needs no guard here: both actions take the
+// launcher claim first, so a second click in flight is refused with a notice.
 const TANDEM_CLAUDE_CONTROL = {
   start: {
     text: "Start Tandem's Claude",
@@ -902,7 +902,7 @@ async function exportChat() {
             if (ownerLine.remedy) onOwnerLineRemedy(ownerLine.remedy);
           }}
         >
-          {ownerLine.remedy === "start" ? "Start Tandem's Claude" : "Open Settings"}
+          {ownerLine.remedy === "start" ? `Start ${tandemAgentName()}` : "Open Settings"}
         </button>
         {#if ownerLine.remedy === "start" && ownerLineTakeBack}
           <span class="chat-owner-line-note">{ownerLineTakeBack}</span>

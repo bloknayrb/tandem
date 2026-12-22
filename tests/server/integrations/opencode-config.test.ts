@@ -456,7 +456,7 @@ describe("opencode integration (Phase 2)", () => {
       });
     });
 
-    it("only the managed agent's adapter reads TANDEM_OPENCODE_CMD", () => {
+    it("only the managed agent's adapter reads TANDEM_OPENCODE_CMD", async () => {
       vi.stubEnv("TANDEM_OPENCODE_CMD", path.join(tmpRoot, "nowhere", "opencode.cmd"));
       try {
         const probe = {
@@ -466,12 +466,21 @@ describe("opencode integration (Phase 2)", () => {
         };
         expect(isOpencodeBareNameLaunchable(probe)).toBe(true);
         const custom = path.join(tmpRoot, "custom-opencode");
-        fs.writeFileSync(custom, "#!/bin/sh\n", { mode: 0o755 });
+        fs.writeFileSync(custom, "#!/bin/sh\necho 2.6.6\n", { mode: 0o755 });
         const exe = process.platform === "win32" ? `${custom}.exe` : custom;
         if (exe !== custom) fs.writeFileSync(exe, "MZ");
         vi.stubEnv("TANDEM_OPENCODE_CMD", exe);
-        const launch = createOpenCodeAdapter().resolveLaunch();
-        expect(launch.ok && launch.spec.command).toBe(path.resolve(exe));
+        const launch = await createOpenCodeAdapter().resolveLaunch({
+          acpHandle: "acp_x",
+          serverName: "tandem_x",
+          agentName: "tandem",
+          mcpUrl: "http://127.0.0.1:1/mcp",
+          workdir: tmpRoot,
+          env: process.env,
+        });
+        // Found by that variable; the stand-in cannot say its version on Windows.
+        if (process.platform === "win32") expect(launch).toMatchObject({ code: "cli-unusable" });
+        else expect(launch).toMatchObject({ ok: true, command: path.resolve(exe) });
       } finally {
         vi.unstubAllEnvs();
       }

@@ -72,7 +72,6 @@ import {
   API_ACP_SETTINGS,
   API_ACP_START,
   API_ACP_STOP,
-  API_ACP_WORKING_DIRECTORY,
 } from "../../shared/acp/contract.js";
 import {
   API_ANNOTATION_REPLY,
@@ -220,7 +219,6 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_ACP_PERMISSIONS_DECIDE]: "acp-own-window",
   [API_ACP_MANAGED_AGENT]: "acp-own-window",
   [API_ACP_SETTINGS]: "acp-own-window",
-  [API_ACP_WORKING_DIRECTORY]: "acp-own-window",
 });
 
 export const reloadBodyParser: Handler = express.json({ limit: "8mb" });

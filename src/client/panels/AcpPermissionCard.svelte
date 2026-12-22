@@ -1,23 +1,22 @@
 <script lang="ts">
-import type { AcpPermissionOptionKind, AcpPermissionRequestView } from "../../shared/acp/contract";
+import type { AcpPermissionRequestView } from "../../shared/acp/contract";
+import { blockedText, permissionAction } from "./acp-permission-text";
 
 /**
- * In-chat ACP tool permission card dock (OpenCode v1, ADR-060).
+ * The managed agent's permission card in chat (ADR-060 D6).
  *
- * Security & accessibility invariants:
- * - Fixed Tandem button labels mapped ONLY from `option.kind` — never renders
- *   agent-controlled `option.name` as button copy (spoofing defense).
- * - ADR-060 D6: `allow_always` is never rendered; only `allow_once`,
- *   `reject_once`, and `reject_always`.
- * - Plain-text `<pre>` for command previews and diffs (never `{@html}`).
- * - Capped at `max-height: 45%; overflow-y: auto` so a burst of requests never
- *   pushes the composer out of view.
- * - When `aiDisabled` is true, "Allow once" is disabled while "Deny" stays
- *   enabled so pending turns always unwind cleanly.
+ * - One card, built from what Tandem looked up. The agent's own words come last
+ *   and are labelled as its own; button labels are always Tandem's.
+ * - Everything is plain text, whole: nothing is cut off with an ellipsis.
+ * - Allow works only once the card has been on screen for a moment and has been
+ *   scrolled to its end, so a click meant for something else cannot give it.
+ *   It is never focused by us.
+ * - Deny always works, also without a licence.
  */
 
 interface Props {
-  pending: AcpPermissionRequestView[];
+  card: AcpPermissionRequestView | null;
+  waiting: number;
   aiDisabled: boolean;
   decidingId?: string | null;
   error?: string | null;
@@ -25,97 +24,130 @@ interface Props {
     requestId: string,
     outcome: "selected" | "cancelled",
     optionId?: string,
+    digest?: string,
   ) => void | Promise<unknown>;
 }
 
-let { pending, aiDisabled, decidingId = null, error = null, onDecide }: Props = $props();
+let { card, waiting, aiDisabled, decidingId = null, error = null, onDecide }: Props = $props();
 
-const OPTION_LABEL: Record<AcpPermissionOptionKind, string> = {
-  allow_once: "Allow once",
-  reject_once: "Deny",
-  reject_always: "Always deny",
-};
+const SETTLE_MS = 700;
 
-function labelForOption(kind: AcpPermissionOptionKind): string {
-  return OPTION_LABEL[kind];
+let body = $state<HTMLElement | null>(null);
+/** The content that has been up for `SETTLE_MS`, and the one read to its end. */
+let settled = $state<string | null>(null);
+let readToEnd = $state<string | null>(null);
+
+const content = $derived(card ? `${card.requestId}:${card.digest}` : null);
+const allow = $derived(card?.options.find((o) => o.kind === "allow_once"));
+const busy = $derived(card !== null && decidingId === card.requestId);
+const mayAllow = $derived(
+  !busy && !aiDisabled && !card?.blocked && settled === content && readToEnd === content,
+);
+
+$effect(() => {
+  const shown = content;
+  if (shown === null) return;
+  const timer = setTimeout(() => {
+    settled = shown;
+  }, SETTLE_MS);
+  return () => clearTimeout(timer);
+});
+
+function noteScroll(): void {
+  if (!body) return;
+  if (body.scrollHeight - body.scrollTop - body.clientHeight <= 2) readToEnd = content;
 }
+
+$effect(() => {
+  if (content === null || !body) return;
+  const el = body;
+  el.scrollTop = 0;
+  noteScroll();
+  // A wider panel may show all of it without scrolling.
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(noteScroll);
+  observer?.observe(el);
+  return () => observer?.disconnect();
+});
 </script>
 
-{#if pending.length > 0}
+{#if card || error}
   <div
     class="acp-perm-dock"
     data-testid="acp-permission-dock"
     role="region"
-    aria-label="OpenCode permission requests"
+    aria-label="OpenCode permission request"
   >
     {#if error}
-      <div class="acp-perm-error" role="alert" data-testid="acp-permission-error">
-        {error}
-      </div>
+      <div class="acp-perm-error" role="alert" data-testid="acp-permission-error">{error}</div>
     {/if}
-    {#each pending as req (req.requestId)}
-      {@const busy = decidingId === req.requestId}
-      {@const safeOptions = req.options.filter((o) => o.kind in OPTION_LABEL)}
-      <div class="acp-perm-card" data-testid="acp-permission-card" data-request-id={req.requestId}>
-        <div class="acp-perm-header">
-          <span class="acp-perm-badge">OpenCode permission</span>
-          {#if req.toolKind}
-            <span class="acp-perm-kind">{req.toolKind}</span>
+    {#if card}
+      <div class="acp-perm-card" data-testid="acp-permission-card" data-request-id={card.requestId}>
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrolling region must be reachable by keyboard) -->
+        <div
+          class="acp-perm-body"
+          bind:this={body}
+          onscroll={noteScroll}
+          tabindex="0"
+          role="group"
+          aria-label="What OpenCode wants to do"
+        >
+          <div class="acp-perm-title" data-testid="acp-permission-title">
+            OpenCode wants to {permissionAction(card.tool)}
+            {#if card.target}<strong>{card.target.name}</strong>{:else}something{/if}
+          </div>
+          {#if card.target?.detail}
+            <div class="acp-perm-detail" data-testid="acp-permission-target">
+              {card.target.detail}
+            </div>
+          {/if}
+          {#if card.fields.length > 0}
+            <dl class="acp-perm-fields" data-testid="acp-permission-fields">
+              {#each card.fields as field, i (i)}
+                <dt>{field.name}</dt>
+                <dd>{field.value}</dd>
+              {/each}
+            </dl>
+          {/if}
+          {#if card.agentTitle}
+            <div class="acp-perm-agent">OpenCode describes this as: {card.agentTitle}</div>
           {/if}
         </div>
-        <div class="acp-perm-title" data-testid="acp-permission-title">{req.title}</div>
-        {#if req.commandPreview}
-          <pre class="acp-perm-pre" data-testid="acp-permission-command">{req.commandPreview}</pre>
-        {/if}
-        {#if req.locations && req.locations.length > 0}
-          <div class="acp-perm-locations" data-testid="acp-permission-locations">
-            {#each req.locations as loc, locIdx (locIdx)}
-              <span class="acp-perm-loc">{loc}</span>
-            {/each}
+        {#if card.blocked}
+          <div class="acp-perm-note" data-testid="acp-permission-blocked">
+            {blockedText(card.blocked)}
           </div>
-        {/if}
-        {#if req.diffs && req.diffs.length > 0}
-          <div class="acp-perm-diffs" data-testid="acp-permission-diffs">
-            {#each req.diffs as diff, idx (idx)}
-              {#if diff.path}
-                <div class="acp-perm-diff-path">{diff.path}</div>
-              {/if}
-              {#if diff.oldText}
-                <pre class="acp-perm-pre">- {diff.oldText}</pre>
-              {/if}
-              {#if diff.newText}
-                <pre class="acp-perm-pre">+ {diff.newText}</pre>
-              {/if}
-            {/each}
-          </div>
+        {:else if readToEnd !== content}
+          <div class="acp-perm-note">Scroll to the end to allow this.</div>
         {/if}
         <div class="acp-perm-actions">
-          {#each safeOptions as opt (opt.optionId)}
-            {@const isAllow = opt.kind === "allow_once"}
+          {#if allow}
             <button
               type="button"
-              class={isAllow ? "acp-perm-btn acp-perm-btn-allow" : "acp-perm-btn acp-perm-btn-deny"}
-              data-testid={`acp-permission-btn-${opt.kind}`}
-              disabled={busy || (isAllow && aiDisabled)}
-              onclick={() => onDecide(req.requestId, "selected", opt.optionId)}
+              class="acp-perm-btn acp-perm-btn-allow"
+              data-testid="acp-permission-btn-allow"
+              disabled={!mayAllow}
+              onclick={() => onDecide(card.requestId, "selected", allow.optionId, card.digest)}
             >
-              {labelForOption(opt.kind)}
+              Allow once
             </button>
-          {/each}
-          {#if safeOptions.length === 0}
-            <button
-              type="button"
-              class="acp-perm-btn acp-perm-btn-deny"
-              data-testid="acp-permission-cancel"
-              disabled={busy}
-              onclick={() => onDecide(req.requestId, "cancelled")}
-            >
-              Deny
-            </button>
+          {/if}
+          <button
+            type="button"
+            class="acp-perm-btn acp-perm-btn-deny"
+            data-testid="acp-permission-btn-deny"
+            disabled={busy}
+            onclick={() => onDecide(card.requestId, "cancelled")}
+          >
+            Deny
+          </button>
+          {#if waiting > 0}
+            <span class="acp-perm-waiting" data-testid="acp-permission-waiting">
+              {waiting} more waiting
+            </span>
           {/if}
         </div>
       </div>
-    {/each}
+    {/if}
   </div>
 {/if}
 
@@ -125,7 +157,6 @@ function labelForOption(kind: AcpPermissionOptionKind): string {
     flex-direction: column;
     gap: var(--tandem-space-2);
     max-height: 45%;
-    overflow-y: auto;
     padding: var(--tandem-space-2) var(--tandem-space-3);
     border-top: 1px solid var(--tandem-border);
     background: var(--tandem-surface-muted);
@@ -138,33 +169,40 @@ function labelForOption(kind: AcpPermissionOptionKind): string {
     display: flex;
     flex-direction: column;
     gap: var(--tandem-space-1);
+    min-height: 0;
     padding: var(--tandem-space-2) var(--tandem-space-3);
     border: 1px solid var(--tandem-accent-border);
     border-radius: var(--tandem-r-3);
     background: var(--tandem-surface);
     box-shadow: var(--tandem-shadow-1);
   }
-  .acp-perm-header {
+  .acp-perm-body {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--tandem-space-2);
-    font-size: var(--tandem-text-xs);
-  }
-  .acp-perm-badge {
-    font-weight: 600;
-    color: var(--tandem-accent-fg-strong);
-  }
-  .acp-perm-kind {
-    color: var(--tandem-fg-muted);
+    flex-direction: column;
+    gap: var(--tandem-space-1);
+    min-height: 0;
+    overflow-y: auto;
   }
   .acp-perm-title {
     font-size: var(--tandem-text-sm);
-    font-weight: 500;
     color: var(--tandem-fg);
-    word-break: break-word;
+    overflow-wrap: anywhere;
   }
-  .acp-perm-pre {
+  .acp-perm-detail {
+    font-size: var(--tandem-text-xs);
+    color: var(--tandem-fg-muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .acp-perm-fields {
+    margin: 0;
+    font-size: var(--tandem-text-xs);
+  }
+  .acp-perm-fields dt {
+    margin-top: var(--tandem-space-1);
+    color: var(--tandem-fg-muted);
+  }
+  .acp-perm-fields dd {
     margin: 0;
     padding: var(--tandem-space-1) var(--tandem-space-2);
     border: 1px solid var(--tandem-border);
@@ -172,35 +210,20 @@ function labelForOption(kind: AcpPermissionOptionKind): string {
     background: var(--tandem-surface-muted);
     color: var(--tandem-fg);
     font-family: var(--tandem-font-mono);
-    font-size: var(--tandem-text-xs);
     white-space: pre-wrap;
-    word-break: break-word;
-    max-height: 120px;
-    overflow-y: auto;
+    overflow-wrap: anywhere;
   }
-  .acp-perm-locations {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--tandem-space-1);
-  }
-  .acp-perm-loc {
+  .acp-perm-agent,
+  .acp-perm-note,
+  .acp-perm-waiting {
     font-size: var(--tandem-text-xs);
-    font-family: var(--tandem-font-mono);
     color: var(--tandem-fg-muted);
-  }
-  .acp-perm-diffs {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tandem-space-1);
-  }
-  .acp-perm-diff-path {
-    font-size: var(--tandem-text-xs);
-    font-family: var(--tandem-font-mono);
-    color: var(--tandem-fg-subtle);
+    overflow-wrap: anywhere;
   }
   .acp-perm-actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--tandem-space-2);
     margin-top: var(--tandem-space-1);
   }

@@ -9,7 +9,6 @@ import {
   API_ACP_START,
   API_ACP_STATUS,
   API_ACP_STOP,
-  API_ACP_WORKING_DIRECTORY,
   type ManagedAgentKind,
 } from "../../shared/acp/contract";
 import { desktopAcpAuthHeaders } from "../utils/desktop-acp-token";
@@ -25,6 +24,14 @@ import { API_BASE } from "../utils/fileUpload";
 
 const DEFAULT_POLL_MS = 4_000;
 
+/** While Claude is the chosen agent, only a choice made in another window can
+ *  change anything here, so most polls are skipped. */
+const IDLE_POLLS_SKIPPED = 7;
+
+/** Every store in this window. Settings has one of its own, and what is chosen
+ *  there must show at once everywhere else. */
+const stores = new Set<() => Promise<unknown>>();
+
 export interface AcpStatusStore {
   readonly status: AcpStatusResponse | null;
   readonly isOpencodeActive: boolean;
@@ -37,7 +44,6 @@ export interface AcpStatusStore {
   cancelTurn(): Promise<boolean>;
   setManagedAgent(agent: ManagedAgentKind): Promise<boolean>;
   updateSettings(patch: AcpSettingsPatch): Promise<boolean>;
-  setWorkingDirectory(workingDirectory: string | null): Promise<{ ok: boolean; error?: string }>;
   destroy(): void;
 }
 
@@ -96,7 +102,9 @@ export function createAcpStatusStore(opts?: {
     const superseded = () => destroyed || mySeq !== seq;
     loading = true;
     try {
-      const res = await fetch(`${API_BASE}${API_ACP_STATUS}`);
+      const res = await fetch(`${API_BASE}${API_ACP_STATUS}`, {
+        headers: await desktopAcpAuthHeaders(),
+      });
       if (superseded()) return null;
       if (!res.ok) {
         if (res.status === 404) {
@@ -107,7 +115,8 @@ export function createAcpStatusStore(opts?: {
       }
       const next = (await res.json()) as AcpStatusResponse;
       if (superseded()) return null;
-      status = next;
+      // A new object would re-run everything that reads it, on every poll.
+      if (JSON.stringify(next) !== JSON.stringify(status)) status = next;
       error = null;
       return next;
     } catch (err) {
@@ -120,8 +129,8 @@ export function createAcpStatusStore(opts?: {
     }
   }
 
-  async function start(): Promise<AcpStatusResponse | null> {
-    const res = await postJson<AcpStatusResponse>(API_ACP_START);
+  async function run(path: string): Promise<AcpStatusResponse | null> {
+    const res = await postJson<AcpStatusResponse>(path);
     if (destroyed) return null;
     if (res.ok) {
       status = res.data;
@@ -132,84 +141,38 @@ export function createAcpStatusStore(opts?: {
     return null;
   }
 
-  async function stop(): Promise<boolean> {
-    const res = await postJson<{ ok: boolean }>(API_ACP_STOP);
+  /** Post, then read the status back. */
+  async function change(path: string, body?: unknown): Promise<boolean> {
+    const res = await postJson(path, body);
     if (destroyed) return false;
     if (res.ok) {
-      await refresh();
+      await Promise.all([...stores].map((read) => read()));
       return true;
     }
     error = res.message;
     return false;
-  }
-
-  async function relaunch(): Promise<AcpStatusResponse | null> {
-    const res = await postJson<AcpStatusResponse>(API_ACP_RELAUNCH);
-    if (destroyed) return null;
-    if (res.ok) {
-      status = res.data;
-      error = null;
-      return res.data;
-    }
-    error = res.message;
-    return null;
-  }
-
-  async function cancelTurn(): Promise<boolean> {
-    const res = await postJson<{ cancelled: boolean }>(API_ACP_CANCEL);
-    if (destroyed) return false;
-    if (res.ok) {
-      await refresh();
-      return true;
-    }
-    error = res.message;
-    return false;
-  }
-
-  async function setManagedAgent(agent: ManagedAgentKind): Promise<boolean> {
-    const res = await postJson<{ agent: ManagedAgentKind }>(API_ACP_MANAGED_AGENT, { agent });
-    if (destroyed) return false;
-    if (res.ok) {
-      await refresh();
-      return true;
-    }
-    error = res.message;
-    return false;
-  }
-
-  async function updateSettings(patch: AcpSettingsPatch): Promise<boolean> {
-    const res = await postJson(API_ACP_SETTINGS, patch);
-    if (destroyed) return false;
-    if (res.ok) {
-      await refresh();
-      return true;
-    }
-    error = res.message;
-    return false;
-  }
-
-  async function setWorkingDirectory(
-    workingDirectory: string | null,
-  ): Promise<{ ok: boolean; error?: string }> {
-    const res = await postJson(API_ACP_WORKING_DIRECTORY, { workingDirectory });
-    if (destroyed) return { ok: false, error: "Destroyed" };
-    if (res.ok) {
-      await refresh();
-      return { ok: true };
-    }
-    error = res.message;
-    return { ok: false, error: res.message };
   }
 
   if (isEnabled && pollMs > 0 && typeof window !== "undefined") {
     void refresh();
+    let skipped = 0;
     pollTimer = setInterval(() => {
-      if (getActive()) void refresh();
+      if (!getActive()) return;
+      const idle = status !== null && status.managedAgent !== "opencode";
+      if (idle && skipped < IDLE_POLLS_SKIPPED) {
+        skipped += 1;
+        return;
+      }
+      skipped = 0;
+      void refresh();
     }, pollMs);
   }
 
+  if (isEnabled) stores.add(refresh);
+
   function destroy(): void {
     destroyed = true;
+    stores.delete(refresh);
     if (pollTimer !== null) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -230,13 +193,12 @@ export function createAcpStatusStore(opts?: {
       return error;
     },
     refresh,
-    start,
-    stop,
-    relaunch,
-    cancelTurn,
-    setManagedAgent,
-    updateSettings,
-    setWorkingDirectory,
+    start: () => run(API_ACP_START),
+    stop: () => change(API_ACP_STOP),
+    relaunch: () => run(API_ACP_RELAUNCH),
+    cancelTurn: () => change(API_ACP_CANCEL),
+    setManagedAgent: (agent) => change(API_ACP_MANAGED_AGENT, { agent }),
+    updateSettings: (patch) => change(API_ACP_SETTINGS, patch),
     destroy,
   };
 }

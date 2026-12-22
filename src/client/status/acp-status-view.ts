@@ -3,6 +3,14 @@ import {
   type AcpStatusResponse,
   type AcpSupervisorState,
 } from "../../shared/acp/contract";
+import { acpStoppedText } from "../../shared/acp/stopped-text";
+import {
+  type AiIndicatorInput,
+  type AiIndicatorTone,
+  type AiIndicatorView,
+  aiIndicatorView,
+  withSessionCount,
+} from "./status-ai-view";
 
 /**
  * Dedicated status-bar view model for a managed ACP agent (OpenCode v1, ADR-060).
@@ -22,26 +30,25 @@ export interface AcpStatusBadgeView {
 
 type StateView = Pick<AcpStatusBadgeView, "label" | "detail" | "tone">;
 
-const stopped = (): StateView => ({
-  label: "OpenCode stopped",
-  detail: "Start OpenCode from Chat or Settings.",
-  tone: "muted",
-});
+const stopped = (status: AcpStatusResponse): StateView =>
+  status.startMode === "off"
+    ? { label: "OpenCode off", detail: "Turn OpenCode on in Settings.", tone: "muted" }
+    : { label: "OpenCode stopped", detail: "It starts when you write to it.", tone: "muted" };
 
 const STATE_VIEWS: Record<AcpSupervisorState, (status: AcpStatusResponse) => StateView> = {
   busy: () => ({
     label: "OpenCode working",
-    detail: "OpenCode is answering your request.",
+    detail: "OpenCode is working on what you asked.",
     tone: "busy",
   }),
   ready: () => ({
     label: "OpenCode ready",
-    detail: "Managed OpenCode (ACP) is connected.",
+    detail: "OpenCode is running and waits for you.",
     tone: "active",
   }),
   starting: () => ({
     label: "Starting OpenCode…",
-    detail: "Launching managed OpenCode (ACP).",
+    detail: "OpenCode is starting.",
     tone: "busy",
   }),
   unlicensed: (status) => ({
@@ -51,7 +58,7 @@ const STATE_VIEWS: Record<AcpSupervisorState, (status: AcpStatusResponse) => Sta
   }),
   error: (status) => ({
     label: "OpenCode error",
-    detail: status.lastErrorDetail ?? "OpenCode stopped unexpectedly.",
+    detail: acpStoppedText(status.lastError),
     tone: "error",
   }),
   stopped,
@@ -77,4 +84,42 @@ export function acpStatusView(
   // A server from another version may send a state this client doesn't know.
   const view = Object.hasOwn(STATE_VIEWS, status.state) ? STATE_VIEWS[status.state] : stopped;
   return { ...view(status), pendingPermissions: 0 };
+}
+
+const INDICATOR_TONE: Record<AcpStatusTone, AiIndicatorTone> = {
+  active: "connected",
+  busy: "connected",
+  // The warning colour: it waits for the person.
+  attention: "solo",
+  muted: "not-connected",
+  error: "not-connected",
+};
+
+/**
+ * The status bar's AI pill. With another agent chosen it shows that agent,
+ * except where the pill says something that holds whichever agent runs: the
+ * licence, Solo, and chat set to a local model.
+ */
+export function agentIndicatorView(
+  agent: AcpStatusBadgeView | null,
+  input: AiIndicatorInput,
+): AiIndicatorView | null {
+  if (agent === null || input.aiNotice !== null || input.soloMode || input.localChat != null) {
+    return aiIndicatorView(input);
+  }
+  const busy = agent.tone === "busy";
+  return withSessionCount(
+    {
+      label: agent.label,
+      tone: INDICATOR_TONE[agent.tone],
+      dataState: "other-agent",
+      canAnimate: false,
+      // Its own turn is the activity shown, never another session's.
+      pulse: busy,
+      ownActivity: null,
+      title: agent.detail,
+      ariaLabel: `${agent.label}. ${agent.detail}`,
+    },
+    input.sessionCount,
+  );
 }

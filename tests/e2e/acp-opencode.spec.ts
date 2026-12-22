@@ -23,7 +23,7 @@ test.describe("OpenCode ACP managed agent (ADR-060)", () => {
     await expect(page.getByTestId("settings-opencode-acp-controls")).toBeVisible();
   });
 
-  test("streams an OpenCode reply in Chat and resolves a permission card", async ({ page }) => {
+  test("shows OpenCode in the chat strip after a message", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("chat-tab").click();
     await expect(page.getByTestId("acp-chat-bar")).toBeVisible();

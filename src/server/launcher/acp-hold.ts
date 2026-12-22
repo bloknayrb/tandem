@@ -1,7 +1,8 @@
 /** Whether another managed agent (ADR-060) is selected, so Claude must not start. */
 export interface AcpPeriod {
   held: () => boolean;
-  subscribe: (cb: (held: boolean) => void) => () => void;
+  /** `cb` resolves once the launcher has done what the change asks. */
+  subscribe: (cb: (held: boolean) => Promise<void>) => () => void;
 }
 
 export function acpPeriodHeld(opts: { acpPeriod?: AcpPeriod }): boolean {
@@ -14,7 +15,7 @@ export function acpPeriodHeld(opts: { acpPeriod?: AcpPeriod }): boolean {
 
 export function subscribeAcpPeriod(
   opts: { acpPeriod?: AcpPeriod },
-  cb: (held: boolean) => void,
+  cb: (held: boolean) => Promise<void>,
 ): void {
   opts.acpPeriod?.subscribe(cb);
 }

@@ -6,7 +6,7 @@
 import type { ToolErrorCode } from "../../shared/types.js";
 import { getSubscriberCount } from "../events/queue.js";
 import { resolveToolCaller, type ToolCaller } from "../sessions/caller.js";
-import { logLimited, noteRecordPoll } from "../sessions/ownership.js";
+import { logLimited, noteRecordPoll, TANDEM_OWNER_ID } from "../sessions/ownership.js";
 import { takeWakeAdvisory } from "./wake-advisory.js";
 
 export type McpToolResult = {
@@ -198,7 +198,7 @@ export function withErrorBoundary<TArgs extends Record<string, unknown>>(
         return mcpError("INTERNAL_ERROR", noCallerRefusalMessage(toolName));
       }
       if (toolName === "tandem_checkInbox") noteRecordPoll(caller.ownerId);
-      return withWakeAdvisory(await handler(args, caller));
+      return withWakeAdvisory(await handler(args, caller), caller);
     } catch (err) {
       console.error(`[Tandem] Tool ${toolName} threw:`, err);
       // Not decorated: `mcpError` tags it, and an error envelope is written for
@@ -223,9 +223,9 @@ export function withErrorBoundary<TArgs extends Record<string, unknown>>(
  * The result object is REPLACED rather than mutated, so a caller holding the
  * original (and the WeakSet keyed on it) sees no change.
  */
-function withWakeAdvisory(result: McpToolResult): McpToolResult {
+function withWakeAdvisory(result: McpToolResult, caller: ToolCaller): McpToolResult {
   if (isErrorEnvelope(result)) return result;
-  const advisory = takeWakeAdvisory(getSubscriberCount());
+  const advisory = takeWakeAdvisory(getSubscriberCount(), caller.ownerId === TANDEM_OWNER_ID);
   if (advisory === null) return result;
   return { ...result, content: [...result.content, { type: "text" as const, text: advisory }] };
 }

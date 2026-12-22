@@ -6,8 +6,8 @@ import { resolveAppDataDir } from "../platform.js";
 
 /**
  * Persisted ACP settings (`<app-data>/acp-settings.json`, ADR-060).
- * Stores start mode (`auto` | `on-click` | `off`), idle timeout, and optional
- * working directory independently of Claude's `launcher-settings.json`.
+ * Start mode (`auto` | `on-click` | `off`) and idle timeout, kept apart from
+ * Claude's `launcher-settings.json`.
  */
 
 export const ACP_SETTINGS_FILE_NAME = "acp-settings.json";
@@ -48,9 +48,6 @@ export function readAcpSettings(baseDir: string = resolveAppDataDir()): AcpSetti
   return {
     startMode: isStartMode(rec.startMode) ? rec.startMode : base.startMode,
     idleTimeoutMs: clampIdleTimeout(rec.idleTimeoutMs, base.idleTimeoutMs),
-    ...(typeof rec.workingDirectory === "string" && rec.workingDirectory.length > 0
-      ? { workingDirectory: rec.workingDirectory }
-      : {}),
   };
 }
 
@@ -66,15 +63,24 @@ export async function updateAcpSettings(
         ? clampIdleTimeout(patch.idleTimeoutMs, prev.idleTimeoutMs)
         : prev.idleTimeoutMs,
   };
-  const wd =
-    patch.workingDirectory === null
-      ? undefined
-      : typeof patch.workingDirectory === "string" && patch.workingDirectory.length > 0
-        ? patch.workingDirectory
-        : prev.workingDirectory;
-  if (wd !== undefined) next.workingDirectory = wd;
-
   const disk = { version: ACP_SETTINGS_VERSION, ...next };
   await atomicWriteConfigFile(acpSettingsPath(baseDir), `${JSON.stringify(disk, null, 2)}\n`);
   return next;
+}
+
+export interface AcpSettingsStore {
+  read(): AcpSettings;
+  update(patch: AcpSettingsPatch): Promise<AcpSettings>;
+}
+
+/** The settings, read from disk once: nothing else writes that file. */
+export function createAcpSettingsStore(baseDir: string = resolveAppDataDir()): AcpSettingsStore {
+  let current = readAcpSettings(baseDir);
+  return {
+    read: () => current,
+    update: async (patch) => {
+      current = await updateAcpSettings(patch, baseDir);
+      return current;
+    },
+  };
 }

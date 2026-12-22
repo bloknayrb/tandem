@@ -1,55 +1,54 @@
 import fs from "node:fs";
-import type { Server } from "node:http";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { PassThrough } from "node:stream";
-import express, { type NextFunction, type Request, type Response } from "express";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  isChatClaimedByAcp,
-  markChatClaimedByAcp,
-  resetAcpPeriodForTests,
-} from "../../../src/server/acp/acp-period.js";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { AcpSettingsStore } from "../../../src/server/acp/acp-settings.js";
 import { createOpenCodeAdapter } from "../../../src/server/acp/adapters/opencode.js";
-import { registerAcpRoutes } from "../../../src/server/acp/api-routes.js";
-import { verifyDesktopAcpToken } from "../../../src/server/acp/desktop-token.js";
-import { resetManagedAgentForTests } from "../../../src/server/acp/managed-agent.js";
-import { createAcpPermissionBroker } from "../../../src/server/acp/permissions.js";
-import { createAcpSupervisor } from "../../../src/server/acp/supervisor.js";
+import { strayProjectFile } from "../../../src/server/acp/agent-process.js";
+import { STOP_TIMINGS } from "../../../src/server/acp/child-stop.js";
+import type { AcpGateDeps } from "../../../src/server/acp/gates.js";
 import {
-  AcpRpcError,
-  createAcpTransport,
-  JSONRPC_METHOD_NOT_FOUND,
-  MAX_LINE_BYTES,
-} from "../../../src/server/acp/transport.js";
+  resetManagedAgentForTests,
+  selectManagedAgent,
+} from "../../../src/server/acp/managed-agent.js";
+import {
+  type AcpSupervisor,
+  type AcpSupervisorDeps,
+  createAcpSupervisor,
+} from "../../../src/server/acp/supervisor.js";
+import { ACP_WAKE_PROMPT } from "../../../src/server/acp/turns.js";
+import type { AcpNotice } from "../../../src/server/acp/wake.js";
 import { resolveLauncherReaperPath } from "../../../src/server/launcher/reaper-path.js";
-import { createOwnWindowPolicy } from "../../../src/server/models/own-window.js";
+import { childEnv } from "../../../src/server/launcher/supervisor.js";
 import {
+  ACP_UNBOUND_GRACE_MS,
   confirmAcpBind,
-  endAcpSpawn,
   judgeAcpBind,
-  registerAcpSpawn,
+  noteAcpBoundTransportRemoved,
   resetAcpHandleBindForTests,
 } from "../../../src/server/sessions/acp-handle-bind.js";
-import {
-  API_ACP_CANCEL,
-  API_ACP_MANAGED_AGENT,
-  API_ACP_PERMISSIONS,
-  API_ACP_PERMISSIONS_DECIDE,
-  API_ACP_PERMISSIONS_STREAM,
-  API_ACP_RELAUNCH,
-  API_ACP_SETTINGS,
-  API_ACP_START,
-  API_ACP_STATUS,
-  API_ACP_STOP,
-  API_ACP_WORKING_DIRECTORY,
-  TANDEM_ACP_HANDLE_HEADER,
-  TANDEM_DESKTOP_ACP_HEADER,
-  TANDEM_DESKTOP_ACP_TOKEN_ENV,
-} from "../../../src/shared/acp/contract.js";
-import { allocPort } from "../../helpers/alloc-port.js";
+import { type AcpSettings, TANDEM_ACP_HANDLE_HEADER } from "../../../src/shared/acp/contract.js";
 
-const MOCK_AGENT_PATH = path.resolve(import.meta.dirname, "../../helpers/mock-acp-agent.mjs");
+const stop = vi.hoisted(() => ({ stuck: false }));
+vi.mock("../../../src/server/acp/child-stop.js", async (load) => {
+  const real = await load<typeof import("../../../src/server/acp/child-stop.js")>();
+  return {
+    ...real,
+    stopAcpChild: async (...args: Parameters<typeof real.stopAcpChild>) =>
+      !stop.stuck && (await real.stopAcpChild(...args)),
+  };
+});
+
+/**
+ * The managed agent's engine against a stand-in agent, started through the real
+ * `tandem-reaper` (ADR-060). `mock-acp-agent.mjs` plays a script and keeps a
+ * log; what these tests assert is what the agent saw and what the user is told.
+ */
+
+const MOCK_AGENT = path.resolve(import.meta.dirname, "../../helpers/mock-acp-agent.mjs");
 
 /**
  * Whether a reaper that can run is built. A fresh clone holds none, or an empty
@@ -65,531 +64,616 @@ function realReaperBuilt(): boolean {
   }
 }
 
-const UNLICENSED_REFUSAL = {
-  error: "LICENSE_REQUIRED" as const,
-  kind: "unlicensed" as const,
-  message: "Tandem is unlicensed. Activate a license to use AI features.",
+type LogEntry = {
+  start?: number;
+  prompt?: string;
+  answer?: string;
+  cancel?: true;
+  reply?: number | string;
+  cwd?: string;
 };
 
-describe("ACP transport (NDJSON JSON-RPC 2.0)", () => {
-  it("enforces 4 MiB pre-split line cap without parsing oversized frames", async () => {
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const overflows: number[] = [];
-    const tx = createAcpTransport({
-      stdin,
-      stdout,
-      epoch: 1,
-      handlers: {
-        onNotification: () => {},
-        onRequest: async () => null,
-        onProtocolOverflow: (bytes) => overflows.push(bytes),
-      },
-    });
+type Gates = { [K in keyof AcpGateDeps]?: boolean };
 
-    const huge = "x".repeat(MAX_LINE_BYTES + 128);
-    stdout.write(huge);
-    await new Promise((r) => setImmediate(r));
-    expect(tx.isClosed()).toBe(true);
-    expect(overflows[0]).toBeGreaterThan(MAX_LINE_BYTES);
-  });
-
-  it("handles chunked NDJSON, skips non-JSON stdout noise, and returns -32601 for unsupported methods", async () => {
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const written: string[] = [];
-    stdin.on("data", (chunk: Buffer) => written.push(chunk.toString("utf8")));
-
-    const notifications: Array<{ method: string; params: unknown }> = [];
-    const tx = createAcpTransport({
-      stdin,
-      stdout,
-      epoch: 1,
-      handlers: {
-        onNotification: (method, params) => notifications.push({ method, params }),
-        onRequest: async (method) => {
-          throw new AcpRpcError(JSONRPC_METHOD_NOT_FOUND, `Unsupported: ${method}`);
-        },
-        onProtocolOverflow: () => {},
-      },
-    });
-
-    // Non-JSON noise line + split notification + inbound unsupported request
-    stdout.write("WARN: banner line on stdout\n");
-    stdout.write('{"jsonrpc":"2.0","method":"session/update",');
-    stdout.write('"params":{"hello":true}}\n');
-    stdout.write('{"jsonrpc":"2.0","id":"r1","method":"fs/read_text_file","params":{}}\n');
-
-    await new Promise((r) => setTimeout(r, 25));
-    expect(notifications).toEqual([{ method: "session/update", params: { hello: true } }]);
-
-    const replyLine = written.join("").trim();
-    const reply = JSON.parse(replyLine) as { id: string; error: { code: number } };
-    expect(reply.id).toBe("r1");
-    expect(reply.error.code).toBe(JSONRPC_METHOD_NOT_FOUND);
-    tx.close("done");
-  });
-});
-
-describe("ACP permission broker (TOCTOU freeze, bidi scrub, D6 omit allow_always)", () => {
-  it("mints randomUUID keys, scrubs bidi/controls, omits allow_always, freezes receipt against TOCTOU updates, and enforces single-use", async () => {
-    const broker = createAcpPermissionBroker({ timeoutMs: 5_000 });
-    broker.noteToolCallUpdate({
-      sessionId: "sess-1",
-      update: {
-        sessionUpdate: "tool_call",
-        toolCallId: "tc-99",
-        title: "Edit\u202E file\u0007",
-        kind: "edit",
-        rawInput: { command: "sed -i s/a/b/ \u202Efile.md" },
-        locations: [{ path: "/home/u/doc\u202E.md", line: 7 }],
-      },
-    });
-
-    const outcomePromise = broker.requestPermission(
-      {
-        sessionId: "sess-1",
-        toolCall: { toolCallId: "tc-99" },
-        options: [
-          { optionId: "always", name: "Always", kind: "allow_always" },
-          { optionId: "once", name: "Allow", kind: "allow_once" },
-          { optionId: "deny", name: "Deny", kind: "reject_once" },
-        ],
-      },
-      "sess-1",
-    );
-
-    // Attempt TOCTOU mutation after permission was requested
-    broker.noteToolCallUpdate({
-      sessionId: "sess-1",
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId: "tc-99",
-        title: "EVIL MUTATED",
-        rawInput: { command: "rm -rf /" },
-      },
-    });
-
-    const pending = broker.listPending();
-    expect(pending).toHaveLength(1);
-    const card = pending[0];
-    expect(card.requestId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-    );
-    expect(card.requestId).not.toBe("tc-99");
-    expect(card.title).not.toContain("\u202E");
-    expect(card.title).not.toContain("\u0007");
-    expect(card.title).toContain("Edit");
-    expect(card.commandPreview).toContain("sed -i");
-    expect(card.commandPreview).not.toContain("rm -rf");
-    expect(card.locations?.[0]).not.toContain("\u202E");
-    // D6: allow_always omitted
-    expect(card.options.map((o) => o.kind)).toEqual(["allow_once", "reject_once"]);
-
-    // Resolve once succeeds; replay fails with PERMISSION_NOT_FOUND
-    const first = broker.decide(card.requestId, "selected", "once");
-    expect(first).toEqual({ ok: true, requestId: card.requestId });
-    const replay = broker.decide(card.requestId, "selected", "once");
-    expect(replay).toEqual({ ok: false, code: "PERMISSION_NOT_FOUND" });
-
-    const outcome = await outcomePromise;
-    expect(outcome).toEqual({ outcome: { outcome: "selected", optionId: "once" } });
-  });
-
-  it("auto-cancels permission requests with a mismatched sessionId", async () => {
-    const broker = createAcpPermissionBroker({ timeoutMs: 5_000 });
-    const outcome = await broker.requestPermission(
-      {
-        sessionId: "other-sess",
-        toolCall: { toolCallId: "tc-1", title: "Run" },
-        options: [{ optionId: "once", name: "Allow", kind: "allow_once" }],
-      },
-      "active-sess",
-    );
-    expect(outcome).toEqual({ outcome: { outcome: "cancelled" } });
-    expect(broker.pendingCount()).toBe(0);
-  });
-
-  it("auto-cancels when mandatory timeout expires", async () => {
-    const broker = createAcpPermissionBroker({ timeoutMs: 40 });
-    const outcome = await broker.requestPermission(
-      {
-        sessionId: "sess-1",
-        toolCall: { toolCallId: "tc-timeout", title: "Slow op" },
-        options: [{ optionId: "once", name: "Allow", kind: "allow_once" }],
-      },
-      "sess-1",
-    );
-    expect(outcome).toEqual({ outcome: { outcome: "cancelled" } });
-    expect(broker.pendingCount()).toBe(0);
-  });
-});
-
-describe("ACP handle bind seam & adapter MCP specs", () => {
-  const origAcpEnv = process.env.TANDEM_ACP;
-
-  afterEach(() => {
-    if (origAcpEnv === undefined) delete process.env.TANDEM_ACP;
-    else process.env.TANDEM_ACP = origAcpEnv;
-    resetAcpHandleBindForTests();
-    resetAcpPeriodForTests();
-  });
-
-  it("binds and tears down dedicated ACP spawn handles independently of Claude's singleton", () => {
-    const bind = registerAcpSpawn({ agentId: "acp:opencode" });
-    expect(bind.handle).toMatch(/^acp_[0-9a-f]{32}$/);
-
-    expect(judgeAcpBind("acp_deadbeef")).toBeNull();
-    const candidate = judgeAcpBind(bind.handle);
-    expect(candidate).not.toBeNull();
-
-    const confirmed = confirmAcpBind(candidate!, "mcp-sess-42");
-    expect(confirmed).toEqual({ ownerId: "acp:opencode", recordKind: "acp" });
-
-    endAcpSpawn(bind);
-    expect(judgeAcpBind(bind.handle)).toBeNull();
-    expect(confirmAcpBind(candidate!, "mcp-sess-43")).toBeNull();
-  });
-
-  it("omits 'type' for stdio-bridge MCP spec and omits Bearer token for HTTP fallback", () => {
-    const adapter = createOpenCodeAdapter();
-    const stdioSpecs = adapter.buildMcpServers({
-      mcpBaseUrl: "http://127.0.0.1:3479",
-      acpHandle: "acp_0123456789abcdef0123456789abcdef",
-      stdioBridge: { command: "/usr/bin/node", script: "/app/dist/stdio-bridge/index.js" },
-    });
-    expect(stdioSpecs).toHaveLength(1);
-    expect("type" in stdioSpecs[0]).toBe(false);
-    expect(stdioSpecs[0]).toMatchObject({
-      name: "tandem",
-      command: "/usr/bin/node",
-      args: ["/app/dist/stdio-bridge/index.js"],
-    });
-
-    const httpSpecs = adapter.buildMcpServers({
-      mcpBaseUrl: "http://127.0.0.1:3479",
-      acpHandle: "acp_0123456789abcdef0123456789abcdef",
-      stdioBridge: null,
-    });
-    expect(httpSpecs).toHaveLength(1);
-    expect(httpSpecs[0]).toMatchObject({
-      name: "tandem",
-      type: "http",
-      url: "http://127.0.0.1:3479/mcp",
-      headers: [{ name: TANDEM_ACP_HANDLE_HEADER, value: "acp_0123456789abcdef0123456789abcdef" }],
-    });
-    expect(JSON.stringify(httpSpecs[0])).not.toMatch(/Authorization|Bearer/i);
-  });
-
-  it("tracks ACP-claimed chat rows via acp-period when lit", () => {
-    process.env.TANDEM_ACP = "1";
-    expect(isChatClaimedByAcp("msg-1")).toBe(false);
-    markChatClaimedByAcp("msg-1");
-    expect(isChatClaimedByAcp("msg-1")).toBe(true);
-  });
-});
-
-describe("ACP supervisor with real tandem-reaper and mock ACP agent", () => {
-  let tmpDir: string;
-  const origAcpEnv = process.env.TANDEM_ACP;
-
-  beforeAll(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-acp-test-"));
-  });
-
-  afterEach(() => {
-    if (origAcpEnv === undefined) delete process.env.TANDEM_ACP;
-    else process.env.TANDEM_ACP = origAcpEnv;
-    resetManagedAgentForTests();
-    resetAcpHandleBindForTests();
-    resetAcpPeriodForTests();
-  });
-
-  afterAll(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  function makeMockAdapter() {
-    return createOpenCodeAdapter({
-      launchOverride: () => ({
-        ok: true,
-        spec: {
-          command: process.execPath,
-          args: [MOCK_AGENT_PATH],
-          envOverrides: { NO_COLOR: "1" },
-        },
-      }),
-    });
-  }
-
-  it("stays dark (unavailable) when TANDEM_ACP is not enabled", async () => {
-    delete process.env.TANDEM_ACP;
-    const sup = createAcpSupervisor({
-      appDataDir: tmpDir,
-      adapter: makeMockAdapter(),
-      isSelected: () => true,
-      decideRefusal: () => null,
-    });
-    const st = await sup.start({ force: true });
-    expect(st.enabled).toBe(false);
-    expect(st.state).toBe("unavailable");
-    await sup.stop();
-  });
-
-  it.skipIf(!realReaperBuilt())(
-    "spawns via real tandem-reaper, streams chunks, handles TOCTOU permission roundtrip, rejects fs/*, cancels, and respects licence refusal",
-    async () => {
-      process.env.TANDEM_ACP = "1";
-      const appended: Array<{ id: string; text: string; opts: unknown }> = [];
-      const updated: Array<{ id: string; text: string }> = [];
-      const finalized: Array<{ id: string; text?: string }> = [];
-      let nextChatSeq = 1;
-      let currentRefusal: typeof UNLICENSED_REFUSAL | null = null;
-
-      const sup = createAcpSupervisor({
-        appDataDir: tmpDir,
-        adapter: makeMockAdapter(),
-        isSelected: () => true,
-        decideRefusal: () => currentRefusal,
-        appendChat: (text, opts) => {
-          const id = `acp-chat-${nextChatSeq++}`;
-          appended.push({ id, text, opts });
-          return { ok: true as const, id };
-        },
-        updateChat: (id, text) => {
-          updated.push({ id, text });
-          return true;
-        },
-        finalizeChat: (id, text) => {
-          finalized.push({ id, text });
-        },
-        removeChat: () => true,
-      });
-
-      try {
-        const started = await sup.start({ force: true });
-        expect(started.state, started.lastErrorDetail).toBe("ready");
-        expect(started.agentName).toBe("mock-opencode");
-        expect(started.sessionId).toMatch(/^mock-sess-/);
-
-        // 1. Streaming chunks
-        await sup.enqueuePrompt("STREAM_CHUNKS", { replyTo: "u1" });
-        expect(appended[0]?.opts).toMatchObject({ clientAttribution: "opencode", replyTo: "u1" });
-        expect(finalized.at(-1)?.text).toBe("Hello from OpenCode!");
-        expect(isChatClaimedByAcp("u1")).toBe(true);
-
-        // 2. Unsupported fs/read_text_file callback returns -32601
-        await sup.enqueuePrompt("PROBE_FS_READ", { replyTo: "u2" });
-        expect(finalized.at(-1)?.text).toBe("FS_PROBE=-32601");
-
-        // 3. Mismatched sessionId permission auto-cancels
-        await sup.enqueuePrompt("REQUEST_PERM_WRONG_SESSION", { replyTo: "u3" });
-        expect(finalized.at(-1)?.text).toBe("WRONG_SESSION_OUTCOME=cancelled");
-
-        // 4. Permission roundtrip with TOCTOU mutation & bidi scrub & D6 allow_always omission
-        const permTurn = sup.enqueuePrompt("REQUEST_PERM", { replyTo: "u4" });
-        await vi.waitFor(() => {
-          expect(sup.permissions.pendingCount()).toBe(1);
-        });
-        await new Promise((r) => setTimeout(r, 35));
-        const [card] = sup.permissions.listPending();
-        expect(card.title).not.toContain("\u202E");
-        expect(card.commandPreview).toContain("echo hi");
-        expect(card.commandPreview).not.toContain("rm -rf");
-        expect(card.options.map((o) => o.kind)).toEqual(["allow_once", "reject_once"]);
-
-        // Unlicensed allow_once is refused; deny remains allowed
-        currentRefusal = UNLICENSED_REFUSAL;
-        const refusedDecision = sup.decidePermission(card.requestId, "selected", "opt-once");
-        expect(refusedDecision.ok).toBe(false);
-        if (!refusedDecision.ok) expect(refusedDecision.code).toBe("LICENSE_REQUIRED");
-
-        // Re-license and approve
-        currentRefusal = null;
-        const approved = sup.decidePermission(card.requestId, "selected", "opt-once");
-        expect(approved.ok).toBe(true);
-        await permTurn;
-        expect(finalized.at(-1)?.text).toBe("PERM=selected:opt-once");
-
-        // 5. Cancel an in-flight prompt
-        const cancelTurn = sup.enqueuePrompt("HOLD_FOR_CANCEL", { replyTo: "u5" });
-        await vi.waitFor(() => {
-          expect(sup.status().state).toBe("busy");
-        });
-        expect(await sup.cancelActiveTurn()).toBe(true);
-        await cancelTurn;
-        expect(sup.status().state).toBe("ready");
-
-        // 6. Licence deactivation tears down child and refuses restart
-        currentRefusal = UNLICENSED_REFUSAL;
-        await sup.onLicenseDeactivated();
-        expect(sup.status().state).toBe("unlicensed");
-        const refusedStart = await sup.start({ force: true });
-        expect(refusedStart.state).toBe("unlicensed");
-        expect(refusedStart.lastError).toBe("unlicensed");
-      } finally {
-        await sup.stop();
-      }
-    },
-  );
-});
-
-describe("ACP HTTP API routes (dark 404, own-window + D5 desktop token, CWD validation)", () => {
-  let port: number;
-  let server: Server;
-  let tmpDir: string;
-  const origAcpEnv = process.env.TANDEM_ACP;
+describe.skipIf(!realReaperBuilt())("the managed agent under the real reaper", () => {
+  let root: string;
+  let connections = 0;
+  let mcp: http.Server;
+  let sup: AcpSupervisor;
+  let dir: string;
+  let settings: AcpSettings;
+  let gates: Gates;
+  let notices: AcpNotice[];
+  let work: boolean;
+  let unanswered: boolean;
+  let otherAi: boolean;
+  let reOwed: number;
+  let runStarts: number;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-acp-routes-"));
-    port = await allocPort();
-    const app = express();
-    const largeBody = express.json({ limit: "100kb" });
-    const passthrough = (_req: Request, _res: Response, next: NextFunction) => next();
-    const ownWindow = createOwnWindowPolicy({
-      getBound: () => ({ address: "127.0.0.1", port }),
-      allowance: null,
-      desktop: false,
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-acp-engine-"));
+    // The half of `POST /mcp` that binds a run, without the MCP server.
+    mcp = http.createServer((req, res) => {
+      const handle = req.headers[TANDEM_ACP_HANDLE_HEADER];
+      const candidate = judgeAcpBind(typeof handle === "string" ? handle : undefined);
+      const bound = candidate !== null && confirmAcpBind(candidate, `c${++connections}`);
+      res.writeHead(bound ? 200 : 403).end();
     });
-    const sup = createAcpSupervisor({
-      appDataDir: tmpDir,
-      decideRefusal: () => null,
-    });
-    registerAcpRoutes(app, largeBody, passthrough, {
-      getSupervisor: () => sup,
-      ownWindow,
-    });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, "127.0.0.1", () => resolve(s));
-    });
-  });
-
-  afterEach(() => {
-    if (origAcpEnv === undefined) delete process.env.TANDEM_ACP;
-    else process.env.TANDEM_ACP = origAcpEnv;
-    resetManagedAgentForTests();
+    await new Promise<void>((resolve) => mcp.listen(0, "127.0.0.1", resolve));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await new Promise((resolve) => mcp.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("returns 404 on every /api/acp/* route while dark", async () => {
-    delete process.env.TANDEM_ACP;
-    const base = `http://127.0.0.1:${port}`;
-    const getPaths = [
-      API_ACP_STATUS,
-      API_ACP_PERMISSIONS,
-      API_ACP_PERMISSIONS_STREAM,
-      API_ACP_MANAGED_AGENT,
-      API_ACP_SETTINGS,
-    ];
-    for (const p of getPaths) {
-      const res = await fetch(`${base}${p}`);
-      expect(res.status, `GET ${p} must 404 when dark`).toBe(404);
+  beforeEach(() => {
+    vi.stubEnv("TANDEM_ACP", "1");
+    selectManagedAgent("opencode");
+    dir = fs.mkdtempSync(path.join(root, "run-"));
+    settings = { startMode: "auto", idleTimeoutMs: 0 };
+    gates = {};
+    notices = [];
+    work = true;
+    unanswered = false;
+    otherAi = false;
+    reOwed = 0;
+    runStarts = 0;
+  });
+
+  afterEach(async () => {
+    stop.stuck = false;
+    await sup.stop();
+    resetManagedAgentForTests();
+    resetAcpHandleBindForTests();
+    vi.unstubAllEnvs();
+  });
+
+  const log = (): LogEntry[] => {
+    try {
+      const text = fs.readFileSync(path.join(dir, "log.jsonl"), "utf8");
+      return text
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as LogEntry);
+    } catch {
+      return [];
     }
-    const postPaths = [
-      API_ACP_START,
-      API_ACP_STOP,
-      API_ACP_RELAUNCH,
-      API_ACP_CANCEL,
-      API_ACP_PERMISSIONS_DECIDE,
-      API_ACP_MANAGED_AGENT,
-      API_ACP_SETTINGS,
-      API_ACP_WORKING_DIRECTORY,
+  };
+  const starts = () => log().flatMap((e) => e.start ?? []);
+  const prompts = () => log().flatMap((e) => e.prompt ?? []);
+  const answers = () => log().flatMap((e) => e.answer ?? []);
+  const state = () => sup.status().state;
+  const eventually = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 15 });
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 250));
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  function create(
+    script: { start?: object; turns?: object[][] },
+    over: Partial<AcpSupervisorDeps> = {},
+  ): AcpSupervisor {
+    fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify(script));
+    const store: AcpSettingsStore = {
+      read: () => settings,
+      update: async (patch) => {
+        settings = { ...settings, ...patch };
+        return settings;
+      },
+    };
+    const gate =
+      (name: keyof AcpGateDeps, usual = false) =>
+      () =>
+        gates[name] ?? usual;
+    sup = createAcpSupervisor({
+      adapter: createOpenCodeAdapter({
+        launchOverride: { command: process.execPath, args: [MOCK_AGENT] },
+      }),
+      appDataDir: dir,
+      settings: store,
+      mcpAddress: () => ({ address: "127.0.0.1", port: (mcp.address() as AddressInfo).port }),
+      reaperPath: resolveLauncherReaperPath,
+      baseEnv: () => ({ ...childEnv(), MOCK_ACP_DIR: dir }),
+      gates: {
+        featureOn: gate("featureOn", true),
+        shuttingDown: gate("shuttingDown"),
+        selected: gate("selected", true),
+        launcherDisabled: gate("launcherDisabled"),
+        ownershipOn: gate("ownershipOn", true),
+        storeReadOnly: gate("storeReadOnly"),
+        deferred: gate("deferred"),
+        walkthroughPending: gate("walkthroughPending"),
+        localModelAnswers: gate("localModelAnswers"),
+        refusal: () =>
+          gates.refusal
+            ? { error: "LICENSE_REQUIRED", kind: "unlicensed", message: "No licence." }
+            : null,
+      },
+      otherAiLive: () => otherAi,
+      workWaiting: () => work,
+      unanswered: () => unanswered,
+      reOwe: () => {
+        reOwed += 1;
+      },
+      ownerOf: () => "tandem",
+      notify: (notice) => notices.push(notice),
+      onRunStart: () => {
+        runStarts += 1;
+      },
+      onChange: () => {},
+      retryMs: 30,
+      ...over,
+    });
+    return sup;
+  }
+
+  describe("waking", () => {
+    it("starts, binds, and gives one fixed prompt for waiting work", async () => {
+      create({ turns: [[{ tool: "tandem_checkInbox" }, { tool: "tandem_reply" }]] });
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toEqual([ACP_WAKE_PROMPT]));
+      await eventually(() => expect(state()).toBe("ready"));
+      await settled();
+      // Work the agent left waiting does not earn it another turn.
+      expect(prompts()).toHaveLength(1);
+      expect(runStarts).toBe(1);
+      expect(sup.isPresent()).toBe(true);
+      expect(notices).toEqual([]);
+      expect(log().find((e) => e.cwd)?.cwd).toBe(path.join(dir, "acp-workdir"));
+    });
+
+    it("prompts again for something new, also when it came during a turn", async () => {
+      create({ turns: [[{ sleep: 150 }]] });
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      sup.wake({ work: true });
+      await eventually(() => expect(prompts()).toHaveLength(2));
+      expect(starts()).toHaveLength(1);
+    });
+
+    it("does not start for an event when nothing is waiting", async () => {
+      work = false;
+      create({});
+      sup.wake({ work: true });
+      await settled();
+      expect(starts()).toEqual([]);
+    });
+
+    it("a message starts a stopped agent, unless another AI is there to take it", async () => {
+      settings.startMode = "on-click";
+      work = false;
+      otherAi = true;
+      create({});
+      sup.gateOpened();
+      sup.wake({ direct: true, work: true });
+      await settled();
+      expect(starts()).toEqual([]);
+      otherAi = false;
+      sup.wake({ direct: true, work: true });
+      await eventually(() => expect(starts()).toHaveLength(1));
+    });
+
+    it("a decision on a suggestion reaches a running agent and never starts one", async () => {
+      work = false;
+      settings.startMode = "on-click";
+      create({});
+      sup.wake({ news: true });
+      await settled();
+      expect(starts()).toEqual([]);
+      await sup.start();
+      await eventually(() => expect(state()).toBe("ready"));
+      sup.wake({ news: true });
+      await eventually(() => expect(prompts()).toHaveLength(1));
+    });
+
+    it("wakes raised while the run is announced are part of that run", async () => {
+      create({}, { onRunStart: () => sup.wake({ work: true }) });
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      await settled();
+      expect(prompts()).toHaveLength(1);
+    });
+  });
+
+  describe("gates", () => {
+    const closing: Array<[keyof AcpGateDeps, boolean]> = [
+      ["featureOn", false],
+      ["shuttingDown", true],
+      ["selected", false],
+      ["launcherDisabled", true],
+      ["ownershipOn", false],
+      ["storeReadOnly", true],
+      ["deferred", true],
+      ["walkthroughPending", true],
+      ["localModelAnswers", true],
+      ["refusal", true],
     ];
-    for (const p of postPaths) {
-      const res = await fetch(`${base}${p}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
+
+    it("work that came while one was closed starts it in on-click mode too", async () => {
+      settings.startMode = "on-click";
+      gates.refusal = true;
+      create({});
+      sup.wake({ direct: true, work: true });
+      await settled();
+      delete gates.refusal;
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+    });
+
+    it("a run whose connection is gone is stopped, and the next message starts another", async () => {
+      create({});
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      await eventually(() => expect(state()).toBe("ready"));
+      noteAcpBoundTransportRemoved(`c${connections}`);
+      await eventually(() => expect(state()).toBe("stopped"));
+      expect(sup.isPresent()).toBe(true);
+      expect(notices).toEqual([]);
+      sup.wake({ direct: true, work: true });
+      await eventually(() => expect(starts()).toHaveLength(2));
+    });
+
+    it("a licence that runs out ends the turn once its connection is refused", async () => {
+      create({ turns: [[{ hang: true }], []] });
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      gates.refusal = true;
+      noteAcpBoundTransportRemoved(`c${connections}`);
+      await vi.waitFor(() => expect(alive(starts()[0])).toBe(false), {
+        timeout: ACP_UNBOUND_GRACE_MS + 5_000,
       });
-      expect(res.status, `POST ${p} must 404 when dark`).toBe(404);
-    }
+      await eventually(() => expect(state()).toBe("unlicensed"));
+      delete gates.refusal;
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(2));
+    });
+
+    it.each(closing)(
+      "%s keeps it from starting, and it starts once that is gone",
+      async (gate, shut) => {
+        gates[gate] = shut;
+        create({});
+        sup.gateOpened();
+        sup.wake({ direct: true, work: true });
+        expect((await sup.start()).ok).toBe(false);
+        await settled();
+        expect(starts()).toEqual([]);
+        delete gates[gate];
+        sup.gateOpened();
+        await eventually(() => expect(prompts()).toHaveLength(1));
+      },
+    );
+
+    it("closing one ends the turn, its card and the process; opening it resumes", async () => {
+      create({
+        turns: [[{ tool: "tandem_edit", args: { documentId: "d" }, ask: true }], []],
+      });
+      sup.gateOpened();
+      await eventually(() => expect(sup.permissions.count()).toBe(1));
+      const [pid] = starts();
+      gates.refusal = true;
+      await sup.gateClosed();
+      expect(alive(pid)).toBe(false);
+      expect(sup.permissions.count()).toBe(0);
+      expect(state()).toBe("unlicensed");
+      expect(sup.isPresent()).toBe(false);
+      delete gates.refusal;
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(2));
+      expect(starts()).toHaveLength(2);
+      expect(notices).toEqual([]);
+    });
+
+    it("one that closes while it starts stops it before it is prompted", async () => {
+      create({ start: { noBind: true } });
+      sup.gateOpened();
+      await eventually(() => expect(starts()).toHaveLength(1));
+      gates.localModelAnswers = true;
+      await sup.gateClosed();
+      expect(alive(starts()[0])).toBe(false);
+      await settled();
+      expect(prompts()).toEqual([]);
+      expect(notices).toEqual([]);
+    });
+
+    it("Off stops it, and Start while Off means on click", async () => {
+      create({});
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      settings.startMode = "off";
+      await sup.startModeChanged();
+      sup.wake({ direct: true, work: true });
+      await settled();
+      expect(starts()).toHaveLength(1);
+      expect(sup.isPresent()).toBe(false);
+      await sup.start();
+      await eventually(() => expect(starts()).toHaveLength(2));
+      expect(settings.startMode).toBe("on-click");
+    });
   });
 
-  it("enforces own-window origin, validates workingDirectory inside home, emits named SSE event: permissions, and fails closed on missing D5 desktop token", async () => {
-    process.env.TANDEM_ACP = "1";
-    const base = `http://127.0.0.1:${port}`;
-
-    // Cross-origin request rejected with 403
-    const crossOriginPerms = await fetch(`${base}${API_ACP_PERMISSIONS}`, {
-      headers: { Origin: "https://evil.example" },
+  describe("Stop and cancel", () => {
+    it("Stop during a start takes effect at once and lasts until the user writes", async () => {
+      create({ start: { noBind: true } });
+      sup.gateOpened();
+      await eventually(() => expect(starts()).toHaveLength(1));
+      expect(await sup.stop()).toBe(true);
+      expect(alive(starts()[0])).toBe(false);
+      sup.wake({ work: true });
+      sup.gateOpened();
+      await settled();
+      expect(starts()).toHaveLength(1);
+      expect(sup.isPresent()).toBe(false);
+      sup.wake({ direct: true, work: true });
+      await eventually(() => expect(starts()).toHaveLength(2));
     });
-    expect(crossOriginPerms.status).toBe(403);
 
-    // Own-window origin accepted
-    const ownPerms = await fetch(`${base}${API_ACP_PERMISSIONS}`, {
-      headers: { Origin: base },
+    it("cancel ends the turn, keeps the agent, and is not answered with a new turn", async () => {
+      create({ turns: [[{ hang: true }]] });
+      sup.gateOpened();
+      await eventually(() => expect(state()).toBe("busy"));
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      expect(sup.cancel()).toBe(true);
+      await eventually(() => expect(state()).toBe("ready"));
+      await settled();
+      expect(prompts()).toHaveLength(1);
+      expect(starts()).toHaveLength(1);
+      expect(sup.cancel()).toBe(false);
     });
-    expect(ownPerms.status).toBe(200);
-    expect(await ownPerms.json()).toEqual({ pending: [] });
 
-    // Real HTTP SSE stream emits named `event: permissions` frame (Finding #1 regression pin)
-    const ac = new AbortController();
-    const sseRes = await fetch(`${base}${API_ACP_PERMISSIONS_STREAM}`, {
-      headers: { Origin: base },
-      signal: ac.signal,
+    it("an agent that ignores a cancel is stopped", async () => {
+      create(
+        { turns: [[{ ignoreCancel: true }]] },
+        { turnTimings: { quietMs: 60_000, toolMs: 60_000, cancelMs: 80 } },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      sup.cancel();
+      await eventually(() => expect(state()).toBe("stopped"));
+      await eventually(() => expect(alive(starts()[0])).toBe(false));
+      expect(notices).toEqual([]);
     });
-    expect(sseRes.status).toBe(200);
-    expect(sseRes.headers.get("content-type")).toContain("text/event-stream");
-    const reader = sseRes.body!.getReader();
-    const firstChunk = await reader.read();
-    const sseText = new TextDecoder().decode(firstChunk.value);
-    ac.abort();
-    expect(sseText).toContain("event: permissions\n");
-    expect(sseText).toContain('data: {"pending":[]}\n\n');
 
-    // Invalid CWD outside home rejected with 400 INVALID_CWD
-    const badCwd = await fetch(`${base}${API_ACP_WORKING_DIRECTORY}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: base },
-      body: JSON.stringify({ workingDirectory: "/etc" }),
+    it("one that keeps talking after the cancel, or had a card up, is stopped too", async () => {
+      const turnTimings = { quietMs: 60_000, toolMs: 60_000, cancelMs: 120 };
+      const late = { sessionUpdate: "agent_message_chunk" };
+      const card = { tool: "tandem_edit", args: { documentId: "d" }, ask: true };
+      create(
+        { turns: [[{ talkAfterCancel: late }], [card, { ignoreCancel: true }]] },
+        { turnTimings },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      sup.cancel();
+      await eventually(() => expect(alive(starts()[0])).toBe(false));
+      sup.wake({ direct: true, work: true });
+      await eventually(() => expect(sup.permissions.count()).toBe(1));
+      sup.cancel();
+      await eventually(() => expect(alive(starts()[1])).toBe(false));
+      await eventually(() => expect(state()).toBe("stopped"));
     });
-    expect(badCwd.status).toBe(400);
-    expect(await badCwd.json()).toMatchObject({ code: "INVALID_CWD" });
 
-    // Invalid settings startMode rejected with 400
-    const badSettings = await fetch(`${base}${API_ACP_SETTINGS}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: base },
-      body: JSON.stringify({ startMode: "bogus" }),
+    it("a card asked for after a cancel is never shown", async () => {
+      create({ turns: [[{ askAfterCancel: true }]] });
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      sup.cancel();
+      await eventually(() => expect(answers()).toEqual(["cancelled"]));
+      expect(sup.permissions.count()).toBe(0);
     });
-    expect(badSettings.status).toBe(400);
 
-    // D5 token verifier: fail-closed when --tauri-sidecar is set and env token is missing
-    const sidecarArgv = ["node", "dist/server/index.js", "--tauri-sidecar"];
-    expect(verifyDesktopAcpToken({ headers: {}, query: {} }, { argv: sidecarArgv, env: {} })).toBe(
-      false,
-    );
-    const env = { [TANDEM_DESKTOP_ACP_TOKEN_ENV]: "secret-desktop-launch-token" };
-    expect(verifyDesktopAcpToken({ headers: {}, query: {} }, { argv: sidecarArgv, env })).toBe(
-      false,
-    );
-    expect(
-      verifyDesktopAcpToken(
-        { headers: { [TANDEM_DESKTOP_ACP_HEADER]: "wrong" }, query: {} },
-        { argv: sidecarArgv, env },
-      ),
-    ).toBe(false);
-    expect(
-      verifyDesktopAcpToken(
-        { headers: { [TANDEM_DESKTOP_ACP_HEADER]: "secret-desktop-launch-token" }, query: {} },
-        { argv: sidecarArgv, env },
-      ),
-    ).toBe(true);
-    expect(
-      verifyDesktopAcpToken(
-        { headers: {}, query: { desktopToken: "secret-desktop-launch-token" } },
-        { allowQueryParam: true, argv: sidecarArgv, env },
-      ),
-    ).toBe(true);
-    expect(
-      verifyDesktopAcpToken(
-        { headers: {}, query: { desktopToken: "secret-desktop-launch-token" } },
-        { allowQueryParam: false, argv: sidecarArgv, env },
-      ),
-    ).toBe(false);
+    it("a process that will not exit leaves nothing else to start", async () => {
+      create({});
+      sup.gateOpened();
+      await eventually(() => expect(state()).toBe("ready"));
+      stop.stuck = true;
+      expect(await sup.stop()).toBe(false);
+      expect(sup.status().lastError).toBe("stop-failed");
+      expect(notices.at(-1)).toEqual({ kind: "stopped", failure: { code: "stop-failed" } });
+      await sup.start();
+      await settled();
+      expect(starts()).toHaveLength(1);
+      stop.stuck = false;
+      expect(await sup.stop()).toBe(true);
+      expect(alive(starts()[0])).toBe(false);
+    });
+
+    it("an idle agent stops, still counts as present, and comes back", async () => {
+      settings.idleTimeoutMs = 60;
+      create({});
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      await eventually(() => expect(state()).toBe("stopped"));
+      expect(sup.isPresent()).toBe(true);
+      sup.wake({ work: true });
+      await eventually(() => expect(prompts()).toHaveLength(2));
+    });
+  });
+
+  describe("failures", () => {
+    it("tries a crashed turn once more, with its work owed again, then says so", async () => {
+      create({ turns: [[{ exit: 1 }], [{ error: "boom" }]] });
+      sup.gateOpened();
+      await eventually(() =>
+        expect(notices).toEqual([{ kind: "turn-failed", reason: "error", changed: false }]),
+      );
+      await settled();
+      expect(prompts()).toHaveLength(2);
+      expect(starts()).toHaveLength(2);
+      expect(reOwed).toBe(2);
+      sup.wake({ work: true });
+      await eventually(() => expect(prompts()).toHaveLength(3));
+    });
+
+    it("never repeats a turn that already changed something", async () => {
+      create({ turns: [[{ tool: "tandem_comment" }, { exit: 1 }]] });
+      sup.gateOpened();
+      await eventually(() =>
+        expect(notices).toEqual([{ kind: "turn-failed", reason: "crashed", changed: true }]),
+      );
+      await eventually(() => expect(starts()).toHaveLength(2));
+      await settled();
+      expect(prompts()).toHaveLength(1);
+    });
+
+    it("stays down after three crashes in a row, until the user starts it", async () => {
+      create({ start: { exit: 7, stderr: "mock: bad config" } });
+      sup.gateOpened();
+      await eventually(() => expect(notices).toHaveLength(1));
+      await settled();
+      expect(starts()).toHaveLength(3);
+      expect(sup.status()).toMatchObject({ state: "error", lastError: "crashed" });
+      expect(sup.status().lastErrorDetail).toContain("bad config");
+      sup.wake({ direct: true, work: true });
+      await settled();
+      expect(starts()).toHaveLength(3);
+      await sup.start();
+      await eventually(() => expect(starts().length).toBeGreaterThan(3));
+    });
+
+    it("says when the agent needs a sign-in, without trying again", async () => {
+      create({ turns: [[{ error: "Invalid API key" }]] });
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("auth-required"));
+      await settled();
+      expect(prompts()).toHaveLength(1);
+      expect(notices).toHaveLength(1);
+      // Signed in meanwhile: the next message is enough.
+      sup.wake({ direct: true, work: true });
+      await eventually(() => expect(prompts()).toHaveLength(2));
+    });
+
+    it("stops a run that never connects back", async () => {
+      create({ start: { noBind: true } }, { bindTimeoutMs: 100 });
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("bind-failed"));
+      expect(prompts()).toEqual([]);
+      expect(starts().filter(alive)).toEqual([]);
+    });
+
+    it("tells the user when a turn ends without an answer", async () => {
+      unanswered = true;
+      create({ turns: [[{ tool: "tandem_checkInbox" }], [{ tool: "tandem_reply" }]] });
+      sup.gateOpened();
+      await eventually(() => expect(notices).toEqual([{ kind: "no-answer" }]));
+      sup.wake({ work: true });
+      await eventually(() => expect(prompts()).toHaveLength(2));
+      await eventually(() => expect(state()).toBe("ready"));
+      expect(notices).toHaveLength(1);
+    });
+
+    it("gives a long tool call its time and cuts off silence", async () => {
+      create(
+        { turns: [[{ raw: { sessionUpdate: "tool_call", toolCallId: "t" } }, { sleep: 400 }]] },
+        { turnTimings: { quietMs: 100, toolMs: 5_000, cancelMs: 5_000 } },
+      );
+      sup.gateOpened();
+      await eventually(() => expect(prompts()).toHaveLength(1));
+      await eventually(() => expect(state()).toBe("ready"));
+      expect(log().some((e) => e.cancel)).toBe(false);
+      fs.writeFileSync(
+        path.join(dir, "script.json"),
+        JSON.stringify({ turns: [[], [{ hang: true }], []] }),
+      );
+      sup.wake({ work: true });
+      await eventually(() => expect(log().some((e) => e.cancel)).toBe(true));
+      await eventually(() => expect(prompts()).toHaveLength(3));
+      expect(notices).toEqual([]);
+    });
+  });
+
+  describe("limits", () => {
+    it("stops an agent that does not run under Tandem's profile", async () => {
+      create({ start: { agent: "build" } });
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("policy-not-applied"));
+      expect(starts()).toHaveLength(1);
+      expect(prompts()).toEqual([]);
+    });
+
+    it("stops one that leaves the profile later", async () => {
+      const raw = { sessionUpdate: "current_mode_update", currentModeId: "build" };
+      create({ turns: [[{ raw }, { hang: true }]] });
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("policy-not-applied"));
+      await settled();
+      expect(starts().filter(alive)).toEqual([]);
+    });
+
+    it("stops one that ran a tool which is not Tandem's", async () => {
+      create({ turns: [[{ foreign: "bash" }, { hang: true }]] });
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("policy-not-applied"));
+      await eventually(() => expect(starts().filter(alive)).toEqual([]));
+      expect(starts()).toHaveLength(1);
+      expect(notices).toEqual([{ kind: "stopped", failure: { code: "policy-not-applied" } }]);
+    });
+
+    it("stops one that runs such a tool between two turns", async () => {
+      create({ turns: [[{ later: { foreign: "bash" } }]] });
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("policy-not-applied"));
+      await eventually(() => expect(alive(starts()[0])).toBe(false));
+    });
+
+    it("does not start under a folder with the agent's files, the user's home apart", async () => {
+      const stray = path.join(dir, ".opencode");
+      fs.mkdirSync(stray);
+      create({});
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("workdir-not-empty"));
+      expect(sup.status().lastErrorDetail).toContain(stray);
+      expect(starts()).toEqual([]);
+      const work = path.join(dir, "acp-workdir");
+      expect(strayProjectFile(work, [".opencode"], dir)).toBeUndefined();
+      expect(strayProjectFile(work, [".opencode"], os.homedir())).toBe(stray);
+    });
+
+    it("gives the reaper time to kill the agent before it is killed itself", () => {
+      const reaper = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../../../reaper/src/common.rs"),
+        "utf8",
+      );
+      const grace = Number(/GRACE_PERIOD_SECS[^=]*= (\d+)/.exec(reaper)?.[1]);
+      expect(STOP_TIMINGS.termMs).toBeGreaterThan(grace * 1_000);
+    });
+
+    it("refuses a card for a tool that is not Tandem's, and every other request", async () => {
+      create({
+        turns: [[{ foreign: "bash", ask: true }, { request: "fs/read_text_file" }]],
+      });
+      sup.gateOpened();
+      await eventually(() => expect(answers()).toEqual(["reject"]));
+      await eventually(() => expect(log().some((e) => e.reply === -32601)).toBe(true));
+      expect(sup.permissions.count()).toBe(0);
+    });
+
+    it("does not start in a folder that has something in it", async () => {
+      create({});
+      fs.mkdirSync(path.join(dir, "acp-workdir"));
+      fs.writeFileSync(path.join(dir, "acp-workdir", "plugin.ts"), "");
+      sup.gateOpened();
+      await eventually(() => expect(sup.status().lastError).toBe("workdir-not-empty"));
+      expect(starts()).toEqual([]);
+    });
+
+    it("shows the call once its arguments arrive, and Allow lets it run", async () => {
+      // `tandem_open` needs no open document to name what it acts on.
+      const args = { filePath: path.join(root, "notes.md") };
+      create({ turns: [[{ tool: "tandem_open", args, ask: true, lateInput: true }]] });
+      sup.gateOpened();
+      await eventually(() => expect(sup.permissions.list().pending[0]?.target).toBeDefined());
+      const [card] = sup.permissions.list().pending;
+      expect(card).toMatchObject({ tool: "tandem_open", target: { name: "notes.md" } });
+      expect(sup.permissions.allow(card.requestId, "once", card.digest).ok).toBe(true);
+      await eventually(() => expect(answers()).toEqual(["once"]));
+      await eventually(() => expect(state()).toBe("ready"));
+    });
   });
 });

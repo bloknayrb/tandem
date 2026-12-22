@@ -114,13 +114,6 @@ const ALLOWLIST: AllowRow[] = [
     reason: "Destructures a stale marker away before a rewrite; the value is discarded.",
   },
   {
-    file: "src/server/acp/chat-stream.ts",
-    snippet: "delete next.inProgress",
-    count: 1,
-    reason:
-      "Finalizes a streamed ACP chat reply by deleting the inProgress marker; never reads or branches on its value.",
-  },
-  {
     file: "src/server/launcher/supervisor.ts",
     snippet: "query.inProgress === true",
     count: 1,

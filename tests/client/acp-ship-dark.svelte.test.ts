@@ -29,9 +29,7 @@ const SAMPLE_STATUS: AcpStatusResponse = {
   agentKind: "opencode",
   state: "ready",
   startMode: "auto",
-  workingDirectory: "/tmp",
   pendingPermissionCount: 0,
-  sessionId: "sess-1",
 };
 
 describe("OpenCode ACP ships dark (ADR-060)", () => {
@@ -81,7 +79,6 @@ describe("OpenCode ACP ships dark (ADR-060)", () => {
 
       void statusStore.refresh();
       void permStore.connect();
-      void permStore.refresh();
 
       statusStore.destroy();
       permStore.destroy();
@@ -99,9 +96,10 @@ describe("OpenCode ACP ships dark (ADR-060)", () => {
       props: {
         controls: {
           active: true,
-          pickup: { active: true, state: "ready", pendingPermissions: 0 },
+          pickup: { state: "ready", pendingPermissions: 0 },
           status: SAMPLE_STATUS,
           pendingPermissions: [],
+          waitingPermissions: 0,
           permissionAnnouncement: "",
           decidingPermissionId: null,
           permissionError: null,
