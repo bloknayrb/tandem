@@ -33,7 +33,6 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 vi.mock(import("../../src/client/utils/fileUpload.js"), () => ({
   API_BASE: "",
-  readFileForUpload: vi.fn(async () => "file-contents"),
 }));
 
 describe("FileOpenDialog unified (#378)", () => {

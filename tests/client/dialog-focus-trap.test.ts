@@ -37,7 +37,6 @@ vi.mock(import("../../src/client/utils/default-directory.js"), () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock(import("../../src/client/utils/fileUpload.js"), () => ({
   API_BASE: "",
-  readFileForUpload: vi.fn(async () => "file-contents"),
 }));
 
 beforeEach(() => {

@@ -75,7 +75,13 @@ export function createFileDrop(push: (n: TandemNotification) => void): FileDropS
         console.error("[useFileDrop] Upload failed:", response.status, reason);
         notify(`Couldn't open ${file.name}: ${reason ?? "the upload was refused."}`);
       }
-    } catch {
+    } catch (err) {
+      // Reading the file rejects with a DOMException, a failed fetch doesn't.
+      if (err instanceof DOMException) {
+        console.error("[useFileDrop] Could not read the dropped file:", err.name);
+        notify(`Couldn't open ${file.name}: the browser couldn't read the file.`);
+        return;
+      }
       console.error("[useFileDrop] Server unreachable — file drop ignored");
       notify(`Couldn't open ${file.name}: Tandem's server isn't reachable.`);
     }

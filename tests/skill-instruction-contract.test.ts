@@ -203,7 +203,7 @@ function expectPerSessionAutoArmContract(skill: string): void {
   // 46 adds Hard Rule 9 (Portable Markdown: a `.pmd` saves only on `tandem_save`, call it only
   // when the user asks, pass on its `notices`, and what `PMD_DISK_INVALID` means) and the
   // `tandem_save` bullet's "a `.pmd` never does". Outside the wake section.
-  // 47 is Word support's removal (ADR-060): Hard Rule 8 drops "in this version". Outside the
+  // 47 is Word support's removal (ADR-060): Hard Rule 8 drops "in this version" and `FORMAT_ERROR` drops `VERIFY_BLOCKED`. Outside the
   // wake section.
   expect(skill).toMatch(/^version:\s*47$/m);
   expect(wake).toMatch(/hand-started session/i);
@@ -610,7 +610,7 @@ describe("shipped Tandem skill instruction contract", () => {
       "skills/tandem/SKILL.md changed. Bump its frontmatter `version:` AND update BOTH " +
         "literals here in the same commit — the installed copy only refreshes when the " +
         "bundled version is newer, so a body edit at an unchanged version never ships.",
-    ).toEqual({ version: "47", bodyHash: "04f411c14366" });
+    ).toEqual({ version: "47", bodyHash: "7573619fc65d" });
   });
 
   // #1521: what the model sees of a licence refusal is the code and message at the handshake

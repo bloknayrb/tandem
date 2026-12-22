@@ -68,6 +68,15 @@ describe("useFileDrop (browser-only handler)", () => {
     expect(push.mock.calls[0][0].message).toContain(DOCX_UNSUPPORTED_MESSAGE);
   });
 
+  it("blames the file, not the server, when the browser can't read it", async () => {
+    const push = vi.fn();
+    const drop = createFileDrop(push);
+    const file = new File(["x"], "x.md");
+    file.text = () => Promise.reject(new DOMException("gone", "NotReadableError"));
+    await drop.handleEditorDrop(makeDropEvent([file]));
+    expect(push.mock.calls[0][0].message).toContain("couldn't read the file");
+  });
+
   it("stays quiet on a successful upload", async () => {
     const push = vi.fn();
     const drop = createFileDrop(push);
