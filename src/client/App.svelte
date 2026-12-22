@@ -3507,7 +3507,7 @@ function dismissModelPicker() {
       settings={settingsState.settings}
       onUpdate={settingsState.updateSettings}
       returnFocusEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
-      triggerEl={settingsOpener ?? settingsBtnEl}
+      triggerEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
       connected={yjsSync.connected}
       reconnectAttempts={yjsSync.reconnectAttempts}
       initialTabId={nextSettingsTabId}

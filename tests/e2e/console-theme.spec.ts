@@ -89,6 +89,18 @@ test("Console moves existing controls and keeps the outline actions and selectio
     await expect(readout).toContainText("Section 01");
     await expect(readout).toContainText("Test Document");
     await expect(readout).toContainText("37 words");
+    // Safari and older Chromium measure `position: fixed` children, the link
+    // editor among them, from a size container. This engine does not, so check
+    // the cause: nothing around the editor may be one.
+    expect(
+      await page.locator(".tiptap").evaluate((el) => {
+        const found: string[] = [];
+        for (let up = el.parentElement; up; up = up.parentElement) {
+          if (getComputedStyle(up).containerType !== "normal") found.push(up.className);
+        }
+        return found;
+      }),
+    ).toEqual([]);
     const footer = page.locator(".console-footer");
     await expect(footer).toBeVisible();
     await expect(page.getByTestId("mode-toggle")).toHaveCount(1);

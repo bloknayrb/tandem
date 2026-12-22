@@ -1012,7 +1012,6 @@
   margin-bottom: var(--tandem-status-clearance-total);
 }
 :root[data-theme="console"] .editor-column-wrap:has(.console-readout) {
-  container: editor-pane / inline-size;
   --readout-bottom: calc(var(--tandem-rail-top-clearance) + 32px);
 }
 /* Find occupies the readout row. Keep the row reserved so opening it

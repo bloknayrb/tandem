@@ -34,22 +34,30 @@ const words = $derived.by(() => {
 </script>
 
 <div class="console-readout">
-  <span>{section ? `Section ${String(index + 1).padStart(2, "0")}` : "Document"}</span>
-  {#if section?.text}
-    <b title={section.text}>{section.text}</b>
-  {/if}
-  <i aria-hidden="true"></i>
-  <span>{words.toLocaleString()} {words === 1 ? "word" : "words"}</span>
+  <div class="row">
+    <span>{section ? `Section ${String(index + 1).padStart(2, "0")}` : "Document"}</span>
+    {#if section?.text}
+      <b title={section.text}>{section.text}</b>
+    {/if}
+    <i aria-hidden="true"></i>
+    <span>{words.toLocaleString()} {words === 1 ? "word" : "words"}</span>
+  </div>
 </div>
 
 <style>
+  /* The size container is this box, never the editor column: in some engines a
+     container captures fixed descendants, and the link editor is one. */
   .console-readout {
     position: absolute;
     inset: var(--tandem-rail-top-clearance) calc(var(--tandem-space-5) + 2px) auto;
+    height: 30px;
+    container: console-readout / inline-size;
+  }
+  .row {
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 30px;
+    height: 100%;
     color: var(--tandem-lcars-orange);
     font: 400 24px / 1.2 var(--tandem-font-sans);
     letter-spacing: 0.055em;
@@ -74,13 +82,13 @@ const words = $derived.by(() => {
     font-weight: 500;
     color: var(--tandem-lcars-periwinkle);
   }
-  @container editor-pane (width < 340px) {
+  @container console-readout (width < 288px) {
     b { display: none; }
-    .console-readout { font-size: 18px; gap: 5px; }
+    .row { font-size: 18px; gap: 5px; }
     span:last-child { font-size: 13px; }
     i { flex-basis: 0; }
   }
-  @container editor-pane (width < 195px) {
-    .console-readout { display: none; }
+  @container console-readout (width < 143px) {
+    .row { display: none; }
   }
 </style>
