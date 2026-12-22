@@ -21,7 +21,8 @@ import {
 import { loadPmd, PmdFileError, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { normalizeForPmd, textSignature } from "../../src/server/file-io/pmd/normalize.js";
 import { emitBody, PmdSaveError, saveBody } from "../../src/server/file-io/pmd/save.js";
-import { itemLines, newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
+import { newReport, writeBlock } from "../../src/server/file-io/pmd/write.js";
+import { itemLines } from "../../src/server/file-io/pmd/write-items.js";
 import { parseAttrBlock, rewriteAttrBlock } from "../../src/shared/pmd/attrs.js";
 import { parseInlines } from "../../src/shared/pmd/inlines.js";
 import { parseTableLines } from "../../src/shared/pmd/table.js";
@@ -333,8 +334,9 @@ describe("PMD reader: the body read as CommonMark (spec 6c9d3d0)", () => {
     expect(tree("~~~ js\nx\n~~~")[0]).toMatchObject({ type: "code", lang: "js", value: "x" });
   });
 
-  it("needs leading pipes for a table and ends a paragraph at a directive", () => {
-    expect(tree("a | b\n--|--").map((n) => n.type)).toEqual(["paragraph"]);
+  it("reads a table without edge pipes (raw, bad-table) and ends a paragraph at a directive", () => {
+    // Spec 51172ab: a row needs no pipe at its ends to be read as one.
+    expect(tree("a | b\n--|--").map((n) => n.type)).toEqual(["html"]);
     expect(tree("Text\n::: note\nIn\n:::").map((n) => n.type)).toEqual([
       "paragraph",
       "html",
@@ -442,14 +444,14 @@ describe("PMD save of edits the editor makes that PMD writes one way", () => {
     expect(bodyOf(savePmd(text, tree).text)).toBe("One.\n\nfoo");
   });
 
-  it("keeps a task item's box as text, and says so", () => {
+  it("writes a task item's box, which PMD has since spec aad68c6", () => {
     const text = file("- a\n- b");
     const tree = editorTree(text);
     (tree.children[0] as List).children[0].checked = true;
     (tree.children[0] as List).children[1].checked = false;
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("- \\[x\\] a\n- \\[ \\] b");
-    expect(saved.notices).toContainEqual({ kind: "tasks-as-text" });
+    expect(bodyOf(saved.text)).toBe("- [x] a\n- [ ] b");
+    expect(saved.notices).toEqual([]);
   });
 
   it("writes a link's URL as it reads back, and a link with no URL as `<>`", () => {
@@ -478,7 +480,7 @@ describe("PMD save, second review round", () => {
   const para = (value: string) =>
     ({ type: "paragraph", children: [{ type: "text", value }] }) as RootContent;
 
-  it("writes strikethrough as its text and says so", () => {
+  it("writes strikethrough as `~~` (spec e097755)", () => {
     const text = file("One.");
     const tree = editorTree(text);
     tree.children.push({
@@ -489,8 +491,8 @@ describe("PMD save, second review round", () => {
       ],
     });
     const saved = savePmd(text, tree);
-    expect(bodyOf(saved.text)).toBe("One.\n\na b");
-    expect(saved.notices).toContainEqual({ kind: "marks-dropped" });
+    expect(bodyOf(saved.text)).toBe("One.\n\na ~~b~~");
+    expect(saved.notices).toEqual([]);
   });
 
   it("saves edge whitespace, whitespace inside a mark's edge, and a new empty task item", () => {
@@ -510,7 +512,7 @@ describe("PMD save, second review round", () => {
       spread: false,
       children: [],
     });
-    expect(bodyOf(savePmd(text, tree).text)).toBe("- a\n- \\[ \\]\n\nHello\n\n*x* y");
+    expect(bodyOf(savePmd(text, tree).text)).toBe("- a\n- [ ]\n\nHello\n\n*x* y");
   });
 
   it("writes inline code with an edge backtick padded inside its fence", () => {
@@ -1624,13 +1626,12 @@ describe("PMD save, nineteenth review round", () => {
 });
 
 describe("PMD save, twentieth review round", () => {
-  it("reports a strikethrough added to unchanged text, though nothing is written", () => {
-    const text = file("a b");
+  it("reports a mark PMD can't write added to unchanged text, though nothing is written", () => {
+    // Since spec aad68c6 struck text is PMD's; code holding a `|` in a cell is not.
+    const text = file("| h |\n|---|\n| a\\|b |");
     const tree = editorTree(text);
-    (tree.children[0] as Paragraph).children = [
-      { type: "text", value: "a " },
-      { type: "delete", children: [{ type: "text", value: "b" }] },
-    ];
+    const cell = (tree.children[0] as Table).children[1].children[0];
+    cell.children = [{ type: "inlineCode", value: "a|b" }];
     const saved = savePmd(text, tree);
     expect(saved.changed).toBe(false);
     expect(saved.notices).toContainEqual({ kind: "marks-dropped" });

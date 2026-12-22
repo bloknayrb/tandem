@@ -202,7 +202,6 @@ $effect(() => {
       }),
       SlashCommandExtension.configure({
         onOpenChange: onSlashCommandMenuChange,
-        getFormat: () => format ?? undefined,
       }),
       FindReplaceExtension,
       SelectionDecorationExtension,
@@ -224,7 +223,7 @@ $effect(() => {
       // scratchpad becoming a `.txt` file. A captured format would stay "md" and
       // keep accepting hardBreaks into a document that is now plaintext.
       PlaintextBreaksExtension.configure({ getFormat: () => format ?? undefined }),
-      // Marks a .pmd body cannot hold (strike, underline, sup/sub, highlight):
+      // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
       // Draws a .pmd body's directives, ids and inline directives over their

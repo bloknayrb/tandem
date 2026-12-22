@@ -5,6 +5,7 @@
  */
 import { parseAttrBlock } from "./attrs.js";
 import { leadingSpace } from "./columns.js";
+import { htmlBlockStart } from "./html.js";
 
 const DIRECTIVE_OPEN = /^::: ([a-z][a-z0-9-]*)(?: (\{[^\n]*))?$/;
 const LEAF_DIRECTIVE = /^:: ([a-z][a-z0-9-]*)(?: (\{[^\n]*))?$/;
@@ -105,4 +106,26 @@ export function listMarkerOf(t: string): ListMarker | null {
   const o = ORDERED.exec(t);
   if (o) return { ordered: true, kind: o[2], start: Number(o[1]), length: o[0].length };
   return null;
+}
+
+/**
+ * Does `t` (a line after its indentation) start a block where no paragraph is
+ * open? This is what ends a table (SPEC 3.1): a quote, a heading, a fence, a
+ * rule, a list item of any kind, HTML of any of the seven types, a directive
+ * line. A line of `=`, a definition or plain text does not.
+ */
+export function startsBlock(t: string): boolean {
+  if (t.startsWith(">") || atxOf(t) || fenceOpenOf(t) || isRule(t) || listMarkerOf(t)) return true;
+  if (htmlBlockStart(t, false) !== 0) return true;
+  return isCloserLine(t) || isDirectiveOpen(t) !== null || isLeafDirective(t) !== null;
+}
+
+const BOX = /^\[([ xX\t])\](?=[ \t]|$)/;
+
+/** A list item's box at the start of its content (SPEC 3.1, Boxes), or null. */
+export function boxOf(content: string): { checked: boolean; length: number } | null {
+  const m = BOX.exec(content);
+  if (!m) return null;
+  const length = 3 + (/^[ \t]*/.exec(content.slice(3)) as RegExpExecArray)[0].length;
+  return { checked: m[1] === "x" || m[1] === "X", length };
 }
