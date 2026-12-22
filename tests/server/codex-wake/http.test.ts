@@ -228,6 +228,17 @@ describe("who is not woken, and who does not count as listening", () => {
   });
 });
 
+it("a poll is still answered when the wake bookkeeping throws", async () => {
+  vi.spyOn(localPeriod, "inLocalPeriod").mockImplementationOnce(() => {
+    throw new Error("broken");
+  });
+  const call = await connect("codex-mcp-client");
+  expect(await call("tandem_checkInbox", { cursor: "start" })).toContain("summary");
+  expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain(
+    "Could not note a Codex request",
+  );
+});
+
 describe("what may reach an AI, asked right before each wake", () => {
   it("everything in Tandem mode, chat in Solo or while the mode is unknown", () => {
     expect(codexWakeAllowance()).toBe("all");

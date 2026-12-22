@@ -94,11 +94,12 @@ function queueWake(threadId: string): Promise<boolean> {
         signal: abort.signal,
       },
       (err) => {
-        problem = err ? "failed" : undefined;
+        const maybeStored = err?.killed === true;
+        problem = err && !maybeStored ? "failed" : undefined;
         if (err)
           console.error(`[Codex] codex queue failed (${err.code ?? err.signal ?? "error"}).`);
         else tellOnce();
-        resolve(!err || err.killed === true);
+        resolve(!err || maybeStored);
       },
     );
   });
@@ -121,8 +122,18 @@ function onEvent(event: TandemEvent): void {
   if (isUnansweredAsk(event)) waker?.look();
 }
 
-/** Every request a user's Codex makes, before it is dispatched. */
-export function noteCodexRequest(
+/** Every request a user's Codex makes, before it is dispatched. Never throws: the request matters more. */
+export function noteCodexRequest(...args: Parameters<typeof noteRequest>): void {
+  try {
+    noteRequest(...args);
+  } catch (err) {
+    console.error(
+      `[Codex] Could not note a Codex request (${err instanceof Error ? err.name : "error"}).`,
+    );
+  }
+}
+
+function noteRequest(
   sessions: () => ReadonlyArray<McpSessionEntry>,
   entry: McpSessionEntry,
   body: unknown,

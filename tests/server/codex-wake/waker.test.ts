@@ -8,6 +8,7 @@ import {
   MAX_WAKES_PER_HOUR,
   OUTSTANDING_MS,
   QUIET_MS,
+  REFUSED_MS,
   RETRY_MS,
   type WakeAllowance,
 } from "../../../src/server/codex-wake/waker.js";
@@ -320,6 +321,29 @@ describe("a command that fails", () => {
     waker.look();
     await pass(GATHER_MS);
     expect(woken).toHaveLength(4);
+  });
+
+  it("retries for new work after wakes that went unanswered", async () => {
+    waker.look();
+    await pass(GATHER_MS + OUTSTANDING_MS);
+    expect(woken).toHaveLength(2);
+    work = { "owner-a": [...HELD, item("c2")] };
+    outcome = () => woken.length > 3;
+    waker.look();
+    await pass(OUTSTANDING_MS * 2);
+    expect(woken).toHaveLength(3);
+    await pass(RETRY_MS[0] + GATHER_MS);
+    expect(woken).toHaveLength(4);
+  });
+
+  it("asks again when a refusal ends with no event", async () => {
+    allowed = () => "none";
+    waker.look();
+    await pass(GATHER_MS + REFUSED_MS);
+    expect(woken).toHaveLength(0);
+    allowed = () => "all";
+    await pass(REFUSED_MS);
+    expect(woken).toHaveLength(1);
   });
 
   it("does not undo a poll that arrived while the command ran", async () => {

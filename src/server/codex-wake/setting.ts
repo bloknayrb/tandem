@@ -7,6 +7,7 @@
  * to off holds at once, saved or not. A switch to on holds only once saved.
  */
 
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { atomicWriteConfigFile, readBoundedJsonFileSync } from "../integrations/storage.js";
@@ -24,11 +25,10 @@ interface Stored {
 
 function readStored(file: string): Stored {
   const parsed = readBoundedJsonFileSync(file, MAX_BYTES);
-  if (parsed === null) return { enabled: true, told: false };
-  const { version, enabled, told } = (typeof parsed === "object" ? parsed : {}) as Record<
-    string,
-    unknown
-  >;
+  if (parsed === null && !existsSync(file)) return { enabled: true, told: false };
+  const { version, enabled, told } = (
+    typeof parsed === "object" && parsed !== null ? parsed : {}
+  ) as Record<string, unknown>;
   return { enabled: version === VERSION && enabled === true, told: told === true };
 }
 
@@ -64,15 +64,18 @@ export function createCodexWakeSetting(base: string): CodexWakeSetting {
     return write;
   };
 
-  /** Counts switches, so a save that finishes after a later one changes nothing. */
-  let switches = 0;
+  /** Counts switches to off, so an "on" saved after a later "off" changes nothing. */
+  let offs = 0;
   return {
     enabled: () => current.enabled,
     async set(enabled) {
-      const mine = ++switches;
-      if (!enabled) current = { ...current, enabled };
+      if (!enabled) {
+        offs++;
+        current = { ...current, enabled };
+      }
+      const offsBefore = offs;
       const saved = await save(() => ({ ...current, enabled }));
-      if (saved && mine === switches) current = { ...current, enabled };
+      if (saved && offsBefore === offs) current = { ...current, enabled };
       return saved;
     },
     claimFirstNotice() {

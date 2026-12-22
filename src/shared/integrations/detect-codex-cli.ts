@@ -75,7 +75,12 @@ function resolveUnguarded(opts: ResolveCodexOptions): string | null {
     }
     const found = startable(join(dir, program));
     if (found === null) return null;
-    const real = realpathSync(found);
+    let real: string;
+    try {
+      real = realpathSync(found);
+    } catch {
+      return found; // it was there a moment ago: an unreadable link must not end the search
+    }
     if (basename(real) !== "codex.js") return found;
     // The script itself still works wherever `node` is on PATH.
     return inNpmPackage(dirname(dirname(real))) ?? found;

@@ -9,7 +9,7 @@ export const API_CODEX_WAKE = "/api/codex/wake";
 /**
  * Why the last attempt to wake Codex did not work.
  *   - `not-found`: no `codex` program Tandem can start.
- *   - `failed`: the command ran and reported an error, or timed out.
+ *   - `failed`: the command ran and reported an error.
  */
 export const CODEX_WAKE_PROBLEMS = ["not-found", "failed"] as const;
 export type CodexWakeProblem = (typeof CODEX_WAKE_PROBLEMS)[number];

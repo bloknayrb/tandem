@@ -28,6 +28,8 @@ export const GATHER_MS = 2_000;
 export const QUIET_MS = 5_000;
 export const OUTSTANDING_MS = 10 * 60_000;
 export const RETRY_MS = [5_000, 30_000] as const;
+/** How often to ask again while nothing may reach an AI. */
+export const REFUSED_MS = 60_000;
 export const MAX_WAKES_PER_HOUR = 60;
 const HOUR_MS = 60 * 60_000;
 
@@ -153,7 +155,11 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
    */
   function next(): { state: ThreadState; threadId: string; items: WaitingItem[] } | undefined {
     const allowed = allowance();
-    if (allowed === "none") return undefined;
+    if (allowed === "none") {
+      // Not every refusal ends with an event (a licence, a local model).
+      lookIn(REFUSED_MS);
+      return undefined;
+    }
     const now = Date.now();
     const expected = (session: WakeableCodex) =>
       threads.get(session.threadId)?.unanswered === 1 ? 0 : 1;
@@ -185,7 +191,7 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
     threadId,
     items,
   }: NonNullable<ReturnType<typeof next>>): Promise<void> {
-    const before = { unanswered: state.unanswered, wokenAt: state.wokenAt };
+    const { unanswered, wokenAt: lastWokenAt, wokenFor } = state;
     const wokenAt = Date.now();
     state.unanswered++;
     state.wokenAt = wokenAt;
@@ -196,7 +202,7 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
       return;
     }
     // Nothing was stored, unless the session polled meanwhile: then it is clear already.
-    if (state.unanswered > 0) Object.assign(state, before);
+    if (state.unanswered > 0) Object.assign(state, { unanswered, wokenAt: lastWokenAt, wokenFor });
     const delay = RETRY_MS[state.failures++];
     if (delay === undefined) {
       console.error("[Codex] Waking a Codex session failed three times; not trying it again.");

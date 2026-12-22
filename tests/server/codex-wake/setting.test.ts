@@ -33,6 +33,7 @@ describe("the wake setting", () => {
     ["not JSON", "{"],
     ["empty", ""],
     ["an array", "[]"],
+    ["null", "null"],
     ["no version", '{"enabled":true}'],
     ["a later version", '{"version":2,"enabled":true}'],
     ["enabled is not a boolean", '{"version":1,"enabled":"true"}'],
@@ -78,6 +79,18 @@ describe("the wake setting", () => {
     await Promise.all([setting.set(false), setting.set(true)]);
     expect(setting.enabled()).toBe(true);
     expect(onDisk().enabled).toBe(true);
+  });
+
+  it("an on that was saved holds, though a second one could not be", async () => {
+    const setting = createCodexWakeSetting(base);
+    await setting.set(false);
+    const first = setting.set(true);
+    const second = setting.set(true);
+    await first;
+    rmSync(file);
+    mkdirSync(join(file, "x"), { recursive: true });
+    expect(await second).toBe(false);
+    expect(setting.enabled()).toBe(true);
   });
 
   it("gives the first notice once, across restarts, and keeps the choice", async () => {
