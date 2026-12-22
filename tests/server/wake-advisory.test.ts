@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  forgetOpencodeWatch,
+  noteOpencodeWatch,
+} from "../../src/server/events/opencode-watchers.js";
+import { subscribe, unsubscribe } from "../../src/server/events/queue.js";
+import {
   isErrorEnvelope,
   mcpError,
   mcpStructured,
@@ -155,6 +160,21 @@ describe("withErrorBoundary decoration", () => {
     const asked = await asTestCaller(() => tool({}), { ownerId: TANDEM_OWNER_ID });
     expect(asked.content).toHaveLength(1);
     expect((await asTestCaller(() => tool({}))).content).toHaveLength(2);
+  });
+
+  it("tells a Claude session that only OpenCode's plugin is attached, and never that OpenCode", async () => {
+    const plugin = () => {};
+    subscribe(plugin, "external");
+    noteOpencodeWatch(plugin);
+    try {
+      const tool = withErrorBoundary("tandem_status", async () => mcpSuccess({}));
+      const from = (clientName: string) => asTestCaller(() => tool({}), { clientName });
+      expect((await from("opencode")).content).toHaveLength(1);
+      expect((await from("claude-code")).content).toHaveLength(2);
+    } finally {
+      forgetOpencodeWatch(plugin);
+      unsubscribe(plugin);
+    }
   });
 
   const wrap =

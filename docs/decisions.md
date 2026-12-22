@@ -4420,6 +4420,14 @@ Bryan chose (2026-11-27) to adopt the checks, the bug-class discipline and coloc
 - **D6 stands**: `allow_once` and `reject_once` only.
 - **Shape for a second agent.** Everything agent-specific (launch arguments, policy, how it names a tool, how it reports an error) is in `src/server/acp/adapters/`; the process, turns, waking and permission checks know no agent by name. `tests/server/acp-module-seam.test.ts` pins one spawn, one prompt and its text.
 
+**Amendment (2026-12-22): an OpenCode the user opened is woken by a plugin.** Bryan picked "Wake both in 1.2". This part is not behind `ACP_ENABLED`.
+
+- **A plugin, because OpenCode offers nothing else that starts a turn.** An MCP server cannot, and driving OpenCode's own HTTP API would need its port and password. One flat file loads in 1.x and 2.x; they share no plugin API, so it has an entry for each.
+- **It arms on use and carries no content.** It connects to `/api/wake` when a session first uses a Tandem tool, so the licence, Solo and "is this wake-worthy" rules are the server's, as for Claude's own watch. The prompt is one fixed sentence, and the session reads the rest through `tandem_checkInbox`.
+- **On 1.x it repeats the session's agent, model and variant.** A prompt without an agent moves a session from Plan, which only reads, to Build.
+- **Setup writes it; the server never refreshes it.** It is code in another program's folder. `tandem doctor` reports an old one.
+- **The agent Tandem runs itself sets `TANDEM_MANAGED_AGENT=1`**, and the plugin then does nothing: that agent has its own wake.
+
 **Flip-blockers before `ACP_ENABLED = true`:** Windows real-binary smoke of `opencode.exe acp` under `tandem-reaper.exe` (including Job Object teardown and Windows install-channel validation), real authenticated permission prompt round-trip, licence-refused & Solo mode smoke, and full green CI including `acp-opencode.spec.ts`.
 
 ## Related

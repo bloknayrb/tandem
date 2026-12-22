@@ -229,6 +229,9 @@ These are what go stale if you delete Tandem without cleaning up:
   Microsoft Store installs).
 - `~/.claude/skills/tandem/SKILL.md` — the bundled skill Claude Code
   auto-discovers.
+- OpenCode's settings folder (`~/.config/opencode/`, or under `XDG_CONFIG_HOME`), if you
+  connected OpenCode: the `tandem` entry under `mcp` in `opencode.json`, and the plugin
+  `plugins/tandem-wake.js` (or `plugins/tandem-wake.off`, if you switched it off). A plugin left behind does nothing until OpenCode uses a Tandem tool.
 - Windows only, and only if you enabled Cowork in v0.28.0 or earlier:
   `Tandem Cowork*` firewall rules and Cowork plugin registration entries (see
   [below](#if-you-enabled-cowork-in-an-earlier-version)).
@@ -295,7 +298,7 @@ to retire it.
 entries, `cowork-meta.json` and the start-at-login registration, and it attempts
 the `Tandem Cowork*` firewall rules (deleting those needs an administrator, which
 the uninstaller is not). The MCP entries in `~/.claude.json` and the Claude Desktop config,
-and the bundled skill at `~/.claude/skills/tandem/`, are **not** touched — that
+the bundled skill at `~/.claude/skills/tandem/` and what Tandem added to OpenCode are **not** touched — that
 half lives in the npm CLI, whose bundle the desktop app does not ship. So run
 the command below yourself as well if you want no traces. The automatic scrub is
 also skipped during an *upgrade* (the installer runs the old uninstaller to
@@ -346,7 +349,8 @@ On a Linux AppImage, Claude Code's `tandem` entry runs the bridge copy in `bin/<
 3. Open `~/.claude.json` in an editor and delete the `"tandem"` (and
    `"tandem-channel"`, if present) keys under `"mcpServers"`. Do the same in
    `claude_desktop_config.json` if you use Claude Desktop.
-4. Delete `~/.claude/skills/tandem/`.
+4. Delete `~/.claude/skills/tandem/`. If you connected OpenCode, delete
+   `plugins/tandem-wake.js` and the `tandem` entry in its settings folder too.
 5. Remove the three keychain services (`tandem`, `tandem-integrations`,
    `tandem-models`) with your OS's credential manager. Any of them may simply
    not be there — see the note above.

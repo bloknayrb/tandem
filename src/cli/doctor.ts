@@ -63,7 +63,7 @@ import { isOlderSemver } from "../shared/semver-order.js";
 import { rejectUnsafeWindowsPrefix } from "../shared/windows-path-safety.js";
 import { reportAnnotationStoreScan, UNSAFE_APP_DATA_FIX } from "./doctor-annotation-store.js";
 import * as currency from "./doctor-entry-currency.js";
-import { checkOpencodeCliOutcome, checkOpencodeMcpConfigOutcome } from "./doctor-opencode.js";
+import * as opencode from "./doctor-opencode.js";
 import {
   evaluateNodeSecurity,
   isOlderTriplet,
@@ -3876,10 +3876,7 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
   const cwd = process.cwd();
   const repo = probeTandemEditorRepo(cwd);
   const devRepo = repo === "yes";
-  // "Server not running" fixes differ by install kind: a source checkout starts
-  // the server with `npm run dev:standalone`; a global/desktop install has no
-  // such script — the user launches the app (or `tandem`). Pointing global-install
-  // users at `npm run dev:standalone` is a dead end (#new-user-friction audit).
+  // `npm run dev:standalone` exists only in a source checkout.
   const startHint = devRepo
     ? "npm run dev:standalone"
     : "Launch the Tandem desktop app, or run `tandem` in a terminal";
@@ -3936,10 +3933,13 @@ export async function runDoctor(opts: RunDoctorOptions = {}): Promise<DoctorRepo
     recordEvaluation(r, evaluateClaudeCli(detectClaudeCli(), isBareNameLaunchable())),
   );
   await r.check("opencode-cli", () =>
-    recordEvaluation(r, checkOpencodeCliOutcome(opts.homeOverride)),
+    recordEvaluation(r, opencode.checkOpencodeCliOutcome(opts.homeOverride)),
   );
   await r.check("opencode-mcp-config", () =>
-    recordEvaluation(r, checkOpencodeMcpConfigOutcome(opts.homeOverride)),
+    recordEvaluation(r, opencode.checkOpencodeMcpConfigOutcome(opts.homeOverride)),
+  );
+  await r.check("opencode-plugin", () =>
+    recordEvaluation(r, opencode.checkOpencodePluginOutcome(mcpPort, opts.homeOverride)),
   );
   await r.check("tandem-plugin", () => checkTandemPlugin(r));
   await r.check("annotation-store", () => checkAnnotationStore(r, opts.listArchivePaths ?? false));

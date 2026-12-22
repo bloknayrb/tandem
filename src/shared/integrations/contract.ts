@@ -324,6 +324,10 @@ export interface ApplyItemResult {
   message?: string;
   /** OpenCode: applied, but the user's own `enabled: false` was kept. */
   switchedOff?: true;
+  /** OpenCode: whether the plugin that wakes the user's own OpenCode is in place.
+   *  "off": the user switched it off. Absent when Tandem did not try (a removal,
+   *  or a switched-off entry). */
+  wakePlugin?: "installed" | "off" | "failed";
 }
 
 export interface ApplyResponse {
