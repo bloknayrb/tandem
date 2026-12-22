@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { onDestroy, tick } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import * as Y from "yjs";
 import {
   blockAt,
@@ -147,7 +147,9 @@ function setMode(next: "text" | "pages"): void {
 // answers the same key, so drawn pages are kept.
 $effect(() => {
   if (mode !== "pages") return;
-  void load();
+  // Untracked: load() reads `pages` before its first await, and each answer
+  // sets it, so a tracked call would ask again forever.
+  untrack(() => void load());
   const again = () => {
     if (document.visibilityState === "visible") void load();
   };
@@ -273,10 +275,15 @@ const note = $derived(
         : "Pages include your unsaved edits.",
 );
 
-function onKeydown(e: KeyboardEvent): void {
-  if (e.key === "Escape") {
-    e.preventDefault();
-    setMode("text");
+async function onKeydown(e: KeyboardEvent): Promise<void> {
+  if (e.key !== "Escape") return;
+  e.preventDefault();
+  const covering = !beside;
+  setMode("text");
+  // Back in the text, where the keyboard was before Pages covered it.
+  if (covering) {
+    await tick();
+    editor?.view.focus();
   }
 }
 </script>
@@ -309,7 +316,7 @@ function onKeydown(e: KeyboardEvent): void {
       aria-label="Pages"
       tabindex="0"
       bind:this={scroller}
-      onkeydown={onKeydown}
+      onkeydown={(e) => void onKeydown(e)}
     >
       <p class="pmd-pages-note">{note}</p>
       {#if refusal}
