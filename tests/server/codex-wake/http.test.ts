@@ -4,13 +4,20 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CODEX_WAKE_MESSAGE, FIRST_WAKE_NOTICE } from "../../../src/server/codex-wake/index.js";
+import {
+  CODEX_WAKE_MESSAGE,
+  codexWakeAllowance,
+  FIRST_WAKE_NOTICE,
+  lookForCodexWork,
+} from "../../../src/server/codex-wake/index.js";
+import { GATHER_MS, QUIET_MS } from "../../../src/server/codex-wake/waker.js";
 import { addDoc, removeDoc } from "../../../src/server/documents/registry-testing.js";
 import {
   attachObservers,
   getSubscriberCount,
   resetForTesting as resetQueue,
 } from "../../../src/server/events/queue.js";
+import * as refusal from "../../../src/server/license/ai-refusal.js";
 import {
   documentWaiting,
   ownershipChatSide,
@@ -19,9 +26,11 @@ import {
 import { populateYDoc } from "../../../src/server/mcp/document.js";
 import { getOpenDocs } from "../../../src/server/mcp/document-service.js";
 import { closeMcpSession, startMcpServerHttp } from "../../../src/server/mcp/server.js";
+import * as localPeriod from "../../../src/server/models/local-period.js";
 import {
   getBuffer as notices,
   resetForTesting as resetNotices,
+  subscribe as subscribeToNotices,
 } from "../../../src/server/notifications.js";
 import {
   resetOwnershipForTests,
@@ -110,8 +119,10 @@ const HEADERS = {
   Accept: "application/json, text/event-stream",
 };
 
-/** Connect, open the stream and call one tool, as Codex does. */
-async function connect(clientName: string, extra: Record<string, string> = {}): Promise<void> {
+type Call = (name: string, args?: Record<string, unknown>) => Promise<string>;
+
+/** Connect, open the stream and call one tool, as Codex does. Returns how to call another. */
+async function connect(clientName: string, extra: Record<string, string> = {}): Promise<Call> {
   const init = await fetch(`${baseUrl}/mcp`, {
     method: "POST",
     headers: { ...HEADERS, ...extra },
@@ -134,16 +145,15 @@ async function connect(clientName: string, extra: Record<string, string> = {}): 
     );
   await post({ jsonrpc: "2.0", method: "notifications/initialized" });
   await fetch(`${baseUrl}/mcp`, { headers, signal: streams.signal });
-  await post({
-    jsonrpc: "2.0",
-    id: 2,
-    method: "tools/call",
-    params: {
-      name: "tandem_status",
-      arguments: {},
-      _meta: { threadId: THREAD, sessionId: THREAD },
-    },
-  });
+  const call: Call = (name, args = {}) =>
+    post({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name, arguments: args, _meta: { threadId: THREAD, sessionId: THREAD } },
+    });
+  await call("tandem_status");
+  return call;
 }
 
 function comment(): void {
@@ -172,8 +182,8 @@ const turn = (enabled: unknown) => setting({ method: "POST", body: JSON.stringif
 
 describe.skipIf(process.platform === "win32")("a comment wakes the Codex that is connected", () => {
   it("runs `codex queue` once with the thread and a fixed message, and says so once", async () => {
-    await connect("codex-mcp-client");
-    expect(getSubscriberCount()).toBe(1);
+    subscribeToNotices(() => {}, { ownWindow: true });
+    const call = await connect("codex-mcp-client");
     expect((await setting()).body).toEqual({ enabled: true, sessions: 1 });
 
     comment();
@@ -187,7 +197,18 @@ describe.skipIf(process.platform === "win32")("a comment wakes the Codex that is
     const logged = vi.mocked(console.error).mock.calls.flat().join("\n");
     expect(logged).not.toContain(THREAD);
     expect(logged).not.toContain("SECRET-TEXT");
-  }, 20_000);
+
+    // The poll it was woken for, and the answer. Nothing has said the poll
+    // arrived, so the comment still counts as waiting; it is no reason to wake.
+    expect(await call("tandem_checkInbox", { cursor: "start" })).toContain("SECRET-TEXT");
+    lookForCodexWork();
+    await new Promise((resolve) => setTimeout(resolve, QUIET_MS + GATHER_MS));
+    expect(
+      readFileSync(ranFile, "utf-8")
+        .split("\n")
+        .filter((l) => l === "queue"),
+    ).toHaveLength(1);
+  }, 30_000);
 });
 
 describe("who is not woken, and who does not count as listening", () => {
@@ -200,11 +221,35 @@ describe("who is not woken, and who does not count as listening", () => {
     expect((await setting()).body.sessions).toBe(0);
   });
 
-  it("closing the server detaches", async () => {
+  it("a Codex that can be woken, either: Claude sessions must still be told nothing reaches them", async () => {
     await connect("codex-mcp-client");
-    expect(getSubscriberCount()).toBe(1);
-    await closeMcpSession();
+    expect((await setting()).body.sessions).toBe(1);
     expect(getSubscriberCount()).toBe(0);
+  });
+});
+
+describe("what may reach an AI, asked right before each wake", () => {
+  it("everything in Tandem mode, chat in Solo or while the mode is unknown", () => {
+    expect(codexWakeAllowance()).toBe("all");
+    setCtrlMode("solo");
+    expect(codexWakeAllowance()).toBe("chat-only");
+    setCtrlMode(null);
+    expect(codexWakeAllowance()).toBe("chat-only");
+  });
+
+  it("nothing while the setting is off", async () => {
+    await turn(false);
+    expect(codexWakeAllowance()).toBe("none");
+  });
+
+  it("nothing while unlicensed", () => {
+    vi.spyOn(refusal, "aiRefusal").mockReturnValue({} as never);
+    expect(codexWakeAllowance()).toBe("none");
+  });
+
+  it("nothing while a local model answers", () => {
+    vi.spyOn(localPeriod, "inLocalPeriod").mockReturnValue(true);
+    expect(codexWakeAllowance()).toBe("none");
   });
 });
 

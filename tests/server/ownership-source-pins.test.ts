@@ -596,8 +596,9 @@ describe("an ownerId is never published (ADR-054; OwnerRecord.ownerId)", () => {
     // `caller.ownerId`; every refusal it builds carries the holder's label and
     // display kind (`ownership-enforcement.test.ts` checks each envelope).
     // `codex-wake/` asks what is waiting for one session, by its owner id; the
-    // id goes to no command, log line or route (`codex-wake-http.test.ts`).
+    // id goes to no command, log line or route (`codex-wake/http.test.ts`).
     expect(files).toEqual([
+      "src/server/codex-wake/index.ts",
       "src/server/codex-wake/session.ts",
       "src/server/codex-wake/waiting.ts",
       "src/server/codex-wake/waker.ts",
@@ -1266,14 +1267,16 @@ describe("waiting on a document (#2358 PR 3b-2b1b)", () => {
     expect(stripComments(text)).not.toMatch(/\bimport\(|\brequire\(|^export\b[^;]*\bfrom\b/m);
   });
 
-  it("only index.ts installs the probe, once, as a statement of main() before either transport branch", () => {
+  it("only index.ts installs the probe and names documentWaiting, once, as a statement of main() before either transport branch", () => {
     expect(filesMentioning("setWaitingProbe", ["src/server/sessions/ownership.ts"])).toEqual([
       "src/server/index.ts",
     ]);
-    // Codex's wake asks the same question directly, for the session it would wake.
     expect(filesMentioning("documentWaiting", ["src/server/mcp/awareness.ts"])).toEqual([
-      "src/server/codex-wake/waiting.ts",
       "src/server/index.ts",
+    ]);
+    // Codex's wake asks the rule's inputs directly, for the session it would wake.
+    expect(filesMentioning("documentWaitingInput", ["src/server/mcp/awareness.ts"])).toEqual([
+      "src/server/codex-wake/waiting.ts",
     ]);
     beforeBothBranches("  setWaitingProbe(documentWaiting);");
     expect(stripComments(index).match(/\bsetWaitingProbe\b/g)).toHaveLength(2);

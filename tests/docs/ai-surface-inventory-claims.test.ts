@@ -118,7 +118,7 @@ describe("AI surface inventory (#1346 discovery)", () => {
    * which now pass `onRevoke` — would have silently dropped out of the match,
    * and a guard that only sees the supervisor sees nothing.
    */
-  it("push/wake has exactly one subscription choke point, with four consumers", () => {
+  it("push/wake has exactly one subscription choke point, with three consumers", () => {
     const consumers = sourcesUnder("src")
       .filter(({ path, src }) => {
         if (path.endsWith("src/server/events/queue.ts")) return false; // the definition
@@ -135,7 +135,6 @@ describe("AI surface inventory (#1346 discovery)", () => {
         "docs/licensing-explained.md.",
       ].join(" "),
     ).toEqual([
-      "src/server/codex-wake/index.ts",
       "src/server/events/sse.ts",
       "src/server/events/wake-socket.ts",
       "src/server/launcher/supervisor.ts",
@@ -159,7 +158,8 @@ describe("AI surface inventory (#1346 discovery)", () => {
       "src/server/events/sse.ts": /\baiRefusal\(\)/,
       "src/server/events/wake-socket.ts": /\baiRefusal\(\)/,
       "src/server/launcher/supervisor.ts": /\bdecideRefusal\(\)/,
-      // row 5: each wake of a Codex the user opened, again right before its command
+      // row 5: each wake of a Codex the user opened (an "internal" subscriber,
+      // so the scan above does not list it), right before its command
       "src/server/codex-wake/index.ts": /\baiRefusal\(\)/,
       // row 6: the local-model loop, per run
       "src/server/local-model/collaborator.ts": /\bdecideRefusal\(\)/,

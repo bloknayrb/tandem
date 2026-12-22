@@ -4,15 +4,13 @@
  * user's own `codex queue --thread <id> --message <text>`, which starts a turn
  * in that session (measured on codex-cli 0.179.0).
  *
- * **An AI surface** (Critical Rule 9). It is an `"external"` subscriber, so the
- * Solo hold, the local-model period and the licence refusal in `pushEvent`
- * apply, and it asks all three again itself ({@link allowance}), because the
- * work it wakes for can also come from a change of owner, which is no event,
- * and because seconds pass between an event and its wake.
+ * **An AI surface** (Critical Rule 9). An event is only a reason to look. What
+ * may reach an AI now (the licence, Solo, a local model answering, the user's
+ * setting) is asked here ({@link codexWakeAllowance}), right before each command.
  *
- * It subscribes only while a Codex it can wake is connected: an attached
- * external subscriber is what tells the rest of Tandem that somebody hears
- * pushes.
+ * It subscribes as `"internal"`, so it never counts as somebody hearing pushes:
+ * that count is what decides whether the user's *Claude* sessions are told that
+ * nothing reaches them, and this reaches none of those.
  */
 
 import { execFile } from "node:child_process";
@@ -28,7 +26,7 @@ import { aiRefusal } from "../license/ai-refusal.js";
 import type { McpSessionEntry } from "../mcp/transport-registry.js";
 import { readModeState } from "../mode.js";
 import { inLocalPeriod } from "../models/local-period.js";
-import { pushNotification } from "../notifications.js";
+import { ownWindowSubscriberCount, pushNotification } from "../notifications.js";
 import { resolveAppDataDir } from "../platform.js";
 import { readCodexCall, recordCodexThread, wakeableCodexes } from "./session.js";
 import { type CodexWakeSetting, createCodexWakeSetting } from "./setting.js";
@@ -43,14 +41,11 @@ export const FIRST_WAKE_NOTICE =
   "Tandem woke your Codex session so it could see what you wrote. Each wake uses your OpenAI plan. You can turn this off in Settings → AI Assistant.";
 
 const COMMAND_TIMEOUT_MS = 10_000;
-/** How often a subscription checks that a Codex is still there to wake. */
-const DETACH_CHECK_MS = 30_000;
 
 let entries: () => ReadonlyArray<McpSessionEntry> = () => [];
 let setting: CodexWakeSetting | undefined;
 let waker: CodexWaker | undefined;
 let problem: CodexWakeProblem | undefined;
-let detachTimer: ReturnType<typeof setInterval> | undefined;
 /** Kills the command in flight, at shutdown. */
 let abort = new AbortController();
 
@@ -72,12 +67,15 @@ export function codexWakeStatus(): {
 }
 
 /** What may reach an AI now. Chat is the one thing Solo does not hold. */
-function allowance(): WakeAllowance {
+export function codexWakeAllowance(): WakeAllowance {
   if (aiRefusal() !== null || inLocalPeriod() || !codexWakeSetting().enabled()) return "none";
   return readModeState() === "tandem" ? "all" : "chat-only";
 }
 
-/** Run `codex queue`. No shell; resolves to whether the message was stored. */
+/**
+ * Run `codex queue`. No shell; resolves to whether the message was stored, or
+ * may have been: one that ran out of time is not sent again as if it had failed.
+ */
 function queueWake(threadId: string): Promise<boolean> {
   const command = resolveCodexCommand();
   if (command === null) {
@@ -103,14 +101,15 @@ function queueWake(threadId: string): Promise<boolean> {
         if (err)
           console.error(`[Codex] codex queue failed (${err.code ?? err.signal ?? "error"}).`);
         else tellOnce();
-        resolve(!err);
+        resolve(!err || err.killed === true);
       },
     );
   });
 }
 
+/** Notices are not replayed, so it waits for a wake with a Tandem window open. */
 function tellOnce(): void {
-  if (!codexWakeSetting().claimFirstNotice()) return;
+  if (ownWindowSubscriberCount() === 0 || !codexWakeSetting().claimFirstNotice()) return;
   pushNotification({
     id: `codex-wake-${Date.now()}`,
     type: "launcher",
@@ -123,21 +122,6 @@ function tellOnce(): void {
 
 function onEvent(event: TandemEvent): void {
   if (isUnansweredAsk(event)) waker?.look();
-}
-
-function attach(): void {
-  if (detachTimer !== undefined) return;
-  subscribe(onEvent, "external", { onRevoke: detach });
-  detachTimer = setInterval(() => {
-    if (wakeableCodexes(entries()).length === 0) detach();
-  }, DETACH_CHECK_MS);
-  detachTimer.unref?.();
-}
-
-function detach(): void {
-  clearInterval(detachTimer);
-  detachTimer = undefined;
-  unsubscribe(onEvent);
 }
 
 /** Every request a user's Codex makes, before it is dispatched. */
@@ -153,25 +137,28 @@ export function noteCodexRequest(
   entries = sessions;
   if (call.threadId !== undefined) recordCodexThread(sessions(), entry, call.threadId);
   if (entry.codexThreadId === undefined) return;
-  waker ??= createCodexWaker({
-    sessions: () => wakeableCodexes(entries()),
-    allowance,
-    waiting: workWaitingFor,
-    wake: queueWake,
-  });
-  waker.noteCall(entry.codexThreadId, call.polls);
-  attach();
+  if (waker === undefined) {
+    waker = createCodexWaker({
+      sessions: () => wakeableCodexes(entries()),
+      allowance: codexWakeAllowance,
+      // A poll hands out nothing while a local model answers.
+      waiting: (ownerId, documents) => (inLocalPeriod() ? [] : workWaitingFor(ownerId, documents)),
+      wake: queueWake,
+    });
+    subscribe(onEvent, "internal");
+  }
+  if (entry.ownerId !== undefined) waker.noteCall(entry.codexThreadId, entry.ownerId, call.poll);
 }
 
-/** A document or a message changed owner: work can be waiting with no event. */
+/** Work can be waiting with no event: a change of owner, or the setting switched on. */
 export function lookForCodexWork(): void {
-  if (detachTimer !== undefined) waker?.look();
+  waker?.look();
 }
 
 /** The MCP server is closing: no wake starts after this, and one in flight is ended. */
 export function stopCodexWakes(): void {
   waker?.stop();
-  detach();
+  unsubscribe(onEvent);
   abort.abort();
   abort = new AbortController();
   waker = undefined;

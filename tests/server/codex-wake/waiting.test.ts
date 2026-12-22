@@ -47,7 +47,7 @@ function openDoc(name: string, owner?: string): { id: string; ydoc: Y.Doc } {
 }
 
 function comment(ydoc: Y.Doc, extra: Record<string, unknown> = {}): void {
-  const id = `c${clock}`;
+  const id = String(extra.id ?? `c${clock}`);
   withBrowser(ydoc, () =>
     ydoc.getMap(Y_MAP_ANNOTATIONS).set(id, {
       id,
@@ -107,26 +107,45 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** The items as `held` or what they are unowned under, in order. */
+const standing = (who: string, documents = true) =>
+  workWaitingFor(who, documents).map((item) => item.unowned ?? "held");
+
 describe("workWaitingFor", () => {
   it("is nothing when nothing is waiting", () => {
     openDoc("mine", ME);
     openDoc("free");
-    expect(workWaitingFor(ME, true)).toEqual({ held: false, claimable: [] });
+    expect(workWaitingFor(ME, true)).toEqual([]);
   });
 
   it("a comment is waiting for the document's owner, and for nobody else", () => {
-    const { ydoc } = openDoc("mine", ME);
+    const { id, ydoc } = openDoc("mine", ME);
     comment(ydoc);
-    expect(workWaitingFor(ME, true)).toEqual({ held: true, claimable: [] });
-    expect(workWaitingFor(OTHER, true)).toEqual({ held: false, claimable: [] });
+    expect(workWaitingFor(ME, true)).toEqual([
+      { key: expect.stringContaining(id), documentId: id },
+    ]);
+    expect(workWaitingFor(OTHER, true)).toEqual([]);
+  });
+
+  it("an edited comment is another item; a second comment too", () => {
+    const { ydoc } = openDoc("mine", ME);
+    const keys = () => workWaitingFor(ME, true).map((item) => item.key);
+    comment(ydoc, { id: "x" });
+    const first = keys();
+    comment(ydoc);
+    expect(keys()).toHaveLength(2);
+    expect(keys()).toContain(first[0]);
+    const map = ydoc.getMap(Y_MAP_ANNOTATIONS);
+    const [key, value] = [...map.entries()][0] as [string, object];
+    withBrowser(ydoc, () => map.set(key, { ...value, editedAt: clock++ }));
+    expect(keys()).toHaveLength(2);
+    expect(keys()).not.toContain(first[0]);
   });
 
   it("a comment on a document nobody owns may be taken by either, and asking claims nothing", () => {
     const { id, ydoc } = openDoc("free");
     comment(ydoc);
-    for (const who of [ME, OTHER, ME]) {
-      expect(workWaitingFor(who, true)).toEqual({ held: false, claimable: [`document:${id}`] });
-    }
+    for (const who of [ME, OTHER, ME]) expect(standing(who)).toEqual([`document:${id}`]);
     expect(getDocOwner(id)).toBeUndefined();
   });
 
@@ -134,15 +153,15 @@ describe("workWaitingFor", () => {
     const { ydoc } = openDoc("mine", ME);
     comment(ydoc, { type: "note", audience: "private" });
     comment(ydoc, { author: "claude" });
-    expect(workWaitingFor(ME, true).held).toBe(false);
+    expect(standing(ME)).toEqual([]);
   });
 
   it("while only chat may reach an AI, comments wait and chat does not", () => {
     const { ydoc } = openDoc("mine", ME);
     comment(ydoc);
-    expect(workWaitingFor(ME, false)).toEqual({ held: false, claimable: [] });
+    expect(standing(ME, false)).toEqual([]);
     const id = message();
-    expect(workWaitingFor(ME, false)).toEqual({ held: false, claimable: [`chat:${id}`] });
+    expect(standing(ME, false)).toEqual([`chat:${id}`]);
   });
 
   it("chat about a document follows its owner; about a free one, whoever takes the document", () => {
@@ -150,17 +169,14 @@ describe("workWaitingFor", () => {
     const free = openDoc("free");
     message(mine.id);
     message(free.id);
-    expect(workWaitingFor(ME, true)).toEqual({ held: true, claimable: [`document:${free.id}`] });
-    expect(workWaitingFor(OTHER, true)).toEqual({
-      held: false,
-      claimable: [`document:${free.id}`],
-    });
+    expect(standing(ME)).toEqual(["held", `document:${free.id}`]);
+    expect(standing(OTHER)).toEqual([`document:${free.id}`]);
   });
 
   it("reports nothing while ownership is off", () => {
     const { ydoc } = openDoc("free");
     comment(ydoc);
     vi.stubEnv("TANDEM_OWNERSHIP", "");
-    expect(workWaitingFor(ME, true)).toEqual({ held: false, claimable: [] });
+    expect(workWaitingFor(ME, true)).toEqual([]);
   });
 });

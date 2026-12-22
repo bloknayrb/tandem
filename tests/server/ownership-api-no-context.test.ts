@@ -142,6 +142,7 @@ const EXCLUDED: Record<string, string> = {
   "post API_MODELS_LOCAL_SETTINGS": "the local-model commenting opt-in; takes no document",
   "post API_MODELS_CHAT_ANSWERER": "who answers chat, Claude or the local model; takes no document",
   "post API_MODELS_SECRET": "keychain; takes no document",
+  "post API_CODEX_WAKE": "the wake-Codex setting; takes no document",
   "post API_REPLAY_TUTORIAL":
     "opens the welcome document itself and takes no documentId; the open path is covered by API_OPEN",
   "delete API_MODELS_SECRET": "keychain; takes no document",

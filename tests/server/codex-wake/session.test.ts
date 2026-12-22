@@ -11,11 +11,11 @@ import { OWNER_HANDLE_HEADER } from "../../../src/shared/owner-handle.js";
 const T1 = "019b46a1-7c55-7d40-9f0e-3a4b5c6d7e8f";
 const T2 = "019b46a2-1111-7222-8333-444455556666";
 
-const call = (meta: unknown, name = "tandem_status") => ({
+const call = (meta: unknown, name = "tandem_status", args: unknown = {}) => ({
   jsonrpc: "2.0",
   id: 1,
   method: "tools/call",
-  params: { name, arguments: {}, _meta: meta },
+  params: { name, arguments: args, _meta: meta },
 });
 
 describe("isUserCodex", () => {
@@ -37,31 +37,34 @@ describe("isUserCodex", () => {
 describe("readCodexCall", () => {
   it("reads the thread and whether it polls", () => {
     expect(readCodexCall(call({ threadId: T1, sessionId: T1 }))).toEqual({
-      polls: false,
       threadId: T1,
     });
     expect(readCodexCall(call({ threadId: T1 }, "tandem_checkInbox"))).toEqual({
-      polls: true,
+      poll: {},
       threadId: T1,
     });
+    expect(readCodexCall(call({}, "tandem_checkInbox", { documentId: "d" }))).toEqual({
+      poll: { documentId: "d" },
+    });
+    expect(readCodexCall(call({}, "tandem_checkInbox", { documentId: "" }))).toEqual({ poll: {} });
     expect(readCodexCall(call({ threadId: T1.toUpperCase() }))?.threadId).toBe(T1);
   });
 
   it.each(["", "--last", `${T1} --all`, `${T1}\n`, `-${T1}`, "my-session-name", 42, null, [T1]])(
     "takes nothing but a whole thread id (%j)",
     (threadId) => {
-      expect(readCodexCall(call({ threadId }))).toEqual({ polls: false });
+      expect(readCodexCall(call({ threadId }))).toEqual({});
     },
   );
 
   it("ignores a helper agent's thread", () => {
-    expect(readCodexCall(call({ threadId: T2, sessionId: T1 }))).toEqual({ polls: false });
+    expect(readCodexCall(call({ threadId: T2, sessionId: T1 }))).toEqual({});
   });
 
   it("reads a batch, and is null when there is no tool call", () => {
     const list = { jsonrpc: "2.0", id: 2, method: "tools/list" };
     expect(readCodexCall([list, call({ threadId: T1 }, "tandem_checkInbox")])).toEqual({
-      polls: true,
+      poll: {},
       threadId: T1,
     });
     for (const body of [list, [list], [], undefined, null, "x", [null, 3]]) {

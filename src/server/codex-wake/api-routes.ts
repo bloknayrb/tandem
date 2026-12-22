@@ -23,7 +23,7 @@ import {
   type OwnWindowPolicy,
   refuseNotOwnWindow,
 } from "../models/own-window.js";
-import { codexWakeSetting, codexWakeStatus } from "./index.js";
+import { codexWakeSetting, codexWakeStatus, lookForCodexWork } from "./index.js";
 
 export function registerCodexWakeRoutes(
   app: Express,
@@ -55,6 +55,7 @@ export function registerCodexWakeRoutes(
       return;
     }
     const persisted = await codexWakeSetting().set(enabled);
+    if (codexWakeSetting().enabled()) lookForCodexWork();
     const body: CodexWakePostResponse = { ...codexWakeStatus(), persisted };
     res.status(persisted ? 200 : 500).json(body);
   });

@@ -323,7 +323,7 @@ Tandem can wake an OpenAI Codex session you opened in a terminal, once that sess
    default_tools_approval_mode = "approve"
    ```
 
-5. **Tandem can find Codex.** It looks on `PATH` and in `~/.local/bin`. Codex inside WSL can't be woken by Tandem on Windows.
+5. **Tandem can find Codex.** It looks on `PATH` and in `~/.local/bin`. Codex inside WSL can't be woken by Tandem on Windows. After three failed tries Tandem stops until Codex next uses a Tandem tool.
 
 After `/new`, or after you close a Codex terminal, Codex keeps the old session running for about a minute. A comment in that minute can wake the old one.
 

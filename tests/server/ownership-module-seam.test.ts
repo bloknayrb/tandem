@@ -162,6 +162,8 @@ describe("tests and the flag", () => {
   const OWNERSHIP_TEST_FILES = [
     // PR 4b: master's channel route pinned dark, with one flag-on case.
     "tests/server/chat-reply-ack.test.ts",
+    "tests/server/codex-wake/http.test.ts",
+    "tests/server/codex-wake/waiting.test.ts",
     "tests/server/inbox-cursor.test.ts",
     "tests/server/launcher/owner-handle-chain.test.ts",
     "tests/server/launcher/owner-handle-spawn.test.ts",
@@ -259,6 +261,7 @@ describe("tests and the flag", () => {
       // PR 4b: master's /api/channel-reply pinned dark (its describe), with
       // one flag-on case showing the permit is reached.
       "tests/server/chat-reply-ack.test.ts",
+      "tests/server/codex-wake/waiting.test.ts",
       // PR 3a: the launcher's spawn path, flag on, with a dark block.
       "tests/server/inbox-cursor.test.ts",
       "tests/server/launcher/owner-handle-spawn.test.ts",
@@ -332,6 +335,8 @@ describe("tests and the flag", () => {
     expect(filesMatching(/stubEnv\(\s*"TANDEM_OWNERSHIP",\s*"1"\s*\)/)).toEqual([
       // PR 4b: the permit's one flag-on case beside master's route.
       "tests/server/chat-reply-ack.test.ts",
+      "tests/server/codex-wake/http.test.ts",
+      "tests/server/codex-wake/waiting.test.ts",
       // PR 3a: the chain, and the launcher's spawn path (flag on, with a dark block).
       "tests/server/inbox-cursor.test.ts",
       "tests/server/launcher/owner-handle-chain.test.ts",

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WakeableCodex } from "../../../src/server/codex-wake/session.js";
-import { NOTHING_WAITING, type WaitingWork } from "../../../src/server/codex-wake/waiting.js";
+import type { WaitingItem } from "../../../src/server/codex-wake/waiting.js";
 import {
   createCodexWaker,
   GATHER_MS,
@@ -17,12 +17,13 @@ import {
  * these count wakes that must not happen.
  */
 
-const HELD: WaitingWork = { held: true, claimable: [] };
-const unowned = (...claimable: string[]): WaitingWork => ({ held: false, claimable });
+const item = (key: string, documentId = "d"): WaitingItem => ({ key, documentId });
+const HELD = [item("c1")];
+const unowned = (name: string): WaitingItem[] => [{ key: `in ${name}`, unowned: name }];
 
 let sessions: WakeableCodex[];
 let allowed: () => WakeAllowance;
-let work: Record<string, WaitingWork>;
+let work: Record<string, WaitingItem[]>;
 let outcome: (threadId: string) => boolean | Promise<boolean>;
 let woken: string[];
 let askedDocuments: boolean[];
@@ -48,7 +49,7 @@ beforeEach(() => {
     allowance: () => allowed(),
     waiting: (ownerId, documents) => {
       askedDocuments.push(documents);
-      return work[ownerId] ?? NOTHING_WAITING;
+      return work[ownerId] ?? [];
     },
     wake: async (threadId) => {
       woken.push(threadId);
@@ -64,6 +65,9 @@ afterEach(() => {
 });
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const poll = (name = "a", documentId?: string) =>
+  waker.noteCall(`thread-${name}`, `owner-${name}`, documentId ? { documentId } : {});
+const call = (name = "a") => waker.noteCall(`thread-${name}`, `owner-${name}`);
 
 describe("one wake for one piece of news", () => {
   it("gathers a burst into one wake", async () => {
@@ -91,33 +95,106 @@ describe("one wake for one piece of news", () => {
     expect(woken).toHaveLength(1);
   });
 
-  it("wakes again for news that comes after the session polled", async () => {
+  it("wakes again for news that comes after the session polled, and only for news", async () => {
     waker.look();
     await pass(GATHER_MS);
-    waker.noteCall("thread-a", true);
+    poll();
+    waker.look();
+    // It was handed c1. That c1 still waits (nothing has said it arrived) is no reason.
+    await pass(OUTSTANDING_MS * 20);
+    expect(woken).toHaveLength(1);
+    work = { "owner-a": [...HELD, item("c2")] };
     waker.look();
     await pass(GATHER_MS);
     expect(woken).toHaveLength(2);
   });
 
-  it("does not count a call that is not a poll as an answer", async () => {
+  it("does not wake for what a poll handed out before any wake", async () => {
+    poll();
+    waker.look();
+    await pass(OUTSTANDING_MS * 2);
+    expect(woken).toEqual([]);
+  });
+
+  it("a poll of one document hands out that document's comments, and chat", async () => {
+    work = { "owner-a": [item("c1"), item("c2", "other"), { key: "chat:m" }] };
+    poll("a", "d");
+    work = { "owner-a": [item("c1"), { key: "chat:m" }] };
     waker.look();
     await pass(GATHER_MS);
-    waker.noteCall("thread-a", false);
+    expect(woken).toEqual([]);
+    work = { "owner-a": [item("c1"), item("c2", "other")] };
     waker.look();
     await pass(GATHER_MS);
     expect(woken).toHaveLength(1);
   });
 
-  it("repeats an unanswered wake once, then waits for news", async () => {
+  it("an item that went away and is owed again is news; one Solo only hides is not", async () => {
+    poll();
+    allowed = () => "chat-only";
+    work = {};
+    waker.look();
+    await pass(GATHER_MS);
+    allowed = () => "all";
+    work = { "owner-a": HELD };
+    waker.look();
+    await pass(GATHER_MS);
+    expect(woken).toEqual([]);
+    work = {};
+    waker.look();
+    await pass(GATHER_MS);
+    work = { "owner-a": HELD };
+    waker.look();
+    await pass(GATHER_MS);
+    expect(woken).toHaveLength(1);
+  });
+
+  it("does not count a call that is not a poll as an answer", async () => {
+    waker.look();
+    await pass(GATHER_MS);
+    call();
+    waker.look();
+    await pass(GATHER_MS);
+    expect(woken).toHaveLength(1);
+  });
+
+  it("repeats an unanswered wake once, then only for news, and ever more rarely", async () => {
     waker.look();
     await pass(GATHER_MS + OUTSTANDING_MS);
     expect(woken).toHaveLength(2);
-    await pass(OUTSTANDING_MS * 5);
-    expect(woken).toHaveLength(2);
+    await pass(OUTSTANDING_MS * 30);
     waker.look();
     await pass(GATHER_MS);
+    expect(woken).toHaveLength(2);
+    // A comment every ten minutes for eight hours, and nobody at the terminal.
+    for (let i = 0; i < 48; i++) {
+      work = { "owner-a": [...HELD, item(`n${i}`)] };
+      waker.look();
+      await pass(OUTSTANDING_MS);
+    }
+    expect(woken.length).toBeLessThanOrEqual(8);
+  });
+
+  it("news soon after the repeat is not lost", async () => {
+    waker.look();
+    await pass(GATHER_MS + OUTSTANDING_MS);
+    work = { "owner-a": [...HELD, item("c2")] };
+    waker.look();
+    await pass(OUTSTANDING_MS * 2);
     expect(woken).toHaveLength(3);
+  });
+
+  it("a session whose connection drops for a moment still has its wake outstanding", async () => {
+    waker.look();
+    await pass(GATHER_MS);
+    const was = sessions;
+    sessions = [];
+    waker.look();
+    await pass(GATHER_MS);
+    sessions = was;
+    waker.look();
+    await pass(GATHER_MS);
+    expect(woken).toHaveLength(1);
   });
 
   it("does not repeat a wake whose work was dealt with", async () => {
@@ -200,6 +277,16 @@ describe("several sessions", () => {
     expect(woken).toEqual(["thread-b"]);
   });
 
+  it("does not hand unowned work to another while the one woken may still answer", async () => {
+    work = { "owner-a": unowned("document:d"), "owner-b": unowned("document:d") };
+    waker.look();
+    await pass(GATHER_MS);
+    sessions = [session("a", 3), session("b", 2)];
+    waker.look();
+    await pass(GATHER_MS);
+    expect(woken).toEqual(["thread-b"]);
+  });
+
   it("wakes each for work of its own", async () => {
     work = { "owner-a": HELD, "owner-b": HELD };
     waker.look();
@@ -229,7 +316,7 @@ describe("a command that fails", () => {
     waker.look();
     await pass(OUTSTANDING_MS * 3);
     expect(woken).toHaveLength(3);
-    waker.noteCall("thread-a", false);
+    call();
     waker.look();
     await pass(GATHER_MS);
     expect(woken).toHaveLength(4);
@@ -240,11 +327,16 @@ describe("a command that fails", () => {
     outcome = () => new Promise<boolean>((resolve) => (finish = resolve));
     waker.look();
     await pass(GATHER_MS);
-    waker.noteCall("thread-a", true);
-    work = {};
-    finish(true);
+    poll();
+    finish(false);
     await pass(OUTSTANDING_MS * 2);
     expect(woken).toHaveLength(1);
+    // And news is not held back as if a wake were still outstanding.
+    outcome = () => true;
+    work = { "owner-a": [...HELD, item("c2")] };
+    waker.look();
+    await pass(GATHER_MS);
+    expect(woken).toHaveLength(2);
   });
 
   it("news during a slow command is looked at once it ends", async () => {
@@ -266,7 +358,8 @@ describe("a command that fails", () => {
 it(`never sends more than ${MAX_WAKES_PER_HOUR} an hour, and goes on after it`, async () => {
   const start = Date.now();
   for (let i = 0; i < MAX_WAKES_PER_HOUR + 10; i++) {
-    waker.noteCall("thread-a", true);
+    poll();
+    work = { "owner-a": [item(`n${i}`)] };
     waker.look();
     await pass(GATHER_MS);
   }

@@ -779,7 +779,7 @@ export function documentWaiting(documentId: string): boolean {
 }
 
 /** The waiting rule's inputs for an open document, or null when it is not open. May throw. */
-function documentWaitingInput(documentId: string): DocumentWaitingInput | null {
+export function documentWaitingInput(documentId: string): DocumentWaitingInput | null {
   const doc = getCurrentDoc(documentId);
   const ydoc = getDocument(documentId);
   if (!doc || !ydoc) return null;

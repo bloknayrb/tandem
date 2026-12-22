@@ -12,6 +12,7 @@
 import type { IncomingHttpHeaders } from "node:http";
 
 import type { McpSessionEntry } from "../mcp/transport-registry.js";
+import type { Poll } from "./waker.js";
 
 const CODEX_CLIENT_NAME = "codex-mcp-client";
 
@@ -38,25 +39,44 @@ export function isUserCodex(headers: IncomingHttpHeaders, clientName: string | u
   );
 }
 
+/** The parts of a `tools/call` this file reads. Client-supplied, so each is checked. */
+interface CallParams {
+  name?: unknown;
+  arguments?: { documentId?: unknown } | null;
+  _meta?: { threadId?: unknown; sessionId?: unknown } | null;
+}
+
+function threadOf(meta: CallParams["_meta"]): string | undefined {
+  const thread = meta?.threadId;
+  if (typeof thread !== "string" || !THREAD_ID_RE.test(thread)) return undefined;
+  // A thread that is not its session's own is a helper agent's: waking that
+  // would start a turn nobody is looking at.
+  if (meta?.sessionId !== undefined && meta.sessionId !== thread) return undefined;
+  return thread.toLowerCase();
+}
+
+function pollOf(params: CallParams): Poll | undefined {
+  if (params.name !== "tandem_checkInbox") return undefined;
+  const documentId = params.arguments?.documentId;
+  return typeof documentId === "string" && documentId !== "" ? { documentId } : {};
+}
+
+export interface CodexCall {
+  readonly threadId?: string;
+  readonly poll?: Poll;
+}
+
 /** What one request body says about its Codex thread, or null for no tool call. */
-export function readCodexCall(body: unknown): { threadId?: string; polls: boolean } | null {
-  let called = false;
-  let polls = false;
-  let threadId: string | undefined;
+export function readCodexCall(body: unknown): CodexCall | null {
+  let found: CodexCall | undefined;
   for (const message of Array.isArray(body) ? body : [body]) {
     if (message?.method !== "tools/call") continue;
-    called = true;
-    if (message.params?.name === "tandem_checkInbox") polls = true;
-    const meta = message.params?._meta;
-    const thread: unknown = meta?.threadId;
-    if (typeof thread !== "string" || !THREAD_ID_RE.test(thread)) continue;
-    // A thread that is not its session's own is a helper agent's: waking that
-    // would start a turn nobody is looking at.
-    if (meta.sessionId !== undefined && meta.sessionId !== thread) continue;
-    threadId = thread.toLowerCase();
+    const params: CallParams = message.params ?? {};
+    const threadId = threadOf(params._meta);
+    const poll = pollOf(params);
+    found = { ...found, ...(threadId ? { threadId } : {}), ...(poll ? { poll } : {}) };
   }
-  if (!called) return null;
-  return { polls, ...(threadId !== undefined ? { threadId } : {}) };
+  return found ?? null;
 }
 
 /**
