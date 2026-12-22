@@ -205,11 +205,13 @@ test("Console moves existing controls and keeps the outline actions and selectio
       await expect(page.getByTestId(modal)).toBeVisible();
       if (action === "Settings") {
         await page.getByTestId("settings-modal-tab-appearance").click();
-        const sound = page.getByRole("checkbox", { name: "Console control sounds" });
-        await expect(sound).not.toBeChecked();
-        await sound.check();
+        const sound = page.getByRole("checkbox", { name: "Console sounds" });
+        const volume = page.getByRole("slider", { name: "Console sounds volume" });
         await expect(sound).toBeChecked();
+        await expect(volume).toBeEnabled();
         await sound.uncheck();
+        await expect(volume).toBeDisabled();
+        await sound.check();
       }
       if (action === "Commands") {
         await expect(page.getByTestId(modal).getByText("Toggle left panel")).toHaveCount(0);
@@ -243,6 +245,9 @@ test("Console moves existing controls and keeps the outline actions and selectio
     await page.locator(".outline-item").first().click();
     await expect(readout).toContainText("Section 01");
     await page.locator(".tiptap h1").first().click();
+    // Too short for the column of keys (console-keys.spec.ts), so this is the row.
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await expect(page.locator("html")).not.toHaveAttribute("data-console-keys");
     const keys = page.locator(".tandem-fmtbar-wrap .tandem-toolbar-ctl:visible");
     await expect(keys.first()).toBeVisible();
     const edges = await keys.evaluateAll((buttons) =>
@@ -254,7 +259,7 @@ test("Console moves existing controls and keeps the outline actions and selectio
     for (const edge of edges) expect(edge).toEqual(edges[0]);
 
     for (const width of [800, 1199, 1200, 1360, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
+      await page.setViewportSize({ width, height: 700 });
       const track = page.getByTestId("formatting-bar-track");
       await expect
         .poll(() => track.evaluate((el) => el.scrollWidth - el.clientWidth))

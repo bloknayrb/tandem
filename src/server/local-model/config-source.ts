@@ -11,8 +11,8 @@
  *
  * Three outcomes, because "no config" means two different things to the user:
  *
- *  - `ok` — an enabled local default with an endpoint that passes the loopback
- *    check. The engine re-validates the endpoint at fetch time (validate-at-use
+ *  - `ok` — an enabled local default with an endpoint that passes the address
+ *    check (loopback or private LAN). The engine re-validates the endpoint at fetch time (validate-at-use
  *    / TOCTOU); this resolve-time check is defense-in-depth.
  *  - `none` — the ordinary ways of saying "Claude is my collaborator": nothing
  *    saved, a disabled default, a cloud default (cloud BYO keys are v1.1), or no

@@ -1,7 +1,6 @@
 <script lang="ts">
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { onDestroy, untrack } from "svelte";
-import { API_SCRATCHPAD } from "../shared/api-paths";
 import {
   BYO_MODELS_ENABLED,
   COWORK_ENABLED,
@@ -153,7 +152,7 @@ import { outlinePinnedNotice } from "./layout/outline-pinned-notice";
 import { createRailContentModel } from "./layout/rail-content.svelte";
 import { createNotifierBackend } from "./notifications/backend";
 import { createChatAttention } from "./notifications/chat-attention";
-import { armChimes, playChime, preloadChimes } from "./notifications/chimes";
+import { armChimes, preloadChimes } from "./notifications/chimes";
 import {
   buildCommentNotificationText,
   type CommentAnswerItem,
@@ -176,7 +175,7 @@ import {
 import { setCardSendRaise } from "./panels/card-send-raise";
 import { motionOff } from "./panels/cardMotion";
 import { claudeCodeOfferEligible } from "./panels/chat-claude-code-offer";
-import { exportChatMarkdown } from "./panels/chat-export";
+import { exportChatToScratchpad } from "./panels/chat-export";
 import { type GreetingAction, greetingNoteAction } from "./panels/chat-greeting";
 import { insertChatMarkdown } from "./panels/chat-insert";
 import MarginColumn from "./panels/MarginColumn.svelte";
@@ -189,7 +188,7 @@ import { createChatResume } from "./panels/useChatResume.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
-import { consoleSounds } from "./shell/console-sounds";
+import { createConsoleSounds } from "./shell/console-sound-events.svelte";
 import FormattingBar from "./shell/FormattingBar.svelte";
 import TitleBar from "./shell/TitleBar.svelte";
 import { addressedAiNotice, noticeAction } from "./status/addressed-ai-notice.js";
@@ -209,7 +208,6 @@ import {
 import DocumentTabs from "./tabs/DocumentTabs.svelte";
 import { NOTIFICATION_ACTIVATED_EVENT } from "./tauri/notifications-invoke";
 import { isRenamable } from "./types.js";
-import { MCP_BASE_URL } from "./utils/backend-ports";
 import { openFileForRuntime } from "./utils/browse-file";
 import { confirmDialog } from "./utils/confirm";
 import { createLaunchLatch } from "./utils/launch-latch.svelte";
@@ -2553,6 +2551,23 @@ $effect(() => {
   };
 });
 
+const consoleSounds = createConsoleSounds({
+  sync: yjsSync,
+  ai: aiReadiness,
+  notifications,
+  save: saveStore,
+  isConsole: () => consoleTheme,
+  isWindowActive: () => windowAttention.active,
+  getMode: () => modeState.tandemMode,
+  getOpenPanels: () => ({
+    outline: effectiveLeftVisible,
+    comments: (effectiveRightVisible || railContent.revealOpen) && !chatVisible,
+    chat: chatVisible,
+    settings: settingsModalOpen,
+  }),
+  getAnnotationDoc: () => activeTab?.ydoc ?? null,
+});
+
 // Raw-markdown source view (#1021). Only editable .md documents qualify
 // (read-only .md like CHANGELOG and non-.md formats are excluded).
 const isReadOnly = $derived(activeTab?.readOnly === true);
@@ -2576,7 +2591,7 @@ const documentWorkspace = createDocumentWorkspace({
   scratchpad: scratchpadPersistence,
   openServerPath,
   triggerSave,
-  triggerSaveAs,
+  triggerSaveAs: consoleSounds.withSavedSound(triggerSaveAs),
   pushNotification: (notification, action) => notifications.push(notification, action),
   // Never `window.confirm`: the desktop app's dialog plugin makes it return a
   // Promise, which reads as an instant OK (utils/confirm.ts).
@@ -2644,7 +2659,7 @@ const chatAttention = createChatAttention({
   documentName: (id) =>
     chatState.documentFileNames.get(id) ?? openDocs.find((d) => d.id === id)?.fileName ?? null,
   backend: notifierBackends.chat,
-  playChime,
+  playChime: consoleSounds.playReply,
   openChat: (documentId) => {
     if (documentId && yjsSync.tabs.some((tab) => tab.id === documentId)) {
       yjsSync.setActiveTabId(documentId);
@@ -2661,15 +2676,14 @@ const commentAttention = createChatAttention<CommentAnswerItem>({
   isSeen: (id, item) => threadAnswers.isSeen(id, item.timestamp),
   documentName: (id) => openDocs.find((d) => d.id === id)?.fileName ?? null,
   backend: notifierBackends.comment,
-  playChime,
+  playChime: consoleSounds.playReply,
   buildText: buildCommentNotificationText,
   openTarget: (target) => revealCommentAnswer(target),
 });
 onDestroy(() => chatAttention.destroy());
 onDestroy(() => commentAttention.destroy());
 armChimes();
-// Fetch (not decode: no AudioContext before a gesture) the chosen sound's
-// recordings now, so the first reply sound doesn't wait on loading.
+// Fetch, not decode (no AudioContext before a gesture), so the first reply doesn't wait.
 preloadChimes(settingsState.settings.chatSound);
 $effect(() => {
   if (!windowAttention.active) return;
@@ -2698,7 +2712,7 @@ const threadAnswers = createThreadAnswers({
   getCtrlSynced: () => yjsSync.ctrlInitialSyncComplete,
   getActiveDocumentId: () => yjsSync.activeTabId,
   isWindowActive: () => windowAttention.active,
-  onAnswers: (answers) => commentAttention.push(answers.map(toCommentAnswerItem)),
+  onAnswers: consoleSounds.withReplyNoted((a) => commentAttention.push(a.map(toCommentAnswerItem))),
 });
 setThreadAnswersContext(threadAnswers);
 
@@ -2747,7 +2761,7 @@ const chatState = createChatState({
   getInitialClaudeMessageIds: () => yjsSync.ctrlInitialClaudeMessageIds,
   getOpenDocuments: () => openDocs,
   getVisible: () => chatVisible && windowAttention.active,
-  onClaudeReplies: (replies) => chatAttention.push(replies),
+  onClaudeReplies: consoleSounds.withReplyNoted((replies) => chatAttention.push(replies)),
   onNoticeRows: announceNoticeRows,
   // #1123 part B: from the send handler. Records a "Sent to your local model"
   // candidate and, in the local period, re-reads the switch (R1.2, R5.1).
@@ -2778,20 +2792,6 @@ function sendChatMessage(text: string): boolean {
   window.dispatchEvent(new CustomEvent("tandem:addressed-ai", { detail: { via: "chat" } }));
   railContent.closeReveal();
   return true;
-}
-
-async function exportChatToScratchpad(): Promise<void> {
-  const content = exportChatMarkdown(
-    chatState.messages,
-    Array.from(chatState.documentFileNames, ([id, fileName]) => ({ id, fileName })),
-  );
-  const response = await fetch(`${MCP_BASE_URL}${API_SCRATCHPAD}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content }),
-  });
-  const result = (await response.json().catch(() => null)) as { message?: string } | null;
-  if (!response.ok) throw new Error(result?.message ?? "Chat could not be exported.");
 }
 
 function insertChatMessage(message: ChatMessage): boolean {
@@ -3037,7 +3037,7 @@ function dismissModelPicker() {
 
 <div
   style:--console-width={consoleTheme ? `${dragResizeLeft.width}px` : undefined}
-  data-tandem-mode={modeState.tandemMode} use:consoleSounds={consoleTheme}
+  data-tandem-mode={modeState.tandemMode}
   style="display: flex; flex-direction: column; height: 100vh; background: var(--tandem-bg); color: var(--tandem-fg);"
 >
   <TitleBar
@@ -3381,7 +3381,7 @@ function dismissModelPicker() {
             onCapturedAnchorChange={(a) => railContent.setCapturedAnchor(a)}
             onSend={sendChatMessage}
             onClear={() => chatState.clear()}
-            onExport={exportChatToScratchpad}
+            onExport={() => exportChatToScratchpad(chatState.messages, chatState.documentFileNames)}
             onInsert={insertChatMessage}
             canInsert={chatCanInsert}
             reduceMotion={settingsState.settings.reduceMotion}
