@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { isPrivateLanHost } from "../../../src/shared/models/local-endpoint.js";
 import {
   bareFetchThroughEnvProxy,
   childEnv,
@@ -88,8 +90,8 @@ async function makeUpstream(host = "127.0.0.1") {
   });
   const addr = server.address();
   if (!addr || typeof addr === "string") throw new Error("address");
-  const base = host === "::1" ? `http://[::1]:${addr.port}` : `http://127.0.0.1:${addr.port}`;
-  return { base, port: addr.port, seen };
+  const base = host.includes(":") ? `http://[${host}]:${addr.port}` : `http://${host}:${addr.port}`;
+  return { base, host, port: addr.port, seen };
 }
 
 /** `makeUpstream("::1")`, or `null` where this host has no IPv6 (only then). */
@@ -100,6 +102,23 @@ async function makeIpv6Upstream() {
     if (!noIpv6(err)) throw err;
     return null;
   }
+}
+
+/** Bind a fake model server on a real RFC 1918 interface of this host, or `null`
+ *  when the host has no non-internal private IPv4 interface (#2778). */
+async function makePrivateLanUpstream() {
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const info of entries ?? []) {
+      if (info.family === "IPv4" && !info.internal && isPrivateLanHost(info.address)) {
+        try {
+          return await makeUpstream(info.address);
+        } catch {
+          // Try next private interface if this one cannot be bound.
+        }
+      }
+    }
+  }
+  return null;
 }
 
 type ChildSpec =
@@ -215,6 +234,19 @@ suite("the local-model client never uses an environment proxy (#1123, #2422)", (
 
   it("http://[::1]:<port>: not proxied; skipped where the host has no IPv6", async (ctx) => {
     const up = await makeIpv6Upstream();
+    if (!up) return ctx.skip();
+    const result = await chatCase(up, up.base, false);
+    expect(result.content).toBe("plain-answer");
+  }, 60_000);
+
+  it("control: a bare fetch to a private LAN IP upstream IS proxied; skipped without a private IPv4 NIC", async (ctx) => {
+    const up = await makePrivateLanUpstream();
+    if (!up) return ctx.skip();
+    await expectControlProxied(`${up.base}/v1/chat/completions`, `${up.host}:${up.port}`);
+  }, 30_000);
+
+  it("http://<private-lan-ip>:<port>: not proxied (#2778); skipped without a private IPv4 NIC", async (ctx) => {
+    const up = await makePrivateLanUpstream();
     if (!up) return ctx.skip();
     const result = await chatCase(up, up.base, false);
     expect(result.content).toBe("plain-answer");
