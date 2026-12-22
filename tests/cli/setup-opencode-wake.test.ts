@@ -56,7 +56,7 @@ describe("tandem setup --apply --target=opencode", () => {
   it("adds the plugin, and --without-opencode-wake takes it away but keeps the entry", () => {
     const added = setup();
     expect(added).toMatchObject({ code: 0, out: expect.stringContaining("Added a plugin") });
-    expect(readFileSync(plugin, "utf-8")).toContain('"ws://127.0.0.1:3479/api/wake"');
+    expect(readFileSync(plugin, "utf-8")).toContain('"ws://127.0.0.1:3479/api/wake?for=opencode"');
     expect(entry()).toBeDefined();
 
     const removed = setup("--without-opencode-wake");
@@ -66,7 +66,18 @@ describe("tandem setup --apply --target=opencode", () => {
     });
     expect(existsSync(plugin)).toBe(false);
     expect(entry()).toBeDefined();
-  }, 60_000);
+
+    // The command doctor recommends must not bring it back.
+    expect(setup().out).toContain("Left out the OpenCode wake plugin");
+    expect(existsSync(plugin)).toBe(false);
+    setup("--with-opencode-wake");
+    expect(existsSync(plugin)).toBe(true);
+    expect(setup("--with-opencode-wake", "--without-opencode-wake")).toMatchObject({
+      code: 1,
+      out: expect.stringContaining("mutually exclusive"),
+    });
+    expect(existsSync(plugin)).toBe(true);
+  }, 120_000);
 
   it("fails when the removal the user asked for did not happen", () => {
     mkdirSync(path.dirname(plugin));

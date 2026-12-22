@@ -80,8 +80,11 @@ const NO_PUSH_TRANSPORT: PushSupportNote = {
 };
 
 const OPENCODE_WAKES: PushSupportNote = {
-  text: "Restart OpenCode. After that, new comments, replies and messages wake an OpenCode session that has used Tandem. On OpenCode 1, the first start can take a minute or two.",
+  text: "Tandem added a plugin to OpenCode, for version 1.4 or newer. Restart OpenCode to load it; on OpenCode 1 that start can take a minute or two. The plugin watches for new comments, replies and messages once a session has used Tandem.",
   wakes: true,
+};
+const OPENCODE_WAKE_OFF: PushSupportNote = {
+  text: "You switched off Tandem's plugin for OpenCode, so OpenCode will see your comments and messages the next time it checks in, not as they happen. To add the plugin again, remove OpenCode here and connect it again.",
 };
 const OPENCODE_DOES_NOT_WAKE: PushSupportNote = {
   text: "Tandem couldn't add its plugin to OpenCode, so OpenCode will see your comments and messages the next time it checks in, not as they happen.",
@@ -90,7 +93,8 @@ const OPENCODE_DOES_NOT_WAKE: PushSupportNote = {
 /**
  * The Done screen's per-target delivery line, or `null` to say nothing.
  *
- * OpenCode's line says whether its wake plugin went in, when setup tried.
+ * OpenCode's line says whether its wake plugin went in, when setup tried: what
+ * setup did and what the plugin is for, never that a comment will arrive.
  * Of the rest only the confirmed-`"none"` case renders. `"possible"` stays SILENT rather
  * than rendering an affirmative counterpart — a transport existing in the
  * config is not delivery (`connection-honesty-findings.md` A5/A7), and the
@@ -120,7 +124,8 @@ export function pushSupportNote(
   wakePlugin?: ApplyItemResult["wakePlugin"],
 ): PushSupportNote | null {
   if (kind === "opencode" && wakePlugin) {
-    return wakePlugin === "installed" ? OPENCODE_WAKES : OPENCODE_DOES_NOT_WAKE;
+    if (wakePlugin === "installed") return OPENCODE_WAKES;
+    return wakePlugin === "off" ? OPENCODE_WAKE_OFF : OPENCODE_DOES_NOT_WAKE;
   }
   if (kind === undefined || kind === "other-mcp") return null;
   return targetPushSupport(kind) === "none" ? NO_PUSH_TRANSPORT : null;

@@ -518,9 +518,10 @@ shipped and were removed:
 - Start at login (#1463): `integration-wizard-autostart{,-toggle,-error}` — desktop only, and
   hidden entirely when the OS reports no tray, so absence is not a regression signal on its own.
 - Per-target delivery honesty (#1299): `integration-wizard-push-support-{*}` —
-  renders ONLY on a client Tandem structurally cannot notify (today Claude
-  Desktop), so its ABSENCE is the assertion for every other row. Carries
-  `data-push-support="none"`; there is deliberately no affirmative counterpart.
+  renders on a client Tandem structurally cannot notify (today Claude Desktop)
+  with `data-push-support="none"`, and on OpenCode to say whether its wake plugin
+  went in (`"wakes"` when it did, else `"none"`). Its ABSENCE is the assertion for
+  every other row; no line promises delivery.
 - CLI honesty: `integration-wizard-shim-warning` — renders in the connect step
   for ALL detection outcomes, unlike the empty-state-only install testids
 - More integrations + Cowork sub-view: `integration-wizard-more`,

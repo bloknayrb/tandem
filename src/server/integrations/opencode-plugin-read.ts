@@ -16,6 +16,8 @@ import { assertPathSafe, pathRejectionReason } from "./path-safety.js";
  */
 
 const PLUGIN_NAME = "tandem-wake.js";
+/** Beside the plugin: the user switched it off, so setup leaves it out. OpenCode loads no `.off`. */
+const OFF_NAME = "tandem-wake.off";
 const OURS = /^\/\/ Tandem wake plugin, version (\d+)\./;
 const ADDRESS_LINE = /^const WAKE_URL = "[^"\n]*";$/m;
 const MAX_PLUGIN_BYTES = 256 * 1024;
@@ -32,6 +34,10 @@ export function opencodePluginPath(configPath: string): string {
   return path.join(path.dirname(configPath), "plugins", PLUGIN_NAME);
 }
 
+export function opencodePluginOffPath(configPath: string): string {
+  return path.join(path.dirname(configPath), "plugins", OFF_NAME);
+}
+
 /** The port in a `ws:` or `http:` address on 127.0.0.1, else null. */
 export function loopbackPort(address: string | null): number | null {
   const digits = /^(?:ws|http):\/\/127\.0\.0\.1:(\d{1,5})(?:\/|$)/.exec(address ?? "")?.[1];
@@ -41,7 +47,7 @@ export function loopbackPort(address: string | null): number | null {
 
 export function pluginFor(port: number): string {
   const source = readOpencodePluginSource();
-  const line = `const WAKE_URL = "ws://127.0.0.1:${port}/api/wake";`;
+  const line = `const WAKE_URL = "ws://127.0.0.1:${port}/api/wake?for=opencode";`;
   if (!OURS.test(source) || !ADDRESS_LINE.test(source)) {
     throw new Error("Tandem's copy of the OpenCode plugin is damaged");
   }

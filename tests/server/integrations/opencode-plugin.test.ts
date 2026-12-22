@@ -216,7 +216,7 @@ describe.each([
     await oc.use("other_tandemish");
     expect(FakeSocket.all).toEqual([]);
     await oc.use("tandem_tandem_status");
-    expect(live().url).toBe("ws://127.0.0.1:3479/api/wake");
+    expect(live().url).toBe("ws://127.0.0.1:3479/api/wake?for=opencode");
   });
 
   it("wakes the session once for events that arrive together", async () => {
@@ -499,6 +499,22 @@ describe.each([
     // One look, in case something arrived between the two connections.
     await vi.advanceTimersByTimeAsync(SECOND);
     expect(again.woken).toEqual(["main"]);
+  });
+
+  it("has one connection for a folder when OpenCode reloads it without unloading", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    const first = live();
+    const again = await start();
+    await settle();
+    expect(first.closed).toBe(true);
+    expect(live()).not.toBe(first);
+    await oc.stop(); // late: the one that took over stays
+    frame();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect([...oc.woken, ...again.woken]).toEqual(["main"]);
+    await again.stop();
+    expect(FakeSocket.open()).toEqual([]);
   });
 
   it("delivers after a reload what was waiting before it", async () => {

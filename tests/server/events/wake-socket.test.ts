@@ -2,6 +2,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
+import {
+  opencodeWatchCount,
+  wokenByOpencodePlugin,
+} from "../../../src/server/events/opencode-watchers.js";
 import { _pushEventForTests, getSubscriberCount } from "../../../src/server/events/queue.js";
 import type { TandemEvent } from "../../../src/server/events/types.js";
 import {
@@ -356,6 +360,22 @@ describe("the wake socket end to end", () => {
     // script would otherwise hold it up forever.
     for (let i = 0; i < 16; i++) await opened(open("/api/wake"));
     await expect(opened(open("/api/wake"))).rejects.toThrow();
+  });
+
+  it("keeps OpenCode's plugin out of the count and the places a Claude session needs", async () => {
+    await settlesTo(getSubscriberCount, 0, "earlier tests' sockets gone");
+    const plugins = Array.from({ length: 16 }, () => open("/api/wake?for=opencode"));
+    await Promise.all(plugins.map(opened));
+    await settlesTo(opencodeWatchCount, 16, "each one labelled");
+    expect(getSubscriberCount() - opencodeWatchCount()).toBe(0);
+    expect(wokenByOpencodePlugin("opencode")).toBe(true);
+    expect(wokenByOpencodePlugin("claude-code")).toBe(false);
+    await expect(opened(open("/api/wake?for=opencode"))).rejects.toThrow();
+    await opened(open("/api/wake"));
+
+    for (const ws of plugins) ws.close();
+    await settlesTo(opencodeWatchCount, 0, "released on close");
+    expect(wokenByOpencodePlugin("opencode")).toBe(false);
   });
 
   it("refuses a cross-origin socket at the handshake", async () => {

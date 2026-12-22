@@ -204,7 +204,7 @@ const WRITER_SITES: Record<
       "`reserveBackup`, and never imports `token-file.ts`.",
   },
   "src/server/integrations/opencode-plugin-file.ts": {
-    sites: 2,
+    sites: 3,
     disposition: "out-of-scope",
     why:
       "#2764: `plugins/tandem-wake.js` in OpenCode's settings folder, a whole file of " +
@@ -340,8 +340,9 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/integrations/backup.ts": 3,
   "src/server/integrations/install-claude-cli.ts": 2,
   "src/server/integrations/opencode-config.ts": 3,
-  // #2764: `plugins/tandem-wake.js`, a whole file of Tandem's own.
-  "src/server/integrations/opencode-plugin-file.ts": 2,
+  // #2764: `plugins/tandem-wake.js`, a whole file of Tandem's own, and the
+  // `tandem-wake.off` note beside it.
+  "src/server/integrations/opencode-plugin-file.ts": 3,
   "src/server/integrations/storage.ts": 8,
   // #2198: `v1-walkthrough.json`, same app-data root, never a Claude config.
   "src/server/integrations/bridge-copy.ts": 2,

@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -20,13 +21,16 @@ import { checkOpencodePluginOutcome } from "../../../src/cli/doctor-opencode.js"
 import { readOpencodePluginSource } from "../../../src/cli/opencode-plugin-source.js";
 import { applyOpencodeItem } from "../../../src/server/integrations/apply-item.js";
 import {
+  forgetOpencodePluginOff,
   installOpencodePlugin,
   removeOpencodePlugin,
   scrubOpencodePlugin,
+  switchOffOpencodePlugin,
 } from "../../../src/server/integrations/opencode-plugin-file.js";
 import {
   inspectOpencodePlugin,
   loopbackPort,
+  opencodePluginOffPath,
   opencodePluginPath,
 } from "../../../src/server/integrations/opencode-plugin-read.js";
 import { opencodeConfigTarget } from "../../../src/shared/integrations/client-config-paths.js";
@@ -106,7 +110,7 @@ describe("install", () => {
   it("keeps a newer version, and says so when it names another address", async () => {
     put(NEWER);
     expect((await installOpencodePlugin(config, PORT)).result).toBe("left");
-    const good = `${NEWER}const WAKE_URL = "ws://127.0.0.1:${PORT}/api/wake";\n`;
+    const good = `${NEWER}const WAKE_URL = "ws://127.0.0.1:${PORT}/api/wake?for=opencode";\n`;
     put(good);
     expect(await installOpencodePlugin(config, PORT)).toEqual({ result: "unchanged" });
     expect(read()).toBe(good);
@@ -191,6 +195,46 @@ describe("remove", () => {
   });
 });
 
+describe("switched off", () => {
+  const off = () => opencodePluginOffPath(config);
+
+  it("stays out of later setups until the user asks for it", async () => {
+    await installOpencodePlugin(config, PORT);
+    expect(await switchOffOpencodePlugin(config)).toEqual({ result: "removed" });
+    expect(await switchOffOpencodePlugin(config)).toEqual({ result: "unchanged" });
+    expect(readdirSync(path.dirname(file))).toEqual(["tandem-wake.off"]);
+    expect(await installOpencodePlugin(config, PORT)).toEqual({ result: "off" });
+    expect(existsSync(file)).toBe(false);
+    await forgetOpencodePluginOff(config);
+    expect(await installOpencodePlugin(config, PORT)).toEqual({ result: "installed" });
+  });
+
+  it("honours a plugin the user renamed, as its first lines say to", async () => {
+    await installOpencodePlugin(config, PORT);
+    expect(read().slice(0, 900)).toContain("rename this file to tandem-wake.off");
+    renameSync(file, off());
+    expect(await installOpencodePlugin(config, PORT)).toEqual({ result: "off" });
+  });
+
+  it("is forgotten when OpenCode is disconnected or Tandem uninstalled", async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    for (const clean of [
+      () => removeOpencodePlugin(config),
+      () => scrubOpencodePlugin(logger, home),
+    ]) {
+      await switchOffOpencodePlugin(config);
+      await clean();
+      expect(readdirSync(path.dirname(file))).toEqual([]);
+    }
+  });
+
+  it("leaves no note beside a file that is not Tandem's", async () => {
+    put("mine");
+    expect((await switchOffOpencodePlugin(config)).result).toBe("left");
+    expect(readdirSync(path.dirname(file))).toEqual(["tandem-wake.js"]);
+  });
+});
+
 describe("the setup wizard's apply", () => {
   const entry = { id: "oc", url: `http://127.0.0.1:${PORT}/mcp` };
   const apply = (over = {}, remove = false) =>
@@ -210,6 +254,12 @@ describe("the setup wizard's apply", () => {
   ])("adds nothing for %s", async (_what, over, url) => {
     if (url === null) wake.url = null;
     expect(await apply(over)).toMatchObject({ status: "applied", wakePlugin: "failed" });
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("says so when the user has switched the plugin off", async () => {
+    await switchOffOpencodePlugin(config);
+    expect(await apply()).toMatchObject({ status: "applied", wakePlugin: "off" });
     expect(existsSync(file)).toBe(false);
   });
 

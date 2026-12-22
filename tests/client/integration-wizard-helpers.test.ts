@@ -34,7 +34,11 @@ describe("computeDoneHeaderState", () => {
 describe("pushSupportNote (#1299)", () => {
   it("says whether OpenCode's wake plugin went in, once setup has tried", () => {
     expect(pushSupportNote("opencode", "installed")).toMatchObject({ wakes: true });
-    expect(pushSupportNote("opencode", "installed")?.text).toMatch(/^Restart OpenCode/);
+    expect(pushSupportNote("opencode", "installed")?.text).toMatch(
+      /^Tandem added a plugin.*1\.4 or newer.*Restart OpenCode/,
+    );
+    expect(pushSupportNote("opencode", "off")?.text).toMatch(/^You switched off/);
+    expect(pushSupportNote("opencode", "off")?.wakes).toBeUndefined();
     const failed = pushSupportNote("opencode", "failed");
     expect(failed?.wakes).toBeUndefined();
     expect(failed?.text).toMatch(/couldn't add its plugin/);

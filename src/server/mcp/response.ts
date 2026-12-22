@@ -4,6 +4,7 @@
  */
 
 import type { ToolErrorCode } from "../../shared/types.js";
+import { opencodeWatchCount, wokenByOpencodePlugin } from "../events/opencode-watchers.js";
 import { getSubscriberCount } from "../events/queue.js";
 import { resolveToolCaller, type ToolCaller } from "../sessions/caller.js";
 import { logLimited, noteRecordPoll, TANDEM_OWNER_ID } from "../sessions/ownership.js";
@@ -225,7 +226,10 @@ export function withErrorBoundary<TArgs extends Record<string, unknown>>(
  */
 function withWakeAdvisory(result: McpToolResult, caller: ToolCaller): McpToolResult {
   if (isErrorEnvelope(result)) return result;
-  const advisory = takeWakeAdvisory(getSubscriberCount(), caller.ownerId === TANDEM_OWNER_ID);
+  const advisory = takeWakeAdvisory(
+    getSubscriberCount() - opencodeWatchCount(),
+    caller.ownerId === TANDEM_OWNER_ID || wokenByOpencodePlugin(caller.clientName),
+  );
   if (advisory === null) return result;
   return { ...result, content: [...result.content, { type: "text" as const, text: advisory }] };
 }

@@ -83,15 +83,22 @@ export async function applyOpencodeItem(
 async function addPlugin(
   entry: { id: string; url: string },
   configPath: string,
-): Promise<"installed" | "failed"> {
+): Promise<"installed" | "off" | "failed"> {
   const port = loopbackPort(getWakeEndpoint());
-  if (port === null || loopbackPort(entry.url) !== port) {
+  if (port === null) {
+    console.error(
+      `[Tandem] apply: ${entry.id}: no OpenCode plugin, this server has no 127.0.0.1 wake address`,
+    );
+    return "failed";
+  }
+  if (loopbackPort(entry.url) !== port) {
     console.error(
       `[Tandem] apply: ${entry.id}: no OpenCode plugin, its entry names another address`,
     );
     return "failed";
   }
   const outcome = await logged(entry.id, installOpencodePlugin(configPath, port));
+  if (outcome?.result === "off") return "off";
   return outcome === null || outcome.result === "left" ? "failed" : "installed";
 }
 

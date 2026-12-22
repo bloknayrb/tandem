@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, open, rename, unlink } from "node:fs/promises";
+import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { lstatOrNull } from "../../shared/integrations/opencode-entry.js";
 import { withTransientRenameRetry } from "./backup.js";
 import {
   judge,
   type OpencodePluginState,
+  opencodePluginOffPath,
   opencodePluginPath,
   pluginFor,
   readPlugin,
@@ -22,12 +24,18 @@ import {
  *   refreshes it at start-up; `tandem doctor` says when it is old.
  * - a file without our first line is the user's and is never written or removed.
  * - a link or a network path is refused, at the folder, `plugins` and the file.
+ * - once the user has switched it off (`tandem-wake.off` beside it), only
+ *   `--with-opencode-wake` or a removal and a new connection brings it back.
  * - the one line that varies, the wake address, is built from an integer port.
  *   It never comes from the user's MCP entry, which may name another computer.
  */
 
+const OFF_NOTE =
+  "Tandem's plugin that wakes OpenCode is switched off, so Tandem's setup leaves it out.\n" +
+  "To let setup add it again, delete this file.\n";
+
 export type OpencodePluginOutcome =
-  | { result: "installed" | "removed" | "unchanged" }
+  | { result: "installed" | "removed" | "unchanged" | "off" }
   | { result: "left"; reason: string };
 
 /** Why an install leaves what it found, or null to write. */
@@ -59,6 +67,8 @@ export async function installOpencodePlugin(
   const before = look();
   const reason = reasonToLeave(before, file);
   if (reason !== null) return { result: "left", reason };
+  const off = opencodePluginOffPath(configPath);
+  if (before.state === "missing" && lstatOrNull(off) !== null) return { result: "off" };
   if (before.state === "current" || before.state === "newer") return { result: "unchanged" };
 
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -86,8 +96,46 @@ export async function installOpencodePlugin(
   return { result: "installed" };
 }
 
-/** Remove the plugin if it is ours, whatever its version. Throws on a failed delete. */
+/** Remove the plugin if it is ours, and forget that it was switched off. */
 export async function removeOpencodePlugin(
+  configPath: string,
+  allowedRoots?: string[],
+): Promise<OpencodePluginOutcome> {
+  const outcome = await deletePlugin(configPath, allowedRoots);
+  if (outcome.result !== "left") await forgetOpencodePluginOff(configPath, allowedRoots);
+  return outcome;
+}
+
+/** `--without-opencode-wake`: remove the plugin, and leave a note so that a later
+ * setup does not bring it back. */
+export async function switchOffOpencodePlugin(
+  configPath: string,
+  allowedRoots?: string[],
+): Promise<OpencodePluginOutcome> {
+  const outcome = await deletePlugin(configPath, allowedRoots);
+  if (outcome.result === "left") return outcome;
+  const off = opencodePluginOffPath(configPath);
+  await mkdir(path.dirname(off), { recursive: true, mode: 0o700 });
+  try {
+    await writeFile(off, OFF_NOTE, { flag: "wx", mode: 0o600 });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  }
+  return outcome;
+}
+
+/** `--with-opencode-wake`: let the next install add the plugin again. */
+export async function forgetOpencodePluginOff(
+  configPath: string,
+  allowedRoots?: string[],
+): Promise<void> {
+  if ("refused" in readPlugin(configPath, allowedRoots)) return;
+  const off = opencodePluginOffPath(configPath);
+  if (lstatOrNull(off) !== null) await unlink(off);
+}
+
+/** Delete the plugin if it is ours, whatever its version. Throws on a failed delete. */
+async function deletePlugin(
   configPath: string,
   allowedRoots?: string[],
 ): Promise<OpencodePluginOutcome> {

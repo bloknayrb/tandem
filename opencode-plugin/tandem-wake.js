@@ -4,13 +4,14 @@
 // there: a comment, a reply, a chat message or a decision. It starts nothing
 // until a session calls a Tandem tool, and it never reads what Tandem sends: any
 // message on the socket means only "look", and the session gets the one fixed
-// sentence below. To switch it off, delete this file and restart OpenCode.
+// sentence below. To switch it off, rename this file to tandem-wake.off, which
+// setup then respects, and restart OpenCode.
 //
-// One file for OpenCode 1.x (`server`) and 2.x (`setup`), loaded as it is: no
-// imports, no build step. A change needs a higher version in the first line,
+// One file for OpenCode 1.x (`server`, from 1.4) and 2.x (`setup`), loaded as it
+// is: no imports, no build step. Before 1.3 OpenCode logs an error and skips it. A change needs a higher version in the first line,
 // or an installed copy reads as edited by hand.
 
-const WAKE_URL = "ws://127.0.0.1:3479/api/wake";
+const WAKE_URL = "ws://127.0.0.1:3479/api/wake?for=opencode";
 
 const WAKE_TEXT =
   "Automatic message from the Tandem plugin: something new is waiting in Tandem. " +
@@ -225,6 +226,15 @@ function createWaker(place, { look, send, get }) {
     schedule();
   };
 
+  const stop = () => {
+    stopped = true;
+    release();
+    if (state.stop === stop) state.stop = undefined;
+  };
+  // OpenCode before 1.15 reloads without calling `dispose`.
+  state.stop?.();
+  state.stop = stop;
+
   if (state.session) {
     // Reloaded: something may have arrived between the two connections.
     downSince = Date.now();
@@ -252,10 +262,7 @@ function createWaker(place, { look, send, get }) {
       } catch {}
       arm(id);
     },
-    stop() {
-      stopped = true;
-      release();
-    },
+    stop,
   };
 }
 

@@ -231,7 +231,7 @@ These are what go stale if you delete Tandem without cleaning up:
   auto-discovers.
 - OpenCode's settings folder (`~/.config/opencode/`, or under `XDG_CONFIG_HOME`), if you
   connected OpenCode: the `tandem` entry under `mcp` in `opencode.json`, and the plugin
-  `plugins/tandem-wake.js`. A plugin left behind does nothing until OpenCode uses a Tandem tool.
+  `plugins/tandem-wake.js` (or `plugins/tandem-wake.off`, if you switched it off). A plugin left behind does nothing until OpenCode uses a Tandem tool.
 - Windows only, and only if you enabled Cowork in v0.28.0 or earlier:
   `Tandem Cowork*` firewall rules and Cowork plugin registration entries (see
   [below](#if-you-enabled-cowork-in-an-earlier-version)).

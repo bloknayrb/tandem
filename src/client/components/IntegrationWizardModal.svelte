@@ -859,9 +859,9 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
   {/if}
 {/snippet}
 
-<!-- Renders ONLY on a structural "nothing can notify this client" (today:
-     Claude Desktop). There is deliberately no affirmative counterpart — see
-     `pushSupportNote`. -->
+<!-- Renders on a structural "nothing can notify this client" (today: Claude
+     Desktop), and for OpenCode, to say whether its plugin went in. No line
+     promises delivery — see `pushSupportNote`. -->
 {#snippet pushSupportLine(id: string)}
   {@const note = pushSupportNoteFor(id)}
   {#if note}
