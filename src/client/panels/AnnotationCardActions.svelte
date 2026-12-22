@@ -254,7 +254,7 @@ onDestroy(() => {
     {#if onRemove}
       <button
         data-testid="remove-btn-{annotationId}"
-        class="aca-btn aca-btn--ghost aca-push-end"
+        class="aca-btn aca-btn--ghost aca-remove aca-push-end"
         class:aca-btn--armed={removeArmed}
         aria-label={removeAria}
         title={removeAria}
@@ -269,7 +269,7 @@ onDestroy(() => {
 {:else if isPending && !isEditing && onRemove}
   <button
     data-testid="remove-btn-{annotationId}"
-    class="aca-btn aca-btn--ghost aca-standalone"
+    class="aca-btn aca-btn--ghost aca-remove aca-standalone"
     class:aca-btn--armed={removeArmed}
     aria-label={removeAria}
     title={removeAria}
@@ -294,7 +294,7 @@ onDestroy(() => {
     {#if onRemove}
       <button
         data-testid="remove-btn-{annotationId}"
-        class="aca-btn aca-btn--ghost aca-push-end"
+        class="aca-btn aca-btn--ghost aca-remove aca-push-end"
         class:aca-btn--armed={removeArmed}
         aria-label={removeAria}
         title={removeAria}

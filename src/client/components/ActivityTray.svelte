@@ -212,6 +212,7 @@ onDestroy(() => {
                 out:rowOut={{ reduceMotion }}
               >
                 <span class="glyph">
+                  <span class="console-event-label" hidden>{item.severity === "info" ? "Notice" : item.severity}</span>
                   <svg
                     width="12"
                     height="12"
@@ -666,8 +667,7 @@ onDestroy(() => {
     overflow-y: auto;
     /* `overflow-y: auto` alone leaves overflow-x computing to `auto`, and rowOut's
        8px rightward swipe exceeds the 6px right padding below — which would make
-       the list horizontally scrollable. The scrollbar is display:none'd, so the
-       symptom would be silent scroll drift rather than a visible bar. */
+     the list horizontally scrollable without showing a scrollbar. */
     overflow-x: clip;
     -webkit-mask-image: linear-gradient(
       to bottom,

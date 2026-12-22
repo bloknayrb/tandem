@@ -105,6 +105,7 @@ function chooseSettings() {
   <button
     type="button"
     class="ib tandem-toolbar-ctl half-main"
+    data-console-word={decorationsMuted ? "RESTORE" : "MUTE"}
     class:on={!decorationsMuted}
     data-testid="decorations-mute-toggle"
     aria-pressed={!decorationsMuted}

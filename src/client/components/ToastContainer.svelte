@@ -84,6 +84,7 @@ $effect.pre(() => {
         class="toast-card {toast.severity}"
       >
         <span class="glyph">
+          <span class="console-alert-label" aria-hidden="true" hidden>{toast.severity === "info" ? "Notice" : toast.severity}</span>
           <svg
             width="12"
             height="12"

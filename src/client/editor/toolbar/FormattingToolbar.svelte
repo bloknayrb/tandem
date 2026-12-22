@@ -245,10 +245,12 @@ function dismissLinkInput() {
 </script>
 
 {#if editor}
-  <div style="display: flex; align-items: center; gap: 1px;">
+  <div class="format-tools" style="display: flex; align-items: center; gap: 1px;">
     {#if showHistory}
       <ToolbarButton
         ariaLabel="Undo"
+        word="UNDO"
+        consoleGroup="history"
         shortcut="Ctrl+Z"
         disabled={!canUndo}
         onMouseDown={handleUndo}
@@ -263,6 +265,8 @@ function dismissLinkInput() {
       </ToolbarButton>
       <ToolbarButton
         ariaLabel="Redo"
+        word="REDO"
+        consoleGroup="history"
         shortcut="Ctrl+Shift+Z"
         disabled={!canRedo}
         onMouseDown={handleRedo}
@@ -280,6 +284,8 @@ function dismissLinkInput() {
 
     <ToolbarButton
       label="B"
+      ariaLabel="Bold"
+      word="BOLD"
       shortcut="Ctrl+B"
       disabled={isDisabled}
       active={isActiveBold}
@@ -290,6 +296,8 @@ function dismissLinkInput() {
     />
     <ToolbarButton
       label="I"
+      ariaLabel="Italic"
+      word="ITALIC"
       shortcut="Ctrl+I"
       disabled={isDisabled}
       active={isActiveItalic}
@@ -300,6 +308,8 @@ function dismissLinkInput() {
     />
     <ToolbarButton
       label="S"
+      ariaLabel="Strikethrough"
+      word="STRIKE"
       shortcut="Ctrl+Shift+X"
       disabled={isDisabled}
       active={isActiveStrike}
@@ -310,6 +320,8 @@ function dismissLinkInput() {
     />
     <ToolbarButton
       label="<>"
+      ariaLabel="Inline code"
+      word="INLINE"
       shortcut="Ctrl+E"
       disabled={isDisabled}
       active={isActiveCode}
@@ -334,6 +346,7 @@ function dismissLinkInput() {
     >
       <ToolbarButton
         ariaLabel="Link"
+        word="LINK"
         shortcut="Ctrl+K"
         disabled={linkDisabled}
         active={isActiveLink || showLinkInput}
@@ -378,6 +391,7 @@ function dismissLinkInput() {
       role="presentation"
     >
       <ToolbarButton
+        consoleGroup="heading"
         ariaLabel={activeHeading ? `Heading: ${headingLabel}` : "Heading"}
         disabled={isDisabled}
         active={activeHeading !== null}
@@ -451,7 +465,9 @@ function dismissLinkInput() {
     </div>
 
     <ToolbarButton
+      consoleGroup="list"
       ariaLabel="Bullet list"
+      word="BULLETS"
       shortcut="Ctrl+Shift+8"
       disabled={isDisabled}
       active={isActiveBulletList}
@@ -469,7 +485,9 @@ function dismissLinkInput() {
       {/snippet}
     </ToolbarButton>
     <ToolbarButton
+      consoleGroup="list"
       ariaLabel="Ordered list"
+      word="NUMBERS"
       shortcut="Ctrl+Shift+7"
       disabled={isDisabled}
       active={isActiveOrderedList}
@@ -486,7 +504,9 @@ function dismissLinkInput() {
       {/snippet}
     </ToolbarButton>
     <ToolbarButton
+      consoleGroup="block"
       ariaLabel="Blockquote"
+      word="QUOTE"
       shortcut="Ctrl+Shift+B"
       disabled={isDisabled}
       active={isActiveBlockquote}
@@ -503,6 +523,8 @@ function dismissLinkInput() {
     {#if showRule}
       <ToolbarButton
         label="—"
+        word="RULE"
+        consoleGroup="block"
         ariaLabel="Horizontal rule"
         disabled={isDisabled}
         onMouseDown={handleHorizontalRule}
@@ -510,7 +532,9 @@ function dismissLinkInput() {
       />
     {/if}
     <ToolbarButton
+      consoleGroup="block"
       ariaLabel="Code block"
+      word="CODE"
       disabled={isDisabled}
       active={isActiveCodeBlock}
       ariaPressed={isActiveCodeBlock}

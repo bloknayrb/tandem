@@ -29,6 +29,7 @@ type OutlineSlotProps = {
   visible?: boolean;
   editor: Editor | null;
   headings: HeadingEntry[];
+  onSectionChange?: (index: number) => void;
   annotations?: Annotation[];
   ydoc?: Y.Doc | null;
   focusTrigger?: number;
@@ -65,6 +66,7 @@ const wrapStyle = $derived(
       <OutlinePanel
         editor={(rest as OutlineSlotProps).editor}
         headings={(rest as OutlineSlotProps).headings}
+        onSectionChange={(rest as OutlineSlotProps).onSectionChange}
         annotations={(rest as OutlineSlotProps).annotations}
         ydoc={(rest as OutlineSlotProps).ydoc}
         focusTrigger={(rest as OutlineSlotProps).focusTrigger}
@@ -82,6 +84,7 @@ const wrapStyle = $derived(
   <OutlinePanel
     editor={(rest as OutlineSlotProps).editor}
     headings={(rest as OutlineSlotProps).headings}
+    onSectionChange={(rest as OutlineSlotProps).onSectionChange}
     annotations={(rest as OutlineSlotProps).annotations}
     ydoc={(rest as OutlineSlotProps).ydoc}
     focusTrigger={(rest as OutlineSlotProps).focusTrigger}
