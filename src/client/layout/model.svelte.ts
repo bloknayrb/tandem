@@ -104,7 +104,8 @@ export interface LayoutModel {
    * blob on disk was written by a newer Tandem (#659). A refusal also raises
    * the one deduplicated user-facing warning `App.svelte` registers (#1985);
    * this return value is what lets a caller skip work that assumed the state
-   * changed.
+   * changed. Console pins the outline open, so there it is always `false`, with
+   * no write attempted and no warning.
    *
    * **It is not a persistence signal (#1722).** `updateSettings` swallows a
    * failing `localStorage.setItem` in a `try`/`catch`, then assigns and

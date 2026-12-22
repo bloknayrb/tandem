@@ -48,7 +48,7 @@ $effect(() => {
 });
 </script>
 
-<div class="console-footer">
+<section class="console-footer" aria-label="Console controls">
   {#if progress !== null}
     <div class="console-progress" aria-label="Document scroll position" role="meter"
       aria-valuenow={progress} aria-valuemin="0" aria-valuemax="100">
@@ -63,4 +63,4 @@ $effect(() => {
   <button type="button" onclick={onCommands}>Commands <kbd>{labels.get("toggle-palette")}</kbd></button>
   <button type="button" onclick={onHelp}>Shortcuts <kbd>?</kbd></button>
   <button type="button" onclick={onSettings}>Settings <kbd>{labels.get("settings")}</kbd></button>
-</div>
+</section>

@@ -136,6 +136,14 @@ describe("word-count-cycle — getCount derivations", () => {
     expect(getCount(makeEditor("a   b   c") as never, "words")).toBe(3);
   });
 
+  it("reads the document once however many places show its word count", () => {
+    const e = makeEditor("a b c");
+    const read = vi.spyOn(e.state.doc, "textBetween");
+    expect(getCount(e as never, "words")).toBe(3);
+    expect(getCount(e as never, "words")).toBe(3);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   // The stub above answers `textBetween` with whatever it was given, so only a
   // real document can show that neighbouring blocks are kept apart.
   it("counts the words on either side of a block or line break separately", () => {

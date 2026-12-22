@@ -448,6 +448,24 @@ test("the Console new-tab menu opens above the keys to its right", async ({ page
         }),
       )
       .toBe(true);
+    // The red bar lets clicks through, so make it hittable to see what's on top.
+    await page.addStyleTag({
+      content: ".title-bar-center > div::after { pointer-events: auto !important; }",
+    });
+    expect(
+      await page.locator(".nt-morph").evaluate((el) => {
+        const row = el.querySelector(".ntl-search")!.getBoundingClientRect();
+        const y = row.top + row.height / 2;
+        return [0.1, 0.3, 0.5, 0.7, 0.9].every((at) =>
+          el.contains(document.elementFromPoint(row.left + row.width * at, y)),
+        );
+      }),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1440, height: 800 });
+    const bold = page.locator(".tandem-fmtbar-wrap").getByRole("button", { name: "Bold" });
+    await bold.hover();
+    await expect(bold).toHaveCSS("color", "rgb(0, 0, 0)");
   } finally {
     await cleanupAllOpenDocuments(mcp);
     await mcp.close();
@@ -558,6 +576,22 @@ test("a narrow Console window keeps the open tab and the new-tab menu in view", 
         }),
       )
       .toBe(true);
+
+    // A strip scrolled away from the open tab by hand stays put on a resize.
+    await open("four.md");
+    await open("five.md");
+    await expect(active).toContainText("five.md");
+    await expect.poll(async () => (await active.boundingBox())?.width ?? 0).toBeGreaterThan(90);
+    await page.waitForTimeout(500);
+    const strip = page.locator(".tab-scroll-mask");
+    await strip.evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+    const wide = await strip.evaluate((el) => el.clientWidth);
+    await page.setViewportSize({ width: 770, height: 600 });
+    await expect.poll(() => strip.evaluate((el) => el.clientWidth)).toBeLessThan(wide);
+    await page.waitForTimeout(300);
+    expect(await strip.evaluate((el) => el.scrollLeft)).toBe(0);
   } finally {
     await cleanupAllOpenDocuments(mcp);
     await mcp.close();

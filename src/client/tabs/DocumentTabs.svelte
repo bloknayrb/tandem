@@ -39,6 +39,7 @@ import {
   type TabContextMenuActionId,
 } from "./tab-context-menu.js";
 import { measureTabFloor } from "./tab-floor.js";
+import { tabShowedAt } from "./tab-in-view";
 import { gapFromRects, resolveDragFrame, type TabStripSnapshot } from "./tabDragMotion.js";
 // A29 morph (#798): shared timing tokens + reduced-motion token-zeroing.
 import "../panels/morphTiming.css";
@@ -828,13 +829,16 @@ $effect(() => {
   if (!el) return;
   updateScrollState();
   el.addEventListener("scroll", onScrollerScroll, { passive: true });
+  let width = el.clientWidth;
   const observer = new ResizeObserver(() => {
+    const before = width;
+    width = el.clientWidth;
     // A30: the scroller's own box changed, so every snapshot left is stale.
     // (Child width changes don't reach here — the scroller's box doesn't move
     // when its children resize — which is why the width-only invalidation
     // effect above exists as well.)
     if (dragSnapshot) invalidateDragGeometry();
-    else revealActiveTab("instant");
+    else if (width < before && tabShowedAt(el, activeTabEl(), before)) revealActiveTab("instant");
     updateScrollState();
   });
   observer.observe(el);
@@ -957,11 +961,11 @@ $effect(() => {
   updateScrollState();
 });
 
-// Keep the active tab in view: on a switch, and when the strip gets narrower.
+// Keep the active tab in view: on a switch, and when a narrower strip would hide it.
+const activeTabEl = () =>
+  activeTabId ? scrollEl?.querySelector(`[data-testid="tab-${activeTabId}"]`) : null;
 function revealActiveTab(behavior: ScrollBehavior) {
-  if (!activeTabId || !scrollEl) return;
-  const el = scrollEl.querySelector(`[data-testid="tab-${activeTabId}"]`);
-  el?.scrollIntoView({ inline: "nearest", block: "nearest", behavior });
+  activeTabEl()?.scrollIntoView({ inline: "nearest", block: "nearest", behavior });
 }
 $effect(() => revealActiveTab(scrollBehavior));
 

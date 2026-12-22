@@ -115,7 +115,7 @@ const densityRg = createRadioGroup<Density>(
   </div>
   {#if settings.theme === "console"}
     <label class="console-sound-setting">
-      <input type="checkbox" checked={soundsEnabled()} disabled={readOnly}
+      <input type="checkbox" checked={soundsEnabled()}
         onchange={(event) => {
           const input = event.currentTarget;
           soundUnavailable = !setSounds(input.checked);

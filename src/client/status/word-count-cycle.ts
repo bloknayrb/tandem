@@ -1,4 +1,5 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
 
 export type WordCountMode =
   | "words"
@@ -33,9 +34,21 @@ const WORDS_PER_PAGE = 250;
 // Standard silent-reading-speed basis for the reading-time estimate.
 const WORDS_PER_MINUTE = 200;
 
+// The status bar and Console's readout both count each edit, so count once.
+const wordsByDoc = new WeakMap<Node, number>();
+
 function countWords(text: string): number {
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+function countDocWords(doc: Node): number {
+  let words = wordsByDoc.get(doc);
+  if (words === undefined) {
+    words = countWords(doc.textBetween(0, doc.content.size, " ", " "));
+    wordsByDoc.set(doc, words);
+  }
+  return words;
 }
 
 export function nextMode(current: WordCountMode): WordCountMode {
@@ -80,6 +93,7 @@ export function getCount(editor: TiptapEditor | null, mode: WordCountMode): numb
   // textContent joins adjacent paragraphs into a single word. Preserve raw
   // character counts, but separate blocks for the text-based estimates.
   const doc = editor.state.doc;
+  if (mode === "words") return countDocWords(doc);
   const text =
     mode === "characters" || mode === "paragraphs"
       ? doc.textContent
@@ -87,8 +101,6 @@ export function getCount(editor: TiptapEditor | null, mode: WordCountMode): numb
   switch (mode) {
     case "characters":
       return text.length;
-    case "words":
-      return countWords(text);
     case "sentences": {
       const matches = text.match(/[^.!?]+[.!?]+(?:\s|$)/g);
       return matches?.length ?? (text.trim() ? 1 : 0);

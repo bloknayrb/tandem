@@ -340,6 +340,8 @@
   .selection-popup
   .pill-row
   .tandem-toolbar-ctl:is(.is-active, [aria-pressed="true"], :hover:enabled) {
+  background: var(--popup-key, var(--tandem-lcars-tan));
+  color: var(--tandem-lcars-ink);
   box-shadow: inset 0 0 0 2px var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .selection-popup .popup-swatch-tray {
@@ -921,6 +923,8 @@
   padding: 4px 0 !important;
 }
 :root[data-theme="console"] .nt-wrap {
+  /* The cut bar after it is masked, which would lift it over the open menu. */
+  z-index: var(--tandem-z-base);
   height: var(--console-band);
   margin-left: 6px;
 }
@@ -1704,6 +1708,7 @@
   filter: none;
   text-decoration: none;
   background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
 }
 :root[data-theme="console"]
   .tandem-fmtbar-wrap
