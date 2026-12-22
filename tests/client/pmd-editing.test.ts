@@ -186,6 +186,59 @@ describe("a raw block in a .pmd (saved as its plain text)", () => {
     expect(markNames(editor)).toEqual([]);
   });
 
+  it("takes off a link added there", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.setLink({ href: "https://example.com" });
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("takes no block input rule: `[x] ` stays text, the item unticked", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { markdownHtml: true },
+                  content: [{ type: "text", text: "| a |" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    editor.commands.setTextSelection(3);
+    typeText(editor, "[x] ");
+    expect(editor.state.doc.textContent).toBe("[x] | a |");
+    let checked: unknown = null;
+    editor.state.doc.descendants((n) => {
+      if (n.type.name === "listItem") checked = n.attrs.checked ?? null;
+    });
+    expect(checked).not.toBe(true);
+  });
+
+  it("pastes one line as its text, `~~` and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    const event = { clipboardData: { getData: () => "~~old~~" } } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| a |~~old~~");
+    expect(markNames(editor)).toEqual([]);
+  });
+
   it("leaves a Markdown document's raw block alone", () => {
     const editor = makeEditor("md");
     editor.commands.setContent(raw);

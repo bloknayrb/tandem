@@ -383,6 +383,12 @@ describe("table rows without edge pipes (SPEC 3.1, 51172ab)", () => {
     expect(parseTableLines(["  | a |", "|---|"]).delimiterAt).toBe(1);
   });
 
+  it("reads a no-break space after the last pipe as a cell, so the row is open", () => {
+    expect(parseTableLines(["| a |", "|---|", "| 1 |\u00A0"]).badRows).toEqual([2]);
+    expect(parseTableLines(["| a |", "|---|\u00A0", "| 1 |"]).badRows).toEqual([1]);
+    expect(parseTableLines(["| a |", "|---|", "| 1 | "]).badRows).toEqual([]);
+  });
+
   it("reads a row with no pipe as one cell, never as a row id", () => {
     expect(parseTableLines(["| a |", "|---|", "{#dup}"]).ids).toEqual([]);
     expect(parseTableLines(["| a |", "|---|", "| 1 | {#row}"]).ids).toEqual(["row"]);

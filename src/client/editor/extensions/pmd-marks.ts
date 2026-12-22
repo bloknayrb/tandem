@@ -26,8 +26,9 @@ import { crossesSeam } from "./raw-join-guard";
  *      save writes such a mark as plain text and reports it.
  *   4. **Source shown as text** (a raw block: a table, a directive) saves
  *      as its plain text, so a mark there would lose its delimiters: in one,
- *      `~ * _ = \`` are typed as typed (no input rule takes them) and any
- *      formatting mark a local change adds is taken off again.
+ *      text is typed as typed (no input rule takes it, a mark's or a
+ *      block's) and any formatting mark or link a local change adds is taken
+ *      off again.
  *
  * A paste (HTML, or Markdown text read by `markdownToSlice`) is the third
  * case: `appendTransaction` runs inside the same dispatch, before the view
@@ -60,10 +61,7 @@ const TYPED_SYNTAX = [/(?:^|\s)(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/];
 const pmdMarksKey = new PluginKey("pmdMarks");
 
 /** Marks a raw block's text would lose: it saves as plain text. */
-const RAW_LOST_MARKS = ["bold", "italic", "strike", "code", ...PMD_UNSUPPORTED_MARKS];
-
-/** Characters an input rule turns into a mark, which a raw block keeps as typed. */
-const MARK_CHARS = /[~*_=`]/;
+const RAW_LOST_MARKS = ["bold", "italic", "strike", "code", "link", ...PMD_UNSUPPORTED_MARKS];
 
 /**
  * The ranges, in the last transaction's document, that local transactions
@@ -158,7 +156,10 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
             const $from = view.state.doc.resolve(from);
             // Typing over a raw seam is the raw join guard's to handle.
             if (from !== to && crossesSeam($from, view.state.doc.resolve(to))) return false;
-            if (isRaw($from.parent) && MARK_CHARS.test(text)) {
+            // Source shown as text takes no input rule at all: not a mark's, and
+            // not a block's (`[x] ` would tick the item it sits in).
+            const raw: boolean = isRaw($from.parent);
+            if (raw) {
               view.dispatch(view.state.tr.insertText(text, from, to));
               return true;
             }
@@ -171,6 +172,18 @@ export const PmdMarksExtension = Extension.create<PmdMarksOptions>({
               ) + text;
             if (!TYPED_SYNTAX.some((re) => re.test(before))) return false;
             view.dispatch(view.state.tr.insertText(text, from, to));
+            return true;
+          },
+          // A one-line paste into source shown as text goes in as its text, so
+          // no Markdown read or paste rule turns `~~x~~` into a mark that the
+          // guard below would then take off, delimiters and all.
+          handlePaste(view, event) {
+            if (!isPmd()) return false;
+            const { $from, $to } = view.state.selection;
+            if (!isRaw($from.parent) || $from.parent !== $to.parent) return false;
+            const text = event.clipboardData?.getData("text/plain");
+            if (!text || /[\r\n]/.test(text)) return false;
+            view.dispatch(view.state.tr.insertText(text, $from.pos, $to.pos).scrollIntoView());
             return true;
           },
         },

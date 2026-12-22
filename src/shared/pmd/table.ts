@@ -74,7 +74,7 @@ function splitRow(text: string): Row {
     }
     cur += c;
   }
-  return { cells, trailer: cur.trim(), lead, piped };
+  return { cells, trailer: trimBy(cur, isSpaceOrTab), lead, piped };
 }
 
 /** A delimiter row: a pipe, and every cell as GitHub counts them dashes (`:--`, `-:`). */
