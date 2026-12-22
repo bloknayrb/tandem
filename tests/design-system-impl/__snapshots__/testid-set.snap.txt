@@ -107,6 +107,8 @@ compare-refresh
 connection-banner
 connection-banner-live
 connection-banner-retry
+console-sounds-toggle
+console-sounds-volume
 cowork-admin-declined-backdrop
 cowork-admin-declined-confirm-disable
 cowork-admin-declined-disable-btn
