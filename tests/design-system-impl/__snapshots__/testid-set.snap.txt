@@ -529,6 +529,10 @@ settings-modal
 settings-modal-app-info-footer
 settings-modal-changelog-error
 settings-modal-close-btn
+settings-modal-codex
+settings-modal-codex-error
+settings-modal-codex-problem
+settings-modal-codex-wake
 settings-modal-connect-ai-btn
 settings-modal-connect-ai-callout
 settings-modal-content

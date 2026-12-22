@@ -379,6 +379,16 @@ Both are pinned by `tests/server/ownership-push-narrowing.test.ts` and `tests/se
 
 **Void if** a label, display kind or held name comes to decide anything beyond which Claude session is coordinated with; the owners list, the route or the published state ever publishes an owner id, a path or a client's self-reported name; the server ever reads ownership back from the published fields; `POST /api/ownership` loses either gate or its JSON-body requirement, for a document or for a message; or `LAN_BIND_ENABLED` flips (a LAN MCP peer would become a session that can hold documents and read labels through the #1906 path; ADR-056's checklist carries this).
 
+## Waking a Codex the user opened
+
+`src/server/codex-wake/` runs the user's own `codex` program (`codex queue --thread <id> --message <text>`) when a comment, a reply or a chat message is waiting for a Codex session they opened. What bounds it:
+
+- **What runs.** An absolute path to a native program found on `PATH` or in `~/.local/bin`, never a relative entry, never a network path on Windows (refused before any file check), started without a shell in the program's own folder, with a 10-second limit. No setting or environment variable names the program.
+- **What it is given.** A fixed message with no document name and nothing the user wrote, and a thread id. The id is the client's own claim: it must be a whole UUID, so it cannot read as an option, and `codex` refuses one it does not know. A thread another connected session already has is refused. The id is held in memory and never logged. A process on this computer that speaks MCP to Tandem can name a thread of the user's and have it woken with that fixed message; it could run `codex` itself.
+- **What it costs.** Each wake spends the user's OpenAI plan. It is limited to work the session's next poll would be handed, one unanswered wake at a time and 60 an hour.
+- **Who may change it.** `GET` and `POST /api/codex/wake` answer Tandem's own window only, the rule of the local-model settings (#2404), so a page on another port cannot turn it on. A process running as the user can edit `codex-wake.json`.
+- **It is an AI surface**: refused without a licence, in Solo (except chat) and while a local model answers chat, asked again right before each command.
+
 ## Open findings
 
 **This section is the tracked home for open security findings (#1308).** A new one belongs here as well as in the tracker — the issue label is not a complete index, and neither is [#1199](https://github.com/bloknayrb/tandem/issues/1199), which is a fresh re-audit at the RC tag and does not enumerate open findings.

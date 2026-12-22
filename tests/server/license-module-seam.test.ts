@@ -96,6 +96,7 @@ describe("licence module seam (#1521)", () => {
     expect(importerMap()).toEqual({
       activation: ["src/cli/license.ts", "src/server/mcp/routes/license.ts"],
       "ai-refusal": [
+        "src/server/codex-wake/index.ts",
         "src/server/events/queue.ts",
         "src/server/events/sse.ts",
         "src/server/events/wake-socket.ts",

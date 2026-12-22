@@ -215,6 +215,11 @@ const ROUTE_GATES: RouteGate[] = [
     gate: "open",
     why: "who answers chat, Claude or the local model (#1123, ADR-039); it starts nothing and reaches no model — the local model is refused per chat event by `aiRefusal()` in `local-model/collaborator.ts`, and switching to Claude must never be refused",
   },
+  {
+    constant: "API_CODEX_WAKE",
+    gate: "open",
+    why: "whether Tandem may wake a Codex the user opened; it starts nothing, each wake is refused by `aiRefusal()` in `codex-wake/index.ts`, and turning it off must never be refused",
+  },
 ];
 
 /** A handler that answers the licence refusal in its own body. */

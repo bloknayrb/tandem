@@ -1393,6 +1393,7 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET/POST /api/models` | The models registry (Settings → Models), with an ETag. | POST: Tandem's own window only (exact `Origin`, `src/server/models/own-window.ts`, #2404); GET: own window only while local models are on, LAN-scrubbed |
 | `GET/POST /api/models/local-settings` | Whether local models may comment and suggest changes. | loopback; Tandem's own window only |
 | `GET/POST /api/models/chat-answerer` | Who answers chat (`claude` or `local`), and whether a local model would answer now. | loopback; Tandem's own window only |
+| `GET/POST /api/codex/wake` | Whether Tandem wakes a Codex session the user opened, how many it could wake now, and why the last try failed. | loopback; Tandem's own window only |
 | `POST/DELETE /api/models/secrets/:ref` | Store or remove a model provider key in the OS keychain (service `tandem-models`). There is no read route. | origin + loopback |
 | `GET/POST /api/launcher/*` | Claude launcher status, nonce, relaunch, working directory. | origin + loopback + nonce; relaunch, start-fresh and the deferred start answer 403 `LAUNCHER_UNLICENSED` (with the licence envelope) while Tandem is unlicensed |
 | `/api/channel-*`, `DELETE /api/chat` | Channel shim + monitor transport. | carved out of the loopback invariant by name; `POST /api/channel-reply` answers 403 `LICENSE_REQUIRED` while Tandem is unlicensed |

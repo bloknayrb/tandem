@@ -115,6 +115,10 @@ export interface McpSessionEntry<S extends ClosableServer = ClosableServer, T = 
    * the same `isSpawnLive` mask.
    */
   bindKind?: BoundTransportKind;
+  /** A Codex the user opened, not one Tandem started (`codex-wake/session.ts`). */
+  userCodex?: boolean;
+  /** Its Codex thread, once a tool call has named one. Never logged. */
+  codexThreadId?: string;
 }
 
 export interface McpSessionRegistryOptions<S extends ClosableServer, T> {

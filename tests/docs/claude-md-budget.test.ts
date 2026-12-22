@@ -38,7 +38,11 @@ const BUDGETS: Record<string, Budget> = {
     measured: 11200,
   },
   "src/client/CLAUDE.md": { ceiling: 240, measured: 240 },
-  "src/server/CLAUDE.md": { ceiling: 1540, measured: 1540 },
+  "src/server/CLAUDE.md": {
+    ceiling: 1578,
+    measured: 1540,
+    reason: "the rule for codex-wake/, a new wake whose every firing the user pays for (ADR-054)",
+  },
   "tests/CLAUDE.md": { ceiling: 215, measured: 215 },
 };
 

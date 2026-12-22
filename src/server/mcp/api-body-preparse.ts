@@ -87,6 +87,7 @@ import {
   API_SESSIONS_DELETE,
   API_UPLOAD,
 } from "../../shared/api-paths.js";
+import { API_CODEX_WAKE } from "../../shared/codex/contract.js";
 import { API_INTEGRATIONS, API_INTEGRATIONS_APPLY } from "../../shared/integrations/contract.js";
 import {
   API_MODELS,
@@ -162,7 +163,7 @@ export type RouteBodyKind =
  *   limit does not depend on an SDK default and this table stays complete.
  *
  * - `models-own-window` (100 kB, after the own-window test): the three POSTs
- *   that decide what a local model does (#2404). Their `Origin` must be one of
+ *   that decide what a local model does (#2404), and the "wake Codex" setting. Their `Origin` must be one of
  *   Tandem's own page origins, and that is decided HERE, before the parser, so
  *   a refused request's body is never read. The handlers decide again.
  *
@@ -197,6 +198,7 @@ export const ROUTE_OWNED_BODY_PARSERS: Readonly<Record<string, RouteBodyKind>> =
   [API_MODELS]: "models-own-window",
   [API_MODELS_LOCAL_SETTINGS]: "models-own-window",
   [API_MODELS_CHAT_ANSWERER]: "models-own-window",
+  [API_CODEX_WAKE]: "models-own-window",
   [API_MODELS_SECRET]: "small",
 });
 

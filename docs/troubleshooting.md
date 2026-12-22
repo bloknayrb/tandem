@@ -308,6 +308,25 @@ Local models are set up in **Settings → Models**; the [user guide](user-guide.
 
 Where a run failed partway, any comments the local model already added stay. A chat message sent while chat was set to a local model is never handed to Claude afterwards, so after switching back to Claude, send it again.
 
+## Codex doesn't react to my comments
+
+Tandem can wake an OpenAI Codex session you opened in a terminal, once that session is connected to Tandem. Check these in order:
+
+1. **The switch.** Settings → AI Assistant → Codex → **Wake Codex when I comment, reply or chat**. Each wake starts a Codex turn, which uses your OpenAI plan.
+2. **Codex has used Tandem since Tandem started.** Tandem learns which session to wake from its first tool call. Ask Codex to check Tandem once. When it can be woken, the Codex section says "One Codex session can be woken now."
+3. **The comment is Codex's to answer.** In Solo only chat wakes it. A document another session holds, Tandem's own Claude included, goes to that session.
+4. **Codex asks before every Tandem call.** Add this to the Tandem entry in `~/.codex/config.toml`, so a wake is not left waiting for your approval:
+
+   ```toml
+   [mcp_servers.tandem]
+   url = "http://127.0.0.1:3479/mcp"
+   default_tools_approval_mode = "approve"
+   ```
+
+5. **Tandem can find Codex.** It looks on `PATH` and in `~/.local/bin`. Codex inside WSL can't be woken by Tandem on Windows.
+
+After `/new`, or after you close a Codex terminal, Codex keeps the old session running for about a minute. A comment in that minute can wake the old one.
+
 ## Channel shim fails to start
 
 The `tandem-channel` entry spawns a subprocess. Most failures fall into two buckets:

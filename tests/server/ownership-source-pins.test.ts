@@ -595,7 +595,12 @@ describe("an ownerId is never published (ADR-054; OwnerRecord.ownerId)", () => {
     // `owned-op.ts` (PR 1c) is the one tool-side file that reads
     // `caller.ownerId`; every refusal it builds carries the holder's label and
     // display kind (`ownership-enforcement.test.ts` checks each envelope).
+    // `codex-wake/` asks what is waiting for one session, by its owner id; the
+    // id goes to no command, log line or route (`codex-wake-http.test.ts`).
     expect(files).toEqual([
+      "src/server/codex-wake/session.ts",
+      "src/server/codex-wake/waiting.ts",
+      "src/server/codex-wake/waker.ts",
       "src/server/mcp/owned-op.ts",
       "src/server/mcp/response.ts",
       "src/server/mcp/server.ts",
@@ -626,10 +631,19 @@ describe("the inbox's door into ownership (the scope PR)", () => {
     ]);
   });
 
-  it("only the inbox handler reaches the poll scope and its claim", () => {
+  it("only the inbox handler reaches the poll scope and its claim, and Codex's wake its reads", () => {
     // Any other importer would get a claim path that bypasses the inbox
     // commit's rules (claims only after validation and the ledger commits).
+    // `codex-wake/waiting.ts` asks a scope whose work is waiting, and may
+    // only read from it.
+    const waiting = stripComments(SRC_FILES.get("src/server/codex-wake/waiting.ts") as string);
+    expect(waiting.match(/\binboxOwnership\b/g)).toHaveLength(2);
+    expect(waiting).toContain("const scope = inboxOwnership.begin(");
+    expect(new Set([...waiting.matchAll(/\bscope\.(\w+)/g)].map((m) => m[1]))).toEqual(
+      new Set(["scoped", "scopeOf", "chatScopeOf"]),
+    );
     expect(filesNaming(/\binboxOwnership\b/)).toEqual([
+      "src/server/codex-wake/waiting.ts",
       "src/server/mcp/awareness.ts",
       "src/server/sessions/ownership.ts",
     ]);
@@ -675,7 +689,9 @@ describe("the chat side's seams are wired in a running server (the chat owners P
       "src/server/sessions/ownership.ts",
     ]);
     // (A comment in `ownership.ts` names it in backticks.)
+    // `codex-wake/waiting.ts` reads what chat is owed; it wires nothing.
     expect(filesNaming(/\bownershipChatSide\b(?!`)/)).toEqual([
+      "src/server/codex-wake/waiting.ts",
       "src/server/index.ts",
       "src/server/mcp/awareness.ts",
     ]);
@@ -1250,11 +1266,13 @@ describe("waiting on a document (#2358 PR 3b-2b1b)", () => {
     expect(stripComments(text)).not.toMatch(/\bimport\(|\brequire\(|^export\b[^;]*\bfrom\b/m);
   });
 
-  it("only index.ts installs the probe and names documentWaiting, once, as a statement of main() before either transport branch", () => {
+  it("only index.ts installs the probe, once, as a statement of main() before either transport branch", () => {
     expect(filesMentioning("setWaitingProbe", ["src/server/sessions/ownership.ts"])).toEqual([
       "src/server/index.ts",
     ]);
+    // Codex's wake asks the same question directly, for the session it would wake.
     expect(filesMentioning("documentWaiting", ["src/server/mcp/awareness.ts"])).toEqual([
+      "src/server/codex-wake/waiting.ts",
       "src/server/index.ts",
     ]);
     beforeBothBranches("  setWaitingProbe(documentWaiting);");
@@ -1285,8 +1303,9 @@ describe("waiting, the chat half and the decision (#2358 PR 3b-2b1b-chat)", () =
     ).toEqual(["src/server/mcp/awareness.ts"]);
   });
 
-  it("the chat side's new member is named by awareness.ts (its body) and ownership.ts (its one reader) only", () => {
+  it("the chat side's new member is named by awareness.ts (its body) and its two readers, ownership.ts and Codex's wake, only", () => {
     expect(filesMentioning("owedToFreshReader")).toEqual([
+      "src/server/codex-wake/waiting.ts",
       "src/server/mcp/awareness.ts",
       OWNERSHIP,
     ]);
@@ -1556,12 +1575,13 @@ describe("the ownership frame's sink (#2358 PR 3b-2d)", () => {
   const OWNERSHIP = "src/server/sessions/ownership.ts";
   const index = SRC_FILES.get("src/server/index.ts") as string;
 
-  it("only index.ts sets it, once, to the wake socket's frame and the SSE nudge, before either branch", () => {
+  it("only index.ts sets it, once, to the wake socket's frame, the SSE nudge and Codex's wake, before either branch", () => {
     expect(filesMentioning("setOwnershipFrameSink", [OWNERSHIP])).toEqual(["src/server/index.ts"]);
     const line =
       "  setOwnershipFrameSink(() => {\n" +
       "    requestOwnershipFrame();\n" +
       "    requestOwnershipChangedEvent();\n" +
+      "    lookForCodexWork();\n" +
       "  });\n";
     expect(index.split(line)).toHaveLength(2);
     expect(stripComments(index).match(/\bsetOwnershipFrameSink\b/g)).toHaveLength(2);

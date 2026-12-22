@@ -4178,6 +4178,15 @@ Two follow-ups from #2572's review:
 - **Not done here, and not prescribed:** the dark code paths stay (they are what `TANDEM_OWNERSHIP=""` runs, and what tests that stub it pin); removing them is not part of the flip. The plugin's pinned ref (`.claude-plugin/marketplace.json`, `plugin.json`) is the release tag the release skill bumps, so the new skill reaches plugin terminals at the release that carries this PR, not before.
 - **Flag off** (`TANDEM_OWNERSHIP=""` in a tsx or vitest run), behaviour, logs and `tools/list` are unchanged from before the flip, except `SERVER_INSTRUCTIONS`' new sentence, which is not flag-chosen.
 
+**Amended 2026-12-22 — Tandem wakes a Codex the user opened.** An `http` record can be Codex (OpenAI's CLI), which hears none of the push paths: it has no Monitor, no channel and no stdin Tandem holds. It does have `codex queue --thread <id> --message <text>`, which starts a turn in an open session, and it names its thread in the `_meta` of every `tools/call` ([spike](spikes/2026-12-22-codex-wake-probe.md)). So `src/server/codex-wake/` runs that command when work is waiting.
+
+- **Each wake is a turn the user pays for**, so it asks the ownership scope what that session's own next poll would hand it (`inboxOwnership.begin`, read only: nothing is claimed) and wakes for nothing else. Work nobody owns wakes one session, the most recently active.
+- **Exit 0 means the message was stored, not that a turn ran.** One wake is outstanding per thread until that session calls `tandem_checkInbox`; an unanswered one is repeated once, after ten minutes. Three failures in a row stop it until the session calls a tool. No more than 60 wakes an hour.
+- **What forbids a wake is read again right before the command**: the licence, Solo (chat only, as for every push), a local model answering chat, and the setting. The message is constant text and carries nothing the user wrote.
+- **On by default, with a switch** (Settings → AI Assistant → Codex), whose text says a wake uses the user's OpenAI plan; the first wake on a computer says so in a notice. The default was picked while this was built and can be changed before it ships. A setting that cannot be read is off.
+- **Never a Codex Tandem started.** One that presents a Tandem handle, valid or not, is left out; waking that is its supervisor's job.
+- **Accepted limits.** Codex keeps a thread loaded for about a minute after its terminal closes or moves on (`/new`), so a wake in that minute runs a turn nobody is watching. Work the old thread owned reaches the new one only after that and the two-minute grace. After Tandem restarts, a Codex can be woken once it has called a tool. A Codex inside WSL, or with its own `CODEX_HOME`, is not reached from Windows or from an app that does not see that variable.
+
 **Cross-references:** #2358, design v5 (`docs/spikes/multi-session-ownership/README.md`), the plan (`docs/plans/2358-ownership.md`), ADR-011, ADR-040 and ADR-053 (the flag pattern), ADR-045, ADR-049, ADR-051, ADR-056, #1906, #1952, #2360.
 
 ## ADR-055: Cowork Setup Ships Dark

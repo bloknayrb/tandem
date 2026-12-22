@@ -31,6 +31,9 @@ import { OWNER_HANDLE_HEADER } from "../../shared/owner-handle.js";
 import { createAuthMiddleware, isLoopback } from "../auth/middleware.js";
 import { getTokenFilePath, tokenFileIsAuthoritative } from "../auth/token-store.js";
 import { isNonLoopback } from "../bind-check.js";
+import { registerCodexWakeRoutes } from "../codex-wake/api-routes.js";
+import { noteCodexRequest, stopCodexWakes } from "../codex-wake/index.js";
+import { isUserCodex } from "../codex-wake/session.js";
 import { deliveryRoundsKeyed, getDeliveryState } from "../events/delivery-state.js";
 import { getPushConsumerLiveness } from "../events/push-liveness.js";
 import { getSubscriberCount } from "../events/queue.js";
@@ -413,6 +416,7 @@ interface TransportIdentity {
   claudeSessionId: string | undefined;
   clientId: string | undefined;
   clientName: string | undefined;
+  userCodex: boolean;
   /**
    * PR 3a: whether the `initialize` carried an owner handle header (read only
    * while ownership is on), and the bind candidate judged from it in the POST
@@ -616,7 +620,7 @@ async function openSession(
   identity: TransportIdentity,
   handshake: (transport: StreamableHTTPServerTransport) => Promise<void>,
 ): Promise<void> {
-  const { claudeSessionId, clientId, clientName, ownerHandle } = identity;
+  const { claudeSessionId, clientId, clientName, ownerHandle, userCodex } = identity;
   const server = buildServer();
 
   const transport = new StreamableHTTPServerTransport({
@@ -643,6 +647,7 @@ async function openSession(
         transport,
         claudeSessionId,
         clientName,
+        ...(userCodex ? { userCodex } : {}),
         ...(owner ? { ownerId: owner.ownerId } : {}),
       });
       if (owner)
@@ -763,6 +768,7 @@ export function boundTransportKinds(): BoundTransport[] | undefined {
  * Named singular for backwards compatibility with its callers in `index.ts`.
  */
 export async function closeMcpSession(): Promise<void> {
+  stopCodexWakes();
   if (idleReaper) {
     clearInterval(idleReaper);
     idleReaper = null;
@@ -1089,6 +1095,8 @@ export async function startMcpServerHttp(
     // Any request on a transport re-judges its owner record (ownership design
     // §3.4); after `onEntry`, so a GET's stream counts are already updated.
     noteTransportChanged(entry.ownerId);
+    // Before the dispatch, so a wake counts as answered when its poll begins.
+    noteCodexRequest(registry.list, entry, body, isLoopback(req.socket.remoteAddress));
     await runWithMcpContext(
       {
         claudeSessionId: entry.claudeSessionId,
@@ -1168,6 +1176,7 @@ export async function startMcpServerHttp(
             claudeSessionId,
             clientId,
             clientName,
+            userCodex: isUserCodex(req.headers, clientName),
             ...(ownerHandle !== undefined ? { ownerHandle } : {}),
           },
           (transport) =>
@@ -1338,28 +1347,16 @@ export async function startMcpServerHttp(
   // Newer Claude Code versions probe this before connecting to MCP.
   // resource uses literal "127.0.0.1" (invariant 6 — never req.host or a detected LAN IP).
   // Auth-exempt: these endpoints must be reachable before auth is established.
-  app.get(
-    "/.well-known/oauth-protected-resource/mcp",
-    (_req: import("express").Request, res: import("express").Response) => {
-      res.header("Access-Control-Allow-Origin", "*");
-      res.json({
-        resource: `http://127.0.0.1:${port}/mcp`,
-        bearer_methods_supported: ["header"],
-        authorization_servers: [`http://127.0.0.1:${port}`],
-      });
-    },
-  );
-  app.get(
-    "/.well-known/oauth-protected-resource",
-    (_req: import("express").Request, res: import("express").Response) => {
-      res.header("Access-Control-Allow-Origin", "*");
-      res.json({
-        resource: `http://127.0.0.1:${port}/mcp`,
-        bearer_methods_supported: ["header"],
-        authorization_servers: [`http://127.0.0.1:${port}`],
-      });
-    },
-  );
+  const protectedResource = (_req: import("express").Request, res: import("express").Response) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.json({
+      resource: `http://127.0.0.1:${port}/mcp`,
+      bearer_methods_supported: ["header"],
+      authorization_servers: [`http://127.0.0.1:${port}`],
+    });
+  };
+  app.get("/.well-known/oauth-protected-resource/mcp", protectedResource);
+  app.get("/.well-known/oauth-protected-resource", protectedResource);
 
   // Route-sized /api body parsing (#1981). MUST sit directly above the SDK
   // sub-app: the SDK's root express.json (100kb) would otherwise read every /api
@@ -1503,6 +1500,7 @@ export async function startMcpServerHttp(
     ownWindow: modelsOwnWindow,
     localModelResolvesNow: modelsWiring?.localModelResolvesNow,
   });
+  registerCodexWakeRoutes(app, largeBody, lanAwareApiMiddleware, modelsOwnWindow);
 
   // Serve built client assets when present (populated by `vite build`).
   // Registered after every /mcp, /api, /health and channel route, so those are

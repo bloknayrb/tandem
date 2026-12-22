@@ -25,6 +25,7 @@ import { checkBindConfig, isNonLoopback, resolveBindHostEnv } from "./bind-check
 import { installTandemLifecycle } from "./bootstrap/hocuspocus-lifecycle.js";
 import { setChatClientWritesUndone } from "./chat-client-writes.js";
 import { setChatRowsDeletedListener } from "./chat-row-deletions.js";
+import { lookForCodexWork } from "./codex-wake/index.js";
 import { openFromDisk } from "./documents/open.js";
 import { isKnownHocuspocusError } from "./error-filter.js";
 import { setDeliveryRoundSeam } from "./events/delivery-state.js";
@@ -940,13 +941,12 @@ async function main() {
   // licence when it writes. In stdio mode no wake socket is attached, so a
   // request does nothing. Only a flag-on change of owner calls it. The same
   // change nudges every `/api/events` stream with the payload-free
-  // `ownership-changed` event (#2358 PR 4a; ownership design §8.6, §9.1), so
-  // a session reached only by a push stream (the channel shim, the plugin
-  // monitor) polls too; its writer asks the licence when it writes, and with
-  // no stream open a request does nothing.
+  // `ownership-changed` event (#2358 PR 4a; §8.6, §9.1), for a session only a
+  // push stream reaches (its writer asks the licence too), and a user's Codex.
   setOwnershipFrameSink(() => {
     requestOwnershipFrame();
     requestOwnershipChangedEvent();
+    lookForCodexWork();
   });
   // The open documents, for the waiting decision's claimable work (#2358 PR
   // 3b-2b1b-claimable): an open document nobody holds counts for Tandem's
