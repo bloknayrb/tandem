@@ -166,7 +166,6 @@ describe("editor and app shortcuts (#2802)", () => {
       "extensions/list-item-checkbox.ts",
       "extensions/plaintext-breaks.ts",
       "extensions/pmd-marks.ts",
-      "src/client/actions/keybindings.ts", // names it in a comment only
     ]);
   });
 });
