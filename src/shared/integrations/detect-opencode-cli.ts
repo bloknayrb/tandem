@@ -20,7 +20,9 @@ export interface DetectOpencodeCliOptions {
 }
 
 export interface OpencodeLaunchOptions extends DetectOpencodeCliOptions {
-  /** Override `process.env.TANDEM_OPENCODE_CMD` (used by tests & ACP supervisor, never `doctor`). */
+  /** The managed agent's `TANDEM_OPENCODE_CMD`, read by its adapter and passed
+   * in. Never read here: doctor and the setup status share this resolver, and
+   * the variable says nothing about the installed OpenCode they report on. */
   opencodeCmdOverride?: string;
 }
 
@@ -110,35 +112,45 @@ function resolveOpencodeOnPath(stem: string, pathVar: string, win32: boolean): O
   return { command: null, knownUnstartable: sawWrapper };
 }
 
+function resolveOpencodeInHome(
+  homeOverride: string | undefined,
+  win32: boolean,
+): OpencodeLaunch | null {
+  const home = homeOverride ?? homedir();
+  if (win32 && rejectUnsafeWindowsPrefix(home) !== null) return null;
+  const binName = win32 ? "opencode.exe" : "opencode";
+  for (const dir of [join(home, ".opencode", "bin"), join(home, ".local", "bin")]) {
+    const abs = resolve(join(dir, binName));
+    if (isExecutableCandidate(abs, win32)) return { command: abs, knownUnstartable: false };
+  }
+  return null;
+}
+
+/** Only `.exe` starts on Windows; a `.cmd` or `.ps1` wrapper is named as such. */
+function refusedWindowsExtension(ext: string): OpencodeLaunch | null {
+  if (WINDOWS_WRAPPER_EXTS.has(ext)) return UNSTARTABLE;
+  return ext === "" || ext === ".exe" ? null : NOTHING;
+}
+
 function resolveOpencodeLaunchUnguarded(opts: OpencodeLaunchOptions): OpencodeLaunch {
   const platform = opts.platformOverride ?? process.platform;
   const win32 = platform === "win32";
-  const override = opts.opencodeCmdOverride ?? process.env.TANDEM_OPENCODE_CMD;
+  const override = opts.opencodeCmdOverride;
   const name = override || "opencode";
   const ext = extname(name).toLowerCase();
 
   if (basename(name) !== name || (win32 && name.includes("/"))) {
     return resolveConcreteOpencodePath(name, ext, win32);
   }
-
-  if (win32 && WINDOWS_WRAPPER_EXTS.has(ext)) return UNSTARTABLE;
-  if (win32 && ext !== "" && ext !== ".exe") return NOTHING;
+  const refused = win32 ? refusedWindowsExtension(ext) : null;
+  if (refused !== null) return refused;
 
   const stem = win32 && ext === ".exe" ? name.slice(0, -4) : name;
   const fromPath = resolveOpencodeOnPath(stem, opts.pathOverride ?? process.env.PATH ?? "", win32);
   if (fromPath.command !== null) return fromPath;
 
-  if (!override) {
-    const home = opts.homeOverride ?? homedir();
-    if (!win32 || rejectUnsafeWindowsPrefix(home) === null) {
-      const binName = win32 ? "opencode.exe" : "opencode";
-      for (const dir of [join(home, ".opencode", "bin"), join(home, ".local", "bin")]) {
-        const abs = resolve(join(dir, binName));
-        if (isExecutableCandidate(abs, win32)) return { command: abs, knownUnstartable: false };
-      }
-    }
-  }
-  return fromPath;
+  if (override) return fromPath;
+  return resolveOpencodeInHome(opts.homeOverride, win32) ?? fromPath;
 }
 
 /** True unless only a Windows wrapper shim or unstartable override was detected. */

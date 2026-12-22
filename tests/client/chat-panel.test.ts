@@ -274,6 +274,7 @@ describe("ChatPanel — AI off by licence", () => {
     const { input, send, onSend, container, unmount } = mount(true);
     expect(input.disabled).toBe(true);
     expect(input.placeholder).toBe("AI features are off");
+    expect(input.getAttribute("aria-label")).toBe("AI features are off");
     await fireEvent.input(input, { target: { value: "hello" } });
     await tick();
     expect(send.disabled).toBe(true);
@@ -287,6 +288,7 @@ describe("ChatPanel — AI off by licence", () => {
   it("the twin: enabled, Enter sends", async () => {
     const { input, send, onSend, unmount } = mount(false);
     expect(input.disabled).toBe(false);
+    expect(input.getAttribute("aria-label")).toBe("Message your AI");
     await fireEvent.input(input, { target: { value: "hi there" } });
     await tick();
     expect(send.disabled).toBe(false);

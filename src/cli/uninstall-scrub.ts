@@ -47,11 +47,8 @@
  * keychain) — the scrub removes references to a binary about to disappear;
  * user data stays unless the user deletes it (docs/data-locations.md).
  *
- * The signed-binary / binary-planting rationale belongs to the Rust scrub, not
- * to this one: it is what stops the NSIS hook from shelling out to a separate
- * `uninstall_scrub.exe` an attacker could plant. This subcommand is reached
- * only by a user typing it, so it inherits whatever trust its `tandem` on PATH
- * already has.
+ * The signed-binary / binary-planting rationale belongs to the Rust scrub: a
+ * user types this one, so it has whatever trust their `tandem` on PATH has.
  *
  * **Failure policy:** logs every error, exits 0 on clean-or-not-installed,
  * non-zero only on unrecoverable I/O failures. Nothing consumes that exit code
@@ -81,6 +78,7 @@ import {
   pathRejectionReason,
   removeTargetConfigEntries,
 } from "../server/integrations/apply.js";
+import { leftInPlaceLines } from "../server/integrations/opencode-config.js";
 import { systemBin } from "../server/platform.js";
 import { assertSafeWorkspacePath } from "./win-path-guard.js";
 
@@ -985,6 +983,7 @@ export async function scrubMcpConfigs(
   for (const target of targets) {
     try {
       const result = await removeTargetConfigEntries(target, ["tandem", "tandem-channel"]);
+      for (const line of leftInPlaceLines(result)) logger.warn(line);
       switch (result.status) {
         case "removed":
           logger.info(`removed ${result.removed.join(", ")} from ${target.configPath}`);
@@ -993,6 +992,7 @@ export async function scrubMcpConfigs(
           logger.info(`no Tandem MCP entries in ${target.configPath}`);
           break;
         case "missing":
+        case "left-in-place":
           break;
         case "skipped":
           logger.warn(`left ${target.configPath} untouched (${result.reason})`);

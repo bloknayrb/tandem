@@ -6,6 +6,8 @@ import "./toolbar-chrome.css";
 interface Props {
   /** When provided as a snippet, the snippet is rendered inside the button.
    * Otherwise `label` is rendered as a plain string. */
+  consoleGroup?: "history" | "heading" | "block" | "list";
+  word?: string;
   label?: string;
   children?: Snippet;
   ariaLabel?: string;
@@ -40,6 +42,8 @@ interface Props {
 }
 
 const {
+  consoleGroup,
+  word,
   label,
   children,
   ariaLabel,
@@ -68,6 +72,8 @@ const titleAttr = $derived(
   class="toolbar-btn tandem-toolbar-ctl"
   class:is-active={active}
   data-testid={testId}
+  data-console-group={consoleGroup}
+  data-console-word={word}
   {disabled}
   title={titleAttr}
   aria-label={ariaLabelValue}

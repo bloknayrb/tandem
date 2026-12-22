@@ -88,20 +88,28 @@ export function checkOpencodeMcpConfigOutcome(homeOverride?: string): OpencodeDo
       data: { status: res.status },
     };
   }
-  if (res.jsoncBlocking) {
-    return {
-      status: "warn",
-      message: "OpenCode MCP config: opencode.jsonc with comments blocks automatic updates",
-      fix: "Add Tandem's remote MCP entry to opencode.jsonc manually to preserve comments",
-      data: { status: res.status, jsoncBlocking: true },
-    };
-  }
   if (res.status !== "ok") {
     return {
       status: "warn",
-      message: `OpenCode MCP config: could not read opencode.json (${res.status})`,
-      fix: "Check that opencode.json is a valid JSON object (not a symlink or oversized file)",
+      message: `OpenCode MCP config: ${res.errorMessage ?? `could not be read (${res.status})`}`,
+      fix: "Check that the file is a valid JSON object (not a symlink or oversized file)",
       data: { status: res.status },
+    };
+  }
+  if (res.disabled) {
+    return {
+      status: "warn",
+      message: "OpenCode MCP config: the Tandem entry is switched off (enabled: false)",
+      fix: 'Remove `"enabled": false` from the `tandem` entry in OpenCode\'s config',
+      data: { status: "ok", configured: true, disabled: true },
+    };
+  }
+  if (!res.tandemEntry && res.manualEditFile) {
+    return {
+      status: "warn",
+      message: "OpenCode MCP config: no Tandem MCP entry, and opencode.json has comments",
+      fix: "Run `tandem setup --apply --target=opencode` to see the entry to add by hand (Tandem would delete the comments)",
+      data: { status: "ok", configured: false, manualEditFile: res.manualEditFile },
     };
   }
   if (!res.tandemEntry) {
@@ -114,7 +122,7 @@ export function checkOpencodeMcpConfigOutcome(homeOverride?: string): OpencodeDo
   }
   return {
     status: "pass",
-    message: "OpenCode MCP config: Tandem entry present in opencode.json",
+    message: "OpenCode MCP config: Tandem entry present",
     data: { status: "ok", configured: true },
   };
 }

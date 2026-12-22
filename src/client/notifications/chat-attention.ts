@@ -316,6 +316,27 @@ export function createChatAttention<T extends ChatMessage = ChatMessage>(
 }
 
 /**
+ * Who a reply notification says replied. A local model is "Your local model",
+ * never its name (#1123 part B, R9.2, Ruling B-b).
+ */
+export function notificationSpeakerFor(
+  item: Pick<ChatMessage, "agentIdentity" | "clientAttribution">,
+): string {
+  if (BYO_MODELS_ENABLED && item.agentIdentity !== undefined) return "Your local model";
+  return clientAttributionLabel(item.clientAttribution) ?? "Claude";
+}
+
+/** Replies from more than one speaker read "N new replies". */
+function buildLeadText(answers: readonly ChatMessage[], count: number): string {
+  const speakers = new Set(answers.map(notificationSpeakerFor));
+  if (speakers.size === 1) {
+    const [speaker] = speakers;
+    return count > 1 ? `${speaker} sent ${count} replies` : `${speaker} replied`;
+  }
+  return `${count} new replies`;
+}
+
+/**
  * What the notification says. `generic` never names the document, because the
  * notification can show on a lock screen; `document` names it; `preview` adds
  * the start of the reply. A batch naming more than one document names none.
@@ -333,23 +354,6 @@ export function createChatAttention<T extends ChatMessage = ChatMessage>(
  * reads "Claude replied …". The marker is the server's `greeting: true`
  * (`ChatMessage.greeting`); nothing here guesses from the text.
  */
-/** Display speaker for a reply notification ("Your local model", "OpenCode", "Assistant", or "Claude"). */
-export function notificationSpeakerFor(
-  item: Pick<ChatMessage, "agentIdentity" | "clientAttribution">,
-): string {
-  if (BYO_MODELS_ENABLED && item.agentIdentity !== undefined) return "Your local model";
-  return clientAttributionLabel(item.clientAttribution) ?? "Claude";
-}
-
-function buildLeadText(answers: readonly ChatMessage[], count: number): string {
-  const speakers = new Set(answers.map(notificationSpeakerFor));
-  if (speakers.size === 1) {
-    const [speaker] = speakers;
-    return count > 1 ? `${speaker} sent ${count} replies` : `${speaker} replied`;
-  }
-  return `${count} new replies`;
-}
-
 export function buildNotificationText(
   replies: readonly ChatMessage[],
   content: ChatNotificationContent,

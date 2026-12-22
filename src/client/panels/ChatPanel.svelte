@@ -17,6 +17,7 @@ import { agentColor } from "../utils/agent-color";
 import { agentBylineLabel } from "../utils/agentLabel";
 import { AI_OFF_TITLE } from "../utils/license-ui";
 import AcpChatControls from "./AcpChatControls.svelte";
+import ChatDateDivider from "./ChatDateDivider.svelte";
 import ChatMessageOwnerLine from "./ChatMessageOwnerLine.svelte";
 import { CLAUDE_CODE_OFFER_TEXT, showClaudeCodeOffer } from "./chat-claude-code-offer";
 import { localChatDateLabel } from "./chat-export";
@@ -583,9 +584,7 @@ async function exportChat() {
     {/if}
     {#each messages as msg, index (msg.id)}
       {#if index === 0 || localChatDateLabel(messages[index - 1].timestamp) !== localChatDateLabel(msg.timestamp)}
-        <div class="chat-date-divider" role="separator">
-          <span>{localChatDateLabel(msg.timestamp)}</span>
-        </div>
+        <ChatDateDivider label={localChatDateLabel(msg.timestamp)} />
       {/if}
       {#if isNotice(msg)}
         <!-- A notice row (#1123 part B, R6): the server's own line, not a
@@ -624,7 +623,7 @@ async function exportChat() {
           : undefined}
       >
         <!-- Author + doc badge -->
-        <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 4px;">
+        <div class="chat-byline" style="display: flex; gap: 6px; align-items: center;">
           <!-- A local-model chat author keeps its per-agent token; an
                identity-less Claude message uses the canonical coral author
                token, matching the bubble tint and the rest of authorship UI. -->
@@ -642,45 +641,50 @@ async function exportChat() {
           </span>
           {#if msg.documentId}
             <span
+              class="chat-document-name"
+              title={getDocFileName(msg.documentId) ?? msg.documentId}
               style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-muted); background: var(--tandem-surface-muted); padding: 1px 6px; border-radius: var(--tandem-r-2);"
             >
               {getDocFileName(msg.documentId) ?? msg.documentId}
             </span>
           {/if}
-          <span style="font-size: 10px; color: var(--tandem-fg-subtle); margin-left: auto;">
+          <span class="chat-time" style="font-size: 10px; color: var(--tandem-fg-subtle); margin-left: auto;">
             {new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
         </div>
 
-        <!-- Anchor quote -->
-        {#if msg.anchor}
-          <button
-            type="button"
-            onclick={() => scrollToAnchor(msg.anchor!, msg.documentId)}
-            class="chat-anchor-quote"
-            data-testid="chat-anchor-quote-{msg.id}"
-            style="background: var(--tandem-accent-bg); border: none; border-left: 3px solid var(--tandem-accent-border); padding: 4px 8px; margin-bottom: 6px; font: inherit; color: var(--tandem-accent-fg-strong); cursor: pointer; text-align: left; width: 100%; font-size: var(--tandem-text-sm); border-radius: 0 var(--tandem-r-2) var(--tandem-r-2) 0;"
-            title="Click to scroll to this text"
-          >
-            {msg.anchor.textSnapshot}
-          </button>
-        {/if}
+        <div class="chat-message-body">
+          <!-- Anchor quote -->
+          {#if msg.anchor}
+            <button
+              type="button"
+              onclick={() => scrollToAnchor(msg.anchor!, msg.documentId)}
+              class="chat-anchor-quote"
+              data-testid="chat-anchor-quote-{msg.id}"
+              style="background: var(--tandem-accent-bg); border: none; border-left: 3px solid var(--tandem-accent-border); padding: 4px 8px; margin-bottom: 6px; font: inherit; color: var(--tandem-accent-fg-strong); cursor: pointer; text-align: left; width: 100%; font-size: var(--tandem-text-sm); border-radius: 0 var(--tandem-r-2) var(--tandem-r-2) 0;"
+              title="Click to scroll to this text"
+            >
+              {msg.anchor.textSnapshot}
+            </button>
+          {/if}
 
-        <!-- Message text -->
-        {#if msg.author === "claude"}
-          <div class="chat-markdown tandem-markdown">
-            {@html renderMarkdown(msg.text)}
+          <!-- Message text -->
+          {#if msg.author === "claude"}
+            <div class="chat-markdown tandem-markdown">
+              {@html renderMarkdown(msg.text)}
+            </div>
+          {:else}
+            <div style="white-space: pre-wrap; word-break: break-word;">{msg.text}</div>
+          {/if}
+          <div class="chat-message-actions">
+            <button
+              type="button"
+              onclick={() => onInsert(msg)}
+              disabled={!canInsert}
+              title={canInsert ? "Insert message into the open document" : "Open an editable formatted document to insert"}
+              aria-label="Insert into open document"
+            >Insert<span class="chat-insert-detail">{" into open document"}</span></button>
           </div>
-        {:else}
-          <div style="white-space: pre-wrap; word-break: break-word;">{msg.text}</div>
-        {/if}
-        <div class="chat-message-actions">
-          <button
-            type="button"
-            onclick={() => onInsert(msg)}
-            disabled={!canInsert}
-            title={canInsert ? "Insert message into the open document" : "Open an editable formatted document to insert"}
-          >Insert into open document</button>
         </div>
       </div>
       {@const control =
@@ -915,6 +919,7 @@ async function exportChat() {
       onkeydown={handleKeyDown}
       disabled={aiDisabled}
       placeholder={aiDisabled ? AI_OFF_TITLE : acpActive ? "Message OpenCode…" : "Message your AI…"}
+      aria-label={aiDisabled ? AI_OFF_TITLE : acpActive ? "Message OpenCode" : "Message your AI"}
       rows={1}
       class="chat-textarea"
       data-multiline={composerMultiline}
@@ -928,6 +933,7 @@ async function exportChat() {
       title={acpActive ? "Send to OpenCode · Enter" : "Send · Enter"}
       data-testid="chat-send-btn"
     >
+      <span class="console-send-label" aria-hidden="true" hidden>Send</span>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"><path d="M14 2L2 8l4 2 2 4 2-4 4-8z" /></svg>
     </button>
   </div>
@@ -959,6 +965,12 @@ async function exportChat() {
     color: var(--tandem-fg);
     font-size: var(--tandem-text-base);
     box-shadow: var(--tandem-shadow-1);
+  }
+  .chat-byline {
+    margin-bottom: 4px;
+  }
+  .chat-message-body {
+    display: contents;
   }
   .chat-bubble.user {
     background: var(--tandem-accent-bg);
@@ -1018,21 +1030,6 @@ async function exportChat() {
     color: var(--tandem-error-fg-strong);
     background: var(--tandem-error-bg);
     font-size: var(--tandem-text-sm);
-  }
-  .chat-date-divider {
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-2);
-    margin: var(--tandem-space-3) 0;
-    color: var(--tandem-fg-subtle);
-    font-size: var(--tandem-text-xs);
-  }
-  .chat-date-divider::before,
-  .chat-date-divider::after {
-    content: "";
-    height: 1px;
-    flex: 1;
-    background: var(--tandem-border);
   }
 
   /* The pickup row and the resume rows (#2196) share everything but colour. */

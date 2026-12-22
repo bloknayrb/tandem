@@ -20,6 +20,11 @@ export function isClientAttribution(value: unknown): value is ClientAttribution 
   return value === "claude" || value === "opencode" || value === "other";
 }
 
+/** The record field for a valid attribution, or nothing: absent stays absent. */
+export function attributionField(value: unknown): { clientAttribution?: ClientAttribution } {
+  return isClientAttribution(value) ? { clientAttribution: value } : {};
+}
+
 const KNOWN_CLAUDE_CLIENT_NAMES: ReadonlySet<string> = new Set([
   "claude",
   "claude-code",

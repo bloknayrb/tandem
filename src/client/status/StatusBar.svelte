@@ -366,9 +366,6 @@ const launcherDown = $derived(
     : null,
 );
 
-// #1282. A sibling of the AI indicator rather than part of it — see
-// `cwdDriftPill` for why, and why it is composed by the caller rather than here.
-
 /**
  * The AI indicator's actionable content — title, aria-label, and onclick —
  * keyed together off `aiChip` as ONE lookup. Previously these were three
@@ -538,11 +535,13 @@ function cycleWordMode() {
     style="display: inline-flex; align-items: center; gap: var(--tandem-space-3);"
   >
     <div style="display: flex; align-items: center; gap: var(--tandem-space-2);">
-      <span
-        class="status-dot"
-        style="width: 7px; height: 7px; border-radius: 50%; background: {dotColor}; display: inline-block; animation: {connected && showReconnectedFlash ? 'tandem-conn-bloom 500ms var(--tandem-ease-out)' : isReconnecting ? 'tandem-conn-pulse 900ms ease-in-out infinite' : 'none'};"
-      ></span>
-      <span class="status-label-fade" style="color: {labelColor}">{connLabel}</span>
+      <span class="status-sync" style="display: inline-flex; align-items: center; gap: var(--tandem-space-2);">
+        <span
+          class="status-dot"
+          style="width: 7px; height: 7px; border-radius: 50%; background: {dotColor}; display: inline-block; animation: {connected && showReconnectedFlash ? 'tandem-conn-bloom 500ms var(--tandem-ease-out)' : isReconnecting ? 'tandem-conn-pulse 900ms ease-in-out infinite' : 'none'};"
+        ></span>
+        <span class="status-label-fade" style="color: {labelColor}">{connLabel}</span>
+      </span>
       {#if editor}
         <button
           type="button"

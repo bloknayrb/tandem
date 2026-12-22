@@ -174,6 +174,13 @@ export function createAcpTransport(opts: {
     dispatchMessage(env.data);
   };
 
+  const overflow = (bytes: number): void => {
+    lineBuffer = "";
+    lineBufferBytes = 0;
+    handlers?.onProtocolOverflow?.(bytes, epoch);
+    close(`ACP stdout line exceeded ${MAX_LINE_BYTES} bytes`);
+  };
+
   const onData = (chunk: string | Buffer): void => {
     if (closed) return;
     const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
@@ -181,11 +188,7 @@ export function createAcpTransport(opts: {
     // Enforce the 4 MiB line buffer cap BEFORE splitting so a single huge
     // non-newline chunk cannot allocate unbounded memory.
     if (lineBufferBytes + chunkBytes > MAX_LINE_BYTES && !text.includes("\n")) {
-      const total = lineBufferBytes + chunkBytes;
-      lineBuffer = "";
-      lineBufferBytes = 0;
-      handlers?.onProtocolOverflow?.(total, epoch);
-      close(`ACP stdout line exceeded ${MAX_LINE_BYTES} bytes`);
+      overflow(lineBufferBytes + chunkBytes);
       return;
     }
     const combined = lineBuffer + text;
@@ -194,20 +197,14 @@ export function createAcpTransport(opts: {
     const remainderBytes = Buffer.byteLength(remainder, "utf8");
     for (const line of parts) {
       if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
-        lineBuffer = "";
-        lineBufferBytes = 0;
-        handlers?.onProtocolOverflow?.(Buffer.byteLength(line, "utf8"), epoch);
-        close(`ACP stdout line exceeded ${MAX_LINE_BYTES} bytes`);
+        overflow(Buffer.byteLength(line, "utf8"));
         return;
       }
       processLine(line);
       if (closed) return;
     }
     if (remainderBytes > MAX_LINE_BYTES) {
-      lineBuffer = "";
-      lineBufferBytes = 0;
-      handlers?.onProtocolOverflow?.(remainderBytes, epoch);
-      close(`ACP stdout line exceeded ${MAX_LINE_BYTES} bytes`);
+      overflow(remainderBytes);
       return;
     }
     lineBuffer = remainder;

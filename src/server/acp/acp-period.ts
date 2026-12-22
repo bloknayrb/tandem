@@ -31,11 +31,6 @@ export function isChatClaimedByAcp(messageId: string): boolean {
   return acpEnabled() && claimedChatIds.has(messageId);
 }
 
-/** Remove cleared chat IDs (e.g. Clear Chat). */
-export function forgetAcpClaimedChatIds(ids: Iterable<string>): void {
-  for (const id of ids) claimedChatIds.delete(id);
-}
-
 /** Test-only reset. */
 export function resetAcpPeriodForTests(): void {
   claimedChatIds.clear();

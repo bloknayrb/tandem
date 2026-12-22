@@ -142,17 +142,19 @@ export function addressedAiNotice(input: {
   acpActive?: boolean;
 }): AddressedAiNotice | null {
   const today = todaysNotice(input);
-  if (input.acpActive === true && input.via !== "comment") {
-    if (today?.kind === "no-agent" || today?.kind === "no-push") return null;
-    return today;
-  }
-  if (input.localPeriod !== true) return today;
-  // Rule 7. Solo, `offline` and `ai-off` stand as today.
-  if (input.soloMode) return today;
-  if (today?.kind === "offline" || today?.kind === "ai-off") return today;
-  if (input.via !== "comment") {
+  const chatHasAnswerer = input.acpActive === true || input.localPeriod === true;
+  if (chatHasAnswerer && input.via !== "comment") {
+    // An agent or the local model has the chat, so neither notice is true.
     return today?.kind === "no-agent" || today?.kind === "no-push" ? null : today;
   }
+  // Solo, `offline` and `ai-off` stand as today.
+  if (input.localPeriod !== true || input.soloMode) return today;
+  return localCommentNotice(today);
+}
+
+/** Rule 7, for a comment sent while chat is set to the local model. */
+function localCommentNotice(today: AddressedAiNotice | null): AddressedAiNotice {
+  if (today?.kind === "offline" || today?.kind === "ai-off") return today;
   if (today?.kind === "no-agent") return { ...today, localComment: true };
   return { kind: "local-comment" };
 }

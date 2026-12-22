@@ -74,6 +74,7 @@ import {
   type SpawnBind,
 } from "../sessions/owner-handle-bind.js";
 import type { LauncherFacts } from "../sessions/ownership.js";
+import { type AcpPeriod, acpPeriodHeld, subscribeAcpPeriod } from "./acp-hold.js";
 import { createLineFramer } from "./line-framer.js";
 import { resolveLauncherReaperPath } from "./reaper-path.js";
 import {
@@ -356,7 +357,7 @@ interface SupervisorOpts {
     ) => () => void;
   };
   /** ADR-060: holds Claude auto-start/wake and presence while a managed ACP agent is selected. */
-  acpPeriod?: { held: () => boolean; subscribe: (cb: (held: boolean) => void) => () => void };
+  acpPeriod?: AcpPeriod;
   /**
    * The address this server's MCP listener actually bound (#2358 PR 3a,
    * Ruling D14) — `httpServer.address()`, wired in `index.ts` (a source pin
@@ -1730,12 +1731,12 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     }
   }
   /** ADR-060: true while a managed ACP agent (OpenCode) is the selected managed agent. */
-  function acpHeld(): boolean {
-    try {
-      return opts.acpPeriod?.held() === true;
-    } catch {
-      return false;
-    }
+  const acpHeld = (): boolean => acpPeriodHeld(opts);
+  /** An automatic start must wait: another agent or a local model has the chat. */
+  const startHeld = (): boolean => acpHeld() || localHeld();
+  /** Only the local period runs its held starts later; an agent switch re-decides. */
+  function recordHeldStart(kind: Parameters<typeof holdForLocalPeriod>[0]): void {
+    if (!acpHeld()) holdForLocalPeriod(kind);
   }
   /**
    * The automatic starts the local period held (#1123 A2, R4.1), run once at
@@ -2685,13 +2686,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       const noError = lastError === undefined || restartTimer !== null || launching > 0; // (v)
       if (!noBreaker || !noError) presenceErrorLatch = true;
       const present =
-        bound &&
-        isConfigured &&
-        notOff &&
-        noBreaker &&
-        noError &&
-        !presenceErrorLatch &&
-        !acpHeld();
+        !acpHeld() &&
+        [bound, isConfigured, notOff, noBreaker, noError, !presenceErrorLatch].every(Boolean);
       const trip = tripAtOnce;
       tripAtOnce = false;
       if (presenceSuppressed) {
@@ -3240,38 +3236,38 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   opts.localPeriod?.subscribe(onLocalPeriodChange);
   // ADR-060: hold/unhold Claude cleanly when switching managed CLI agent without
   // tripping permanent `shuttingDown` or `presenceSuppressed` shutdown latches.
-  opts.acpPeriod?.subscribe((held) => {
+  subscribeAcpPeriod(opts, (held) => {
     if (shuttingDown) return;
-    withLock(async () => {
-      if (shuttingDown) return;
-      if (held && acpHeld()) {
-        heldStarts.clear();
-        setCause(activeTurnDelivery?.record, "deliberate");
-        judgeActiveAtRelease();
-        releaseTurnDelivery();
-        disarmGapWatch();
-        await stopInternal();
-        recomputePresence(true);
-        return;
-      }
-      if (!held && !acpHeld()) {
-        recomputePresence(true);
-        if (userStopped || isAlive() || breakerTripped || localHeld()) return;
-        const settings = await readSettingsNow();
-        if (shuttingDown || userStopped || isAlive() || acpHeld() || localHeld()) return;
-        if (settings.startMode === "auto") {
-          await startInternal(stopEpoch, settings, "boot").catch((err) =>
-            onRestartFailed(err, stopEpoch),
-          );
-        } else if (settings.startMode === "on-click") {
-          setStandby("awaiting-start");
-          armGapWatch();
-        }
-      }
-    }).catch((err: unknown) => {
+    withLock(() => onAcpHoldChange(held)).catch((err: unknown) => {
       console.error("[Launcher] Handling managed-agent switch failed:", err);
     });
   });
+  async function onAcpHoldChange(held: boolean): Promise<void> {
+    // The selection may have changed again while this waited for the lock.
+    if (shuttingDown || held !== acpHeld()) return;
+    if (!held) return startAfterAcp();
+    heldStarts.clear();
+    setCause(activeTurnDelivery?.record, "deliberate");
+    judgeActiveAtRelease();
+    releaseTurnDelivery();
+    disarmGapWatch();
+    await stopInternal();
+    recomputePresence(true);
+  }
+  async function startAfterAcp(): Promise<void> {
+    recomputePresence(true);
+    if (userStopped || isAlive() || breakerTripped || localHeld()) return;
+    const settings = await readSettingsNow();
+    if (shuttingDown || userStopped || isAlive() || startHeld()) return;
+    if (settings.startMode === "auto") {
+      await startInternal(stopEpoch, settings, "boot").catch((err) =>
+        onRestartFailed(err, stopEpoch),
+      );
+    } else if (settings.startMode === "on-click") {
+      setStandby("awaiting-start");
+      armGapWatch();
+    }
+  }
 
   /**
    * Mint this spawn's owner handle and write its run files (#2358 PR 3a,
@@ -4917,9 +4913,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     // held start runs at the switch back, not when the message arrives.
     // Before the run files (#2358 PR 3a): a held start writes none and mints
     // no owner handle.
-    if (acpHeld()) return;
-    if (localHeld()) {
-      holdForLocalPeriod(kind);
+    if (startHeld()) {
+      recordHeldStart(kind);
       return;
     }
     // The run files (#2358 PR 3a), ownership on only. The write is the first
@@ -4955,13 +4950,9 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
       // The local period may have begun during the write: the start is held,
       // and what the write made is discarded first (its handle stops binding,
       // its files are deleted), so a held start leaves neither behind.
-      if (acpHeld()) {
+      if (startHeld()) {
         run?.discard();
-        return;
-      }
-      if (localHeld()) {
-        run?.discard();
-        holdForLocalPeriod(kind);
+        recordHeldStart(kind);
         return;
       }
     }

@@ -1,19 +1,22 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   checkOpencodeMcpConfigOutcome,
   evaluateOpencodeCli,
 } from "../../../src/cli/doctor-opencode.js";
 import { parseTargetArgs } from "../../../src/cli/setup.js";
+import { createOpenCodeAdapter } from "../../../src/server/acp/adapters/opencode.js";
+import { applyConfigWithToken } from "../../../src/server/integrations/apply.js";
+import { readExistingTandemEntries } from "../../../src/server/integrations/existing-config.js";
 import {
   applyOpencodeConfig,
   detectOpencodeTarget,
-  projectOpencodeMcpEntry,
-  readOpencodeTandemEntry,
+  removeOpencodeConfigEntryForScrub,
   removeOpencodeTandemEntry,
+  removeOpencodeTandemEntryOrThrow,
 } from "../../../src/server/integrations/opencode-config.js";
 import {
   ConfigRefusalError,
@@ -25,6 +28,10 @@ import {
   isOpencodeBareNameLaunchable,
   resolveOpencodeLaunch,
 } from "../../../src/shared/integrations/detect-opencode-cli.js";
+import {
+  projectOpencodeMcpEntry,
+  readOpencodeTandemEntry,
+} from "../../../src/shared/integrations/opencode-entry.js";
 
 describe("opencode integration (Phase 2)", () => {
   let tmpRoot: string;
@@ -208,23 +215,225 @@ describe("opencode integration (Phase 2)", () => {
       expect(after.mcp.servers.other).toBeDefined();
     });
 
-    it("refuses comment-bearing sibling opencode.jsonc on both read and write", async () => {
-      const cfgDir = path.join(homeDir, ".config", "opencode");
-      fs.mkdirSync(cfgDir, { recursive: true });
-      const cfgPath = path.join(cfgDir, "opencode.json");
-      fs.writeFileSync(path.join(cfgDir, "opencode.jsonc"), '{\n // user comment\n "mcp": {}\n}\n');
+    describe("beside the user's own settings", () => {
+      const URL_ = "http://127.0.0.1:3479/mcp";
+      let cfgPath: string;
+      let jsoncPath: string;
+      const opts = () => ({ allowedRoots: [tmpRoot], appDataDir });
+      const apply = (authToken?: string, extra: { onlyIfPresent?: boolean } = {}) =>
+        applyOpencodeConfig(cfgPath, { url: URL_, authToken, ...extra, ...opts() });
+      const readJson = () => JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      const refusal = async (run: Promise<unknown>): Promise<ConfigRefusalError> => {
+        const err = await run.then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        expect(err).toBeInstanceOf(ConfigRefusalError);
+        return err as ConfigRefusalError;
+      };
 
-      const read = readOpencodeTandemEntry(cfgPath);
-      expect(read.status).toBe("malformed");
-      expect(read.jsoncBlocking).toBe(true);
+      beforeEach(() => {
+        const dir = path.join(homeDir, ".config", "opencode");
+        fs.mkdirSync(dir, { recursive: true });
+        cfgPath = path.join(dir, "opencode.json");
+        jsoncPath = path.join(dir, "opencode.jsonc");
+      });
 
-      await expect(
-        applyOpencodeConfig(cfgPath, {
-          url: "http://127.0.0.1:3479/mcp",
-          allowedRoots: [tmpRoot],
-          appDataDir,
-        }),
-      ).rejects.toBeInstanceOf(ConfigRefusalError);
+      it("keeps enabled, timeout and other headers, and replaces only the token", async () => {
+        const entry = {
+          type: "remote",
+          url: "http://127.0.0.1:1/mcp",
+          enabled: false,
+          timeout: 9000,
+          headers: { "X-Mine": "1", authorization: "Bearer old" },
+        };
+        fs.writeFileSync(cfgPath, JSON.stringify({ model: "a/b", mcp: { tandem: entry } }));
+        const res = await apply("new");
+        expect(res.switchedOff).toBe(true);
+        expect(readJson()).toEqual({
+          model: "a/b",
+          mcp: {
+            tandem: {
+              type: "remote",
+              url: URL_,
+              oauth: false,
+              enabled: false,
+              timeout: 9000,
+              headers: { "X-Mine": "1", Authorization: "Bearer new" },
+            },
+          },
+        });
+        expect((await apply("new")).changed).toBe(false);
+      });
+
+      it("drops a former local entry's command, environment and cwd", async () => {
+        const tandem = { type: "local", command: ["npx"], environment: { A: "1" }, cwd: "/x" };
+        fs.writeFileSync(cfgPath, JSON.stringify({ mcp: { tandem } }));
+        await apply();
+        expect(readJson().mcp.tandem).toEqual({ type: "remote", url: URL_, oauth: false });
+      });
+
+      it("keeps a token the user routes through {env:NAME}", async () => {
+        const headers = { Authorization: "Bearer {env:MY_TOKEN}" };
+        fs.writeFileSync(cfgPath, JSON.stringify({ mcp: { tandem: { type: "remote", headers } } }));
+        await apply("plain");
+        expect(readJson().mcp.tandem.headers).toEqual(headers);
+      });
+
+      it("updates both forms when a file has both, so no old token stays", async () => {
+        const old = { type: "remote", url: URL_, headers: { Authorization: "Bearer old" } };
+        fs.writeFileSync(
+          cfgPath,
+          JSON.stringify({ mcp: { tandem: old, servers: { tandem: old } } }),
+        );
+        await apply("new");
+        expect(fs.readFileSync(cfgPath, "utf8")).not.toContain("Bearer old");
+      });
+
+      it.each([
+        [
+          "the file OpenCode's first run creates",
+          '{ "$schema": "https://opencode.ai/config.json" }',
+        ],
+        ["a commented file", '{\n // mine\n "model": "http://x//y", /* z */\n}\n'],
+      ])("writes opencode.json beside an opencode.jsonc: %s", async (_name, text) => {
+        fs.writeFileSync(jsoncPath, text);
+        expect(readOpencodeTandemEntry(cfgPath)).toEqual({ status: "ok" });
+        expect((await apply("t")).changed).toBe(true);
+        expect(readJson().mcp.tandem.url).toBe(URL_);
+        expect(fs.readFileSync(jsoncPath, "utf8")).toBe(text);
+        expect(checkOpencodeMcpConfigOutcome(homeDir)?.status).toBe("pass");
+      });
+
+      it("accepts a matching Tandem entry in opencode.jsonc without writing", async () => {
+        fs.writeFileSync(
+          jsoncPath,
+          `{ "mcp": { "tandem": { "type": "remote", "url": "${URL_}", }, } } // mine`,
+        );
+        expect(await apply("t")).toEqual({ changed: false });
+        expect(fs.existsSync(cfgPath)).toBe(false);
+        expect(checkOpencodeMcpConfigOutcome(homeDir)?.status).toBe("pass");
+      });
+
+      it("refuses, without printing a token, when opencode.jsonc has a different Tandem entry", async () => {
+        const text = `{ "mcp": { "tandem": { "type": "remote", "url": "${URL_}", "headers": { "Authorization": "Bearer old" } } } }`;
+        fs.writeFileSync(jsoncPath, text);
+        const err = await refusal(apply("new-secret"));
+        expect(err.reason).toBe("CONFIG_MANUAL_EDIT");
+        expect(err.message).toContain("opencode.jsonc");
+        expect(err.message).not.toMatch(/new-secret|Bearer/);
+        expect(fs.existsSync(cfgPath)).toBe(false);
+        expect(fs.readFileSync(jsoncPath, "utf8")).toBe(text);
+      });
+
+      it("refuses to rewrite an opencode.json with comments, and shows the entry to add", async () => {
+        const text = '{\n // mine\n "mcp": {}\n}\n';
+        fs.writeFileSync(cfgPath, text);
+        expect(readOpencodeTandemEntry(cfgPath).manualEditFile).toBe("opencode.json");
+        const err = await refusal(apply("new-secret"));
+        expect(err.reason).toBe("CONFIG_MANUAL_EDIT");
+        expect(err.message).toContain(URL_);
+        expect(err.message).not.toMatch(/new-secret|Bearer/);
+        expect(fs.readFileSync(cfgPath, "utf8")).toBe(text);
+        expect(checkOpencodeMcpConfigOutcome(homeDir)?.message).toContain("comments");
+      });
+
+      it("refuses an opencode.jsonc it cannot read rather than guessing", async () => {
+        fs.writeFileSync(jsoncPath, "{ nope");
+        expect((await refusal(apply())).reason).toBe("CONFIG_MALFORMED");
+        expect(checkOpencodeMcpConfigOutcome(homeDir)?.message).toContain("opencode.jsonc");
+      });
+
+      it("reads the merged entry: opencode.jsonc wins, enabled:false survives from opencode.json", () => {
+        fs.writeFileSync(
+          cfgPath,
+          JSON.stringify({
+            mcp: { tandem: { type: "remote", url: "http://127.0.0.1:1/mcp", enabled: false } },
+          }),
+        );
+        fs.writeFileSync(jsoncPath, JSON.stringify({ mcp: { tandem: { url: URL_ } } }));
+        expect(readOpencodeTandemEntry(cfgPath)).toEqual({
+          status: "ok",
+          tandemEntry: { type: "remote", url: URL_ },
+          disabled: true,
+          manualEditFile: "opencode.jsonc",
+        });
+        expect(checkOpencodeMcpConfigOutcome(homeDir)?.message).toContain("switched off");
+      });
+
+      it("onlyIfPresent updates an existing entry and never adds one", async () => {
+        expect(await apply("t", { onlyIfPresent: true })).toEqual({ changed: false, absent: true });
+        expect(fs.existsSync(cfgPath)).toBe(false);
+        await apply("t");
+        expect((await apply("u", { onlyIfPresent: true })).changed).toBe(true);
+        expect(readJson().mcp.tandem.headers.Authorization).toBe("Bearer u");
+      });
+
+      it("names every file a removal leaves behind", async () => {
+        fs.writeFileSync(jsoncPath, `{ "mcp": { "tandem": { "url": "${URL_}" } } } // mine`);
+        fs.writeFileSync(cfgPath, JSON.stringify({ mcp: { tandem: { url: URL_ } } }));
+        const res = await removeOpencodeTandemEntry(cfgPath, opts());
+        expect(res).toMatchObject({ changed: true, left: [jsoncPath] });
+        expect(readJson()).toEqual({ mcp: {} });
+        expect((await refusal(removeOpencodeTandemEntryOrThrow(cfgPath))).reason).toBe(
+          "CONFIG_MANUAL_EDIT",
+        );
+        expect(await removeOpencodeConfigEntryForScrub(cfgPath)).toEqual({
+          status: "left-in-place",
+          left: [jsoncPath],
+        });
+        fs.writeFileSync(cfgPath, "{ nope");
+        expect(await removeOpencodeConfigEntryForScrub(cfgPath)).toEqual({
+          status: "left-in-place",
+          left: [cfgPath, jsoncPath],
+        });
+      });
+
+      it("token rotation leaves an OpenCode the user never connected alone", async () => {
+        const text = JSON.stringify({ model: "a/b" });
+        fs.writeFileSync(cfgPath, text);
+        expect(await applyConfigWithToken("new", { homeOverride: homeDir })).toEqual({
+          updated: 0,
+          errors: [],
+          staleTokenTargets: [],
+          unconnected: ["OpenCode"],
+        });
+        expect(fs.readFileSync(cfgPath, "utf8")).toBe(text);
+      });
+
+      it("tells the wizard about a switched-off entry and a file only the user can edit", async () => {
+        fs.writeFileSync(
+          jsoncPath,
+          `{ "mcp": { "tandem": { "type": "remote", "url": "${URL_}", "enabled": false } } }`,
+        );
+        const installs = await readExistingTandemEntries({ homeOverride: homeDir });
+        expect(installs.find((i) => i.target.kind === "opencode")).toMatchObject({
+          status: "ok",
+          tandemDisabled: true,
+          manualEditFile: "opencode.jsonc",
+        });
+      });
+    });
+
+    it("only the managed agent's adapter reads TANDEM_OPENCODE_CMD", () => {
+      vi.stubEnv("TANDEM_OPENCODE_CMD", path.join(tmpRoot, "nowhere", "opencode.cmd"));
+      try {
+        const probe = {
+          homeOverride: homeDir,
+          pathOverride: "",
+          platformOverride: "win32" as const,
+        };
+        expect(isOpencodeBareNameLaunchable(probe)).toBe(true);
+        const custom = path.join(tmpRoot, "custom-opencode");
+        fs.writeFileSync(custom, "#!/bin/sh\n", { mode: 0o755 });
+        const exe = process.platform === "win32" ? `${custom}.exe` : custom;
+        if (exe !== custom) fs.writeFileSync(exe, "MZ");
+        vi.stubEnv("TANDEM_OPENCODE_CMD", exe);
+        const launch = createOpenCodeAdapter().resolveLaunch();
+        expect(launch.ok && launch.spec.command).toBe(path.resolve(exe));
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it("refuses symlinked opencode.json without following it", async () => {

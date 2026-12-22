@@ -77,7 +77,6 @@ import {
   ERROR_CODE_INVALID_SECRET,
   ERROR_CODE_KEYCHAIN_UNAVAILABLE,
   ERROR_CODE_OTHER_MCP_NOT_APPLICABLE,
-  ERROR_CODE_PATH_REJECTED,
   ERROR_CODE_SECRET_MISSING,
   ERROR_CODE_TARGET_NOT_DETECTED,
   ERROR_CODE_UNSUPPORTED_PLATFORM,
@@ -106,17 +105,16 @@ import {
   applyConfig,
   buildMcpEntries,
   CHANNEL_DIST,
-  ConfigRefusalError,
   detectClaudeCli,
   detectTargets,
   installSkill,
   isBareNameLaunchable,
-  PathRejectedError,
   type RemovableEntry,
   recordSkillInstallOutcome,
   shouldRegisterChannelShim,
   warmClaudeCodeBridge,
 } from "./apply.js";
+import { applyFailure, applyOpencodeItem } from "./apply-item.js";
 import { type readExistingTandemEntries } from "./existing-config.js";
 import {
   ClaudeInstallError,
@@ -124,7 +122,6 @@ import {
   UnsupportedPlatformError,
 } from "./install-claude-cli.js";
 import { type Keychain, KeychainUnavailableError } from "./keychain.js";
-import { applyOpencodeConfig, removeOpencodeTandemEntry } from "./opencode-config.js";
 import { type IntegrationConfig, IntegrationsFileSchema } from "./schema.js";
 import { scrubExistingInstalls } from "./scrub-response.js";
 import { currencyWhenSettled, readSetupState, staleEntryCheckState } from "./stale-entry-nudge.js";
@@ -930,15 +927,14 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
 
         try {
           if (entry.kind === "opencode") {
-            if ((removals[entry.id] ?? []).includes("tandem")) {
-              await removeOpencodeTandemEntry(target.configPath);
-            } else {
-              await applyOpencodeConfig(target.configPath, {
-                url: entry.url,
-                authToken: token,
-              });
-            }
-            results.push({ id: entry.id, status: "applied" });
+            results.push(
+              await applyOpencodeItem(
+                entry,
+                target.configPath,
+                token,
+                (removals[entry.id] ?? []).includes("tandem"),
+              ),
+            );
           } else {
             // No third argument, so this is always false since Track E made the
             // shim opt-in — the wizard writes the tandem HTTP entry and nothing
@@ -976,53 +972,7 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
             if (entry.kind === "claude-code") claudeCodeApplied = true;
           }
         } catch (err) {
-          if (err instanceof PathRejectedError) {
-            // err.message embeds the resolved realpath — keep it for the
-            // server log but return a static client-facing message.
-            console.error(
-              `[Tandem] apply: ${entry.id} → ${target.configPath} path-rejected:`,
-              err.message,
-            );
-            results.push(
-              errorResult(
-                entry.id,
-                ERROR_CODE_PATH_REJECTED,
-                "Refused to operate on a symlinked, network, or out-of-tree config path",
-              ),
-            );
-            continue;
-          }
-          if (err instanceof ConfigRefusalError) {
-            // The config was refused, not written — the user's file is exactly
-            // as it was. `err.message` names the path and, for the size
-            // refusal, the byte count, so it stays server-side: this route is
-            // browser-reachable and `ApplyItemResult.message` is the leak-safe
-            // field. The `reason` is the whole payload the wizard needs (#1801,
-            // #1802) — without it every refusal renders as "couldn't write the
-            // settings file — check it isn't open in another program", which is
-            // both wrong and unactionable. It is already an
-            // `ApplyItemErrorCode`, so it forwards directly; the user-facing
-            // sentence is the wizard's `resultErrorText` to own, and the terse
-            // message here matches every sibling `errorResult` above.
-            console.error(
-              `[Tandem] apply: ${entry.id} → ${target.configPath} refused (${err.reason}):`,
-              err.message,
-            );
-            results.push(
-              errorResult(entry.id, err.reason, "Refused to rewrite the config — see server logs"),
-            );
-            continue;
-          }
-          // Node's ENOENT formatting embeds the offending path; echoing
-          // err.message back to the client would leak filesystem layout.
-          console.error(`[Tandem] apply: ${entry.id} → ${target.configPath} failed:`, err);
-          results.push(
-            errorResult(
-              entry.id,
-              ERROR_CODE_WRITE_FAILED,
-              "Failed to apply config — see server logs",
-            ),
-          );
+          results.push(applyFailure(entry.id, target.configPath, err));
         }
       }
 

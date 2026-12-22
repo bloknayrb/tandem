@@ -4,7 +4,8 @@ import path from "node:path";
 import { REAPER_NOT_FOUND_MARKER } from "../../shared/launcher/contract.js";
 
 /**
- * Resolve the `tandem-reaper` helper binary path for the Claude Code launcher.
+ * Resolve the `tandem-reaper` helper binary path for the Claude Code launcher
+ * and the managed ACP agent.
  * Extracted from `supervisor.ts` to keep it under its file-size ceiling;
  * resolution order and production guards are unchanged.
  */

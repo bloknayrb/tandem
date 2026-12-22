@@ -39,7 +39,3 @@ export async function desktopAcpAuthHeaders(): Promise<Record<string, string>> {
 }
 
 /** Reset cached token (test-only). */
-export function resetDesktopAcpTokenCacheForTests(): void {
-  cachedToken = undefined;
-  inflight = null;
-}

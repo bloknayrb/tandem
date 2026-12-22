@@ -26,6 +26,16 @@ export function desktopAcpTokenRequired(argv: readonly string[] = process.argv):
   return isTauriSidecar(argv);
 }
 
+function presentedToken(
+  req: Pick<Request, "headers" | "query">,
+  allowQueryParam: boolean,
+): string | undefined {
+  const header = req.headers[TANDEM_DESKTOP_ACP_HEADER];
+  if (typeof header === "string") return header;
+  const query = allowQueryParam ? req.query?.desktopToken : undefined;
+  return typeof query === "string" ? query : undefined;
+}
+
 export function verifyDesktopAcpToken(
   req: Pick<Request, "headers" | "query">,
   opts?: { allowQueryParam?: boolean; argv?: readonly string[]; env?: NodeJS.ProcessEnv },
@@ -34,12 +44,7 @@ export function verifyDesktopAcpToken(
   if (!desktopAcpTokenRequired(opts?.argv ?? process.argv)) return true;
   const expected = env[TANDEM_DESKTOP_ACP_TOKEN_ENV];
   if (typeof expected !== "string" || expected.length === 0) return false;
-  const rawHeader = req.headers[TANDEM_DESKTOP_ACP_HEADER];
-  let presented: string | undefined = typeof rawHeader === "string" ? rawHeader : undefined;
-  if (presented === undefined && opts?.allowQueryParam && req.query) {
-    const q = (req.query as Record<string, unknown>).desktopToken;
-    if (typeof q === "string") presented = q;
-  }
+  const presented = presentedToken(req, opts?.allowQueryParam === true);
   if (!presented) return false;
   const a = Buffer.from(presented, "utf8");
   const b = Buffer.from(expected, "utf8");

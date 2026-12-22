@@ -268,6 +268,7 @@ function onCardClick(event: MouseEvent) {
   data-annotation-id={annotation.id}
   data-annotation-type={annotation.type}
   data-density={resolvedDensity}
+  data-suggestion={hasSuggestedText || undefined}
   data-claude-typing={claudeTyping ? "true" : undefined}
   role="listitem"
   aria-label={cardLabel}
@@ -276,6 +277,7 @@ function onCardClick(event: MouseEvent) {
     ? 'pointer'
     : 'default'};"
 >
+  <span class="console-annotation-rail" aria-hidden="true" hidden></span>
   {#if claudeTyping}
     <!--
       #651: Claude typing-presence indicator. Renders as a three-dot pulse in

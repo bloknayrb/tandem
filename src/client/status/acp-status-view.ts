@@ -1,4 +1,8 @@
-import { ACP_ENABLED, type AcpStatusResponse } from "../../shared/acp/contract";
+import {
+  ACP_ENABLED,
+  type AcpStatusResponse,
+  type AcpSupervisorState,
+} from "../../shared/acp/contract";
 
 /**
  * Dedicated status-bar view model for a managed ACP agent (OpenCode v1, ADR-060).
@@ -16,6 +20,44 @@ export interface AcpStatusBadgeView {
   readonly pendingPermissions: number;
 }
 
+type StateView = Pick<AcpStatusBadgeView, "label" | "detail" | "tone">;
+
+const stopped = (): StateView => ({
+  label: "OpenCode stopped",
+  detail: "Start OpenCode from Chat or Settings.",
+  tone: "muted",
+});
+
+const STATE_VIEWS: Record<AcpSupervisorState, (status: AcpStatusResponse) => StateView> = {
+  busy: () => ({
+    label: "OpenCode working",
+    detail: "OpenCode is answering your request.",
+    tone: "busy",
+  }),
+  ready: () => ({
+    label: "OpenCode ready",
+    detail: "Managed OpenCode (ACP) is connected.",
+    tone: "active",
+  }),
+  starting: () => ({
+    label: "Starting OpenCode…",
+    detail: "Launching managed OpenCode (ACP).",
+    tone: "busy",
+  }),
+  unlicensed: (status) => ({
+    label: "AI off",
+    detail: status.refusal?.message ?? "Activate a Tandem license to use OpenCode.",
+    tone: "muted",
+  }),
+  error: (status) => ({
+    label: "OpenCode error",
+    detail: status.lastErrorDetail ?? "OpenCode stopped unexpectedly.",
+    tone: "error",
+  }),
+  stopped,
+  unavailable: stopped,
+};
+
 export function acpStatusView(
   status: AcpStatusResponse | null,
   pendingPermissions: number,
@@ -32,48 +74,5 @@ export function acpStatusView(
       pendingPermissions,
     };
   }
-  switch (status.state) {
-    case "busy":
-      return {
-        label: "OpenCode working",
-        detail: "OpenCode is answering your request.",
-        tone: "busy",
-        pendingPermissions: 0,
-      };
-    case "ready":
-      return {
-        label: "OpenCode ready",
-        detail: "Managed OpenCode (ACP) is connected.",
-        tone: "active",
-        pendingPermissions: 0,
-      };
-    case "starting":
-      return {
-        label: "Starting OpenCode…",
-        detail: "Launching managed OpenCode (ACP).",
-        tone: "busy",
-        pendingPermissions: 0,
-      };
-    case "unlicensed":
-      return {
-        label: "AI off",
-        detail: status.refusal?.message ?? "Activate a Tandem license to use OpenCode.",
-        tone: "muted",
-        pendingPermissions: 0,
-      };
-    case "error":
-      return {
-        label: "OpenCode error",
-        detail: status.lastErrorDetail ?? "OpenCode stopped unexpectedly.",
-        tone: "error",
-        pendingPermissions: 0,
-      };
-    default:
-      return {
-        label: "OpenCode stopped",
-        detail: "Start OpenCode from Chat or Settings.",
-        tone: "muted",
-        pendingPermissions: 0,
-      };
-  }
+  return { ...STATE_VIEWS[status.state](status), pendingPermissions: 0 };
 }

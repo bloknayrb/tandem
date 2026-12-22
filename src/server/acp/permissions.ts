@@ -149,6 +149,73 @@ function mapAllowedOptionKind(kind: string): AcpPermissionOptionKind | null {
 
 const MAX_PENDING_PERMISSIONS = 32;
 
+/** The cached call with one update laid over it: a field the update lacks stays. */
+function mergeToolCall(
+  prev: CachedToolCall | undefined,
+  u: AcpSessionUpdateParams["update"],
+): CachedToolCall {
+  const locations = extractLocations(u.locations);
+  const blocks = Array.isArray(u.content) ? u.content : u.content ? [u.content] : undefined;
+  const diffs = extractDiffs(blocks);
+  return {
+    title: typeof u.title === "string" ? scrubDisplayText(u.title, MAX_TITLE_CHARS) : prev?.title,
+    kind: typeof u.kind === "string" ? scrubDisplayText(u.kind, 64) : prev?.kind,
+    commandPreview: extractCommandPreview(u.rawInput) ?? prev?.commandPreview,
+    locations: locations.length > 0 ? locations : (prev?.locations ?? []),
+    diffs: diffs.length > 0 ? diffs : (prev?.diffs ?? []),
+  };
+}
+
+function offeredOptions(raw: AcpRequestPermissionParams["options"]): {
+  options: AcpPermissionOptionView[];
+  validOptionIds: Map<string, AcpPermissionOptionKind>;
+} {
+  const validOptionIds = new Map<string, AcpPermissionOptionKind>();
+  for (const opt of raw) {
+    const kind = mapAllowedOptionKind(opt.kind);
+    if (kind !== null && !validOptionIds.has(opt.optionId)) validOptionIds.set(opt.optionId, kind);
+  }
+  const options = [...validOptionIds].map(([optionId, kind]) => ({ optionId, kind }));
+  return { options, validOptionIds };
+}
+
+/** Deeply frozen receipt snapshot: later tool_call_update events cannot mutate it. */
+function receiptView(
+  tc: AcpRequestPermissionParams["toolCall"],
+  cached: CachedToolCall | undefined,
+  request: Pick<AcpPermissionRequestView, "requestId" | "options" | "createdAt" | "expiresAt">,
+): AcpPermissionRequestView {
+  const { kind, commandPreview, ...shown } = receiptFields(tc, cached);
+  return Object.freeze({
+    ...request,
+    toolCallId: scrubDisplayText(tc.toolCallId, 128),
+    title: shown.title,
+    ...(kind ? { toolKind: kind } : {}),
+    ...(commandPreview ? { commandPreview } : {}),
+    locations: Object.freeze([...shown.locations]) as string[],
+    diffs: Object.freeze(
+      shown.diffs.map((d) => Object.freeze({ ...d })),
+    ) as AcpPermissionDiffView[],
+    options: Object.freeze(
+      request.options.map((o) => Object.freeze({ ...o })),
+    ) as AcpPermissionOptionView[],
+  });
+}
+
+/** What the request itself says, falling back to what earlier updates said. */
+function receiptFields(
+  tc: AcpRequestPermissionParams["toolCall"],
+  cached: CachedToolCall = { locations: [], diffs: [] },
+): CachedToolCall & { title: string } {
+  return {
+    title: scrubDisplayText(tc.title ?? cached.title ?? "Tool action requested", MAX_TITLE_CHARS),
+    kind: tc.kind ? scrubDisplayText(tc.kind, 64) : cached.kind,
+    commandPreview: extractCommandPreview(tc.rawInput) ?? cached.commandPreview,
+    locations: tc.locations?.length ? extractLocations(tc.locations) : cached.locations,
+    diffs: tc.content?.length ? extractDiffs(tc.content) : cached.diffs,
+  };
+}
+
 export function createAcpPermissionBroker(opts?: {
   timeoutMs?: number;
   now?: () => number;
@@ -177,25 +244,10 @@ export function createAcpPermissionBroker(opts?: {
     const u = params.update;
     if (u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update") return;
     if (!u.toolCallId) return;
-    const prev = toolCalls.get(u.toolCallId);
-    const extractedLocations = u.locations ? extractLocations(u.locations) : [];
-    const locations = extractedLocations.length > 0 ? extractedLocations : (prev?.locations ?? []);
-    const contentBlocks = Array.isArray(u.content)
-      ? u.content
-      : u.content
-        ? [u.content]
-        : undefined;
-    const extractedDiffs = contentBlocks ? extractDiffs(contentBlocks) : [];
-    const diffs = extractedDiffs.length > 0 ? extractedDiffs : (prev?.diffs ?? []);
-    const commandPreview = extractCommandPreview(u.rawInput) ?? prev?.commandPreview;
+    const merged = mergeToolCall(toolCalls.get(u.toolCallId), u);
+    // Delete first, so the call moves to the newest end of the bounded cache.
     toolCalls.delete(u.toolCallId);
-    toolCalls.set(u.toolCallId, {
-      title: typeof u.title === "string" ? scrubDisplayText(u.title, MAX_TITLE_CHARS) : prev?.title,
-      kind: typeof u.kind === "string" ? scrubDisplayText(u.kind, 64) : prev?.kind,
-      commandPreview,
-      locations,
-      diffs,
-    });
+    toolCalls.set(u.toolCallId, merged);
     while (toolCalls.size > MAX_TOOL_CALL_CACHE) {
       const oldest = toolCalls.keys().next().value;
       if (oldest !== undefined) toolCalls.delete(oldest);
@@ -207,57 +259,23 @@ export function createAcpPermissionBroker(opts?: {
     params: AcpRequestPermissionParams,
     activeSessionId: string | null,
   ): Promise<AcpPermissionWireResult> => {
-    if (activeSessionId === null || params.sessionId !== activeSessionId) {
+    const { options, validOptionIds } = offeredOptions(params.options);
+    if (
+      activeSessionId === null ||
+      params.sessionId !== activeSessionId ||
+      pending.size >= MAX_PENDING_PERMISSIONS ||
+      options.length === 0
+    ) {
       return Promise.resolve({ outcome: { outcome: "cancelled" } });
     }
-    if (pending.size >= MAX_PENDING_PERMISSIONS) {
-      return Promise.resolve({ outcome: { outcome: "cancelled" } });
-    }
-
-    const filteredOptions: AcpPermissionOptionView[] = [];
-    const validOptionIds = new Map<string, AcpPermissionOptionKind>();
-    for (const opt of params.options) {
-      const mapped = mapAllowedOptionKind(opt.kind);
-      if (mapped === null) continue;
-      if (validOptionIds.has(opt.optionId)) continue;
-      validOptionIds.set(opt.optionId, mapped);
-      filteredOptions.push({ optionId: opt.optionId, kind: mapped });
-    }
-    if (filteredOptions.length === 0) {
-      return Promise.resolve({ outcome: { outcome: "cancelled" } });
-    }
-
-    const cached = toolCalls.get(params.toolCall.toolCallId);
-    const tc = params.toolCall;
-    const title = scrubDisplayText(
-      tc.title ?? cached?.title ?? "Tool action requested",
-      MAX_TITLE_CHARS,
-    );
-    const toolKind = tc.kind ? scrubDisplayText(tc.kind, 64) : cached?.kind;
-    const commandPreview = extractCommandPreview(tc.rawInput) ?? cached?.commandPreview;
-    const locations = tc.locations?.length
-      ? extractLocations(tc.locations)
-      : (cached?.locations ?? []);
-    const diffs = tc.content?.length ? extractDiffs(tc.content) : (cached?.diffs ?? []);
 
     const requestId = randomUUID();
     const createdAt = now();
-    const expiresAt = createdAt + timeoutMs;
-
-    // Deeply frozen receipt snapshot: later tool_call_update events cannot mutate it.
-    const view: AcpPermissionRequestView = Object.freeze({
+    const view = receiptView(params.toolCall, toolCalls.get(params.toolCall.toolCallId), {
       requestId,
-      toolCallId: scrubDisplayText(tc.toolCallId, 128),
-      title,
-      ...(toolKind ? { toolKind } : {}),
-      ...(commandPreview ? { commandPreview } : {}),
-      locations: Object.freeze([...locations]) as string[],
-      diffs: Object.freeze(diffs.map((d) => Object.freeze({ ...d }))) as AcpPermissionDiffView[],
-      options: Object.freeze(
-        filteredOptions.map((o) => Object.freeze({ ...o })),
-      ) as AcpPermissionOptionView[],
+      options,
       createdAt,
-      expiresAt,
+      expiresAt: createdAt + timeoutMs,
     });
 
     return new Promise<AcpPermissionWireResult>((resolve) => {

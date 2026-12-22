@@ -139,6 +139,24 @@ async function measure(page: Page, theme: string): Promise<Array<Pair & { ratio:
         out.push({ name, fg: fgVar, bg: bgVar, min, ratio: Number(ratio(fg, bg).toFixed(2)) });
       };
 
+      if (t === "console") {
+        for (const fill of [
+          "orange",
+          "amber",
+          "tan",
+          "peach",
+          "lilac",
+          "periwinkle",
+          "bluegrey",
+          "blue",
+          "red",
+        ]) {
+          const bg = `--tandem-lcars-${fill}`;
+          if (!resolve(bg) || !resolve("--tandem-lcars-ink"))
+            throw new Error(`Missing Console color for ${fill}`);
+          add(`Console ink on ${fill}`, "--tandem-lcars-ink", bg, 4.5);
+        }
+      }
       for (const f of families) {
         // `-fg-strong` is the text weight for these families: 4.5:1.
         add(`${f}: fg-strong on bg`, `--tandem-${f}-fg-strong`, `--tandem-${f}-bg`, 4.5);

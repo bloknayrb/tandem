@@ -101,5 +101,3 @@ export function ownerHandleForUpstream(
   if (!isLoopbackHandleDestination(target)) return undefined;
   return handle;
 }
-
-export { applyAcpHandleHeader } from "./acp/contract.js";

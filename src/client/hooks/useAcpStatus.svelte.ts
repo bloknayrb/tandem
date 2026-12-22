@@ -93,10 +93,11 @@ export function createAcpStatusStore(opts?: {
   async function refresh(): Promise<AcpStatusResponse | null> {
     if (!isEnabled || destroyed || !getActive()) return null;
     const mySeq = ++seq;
+    const superseded = () => destroyed || mySeq !== seq;
     loading = true;
     try {
       const res = await fetch(`${API_BASE}${API_ACP_STATUS}`);
-      if (destroyed || mySeq !== seq) return null;
+      if (superseded()) return null;
       if (!res.ok) {
         if (res.status === 404) {
           status = null;
@@ -105,17 +106,17 @@ export function createAcpStatusStore(opts?: {
         return null;
       }
       const next = (await res.json()) as AcpStatusResponse;
-      if (destroyed || mySeq !== seq) return null;
+      if (superseded()) return null;
       status = next;
       error = null;
       return next;
     } catch (err) {
-      if (!destroyed && mySeq === seq) {
+      if (!superseded()) {
         error = err instanceof Error ? err.message : "Unable to reach ACP status";
       }
       return null;
     } finally {
-      if (!destroyed && mySeq === seq) loading = false;
+      if (!superseded()) loading = false;
     }
   }
 

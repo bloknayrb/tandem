@@ -26,6 +26,7 @@
  * --tandem-z-above-titlebar, r-5 + shadow-3) and a Tab focus trap re-queried
  * per keypress (the Advanced <details> changes the focusable set while open).
  */
+
 import { tick, untrack } from "svelte";
 import { BYO_MODELS_ENABLED, COWORK_ENABLED } from "../../shared/constants.js";
 import type { ApplyItemResult, ExistingMcpInstall } from "../../shared/integrations/contract.js";
@@ -59,6 +60,7 @@ import {
   type ReachabilityStatus,
   type ReachabilityTarget,
 } from "../hooks/useReachabilityCheck.svelte.js";
+import { resultErrorText } from "../utils/apply-result-text.js";
 import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { resyncCheckbox } from "../utils/checkbox-sync.js";
 import { closeReasonOf, type WizardCloseReason } from "../utils/model-first-run.js";
@@ -726,38 +728,6 @@ function resultLabel(result: ApplyItemResult): string {
   return wizard.picked.find((p) => p.id === result.id)?.config.label ?? "Unknown";
 }
 
-/** Plain-language sentence for a failed apply result. Falls back to the
- *  server message, which is validated leak-safe (contract.ts). */
-function resultErrorText(result: ApplyItemResult): string {
-  switch (result.code) {
-    case "WRITE_FAILED":
-      return "Couldn't write the settings file — check it isn't open in another program, then try again.";
-    case "SECRET_MISSING":
-      return "The access token wasn't found — re-enter it under Advanced and try again.";
-    case "TARGET_NOT_DETECTED":
-      return "This assistant's settings file couldn't be found anymore — it may have moved.";
-    case "PATH_REJECTED":
-      return "The settings file is in an unexpected location, so Tandem left it alone for safety.";
-    case "CONFIG_TOO_LARGE":
-      // Deliberately no `tandem doctor` pointer: doctor has no size check, so
-      // it would report this file as `ok` and send the user in a circle.
-      return "Your Claude settings file is too large for Tandem to rewrite safely, so Tandem left it alone.";
-    case "CONFIG_MALFORMED":
-      // No backup path to offer: since #1802 Tandem refuses rather than
-      // copying-then-replacing, so the original file IS the recovery target.
-      //
-      // "usable JSON", not "valid JSON": the same code also covers a file that
-      // parses fine and holds an array, a string or `null` where the object
-      // should be, and calling that invalid JSON sends the user looking for a
-      // syntax error there is none of.
-      return "Your Claude settings file isn't usable — it must be a JSON object. Tandem left it untouched, so fix or restore the file, then try again.";
-    case "OTHER_MCP_NOT_APPLICABLE":
-      return "Tandem can't auto-configure this app — connect it manually from that app's settings.";
-    default:
-      return result.message ?? "Something went wrong applying this one.";
-  }
-}
-
 /** Plain-language lead for the error screen; raw detail stays in the
  *  collapsed Technical details block. */
 const errorLead = $derived.by(() => {
@@ -1410,7 +1380,11 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                     <span class="iw-result-text">
                       <span class="iw-result-name">{resultLabel(result)}</span>
                       {#if result.status === "applied"}
-                        <span class="iw-result-detail">Connected</span>
+                        <span class="iw-result-detail"
+                          >{result.switchedOff
+                            ? "Set up, but switched off in OpenCode's own settings"
+                            : "Connected"}</span
+                        >
                         {@render reachabilityLine(result.id)}
                         {@render pushSupportLine(result.id)}
                       {:else if result.status === "skipped"}
