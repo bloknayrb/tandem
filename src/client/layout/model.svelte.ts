@@ -87,7 +87,7 @@ export interface LayoutModelOptions {
 }
 
 export interface LayoutModel {
-  /** Effective visibility (`settings.leftPanelVisible`, no solo override on the left). */
+  /** Console pins the outline without changing the saved panel preference. */
   readonly leftVisible: boolean;
   /** Effective visibility — `settings.rightPanelVisible && !(solo && soloRailHidden)`. */
   readonly rightVisible: boolean;
@@ -104,7 +104,8 @@ export interface LayoutModel {
    * blob on disk was written by a newer Tandem (#659). A refusal also raises
    * the one deduplicated user-facing warning `App.svelte` registers (#1985);
    * this return value is what lets a caller skip work that assumed the state
-   * changed.
+   * changed. Console pins the outline open, so there it is always `false`, with
+   * no write attempted and no warning.
    *
    * **It is not a persistence signal (#1722).** `updateSettings` swallows a
    * failing `localStorage.setItem` in a `try`/`catch`, then assigns and
@@ -125,7 +126,8 @@ export interface LayoutModel {
 export function createLayoutModel(opts: LayoutModelOptions): LayoutModel {
   const { settingsState, modeState } = opts;
 
-  const leftVisible = $derived(settingsState.settings.leftPanelVisible);
+  const pinnedOutline = $derived(settingsState.settings.theme === "console");
+  const leftVisible = $derived(pinnedOutline || settingsState.settings.leftPanelVisible);
   const rightVisible = $derived(
     settingsState.settings.rightPanelVisible &&
       !(modeState.tandemMode === "solo" && settingsState.settings.soloRailHidden),
@@ -172,6 +174,7 @@ export function createLayoutModel(opts: LayoutModelOptions): LayoutModel {
   );
 
   function toggleLeft(): boolean {
+    if (pinnedOutline) return false;
     return settingsState.updateSettings({
       leftPanelVisible: !settingsState.settings.leftPanelVisible,
     });

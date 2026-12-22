@@ -96,7 +96,11 @@ function dotClass(a: Annotation): string {
   </span>
   <!-- Contextual preview. Decorative (aria-hidden); the button's aria-label
        is the accessible name. -->
-  <div class="peek-content" aria-hidden="true">
+  <div
+    class="peek-content"
+    aria-hidden="true"
+    data-count={kind === "annotations" ? String(annotations.length).padStart(2, "0") : undefined}
+  >
     {#if kind === "outline"}
       {#each visibleTickLevels as level, i (i)}
         <span class="peek-tick {tickClass(level)}"></span>
@@ -121,6 +125,9 @@ function dotClass(a: Annotation): string {
        Decorative (the button's aria-label is the accessible name); its
        surface-muted background masks the content it sits over. -->
   <span class="peek-label" aria-hidden="true">{label}</span>
+  {#if side === "right"}
+    <span class="console-peek-chat" aria-hidden="true" hidden>Chat</span>
+  {/if}
 </button>
 
 <style>

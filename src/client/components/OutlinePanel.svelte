@@ -16,6 +16,7 @@ interface Props {
       and threaded down here (#832) — see that hook's doc comment for why
       OutlinePanel must not compute it independently. */
   headings: HeadingEntry[];
+  onSectionChange?: (index: number) => void;
   annotations?: Annotation[];
   /** The active tab's Y.Doc, so annotation positions resolve through the
       CRDT-anchored `relRange` rather than a possibly-stale flat offset (#2002).
@@ -32,6 +33,7 @@ interface Props {
 let {
   editor,
   headings,
+  onSectionChange,
   annotations = [],
   ydoc = null,
   focusTrigger = 0,
@@ -70,13 +72,17 @@ $effect(() => {
 // Scroll-spy: track which heading is currently visible.
 $effect(() => {
   const ed = editor;
-  if (!ed || ed.isDestroyed) return;
+  if (!ed || ed.isDestroyed) {
+    onSectionChange?.(-1);
+    return;
+  }
 
   const scrollEl = (ed.view.dom.closest(".editor-scroll") ??
     ed.view.dom.parentElement) as HTMLElement | null;
 
   function updateScrollSpy() {
     if (!ed || ed.isDestroyed || headings.length === 0) {
+      onSectionChange?.(-1);
       scrollSpyIndex = -1;
       return;
     }
@@ -97,12 +103,30 @@ $effect(() => {
       }
     }
     scrollSpyIndex = activeIdx;
+    onSectionChange?.(activeIdx);
   }
 
   updateScrollSpy();
 
   scrollEl?.addEventListener("scroll", updateScrollSpy);
-  return () => scrollEl?.removeEventListener("scroll", updateScrollSpy);
+  // Text size and panel width can reflow the current section without scrolling.
+  // Typing resizes the document on every line wrap, so wait for it to settle:
+  // the sweep measures every heading.
+  let reflowTimer: ReturnType<typeof setTimeout> | undefined;
+  const observer =
+    onSectionChange && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+          clearTimeout(reflowTimer);
+          reflowTimer = setTimeout(updateScrollSpy, 150);
+        })
+      : null;
+  observer?.observe(ed.view.dom);
+  if (scrollEl) observer?.observe(scrollEl);
+  return () => {
+    clearTimeout(reflowTimer);
+    observer?.disconnect();
+    scrollEl?.removeEventListener("scroll", updateScrollSpy);
+  };
 });
 
 // Drive find-replace from search input.
@@ -257,6 +281,7 @@ function handleKeyDown(e: KeyboardEvent) {
        sits inside the input padding. -->
   <div style="padding: var(--tandem-space-3) var(--tandem-space-3) var(--tandem-space-2);">
     <div class="outline-search-pill">
+      <span class="console-search-label" aria-hidden="true" hidden>Search</span>
       <svg
         class="outline-search-icon"
         width="14"
@@ -312,6 +337,7 @@ function handleKeyDown(e: KeyboardEvent) {
             <button
               bind:this={itemEls[i]}
               class="outline-item"
+              aria-current={isActive ? "location" : undefined}
               data-testid={`outline-heading-${entry.level}-${i}`}
               tabindex={focusedIndex === i || (focusedIndex === -1 && i === 0) ? 0 : -1}
               onclick={() => jumpTo(entry, i)}
@@ -345,7 +371,7 @@ function handleKeyDown(e: KeyboardEvent) {
                   : ""}
               ></span>
               <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                {entry.text || "(untitled)"}
+                <span class="outline-number" aria-hidden="true">{String(i + 1).padStart(2, "0")}{#if onSectionChange}<span title="Document position">–{String(entry.pos).padStart(4, "0")}</span>{/if} </span>{entry.text || "(untitled)"}
               </span>
               {#if count > 0}
                 <span
@@ -376,6 +402,7 @@ function handleKeyDown(e: KeyboardEvent) {
 </nav>
 
 <style>
+  .outline-number { display: none; }
   .outline-search-pill {
     display: flex;
     align-items: center;

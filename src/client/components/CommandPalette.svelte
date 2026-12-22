@@ -20,6 +20,7 @@ interface Props {
   onClose: () => void;
   editor?: TiptapEditor | null;
   annotations?: Annotation[];
+  outlinePinned?: boolean;
   onFocusAnnotation?: (id: string) => void;
   /**
    * A second line under a command's label, by action id, shown the way an
@@ -39,6 +40,7 @@ let {
   editor = null,
   annotations = [],
   onFocusAnnotation,
+  outlinePinned = false,
   actionDetails = NO_DETAILS,
 }: Props = $props();
 
@@ -95,13 +97,17 @@ type PaletteResult = ActionResult | HeadingResult | AnnotationResult | ShortcutR
 // `rankByScore` from utils/fuzzy-match sorts desc by score with a stable
 // origIndex tiebreak.
 
+const availableActions = $derived.by(() => {
+  const actions = Array.from(getActionsMap().values());
+  return outlinePinned ? actions.filter((action) => action.id !== "toggle-left-panel") : actions;
+});
+
 // Commands: `>` prefix or no prefix
 const commandResults = $derived.by((): ActionResult[] => {
   if (activePrefix !== null && activePrefix !== ">") return [];
-  const actionsMap = getActionsMap();
   const q = searchText;
   if (!q) {
-    return Array.from(actionsMap.values(), (action) => ({
+    return Array.from(availableActions, (action) => ({
       kind: "action" as const,
       id: action.id,
       action,
@@ -109,7 +115,7 @@ const commandResults = $derived.by((): ActionResult[] => {
   }
   const scored: { result: ActionResult; score: number; origIndex: number }[] = [];
   let origIndex = 0;
-  for (const action of actionsMap.values()) {
+  for (const action of availableActions) {
     const fieldScore = scoreFields(q, action.label, action.group, action.shortcut);
     if (fieldScore) {
       scored.push({
@@ -178,11 +184,10 @@ const annotationResults = $derived.by((): AnnotationResult[] => {
 const shortcutResults = $derived.by((): ShortcutResult[] => {
   if (activePrefix !== "?") return [];
   const q = searchText;
-  const actionsMap = getActionsMap();
 
   type ShortcutCandidate = { id: string; keys: string; description: string; group: string };
   const candidates: ShortcutCandidate[] = [];
-  for (const action of actionsMap.values()) {
+  for (const action of availableActions) {
     if (!action.shortcut) continue;
     candidates.push({
       id: `shortcut-registry-${action.id}`,
