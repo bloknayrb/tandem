@@ -31,6 +31,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_NODE_VERSION } from "../../scripts/node-sidecar-version.mjs";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = join(__dirname, "../..");
@@ -110,4 +111,39 @@ describe("Linux runtime dependencies the bundler cannot infer", () => {
       });
     });
   }
+});
+
+/**
+ * The bundled Node is a second source of the same problem, and it moves with
+ * the pin: Node 26's official Linux binaries need `libatomic.so.1`, which 22
+ * and 24 do not (nodejs/node#60790). Current WebKitGTK packages happen to pull
+ * the library in, but Ubuntu 22.04's original one (2.36.0) does not, so the
+ * package declares it.
+ *
+ * Read from each line's own x64 `bin/node` with
+ * `readelf -d bin/node | grep NEEDED`, listing what is not part of glibc or
+ * the GCC C++ runtime every WebKitGTK install already needs. An unlisted major
+ * fails: read its binary, never guess.
+ */
+const NODE_EXTRA_LIBS_BY_MAJOR: Record<number, { soname: string; deb: string; rpm: string }[]> = {
+  22: [],
+  24: [],
+  26: [{ soname: "libatomic.so.1", deb: "libatomic1", rpm: "libatomic" }],
+};
+
+describe("Linux libraries the bundled Node needs", () => {
+  it("the package declares exactly what the pinned major's binary needs", () => {
+    const major = Number(DEFAULT_NODE_VERSION.split(".")[0]);
+    const libs = NODE_EXTRA_LIBS_BY_MAJOR[major];
+    if (libs === undefined) {
+      throw new Error(
+        `no library list for Node ${major}; run readelf -d on its Linux bin/node and add a row`,
+      );
+    }
+    for (const lib of Object.values(NODE_EXTRA_LIBS_BY_MAJOR).flat()) {
+      const needed = libs.some((l) => l.soname === lib.soname);
+      expect(debDepends.includes(lib.deb), `${lib.deb} in deb.depends`).toBe(needed);
+      expect(rpmDepends.includes(lib.rpm), `${lib.rpm} in rpm.depends`).toBe(needed);
+    }
+  });
 });

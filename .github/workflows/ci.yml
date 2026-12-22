@@ -230,7 +230,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -330,7 +330,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -417,6 +417,10 @@ jobs:
   #
   # tests/scripts/coverage-manifest-wiring.test.ts parses this job and fails --
   # inside `check` -- if any of the above changes or the job is removed.
+  #
+  # Node 22, not the bundled major every other job uses: the npm install supports Node
+  # 22.12 and later, and this is the one whole-suite run left on that line.
+  # Pinned by tests/scripts/node-ci-lines-wiring.test.ts.
   coverage:
     runs-on: ubuntu-latest
     steps:
@@ -464,8 +468,8 @@ jobs:
   # Is the Node runtime we BUNDLE still current on its line? (#1747)
   #
   # The pin sat at 22.17.0 for fourteen months while five security releases went
-  # past it, and nothing noticed -- the jobs above all run `node-version: 22`,
-  # the latest, so the suite never exercises the runtime that ships to desktop
+  # past it, and nothing noticed -- the jobs above then ran `node-version: 22`,
+  # the latest, so the suite never exercised the runtime that ships to desktop
   # users. Nothing in the test tree can notice either: the version is a constant,
   # and whether it is STALE is a fact about the outside world.
   #
@@ -494,7 +498,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
 
       - name: Bundled Node pin is current
@@ -518,7 +522,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
 
       - name: Download and unpack the bundled Node as the release build does
@@ -551,7 +555,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -589,7 +593,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           check-latest: true
           cache: npm
 
@@ -865,3 +869,22 @@ jobs:
           path: |
             playwright-report/
             test-results/
+
+      # Everything above ran on the desktop app's Node. The npm install
+      # promises `engines.node` (22.12.0), so start the bundles just built on
+      # exactly that version: the server (the ownership probe boots it and makes
+      # MCP calls), stdio mode through the CLI, and the monitor. Last, because it
+      # changes `node` for the rest of the job. A step here rather than a job of
+      # its own, because `check` is already required.
+      # tests/scripts/node-ci-lines-wiring.test.ts pins the version and commands.
+      - name: Set up the oldest supported Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.12.0
+
+      - name: The npm bundles run on the oldest supported Node
+        run: |
+          node scripts/ci/ownership-bundle-probe.mjs --expect on
+          node scripts/ci/stdio-smoke.mjs
+          node scripts/ci/monitor-smoke.mjs
+        timeout-minutes: 4

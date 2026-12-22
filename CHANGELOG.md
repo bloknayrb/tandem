@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A hidden colour scheme.** There is a fifth one now, and it isn't in the menu until you find it. Hint: the Tandem mark in the top-left corner likes attention. It has since grown from a set of colours into a whole look, with its own frame, keys, menus and optional sounds.
 - **Images in a `.pmd` show as pictures.** An image stored in the file (a PNG, JPEG, GIF or WebP asset) now draws in the text at its own size, shrunk to fit the page width, instead of as its description. Tandem checks each one before it is shown: an SVG, an image whose contents don't match its type, one larger than 16,384 pixels a side or 40 megapixels, and anything past 200 images or 200 megapixels in one file shows its description instead, as does an image that isn't stored in the file. Put the cursor on an image to edit its source. A `.pmd` opened by upload shows descriptions only.
 
+### Changed
+
+- **Desktop, macOS: Tandem now needs macOS 13.5 (Ventura) or later (#2742).** The Node.js the desktop app ships with moved from 22 to 26, because Node 22 stops getting security fixes on April 30, 2027, and Node 26 needs macOS 13.5. On an older Mac, 1.2 is the last version that runs. If you have 1.1 or 1.2 there, Tandem keeps it and tells you why when you check for updates. **If you have 1.0 or older on such a Mac, don't accept this update:** those versions can't tell that the Mac is too old, and the updated app won't open. Installing the [1.2 `.dmg`](https://github.com/bloknayrb/tandem/releases/tag/v1.2.0) by hand fixes it, and your documents are safe either way. [Troubleshooting](https://github.com/bloknayrb/tandem/blob/master/docs/troubleshooting.md#tandem-needs-a-newer-macos) has the steps. The npm install still runs on Node.js 22.12 or newer.
+- **Desktop, Linux: the `.deb` and `.rpm` now need `libatomic` (#2742).** Most desktops already have it. If yours doesn't, an update from inside Tandem can stop partway; [one command finishes it](https://github.com/bloknayrb/tandem/blob/master/docs/troubleshooting.md#a-linux-update-stops-on-libatomic). The AppImage includes it.
+
 ### Fixed
 
 - **The word count no longer runs paragraphs together.** The last word of one paragraph and the first word of the next used to count as one, so the word, page and reading-time figures came out low.

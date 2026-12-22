@@ -9,7 +9,7 @@ Common first-launch and runtime issues, with diagnostic steps.
 - **Setup and connection:** [Quick diagnostic](#quick-diagnostic) · [Windows SmartScreen warning](#windows-smartscreen-warning) · ["MCP failed to connect"](#claude-code-says-mcp-failed-to-connect) · [Connected but tools fail](#mcp-shows-connected-but-tandem-tools-fail) · [Claude doesn't know Tandem](#claude-doesnt-seem-to-know-what-tandem-is) · [Tandem can't start Claude on Windows](#tandem-cant-start-claude-on-windows-but-claude-works-in-a-terminal) · ["Set up Claude Code" when it is installed](#tandem-says-set-up-claude-code-but-claude-code-is-already-installed) · [Port already in use](#port-already-in-use) · [`TANDEM_BIND_HOST` refused](#tandem_bind_host-is-not-supported-in-this-version)
 - **Claude isn't reacting:** [A message or comment got no response](#i-sent-a-chat-message-or-left-a-comment-and-nothing-happened) · [No hello from Tandem's Claude](#tandems-claude-didnt-say-hello) · [Channel shim fails to start](#channel-shim-fails-to-start) · [Plugin install: "unsafe location"](#claude-plugin-install-fails-command-git-not-found-or-is-in-an-unsafe-location-current-directory) · [Plugin monitor exit 127](#plugin-monitor-reports-script-failed-exit-127) · [Plugin tools missing: Node.js not found](#plugin-tools-missing-nodejs-not-found) · [Claude Desktop: failed to spawn](#failed-to-spawn-process-no-such-file-or-directory-claude-desktop) · [Plugin install fails to clone](#claude-plugin-install-fails-to-clone-ssh-vs-https) · [Stale global `tandem-editor`](#stale-global-tandem-editor-shadows-the-pinned-version)
 - **Local models:** [A local model doesn't answer](#a-local-model-doesnt-answer)
-- **Editor and documents:** [Server unavailable / lost connection](#editor-shows-server-unavailable-or-weve-lost-the-connection-to-the-tandem-server) · [Empty editor](#empty-editor-with-no-document) · [A link won't open](#a-link-in-the-document-wont-open) · [Double-clicking a file does nothing](#double-clicking-a-file-does-nothing) · [Settings are read-only](#settings-say-they-are-read-only) · ["May not have finished updating"](#tandem-may-not-have-finished-updating) · [A document will not open](#a-document-will-not-open--a-tab-did-not-come-back) · [Recovering a previous version](#recovering-a-previous-version-of-a-document)
+- **Editor and documents:** [Server unavailable / lost connection](#editor-shows-server-unavailable-or-weve-lost-the-connection-to-the-tandem-server) · [Empty editor](#empty-editor-with-no-document) · [A link won't open](#a-link-in-the-document-wont-open) · [Double-clicking a file does nothing](#double-clicking-a-file-does-nothing) · [Settings are read-only](#settings-say-they-are-read-only) · ["May not have finished updating"](#tandem-may-not-have-finished-updating) · [Needs a newer macOS](#tandem-needs-a-newer-macos) · [A Linux update stops on `libatomic`](#a-linux-update-stops-on-libatomic) · [A document will not open](#a-document-will-not-open--a-tab-did-not-come-back) · [Recovering a previous version](#recovering-a-previous-version-of-a-document)
 - **Resetting and reporting:** [Reset session state](#reset-session-state) · [Reading server logs](#reading-server-logs) · [Sharing diagnostics](#sharing-diagnostics)
 
 ## Quick diagnostic
@@ -613,6 +613,23 @@ If the Settings window shows **"Settings are read-only — they were saved by a 
 ## "Tandem may not have finished updating"
 
 This banner appears in the desktop app when an update was being installed but Tandem came back on the previous version. Click **Check for updates** in the banner to try again. Without that click, Tandem does not offer the same update again for several hours. If it keeps failing, see [Reading server logs](#reading-server-logs) and [Sharing diagnostics](#sharing-diagnostics) to report it.
+
+## Tandem needs a newer macOS
+
+From version 1.3, the desktop app needs **macOS 13.5 (Ventura) or later**, because the Node.js it ships with does. On an older Mac, use [Tandem 1.2](https://github.com/bloknayrb/tandem/releases/tag/v1.2.0), the last version that runs there. If your Mac can take a newer macOS, updating macOS also fixes it.
+
+- **You have Tandem 1.1 or 1.2.** Nothing breaks. Tandem keeps the version you have, and **Check for Updates** says "Update Needs a Newer macOS".
+- **You have Tandem 1.0 or older, and it offers you 1.3 or later.** Don't install it: those versions can't tell that your Mac is too old, and macOS then refuses to open the updated app. Install 1.2 by hand first.
+- **You already installed it and Tandem won't open.** Download the 1.2 `.dmg` from the link above and drag Tandem to Applications, replacing the copy there. Your documents, settings and licence are stored outside the app and are not touched.
+
+## A Linux update stops on `libatomic`
+
+From version 1.3, the `.deb` and `.rpm` packages need one more system library, `libatomic`. Most desktops already have it. If yours doesn't, an update from inside Tandem can fail, because that route can't download missing packages. Your documents are not affected.
+
+- **Ubuntu or Debian:** run `sudo apt --fix-broken install`. It installs the library and finishes the update.
+- **Fedora:** run `sudo dnf install libatomic`, then update Tandem again.
+
+The AppImage includes the library and needs nothing.
 
 ## Reset session state
 
