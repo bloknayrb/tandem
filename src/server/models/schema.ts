@@ -40,8 +40,8 @@ export const ModelsEntrySchema = z
     displayName: z.string(),
     modelId: z.string(),
     apiKeyRef: ApiKeyRef.optional(),
-    // Endpoint is stored verbatim; loopback enforcement happens at resolve +
-    // fetch time (`validateEndpoint`), so a non-loopback value here just makes
+    // Endpoint is stored verbatim; address enforcement happens at resolve +
+    // fetch time (`validateEndpoint`), so a value that is neither loopback nor private LAN here just makes
     // the entry inert rather than rejecting the whole file.
     endpoint: z.string().optional(),
     enabled: z.boolean(),

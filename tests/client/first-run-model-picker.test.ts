@@ -708,3 +708,34 @@ describe("FirstRunModelPickerModal — a save the server refused as not Tandem's
     expect(saveButton(m).getAttribute("aria-describedby")).toBeNull();
   });
 });
+
+describe("FirstRunModelPickerModal — the network-address line (#2778)", () => {
+  const LINE =
+    "This is a local network address. Anything Tandem sends to this model, including your messages and your document's text, travels over plain http, without encryption.";
+  const HINT = "first-run-endpoint-hint";
+  const NOTICE = "first-run-endpoint-lan-notice";
+
+  it("shows for an accepted network address only, and is tied to the field while shown", async () => {
+    const v = mount();
+    const field = v.getByTestId("first-run-endpoint");
+    const expectLine = (shown: boolean) => {
+      expect(v.queryByTestId(NOTICE)?.textContent?.trim() ?? null).toBe(shown ? LINE : null);
+      const ids = (field.getAttribute("aria-describedby") ?? "").split(" ");
+      expect(ids).toEqual(shown ? [HINT, NOTICE] : [HINT]);
+      for (const id of ids) expect(document.getElementById(id)).not.toBeNull();
+    };
+    expectLine(false);
+    for (const [value, shown] of [
+      ["http://192.168.1.5:11434", true],
+      ["http://127.0.0.1:11434", false],
+      ["  http://10.0.0.5:11434  ", true],
+      ["http://ollama.example.com:11434", false],
+      ["http://[fd12:3456::1]:11434", true],
+      ["http://[fd00:ec2::254]", false],
+      ["", false],
+    ] as const) {
+      await fireEvent.input(field, { target: { value } });
+      expectLine(shown);
+    }
+  });
+});

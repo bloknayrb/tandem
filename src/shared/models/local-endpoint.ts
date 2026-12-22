@@ -15,6 +15,7 @@
  *
  * Explicitly rejected:
  *  - `0.0.0.0` (all-interfaces) and `[::]`
+ *  - Known cloud metadata addresses inside `fc00::/7` (`METADATA_ULA_PREFIXES`)
  *  - Link-local IPv4 `169.254.0.0/16` (cloud metadata SSRF) and IPv6 `fe80::/10`
  *  - CGNAT `100.64.0.0/10` (shared ISP subscriber space + Alibaba IMDS)
  *  - IPv4-mapped IPv6 `[::ffff:...]`
@@ -52,6 +53,21 @@ const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
  *  (`0fd1::1`) cannot match, and requires a colon so bare DNS names cannot. */
 const IPV6_ULA_RE = /^f[cd][0-9a-f]{2}:/;
 
+/**
+ * Cloud metadata services with an address inside `fc00::/7`, by the /32 each
+ * sits in. Matched on the bracket-stripped, lowercased `URL.hostname`: the
+ * parser has already dropped leading zeros, and `::` cannot swallow a non-zero
+ * hextet, so every spelling starts this way. A list of the known ones, not a
+ * proof that no other cloud has one.
+ */
+const METADATA_ULA_PREFIXES: readonly string[] = [
+  "fd00:ec2:", // AWS, fd00:ec2::254
+  "fd20:ce:", // Google Cloud, fd20:ce::254
+  "fd00:c1:", // Oracle Cloud, fd00:c1::a9fe:a9fe
+  "fd00:42:", // Scaleway, fd00:42::42
+  "fd00:a9fe:", // Akamai (Linode), fd00:a9fe:a9fe::1
+];
+
 const REJECT_MESSAGE =
   "Local-model endpoint must be an http URL on this computer (127.0.0.1, localhost, or [::1]) or a private LAN IP address (10.x.x.x, 172.16–31.x.x, 192.168.x.x, or [fc00::]/[fd00::]). Public addresses and hostnames are not supported.";
 
@@ -70,11 +86,12 @@ function isPrivateLanIpv4(host: string): boolean {
   return false;
 }
 
-/** Whether a WHATWG `URL.hostname` (bracketed for IPv6) is an IPv6 ULA (`fc00::/7`). */
+/** Whether a WHATWG `URL.hostname` (bracketed for IPv6) is an IPv6 ULA
+ *  (`fc00::/7`) that is not a known cloud metadata address. */
 function isPrivateLanIpv6(hostname: string): boolean {
   if (!hostname.startsWith("[") || !hostname.endsWith("]")) return false;
   const bare = hostname.slice(1, -1).toLowerCase();
-  return IPV6_ULA_RE.test(bare);
+  return IPV6_ULA_RE.test(bare) && !METADATA_ULA_PREFIXES.some((p) => bare.startsWith(p));
 }
 
 /**

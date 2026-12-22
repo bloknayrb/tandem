@@ -129,6 +129,8 @@ const NEW_COPY = [
   // sentences (the add-model window; neither mounts dark).
   "The Endpoint URL must start with http:// and name this computer (127.0.0.1, localhost or [::1]) or a private LAN IP address (such as 192.168.1.50), with no user name or password.",
   "The Endpoint URL is not a complete address. Check it, including the port number (for example http://127.0.0.1:11434).",
+  // #2778: the network-address line (both windows).
+  "This is a local network address. Anything Tandem sends to this model, including your messages and your document's text, travels over plain http, without encryption.",
   "For this model, Tandem sends your document's text only to the Endpoint address you enter. The model server at that address may pass it on.",
 ];
 

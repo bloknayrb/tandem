@@ -163,7 +163,7 @@ export const TRUNCATION_MARKER =
  * cannot help there: the case that cap was added for is a newline-less flood,
  * where no frame ever completes, so no delta is ever emitted and the sink's
  * cap-abort can never fire. This constant is the only bound on that buffer.
- * 4 MiB of transient decode buffer against a loopback endpoint is the price of
+ * 4 MiB of transient decode buffer against the user's own endpoint is the price of
  * making the sink's marker reachable at all.
  *
  * It cannot be ordered for EVERY stream: a degenerate one-char-token stream runs

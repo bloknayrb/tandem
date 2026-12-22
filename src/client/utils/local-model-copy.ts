@@ -63,6 +63,19 @@ export function endpointHint(prefill: string): string {
   return `The server's address on this computer or your local network, ${example}. Leave off /chat/completions; a trailing /v1 is ignored.`;
 }
 
+/** Under the address hint in both windows, while the address typed is on the
+ *  local network (#2778). True whether or not anything is sent, and whether the
+ *  address is another device's or this computer's own. */
+export const LAN_ENDPOINT_NOTICE =
+  "This is a local network address. Anything Tandem sends to this model, including your messages and your document's text, travels over plain http, without encryption.";
+
+/** `LAN_ENDPOINT_NOTICE` when the address is an accepted local network one,
+ *  else null (this computer, blank, or refused). */
+export function lanEndpointNotice(endpoint: string): string | null {
+  const { check } = checkAddress(endpoint);
+  return check.ok && check.scope === "lan" ? LAN_ENDPOINT_NOTICE : null;
+}
+
 /** The first-run window's title, and its dialog's accessible name (#1123,
  *  ADR-039 item 21: reworded to say it is optional). */
 export const PICKER_TITLE = "Add a local model (optional)";
@@ -119,7 +132,7 @@ export const MODEL_SAVE_REASON = {
  * Why the add-model window's Save cannot save (a local provider), or null when
  * it can. First match wins, one reason at a time, Model ID first. Trims both
  * fields itself. The address check is the server's own `validateEndpoint`,
- * called here for the Save reason only; the server checks again at resolve and
+ * called here for the Save reason only (and by `lanEndpointNotice`); the server checks again at resolve and
  * at fetch and never sees this answer.
  */
 export function modelSaveReason(fields: { modelId: string; endpoint: string }): string | null {
@@ -131,14 +144,19 @@ export function modelSaveReason(fields: { modelId: string; endpoint: string }): 
   });
 }
 
-/** The one address rule both windows share: the server's `validateEndpoint`,
- *  called for the Save reason only. Null when the (trimmed) address passes. */
+/** The one address rule both windows share: the server's `validateEndpoint`, on
+ *  the trimmed address. For the Save reason and the network notice only. */
+function checkAddress(rawEndpoint: string) {
+  const endpoint = rawEndpoint.trim();
+  return { endpoint, check: validateEndpoint(endpoint) };
+}
+
+/** Null when the address passes. */
 function addressReason(
   rawEndpoint: string,
   reasons: { notThisComputer: string; incomplete: string },
 ): string | null {
-  const endpoint = rawEndpoint.trim();
-  const check = validateEndpoint(endpoint);
+  const { endpoint, check } = checkAddress(rawEndpoint);
   if (check.ok) return null;
   if (check.code === "MALFORMED_URL" && /^http:\/\//i.test(endpoint)) return reasons.incomplete;
   return reasons.notThisComputer;
