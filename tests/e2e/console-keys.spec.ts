@@ -21,7 +21,7 @@ import {
 
 test.describe.configure({ timeout: 90_000 });
 
-const KEYS = ".tandem-fmtbar-wrap .tandem-toolbar-ctl";
+const KEYS = "[data-testid='formatting-bar-wrap'] .tandem-toolbar-ctl";
 let mcp: McpTestClient;
 let dir: string;
 
@@ -87,7 +87,9 @@ async function brokenKeys(page: Page) {
 const panelClearsKeys = (page: Page) =>
   page.evaluate(() => {
     const panel = document.querySelector(".rail-full-right")!.getBoundingClientRect();
-    const keys = document.querySelector(".tandem-fmtbar-wrap")!.getBoundingClientRect();
+    const keys = document
+      .querySelector("[data-testid='formatting-bar-wrap']")!
+      .getBoundingClientRect();
     return panel.right <= keys.left;
   });
 
@@ -98,7 +100,7 @@ test("every key is usable at each size, and the row returns when they don't fit"
   await boot(page);
   // A release build shows the trial banner here. The next test covers banners;
   // these sizes are the limits without one.
-  await page.addStyleTag({ content: ".banner-stack { display: none }" });
+  await page.addStyleTag({ content: "[data-testid='banner-stack'] { display: none }" });
   for (const [width, height] of [
     [1440, 900],
     [1200, 800],
@@ -114,7 +116,7 @@ test("every key is usable at each size, and the row returns when they don't fit"
       // key-column.ts repeats the column's CSS heights to find this limit. If
       // the two drift apart, the keys no longer fit their column here.
       const [bar, last] = await page
-        .locator(".tandem-fmtbar-wrap, .fmtbar-hide")
+        .locator("[data-testid='formatting-bar-wrap'], .fmtbar-hide")
         .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().bottom));
       expect(last).toBeLessThanOrEqual(bar + 0.5);
     }
@@ -124,7 +126,7 @@ test("every key is usable at each size, and the row returns when they don't fit"
     for (const word of words) expect(word).toMatch(/^"[A-Z]+"$/);
     // The corner joins the panel's tabs.
     const tops = await page
-      .locator(".rail-tabs-row, .tandem-fmtbar-wrap")
+      .locator(".rail-tabs-row, [data-testid='formatting-bar-wrap']")
       .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
     expect(tops[0]).toBe(tops[1]);
   }
@@ -146,7 +148,7 @@ test("banners shrink the keys only while they stay usable", async ({ page }) => 
   await boot(page);
   const seen = new Set<boolean>();
   for (const height of [0, 40, 80, 140]) {
-    await page.locator(".banner-stack").evaluate((stack, px) => {
+    await page.locator("[data-testid='banner-stack']").evaluate((stack, px) => {
       stack.querySelector("[data-fake]")?.remove();
       const banner = document.createElement("div");
       banner.dataset.fake = "";
@@ -156,7 +158,7 @@ test("banners shrink the keys only while they stay usable", async ({ page }) => 
     // Wait for the measurement, then a frame for the attribute to follow it.
     await page.waitForFunction(() => {
       const { height: px, bottom } = document
-        .querySelector(".banner-stack")!
+        .querySelector("[data-testid='banner-stack']")!
         .getBoundingClientRect();
       const root = document.documentElement.style;
       const published = root.getPropertyValue("--tandem-banner-stack-bottom");

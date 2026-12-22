@@ -11,6 +11,7 @@ import type { TandemNotification } from "../../shared/types.js";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import { createTandemSettings } from "../hooks/useTandemSettings.svelte";
 import { readStoredName, subscribeToUserName } from "../hooks/useUserName";
+import { keyColumnReserve } from "../shell/key-column.js";
 import { attributeActivity } from "../status/attributed-activity";
 import { PmdAssetStore } from "../utils/pmd-assets";
 import { fetchPmdView } from "../utils/pmd-view";
@@ -259,7 +260,10 @@ $effect(() => {
       contextLinkHref = getInitialLinkHref(next);
       try {
         const coords = next.view.coordsAtPos(next.state.selection.head);
-        const left = Math.max(8, Math.min(coords.left, window.innerWidth - 264));
+        const left = Math.max(
+          8,
+          Math.min(coords.left, window.innerWidth - keyColumnReserve() - 264),
+        );
         const top = Math.max(8, Math.min(coords.bottom + 6, window.innerHeight - 56));
         contextLinkPosition = `position: fixed; left: ${left}px; top: ${top}px;`;
       } catch {
