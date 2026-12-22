@@ -1478,7 +1478,7 @@ export async function runMcpStdio(): Promise<void> {
       // "defensive" alternative — promote only once the handshake succeeds —
       // leaves `http` pointing at the *closed* old transport on any failure,
       // and every send() on a closed transport rejects with an AbortError that
-      // carries no `.code`. Requests issued before the retry timer fires would
+      // carries no HTTP status. Requests issued before the retry timer fires would
       // then never reach the server at all and could not re-trigger a
       // reconnect, where a session-less-but-live transport 404s and does. The
       // retry still eventually rescues either shape, so this is a window, not

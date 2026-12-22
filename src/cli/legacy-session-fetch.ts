@@ -15,7 +15,9 @@ const BODY_DERIVED_HEADERS = ["mcp-protocol-version", "mcp-method", "mcp-name"];
  * Never through an environment proxy for a `127.0.0.1` / `[::1]` URL (#2422).
  */
 export const legacySessionFetch: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
   for (const name of BODY_DERIVED_HEADERS) headers.delete(name);
   return loopbackFetch(input, { ...init, headers });
 };

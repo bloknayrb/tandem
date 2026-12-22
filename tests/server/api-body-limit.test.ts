@@ -394,6 +394,15 @@ describe.skipIf(process.platform !== "linux")(
 
 describe("#1981 E — sdkRequestGateFor matches createMcpExpressApp's Host and Origin checks", () => {
   type Config = Parameters<typeof sdkRequestGateFor>[0];
+
+  // The parity rows give the SDK and the copy the same list, so they can't see
+  // a list that lost a local name. IPv6 must keep its brackets to match a Host.
+  it("a non-loopback bind still accepts every local Host name", () => {
+    expect(sdkAppOptionsFor("0.0.0.0", "192.168.1.50").allowedHosts?.slice().sort()).toEqual(
+      ["127.0.0.1", "192.168.1.50", "[::1]", "localhost", TAURI_HOSTNAME].sort(),
+    );
+  });
+
   const CONFIGS: Config[] = [
     // The shipped shape: the options server.ts really uses.
     sdkAppOptionsFor("127.0.0.1"),
