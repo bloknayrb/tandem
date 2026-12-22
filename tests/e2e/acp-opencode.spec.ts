@@ -1,35 +1,45 @@
-import { expect, test } from "@playwright/test";
-import { ACP_ENABLED } from "../../src/shared/acp/contract";
+import { expect, type Page, test } from "@playwright/test";
+import { API_ACP_MANAGED_AGENT } from "../../src/shared/acp/contract";
+import { openSettingsViaBrandMenu } from "./helpers";
 
 /**
- * End-to-end tests for managed OpenCode via ACP (ADR-060).
- *
- * Ships dark behind `ACP_ENABLED = false` until the cross-platform real-binary
- * smoke checklist clears on Windows and POSIX. `tests/scripts/e2e-acp-skip-wiring.test.ts`
- * pins this skip and fails loudly the moment `ACP_ENABLED` flips to `true`.
+ * Choosing the OpenCode that Tandem runs (ADR-060). No OpenCode is installed
+ * here, so these cover the choice and what the user is told, not a real turn;
+ * `tests/server/acp/` runs turns against a stand-in agent.
  */
 
-test.skip(!ACP_ENABLED, "OpenCode ACP ships dark behind ACP_ENABLED (ADR-060)");
+async function openAgentSettings(page: Page): Promise<void> {
+  await page.goto("/");
+  await openSettingsViaBrandMenu(page);
+  await page.getByTestId("settings-modal-tab-claude-code").click();
+  await expect(page.getByTestId("settings-managed-agent-section")).toBeVisible();
+}
 
-test.describe("OpenCode ACP managed agent (ADR-060)", () => {
-  test("toggles managed agent to OpenCode in Settings and renders chat controls", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    await page.getByTestId("brand-menu-settings").click();
-    await page.getByTestId("settings-tab-claude-code").click();
-    await expect(page.getByTestId("settings-managed-agent-section")).toBeVisible();
-    await page.getByTestId("managed-agent-option-opencode").click();
-    await expect(page.getByTestId("settings-opencode-acp-controls")).toBeVisible();
+async function pick(page: Page, agent: "claude" | "opencode"): Promise<void> {
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith(API_ACP_MANAGED_AGENT) && r.request().method() === "POST",
+  );
+  await page.getByTestId(`managed-agent-option-${agent}`).click();
+  expect((await saved).ok()).toBe(true);
+}
+
+test.describe("OpenCode as the agent Tandem runs (ADR-060)", () => {
+  // The choice is kept on disk, and the other specs expect Claude.
+  test.afterEach(async ({ page }) => {
+    await openAgentSettings(page);
+    await pick(page, "claude");
+    await expect(page.getByTestId("settings-opencode-acp-controls")).toHaveCount(0);
   });
 
-  test("shows OpenCode in the chat strip after a message", async ({ page }) => {
+  test("the choice shows OpenCode's settings and its chat strip", async ({ page }) => {
+    await openAgentSettings(page);
+    await expect(page.getByTestId("settings-opencode-acp-controls")).toHaveCount(0);
+    await pick(page, "opencode");
+    await expect(page.getByTestId("settings-opencode-acp-controls")).toBeVisible();
+
     await page.goto("/");
     await page.getByTestId("chat-tab").click();
     await expect(page.getByTestId("acp-chat-bar")).toBeVisible();
-    const composer = page.getByTestId("chat-composer-input");
-    await composer.fill("Say hello from OpenCode");
-    await page.getByTestId("chat-send-btn").click();
     await expect(page.getByTestId("acp-chat-status")).toBeVisible();
   });
 });

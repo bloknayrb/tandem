@@ -1,4 +1,4 @@
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, extname, isAbsolute, join, resolve } from "node:path";
 
@@ -34,6 +34,9 @@ export interface OpencodeLaunch {
 }
 
 const WINDOWS_WRAPPER_EXTS = new Set([".cmd", ".bat", ".ps1"]);
+/** The program behind the `opencode.cmd` that `npm install -g opencode-ai` puts
+ *  on PATH, from 1.15.1. The shim cannot be spawned without a shell; this can. */
+const NPM_BINARY = ["node_modules", "opencode-ai", "bin", "opencode.exe"];
 const NOTHING: OpencodeLaunch = { command: null, knownUnstartable: false };
 const UNSTARTABLE: OpencodeLaunch = { command: null, knownUnstartable: true };
 
@@ -84,6 +87,12 @@ function isExecutableCandidate(abs: string, win32: boolean): boolean {
   return true;
 }
 
+/** npm ships a few hundred bytes of text under this name, and the package's
+ *  install script puts the program there. Where scripts did not run it stays text. */
+function isInstalledProgram(abs: string): boolean {
+  return statSync(abs).size > 1_000_000;
+}
+
 function resolveConcreteOpencodePath(name: string, ext: string, win32: boolean): OpencodeLaunch {
   if (!isAbsolute(name)) return win32 ? UNSTARTABLE : NOTHING;
   if (win32) {
@@ -107,7 +116,12 @@ function resolveOpencodeOnPath(stem: string, pathVar: string, win32: boolean): O
     if (win32 && rejectUnsafeWindowsPrefix(dir) !== null) continue;
     const abs = resolve(join(dir, win32 ? `${stem}.exe` : stem));
     if (isExecutableCandidate(abs, win32)) return { command: abs, knownUnstartable: false };
-    if (!sawWrapper && wrappers.some((n) => isFile(join(dir, n)))) sawWrapper = true;
+    if (!wrappers.some((n) => isFile(join(dir, n)))) continue;
+    const behindNpm = resolve(join(dir, ...NPM_BINARY));
+    if (isExecutableCandidate(behindNpm, win32) && isInstalledProgram(behindNpm)) {
+      return { command: behindNpm, knownUnstartable: false };
+    }
+    sawWrapper = true;
   }
   return { command: null, knownUnstartable: sawWrapper };
 }

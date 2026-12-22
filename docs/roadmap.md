@@ -259,7 +259,7 @@ deferred table are in the history file.
 - **Merge and conflicts.** Three-way merge and a side-by-side conflict UI. Keep-vs-reload is what v1.0 has.
 - **RANGE_MOVED auto-retry.** The caller retries with relocated coordinates today.
 - **Provider-keyed annotation authorship.** Every MCP client is stored as author `"claude"` (#2115). Local models have provider-keyed authorship (M3); other MCP clients don't.
-- **Per-provider auto-launchers, and validating MCP clients other than Claude.**
+- **Auto-launchers beyond Claude Code and OpenCode, and validating other MCP clients.**
 - **Obsidian vaults**, out of scope for v1 (Decision A, #1827). The README says so. Tandem warns once per open when a `.md` file contains a `[[…]]` wikilink.
 - **Document groups**, only if demand appears: named groups, cross-reference tools, split panes.
 - **Server auto-stop on idle.** Never wired.

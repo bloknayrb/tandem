@@ -47,8 +47,8 @@ const DOCX_DEFINE = JSON.stringify(DOCX_ENABLED);
 // block carries it too so a future cli import cannot read a bare free global.
 const OWNERSHIP_DEFINE = JSON.stringify(OWNERSHIP_ENABLED);
 
-// Managed OpenCode via ACP (#2764, ADR-060): ships DARK until Windows + POSIX
-// smoke clears flip-blockers. Injected into server + cli bundles only.
+// Managed OpenCode via ACP (#2764, ADR-060): on since 1.2. Injected into
+// server + cli bundles only.
 const ACP_DEFINE = JSON.stringify(ACP_ENABLED);
 
 // The ORIGINAL `sample/welcome.md`, baked into the server bundle so Settings >

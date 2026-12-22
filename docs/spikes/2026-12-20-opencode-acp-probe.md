@@ -27,6 +27,8 @@
 
 ## 2. Still Owed Before `ACP_ENABLED = true` Flip (Windows Smoke)
 
+> Settled 2026-12-22: [ADR-060](../decisions.md#adr-060-opencode-agent-integration-via-acp-agent-client-protocol)'s flip amendment says what was run and what was not.
+
 - Real Windows smoke of `opencode.exe acp` under `tandem-reaper.exe` (`bInheritHandles=false`, Job Object termination on normal quit and forced crash, verifying zero orphaned child processes).
 - Verification of Windows install channels (npm `.cmd` shim vs native console `.exe` from Scoop/Winget/Chocolatey/GitHub releases) against `resolveOpencodeLaunch()`.
 - Real end-to-end permission prompt smoke (`allow_once`, `reject_once`, mid-turn `session/cancel`) with an authenticated provider on Windows and POSIX.

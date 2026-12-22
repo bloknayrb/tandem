@@ -169,7 +169,8 @@ describe("what is not Tandem's is never written or removed", () => {
   );
 
   it("a network path, before the disk is touched", async () => {
-    const unc = "\\\\server\\share\\opencode\\opencode.json";
+    // Forward slashes, so that every platform splits it as the path it is.
+    const unc = "//server/share/opencode/opencode.json";
     expect(inspectOpencodePlugin(unc, PORT).state).toBe("refused");
     expect((await removeOpencodePlugin(unc)).result).toBe("left");
   });

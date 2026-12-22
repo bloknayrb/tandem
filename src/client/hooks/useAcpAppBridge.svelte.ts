@@ -57,8 +57,18 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
   });
 
   if (isEnabled) {
+    // A browser allows six connections to one server over all its tabs, and the
+    // notify stream holds one per tab. A tab nobody sees gives this one back.
+    let visible = $state(document.visibilityState !== "hidden");
     $effect(() => {
-      if (statusStore.isOpencodeActive) {
+      const onChange = () => {
+        visible = document.visibilityState !== "hidden";
+      };
+      document.addEventListener("visibilitychange", onChange);
+      return () => document.removeEventListener("visibilitychange", onChange);
+    });
+    $effect(() => {
+      if (statusStore.isOpencodeActive && visible) {
         void permStore.connect();
       } else {
         permStore.disconnect();

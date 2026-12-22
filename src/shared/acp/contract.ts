@@ -7,13 +7,14 @@
  */
 
 /**
- * Managed OpenCode via Agent Client Protocol (ACP, #2764, ADR-060): ships DARK.
+ * Managed OpenCode via Agent Client Protocol (ACP, #2764, ADR-060): on since 1.2.
  *
  * This literal is the release truth. `tsup.config.ts` injects it into the
  * server and cli bundles as `__ACP_ENABLED__` (read by `src/server/acp/acp-flag.ts`),
- * so release builds ignore `TANDEM_ACP` until cross-platform flip-blockers clear.
+ * so a release build ignores `TANDEM_ACP`. Claude stays the agent until the
+ * user picks OpenCode in Settings.
  */
-export const ACP_ENABLED = false;
+export const ACP_ENABLED = true;
 
 /** Desktop-only per-launch shared secret env var (ADR-060 D5) — stripped by `childEnv()`. */
 export const TANDEM_DESKTOP_ACP_TOKEN_ENV = "TANDEM_DESKTOP_ACP_TOKEN";

@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
 
 /**
- * OpenCode ACP ships dark behind compile-time `ACP_ENABLED = false` (ADR-060).
- *
- * Verifies with the real shipped literal (`ACP_ENABLED === false`) that:
+ * The off state of `ACP_ENABLED` (ADR-060). The flag has been on since 1.2;
+ * these hold what turning it off again has to mean, so that it stays a switch:
  * - `createAcpStatusStore`, `createAcpPermissionsStore`, and `createAcpAppBridge`
  *   make ZERO `fetch` calls, open ZERO `EventSource`s, and start ZERO pollers.
  * - `AcpChatControls`, `SettingsManagedAgentSection`, and `acpStatusView`
  *   render nothing and perform zero network activity.
- * - `App.svelte` and `SettingsClaudeCodeTab.svelte` stay inert while dark.
+ * - `SettingsClaudeCodeTab.svelte` mounts the section behind the flag.
  */
 
 import { readFileSync } from "node:fs";
@@ -21,7 +20,7 @@ import { createAcpPermissionsStore } from "../../src/client/hooks/useAcpPermissi
 import { createAcpStatusStore } from "../../src/client/hooks/useAcpStatus.svelte";
 import AcpChatControls from "../../src/client/panels/AcpChatControls.svelte";
 import { acpStatusView } from "../../src/client/status/acp-status-view";
-import { ACP_ENABLED, type AcpStatusResponse } from "../../src/shared/acp/contract";
+import type { AcpStatusResponse } from "../../src/shared/acp/contract";
 
 const SAMPLE_STATUS: AcpStatusResponse = {
   enabled: true,
@@ -32,7 +31,7 @@ const SAMPLE_STATUS: AcpStatusResponse = {
   pendingPermissionCount: 0,
 };
 
-describe("OpenCode ACP ships dark (ADR-060)", () => {
+describe("the managed agent switched off (ADR-060)", () => {
   const fetchSpy = vi.fn<typeof fetch>();
   const eventSourceCtor = vi.fn();
   let origFetch: typeof fetch;
@@ -59,15 +58,11 @@ describe("OpenCode ACP ships dark (ADR-060)", () => {
     (globalThis as unknown as { EventSource: unknown }).EventSource = origEventSource;
   });
 
-  it("pins ACP_ENABLED to false in the shipped build", () => {
-    expect(ACP_ENABLED).toBe(false);
-  });
-
   it("keeps status, permissions, and app bridge stores completely inert", async () => {
     const dispose = $effect.root(() => {
-      const statusStore = createAcpStatusStore();
-      const permStore = createAcpPermissionsStore();
-      const bridge = createAcpAppBridge();
+      const statusStore = createAcpStatusStore({ enabled: false });
+      const permStore = createAcpPermissionsStore({ enabled: false });
+      const bridge = createAcpAppBridge({ enabled: false });
 
       expect(statusStore.status).toBeNull();
       expect(statusStore.isOpencodeActive).toBe(false);
@@ -109,16 +104,17 @@ describe("OpenCode ACP ships dark (ADR-060)", () => {
           onDecidePermission: () => {},
         },
         aiDisabled: false,
+        enabled: false,
       },
     });
     expect(chat.container.querySelector("[data-testid^='acp-']")).toBeNull();
 
-    const settings = render(SettingsManagedAgentSection);
+    const settings = render(SettingsManagedAgentSection, { props: { enabled: false } });
     expect(
       settings.container.querySelector("[data-testid='settings-managed-agent-section']"),
     ).toBeNull();
 
-    expect(acpStatusView(SAMPLE_STATUS, 1)).toBeNull();
+    expect(acpStatusView(SAMPLE_STATUS, 1, false)).toBeNull();
     await Promise.resolve();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(eventSourceCtor).not.toHaveBeenCalled();

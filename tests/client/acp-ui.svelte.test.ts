@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsManagedAgentSection from "../../src/client/components/settings-tabs/SettingsManagedAgentSection.svelte";
+import { createAcpAppBridge } from "../../src/client/hooks/useAcpAppBridge.svelte";
 import { createAcpPermissionsStore } from "../../src/client/hooks/useAcpPermissions.svelte";
 import { createAcpStatusStore } from "../../src/client/hooks/useAcpStatus.svelte";
 import AcpChatControls from "../../src/client/panels/AcpChatControls.svelte";
@@ -345,6 +346,29 @@ describe("createAcpPermissionsStore", () => {
     expect(app.isOpencodeActive).toBe(true);
     for (const store of stores) store.destroy();
     dispose();
+  });
+
+  it("holds the card stream only while the tab is on screen", async () => {
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify(makeStatus())));
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const turn = (state: DocumentVisibilityState) => {
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    let bridge!: ReturnType<typeof createAcpAppBridge>;
+    const dispose = $effect.root(() => {
+      bridge = createAcpAppBridge({ enabled: true });
+    });
+    const streams = () => MockEventSource.instances;
+    await waitFor(() => expect(streams()).toHaveLength(1));
+    turn("hidden");
+    await waitFor(() => expect(streams()[0].closed).toBe(true));
+    turn("visible");
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    expect(streams()[1].closed).toBe(false);
+    bridge.destroy();
+    dispose();
+    visibility.mockRestore();
   });
 
   it("streams permissions via SSE, announces new cards, decides via POST, and closes on destroy", async () => {
