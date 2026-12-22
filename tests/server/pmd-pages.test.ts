@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Request, Response } from "express";
@@ -18,7 +18,15 @@ vi.mock(
   import("../../src/server/documents/registry.js"),
   () => ({ getOpenDocs: () => openDocs }) as never,
 );
+const ydocs = new Map<string, Y.Doc>();
+vi.mock(
+  import("../../src/server/yjs/provider.js"),
+  () => ({ getDocument: (id: string) => ydocs.get(id) }) as never,
+);
 
+import * as Y from "yjs";
+import { mdastToYDoc } from "../../src/server/file-io/mdast-ydoc.js";
+import { loadPmd } from "../../src/server/file-io/pmd/file.js";
 import { checkPageSvg } from "../../src/server/file-io/pmd/layout-engine.js";
 import {
   drawPage,
@@ -34,6 +42,7 @@ import {
   makePmdPagesHandler,
 } from "../../src/server/mcp/routes/pmd-pages.js";
 import type { OwnWindowPolicy } from "../../src/server/models/own-window.js";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../src/shared/constants.js";
 
 const fixtures = resolve(import.meta.dirname, "../fixtures/pmd");
 const dir = mkdtempSync(join(tmpdir(), "pmd-pages-"));
@@ -83,6 +92,7 @@ function open(id: string, fixture: string): string {
 
 beforeEach(() => {
   openDocs.clear();
+  ydocs.clear();
   clearPmdPagesState();
 });
 
@@ -92,7 +102,7 @@ describe("the pages worker", () => {
     const key = await layoutKey(text);
     const laid = await layOut(key, text);
     expect(laid.info.pages).toBe(4);
-    expect(checkPageSvg(await drawPage(key, 3))).toBe(true);
+    expect(checkPageSvg((await drawPage(key, 3)).svg)).toBe(true);
     dropPages(key);
     await expect(drawPage(key, 0)).rejects.toMatchObject({ failure: "gone" });
   });
@@ -189,5 +199,106 @@ describe("GET /api/pmd/pages and /api/pmd/page", () => {
     const up = mockRes();
     await pagesHandler(req({ documentId: "u" }), up);
     expect(up._status).toBe(404);
+  });
+});
+
+/** The open document's Y.Doc, loaded from its file as the editor would be. */
+function loadDoc(id: string, filePath: string): Y.Doc {
+  const doc = new Y.Doc();
+  mdastToYDoc(doc, loadPmd(readFileSync(filePath, "utf8")).tree);
+  ydocs.set(id, doc);
+  return doc;
+}
+
+const sv = (doc: Y.Doc) => Buffer.from(Y.encodeStateVector(doc)).toString("base64url");
+
+type PagesBody = {
+  key: string;
+  pages: number;
+  live: boolean;
+  hits: boolean;
+  kinds: string[];
+  behind?: boolean;
+  unmerged?: boolean;
+};
+
+async function pages(query: Record<string, string>): Promise<PagesBody> {
+  const res = mockRes();
+  await pagesHandler(req(query), res);
+  expect(res._status).toBe(200);
+  return res._json as PagesBody;
+}
+
+describe("live pages (unsaved edits)", () => {
+  it("lays out the text a save would write, and draws it with click targets", async () => {
+    const filePath = open("l1", "report.pmd");
+    const doc = loadDoc("l1", filePath);
+    const disk = await pages({ documentId: "l1" });
+    const first = await pages({ documentId: "l1", live: "1", sv: sv(doc) });
+    // Nothing edited: the merge writes the file's own bytes, so the same key.
+    expect(first).toMatchObject({ live: true, hits: true, key: disk.key });
+    expect(first.kinds[0]).toBe("heading");
+
+    const heading = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+    (heading.get(0) as Y.XmlText).insert(0, "Draft: ");
+    const edited = await pages({ documentId: "l1", live: "1", sv: sv(doc) });
+    expect(edited.key).not.toBe(disk.key);
+    // Unchanged since: the kept layout, not another merge.
+    expect((await pages({ documentId: "l1", live: "1", sv: sv(doc) })).key).toBe(edited.key);
+
+    const page = mockRes();
+    await pageHandler(req({ documentId: "l1", key: edited.key, n: "0" }), page);
+    expect(page._status).toBe(200);
+    const { svg, hits } = page._json as {
+      svg: string;
+      hits: { rows: [number, number, number, number][]; paths: number[][] };
+    };
+    expect(checkPageSvg(svg)).toBe(true);
+    // The first run is the heading's: block 0 of the editor.
+    expect(hits.paths[hits.rows[0][3]]).toEqual([0]);
+
+    // The file's own layout is still held too.
+    const diskPage = mockRes();
+    await pageHandler(req({ documentId: "l1", key: disk.key, n: "0" }), diskPage);
+    expect(diskPage._status).toBe(200);
+  });
+
+  it("answers behind while the server lacks the editor's changes", async () => {
+    const filePath = open("l2", "report.pmd");
+    loadDoc("l2", filePath);
+    const ahead = new Y.Doc();
+    ahead.getText("x").insert(0, "not synced yet");
+    expect(await pages({ documentId: "l2", live: "1", sv: sv(ahead) })).toEqual({ behind: true });
+  });
+
+  it("refuses a state vector that does not decode, and one that is too long", async () => {
+    const filePath = open("l3", "report.pmd");
+    loadDoc("l3", filePath);
+    for (const bad of ["%%%", "A".repeat(6000)]) {
+      const res = mockRes();
+      await pagesHandler(req({ documentId: "l3", live: "1", sv: bad }), res);
+      expect(res._status).toBe(400);
+    }
+  });
+
+  it("turns click targets off under an external conflict", async () => {
+    const filePath = open("l4", "report.pmd");
+    const doc = loadDoc("l4", filePath);
+    doc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, { at: 1 });
+    expect(await pages({ documentId: "l4", live: "1", sv: sv(doc) })).toMatchObject({
+      live: true,
+      hits: false,
+    });
+  });
+
+  it("answers 409 for a live key once the file changes on disk", async () => {
+    const filePath = open("l5", "report.pmd");
+    const doc = loadDoc("l5", filePath);
+    (doc.getXmlFragment("default").get(1) as Y.XmlElement).insert(0, [new Y.XmlText("x")]);
+    const { key } = await pages({ documentId: "l5", live: "1", sv: sv(doc) });
+    writeFileSync(filePath, `${readFileSync(filePath, "utf8")}\n`);
+    const page = mockRes();
+    await pageHandler(req({ documentId: "l5", key, n: "0" }), page);
+    expect(page._status).toBe(409);
   });
 });

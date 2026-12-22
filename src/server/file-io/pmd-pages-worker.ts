@@ -7,13 +7,22 @@
  * as they scroll into view: laying the file out again for each would cost the
  * whole layout every time. It keeps the last `MAX_KEPT` laid-out files.
  *
+ * It also lays out the text a save would write now (`live`), so the pages can
+ * follow unsaved edits: the merge runs here, in the same job as the layout, and
+ * never in the parse worker's queue, so it cannot hold up a save.
+ *
  * Bundled as its own tsup entry, `dist/server/file-io/pmd-pages-worker.js`. It
- * imports the engine and the container reader and nothing else: no server
- * module with an import-time side effect, no log sink, no store
+ * imports the engine, the container reader and the save library and nothing
+ * else: no server module with an import-time side effect, no log sink, no store
  * (`tests/server/file-io/pmd-pages-worker-graph.test.ts`). Its console goes to the
  * stream the parent pipes to stderr (stdout is reserved, Critical Rule 3).
  */
+import { createHash } from "node:crypto";
 import { parentPort } from "node:worker_threads";
+import type { Root } from "mdast";
+import { countComments } from "./pmd/comments.js";
+import { bodyText, getSection, parseContainer } from "./pmd/container.js";
+import { PmdFileError, savePmd } from "./pmd/file.js";
 import {
   PmdEngineError,
   PmdLayout,
@@ -21,6 +30,8 @@ import {
   prepareForLayout,
   type WasmModule,
 } from "./pmd/layout-engine.js";
+import { type BodyPaths, bodyPaths, type HitRow, pageHits } from "./pmd/layout-hits.js";
+import { PmdSaveError } from "./pmd/save-error.js";
 
 /** Laid-out files kept for drawing: each holds up to the module's memory cap. */
 export const MAX_KEPT = 2;
@@ -28,6 +39,19 @@ export const MAX_KEPT = 2;
 export type PagesRequest =
   | { id: number; kind: "init"; module: WasmModule }
   | { id: number; kind: "layout"; key: string; text: string }
+  | {
+      id: number;
+      kind: "live";
+      /** The file on disk, and the editor's tree, as a save would merge them. */
+      diskText: string;
+      editedJson: string;
+      /** Appended to the text's hash to make its key (the module's own hash). */
+      moduleTag: string;
+      maxComments: number;
+      maxBytes: number;
+      /** Find each run's block, for clicks (off when the editor may not match the file). */
+      hits: boolean;
+    }
   | { id: number; kind: "page"; key: string; index: number }
   | { id: number; kind: "drop"; key: string };
 
@@ -35,18 +59,43 @@ export interface LaidOut {
   info: PmdLayoutInfo;
   hadLayout: boolean;
   replacedImages: number;
+  /** The editor's top-level block kinds the laid-out body loads as ("?" matches any). */
+  kinds: string[];
+  /** Clicks on these pages can find their block (`PageHits`). */
+  hits: boolean;
 }
 
-export type PagesFailure = "not-pmd" | "trap" | "too-large" | "bad-output" | "refused" | "gone";
+/** Where the runs of words on one page stand, and the editor block each belongs to. */
+export interface PageHits {
+  /** `[baseline, firstX, lastX, path]`, `path` an index into `paths` (-1: none). */
+  rows: HitRow[];
+  paths: number[][];
+}
+
+export type PagesFailure =
+  | "not-pmd"
+  | "trap"
+  | "too-large"
+  | "bad-output"
+  | "refused"
+  | "gone"
+  /** The edits cannot be merged into the file now (a save would refuse too). */
+  | "cannot-merge";
 
 export type PagesReply =
-  | { id: number; ok: true; laidOut?: LaidOut; svg?: string }
+  | { id: number; ok: true; laidOut?: LaidOut; key?: string; svg?: string; hits?: PageHits }
   | { id: number; ok: false; failure: PagesFailure };
 
-let engine: WasmModule | null = null;
-const kept = new Map<string, PmdLayout>();
+interface Kept {
+  layout: PmdLayout;
+  hits: HitRow[][] | null;
+  paths: BodyPaths;
+}
 
-function keep(key: string, layout: PmdLayout): void {
+let engine: WasmModule | null = null;
+const kept = new Map<string, Kept>();
+
+function keep(key: string, layout: Kept): void {
   kept.delete(key);
   kept.set(key, layout);
   while (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value as string);
@@ -61,19 +110,12 @@ export function handle(message: PagesRequest): PagesReply {
         return { id, ok: true };
       case "layout": {
         if (!engine) return { id, ok: false, failure: "gone" };
-        const prepared = prepareForLayout(message.text);
-        if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };
-        const layout = new PmdLayout(engine, prepared.text);
-        keep(message.key, layout);
-        const { hadLayout, replacedImages } = prepared;
-        return { id, ok: true, laidOut: { info: layout.info, hadLayout, replacedImages } };
+        return layOutText(id, engine, message.key, message.text, true);
       }
-      case "page": {
-        const layout = kept.get(message.key);
-        if (!layout) return { id, ok: false, failure: "gone" };
-        keep(message.key, layout);
-        return { id, ok: true, svg: layout.page(message.index) };
-      }
+      case "live":
+        return engine ? liveReply(id, engine, message) : { id, ok: false, failure: "gone" };
+      case "page":
+        return pageReply(id, message.key, message.index);
       case "drop":
         kept.delete(message.key);
         return { id, ok: true };
@@ -81,11 +123,107 @@ export function handle(message: PagesRequest): PagesReply {
   } catch (err) {
     if (err instanceof PmdEngineError) {
       // A trap leaves the instance in an unknown state: never draw from it again.
-      if (message.kind !== "init" && err.kind === "trap") kept.delete(message.key);
+      if (err.kind === "trap" && "key" in message) kept.delete(message.key);
       return { id, ok: false, failure: err.kind };
     }
     throw err;
   }
+}
+
+function liveReply(
+  id: number,
+  engine: WasmModule,
+  message: Extract<PagesRequest, { kind: "live" }>,
+): PagesReply {
+  const merged = merge(message);
+  if (typeof merged !== "object") return { id, ok: false, failure: merged };
+  const key = `${createHash("sha256").update(merged.text).digest("hex")}:${message.moduleTag}`;
+  const reply = layOutText(id, engine, key, merged.text, message.hits && !merged.reshaped);
+  return reply.ok ? { ...reply, key } : reply;
+}
+
+function pageReply(id: number, key: string, index: number): PagesReply {
+  const entry = kept.get(key);
+  if (!entry) return { id, ok: false, failure: "gone" };
+  keep(key, entry);
+  const svg = entry.layout.page(index);
+  return { id, ok: true, svg, ...(entry.hits ? { hits: pageOf(entry, index) } : {}) };
+}
+
+function layOutText(
+  id: number,
+  engine: WasmModule,
+  key: string,
+  text: string,
+  wantHits: boolean,
+): PagesReply {
+  const prepared = prepareForLayout(text);
+  if (!prepared.ok) return { id, ok: false, failure: "not-pmd" };
+  const layout = new PmdLayout(engine, prepared.text);
+  const parsed = parseContainer(prepared.text);
+  const paths = bodyPaths(parsed.ok ? bodyText(parsed.container) : "");
+  let hits: HitRow[][] | null = null;
+  if (wantHits) {
+    try {
+      hits = pageHits(layout.record(), paths);
+    } catch (err) {
+      // The pages still draw: clicks on them just find nothing.
+      if (!(err instanceof PmdEngineError) || err.kind === "trap") throw err;
+    }
+  }
+  keep(key, { layout, hits, paths });
+  const { hadLayout, replacedImages } = prepared;
+  const laidOut = {
+    info: layout.info,
+    hadLayout,
+    replacedImages,
+    kinds: paths.kinds,
+    hits: !!hits,
+  };
+  return { id, ok: true, laidOut };
+}
+
+/** One page's rows, with only the paths they use. */
+function pageOf(entry: Kept, index: number): PageHits {
+  const rows = entry.hits?.[index] ?? [];
+  const local = new Map<number, number>();
+  const paths: number[][] = [];
+  const out = rows.map(([b, x0, x1, p]): HitRow => {
+    if (p < 0) return [b, x0, x1, -1];
+    let at = local.get(p);
+    if (at === undefined) {
+      at = paths.length;
+      local.set(p, at);
+      paths.push(entry.paths.paths[p]);
+    }
+    return [b, x0, x1, at];
+  });
+  return { rows: out, paths };
+}
+
+/** The text a save would write now, or why there is none. */
+function merge(
+  message: Extract<PagesRequest, { kind: "live" }>,
+): { text: string; reshaped: boolean } | PagesFailure {
+  // The same cap the save job checks first (`md-parse-worker.ts`, `pmdSave`):
+  // the remap's cost grows with comments × body.
+  const parsed = parseContainer(message.diskText);
+  if (!parsed.ok) return "not-pmd";
+  const comments = getSection(parsed.container, "comments");
+  if (comments && countComments(comments.lines, message.maxComments) > message.maxComments) {
+    return "cannot-merge";
+  }
+  let saved: ReturnType<typeof savePmd>;
+  try {
+    saved = savePmd(message.diskText, JSON.parse(message.editedJson) as Root);
+  } catch (err) {
+    // Every refusal a save can give means the same here: there is no text to
+    // lay out until the edits change.
+    if (err instanceof PmdFileError || err instanceof PmdSaveError) return "cannot-merge";
+    throw err;
+  }
+  if (Buffer.byteLength(saved.text) > message.maxBytes) return "too-large";
+  return { text: saved.text, reshaped: saved.notices.some((n) => n.kind === "reshaped") };
 }
 
 parentPort?.on("message", (message: PagesRequest) => {

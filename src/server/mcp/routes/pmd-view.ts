@@ -448,7 +448,7 @@ function readBounded(filePath: string, docId: string, needBytes: boolean) {
 }
 
 /** `hit`'s answer for the opened file's stat, else its bytes read within the cap. */
-async function readWithin<T>(
+export async function readWithin<T>(
   filePath: string,
   hit: (stat: { mtimeMs: number; size: number }) => T | null,
 ): Promise<T | { bytes: Buffer; stat: { mtimeMs: number; size: number } } | "too-large"> {

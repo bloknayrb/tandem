@@ -266,6 +266,11 @@ export class PmdLayout {
     return svg;
   }
 
+  /** The layout section these pages give (LAYOUT 10), unchecked: read only for its numbers. */
+  record(): string {
+    return this.#answer(() => this.#x.pmd_record());
+  }
+
   /** Run a call into the module; a trap (a panic, or the memory cap) is the module's failure. */
   #call(fn: () => number): number {
     try {

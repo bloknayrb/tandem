@@ -1,10 +1,21 @@
 import type { Request, Response } from "express";
+import * as Y from "yjs";
+import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../../shared/constants.js";
 import { getOpenDocs } from "../../documents/registry.js";
+import { yDocToMdast } from "../../file-io/mdast-ydoc.js";
 import { decodePmd } from "../../file-io/pmd-adapter.js";
-import { drawPage, dropPages, layOut, layoutKey, PmdPagesError } from "../../file-io/pmd-pages.js";
+import {
+  drawPage,
+  dropPages,
+  layOut,
+  layOutLive,
+  layoutKey,
+  PmdPagesError,
+} from "../../file-io/pmd-pages.js";
 import type { LaidOut } from "../../file-io/pmd-pages-worker.js";
 import { mayReadOwnWindowSetting, type OwnWindowPolicy } from "../../models/own-window.js";
-import { findPmd, type OpenPmd, readPmdBytes } from "./pmd-view.js";
+import { getDocument } from "../../yjs/provider.js";
+import { findPmd, type OpenPmd, readPmdBytes, readWithin } from "./pmd-view.js";
 
 /**
  * GET /api/pmd/pages?documentId= — an open `.pmd` laid out into real pages
@@ -12,8 +23,15 @@ import { findPmd, type OpenPmd, readPmdBytes } from "./pmd-view.js";
  * the problems that stop or warn about the layout. Answers `key`, which names
  * this layout.
  *
- * GET /api/pmd/page?documentId=&key=&n= — page `n` (from 0) of that layout,
- * as checked SVG inside JSON (never as an `image/svg+xml` response, so the
+ * With `live=1&sv=` it lays out instead the text a save would write now (the
+ * file merged with the editor's unsaved edits), once the server's copy of the
+ * document holds every change of the state vector `sv` (base64url, the
+ * editor's); until then it answers `behind: true`. When the edits cannot be
+ * merged (a save would refuse) it answers the file's own pages, with
+ * `unmerged: true`.
+ *
+ * GET /api/pmd/page?documentId=&key=&n= — page `n` (from 0) of a layout the
+ * document holds (its file's, or its live one), as checked SVG inside JSON (never as an `image/svg+xml` response, so the
  * route itself can never be opened as a document). A `key` that is no longer
  * the document's answers 409, and the editor asks for the pages again.
  *
@@ -33,23 +51,83 @@ interface Current {
   laidOut: LaidOut;
 }
 
+interface Live {
+  doc: Y.Doc;
+  changes: number;
+  path: string;
+  mtimeMs: number;
+  size: number;
+  key: string;
+  laidOut: LaidOut;
+  /** What it was merged from, to lay it out again if the worker lost it. */
+  diskText: string;
+  editedJson: string;
+  hits: boolean;
+}
+
 const current = new Map<string, Current>();
 const inflight = new Map<string, Promise<Current | "too-large">>();
+const live = new Map<string, Live>();
+const inflightLive = new Map<string, Promise<Live | "too-large" | "unmerged">>();
+
+/** Largest state vector accepted, base64url (a vector of a few hundred clients). */
+const MAX_SV_CHARS = 5_500;
 
 export function clearPmdPagesState(): void {
   for (const c of current.values()) dropPages(c.key);
+  for (const l of live.values()) dropPages(l.key);
   current.clear();
+  live.clear();
   inflight.clear();
+  inflightLive.clear();
+}
+
+/** Drop a kept layout unless another entry still draws from it (one text, one key). */
+function release(key: string): void {
+  for (const c of current.values()) if (c.key === key) return;
+  for (const l of live.values()) if (l.key === key) return;
+  dropPages(key);
 }
 
 /** Forget the layouts of documents no longer open: their pages are the user's content. */
 function forgetClosed(): void {
   const open = new Set([...getOpenDocs().values()].map((d) => d.id));
-  for (const [id, c] of current) {
-    if (open.has(id)) continue;
-    dropPages(c.key);
-    current.delete(id);
+  for (const map of [current, live] as Map<string, { key: string }>[]) {
+    for (const [id, c] of map) {
+      if (open.has(id)) continue;
+      map.delete(id);
+      release(c.key);
+    }
   }
+}
+
+/** Changes to each document's content since it was first asked about. */
+const changeCounts = new WeakMap<Y.Doc, { n: number }>();
+
+function changesOf(doc: Y.Doc): number {
+  let count = changeCounts.get(doc);
+  if (!count) {
+    const c = { n: 0 };
+    changeCounts.set(doc, c);
+    doc.getXmlFragment("default").observeDeep(() => {
+      c.n++;
+    });
+    count = c;
+  }
+  return count.n;
+}
+
+/** Whether `doc` holds every change `sv` names; null for a vector that does not decode. */
+function covers(doc: Y.Doc, sv: string): boolean | null {
+  let theirs: Map<number, number>;
+  try {
+    theirs = Y.decodeStateVector(Buffer.from(sv, "base64url"));
+  } catch {
+    return null;
+  }
+  const ours = Y.decodeStateVector(Y.encodeStateVector(doc));
+  for (const [client, clock] of theirs) if ((ours.get(client) ?? 0) < clock) return false;
+  return true;
 }
 
 function front(req: Request, res: Response, policy: OwnWindowPolicy | undefined): OpenPmd | null {
@@ -98,6 +176,63 @@ function load(entry: OpenPmd): Promise<Current | "too-large"> {
   return job;
 }
 
+/** The document laid out as a save would write it now (see the header). */
+function loadLive(entry: OpenPmd, doc: Y.Doc): Promise<Live | "too-large" | "unmerged"> {
+  const running = inflightLive.get(entry.id);
+  if (running) return running;
+  const job = (async () => {
+    const changes = changesOf(doc);
+    const was = live.get(entry.id);
+    const read = await readWithin(entry.filePath, (stat) =>
+      was &&
+      was.doc === doc &&
+      was.changes === changes &&
+      was.path === entry.filePath &&
+      was.mtimeMs === stat.mtimeMs &&
+      was.size === stat.size
+        ? was
+        : null,
+    );
+    if (read === "too-large" || read === was) return read;
+    const { bytes, stat } = read as { bytes: Buffer; stat: { mtimeMs: number; size: number } };
+    // Read before the await, so the tree and the change count agree.
+    const editedJson = JSON.stringify(yDocToMdast(doc));
+    // Under a conflict the editor's text was not loaded from this file: its
+    // blocks may not be the file's, so a click could land on the wrong one.
+    const hits = !doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_EXTERNAL_CONFLICT);
+    const diskText = decodePmd(bytes);
+    let made: { key: string; laidOut: LaidOut };
+    try {
+      made = await layOutLive(diskText, editedJson, hits);
+    } catch (err) {
+      if (err instanceof PmdPagesError && err.failure === "cannot-merge") return "unmerged";
+      throw err;
+    }
+    const { mtimeMs, size } = stat;
+    const next: Live = {
+      doc,
+      changes,
+      path: entry.filePath,
+      mtimeMs,
+      size,
+      ...made,
+      diskText,
+      editedJson,
+      hits,
+    };
+    if (!Number.isNaN(stat.mtimeMs)) live.set(entry.id, next);
+    else live.delete(entry.id);
+    if (was && was.key !== next.key) release(was.key);
+    return next;
+  })();
+  inflightLive.set(entry.id, job);
+  const clear = () => {
+    if (inflightLive.get(entry.id) === job) inflightLive.delete(entry.id);
+  };
+  job.then(clear, clear);
+  return job;
+}
+
 function failed(res: Response, err: unknown): void {
   const failure = err instanceof PmdPagesError ? err.failure : "unavailable";
   // The file's own failure (its layout trapped, ran out of time or drew
@@ -108,18 +243,90 @@ function failed(res: Response, err: unknown): void {
     .json({ error: own ? "CANNOT_LAY_OUT" : "UNAVAILABLE", reason: failure });
 }
 
+function stale(res: Response): void {
+  res.status(409).json({ error: "STALE", message: "The file changed; ask for its pages again." });
+}
+
+/**
+ * The layout `key` names, if the document still holds it: its file's as it is
+ * on disk now, or its live one while the file is unchanged since that merge.
+ * `again` lays it out once more (the worker lost it) and answers the new key.
+ */
+async function heldLayout(
+  entry: OpenPmd,
+  key: string,
+): Promise<{ pages: number; again: () => Promise<string> } | null> {
+  const l = live.get(entry.id);
+  if (l?.key === key && l.path === entry.filePath) {
+    const same = await readWithin(entry.filePath, (st) =>
+      st.mtimeMs === l.mtimeMs && st.size === l.size ? true : null,
+    );
+    if (same !== true) return null;
+    return {
+      pages: l.laidOut.info.pages,
+      again: async () => (await layOutLive(l.diskText, l.editedJson, l.hits)).key,
+    };
+  }
+  // A stat, and the kept layout when the file is unchanged.
+  const c = await load(entry);
+  if (c === "too-large" || c.key !== key) return null;
+  return {
+    pages: c.laidOut.info.pages,
+    again: async () => {
+      const read = await readPmdBytes(entry.filePath);
+      if (read === "too-large") throw new PmdPagesError("gone");
+      const text = decodePmd(read.bytes);
+      const k = await layoutKey(text);
+      if (k === key) await layOut(key, text);
+      return k;
+    },
+  };
+}
+
+function tooLarge(res: Response): void {
+  res.status(413).json({ error: "FILE_TOO_LARGE", message: "The file is too large." });
+}
+
+function answer(res: Response, key: string, laidOut: LaidOut, isLive: boolean, unmerged = false) {
+  const { info, hadLayout, replacedImages, kinds, hits } = laidOut;
+  res.json({
+    key,
+    ...info,
+    hadLayout,
+    replacedImages,
+    kinds,
+    hits,
+    live: isLive,
+    ...(unmerged ? { unmerged: true } : {}),
+  });
+}
+
 export function makePmdPagesHandler(policy: OwnWindowPolicy | undefined) {
   return async (req: Request, res: Response): Promise<void> => {
     const entry = front(req, res, policy);
     if (!entry) return;
     try {
-      const c = await load(entry);
-      if (c === "too-large") {
-        res.status(413).json({ error: "FILE_TOO_LARGE", message: "The file is too large." });
-        return;
+      let unmerged = false;
+      if (req.query.live === "1") {
+        const sv = typeof req.query.sv === "string" ? req.query.sv : "";
+        const doc = getDocument(entry.id);
+        const covered = doc && sv.length <= MAX_SV_CHARS ? covers(doc, sv) : null;
+        if (!doc || covered === null) {
+          res.status(400).json({ error: "BAD_REQUEST", message: "A state vector is required." });
+          return;
+        }
+        if (!covered) {
+          res.json({ behind: true });
+          return;
+        }
+        const l = await loadLive(entry, doc);
+        if (l === "too-large") return tooLarge(res);
+        if (l !== "unmerged") return answer(res, l.key, l.laidOut, true);
+        unmerged = true;
       }
-      const { info, hadLayout, replacedImages } = c.laidOut;
-      res.json({ key: c.key, ...info, hadLayout, replacedImages });
+      const c = await load(entry);
+      if (c === "too-large") return tooLarge(res);
+      answer(res, c.key, c.laidOut, false, unmerged);
     } catch (err) {
       failed(res, err);
     }
@@ -137,37 +344,22 @@ export function makePmdPageHandler(policy: OwnWindowPolicy | undefined) {
       return;
     }
     try {
-      // A stat, and the kept layout when the file is unchanged.
-      const c = await load(entry);
-      if (c === "too-large" || c.key !== key) {
-        res
-          .status(409)
-          .json({ error: "STALE", message: "The file changed; ask for its pages again." });
-        return;
-      }
-      if (n >= c.laidOut.info.pages) {
+      const held = await heldLayout(entry, key);
+      if (!held) return stale(res);
+      if (n >= held.pages) {
         res.status(404).json({ error: "NOT_FOUND", message: "No such page." });
         return;
       }
-      const svg = await drawPage(key, n).catch(async (err) => {
+      const page = await drawPage(key, n).catch(async (err) => {
         // Pushed out of the worker by another file's layout, or the worker restarted.
         if (!(err instanceof PmdPagesError) || !["gone", "crashed", "time"].includes(err.failure))
           throw err;
-        const read = await readPmdBytes(entry.filePath);
-        if (read === "too-large") throw new PmdPagesError("gone");
-        const text = decodePmd(read.bytes);
-        if ((await layoutKey(text)) !== key) throw new PmdPagesError("gone");
-        await layOut(key, text);
+        if ((await held.again()) !== key) throw new PmdPagesError("gone");
         return drawPage(key, n);
       });
-      res.json({ svg });
+      res.json(page);
     } catch (err) {
-      if (err instanceof PmdPagesError && err.failure === "gone") {
-        res
-          .status(409)
-          .json({ error: "STALE", message: "The file changed; ask for its pages again." });
-        return;
-      }
+      if (err instanceof PmdPagesError && err.failure === "gone") return stale(res);
       failed(res, err);
     }
   };

@@ -12,6 +12,9 @@
  *  - **Memory.** The module's own memory has a hard cap (`pin.json`
  *    `maxMemoryBytes`) per file, and the worker keeps `MAX_KEPT` files; the
  *    worker's heap (`resourceLimits`) does not count wasm memory.
+ *  - **Unsaved edits** are laid out from the merge a save would write
+ *    (`layOutLive`), run in this worker beside the layout, so a page view that
+ *    follows typing never queues ahead of a Save.
  *  - **Time.** A request past its limit terminates the worker, which drops every
  *    kept file; the next request starts a new one.
  *  - **stdout is reserved (Critical Rule 3).** The worker's streams are piped to
@@ -21,12 +24,21 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import { MAX_FILE_SIZE } from "../../shared/constants.js";
+import { MAX_PMD_SAVE_COMMENTS } from "./md-parse.js";
 import { type WasmModule, wasm } from "./pmd/layout-engine.js";
-import type { LaidOut, PagesFailure, PagesReply, PagesRequest } from "./pmd-pages-worker.js";
+import type {
+  LaidOut,
+  PageHits,
+  PagesFailure,
+  PagesReply,
+  PagesRequest,
+} from "./pmd-pages-worker.js";
 
 export const LAYOUT_TIME_LIMIT_MS = 15_000;
 export const PAGE_TIME_LIMIT_MS = 5_000;
-const HEAP_LIMIT_MB = 256;
+/** The live merge (`layOutLive`) parses and remaps the whole file in the worker. */
+const HEAP_LIMIT_MB = 1024;
 
 export class PmdPagesError extends Error {
   constructor(readonly failure: PagesFailure | "time" | "crashed" | "unavailable") {
@@ -170,11 +182,40 @@ export async function layOut(key: string, text: string): Promise<LaidOut> {
   return reply.laidOut;
 }
 
+/**
+ * Lay out the text a save would write now from `diskText` and the editor's
+ * tree, and keep it under the key that text hashes to (returned).
+ */
+export async function layOutLive(
+  diskText: string,
+  editedJson: string,
+  hits: boolean,
+): Promise<{ key: string; laidOut: LaidOut }> {
+  const { sha256 } = await engineModule();
+  const reply = await ask(
+    {
+      kind: "live",
+      diskText,
+      editedJson,
+      moduleTag: sha256.slice(0, 16),
+      maxComments: MAX_PMD_SAVE_COMMENTS,
+      maxBytes: MAX_FILE_SIZE,
+      hits,
+    },
+    LAYOUT_TIME_LIMIT_MS,
+  );
+  if (!reply.laidOut || typeof reply.key !== "string") throw new PmdPagesError("crashed");
+  return { key: reply.key, laidOut: reply.laidOut };
+}
+
 /** Page `index` of the file kept under `key`, as checked SVG; `gone` when it was not kept. */
-export async function drawPage(key: string, index: number): Promise<string> {
+export async function drawPage(
+  key: string,
+  index: number,
+): Promise<{ svg: string; hits?: PageHits }> {
   const reply = await ask({ kind: "page", key, index }, PAGE_TIME_LIMIT_MS);
   if (typeof reply.svg !== "string") throw new PmdPagesError("crashed");
-  return reply.svg;
+  return { svg: reply.svg, ...(reply.hits ? { hits: reply.hits } : {}) };
 }
 
 /** Forget the file kept under `key` (its tab closed, or the file changed). */

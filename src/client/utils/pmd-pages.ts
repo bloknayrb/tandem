@@ -2,8 +2,10 @@ import { API_PMD_PAGE, API_PMD_PAGES } from "../../shared/api-paths.js";
 import { API_BASE } from "./fileUpload.js";
 
 /**
- * The Pages view's reads (pmd-render page-layout plan, PR 2): an open `.pmd`
- * laid out into real pages by the server, from the file as last saved.
+ * The Pages view's reads (pmd-render page-layout plan): an open `.pmd` laid
+ * out into real pages by the server, from the file merged with the unsaved
+ * edits (or, when they cannot be merged, the file as last saved), and where a
+ * click on a page lands in the editor.
  */
 
 export interface PmdPagesProblem {
@@ -23,6 +25,19 @@ export interface PmdPages {
   problems: PmdPagesProblem[];
   /** Images left out of the pages (an SVG, or one that failed Tandem's checks). */
   replacedImages: number;
+  /** Laid out with the unsaved edits merged in. */
+  live: boolean;
+  /** The edits could not be merged (a save would refuse), so these are the saved file's pages. */
+  unmerged: boolean;
+  /** Clicks can find their block, while the editor's top-level blocks match `kinds`. */
+  hits: boolean;
+  kinds: string[];
+}
+
+/** One page's click targets: `[baseline, firstX, lastX, path index]` in 1/1000 pt. */
+export interface PmdPageHits {
+  rows: [number, number, number, number][];
+  paths: number[][];
 }
 
 /** Why the pages are not shown: the file's own failure, its size, or the server. */
@@ -60,7 +75,37 @@ export function readPages(data: unknown): PmdPages | null {
     labels,
     problems: Array.isArray(d.problems) ? d.problems.filter(isProblem) : [],
     replacedImages: Number.isInteger(d.replacedImages) ? (d.replacedImages as number) : 0,
+    ...readLive(d),
   };
+}
+
+function readLive(d: Partial<PmdPages>): Pick<PmdPages, "live" | "unmerged" | "hits" | "kinds"> {
+  return {
+    live: d.live === true,
+    unmerged: d.unmerged === true,
+    hits: d.hits === true,
+    kinds: Array.isArray(d.kinds) ? d.kinds.map((k) => String(k)) : [],
+  };
+}
+
+const isIndex = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+
+/** A page's click targets, or null when they do not have the expected shape. */
+export function readHits(data: unknown): PmdPageHits | null {
+  const d = data as Partial<PmdPageHits> | null;
+  if (typeof d !== "object" || d === null || !Array.isArray(d.rows) || !Array.isArray(d.paths))
+    return null;
+  const paths = d.paths;
+  if (!paths.every((p) => Array.isArray(p) && p.length > 0 && p.every(isIndex))) return null;
+  const rows = d.rows;
+  const ok = rows.every(
+    (r) =>
+      Array.isArray(r) &&
+      r.length === 4 &&
+      r.slice(0, 3).every((n) => Number.isInteger(n)) &&
+      (r[3] === -1 || (isIndex(r[3]) && r[3] < paths.length)),
+  );
+  return ok ? { rows: rows as PmdPageHits["rows"], paths: paths as number[][] } : null;
 }
 
 function refusal(status: number): PmdPagesRefusal {
@@ -69,15 +114,35 @@ function refusal(status: number): PmdPagesRefusal {
   return "unavailable";
 }
 
+/** The editor's state vector, as the live request sends it (base64url). */
+export function stateVectorParam(sv: Uint8Array): string {
+  let bin = "";
+  for (const b of sv) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * The document's pages: with `sv` (the editor's state vector), laid out with
+ * the unsaved edits, or `behind` while the server has not yet received all of
+ * the editor's changes (ask again shortly).
+ */
 export async function fetchPmdPages(
   documentId: string,
-): Promise<{ ok: true; pages: PmdPages } | { ok: false; refusal: PmdPagesRefusal }> {
+  sv?: Uint8Array,
+): Promise<
+  | { ok: true; pages: PmdPages }
+  | { ok: true; behind: true }
+  | { ok: false; refusal: PmdPagesRefusal }
+> {
   try {
+    const live = sv ? `&live=1&sv=${stateVectorParam(sv)}` : "";
     const res = await fetch(
-      `${API_BASE}${API_PMD_PAGES}?documentId=${encodeURIComponent(documentId)}`,
+      `${API_BASE}${API_PMD_PAGES}?documentId=${encodeURIComponent(documentId)}${live}`,
     );
     if (!res.ok) return { ok: false, refusal: refusal(res.status) };
-    const pages = readPages(await res.json());
+    const data = (await res.json()) as { behind?: unknown };
+    if (data?.behind === true) return { ok: true, behind: true };
+    const pages = readPages(data);
     return pages ? { ok: true, pages } : { ok: false, refusal: "unavailable" };
   } catch {
     return { ok: false, refusal: "unavailable" };
@@ -86,22 +151,23 @@ export async function fetchPmdPages(
 
 /**
  * One page as an SVG blob URL for an `<img>` (which runs no script and loads
- * nothing), or "stale" when the file changed since `key` was laid out.
- * The caller revokes the URL.
+ * nothing) with its click targets, or "stale" when the document no longer
+ * holds the layout `key` names. The caller revokes the URL.
  */
 export async function fetchPmdPage(
   documentId: string,
   key: string,
   n: number,
-): Promise<string | "stale" | null> {
+): Promise<{ url: string; hits: PmdPageHits | null } | "stale" | null> {
   try {
     const q = `documentId=${encodeURIComponent(documentId)}&key=${encodeURIComponent(key)}&n=${n}`;
     const res = await fetch(`${API_BASE}${API_PMD_PAGE}?${q}`);
     if (res.status === 409) return "stale";
     if (!res.ok) return null;
-    const { svg } = (await res.json()) as { svg?: unknown };
+    const { svg, hits } = (await res.json()) as { svg?: unknown; hits?: unknown };
     if (typeof svg !== "string" || !svg.startsWith("<svg ")) return null;
-    return URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    return { url, hits: hits === undefined ? null : readHits(hits) };
   } catch {
     return null;
   }
@@ -134,6 +200,58 @@ export function pagesNotices(p: PmdPages): string[] {
     );
   }
   return notes;
+}
+
+/** Rough height of a line's text above its baseline, in 1/1000 pt (a 12 pt face). */
+const ABOVE_BASELINE = 9_000;
+/** How far right of a run's last word's left edge still counts as on the run. */
+const PAST_LAST_WORD = 60_000;
+
+/**
+ * The path of the block under a click at `(x, y)` (1/1000 pt from the page's
+ * top left), or null. The nearest line wins, and among runs on that line the
+ * one whose words span the click, else the nearest.
+ */
+export function blockAt(hits: PmdPageHits, x: number, y: number): number[] | null {
+  let best: { score: number; path: number } | null = null;
+  for (const [baseline, firstX, lastX, path] of hits.rows) {
+    if (path < 0) continue;
+    const dy = Math.abs(y - (baseline - ABOVE_BASELINE / 2));
+    const dx =
+      x < firstX ? firstX - x : x > lastX + PAST_LAST_WORD ? x - lastX - PAST_LAST_WORD : 0;
+    const score = dy * 4 + dx;
+    if (!best || score < best.score) best = { score, path };
+  }
+  return best ? hits.paths[best.path] : null;
+}
+
+/** The structural shape `blockAt`'s paths are read against: a ProseMirror node, or enough of one. */
+export interface BlockTree {
+  childCount: number;
+  child(index: number): BlockTree & { nodeSize: number; type: { name: string } };
+}
+
+/** Whether the editor's top-level blocks are still the ones the pages were laid out from. */
+export function kindsMatch(doc: BlockTree, kinds: readonly string[]): boolean {
+  if (doc.childCount !== kinds.length) return false;
+  for (let i = 0; i < kinds.length; i++) {
+    if (kinds[i] !== "?" && doc.child(i).type.name !== kinds[i]) return false;
+  }
+  return true;
+}
+
+/** The position just inside the block `path` names (as deep as the editor's tree allows). */
+export function pathPosition(doc: BlockTree, path: readonly number[]): number {
+  let node: BlockTree = doc;
+  let pos = 0;
+  for (const index of path) {
+    if (index >= node.childCount) break;
+    let at = pos;
+    for (let i = 0; i < index; i++) at += node.child(i).nodeSize;
+    node = node.child(index);
+    pos = at + 1;
+  }
+  return pos;
 }
 
 export const REFUSAL_TEXT: Record<PmdPagesRefusal, string> = {

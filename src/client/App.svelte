@@ -215,7 +215,7 @@ import { createLaunchLatch } from "./utils/launch-latch.svelte";
 import { planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
-import { pmdPagesMode } from "./utils/pmd-pages-mode.svelte.js";
+import { pmdPagesCover } from "./utils/pmd-pages-mode.svelte.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
@@ -3166,7 +3166,7 @@ function dismissModelPicker() {
       onNotify={(n) => notifications.push(n)}
     />
 
-    {#if settingsState.settings.formattingBarVisible && pmdPagesMode(activeTab?.id) === "text"}
+    {#if settingsState.settings.formattingBarVisible && !pmdPagesCover(activeTab?.id)}
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
@@ -3754,7 +3754,7 @@ function dismissModelPicker() {
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
     {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
-      {#key activeTab.id}<PmdPages documentId={activeTab.id} />{/key}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} ydoc={activeTab.ydoc} {editor} />{/key}
     {/if}
     <!-- `role="main"`, not `region`: the document being edited is the page's main
          content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
