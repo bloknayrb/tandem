@@ -19,6 +19,7 @@ import type { AlignType } from "mdast";
 import { type AttrBlock, attrId, parseAttrBlock } from "./attrs.js";
 import { inlineDirectiveIds, parseInlines } from "./inlines.js";
 import { NO_REFS, type RefMap } from "./refs.js";
+import { isSpaceOrTab, trimBy } from "./space.js";
 
 export interface Row {
   /** The cells between pipes, the text before the first pipe of a row with no leading one included. */
@@ -50,7 +51,8 @@ export interface PmdTable {
 const DELIMITER_CELL = /^\s*:?-+:?\s*$/;
 
 function splitRow(text: string): Row {
-  const line = text.trim();
+  // Spaces and tabs only, as GFM trims a row: a no-break space is a cell's text.
+  const line = trimBy(text, isSpaceOrTab);
   const lead = line.startsWith("|");
   const cells: string[] = [];
   let cur = "";

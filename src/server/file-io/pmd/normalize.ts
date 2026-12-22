@@ -418,7 +418,8 @@ function keepOffBox(item: ListItem): ListItem {
         : next.type === "text"
           ? next.value[0]
           : "*";
-  if (after !== "" && after !== " " && after !== "\t") return item;
+  // A soft line end (`[x]` then `\nmore`) ends the box's line too.
+  if (!/^[ \t\r\n]?$/.test(after)) return item;
   const value = `${run.value.slice(0, 3)}[]${run.value.slice(3)}`;
   const children = [{ ...run, value }, ...first.children.slice(1)];
   return { ...item, children: [{ ...first, children }, ...item.children.slice(1)] };
@@ -751,7 +752,7 @@ export function textSignature(nodes: RootContent[]): string {
  * Did normalizing drop marks from a top-level block the editor holds other
  * than as read from disk? A disk code span that normalizes to text is read so
  * from disk too and is not the user's loss; a mark PMD cannot hold that the
- * user added (strikethrough on unchanged text) is, even when the bytes written
+ * user added (underline on unchanged text) is, even when the bytes written
  * end up the same. Blocks are compared before normalization, as the editor
  * holds them; a block holding an edit is judged whole.
  */

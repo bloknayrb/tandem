@@ -296,6 +296,18 @@ describe("boxes (SPEC 3.1, 6b090c2 and aad68c6)", () => {
     expect(item.children.map((c) => c.type)).toEqual(["paragraph"]);
   });
 
+  it("keeps `[x]` before a soft line end from reading as a box", () => {
+    const out = saved("- see [x]\n  more\n\n[x]: /u", (tree) => {
+      const p = firstList(tree).children[0].children[0] as Paragraph;
+      p.children = [
+        { type: "html", value: "[x]" },
+        { type: "text", value: "\nmore" },
+      ];
+    });
+    expect(out.split("\n")[0]).toBe("- [x][]");
+    expect(itemsOf(out)[0].checked ?? null).toBeNull();
+  });
+
   it("removes a box before text that would read as a definition without it", () => {
     const out = saved("- [ ] [foo]: /u\n\n[foo]: /x", (tree) => {
       firstList(tree).children[0].checked = null;
@@ -341,6 +353,11 @@ describe("table rows without edge pipes (SPEC 3.1, 51172ab)", () => {
   it("needs a pipe that is not escaped in the row above the delimiter row", () => {
     expect(parseBody("a \\| b\n|-").blocks.map((b) => b.node.type)).toEqual(["paragraph"]);
     expect(parseBody("a \\| b\n|-").issues).toEqual([]);
+  });
+
+  it("trims a row by spaces and tabs only, as GitHub does", () => {
+    expect(parseTableLines(["\u00A0| a |", "|---|"]).delimiterAt).toBe(-1);
+    expect(parseTableLines(["  | a |", "|---|"]).delimiterAt).toBe(1);
   });
 
   it("reads a row with no pipe as one cell, never as a row id", () => {

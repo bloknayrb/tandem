@@ -45,7 +45,6 @@ import {
   trimStartBy,
 } from "../../../shared/pmd/space.js";
 import { isDelimiterLine } from "../../../shared/pmd/table.js";
-import { parseTree } from "./block-parse.js";
 import { endsWithShortcut } from "./disk-runs.js";
 import { guardUnderDefinitions, isDefinitions } from "./write-definitions.js";
 import { boxedItemLines, itemLines } from "./write-items.js";
@@ -57,6 +56,7 @@ import {
   isLinkLike,
   unflankedMarks,
 } from "./write-marks.js";
+import { isTableLike } from "./write-tables.js";
 
 export interface WriteReport {
   /** Text whose formatting PMD cannot express was written plain. */
@@ -553,14 +553,6 @@ function htmlRunsOn(value: string): boolean {
   const lines = value.split("\n");
   const type = htmlBlockStart(lines[0], false);
   return type === 0 || type >= 6 || !htmlBlockEnds(type, lines[lines.length - 1]);
-}
-
-/** A table, or a raw block that reads as one (a table the editor holds as text). */
-function isTableLike(n: BlockContent): boolean {
-  if (n.type === "table") return true;
-  if (n.type !== "html" || !n.value.includes("|")) return false;
-  const first = parseTree(n.value).root.children[0];
-  return first?.t === "leaf" && first.kind === "table";
 }
 
 /**
