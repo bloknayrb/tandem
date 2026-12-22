@@ -50,7 +50,7 @@ const EXCEPTIONS: Record<string, string[]> = {
   // npm Trusted Publishing: the line npm's own example uses.
   "publish.yml/publish": ["24"],
   // Runs the review tool, not Tandem. A PR that edits this workflow cannot be
-  // reviewed by it, so it moves in a PR of its own, before 22 ends (2027-04-30).
+  // reviewed by it, so it moves in a PR of its own, before 22 ends (#2797).
   "claude-code-review.yml/review": ["22"],
 };
 

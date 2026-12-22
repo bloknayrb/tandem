@@ -62,7 +62,7 @@ export type Registry = ReturnType<typeof createRegistry>;
  * ordinary request whose target is the whole URL (measured on Node 26.15.1).
  * A recorder that heard only `CONNECT` would call a Node 26 leak clean.
  */
-export async function makeTunnel(reg: Registry) {
+export async function makeTunnel(reg: Pick<Registry, "servers">) {
   const proxied: string[] = [];
   const proxy = createServer((req, res) => {
     let target: URL;
