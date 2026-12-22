@@ -71,7 +71,10 @@ export async function replaceClientConfig(
       reserved = undefined;
     }
     opts.assertUnchanged();
-    await withTransientRenameRetry(() => rename(tmpPath, configPath));
+    // A refused rename can mean the owner has the file open to write it.
+    await withTransientRenameRetry(() => rename(tmpPath, configPath), {
+      beforeRetry: async () => opts.assertUnchanged(),
+    });
   } catch (err) {
     // The original is untouched, so a backup of it would only push out an older one.
     if (reserved) await discardReservedBackup(reserved);

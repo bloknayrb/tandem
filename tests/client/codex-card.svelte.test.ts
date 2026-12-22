@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import IntegrationTargetCard from "../../src/client/components/IntegrationTargetCard.svelte";
 import { resultErrorText } from "../../src/client/utils/apply-result-text.js";
-import { codexEntryLines } from "../../src/shared/integrations/codex-entry-lines.js";
+import {
+  codexEntryLines,
+  codexInlineEntry,
+} from "../../src/shared/integrations/codex-entry-lines.js";
 import type {
   CodexPermissions,
   ExistingMcpInstall,
@@ -50,19 +53,32 @@ describe("the Codex card", () => {
   });
 
   it("shows the lines to add when the file is one Tandem won't edit, and locks the card", () => {
-    const { lines, locked } = card({ manualEditFile: "config.toml" });
+    const { lines, locked } = card({ manualEditFile: "config.toml", codexHandEdit: "add" });
     expect(lines).toBe(codexEntryLines(URL).trimEnd());
     expect(locked).toBe(true);
   });
 
-  it("asks only for the address when the entry is there but Tandem can't change it", () => {
-    const { lines } = card(connected({ manualEditFile: "config.toml" }));
-    expect(lines).toBe(`[mcp_servers.tandem]\nurl = "${URL}"`);
+  it("gives the one-line form where a table of its own would break the file", () => {
+    const { status, lines } = card({ manualEditFile: "config.toml", codexHandEdit: "add-inline" });
+    expect(status).toContain("inside the braces after mcp_servers");
+    expect(lines).toBe(codexInlineEntry(URL));
+  });
+
+  it("never gives lines to add to an entry they would break", () => {
+    const asks = { codexPermissions: { ...MAY, asksBefore: ["tandem_reply" as const] } };
+    for (const over of [{ manualEditFile: "config.toml" as const }, asks]) {
+      const { status, lines } = card(connected({ ...over, codexHandEdit: "start-over" }));
+      expect(status).toContain("delete the tandem entry");
+      expect(lines).toBeNull();
+    }
   });
 
   it("lists exactly the tools Codex would stop to ask about", () => {
     const { status, lines } = card(
-      connected({ codexPermissions: { ...MAY, asksBefore: ["tandem_reply"] } }),
+      connected({
+        codexPermissions: { ...MAY, asksBefore: ["tandem_reply"] },
+        codexHandEdit: "approve",
+      }),
     );
     expect(status).toContain("stop to ask before it replies");
     expect(lines).toBe('[mcp_servers.tandem.tools.tandem_reply]\napproval_mode = "approve"');
@@ -71,7 +87,7 @@ describe("the Codex card", () => {
   it("says when the user's settings hide a reply tool, switch it off, or let it edit", () => {
     expect(
       card(connected({ codexPermissions: { ...MAY, hidden: ["tandem_comment"] } })).status,
-    ).toContain("hide tools it replies with: tandem_comment");
+    ).toContain("hide tools it needs to answer you: tandem_comment");
     expect(card(connected({ tandemDisabled: true })).status).toContain("switched off in Codex");
     expect(
       card(connected({ codexPermissions: { ...MAY, editsWithoutAsking: true } })).status,

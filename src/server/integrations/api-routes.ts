@@ -84,6 +84,7 @@ import {
   ERROR_CODE_WALKTHROUGH_VERSION_MISMATCH,
   ERROR_CODE_WRITE_FAILED,
   type InstallClaudeCodeResponse,
+  isOtherClient,
   type OpencodeCliStatusResponse,
   type WalkthroughConfirmRequest,
 } from "../../shared/integrations/contract.js";
@@ -112,10 +113,9 @@ import {
   type RemovableEntry,
   recordSkillInstallOutcome,
   shouldRegisterChannelShim,
-  TANDEM_MCP_ENDPOINT,
   warmClaudeCodeBridge,
 } from "./apply.js";
-import { applyCodexItem, applyFailure, applyOpencodeItem } from "./apply-item.js";
+import { applyFailure, applyOtherClientItem, tokenSecretRefFor } from "./apply-item.js";
 import { type readExistingTandemEntries } from "./existing-config.js";
 import {
   ClaudeInstallError,
@@ -886,16 +886,17 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         // Resolve token via keychain. Missing secret → per-integration
         // error, doesn't fail the batch.
         let token: string | undefined;
-        if (entry.kind !== "codex" && entry.tokenSecretRef !== undefined) {
+        const tokenSecretRef = tokenSecretRefFor(entry);
+        if (tokenSecretRef !== undefined) {
           try {
-            const secret = await deps.keychain.getSecret(entry.tokenSecretRef);
+            const secret = await deps.keychain.getSecret(tokenSecretRef);
             if (secret === null) {
               // Static client-facing message: echoing the ref value back
               // would confirm to a wire observer which refs exist on the
               // host. The ref itself is opaque, but a leak still aids
               // cross-request correlation.
               console.error(
-                `[Tandem] apply: keychain has no secret for tokenSecretRef=${entry.tokenSecretRef}`,
+                `[Tandem] apply: keychain has no secret for tokenSecretRef=${tokenSecretRef}`,
               );
               results.push(
                 errorResult(
@@ -927,20 +928,9 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         }
 
         try {
-          if (entry.kind === "opencode") {
-            results.push(
-              await applyOpencodeItem(
-                entry,
-                target.configPath,
-                token,
-                (removals[entry.id] ?? []).includes("tandem"),
-              ),
-            );
-          } else if (entry.kind === "codex") {
+          if (isOtherClient(entry)) {
             const remove = (removals[entry.id] ?? []).includes("tandem");
-            results.push(
-              await applyCodexItem(entry.id, target.configPath, TANDEM_MCP_ENDPOINT, remove),
-            );
+            results.push(await applyOtherClientItem(entry, target.configPath, token, remove));
           } else {
             // No third argument, so this is always false since Track E made the
             // shim opt-in — the wizard writes the tandem HTTP entry and nothing

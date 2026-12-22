@@ -2,7 +2,13 @@ import { isDeepStrictEqual } from "node:util";
 
 import { parse } from "smol-toml";
 
-import { CODEX_REPLY_TOOLS, type CodexReplyTool, codexEntryLines } from "./codex-entry-lines.js";
+import {
+  CODEX_READ_TOOLS,
+  CODEX_REPLY_TOOLS,
+  codexApprovalLines,
+  codexEntryLines,
+} from "./codex-entry-lines.js";
+import type { CodexHandEdit, CodexPermissions } from "./contract.js";
 
 /**
  * Read and edit Tandem's entry in the text of Codex's `config.toml`. Pure: no
@@ -29,22 +35,16 @@ export type CodexConfigText =
 
 /** What an edit produced. `manual`: Tandem can't make it, so the user has to. */
 export type CodexEdit =
-  | { outcome: "changed"; text: string }
+  | { outcome: "changed"; text: string; root: TomlTable }
   | { outcome: "unchanged" }
   | { outcome: "manual" };
 
-export interface CodexEntryState {
+export interface CodexEntryState extends CodexPermissions {
   /** `unusable`: neither an address nor a command, so Codex won't start. */
   transport: "http" | "command" | "unusable";
   url?: string;
   /** `enabled = false`: Codex has the entry but won't connect. */
   disabled: boolean;
-  /** Reply tools Codex stops to ask about. */
-  asksBefore: CodexReplyTool[];
-  /** Reply tools the user's settings hide from Codex. */
-  hidden: CodexReplyTool[];
-  /** The user's settings let Codex edit documents without asking. */
-  editsWithoutAsking: boolean;
 }
 
 function isTable(value: unknown): value is TomlTable {
@@ -92,8 +92,11 @@ export function codexEntryState(root: TomlTable): CodexEntryState | undefined {
     const own = tools[tool];
     return isTable(own) ? own : {};
   };
-  const approved = (tool: string): boolean =>
-    (settingsOf(tool).approval_mode ?? entry.default_tools_approval_mode) === "approve";
+  const modeOf = (tool: string): unknown =>
+    settingsOf(tool).approval_mode ?? entry.default_tools_approval_mode;
+  const approved = (tool: string): boolean => modeOf(tool) === "approve";
+  const asksToRead = (tool: string): boolean =>
+    modeOf(tool) === "prompt" || modeOf(tool) === "writes";
   const allowed = stringsIn(entry.enabled_tools);
   const blocked = stringsIn(entry.disabled_tools) ?? [];
   const isHidden = (tool: string): boolean =>
@@ -105,15 +108,20 @@ export function codexEntryState(root: TomlTable): CodexEntryState | undefined {
     transport: url !== undefined ? "http" : entry.command !== undefined ? "command" : "unusable",
     ...(url !== undefined ? { url } : {}),
     disabled: entry.enabled === false,
-    asksBefore: CODEX_REPLY_TOOLS.filter((tool) => !approved(tool)),
-    hidden: CODEX_REPLY_TOOLS.filter(isHidden),
+    asksBefore: [
+      ...CODEX_READ_TOOLS.filter(asksToRead),
+      ...CODEX_REPLY_TOOLS.filter((tool) => !approved(tool)),
+    ],
+    hidden: [...CODEX_READ_TOOLS, ...CODEX_REPLY_TOOLS].filter(isHidden),
     editsWithoutAsking: approved("tandem_edit") && !isHidden("tandem_edit"),
   };
 }
 
-/** An address some Tandem on this computer had, so it is Tandem's to update. */
-function isTandemUrl(url: string): boolean {
-  return /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?\/mcp\/?$/i.test(url);
+/** The port of an address some Tandem on this computer had, so one that is
+ * Tandem's to update. `undefined` for any other address. */
+export function tandemUrlPort(url: string): number | undefined {
+  const match = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::(\d{1,5}))?\/mcp\/?$/i.exec(url);
+  return match ? Number(match[1] ?? 80) : undefined;
 }
 
 interface Line {
@@ -166,7 +174,7 @@ function proven(before: string, next: string, change: (root: TomlTable) => void)
   if (expected === null || actual === null) return { outcome: "manual" };
   change(expected);
   return isDeepStrictEqual(actual, expected)
-    ? { outcome: "changed", text: next }
+    ? { outcome: "changed", text: next, root: actual }
     : { outcome: "manual" };
 }
 
@@ -210,9 +218,27 @@ function updateUrl(text: string, url: string): CodexEdit {
 export function setCodexEntry(config: { text: string; root: TomlTable }, url: string): CodexEdit {
   const state = codexEntryState(config.root);
   if (state === undefined) return addEntry(config.text, url);
-  if (state.url === url && state.transport === "http") return { outcome: "unchanged" };
-  if (state.url === undefined || !isTandemUrl(state.url)) return { outcome: "manual" };
-  return updateUrl(config.text, url);
+  const port = state.url === undefined ? undefined : tandemUrlPort(state.url);
+  if (port === undefined) return { outcome: "manual" };
+  // `localhost` for 127.0.0.1 reaches the same Tandem, so it is left as written.
+  return port === tandemUrlPort(url) ? { outcome: "unchanged" } : updateUrl(config.text, url);
+}
+
+/** What is left for the user to do by hand. `blocked`: Tandem can't connect
+ * Codex until they have. Advice to add lines is given only if they fit. */
+export function codexHandEdit(
+  config: { text: string; root: TomlTable },
+  url: string,
+  canWrite: boolean,
+): { blocked: boolean; how: CodexHandEdit } | undefined {
+  const { outcome } = setCodexEntry(config, url);
+  const state = codexEntryState(config.root);
+  if (state === undefined && outcome === "manual") return { blocked: true, how: "add-inline" };
+  const blocked = outcome === "manual" || (outcome === "changed" && !canWrite);
+  if (blocked) return { blocked, how: state === undefined ? "add" : "start-over" };
+  if (state === undefined || state.asksBefore.length === 0) return undefined;
+  const pasted = parseToml(`${config.text}\n${codexApprovalLines(state.asksBefore)}`);
+  return { blocked, how: pasted === null ? "start-over" : "approve" };
 }
 
 const isBlankOrComment = (line: Line): boolean => /^\s*(?:#.*)?$/.test(line.text);

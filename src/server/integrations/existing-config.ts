@@ -34,7 +34,8 @@
  */
 
 import { readFile, stat } from "node:fs/promises";
-import type { CodexPermissions } from "../../shared/integrations/contract.js";
+import { CODEX_PROBLEM_TEXT } from "../../shared/integrations/codex-config-file.js";
+import type { CodexHandEdit, CodexPermissions } from "../../shared/integrations/contract.js";
 import {
   channelEntryCurrency,
   type EntryClient,
@@ -107,6 +108,7 @@ export interface ExistingMcpInstall {
   manualEditFile?: "opencode.json" | "opencode.jsonc" | "config.toml";
   /** Codex only, when it has a Tandem entry. */
   codexPermissions?: CodexPermissions;
+  codexHandEdit?: CodexHandEdit;
   /** When `status === "error"`, the underlying error message. */
   errorMessage?: string;
 }
@@ -271,20 +273,16 @@ function readOpencodeTarget(target: DetectedTarget): ExistingMcpInstall {
   };
 }
 
-const CODEX_READ_ERRORS = {
-  "unsafe-path": "Codex's config.toml is on a network path",
-  unreadable: "Codex's config.toml could not be read",
-  "too-large": "Codex's config.toml is too large for Tandem to read",
-} as const;
-
 /** Fixed words only: the file can hold another server's key. */
 function readCodexTarget(target: DetectedTarget): ExistingMcpInstall {
-  const { file, entry, manual } = inspectCodexConfig(target.configPath, TANDEM_MCP_ENDPOINT);
-  const byHand = manual ? { manualEditFile: "config.toml" as const } : {};
+  const { file, entry, handEdit } = inspectCodexConfig(target.configPath, TANDEM_MCP_ENDPOINT);
+  const byHand = {
+    ...(handEdit?.blocked ? { manualEditFile: "config.toml" as const } : {}),
+    ...(handEdit ? { codexHandEdit: handEdit.how } : {}),
+  };
   if (file.state === "bad") {
-    if (file.why === "linked") return { target, status: "ok", ...byHand };
     if (file.why === "malformed") return { target, status: "malformed" };
-    return { target, status: "error", errorMessage: CODEX_READ_ERRORS[file.why] };
+    return { target, status: "error", errorMessage: CODEX_PROBLEM_TEXT[file.why] };
   }
   if (file.state === "missing") return { target, status: "missing", ...byHand };
   if (entry === undefined) return { target, status: "ok", ...byHand };

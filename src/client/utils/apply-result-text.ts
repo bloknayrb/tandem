@@ -1,4 +1,9 @@
-import type { ApplyItemResult, IntegrationConfig } from "../../shared/integrations/contract.js";
+import {
+  type ApplyItemResult,
+  type IntegrationConfig,
+  isTargetKind,
+  TARGET_NAMES,
+} from "../../shared/integrations/contract.js";
 
 /** Codex's own sentences, where the shared ones speak of JSON or OpenCode. */
 const CODEX_TEXT: Partial<Record<NonNullable<ApplyItemResult["code"]>, string>> = {
@@ -14,8 +19,10 @@ const CODEX_TEXT: Partial<Record<NonNullable<ApplyItemResult["code"]>, string>> 
 
 /** What the Done screen says under an assistant that was set up. */
 export function appliedText(result: ApplyItemResult, kind?: IntegrationConfig["kind"]): string {
-  const name = kind === "codex" ? "Codex" : "OpenCode";
-  if (result.switchedOff) return `Set up, but switched off in ${name}'s own settings`;
+  if (result.switchedOff) {
+    const name = isTargetKind(kind) ? TARGET_NAMES[kind] : "the assistant";
+    return `Set up, but switched off in ${name}'s own settings`;
+  }
   if (result.repliesHeld) {
     return "Connected, but your Codex settings keep it from replying to you without asking first";
   }

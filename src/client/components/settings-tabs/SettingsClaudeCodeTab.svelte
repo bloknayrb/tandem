@@ -9,6 +9,8 @@ import {
 import {
   API_INTEGRATIONS_EXISTING,
   type ExistingMcpInstall,
+  isOtherClient,
+  isTargetKind,
 } from "../../../shared/integrations/contract";
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { licenseStore } from "../../hooks/useLicense.svelte";
@@ -100,7 +102,7 @@ async function loadIntegrations() {
     };
     if (!mounted) return;
     hasOtherAssistant =
-      file.integrations?.some((i) => i.kind === "opencode" || i.kind === "codex") ?? false;
+      file.integrations?.some(({ kind }) => isTargetKind(kind) && isOtherClient({ kind })) ?? false;
     const entry = file.integrations?.find((i) => i.kind === "claude-code");
     if (entry) {
       hasIntegration = true;

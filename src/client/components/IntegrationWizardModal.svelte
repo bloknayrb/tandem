@@ -648,9 +648,13 @@ let offerBusy = $state(false);
 const hasClaudeDesktopInstall = $derived(
   wizard.existing.some((i) => i.target.kind === "claude-desktop"),
 );
+/** With nothing found at all, the empty state makes the offer. */
+const foundOtherThanClaudeCode = $derived(wizard.existing.length > 0 && !hasClaudeCodeInstall);
+/** Every card is one the user has to fix in its own file first. */
+const nothingToConnect = $derived(!wizard.existing.some(isSelectable));
 /**
  * What the offer block shows, or null for no block:
- *   - `offer` — Claude Desktop, no Claude Code anywhere: the opt-in.
+ *   - `offer` — another assistant, no Claude Code anywhere: the opt-in.
  *   - `missing` — a Claude Code card, but no Claude Code program: Tandem's own
  *     Claude cannot start (the launcher's `cli-unusable`), so the same Install.
  *   - `installed` / `not-detected` — after an install from here.
@@ -661,15 +665,10 @@ const offerView = $derived.by((): "offer" | "missing" | "installed" | "not-detec
   if (view !== "main" || wizard.step !== "connect" || wizard.detecting) return null;
   if (offerPhase !== "idle") return offerPhase;
   const missing = cliStatus.presence === "NOT_INSTALLED" || offerBusy;
-  if (missing) return hasClaudeCodeInstall ? "missing" : hasClaudeDesktopInstall ? "offer" : null;
+  if (missing) return hasClaudeCodeInstall ? "missing" : foundOtherThanClaudeCode ? "offer" : null;
   // Only when asked for, from the chat panel's offer (#2199 review): unasked,
   // it would be an install prompt for something the user did not raise.
-  if (
-    focusClaudeCodeOffer &&
-    cliStatus.presence !== null &&
-    hasClaudeDesktopInstall &&
-    !hasClaudeCodeInstall
-  ) {
+  if (focusClaudeCodeOffer && cliStatus.presence !== null && foundOtherThanClaudeCode) {
     return "not-detected";
   }
   return null;
@@ -1255,10 +1254,12 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                   {:else}
                     <p class="iw-offer-title">Want answers right here in Tandem?</p>
                     <p class="iw-hint-text">
-                      Claude Desktop answers only when you ask it something in Claude Desktop.
+                      {#if hasClaudeDesktopInstall}
+                        Claude Desktop answers only when you ask it something in Claude Desktop.
+                      {/if}
                       To get answers here as you send them, Tandem can run its own Claude in the
                       background. That needs Claude Code, a separate app from Anthropic.
-                      Installing it doesn't change your Claude Desktop setup.
+                      Installing it doesn't change what is set up above.
                     </p>
                   {/if}
                   <div>
@@ -1674,7 +1675,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
         {:else if wizard.step === "connect"}
           {#if wizard.detecting}
             <button type="button" class="iw-btn iw-btn-secondary" onclick={close}>Cancel</button>
-          {:else if wizard.existing.length === 0}
+          {:else if nothingToConnect}
             <button type="button" class="iw-btn iw-btn-secondary" onclick={close}>Close</button>
             {@render keepButton(false)}
             <button

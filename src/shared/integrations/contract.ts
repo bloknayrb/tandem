@@ -15,7 +15,7 @@
  */
 
 import type { TandemClaudeAfterSetup } from "../launcher/contract.js";
-import type { CodexReplyTool } from "./codex-entry-lines.js";
+import type { CodexNeededTool } from "./codex-entry-lines.js";
 import type { EntryCurrency } from "./entry-currency.js";
 
 // --- API paths ---------------------------------------------------------------
@@ -145,10 +145,32 @@ export interface IntegrationsFile {
 
 export type ExistingConfigReadStatus = "ok" | "missing" | "malformed" | "error";
 
+/** The assistants setup can connect. Every list of them derives from this one. */
+export const TARGET_KINDS = ["claude-code", "claude-desktop", "opencode", "codex"] as const;
+export type TargetKind = (typeof TARGET_KINDS)[number];
+
+export const TARGET_NAMES: Record<TargetKind, string> = {
+  "claude-code": "Claude Code",
+  "claude-desktop": "Claude Desktop",
+  opencode: "OpenCode",
+  codex: "Codex",
+};
+
+export const isTargetKind = (kind: unknown): kind is TargetKind =>
+  (TARGET_KINDS as readonly unknown[]).includes(kind);
+
+/** The assistants that are not Claude. */
+export type OtherClientKind = Exclude<TargetKind, "claude-code" | "claude-desktop">;
+
+export const isOtherClient = <T extends { kind: TargetKind }>(
+  target: T,
+): target is T & { kind: OtherClientKind } =>
+  target.kind !== "claude-code" && target.kind !== "claude-desktop";
+
 export interface DetectedTarget {
   label: string;
   configPath: string;
-  kind: "claude-code" | "claude-desktop" | "opencode" | "codex";
+  kind: TargetKind;
 }
 
 /**
@@ -242,12 +264,24 @@ export function targetPushSupport(kind: DetectedTarget["kind"]): TargetPushSuppo
 /** What the user's Codex settings let it do with Tandem's tools. Names from
  * Tandem's own list only, never text out of the file. */
 export interface CodexPermissions {
-  /** Reply tools Codex stops to ask about, so a woken Codex waits unseen. */
-  asksBefore: CodexReplyTool[];
-  /** Reply tools the settings hide from Codex. */
-  hidden: CodexReplyTool[];
+  /** Tools it needs to answer you but stops to ask about, so a woken Codex waits unseen. */
+  asksBefore: CodexNeededTool[];
+  /** Tools it needs to answer you that the settings hide from it. */
+  hidden: CodexNeededTool[];
+  /** The settings let it edit documents without asking. */
   editsWithoutAsking: boolean;
 }
+
+/**
+ * What the user has to do in `config.toml`, because Tandem won't or can't:
+ * - `add`: add the whole entry.
+ * - `add-inline`: add it inside the braces of `mcp_servers = { … }`, where a
+ *   table of its own would make the file unreadable to Codex.
+ * - `approve`: add the approvals in `asksBefore`.
+ * - `start-over`: delete the entry and connect again. Adding lines to it would
+ *   leave a file Codex can't read.
+ */
+export type CodexHandEdit = "add" | "add-inline" | "approve" | "start-over";
 
 export interface ExistingMcpInstall {
   target: DetectedTarget;
@@ -265,6 +299,7 @@ export interface ExistingMcpInstall {
   manualEditFile?: "opencode.json" | "opencode.jsonc" | "config.toml";
   /** Codex only, when it has a Tandem entry. */
   codexPermissions?: CodexPermissions;
+  codexHandEdit?: CodexHandEdit;
   errorMessage?: string;
 }
 

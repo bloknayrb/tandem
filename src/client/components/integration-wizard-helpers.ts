@@ -9,6 +9,9 @@
 import {
   type ApplyItemResult,
   type IntegrationConfig,
+  isOtherClient,
+  isTargetKind,
+  TARGET_NAMES,
   targetPushSupport,
 } from "../../shared/integrations/contract.js";
 import type { LauncherStandby, TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
@@ -18,9 +21,8 @@ import type { ReachabilityStatus } from "../hooks/useReachabilityCheck.svelte.js
 type AssistantKind = IntegrationConfig["kind"];
 
 /** What the wizard's sentences call an assistant. */
-function assistantName(kind: AssistantKind | undefined): "Claude" | "OpenCode" | "Codex" {
-  if (kind === "opencode") return "OpenCode";
-  return kind === "codex" ? "Codex" : "Claude";
+function assistantName(kind: AssistantKind | undefined): string {
+  return isTargetKind(kind) && isOtherClient({ kind }) ? TARGET_NAMES[kind] : "Claude";
 }
 
 /** The names to use where the wizard would say "Claude", or `null` when Claude

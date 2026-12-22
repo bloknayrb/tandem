@@ -18,7 +18,7 @@
  * runs it from an `$effect` — is never mounted in tests.
  */
 
-import type { DetectedTarget } from "../../shared/integrations/contract";
+import { TARGET_NAMES, type TargetKind } from "../../shared/integrations/contract";
 import type { TandemNotification } from "../../shared/types";
 import { generateNotificationId } from "../../shared/utils";
 import type { ToastAction } from "../hooks/useNotifications.svelte";
@@ -26,7 +26,7 @@ import type { ToastAction } from "../hooks/useNotifications.svelte";
 /** localStorage: the server version the toast was last pushed for. */
 export const STALE_ENTRY_NUDGED_KEY = "tandem:stale-entry-nudged";
 
-type EntryClient = DetectedTarget["kind"];
+type EntryClient = TargetKind;
 
 export interface StaleEntryNudgeInput {
   clients: readonly EntryClient[];
@@ -56,13 +56,6 @@ export function planStaleEntryNudge(i: StaleEntryNudgeInput): boolean {
 /** What App passes on each run. */
 export type NudgeUpdateInput = Omit<StaleEntryNudgeInput, "marked" | "wizardOpened"> & {
   wizardShowing: boolean;
-};
-
-const CLIENT_NAMES: Record<EntryClient, string> = {
-  "claude-code": "Claude Code",
-  "claude-desktop": "Claude Desktop",
-  opencode: "OpenCode",
-  codex: "Codex",
 };
 
 interface NudgeStorage {
@@ -123,7 +116,7 @@ export function createStaleEntryNudge(
       const marked = isMarked(input.serverVersion);
       if (!planStaleEntryNudge({ ...input, marked, wizardOpened })) return;
       const version = input.serverVersion as string;
-      const names = input.clients.map((c) => CLIENT_NAMES[c]).join(" and ");
+      const names = input.clients.map((c) => TARGET_NAMES[c]).join(" and ");
       shownId = generateNotificationId();
       notifications.push(
         {

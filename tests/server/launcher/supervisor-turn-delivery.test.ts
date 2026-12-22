@@ -235,7 +235,7 @@ beforeEach(async () => {
   errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
   const file: IntegrationsFile = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     integrations: [
       {
         kind: "claude-code",
@@ -2664,7 +2664,7 @@ describe("#2195 — the start mode holds boot back", () => {
     await sup.start();
     expect(sup.status()).toMatchObject({ running: false, configured: false });
     const file: IntegrationsFile = {
-      schemaVersion: 4,
+      schemaVersion: 5,
       integrations: [
         {
           kind: "claude-code",

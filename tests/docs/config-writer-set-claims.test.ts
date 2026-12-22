@@ -271,6 +271,8 @@ const CONFIG_API_REFERENCES = [
   // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
   "src/server/integrations/stale-entry-nudge.ts",
   "src/shared/integrations/client-config-paths.ts",
+  // Reads Codex's file for the writer and doctor. It writes nothing.
+  "src/shared/integrations/codex-config-file.ts",
 ] as const;
 
 /**

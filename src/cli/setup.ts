@@ -11,10 +11,10 @@ import {
   detectionRefusal,
   detectTargets,
   installSkill,
-  MCP_URL,
   PACKAGE_ROOT,
   PathRejectedError,
   resolveChannelShimIntent,
+  TANDEM_MCP_ENDPOINT,
   type TargetKind,
   validateChannelShimPrereq,
   warmClaudeCodeBridge,
@@ -26,7 +26,6 @@ import {
   switchOffOpencodePlugin,
 } from "../server/integrations/opencode-plugin-file.js";
 import { loopbackPort } from "../server/integrations/opencode-plugin-read.js";
-import { isOtherClient } from "../server/integrations/other-clients.js";
 import { readTokenFromFile } from "../shared/auth/token-file.js";
 import { resolveAuthTokenCandidate } from "../shared/cli-runtime.js";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../shared/constants.js";
@@ -34,6 +33,8 @@ import {
   ERROR_CODE_CONFIG_MALFORMED,
   ERROR_CODE_CONFIG_MANUAL_EDIT,
   ERROR_CODE_CONFIG_TOO_LARGE,
+  isOtherClient,
+  isTargetKind,
   targetPushSupport,
 } from "../shared/integrations/contract.js";
 import { codexByHandHint, connectCodex } from "./setup-codex.js";
@@ -50,10 +51,8 @@ export function parseTargetArgs(args: string[]): {
   unknown: string[];
 } {
   const raw = args.filter((a) => a.startsWith("--target=")).map((a) => a.slice("--target=".length));
-  const isTarget = (t: string): t is TargetKind =>
-    t === "claude-code" || t === "claude-desktop" || t === "opencode" || t === "codex";
-  const targets = raw.filter(isTarget);
-  const unknown = raw.filter((t) => !isTarget(t));
+  const targets = raw.filter(isTargetKind);
+  const unknown = raw.filter((t) => !isTargetKind(t));
   return { targets, unknown };
 }
 
@@ -183,6 +182,29 @@ async function installClaudeSkill(): Promise<void> {
   }
 }
 
+// #1811 — the command that CREATES the duplication was the one surface that
+// never mentioned it. Gated on a `claude-code` target because the plugin is a
+// Claude Code plugin: `--target=claude-desktop` writes no Claude Code entry
+// and duplicates nothing, so the notice there would be a false statement
+// prescribing the uninstall of a working plugin. Dynamic import, mirroring
+// `src/cli/index.ts`, so other `tandem setup` paths do not pay for doctor's
+// dependency graph.
+//
+// The write still happens: `--apply` is the scriptable path whose contract is
+// "write the config", and silently skipping would strand a user who later
+// disables the plugin with no output saying why.
+async function warnIfPluginProvidesTools(): Promise<void> {
+  const pluginKey = (await import("./doctor.js")).detectEnabledTandemPluginKey();
+  if (pluginKey !== null) {
+    console.error(
+      `\n  \x1b[33m⚠\x1b[0m The Tandem plugin (${pluginKey}) is installed and already provides ` +
+        "the tandem_* tools.\n" +
+        "    Writing this config too makes every tool appear twice — keep one:\n" +
+        `    claude plugin uninstall ${pluginKey}`,
+    );
+  }
+}
+
 async function applySetup(opts: SetupOptions): Promise<void> {
   console.error("\nTandem Setup (--apply)\n");
 
@@ -202,35 +224,13 @@ async function applySetup(opts: SetupOptions): Promise<void> {
     targets = targets.filter((t) => wanted.has(t.kind));
   }
 
-  // #1811 — the command that CREATES the duplication was the one surface that
-  // never mentioned it. Gated on a `claude-code` target because the plugin is a
-  // Claude Code plugin: `--target=claude-desktop` writes no Claude Code entry
-  // and duplicates nothing, so the notice there would be a false statement
-  // prescribing the uninstall of a working plugin. Dynamic import, mirroring
-  // `src/cli/index.ts`, so other `tandem setup` paths do not pay for doctor's
-  // dependency graph.
-  //
-  // The write still happens: `--apply` is the scriptable path whose contract is
-  // "write the config", and silently skipping would strand a user who later
-  // disables the plugin with no output saying why.
-  if (targets.some((t) => t.kind === "claude-code")) {
-    const pluginKey = (await import("./doctor.js")).detectEnabledTandemPluginKey();
-    if (pluginKey !== null) {
-      console.error(
-        `\n  \x1b[33m⚠\x1b[0m The Tandem plugin (${pluginKey}) is installed and already provides ` +
-          "the tandem_* tools.\n" +
-          "    Writing this config too makes every tool appear twice — keep one:\n" +
-          `    claude plugin uninstall ${pluginKey}`,
-      );
-    }
-  }
+  if (targets.some((t) => t.kind === "claude-code")) await warnIfPluginProvidesTools();
 
   let outcome: WriteOutcome = {
     failures: 0,
     refusals: [],
     pathRejections: [],
     shimRegisteredFor: [],
-    codexFailed: false,
   };
   if (targets.length === 0) {
     // `detectTargets` returns an empty list for two very different reasons, and
@@ -321,13 +321,15 @@ async function applySetup(opts: SetupOptions): Promise<void> {
  * (`resultErrorText`); this is the CLI half of the same
  * fact.
  */
-function refusalSummary({ refusals, codexFailed }: WriteOutcome): string {
+function refusalSummary({ refusals }: WriteOutcome): string {
   const lead =
     "\nSetup failed — Tandem refused to rewrite the config file(s) above and left them\n" +
     "exactly as found.";
   // Codex's file is TOML, so only its own line above fits it.
-  if (codexFailed) return `${lead} Each line above says what its file needs.`;
-  const kinds = new Set(refusals);
+  if (refusals.some((r) => r.kind === "codex")) {
+    return `${lead} Each line above says what its file needs.`;
+  }
+  const kinds = new Set(refusals.map((r) => r.reason));
   if (kinds.size === 1 && kinds.has(ERROR_CODE_CONFIG_TOO_LARGE)) {
     // No "fix the JSON" and no backup: nothing is broken. The per-target line
     // above already printed the size and the cap, so this only has to say what
@@ -427,7 +429,7 @@ interface WriteOutcome {
    *  error. The summary branches on the reasons, so a refusal never sends the
    *  user to check permissions on a file whose permissions are fine, nor to fix
    *  JSON in a file that parses. */
-  refusals: ConfigRefusalError["reason"][];
+  refusals: { kind: TargetKind; reason: ConfigRefusalError["reason"] }[];
   /** The `reason` of each failure that was a `PathRejectedError` — the target
    *  path failed realpath/symlink validation, so nothing was written. Kept
    *  SEPARATE from `refusals` because it is a different class with a different
@@ -439,8 +441,6 @@ interface WriteOutcome {
    *  returns false for every Claude Desktop target, so a run that registered no
    *  shim anywhere was still announcing push as enabled. */
   shimRegisteredFor: string[];
-  /** Codex's own line said what its file needs; the JSON advice is not for it. */
-  codexFailed: boolean;
 }
 
 /**
@@ -481,7 +481,7 @@ async function setUpOpencode(
 ): Promise<void> {
   const { configPath, label } = target;
   try {
-    const res = await applyOpencodeConfig(configPath, { url: `${MCP_URL}/mcp`, authToken });
+    const res = await applyOpencodeConfig(configPath, { url: TANDEM_MCP_ENDPOINT, authToken });
     console.error(`  \x1b[32m✓\x1b[0m ${label}`);
     if (res.switchedOff) {
       console.error(
@@ -505,7 +505,7 @@ function warnAboutPlugin(what: string, reason: string): void {
 }
 
 async function addWakePlugin(configPath: string): Promise<void> {
-  const port = loopbackPort(MCP_URL);
+  const port = loopbackPort(TANDEM_MCP_ENDPOINT);
   if (port === null) return;
   try {
     const outcome = await installOpencodePlugin(configPath, port);
@@ -555,10 +555,9 @@ async function removeWakePlugin(configPath: string): Promise<void> {
 
 async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Promise<WriteOutcome> {
   let failures = 0;
-  const refusals: ConfigRefusalError["reason"][] = [];
+  const refusals: WriteOutcome["refusals"] = [];
   const pathRejections: PathRejectedError["reason"][] = [];
   const shimRegisteredFor: string[] = [];
-  let codexFailed = false;
 
   // #1823 item 10. `writeTargets` called `buildMcpEntries` with NO token, while
   // `applyConfigWithToken` (the `rotate-token` path) passes one. The builder
@@ -638,19 +637,18 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
       if (writeShim) shimRegisteredFor.push(t.label);
     } catch (err) {
       failures++;
-      if (err instanceof ConfigRefusalError) refusals.push(err.reason);
+      if (err instanceof ConfigRefusalError) refusals.push({ kind: t.kind, reason: err.reason });
       else if (err instanceof PathRejectedError) pathRejections.push(err.reason);
       console.error(
         `  \x1b[31m✗\x1b[0m ${t.label}: ${err instanceof Error ? err.message : String(err)}`,
       );
       if (t.kind === "codex") {
-        codexFailed = true;
-        const hint = codexByHandHint(err);
+        const hint = codexByHandHint(t.configPath);
         if (hint !== null) console.error(hint);
       }
     }
   }
-  return { failures, refusals, pathRejections, shimRegisteredFor, codexFailed };
+  return { failures, refusals, pathRejections, shimRegisteredFor };
 }
 
 /**

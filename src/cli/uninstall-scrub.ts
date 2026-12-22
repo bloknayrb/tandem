@@ -76,11 +76,10 @@ import {
   detectRemovalTargets,
   isClaudePackageName,
   pathRejectionReason,
-  removeConfigEntries,
+  removeTargetConfigEntries,
 } from "../server/integrations/apply.js";
 import { leftInPlaceLines } from "../server/integrations/opencode-config.js";
 import { scrubOpencodePlugin } from "../server/integrations/opencode-plugin-file.js";
-import { isOtherClient, removeOtherClientEntry } from "../server/integrations/other-clients.js";
 import { systemBin } from "../server/platform.js";
 import { assertSafeWorkspacePath } from "./win-path-guard.js";
 
@@ -982,9 +981,7 @@ export async function scrubMcpConfigs(
 
   for (const target of targets) {
     try {
-      const result = isOtherClient(target)
-        ? await removeOtherClientEntry(target)
-        : await removeConfigEntries(target.configPath, ["tandem", "tandem-channel"]);
+      const result = await removeTargetConfigEntries(target, ["tandem", "tandem-channel"]);
       for (const line of leftInPlaceLines(result)) logger.warn(line);
       switch (result.status) {
         case "removed":

@@ -49,8 +49,9 @@ describe("Codex in setup", () => {
   const scrub = async () => {
     const lines: string[] = [];
     const log = (line: string) => void lines.push(line);
-    const failures = await scrubMcpConfigs({ info: log, warn: log, error: log }, () =>
-      detectCodexTargets({ homeOverride: home }),
+    const failures = await scrubMcpConfigs(
+      { info: log, warn: log, error: log, warnings: () => 0, close: async () => {} },
+      () => detectCodexTargets({ homeOverride: home }),
     );
     return { failures, lines: lines.join("\n") };
   };
@@ -173,6 +174,32 @@ describe("Codex in setup", () => {
     });
   });
 
+  describe.skipIf(process.platform === "win32")("a config.toml that is a link", () => {
+    const link = (text: string) => {
+      const real = path.join(home, "dotfiles.toml");
+      fs.writeFileSync(real, text);
+      fs.symlinkSync(real, configPath);
+      return real;
+    };
+
+    it("counts as connected when it is, and is never written through", async () => {
+      const real = link(codexEntryLines(URL));
+      const install = await existing();
+      expect(install).toMatchObject({ status: "ok", codexPermissions: { asksBefore: [] } });
+      expect(install?.manualEditFile).toBeUndefined();
+      vi.stubEnv("TANDEM_CLIENT_CONFIG_HOME", home);
+      await runSetup({ apply: true, targets: ["codex"] });
+      expect(said.join("\n")).toContain("Setup complete");
+      expect((await scrub()).lines).toContain(`left ${configPath} as it was`);
+      expect(fs.readFileSync(real, "utf8")).toBe(codexEntryLines(URL));
+    });
+
+    it("gives up on a link that goes round", async () => {
+      fs.symlinkSync(configPath, configPath);
+      expect(await existing()).toMatchObject({ status: "error" });
+    });
+  });
+
   it("only leaves Claude out when no Claude was asked for", () => {
     expect(leavesClaudeOut([])).toBe(false);
     expect(leavesClaudeOut(["codex", "claude-code"])).toBe(false);
@@ -194,5 +221,15 @@ describe("Codex in setup", () => {
     expect(notes).toContain("[mcp_servers.tandem.tools.tandem_reply]");
     expect(notes).not.toContain("tandem_comment");
     expect(notes).not.toContain("without asking");
+  });
+
+  it("doesn't say Codex can reply while a setting of the user's stops it", async () => {
+    write(
+      `${codexEntryLines(URL).replace('/mcp"\n', '/mcp"\ndisabled_tools = ["tandem_comment"]\n')}`,
+    );
+    vi.stubEnv("TANDEM_CLIENT_CONFIG_HOME", home);
+    await runSetup({ apply: true, targets: ["codex"] });
+    expect(said.join("\n")).toContain("hide Tandem tools it needs to answer you: tandem_comment");
+    expect(said.join("\n")).not.toContain("without asking");
   });
 });

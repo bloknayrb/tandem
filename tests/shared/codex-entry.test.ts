@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  type CodexEdit,
   codexEntryState,
+  codexHandEdit,
   readCodexConfigText,
   removeCodexEntry,
   setCodexEntry,
 } from "../../src/shared/integrations/codex-entry.js";
 import {
+  CODEX_READ_TOOLS,
   CODEX_REPLY_TOOLS,
   codexApprovalLines,
   codexEntryLines,
+  codexInlineEntry,
 } from "../../src/shared/integrations/codex-entry-lines.js";
 import { TANDEM_PREAPPROVED_TOOLS } from "../../src/shared/launcher/contract.js";
 
@@ -21,8 +25,11 @@ function open(text: string) {
   if (config.state !== "ok") throw new Error("fixture does not parse");
   return config;
 }
-const set = (text: string) => setCodexEntry(open(text), URL);
-const remove = (text: string) => removeCodexEntry(open(text));
+/** An edit without the parsed copy it carries. */
+const textOf = (edit: CodexEdit) =>
+  edit.outcome === "changed" ? { outcome: edit.outcome, text: edit.text } : edit;
+const set = (text: string) => textOf(setCodexEntry(open(text), URL));
+const remove = (text: string) => textOf(removeCodexEntry(open(text)));
 const stateOf = (text: string) => codexEntryState(open(text).root);
 
 const USER = `# my notes
@@ -39,7 +46,9 @@ theme = "a"
 
 describe("codex reply tools", () => {
   it("are all tools Tandem already treats as safe to pre-approve", () => {
-    expect(TANDEM_PREAPPROVED_TOOLS).toEqual(expect.arrayContaining([...CODEX_REPLY_TOOLS]));
+    expect(TANDEM_PREAPPROVED_TOOLS).toEqual(
+      expect.arrayContaining([...CODEX_REPLY_TOOLS, ...CODEX_READ_TOOLS]),
+    );
   });
 });
 
@@ -76,6 +85,12 @@ describe("setCodexEntry adds an entry", () => {
 });
 
 describe("setCodexEntry on an existing entry", () => {
+  it("leaves another spelling of the same address alone", () => {
+    for (const url of ["http://localhost:3479/mcp", "http://[::1]:3479/mcp/"]) {
+      expect(set(`[mcp_servers]\ntandem = { url = "${url}" }\n`)).toEqual({ outcome: "unchanged" });
+    }
+  });
+
   it("changes only the address", () => {
     const before = (url: string) => `${USER}
 [mcp_servers.tandem]
@@ -153,6 +168,52 @@ url = "${URL}"
   });
 });
 
+describe("codexHandEdit", () => {
+  const how = (text: string, canWrite = true) => codexHandEdit(open(text), URL, canWrite);
+
+  it("asks for nothing when Tandem can do it, or has", () => {
+    expect(how(USER)).toBeUndefined();
+    expect(how(codexEntryLines(URL), false)).toBeUndefined();
+    expect(how(codexEntryLines(OLD))).toBeUndefined();
+  });
+
+  it("gives lines to add only where Codex can still read the file afterwards", () => {
+    expect(how(USER, false)).toEqual({ blocked: true, how: "add" });
+    expect(stateOf(`${USER}\n${codexEntryLines(URL)}`)?.asksBefore).toEqual([]);
+
+    for (const servers of ["", 'foo = { command = "x" }, ']) {
+      expect(how(`mcp_servers = { ${servers.replace(", ", "")} }\n`)).toEqual({
+        blocked: true,
+        how: "add-inline",
+      });
+      expect(stateOf(`mcp_servers = { ${servers}${codexInlineEntry(URL)} }\n`)).toEqual(
+        stateOf(codexEntryLines(URL)),
+      );
+    }
+
+    const bare = `[mcp_servers.tandem]\nurl = "${URL}"\n`;
+    expect(how(bare)).toEqual({ blocked: false, how: "approve" });
+    expect(stateOf(`${bare}\n${codexApprovalLines()}`)?.asksBefore).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a command, which can't sit beside an address",
+      '[mcp_servers.tandem]\ncommand = "npx"\n',
+      true,
+    ],
+    ["an old address on one line", `[mcp_servers]\ntandem = { url = "${OLD}" }\n`, true],
+    ["one line without the approvals", `[mcp_servers]\ntandem = { url = "${URL}" }\n`, false],
+    [
+      "a tool set to ask, whose table can't be written twice",
+      `[mcp_servers.tandem]\nurl = "${URL}"\n[mcp_servers.tandem.tools.tandem_reply]\napproval_mode = "prompt"\n`,
+      false,
+    ],
+  ])("says to start the entry over for %s", (_name, text, blocked) => {
+    expect(how(text)).toEqual({ blocked, how: "start-over" });
+  });
+});
+
 describe("codexEntryState", () => {
   const entry = (rest: string) => stateOf(`[mcp_servers.tandem]\nurl = "${URL}"\n${rest}`);
 
@@ -174,10 +235,20 @@ describe("codexEntryState", () => {
     ).toMatchObject({ asksBefore: ["tandem_reply"], editsWithoutAsking: false });
   });
 
-  it("reports reply tools the settings hide", () => {
+  it.each(["prompt", "writes"])("says a default of %s stops Codex at its inbox", (mode) => {
+    const wide = `default_tools_approval_mode = "${mode}"\n`;
+    expect(entry(`${wide}${codexApprovalLines()}`)?.asksBefore).toEqual([...CODEX_READ_TOOLS]);
+    const all = [...CODEX_READ_TOOLS, ...CODEX_REPLY_TOOLS];
+    expect(entry(`${wide}${codexApprovalLines(all)}`)?.asksBefore).toEqual([]);
+  });
+
+  it("reports needed tools the settings hide", () => {
+    expect(entry('disabled_tools = ["tandem_checkInbox"]\n')?.hidden).toEqual([
+      "tandem_checkInbox",
+    ]);
     expect(entry('disabled_tools = ["tandem_reply"]\n')?.hidden).toEqual(["tandem_reply"]);
     expect(entry('enabled_tools = ["tandem_comment"]\n')?.hidden).toEqual(
-      CODEX_REPLY_TOOLS.filter((tool) => tool !== "tandem_comment"),
+      [...CODEX_READ_TOOLS, ...CODEX_REPLY_TOOLS].filter((tool) => tool !== "tandem_comment"),
     );
     expect(entry("[mcp_servers.tandem.tools.tandem_comment]\nenabled = false\n")?.hidden).toEqual([
       "tandem_comment",

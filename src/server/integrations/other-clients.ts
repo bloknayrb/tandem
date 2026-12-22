@@ -1,9 +1,9 @@
+import type { OtherClientKind } from "../../shared/integrations/contract.js";
 import type {
   DetectedTarget,
   DetectOptions,
   LeafRefusedCallback,
   RemoveEntriesResult,
-  TargetKind,
 } from "./apply.js";
 import { detectCodexTargets, removeCodexConfigEntryForScrub } from "./codex-config.js";
 import {
@@ -16,14 +16,7 @@ import {
  * The assistants that are not Claude. Each keeps its MCP servers in a file of
  * its own shape, so `apply.ts`, which knows Claude's `mcpServers`, sends them here.
  */
-export type OtherClientKind = Exclude<TargetKind, "claude-code" | "claude-desktop">;
-
 export type OtherClientTarget = DetectedTarget & { kind: OtherClientKind };
-
-export const isOtherClient = <T extends { kind: TargetKind }>(
-  target: T,
-): target is T & { kind: OtherClientKind } =>
-  target.kind !== "claude-code" && target.kind !== "claude-desktop";
 
 export function detectOtherClients(
   opts: DetectOptions,

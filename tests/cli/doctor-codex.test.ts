@@ -43,6 +43,7 @@ describe("doctor's Codex check", () => {
     ["other-address", '[mcp_servers.tandem]\ncommand = "npx"\n'],
     ["unusable", "[mcp_servers.tandem]\nenabled = true\n"],
     ["asks", `[mcp_servers.tandem]\nurl = "http://127.0.0.1:${PORT}/mcp"\n`],
+    ["asks", LINES.replace('/mcp"\n', '/mcp"\ndefault_tools_approval_mode = "prompt"\n')],
     ["hidden", LINES.replace('/mcp"\n', '/mcp"\ndisabled_tools = ["tandem_reply"]\n')],
   ])("warns with a fix: %s", (state, text) => {
     expect(check(text)).toMatchObject({
@@ -50,6 +51,13 @@ describe("doctor's Codex check", () => {
       fix: expect.any(String),
       data: { state },
     });
+  });
+
+  it.skipIf(process.platform === "win32")("reads the file a link points to, as Codex does", () => {
+    const real = path.join(home, "dotfiles.toml");
+    fs.writeFileSync(real, LINES);
+    fs.symlinkSync(real, configPath);
+    expect(check()).toMatchObject({ status: "pass", data: { state: "connected" } });
   });
 
   it("never repeats a key from beside a mistake", () => {
@@ -61,7 +69,7 @@ describe("doctor's Codex check", () => {
   it("refuses a relative or network CODEX_HOME", () => {
     for (const [codexHomeOverride, state] of [
       [".codex", "relative-home"],
-      ["\\\\attacker\\share", process.platform === "win32" ? "unsafe-path" : "relative-home"],
+      ["\\\\attacker\\share", "unsafe-path"],
       ["//attacker/share", "unsafe-path"],
     ]) {
       expect(checkCodexMcpConfigOutcome(PORT, { codexHomeOverride })).toMatchObject({

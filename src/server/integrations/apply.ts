@@ -72,7 +72,9 @@ import {
 import {
   ERROR_CODE_CONFIG_MALFORMED,
   ERROR_CODE_CONFIG_TOO_LARGE,
+  isOtherClient,
   MAX_CLIENT_CONFIG_BYTES,
+  type TargetKind,
   targetPushSupport,
 } from "../../shared/integrations/contract.js";
 import {
@@ -123,7 +125,7 @@ import {
   screenedRealPath,
   stableManagerPath,
 } from "./node-binary.js";
-import { detectOtherClients, isOtherClient, rotateOtherClient } from "./other-clients.js";
+import { detectOtherClients, removeOtherClientEntry, rotateOtherClient } from "./other-clients.js";
 import {
   assertPathSafe,
   ConfigRefusalError,
@@ -813,7 +815,7 @@ export function buildMcpEntries(
   return entries;
 }
 
-export type TargetKind = "claude-code" | "claude-desktop" | "opencode" | "codex";
+export type { TargetKind };
 
 export interface DetectedTarget {
   label: string;
@@ -3544,6 +3546,12 @@ export function shouldRegisterChannelShim(
 }
 
 /** Re-exported for `tandem setup` orchestration in `src/cli/setup.ts`. */
+/** Take Tandem's entries out of any client's config, for uninstall. */
+export const removeTargetConfigEntries = (target: DetectedTarget, names: RemovableEntry[]) =>
+  isOtherClient(target)
+    ? removeOtherClientEntry(target)
+    : removeConfigEntries(target.configPath, names);
+
 export { CHANNEL_DIST, MCP_URL, PACKAGE_ROOT, resolveCliVersion, STDIO_BRIDGE_DIST };
 
 /**

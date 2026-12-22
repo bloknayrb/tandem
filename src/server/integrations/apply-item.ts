@@ -2,10 +2,14 @@
 
 import {
   type ApplyItemResult,
+  type CodexIntegration,
   ERROR_CODE_PATH_REJECTED,
   ERROR_CODE_WRITE_FAILED,
+  type IntegrationConfig,
+  type OpenCodeIntegration,
 } from "../../shared/integrations/contract.js";
 import { getWakeEndpoint } from "../events/wake-socket.js";
+import { TANDEM_MCP_ENDPOINT } from "./apply.js";
 import { applyCodexConfig, removeCodexTandemEntry, repliesHeld } from "./codex-config.js";
 import { applyOpencodeConfig, removeOpencodeTandemEntryOrThrow } from "./opencode-config.js";
 import {
@@ -61,7 +65,7 @@ export function applyFailure(id: string, configPath: string, err: unknown): Appl
 }
 
 /** Write or remove OpenCode's entry for one wizard item. Throws on refusal. */
-export async function applyOpencodeItem(
+async function applyOpencodeItem(
   entry: { id: string; url: string },
   configPath: string,
   authToken: string | undefined,
@@ -120,23 +124,40 @@ async function logged(
   }
 }
 
-/** Write or remove Codex's entry for one wizard item. Throws on refusal. `url`
- * is this server's own address, never one the page or the saved record gave. */
-export async function applyCodexItem(
+/** Write or remove Codex's entry for one wizard item. Throws on refusal. The
+ * address is Tandem's standard one, never one the page or the saved record gave. */
+async function applyCodexItem(
   id: string,
   configPath: string,
-  url: string,
   remove: boolean,
 ): Promise<ApplyItemResult> {
   if (remove) {
     await removeCodexTandemEntry(configPath);
     return { id, status: "applied" };
   }
-  const { entry } = await applyCodexConfig(configPath, url);
+  const { entry } = await applyCodexConfig(configPath, TANDEM_MCP_ENDPOINT);
   return {
     id,
     status: "applied",
-    ...(entry?.disabled ? { switchedOff: true as const } : {}),
-    ...(entry && repliesHeld(entry) ? { repliesHeld: true as const } : {}),
+    ...(entry.disabled ? { switchedOff: true as const } : {}),
+    ...(repliesHeld(entry) ? { repliesHeld: true as const } : {}),
   };
+}
+
+/** Write or remove the entry of a client that is not Claude. Throws on refusal. */
+export function applyOtherClientItem(
+  entry: OpenCodeIntegration | CodexIntegration,
+  configPath: string,
+  authToken: string | undefined,
+  remove: boolean,
+): Promise<ApplyItemResult> {
+  return entry.kind === "codex"
+    ? applyCodexItem(entry.id, configPath, remove)
+    : applyOpencodeItem(entry, configPath, authToken, remove);
+}
+
+/** The keychain entry a write needs. Codex's never holds a token, so a saved
+ * reference must not make its write wait on the keychain. */
+export function tokenSecretRefFor(entry: IntegrationConfig): string | undefined {
+  return entry.kind === "codex" ? undefined : entry.tokenSecretRef;
 }
