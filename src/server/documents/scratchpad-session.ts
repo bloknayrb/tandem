@@ -16,12 +16,14 @@
  */
 
 import fs from "fs/promises";
+import type * as Y from "yjs";
 import { scratchpadPath } from "../../shared/paths.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { reconcileAnnotationKeys } from "../annotations/key-identity.js";
 import { isStoreReadOnly } from "../annotations/store.js";
 import { SESSION_DIR } from "../platform.js";
 import {
+  decodeSessionToScratchDoc,
   type LoadedSession,
   loadSessionWithPath,
   quarantineSession,
@@ -29,7 +31,9 @@ import {
   sessionKey,
 } from "../session/manager.js";
 import { addStartupNotice } from "../startup-notices.js";
-import { openScratchpadAs } from "./open.js";
+import { MAX_DOCUMENT_STATE_BYTES } from "../yjs/provider.js";
+import { cloneFallbackIntoDoc, openScratchpadAs } from "./open.js";
+import { sessionStateBytes } from "./open-state-cap.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -64,13 +68,25 @@ function stampOf({ loaded: { session } }: SavedScratchpad): number {
   return Number.isFinite(session.lastAccessed) ? session.lastAccessed : 0;
 }
 
-async function reopen({ uuid, loaded }: SavedScratchpad): Promise<void> {
-  await openScratchpadAs(uuid, async (doc) => {
+/**
+ * Put the saved state into `doc`. State over the sync limit is mostly editing
+ * history, and there is no file to open instead, so only its content, notes
+ * and replies are carried over; if those alone are too big, the open refuses.
+ */
+function restoreInto(doc: Y.Doc, { uuid, loaded: { session } }: SavedScratchpad): void {
+  if (sessionStateBytes(session) <= MAX_DOCUMENT_STATE_BYTES) return restoreYDoc(doc, session);
+  const full = decodeSessionToScratchDoc(session);
+  cloneFallbackIntoDoc(doc, full, scratchpadPath(uuid));
+  full.destroy();
+}
+
+async function reopen(saved: SavedScratchpad): Promise<void> {
+  await openScratchpadAs(saved.uuid, async (doc) => {
     try {
-      restoreYDoc(doc, loaded.session);
+      restoreInto(doc, saved);
     } catch (err) {
       // No options: the document wordings say "Recovered … from disk".
-      await quarantineSession(loaded.path);
+      await quarantineSession(saved.loaded.path);
       throw err;
     }
     reconcileAnnotationKeys(doc);
@@ -132,7 +148,8 @@ export async function restoreScratchpads(
     );
   }
 
-  // Oldest first: shutdown saves them in tab order, so this is that order.
+  // Oldest first. A normal stop saves every tab in order, so this is mostly tab
+  // order; after a crash it is the order they were last changed in.
   wasOpen.sort((a, b) => stampOf(a) - stampOf(b));
   let restored = 0;
   for (const scratchpad of wasOpen) {
@@ -148,8 +165,8 @@ export async function restoreScratchpads(
   if (failed > 0) {
     notice(
       failed === 1
-        ? "A scratchpad from last time could not be reopened. Its saved copy was kept."
-        : `${failed} scratchpads from last time could not be reopened. Their saved copies were kept.`,
+        ? "A scratchpad from last time could not be reopened. Its saved data is still in Tandem's sessions folder."
+        : `${failed} scratchpads from last time could not be reopened. Their saved data is still in Tandem's sessions folder.`,
     );
   }
   return restored;

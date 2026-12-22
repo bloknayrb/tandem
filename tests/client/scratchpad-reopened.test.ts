@@ -27,7 +27,10 @@ const FRESH = "33333333-3333-4333-8333-333333333333";
 const PERSIST_MS = 500;
 
 const contentKey = (uuid: string) => `tandem:scratchpad:${INSTALL}:${uuid}`;
-const setAsideKeys = () => Object.keys(localStorage).filter((k) => k.includes(":set-aside-"));
+const keysOf = (kind: string) =>
+  Object.keys(localStorage).filter((k) => k.includes(`:${kind}-`) && !k.endsWith(":held"));
+const setAsideKeys = () => keysOf("set-aside");
+const unsentKeys = () => keysOf("unsent");
 
 function type(ydoc: Y.Doc, text: string): void {
   const p = new Y.XmlElement("paragraph");
@@ -90,6 +93,7 @@ function loadPage(rooms: Array<{ uuid: string; server: Y.Doc }>) {
     sync: () => {
       for (const fn of syncs) fn();
     },
+    syncOne: (i: number) => syncs[i](),
     text: (i = 0) => tabs[i].ydoc.getXmlFragment("default").toString(),
   };
 }
@@ -228,7 +232,7 @@ describe("a scratchpad the server reopened", () => {
     type(page.ydocs[0], "typed before the sync");
     page.persistence.destroy();
     expect(localStorage.getItem(contentKey(OLD))).toContain("typed too late");
-    expect(localStorage.getItem(setAsideKeys()[0])).toContain("typed before the sync");
+    expect(localStorage.getItem(unsentKeys()[0])).toContain("typed before the sync");
   });
 
   it("fills the new scratchpad once when two windows are open", async () => {
@@ -323,7 +327,7 @@ describe("two windows on one scratchpad while the server is down", () => {
     second.ydocs[0].getMap("userAwareness").set("selection", 1);
     vi.advanceTimersByTime(PERSIST_MS);
     expect(localStorage.getItem(contentKey(OLD))).toContain("typed in the first window");
-    expect(setAsideKeys()).toEqual([]);
+    expect(unsentKeys()).toEqual([]);
   });
 
   it("keeps the text of both, and drops the extra copy once they agree", () => {
@@ -331,12 +335,95 @@ describe("two windows on one scratchpad while the server is down", () => {
     type(second.ydocs[0], "typed in the second window");
     vi.advanceTimersByTime(PERSIST_MS);
     expect(localStorage.getItem(contentKey(OLD))).toContain("typed in the first window");
-    expect(localStorage.getItem(setAsideKeys()[0])).toContain("typed in the second window");
+    expect(localStorage.getItem(unsentKeys()[0])).toContain("typed in the second window");
 
     Y.applyUpdate(second.ydocs[0], Y.encodeStateAsUpdate(first.ydocs[0]));
     vi.advanceTimersByTime(PERSIST_MS);
     expect(localStorage.getItem(contentKey(OLD))).toContain("typed in the second window");
-    expect(setAsideKeys()).toEqual([]);
+    expect(unsentKeys()).toEqual([]);
+  });
+});
+
+describe("what a second window typed and never sent", () => {
+  async function bothTypedThenRestart() {
+    const room = new Y.Doc();
+    type(room, "saved line");
+    const pages = [1, 2].map(() => loadPage([{ uuid: OLD, server: room }]));
+    for (const p of pages) p.sync();
+    type(pages[0].ydocs[0], "from the first");
+    await vi.advanceTimersByTimeAsync(PERSIST_MS);
+    type(pages[1].ydocs[0], "from the second");
+    await vi.advanceTimersByTimeAsync(PERSIST_MS);
+    for (const p of pages) p.persistence.destroy();
+    return room;
+  }
+
+  it("is set aside too when the scratchpad reopens", async () => {
+    const room = await bothTypedThenRestart();
+    const page = loadPage([{ uuid: OLD, server: room }]);
+    page.sync();
+    await vi.advanceTimersByTimeAsync(PERSIST_MS);
+    expect(page.openScratchpad).toHaveBeenCalledTimes(2);
+    const kept = setAsideKeys().map((k) => localStorage.getItem(k));
+    expect(kept.join()).toContain("from the first");
+    expect(kept.join()).toContain("from the second");
+    expect(unsentKeys()).toEqual([]);
+  });
+
+  it("does not fill a new scratchpad while its own is still open", () => {
+    const room = new Y.Doc();
+    type(room, "saved line");
+    const key = `tandem:scratchpad:${INSTALL}:unsent-${OLD}-${OTHER}`;
+    const page = loadPage([
+      { uuid: OLD, server: room },
+      { uuid: FRESH, server: new Y.Doc() },
+    ]);
+    localStorage.setItem(key, JSON.stringify(["another window's text"]));
+    page.syncOne(1);
+    expect(page.text(1)).toBe("");
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  it("fills one when its own scratchpad is gone", () => {
+    localStorage.setItem(
+      `tandem:scratchpad:${INSTALL}:unsent-${OLD}-${OTHER}`,
+      JSON.stringify(["never sent"]),
+    );
+    const page = loadPage([{ uuid: FRESH, server: new Y.Doc() }]);
+    page.sync();
+    expect(page.text()).toBe("<paragraph>never sent</paragraph>");
+    expect(unsentKeys()).toEqual([]);
+  });
+});
+
+describe("the close warning and the record of held edits", () => {
+  it("warns as soon as a reopened scratchpad has synced", () => {
+    const room = new Y.Doc();
+    type(room, "saved line");
+    const page = loadPage([{ uuid: OLD, server: room }]);
+    page.sync();
+    expect(page.persistence.hasUnsavedContent(OLD)).toBe(true);
+  });
+
+  it("doesn't leave an old record beside new text when storage fills up", async () => {
+    const page = loadPage([{ uuid: OLD, server: new Y.Doc() }]);
+    page.sync();
+    type(page.ydocs[0], "saved line");
+    const room = savedCopyOf(page.ydocs[0]);
+    await vi.advanceTimersByTimeAsync(PERSIST_MS);
+    const setItem = localStorage.setItem.bind(localStorage);
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+      if (key.endsWith(":held")) throw new Error("QuotaExceededError");
+      setItem(key, value);
+    });
+    type(page.ydocs[0], "typed too late");
+    await vi.advanceTimersByTimeAsync(PERSIST_MS);
+    full.mockRestore();
+    page.persistence.destroy();
+
+    const after = loadPage([{ uuid: OLD, server: room }]);
+    after.sync();
+    expect(localStorage.getItem(setAsideKeys()[0])).toContain("typed too late");
   });
 });
 

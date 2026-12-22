@@ -624,6 +624,7 @@ const FAN_OUT = [
   "server/documents/scratchpad-session.ts -> server/startup-notices.ts (value) x1",
   "server/documents/scratchpad-session.ts -> shared/paths.ts (value) x1",
   "server/documents/scratchpad-session.ts -> shared/utils.ts (value) x1",
+  "server/documents/scratchpad-session.ts -> server/yjs/provider.ts (value) x1",
   // #2358 PR 5a-3: each published entry's owner fields (`publishedOwnerFields`,
   // undefined while ownership is off). The ownership module never imports back.
   "server/documents/registry.ts -> server/sessions/ownership.ts (value) x1",
@@ -918,6 +919,9 @@ describe("runtime export surfaces", () => {
         // of the unsafe-prefix screen would open the SMB connection the screen
         // exists to prevent. Both are pure of ownership; `openFromDisk` uses
         // them itself.
+        // #2361: a scratchpad whose saved state is over the sync limit reopens
+        // by the same clone a corrupt session's fallback uses.
+        "cloneFallbackIntoDoc",
         "findOpenTarget",
         "kindOfOpenResult",
         "openFromDisk",

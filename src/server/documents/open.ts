@@ -1195,7 +1195,7 @@ async function abandonFallbackToDisk(
  * The partial state IS emitted before the throw (measured), so the clear is
  * what converges an attached client — not an optimisation to remove later.
  */
-function cloneFallbackIntoDoc(
+export function cloneFallbackIntoDoc(
   doc: Y.Doc,
   scratch: Y.Doc,
   resolved: string,

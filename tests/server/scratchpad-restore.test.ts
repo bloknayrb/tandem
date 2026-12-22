@@ -32,6 +32,15 @@ vi.mock(import("../../src/server/annotations/store.js"), async (importOriginal) 
   isStoreReadOnly: () => store.readOnly,
 }));
 
+const limit = vi.hoisted(() => ({ bytes: Number.POSITIVE_INFINITY }));
+vi.mock(import("../../src/server/yjs/provider.js"), async (importOriginal) => {
+  const original = await importOriginal();
+  return Object.defineProperty({ ...original }, "MAX_DOCUMENT_STATE_BYTES", {
+    get: () => Math.min(limit.bytes, original.MAX_DOCUMENT_STATE_BYTES),
+    enumerable: true,
+  });
+});
+
 import {
   resetThreadFieldsTrustForTests,
   threadFieldsTrustedForDoc,
@@ -48,8 +57,10 @@ import {
   saveCurrentSession,
   saveDocumentAsToDisk,
 } from "../../src/server/mcp/document-service.js";
+import { getBuffer } from "../../src/server/notifications.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
 import {
+  cleanupSessions,
   clearAllSessions,
   listSessionFilePaths,
   listSessionsMetadata,
@@ -107,6 +118,7 @@ async function patchSession(filePath: string, patch: Record<string, unknown>): P
 
 beforeEach(async () => {
   store.readOnly = false;
+  limit.bytes = Number.POSITIVE_INFINITY;
   clearStartupNotices();
   await fs.mkdir(SESSION_DIR, { recursive: true });
 });
@@ -250,12 +262,62 @@ describe("restoring scratchpads", () => {
     await fs.writeFile(sessionFile(garbledPath), "{");
 
     expect(await crashAndStart()).toBe(1);
+    // There is no file it could have been "Recovered … from disk" out of.
+    expect(
+      getBuffer()
+        .map((n) => n.message)
+        .join(),
+    ).not.toContain("from disk");
     expect([...getOpenDocs().keys()]).toEqual([good.documentId]);
     const names = await fs.readdir(SESSION_DIR);
     expect(names.filter((n) => n.includes(".corrupt."))).toHaveLength(2);
     expect(getStartupNotices().map((n) => n.message)).toEqual([
-      "2 scratchpads from last time could not be reopened. Their saved copies were kept.",
+      "2 scratchpads from last time could not be reopened. Their saved data is still in Tandem's sessions folder.",
     ]);
+  });
+
+  it("outlives the 30-day clean-up while open, but not once left behind by an older build", async () => {
+    const open = pathOf((await openScratchpad("still open")).documentId);
+    const old = pathOf((await openScratchpad("left behind")).documentId);
+    await saveCurrentSession();
+    await patchSession(old, { openAtSave: undefined });
+    const longAgo = new Date(Date.now() - 31 * DAY);
+    for (const p of [open, old]) await fs.utimes(sessionFile(p), longAgo, longAgo);
+
+    expect(await cleanupSessions()).toBe(1);
+    await expect(fs.stat(sessionFile(open))).resolves.toBeTruthy();
+    await expect(fs.stat(sessionFile(old))).rejects.toThrow();
+  });
+
+  it("reopens one whose editing history is over the sync limit, without the history", async () => {
+    const pad = await openScratchpad("kept text");
+    const doc = getOrCreateDocument(pad.documentId);
+    const scratch = doc.getXmlFragment("default");
+    // One client id per edit, so that neither Yjs's merging nor its garbage
+    // collection can shrink the history.
+    for (let i = 0; i < 400; i++) {
+      doc.clientID = 1_000 + i;
+      type(pad.documentId, "gone");
+      withBrowser(doc, () => scratch.delete(1, 1));
+    }
+    withBrowser(doc, () =>
+      doc.getMap(Y_MAP_ANNOTATIONS).set("n1", {
+        id: "n1",
+        type: "note",
+        author: "user",
+        content: "mine",
+        status: "pending",
+        timestamp: 1,
+        range: { from: 0, to: 4 },
+      }),
+    );
+    await saveCurrentSession();
+    limit.bytes = 3_000;
+    expect(Y.encodeStateAsUpdate(doc).byteLength).toBeGreaterThan(limit.bytes);
+
+    expect(await crashAndStart()).toBe(1);
+    expect(bodyOf(pad.documentId)).toBe("<paragraph>kept text</paragraph>");
+    expect(getOrCreateDocument(pad.documentId).getMap(Y_MAP_ANNOTATIONS).size).toBe(1);
   });
 
   it("leaves them alone, with a notice, when another Tandem holds the store", async () => {

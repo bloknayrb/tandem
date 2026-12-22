@@ -1099,7 +1099,7 @@ export async function saveDocumentAsToDisk(
     // which is what keeps a promote non-fatal. On that path the file is real and
     // its annotations are session-only, and the user learns it from the
     // notification the helper pushes — not from anything published here.
-    await updateDocumentWhenReady(
+    const promoted = updateDocumentWhenReady(
       { id: docId, filePath: resolved, format, readOnly: false, source: "file" },
       async () => {
         // Refresh meta + dirty-tracking baseline. `withFileSync` is the right
@@ -1147,14 +1147,12 @@ export async function saveDocumentAsToDisk(
       },
     );
 
-    // Delete the pre-promote upload session. Best-effort. After the new session
-    // write, so a crash between the two leaves the durable copy, and after the
-    // registry swap, or a scratchpad save still seeing the old path rewrites it.
-    try {
-      await deleteSession(oldUploadPath);
-    } catch (err) {
-      console.error("[SaveAs] deleteSession failed for", oldUploadPath, err);
-    }
+    // Delete the pre-promote upload session, whether or not the rest succeeds:
+    // the file is written, and a kept session would reopen beside it. After the
+    // new session write, so a crash between the two leaves the durable copy, and
+    // after the registry swap, or a scratchpad save still seeing the old path
+    // rewrites it. It logs its own failure and never rejects.
+    await promoted.finally(() => deleteSession(oldUploadPath));
 
     // Emit a synthetic `document:opened` so Claude can read/edit the now-real
     // file by path. Because promote keeps the same documentId, the ctrl-meta

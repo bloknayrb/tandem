@@ -36,6 +36,19 @@ export function removeStorage(key: string): void {
   }
 }
 
+/** Every key starting with `prefix`; none when storage is off. */
+export function keysWithPrefix(prefix: string): string[] {
+  try {
+    return Object.keys(localStorage).filter((key) => key.startsWith(prefix) && !isHeldKey(key));
+  } catch {
+    return [];
+  }
+}
+
+function isHeldKey(key: string): boolean {
+  return key.endsWith(heldEditsKey(""));
+}
+
 export function readCopy(key: string): SavedCopy | null {
   const blocks = readStorage(key);
   return blocks === null ? null : { blocks, held: readStorage(heldEditsKey(key)) };
@@ -44,4 +57,15 @@ export function readCopy(key: string): SavedCopy | null {
 export function removeCopy(key: string): void {
   removeStorage(key);
   removeStorage(heldEditsKey(key));
+}
+
+/**
+ * Store text with its record of which edits it holds. The old record goes
+ * first: new text beside an old record would claim that nothing is missing.
+ */
+export function writeCopy(key: string, { blocks, held }: SavedCopy): boolean {
+  removeStorage(heldEditsKey(key));
+  if (!writeStorage(key, blocks)) return false;
+  if (held !== null) writeStorage(heldEditsKey(key), held);
+  return true;
 }

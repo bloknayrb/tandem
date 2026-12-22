@@ -32,12 +32,13 @@ import type { OpenTab } from "../types.js";
 import { type Debounced, debounce } from "../utils/debounce.js";
 import { encodeHeldEdits, fillBlank, holdsEdits, isBlankFragment } from "./scratchpad-recovery.js";
 import {
-  heldEditsKey,
+  keysWithPrefix,
   readCopy,
   readStorage,
   removeCopy,
   removeStorage,
   type SavedCopy,
+  writeCopy,
   writeStorage,
 } from "./scratchpad-storage.js";
 
@@ -77,19 +78,17 @@ function scratchpadLatestKey(installId: string): string {
 }
 
 /** Text set aside from the scratchpad `uuid`, waiting for an empty one (#2361). */
-const SET_ASIDE_PREFIX = "set-aside-";
-
-function setAsideKey(installId: string, uuid: string, source: string): string {
-  return scratchpadStorageKey(installId, `${SET_ASIDE_PREFIX}${uuid}-${source}`);
+function setAsideKey(installId: string, uuid = ""): string {
+  return scratchpadStorageKey(installId, `set-aside-${uuid}`);
 }
 
-function firstSetAsideKey(installId: string): string | null {
-  const prefix = scratchpadStorageKey(installId, SET_ASIDE_PREFIX);
-  try {
-    return Object.keys(localStorage).find((key) => key.startsWith(prefix)) ?? null;
-  } catch {
-    return null;
-  }
+/**
+ * Text typed into the scratchpad `uuid` while its stored copy held more, one key
+ * per window. It belongs to that scratchpad: the window that wrote it drops it
+ * once it has caught up, and otherwise it is dealt with when `uuid` next syncs.
+ */
+function unsentKey(installId: string, uuid = "", attachId = ""): string {
+  return scratchpadStorageKey(installId, `unsent-${uuid}${attachId && `-${attachId}`}`);
 }
 
 /**
@@ -344,7 +343,7 @@ interface ScratchpadEntry {
   copyAtAttach: SavedCopy | null;
   /** The text last stored for, or synced into, this window. */
   settledBlocks: string | null;
-  /** Names this attachment's own set-aside text, apart from other windows'. */
+  /** Names this attachment's own unsent text, apart from other windows'. */
   attachId: string;
 }
 
@@ -459,14 +458,15 @@ export function createScratchpadPersistence(
     if (installId === null) return; // fail closed on STORAGE only — see getInstallId
     const latestKey = scratchpadLatestKey(installId);
     const key = scratchpadStorageKey(installId, entry.uuid);
-    const ownSetAside = setAsideKey(installId, entry.uuid, entry.attachId);
     const encoded = encodeScratchpadBlocks(blocks);
+    const ownUnsent = unsentKey(installId, entry.uuid, entry.attachId);
+    const current = { blocks: encoded, held: encodeHeldEdits(entry.ydoc) };
     if (storedCopyHasMore(entry, key, encoded)) {
-      // Never overwrite it. Text typed here as well is set aside.
-      if (hasContent && encoded !== entry.settledBlocks) writeStorage(ownSetAside, encoded);
+      // Never overwrite it. Text typed here as well is kept beside it.
+      if (hasContent && encoded !== entry.settledBlocks) writeCopy(ownUnsent, current);
       return;
     }
-    removeStorage(ownSetAside);
+    removeCopy(ownUnsent);
     entry.settledBlocks = encoded;
     if (!hasContent) {
       // Empty scratchpad — clear any stale recovery so a later open doesn't
@@ -477,8 +477,7 @@ export function createScratchpadPersistence(
       }
       return;
     }
-    writeStorage(key, encoded);
-    writeStorage(heldEditsKey(key), encodeHeldEdits(entry.ydoc));
+    writeCopy(key, current);
     writeStorage(latestKey, entry.uuid);
   };
 
@@ -538,13 +537,13 @@ export function createScratchpadPersistence(
     // If already synced (rare here, since attach fires as the tab appears), run
     // immediately; otherwise defer to a one-shot `synced` listener.
     if (provider.synced) {
-      restoreInto(entry);
+      settle(entry);
     } else {
       const onSynced = () => {
         entry.syncedHandler = null;
         provider.off("synced", onSynced);
         // The entry may have been detached while waiting.
-        if (entries.get(uuid) === entry) restoreInto(entry);
+        if (entries.get(uuid) === entry) settle(entry);
       };
       entry.syncedHandler = onSynced;
       provider.on("synced", onSynced);
@@ -552,6 +551,8 @@ export function createScratchpadPersistence(
   };
 
   const restoreInto = (entry: ScratchpadEntry) => {
+    // Before any return below: a reopened scratchpad must warn on close at once.
+    unsaved[entry.uuid] = !isBlankFragment(entry.ydoc.getXmlFragment("default"));
     const installId = resolveInstallId(entry);
     if (installId === null) {
       // Fail closed — see getInstallId. Warn rather than return silently: this
@@ -571,7 +572,9 @@ export function createScratchpadPersistence(
     const copy = entry.copyAtAttach;
     entry.copyAtAttach = null;
     if (!isBlankFragment(fragment)) {
-      if (copy !== null) reconcileCopy(entry, copy, installId);
+      if (copy !== null) {
+        reconcileCopy(entry, scratchpadStorageKey(installId, entry.uuid), copy, installId);
+      }
       entry.settledBlocks = encodeScratchpadBlocks(extractFragmentBlocks(fragment));
       return;
     }
@@ -637,43 +640,62 @@ export function createScratchpadPersistence(
   /** Where an empty scratchpad's text may be waiting: its own copy first. */
   const findRecoveryKey = (ownKey: string, installId: string): string | null => {
     if (readStorage(ownKey) !== null) return ownKey;
-    const setAside = firstSetAsideKey(installId);
-    if (setAside !== null) return setAside;
+    const [setAside] = keysWithPrefix(setAsideKey(installId));
+    if (setAside !== undefined) return setAside;
+    // Unsent text of a scratchpad that is gone. An open one's own window may
+    // still be about to send it.
+    const orphan = keysWithPrefix(unsentKey(installId)).find(
+      (key) => ![...entries.keys()].some((uuid) => key.startsWith(unsentKey(installId, uuid))),
+    );
+    if (orphan !== undefined) return orphan;
     const latest = entries.size === 1 ? readStorage(scratchpadLatestKey(installId)) : null;
     return latest === null ? null : scratchpadStorageKey(installId, latest);
   };
 
   /**
-   * The server reopened this scratchpad with text in it, and this browser had a
-   * copy. Store the server's version, first moving the copy to a scratchpad of
-   * its own if it has text the server never received.
+   * This scratchpad has synced, and `copy` was stored under `key` for it. Let it
+   * go if the scratchpad has every edit in it; otherwise move it to a scratchpad
+   * of its own, because the server never received some of its text.
    */
-  const reconcileCopy = (entry: ScratchpadEntry, copy: SavedCopy, installId: string) => {
-    if (copy.held !== null && holdsEdits(entry.ydoc, copy.held)) return;
-    const key = scratchpadStorageKey(installId, entry.uuid);
+  const reconcileCopy = (
+    entry: ScratchpadEntry,
+    key: string,
+    copy: SavedCopy,
+    installId: string,
+  ) => {
     // Another window has already dealt with it.
     if (readCopy(key)?.held !== copy.held) return;
-    const reopened = extractFragmentBlocks(entry.ydoc.getXmlFragment("default"));
+    const synced = extractFragmentBlocks(entry.ydoc.getXmlFragment("default"));
     // Edits can be missing with the same text: moving the cursor is one.
-    const differs = copy.blocks !== encodeScratchpadBlocks(reopened);
+    const missing =
+      (copy.held === null || !holdsEdits(entry.ydoc, copy.held)) &&
+      copy.blocks !== encodeScratchpadBlocks(synced);
     removeCopy(key); // First: storage may not fit both.
-    if (
-      differs &&
-      !writeStorage(setAsideKey(installId, entry.uuid, crypto.randomUUID()), copy.blocks)
-    ) {
-      // Leave it where it was; `storedCopyHasMore` keeps it from being overwritten.
-      writeStorage(key, copy.blocks);
-      writeStorage(heldEditsKey(key), copy.held ?? "");
+    const aside = `${setAsideKey(installId, entry.uuid)}-${crypto.randomUUID()}`;
+    if (missing && !writeStorage(aside, copy.blocks)) {
+      // Put it back, as text the scratchpad lacks, so nothing overwrites it.
+      writeCopy(key, { blocks: copy.blocks, held: copy.held ?? "" });
       return;
     }
     persistEntry(entry);
-    if (!differs) return;
+    if (!missing) return;
     notifyUser(
       "info",
       "A scratchpad had changes that weren't saved when Tandem stopped. That version is in a separate scratchpad.",
       { dedupKey: "scratchpad-set-aside", id: "scratchpad-set-aside" },
     );
     opening = opening.then(openScratchpad).catch(() => {});
+  };
+
+  /** Deal with the synced room, then with what other windows typed and never sent. */
+  const settle = (entry: ScratchpadEntry) => {
+    restoreInto(entry);
+    const installId = resolveInstallId(entry);
+    if (installId === null) return;
+    for (const key of keysWithPrefix(unsentKey(installId, entry.uuid))) {
+      const copy = readCopy(key);
+      if (copy !== null) reconcileCopy(entry, key, copy, installId);
+    }
   };
 
   const detach = (uuid: string) => {
@@ -713,6 +735,7 @@ export function createScratchpadPersistence(
     const installId = entry?.lockedInstallId ?? getInstallId();
     if (installId !== null) {
       removeCopy(scratchpadStorageKey(installId, uuid));
+      if (entry) removeCopy(unsentKey(installId, uuid, entry.attachId));
       const latestKey = scratchpadLatestKey(installId);
       if (readStorage(latestKey) === uuid) removeStorage(latestKey);
     }

@@ -45,6 +45,7 @@ import {
 } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
 import { SESSION_DIR } from "../platform.js";
+import { holdsOpenScratchpad, quarantineNaming } from "./scratchpad-file.js";
 
 const AUTO_SAVE_INTERVAL = 60 * 1000; // 60 seconds
 let sessionDirReady = false;
@@ -310,7 +311,7 @@ export async function loadSessionWithPath(filePath: string): Promise<LoadedSessi
       };
     }
     if (loser.reason === "unparseable") {
-      await quarantineSession(loserPath, { documentName: path.basename(filePath) });
+      await quarantineSession(loserPath, quarantineNaming(filePath));
     }
     return { session: winner.session, path: sessionPath };
   }
@@ -340,12 +341,12 @@ export async function loadSessionWithPath(filePath: string): Promise<LoadedSessi
   // vanished): a vanished winner is torn state, and disk is the safe answer.
   // Never a third candidate.
   if (winner.reason !== "unparseable") return null;
-  await quarantineSession(sessionPath, { documentName: path.basename(filePath) });
+  await quarantineSession(sessionPath, quarantineNaming(filePath));
   if (loserPath === null) return null;
   const loser = await readSessionFile(loserPath, filePath);
   if (loser.ok) return { session: loser.session, path: loserPath };
   if (loser.reason === "unparseable") {
-    await quarantineSession(loserPath, { documentName: path.basename(filePath) });
+    await quarantineSession(loserPath, quarantineNaming(filePath));
   }
   return null;
 }
@@ -463,7 +464,6 @@ async function readSessionFile(
  * `clearAllSessions` consequence: a file quarantined during its own listing
  * no longer ends in `.json`, so "Clear all" neither deletes nor counts it;
  * it is reclaimed by `cleanupSessions` 30 days from the refreshed mtime.
- * Acceptable (corrupt, invisible to every listing, eventually GC'd).
  *
  * `reportOnly` (open-path recovery when the eviction itself failed): the doc
  * may still hold partial state, so neither the fallback clone nor a rename
@@ -1576,7 +1576,7 @@ export async function cleanupStaleTombstones(
   return compacted;
 }
 
-/** Delete sessions older than 30 days */
+/** Delete sessions older than 30 days, except an open scratchpad's: it is the only copy. */
 export async function cleanupSessions(): Promise<number> {
   let cleaned = 0;
   let files: string[];
@@ -1593,7 +1593,7 @@ export async function cleanupSessions(): Promise<number> {
     try {
       const filePath = path.join(SESSION_DIR, file);
       const stat = await fs.stat(filePath);
-      if (now - stat.mtimeMs > SESSION_MAX_AGE) {
+      if (now - stat.mtimeMs > SESSION_MAX_AGE && !(await holdsOpenScratchpad(filePath))) {
         await fs.unlink(filePath);
         cleaned++;
       }
