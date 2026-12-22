@@ -435,3 +435,37 @@ test("the Console new-tab menu opens above the keys to its right", async ({ page
     cleanupFixtureDir(dir);
   }
 });
+
+test("Console dims a reply key that cannot be used yet", async ({ page }) => {
+  const dir = createFixtureDir();
+  const filePath = path.join(dir, "reply.md");
+  writeFileSync(filePath, "A line of text.\n", "utf8");
+  const mcp = new McpTestClient();
+  await mcp.connect();
+  try {
+    await mcp.callTool("tandem_open", { filePath });
+    await mcp.callTool("tandem_comment", { from: 0, to: 6, text: "A comment." });
+    await page.addInitScript(() => {
+      const key = "tandem:settings";
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), theme: "console" }),
+      );
+    });
+    await boot(page);
+    await page.locator("[data-testid='annotations-tab']").click();
+    await page.locator("[data-testid^='reply-btn-']").first().click();
+    const box = page.locator(".art-root textarea");
+    const send = page.locator(".art-root button", { hasText: "Send" });
+    const fill = () => send.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect(send).toBeDisabled();
+    const dimmed = await fill();
+    await box.fill("Yes.");
+    await expect(send).toBeEnabled();
+    expect(await fill()).not.toBe(dimmed);
+  } finally {
+    await cleanupAllOpenDocuments(mcp);
+    await mcp.close();
+    cleanupFixtureDir(dir);
+  }
+});

@@ -438,13 +438,17 @@
 }
 /* The option cards carry inline colours, hence !important. */
 :root[data-theme="console"] .settings-modal .settings-card {
-  background: var(--tandem-lcars-bluegrey) !important;
-  color: var(--tandem-lcars-ink) !important;
-  border-color: transparent !important;
   border-radius: 0 !important;
   font-size: 14px !important;
 }
-:root[data-theme="console"] .settings-modal .settings-card[aria-checked="true"] {
+:root[data-theme="console"] .settings-modal .settings-card:not([aria-disabled="true"], :disabled) {
+  background: var(--tandem-lcars-bluegrey) !important;
+  color: var(--tandem-lcars-ink) !important;
+  border-color: transparent !important;
+}
+:root[data-theme="console"]
+  .settings-modal
+  .settings-card[aria-checked="true"]:not([aria-disabled="true"], :disabled) {
   background: var(--tandem-lcars-orange) !important;
   box-shadow: inset 6px 0 var(--tandem-lcars-ink);
 }
@@ -1550,7 +1554,7 @@
   .highlight-picker-wrap
   > .tandem-toolbar-ctl:first-child {
   border-radius: 20px 0 0 20px;
-  padding-left: 14px;
+  padding-left: var(--lead-pad, 9px);
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="heading"] {
   --key-fill: var(--tandem-lcars-peach);
@@ -1629,7 +1633,7 @@
 }
 /* Decorations are normally on, and the key's word or glyph already says which
    way it will go, so a lit key here would only read as stuck. */
-:root[data-theme="console"] .tandem-fmtbar-wrap .half-main.on:not(:hover) {
+:root[data-theme="console"] .tandem-fmtbar-wrap .half-main.on:not(:hover, :focus-visible) {
   background: var(--tandem-lcars-blue);
   box-shadow: none;
 }
@@ -1640,6 +1644,7 @@
 }
 @media (min-width: 1200px) {
   :root[data-theme="console"] .tandem-fmtbar-wrap {
+    --lead-pad: 14px;
     --key-size: var(--console-band);
     --group-gap: 3px;
     --cut: 3px;
@@ -1668,6 +1673,7 @@
   :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-word]::after {
     content: var(--word-content, attr(data-console-word));
     font-size: 14px;
+    letter-spacing: 0.025em;
   }
 }
 @media (min-width: 1200px) and (max-width: 1359px) {
@@ -1844,7 +1850,7 @@
   border-left: 5px solid var(--band) !important;
   border-radius: 0 !important;
 }
-:root[data-theme="console"] [data-density="full"] .art-root button:disabled {
+:root[data-theme="console"] [data-density="full"] .art-root button:not(.art-toggle):disabled {
   background: var(--tandem-lcars-bluegrey) !important;
 }
 :root[data-theme="console"] [data-density="full"] .ach-time {
@@ -2150,6 +2156,7 @@
     .outline-item,
     .console-footer button,
     .aca-btn,
+    :where(.art-root button:not(.art-toggle)),
     .rail-tab,
     .tandem-toolbar-ctl,
     .chat-send-btn
@@ -2176,7 +2183,7 @@
     .chat-send-btn,
     .pill-row,
     .audience-seg,
-    [data-testid^="reply-btn-"]
+    :where(.art-root button:not(.art-toggle))
   ):focus-visible {
   outline: 2px solid var(--tandem-lcars-ink);
   outline-offset: -3px;
