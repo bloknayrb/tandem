@@ -469,3 +469,66 @@ test("Console dims a reply key that cannot be used yet", async ({ page }) => {
     cleanupFixtureDir(dir);
   }
 });
+
+test("a narrow Console window keeps the open tab and the new-tab menu in view", async ({
+  page,
+}) => {
+  const dir = createFixtureDir();
+  const mcp = new McpTestClient();
+  await mcp.connect();
+  const inWindow = (selector: string) =>
+    page.locator(selector).evaluate((el) => {
+      const { left, right } = el.getBoundingClientRect();
+      return left >= 0 && right <= window.innerWidth;
+    });
+  try {
+    const open = async (name: string) => {
+      const filePath = path.join(dir, name);
+      writeFileSync(filePath, "A line of text.\n", "utf8");
+      await mcp.callTool("tandem_open", { filePath });
+    };
+    await open("one.md");
+    await page.addInitScript(() => {
+      const key = "tandem:settings";
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), theme: "console" }),
+      );
+    });
+    await page.setViewportSize({ width: 800, height: 600 });
+    await boot(page);
+    for (const width of [800, 850]) {
+      await page.setViewportSize({ width, height: 600 });
+      await page.locator("[data-testid='open-file-btn']").click();
+      // Wait out the unroll, then the whole shell has to sit inside the window.
+      await expect
+        .poll(async () => (await page.locator(".nt-morph").boundingBox())?.width ?? 0)
+        .toBeGreaterThan(455);
+      await expect.poll(() => inWindow(".nt-morph")).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".new-tab-menu")).toHaveCount(0);
+    }
+
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await open("two.md");
+    await open("three.md");
+    const active = page.locator(".tab-pill[data-active='true']");
+    await expect(active).toContainText("three.md");
+    // Let the opening tab finish growing: narrowing is what's under test.
+    await expect.poll(async () => (await active.boundingBox())?.width ?? 0).toBeGreaterThan(140);
+    await page.setViewportSize({ width: 800, height: 600 });
+    await expect
+      .poll(() =>
+        active.evaluate((el) => {
+          const strip = el.closest(".tab-scroll-mask")?.getBoundingClientRect();
+          const tab = el.getBoundingClientRect();
+          return !!strip && tab.left >= strip.left - 1 && tab.right <= strip.right + 1;
+        }),
+      )
+      .toBe(true);
+  } finally {
+    await cleanupAllOpenDocuments(mcp);
+    await mcp.close();
+    cleanupFixtureDir(dir);
+  }
+});

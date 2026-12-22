@@ -29,7 +29,7 @@ import {
 } from "../utils/recentFiles.js";
 import { openServerPath } from "../utils/server-paths.js";
 import NewTabMenu from "./NewTabMenu.svelte";
-import { newTabMenuOpensRight } from "./new-tab-placement";
+import { placeNewTabMenu } from "./new-tab-placement";
 import TabItem from "./TabItem.svelte";
 import TabOwnerPopover from "./TabOwnerPopover.svelte";
 import {
@@ -233,7 +233,7 @@ let openBtnEl: HTMLButtonElement | null = $state(null);
 // the menu never spills off-screen. Decided once per open in toggleNewTabMenu; the class
 // flips both the shell anchor (right:0→left:0) and the `+`'s own anchor so the pill stays
 // pinned at the slot either way.
-let openRight = $state(false);
+let placement = $state({ right: false, shift: 0 });
 // A29 (#798): the menu body stays mounted through the close collapse so its height
 // animates 1fr→0fr together with the shell (a box-collapse, not a height-snap the
 // instant it unmounts), then unmounts once the collapse ends. `bodyMounted` also
@@ -834,6 +834,7 @@ $effect(() => {
     // when its children resize — which is why the width-only invalidation
     // effect above exists as well.)
     if (dragSnapshot) invalidateDragGeometry();
+    else revealActiveTab("instant");
     updateScrollState();
   });
   observer.observe(el);
@@ -956,18 +957,13 @@ $effect(() => {
   updateScrollState();
 });
 
-// Auto-scroll active tab into view
-$effect(() => {
+// Keep the active tab in view: on a switch, and when the strip gets narrower.
+function revealActiveTab(behavior: ScrollBehavior) {
   if (!activeTabId || !scrollEl) return;
   const el = scrollEl.querySelector(`[data-testid="tab-${activeTabId}"]`);
-  if (el) {
-    (el as HTMLElement).scrollIntoView({
-      inline: "nearest",
-      block: "nearest",
-      behavior: scrollBehavior,
-    });
-  }
-});
+  el?.scrollIntoView({ inline: "nearest", block: "nearest", behavior });
+}
+$effect(() => revealActiveTab(scrollBehavior));
 
 // Pointer-based reorder. HTML5 DnD can't be used: in the Tauri desktop app
 // `dragDropEnabled: true` (required by native file-drop-to-open) makes the
@@ -1163,13 +1159,14 @@ function toggleNewTabMenu() {
   if (opening) {
     recentFiles = openableRecentFiles(loadRecentFilesCached());
     previouslyFocused = document.activeElement as HTMLElement | null;
-    openRight = openBtnEl
-      ? newTabMenuOpensRight(
-          openBtnEl.getBoundingClientRect(),
-          window.innerWidth,
-          document.documentElement.dataset.theme === "console",
-        )
-      : false;
+    if (openBtnEl) {
+      const preferRight = document.documentElement.dataset.theme === "console";
+      placement = placeNewTabMenu(
+        openBtnEl.getBoundingClientRect(),
+        window.innerWidth,
+        preferRight,
+      );
+    }
   } else {
     closeMenu();
     return;
@@ -1445,7 +1442,7 @@ $effect(() => {
        under TitleBar's `deep` region every one of them would become a window-drag
        handle and swallow mousedown inside an open menu. -->
   <div class="nt-wrap" data-tauri-drag-region="false">
-    <div class="nt-morph" class:open={showRecent} class:filled={showRecent || bodyMounted} class:grow-right={openRight} bind:this={morphEl}>
+    <div class="nt-morph" class:open={showRecent} class:filled={showRecent || bodyMounted} class:grow-right={placement.right} style:--nt-shift="{placement.shift}px" bind:this={morphEl}>
       <button
         bind:this={openBtnEl}
         onclick={toggleNewTabMenu}
@@ -1678,11 +1675,12 @@ $effect(() => {
        morphCollapseMs() MUST match (it returns p1 + p2 + buffer). */
     transition:
       width var(--morph-p1) var(--tandem-ease-out) var(--morph-p2),
+      translate var(--morph-p1) var(--tandem-ease-out) var(--morph-p2),
       border-radius var(--morph-p2) var(--tandem-ease-out),
       box-shadow var(--morph-p1) var(--tandem-ease-out) var(--morph-p2);
   }
   /* Edge guard: when the + slot is too close to the left viewport edge to fit the menu
-     growing left, openRight flips the anchor so the shell grows RIGHT instead. The + must
+     growing left, placement.right flips the anchor so the shell grows RIGHT instead. The + must
      re-anchor to the same (now left) edge so the pill stays pinned at the slot. The width
      animation and capsule radius are direction-symmetric, so the morph reads identically. */
   .nt-morph.grow-right {
@@ -1720,11 +1718,13 @@ $effect(() => {
      it crossfades none↔shadow-2 and the base .nt-morph has no shadow, so closed-at-rest
      there's no double shadow under the +. */
   .nt-morph.open {
+    translate: var(--nt-shift);
     width: min(460px, calc(100vw - 16px)); /* clamp at viewport edge (8px each side) */
     border-radius: var(--tandem-r-4);
     box-shadow: var(--tandem-shadow-2);
     transition:
       width var(--morph-p1) var(--tandem-ease-out),
+      translate var(--morph-p1) var(--tandem-ease-out),
       border-radius var(--morph-p2) var(--tandem-ease-out) var(--morph-p1),
       box-shadow var(--morph-p1) var(--tandem-ease-out);
   }
