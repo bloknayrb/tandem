@@ -660,7 +660,11 @@ describe("config-writer set (#1599 accepted risk)", () => {
 /** Every module that replaces another program's config through
  * `client-config-write.ts`. The census counts its one rename however many
  * callers it has, so a new caller has to be named here. */
-const REPLACE_CLIENT_CONFIG_CALLERS = ["src/server/integrations/opencode-config.ts"];
+const REPLACE_CLIENT_CONFIG_CALLERS = [
+  // Accepted by Bryan 2026-12-22, for Codex's `config.toml`.
+  "src/server/integrations/codex-config.ts",
+  "src/server/integrations/opencode-config.ts",
+];
 
 describe("callers of the shared client-config replace", () => {
   it("are each named, because each one widens the accepted #1599 scope", () => {
