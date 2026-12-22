@@ -96,6 +96,9 @@ test("every key is usable at each size, and the row returns when they don't fit"
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await boot(page);
+  // A release build shows the trial banner here. The next test covers banners;
+  // these sizes are the limits without one.
+  await page.addStyleTag({ content: ".banner-stack { display: none }" });
   for (const [width, height] of [
     [1440, 900],
     [1200, 800],
