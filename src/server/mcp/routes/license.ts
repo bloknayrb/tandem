@@ -308,10 +308,10 @@ export function makeActivateLicenseHandler(
     // from `buildPlan` on a bad `integrations.json`, which is not the key's fault.
     try {
       await deps.getSupervisor?.()?.resumeAfterLicence();
-      onAcpLicenseActivated();
     } catch (err) {
       console.error("[License] Activated, but resuming the launcher failed:", err);
     }
+    onAcpLicenseActivated();
 
     // Re-resolve through the LIVE gate flag rather than returning
     // `activateLicense`'s result directly. That function forces

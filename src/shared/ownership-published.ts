@@ -17,12 +17,17 @@
  */
 
 /** What the badge may call a record (ownership design §10.3): a closed list. */
-export type PublishedDisplayKind =
-  | "Tandem's Claude"
-  | "OpenCode"
-  | "terminal"
-  | "Claude Desktop"
-  | "other app";
+export const PUBLISHED_DISPLAY_KINDS = [
+  "Tandem's Claude",
+  "OpenCode",
+  "terminal",
+  "Claude Desktop",
+  "other app",
+] as const;
+export type PublishedDisplayKind = (typeof PUBLISHED_DISPLAY_KINDS)[number];
+
+/** What the agent Tandem runs may be called: one record, whichever runs. */
+export type TandemAgentName = Extract<PublishedDisplayKind, "Tandem's Claude" | "OpenCode">;
 
 /** How the holder came to hold the document (ownership design §4.1). */
 export type PublishedOwnershipKind = "default" | "claimed" | "opened" | "assigned";

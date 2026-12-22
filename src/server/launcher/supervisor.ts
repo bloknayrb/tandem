@@ -3236,9 +3236,9 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   opts.localPeriod?.subscribe(onLocalPeriodChange);
   // ADR-060: hold/unhold Claude cleanly when switching managed CLI agent without
   // tripping permanent `shuttingDown` or `presenceSuppressed` shutdown latches.
-  subscribeAcpPeriod(opts, (held) => {
+  subscribeAcpPeriod(opts, async (held) => {
     if (shuttingDown) return;
-    withLock(() => onAcpHoldChange(held)).catch((err: unknown) => {
+    await withLock(() => onAcpHoldChange(held)).catch((err: unknown) => {
       console.error("[Launcher] Handling managed-agent switch failed:", err);
     });
   });

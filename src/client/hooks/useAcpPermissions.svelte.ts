@@ -1,15 +1,17 @@
 import {
   ACP_ENABLED,
   type AcpPermissionRequestView,
-  API_ACP_PERMISSIONS,
+  type AcpPermissionsListResponse,
   API_ACP_PERMISSIONS_DECIDE,
   API_ACP_PERMISSIONS_STREAM,
 } from "../../shared/acp/contract";
+import { permissionSummary } from "../panels/acp-permission-text";
 import { desktopAcpAuthHeaders, getDesktopAcpToken } from "../utils/desktop-acp-token";
 import { API_BASE } from "../utils/fileUpload";
 
 /**
- * Reactive SSE-backed permission queue store for managed ACP agents (ADR-060).
+ * The managed agent's permission card, as the server streams it (ADR-060): one
+ * card at a time, and how many wait behind it.
  *
  * Dark-flag invariant: when `ACP_ENABLED` is false, opens ZERO `EventSource`s,
  * makes ZERO fetches, and returns `pending = []`.
@@ -23,17 +25,19 @@ import { API_BASE } from "../utils/fileUpload";
 
 export interface AcpPermissionsStore {
   readonly pending: AcpPermissionRequestView[];
+  /** The card and those behind it. */
   readonly pendingCount: number;
+  readonly waiting: number;
   readonly announcement: string;
   readonly decidingId: string | null;
   readonly error: string | null;
   connect(): Promise<void>;
   disconnect(): void;
-  refresh(): Promise<void>;
   decide(
     requestId: string,
     outcome: "selected" | "cancelled",
     optionId?: string,
+    digest?: string,
   ): Promise<{ ok: boolean; error?: string }>;
   destroy(): void;
 }
@@ -46,24 +50,25 @@ export function createAcpPermissionsStore(opts?: {
   const getActive = opts?.getActive ?? (() => true);
 
   let pending = $state<AcpPermissionRequestView[]>([]);
+  let waiting = $state(0);
   let announcement = $state("");
   let decidingId = $state<string | null>(null);
   let error = $state<string | null>(null);
 
   let destroyed = false;
-  let refreshSeq = 0;
   let connectSeq = 0;
   let source: EventSource | null = null;
   let seenIds = new Set<string>();
 
-  function applyPendingList(next: AcpPermissionRequestView[]): void {
-    const newlyArrived = next.filter((item) => !seenIds.has(item.requestId));
-    seenIds = new Set(next.map((item) => item.requestId));
-    pending = next;
-    if (newlyArrived.length > 0) {
-      const first = newlyArrived[0];
-      announcement = `OpenCode permission requested: ${first.title}`;
-    } else if (next.length === 0 && announcement !== "") {
+  function show(next: AcpPermissionsListResponse): void {
+    const cards = next.pending;
+    const newlyArrived = cards.find((item) => !seenIds.has(item.requestId));
+    seenIds = new Set(cards.map((item) => item.requestId));
+    pending = cards;
+    waiting = next.waiting ?? 0;
+    if (newlyArrived) {
+      announcement = `OpenCode asks for your permission: ${permissionSummary(newlyArrived)}`;
+    } else if (cards.length === 0 && announcement !== "") {
       announcement = "";
     }
   }
@@ -73,23 +78,6 @@ export function createAcpPermissionsStore(opts?: {
     if (source !== null) {
       source.close();
       source = null;
-    }
-  }
-
-  async function refresh(): Promise<void> {
-    if (!isEnabled || destroyed || !getActive()) return;
-    const mySeq = ++refreshSeq;
-    try {
-      const res = await fetch(`${API_BASE}${API_ACP_PERMISSIONS}`, {
-        headers: await desktopAcpAuthHeaders(),
-      });
-      if (destroyed || mySeq !== refreshSeq) return;
-      if (!res.ok) return;
-      const body = (await res.json()) as { pending?: AcpPermissionRequestView[] };
-      if (destroyed || mySeq !== refreshSeq) return;
-      if (Array.isArray(body.pending)) applyPendingList(body.pending);
-    } catch {
-      // transient network error; SSE will reconcile
     }
   }
 
@@ -106,9 +94,9 @@ export function createAcpPermissionsStore(opts?: {
     es.addEventListener("permissions", (ev: MessageEvent) => {
       if (destroyed || source !== es) return;
       try {
-        const payload = JSON.parse(String(ev.data)) as { pending?: AcpPermissionRequestView[] };
+        const payload = JSON.parse(String(ev.data)) as AcpPermissionsListResponse;
         if (Array.isArray(payload.pending)) {
-          applyPendingList(payload.pending);
+          show(payload);
           error = null;
         }
       } catch {
@@ -126,6 +114,7 @@ export function createAcpPermissionsStore(opts?: {
     requestId: string,
     outcome: "selected" | "cancelled",
     optionId?: string,
+    digest?: string,
   ): Promise<{ ok: boolean; error?: string }> {
     if (!isEnabled || destroyed) return { ok: false, error: "ACP is disabled" };
     decidingId = requestId;
@@ -142,6 +131,7 @@ export function createAcpPermissionsStore(opts?: {
           requestId,
           outcome,
           ...(optionId !== undefined ? { optionId } : {}),
+          ...(digest !== undefined ? { digest } : {}),
         }),
       });
       if (destroyed) return { ok: false, error: "Destroyed" };
@@ -150,12 +140,15 @@ export function createAcpPermissionsStore(opts?: {
         const msg =
           typeof body?.message === "string"
             ? body.message
-            : `Permission decision failed (HTTP ${res.status})`;
+            : res.status === 404
+              ? "This request was already over."
+              : "Tandem could not take your answer. Try again.";
         error = msg;
         return { ok: false, error: msg };
       }
-      // Optimistically drop resolved card so double-clicks cannot replay
-      applyPendingList(pending.filter((item) => item.requestId !== requestId));
+      // Dropped here too, so a second click cannot answer it again. Anything
+      // behind it comes with the stream's next frame.
+      show({ pending: pending.filter((item) => item.requestId !== requestId), waiting });
       return { ok: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
@@ -176,7 +169,10 @@ export function createAcpPermissionsStore(opts?: {
       return pending;
     },
     get pendingCount() {
-      return pending.length;
+      return pending.length + waiting;
+    },
+    get waiting() {
+      return waiting;
     },
     get announcement() {
       return announcement;
@@ -189,7 +185,6 @@ export function createAcpPermissionsStore(opts?: {
     },
     connect,
     disconnect,
-    refresh,
     decide,
     destroy,
   };

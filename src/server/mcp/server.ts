@@ -34,6 +34,8 @@ import {
   judgeAcpBindFromRequest,
   mountAcpApiRoutes,
   noteAcpTransportClosed,
+  refuseManagedAgentCall,
+  thenWakeAcp,
 } from "../acp/server-wiring.js";
 import { createAuthMiddleware, isLoopback } from "../auth/middleware.js";
 import { getTokenFilePath, tokenFileIsAuthoritative } from "../auth/token-store.js";
@@ -107,6 +109,7 @@ import {
   isLiveEntry,
   type McpSessionEntry,
   type McpSessionRegistry,
+  type OwnClaudeSessions,
   readClientName,
 } from "./transport-registry.js";
 
@@ -339,7 +342,7 @@ interface TransportIdentity {
    * transport's callback (R3.5). Decides the bind fact, never the record.
    */
   ownerHandle?: { candidate: BindCandidate | null };
-  /** ADR-060: managed ACP agent handle bind candidate judged from `X-Tandem-Acp-Handle`. */
+  /** ADR-060: the managed agent's bind candidate, judged from `X-Tandem-Acp-Handle`. */
   acpBind?: AcpBindCandidate | null;
 }
 
@@ -543,12 +546,9 @@ async function openSession(
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),
     onsessioninitialized: async (sessionId) => {
-      // The bind fact (#2358 PR 3a, R3.9) was judged BEFORE the record is
-      // resolved (in the POST handler). While rule 0 routes (#2358 PR
-      // 3b-2b3a: flag on and the own-spawn seam set, which `index.ts`'s
-      // supervisor setup does since 3b-2b4a), the record is chosen only after the bind is
-      // confirmed below, so a candidate revoked at confirm never lands on
-      // `tandem`. Otherwise the record is chosen here, as before.
+      // The bind fact (#2358 PR 3a, R3.9) was judged BEFORE the record is resolved
+      // (in the POST handler). While rule 0 routes (#2358 PR 3b-2b3a), the record is chosen
+      // only after the bind is confirmed below, so a revoked candidate never lands on `tandem`.
       // Ownership (#2358, ADR-054): which record this transport belongs to.
       // Undefined while ownership is off, and then nothing below differs from
       // before. The record itself is created only once `add` has resolved
@@ -573,21 +573,20 @@ async function openSession(
           `${claudeSessionId ? ` (claude session ${sessionIdForLog(claudeSessionId)})` : ""}` +
           `${clientName ? ` (client ${clientName})` : ""} — ${registry.size} live`,
       );
-      const bound =
-        ownerHandle !== undefined &&
-        noteOwnerHandleBind(
-          registry,
-          sessionId,
-          ownerHandle.candidate,
-          clientId !== undefined ? "bridge" : "direct-http",
-        );
       // Synchronous from `add` to here, so the entry is never seen unrouted.
       const entry = routeAfterBind ? registry.get(sessionId) : undefined;
-      const acpOwner = entry ? confirmAcpTransportBind(acpBind, sessionId) : null;
+      const bound =
+        confirmAcpTransportBind(acpBind, entry) ||
+        (ownerHandle !== undefined &&
+          noteOwnerHandleBind(
+            registry,
+            sessionId,
+            ownerHandle.candidate,
+            clientId !== undefined ? "bridge" : "direct-http",
+          ));
       const routed =
-        acpOwner ??
-        (entry &&
-          resolveTransportRecord({ mcpSessionId: sessionId, claudeSessionId, clientId, bound }));
+        entry &&
+        resolveTransportRecord({ mcpSessionId: sessionId, claudeSessionId, clientId, bound });
       if (entry && routed) {
         entry.ownerId = routed.ownerId;
         noteTransportRegistered(routed.ownerId, { recordKind: routed.recordKind, clientName });
@@ -596,7 +595,6 @@ async function openSession(
     // Fires on DELETE /mcp. Dropping the entry here (rather than only in the
     // DELETE route) also covers session closes the SDK initiates itself.
     onsessionclosed: async (sessionId) => {
-      noteAcpTransportClosed(sessionId);
       await registry.close(sessionId);
       console.error(
         `[Tandem] MCP session closed: ${sessionIdForLog(sessionId)} — ${registry.size} live`,
@@ -718,11 +716,10 @@ export function isClaudeSessionAttached(claudeSessionId: string, sinceMs: number
   return sessions ? hasLiveEntryFor(sessions.list(), claudeSessionId, sinceMs) : false;
 }
 
-/** Whether an MCP client other than the Claude sessions `ownClaudeSessionIds`
- * is live — the launcher supervisor's `otherAiAttached` (#2196), wired in
- * `index.ts`. See `hasLiveEntryOtherThan`. */
-export function isOtherMcpClientLive(ownClaudeSessionIds: ReadonlySet<string>): boolean {
-  return sessions ? hasLiveEntryOtherThan(sessions.list(), ownClaudeSessionIds, Date.now()) : false;
+/** Whether an MCP client other than the Claude sessions `ownClaude` names is live: the launcher
+ * supervisor's `otherAiAttached` (#2196). See `hasLiveEntryOtherThan`. */
+export function isOtherMcpClientLive(ownClaude: OwnClaudeSessions): boolean {
+  return sessions ? hasLiveEntryOtherThan(sessions.list(), ownClaude, Date.now()) : false;
 }
 
 /**
@@ -1060,6 +1057,7 @@ export async function startMcpServerHttp(
       const ownerHandle =
         rawHandle !== undefined ? { candidate: judgeBind(rawHandle, claudeSessionId) } : undefined;
       const acpBind = judgeAcpBindFromRequest(req);
+      if (acpBind === "refused") return sendJsonRpcError(res, 403, -32001, "Agent session ended");
       // From the element that IS the initialize, in a batch too (#2199).
       const clientName = readClientName(
         Array.isArray(body) ? body.find(isInitializeRequest) : body,
@@ -1095,6 +1093,9 @@ export async function startMcpServerHttp(
       return;
     }
 
+    // ADR-060: what a managed agent may call is decided here, not by the agent.
+    const refused = refuseManagedAgentCall(registry.get(readMcpSessionHeader(req)), body);
+    if (refused) return void res.status(200).json(refused);
     await dispatchToSession(req, res, body, jsonrpcId(body));
   });
 
@@ -1348,12 +1349,11 @@ export async function startMcpServerHttp(
   registerChannelRoutes(app, lanAwareApiMiddleware);
 
   // --- Integration wizard endpoints (#477 PR 3c-i) ---
-  // Wizard reads existing entries (PR 3a), reads/writes the integrations file
-  // (PR 1), and stores per-integration secrets in the OS keychain (PR 3b).
-  // Behind a feature flag at the client level — endpoints are always mounted
-  // so future programmatic clients (CLI TTY mode, plugins) can use them too.
+  // Reads existing entries, the integrations file and the OS keychain's secrets.
+  // Behind a feature flag at the client level; the endpoints are always mounted.
+  const appData = resolveAppDataDir();
   registerIntegrationsRoutes(app, largeBody, lanAwareApiMiddleware, {
-    store: createIntegrationsStore(resolveAppDataDir()),
+    store: createIntegrationsStore(appData),
     keychain: createKeychain(),
     readExisting: readExistingTandemEntries,
     serverVersion: APP_VERSION,
@@ -1368,8 +1368,8 @@ export async function startMcpServerHttp(
     // and a successful Apply write it. The supervisor's boot hold reads the
     // same predicate (wired in index.ts).
     walkthrough: {
-      isPending: () => isWalkthroughPending(resolveAppDataDir(), APP_VERSION),
-      markConfirmed: (via) => markWalkthroughConfirmed(resolveAppDataDir(), APP_VERSION, via),
+      isPending: () => isWalkthroughPending(appData, APP_VERSION),
+      markConfirmed: (via) => thenWakeAcp(markWalkthroughConfirmed(appData, APP_VERSION, via)),
     },
   });
 
@@ -1387,7 +1387,7 @@ export async function startMcpServerHttp(
       getSupervisor: launcher.getSupervisor,
       unavailableReason: launcher.unavailableReason,
       startSupervisor: launcher.startSupervisor,
-      store: createIntegrationsStore(resolveAppDataDir()),
+      store: createIntegrationsStore(appData),
       settingsBase: resolveAppDataDir(),
       getSkillRefreshError,
       isClaudeSessionAttached,
@@ -1416,7 +1416,7 @@ export async function startMcpServerHttp(
   });
 
   // --- Managed ACP agent endpoints (ADR-060; 404 while dark) ---
-  mountAcpApiRoutes(app, largeBody, lanAwareApiMiddleware, modelsOwnWindow);
+  mountAcpApiRoutes(app, largeBody, lanAwareApiMiddleware, modelsOwnWindow, registry);
 
   // Serve built client assets when present (populated by `vite build`).
   // Registered after every /mcp, /api, /health and channel route, so those are

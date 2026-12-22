@@ -1,17 +1,25 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
- * Dedicated ACP owner-handle bind seam (ADR-060).
+ * How a managed agent's MCP connection is recognised (ADR-060).
  *
- * Parallel to `owner-handle-bind.ts` (which is a Claude Code singleton requiring
- * `X-Claude-Session-Id === spawn.sessionId`). Giving Claude's handle to
- * `opencode acp` would void `docs/security.md` Route E; instead, each managed
- * ACP spawn mints a fresh `acp_<hex>` handle, registers it here, and passes it
- * over `X-Tandem-Acp-Handle` (or stdio-bridge env) so `mcp/server.ts` binds the
- * child's MCP transport to `{ ownerId: "acp:opencode", recordKind: "acp" }`.
+ * Parallel to `owner-handle-bind.ts`, which is Claude Code's and needs a
+ * Claude session id. Each spawn of a managed agent mints a fresh `acp_<hex>`
+ * handle, and Tandem puts it in the `X-Tandem-Acp-Handle` header of the one
+ * MCP server it names to the agent. A connection carrying the current handle
+ * is the agent Tandem runs: it answers as the `tandem` owner record, and every
+ * tool call it makes passes `acp-tool-gate.ts`. A connection carrying any
+ * other handle is refused rather than treated as an ordinary app, so a child
+ * that outlives its spawn cannot come back as "another session".
  */
 
 const ACP_HANDLE_RE = /^acp_[0-9a-f]{32}$/;
+
+/** How long a run may be without a connection before it counts as cut off. */
+export const ACP_UNBOUND_GRACE_MS = 3_000;
+
+/** How many connections one spawn may hold at once (a repeat is normal). */
+export const MAX_ACP_CONNECTIONS = 8;
 
 export interface AcpSpawnBind {
   readonly serial: number;
@@ -20,104 +28,109 @@ export interface AcpSpawnBind {
 
 interface AcpSpawnState {
   readonly serial: number;
-  readonly ownerId: string;
   readonly handleBuf: Buffer;
-  ended: boolean;
   readonly bound: Set<string>;
+  readonly onFirstBind?: () => void;
+  readonly onUnbound?: () => void;
+  everBound: boolean;
 }
 
 let nextSerial = 1;
-const spawns = new Map<number, AcpSpawnState>();
 let current: AcpSpawnState | null = null;
-let spawnEndedListener:
-  | ((ownerId: string, boundMcpSessionIds: readonly string[]) => void)
-  | undefined;
+let closeConnection: ((mcpSessionId: string) => void) | undefined;
 
 export function mintAcpHandle(): string {
   return `acp_${randomBytes(16).toString("hex")}`;
 }
 
-export function isAcpHandleShape(value: unknown): value is string {
-  return typeof value === "string" && ACP_HANDLE_RE.test(value);
-}
-
-/** Register and activate a managed ACP spawn handle. */
-export function registerAcpSpawn(opts: { agentId: string; handle?: string }): AcpSpawnBind {
-  const handle = opts.handle ?? mintAcpHandle();
-  const state: AcpSpawnState = {
+/** Register a spawn's handle and make it the current one. `onFirstBind` runs
+ *  once, after the first connection carrying it has its owner record;
+ *  `onUnbound` when it has had none for {@link ACP_UNBOUND_GRACE_MS} since. */
+export function registerAcpSpawn(
+  opts: { onFirstBind?: () => void; onUnbound?: () => void } = {},
+): AcpSpawnBind {
+  if (current) endAcpSpawn(current);
+  const handle = mintAcpHandle();
+  current = {
     serial: nextSerial++,
-    ownerId: opts.agentId,
     handleBuf: Buffer.from(handle, "utf8"),
-    ended: false,
     bound: new Set(),
+    everBound: false,
+    ...(opts.onFirstBind ? { onFirstBind: opts.onFirstBind } : {}),
+    ...(opts.onUnbound ? { onUnbound: opts.onUnbound } : {}),
   };
-  spawns.set(state.serial, state);
-  current = state;
-  return { serial: state.serial, handle };
+  return { serial: current.serial, handle };
 }
 
-/** Tear down an ACP spawn handle and zero its secret buffer. Idempotent. */
+/**
+ * Revoke a spawn: its handle stops working and its connections are closed, in
+ * that order and before this returns. Called at the START of every stop, so a
+ * child still shutting down can neither act nor count as somebody. Idempotent.
+ */
 export function endAcpSpawn(spawn: Pick<AcpSpawnBind, "serial">): void {
-  const state = spawns.get(spawn.serial);
-  if (!state) return;
-  const bound = [...state.bound];
-  state.ended = true;
-  state.bound.clear();
+  const state = current;
+  if (!state || state.serial !== spawn.serial) return;
+  current = null;
   state.handleBuf.fill(0);
-  spawns.delete(state.serial);
-  if (current === state) current = null;
-  if (bound.length > 0 && spawnEndedListener) {
+  const bound = [...state.bound];
+  state.bound.clear();
+  for (const id of bound) {
     try {
-      spawnEndedListener(state.ownerId, bound);
+      closeConnection?.(id);
     } catch (err) {
-      console.error("[Tandem][ACP] spawn-ended listener failed:", err);
+      console.error("[Tandem][ACP] closing an ended agent's connection failed:", err);
     }
   }
+}
+
+/** Whether `serial` is the spawn whose handle works now. */
+export function isCurrentAcpSpawn(serial: number): boolean {
+  return current?.serial === serial;
 }
 
 export interface AcpBindCandidate {
   readonly serial: number;
 }
 
-export interface AcpConfirmedOwner {
-  readonly ownerId: string;
-  readonly recordKind: "acp";
-}
-
-/** Constant-time validation of an `X-Tandem-Acp-Handle` header against the current ACP spawn. */
+/** Constant-time check of a presented handle against the current spawn. */
 export function judgeAcpBind(rawHandle: string | undefined): AcpBindCandidate | null {
-  if (!isAcpHandleShape(rawHandle)) return null;
-  const spawn = current;
-  if (!spawn || spawn.ended) return null;
+  if (rawHandle === undefined || !ACP_HANDLE_RE.test(rawHandle) || !current) return null;
+  if (current.bound.size >= MAX_ACP_CONNECTIONS) return null;
   const presented = Buffer.from(rawHandle, "utf8");
-  if (presented.length !== spawn.handleBuf.length) return null;
-  if (!timingSafeEqual(presented, spawn.handleBuf)) return null;
-  return { serial: spawn.serial };
+  if (presented.length !== current.handleBuf.length) return null;
+  return timingSafeEqual(presented, current.handleBuf) ? { serial: current.serial } : null;
 }
 
-export function confirmAcpBind(
-  candidate: AcpBindCandidate,
-  mcpSessionId: string,
-): AcpConfirmedOwner | null {
-  const state = spawns.get(candidate.serial);
-  if (!state || state.ended || current !== state) return null;
+/** Record the connection once it is registered; false when the spawn ended
+ *  meanwhile. The caller sets its owner record in the same synchronous run. */
+export function confirmAcpBind(candidate: AcpBindCandidate, mcpSessionId: string): boolean {
+  const state = current;
+  if (!state || state.serial !== candidate.serial) return false;
   state.bound.add(mcpSessionId);
-  return { ownerId: state.ownerId, recordKind: "acp" };
+  if (!state.everBound) {
+    state.everBound = true;
+    queueMicrotask(() => {
+      if (current === state) state.onFirstBind?.();
+    });
+  }
+  return true;
 }
 
 export function noteAcpBoundTransportRemoved(mcpSessionId: string): void {
-  for (const state of spawns.values()) state.bound.delete(mcpSessionId);
+  const state = current;
+  if (!state?.bound.delete(mcpSessionId) || state.bound.size > 0) return;
+  setTimeout(() => {
+    if (current === state && state.bound.size === 0) state.onUnbound?.();
+  }, ACP_UNBOUND_GRACE_MS).unref();
 }
 
-export function setAcpSpawnEndedListener(
-  listener: ((ownerId: string, boundMcpSessionIds: readonly string[]) => void) | undefined,
-): void {
-  spawnEndedListener = listener;
+/** How to close one MCP connection (the registry's, wired by the MCP server). */
+export function setAcpConnectionCloser(closer: ((mcpSessionId: string) => void) | undefined): void {
+  closeConnection = closer;
 }
 
 export function resetAcpHandleBindForTests(): void {
-  for (const state of spawns.values()) state.handleBuf.fill(0);
-  spawns.clear();
+  current?.handleBuf.fill(0);
   current = null;
-  spawnEndedListener = undefined;
+  closeConnection = undefined;
 }

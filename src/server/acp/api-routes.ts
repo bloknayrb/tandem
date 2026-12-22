@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 
 import {
   type AcpPermissionDecisionRequest,
+  type AcpPermissionsListResponse,
   type AcpSettingsPatch,
   type AcpStatusResponse,
   API_ACP_CANCEL,
@@ -14,27 +15,27 @@ import {
   API_ACP_START,
   API_ACP_STATUS,
   API_ACP_STOP,
-  API_ACP_WORKING_DIRECTORY,
   ERROR_CODE_ACP_DISABLED,
-  ERROR_CODE_ACP_INVALID_CWD,
+  ERROR_CODE_ACP_NOT_SELECTED,
+  ERROR_CODE_ACP_STOP_FAILED,
+  type ManagedAgentKind,
   type ManagedAgentRequest,
 } from "../../shared/acp/contract.js";
 import { isLoopback } from "../auth/middleware.js";
 import { assertLoopbackForMutation } from "../integrations/api-routes.js";
-import { resolveRouteCwd } from "../launcher/supervisor.js";
-import { sendAiRefusal } from "../license/ai-refusal.js";
-import { type Handler, isLoopbackRequest, scrubPathForCaller } from "../mcp/routes/_shared.js";
+import { aiRefusal, sendAiRefusal } from "../license/ai-refusal.js";
+import type { Handler } from "../mcp/routes/_shared.js";
 import {
   mayReadOwnWindowSetting,
   type OwnWindowPolicy,
   refuseNotOwnWindow,
 } from "../models/own-window.js";
-import { resolveAppDataDir } from "../platform.js";
 import { acpEnabled } from "./acp-flag.js";
-import { readAcpSettings, updateAcpSettings } from "./acp-settings.js";
+import type { AcpSettingsStore } from "./acp-settings.js";
+import type { AgentSwitchResult } from "./agent-switch.js";
 import { verifyDesktopAcpToken } from "./desktop-token.js";
-import { getManagedAgent, setManagedAgent } from "./managed-agent.js";
-import type { AcpSupervisor } from "./supervisor.js";
+import { getManagedAgent } from "./managed-agent.js";
+import type { AcpStartResult, AcpSupervisor } from "./supervisor.js";
 
 /**
  * HTTP API routes for managed ACP agents (OpenCode v1, ADR-060).
@@ -46,16 +47,15 @@ import type { AcpSupervisor } from "./supervisor.js";
  *     1. loopback peer (`isLoopback` / `assertLoopbackForMutation`),
  *     2. Tandem's own window (`ownWindow`), AND
  *     3. D5 desktop shared-secret launch header on Tauri sidecars.
- * - `GET /api/acp/status` allowlist-scrubs paths and strips error detail for
- *   non-loopback callers.
+ * - `GET /api/acp/status` gives the error's detail, which may name a folder,
+ *   only to Tandem's own window.
  */
 
 export interface AcpRoutesDeps {
   getSupervisor: () => AcpSupervisor | null;
+  settings: () => AcpSettingsStore;
   ownWindow: OwnWindowPolicy;
-  appDataDir?: string;
-  /** Called when managed agent switches to/from `"opencode"` so Claude supervisor stops or resumes. */
-  onManagedAgentSwitched?: (agent: "claude" | "opencode") => Promise<void> | void;
+  switchAgent: (next: ManagedAgentKind) => Promise<AgentSwitchResult>;
 }
 
 function sendDisabled(res: Response): void {
@@ -103,26 +103,49 @@ function requireOwnWindowRead(
   return false;
 }
 
-function scrubStatusForCaller(req: Request, raw: AcpStatusResponse): AcpStatusResponse {
-  if (isLoopbackRequest(req)) return raw;
-  return {
-    enabled: raw.enabled,
-    managedAgent: raw.managedAgent,
-    agentKind: raw.agentKind,
-    state: raw.state,
-    startMode: raw.startMode,
-    pendingPermissionCount: raw.pendingPermissionCount,
-    ...(raw.agentName ? { agentName: raw.agentName } : {}),
-    ...(raw.workingDirectory
-      ? { workingDirectory: scrubPathForCaller(req, raw.workingDirectory) }
-      : {}),
-    ...(raw.lastError ? { lastError: raw.lastError } : {}),
-    ...(raw.refusal ? { refusal: raw.refusal } : {}),
-  };
+function isOwnWindow(req: Request, ownWindow: OwnWindowPolicy): boolean {
+  return (
+    isLoopback(req.socket.remoteAddress) &&
+    mayReadOwnWindowSetting(ownWindow, req) &&
+    verifyDesktopAcpToken(req)
+  );
+}
+
+/** Answer a Start: what happens next is in the status, not here. */
+function sendStartResult(res: Response, result: AcpStartResult, status: AcpStatusResponse): void {
+  if (result.ok) {
+    res.json(status);
+    return;
+  }
+  if (result.reason === "refused") {
+    sendAiRefusal(res, result.refusal);
+    return;
+  }
+  res.status(409).json({
+    error: "CONFLICT",
+    code: ERROR_CODE_ACP_NOT_SELECTED,
+    message:
+      result.gate === "not-selected"
+        ? "OpenCode is not the agent Tandem runs. Choose it in Settings first."
+        : `OpenCode cannot start now (${result.gate}).`,
+  });
 }
 
 const MAX_SSE_SUBSCRIBERS = 16;
+const NO_CARDS: AcpPermissionsListResponse = { pending: [], waiting: 0 };
 const VALID_START_MODES = new Set(["auto", "on-click", "off"]);
+
+/** A decision, or null for a malformed one. No option means Deny. */
+function readDecision(
+  raw: unknown,
+): Pick<AcpPermissionDecisionRequest, "requestId" | "optionId" | "digest"> | null {
+  const { requestId, outcome, optionId, digest } = (raw ??
+    {}) as Partial<AcpPermissionDecisionRequest>;
+  if (typeof requestId !== "string" || requestId === "") return null;
+  if (outcome === "cancelled") return { requestId };
+  if (outcome !== "selected" || typeof optionId !== "string" || optionId === "") return null;
+  return { requestId, optionId, ...(typeof digest === "string" ? { digest } : {}) };
+}
 
 export function registerAcpRoutes(
   app: Express,
@@ -130,7 +153,6 @@ export function registerAcpRoutes(
   mw: Handler,
   deps: AcpRoutesDeps,
 ): void {
-  const baseDir = deps.appDataDir ?? resolveAppDataDir();
   let activeSseSubscribers = 0;
 
   app.options(API_ACP_STATUS, mw);
@@ -140,17 +162,16 @@ export function registerAcpRoutes(
       return;
     }
     const sup = deps.getSupervisor();
-    const s: AcpStatusResponse = sup
-      ? sup.status()
-      : {
-          enabled: true,
-          managedAgent: getManagedAgent(),
-          agentKind: "opencode",
-          state: "stopped",
-          startMode: readAcpSettings(baseDir).startMode,
-          pendingPermissionCount: 0,
-        };
-    res.json(scrubStatusForCaller(req, s));
+    const { lastErrorDetail, ...status }: AcpStatusResponse = sup?.status() ?? {
+      enabled: true,
+      managedAgent: getManagedAgent(),
+      agentKind: "opencode",
+      state: "stopped",
+      startMode: deps.settings().read().startMode,
+      pendingPermissionCount: 0,
+    };
+    const detailed = lastErrorDetail && isOwnWindow(req, deps.ownWindow);
+    res.json(detailed ? { ...status, lastErrorDetail } : status);
   });
 
   app.options(API_ACP_START, mw);
@@ -161,16 +182,12 @@ export function registerAcpRoutes(
       res.status(503).json({ error: "UNAVAILABLE", message: "ACP supervisor is not initialized." });
       return;
     }
-    const next = await sup.start({ force: true });
-    if (next.state === "unlicensed" && next.refusal) {
-      sendAiRefusal(res, {
-        error: "LICENSE_REQUIRED",
-        kind: next.refusal.reason,
-        message: next.refusal.message,
-      });
+    const refusal = aiRefusal();
+    if (refusal) {
+      sendAiRefusal(res, refusal);
       return;
     }
-    res.json(next);
+    sendStartResult(res, await sup.start(), sup.status());
   });
 
   app.options(API_ACP_STOP, mw);
@@ -189,36 +206,38 @@ export function registerAcpRoutes(
       res.status(503).json({ error: "UNAVAILABLE", message: "ACP supervisor is not initialized." });
       return;
     }
-    const next = await sup.relaunch();
-    if (next.state === "unlicensed" && next.refusal) {
-      sendAiRefusal(res, {
-        error: "LICENSE_REQUIRED",
-        kind: next.refusal.reason,
-        message: next.refusal.message,
-      });
+    const refusal = aiRefusal();
+    if (refusal) {
+      sendAiRefusal(res, refusal);
       return;
     }
-    res.json(next);
+    sendStartResult(res, await sup.relaunch(), sup.status());
   });
 
   app.options(API_ACP_CANCEL, mw);
-  app.post(API_ACP_CANCEL, mw, largeBody, async (req: Request, res: Response) => {
+  app.post(API_ACP_CANCEL, mw, largeBody, (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
-    const sup = deps.getSupervisor();
-    const cancelled = sup ? await sup.cancelActiveTurn() : false;
-    res.json({ ok: true, cancelled });
+    res.json({ ok: true, cancelled: deps.getSupervisor()?.cancel() ?? false });
   });
 
   app.options(API_ACP_PERMISSIONS, mw);
   app.get(API_ACP_PERMISSIONS, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
-    const sup = deps.getSupervisor();
-    res.json({ pending: sup ? sup.permissions.listPending() : [] });
+    res.json(deps.getSupervisor()?.permissions.list() ?? NO_CARDS);
   });
 
   app.options(API_ACP_PERMISSIONS_STREAM, mw);
   app.get(API_ACP_PERMISSIONS_STREAM, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow, true)) return;
+    const sup = deps.getSupervisor();
+    if (!sup) {
+      // Tandem is still starting. An ended stream is opened again by the
+      // browser; an open one would never hear of a card, and an error status
+      // would make it give up for good.
+      res.setHeader("Content-Type", "text/event-stream");
+      res.end();
+      return;
+    }
     if (activeSseSubscribers >= MAX_SSE_SUBSCRIBERS) {
       res.status(429).json({ error: "TOO_MANY_STREAMS", message: "Too many permission streams." });
       return;
@@ -238,12 +257,11 @@ export function registerAcpRoutes(
       }
     };
 
-    const sup = deps.getSupervisor();
-    const writeSnapshot = (pending: unknown) => {
-      safeWrite(`event: permissions\ndata: ${JSON.stringify({ pending })}\n\n`);
+    const writeSnapshot = (): void => {
+      safeWrite(`event: permissions\ndata: ${JSON.stringify(sup.permissions.list())}\n\n`);
     };
-    writeSnapshot(sup ? sup.permissions.listPending() : []);
-    const unsub = sup ? sup.permissions.subscribe((items) => writeSnapshot(items)) : () => {};
+    writeSnapshot();
+    const unsub = sup.permissions.subscribe(writeSnapshot);
     const keepalive = setInterval(() => {
       safeWrite(": ping\n\n");
     }, 25_000);
@@ -262,14 +280,8 @@ export function registerAcpRoutes(
   app.options(API_ACP_PERMISSIONS_DECIDE, mw);
   app.post(API_ACP_PERMISSIONS_DECIDE, mw, largeBody, (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
-    const body = (req.body ?? {}) as Partial<AcpPermissionDecisionRequest>;
-    if (
-      typeof body.requestId !== "string" ||
-      body.requestId.length === 0 ||
-      (body.outcome !== "selected" && body.outcome !== "cancelled") ||
-      (body.outcome === "selected" &&
-        (typeof body.optionId !== "string" || body.optionId.length === 0))
-    ) {
+    const decision = readDecision(req.body);
+    if (!decision) {
       res
         .status(400)
         .json({ error: "BAD_REQUEST", message: "Invalid permission decision payload." });
@@ -280,12 +292,19 @@ export function registerAcpRoutes(
       res.status(404).json({ error: "NOT_FOUND", code: "PERMISSION_NOT_FOUND" });
       return;
     }
-    const result = sup.decidePermission(body.requestId, body.outcome, body.optionId);
+    const { permissions } = sup;
+    const { requestId, optionId, digest } = decision;
+    const allowing =
+      optionId !== undefined && permissions.optionKind(requestId, optionId) === "allow_once";
+    const refusal = allowing ? aiRefusal() : null;
+    if (refusal) {
+      sendAiRefusal(res, refusal);
+      return;
+    }
+    const result = allowing
+      ? permissions.allow(requestId, optionId, digest)
+      : permissions.deny(requestId);
     if (!result.ok) {
-      if (result.code === "LICENSE_REQUIRED" && result.refusal) {
-        sendAiRefusal(res, result.refusal);
-        return;
-      }
       const statusCode = result.code === "PERMISSION_NOT_FOUND" ? 404 : 400;
       res.status(statusCode).json({ error: result.code, code: result.code });
       return;
@@ -307,15 +326,23 @@ export function registerAcpRoutes(
         .json({ error: "BAD_REQUEST", message: "agent must be 'claude' or 'opencode'" });
       return;
     }
-    const next = await setManagedAgent(body.agent, baseDir);
-    await deps.onManagedAgentSwitched?.(next);
-    res.json({ agent: next });
+    const result = await deps.switchAgent(body.agent);
+    if (!result.ok) {
+      const name = result.stillRunning === "opencode" ? "OpenCode" : "Claude";
+      res.status(409).json({
+        error: "CONFLICT",
+        code: ERROR_CODE_ACP_STOP_FAILED,
+        message: `${name} did not close, so Tandem did not switch. End it in your system's task manager, then try again.`,
+      });
+      return;
+    }
+    res.json({ agent: getManagedAgent() });
   });
 
   app.options(API_ACP_SETTINGS, mw);
   app.get(API_ACP_SETTINGS, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
-    res.json(readAcpSettings(baseDir));
+    res.json(deps.settings().read());
   });
   app.post(API_ACP_SETTINGS, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
@@ -333,46 +360,10 @@ export function registerAcpRoutes(
       res.status(400).json({ error: "BAD_REQUEST", message: "Invalid idleTimeoutMs." });
       return;
     }
-    if (typeof body.workingDirectory === "string" && body.workingDirectory.length > 0) {
-      if (resolveRouteCwd(body.workingDirectory) === null) {
-        res.status(400).json({
-          error: "BAD_REQUEST",
-          code: ERROR_CODE_ACP_INVALID_CWD,
-          message: "Working directory must be an existing folder inside your home directory.",
-        });
-        return;
-      }
-    }
-    const updated = await updateAcpSettings(body, baseDir);
-    if ("workingDirectory" in body) {
-      await deps.getSupervisor()?.notifyWorkingDirectoryChanged(updated.workingDirectory);
-    }
+    const settings = deps.settings();
+    const before = settings.read().startMode;
+    const updated = await settings.update(body);
+    if (updated.startMode !== before) await deps.getSupervisor()?.startModeChanged();
     res.json(updated);
-  });
-
-  app.options(API_ACP_WORKING_DIRECTORY, mw);
-  app.post(API_ACP_WORKING_DIRECTORY, mw, largeBody, async (req: Request, res: Response) => {
-    if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
-    const body = (req.body ?? {}) as { workingDirectory?: string | null };
-    if (body.workingDirectory !== null && typeof body.workingDirectory !== "string") {
-      res.status(400).json({ error: "BAD_REQUEST", code: ERROR_CODE_ACP_INVALID_CWD });
-      return;
-    }
-    if (typeof body.workingDirectory === "string" && body.workingDirectory.length > 0) {
-      if (resolveRouteCwd(body.workingDirectory) === null) {
-        res.status(400).json({
-          error: "BAD_REQUEST",
-          code: ERROR_CODE_ACP_INVALID_CWD,
-          message: "Working directory must be an existing folder inside your home directory.",
-        });
-        return;
-      }
-    }
-    const updated = await updateAcpSettings(
-      { workingDirectory: body.workingDirectory || null },
-      baseDir,
-    );
-    await deps.getSupervisor()?.notifyWorkingDirectoryChanged(updated.workingDirectory);
-    res.json({ ok: true, workingDirectory: updated.workingDirectory ?? null });
   });
 }

@@ -65,7 +65,7 @@ describe("AI surface inventory (#1346 discovery)", () => {
    * function; the surface gate's chat check has exactly one place to live only
    * for as long as that stays true.
    */
-  it("chat has exactly one write choke point, with the four callers the doc names", () => {
+  it("chat has exactly one write choke point, with the three callers the doc names", () => {
     const callers = sourcesUnder("src")
       .filter(({ path, src }) => {
         if (path.endsWith("src/server/mcp/awareness.ts")) return false; // the definition
@@ -82,7 +82,6 @@ describe("AI surface inventory (#1346 discovery)", () => {
         "through an existing surface. Do not just widen this list.",
       ].join(" "),
     ).toEqual([
-      "src/server/acp/supervisor.ts",
       "src/server/local-model/collaborator.ts",
       // #1123 part B, R11: Tandem's line at the user's own switch back to
       // Claude, a notice routed through the choke point (licence-refused).
@@ -161,8 +160,11 @@ describe("AI surface inventory (#1346 discovery)", () => {
       "src/server/launcher/supervisor.ts": /\bdecideRefusal\(\)/,
       // row 6: the local-model loop, per run
       "src/server/local-model/collaborator.ts": /\bdecideRefusal\(\)/,
-      // row 7: managed ACP agent (OpenCode, ADR-060) — spawn, relaunch, prompt, allow_once
-      "src/server/acp/supervisor.ts": /\bgetDecideRefusal\(\)/,
+      // row 7: managed ACP agent (OpenCode, ADR-060). Its one gate, read at every spawn
+      // and before every prompt, is wired to the decision; its routes ask it themselves.
+      "src/server/acp/gates.ts": /\bdeps\.refusal\(\)/,
+      "src/server/acp/server-wiring.ts": /\brefusal: aiRefusal\b/,
+      "src/server/acp/api-routes.ts": /\baiRefusal\(\)/,
     };
     const missing = Object.entries(CHOKE_POINTS)
       .filter(([file, call]) => !call.test(stripComments(read(file))))

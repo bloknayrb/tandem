@@ -3,7 +3,10 @@ import {
   type AcpPermissionRequestView,
   type AcpStatusResponse,
 } from "../../shared/acp/contract";
+import { notifyUser } from "../actions/executor";
 import type { AcpPickupInputs } from "../panels/chat-pickup";
+import { acpStatusView } from "../status/acp-status-view";
+import { type OtherAgent, setOtherAgentSource } from "../status/tandem-agent.svelte";
 import { createAcpPermissionsStore } from "./useAcpPermissions.svelte";
 import { createAcpStatusStore } from "./useAcpStatus.svelte";
 
@@ -20,6 +23,8 @@ export interface AcpChatControlsData {
   pickup: AcpPickupInputs | null;
   status: AcpStatusResponse | null;
   pendingPermissions: AcpPermissionRequestView[];
+  /** How many more wait behind the one shown. */
+  waitingPermissions: number;
   permissionAnnouncement: string;
   decidingPermissionId: string | null;
   permissionError: string | null;
@@ -30,11 +35,14 @@ export interface AcpChatControlsData {
     requestId: string,
     outcome: "selected" | "cancelled",
     optionId?: string,
+    digest?: string,
   ) => void | Promise<unknown>;
 }
 
 export interface AcpAppBridge {
   readonly active: boolean;
+  /** The chosen agent is up or starting, so a Start would change nothing. */
+  readonly running: boolean;
   readonly pendingPermissionCount: number;
   readonly chatControls: AcpChatControlsData | null;
   destroy(): void;
@@ -58,6 +66,23 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
     });
   }
 
+  /** A click that failed says why; the status alone would only stay as it was. */
+  async function reportFailure(action: Promise<unknown>): Promise<void> {
+    if (!(await action) && statusStore.error) notifyUser("warning", statusStore.error);
+  }
+  const start = () => void reportFailure(statusStore.start());
+
+  const otherAgent = $derived<OtherAgent | null>(
+    statusStore.isOpencodeActive
+      ? {
+          view: acpStatusView(statusStore.status, permStore.pendingCount, isEnabled),
+          start,
+          turnOff: () => void reportFailure(statusStore.updateSettings({ startMode: "off" })),
+        }
+      : null,
+  );
+  const clearOtherAgent = isEnabled ? setOtherAgentSource(() => otherAgent) : () => {};
+
   const chatControls = $derived<AcpChatControlsData | null>(
     isEnabled
       ? {
@@ -65,21 +90,21 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
           pickup:
             statusStore.isOpencodeActive && statusStore.status
               ? {
-                  active: true,
                   state: statusStore.status.state,
                   pendingPermissions: permStore.pendingCount,
                 }
               : null,
           status: statusStore.status,
           pendingPermissions: permStore.pending,
+          waitingPermissions: permStore.waiting,
           permissionAnnouncement: permStore.announcement,
           decidingPermissionId: permStore.decidingId,
           permissionError: permStore.error,
-          onStart: () => statusStore.start(),
-          onStop: () => statusStore.stop(),
-          onCancel: () => statusStore.cancelTurn(),
-          onDecidePermission: (requestId, outcome, optionId) =>
-            permStore.decide(requestId, outcome, optionId),
+          onStart: start,
+          onStop: () => reportFailure(statusStore.stop()),
+          onCancel: () => reportFailure(statusStore.cancelTurn()),
+          onDecidePermission: (requestId, outcome, optionId, digest) =>
+            permStore.decide(requestId, outcome, optionId, digest),
         }
       : null,
   );
@@ -88,6 +113,10 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
     get active() {
       return statusStore.isOpencodeActive;
     },
+    get running() {
+      const state = statusStore.isOpencodeActive ? statusStore.status?.state : undefined;
+      return state === "starting" || state === "ready" || state === "busy";
+    },
     get pendingPermissionCount() {
       return isEnabled ? permStore.pendingCount : 0;
     },
@@ -95,6 +124,7 @@ export function createAcpAppBridge(opts?: { enabled?: boolean }): AcpAppBridge {
       return chatControls;
     },
     destroy() {
+      clearOtherAgent();
       permStore.destroy();
       statusStore.destroy();
     },

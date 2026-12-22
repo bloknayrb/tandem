@@ -6,11 +6,11 @@ import {
   type ManagedAgentKind,
 } from "../../../shared/acp/contract";
 import { createAcpStatusStore } from "../../hooks/useAcpStatus.svelte";
+import { acpStatusView } from "../../status/acp-status-view";
 
 /**
  * Settings > Integrations section for choosing Tandem's managed CLI agent
- * (Claude Code vs OpenCode via ACP) and configuring OpenCode's start mode,
- * idle timeout, and working directory (ADR-060).
+ * (Claude Code or OpenCode) and OpenCode's start mode (ADR-060).
  *
  * Renders nothing while `ACP_ENABLED` is false.
  */
@@ -23,9 +23,8 @@ let { enabled = ACP_ENABLED }: Props = $props();
 
 const store = createAcpStatusStore({ enabled: untrack(() => enabled), pollMs: 0 });
 let busy = $state(false);
-let cwdDraft = $state("");
-let cwdNotice = $state<string | null>(null);
 let loaded = $state(false);
+const stateView = $derived(acpStatusView(store.status, 0, enabled));
 let destroyed = false;
 
 onDestroy(() => {
@@ -35,10 +34,8 @@ onDestroy(() => {
 
 $effect(() => {
   if (!enabled) return;
-  void store.refresh().then((st) => {
-    if (destroyed) return;
-    cwdDraft = st?.workingDirectory ?? "";
-    loaded = true;
+  void store.refresh().then(() => {
+    if (!destroyed) loaded = true;
   });
 });
 
@@ -52,21 +49,11 @@ async function runAction(fn: () => Promise<unknown>): Promise<void> {
 }
 
 async function selectAgent(agent: ManagedAgentKind): Promise<void> {
-  cwdNotice = null;
   await runAction(() => store.setManagedAgent(agent));
 }
 
 async function selectStartMode(mode: AcpStartMode): Promise<void> {
   await runAction(() => store.updateSettings({ startMode: mode }));
-}
-
-async function saveWorkingDirectory(): Promise<void> {
-  cwdNotice = null;
-  await runAction(async () => {
-    const trimmed = cwdDraft.trim();
-    const res = await store.setWorkingDirectory(trimmed.length > 0 ? trimmed : null);
-    if (!destroyed && !res.ok) cwdNotice = res.error ?? "Couldn't save OpenCode working directory.";
-  });
 }
 </script>
 
@@ -99,7 +86,7 @@ async function saveWorkingDirectory(): Promise<void> {
         disabled={busy}
         onclick={() => selectAgent("opencode")}
       >
-        OpenCode (ACP)
+        OpenCode
       </button>
     </div>
 
@@ -108,7 +95,7 @@ async function saveWorkingDirectory(): Promise<void> {
         <div class="acp-row">
           <span class="acp-label">Status</span>
           <span class="acp-value" data-testid="settings-opencode-acp-state">
-            {store.status.state}
+            {stateView?.label}
           </span>
           <div class="acp-inline-actions">
             <button
@@ -140,6 +127,19 @@ async function saveWorkingDirectory(): Promise<void> {
             </button>
           </div>
         </div>
+        {#if stateView?.tone === "error"}
+          <div class="acp-error" data-testid="settings-opencode-stopped">
+            {stateView.detail}
+            {#if store.status.lastErrorDetail}
+              <pre class="acp-error-detail">{store.status.lastErrorDetail}</pre>
+            {/if}
+          </div>
+        {/if}
+        <p class="settings-hint acp-settings-hint">
+          OpenCode works on the documents that are open in Tandem. It cannot run commands or read
+          other files, and it asks you before it changes text, opens or saves a file, or removes a
+          comment.
+        </p>
 
         <div class="acp-row">
           <span class="acp-label">Start mode</span>
@@ -157,35 +157,6 @@ async function saveWorkingDirectory(): Promise<void> {
               </button>
             {/each}
           </div>
-        </div>
-
-        <div class="acp-cwd-row">
-          <label class="acp-label" for="acp-cwd-input">Working folder</label>
-          <div class="acp-cwd-controls">
-            <input
-              id="acp-cwd-input"
-              type="text"
-              class="acp-cwd-input"
-              data-testid="settings-opencode-cwd-input"
-              bind:value={cwdDraft}
-              placeholder="Default (home directory)"
-              disabled={busy}
-            />
-            <button
-              type="button"
-              class="acp-small-btn"
-              data-testid="settings-opencode-cwd-save"
-              disabled={busy}
-              onclick={saveWorkingDirectory}
-            >
-              Save
-            </button>
-          </div>
-          {#if cwdNotice}
-            <div class="acp-error" role="alert" data-testid="settings-opencode-cwd-error">
-              {cwdNotice}
-            </div>
-          {/if}
         </div>
       </div>
     {/if}
@@ -272,27 +243,14 @@ async function saveWorkingDirectory(): Promise<void> {
     background: var(--tandem-accent-bg);
     color: var(--tandem-accent-fg-strong);
   }
-  .acp-cwd-row {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tandem-space-1);
-  }
-  .acp-cwd-controls {
-    display: flex;
-    gap: var(--tandem-space-2);
-  }
-  .acp-cwd-input {
-    flex: 1;
-    padding: 4px var(--tandem-space-2);
-    border: 1px solid var(--tandem-border);
-    border-radius: var(--tandem-r-2);
-    background: var(--tandem-surface-muted);
-    color: var(--tandem-fg);
-    font-size: var(--tandem-text-xs);
-    font-family: var(--tandem-font-mono);
-  }
   .acp-error {
     font-size: var(--tandem-text-xs);
     color: var(--tandem-error-fg-strong);
+  }
+  .acp-error-detail {
+    margin: var(--tandem-space-1) 0 0;
+    font-family: var(--tandem-font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 </style>

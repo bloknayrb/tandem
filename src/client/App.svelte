@@ -937,7 +937,7 @@ const tandemClaudeControl = $derived<"start" | "turn-off" | null>(
 // while ownership is off (no sentence), so the palette renders as before.
 const NO_PALETTE_DETAILS: ReadonlyMap<string, string> = new Map();
 const paletteDetails = $derived<ReadonlyMap<string, string>>(
-  ownerTakeBackText !== null && !aiReadiness.launcherRunning
+  ownerTakeBackText !== null && !acp.running && !aiReadiness.launcherRunning
     ? new Map([["launcher-start", ownerTakeBackText]])
     : NO_PALETTE_DETAILS,
 );

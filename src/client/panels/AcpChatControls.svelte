@@ -20,7 +20,13 @@ interface Props {
 let { controls, aiDisabled, enabled = ACP_ENABLED }: Props = $props();
 
 const statusView = $derived(
-  controls ? acpStatusView(controls.status, controls.pendingPermissions.length, enabled) : null,
+  controls
+    ? acpStatusView(
+        controls.status,
+        controls.pendingPermissions.length + controls.waitingPermissions,
+        enabled,
+      )
+    : null,
 );
 </script>
 
@@ -66,7 +72,8 @@ const statusView = $derived(
     </div>
   </div>
   <AcpPermissionCard
-    pending={controls.pendingPermissions}
+    card={controls.pendingPermissions[0] ?? null}
+    waiting={controls.waitingPermissions}
     {aiDisabled}
     decidingId={controls.decidingPermissionId}
     error={controls.permissionError}

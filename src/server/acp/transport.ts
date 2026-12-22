@@ -20,7 +20,6 @@ import {
  *   standard JSON-RPC `-32601` Method Not Found error immediately.
  * - **Non-JSON stdout noise** is logged to stderr and ignored rather than
  *   tearing down the session.
- * - **`spawnEpoch` guard** lets callers ignore late callbacks from a prior child.
  */
 
 export const MAX_LINE_BYTES = 4 * 1024 * 1024;
@@ -52,14 +51,14 @@ interface PendingCall {
 }
 
 export interface AcpTransportHandlers {
-  onNotification?: (method: string, params: unknown, epoch: number) => void;
-  onRequest?: (method: string, params: unknown, epoch: number) => Promise<unknown>;
-  onProtocolOverflow?: (bytes: number, epoch: number) => void;
-  onWriteError?: (err: Error, epoch: number) => void;
+  onNotification?: (method: string, params: unknown) => void;
+  onRequest?: (method: string, params: unknown) => Promise<unknown>;
+  onProtocolOverflow?: () => void;
+  /** The connection is over, whoever ended it. Once. */
+  onClosed?: () => void;
 }
 
 export interface AcpTransport {
-  readonly epoch: number;
   request(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
   notify(method: string, params: unknown): void;
   close(reason?: string): void;
@@ -69,10 +68,9 @@ export interface AcpTransport {
 export function createAcpTransport(opts: {
   stdin: Writable;
   stdout: Readable;
-  epoch: number;
   handlers?: AcpTransportHandlers;
 }): AcpTransport {
-  const { stdin, stdout, epoch, handlers } = opts;
+  const { stdin, stdout, handlers } = opts;
   const pending = new Map<JsonRpcId, PendingCall>();
   let nextId = 1;
   let closed = false;
@@ -84,9 +82,7 @@ export function createAcpTransport(opts: {
     try {
       stdin.write(`${JSON.stringify(payload)}\n`);
     } catch (err) {
-      const e = err instanceof Error ? err : new Error(String(err));
-      handlers?.onWriteError?.(e, epoch);
-      close(`stdin write failed: ${e.message}`);
+      close(`stdin write failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -104,7 +100,7 @@ export function createAcpTransport(opts: {
       return;
     }
     void handlers
-      .onRequest(method, params, epoch)
+      .onRequest(method, params)
       .then((result) => {
         if (!closed) sendResponse(id, result);
       })
@@ -145,7 +141,7 @@ export function createAcpTransport(opts: {
     }
     if (msg.method !== undefined) {
       try {
-        handlers?.onNotification?.(msg.method, msg.params, epoch);
+        handlers?.onNotification?.(msg.method, msg.params);
       } catch (err) {
         console.error("[Tandem][ACP] notification handler error:", err);
       }
@@ -174,10 +170,10 @@ export function createAcpTransport(opts: {
     dispatchMessage(env.data);
   };
 
-  const overflow = (bytes: number): void => {
+  const overflow = (): void => {
     lineBuffer = "";
     lineBufferBytes = 0;
-    handlers?.onProtocolOverflow?.(bytes, epoch);
+    handlers?.onProtocolOverflow?.();
     close(`ACP stdout line exceeded ${MAX_LINE_BYTES} bytes`);
   };
 
@@ -188,7 +184,7 @@ export function createAcpTransport(opts: {
     // Enforce the 4 MiB line buffer cap BEFORE splitting so a single huge
     // non-newline chunk cannot allocate unbounded memory.
     if (lineBufferBytes + chunkBytes > MAX_LINE_BYTES && !text.includes("\n")) {
-      overflow(lineBufferBytes + chunkBytes);
+      overflow();
       return;
     }
     const combined = lineBuffer + text;
@@ -197,14 +193,14 @@ export function createAcpTransport(opts: {
     const remainderBytes = Buffer.byteLength(remainder, "utf8");
     for (const line of parts) {
       if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
-        overflow(Buffer.byteLength(line, "utf8"));
+        overflow();
         return;
       }
       processLine(line);
       if (closed) return;
     }
     if (remainderBytes > MAX_LINE_BYTES) {
-      overflow(remainderBytes);
+      overflow();
       return;
     }
     lineBuffer = remainder;
@@ -219,7 +215,6 @@ export function createAcpTransport(opts: {
   };
 
   const onStdinError = (err: Error): void => {
-    handlers?.onWriteError?.(err, epoch);
     close(`ACP stdin error: ${err.message}`);
   };
 
@@ -248,6 +243,7 @@ export function createAcpTransport(opts: {
       entry.reject(err);
     }
     pending.clear();
+    handlers?.onClosed?.();
   };
 
   const request = (method: string, params: unknown, timeoutMs?: number): Promise<unknown> => {
@@ -273,7 +269,6 @@ export function createAcpTransport(opts: {
   };
 
   return {
-    epoch,
     request,
     notify,
     close,

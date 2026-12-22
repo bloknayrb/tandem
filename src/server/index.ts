@@ -105,13 +105,8 @@ import {
   applyUserOpenDefaultToDocuments,
   forgetChatMessageOwners,
   keyedDeliveryRounds,
-  noteFailedBind,
-  noteOwnSpawnStarted,
-  noteTandemPresence,
-  noteTandemRunStart,
   replayModeKnownAfterSupervisorStart,
   setDeliveryRoundOpener,
-  setLauncherFactsSource,
   setOldestWaitingProbe,
   setOpenDocumentIdsSource,
   setOwnershipChatPublishSink,
@@ -121,10 +116,6 @@ import {
   setOwnershipPublishSink,
   setOwnershipSeqSource,
   setOwnershipTransportMode,
-  setOwnSpawnSource,
-  setRequestWakeSink,
-  setStartOrWakeSink,
-  setTandemPresenceSource,
   setWaitingProbe,
   tandemWorkWaiting,
   undoClientChatWrites,
@@ -200,6 +191,12 @@ let launcherUnavailableReason: import("../shared/launcher/contract.js").Launcher
  */
 let launcherStartInflight = false;
 
+/** What the MCP listener bound, or null before it has. */
+function boundMcpAddress(): { address: string; port: number } | null {
+  const addr = httpServer?.address();
+  return addr && typeof addr === "object" ? { address: addr.address, port: addr.port } : null;
+}
+
 /**
  * Create and start the Claude Code supervisor. Idempotent and concurrency-safe.
  *
@@ -246,47 +243,17 @@ async function startLauncherSupervisor(): Promise<void> {
       // local model answers it. Never held while dark (guard 1 reads Claude
       // until primed, and priming happens only under the flag).
       localPeriod: { held: inLocalPeriod, subscribe: subscribeLocalPeriod },
-      acpPeriod: acpServer.acpPeriodForClaudeLauncher,
+      acpPeriod: acpServer.claudeHold,
       // The waiting decision (#2358 PR 3b-2b1c-a): a start-or-wake pass asks
       // it before it wakes or starts anything. Read only flag on.
       workWaiting: tandemWorkWaiting,
       // The address the MCP listener actually bound (#2358 PR 3a, Ruling D14),
       // never the configured host: the run MCP config names it.
-      getBoundMcpAddress: () => {
-        const addr = httpServer?.address();
-        return addr !== null && addr !== undefined && typeof addr === "object"
-          ? { address: addr.address, port: addr.port }
-          : null;
-      },
+      getBoundMcpAddress: boundMcpAddress,
     });
-    // The switch-on (#2358 PR 3b-2b4a): ownership reads the supervisor's
-    // presence and own spawn, and hears each presence change and each spawn's
-    // start. Before `start()`, so the first spawn is heard. Flag off all of it
-    // is inert: the supervisor announces nothing and ownership returns at its
-    // flag check.
-    const sup = launcherSupervisor;
-    setTandemPresenceSource(() => launcherSupervisor?.tandemPresence?.().isPresent() === true);
-    sup.tandemPresence?.().subscribe(noteTandemPresence);
-    sup.tandemPresence?.().onSpawnStarted(noteOwnSpawnStarted);
-    // Take-back, the self re-owe and their wake at each run start (#2358 PR
-    // 3b-2b4b), after presence's announcement in the same synchronous run.
-    sup.tandemPresence?.().onRunStart(noteTandemRunStart);
-    // The failed-bind wake (#2358 PR 3b-2b5; ownership design §8.7): once a
-    // later turn sees presence ended, the live unbound child is woken for the
-    // work it left unowned. `noteFailedBind` defers itself, so nothing runs
-    // inside the supervisor's emit.
-    sup.tandemPresence?.().onFailedBind(noteFailedBind);
-    // The published state's launcher facts (#2358 PR 5a-3; ownership design
-    // §10.2): the badge's hints and stale flag and the composer summary read
-    // them, and each change asks a republish. Flag off the facts are null and
-    // no change is ever told.
-    setLauncherFactsSource(() => launcherSupervisor?.tandemPresence?.().launcherFacts() ?? null);
-    sup.tandemPresence?.().onFactsChanged(requestOwnershipPublish);
-    requestOwnershipPublish();
-    setOwnSpawnSource(
-      () => sup.ownSpawn?.() ?? null,
-      (id) => sup.isOwnChildSession?.(id) === true,
-    );
+    // Ownership hears this supervisor through the agent seam (#2358, ADR-060).
+    // Before `start()`, so the first spawn is heard.
+    acpServer.connectClaudeLauncher(launcherSupervisor);
     await launcherSupervisor.start();
     // The mode observer's ask, if a window wrote the mode before this
     // supervisor could hear it (#2358, the restart question). Flag off: nothing.
@@ -369,13 +336,14 @@ async function shutdown(signal: string) {
   // must not be able to observe it unset.
   if (!markShuttingDown()) return;
   console.error(`[Tandem] ${signal} received, saving session...`);
+  // Cut off at once, awaited below: its exit must not hold up the saves.
+  const agentGone = acpServer.stopForShutdown();
   try {
     unwatchAll();
     // Abort any in-flight local-model run before tearing down (no-op while dark)
     // so its loop stops issuing writes during shutdown. The run's AbortController
     // cancels the in-flight model fetch, so this unwinds promptly.
     await stopLocalModelCollaborator();
-    await acpServer.stopAcpServerForShutdown();
     // Stop the timer BEFORE the flush so it can't fire concurrently with it
     // (the savingDocs lock would make that safe per-doc, but redundant saves
     // during teardown are pure noise).
@@ -418,8 +386,7 @@ async function shutdown(signal: string) {
   // never settled would strand the store lockfile. Terminating a worker mid-exec
   // was measured at 4.7-9.8 ms, and the whole shutdown at 5 ms against a live
   // `(a+)+$` with the hard timer disabled, so the ceiling should never be
-  // reached; it exists so that a wedged terminate costs a leaked handle at exit
-  // instead of a lockfile the next launch has to reclaim.
+  // reached; with it a wedged terminate costs a leaked handle, not a lockfile.
   try {
     let settleTimer: NodeJS.Timeout | undefined;
     await Promise.race([
@@ -433,9 +400,8 @@ async function shutdown(signal: string) {
     console.error("[Tandem] search worker shutdown failed:", err);
   }
   // Stop the launcher BEFORE we tear down everything else — supervisor.stop()
-  // signals the reaper, which reaps Claude. If we skip this and just
-  // process.exit(0), the OS-level Job Object (Windows) / PDEATHSIG (Linux) /
-  // kqueue (macOS) still kills Claude.
+  // signals the reaper, which reaps Claude. Without this, the Job Object
+  // (Windows), PDEATHSIG (Linux) or kqueue (macOS) still kills Claude.
   //
   // The flush window is POSIX-ONLY, and this comment used to claim it
   // unconditionally (#1823 item 4). On Unix the reaper installs SIGTERM/SIGINT
@@ -448,6 +414,7 @@ async function shutdown(signal: string) {
   // (`launcher/supervisor.ts`) is NOT dead code there; the reaper exits at once
   // so the wait resolves immediately, and only the SIGKILL escalation below it
   // is unreachable on Windows.
+  await agentGone;
   if (launcherSupervisor) {
     try {
       await launcherSupervisor.stop();
@@ -922,16 +889,11 @@ async function main() {
   // ownership's step 5 asks when a document goes to Tandem's Claude. Beside
   // the handover for the same reason; only a flag-on `setDocOwner` asks it.
   setWaitingProbe(documentWaiting);
-  // The forward from step 5 to the supervisor's start-or-wake (#2358 PR
-  // 3b-2b1c-a). Reads `launcherSupervisor` at call time: null (stdio, a
-  // disabled or deferred launcher, a failed creation, the boot before the
-  // supervisor exists) does nothing. Beside the probe for the same reason;
-  // only a flag-on `startOrWake` calls it.
-  setStartOrWakeSink((cause) => launcherSupervisor?.startOrWake?.(cause));
-  // The run start's wake (#2358 PR 3b-2b4b; ownership design §8.2, §8.6): the
-  // supervisor's `requestWake`, which asks the licence at its writer. Read at
-  // call time like the sink above; only a flag-on `noteTandemRunStart` calls it.
-  setRequestWakeSink(() => launcherSupervisor?.requestWake?.());
+  // Which agent Tandem runs, for everything ownership asks of it: presence,
+  // the own spawn, the launcher's facts, start-or-wake and the run start's wake
+  // (#2358, ADR-060). Beside the probe for the same reason; it answers "none"
+  // until an agent exists, and only a flag-on ownership ever asks.
+  acpServer.installAgentSeam();
   // The `ownership` frame on `/api/wake` (#2358 PR 3b-2d; ownership design
   // §4.4, §8.6, §8.7): a change of owner that leaves work waiting for a
   // session other than Tandem's Claude, or for nobody. The writer asks the
@@ -1213,15 +1175,22 @@ async function main() {
     // precedence and is the only thing the tests pin; re-testing the raw env
     // var here would be a second source of truth that CI could not catch
     // drifting from the first.
-    acpServer.primeAcpManagedAgent();
-    if (launcherUnavailableReason === "deferred-autostart") {
+    acpServer.prime();
+    const deferred = launcherUnavailableReason === "deferred-autostart";
+    if (deferred) {
       console.error(
         "[Tandem] Autostart launch — deferring the Claude Code launcher until the window is opened",
       );
     } else if (launcherUnavailableReason !== "disabled-by-env") {
       await startLauncherSupervisor();
     }
-    acpServer.initAcpServer({ mcpPort });
+    acpServer.init({
+      mcpAddress: boundMcpAddress,
+      otherAiLive: isOtherMcpClientLive,
+      walkthroughPending: () => isWalkthroughPending(resolveAppDataDir(), APP_VERSION),
+      launcherDisabled: launcherUnavailableReason === "disabled-by-env",
+      deferred,
+    });
   } else {
     // Ownership (#2358): stdio mode answers every tool call as one `local`
     // record (ownership design §3.1 rule 4). Then the boot default rule, as in

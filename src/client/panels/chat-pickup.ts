@@ -1,4 +1,4 @@
-import { ACP_ENABLED, type AcpSupervisorState } from "../../shared/acp/contract";
+import type { AcpSupervisorState } from "../../shared/acp/contract";
 import { BYO_MODELS_ENABLED, DELIVERY_STALL_MS } from "../../shared/constants";
 import { DEFAULT_RUN_DEADLINE_MS, effectiveLocalRun } from "../../shared/local-run";
 import { isInProgressMarker, isSupersededMarker } from "../../shared/sanitize";
@@ -44,10 +44,8 @@ export type ChatPickup =
   | { kind: "acp-waiting-permission" };
 
 export interface AcpPickupInputs {
-  readonly active: boolean;
   readonly state: AcpSupervisorState;
   readonly pendingPermissions: number;
-  readonly enabled?: boolean;
 }
 
 /**
@@ -79,7 +77,7 @@ export const PICKUP_MAX_AGE_MS = 10 * 60_000;
 
 /** The managed agent's row, while it has a turn or is asking for permission. */
 function acpPickup(acp: AcpPickupInputs | null): ChatPickup | null {
-  if (!acp?.active || !(acp.enabled ?? ACP_ENABLED)) return null;
+  if (!acp) return null;
   if (acp.pendingPermissions > 0) return { kind: "acp-waiting-permission" };
   return acp.state === "busy" || acp.state === "starting" ? { kind: "acp-working" } : null;
 }

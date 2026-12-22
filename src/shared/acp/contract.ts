@@ -19,20 +19,8 @@ export const ACP_ENABLED = false;
 export const TANDEM_DESKTOP_ACP_TOKEN_ENV = "TANDEM_DESKTOP_ACP_TOKEN";
 /** HTTP header carrying the desktop per-launch ACP secret on Tauri sidecars (ADR-060 D5). */
 export const TANDEM_DESKTOP_ACP_HEADER = "x-tandem-desktop-acp-token";
-/** HTTP header binding a managed ACP child's MCP session to its ACP ownership record. */
+/** HTTP header that marks an MCP connection as the managed agent's current run. */
 export const TANDEM_ACP_HANDLE_HEADER = "x-tandem-acp-handle";
-
-/** Forward `TANDEM_ACP_HANDLE` on loopback upstream requests only. */
-export function applyAcpHandleHeader(
-  baseUrl: string,
-  env: Record<string, string | undefined>,
-  headers: Record<string, string>,
-): void {
-  const handle = env.TANDEM_ACP_HANDLE;
-  if (handle && /^http:\/\/(127\.0\.0\.1|\[::1\]|localhost)(:\d+)?(\/|$)/.test(baseUrl)) {
-    headers[TANDEM_ACP_HANDLE_HEADER] = handle;
-  }
-}
 
 // --- API paths ---------------------------------------------------------------
 
@@ -46,7 +34,6 @@ export const API_ACP_PERMISSIONS_STREAM = "/api/acp/permissions/stream";
 export const API_ACP_PERMISSIONS_DECIDE = "/api/acp/permissions/decide";
 export const API_ACP_MANAGED_AGENT = "/api/acp/managed-agent";
 export const API_ACP_SETTINGS = "/api/acp/settings";
-export const API_ACP_WORKING_DIRECTORY = "/api/acp/working-directory";
 
 // --- Managed agent selector --------------------------------------------------
 
@@ -67,13 +54,11 @@ export type AcpStartMode = "auto" | "on-click" | "off";
 export interface AcpSettings {
   startMode: AcpStartMode;
   idleTimeoutMs: number;
-  workingDirectory?: string;
 }
 
 export interface AcpSettingsPatch {
   startMode?: AcpStartMode;
   idleTimeoutMs?: number;
-  workingDirectory?: string | null;
 }
 
 // --- ACP status --------------------------------------------------------------
@@ -96,13 +81,17 @@ export type AcpErrorCode =
   | "protocol-error"
   | "crashed"
   | "unlicensed"
-  | "spawn-failed";
-
-export interface AcpConfigOptionSummary {
-  id: string;
-  name: string;
-  currentValue?: string;
-}
+  | "spawn-failed"
+  /** A version of the agent Tandem has not been built for. */
+  | "unsupported-version"
+  /** The agent did not take the limits Tandem gave it, so it was stopped. */
+  | "policy-not-applied"
+  /** It started but never connected back to Tandem. */
+  | "bind-failed"
+  /** It would not exit, so no other agent may start. */
+  | "stop-failed"
+  /** Tandem's empty folder for the agent has something in it. */
+  | "workdir-not-empty";
 
 export interface AcpStatusResponse {
   enabled: boolean;
@@ -110,9 +99,6 @@ export interface AcpStatusResponse {
   agentKind: "opencode";
   state: AcpSupervisorState;
   agentName?: string;
-  agentVersion?: string;
-  sessionId?: string;
-  workingDirectory?: string;
   startMode: AcpStartMode;
   pendingPermissionCount: number;
   lastError?: AcpErrorCode;
@@ -123,16 +109,11 @@ export interface AcpStatusResponse {
     message: string;
     buyUrl?: string;
   };
-  configOptions?: AcpConfigOptionSummary[];
 }
 
 // --- ACP permissions (ADR-060 D6) --------------------------------------------
 
-/**
- * Only safe per-call / reject kinds are exposed in v1 (ADR-060 D6 omits
- * `allow_always` to avoid persisting broad shell/write rules in OpenCode's
- * global config).
- */
+/** "Always allow" is never offered: it would be saved in the agent's own config. */
 export type AcpPermissionOptionKind = "allow_once" | "reject_once" | "reject_always";
 
 export interface AcpPermissionOptionView {
@@ -140,33 +121,63 @@ export interface AcpPermissionOptionView {
   kind: AcpPermissionOptionKind;
 }
 
-export interface AcpPermissionDiffView {
-  path?: string;
-  oldText?: string;
-  newText?: string;
+/** Why a card has no working Allow. */
+export type AcpPermissionBlock =
+  /** The agent has not said yet what exactly it wants to do. */
+  | "waiting-for-details"
+  /** More text than a person can check on a card. */
+  | "too-long"
+  /** What it would act on is not open in Tandem, or was not named. */
+  | "unknown-target"
+  /** It sent something Tandem's tool does not know. */
+  | "unknown-argument"
+  /** The agent described the same call in two different ways. */
+  | "details-disagree";
+
+/** What the call acts on, looked up by Tandem and never taken from the agent. */
+export interface AcpPermissionTarget {
+  /** A file name, or who wrote the comment. */
+  name: string;
+  /** The file's full path, or the comment's text. */
+  detail?: string;
+}
+
+/** One argument of the call, whole. Hidden characters are shown as tokens. */
+export interface AcpPermissionField {
+  name: string;
+  value: string;
 }
 
 export interface AcpPermissionRequestView {
   requestId: string;
-  toolCallId: string;
-  title: string;
-  toolKind?: string;
-  commandPreview?: string;
-  locations: string[];
-  diffs: AcpPermissionDiffView[];
+  /** The Tandem tool, e.g. `tandem_edit`. */
+  tool: string;
+  target?: AcpPermissionTarget;
+  fields: AcpPermissionField[];
+  /** The agent's own words for the call; never what the decision rests on. */
+  agentTitle?: string;
+  /** Set while Allow is refused. */
+  blocked?: AcpPermissionBlock;
+  /** Names exactly what is shown; an Allow must send it back. */
+  digest: string;
   options: AcpPermissionOptionView[];
   createdAt: number;
   expiresAt: number;
 }
 
 export interface AcpPermissionsListResponse {
+  /** The one card being asked about, or none. */
   pending: AcpPermissionRequestView[];
+  /** How many more are queued behind it. */
+  waiting: number;
 }
 
 export interface AcpPermissionDecisionRequest {
   requestId: string;
   outcome: "selected" | "cancelled";
   optionId?: string;
+  /** The card's digest; required to allow. */
+  digest?: string;
 }
 
 export interface AcpPermissionDecisionResponse {
@@ -178,4 +189,5 @@ export const ERROR_CODE_ACP_DISABLED = "ACP_DISABLED";
 export const ERROR_CODE_ACP_LICENSE_REQUIRED = "LICENSE_REQUIRED";
 export const ERROR_CODE_ACP_PERMISSION_NOT_FOUND = "PERMISSION_NOT_FOUND";
 export const ERROR_CODE_ACP_INVALID_OPTION = "INVALID_OPTION";
-export const ERROR_CODE_ACP_INVALID_CWD = "INVALID_CWD";
+export const ERROR_CODE_ACP_NOT_SELECTED = "ACP_NOT_SELECTED";
+export const ERROR_CODE_ACP_STOP_FAILED = "ACP_STOP_FAILED";

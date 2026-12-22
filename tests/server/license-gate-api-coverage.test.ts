@@ -252,11 +252,6 @@ const ROUTE_GATES: RouteGate[] = [
     gate: "open",
     why: "writes Tandem's own ACP start-mode and idle-timeout settings; starts nothing and turning OpenCode off must work keyless",
   },
-  {
-    constant: "API_ACP_WORKING_DIRECTORY",
-    gate: "open",
-    why: "updates the ACP working directory setting; if an agent is running, relaunch refuses downstream in the ACP supervisor",
-  },
 ];
 
 /** A handler that answers the licence refusal in its own body. */

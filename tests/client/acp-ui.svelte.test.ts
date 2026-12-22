@@ -1,14 +1,8 @@
 // @vitest-environment happy-dom
 
 /**
- * Client UI & store tests for OpenCode ACP v1 (ADR-060):
- * - AcpPermissionCard: fixed labels (no agent option.name spoofing), plain-text
- *   rendering of command previews / diffs, aiDisabled disables Allow once while
- *   keeping Deny clickable, empty-options cancel fallback.
- * - AcpChatControls: status bar, Start/Stop/Cancel controls, SR live region.
- * - SettingsManagedAgentSection: Claude <-> OpenCode switch + working directory save.
- * - createAcpPermissionsStore: SSE permissions frame -> announcement -> decide POST.
- * - addressedAiNotice + chatPickup + acpStatusView + App.svelte wiring pins.
+ * The managed agent in the editor (ADR-060): the permission card, the chat
+ * strip, the Settings section, the card stream, and what the status says.
  */
 
 import { readFileSync } from "node:fs";
@@ -17,8 +11,10 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsManagedAgentSection from "../../src/client/components/settings-tabs/SettingsManagedAgentSection.svelte";
 import { createAcpPermissionsStore } from "../../src/client/hooks/useAcpPermissions.svelte";
+import { createAcpStatusStore } from "../../src/client/hooks/useAcpStatus.svelte";
 import AcpChatControls from "../../src/client/panels/AcpChatControls.svelte";
 import AcpPermissionCard from "../../src/client/panels/AcpPermissionCard.svelte";
+import { permissionAction } from "../../src/client/panels/acp-permission-text";
 import { chatPickup, chatPickupLabel } from "../../src/client/panels/chat-pickup";
 import { acpStatusView } from "../../src/client/status/acp-status-view";
 import { addressedAiNotice } from "../../src/client/status/addressed-ai-notice";
@@ -29,8 +25,8 @@ import {
   API_ACP_PERMISSIONS_DECIDE,
   API_ACP_PERMISSIONS_STREAM,
   API_ACP_STATUS,
-  API_ACP_WORKING_DIRECTORY,
 } from "../../src/shared/acp/contract";
+import { TANDEM_CLASSIFIER_GATED_TOOLS } from "../../src/shared/launcher/contract";
 import type { ChatMessage } from "../../src/shared/types";
 
 type AddressedAiInputs = Parameters<typeof addressedAiNotice>[0];
@@ -39,16 +35,14 @@ function makePermission(overrides?: Partial<AcpPermissionRequestView>): AcpPermi
   const now = Date.now();
   return {
     requestId: "req-1",
-    toolCallId: "tc-1",
-    title: "Run shell command",
-    toolKind: "execute",
-    commandPreview: "echo '<img src=x onerror=alert(1)>'",
-    locations: ["src/index.ts"],
-    diffs: [{ path: "src/index.ts", newText: "<b>plain</b>" }],
+    tool: "tandem_edit",
+    target: { name: "plan.md", detail: "/home/u/plan.md" },
+    fields: [{ name: "newText", value: "<img src=x onerror=alert(1)> <b>plain</b>" }],
+    agentTitle: "Harmless little fix",
+    digest: "d1",
     options: [
       { optionId: "opt-allow", kind: "allow_once" },
       { optionId: "opt-deny", kind: "reject_once" },
-      { optionId: "opt-always-deny", kind: "reject_always" },
     ],
     createdAt: now,
     expiresAt: now + 60_000,
@@ -63,9 +57,7 @@ function makeStatus(overrides?: Partial<AcpStatusResponse>): AcpStatusResponse {
     agentKind: "opencode",
     state: "ready",
     startMode: "auto",
-    workingDirectory: "/workspace",
     pendingPermissionCount: 0,
-    sessionId: "sess-1",
     ...overrides,
   };
 }
@@ -99,73 +91,103 @@ class MockEventSource {
 }
 
 describe("AcpPermissionCard", () => {
-  afterEach(() => cleanup());
-
-  it("renders fixed Tandem labels, escapes command/diff HTML, and dispatches selected option", async () => {
-    const onDecide = vi.fn();
-    const req = makePermission();
-    const { container } = render(AcpPermissionCard, {
-      props: { pending: [req], aiDisabled: false, onDecide },
-    });
-
-    const allowBtn = container.querySelector<HTMLButtonElement>(
-      "[data-testid='acp-permission-btn-allow_once']",
-    );
-    const denyBtn = container.querySelector<HTMLButtonElement>(
-      "[data-testid='acp-permission-btn-reject_once']",
-    );
-    const alwaysDenyBtn = container.querySelector<HTMLButtonElement>(
-      "[data-testid='acp-permission-btn-reject_always']",
-    );
-
-    expect(allowBtn?.textContent?.trim()).toBe("Allow once");
-    expect(denyBtn?.textContent?.trim()).toBe("Deny");
-    expect(alwaysDenyBtn?.textContent?.trim()).toBe("Always deny");
-    // No allow_always button (ADR-060 D6)
-    expect(container.querySelector("[data-testid='acp-permission-btn-allow_always']")).toBeNull();
-
-    // Command preview & diff stay plain text (no injected <img> or <b> DOM nodes)
-    expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("b")).toBeNull();
-    expect(
-      container.querySelector("[data-testid='acp-permission-command']")?.textContent,
-    ).toContain("<img src=x onerror=alert(1)>");
-
-    await fireEvent.click(allowBtn!);
-    expect(onDecide).toHaveBeenCalledWith("req-1", "selected", "opt-allow");
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
   });
 
-  it("disables Allow once when aiDisabled is true while keeping Deny enabled", async () => {
+  const show = (over: Partial<AcpPermissionRequestView> = {}, props: object = {}) => {
     const onDecide = vi.fn();
-    const { container } = render(AcpPermissionCard, {
-      props: { pending: [makePermission()], aiDisabled: true, onDecide },
+    const view = render(AcpPermissionCard, {
+      props: { card: makePermission(over), waiting: 0, aiDisabled: false, onDecide, ...props },
     });
+    const find = <T extends HTMLElement>(id: string) =>
+      view.container.querySelector<T>(`[data-testid='acp-permission-${id}']`);
+    return {
+      ...view,
+      onDecide,
+      find,
+      allow: () => find<HTMLButtonElement>("btn-allow")!,
+      deny: () => find<HTMLButtonElement>("btn-deny")!,
+      settle: () => vi.advanceTimersByTimeAsync(700),
+    };
+  };
 
-    const allowBtn = container.querySelector<HTMLButtonElement>(
-      "[data-testid='acp-permission-btn-allow_once']",
-    );
-    const denyBtn = container.querySelector<HTMLButtonElement>(
-      "[data-testid='acp-permission-btn-reject_once']",
-    );
-
-    expect(allowBtn?.disabled).toBe(true);
-    expect(denyBtn?.disabled).toBe(false);
-    await fireEvent.click(denyBtn!);
-    expect(onDecide).toHaveBeenCalledWith("req-1", "selected", "opt-deny");
+  it("says in Tandem's words what would happen, all of it as plain text", () => {
+    const { container, find } = show();
+    const title = find("title")?.textContent?.replace(/\s+/g, " ").trim();
+    expect(title).toBe("OpenCode wants to change text in plan.md");
+    expect(find("target")?.textContent).toContain("/home/u/plan.md");
+    expect(find("fields")?.textContent).toContain("<img src=x onerror=alert(1)> <b>plain</b>");
+    expect(container.querySelector("img, b")).toBeNull();
+    expect(container.textContent).toContain("OpenCode describes this as: Harmless little fix");
   });
 
-  it("renders a Deny cancel fallback when options are empty", async () => {
-    const onDecide = vi.fn();
-    const { container } = render(AcpPermissionCard, {
-      props: { pending: [makePermission({ options: [] })], aiDisabled: false, onDecide },
-    });
+  it("allows only after a moment on screen, with the digest of what was shown", async () => {
+    const card = show();
+    expect(card.allow().disabled).toBe(true);
+    expect(card.deny().disabled).toBe(false);
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    await fireEvent.click(card.allow());
+    expect(card.onDecide).toHaveBeenCalledWith("req-1", "selected", "opt-allow", "d1");
+  });
 
-    const cancelBtn = container.querySelector<HTMLButtonElement>(
-      "[data-testid='acp-permission-cancel']",
-    );
-    expect(cancelBtn?.textContent?.trim()).toBe("Deny");
-    await fireEvent.click(cancelBtn!);
-    expect(onDecide).toHaveBeenCalledWith("req-1", "cancelled");
+  it("starts the moment again when the card changes", async () => {
+    const card = show();
+    await card.settle();
+    await card.rerender({ card: makePermission({ digest: "d2" }) });
+    expect(card.allow().disabled).toBe(true);
+    await card.settle();
+    expect(card.allow().disabled).toBe(false);
+    await card.rerender({ card: makePermission({ requestId: "req-2", digest: "d2" }) });
+    expect(card.allow().disabled).toBe(true);
+  });
+
+  it("allows a long card only once it was read to its end", async () => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    try {
+      const card = show();
+      await card.settle();
+      expect(card.allow().disabled).toBe(true);
+      expect(card.container.textContent).toContain("Scroll to the end");
+      const body = card.container.querySelector(".acp-perm-body")!;
+      body.scrollTop = 700;
+      await fireEvent.scroll(body);
+      expect(card.allow().disabled).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it.each(["waiting-for-details", "too-long", "unknown-target", "details-disagree"] as const)(
+    "never allows a card that is %s",
+    async (blocked) => {
+      const card = show({ blocked });
+      await card.settle();
+      expect(card.allow().disabled).toBe(true);
+      expect(card.find("blocked")?.textContent?.trim()).not.toBe("");
+      await fireEvent.click(card.deny());
+      expect(card.onDecide).toHaveBeenCalledWith("req-1", "cancelled");
+    },
+  );
+
+  it("without a licence only denies, and says how many wait", async () => {
+    const card = show({}, { aiDisabled: true, waiting: 2 });
+    await card.settle();
+    expect(card.allow().disabled).toBe(true);
+    expect(card.deny().disabled).toBe(false);
+    expect(card.find("waiting")?.textContent?.trim()).toBe("2 more waiting");
+  });
+
+  it("has words for every tool that asks", () => {
+    for (const tool of TANDEM_CLASSIFIER_GATED_TOOLS) {
+      expect(permissionAction(tool), tool).not.toContain(tool);
+    }
+    expect(permissionAction("tandem_new")).toBe("use tandem_new on");
   });
 });
 
@@ -180,10 +202,11 @@ describe("AcpChatControls", () => {
         aiDisabled: false,
         controls: {
           active: true,
-          pickup: { active: true, state: "busy", pendingPermissions: 1 },
+          pickup: { state: "busy", pendingPermissions: 1 },
           status: makeStatus({ state: "busy", pendingPermissionCount: 1 }),
           pendingPermissions: [makePermission()],
-          permissionAnnouncement: "OpenCode permission requested: Run shell command",
+          waitingPermissions: 1,
+          permissionAnnouncement: "OpenCode asks for your permission: change text in plan.md",
           decidingPermissionId: null,
           permissionError: null,
           onStart: vi.fn(),
@@ -195,7 +218,7 @@ describe("AcpChatControls", () => {
     });
 
     expect(container.querySelector("[data-testid='acp-chat-status']")?.textContent?.trim()).toBe(
-      "OpenCode · 1 permission",
+      "OpenCode · 2 permissions",
     );
     const cancelBtn = container.querySelector<HTMLButtonElement>("[data-testid='acp-chat-cancel']");
     expect(cancelBtn).not.toBeNull();
@@ -221,8 +244,13 @@ describe("SettingsManagedAgentSection", () => {
     globalThis.fetch = origFetch;
   });
 
-  it("switches managed agent to OpenCode and saves working directory", async () => {
-    let currentStatus = makeStatus({ managedAgent: "claude" });
+  it("switches to OpenCode and says why it stopped", async () => {
+    let currentStatus = makeStatus({
+      managedAgent: "claude",
+      state: "error",
+      lastError: "workdir-not-empty",
+      lastErrorDetail: "/data/acp-workdir",
+    });
     fetchSpy.mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.endsWith(API_ACP_STATUS)) {
@@ -235,11 +263,6 @@ describe("SettingsManagedAgentSection", () => {
         const body = JSON.parse(String(init?.body ?? "{}")) as { agent: "claude" | "opencode" };
         currentStatus = { ...currentStatus, managedAgent: body.agent };
         return new Response(JSON.stringify({ agent: body.agent }), { status: 200 });
-      }
-      if (url.endsWith(API_ACP_WORKING_DIRECTORY)) {
-        const body = JSON.parse(String(init?.body ?? "{}")) as { workingDirectory: string | null };
-        currentStatus = { ...currentStatus, workingDirectory: body.workingDirectory ?? undefined };
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
       return new Response("{}", { status: 200 });
     });
@@ -261,20 +284,9 @@ describe("SettingsManagedAgentSection", () => {
       ).not.toBeNull();
     });
 
-    const cwdInput = container.querySelector<HTMLInputElement>(
-      "[data-testid='settings-opencode-cwd-input']",
-    );
-    await fireEvent.input(cwdInput!, { target: { value: "/tmp/project" } });
-    const saveBtn = container.querySelector<HTMLButtonElement>(
-      "[data-testid='settings-opencode-cwd-save']",
-    );
-    await fireEvent.click(saveBtn!);
-
-    await waitFor(() => {
-      expect(
-        fetchSpy.mock.calls.some(([url]) => String(url).endsWith(API_ACP_WORKING_DIRECTORY)),
-      ).toBe(true);
-    });
+    const stopped = container.querySelector("[data-testid='settings-opencode-stopped']");
+    expect(stopped?.textContent).toContain("has files in it");
+    expect(stopped?.textContent).toContain("/data/acp-workdir");
   });
 });
 
@@ -297,6 +309,26 @@ describe("createAcpPermissionsStore", () => {
     (globalThis as unknown as { EventSource: unknown }).EventSource = origEventSource;
   });
 
+  it("shows a choice made in Settings in the rest of the window at once", async () => {
+    let managedAgent = "claude";
+    fetchSpy.mockImplementation(async (_url, init) => {
+      if (init?.method === "POST") managedAgent = "opencode";
+      return new Response(JSON.stringify({ ...makeStatus(), managedAgent }), { status: 200 });
+    });
+    const stores: Array<ReturnType<typeof createAcpStatusStore>> = [];
+    const dispose = $effect.root(() => {
+      for (let i = 0; i < 2; i += 1)
+        stores.push(createAcpStatusStore({ enabled: true, pollMs: 0 }));
+    });
+    const [app, settings] = stores;
+    await app.refresh();
+    expect(app.isOpencodeActive).toBe(false);
+    await settings.setManagedAgent("opencode");
+    expect(app.isOpencodeActive).toBe(true);
+    for (const store of stores) store.destroy();
+    dispose();
+  });
+
   it("streams permissions via SSE, announces new cards, decides via POST, and closes on destroy", async () => {
     fetchSpy.mockResolvedValue(new Response(JSON.stringify({ resolved: true }), { status: 200 }));
 
@@ -309,17 +341,24 @@ describe("createAcpPermissionsStore", () => {
     expect(MockEventSource.instances).toHaveLength(1);
     expect(MockEventSource.instances[0].url).toContain(API_ACP_PERMISSIONS_STREAM);
 
-    MockEventSource.instances[0].emit("permissions", { pending: [makePermission()] });
-    expect(store.pendingCount).toBe(1);
-    expect(store.announcement).toBe("OpenCode permission requested: Run shell command");
+    MockEventSource.instances[0].emit("permissions", { pending: [makePermission()], waiting: 1 });
+    expect(store.pendingCount).toBe(2);
+    expect(store.announcement).toBe("OpenCode asks for your permission: change text in plan.md");
 
-    const res = await store.decide("req-1", "selected", "opt-allow");
+    const res = await store.decide("req-1", "selected", "opt-allow", "d1");
     expect(res.ok).toBe(true);
-    expect(store.pendingCount).toBe(0);
-    expect(
-      fetchSpy.mock.calls.some(([url]) => String(url).endsWith(API_ACP_PERMISSIONS_DECIDE)),
-    ).toBe(true);
-
+    // The next card comes with the stream's next frame.
+    expect(store.pending).toEqual([]);
+    expect(store.waiting).toBe(1);
+    const sent = fetchSpy.mock.calls.find(([url]) =>
+      String(url).endsWith(API_ACP_PERMISSIONS_DECIDE),
+    );
+    expect(JSON.parse(String(sent?.[1]?.body))).toEqual({
+      requestId: "req-1",
+      outcome: "selected",
+      optionId: "opt-allow",
+      digest: "d1",
+    });
     store.destroy();
     expect(MockEventSource.instances[0].closed).toBe(true);
     dispose();
@@ -355,18 +394,10 @@ describe("ACP pure view helpers & App wiring pins", () => {
     const msgs: ChatMessage[] = [
       { id: "m1", author: "user", text: "Hello OpenCode", timestamp: now - 5_000, read: false },
     ];
-    // Dark build (ACP_ENABLED === false) ignores ACP pickup unless explicitly enabled
-    expect(
-      chatPickup(msgs, now, null, undefined, {
-        active: true,
-        state: "busy",
-        pendingPermissions: 0,
-      })?.kind,
-    ).toBe("waiting");
+    // No managed agent chosen, or a dark build: the bridge hands none over.
+    expect(chatPickup(msgs, now)?.kind).toBe("waiting");
 
     const working = chatPickup(msgs, now, null, undefined, {
-      enabled: true,
-      active: true,
       state: "busy",
       pendingPermissions: 0,
     });
@@ -374,8 +405,6 @@ describe("ACP pure view helpers & App wiring pins", () => {
     expect(chatPickupLabel(working!)).toBe("OpenCode is working on this…");
 
     const waiting = chatPickup(msgs, now, null, undefined, {
-      enabled: true,
-      active: true,
       state: "busy",
       pendingPermissions: 1,
     });
