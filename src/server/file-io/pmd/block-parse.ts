@@ -34,7 +34,7 @@ import {
 import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
 import { htmlBlockEnds, htmlBlockStart } from "../../../shared/pmd/html.js";
 import { parseDefinitions } from "../../../shared/pmd/refs.js";
-import { isClosedRow, isDelimiterLine, rowCellCount } from "../../../shared/pmd/table.js";
+import { hasPipe, isClosedRow, isDelimiterLine, rowCellCount } from "../../../shared/pmd/table.js";
 
 export interface Line {
   text: string;
@@ -320,7 +320,10 @@ function rowRun(st: State, upTo: number, i: number): string[] {
 function headerStart(texts: string[]): number {
   const counts = texts.map(rowCellCount);
   for (let k = 1; k < texts.length; k++) {
-    if (!isDelimiterLine(texts[k]) || counts[k - 1] !== counts[k]) continue;
+    // The row straight above the delimiter row has a pipe of its own (SPEC 3.1).
+    if (!isDelimiterLine(texts[k]) || counts[k - 1] !== counts[k] || !hasPipe(texts[k - 1])) {
+      continue;
+    }
     let h = k - 1;
     while (h > 0 && counts[h - 1] === counts[k] && isClosedRow(texts[h - 1])) h--;
     return h;

@@ -1,5 +1,6 @@
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { RAW_MARKDOWN_MARK } from "../../../shared/constants";
+import { parseTableLines } from "../../../shared/pmd/table";
 import { type Marker, readHeadingAttrs, readMarker } from "../../../shared/pmd/view";
 import {
   type BreakRule,
@@ -59,7 +60,7 @@ const rawTableCache = new WeakMap<PmNode, StyleElement | null>();
 
 /**
  * A raw block that is a table by its grammar (LAYOUT 3.1), with a `::: table`
- * directive's id and classes: a `::: table` opener, or pipe rows. Drawn or not
+ * directive's id and classes: a `::: table` opener, or rows with a delimiter row. Drawn or not
  * (past the draw caps, or a shape the drawing leaves as source), it is a `table`.
  */
 export function rawTableOf(node: PmNode): StyleElement | null {
@@ -73,7 +74,9 @@ export function rawTableOf(node: PmNode): StyleElement | null {
   let el: StyleElement | null = null;
   if (m?.kind === "open" && m.name === "table")
     el = { type: "table", id: m.id, classes: m.classes };
-  else if (first.startsWith("|")) el = { type: "table" };
+  else if (first.includes("|") && parseTableLines(text.split("\n")).delimiterAt >= 0)
+    // Pipe rows, with or without a pipe at each end (spec 51172ab).
+    el = { type: "table" };
   rawTableCache.set(node, el);
   return el;
 }

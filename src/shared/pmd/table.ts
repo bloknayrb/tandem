@@ -87,6 +87,11 @@ export function isDelimiterLine(line: string): boolean {
   return isDelimiterRow(splitRow(line));
 }
 
+/** Does the line hold a pipe that is not escaped (`\|` is a literal one)? */
+export function hasPipe(line: string): boolean {
+  return splitRow(line).piped;
+}
+
 /** Does the row start and end with a pipe (or an attribute block after one)? */
 export function isClosedRow(line: string): boolean {
   return isClosed(splitRow(line));

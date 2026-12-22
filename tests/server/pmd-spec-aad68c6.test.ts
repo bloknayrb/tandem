@@ -188,6 +188,31 @@ describe("boxes (SPEC 3.1, 6b090c2 and aad68c6)", () => {
     expect(tick).toBe("- [x] a\n- [ ] b\n- c");
   });
 
+  it("puts a space back between a marker kept alone on its line and a new box", () => {
+    const inline = saved("-\n  a", (tree) => {
+      firstList(tree).children[0].checked = true;
+    });
+    expect(inline).toBe("- [x] a");
+    const empty = saved("-\n- b", (tree) => {
+      firstList(tree).children[0].checked = false;
+    });
+    expect(empty).toBe("- [ ]\n- b");
+  });
+
+  it("lays text typed after a box that stood alone at the marker's own width", () => {
+    const out = saved("-   [x]\n- z", (tree) => {
+      const item = firstList(tree).children[0];
+      item.spread = true;
+      item.children = [
+        { type: "paragraph", children: [{ type: "text", value: "a" }] },
+        { type: "paragraph", children: [{ type: "text", value: "b" }] },
+      ];
+    });
+    const item = itemsOf(out)[0];
+    expect(item.checked).toBe(true);
+    expect(item.children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
+  });
+
   it("writes a box on an item that had none", () => {
     const out = saved("- a\n- b", (tree) => {
       firstList(tree).children[1].checked = false;
@@ -249,8 +274,7 @@ describe("boxes (SPEC 3.1, 6b090c2 and aad68c6)", () => {
 describe("table rows without edge pipes (SPEC 3.1, 51172ab)", () => {
   it("reads them as a table, which is not valid PMD (bad-table)", () => {
     const r = parseBody("a | b\n--|--\n1 | 2");
-    expect(r.blocks[0].node.type).toBe("html");
-    expect(r.blocks[0].kind === "leaf" && r.blocks[0].kind).toBe("leaf");
+    expect(r.blocks[0].node).toMatchObject({ type: "html", value: "a | b\n--|--\n1 | 2" });
     expect(r.issues.map((i) => i.code)).toEqual(["bad-table", "bad-table", "bad-table"]);
   });
 
@@ -263,6 +287,11 @@ describe("table rows without edge pipes (SPEC 3.1, 51172ab)", () => {
     const r = parseBody("| a |\n|---|\nloose");
     expect(r.blocks.map((b) => b.node.type)).toEqual(["html"]);
     expect(r.issues.map((i) => `${i.line}:${i.code}`)).toEqual(["3:bad-table"]);
+  });
+
+  it("needs a pipe that is not escaped in the row above the delimiter row", () => {
+    expect(parseBody("a \\| b\n|-").blocks.map((b) => b.node.type)).toEqual(["paragraph"]);
+    expect(parseBody("a \\| b\n|-").issues).toEqual([]);
   });
 
   it("starts no table on a lazy line", () => {

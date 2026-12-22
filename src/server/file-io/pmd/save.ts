@@ -393,7 +393,7 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt)
     return layItem(marker, itemContentCopy(e.disk), width, e.disk);
   }
   const lay = (content: OutLine[], disk?: PmdItem) =>
-    layBoxed(marker, content, width, e.node, disk) ?? layItem(marker, content, width, disk);
+    layBoxed(marker, content, width, e.node, disk, e.disk) ?? layItem(marker, content, width, disk);
   if (e.disk && e.diskCanon && e.disk.children.length === e.diskCanon.children.length) {
     const content = emitSiblings(
       e.disk.children,
@@ -432,21 +432,51 @@ function layBoxed(
   width: number,
   node: ListItem,
   disk?: PmdItem,
+  boxed: PmdItem | undefined = disk,
 ): OutLine[] | null {
   if (node.checked == null) return null;
-  const was = disk?.box;
-  const box = was && was.checked === node.checked ? was.text : freshBox(node.checked);
-  if (!boxAlone(node, disk)) {
-    const inline = /[ \t]$/.test(box) ? box : `${box} `;
-    return layItem(marker + inline, content, width, disk, true);
+  // `boxed` is the disk item whose box this one had, even when its content
+  // is written afresh (`disk` absent).
+  const was = boxed?.box;
+  const box = boxSpelling(node.checked, was);
+  // A marker kept alone on its line (`-`, then the text below) needs its
+  // space back before a box, or `-[ ]` would be a paragraph.
+  const spaced = /[ \t]$/.test(marker) ? marker : `${marker} `;
+  if (!boxAlone(node, boxed)) {
+    // A box that stood alone set the content one column after the marker;
+    // inline, the content column is the marker's as written, spaces and all.
+    const w = was?.alone || spaced !== marker ? spaced.length : width;
+    return layInlineBox(spaced, box, content, w, disk);
   }
   const keptLine = was?.alone ? (disk?.lines[0]?.abs ?? null) : null;
-  const head = { text: (marker + box).trimEnd(), abs: keptLine };
+  const head = { text: (spaced + box).trimEnd(), abs: keptLine };
   const under = aloneBoxColumn(marker);
   return [
     head,
     ...layItem(marker, [{ text: "", abs: null }, ...content], under, disk, true).slice(1),
   ];
+}
+
+/** The disk's spelling of a box while it is ticked alike, else a fresh one. */
+function boxSpelling(
+  checked: boolean,
+  was: { text: string; checked: boolean } | undefined,
+): string {
+  return was && was.checked === checked ? was.text : freshBox(checked);
+}
+
+/** A box and the item's first paragraph on the marker's line, the rest indented by `width`. */
+function layInlineBox(
+  marker: string,
+  box: string,
+  content: OutLine[],
+  width: number,
+  disk?: PmdItem,
+): OutLine[] {
+  const inline = /[ \t]$/.test(box) ? box : `${box} `;
+  // The paragraph goes on the box's line, not below a bare marker's.
+  const lead = content.findIndex((l) => l.text !== "");
+  return layItem(marker + inline, lead > 0 ? content.slice(lead) : content, width, disk, true);
 }
 
 /** Does a boxed item's box stand alone on its line (no first paragraph, or alone on disk over content)? */
