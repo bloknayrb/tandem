@@ -38,9 +38,9 @@
  * `isEditing`: a stub stays a pip. Reading/acting on a stubbed annotation happens
  * after the viewport widens (the narrow band shows a full card) or via the side
  * rail. A click-to-side-rail affordance for the pip is a tracked follow-up, NOT
- * part of C-2's density scope. An imported comment would lose its byline in a
- * pip. No shipped format imports comments today, so `author` is not an input
- * here; an importer that lands should decide that case.
+ * part of C-2's density scope. An imported note's pip shows no reviewer byline, like
+ * any other pip shows no text; the side rail does. `author` is not an input
+ * here; an importer that lands should decide whether that is enough.
  */
 import type { MarginMode } from "../layout/editor-stage.svelte";
 

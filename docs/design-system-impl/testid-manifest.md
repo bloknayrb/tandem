@@ -331,7 +331,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `diff-too-large`, `diff-more`, `compare-modal`, `compare-close`, `compare-error`, `compare-refresh`, `compare-live`, `diff-md-note`,
   `external-conflict-compare-btn` (ADR-057 PR 4 — the compare view)
 - `wake-stall-banner` (Track D-5 — "Claude hasn't picked this up for N
-  minutes"). No dismiss selector, deliberately: like `fidelity-report-banner`
+  minutes"). No dismiss selector, deliberately:
   it is a projection of live state rather than an event, so it erases itself
   when `/health` reports a poll and has nothing to acknowledge.
 
@@ -543,7 +543,7 @@ shipped and were removed:
   — both branches carry it because neither one can omit it.
 
 ### Live regions (#1431)
-Eleven regions that used to be written on the node their own `{#if}` created —
+Eight regions that used to be written on the node their own `{#if}` created —
 inserted together with their text, and so announced by nothing. Each selector
 below names a region that is now mounted BEFORE its content and outlives it, so
 the content's arrival is a mutation an AT can read. They are asserted in
@@ -552,13 +552,11 @@ node* — an assertion that the attribute merely exists proves nothing here.
 
 - Host shape (wraps the `{#if}`, parent has no `gap`): `connection-banner-live`,
   `updater-banner-live`, `license-banner-live`, `wake-stall-live`,
-  `review-only-live`, `find-replace-live`.
+  `find-replace-live`.
 - Announcer shape (out-of-flow sr-only sibling, paired with `aria-hidden` on the
   visible message node): `external-conflict-live`, `source-view-live`,
   `integration-wizard-progress-live` (one region covering all three
-  `loadingDots` call sites), and `fidelity-report-live-polite` /
-  `fidelity-report-live-assertive` — two fixed-politeness regions replacing one
-  node whose `role` was computed from state.
+  `loadingDots` call sites).
 
 Deliberately NOT swept, with reasons in the #1431 PR: `panels/AnnotationCard`
 and `status/StatusBar` (chattiness), `panels/SidePanel` (a `display: none`
@@ -623,7 +621,7 @@ site.
 - `activity-row-{*}`, `activity-dismiss-{*}`, `activity-action-{*}`
 
 ### Apply & collapsible primitives
-- `apply-changes-btn`
+- `apply-changes-btn`, `convert-to-markdown-btn`, `fidelity-report-*` and `review-only-*` removed with Word support (ADR-060). A deliberate Rule 7 contract change.
 - Collapsible passthrough: `testid ? \`{*}-toggle\` : undefined` (CollapsibleSection wrapper — actual selectors live at call sites)
 
 ### Empty states (3.11 D5)

@@ -20,14 +20,10 @@
  * idempotent init, HMR-safe disposal, `_resetForTests()` for unit-test
  * isolation.
  */
-import {
-  DOCX_EXTENSION,
-  DOCX_UNSUPPORTED_MESSAGE,
-  SUPPORTED_EXTENSIONS,
-} from "../../shared/constants.js";
+import { DOCX_UNSUPPORTED_MESSAGE, SUPPORTED_EXTENSIONS } from "../../shared/constants.js";
 import type { TandemNotification } from "../../shared/types.js";
 import { isTauriRuntime } from "../cowork/cowork-helpers";
-import { openServerPath } from "../utils/server-paths.js";
+import { isWordFile, openServerPath } from "../utils/server-paths.js";
 
 let fileDragOver = $state(false);
 let _initialized = false;
@@ -113,7 +109,7 @@ export function initTauriFileDrop(push: (n: TandemNotification) => void): void {
               // A `.docx` gets its own message (ADR-060), which
               // says what to do, rather than listing formats at the user.
               toast(
-                payload.paths.some((p) => extensionOf(p) === DOCX_EXTENSION)
+                payload.paths.some((p) => isWordFile(p))
                   ? DOCX_UNSUPPORTED_MESSAGE
                   : `Tandem can only open ${SUPPORTED_EXTENSION_LIST} files`,
                 "warning",

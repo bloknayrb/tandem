@@ -9,7 +9,6 @@ vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
 
 vi.mock(import("../../src/client/utils/fileUpload.js"), () => ({
   API_BASE: "",
-  readFileForUpload: vi.fn(async () => "file-contents"),
 }));
 
 function makeDropEvent(files: File[]): DragEvent {
@@ -46,17 +45,26 @@ describe("useFileDrop (browser-only handler)", () => {
     expect(init.method).toBe("POST");
   });
 
-  it("shows the server's refusal in a toast, e.g. the Word message for a .docx (ADR-060)", async () => {
+  it("shows the server's refusal in a toast", async () => {
     fetchMock.mockResolvedValueOnce({
       ok: false,
       status: 400,
-      json: async () => ({ error: "BAD_REQUEST", message: DOCX_UNSUPPORTED_MESSAGE }),
+      json: async () => ({ error: "BAD_REQUEST", message: "Not a format Tandem opens." }),
     });
     const push = vi.fn();
     const drop = createFileDrop(push);
-    await drop.handleEditorDrop(makeDropEvent([new File(["zip"], "report.docx")]));
+    await drop.handleEditorDrop(makeDropEvent([new File(["x"], "report.rtf")]));
     expect(push).toHaveBeenCalledTimes(1);
     expect(push.mock.calls[0][0]).toMatchObject({ severity: "warning" });
+    expect(push.mock.calls[0][0].message).toContain("Not a format Tandem opens.");
+  });
+
+  // A large one would pass the upload body limit and be called too big instead.
+  it("refuses a Word file by name, without uploading it (ADR-060)", async () => {
+    const push = vi.fn();
+    const drop = createFileDrop(push);
+    await drop.handleEditorDrop(makeDropEvent([new File(["zip"], "Report.DOCX")]));
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(push.mock.calls[0][0].message).toContain(DOCX_UNSUPPORTED_MESSAGE);
   });
 

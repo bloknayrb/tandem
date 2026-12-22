@@ -12,7 +12,7 @@ import {
   API_SESSIONS_CLEAR,
   API_SESSIONS_DELETE,
 } from "../../src/shared/api-paths.js";
-import { RECENT_FILES_KEY } from "../../src/shared/constants.js";
+import { DOCX_UNSUPPORTED_MESSAGE, RECENT_FILES_KEY } from "../../src/shared/constants.js";
 
 vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
@@ -89,6 +89,20 @@ describe("FileOpenDialog unified (#378)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toContain("/api/upload");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a Word file by name, without uploading it (ADR-060)", async () => {
+    const { container, getByText } = render(FileOpenDialog, { onClose: vi.fn() });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(["zip"], "report.docx");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await fireEvent.change(input);
+    await tick();
+    expect(getByText(DOCX_UNSUPPORTED_MESSAGE)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/upload"),
+      expect.anything(),
+    );
   });
 
   it("Tauri runtime: Browse calls plugin-dialog and opens path editable", async () => {

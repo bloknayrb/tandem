@@ -7,7 +7,8 @@ vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
 }));
 
-vi.mock(import("../../src/client/utils/server-paths.js"), () => ({
+vi.mock(import("../../src/client/utils/server-paths.js"), async (importOriginal) => ({
+  ...(await importOriginal()),
   openServerPath: vi.fn(),
 }));
 

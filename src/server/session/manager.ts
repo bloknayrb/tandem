@@ -45,6 +45,7 @@ import {
 } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
 import { SESSION_DIR } from "../platform.js";
+import { stripWordFootnoteMarks } from "./word-footnote-marks.js";
 
 const AUTO_SAVE_INTERVAL = 60 * 1000; // 60 seconds
 let sessionDirReady = false;
@@ -553,6 +554,7 @@ export function restoreYDoc(doc: Y.Doc, session: SessionData): void {
   if (!(clientWritesUndoneGrant() && session.threadFieldsTrusted === true)) {
     stripThreadFields(doc);
   }
+  stripWordFootnoteMarks(doc);
 }
 
 /**
@@ -561,22 +563,20 @@ export function restoreYDoc(doc: Y.Doc, session: SessionData): void {
  * way `restoreYDoc` does — the caller catches and quarantines the fallback's
  * path too.
  *
- * Lives here (not in `documents/open.ts`) so `open.ts` keeps its type-only
- * yjs import and the `open.ts → session/manager.ts` boundary pin stays x1.
- * The caller wraps the clone in `try { … } finally { scratch.destroy(); }`
- * with the destroy in its OWN inner try/catch: a throw out of `finally`
- * would override the restore result and re-break the open.
+ * Lives here so `open.ts` keeps its type-only yjs import. The caller destroys
+ * the clone in a `finally`, in its OWN try/catch: a throw out of `finally` would
+ * override the restore result and re-break the open.
  */
 export function decodeSessionToScratchDoc(session: SessionData): Y.Doc {
   const scratch = new Y.Doc();
   const state = Buffer.from(session.ydocState, "base64");
   Y.applyUpdate(scratch, new Uint8Array(state));
-  // #2360 (#2574 review): the fallback clone copies these rows into the live
-  // doc, so it takes `restoreYDoc`'s rule: an unmarked (or, dark, any) file's
-  // `answers` / `inProgress` are stripped before they can be cloned in.
+  // #2360 (#2574 review): the clone copies these rows into the live doc, so
+  // `restoreYDoc`'s rule applies: an unmarked (or, dark, any) file's are stripped.
   if (!(clientWritesUndoneGrant() && session.threadFieldsTrusted === true)) {
     stripThreadFields(scratch);
   }
+  stripWordFootnoteMarks(scratch);
   return scratch;
 }
 

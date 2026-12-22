@@ -10,7 +10,7 @@
  * the modal open after opening documentation.
  */
 import { API_OPEN, API_REPLAY_TUTORIAL } from "../../shared/api-paths";
-import { SUPPORTED_EXTENSIONS } from "../../shared/constants";
+import { DOCX_EXTENSION, SUPPORTED_EXTENSIONS } from "../../shared/constants";
 import { API_BASE } from "./fileUpload";
 import { responseErrorMessage } from "./response-error";
 
@@ -27,6 +27,11 @@ export type OpenServerPathResult = { ok: true } | { ok: false; error: string };
 export function hasOpenableExtension(filePath: string): boolean {
   const ext = /\.[^./\\]+$/.exec(filePath)?.[0].toLowerCase();
   return ext !== undefined && SUPPORTED_EXTENSIONS.has(ext);
+}
+
+/** Whether this names a Word file, which gets its own refusal message (ADR-060). */
+export function isWordFile(fileName: string): boolean {
+  return fileName.toLowerCase().endsWith(DOCX_EXTENSION);
 }
 
 export async function openServerPath(
