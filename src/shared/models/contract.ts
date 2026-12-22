@@ -162,7 +162,7 @@ void _everyProviderListed;
 export const VALID_MODEL_PROVIDERS: readonly ModelProvider[] = ALL_PROVIDERS;
 
 /**
- * Local providers drive an OpenAI-compatible loopback endpoint and carry no
+ * Local providers drive an OpenAI-compatible loopback or private LAN endpoint and carry no
  * key material. The local-model collaborator loop (#1123, ADR-039) only
  * resolves a config when the default entry is one of these; a cloud default
  * leaves the loop inert (cloud BYO keys are v1.1).
@@ -198,7 +198,7 @@ export interface ModelsEntry {
   modelId: string;
   /** Opaque keychain reference (base64url, ≤64). Cloud providers only. */
   apiKeyRef?: string;
-  /** Loopback endpoint URL. Local providers only. Validated at resolve time. */
+  /** Loopback or private LAN endpoint URL. Local providers only. Validated at resolve time. */
   endpoint?: string;
   enabled: boolean;
   params?: Record<string, number | string | boolean>;

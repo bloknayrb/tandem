@@ -10,10 +10,10 @@
  *  - "native": Ollama-native       POST {endpoint}/api/chat
  *  For both, one trailing `/v1` in the saved address is dropped first (`baseUrl`).
  *
- * Hardening beyond the spike's client (security review #1123):
- *  - endpoint comes from config, validated to loopback at the fetch boundary
- *    (validate-at-use, not just at config time);
- *  - `redirect: "error"` — a 3xx must not be followed off the loopback host;
+ * Hardening beyond the spike's client (security review #1123, #2778):
+ *  - endpoint comes from config, validated to loopback or a private LAN IP
+ *    literal at the fetch boundary (validate-at-use, not just at config time);
+ *  - `redirect: "error"` — a 3xx must not be followed off the validated host;
  *  - a mandatory bounded reader caps the response (content-length is untrusted);
  *  - the caller's AbortSignal is honored alongside the per-request timeout;
  *  - error bodies are kept on stderr, never folded into the thrown message that
@@ -21,13 +21,14 @@
  *  - why a request failed travels as a tag on the thrown error
  *    ({@link requestFailure}), never as text in its message.
  *
- * No SDK. The request goes through `loopbackFetch` (`src/shared/loopback-fetch.ts`,
- * #2422): `baseUrl` leaves the host `127.0.0.1` or `[::1]`, so it is made with
- * undici's own `fetch` and a private `Agent` and never through an environment
- * proxy (`NODE_USE_ENV_PROXY` / `HTTP_PROXY`), which would otherwise see the
- * prompt and with it the document's text. Web streams for the body.
+ * No SDK. The request goes through `localOrLanFetch` (`src/shared/loopback-fetch.ts`,
+ * #2422, #2778): `baseUrl` leaves the host as loopback (`127.0.0.1` or `[::1]`)
+ * or a private LAN IP literal, so it is made with undici's own `fetch` and a
+ * private `Agent` and never through an environment proxy (`NODE_USE_ENV_PROXY`
+ * / `HTTP_PROXY`), which would otherwise see the prompt and with it the
+ * document's text. Web streams for the body.
  */
-import { loopbackFetch } from "../../shared/loopback-fetch.js";
+import { localOrLanFetch } from "../../shared/loopback-fetch.js";
 import { type LocalModelConfig, type LocalModelTransport, validateEndpoint } from "./config.js";
 
 export interface ToolSchema {
@@ -170,21 +171,22 @@ function parseArgs(raw: unknown): {
 }
 
 /**
- * The `fetch` every chat request is posted with: `loopbackFetch` (#2422), so
- * the prompt never goes through an environment proxy.
+ * The `fetch` every chat request is posted with: `localOrLanFetch` (#2422,
+ * #2778), so prompts to loopback or private LAN servers never go through an
+ * environment proxy.
  *
  * Swappable for ONE reason: the local-model measurement harness
  * (`probe/local-model-spike/`) observes the shipped client's traffic with its
  * fetch tap and scripts responses for its fingerprint, and it used to do both by
  * replacing `globalThis.fetch`, which this client no longer calls. It now wraps
  * what {@link localModelFetchForHarness} returns, so a measured request still
- * leaves through `loopbackFetch`. Nothing in `src/` outside this file names the
- * setter, and here `clientFetch` is assigned only by its declaration and the
- * setter (`tests/server/local-model/client-fetch-seam.test.ts`); the seam test
- * forbids the global `fetch` in `src/server` outside its allowlist and its
+ * leaves through `localOrLanFetch`. Nothing in `src/` outside this file names
+ * the setter, and here `clientFetch` is assigned only by its declaration and
+ * the setter (`tests/server/local-model/client-fetch-seam.test.ts`); the seam
+ * test forbids the global `fetch` in `src/server` outside its allowlist and its
  * written limits.
  */
-let clientFetch: typeof fetch = loopbackFetch;
+let clientFetch: typeof fetch = localOrLanFetch;
 
 /** The `fetch` the client currently posts with (measurement harness only). */
 export function localModelFetchForHarness(): typeof fetch {
@@ -192,11 +194,11 @@ export function localModelFetchForHarness(): typeof fetch {
 }
 
 /**
- * Replace the `fetch` the client posts with; `null` puts `loopbackFetch` back.
+ * Replace the `fetch` the client posts with; `null` puts `localOrLanFetch` back.
  * Measurement harness only: a wrapper must end in the `fetch` it wrapped.
  */
 export function setLocalModelFetchForHarness(next: typeof fetch | null): void {
-  clientFetch = next ?? loopbackFetch;
+  clientFetch = next ?? localOrLanFetch;
 }
 
 /** Read a Response body to text with a hard byte ceiling, then return the text. */
@@ -228,11 +230,11 @@ async function readBoundedText(res: Response, capBytes: number): Promise<string>
 }
 
 /**
- * POST JSON to a validated loopback URL with timeout + abort, then hand the OK
- * response to `consume`. Single-sources the loopback-security contract —
- * `redirect:"error"`, the dual-signal (caller + timeout) abort merge, and the
- * body-free HTTP-error redaction (the body is never logged, thrown or tagged:
- * only the status is, #1123 item 31) — so the streaming
+ * POST JSON to a validated loopback or private LAN URL with timeout + abort,
+ * then hand the OK response to `consume`. Single-sources the outbound-security
+ * contract — `redirect:"error"`, the dual-signal (caller + timeout) abort
+ * merge, and the body-free HTTP-error redaction (the body is never logged,
+ * thrown or tagged: only the status is, #1123 item 31) — so the streaming
  * (`fetchStream`) and non-streaming (`postJson`) callers can never drift. The
  * timeout timer is held across `consume` (a streamed read must run under it), so
  * the deadline bounds the whole request+read, not just the connect.
@@ -256,15 +258,15 @@ async function postLoopback<T>(
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
-      // A redirect to a non-loopback host would defeat the allowlist — never follow.
+      // A redirect to another host would defeat the allowlist — never follow.
       redirect: "error",
       signal,
     };
     let res: Response;
     try {
-      // `loopbackFetch` (above), never the global `fetch`: under Node's environment
-      // proxy that would send this loopback request, prompt and all, through the
-      // proxy (#2422).
+      // `localOrLanFetch` (above), never the global `fetch`: under Node's
+      // environment proxy that would send this local/LAN request, prompt and
+      // all, through the proxy (#2422, #2778).
       res = await clientFetch(url, init);
     } catch (err) {
       throw tagUnlessAbort(err, { kind: "unreachable" });
@@ -290,7 +292,7 @@ async function postLoopback<T>(
   }
 }
 
-/** POST JSON to a validated loopback URL with timeout + abort + bounded read. */
+/** POST JSON to a validated loopback or private LAN URL with timeout + abort + bounded read. */
 async function postJson(
   url: string,
   payload: unknown,
@@ -646,7 +648,7 @@ export async function chat(opts: ChatOpts): Promise<ChatResult> {
   const maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
 
   // Validate-at-use: re-check the endpoint immediately before issuing the fetch,
-  // so a config relocated server-side (M1a) can't drift past the loopback gate.
+  // so a config relocated server-side (M1a) can't drift past the loopback/LAN gate.
   const validated = validateEndpoint(config.endpoint);
   if (!validated.ok) throw new Error(`invalid local-model endpoint (${validated.code})`);
 

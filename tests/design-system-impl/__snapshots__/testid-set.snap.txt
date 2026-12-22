@@ -257,6 +257,7 @@ first-run-apikey
 first-run-displayname
 first-run-endpoint
 first-run-endpoint-hint
+first-run-endpoint-lan-notice
 first-run-error
 first-run-model-modal
 first-run-modelid
@@ -406,6 +407,7 @@ model-edit-cancel
 model-edit-displayname
 model-edit-endpoint
 model-edit-endpoint-hint
+model-edit-endpoint-lan-notice
 model-edit-error
 model-edit-local-intro
 model-edit-modal

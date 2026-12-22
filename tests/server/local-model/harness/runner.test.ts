@@ -965,10 +965,10 @@ describe("the preflight", () => {
     expect(r.notes.join("\n")).toMatch(/CANNOT BE RESUMED/);
   });
 
-  it("refuses a non-loopback endpoint with the product's own check, and an armed licence gate", async () => {
+  it("refuses a non-local endpoint with the product's own check, and an armed licence gate", async () => {
     const remote = await preflight(harnessConfig("m", "http://example.com:11434"), { env: {} });
     expect(remote.ok).toBe(false);
-    expect(remote.stop).toMatch(/NON_LOOPBACK_HOST/);
+    expect(remote.stop).toMatch(/NON_LOCAL_HOST/);
     const gated = await preflight(config, { env: { TANDEM_LICENSE_GATE: "1" } });
     expect(gated.ok).toBe(false);
   });
