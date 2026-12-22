@@ -529,7 +529,17 @@ export function needsBlank(prev: BlockContent | undefined, next: BlockContent): 
   if (prev.type === "paragraph") return continuesParagraph(next);
   if (prev.type === "html" && isDefinitions(prev.value)) return joinsDefinitions(next);
   if (prev.type !== "list" && prev.type !== "blockquote") return false;
-  return next.type === "paragraph" || (next.type === "html" && !interruptsParagraph(next.value));
+  return lazyAfterContainer(next);
+}
+
+/**
+ * Would `next`, written straight after a list or quote, be read as a lazy
+ * line of the paragraph inside it? A table does not start on a lazy line
+ * (SPEC 3.1), so its rows would join that paragraph too.
+ */
+function lazyAfterContainer(next: BlockContent): boolean {
+  if (next.type === "paragraph" || next.type === "table") return true;
+  return next.type === "html" && !interruptsParagraph(next.value);
 }
 
 /**

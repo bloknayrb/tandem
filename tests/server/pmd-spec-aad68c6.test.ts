@@ -213,6 +213,15 @@ describe("boxes (SPEC 3.1, 6b090c2 and aad68c6)", () => {
     expect(item.children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
   });
 
+  it("lays an item's content at the marker's width once a box that stood alone is removed", () => {
+    const out = saved("-   [x]\n  a\n\n  b", (tree) => {
+      firstList(tree).children[0].checked = null;
+    });
+    const item = itemsOf(out)[0];
+    expect(item.checked ?? null).toBeNull();
+    expect(item.children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
+  });
+
   it("writes a box on an item that had none", () => {
     const out = saved("- a\n- b", (tree) => {
       firstList(tree).children[1].checked = false;
@@ -309,6 +318,50 @@ describe("table rows without edge pipes (SPEC 3.1, 51172ab)", () => {
       ];
     });
     expect(parseBody(out).blocks.map((b) => b.node.type)).toEqual(["paragraph", "paragraph"]);
+  });
+
+  it("parts a table from a quote or list above it in a tight item", () => {
+    const table = {
+      type: "table",
+      align: [null],
+      children: [
+        {
+          type: "tableRow",
+          children: [{ type: "tableCell", children: [{ type: "text", value: "a" }] }],
+        },
+        {
+          type: "tableRow",
+          children: [{ type: "tableCell", children: [{ type: "text", value: "1" }] }],
+        },
+      ],
+    } as unknown as Root["children"][number];
+    for (const first of [
+      {
+        type: "blockquote",
+        children: [{ type: "paragraph", children: [{ type: "text", value: "q" }] }],
+      },
+      {
+        type: "list",
+        ordered: false,
+        spread: false,
+        children: [
+          {
+            type: "listItem",
+            spread: false,
+            children: [{ type: "paragraph", children: [{ type: "text", value: "n" }] }],
+          },
+        ],
+      },
+    ]) {
+      const out = saved("- x", (tree) => {
+        firstList(tree).children[0].children = [first as never, table as never];
+      });
+      const item = itemsOf(out)[0];
+      expect(
+        item.children.map((c) => c.type),
+        out,
+      ).toEqual([first.type, "table"]);
+    }
   });
 
   it("parts a paragraph from a table above it with a blank line", () => {

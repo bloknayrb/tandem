@@ -1,4 +1,4 @@
-import { type AnyExtension, mergeAttributes, type RawCommands } from "@tiptap/core";
+import { type AnyExtension, Extension, mergeAttributes, type RawCommands } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
@@ -267,6 +267,24 @@ const TableWithAlignment = Table.extend({
   },
 });
 
+/**
+ * Strikethrough on Ctrl+Shift+X, the chord the toolbar and the shortcut list
+ * name. Tiptap 3's Strike binds Mod-Shift-s, which is also Save As: one
+ * keystroke struck the selection and opened Save As. Higher priority than
+ * Strike's own keymap, so Mod-Shift-s is consumed here and reaches only the
+ * app's Save As handler (which does not read `defaultPrevented`).
+ */
+export const StrikeShortcut = Extension.create({
+  name: "strikeShortcut",
+  priority: 1000,
+  addKeyboardShortcuts() {
+    return {
+      "Mod-Shift-x": () => this.editor.commands.toggleStrike(),
+      "Mod-Shift-s": () => true,
+    };
+  },
+});
+
 export function buildSchemaExtensions(): AnyExtension[] {
   return [
     // `listItem:false` disables StarterKit's stock ListItem so our
@@ -295,6 +313,7 @@ export function buildSchemaExtensions(): AnyExtension[] {
     // StarterKit does not provide. Required client-side or y-prosemirror deletes
     // the marked text on sync (see DOCX_INLINE_MARKS). Underline → Mod-u.
     Underline,
+    StrikeShortcut,
     Superscript,
     Subscript,
     // Footnote reference mark — REQUIRED client-side or y-prosemirror deletes the

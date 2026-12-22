@@ -146,6 +146,39 @@ describe("PmdMarksExtension", () => {
   });
 });
 
+describe("strikethrough shortcut", () => {
+  // A browser sends the shifted letter with its key code, which is what
+  // ProseMirror's keymap falls back on for a Shift chord.
+  function press(editor: Editor, key: string) {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      keyCode: key.charCodeAt(0),
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    editor.view.dom.dispatchEvent(event);
+    return event;
+  }
+
+  it("strikes on Ctrl+Shift+X, the chord the toolbar names", () => {
+    const editor = makeEditor(".pmd");
+    editor.commands.setTextSelection({ from: 1, to: 6 });
+    press(editor, "X");
+    expect(markNames(editor)).toContain("strike");
+  });
+
+  it("leaves Ctrl+Shift+S to Save As: no strike from that chord", () => {
+    for (const format of [".pmd", ".md"]) {
+      const editor = makeEditor(format);
+      editor.commands.setTextSelection({ from: 1, to: 6 });
+      press(editor, "S");
+      expect(markNames(editor)).not.toContain("strike");
+    }
+  });
+});
+
 describe("slash menu", () => {
   it("offers the checklist command (a .pmd holds boxes since spec aad68c6)", () => {
     expect(filterSlashCommands("").map((c) => c.id)).toContain("task-list");

@@ -386,7 +386,10 @@ function itemContentCopy(it: PmdItem): OutLine[] {
 
 function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt): OutLine[] {
   const marker = spacedIfFilled(itemMarker(e.disk, list, index, at), e.disk, list.children[index]);
-  const width = itemWidth(marker, e.disk);
+  // A box alone on its line set the content one column after the marker;
+  // with the box gone, the marker's own spaces set it.
+  const lostAloneBox = e.disk?.box?.alone === true && e.node.checked == null;
+  const width = itemWidth(marker, lostAloneBox ? undefined : e.disk);
   if (e.matched && e.disk) {
     // Matched, the item has the disk's box too, and its content lines hold it.
     if (marker === e.disk.marker) return copied(e.disk);
