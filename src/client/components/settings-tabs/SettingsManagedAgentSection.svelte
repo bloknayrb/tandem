@@ -21,7 +21,7 @@ interface Props {
 
 let { enabled = ACP_ENABLED }: Props = $props();
 
-const store = createAcpStatusStore({ enabled: untrack(() => enabled), pollMs: 0 });
+const store = createAcpStatusStore({ enabled: untrack(() => enabled) });
 let busy = $state(false);
 let loaded = $state(false);
 const stateView = $derived(acpStatusView(store.status, 0, enabled));

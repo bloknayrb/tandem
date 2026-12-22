@@ -288,6 +288,24 @@ describe("SettingsManagedAgentSection", () => {
     expect(stopped?.textContent).toContain("has files in it");
     expect(stopped?.textContent).toContain("/data/acp-workdir");
   });
+
+  it("follows a start to its end", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let now = makeStatus({ state: "stopped" });
+    fetchSpy.mockImplementation(async (_url, init) => {
+      if (init?.method === "POST") now = makeStatus({ state: "starting" });
+      return new Response(JSON.stringify(now), { status: 200 });
+    });
+    const { container } = render(SettingsManagedAgentSection, { props: { enabled: true } });
+    const find = (id: string) => container.querySelector(`[data-testid='${id}']`);
+    await waitFor(() => expect(find("settings-opencode-start")).not.toBeNull());
+    await fireEvent.click(find("settings-opencode-start")!);
+    now = makeStatus({ state: "error", lastError: "cli-missing" });
+    expect(find("settings-opencode-stopped")).toBeNull();
+    await vi.advanceTimersByTimeAsync(4_000);
+    await waitFor(() => expect(find("settings-opencode-stopped")).not.toBeNull());
+    vi.useRealTimers();
+  });
 });
 
 describe("createAcpPermissionsStore", () => {

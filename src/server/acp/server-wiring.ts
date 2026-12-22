@@ -109,7 +109,7 @@ function initAcpServer(opts: AcpServerOptions): void {
   connectAcp(supervisor);
   supervisor.attachEvents();
   unsubscribeLocalPeriod = subscribeLocalPeriod(({ to }) => {
-    if (to === "local") void supervisor?.gateClosed();
+    if (to === "local") void closeGate("while a local model answers");
     else supervisor?.gateOpened();
   });
   supervisor.gateOpened();
@@ -130,10 +130,15 @@ async function stopAcpServerForShutdown(): Promise<void> {
   unsubscribeLocalPeriod?.();
   unsubscribeLocalPeriod = null;
   supervisor?.detachEvents();
+  await closeGate("at shutdown");
+}
+
+/** Never throws: what closed the gate has already happened. */
+async function closeGate(when: string): Promise<void> {
   try {
     await supervisor?.gateClosed();
   } catch (err) {
-    console.error("[Tandem][ACP] stopping the agent at shutdown failed:", err);
+    console.error(`[Tandem][ACP] stopping the agent ${when} failed:`, err);
   }
 }
 
@@ -152,7 +157,7 @@ export function onAcpLicenseActivated(): void {
 }
 
 export async function onAcpLicenseDeactivated(): Promise<void> {
-  await supervisor?.gateClosed();
+  await closeGate("after the licence was removed");
 }
 
 /** The setup walkthrough is the last thing a first start waits for. */

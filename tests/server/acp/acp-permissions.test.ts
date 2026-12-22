@@ -324,6 +324,22 @@ describe("the card", () => {
     await vi.advanceTimersByTimeAsync(PERMISSION_TIMEOUT_MS);
     expect(await second).toEqual(REJECTED);
   });
+
+  it("looks again when a card reaches the screen: the one before it may have opened its document", async () => {
+    removeDoc(DOC);
+    void ask({ id: "a" });
+    void ask({ id: "b" });
+    expect(shown().blocked).toBe("unknown-target");
+    addDoc(DOC, {
+      id: DOC,
+      filePath: "/tmp/perm.md",
+      format: "md",
+      readOnly: false,
+      source: "file",
+    });
+    broker.deny(shown().requestId);
+    expect(shown().blocked).toBeUndefined();
+  });
 });
 
 describe("Allow", () => {

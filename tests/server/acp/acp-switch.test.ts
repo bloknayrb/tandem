@@ -150,9 +150,23 @@ describe("switching the agent", () => {
       ok: false,
       stillRunning: "claude",
     });
-    expect(steps).toEqual(["claude stops, present false"]);
+    // Its launcher hears that the switch is over; that one starts nothing by itself.
+    expect(steps).toEqual(["claude stops, present false", "claude may start"]);
     expect(isAgentSwitching()).toBe(false);
     expect(savedChoice()).toBe("claude");
+  });
+
+  it("goes back when stopping the old one throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    selectManagedAgent("opencode");
+    const release = vi.spyOn(acpSupervisor, "release").mockRejectedValue(new Error("boom"));
+    expect(await switchManagedAgent("claude", deps())).toEqual({
+      ok: false,
+      stillRunning: "opencode",
+    });
+    release.mockRestore();
+    expect(getManagedAgent()).toBe("opencode");
+    expect(savedChoice()).toBe("opencode");
   });
 
   it("does the same for a managed agent that will not exit", async () => {

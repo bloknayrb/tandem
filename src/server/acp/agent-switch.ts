@@ -75,15 +75,22 @@ async function performSwitch(
   noteAgentSwitch();
   let stopped = false;
   try {
-    stopped = await stopOutgoing(previous, deps);
+    stopped = await stopOutgoing(previous, deps).catch((err: unknown) => {
+      console.error("[Tandem][ACP] stopping the old agent for a switch failed:", err);
+      return false;
+    });
     if (stopped) selectManagedAgent(next);
     else await saveManagedAgent(previous, deps.baseDir);
   } finally {
     setAgentSwitching(false);
     noteAgentSwitch();
   }
-  // Nothing is started while the old process may still be alive.
-  if (!stopped) return { ok: false, stillRunning: previous };
+  if (!stopped) {
+    // Claude's launcher was told to stand down. It hears that this is over, and
+    // itself starts nothing while the old process may still be alive.
+    if (previous === "claude") await tellClaude();
+    return { ok: false, stillRunning: previous };
+  }
   if (next === "opencode") {
     deps.acp()?.gateOpened();
   } else {

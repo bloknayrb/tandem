@@ -142,8 +142,9 @@ export function createAcpPermissionBroker(opts: {
     if (!card || card.shown) return;
     const createdAt = Date.now();
     const timer = setTimeout(() => refuse(card), timeoutMs);
-    // It may have waited behind a card whose call has changed the text since.
-    card.call = card.call.blocked ? card.call : describeCall(card.tool, card.args);
+    // It may have waited behind a card whose call has since changed the text,
+    // or opened the document this one names.
+    if (card.call.blocked !== "details-disagree") card.call = describeCall(card.tool, card.args);
     card.shown = { createdAt, expiresAt: createdAt + timeoutMs, timer };
   };
 

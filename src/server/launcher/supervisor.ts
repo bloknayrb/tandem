@@ -3234,8 +3234,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
     });
   }
   opts.localPeriod?.subscribe(onLocalPeriodChange);
-  // ADR-060: hold/unhold Claude cleanly when switching managed CLI agent without
-  // tripping permanent `shuttingDown` or `presenceSuppressed` shutdown latches.
+  // ADR-060: keep Claude down while another agent is chosen, without the shutdown latches.
   subscribeAcpPeriod(opts, async (held) => {
     if (shuttingDown) return;
     await withLock(() => onAcpHoldChange(held)).catch((err: unknown) => {
@@ -3256,8 +3255,8 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
   }
   async function startAfterAcp(): Promise<void> {
     recomputePresence(true);
-    if (userStopped || isAlive() || breakerTripped || localHeld()) return;
     const settings = await readSettingsNow();
+    if (breakerTripped || lastError === "stop-failed") return; // the old one may still be running
     if (shuttingDown || userStopped || isAlive() || startHeld()) return;
     if (settings.startMode === "auto") {
       await startInternal(stopEpoch, settings, "boot").catch((err) =>
@@ -5373,6 +5372,7 @@ export function createSupervisor(opts: SupervisorOpts): Supervisor {
           "[Launcher] Reaper failed to exit even after SIGKILL — abandoning handle, child may persist",
         );
         setLastError("stop-failed");
+        c.once("exit", () => lastError === "stop-failed" && setLastError(undefined));
       }
     }
     // Unconditional, and NOT left to the `exit` handler: the abandon branch

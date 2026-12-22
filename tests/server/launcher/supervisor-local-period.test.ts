@@ -1032,3 +1032,58 @@ describe("#1123 A2 — the real queue, the real switch and the real supervisor",
     unsubscribe(watchCb);
   });
 });
+
+describe("another managed agent is chosen (ADR-060)", () => {
+  /** A Claude that ignores every signal, under a launcher told to stand down. */
+  async function stuckClaude() {
+    let held = false;
+    let tell: (held: boolean) => Promise<void> = async () => {};
+    const { sup } = makeSupervisor({
+      readSettings: settingsOf("auto"),
+      acpPeriod: {
+        held: () => held,
+        subscribe: (cb) => {
+          tell = cb;
+          return () => {};
+        },
+      },
+    });
+    await sup.start();
+    const child = await nthChild(1);
+    await settle();
+    child.kill = (sig = "SIGTERM") => {
+      child.kills.push(sig);
+      return true;
+    };
+    const change = (next: boolean) => {
+      held = next;
+      return tell(next);
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const standingDown = change(true);
+    await settle();
+    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await standingDown;
+    vi.useRealTimers();
+    return { sup, child, change };
+  }
+
+  it("says `stop-failed` only while the process that would not stop is there", async () => {
+    const { sup, child, change } = await stuckClaude();
+    expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(sup.status()).toMatchObject({ running: false, lastError: "stop-failed" });
+    exitChild(child, null, "SIGKILL");
+    expect((sup.status() as { lastError?: string }).lastError).toBeUndefined();
+    await change(false);
+    await nthChild(2);
+  });
+
+  it("starts no second Claude beside one that would not stop", async () => {
+    const { child, change } = await stuckClaude();
+    await change(false);
+    await quiet();
+    expect(children).toHaveLength(1);
+    exitChild(child, null, "SIGKILL");
+  });
+});

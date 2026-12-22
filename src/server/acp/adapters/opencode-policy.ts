@@ -92,7 +92,7 @@ export function opencodeEnv(ctx: AcpSpawnContext, password: string): NodeJS.Proc
 
 /** The `acp` command line for a version, or null for one Tandem was not built for. */
 export function opencodeArgs(version: string): string[] | null {
-  const major = /(?:^|\sv?)(\d+)\.\d+\.\d+/.exec(version.trim())?.[1];
+  const major = /(?:^|\s)v?(\d+)\.\d+\.\d+/.exec(version.trim())?.[1];
   // Only these flags beat a `server.hostname` in the user's global config, and
   // 2.x, which opens no server, refuses them.
   if (major === "1") {
