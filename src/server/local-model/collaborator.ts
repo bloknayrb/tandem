@@ -163,7 +163,7 @@ export const TRUNCATION_MARKER =
  * cannot help there: the case that cap was added for is a newline-less flood,
  * where no frame ever completes, so no delta is ever emitted and the sink's
  * cap-abort can never fire. This constant is the only bound on that buffer.
- * 4 MiB of transient decode buffer against a loopback endpoint is the price of
+ * 4 MiB of transient decode buffer against the user's own endpoint is the price of
  * making the sink's marker reachable at all.
  *
  * It cannot be ordered for EVERY stream: a degenerate one-char-token stream runs
@@ -416,7 +416,7 @@ export const UNUSABLE_NOTICE: Record<LocalModelUnusableReason, string> = {
   "no-default-chosen":
     "Your saved local models did not answer, because none of them was marked Default. Mark one as Default in Settings → Models.",
   "endpoint-rejected":
-    "Your local model did not answer, because its Endpoint was not accepted. It must be a plain http loopback address on this computer, such as http://127.0.0.1 followed by the server's port, with no user name or password. Edit the model in Settings → Models, then send your message again.",
+    "Your local model did not answer, because its Endpoint was not accepted. It must be a plain http address on this computer (such as http://127.0.0.1 followed by the server's port) or a private LAN IP address, with no user name or password. Edit the model in Settings → Models, then send your message again.",
   "no-endpoint":
     "Your local model did not answer, because it had no Endpoint saved. Edit the model in Settings → Models, then send your message again.",
 };

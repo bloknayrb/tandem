@@ -1958,7 +1958,7 @@ describe("collaborator — unusable-model notice, once per state (#1123 R1.3–R
     // appears exactly once, in the one notice that gives it.
     const EXAMPLE = "http://127.0.0.1 followed by the server's port";
     expect(UNUSABLE_NOTICE["endpoint-rejected"]).toBe(
-      `Your local model did not answer, because its Endpoint was not accepted. It must be a plain http loopback address on this computer, such as ${EXAMPLE}, with no user name or password. Edit the model in Settings → Models, then send your message again.`,
+      `Your local model did not answer, because its Endpoint was not accepted. It must be a plain http address on this computer (such as ${EXAMPLE}) or a private LAN IP address, with no user name or password. Edit the model in Settings → Models, then send your message again.`,
     );
     expect(texts.join("\n").split(EXAMPLE)).toHaveLength(2);
     for (const text of texts) {

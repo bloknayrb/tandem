@@ -103,7 +103,7 @@ Chat is never held in Solo mode. See [Chat](user-guide.md#chat) and
 
 ## Local-model collaborator
 
-Letting a model on your computer (Ollama, LM Studio, llama.cpp or another OpenAI-compatible server)
+Letting a model on your computer or local network (Ollama, LM Studio, llama.cpp or another OpenAI-compatible server)
 answer chat instead of Claude and, if you allow it, comment and suggest changes. On from v0.32.0,
 in Settings → **Models**. See [User guide → Local models](user-guide.md#local-models) and
 [ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11).
@@ -124,8 +124,9 @@ are On and none is marked, none answers and Tandem says why.
 ## Endpoint
 
 The address of the model server a local model runs on, entered in Settings → Models. It must be a
-plain `http` address on this computer (`127.0.0.1`, `localhost` or `[::1]` and a port); Tandem
-sends your document's text only there.
+plain `http` address on this computer (`127.0.0.1`, `localhost` or `[::1]`) or a numeric private
+IP address on your local network (such as `192.168.1.50`), with its port. Tandem sends your
+document's text only there, and to a local network address it travels unencrypted.
 
 ## Local period
 

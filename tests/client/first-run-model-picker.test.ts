@@ -180,7 +180,7 @@ describe("FirstRunModelPickerModal — copy (R2.1)", () => {
     const subtitle = m.getByTestId("first-run-subtitle").textContent?.trim();
     expect(subtitle).toBe(PICKER_LOCAL_SUBTITLE);
     expect(PICKER_LOCAL_SUBTITLE).toBe(
-      "Chat stays set to Claude. Your model server must be running on this computer for Tandem to use the model; you can also add models any time in Settings → Models.",
+      "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models.",
     );
     expect(m.getByTestId("first-run-model-modal").textContent).not.toMatch(/Step 1 of 2/);
     // 26c: the document-text sentences belong to the add-model window only.
@@ -253,15 +253,15 @@ describe("FirstRunModelPickerModal — Save says why (V14)", () => {
     expect(m.onComplete).not.toHaveBeenCalled();
   });
 
-  it("an address the server would refuse is named, and Save stays inert (26a, V13, V14)", async () => {
+  it("an address the server would refuse is named, and Save stays inert (26a, V13, V14, #2778)", async () => {
     const P3 =
-      "The Endpoint URL must start with http:// and name this computer as 127.0.0.1, localhost or [::1], with no user name or password.";
+      "The Endpoint URL must start with http:// and name this computer (127.0.0.1, localhost or [::1]) or a private LAN IP address (such as 192.168.1.50), with no user name or password.";
     const P4 =
       "The Endpoint URL is not a complete address. Check it, including the port number (for example http://127.0.0.1:11434).";
     const m = mount();
     await typeModelId(m, "qwen");
     const endpoint = m.getByTestId("first-run-endpoint");
-    await fireEvent.input(endpoint, { target: { value: "http://192.168.1.5:11434" } });
+    await fireEvent.input(endpoint, { target: { value: "http://ollama.example.com:11434" } });
     const dialog = m.getByTestId("first-run-model-modal");
     expect(dialog.querySelector('[aria-live], [role="status"], [role="alert"]')).toBeNull();
     expectInertWith(m, P3);
@@ -272,6 +272,11 @@ describe("FirstRunModelPickerModal — Save says why (V14)", () => {
 
     await fireEvent.input(endpoint, { target: { value: "http://127.0.0.1:99999" } });
     expectInertWith(m, P4);
+
+    // Private LAN IP is accepted and enables Save (#2778).
+    await fireEvent.input(endpoint, { target: { value: "http://192.168.1.5:11434" } });
+    expect(m.queryByTestId("first-run-save-reason")).toBeNull();
+    expect(saveButton(m).getAttribute("aria-describedby")).toBeNull();
 
     await fireEvent.input(endpoint, { target: { value: "http://127.0.0.1:11434" } });
     expect(m.queryByTestId("first-run-save-reason")).toBeNull();
@@ -701,5 +706,36 @@ describe("FirstRunModelPickerModal — a save the server refused as not Tandem's
     await typeModelId(m, "qwen");
     expect(m.queryByTestId("first-run-error")).toBeNull();
     expect(saveButton(m).getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("FirstRunModelPickerModal — the network-address line (#2778)", () => {
+  const LINE =
+    "This is a local network address. Anything Tandem sends to this model, including your messages and your document's text, travels over plain http, without encryption.";
+  const HINT = "first-run-endpoint-hint";
+  const NOTICE = "first-run-endpoint-lan-notice";
+
+  it("shows for an accepted network address only, and is tied to the field while shown", async () => {
+    const v = mount();
+    const field = v.getByTestId("first-run-endpoint");
+    const expectLine = (shown: boolean) => {
+      expect(v.queryByTestId(NOTICE)?.textContent?.trim() ?? null).toBe(shown ? LINE : null);
+      const ids = (field.getAttribute("aria-describedby") ?? "").split(" ");
+      expect(ids).toEqual(shown ? [HINT, NOTICE] : [HINT]);
+      for (const id of ids) expect(document.getElementById(id)).not.toBeNull();
+    };
+    expectLine(false);
+    for (const [value, shown] of [
+      ["http://192.168.1.5:11434", true],
+      ["http://127.0.0.1:11434", false],
+      ["  http://10.0.0.5:11434  ", true],
+      ["http://ollama.example.com:11434", false],
+      ["http://[fd12:3456::1]:11434", true],
+      ["http://[fd00:ec2::254]", false],
+      ["", false],
+    ] as const) {
+      await fireEvent.input(field, { target: { value } });
+      expectLine(shown);
+    }
   });
 });

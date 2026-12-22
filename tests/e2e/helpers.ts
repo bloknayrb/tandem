@@ -562,6 +562,28 @@ export async function clearChat(tag: string): Promise<void> {
   }
 }
 
+// Turns on Windows High Contrast emulation.
+// NOT `test.use({ forcedColors: "active" })`.
+//
+// That is the documented option and it is inert here: on Playwright 1.58 with
+// bundled headless Chromium 145, `matchMedia("(forced-colors: active)")`
+// reports false under it — verified on a blank `setContent` page, so it is the
+// emulation and not anything about Tandem. It fails silently, which is the
+// dangerous shape: every assertion in forced-colors.spec.ts would have run against ordinary
+// rendering and passed, reporting a criterion as covered that was never once
+// exercised. That is precisely what that file's guard test exists to catch, and
+// it caught it on the first run.
+//
+// The same emulation driven straight over CDP does work, so this sends
+// `Emulation.setEmulatedMedia` itself. Chromium-only, which is acceptable: the
+// criterion is Windows High Contrast, and Tandem's desktop WebView is Chromium.
+export async function enableForcedColors(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "forced-colors", value: "active" }],
+  });
+}
+
 /**
  * Does this element actually receive clicks at its own centre? `toBeVisible()`
  * passes on an element that is clipped (#1302) or painted under another layer
