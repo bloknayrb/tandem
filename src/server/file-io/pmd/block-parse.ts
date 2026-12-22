@@ -276,8 +276,9 @@ function viewsOf(st: State, v0: Line, idx: number): Line[] {
 // -- Tables ----------------------------------------------------------------------
 
 /**
- * Does a table start at line `i` in container `c` (the chain up to it)? A
- * run of lines that hold a pipe and start no other block holds a table at its
+ * Does a table start at line `i` in container `c` (the chain up to it)? Line `i`
+ * may read like a block alone (`2. a | b` under a paragraph: GFM takes a paragraph's
+ * last line as a header); the lines after it hold a pipe and start no block. A table at its
  * first delimiter row that has a row with as many cells straight above it;
  * the table starts at that row, or higher at the rows above it that start and
  * end with a pipe and have as many cells (its header rows), and what is above

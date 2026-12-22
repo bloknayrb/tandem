@@ -146,6 +146,55 @@ describe("PmdMarksExtension", () => {
   });
 });
 
+describe("a raw block in a .pmd (saved as its plain text)", () => {
+  const raw = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        attrs: { markdownHtml: true },
+        content: [{ type: "text", text: "| a |" }],
+      },
+    ],
+  };
+
+  function typeText(editor: Editor, text: string) {
+    for (const ch of text) {
+      const { from, to } = editor.state.selection;
+      const handled = editor.view.someProp("handleTextInput", (f) =>
+        f(editor.view, from, to, ch, () => editor.state.tr.insertText(ch, from, to)),
+      );
+      if (!handled) editor.view.dispatch(editor.state.tr.insertText(ch, from, to));
+    }
+  }
+
+  it("keeps typed `~~x~~` as typed, tildes and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    typeText(editor, " ~~old~~");
+    expect(editor.state.doc.textContent).toBe("| a | ~~old~~");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("takes off a mark a command adds there", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.toggleStrike();
+    editor.commands.toggleBold();
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("leaves a Markdown document's raw block alone", () => {
+    const editor = makeEditor("md");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.toggleStrike();
+    expect(markNames(editor)).toContain("strike");
+  });
+});
+
 describe("strikethrough shortcut", () => {
   // A browser sends the shifted letter with its key code, which is what
   // ProseMirror's keymap falls back on for a Shift chord.
