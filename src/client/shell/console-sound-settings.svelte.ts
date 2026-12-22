@@ -42,15 +42,22 @@ class ConsoleSoundSettings {
   volume = $state(readVolume());
   /** False once a write was refused: the choice lasts until the window closes. */
   remembered = $state(true);
+  private readonly refused = new Set<string>();
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    this.remembered = write(SWITCH_KEY, enabled ? "on" : "off");
+    this.save(SWITCH_KEY, enabled ? "on" : "off");
   }
 
   setVolume(volume: number): void {
     this.volume = clampVolume(volume);
-    this.remembered = write(VOLUME_KEY, String(this.volume));
+    this.save(VOLUME_KEY, String(this.volume));
+  }
+
+  private save(key: string, value: string): void {
+    if (write(key, value)) this.refused.delete(key);
+    else this.refused.add(key);
+    this.remembered = this.refused.size === 0;
   }
 
   /** Would a Console sound be heard? */

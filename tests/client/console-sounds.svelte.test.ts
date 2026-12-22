@@ -159,6 +159,20 @@ describe("the sounds", () => {
     expect(heard()).toEqual(["key-high"]);
   });
 
+  it("is not held up for good by audio that never resumes", async () => {
+    const { playConsoleSound } = await player();
+    const { getContext } = await import("../../src/client/notifications/chimes");
+    const ctx = getContext() as unknown as FakeContext;
+    ctx.state = "suspended";
+    ctx.resume.mockImplementation(() => new Promise<void>(() => {}));
+    playConsoleSound("hail");
+    await settle(2_100);
+    ctx.state = "running";
+    playConsoleSound("key-low");
+    await settle();
+    expect(heard()).toEqual(["key-low"]);
+  });
+
   it("drops a click's sound that would come late", async () => {
     const { playConsoleSound } = await player();
     vi.stubGlobal(
@@ -203,6 +217,24 @@ describe("the switch", () => {
     prefs.setEnabled(false);
     expect(prefs).toMatchObject({ enabled: false, remembered: false, audible: false });
   });
+});
+
+it("keeps saying a choice won't last until that choice is saved", async () => {
+  vi.resetModules();
+  let refuse = true;
+  vi.stubGlobal("localStorage", {
+    getItem: () => null,
+    setItem: () => {
+      if (refuse) throw new Error("Quota exceeded");
+    },
+  });
+  const prefs = await settings();
+  prefs.setEnabled(false);
+  refuse = false;
+  prefs.setVolume(30);
+  expect(prefs.remembered).toBe(false);
+  prefs.setEnabled(false);
+  expect(prefs.remembered).toBe(true);
 });
 
 describe("clicks", () => {
@@ -304,13 +336,51 @@ const notice = (id: string, over = {}) => ({
 
 describe("events", () => {
   let mounted: ReturnType<typeof mountApp>;
+  let focused = true;
   beforeEach(() => {
+    focused = true;
+    vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
     stopConsoleSounds(); // the fake clock restarts with each test
     consoleSoundSettings.setEnabled(true);
     consoleSoundSettings.setVolume(60);
     mounted = mountApp();
   });
-  afterEach(() => mounted.destroy());
+  afterEach(() => {
+    mounted.destroy();
+    vi.restoreAllMocks();
+  });
+
+  it("sounds what the user did only in the window they did it in", async () => {
+    const { app, after } = mounted;
+    app.annotations = [suggestion("a", { timestamp: 1 })];
+    flushSync();
+    focused = false;
+    expect(await after(() => (app.mode = "solo"))).toEqual([]);
+    expect(
+      await after(() => (app.annotations = [{ ...app.annotations[0], status: "accepted" }])),
+    ).toEqual([]);
+    expect(await after(() => (app.annotations = [...app.annotations, suggestion("new")]))).toEqual([
+      "message",
+    ]);
+  });
+
+  it("lets a volume step neither cut a sound off nor put off the red alert", async () => {
+    const { app, after, sounds } = mounted;
+    await after(() => sounds.playReply("vibes-low-marimba", 60));
+    await after(() => consoleSoundSettings.setVolume(40));
+    expect(started.at(-1)).toMatchObject({ sound: "chirp", stopped: false });
+    await after(() => (app.connected = false), 2_000);
+    expect(await after(() => consoleSoundSettings.setVolume(45), 1_000)).toEqual(["red-alert"]);
+  });
+
+  it("does not take Claude stopping or starting for the end of a turn", async () => {
+    const { app, after } = mounted;
+    await after(() => (app.launcherBusy = true));
+    expect(await after(() => (app.launcherRunning = false), 2_000)).toEqual([]);
+    app.launcherBusy = false;
+    expect(await after(() => (app.launcherRunning = true), 2_000)).toEqual([]);
+    expect(await after(() => (app.launcherBusy = true))).toEqual(["working"]);
+  });
 
   it("is silent on load, then sounds tabs, mode and displays", async () => {
     const { app, after } = mounted;
@@ -407,7 +477,10 @@ describe("events", () => {
     expect(await after(() => (app.launcherBusy = true))).toEqual(["working"]);
     expect(await after(() => (app.launcherBusy = false), 2000)).toEqual(["receive"]);
     expect(await after(() => (app.launcherBusy = true))).toEqual(["working"]);
-    expect(await after(() => sounds.playReply("vibes-low-marimba", 60))).toEqual(["chirp"]);
+    // Noted when it arrives: its own sound may be held back, or come later.
+    const push = vi.fn();
+    expect(await after(() => sounds.withReplyNoted(push)(["reply"]))).toEqual([]);
+    expect(push).toHaveBeenCalledWith(["reply"]);
     expect(await after(() => (app.launcherBusy = false), 2000)).toEqual([]);
   });
 
@@ -471,5 +544,6 @@ describe("events", () => {
 it("App hands both reply dispatchers and Save As to the Console sounds", () => {
   const app = readFileSync("src/client/App.svelte", "utf8");
   expect(app.match(/playChime: consoleSounds\.playReply,/g)).toHaveLength(2);
+  expect(app.match(/: consoleSounds\.withReplyNoted\(/g)).toHaveLength(2);
   expect(app).toContain("triggerSaveAs: consoleSounds.withSavedSound(triggerSaveAs)");
 });

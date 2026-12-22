@@ -89,20 +89,25 @@ function lostTo(sound: ConsoleSound, other: Voice | Pending | null): boolean {
 
 async function request(ctx: AudioContext, sound: ConsoleSound): Promise<void> {
   if (pending && (RANK[pending.sound] > RANK[sound] || lostTo(sound, pending))) return;
+  const maxWait = RANK[sound] >= RANK.activate ? MAX_NEWS_WAIT_MS : MAX_WAIT_MS;
   const mine: Pending = { sound, at: performance.now() };
   pending = mine;
+  // `resume()` can stay unsettled for good; do not hold the slot for it.
+  const expiry = setTimeout(() => {
+    if (pending === mine) pending = null;
+  }, maxWait);
   try {
     const [buffer] = await Promise.all([
       loadClip(ctx, clip(sound)),
       ctx.state === "running" ? undefined : ctx.resume(),
     ]);
     if (pending !== mine) return;
-    const maxWait = RANK[sound] >= RANK.activate ? MAX_NEWS_WAIT_MS : MAX_WAIT_MS;
-    if (performance.now() - mine.at > maxWait || ctx.state !== "running") return;
+    if (ctx.state !== "running") return;
     if (consoleSoundSettings.audible && !lostTo(sound, last)) start(ctx, sound, buffer);
   } catch {
     // No output device, or a clip that would not load (`loadClip` says so once).
   } finally {
+    clearTimeout(expiry);
     if (pending === mine) pending = null;
   }
 }

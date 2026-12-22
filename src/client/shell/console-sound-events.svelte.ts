@@ -51,6 +51,8 @@ const SESSION_MEMORY_MS = 5 * 60_000;
 export interface ConsoleSounds {
   /** The reply sound: Console's own while its sounds are on, the chosen chime otherwise. */
   playReply(sound: ChatSound, volume: number): void;
+  /** Wrap what handles Claude's new replies: a turn that brought one needs no end-of-turn sound. */
+  withReplyNoted<A extends unknown[]>(handle: (...args: A) => void): (...args: A) => void;
   /** Wrap a Save As so its success sounds like any other save. */
   withSavedSound<A extends unknown[]>(
     save: (...args: A) => Promise<boolean>,
@@ -58,12 +60,22 @@ export interface ConsoleSounds {
 }
 
 export function createConsoleSounds(deps: ConsoleSoundDeps): ConsoleSounds {
-  const isOn = () => deps.isConsole() && consoleSoundSettings.audible;
+  // Derived, so a step of the volume slider does not re-run every watcher.
+  const on = $derived(deps.isConsole() && consoleSoundSettings.audible);
+  const isOn = () => on;
   let lastReplyAt = Number.NEGATIVE_INFINITY;
 
-  /** For everything but replies and the red alert: a hidden window keeps quiet. */
+  /**
+   * For everything but replies and the red alert: a hidden window keeps quiet.
+   * News from Claude or the server sounds in every visible window, like a reply
+   * to an absent user does.
+   */
   const play = (sound: ConsoleSound) => {
     if (document.visibilityState !== "hidden") playConsoleSound(sound);
+  };
+  /** What the user did, in state every window shares: only the window they did it in. */
+  const playOwn = (sound: ConsoleSound) => {
+    if (document.hasFocus()) play(sound);
   };
 
   /**
@@ -103,7 +115,7 @@ export function createConsoleSounds(deps: ConsoleSoundDeps): ConsoleSounds {
   );
   watch(
     () => (sync.ctrlInitialSyncComplete ? deps.getMode() : null),
-    () => play("toggle"),
+    () => playOwn("toggle"),
   );
   watch(deps.getOpenPanels, (now, before) => {
     if (Object.keys(now).some((name) => now[name] && !before[name])) play("panel-open");
@@ -148,25 +160,32 @@ export function createConsoleSounds(deps: ConsoleSoundDeps): ConsoleSounds {
       }
       const sounds = new Set((annotations ?? []).map((a) => annotationSound(a, statuses, shownAt)));
       statuses = new Map((annotations ?? []).map((a) => [a.id, a.status]));
-      for (const sound of sounds) if (sound) play(sound);
+      for (const sound of sounds) if (sound) (sound === "message" ? play : playOwn)(sound);
     });
   });
 
   let turnStartedAt = 0;
   let turnOver: ReturnType<typeof setTimeout> | undefined;
-  // Tandem's own Claude only, and only while its state is known.
+  // Tandem's own Claude only. Stopping is not the end of a turn, and starting
+  // is not news.
   watch(
-    () => (ai.launcherRunning ? ai.launcherBusy : null),
-    (busy) => {
-      if (busy) {
+    () => (ai.launcherRunning ? (ai.launcherBusy ? "busy" : "idle") : "stopped"),
+    (now, before) => {
+      if (now === "stopped") {
+        clearTimeout(turnOver);
+        turnOver = undefined;
+        return;
+      }
+      if (now === "busy") {
         const resumed = turnOver !== undefined;
         clearTimeout(turnOver);
         turnOver = undefined;
         if (resumed) return;
         turnStartedAt = Date.now();
-        play("working");
+        if (before === "idle") play("working");
         return;
       }
+      if (before !== "busy") return;
       turnOver = setTimeout(() => {
         turnOver = undefined;
         if (isOn() && lastReplyAt < turnStartedAt) play("receive");
@@ -206,11 +225,16 @@ export function createConsoleSounds(deps: ConsoleSoundDeps): ConsoleSounds {
 
   return {
     playReply: (sound, volume) => {
-      lastReplyAt = Date.now();
       if (!isOn()) playChime(sound, volume);
       else if (sound !== "none" && volume > 0)
         playConsoleSound(deps.isWindowActive() ? "chirp" : "hail");
     },
+    withReplyNoted:
+      (handle) =>
+      (...args) => {
+        lastReplyAt = Date.now();
+        handle(...args);
+      },
     withSavedSound:
       (save) =>
       async (...args) => {

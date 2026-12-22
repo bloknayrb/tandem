@@ -2712,7 +2712,7 @@ const threadAnswers = createThreadAnswers({
   getCtrlSynced: () => yjsSync.ctrlInitialSyncComplete,
   getActiveDocumentId: () => yjsSync.activeTabId,
   isWindowActive: () => windowAttention.active,
-  onAnswers: (answers) => commentAttention.push(answers.map(toCommentAnswerItem)),
+  onAnswers: consoleSounds.withReplyNoted((a) => commentAttention.push(a.map(toCommentAnswerItem))),
 });
 setThreadAnswersContext(threadAnswers);
 
@@ -2761,7 +2761,7 @@ const chatState = createChatState({
   getInitialClaudeMessageIds: () => yjsSync.ctrlInitialClaudeMessageIds,
   getOpenDocuments: () => openDocs,
   getVisible: () => chatVisible && windowAttention.active,
-  onClaudeReplies: (replies) => chatAttention.push(replies),
+  onClaudeReplies: consoleSounds.withReplyNoted((replies) => chatAttention.push(replies)),
   onNoticeRows: announceNoticeRows,
   // #1123 part B: from the send handler. Records a "Sent to your local model"
   // candidate and, in the local period, re-reads the switch (R1.2, R5.1).
