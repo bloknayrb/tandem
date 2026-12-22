@@ -250,10 +250,10 @@ file. Tandem opens the document's text for editing; everything else stays in the
   longer fits. A signature is kept but no longer matches the edited text. The file's comments
   follow the text they are on; a comment whose passage you deleted is kept on the whole document,
   and a highlight whose passage you deleted is removed.
-- **Formatting.** Portable Markdown 0.1 has no way to write strikethrough, underline,
-  superscript, subscript, highlight or checklists, so a `.pmd` doesn't offer them: their shortcuts
-  do nothing, the toolbar has no Strikethrough button, and the slash menu has no checklist. Pasted
-  text loses those marks.
+- **Formatting.** Strikethrough and checklists work in a `.pmd` as in any Markdown document
+  (saved as `~~text~~` and `- [ ]` / `- [x]`). Portable Markdown 0.1 has no way to write
+  underline, superscript, subscript or highlight, so a `.pmd` doesn't offer them: their shortcuts
+  do nothing, and pasted text loses those marks.
 - **Closing with unsaved edits.** Tandem asks first. If you close anyway, your edits are kept in
   Version history, where you can bring them back after reopening the file.
 - **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a

@@ -9,9 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Strikethrough and checklists in a `.pmd`.** Portable Markdown now has struck text (`~~text~~` or `~text~`) and boxes on list items (`- [ ]`, `- [x]`), so a `.pmd` reads them, shows them as strikethrough and checklist items, and saves them; the toolbar's Strikethrough button, its shortcut, typed `~~text~~` and the slash menu's checklist work there now, and Claude can tick a box with `tandem_editList`. A table whose rows have no `|` at each end is read as a table too (still reported as not valid Portable Markdown, as before).
 - **Tables in a `.pmd` show as tables.** A table Tandem's own table editor can't hold (a `::: table` block, several header rows, joined cells, row ids, a caption) now draws as a real table instead of its source lines, with header cells, joined cells and the caption in place. Number columns show the document's own decimal and thousands marks (for example `1.200` and `4,50`). Click a cell, or move the caret into the table, and its source shows to edit; it also shows while an annotation or a search match sits in it. A link to a table by its id jumps there (to a row by its id while the table is drawn), and the style's page breaks apply to tables.
 - **A hidden colour scheme.** There is a fifth one now, and it isn't in the menu until you find it. Hint: the Tandem mark in the top-left corner likes attention.
 - **Images in a `.pmd` show as pictures.** An image stored in the file (a PNG, JPEG, GIF or WebP asset) now draws in the text at its own size, shrunk to fit the page width, instead of as its description. Tandem checks each one before it is shown: an SVG, an image whose contents don't match its type, one larger than 16,384 pixels a side or 40 megapixels, and anything past 200 images or 200 megapixels in one file shows its description instead, as does an image that isn't stored in the file. Put the cursor on an image to edit its source. A `.pmd` opened by upload shows descriptions only.
+
+### Changed
+
+- **A `.pmd` saved by an earlier Tandem can read a little differently.** Under the new Portable Markdown rules, text Tandem wrote before as plain characters can now be markup: a `~` pair around a word reads as struck text, a checkbox Tandem saved as the text `[x] ` at the start of a list item now reads as a real box, a table line followed by a paragraph line with no blank line between now takes that line in as a row, and a paragraph line such as `--|--` under another line can make the two a table. Nothing in the file is changed until you save it, and a comment on such text stays on it. An open `.pmd` with no unsaved edits is re-read under the new rules the next time Tandem starts; one with unsaved edits keeps what the editor showed, and saving it writes that.
 
 ### Fixed
 

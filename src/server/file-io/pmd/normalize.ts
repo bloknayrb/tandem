@@ -10,15 +10,15 @@
  *   paragraph, heading or cell: dropped (Markdown has no blank paragraph; a
  *   trailing `\` would read as a backslash); whitespace at a mark's edge is
  *   moved outside it, as the writer does;
- * - a mark PMD has no syntax for (strikethrough, …): its plain text, reported;
+ * - a mark PMD has no syntax for (underline, …): its plain text, reported;
  * - inline code holding a `|` in a table cell: plain text, reported;
  * - an image: the raw `![alt](url)` run the reader keeps images as (its title
  *   is dropped, reported as dropped formatting);
  * - a link: its title kept on one line (one holding a blank line cannot be
  *   written, so it is dropped and reported), whitespace in the URL written as
  *   `%20`, and a link with no URL written with an empty target (`<>`);
- * - a task item: PMD has no checkbox, so the box is kept as the text `[x] ` or
- *   `[ ] ` at the start of the item, and reported.
+ * - an item with no box whose text starts with a link by reference `[x]`:
+ *   the label is written `[x][]`, which reads the same and is no box.
  */
 import type {
   BlockContent,
@@ -26,7 +26,6 @@ import type {
   List,
   ListItem,
   Nodes,
-  Paragraph,
   PhrasingContent,
   Root,
   RootContent,
@@ -60,7 +59,6 @@ import {
 
 export interface NormalizeReport {
   droppedMarks: boolean;
-  tasksAsText: boolean;
   /** A raw block now reads as other blocks: the editor should reload. */
   reparsed: boolean;
   /**
@@ -234,9 +232,10 @@ function one(
       return link(n, place, report);
     case "emphasis":
     case "strong":
+    case "delete":
       return hoistEdges({ ...n, children: phrasing(n.children, place, report, inLink) });
     default:
-      // A mark PMD has no syntax for (strikethrough, a footnote reference)
+      // A mark PMD has no syntax for (underline, a footnote reference)
       // is written as its plain text.
       report.droppedMarks = true;
       if ("children" in n) {
@@ -400,19 +399,29 @@ function attrsReadBack(
   return last?.type === "html" && last.value === want;
 }
 
-function taskAsText(item: ListItem, report: NormalizeReport): ListItem {
-  if (typeof item.checked !== "boolean") return item;
-  report.tasksAsText = true;
-  const box: PhrasingContent = { type: "text", value: item.checked ? "[x] " : "[ ] " };
-  const [first, ...rest] = item.children;
-  const children =
-    first?.type === "paragraph"
-      ? [{ ...first, children: [box, ...first.children] }, ...rest]
-      : [
-          { type: "paragraph", children: [{ ...box, value: box.value.trimEnd() }] } as Paragraph,
-          ...item.children,
-        ];
-  return { ...item, checked: null, children };
+/**
+ * An item with no box whose first paragraph starts with a link by reference
+ * `[x]` (or `[X]`), kept as its raw run, then a space, a tab or the line's
+ * end would read as a boxed item (SPEC 3.1, Boxes): the label is written
+ * `[x][]`, which reads as the same link.
+ */
+function keepOffBox(item: ListItem): ListItem {
+  const first = item.children[0];
+  if (item.checked != null || first?.type !== "paragraph") return item;
+  const [run, next] = first.children;
+  if (run?.type !== "html" || !/^\[[xX]\]/.test(run.value)) return item;
+  const after =
+    run.value.length > 3
+      ? run.value[3]
+      : next === undefined || next.type === "break"
+        ? ""
+        : next.type === "text"
+          ? next.value[0]
+          : "*";
+  if (after !== "" && after !== " " && after !== "\t") return item;
+  const value = `${run.value.slice(0, 3)}[]${run.value.slice(3)}`;
+  const children = [{ ...run, value }, ...first.children.slice(1)];
+  return { ...item, children: [{ ...first, children }, ...item.children.slice(1)] };
 }
 
 /**
@@ -571,8 +580,8 @@ function table(node: Table, report: NormalizeReport): Nodes | null {
 }
 
 function listItem(node: ListItem, report: NormalizeReport): ListItem {
-  const item = taskAsText(node, report);
-  const children = blocks(item.children, report);
+  const item = keepOffBox({ ...node, children: blocks(node.children, report) });
+  const children = item.children;
   // An item of one block is written with no blank line inside it, so it reads
   // back tight whatever it was before (`hasInnerBlank` in blocks.ts).
   const spread = children.length > 1 && (item.spread === true || needsBlank(children));
@@ -634,7 +643,6 @@ export function normalizeForPmd(
 ): { root: Root; report: NormalizeReport } {
   const report: NormalizeReport = {
     droppedMarks: false,
-    tasksAsText: false,
     reparsed: false,
     diskRaw,
     refs,
@@ -653,7 +661,6 @@ export function normalizeEach(nodes: RootContent[], refs: RefMap): RootContent[]
   // Read from disk, so every raw block in them is one the disk holds.
   const report: NormalizeReport = {
     droppedMarks: false,
-    tasksAsText: false,
     reparsed: false,
     diskRaw: "all",
     refs,
@@ -696,12 +703,17 @@ function signatureOf(node: unknown): string {
  * any other node is wrapped in its marks.
  */
 function wrapSignature(n: { type?: string }, inner: string): string {
-  if (n.type === "listItem" || n.type === "blockquote") return `\u000e${inner}\u000f`;
+  if (n.type === "blockquote") return `\u000e${inner}\u000f`;
+  if (n.type === "listItem") {
+    // A box, ticked or not, is part of what the item holds.
+    const checked = (n as { checked?: boolean | null }).checked;
+    return `\u000e${checked == null ? "" : checked ? "\u0010x" : "\u0010 "}${inner}\u000f`;
+  }
   return `${markOf(n)}${inner}${markOf(n)}`;
 }
 
 /**
- * Marks that must survive a reshape: emphasis, strong, a link and its URL, a
+ * Marks that must survive a reshape: emphasis, strong, struck text, a link and its URL, a
  * heading and its depth. Only how blocks are split or joined may differ.
  * Bulleted vs numbered is left out: whether two touching lists of different
  * kinds join is the reader's call, the same kind of change as any list merge.
@@ -712,6 +724,8 @@ function markOf(n: { type?: string }): string {
       return "\u0004e";
     case "strong":
       return "\u0004s";
+    case "delete":
+      return "\u0004d";
     case "link": {
       const l = n as { url?: string; title?: string | null };
       return `\u0005${l.url ?? ""}\u0007${l.title ?? ""}\u0005`;
