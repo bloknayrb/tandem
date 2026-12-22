@@ -68,6 +68,7 @@ import { annotationPluginKey } from "./editor/extensions/annotation";
 import { authorshipPluginKey } from "./editor/extensions/authorship";
 import { getFindState } from "./editor/extensions/find-replace.js";
 import FindReplaceBar from "./editor/find-replace/FindReplaceBar.svelte";
+import PmdPages from "./editor/PmdPages.svelte";
 import ScrollPill from "./editor/ScrollPill.svelte";
 import SourceView from "./editor/SourceView.svelte";
 import { highlightRemoverForTab } from "./editor/toolbar/highlight-remover";
@@ -216,6 +217,7 @@ import { createLaunchLatch } from "./utils/launch-latch.svelte";
 import { planLicenseGraceNotice } from "./utils/license-ui";
 import { resolveDefaultModelChip } from "./utils/model-chip";
 import { shouldOfferModelPicker, type WizardCloseReason } from "./utils/model-first-run";
+import { pmdPagesMode } from "./utils/pmd-pages-mode.svelte.js";
 import { addRecentFile, loadRecentFiles, saveRecentFiles } from "./utils/recentFiles";
 import { openServerPath } from "./utils/server-paths";
 import { wireSidecarRestarted } from "./utils/sidecar-restart-toast";
@@ -3164,7 +3166,7 @@ function dismissModelPicker() {
       onNotify={(n) => notifications.push(n)}
     />
 
-    {#if settingsState.settings.formattingBarVisible}
+    {#if settingsState.settings.formattingBarVisible && pmdPagesMode(activeTab?.id) === "text"}
       <FormattingBar
         {editor}
         ydoc={activeTab?.ydoc ?? null}
@@ -3751,17 +3753,15 @@ function dismissModelPicker() {
     {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView && activeTab.format !== "docx"}
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
-    <!-- `role="main"`, not `region`: this is the document being edited, so it
-         is the page's main content. As a bare region it satisfied no landmark
-         rule, and axe's `page-has-main` / `landmark-one-main` both fired —
-         invisibly, because the audit scoped itself to `#root`, where page-level
-         landmark rules do not apply. Exactly one editor column, so exactly one
-         `main`. -->
+    {#if activeTab?.format === "pmd" && !documentWorkspace.inSourceView}
+      {#key activeTab.id}<PmdPages documentId={activeTab.id} />{/key}
+    {/if}
+    <!-- `role="main"`, not `region`: the document being edited is the page's main
+         content (as a region, axe's `page-has-main` / `landmark-one-main` fired,
+         unseen because the audit scoped itself to `#root`). One column, one `main`. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <!-- The warning is right in general and wrong here: a scroll container with
-         no focusable content is the documented exception (it is what axe's
-         `scrollable-region-focusable` asks for), and the value is `undefined`
-         whenever the editor IS focusable. See `editorScrollTabIndex`. -->
+    <!-- Right in general, wrong here: an unfocusable scroll container is axe's
+         `scrollable-region-focusable` exception. See `editorScrollTabIndex`. -->
     <div
       bind:this={editorScrollEl}
       data-testid="editor-scroll-container"

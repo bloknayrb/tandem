@@ -109,10 +109,10 @@ function forgetClosed(): void {
   for (const key of failedOnce.keys()) if (!open.has(key)) failedOnce.delete(key);
 }
 
-type OpenPmd = { id: string; filePath: string; source: string };
+export type OpenPmd = { id: string; filePath: string; source: string };
 
-/** The shared front of both routes: the open `.pmd` the request names, or an answer sent. */
-function findPmd(req: Request, res: Response): OpenPmd | null {
+/** The shared front of these routes and the pages routes: the open `.pmd` the request names, or an answer sent. */
+export function findPmd(req: Request, res: Response): OpenPmd | null {
   res.setHeader("Cache-Control", "no-store");
   forgetClosed();
   if (!isLoopback(req.socket.remoteAddress)) {
@@ -435,23 +435,30 @@ async function readAll(
   return { bytes: bytes.subarray(0, n), stat: key };
 }
 
-/** The cached answer when the file is unchanged, else its bytes read within the cap. */
-async function readBounded(
+/** A `.pmd`'s bytes and stamp, read within the cap as the view's own read is (the pages route). */
+export function readPmdBytes(
   filePath: string,
-  docId: string,
-  needBytes: boolean,
-): Promise<
-  | { data: PmdViewData | null; bytes: Map<string, Buffer> | null }
-  | { bytes: Buffer; stat: { mtimeMs: number; size: number } }
-  | "too-large"
-> {
+): Promise<{ bytes: Buffer; stat: { mtimeMs: number; size: number } } | "too-large"> {
+  return readWithin<never>(filePath, () => null);
+}
+
+/** The cached answer when the file is unchanged, else its bytes read within the cap. */
+function readBounded(filePath: string, docId: string, needBytes: boolean) {
+  return readWithin(filePath, (stat) => cachedHit(docId, filePath, stat, needBytes));
+}
+
+/** `hit`'s answer for the opened file's stat, else its bytes read within the cap. */
+async function readWithin<T>(
+  filePath: string,
+  hit: (stat: { mtimeMs: number; size: number }) => T | null,
+): Promise<T | { bytes: Buffer; stat: { mtimeMs: number; size: number } } | "too-large"> {
   // O_NONBLOCK is undefined on Windows, where FIFOs at a path do not arise.
   const handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw Object.assign(new Error("not a file"), { code: "ENOTREG" });
-    const hit = cachedHit(docId, filePath, stat, needBytes);
-    if (hit) return hit;
+    const cached = hit(stat);
+    if (cached) return cached;
     if (stat.size > MAX_FILE_SIZE) return "too-large";
     return await readAll(handle, stat);
   } finally {

@@ -85,6 +85,22 @@ function reachable(entry: string): string[] {
   return [...seen].sort();
 }
 
+/** The `.pmd` pages worker (`pmd-pages-worker.ts`) is held to the same rule. */
+const PAGES_ENTRY = "src/server/file-io/pmd-pages-worker.ts";
+const PAGES_REACHABLE = [
+  "src/server/file-io/pmd-pages-worker.ts",
+  "src/server/file-io/pmd/assets.ts",
+  "src/server/file-io/pmd/container.ts",
+  "src/server/file-io/pmd/layout-engine.ts",
+  "src/shared/pmd/view-data.ts",
+];
+
+describe("pages worker import graph", () => {
+  it("reaches only the pinned modules", () => {
+    expect(reachable(PAGES_ENTRY)).toEqual(PAGES_REACHABLE);
+  });
+});
+
 describe("parse worker import graph", () => {
   it("reaches only the pinned modules", () => {
     expect(reachable(ENTRY)).toEqual(REACHABLE);

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import { join } from "node:path";
 import { defineConfig } from "tsup";
@@ -112,7 +112,13 @@ export default defineConfig([
     // The markdown parse worker (#2610) is its own self-contained bundle. With
     // two entries tsup keeps their common base, so it lands at
     // `dist/server/file-io/md-parse-worker.js`, the path `md-parse.ts` resolves.
-    entry: ["src/server/index.ts", "src/server/file-io/md-parse-worker.ts"],
+    // The `.pmd` pages worker the same way, at `dist/server/file-io/pmd-pages-worker.js`;
+    // its layout engine (`vendor/pmd-web/`) is copied to `dist/server/pmd-web/` below.
+    entry: [
+      "src/server/index.ts",
+      "src/server/file-io/md-parse-worker.ts",
+      "src/server/file-io/pmd-pages-worker.ts",
+    ],
     outDir: "dist/server",
     format: ["esm"],
     target: "node22",
@@ -132,6 +138,11 @@ export default defineConfig([
       __DOCX_ENABLED__: DOCX_DEFINE,
       __OWNERSHIP_ENABLED__: OWNERSHIP_DEFINE,
       __WELCOME_PRISTINE__: WELCOME_PRISTINE_DEFINE,
+    },
+    onSuccess: async () => {
+      mkdirSync("dist/server/pmd-web", { recursive: true });
+      for (const f of ["pmd.wasm", "pin.json"])
+        copyFileSync(`vendor/pmd-web/${f}`, `dist/server/pmd-web/${f}`);
     },
   },
   sidecarBundle("channel"),

@@ -51,3 +51,4 @@ src/server/file-io/docx-comments.ts diff
 *.docx  binary
 *.pdf   binary
 *.zip   binary
+*.wasm  binary

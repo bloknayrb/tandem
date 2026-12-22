@@ -33,6 +33,7 @@ import { requestOwnershipChangedEvent } from "./events/sse.js";
 import { requestOwnershipFrame } from "./events/wake-socket.js";
 import { sweepDocBackups } from "./file-io/doc-backup.js";
 import { shutdownMarkdownParser } from "./file-io/md-parse.js";
+import { shutdownPmdPages } from "./file-io/pmd-pages.js";
 import { reapOrphanedTemps } from "./file-io/reaper.js";
 import { unwatchAll } from "./file-watcher.js";
 import { isWalkthroughPending } from "./integrations/walkthrough.js";
@@ -416,12 +417,11 @@ async function shutdown(signal: string) {
   // never settled would strand the store lockfile. Terminating a worker mid-exec
   // was measured at 4.7-9.8 ms, and the whole shutdown at 5 ms against a live
   // `(a+)+$` with the hard timer disabled, so the ceiling should never be
-  // reached; it exists so that a wedged terminate costs a leaked handle at exit
-  // instead of a lockfile the next launch has to reclaim.
+  // reached; it exists so a wedged terminate leaks a handle, not a lockfile to reclaim.
   try {
     let settleTimer: NodeJS.Timeout | undefined;
     await Promise.race([
-      Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]),
+      Promise.all([shutdownSearchWorker(), shutdownMarkdownParser(), shutdownPmdPages()]),
       new Promise<void>((resolve) => {
         settleTimer = setTimeout(resolve, 2000);
       }),
