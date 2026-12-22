@@ -167,6 +167,22 @@ function pending(id: string): Annotation {
 }
 
 describe("LayoutModel visibility", () => {
+  it.each([true, false])("Console pins the outline and preserves leftPanelVisible=%s", (saved) => {
+    const settings = makeSettingsState({ leftPanelVisible: saved });
+    const model = createLayoutModel({
+      settingsState: settings,
+      modeState: makeModeState(),
+      ...railTabStubs(),
+    });
+    expect(model.leftVisible).toBe(saved);
+    settings.updateSettings({ theme: "console" });
+    expect(model.leftVisible).toBe(true);
+    expect(model.toggleLeft()).toBe(false);
+    expect(settings.settings.leftPanelVisible).toBe(saved);
+    settings.updateSettings({ theme: "system" });
+    expect(model.leftVisible).toBe(saved);
+  });
+
   it("leftVisible mirrors settings.leftPanelVisible", () => {
     const settings = makeSettingsState({ leftPanelVisible: true });
     const model = createLayoutModel({

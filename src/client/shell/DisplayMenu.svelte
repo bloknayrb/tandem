@@ -99,6 +99,7 @@ function pick(partial: DisplayPrefsUpdate) {
     bind:this={triggerBtn}
     type="button"
     class="dm-trigger tandem-toolbar-ctl"
+    data-console-word="DISPLAY"
     data-testid="display-menu-trigger"
     aria-haspopup="menu"
     aria-expanded={menuOpen}

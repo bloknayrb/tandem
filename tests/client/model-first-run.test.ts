@@ -294,7 +294,11 @@ describe("App.svelte wires the first-run local-model window (#1123, R1)", () => 
     expect(helpGuard).toBeLessThan(help.indexOf("e.preventDefault()"));
     expect(helpGuard).toBeLessThan(help.indexOf("showHelp ="));
     // The palette: before the toggle.
-    const palette = dispatchBody(app, "toggle-palette");
+    expect(dispatchBody(app, "toggle-palette")).toContain("togglePalette();");
+    const palette = app.slice(
+      app.indexOf("function togglePalette() {"),
+      app.indexOf("let fileOpenDialogOpen"),
+    );
     const paletteGuard = palette.indexOf(
       "if (!untrack(() => paletteOpen) && modelPickerOpen) return;",
     );

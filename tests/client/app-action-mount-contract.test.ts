@@ -544,7 +544,11 @@ describe("App.svelte suppresses the palette open path while Settings is open (#1
   const source = readFileSync(APP_SVELTE, "utf-8");
 
   it("guards the open path inside the toggle-palette handler, before the toggle", () => {
-    const handlerIdx = source.indexOf('"toggle-palette": (e) => {');
+    expect(source).toMatch(
+      /"toggle-palette": \(e\) => \{\s*e.preventDefault\(\);\s*togglePalette\(\);/,
+    );
+    expect(source).toContain("onCommands={togglePalette}");
+    const handlerIdx = source.indexOf("function togglePalette() {");
     expect(handlerIdx).toBeGreaterThan(-1);
 
     const guardPattern =
@@ -584,7 +588,7 @@ describe("App.svelte refuses to open Settings while the wizard is already showin
   const source = readFileSync(APP_SVELTE, "utf-8");
 
   it("guards openSettingsModalWithAck before it sets settingsModalOpen", () => {
-    const fnIdx = source.indexOf("function openSettingsModalWithAck() {");
+    const fnIdx = source.indexOf("function openSettingsModalWithAck(");
     expect(fnIdx).toBeGreaterThan(-1);
 
     const guardPattern = /if\s*\(shouldShowWizard\)\s*return;/;
