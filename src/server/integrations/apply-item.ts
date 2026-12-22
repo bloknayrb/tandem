@@ -5,7 +5,14 @@ import {
   ERROR_CODE_PATH_REJECTED,
   ERROR_CODE_WRITE_FAILED,
 } from "../../shared/integrations/contract.js";
+import { getWakeEndpoint } from "../events/wake-socket.js";
 import { applyOpencodeConfig, removeOpencodeTandemEntryOrThrow } from "./opencode-config.js";
+import {
+  installOpencodePlugin,
+  loopbackPort,
+  type OpencodePluginOutcome,
+  removeOpencodePlugin,
+} from "./opencode-plugin-file.js";
 import { ConfigRefusalError, PathRejectedError } from "./path-safety.js";
 
 /** The leak-safe result for an apply that threw; the detail goes to the log. */
@@ -60,9 +67,49 @@ export async function applyOpencodeItem(
   remove: boolean,
 ): Promise<ApplyItemResult> {
   if (remove) {
-    await removeOpencodeTandemEntryOrThrow(configPath);
+    // The plugin goes even when the user has to edit the config by hand.
+    try {
+      await removeOpencodeTandemEntryOrThrow(configPath);
+    } finally {
+      await logged(entry.id, removeOpencodePlugin(configPath));
+    }
     return { id: entry.id, status: "applied" };
   }
   const { switchedOff } = await applyOpencodeConfig(configPath, { url: entry.url, authToken });
-  return { id: entry.id, status: "applied", ...(switchedOff ? { switchedOff } : {}) };
+  if (switchedOff) return { id: entry.id, status: "applied", switchedOff };
+  return { id: entry.id, status: "applied", wakePlugin: await addPlugin(entry, configPath) };
+}
+
+/** Add the plugin that wakes the user's own OpenCode. Its address is this
+ * server's own; an entry that names another one gets no plugin. */
+async function addPlugin(
+  entry: { id: string; url: string },
+  configPath: string,
+): Promise<"installed" | "failed"> {
+  const port = loopbackPort(getWakeEndpoint());
+  if (port === null || loopbackPort(entry.url) !== port) {
+    console.error(
+      `[Tandem] apply: ${entry.id}: no OpenCode plugin, its entry names another address`,
+    );
+    return "failed";
+  }
+  const outcome = await logged(entry.id, installOpencodePlugin(configPath, port));
+  return outcome === null || outcome.result === "left" ? "failed" : "installed";
+}
+
+/** The plugin is an extra: a problem with it goes to the log, never fails setup. */
+async function logged(
+  id: string,
+  work: Promise<OpencodePluginOutcome>,
+): Promise<OpencodePluginOutcome | null> {
+  try {
+    const outcome = await work;
+    if (outcome.result === "left") {
+      console.error(`[Tandem] apply: ${id}: OpenCode plugin left as it was: ${outcome.reason}`);
+    }
+    return outcome;
+  } catch (err) {
+    console.error(`[Tandem] apply: ${id}: OpenCode plugin failed:`, err);
+    return null;
+  }
 }

@@ -32,6 +32,9 @@ import { type AcpTransport, createAcpTransport } from "./transport.js";
  */
 
 const HANDSHAKE_TIMEOUT_MS = 30_000;
+/** With any plugin of the user's, OpenCode 1.x first downloads a helper package:
+ * 93 s seen on a slow machine, and offline it gives up after about 70 s. */
+const NEW_SESSION_TIMEOUT_MS = 150_000;
 const BIND_TIMEOUT_MS = 60_000;
 /** How long a dead connection's child gets to exit by itself, so its own
  *  last words name the cause. */
@@ -300,7 +303,7 @@ export function createAcpProcess(deps: AcpProcessDeps): AcpProcess {
       await transport.request(
         "session/new",
         { cwd: context.workdir, mcpServers: [deps.adapter.mcpServer(context)] },
-        HANDSHAKE_TIMEOUT_MS,
+        NEW_SESSION_TIMEOUT_MS,
       ),
     );
     if (deps.adapter.limitsApply(session, context) !== true) {

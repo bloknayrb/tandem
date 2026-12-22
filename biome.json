@@ -26,6 +26,7 @@
       "src/**/*.{ts,tsx,svelte,css,json}",
       "infra/**/*.{ts,json}",
       "tests/**/*.{ts,tsx,mjs}",
+      "opencode-plugin/**/*.js",
       "scripts/**/*.{ts,tsx,mjs}",
       "packages/**/*.{ts,tsx,mjs}",
       "*.{ts,json,html}",

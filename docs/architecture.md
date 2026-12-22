@@ -425,6 +425,8 @@ Three details are load-bearing:
 
 > **One of four push paths, and no longer the default one.** The others are the supervisor's stdin wake for auto-launched sessions (#1266, below), the plugin monitor, and the self-armed `ws` watch ([ADR-049](decisions.md#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames)). Since Track E the channel shim is registered only on explicit request. Nothing in this section is a claim about what a default install runs — it describes the transport, not the population using it.
 
+> **OpenCode has its own.** `opencode-plugin/tandem-wake.js`, installed by `src/server/integrations/opencode-plugin-file.ts`, runs inside an OpenCode the user opened, listens on `/api/wake` once a session has used a Tandem tool, and starts a turn there with one fixed sentence (#2764, ADR-060).
+
 The channel **supplements** polling for user actions: the shim pushes events to Claude Code as they happen, so Claude learns about a comment sooner than its next poll. It does not replace `tandem_checkInbox`, and nothing in the server treats a push as delivered.
 
 That distinction is load-bearing. The server can observe that it handed an event to a subscribed consumer; it cannot observe that any model received it — an attached channel shim whose host never negotiated the channel accepts the frame and discards it, indistinguishably from a live one. So `checkInbox` never suppresses an item on the strength of a push (it stamps an advisory `alreadyPushed` hint instead), and `skills/tandem/SKILL.md` instructs the model to poll at a steady cadence regardless of channel state. Treating push as authoritative is what silently dropped user comments for every install without a working channel — do not re-derive it.

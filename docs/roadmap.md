@@ -164,6 +164,8 @@ Four push paths wake a Claude session, and none is the default at setup:
 - **Opt-in [channel shim](glossary.md#channel-shim)** (`--with-channel-shim`), which is the fallback.
 - **[Supervisor](glossary.md#supervisor) stdin**, for auto-launched sessions.
 
+An OpenCode the user opened is woken by a small plugin that setup adds to OpenCode's own settings folder.
+
 Pull (`tandem_checkInbox`) is always authoritative. Integration setup runs through the
 wizard, and Tandem never adds an integration without it. (The boot sweep does rewrite Tandem's
 own existing MCP entries to keep them converged.) The browser UI stays: removing it would need

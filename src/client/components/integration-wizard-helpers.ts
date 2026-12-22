@@ -6,7 +6,11 @@
  * consumes this is a thin wrapper.
  */
 
-import { type IntegrationConfig, targetPushSupport } from "../../shared/integrations/contract.js";
+import {
+  type ApplyItemResult,
+  type IntegrationConfig,
+  targetPushSupport,
+} from "../../shared/integrations/contract.js";
 import type { LauncherStandby, TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
 import type { AiRemedy } from "../hooks/useAiReadiness.svelte";
 
@@ -44,6 +48,8 @@ export function computeDoneHeaderState(
  */
 export interface PushSupportNote {
   text: string;
+  /** Set when setup put in place something that wakes this client. */
+  wakes?: true;
 }
 
 /**
@@ -69,6 +75,14 @@ export interface PushSupportNote {
  * `no-push` send notice, which is what "matches the sibling copy" was always
  * supposed to mean.
  */
+const OPENCODE_WAKES: PushSupportNote = {
+  text: "Restart OpenCode. After that, new comments, replies and messages wake an OpenCode session that has used Tandem. On OpenCode 1, the first start can take a minute or two.",
+  wakes: true,
+};
+const OPENCODE_DOES_NOT_WAKE: PushSupportNote = {
+  text: "Tandem couldn't add its plugin to OpenCode, so OpenCode will see your comments and messages the next time it checks in, not as they happen.",
+};
+
 const NO_PUSH_TRANSPORT: PushSupportNote = {
   text: "Tandem can't notify this one in real time — it'll see your comments and messages the next time it checks in, not as they happen.",
 };
@@ -102,7 +116,11 @@ const NO_PUSH_TRANSPORT: PushSupportNote = {
  */
 export function pushSupportNote(
   kind: IntegrationConfig["kind"] | undefined,
+  wakePlugin?: ApplyItemResult["wakePlugin"],
 ): PushSupportNote | null {
+  if (kind === "opencode" && wakePlugin) {
+    return wakePlugin === "installed" ? OPENCODE_WAKES : OPENCODE_DOES_NOT_WAKE;
+  }
   if (kind === undefined || kind === "other-mcp") return null;
   return targetPushSupport(kind) === "none" ? NO_PUSH_TRANSPORT : null;
 }

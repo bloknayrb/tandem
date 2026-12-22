@@ -202,6 +202,7 @@ fi
 echo
 echo "=== [6] skills payload ==="
 echo "$LIST" | grep -q 'skills/tandem/SKILL.md' && pass "skill ships" || fail "skill missing"
+echo "$LIST" | grep -q 'opencode-plugin/tandem-wake.js' && pass "OpenCode plugin ships" || fail "OpenCode plugin missing"
 
 echo
 echo "=== [7] uninstall ==="

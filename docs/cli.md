@@ -30,9 +30,10 @@ tandem setup --apply    # write config non-interactively
 | Flag | Effect |
 |---|---|
 | `--force` | Write entries to default paths regardless of auto-detection. Useful if your AI client config lives at a non-standard location. |
-| `--target=claude-code\|claude-desktop` | Restrict the apply to specific client(s). Repeatable. |
+| `--target=claude-code\|claude-desktop\|opencode` | Restrict the apply to specific client(s). Repeatable. |
 | `--with-channel-shim` | Also register the `tandem-channel` stdio entry, which powers Claude Code's `--dangerously-load-development-channels` real-time push. On a target with no push transport (Claude Desktop) it neither creates nor removes an entry. |
 | `--without-channel-shim` | Remove the `tandem-channel` entry. This is the only `tandem setup` flag that removes it — absent both flags, an existing registration is preserved, on every target kind. (`tandem --uninstall-scrub` also removes it, along with every other Tandem entry, and the in-app wizard removes it when you confirm a diff that lists it.) Mutually exclusive with `--with-channel-shim`. |
+| `--without-opencode-wake` | Remove the plugin that wakes OpenCode, and don't add it in this run. Without the flag, setting up OpenCode adds `plugins/tandem-wake.js` to OpenCode's settings folder: when something new arrives in Tandem, it starts a turn in the last OpenCode session that used Tandem (one for each folder OpenCode is open in), until 12 hours after you last wrote in that session. A later setup, or connecting OpenCode in the wizard, adds it again. |
 
 If the Tandem plugin is installed and `--apply` writes a Claude Code entry, it warns that the plugin already provides the `tandem_*` tools, so they would appear twice, and suggests `claude plugin uninstall <plugin>`. It still writes the entry.
 

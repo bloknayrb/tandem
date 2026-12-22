@@ -65,6 +65,7 @@
       "resources/dist-package.json": "dist/package.json",
       "../sample/": "sample/",
       "../skills/": "skills/",
+      "../opencode-plugin/": "opencode-plugin/",
       "../CHANGELOG.md": "CHANGELOG.md",
       "../LICENSE": "LICENSE.txt",
       "../docs/workflows.md": "docs/workflows.md",

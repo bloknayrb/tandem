@@ -203,6 +203,15 @@ const WRITER_SITES: Record<
       "`assertPathSafe`, refuses symlinks and an `opencode.json` holding comments, backs up via " +
       "`reserveBackup`, and never imports `token-file.ts`.",
   },
+  "src/server/integrations/opencode-plugin-file.ts": {
+    sites: 2,
+    disposition: "out-of-scope",
+    why:
+      "#2764: `plugins/tandem-wake.js` in OpenCode's settings folder, a whole file of " +
+      "Tandem's own, through one `wx` temp file and its `rename`. No read-modify-write, " +
+      "never a client's config, no token; a file without Tandem's first line is left " +
+      "alone. Named in the #1599 entry in docs/security.md so the accepted scope is unchanged.",
+  },
   "src/server/integrations/walkthrough.ts": {
     sites: 1,
     disposition: "out-of-scope",
@@ -253,6 +262,8 @@ const CONFIG_API_REFERENCES = [
   "src/server/integrations/apply.ts",
   "src/server/integrations/existing-config.ts",
   "src/server/integrations/opencode-config.ts",
+  // #2764: finds OpenCode's settings folder; writes the wake plugin there, never a config.
+  "src/server/integrations/opencode-plugin-file.ts",
   // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
   // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
   "src/server/integrations/stale-entry-nudge.ts",
@@ -329,6 +340,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/integrations/backup.ts": 3,
   "src/server/integrations/install-claude-cli.ts": 2,
   "src/server/integrations/opencode-config.ts": 3,
+  // #2764: `plugins/tandem-wake.js`, a whole file of Tandem's own.
+  "src/server/integrations/opencode-plugin-file.ts": 2,
   "src/server/integrations/storage.ts": 8,
   // #2198: `v1-walkthrough.json`, same app-data root, never a Claude config.
   "src/server/integrations/bridge-copy.ts": 2,

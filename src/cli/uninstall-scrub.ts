@@ -79,6 +79,7 @@ import {
   removeTargetConfigEntries,
 } from "../server/integrations/apply.js";
 import { leftInPlaceLines } from "../server/integrations/opencode-config.js";
+import { scrubOpencodePlugin } from "../server/integrations/opencode-plugin-file.js";
 import { systemBin } from "../server/platform.js";
 import { assertSafeWorkspacePath } from "./win-path-guard.js";
 
@@ -961,10 +962,8 @@ export function removeCoworkSettings(obj: Record<string, unknown>): boolean {
  * Runs on every platform. Returns the failure count; each target is
  * isolated so one failure never skips the rest.
  *
- * `detect` is injectable for tests only. The default passes a callback so a
- * Claude Desktop config that detection refused (a link at the file, #2163) is
- * a warning in this log rather than a silent omission: any Tandem entry behind
- * it stays in place.
+ * `detect` is injectable for tests only. The default logs a config that
+ * detection refused (a link at the file, #2163): any Tandem entry behind it stays.
  */
 export async function scrubMcpConfigs(
   logger: ScrubLogger,
@@ -1275,6 +1274,7 @@ export async function runUninstallScrub(): Promise<number> {
     }
 
     failures += await scrubMcpConfigs(logger);
+    failures += await scrubOpencodePlugin(logger, clientConfigHomeOverride());
     failures += await removeSkillDir(logger);
     failures += await removeAutostartEntry(logger);
 

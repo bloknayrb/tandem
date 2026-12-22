@@ -36,7 +36,8 @@
     "sample/",
     "CHANGELOG.md",
     ".claude-plugin/",
-    "skills/"
+    "skills/",
+    "opencode-plugin/"
   ],
   "exports": {
     ".": "./dist/cli/index.js",

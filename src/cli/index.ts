@@ -54,12 +54,15 @@ Usage:
   tandem setup                      Print first-run setup guidance (setup is wizard-driven)
   tandem setup --apply              Write MCP config to detected AI clients non-interactively
   tandem setup --apply --force      Apply to default paths regardless of detection
-  tandem setup --apply --target=claude-code|claude-desktop
+  tandem setup --apply --target=claude-code|claude-desktop|opencode
                                     Restrict --apply to specific client(s)
   tandem setup --apply --with-channel-shim
                                     Also register the stdio channel shim (legacy opt-in)
   tandem setup --apply --without-channel-shim
                                     Remove the stdio channel shim registration
+  tandem setup --apply --target=opencode --without-opencode-wake
+                                    Remove the plugin that wakes OpenCode when
+                                    something new arrives in Tandem
   tandem doctor                     Diagnose setup issues (Node version, MCP config,
                                     ports, server health, push path, annotation
                                     store)
@@ -159,6 +162,7 @@ try {
       apply: args.includes("--apply"),
       force: args.includes("--force"),
       withChannelShim: shim.intent,
+      withoutOpencodeWake: args.includes("--without-opencode-wake"),
       targets,
     });
   } else if (args[0] === "mcp-stdio") {
