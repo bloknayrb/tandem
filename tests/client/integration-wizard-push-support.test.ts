@@ -369,6 +369,7 @@ describe("IntegrationWizardModal — per-target push support (#1299)", () => {
   });
 
   it("speaks of Codex, never Claude, when only Codex was set up", () => {
+    wizardStub.channelRegistered = false;
     const { container, getByTestId } = mountDone(
       [pickedCodex()],
       [{ id: "codex-1", status: "applied", repliesHeld: true }],
@@ -380,6 +381,7 @@ describe("IntegrationWizardModal — per-target push support (#1299)", () => {
     expect(next).toContain("Restart Codex");
     expect(next).not.toContain("Claude");
     expect(container.querySelector(".iw-done-title")?.textContent).toContain("Codex");
+    expect(q(container, "integration-wizard-push-mode")).toBeNull();
   });
 
   it("offers no access token for Codex, whose entry never holds one", () => {

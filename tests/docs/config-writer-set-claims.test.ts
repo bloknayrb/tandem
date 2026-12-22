@@ -246,7 +246,7 @@ const WRITER_SITES: Record<
  * writer set repo-wide without pinning every unrelated `writeFile` in `src/`.
  */
 const CONFIG_API =
-  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeOpencodeTandemEntry|removeOpencodeTandemEntryOrThrow|removeOpencodeConfigEntryForScrub|rotateOpencodeToken|rotateOtherClient|removeOtherClientEntry|applyCodexConfig|removeCodexTandemEntry|removeCodexConfigEntryForScrub|codexConfigTarget|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigTarget)\b/;
+  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeTargetConfigEntries|removeOpencodeTandemEntry|removeOpencodeTandemEntryOrThrow|removeOpencodeConfigEntryForScrub|rotateOpencodeToken|rotateOtherClient|removeOtherClientEntry|applyCodexConfig|removeCodexTandemEntry|removeCodexConfigEntryForScrub|codexConfigTarget|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigTarget)\b/;
 
 const CONFIG_API_REFERENCES = [
   "src/cli/doctor-opencode.ts",

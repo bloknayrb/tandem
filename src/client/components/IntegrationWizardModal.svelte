@@ -30,6 +30,7 @@
 import { tick, untrack } from "svelte";
 import { BYO_MODELS_ENABLED, COWORK_ENABLED } from "../../shared/constants.js";
 import type { ApplyItemResult, ExistingMcpInstall } from "../../shared/integrations/contract.js";
+import { isSelectableInstall } from "../../shared/integrations/record-match.js";
 import {
   COWORK_PREFLIGHT_CHECKING,
   COWORK_PREFLIGHT_FAILED,
@@ -52,7 +53,6 @@ import { createSubnetPreflight } from "../hooks/useCoworkPreflight.svelte.js";
 import { createCoworkStatus } from "../hooks/useCoworkStatus.svelte.js";
 import {
   createIntegrationWizard,
-  isSelectable,
   type PickedIntegration,
 } from "../hooks/useIntegrationWizard.svelte.js";
 import {
@@ -633,10 +633,11 @@ const keepLabel = $derived(
       ? "Keep this setup"
       : "Continue without connecting",
 );
+/** No card can be ticked: the user has to fix its own file first. */
+const nothingToConnect = $derived(!wizard.existing.some(isSelectableInstall));
 // Connect leads once the user ticks something new (#2199).
 const keepIsPrimary = $derived(
-  (wizard.hasSetupToKeep && !picksSomethingNew(wizard.picked, wizard.existing)) ||
-    !wizard.existing.some(isSelectable),
+  (wizard.hasSetupToKeep && !picksSomethingNew(wizard.picked, wizard.existing)) || nothingToConnect,
 );
 
 // --- The Claude Code offer for a Claude Desktop setup (#2199) ---------------
@@ -650,8 +651,6 @@ const hasClaudeDesktopInstall = $derived(
 );
 /** With nothing found at all, the empty state makes the offer. */
 const foundOtherThanClaudeCode = $derived(wizard.existing.length > 0 && !hasClaudeCodeInstall);
-/** Every card is one the user has to fix in its own file first. */
-const nothingToConnect = $derived(!wizard.existing.some(isSelectable));
 /**
  * What the offer block shows, or null for no block:
  *   - `offer` — another assistant, no Claude Code anywhere: the opt-in.
@@ -1479,7 +1478,7 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
                 </div>
               {/if}
             {/if}
-            {#if wizard.channelRegistered !== null && whatsNext !== "stdio-only"}
+            {#if wizard.channelRegistered !== null && whatsNext !== "stdio-only" && others === null}
               <div
                 class="iw-push-mode"
                 data-testid="integration-wizard-push-mode"
