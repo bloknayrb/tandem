@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  KEY_COLUMN_MIN_HEIGHT,
+  keyColumn,
+  keyColumnFits,
+  keyColumnReserve,
+} from "../../src/client/shell/key-column.svelte.js";
+
+const space = { width: 1440, height: 900, bannerBottom: 0, footer: 82 };
+/** The shortest window the column fits in with nothing above it. */
+const LIMIT = KEY_COLUMN_MIN_HEIGHT + 64 + 82;
+
+describe("keyColumnFits", () => {
+  it("needs the width for a document beside it", () => {
+    expect(keyColumnFits({ ...space, width: 1101 }, false)).toBe(true);
+    // The row's own narrow layout starts here, so an open column gets no slack.
+    expect(keyColumnFits({ ...space, width: 1100 }, true)).toBe(false);
+  });
+
+  it("needs the height for every key", () => {
+    expect(keyColumnFits({ ...space, height: LIMIT }, false)).toBe(true);
+    expect(keyColumnFits({ ...space, height: LIMIT - 1 }, false)).toBe(false);
+  });
+
+  it("counts banners and density, which a media query cannot see", () => {
+    expect(keyColumnFits({ ...space, height: LIMIT, bannerBottom: 96 }, false)).toBe(false);
+    expect(keyColumnFits({ ...space, height: LIMIT + 40, bannerBottom: 96 }, false)).toBe(true);
+    expect(keyColumnFits({ ...space, height: LIMIT, footer: 86 }, false)).toBe(false);
+  });
+
+  it("holds an open column a little past the limit, so it can't flicker", () => {
+    expect(keyColumnFits({ ...space, height: LIMIT - 8 }, true)).toBe(true);
+    expect(keyColumnFits({ ...space, height: LIMIT - 9 }, true)).toBe(false);
+  });
+});
+
+describe("keyColumn", () => {
+  const root = document.documentElement;
+  const shown = () => root.hasAttribute("data-console-keys");
+  let action: ReturnType<typeof keyColumn> | undefined;
+
+  afterEach(() => {
+    action?.destroy();
+    action = undefined;
+    root.removeAttribute("data-theme");
+    root.removeAttribute("style");
+    vi.unstubAllGlobals();
+  });
+
+  it("follows the theme and the banners, and leaves with the toolbar", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    vi.stubGlobal("innerHeight", 800);
+    root.dataset.theme = "warm";
+    root.style.setProperty("--console-keys-space", "116px");
+    root.style.setProperty("--tandem-status-clearance", "70px");
+    action = keyColumn(document.createElement("div"));
+    expect(shown()).toBe(false);
+    expect(keyColumnReserve()).toBe(0);
+
+    root.dataset.theme = "console";
+    await vi.waitFor(() => expect(shown()).toBe(true));
+    expect(keyColumnReserve()).toBe(116);
+
+    root.style.setProperty("--tandem-banner-stack-bottom", "200px");
+    await vi.waitFor(() => expect(shown()).toBe(false));
+    root.style.setProperty("--tandem-banner-stack-bottom", "0px");
+    await vi.waitFor(() => expect(shown()).toBe(true));
+
+    action.destroy();
+    action = undefined;
+    expect(shown()).toBe(false);
+    expect(keyColumnReserve()).toBe(0);
+  });
+});

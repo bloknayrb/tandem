@@ -28,6 +28,7 @@ import { ENTER_POPUP_MS, motionOff, popupEnter, registerFlySource } from "../../
 import { anchoredFields, pmPosToFlatOffset } from "../../positions";
 import DecorationsMenu from "../../shell/DecorationsMenu.svelte";
 import DisplayMenu from "../../shell/DisplayMenu.svelte";
+import { keyColumnReserve } from "../../shell/key-column.svelte.js";
 import { onOutsideEvent } from "../../utils/dismiss-outside";
 import { escapeIsClaimed, modalDialogOpen } from "../../utils/escape-owner";
 import { AI_OFF_TITLE } from "../../utils/license-ui";
@@ -447,12 +448,11 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
       // the popup — a click on the side panel, say, since `onOutsideEvent`
       // watches scroll only and nothing dismisses — after which a resize could
       // measure the annotate width for real. (2) is what makes the width a
-      // per-appearance value rather than a carried one, so the question does not
-      // arise. Do not remove either without re-deriving the other.
+      // per-appearance value, not a carried one. Keep both.
       toolbarHeight: SELECTION_POPUP_HEIGHT_RESERVE,
       toolbarWidth,
       viewportHeight,
-      viewportWidth,
+      viewportWidth: viewportWidth - keyColumnReserve(),
       previousPlacement: lastPlacement,
     });
     lastPlacement = nextPosition.placement;

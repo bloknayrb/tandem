@@ -12,6 +12,7 @@ import "../editor/toolbar/toolbar-chrome.css";
 import type { DisplayPrefsUpdate, EditorMeasure, TextSize } from "../hooks/useTandemSettings";
 import DecorationsMenu from "./DecorationsMenu.svelte";
 import DisplayMenu from "./DisplayMenu.svelte";
+import { keyColumn } from "./key-column.svelte.js";
 
 interface Props {
   editor: TiptapEditor | null;
@@ -166,6 +167,7 @@ function handleHighlight(color: HighlightColor) {
      buttons remain clickable on macOS where the surrounding titlebar
      drag-region might otherwise capture them. -->
 <div
+  use:keyColumn
   class="tandem-fmtbar-wrap"
   data-testid="formatting-bar-wrap"
   style="position: fixed; top: var(--tandem-fmtbar-top, 52px); left: 0; right: 0; display: flex; justify-content: center; pointer-events: none;"

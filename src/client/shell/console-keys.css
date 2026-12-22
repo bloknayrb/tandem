@@ -1,0 +1,387 @@
+/* The Console toolbar as a column of keys docked to the right edge.
+   key-column.svelte.ts decides when the window has room and sets
+   data-console-keys; without it console-theme.css draws the row instead.
+   Loads after console-theme.css, and reuses its key colours and states. */
+:root[data-theme="console"][data-console-keys] {
+  --console-keys: 108px;
+  /* With the gap beside them. key-column.svelte.ts reads this one. */
+  --console-keys-space: 116px;
+  --tandem-fmtbar-top: calc(max(56px, var(--tandem-banner-stack-bottom, 0px)) + 8px);
+}
+:root[data-theme="console"][data-console-keys] [data-tandem-mode] {
+  --console-col: min(
+    var(--console-width, 200px),
+    calc(42vw - 40px),
+    max(200px, 100vw - 670px - var(--console-keys-space))
+  );
+}
+/* Margin, not padding: the row clips at its padding edge, so a panel sliding
+   in would show between the keys. */
+:root[data-theme="console"][data-console-keys] [data-tandem-mode] > div:has(> .editor-column-wrap) {
+  margin-right: var(--console-keys-space);
+}
+/* The row has gone from above these, so they move up into its place. The left
+   frame reads the same token and stays where it is. */
+:root[data-theme="console"][data-console-keys]
+  :is(.editor-column-wrap, .rail-shell-right, .rail-resize-handle:has(+ .rail-shell-right)) {
+  --tandem-rail-top-clearance: 8px;
+}
+:root[data-theme="console"][data-console-keys] .editor-scroll {
+  padding-top: 24px !important;
+}
+:root[data-theme="console"][data-console-keys] .console-readout ~ .editor-scroll {
+  padding-top: 10px !important;
+}
+/* Keep a readable document between a wide outline and a wide panel. */
+:root[data-theme="console"][data-console-keys]
+  :is(.rail-shell-right:not(.collapsed), .rail-full-right, .rail-float-shadow-right) {
+  max-width: calc(
+    100vw -
+    2 *
+    var(--console-inset) -
+    var(--console-keys) -
+    var(--console-col) -
+    16px -
+    320px
+  );
+}
+/* The keys take over the panel's thin right rail. The space left is the
+   invisible strip that hides the panel. */
+:root[data-theme="console"][data-console-keys]
+  .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+  .rail-full-right {
+  padding-right: 12px;
+}
+:root[data-theme="console"][data-console-keys]
+  .rail-shell-right:is(:not(.collapsed), .rail-floating-chrome)
+  .panel-edge-collapse-right::after {
+  display: none;
+}
+
+/* ── The column ─────────────────────────────────────────────────────────── */
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap {
+  --bar: 12px;
+  --cut: 4px;
+  --corner: 60px;
+  --group: var(--tandem-lcars-tan);
+  right: var(--console-inset) !important;
+  bottom: var(--tandem-status-clearance-total);
+  left: auto !important;
+  width: var(--console-keys);
+}
+/* The corner: an arm from the panel's tabs, turning down into the keys. */
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: var(--corner);
+  background: var(--tandem-lcars-amber);
+  border-top-right-radius: 32px;
+}
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 100%;
+  width: 16px;
+  height: calc(var(--console-band) + 14px);
+  background:
+    linear-gradient(var(--tandem-lcars-amber) 0 0) top / 100% var(--console-band) no-repeat,
+    radial-gradient(circle at bottom left, transparent 13px, var(--tandem-lcars-amber) 14px) bottom
+    right / 14px 14px no-repeat;
+}
+/* Collapsed, the panel's strip and the keys share one arch: the strip rounds
+   its other corner and the arm only spans the gap. */
+:root[data-theme="console"][data-console-keys]
+  .rail-shell-right.collapsed:not(.rail-floating-chrome)
+  .peek-chevron {
+  border-radius: 20px 0 0 0;
+}
+:root[data-theme="console"][data-console-keys]:has(
+    .rail-shell-right.collapsed:not(.rail-floating-chrome)
+  )
+  .tandem-fmtbar-wrap::after {
+  width: 8px;
+  height: var(--console-band);
+}
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap > .tandem-floating-pill {
+  position: absolute;
+  inset: calc(var(--corner) + 6px) 0 0;
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: var(--cut);
+  max-width: none !important;
+  padding: 0 !important;
+  background: none;
+  box-shadow: none;
+}
+/* Every key becomes a direct item of the column, so one flex line shares the
+   height out evenly. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is([data-testid="formatting-bar-track"], .format-tools) {
+  display: contents !important;
+}
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap .tandem-toolbar-sep {
+  flex: 0 1 6px;
+  min-height: 2px;
+  background: none;
+}
+/* With no format keys the track starts with a separator; it belongs to the
+   group that isn't there. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  [data-testid="formatting-bar-track"]
+  > .tandem-toolbar-sep:first-child {
+  display: none;
+}
+
+/* A row is a key, or a wrapper holding one or two keys and their menu. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is(
+    .format-tools > :not(.tandem-toolbar-sep),
+    .highlight-picker-wrap,
+    .split,
+    .dm-wrap,
+    .fmtbar-source,
+    .fmtbar-hide
+  ) {
+  --bridge: calc(-1 * var(--cut));
+  flex: 1000 1 24px;
+  min-height: 24px;
+  max-height: 34px;
+  margin-left: calc(var(--bar) + var(--cut));
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is(.format-tools > div:not(.tandem-toolbar-sep), .highlight-picker-wrap, .split, .dm-wrap) {
+  display: flex;
+  align-items: stretch;
+  gap: 3px !important;
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is([data-console-group="history"], .highlight-picker-wrap, .fmtbar-hide) {
+  --group: var(--key-fill);
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  .format-tools
+  > :is(
+    [data-console-group="list"],
+    [data-console-group="block"],
+    div:has(> [data-console-group="heading"])
+  ) {
+  --group: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is(.split, .dm-wrap, .fmtbar-source) {
+  --group: var(--tandem-lcars-blue);
+}
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap [data-console-group="heading"] {
+  --key-fill: var(--tandem-lcars-lilac);
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  [data-console-group="heading"].is-active {
+  padding-right: 11px !important;
+}
+/* The view keys are one group, though each has its own separator. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  .tandem-toolbar-sep:is(:has(+ .dm-wrap), :has(+ .fmtbar-source)) {
+  display: none;
+}
+
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap .tandem-toolbar-ctl {
+  position: relative;
+  align-items: center;
+  justify-content: flex-end;
+  height: auto;
+  min-width: 24px;
+  padding: 0 16px 0 6px !important;
+  border-radius: 0 99px 99px 0 !important;
+  font: 600 15px / 1 var(--tandem-font-sans) !important;
+  letter-spacing: 0.03em !important;
+  text-decoration: none !important;
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is(.format-tools > div, .highlight-picker-wrap, .split, .dm-wrap)
+  > .tandem-toolbar-ctl:first-child {
+  flex: 1;
+}
+/* Two keys to a row: a flat one, then a small rounded one. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is(.half-main, .highlight-picker-wrap > .tandem-toolbar-ctl:first-child) {
+  border-radius: 0 !important;
+  padding: 0 4px !important;
+}
+/* The longest word on the shortest key. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  .highlight-picker-wrap
+  > .tandem-toolbar-ctl:first-child {
+  font-size: 14px !important;
+  letter-spacing: 0 !important;
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is(.half-caret, .highlight-swatch-toggle) {
+  flex: 0 0 27px;
+  justify-content: center;
+  padding: 0 5px 0 0 !important;
+}
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap .highlight-swatch-preview {
+  width: 14px;
+}
+
+/* Words. Undo and Bullets go back to glyphs in a narrower row; there is
+   always room here. A plain-text glyph has no element to hide, so its size
+   goes to zero and the word sets its own. */
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap [data-console-word] {
+  gap: 0;
+  font-size: 0 !important;
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  [data-console-word]
+  > :is(svg, .dm-glyph, span) {
+  display: none;
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is([data-console-word], [data-console-group="heading"])::after {
+  content: "Heading";
+  font-size: 15px;
+  letter-spacing: 0.03em;
+}
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap [data-console-word]::after {
+  content: attr(data-console-word);
+}
+/* The level ("H2") only says something once a heading is selected. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  [data-console-group="heading"]
+  > :is(svg, span) {
+  display: none;
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  [data-console-group="heading"].is-active
+  > span {
+  display: inline;
+  order: 1;
+  margin-left: 4px;
+  font: inherit !important;
+}
+
+/* The bar down each group's inside edge. It is painted by the row's first key
+   and reaches across the cut below, except under a group's last row. It has
+   its own colour, so a lit, hovered or disabled key never breaks it. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  .tandem-toolbar-ctl:not(.half-caret, .highlight-swatch-toggle)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: var(--bridge);
+  left: calc(-1 * (var(--bar) + var(--cut)));
+  width: var(--bar);
+  background: var(--group);
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is(
+    .format-tools > :has(+ .tandem-toolbar-sep),
+    .format-tools > :last-child,
+    .highlight-picker-wrap,
+    .fmtbar-source,
+    .fmtbar-hide,
+    .dm-wrap:not(:has(~ .fmtbar-source))
+  ) {
+  --bridge: 0px;
+}
+/* The lamp of a lit key runs down its flat side. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  .tandem-toolbar-ctl:is(.is-active, [aria-pressed="true"], [aria-expanded="true"]):not(
+    .half-main,
+    :focus-visible
+  ) {
+  box-shadow:
+    inset 4px 0 0 var(--tandem-lcars-orange),
+    inset 7px 0 0 var(--tandem-lcars-ink);
+}
+/* A tall window leaves the column short, so the frame carries on below. */
+@media (min-height: 1000px) {
+  :root[data-theme="console"][data-console-keys]
+    .tandem-fmtbar-wrap
+    > .tandem-floating-pill::after {
+    content: "";
+    flex: 1 1 0;
+    width: var(--bar);
+    margin-top: 6px;
+    background: var(--tandem-lcars-periwinkle);
+    border-bottom-left-radius: 12px;
+  }
+}
+
+/* ── Menus open to the left ─────────────────────────────────────────────── */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  :is(
+    .format-tools > div > :is([role="menu"], [role="dialog"]),
+    .highlight-picker-popover,
+    .menu,
+    .dm-menu
+  ) {
+  top: 0 !important;
+  right: calc(100% + var(--bar) + 14px) !important;
+  bottom: auto;
+  left: auto !important;
+  width: max-content;
+  margin: 0 !important;
+}
+/* The view keys sit at the bottom of a full column, so their menus grow up.
+   In the source view the column is short and they grow down like the rest. */
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap:has(.format-tools)
+  :is(.split > .menu, .dm-wrap > .dm-menu) {
+  top: auto !important;
+  bottom: 0;
+}
+:root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap :is(.menu, .dm-menu) {
+  max-width: 300px;
+  max-height: calc(100vh - var(--tandem-fmtbar-top) - 232px);
+}
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  .highlight-picker-popover::before,
+:root[data-theme="console"][data-console-keys]
+  .tandem-fmtbar-wrap
+  .highlight-picker-popover::after {
+  display: none;
+}
+
+/* Notices arrive by themselves, so they must not land on the keys. */
+:root[data-theme="console"][data-console-keys] .toast-stack {
+  right: calc(var(--console-inset) + var(--console-keys-space));
+}
+
+@media (forced-colors: active) {
+  :root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap::before,
+  :root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap::after,
+  :root[data-theme="console"][data-console-keys]
+    .tandem-fmtbar-wrap
+    .tandem-toolbar-ctl:not(.half-caret, .highlight-swatch-toggle)::before,
+  :root[data-theme="console"][data-console-keys]
+    .tandem-fmtbar-wrap
+    > .tandem-floating-pill::after {
+    display: none;
+  }
+}
