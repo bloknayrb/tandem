@@ -68,15 +68,17 @@ export interface CodexCall {
 
 /** What one request body says about its Codex thread, or null for no tool call. */
 export function readCodexCall(body: unknown): CodexCall | null {
-  let found: CodexCall | undefined;
+  let called = false;
+  let threadId: string | undefined;
+  let poll: Poll | undefined;
   for (const message of Array.isArray(body) ? body : [body]) {
     if (message?.method !== "tools/call") continue;
     const params: CallParams = message.params ?? {};
-    const threadId = threadOf(params._meta);
-    const poll = pollOf(params);
-    found = { ...found, ...(threadId ? { threadId } : {}), ...(poll ? { poll } : {}) };
+    called = true;
+    threadId = threadOf(params._meta) ?? threadId;
+    poll = pollOf(params) ?? poll;
   }
-  return found ?? null;
+  return called ? { threadId, poll } : null;
 }
 
 /**

@@ -74,18 +74,17 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timerAt = Number.POSITIVE_INFINITY;
   let running = false;
-  let lookAgain = false;
   let stopped = false;
 
   /** Look in `ms`, unless a look is already due sooner. */
   function lookIn(ms: number): void {
     if (stopped) return;
     const at = Date.now() + ms;
-    if (timer !== undefined && timerAt <= at) return;
+    if (timerAt <= at) return;
     clearTimeout(timer);
     timerAt = at;
     timer = setTimeout(() => {
-      timer = undefined;
+      timerAt = Number.POSITIVE_INFINITY;
       void run();
     }, ms);
     timer.unref?.();
@@ -217,17 +216,12 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
 
   /** One pass, one command at a time. */
   async function run(): Promise<void> {
-    if (running) {
-      lookAgain = true;
-      return;
-    }
+    // The loop below reads everything again after each command.
+    if (running) return;
     running = true;
     try {
-      do {
-        lookAgain = false;
-        forgetGone();
-        for (let to = next(); to !== undefined && !stopped; to = next()) await wakeOne(to);
-      } while (lookAgain && !stopped);
+      forgetGone();
+      for (let to = next(); to !== undefined && !stopped; to = next()) await wakeOne(to);
     } catch (err) {
       console.error(
         `[Codex] Could not tell whether Codex has work waiting (${err instanceof Error ? err.name : "error"}).`,
@@ -255,7 +249,6 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
     stop() {
       stopped = true;
       clearTimeout(timer);
-      timer = undefined;
     },
   };
 }

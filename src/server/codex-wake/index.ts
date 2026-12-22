@@ -16,8 +16,9 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 
-import type { CodexWakeProblem } from "../../shared/codex/contract.js";
+import type { CodexWakeProblem, CodexWakeResponse } from "../../shared/codex/contract.js";
 import { resolveCodexCommand } from "../../shared/integrations/detect-codex-cli.js";
+import { generateNotificationId } from "../../shared/utils.js";
 import { isUnansweredAsk } from "../events/delivery-state.js";
 import { subscribe, unsubscribe } from "../events/queue.js";
 import type { TandemEvent } from "../events/types.js";
@@ -54,11 +55,7 @@ export function codexWakeSetting(): CodexWakeSetting {
   return setting;
 }
 
-export function codexWakeStatus(): {
-  enabled: boolean;
-  sessions: number;
-  problem?: CodexWakeProblem;
-} {
+export function codexWakeStatus(): CodexWakeResponse {
   return {
     enabled: codexWakeSetting().enabled(),
     sessions: wakeableCodexes(entries()).length,
@@ -68,7 +65,7 @@ export function codexWakeStatus(): {
 
 /** What may reach an AI now. Chat is the one thing Solo does not hold. */
 export function codexWakeAllowance(): WakeAllowance {
-  if (aiRefusal() !== null || inLocalPeriod() || !codexWakeSetting().enabled()) return "none";
+  if (!codexWakeSetting().enabled() || inLocalPeriod() || aiRefusal() !== null) return "none";
   return readModeState() === "tandem" ? "all" : "chat-only";
 }
 
@@ -111,7 +108,7 @@ function queueWake(threadId: string): Promise<boolean> {
 function tellOnce(): void {
   if (ownWindowSubscriberCount() === 0 || !codexWakeSetting().claimFirstNotice()) return;
   pushNotification({
-    id: `codex-wake-${Date.now()}`,
+    id: generateNotificationId(),
     type: "launcher",
     severity: "warning",
     message: FIRST_WAKE_NOTICE,

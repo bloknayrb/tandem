@@ -1,19 +1,16 @@
-import { accessSync, constants, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { rejectUnsafeWindowsPrefix } from "../windows-path-safety.js";
-import { isFile } from "./path-lookup.js";
+import { isFile, startableFile, startablePathDirs } from "./path-lookup.js";
 
 /**
  * Find the user's own Codex program, as an ABSOLUTE path Tandem can start
  * without a shell. Pure built-ins and filesystem probes: nothing is spawned.
  *
- * The rules are {@link resolveClaudeLaunch}'s (`detect-claude-cli.ts`), for the
- * same reasons: absolute PATH entries only (an empty or relative entry means
- * the working directory), a Windows network path refused before any `stat`
- * (the `stat` itself would send the user's credentials), and the execute bit
- * required off Windows. There is no environment override.
+ * What may be started, and from where, is `path-lookup.ts`'s rule, shared with
+ * `resolveClaudeLaunch`. There is no environment override.
  *
  * One rule is Codex's own. `npm install -g @openai/codex` puts a script on
  * PATH, not the program: `codex.cmd` on Windows, which Node refuses to start
@@ -30,14 +27,14 @@ export interface ResolveCodexOptions {
   archOverride?: string;
 }
 
-/** npm's platform package and its target directory, by `platform-arch`. */
-const NPM_PLATFORM: Readonly<Record<string, { pkg: string; triple: string }>> = {
-  "linux-x64": { pkg: "codex-linux-x64", triple: "x86_64-unknown-linux-musl" },
-  "linux-arm64": { pkg: "codex-linux-arm64", triple: "aarch64-unknown-linux-musl" },
-  "darwin-x64": { pkg: "codex-darwin-x64", triple: "x86_64-apple-darwin" },
-  "darwin-arm64": { pkg: "codex-darwin-arm64", triple: "aarch64-apple-darwin" },
-  "win32-x64": { pkg: "codex-win32-x64", triple: "x86_64-pc-windows-msvc" },
-  "win32-arm64": { pkg: "codex-win32-arm64", triple: "aarch64-pc-windows-msvc" },
+/** The target directory inside npm's `codex-<platform>-<arch>` package. */
+const NPM_TRIPLE: Readonly<Record<string, string>> = {
+  "linux-x64": "x86_64-unknown-linux-musl",
+  "linux-arm64": "aarch64-unknown-linux-musl",
+  "darwin-x64": "x86_64-apple-darwin",
+  "darwin-arm64": "aarch64-apple-darwin",
+  "win32-x64": "x86_64-pc-windows-msvc",
+  "win32-arm64": "aarch64-pc-windows-msvc",
 };
 
 /** Total: never throws. Read per use, never cached, so a new install is found. */
@@ -52,29 +49,18 @@ export function resolveCodexCommand(opts: ResolveCodexOptions = {}): string | nu
 function resolveUnguarded(opts: ResolveCodexOptions): string | null {
   const platform = opts.platformOverride ?? process.platform;
   const win32 = platform === "win32";
-  const npm = NPM_PLATFORM[`${platform}-${opts.archOverride ?? process.arch}`];
+  const target = `${platform}-${opts.archOverride ?? process.arch}`;
+  const triple = NPM_TRIPLE[target];
   const program = win32 ? "codex.exe" : "codex";
-  const unsafe = (path: string): boolean => win32 && rejectUnsafeWindowsPrefix(path) !== null;
-
-  const startable = (candidate: string): string | null => {
-    const path = resolve(candidate);
-    if (unsafe(path) || !isFile(path)) return null;
-    if (win32) return path;
-    try {
-      accessSync(path, constants.X_OK);
-      return path;
-    } catch {
-      return null;
-    }
-  };
+  const startable = (candidate: string): string | null => startableFile(candidate, platform);
 
   /** The program inside an npm install whose `@openai/codex` package is `root`. */
   const inNpmPackage = (root: string): string | null => {
-    if (npm === undefined) return null;
-    const vendored = join("vendor", npm.triple, "bin", program);
+    if (triple === undefined) return null;
+    const vendored = join("vendor", triple, "bin", program);
     return (
-      startable(join(root, "node_modules", "@openai", npm.pkg, vendored)) ??
-      startable(join(dirname(root), npm.pkg, vendored)) ??
+      startable(join(root, "node_modules", "@openai", `codex-${target}`, vendored)) ??
+      startable(join(dirname(root), `codex-${target}`, vendored)) ??
       startable(join(root, vendored))
     );
   };
@@ -95,13 +81,12 @@ function resolveUnguarded(opts: ResolveCodexOptions): string | null {
     return inNpmPackage(dirname(dirname(real))) ?? found;
   };
 
-  for (const raw of (opts.pathOverride ?? process.env.PATH ?? "").split(delimiter)) {
-    const dir = win32 ? raw.replace(/^"(.*)"$/, "$1") : raw;
-    if (dir.length === 0 || !isAbsolute(dir) || unsafe(dir)) continue;
+  for (const dir of startablePathDirs(opts.pathOverride ?? process.env.PATH ?? "", platform)) {
     const hit = inDirectory(dir);
     if (hit !== null) return hit;
   }
 
   const home = opts.homeOverride ?? homedir();
-  return unsafe(home) ? null : inDirectory(join(home, ".local", "bin"));
+  if (win32 && rejectUnsafeWindowsPrefix(home) !== null) return null;
+  return inDirectory(join(home, ".local", "bin"));
 }

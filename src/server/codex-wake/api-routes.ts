@@ -12,7 +12,6 @@ import type { Express, Request, Response } from "express";
 import {
   API_CODEX_WAKE,
   type CodexWakePostResponse,
-  type CodexWakeResponse,
   ERROR_CODE_INVALID_CODEX_WAKE,
 } from "../../shared/codex/contract.js";
 import { isLoopback } from "../auth/middleware.js";
@@ -37,7 +36,7 @@ export function registerCodexWakeRoutes(
       refuseNotOwnWindow(res);
       return;
     }
-    res.status(200).json(codexWakeStatus() satisfies CodexWakeResponse);
+    res.status(200).json(codexWakeStatus());
   });
   app.post(API_CODEX_WAKE, mw, largeBody, async (req: Request, res: Response) => {
     if (ownWindow.classify(req) === null) {
