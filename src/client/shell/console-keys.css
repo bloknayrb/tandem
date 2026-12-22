@@ -83,13 +83,14 @@
   content: "";
   position: absolute;
   top: 0;
-  right: 100%;
-  width: 16px;
+  /* The pieces overlap by a pixel, or fractional display scaling shows a line. */
+  right: calc(100% - 1px);
+  width: 17px;
   height: calc(var(--console-band) + 14px);
   background:
     linear-gradient(var(--tandem-lcars-amber) 0 0) top / 100% var(--console-band) no-repeat,
     radial-gradient(circle at bottom left, transparent 13px, var(--tandem-lcars-amber) 14px) bottom
-    right / 14px 14px no-repeat;
+    right / 15px 15px no-repeat;
 }
 /* Collapsed, the panel's strip and the keys share one arch: the strip rounds
    its other corner and the arm only spans the gap. */
@@ -102,7 +103,7 @@
     .rail-shell-right.collapsed:not(.rail-floating-chrome)
   )
   .tandem-fmtbar-wrap::after {
-  width: 8px;
+  width: 9px;
   height: var(--console-band);
 }
 :root[data-theme="console"][data-console-keys] .tandem-fmtbar-wrap > .tandem-floating-pill {
