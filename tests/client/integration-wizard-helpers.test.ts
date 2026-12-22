@@ -32,6 +32,14 @@ describe("computeDoneHeaderState", () => {
 });
 
 describe("pushSupportNote (#1299)", () => {
+  it("says whether OpenCode's wake plugin went in, once setup has tried", () => {
+    expect(pushSupportNote("opencode", "installed")).toMatchObject({ wakes: true });
+    expect(pushSupportNote("opencode", "installed")?.text).toMatch(/^Restart OpenCode/);
+    const failed = pushSupportNote("opencode", "failed");
+    expect(failed?.wakes).toBeUndefined();
+    expect(failed?.text).toMatch(/couldn't add its plugin/);
+  });
+
   it("speaks up for a client nothing can notify", () => {
     // The whole point: Claude Desktop gets no channel shim, no supervisor
     // wake, no plugin monitor — push does not fail there, it does not exist —

@@ -183,7 +183,9 @@ async function atomicWriteOpencodeJson(
       reserved = undefined;
     }
     assertUnchangedSince(configPath, rawBefore);
-    await withTransientRenameRetry(() => rename(tmpPath, configPath));
+    await withTransientRenameRetry(() => rename(tmpPath, configPath), {
+      beforeRetry: async () => assertUnchangedSince(configPath, rawBefore),
+    });
   } catch (err) {
     // The original is untouched, so a backup of it would only push out an older one.
     if (reserved) await discardReservedBackup(reserved);

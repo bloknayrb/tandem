@@ -2,7 +2,7 @@ import {
   inspectOpencodePlugin,
   type OpencodePluginState,
   screenedOpencodeConfigPath,
-} from "../server/integrations/opencode-plugin-file.js";
+} from "../server/integrations/opencode-plugin-read.js";
 import { opencodeConfigTarget } from "../shared/integrations/client-config-paths.js";
 import type { OpencodeCliPresence } from "../shared/integrations/contract.js";
 import {

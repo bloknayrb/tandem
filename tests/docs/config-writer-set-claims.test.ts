@@ -262,8 +262,8 @@ const CONFIG_API_REFERENCES = [
   "src/server/integrations/apply.ts",
   "src/server/integrations/existing-config.ts",
   "src/server/integrations/opencode-config.ts",
-  // #2764: finds OpenCode's settings folder; writes the wake plugin there, never a config.
-  "src/server/integrations/opencode-plugin-file.ts",
+  // #2764: finds OpenCode's settings folder, for the wake plugin beside the config. Reads only.
+  "src/server/integrations/opencode-plugin-read.ts",
   // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
   // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
   "src/server/integrations/stale-entry-nudge.ts",

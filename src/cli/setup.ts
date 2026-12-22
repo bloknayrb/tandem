@@ -22,9 +22,9 @@ import {
 import { applyOpencodeConfig } from "../server/integrations/opencode-config.js";
 import {
   installOpencodePlugin,
-  loopbackPort,
   removeOpencodePlugin,
 } from "../server/integrations/opencode-plugin-file.js";
+import { loopbackPort } from "../server/integrations/opencode-plugin-read.js";
 import { readTokenFromFile } from "../shared/auth/token-file.js";
 import { resolveAuthTokenCandidate } from "../shared/cli-runtime.js";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../shared/constants.js";
@@ -441,29 +441,27 @@ async function setUpOpencode(
   authToken: string | undefined,
   withoutWake: boolean,
 ): Promise<void> {
-  let wantsPlugin = !withoutWake;
+  const { configPath, label } = target;
   try {
-    const url = `${MCP_URL}/mcp`;
-    const res = await applyOpencodeConfig(target.configPath, { url, authToken });
-    console.error(`  \x1b[32m✓\x1b[0m ${target.label}`);
+    const res = await applyOpencodeConfig(configPath, { url: `${MCP_URL}/mcp`, authToken });
+    console.error(`  \x1b[32m✓\x1b[0m ${label}`);
     if (res.switchedOff) {
-      wantsPlugin = false;
       console.error(
         "    Its tandem entry says `enabled: false`, which was kept: OpenCode won't connect until you remove it.",
       );
+    } else if (!withoutWake) {
+      await addWakePlugin(configPath);
     }
   } catch (err) {
     // The user is about to add the entry by hand, so the plugin is still wanted.
-    wantsPlugin &&=
+    const byHand =
       err instanceof ConfigRefusalError && err.reason === ERROR_CODE_CONFIG_MANUAL_EDIT;
+    if (byHand && !withoutWake) await addWakePlugin(configPath);
     throw err;
-  } finally {
-    if (withoutWake) await removeWakePlugin(target.configPath);
-    else if (wantsPlugin) await addWakePlugin(target.configPath);
   }
 }
 
-/** The plugin is an extra: a problem with it is a warning, never a failed setup. */
+/** The plugin is an extra: a problem adding it is a warning, never a failed setup. */
 function warnAboutPlugin(what: string, reason: string): void {
   console.error(`    \x1b[33m⚠\x1b[0m Could not ${what} the OpenCode wake plugin: ${reason}`);
 }
@@ -487,14 +485,19 @@ async function addWakePlugin(configPath: string): Promise<void> {
   }
 }
 
+/** The user asked for this, so a plugin that stays makes the run exit 1. */
 async function removeWakePlugin(configPath: string): Promise<void> {
+  let kept: string | undefined;
   try {
     const outcome = await removeOpencodePlugin(configPath);
-    if (outcome.result === "left") warnAboutPlugin("remove", outcome.reason);
     if (outcome.result === "removed") console.error("    Removed the OpenCode wake plugin.");
+    if (outcome.result === "left") kept = outcome.reason;
   } catch (err) {
-    warnAboutPlugin("remove", err instanceof Error ? err.message : String(err));
+    kept = err instanceof Error ? err.message : String(err);
   }
+  if (kept === undefined) return;
+  warnAboutPlugin("remove", kept);
+  process.exitCode = 1;
 }
 
 async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Promise<WriteOutcome> {
@@ -525,6 +528,7 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
   for (const t of targets) {
     try {
       if (t.kind === "opencode") {
+        if (opts.withoutOpencodeWake) await removeWakePlugin(t.configPath);
         await setUpOpencode(t, token, opts.withoutOpencodeWake === true);
         continue;
       }

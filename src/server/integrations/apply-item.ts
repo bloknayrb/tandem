@@ -9,10 +9,10 @@ import { getWakeEndpoint } from "../events/wake-socket.js";
 import { applyOpencodeConfig, removeOpencodeTandemEntryOrThrow } from "./opencode-config.js";
 import {
   installOpencodePlugin,
-  loopbackPort,
   type OpencodePluginOutcome,
   removeOpencodePlugin,
 } from "./opencode-plugin-file.js";
+import { loopbackPort } from "./opencode-plugin-read.js";
 import { ConfigRefusalError, PathRejectedError } from "./path-safety.js";
 
 /** The leak-safe result for an apply that threw; the detail goes to the log. */
@@ -68,11 +68,9 @@ export async function applyOpencodeItem(
 ): Promise<ApplyItemResult> {
   if (remove) {
     // The plugin goes even when the user has to edit the config by hand.
-    try {
-      await removeOpencodeTandemEntryOrThrow(configPath);
-    } finally {
-      await logged(entry.id, removeOpencodePlugin(configPath));
-    }
+    const plugin = await logged(entry.id, removeOpencodePlugin(configPath));
+    await removeOpencodeTandemEntryOrThrow(configPath);
+    if (plugin === null) throw new Error("the OpenCode plugin could not be deleted");
     return { id: entry.id, status: "applied" };
   }
   const { switchedOff } = await applyOpencodeConfig(configPath, { url: entry.url, authToken });
@@ -97,7 +95,7 @@ async function addPlugin(
   return outcome === null || outcome.result === "left" ? "failed" : "installed";
 }
 
-/** The plugin is an extra: a problem with it goes to the log, never fails setup. */
+/** What happened to the plugin, with any problem logged; null if the write failed. */
 async function logged(
   id: string,
   work: Promise<OpencodePluginOutcome>,

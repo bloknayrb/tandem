@@ -75,6 +75,10 @@ export interface PushSupportNote {
  * `no-push` send notice, which is what "matches the sibling copy" was always
  * supposed to mean.
  */
+const NO_PUSH_TRANSPORT: PushSupportNote = {
+  text: "Tandem can't notify this one in real time — it'll see your comments and messages the next time it checks in, not as they happen.",
+};
+
 const OPENCODE_WAKES: PushSupportNote = {
   text: "Restart OpenCode. After that, new comments, replies and messages wake an OpenCode session that has used Tandem. On OpenCode 1, the first start can take a minute or two.",
   wakes: true,
@@ -83,14 +87,11 @@ const OPENCODE_DOES_NOT_WAKE: PushSupportNote = {
   text: "Tandem couldn't add its plugin to OpenCode, so OpenCode will see your comments and messages the next time it checks in, not as they happen.",
 };
 
-const NO_PUSH_TRANSPORT: PushSupportNote = {
-  text: "Tandem can't notify this one in real time — it'll see your comments and messages the next time it checks in, not as they happen.",
-};
-
 /**
  * The Done screen's per-target delivery line, or `null` to say nothing.
  *
- * Only the confirmed-`"none"` case renders. `"possible"` stays SILENT rather
+ * OpenCode's line says whether its wake plugin went in, when setup tried.
+ * Of the rest only the confirmed-`"none"` case renders. `"possible"` stays SILENT rather
  * than rendering an affirmative counterpart — a transport existing in the
  * config is not delivery (`connection-honesty-findings.md` A5/A7), and the
  * wizard already has a separate, correctly-hedged push-mode block for the

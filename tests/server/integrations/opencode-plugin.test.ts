@@ -15,6 +15,8 @@ const INBOX = "tandem_tandem_checkInbox";
 
 class FakeSocket {
   static all: FakeSocket[] = [];
+  /** Whether a connection opens, as it does when Tandem is running. */
+  static answers = true;
   static open = () => FakeSocket.all.filter((s) => !s.closed);
   onopen?: () => void;
   onmessage?: (m: unknown) => void;
@@ -22,6 +24,9 @@ class FakeSocket {
   closed = false;
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
+    queueMicrotask(() => {
+      if (FakeSocket.answers && !this.closed) this.onopen?.();
+    });
   }
   close() {
     this.closed = true;
@@ -49,7 +54,10 @@ let plugin: Plugin;
 beforeEach(async () => {
   vi.useFakeTimers();
   FakeSocket.all = [];
+  FakeSocket.answers = true;
   wroteAt = Date.now();
+  undone = false;
+  looking = undefined;
   vi.stubGlobal("WebSocket", FakeSocket);
   delete (globalThis as Record<symbol, unknown>)[REMEMBERED];
   plugin = (await import(FILE)).default as Plugin;
@@ -70,6 +78,14 @@ interface Driver {
 
 /** When the user last wrote in the session; undefined once compacted away. */
 let wroteAt: number | undefined;
+/** The user pressed undo and has not written since. */
+let undone = false;
+/** Holds the plugin's read of the session until it resolves. */
+let looking: Promise<void> | undefined;
+const sessionInfo = (id: string) => ({
+  parentID: parents[id],
+  ...(undone ? { revert: { messageID: "m" } } : {}),
+});
 const parents: Record<string, string | undefined> = { child: "middle", middle: "main" };
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
@@ -82,14 +98,17 @@ async function v2(directory = "/work"): Promise<Driver> {
   const dispose = await plugin.setup({
     location: { directory },
     session: {
-      context: async () => [
-        ...(wroteAt === undefined
-          ? []
-          : [{ type: "user", text: "hi", time: { created: wroteAt } }]),
-        { type: "assistant", time: { created: Date.now() } },
-        ...woken.map(() => ({ type: "user", text: wakeText, time: { created: Date.now() } })),
-      ],
-      get: async ({ sessionID }: { sessionID: string }) => ({ parentID: parents[sessionID] }),
+      context: async () => {
+        await looking;
+        return [
+          ...(wroteAt === undefined
+            ? []
+            : [{ type: "user", text: "hi", time: { created: wroteAt } }]),
+          { type: "assistant", time: { created: Date.now() } },
+          ...woken.map(() => ({ type: "user", text: wakeText, time: { created: Date.now() } })),
+        ];
+      },
+      get: async ({ sessionID }: { sessionID: string }) => sessionInfo(sessionID),
       prompt: async (p: { sessionID: string; text: string; delivery: string }) => {
         if (refusing) throw new Error("gone");
         expect(p.delivery).toBe("queue");
@@ -145,20 +164,22 @@ async function v1(directory = "/work"): Promise<Driver> {
     client: {
       session: {
         get: async ({ path: { id } }: { path: { id: string } }) => ({
-          data: { parentID: parents[id] },
+          data: sessionInfo(id),
         }),
-        messages: async () => ({
-          data: [
+        messages: async ({ query }: { query?: { limit: number } }) => {
+          await looking;
+          const all = [
             ...history.map((m) => {
               const { info, ...rest } = m as { info: object };
-              return { ...rest, info: { ...info, time: { created: wroteAt } } };
+              return { ...rest, info: { time: { created: wroteAt }, ...info } };
             }),
             ...bodies.map((b) => ({
               info: { ...b, role: "user", time: { created: Date.now() } },
               parts: b.parts,
             })),
-          ],
-        }),
+          ];
+          return { data: query ? all.slice(-query.limit) : all };
+        },
         promptAsync: async (r: { path: { id: string }; body: Record<string, unknown> }) => {
           if (refusing) return { error: { name: "NotFoundError" } };
           bodies.push(r.body);
@@ -278,6 +299,7 @@ describe.each([
   it("stops trying after an hour without Tandem, and starts again on use", async () => {
     const oc = await start();
     await oc.use(INBOX);
+    FakeSocket.answers = false;
     for (let i = 0; i < 400 && FakeSocket.open().length; i++) {
       live().drop();
       await vi.advanceTimersByTimeAsync(30 * SECOND);
@@ -290,30 +312,151 @@ describe.each([
     live();
   });
 
-  it.each([
-    ["the licence ended the connection", async () => live().drop(4403)],
-    [
-      "the user has not written there for 12 hours",
-      async () => {
-        await vi.advanceTimersByTimeAsync(12 * HOUR + 1);
-        frame();
-        await vi.advanceTimersByTimeAsync(SECOND);
-      },
-    ],
-  ])("lets go when %s", async (_why, happen) => {
+  it("keeps trying when it is used again before Tandem is back", async () => {
     const oc = await start();
     await oc.use(INBOX);
-    live().onopen?.();
-    await happen();
+    FakeSocket.answers = false;
+    live().drop();
+    await vi.advanceTimersByTimeAsync(3 * HOUR);
+    expect(FakeSocket.open()).toEqual([]);
+    await oc.use(INBOX);
+    live().drop();
+    FakeSocket.answers = true;
+    await vi.advanceTimersByTimeAsync(5 * SECOND);
+    live();
+  });
+
+  it("lets go after an hour of connections that are never answered", async () => {
+    const oc = await start();
+    FakeSocket.answers = false;
+    await oc.use(INBOX);
+    await vi.advanceTimersByTimeAsync(50 * MINUTE);
+    const tried = FakeSocket.all.length;
+    expect(tried).toBeGreaterThan(10);
+    await vi.advanceTimersByTimeAsync(12 * MINUTE);
+    expect(FakeSocket.open()).toEqual([]);
+    const total = FakeSocket.all.length;
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(FakeSocket.all).toHaveLength(total);
+  });
+
+  it("lets go when the licence ended the connection", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    live().drop(4403);
     await vi.advanceTimersByTimeAsync(HOUR);
     expect(FakeSocket.open()).toEqual([]);
     expect(oc.woken).toEqual([]);
+  });
+
+  it("keeps an unanswered wake's wait across a closed connection", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    frame();
+    await vi.advanceTimersByTimeAsync(SECOND);
+    live().drop(4403);
+    await oc.use("tandem_tandem_status");
+    frame();
+    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+    expect(oc.woken).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(oc.woken).toHaveLength(2);
+  });
+
+  it("lets go 12 hours after the user last wrote, with nothing arriving", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    await vi.advanceTimersByTimeAsync(12 * HOUR - SECOND);
+    live();
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect(FakeSocket.open()).toEqual([]);
+    expect(oc.woken).toEqual([]);
+  });
+
+  it("stays with a session the user still writes in, through a restart of Tandem", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    await vi.advanceTimersByTimeAsync(11 * HOUR);
+    wroteAt = Date.now();
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    live().drop();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(oc.woken).toEqual(["main"]);
+    await vi.advanceTimersByTimeAsync(10 * HOUR);
+    expect(FakeSocket.open()).toEqual([]);
+  });
+
+  it("sends nothing when the session polls while the plugin is reading it", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    let go = () => {};
+    looking = new Promise((resolve) => {
+      go = resolve;
+    });
+    frame();
+    await vi.advanceTimersByTimeAsync(SECOND);
+    await oc.use(INBOX);
+    go();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(oc.woken).toEqual([]);
+  });
+
+  it("wakes the session that took over while the plugin was reading the other", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    let go = () => {};
+    looking = new Promise((resolve) => {
+      go = resolve;
+    });
+    frame();
+    await vi.advanceTimersByTimeAsync(SECOND);
+    await oc.use("tandem_tandem_status", "second");
+    go();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(oc.woken).toEqual(["second"]);
+  });
+
+  it("waits while the user has undone a message, which a new one would make permanent", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    undone = true;
+    frame();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(oc.woken).toEqual([]);
+    undone = false;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(oc.woken).toEqual(["main"]);
+  });
+
+  it("counts 60 an hour over every folder, and through a reload", async () => {
+    const places = [await start("/a"), await start("/b"), await start("/c")];
+    const total = () => places.reduce((sum, oc) => sum + oc.woken.length, 0);
+    for (const oc of places) await oc.use(INBOX);
+    for (let i = 0; i < 100; i++) {
+      for (const oc of places) await oc.use(INBOX);
+      for (const socket of FakeSocket.open()) socket.onmessage?.({});
+      await vi.advanceTimersByTimeAsync(20 * SECOND);
+      if (i === 5) {
+        await places[0].stop();
+        places.push(await start("/a"));
+      }
+    }
+    expect(total()).toBe(60);
   });
 
   it("does not count its own wakes, or the turns they start, as the user", async () => {
     const oc = await start();
     await oc.use(INBOX);
     for (let hour = 0; hour < 14; hour++) {
+      // OpenCode 1.x's own messages, as a compaction files them under the user.
+      const info = { role: "user", agent: "plan", time: { created: Date.now() } };
+      history.push(
+        { info, parts: [{ type: "compaction", auto: true }] },
+        {
+          info,
+          parts: [{ type: "text", synthetic: true, text: "Continue if you have next steps" }],
+        },
+      );
       if (FakeSocket.open().length) frame();
       await vi.advanceTimersByTimeAsync(HOUR);
       if (hour < 12) await oc.use(INBOX);
@@ -353,9 +496,24 @@ describe.each([
     expect(FakeSocket.open()).toEqual([]);
     await elsewhere.stop();
     const again = await start();
-    frame();
+    // One look, in case something arrived between the two connections.
     await vi.advanceTimersByTimeAsync(SECOND);
     expect(again.woken).toEqual(["main"]);
+  });
+
+  it("delivers after a reload what was waiting before it", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    frame();
+    await vi.advanceTimersByTimeAsync(SECOND);
+    frame();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const again = await start();
+    await oc.stop();
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(again.woken).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect([...oc.woken, ...again.woken]).toEqual(["main", "main"]);
   });
 
   it("stays out of the OpenCode that Tandem runs", async () => {
@@ -377,6 +535,21 @@ describe.each([
 });
 
 describe("OpenCode 1.x keeps the user's choices", () => {
+  it("finds what the user wrote behind more than 100 messages of OpenCode's own", async () => {
+    const oc = await v1();
+    await oc.use(INBOX);
+    await vi.advanceTimersByTimeAsync(11 * HOUR);
+    wroteAt = Date.now();
+    for (let i = 0; i < 150; i++) {
+      const info = { role: "user", agent: "plan", time: { created: Date.now() } };
+      history.push({ info, parts: [{ type: "text", synthetic: true, text: "go on" }] });
+    }
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    frame();
+    await vi.advanceTimersByTimeAsync(SECOND);
+    expect(oc.woken).toEqual(["main"]);
+  });
+
   const wakeOnce = async () => {
     frame();
     await vi.advanceTimersByTimeAsync(SECOND);

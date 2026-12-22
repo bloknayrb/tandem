@@ -6,7 +6,9 @@
 // message on the socket means only "look", and the session gets the one fixed
 // sentence below. To switch it off, delete this file and restart OpenCode.
 //
-// One file for OpenCode 1.x (`server`) and 2.x (`setup`). It imports nothing.
+// One file for OpenCode 1.x (`server`) and 2.x (`setup`), loaded as it is: no
+// imports, no build step. A change needs a higher version in the first line,
+// or an installed copy reads as edited by hand.
 
 const WAKE_URL = "ws://127.0.0.1:3479/api/wake";
 
@@ -23,6 +25,7 @@ const MIN_GAP = 5 * SECOND;
 /** How long a wake the session has not answered with a poll holds back the next. */
 const UNANSWERED = 5 * MINUTE;
 const MAX_PER_HOUR = 60;
+const ANSWER_WITHIN = 30 * SECOND;
 const GIVE_UP_CONNECTING = HOUR;
 /** Since the user last wrote in the session. The session's own tool calls do not
  * count: something posing as Tandem could keep those coming. */
@@ -48,34 +51,35 @@ function later(fn, ms) {
  * Wakes one session: the last one here that used Tandem.
  * `look(sessionID)` reads its messages and says when the user last wrote
  * (`wroteAt`, if it can tell); `send(sessionID, seen)` starts a turn;
- * `parentOf(sessionID)` names a subagent's parent.
+ * `get(sessionID)` reads the session itself.
  */
-function createWaker(place, { look, send, parentOf }) {
-  const { sessions, wrote } = (globalThis[REMEMBERED] ??= {
-    sessions: new Map(),
+function createWaker(place, { look, send, get }) {
+  // Kept for the whole process: `wrote` is when the user last wrote in each
+  // session, `sent` the times of the last hour's wakes, everywhere.
+  const { places, wrote, sent } = (globalThis[REMEMBERED] ??= {
+    places: new Map(),
     wrote: new Map(),
+    sent: [],
   });
-  let session;
-  let stopped = false;
+  if (!places.has(place)) places.set(place, { dirtyAt: 0, held: {} });
+  // `dirtyAt` is when something new was first seen since the last poll or wake
+  // (0 = nothing); `held` is the session that gets no wake before `until`.
+  const state = places.get(place);
 
+  let stopped = false;
   let socket;
   let reconnectTimer;
+  let wakeTimer;
+  let attendedTimer;
   let downSince = 0;
   let attempts = 0;
 
-  let dirtyAt = 0; // when something new was first seen since the last poll or wake; 0 = nothing
-  let unansweredUntil = 0;
-  let sent = []; // times of the wakes in the last hour
-  let wakeTimer;
-
-  const disarm = () => {
-    session = undefined;
-    sessions.delete(place);
-    dirtyAt = 0;
-    unansweredUntil = 0;
-    clearTimeout(wakeTimer);
-    clearTimeout(reconnectTimer);
+  /** Drop the connection and every timer, but not what is remembered. */
+  const release = () => {
+    for (const timer of [wakeTimer, reconnectTimer, attendedTimer]) clearTimeout(timer);
     reconnectTimer = undefined;
+    downSince = 0;
+    attempts = 0;
     const open = socket;
     socket = undefined;
     try {
@@ -83,59 +87,100 @@ function createWaker(place, { look, send, parentOf }) {
     } catch {}
   };
 
-  const unattended = (id) => Date.now() - (wrote.get(id) ?? 0) > GIVE_UP_UNATTENDED;
+  const letGo = () => {
+    state.session = undefined;
+    state.dirtyAt = 0;
+    release();
+  };
 
-  /** Arrange the next wake, if one is due at all. */
-  const schedule = () => {
-    clearTimeout(wakeTimer);
-    if (!dirtyAt || !session || stopped) return;
-    const now = Date.now();
-    sent = sent.filter((at) => now - at < HOUR);
-    const due = Math.max(
-      dirtyAt + GATHER,
+  /** When the next wake is due, or undefined if none is. */
+  const dueAt = () => {
+    if (!state.dirtyAt || !state.session || stopped) return undefined;
+    while (sent.length && Date.now() - sent[0] >= HOUR) sent.shift();
+    return Math.max(
+      state.dirtyAt + GATHER,
       (sent.at(-1) ?? 0) + MIN_GAP,
-      unansweredUntil,
+      state.held.session === state.session ? state.held.until : 0,
       sent.length >= MAX_PER_HOUR ? sent[0] + HOUR : 0,
     );
-    wakeTimer = later(wake, Math.max(0, due - now));
+  };
+
+  const schedule = () => {
+    clearTimeout(wakeTimer);
+    const due = dueAt();
+    if (due !== undefined) wakeTimer = later(wake, Math.max(0, due - Date.now()));
+  };
+
+  const lastWrote = (id) => wrote.get(id) ?? 0;
+
+  /** Read the session, and let go of it if the user has left it. */
+  const attended = async (id) => {
+    const seen = await look(id);
+    if (seen.wroteAt) wrote.set(id, seen.wroteAt);
+    if (Date.now() - lastWrote(id) < GIVE_UP_UNATTENDED) return seen;
+    if (state.session === id && !stopped) letGo();
+    return undefined;
+  };
+
+  /** Look again when the 12 hours are up, whether or not anything arrives. */
+  const watchAttended = () => {
+    clearTimeout(attendedTimer);
+    const id = state.session;
+    attendedTimer = later(
+      async () => {
+        try {
+          if (!(await attended(id))) return;
+        } catch {
+          if (state.session === id && !stopped) letGo();
+          return;
+        }
+        if (state.session === id && !stopped) watchAttended();
+      },
+      Math.max(0, lastWrote(id) + GIVE_UP_UNATTENDED - Date.now()),
+    );
   };
 
   const wake = async () => {
-    if (!dirtyAt || !session || stopped) return;
-    const target = session;
-    const now = Date.now();
-    dirtyAt = 0;
-    unansweredUntil = now + UNANSWERED;
-    sent.push(now);
+    const target = state.session;
     try {
-      const seen = await look(target);
-      if (seen.wroteAt) wrote.set(target, seen.wroteAt);
-      if (stopped || session !== target) return;
-      if (unattended(target)) return disarm();
+      const seen = await attended(target);
+      if (!seen) return;
+      // While that ran the session may have polled, or another one taken over.
+      if (state.session !== target || !(dueAt() <= Date.now())) return schedule();
+      const now = Date.now();
+      if ((await get(target))?.revert) {
+        // The user pressed undo. A message now would make it permanent.
+        state.held = { session: target, until: now + MINUTE };
+        return schedule();
+      }
+      if (state.session !== target || !(dueAt() <= Date.now())) return schedule();
+      state.dirtyAt = 0;
+      state.held = { session: target, until: now + UNANSWERED };
+      sent.push(now);
       await send(target, seen);
     } catch {
       // The session is gone, or OpenCode would not take the message. The next
-      // use of a Tandem tool arms again.
-      if (session === target) disarm();
+      // use of a Tandem tool starts again.
+      if (state.session === target && !stopped) letGo();
     }
   };
 
   const somethingNew = () => {
-    dirtyAt ||= Date.now();
+    state.dirtyAt ||= Date.now();
     schedule();
   };
 
   const reconnect = () => {
     const now = Date.now();
     downSince ||= now;
-    if (now - downSince > GIVE_UP_CONNECTING || unattended(session)) return disarm();
+    if (now - downSince > GIVE_UP_CONNECTING) return letGo();
     const wait = now - downSince < 5 * MINUTE ? Math.min(5, 2 ** attempts++) : 30;
     reconnectTimer = later(connect, wait * SECOND);
   };
 
   const connect = () => {
     reconnectTimer = undefined;
-    if (stopped || !session || socket) return;
+    if (stopped || !state.session || socket) return;
     let mine;
     try {
       mine = new WebSocket(WAKE_URL);
@@ -143,7 +188,21 @@ function createWaker(place, { look, send, parentOf }) {
       return reconnect();
     }
     socket = mine;
+    const lost = (code) => {
+      clearTimeout(tooSlow);
+      if (socket !== mine) return;
+      socket = undefined;
+      if (code === CLOSE_LICENSE) letGo();
+      else reconnect();
+    };
+    const tooSlow = later(() => {
+      lost();
+      try {
+        mine.close();
+      } catch {}
+    }, ANSWER_WITHIN);
     mine.onopen = () => {
+      clearTimeout(tooSlow);
       if (socket !== mine) return;
       const missedSome = downSince > 0;
       downSince = 0;
@@ -154,25 +213,23 @@ function createWaker(place, { look, send, parentOf }) {
       if (socket === mine) somethingNew();
     };
     mine.onerror = () => {};
-    mine.onclose = (event) => {
-      if (socket !== mine) return;
-      socket = undefined;
-      if (event?.code === CLOSE_LICENSE) disarm();
-      else reconnect();
-    };
+    mine.onclose = (event) => lost(event?.code);
   };
 
   const arm = (id) => {
     if (stopped) return;
-    session = id;
-    sessions.set(place, id);
+    state.session = id;
     if (!wrote.has(id)) wrote.set(id, Date.now());
+    watchAttended();
     if (!socket && !reconnectTimer) connect();
     schedule();
   };
 
-  const remembered = sessions.get(place);
-  if (remembered && !unattended(remembered)) arm(remembered);
+  if (state.session) {
+    // Reloaded: something may have arrived between the two connections.
+    downSince = Date.now();
+    arm(state.session);
+  }
 
   return {
     /** A tool is about to run in `id`. Never throws: it runs inside OpenCode's own call. */
@@ -181,14 +238,14 @@ function createWaker(place, { look, send, parentOf }) {
       if (!TANDEM_TOOL.test(tool) || MANAGED_TOOL.test(tool)) return;
       if (INBOX_TOOL.test(tool)) {
         // Before anything is awaited: what arrives from here on is new.
-        dirtyAt = 0;
-        unansweredUntil = 0;
+        state.dirtyAt = 0;
+        state.held = {};
         clearTimeout(wakeTimer);
       }
       try {
         // A subagent's session ends with its task, so wake the one that started it.
         for (let depth = 0; depth < 10; depth++) {
-          const parent = await parentOf(id);
+          const parent = (await get(id))?.parentID;
           if (!parent) break;
           id = parent;
         }
@@ -197,9 +254,7 @@ function createWaker(place, { look, send, parentOf }) {
     },
     stop() {
       stopped = true;
-      const keep = sessions.get(place);
-      disarm();
-      if (keep) sessions.set(place, keep);
+      release();
     },
   };
 }
@@ -213,25 +268,30 @@ function unwrap(result) {
   return result?.data;
 }
 
-const isWake = (message) => message?.parts?.some((part) => part?.text === WAKE_TEXT);
+/** 1.x files its own messages under the user too: the note that starts a
+ * compaction, and `synthetic` text such as "Continue". */
+const isFromUser = (message) =>
+  message.parts?.some(
+    (part) => part && !part.synthetic && part.type !== "compaction" && part.text !== WAKE_TEXT,
+  );
 
 /** 1.x: when the user last wrote, and the agent, model and variant in use.
  * Without those a wake would move a session in Plan, which only reads, to
  * Build, which edits. */
 async function lookV1(client, id) {
-  const fromUser = async (query) =>
+  const underUser = async (query) =>
     (unwrap(await client.session.messages({ path: { id }, query })) ?? []).filter(
       (message) => message?.info?.role === "user",
     );
   // The newest 100 first; a long turn can push the user's message out of them.
-  let messages = await fromUser({ limit: 100 });
-  if (messages.every(isWake)) messages = await fromUser();
+  let messages = await underUser({ limit: 100 });
+  if (!messages.some(isFromUser)) messages = await underUser();
   const info = messages.at(-1)?.info;
   if (!info?.agent) throw new Error("no message to take the agent from");
   const { providerID, modelID } = info.model ?? {};
   const variant = info.variant ?? info.model?.variant;
   return {
-    wroteAt: messages.findLast((message) => !isWake(message))?.info.time?.created,
+    wroteAt: messages.findLast(isFromUser)?.info.time?.created,
     choice: {
       agent: info.agent,
       ...(providerID && modelID ? { model: { providerID, modelID } } : {}),
@@ -257,7 +317,7 @@ export default {
     const waker = createWaker(ctx.location?.directory ?? "", {
       look: (sessionID) => lookV2(ctx, sessionID),
       send: (sessionID) => ctx.session.prompt({ sessionID, text: WAKE_TEXT, delivery: "queue" }),
-      parentOf: async (sessionID) => (await ctx.session.get({ sessionID }))?.parentID,
+      get: (sessionID) => ctx.session.get({ sessionID }),
     });
     await ctx.tool.hook("execute.before", (event) => {
       void waker.used(event?.tool, event?.sessionID);
@@ -274,7 +334,7 @@ export default {
         const parts = [{ type: "text", text: WAKE_TEXT }];
         unwrap(await client.session.promptAsync({ path: { id }, body: { ...choice, parts } }));
       },
-      parentOf: async (id) => unwrap(await client.session.get({ path: { id } }))?.parentID,
+      get: async (id) => unwrap(await client.session.get({ path: { id } })),
     });
     return {
       "tool.execute.before": async (input) => {

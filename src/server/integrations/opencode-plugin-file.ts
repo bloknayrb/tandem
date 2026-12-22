@@ -1,17 +1,20 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { mkdir, open, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 
-import { readOpencodePluginSource } from "../../cli/opencode-plugin-source.js";
-import { opencodeConfigTarget } from "../../shared/integrations/client-config-paths.js";
-import { lstatOrNull } from "../../shared/integrations/opencode-entry.js";
-import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { withTransientRenameRetry } from "./backup.js";
-import { assertPathSafe, pathRejectionReason } from "./path-safety.js";
+import {
+  judge,
+  type OpencodePluginState,
+  opencodePluginPath,
+  pluginFor,
+  readPlugin,
+  screenedOpencodeConfigPath,
+  versionOf,
+} from "./opencode-plugin-read.js";
 
 /**
- * Installs, checks and removes the plugin that wakes an OpenCode the user
+ * Installs and removes the plugin that wakes an OpenCode the user
  * opened (#2764): `<OpenCode config folder>/plugins/tandem-wake.js`.
  *
  * It is code that OpenCode runs, so:
@@ -23,94 +26,9 @@ import { assertPathSafe, pathRejectionReason } from "./path-safety.js";
  *   It never comes from the user's MCP entry, which may name another computer.
  */
 
-const PLUGIN_NAME = "tandem-wake.js";
-const OURS = /^\/\/ Tandem wake plugin, version (\d+)\./;
-const ADDRESS_LINE = /^const WAKE_URL = "[^"\n]*";$/m;
-const MAX_PLUGIN_BYTES = 256 * 1024;
-
-export type OpencodePluginState =
-  | { state: "missing" | "current" | "older" }
-  /** The version Tandem ships, with another address or edited by hand. */
-  | { state: "changed" }
-  | { state: "newer"; addressMatches: boolean }
-  | { state: "not-ours" }
-  | { state: "refused"; reason: string };
-
 export type OpencodePluginOutcome =
   | { result: "installed" | "removed" | "unchanged" }
   | { result: "left"; reason: string };
-
-export function opencodePluginPath(configPath: string): string {
-  return path.join(path.dirname(configPath), "plugins", PLUGIN_NAME);
-}
-
-/** The port in a `ws:` or `http:` address on 127.0.0.1, else null. */
-export function loopbackPort(address: string | null): number | null {
-  const digits = /^(?:ws|http):\/\/127\.0\.0\.1:(\d{1,5})(?:\/|$)/.exec(address ?? "")?.[1];
-  const port = Number(digits);
-  return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
-}
-
-function pluginFor(port: number): string {
-  const source = readOpencodePluginSource();
-  const line = `const WAKE_URL = "ws://127.0.0.1:${port}/api/wake";`;
-  if (!OURS.test(source) || !ADDRESS_LINE.test(source)) {
-    throw new Error("Tandem's copy of the OpenCode plugin is damaged");
-  }
-  return source.replace(ADDRESS_LINE, () => line);
-}
-
-const versionOf = (text: string): number | null => {
-  const version = OURS.exec(text)?.[1];
-  return version === undefined ? null : Number(version);
-};
-
-type Found = { text: string } | { missing: true } | { refused: string };
-
-/** Read the file without following a link or touching a network path. */
-function readPlugin(configPath: string, allowedRoots?: string[]): Found {
-  const file = opencodePluginPath(configPath);
-  const unsafe = rejectUnsafeWindowsPrefix(file);
-  if (unsafe !== null) return { refused: unsafe };
-  try {
-    let st: ReturnType<typeof lstatOrNull> = null;
-    for (const step of [path.dirname(configPath), path.dirname(file), file]) {
-      st = lstatOrNull(step);
-      if (!st) break;
-      if (st.isSymbolicLink()) return { refused: `${step} is a link` };
-    }
-    assertPathSafe(file, allowedRoots ? { allowedRoots } : undefined);
-    if (!st) return { missing: true };
-    if (!st.isFile()) return { refused: `${file} is not a file` };
-    if (st.size > MAX_PLUGIN_BYTES) return { text: "" };
-    return { text: readFileSync(file, "utf-8") };
-  } catch (err) {
-    return { refused: pathRejectionReason(err) };
-  }
-}
-
-function judge(found: Found, wanted: string): OpencodePluginState {
-  if ("missing" in found) return { state: "missing" };
-  if ("refused" in found) return { state: "refused", reason: found.refused };
-  const version = versionOf(found.text);
-  if (version === null) return { state: "not-ours" };
-  const shipped = versionOf(wanted) ?? 0;
-  if (version > shipped) {
-    const line = ADDRESS_LINE.exec(wanted)?.[0] ?? "";
-    return { state: "newer", addressMatches: found.text.includes(line) };
-  }
-  if (version < shipped) return { state: "older" };
-  return { state: found.text === wanted ? "current" : "changed" };
-}
-
-/** What is installed, compared with what setup would install for `port`. Reads only. */
-export function inspectOpencodePlugin(
-  configPath: string,
-  port: number,
-  allowedRoots?: string[],
-): OpencodePluginState {
-  return judge(readPlugin(configPath, allowedRoots), pluginFor(port));
-}
 
 /** Why an install leaves what it found, or null to write. */
 function reasonToLeave(state: OpencodePluginState, file: string): string | null {
@@ -154,10 +72,13 @@ export async function installOpencodePlugin(
     } finally {
       await handle.close();
     }
-    if (look().state !== before.state) {
-      throw new Error(`${file} changed while Tandem was updating it, so it was left alone`);
-    }
-    await withTransientRenameRetry(() => rename(tmp, file));
+    const recheck = async () => {
+      if (look().state !== before.state) {
+        throw new Error(`${file} changed while Tandem was updating it, so it was left alone`);
+      }
+    };
+    await recheck();
+    await withTransientRenameRetry(() => rename(tmp, file), { beforeRetry: recheck });
   } catch (err) {
     await unlink(tmp).catch(() => {});
     throw err;
@@ -179,14 +100,6 @@ export async function removeOpencodePlugin(
   }
   await unlink(file);
   return { result: "removed" };
-}
-
-/** OpenCode's config path, or null when its root is a network or device path. */
-export function screenedOpencodeConfigPath(homeOverride?: string): string | null {
-  const target = opencodeConfigTarget({ homeOverride });
-  const unsafe =
-    rejectUnsafeWindowsPrefix(target.screenInput) ?? rejectUnsafeWindowsPrefix(target.path);
-  return unsafe === null ? target.path : null;
 }
 
 /** `tandem --uninstall-scrub`'s step. Runs whether or not the config still has

@@ -20,13 +20,15 @@ import { checkOpencodePluginOutcome } from "../../../src/cli/doctor-opencode.js"
 import { readOpencodePluginSource } from "../../../src/cli/opencode-plugin-source.js";
 import { applyOpencodeItem } from "../../../src/server/integrations/apply-item.js";
 import {
-  inspectOpencodePlugin,
   installOpencodePlugin,
-  loopbackPort,
-  opencodePluginPath,
   removeOpencodePlugin,
   scrubOpencodePlugin,
 } from "../../../src/server/integrations/opencode-plugin-file.js";
+import {
+  inspectOpencodePlugin,
+  loopbackPort,
+  opencodePluginPath,
+} from "../../../src/server/integrations/opencode-plugin-read.js";
 import { opencodeConfigTarget } from "../../../src/shared/integrations/client-config-paths.js";
 
 const wake = vi.hoisted(() => ({ url: null as string | null }));
@@ -227,6 +229,16 @@ describe("the setup wizard's apply", () => {
     writeFileSync(config, '{ // mine\n "mcp": { "tandem": { "type": "remote", "url": "x" } } }');
     await expect(apply({}, true)).rejects.toThrow(/remove its "tandem"/);
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe("the desktop and npm packages", () => {
+  it("carry the plugin where the server looks for it", () => {
+    const root = path.resolve(__dirname, "../../..");
+    const json = (name: string) => JSON.parse(readFileSync(path.join(root, name), "utf-8"));
+    const folder = "opencode-plugin/";
+    expect(json("package.json").files).toContain(folder);
+    expect(json("src-tauri/tauri.conf.json").bundle.resources[`../${folder}`]).toBe(folder);
   });
 });
 
