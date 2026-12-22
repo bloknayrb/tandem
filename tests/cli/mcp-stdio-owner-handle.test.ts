@@ -13,6 +13,7 @@ import {
   OWNER_HANDLE_HEADER,
   OWNER_HANDLE_URL_ENV,
 } from "../../src/shared/owner-handle.js";
+import { makeTunnel } from "../helpers/env-proxy-recorder";
 
 /**
  * The bridge presents the owner handle only to the server that named it
