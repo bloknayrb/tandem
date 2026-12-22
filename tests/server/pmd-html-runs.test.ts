@@ -123,6 +123,33 @@ describe("a paragraph of touching inline HTML after an edit", () => {
     expect(r).toMatchObject({ body: want, notices: [] });
   });
 
+  it.each(["![logo](u) caption", "[r] x", "<span>c", "text"])(
+    "leaves a box alone on its line when a later block is edited: %s",
+    (first) => {
+      const tail = "\n\n[r]: /u";
+      const r = save(`- [x]\n  ${first}\n\n  more${tail}`, (tree) => {
+        const p = (tree.children[0] as List).children[0].children[1] as Paragraph;
+        p.children.push({ type: "text", value: " b" });
+      });
+      expect(r).toMatchObject({ body: `- [x]\n  ${first}\n\n  more b${tail}`, notices: [] });
+    },
+  );
+
+  it("sees a run as starting its line past a space typed after a hard break", () => {
+    const body = "a\\\n    <div>";
+    const space = (tree: Root) => {
+      (tree.children[0] as Paragraph).children.splice(2, 0, { type: "text", value: " " });
+    };
+    // The space is not written, so the paragraph is the disk's again.
+    expect(save(body, space)).toMatchObject({ body, changed: false });
+    const r = save(body, (tree) => {
+      space(tree);
+      append(" b")(tree);
+    });
+    expect(r.body).toBe("a\\\n\\<div> b");
+    expect(r.notices).toContainEqual({ kind: "marks-dropped" });
+  });
+
   it("looks at each of many runs over two lines a few times, not once per run before it", () => {
     let reads = 0;
     const nodes = Array.from({ length: 500 }, () => ({

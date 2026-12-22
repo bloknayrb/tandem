@@ -34,13 +34,12 @@ function runsAsText(
   atStart: boolean,
 ): PhrasingContent[] {
   const inMark = around.size > 0;
+  // Whether what comes next starts a line, and whether anything is written before it.
+  let next = { lineStart: atStart, interrupts: inMark };
   return nodes.map((n, k) => {
+    const { lineStart, interrupts } = next;
+    next = after(n, next);
     if (n.type !== "html" && !("children" in n)) return n;
-    const prev = nodes[k - 1];
-    const lineStart =
-      k === 0
-        ? atStart
-        : prev.type === "break" || (prev.type === "text" && prev.value.endsWith("\n"));
     if (n.type !== "html") {
       // Emphasis in emphasis is one mark in the editor, and so as written: the
       // inner one has no delimiter to keep its first run off the line's start.
@@ -49,13 +48,20 @@ function runsAsText(
       const children = runsAsText(kids, report, new Set([...around, n.type]), starts);
       return { ...n, children } as PhrasingContent;
     }
-    const interrupts = k > 0 || inMark;
     const opens =
       lineStart && htmlBlockStart(lineFrom(nodes, k, n.value, inMark), interrupts) !== 0;
     if (!opens && !breaksInside(nodes, k, report.refs, inMark)) return n;
     report.droppedMarks = true;
     return { type: "text", value: n.value };
   });
+}
+
+/** The place after `n`: text that is empty or only spaces, as one typed after a break is, starts no line's content. */
+function after(n: PhrasingContent, at: { lineStart: boolean; interrupts: boolean }) {
+  if (n.type !== "text") return { lineStart: n.type === "break", interrupts: true };
+  const line = n.value.slice(n.value.lastIndexOf("\n") + 1);
+  if (line.trim() !== "") return { lineStart: false, interrupts: true };
+  return line.length < n.value.length ? { lineStart: true, interrupts: true } : at;
 }
 
 /**
