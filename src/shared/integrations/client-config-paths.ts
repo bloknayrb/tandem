@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 /**
  * Where each Claude client keeps its MCP config, as pure built-ins.
@@ -167,4 +167,31 @@ export function opencodeConfigTarget(opts: OpenCodeConfigPathOptions = {}): Open
     path: join(configBase, "opencode", "opencode.json"),
     jsoncPath: join(configBase, "opencode", "opencode.jsonc"),
   };
+}
+
+export interface CodexConfigTarget {
+  /** Untrusted root before any `join`, for `rejectUnsafeWindowsPrefix` (#1417). */
+  screenInput: string;
+  /** `config.toml`, or `null` for a relative `CODEX_HOME`: Codex resolves that
+   * against its own working directory, which is not Tandem's. */
+  path: string | null;
+}
+
+/**
+ * Codex's `config.toml`: in `$CODEX_HOME`, or `~/.codex`. `homeOverride` beats
+ * the variable, as for OpenCode, so a test home contains every path.
+ */
+export function codexConfigTarget(
+  opts: ClientConfigPathOptions & { codexHomeOverride?: string } = {},
+): CodexConfigTarget {
+  const configured =
+    opts.codexHomeOverride ?? (opts.homeOverride ? undefined : process.env.CODEX_HOME);
+  if (configured) {
+    return {
+      screenInput: configured,
+      path: isAbsolute(configured) ? join(configured, "config.toml") : null,
+    };
+  }
+  const home = opts.homeOverride ?? homedir();
+  return { screenInput: home, path: join(home, ".codex", "config.toml") };
 }

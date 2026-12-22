@@ -193,15 +193,14 @@ const WRITER_SITES: Record<
       "read-modify-write cycle and never a Claude config file — named in the #1599 " +
       "entry in docs/security.md so the accepted scope is unchanged.",
   },
-  "src/server/integrations/opencode-config.ts": {
-    sites: 3,
+  "src/server/integrations/client-config-write.ts": {
+    sites: 2,
     disposition: "covered",
     why:
-      "ADR-060 D3 (#2764, re-accepted by Bryan 2026-12-20): isolated writer/remover for OpenCode's " +
-      "`opencode.json` (one `atomicWriteOpencodeJson` call, plus its internal `writeFile` and " +
-      "`rename`). Reads the `opencode.jsonc` beside it and never writes it. Enforces " +
-      "`assertPathSafe`, refuses symlinks and an `opencode.json` holding comments, backs up via " +
-      "`reserveBackup`, and never imports `token-file.ts`.",
+      "The one whole-file replace (temp `writeFile`, backup, `rename`) behind the writers of other " +
+      "programs' configs, moved out of `opencode-config.ts` (ADR-060 D3, #2764, re-accepted by " +
+      "Bryan 2026-12-20). It checks no paths itself, so each caller does, and " +
+      "`REPLACE_CLIENT_CONFIG_CALLERS` below pins who may call it.",
   },
   "src/server/integrations/opencode-plugin-file.ts": {
     sites: 3,
@@ -341,8 +340,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/file-io/private-dir.ts": 1,
   "src/server/integrations/apply.ts": 10,
   "src/server/integrations/backup.ts": 3,
+  "src/server/integrations/client-config-write.ts": 2,
   "src/server/integrations/install-claude-cli.ts": 2,
-  "src/server/integrations/opencode-config.ts": 3,
   // #2764: `plugins/tandem-wake.js`, a whole file of Tandem's own, and the
   // `tandem-wake.off` note beside it.
   "src/server/integrations/opencode-plugin-file.ts": 3,
@@ -655,6 +654,22 @@ describe("config-writer set (#1599 accepted risk)", () => {
 
   it("keeps the scan roots pinned — narrowing them would hide writers", () => {
     expect([...SCAN_ROOTS]).toEqual(["src/server/integrations", "src/cli"]);
+  });
+});
+
+/** Every module that replaces another program's config through
+ * `client-config-write.ts`. The census counts its one rename however many
+ * callers it has, so a new caller has to be named here. */
+const REPLACE_CLIENT_CONFIG_CALLERS = ["src/server/integrations/opencode-config.ts"];
+
+describe("callers of the shared client-config replace", () => {
+  it("are each named, because each one widens the accepted #1599 scope", () => {
+    const callers = sourceFiles("src").filter(
+      (f) =>
+        f !== "src/server/integrations/client-config-write.ts" &&
+        /client-config-write\b/.test(stripComments(readFileSync(join(ROOT, f), "utf8"))),
+    );
+    expect(callers).toEqual(REPLACE_CLIENT_CONFIG_CALLERS);
   });
 });
 
