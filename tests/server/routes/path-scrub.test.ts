@@ -10,7 +10,6 @@
 import type { Response } from "express";
 import { describe, expect, it, vi } from "vitest";
 import {
-  API_ERROR_CODES,
   ERROR_LABELS,
   errorCodeToHttpStatus,
   errorCodeToLabel,
@@ -233,18 +232,9 @@ describe("GENERIC_ERROR_MESSAGE is keyed on labels, exhaustively", () => {
     // Guards the whole class the FILE_NOT_FOUND key was one instance of: a
     // label with no entry degrades silently to the catch-all, and no test
     // asserting on a single code would notice.
+    expect(ERROR_LABELS.length).toBeGreaterThan(10);
     for (const label of ERROR_LABELS) {
       expect(GENERIC_ERROR_MESSAGE[label], `missing generic message for ${label}`).toBeDefined();
-    }
-  });
-
-  it("declares every label the mapper actually produces", () => {
-    // The inverse direction: ERROR_LABELS is hand-maintained, so drive it from
-    // the table rather than trusting the list, plus an unmapped code and "".
-    const codes = [...API_ERROR_CODES, "SOMETHING_UNMAPPED", ""];
-    expect(codes.length).toBeGreaterThan(20);
-    for (const code of codes) {
-      expect(ERROR_LABELS).toContain(errorCodeToLabel(code));
     }
   });
 });
@@ -266,17 +256,9 @@ describe("errorCodeToHttpStatus / errorCodeToLabel — POST /api/convert's codes
   });
 
   it("OPEN_FAILED is a 500 with its own label, not the bare INTERNAL catch-all", () => {
-    // The status half of this pin (`toBe(500)`) is unkillable on its own --
-    // the unmapped default arm is ALSO 500, so deleting OPEN_FAILED's row
-    // from the table entirely would still pass it. The label assertion below IS
-    // killable (an unmapped code answers "INTERNAL"), and the `it` after this
-    // one pins the row itself.
+    // The label is what catches a deleted row: an unmapped code is a 500 too.
     expect(errorCodeToHttpStatus("OPEN_FAILED")).toBe(500);
     expect(errorCodeToLabel("OPEN_FAILED")).toBe("OPEN_FAILED");
-  });
-
-  it("OPEN_FAILED has its own row, not the unmapped default", () => {
-    expect(API_ERROR_CODES).toContain("OPEN_FAILED");
   });
 
   it("PERMISSION_DENIED (convert's permission classification) is a 403 with its own label", () => {

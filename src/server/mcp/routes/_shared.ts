@@ -317,25 +317,10 @@ export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
 };
 
 /** Labels {@link errorCodeToLabel} can return. Exported for the exhaustiveness test. */
-export const ERROR_LABELS = [
-  "NOT_FOUND",
-  "NO_DOCUMENT",
-  "INVALID_PATH",
-  "BAD_REQUEST",
-  "FORMAT_ERROR",
-  "ANNOTATION_RESOLVED",
-  "READ_ONLY",
-  "RELOAD_IN_PROGRESS",
-  "EXTERNAL_CONFLICT",
-  "FILE_TOO_LARGE",
-  "FILE_LOCKED",
-  "BUSY",
-  "PERMISSION_DENIED",
-  "CONFLICT",
-  "EMPTY_CONVERSION",
-  "OPEN_FAILED",
+export const ERROR_LABELS: readonly string[] = [
+  ...new Set(Object.values(API_ERRORS).flatMap((row) => row.label ?? [])),
   "INTERNAL",
-] as const;
+];
 
 /**
  * An editor route's answer when the unsaved edits its action would discard

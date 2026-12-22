@@ -8,13 +8,11 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type * as Y from "yjs";
-import { addDoc, removeDoc, setActiveDocId } from "../../src/server/documents/registry-testing.js";
-import { loadMarkdown } from "../../src/server/file-io/markdown.js";
 import { extractText, registerDocumentTools } from "../../src/server/mcp/document.js";
-import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { getOrCreateDocument } from "../../src/server/yjs/provider.js";
+import { getActiveDocId } from "../../src/server/mcp/document-service.js";
 import { Y_MAP_AUTHORSHIP } from "../../src/shared/constants.js";
 import type { AuthorshipRange } from "../../src/shared/types.js";
+import { clearOpenDocs, setupMarkdownDoc } from "../helpers/doc-service.js";
 import { parseResult, setupMcpServer } from "../helpers/mcp-harness.js";
 import { ownershipTestDispatch } from "../helpers/ownership-caller.js";
 
@@ -25,9 +23,7 @@ let id = "";
 let ydoc: Y.Doc;
 
 function open(markdown: string): void {
-  loadMarkdown(ydoc, markdown);
-  addDoc(id, { id, filePath: `/tmp/${id}.md`, format: "md", readOnly: false, source: "file" });
-  setActiveDocId(id);
+  ydoc = setupMarkdownDoc(id, markdown);
 }
 
 type Body = { error: boolean; code?: string; message?: string };
@@ -49,7 +45,6 @@ function claudeText(): string[] {
 beforeEach(async () => {
   run++;
   id = `tool-guards-${run}`;
-  ydoc = getOrCreateDocument(id);
   ({ client, close } = await setupMcpServer([registerDocumentTools], {
     dispatch: ownershipTestDispatch,
   }));
@@ -58,7 +53,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await close?.();
   close = undefined;
-  for (const openId of [...getOpenDocs().keys()]) removeDoc(openId);
+  clearOpenDocs();
 });
 
 describe("text Claude writes is recorded as Claude's", () => {

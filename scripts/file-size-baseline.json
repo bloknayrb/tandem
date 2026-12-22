@@ -114,7 +114,7 @@
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/store.ts": {
-      "lines": 1014,
+      "lines": 1007,
       "reason": "Predates the size ratchet (2026-11-27). Split when next worked on; never grow."
     },
     "src/server/annotations/sync.ts": {

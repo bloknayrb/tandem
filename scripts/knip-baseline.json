@@ -52,7 +52,6 @@
     "files|scripts/spikes/run-docx-export.runner.ts|scripts/spikes/run-docx-export.runner.ts",
     "files|scripts/spikes/session-monitor-user-event.mjs|scripts/spikes/session-monitor-user-event.mjs",
     "files|scripts/spikes/verify-output.runner.ts|scripts/spikes/verify-output.runner.ts",
-    "files|src/client/hooks/useReviewCompletion.svelte.ts|src/client/hooks/useReviewCompletion.svelte.ts",
     "files|src/client/panels/DocumentHealth.svelte|src/client/panels/DocumentHealth.svelte",
     "files|src/server/file-io/spike-docx-export.ts|src/server/file-io/spike-docx-export.ts",
     "files|tests/server/local-model/__fixtures__/loopback-no-proxy-child.ts|tests/server/local-model/__fixtures__/loopback-no-proxy-child.ts",

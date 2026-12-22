@@ -160,7 +160,10 @@ describe("annotation store retries a held envelope (#2623)", () => {
               };
             }),
     });
-    return { release: () => release(), isWaiting: () => waiting };
+    return {
+      release: () => release(),
+      untilWaiting: () => vi.waitFor(() => expect(waiting).toBe(true), WAIT),
+    };
   }
 
   it("a clear() during the retry wait runs after it, so the envelope stays cleared", async () => {
@@ -170,7 +173,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("cleared"));
     const flushing = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     const clearing = store.clear(); // queues its unlink behind the retrying write
     gate.release();
 
@@ -188,7 +191,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("first"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("second"));
     const second = store.flush(); // queued behind the retrying write
     const clearing = store.clear(); // queued behind both
@@ -205,7 +208,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("old"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("new"));
     const second = store.flush();
     gate.release();
@@ -224,7 +227,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("b"));
     await new Promise((resolve) => setTimeout(resolve, 250)); // its timer snapshots and waits
     store.queueWrite(() => docWith("c"));
@@ -257,7 +260,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     const closing = closeStore(HASH_A); // awaits the retrying write
     let closed = false;
     store.queueWrite(() => {
@@ -284,7 +287,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const flushing = store.flush(); // clearAndReload's flush
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("b"));
     await new Promise((resolve) => setTimeout(resolve, 250)); // its timer queues a snapshot
     store.cancelPendingWrite(); // nothing pending any more: the cancel misses it
@@ -302,7 +305,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     store.queueWrite(() => docWith("b"));
     await new Promise((resolve) => setTimeout(resolve, 250)); // "b" waits at the tail
     store.queueWrite(() => docWith("f"));
@@ -323,7 +326,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     const closing = closeStore(HASH_A); // awaits the retrying write
     let closed = false;
     store.queueWrite(() => {
@@ -382,7 +385,7 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("a"));
     const first = store.flush();
 
-    await vi.waitFor(() => expect(gate.isWaiting()).toBe(true), WAIT);
+    await gate.untilWaiting();
     const closing = closeStore(HASH_A);
     let closed = false;
     let snapshotAfterClose = false;

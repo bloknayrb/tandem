@@ -25,6 +25,7 @@ import path from "node:path";
 import { atomicWrite, runSerialized } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { resolveAppDataDir } from "../platform.js";
+import { settlesWithin } from "../settles-within.js";
 import {
   failureState,
   getOrInitFailureState,
@@ -997,15 +998,7 @@ export async function quiesceForTesting(): Promise<void> {
     const running = [...diskWrites.values(), ...abandonedWrites];
     if (running.length === 0) return;
     const left = deadline - Date.now();
-    let timer: NodeJS.Timeout | undefined;
-    const timedOut = await Promise.race([
-      Promise.allSettled(running).then(() => false),
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(true), Math.max(0, left));
-      }),
-    ]);
-    clearTimeout(timer);
-    if (timedOut) {
+    if (!(await settlesWithin(Promise.allSettled(running), Math.max(0, left)))) {
       throw new Error(
         `annotation store still writing after ${QUIESCE_CAP_MS} ms: ${[...diskWrites.keys()].join(", ") || "(abandoned writes)"}`,
       );

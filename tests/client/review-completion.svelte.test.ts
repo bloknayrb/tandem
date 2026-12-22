@@ -11,6 +11,7 @@ import {
 } from "../../src/client/hooks/useReviewCompletion.svelte.js";
 import type { Annotation } from "../../src/shared/types.js";
 import { reactiveCell } from "../helpers/reactive-cell.svelte.js";
+import { makeAnnotation } from "../helpers/ydoc-factory.js";
 
 let dispose: (() => void) | undefined;
 afterEach(() => {
@@ -20,21 +21,9 @@ afterEach(() => {
 
 type Status = Annotation["status"];
 
-function comment(id: string, status: Status): Annotation {
-  return {
-    id,
-    author: "claude",
-    type: "comment",
-    range: { from: 0, to: 1 },
-    content: "c",
-    status,
-    timestamp: 1,
-  } as Annotation;
-}
-
-function note(id: string, status: Status): Annotation {
-  return { ...comment(id, status), author: "user", type: "note" } as Annotation;
-}
+const comment = (id: string, status: Status) => makeAnnotation({ id, status });
+const note = (id: string, status: Status) =>
+  makeAnnotation({ id, status, author: "user", type: "note" });
 
 function mount(initial: Annotation[]) {
   const cell = reactiveCell(initial);
