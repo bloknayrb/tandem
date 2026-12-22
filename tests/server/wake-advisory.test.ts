@@ -112,7 +112,7 @@ describe("takeWakeAdvisory", () => {
     it("carries no executable command", () => {
       // Emitting a shell command into the same `content` array as document text
       // teaches Claude that Tandem tool output legitimately carries commands to
-      // run — which a malicious .docx or an imported Word comment can imitate.
+      // run — which a malicious document or an imported comment can imitate.
       // The command lives in SKILL.md, one place.
       for (const fragment of ["curl", "grep", "npx", "|", "&&", "ws://", "http://"]) {
         expect(WAKE_ADVISORY_TEXT).not.toContain(fragment);

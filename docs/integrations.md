@@ -33,7 +33,7 @@ Tandem's MCP tools span six capability areas. Full reference: [docs/mcp-tools.md
 
 - **Document.** Open, switch, list, close and rename documents; create scratchpads; read text content and outlines; edit text ranges; append content; save back to disk.
 - **Annotation.** Create, resolve, remove, and edit annotations and replies; query the annotation list; export a review report.
-- **Apply.** Restore a document from a pre-write snapshot. (Writing accepted suggestions into a `.docx` as Word tracked changes [ships dark](glossary.md#docx-support) with the rest of `.docx` support; see [ADR-053](decisions.md#adr-053-docx-ships-dark).)
+- **Restore.** Restore a document from a pre-write snapshot.
 - **Navigation.** Search the document, resolve a match to a range, and pull surrounding context.
 - **Awareness.** Read user presence and [Solo](glossary.md#solo-mode)/[Tandem](glossary.md#tandem-mode) mode; check the [inbox](glossary.md#inbox) for chat messages, annotation actions and the user's current selection; reply in the chat sidebar.
 - **Diagnostics.** Report connection and boot health over MCP itself, so a client that can't reach loopback can still self-diagnose.

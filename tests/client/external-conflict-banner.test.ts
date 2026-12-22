@@ -62,7 +62,7 @@ describe("ExternalConflictBanner", () => {
   });
 
   it("does not promise a save for a format that has none", async () => {
-    // .html is in neither AUTO_SAVE_FORMATS nor BINARY_SAVE_FORMATS, so the
+    // .html is in neither AUTO_SAVE_FORMATS nor EXPLICIT_SAVE_FORMATS, so the
     // server refuses every save for it. The default copy ("your next save
     // overwrites the disk changes") would describe something that cannot
     // happen — keeping edits there keeps them in the session only.
@@ -226,10 +226,9 @@ describe("ExternalConflictBanner", () => {
     }
   });
 
-  it("never promises Reload keeps the edits where the server keeps none (read-only, .docx, upload)", async () => {
+  it("never promises Reload keeps the edits where the server keeps none (read-only, upload)", async () => {
     for (const [name, format, opts] of [
       ["ro.md", "md", { readOnly: true }],
-      ["doc.docx", "docx", {}],
       ["up.md", "md", { source: "upload" }],
     ] as const) {
       const ydoc = new Y.Doc();

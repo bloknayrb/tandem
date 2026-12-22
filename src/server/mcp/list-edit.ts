@@ -82,10 +82,9 @@ export function removeItemAndCollapse(fragment: Y.XmlFragment, target: ListTarge
 /**
  * Which formats can hold a list at all.
  *
- * Phrased over `isPlaintextFormat` rather than `format === "md"`: `.docx` builds
- * real `bulletList`/`orderedList` nodes on import and `docx-export` writes them
- * back to Word, so refusing it would decline an operation the system already
- * performs correctly. The plaintext set is the open-ended fallback in
+ * Phrased over `isPlaintextFormat` rather than `format === "md"`: `.pmd` holds
+ * real lists too, so an allowlist of one would decline an operation the system
+ * already performs correctly. The plaintext set is the open-ended fallback in
  * `getAdapter`, so a denylist cannot drift the way an allowlist would.
  */
 export function listFormatRefusal(format: string | undefined): string | null {

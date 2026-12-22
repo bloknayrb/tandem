@@ -511,20 +511,18 @@ const surrogates = "ignore" as const;
  * transaction as the content swap, after it.
  *
  * A record whose map value is no longer the captured object was rewritten by
- * the content swap itself — the `.docx` adapter re-imports Word comments. When
- * that rewrite gave it a NEW anchor (the drift path re-anchors in place) it is
- * already anchored to the new fragment and is left alone. When it kept the
- * captured range and relRange (the legacy-shape migration and the #1068
- * commentId backfill spread the existing record), those still describe the
- * OLD text, so the rewritten record is remapped like any other.
+ * the content swap itself (an importer re-reading the file's own comments; none
+ * ships today). One given a NEW anchor is already anchored to the new fragment
+ * and is left alone. One that kept the captured range and relRange still
+ * describes the OLD text, so it is remapped like any other.
  *
  * With no annotations there is nothing to remap, so the line diff is skipped
  * (`hunks: null`); {@link remapEnvelopeWins} computes it if it turns out to
  * need it.
  */
 export function applyRemap(ydoc: Y.Doc, input: RemapInput): ReloadRemap {
-  // The content swap itself may have written records (the `.docx` adapter
-  // re-imports Word comments). Reconcile BEFORE the loop below, so an alias it
+  // The content swap itself may have written records (see above).
+  // Reconcile BEFORE the loop below, so an alias it
   // left behind is repaired with its replies quarantined, never silently by the
   // loop's `atMapKey` stamp — and before the early return, so a document with
   // nothing captured is reconciled too.

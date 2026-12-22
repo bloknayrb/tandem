@@ -1,11 +1,11 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import { API_UPLOAD } from "../../shared/api-paths.js";
-import { CLIENT_EXTENSIONS } from "../../shared/constants.js";
+import { SUPPORTED_EXTENSIONS } from "../../shared/constants.js";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
 import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { pickNativeFilePath } from "../utils/browse-file.js";
-import { API_BASE, readFileForUpload } from "../utils/fileUpload.js";
+import { API_BASE } from "../utils/fileUpload.js";
 import { trapTab } from "../utils/focus-trap.js";
 import {
   addRecentFile,
@@ -191,7 +191,7 @@ function formatRelativeTime(ms: number): string {
   return `${days}d ago`;
 }
 
-const extensionList = Array.from(CLIENT_EXTENSIONS).sort();
+const extensionList = Array.from(SUPPORTED_EXTENSIONS).sort();
 const acceptAttr = extensionList.join(",");
 
 function pushRecent(path: string) {
@@ -268,7 +268,7 @@ async function uploadFile(file: File) {
   pathErrored = false;
   loading = true;
   try {
-    const content = await readFileForUpload(file);
+    const content = await file.text();
     const res = await fetch(`${API_BASE}${API_UPLOAD}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

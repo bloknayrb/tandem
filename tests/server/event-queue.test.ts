@@ -630,8 +630,8 @@ describe("wasEmittedViaChannel (ref-counted, subscriber-gated)", () => {
 
   // The real ref-count collision, in the shape that is actually reachable.
   //
-  // `importAnnotationId` (file-io/docx-comments.ts) hashes only commentId + range +
-  // body text — no path, no docId — so the SAME Word comment living in two files
+  // An imported note's id hashes only commentId + range +
+  // body text — no path, no docId — so the SAME file comment living in two files
   // imports under one id in both. `emittedPayloadIds` is process-global. Promoting
   // it in each document ("Send to Claude") therefore emits two `annotation:created`
   // events sharing that id, both with author "user".

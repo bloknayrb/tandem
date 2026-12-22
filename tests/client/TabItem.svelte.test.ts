@@ -222,7 +222,7 @@ describe("TabItem unsaved dot — clearing (#1447)", () => {
 
   it("C8: an unrelated documentMeta write must not re-assert a stale mirror level", async () => {
     // `onMetaChange` fires on ANY documentMeta key — externalConflict,
-    // fidelityReport, readOnly, fileName/format, openDocuments. Reading the
+    // readOnly, fileName/format, openDocuments. Reading the
     // mirror as a level rather than an edge would let one of those writes
     // re-assert whatever the map happens to hold and latch the tab against the
     // user's own live typing.

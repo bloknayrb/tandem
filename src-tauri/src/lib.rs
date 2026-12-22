@@ -125,7 +125,7 @@ pub mod open_candidate;
 // these as `app_lib::…`, and this file's `#[cfg(test)]` submodules reach them
 // through `use super::*`.
 pub use open_candidate::{
-    extract_file_arg, RejectionReason, ScreenedOpenPath, DOCX_ENABLED, DOCX_FILE_ASSOC_EXT,
+    extract_file_arg, RejectionReason, ScreenedOpenPath, DOCX_FILE_ASSOC_EXT,
     SUPPORTED_FILE_ASSOC_EXTS,
 };
 
@@ -638,7 +638,7 @@ async fn best_effort_token_off_thread(context: &'static str) -> Option<String> {
 /// double-clicked a document, the window came forward, and they were looking at
 /// `welcome.md` with no explanation. The server refuses things the Rust validator
 /// cannot see — a 16 MB cap, a document too large to keep in sync, UNC paths, an
-/// unreadable-by-permissions file, a `.docx` the parser rejects — so this is a
+/// unreadable-by-permissions file — so this is a
 /// reachable class, not a corner.
 ///
 /// `batch` comes IN rather than starting empty: validation rejections and

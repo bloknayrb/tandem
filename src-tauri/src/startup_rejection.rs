@@ -301,18 +301,14 @@ mod startup_rejection_tests {
             }),
             "unsupported-extension"
         );
-        // `.docx` while it ships dark (ADR-053): the client maps this code to
+        // `.docx` (ADR-060): the client maps this code to
         // the Word-specific message, so the string is part of the contract.
         assert_eq!(
             rejection_reason_code(&RejectionReason::UnsupportedExtension {
                 ext: "docx".into(),
                 path: PathBuf::from("/secret/place/file.docx"),
             }),
-            if crate::open_candidate::DOCX_ENABLED {
-                "unsupported-extension"
-            } else {
-                "docx-unsupported"
-            }
+            "docx-unsupported"
         );
         assert_eq!(
             rejection_reason_code(&RejectionReason::NotAFile {

@@ -9,20 +9,11 @@ import { Y_MAP_DOCUMENT_META, Y_MAP_EXTERNAL_CONFLICT } from "../../shared/const
 import { withMcp } from "../../shared/origins.js";
 import { readPendingConflict } from "../documents/conflict.js";
 import { markCleanIfUnchanged, snapshotDirtyVersion } from "../documents/dirty.js";
-import { PmdSaveRefusal, savePmdToDisk } from "../documents/pmd-save.js";
+import { savePmdToDisk } from "../documents/pmd-save.js";
 import { endReadOnlyFileEpisode } from "../documents/read-only-file.js";
 import type { OpenDoc } from "../documents/registry.js";
 import { saveSession } from "../session/manager.js";
-import {
-  EXTERNAL_CONFLICT_SKIP_REASON,
-  type SaveResult,
-  SaveVerificationError,
-} from "./save-result.js";
-
-/** A refusal whose message is content-free by construction, so it is surfaced verbatim. */
-export function contentFreeRefusal(err: unknown): SaveVerificationError | PmdSaveRefusal | null {
-  return err instanceof SaveVerificationError || err instanceof PmdSaveRefusal ? err : null;
-}
+import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult } from "./save-result.js";
 
 /**
  * The `.pmd` branch of `saveDocumentToDisk`: a result to return now (skipped, or

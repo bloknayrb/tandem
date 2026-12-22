@@ -13,7 +13,6 @@ import TableRow from "@tiptap/extension-table-row";
 import Underline from "@tiptap/extension-underline";
 import StarterKit from "@tiptap/starter-kit";
 import { CodeBlockFenceMeta } from "./extensions/code-block-meta";
-import { FootnoteRefMark } from "./extensions/footnote-ref";
 import { ListItemCheckbox } from "./extensions/list-item-checkbox";
 import { ListSpreadExtension } from "./extensions/list-spread";
 import { MarkdownHtmlExtension } from "./extensions/markdown-html";
@@ -42,7 +41,7 @@ const V2_AUTOLINK_GUARD =
 // `this.parent()` — which keeps its href-blanking security branch, emitting
 // `href: ""` for any URI its guard refuses — and then post-process: mirror the
 // href into `title` only when the BASE output's href survived (non-empty) and no
-// explicit title already exists (e.g. a .docx-imported title attr wins). Reading
+// explicit title already exists (e.g. a markdown link title wins). Reading
 // the base output rather than the raw HTMLAttributes means a disallowed scheme is
 // never given a title and never resurrected. Pointer-cursor styling lives in
 // editor.css (`.tandem-editor a[href]`), alongside the blocked-link styling keyed
@@ -112,10 +111,10 @@ const LinkWithHoverTitle = Link.extend({
  * schema needs, plus the static (no-runtime-param) plugins. Shared between
  * `Editor.svelte` and the editor tests so the tested schema CANNOT drift from
  * production — that drift is exactly what hid the missing `underline`/
- * `superscript`/`subscript` marks (the `.docx` import emitted them, the editor
+ * `superscript`/`subscript` marks (an importer emitted them, the editor
  * never registered them, and y-prosemirror silently deleted the affected text on
  * sync). `tests/client/editor-schema-marks.test.ts` asserts this set covers
- * `DOCX_INLINE_MARKS`.
+ * the inline marks a document can hold.
  *
  * Returns FRESH instances on every call. Tiptap's `ExtensionManager` mutates and
  * owns each extension object (storage, the `editor` back-reference, per-editor
@@ -291,15 +290,12 @@ export function buildSchemaExtensions(): AnyExtension[] {
     ListItemCheckbox,
     ListSpreadExtension,
     CodeBlockFenceMeta,
-    // underline/superscript/subscript: marks the .docx import (mammoth) emits but
-    // StarterKit does not provide. Required client-side or y-prosemirror deletes
-    // the marked text on sync (see DOCX_INLINE_MARKS). Underline → Mod-u.
+    // underline/superscript/subscript: marks StarterKit does not provide.
+    // Required client-side or y-prosemirror deletes text already carrying them
+    // on sync. Underline → Mod-u.
     Underline,
     Superscript,
     Subscript,
-    // Footnote reference mark — REQUIRED client-side or y-prosemirror deletes the
-    // marked `[N]` text on sync (see DOCX_INLINE_MARKS / #1123 Tier-A #3 PR 2).
-    FootnoteRefMark,
     Highlight.configure({ multicolor: true }),
     LinkWithHoverTitle.configure({
       openOnClick: false,
@@ -402,8 +398,8 @@ export function buildSchemaExtensions(): AnyExtension[] {
       shouldAutoLink: (url) => V2_AUTOLINK_GUARD.test(url.replace(/\s/g, "")),
     }),
     // Block-level image node (issue #153). Renders `![alt](url)` markdown
-    // (round-tripped through mdast-ydoc) and embedded .docx images (mammoth
-    // converts them to base64 data URIs). allowBase64 is required so those
+    // (round-tripped through mdast-ydoc) and pasted or embedded base64 data-URI images.
+    // allowBase64 is required so those
     // data-URI sources parse and render rather than being stripped.
     Image.configure({ allowBase64: true }),
     Placeholder.configure({

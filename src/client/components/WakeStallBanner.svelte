@@ -5,8 +5,7 @@ import "./tandem-banner.css";
 /**
  * "Your message is still waiting" (Track D-5).
  *
- * A projection of current truth, not an event — the same shape as
- * `FidelityReportBanner`. The `no-push` and `offline` notices fire once at
+ * A projection of current truth, not an event. The `no-push` and `offline` notices fire once at
  * send, on what was known then; this one answers whether the thing you sent is
  * STILL unanswered, so it re-derives from live state and erases itself when a
  * poll finally lands. Hence **no dismiss button**: a dismissible control on a

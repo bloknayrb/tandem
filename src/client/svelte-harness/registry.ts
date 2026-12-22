@@ -22,7 +22,6 @@ export const registry: Record<string, () => Promise<{ default: Component<any> }>
   ReplyThread: () => import("../panels/ReplyThread.svelte"),
   AnnotationCard: () => import("../panels/AnnotationCard.svelte"),
   BulkActions: () => import("../panels/BulkActions.svelte"),
-  ApplyChangesButton: () => import("../components/ApplyChangesButton.svelte"),
   SidePanel: () => import("../panels/SidePanel.svelte"),
   ChatPanel: () => import("../panels/ChatPanel.svelte"),
   // Settings & misc components (issue #471)
@@ -37,7 +36,6 @@ export const registry: Record<string, () => Promise<{ default: Component<any> }>
   HelpModal: () => import("../components/HelpModal.svelte"),
   ConnectionBanner: () => import("../components/ConnectionBanner.svelte"),
   EmptyState: () => import("../components/EmptyState.svelte"),
-  ReviewOnlyBanner: () => import("../components/ReviewOnlyBanner.svelte"),
   ToastContainer: () => import("../components/ToastContainer.svelte"),
   PanelSlot: () => import("../components/PanelSlot.svelte"),
   ErrorBoundaryHarness: () => import("./ErrorBoundaryHarness.svelte"),

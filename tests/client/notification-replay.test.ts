@@ -43,8 +43,7 @@ const STARTUP_NOTICE: TandemNotification = {
   id: "startup-1",
   type: "documents-not-reopened",
   severity: "warning",
-  message:
-    "Word documents aren't supported in this version of Tandem, so 1 document wasn't reopened: a.docx.",
+  message: "Tandem doesn't support Word documents, so 1 document wasn't reopened: a.docx.",
   dedupKey: "docx-not-reopened",
   timestamp: Date.now(),
 };

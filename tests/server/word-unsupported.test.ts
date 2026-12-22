@@ -1,12 +1,7 @@
 /**
- * `.docx` ships dark (ADR-053): the release-path behaviour.
- *
- * vitest's root `test.env` sets `TANDEM_DOCX=1` so the existing `.docx` suites
- * keep exercising the dark code. A shipped bundle instead carries
- * `__DOCX_ENABLED__ = false`, which `docxEnabled()` resolves identically to "no
- * define, no env" — so every case here stubs the env back to "" to stand in for
- * the release. Each dark-path case has a flag-on or not-applicable twin, so a
- * build that always refused, deleted or hid `.docx` could not pass.
+ * Tandem does not open Word files (ADR-060). What an install that once did still
+ * gets: refusals that say what to do, its old `.docx` sessions dropped with one
+ * notice, and no tool text that mentions Word.
  */
 
 import { EventEmitter } from "node:events";
@@ -21,10 +16,7 @@ vi.mock(import("../../src/server/platform"), async (importOriginal) => {
   const osMod = await import("os");
   const pathMod = await import("path");
   const cryptoMod = await import("crypto");
-  const appDataDir = pathMod.join(
-    osMod.tmpdir(),
-    `tandem-test-docx-dark-${cryptoMod.randomUUID()}`,
-  );
+  const appDataDir = pathMod.join(osMod.tmpdir(), `tandem-test-word-${cryptoMod.randomUUID()}`);
   process.env.TANDEM_APP_DATA_DIR = appDataDir;
   return { ...original, SESSION_DIR: pathMod.join(appDataDir, "sessions") };
 });
@@ -41,8 +33,8 @@ import { registerAwarenessTools } from "../../src/server/mcp/awareness.js";
 import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { registerDocumentTools } from "../../src/server/mcp/document.js";
 import { restoreOpenDocuments } from "../../src/server/mcp/document-service.js";
-import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
+import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import { handleNotifyStream } from "../../src/server/mcp/routes/notify-stream.js";
 import { handleListSessions } from "../../src/server/mcp/routes/sessions.js";
 import { SESSION_DIR } from "../../src/server/platform.js";
@@ -51,19 +43,16 @@ import { clearStartupNotices, getStartupNotices } from "../../src/server/startup
 import { clearOpenDocs } from "../helpers/doc-service.js";
 import { setupMcpServer } from "../helpers/mcp-harness.js";
 
-const releaseBuild = () => vi.stubEnv("TANDEM_DOCX", "");
-
 let tmpDir: string;
 
 beforeEach(async () => {
   clearOpenDocs();
   clearStartupNotices();
   await fs.mkdir(SESSION_DIR, { recursive: true });
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-docx-dark-"));
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-word-"));
 });
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
   clearOpenDocs();
   clearStartupNotices();
   await fs.rm(SESSION_DIR, { recursive: true, force: true }).catch(() => {});
@@ -72,7 +61,7 @@ afterEach(async () => {
 
 const sessionFile = (filePath: string) => path.join(SESSION_DIR, `${sessionKey(filePath)}.json`);
 
-/** Write a session record directly: `.docx` ones are never opened on the dark path. */
+/** Write a session record directly: `.docx` ones are never opened. */
 async function writeSession(
   name: string,
   opts: { ageMs: number; dirty?: boolean; format?: string },
@@ -98,13 +87,16 @@ const exists = (p: string) =>
 
 const HOUR = 60 * 60 * 1000;
 
-describe("tools/list while .docx ships dark", () => {
+/** `\bWord\b` in any case would also match prose such as "one word", so only the product name. */
+const WORD_TEXT = /docx|\bWord\b/;
+
+describe("tools/list", () => {
   const registrars = [
     registerDocumentTools,
     registerAnnotationTools,
     registerNavigationTools,
     registerAwarenessTools,
-    registerApplyTools,
+    registerRestoreBackupTool,
     registerDiagnosticsTools,
   ];
 
@@ -116,13 +108,12 @@ describe("tools/list while .docx ships dark", () => {
     );
     const body = serverSrc.slice(serverSrc.indexOf("function createMcpServer("));
     const fnBody = body.slice(0, body.indexOf("\n}\n"));
-    const called = [...fnBody.matchAll(/\b(register\w+Tools)\(server/g)].map((m) => m[1]);
+    const called = [...fnBody.matchAll(/\b(register\w+Tools?)\(server/g)].map((m) => m[1]);
     expect(called.length).toBeGreaterThan(0);
     expect(called.sort()).toEqual(registrars.map((r) => r.name).sort());
   });
 
-  it("omits the two .docx tools and still offers tandem_restoreBackup", async () => {
-    releaseBuild();
+  it("has no Word tool and still offers tandem_restoreBackup", async () => {
     const { client, close } = await setupMcpServer(registrars);
     try {
       const names = (await client.listTools()).tools.map((t) => t.name);
@@ -135,26 +126,13 @@ describe("tools/list while .docx ships dark", () => {
     }
   });
 
-  it("registers them when .docx is enabled", async () => {
-    const { client, close } = await setupMcpServer(registrars);
-    try {
-      const names = (await client.listTools()).tools.map((t) => t.name);
-      expect(names).toContain("tandem_applyChanges");
-      expect(names).toContain("tandem_convertToMarkdown");
-    } finally {
-      await close();
-    }
-  });
-
   it("no tool, parameter or output-schema text mentions .docx or Word", async () => {
-    releaseBuild();
     const { client, close } = await setupMcpServer(registrars);
     try {
       const { tools } = await client.listTools();
       expect(tools.length).toBeGreaterThan(20);
-      const offenders = tools.filter((t) => /docx|\bWord\b/i.test(JSON.stringify(t)));
+      const offenders = tools.filter((t) => WORD_TEXT.test(JSON.stringify(t)));
       expect(offenders.map((t) => t.name)).toEqual([]);
-      // tandem_save's .docx-only parameter is gone, not merely reworded.
       const save = tools.find((t) => t.name === "tandem_save");
       expect(Object.keys(save?.inputSchema.properties ?? {})).not.toContain("allowImageLoss");
     } finally {
@@ -162,26 +140,20 @@ describe("tools/list while .docx ships dark", () => {
     }
   });
 
-  it("the same scan does find .docx wording when .docx is enabled", async () => {
-    const { client, close } = await setupMcpServer(registrars);
-    try {
-      const { tools } = await client.listTools();
-      expect(tools.some((t) => /docx/i.test(JSON.stringify(t)))).toBe(true);
-    } finally {
-      await close();
-    }
+  it("the same scan finds planted Word wording", () => {
+    expect(WORD_TEXT.test(JSON.stringify({ description: "Save the .docx" }))).toBe(true);
+    expect(WORD_TEXT.test(JSON.stringify({ description: "Back to Word" }))).toBe(true);
   });
 });
 
-describe("session restore drops .docx sessions while .docx ships dark", () => {
+describe("session restore drops .docx sessions", () => {
   it("deletes every .docx session and names only those that would have reopened", async () => {
-    releaseBuild();
     const inWindow = await writeSession("current.docx", { ageMs: 0 });
     const dirtyOld = await writeSession("drafted.docx", { ageMs: 2 * HOUR, dirty: true });
     const cleanOld = await writeSession("archived.docx", { ageMs: 2 * HOUR });
     const markdown = await writeSession("notes.md", { ageMs: 2 * HOUR, format: "md" });
 
-    await restoreOpenDocuments(null, { dropDarkDocx: true });
+    await restoreOpenDocuments(null, { dropWordSessions: true });
 
     expect(await exists(sessionFile(inWindow))).toBe(false);
     expect(await exists(sessionFile(dirtyOld))).toBe(false);
@@ -204,10 +176,9 @@ describe("session restore drops .docx sessions while .docx ships dark", () => {
   });
 
   it("says nothing about discarded edits when none were unsaved", async () => {
-    releaseBuild();
     await writeSession("current.docx", { ageMs: 0 });
 
-    await restoreOpenDocuments(null, { dropDarkDocx: true });
+    await restoreOpenDocuments(null, { dropWordSessions: true });
 
     const [notice] = getStartupNotices();
     expect(notice.message).toContain("1 document wasn't reopened: current.docx.");
@@ -215,34 +186,21 @@ describe("session restore drops .docx sessions while .docx ships dark", () => {
   });
 
   it("a second boot has nothing left to name", async () => {
-    releaseBuild();
     await writeSession("current.docx", { ageMs: 0 });
-    await restoreOpenDocuments(null, { dropDarkDocx: true });
+    await restoreOpenDocuments(null, { dropWordSessions: true });
     expect(getStartupNotices()).toHaveLength(1);
 
     clearStartupNotices();
-    await restoreOpenDocuments(null, { dropDarkDocx: true });
+    await restoreOpenDocuments(null, { dropWordSessions: true });
     expect(getStartupNotices()).toHaveLength(0);
   });
 
   it("leaves .docx sessions alone when the caller does not ask for the drop", async () => {
-    // stdio starts and read-only stores pass dropDarkDocx: false.
-    releaseBuild();
+    // stdio starts and read-only stores pass dropWordSessions: false.
     const old = await writeSession("archived.docx", { ageMs: 2 * HOUR });
     await writeSession("newer.md", { ageMs: 0, format: "md" });
 
-    await restoreOpenDocuments(null, { dropDarkDocx: false });
-
-    expect(await exists(sessionFile(old))).toBe(true);
-    expect(getStartupNotices()).toHaveLength(0);
-  });
-
-  it("leaves .docx sessions alone when .docx is enabled", async () => {
-    // Out of the window, so restore only logs it and never tries to open it.
-    const old = await writeSession("archived.docx", { ageMs: 2 * HOUR });
-    await writeSession("newer.md", { ageMs: 0, format: "md" });
-
-    await restoreOpenDocuments(null, { dropDarkDocx: true });
+    await restoreOpenDocuments(null, { dropWordSessions: false });
 
     expect(await exists(sessionFile(old))).toBe(true);
     expect(getStartupNotices()).toHaveLength(0);
@@ -270,9 +228,8 @@ describe("the startup notice reaches every notify-stream subscriber", () => {
   }
 
   it("a tab that connects, a tab that drops, and a later tab each get it once", async () => {
-    releaseBuild();
     await writeSession("current.docx", { ageMs: 0 });
-    await restoreOpenDocuments(null, { dropDarkDocx: true });
+    await restoreOpenDocuments(null, { dropWordSessions: true });
 
     const first = connect();
     first.disconnect();
@@ -297,7 +254,7 @@ describe("the startup notice reaches every notify-stream subscriber", () => {
   });
 });
 
-describe("Recent sessions while .docx ships dark", () => {
+describe("Recent sessions", () => {
   async function listed(): Promise<string[]> {
     const json = vi.fn();
     const req = { socket: { remoteAddress: "127.0.0.1" } } as unknown as Request;
@@ -306,12 +263,10 @@ describe("Recent sessions while .docx ships dark", () => {
     return body.data.sessions.map((s) => path.basename(s.filePath));
   }
 
-  it("omits .docx sessions in a release and lists them when enabled", async () => {
+  it("omits .docx sessions", async () => {
     await writeSession("report.docx", { ageMs: 0 });
     await writeSession("notes.md", { ageMs: 0, format: "md" });
 
-    expect((await listed()).sort()).toEqual(["notes.md", "report.docx"]);
-    releaseBuild();
     expect(await listed()).toEqual(["notes.md"]);
   });
 });

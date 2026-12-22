@@ -59,7 +59,7 @@ describe("messageForStartupRejection", () => {
     expect(messageForStartupRejection("not-a-file")).toContain("moved or been deleted");
     expect(messageForStartupRejection("non-file-url")).toContain("moved or been deleted");
     expect(messageForStartupRejection("suspicious-path")).toContain("safety reasons");
-    // ADR-053: a `.docx` refused because `.docx` ships dark says why.
+    // ADR-060: a refused `.docx` says why.
     expect(messageForStartupRejection("docx-unsupported")).toBe(DOCX_UNSUPPORTED_MESSAGE);
     expect(messageForStartupRejection("multiple-rejected")).toBe(
       "Some of those files couldn't be opened in Tandem.",

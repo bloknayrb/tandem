@@ -18,7 +18,8 @@ vi.mock(import("../../src/client/cowork/cowork-helpers.js"), () => ({
   isTauriRuntime: vi.fn(() => false),
 }));
 
-vi.mock(import("../../src/client/utils/server-paths.js"), () => ({
+vi.mock(import("../../src/client/utils/server-paths.js"), async (importOriginal) => ({
+  ...(await importOriginal()),
   openServerPath: vi.fn(),
 }));
 
@@ -109,7 +110,7 @@ describe("FileOpenDialog unified (#378)", () => {
         filters: [
           expect.objectContaining({
             name: "Documents",
-            // Exact, so the absence of docx (ADR-053: .docx ships dark) is asserted.
+            // Exact, so the absence of docx (ADR-060) is asserted.
             extensions: ["htm", "html", "markdown", "md", "pmd", "txt"],
           }),
         ],

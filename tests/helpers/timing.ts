@@ -18,7 +18,7 @@ import { expect } from "vitest";
  * quietly ride on whether the machine was fast enough that day. Before this
  * helper, `tests/server/platform.test.ts`'s 500ms bound and
  * `tests/cli/mcp-stdio.test.ts`'s 3s bound both PASSED under coverage while
- * `tests/server/docx-size-gate.test.ts`'s 5s bound failed -- the difference was
+ * a since-removed size-gate spec's 5s bound failed -- the difference was
  * luck, not signal.
  *
  * **This suspends the bound only when `TANDEM_COVERAGE=1`, which is set by the

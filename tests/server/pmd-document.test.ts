@@ -197,14 +197,6 @@ describe(".pmd open, edit and Save", () => {
     expect(getBuffer().some((n) => n.message.includes("can't save"))).toBe(true);
   });
 
-  it("tandem_convertToMarkdown refuses a .pmd: its Markdown copy is the editor's Save As", async () => {
-    const p = await writeFixture("tool.pmd", FILE);
-    await openFromDisk(p);
-    const result = await call("tandem_convertToMarkdown");
-    expect(JSON.stringify(result)).toContain("Only .docx documents can be converted");
-    await expect(fs.access(path.join(tmpDir, "tool.md"))).rejects.toThrow();
-  });
-
   it("a save with nothing to write still clears the session's unsaved mark", async () => {
     const p = await writeFixture("undone.pmd", FILE);
     const opened = await openFromDisk(p);
@@ -312,18 +304,13 @@ describe(".pmd open, edit and Save", () => {
     expect(await fs.readFile(p, "utf-8")).toBe(FILE);
   });
 
-  it("the Markdown copy of a .pmd is always written beside it, never in a named directory", async () => {
+  it("the Markdown copy of a .pmd is written beside it", async () => {
     const p = await writeFixture("copy.pmd", FILE);
     const opened = await openFromDisk(p);
-    const elsewhere = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-pmd-elsewhere-"));
-    try {
-      await expect(convertToMarkdown(opened.documentId, elsewhere)).rejects.toMatchObject({
-        code: "INVALID_PATH",
-      });
-      expect(await fs.readdir(elsewhere)).toEqual([]);
-    } finally {
-      await fs.rm(elsewhere, { recursive: true, force: true });
-    }
+    const result = await convertToMarkdown(opened.documentId);
+    expect(path.dirname(result.outputPath)).toBe(path.dirname(p));
+    expect(path.basename(result.outputPath)).toBe("copy.md");
+    expect(await fs.readFile(result.outputPath, "utf-8")).toContain("A single paragraph.");
   });
 
   it("tandem_editList refuses checkbox state on a .pmd, which has none", async () => {

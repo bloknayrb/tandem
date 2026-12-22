@@ -1,7 +1,7 @@
 import { API_UPLOAD } from "../../shared/api-paths.js";
 import type { TandemNotification } from "../../shared/types.js";
 import { isTauriRuntime } from "../cowork/cowork-helpers";
-import { API_BASE, readFileForUpload } from "../utils/fileUpload.js";
+import { API_BASE } from "../utils/fileUpload.js";
 
 export interface FileDropState {
   readonly fileDragOver: boolean;
@@ -17,8 +17,8 @@ export interface FileDropState {
  * Uploads dropped files to the Tandem server via POST /api/upload.
  *
  * `push` is required so a refused upload reaches a toast rather than only the
- * console. The server's message is shown as-is: for a `.docx` while `.docx` ships
- * dark (ADR-053) that is `DOCX_UNSUPPORTED_MESSAGE`.
+ * console. The server's message is shown as-is: for a `.docx`
+ * that is `DOCX_UNSUPPORTED_MESSAGE`.
  */
 export function createFileDrop(push: (n: TandemNotification) => void): FileDropState {
   let fileDragOver = $state(false);
@@ -60,7 +60,7 @@ export function createFileDrop(push: (n: TandemNotification) => void): FileDropS
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
     const file = e.dataTransfer.files[0];
-    const content = await readFileForUpload(file);
+    const content = await file.text();
     try {
       const response = await fetch(`${API_BASE}${API_UPLOAD}`, {
         method: "POST",

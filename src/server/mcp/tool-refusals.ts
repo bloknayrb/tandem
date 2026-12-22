@@ -7,9 +7,8 @@ import { lockOrPermissionCode } from "./response.js";
 
 /** Why setChecked refuses a format with no checkbox state, or null where it applies. */
 export function noCheckboxes(format: string | undefined): string | null {
-  if (format !== "docx" && format !== "pmd") return null;
-  const what = format === "pmd" ? "Portable Markdown lists have" : "Word lists have";
-  return `${what} no checkbox state, so setChecked does not apply to a .${format}. The other ops work on this document.`;
+  if (format !== "pmd") return null;
+  return "Portable Markdown lists have no checkbox state, so setChecked does not apply to a .pmd. The other ops work on this document.";
 }
 
 /** A failed save's wire code: a lock or permission, a busy parse queue (retry), else FORMAT_ERROR. */

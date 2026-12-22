@@ -46,7 +46,6 @@ const BROWSER_WRITE = "browser write path; keyless editing is granted (#1521)";
 const ROUTE_GATES: RouteGate[] = [
   // ---- the old Surface B: browser document / annotation writes, now open ----
   { constant: "API_SCRATCHPAD", gate: "open", why: BROWSER_WRITE },
-  { constant: "API_APPLY_CHANGES", gate: "open", why: BROWSER_WRITE },
   { constant: "API_DOCUMENT_RELOAD", gate: "open", why: BROWSER_WRITE },
   { constant: "API_BACKUPS_RESTORE", gate: "open", why: BROWSER_WRITE },
   { constant: "API_BACKUPS_ACKNOWLEDGE", gate: "open", why: BROWSER_WRITE },
@@ -70,7 +69,7 @@ const ROUTE_GATES: RouteGate[] = [
   {
     constant: "API_CONVERT",
     gate: "open",
-    why: "writes a separate export file, not document content — same call as `tandem_convertToMarkdown` in the MCP table",
+    why: "writes a separate export file, not document content",
   },
   {
     constant: "API_RENAME",

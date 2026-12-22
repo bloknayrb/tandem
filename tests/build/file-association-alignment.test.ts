@@ -14,7 +14,7 @@
  *      argv on Windows/Linux and to macOS `RunEvent::Opened` URLs alike. The
  *      argv branch gates `TANDEM_OPEN_FILE`; the Opened branch POSTs
  *      `/api/open` directly and never touches that env var.
- *   3. `BASE_EXTENSIONS` (plus `.docx` behind `DOCX_ENABLED`) in `src/shared/constants.ts` — the server, which
+ *   3. `SUPPORTED_EXTENSIONS` in `src/shared/constants.ts` — the server, which
  *      is the authority; `resolveAndValidatePath` throws UNSUPPORTED_FORMAT.
  *
  * The failure this pins is silent by construction. `maybeOpenStartupFile`
@@ -40,7 +40,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BASE_EXTENSIONS, DOCX_ENABLED } from "../../src/shared/constants.js";
+import { SUPPORTED_EXTENSIONS } from "../../src/shared/constants.js";
 
 const repoRoot = path.resolve(__dirname, "../..");
 
@@ -58,12 +58,6 @@ function openCandidateSrc(): string {
   return readFileSync(path.join(repoRoot, "src-tauri/src/open_candidate.rs"), "utf-8");
 }
 
-function rustDocxEnabled(): boolean {
-  const m = openCandidateSrc().match(/pub const DOCX_ENABLED:\s*bool\s*=\s*(true|false)\s*;/);
-  expect(m, "DOCX_ENABLED const not found in open_candidate.rs").toBeTruthy();
-  return (m as RegExpMatchArray)[1] === "true";
-}
-
 function rustAssocExts(): string[] {
   // Moved out of `lib.rs` by #1415 along with the rest of the open-candidate
   // cluster, so `ScreenedOpenPath`'s tuple field has a module boundary to be
@@ -77,20 +71,14 @@ function rustAssocExts(): string[] {
 describe("OS file associations align with the server's accepted extensions", () => {
   it("every extension tauri.conf.json registers is accepted by the server", () => {
     const registered = registeredAssociationExts();
-    // `docx` is the one registration that may exist outside the base set, and
-    // only while `.docx` is enabled; the flag-coupling block below pins that.
-    const unsupported = registered.filter(
-      (ext) => !BASE_EXTENSIONS.has(`.${ext}`) && !(DOCX_ENABLED && ext === "docx"),
-    );
+    const unsupported = registered.filter((ext) => !SUPPORTED_EXTENSIONS.has(`.${ext}`));
     expect(unsupported).toEqual([]);
   });
 
   it("every extension tauri.conf.json registers passes the Rust shell filter", () => {
     const registered = registeredAssociationExts();
     const rust = new Set(rustAssocExts());
-    const rejected = registered.filter(
-      (ext) => !rust.has(ext) && !(rustDocxEnabled() && ext === "docx"),
-    );
+    const rejected = registered.filter((ext) => !rust.has(ext));
     expect(rejected).toEqual([]);
   });
 
@@ -100,36 +88,25 @@ describe("OS file associations align with the server's accepted extensions", () 
     // the #1344 bug: the shell refuses a file the app can actually open, and
     // the user just lands on welcome.md.
     const rust = rustAssocExts().slice().sort();
-    // Both sides exclude `.docx` from the base list; each adds it behind its own
-    // flag, and the block below keeps those flags equal.
-    const server = [...BASE_EXTENSIONS].map((e) => e.replace(/^\./, "")).sort();
+    const server = [...SUPPORTED_EXTENSIONS].map((e) => e.replace(/^\./, "")).sort();
     expect(rust).toEqual(server);
   });
 });
 
-// `.docx` ships dark (ADR-053) behind three coupled switches in two languages
-// and a config file. Flipping one without the others is a half-enabled build:
-// the OS offers Tandem for Word files the app then refuses, or the reverse.
-describe(".docx flag coupling (ADR-053)", () => {
-  it("the TS flag, the Rust flag and the tauri.conf.json association agree", () => {
-    const registersDocx = registeredAssociationExts().includes("docx");
-    expect({ rust: rustDocxEnabled(), conf: registersDocx }).toEqual({
-      rust: DOCX_ENABLED,
-      conf: DOCX_ENABLED,
-    });
+// Tandem does not open Word documents (ADR-060). Offering Tandem for a file it
+// then refuses is the failure this whole file exists for.
+describe("no list claims .docx (ADR-060)", () => {
+  it("neither tauri.conf.json, the Rust filter nor the server carries it", () => {
+    expect(registeredAssociationExts()).not.toContain("docx");
+    expect(rustAssocExts()).not.toContain("docx");
+    expect(SUPPORTED_EXTENSIONS.has(".docx")).toBe(false);
   });
 
-  it("the Linux package smoke expects the .docx MIME exactly when the flag is on", () => {
+  it("the Linux package smoke refuses a .docx MIME entry", () => {
     // A tag-only CI step: nothing else runs it, so drift here surfaces only as a
     // red release build. v0.28.0's first tag build failed on exactly this.
     const src = readFileSync(path.join(repoRoot, "scripts/smoke/linux-package-smoke.sh"), "utf-8");
-    const m = src.match(/^DOCX_EXPECTED=([01])$/m);
-    expect(m, "DOCX_EXPECTED not found in linux-package-smoke.sh").toBeTruthy();
-    expect((m as RegExpMatchArray)[1] === "1").toBe(DOCX_ENABLED);
-  });
-
-  it("neither base list carries .docx, whichever way the flag is set", () => {
-    expect(BASE_EXTENSIONS.has(".docx")).toBe(false);
-    expect(rustAssocExts()).not.toContain("docx");
+    expect(src).toContain("wordprocessingml");
+    expect(src).not.toContain("DOCX_EXPECTED");
   });
 });

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import path from "path";
 import { estimateHeightPx } from "../../src/client/panels/marginPressure";
-import { DOCX_ENABLED, TANDEM_SETTINGS_KEY } from "../../src/shared/constants";
+import { TANDEM_SETTINGS_KEY } from "../../src/shared/constants";
 import {
   cleanupAllOpenDocuments,
   cleanupFixtureDir,
@@ -1133,42 +1133,6 @@ test("C-1: narrowing the viewport steps the margin track full→narrow→stub→
   // off (< t3): the column unmounts entirely.
   await page.setViewportSize({ width: 500, height: 900 });
   await expect(rightCol).toHaveCount(0);
-});
-
-/**
- * Stage C-1 docx carve-out (the CRDT-HIGH guard) — docx keeps its legacy
- * relative/contents path and NEVER enters the continuum grid, so it can never
- * receive narrow/stub track geometry. The stage element's computed display must
- * not be `grid` for a docx tab, at a wide width (margins on → position:relative)
- * and at an intermediate width where a non-docx doc would be `narrow` (docx →
- * display:contents, off cliff). Either way: never a grid.
- */
-test("C-1: docx keeps its legacy path — stage is never a grid", async ({ page }) => {
-  // `.docx` ships dark (ADR-053); see tests/scripts/e2e-docx-skip-wiring.test.ts.
-  test.skip(!DOCX_ENABLED, ".docx ships dark (ADR-053)");
-  const docxDir = createFixtureDir("single-paragraph.docx");
-  try {
-    await mcp.callTool("tandem_open", { filePath: path.join(docxDir, "single-paragraph.docx") });
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await page.goto("/");
-    const stage = page.locator("[data-testid='editor-stage']");
-    await expect(stage).toHaveCount(1, { timeout: 10_000 });
-
-    await setMarginView(page, true);
-
-    const stageDisplay = () => stage.evaluate((el) => getComputedStyle(el as HTMLElement).display);
-
-    // Wide: margins on → docx uses position:relative (display stays block), not grid.
-    expect(await stageDisplay()).not.toBe("grid");
-
-    // Intermediate width (a non-docx doc would be `narrow` here): docx falls to
-    // its off cliff (display:contents) — still never a grid, never narrow geometry.
-    await page.setViewportSize({ width: 950, height: 900 });
-    await nextFrames(page);
-    expect(await stageDisplay()).not.toBe("grid");
-  } finally {
-    cleanupFixtureDir(docxDir);
-  }
 });
 
 /**

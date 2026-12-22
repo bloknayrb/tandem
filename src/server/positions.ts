@@ -130,17 +130,17 @@ export interface FlatRangeOpts {
 }
 
 /**
- * The three call sites that hoist an `extractText` across a loop. (A fourth,
+ * The call sites that hoist an `extractText` across a loop. (One more,
  * `stampClaudeAuthorshipWholeDoc`, uses `validateFlatRange` on its hoist since #2624.)
  *
  * A closed union rather than `string`, because these tags key
  * `hoistMismatchCounts`, which is module-global and never cleared: a tag built
  * from a document id or an annotation id would grow it without bound. Adding an
  * arm is the moment to re-read `resolveDocText`'s scoped argument for why a
- * length comparison is a sufficient guard — it is a claim about what these three
+ * length comparison is a sufficient guard — it is a claim about what those
  * callers write, not a general one.
  */
-export type HoistTag = "docx-capture/score" | "docx-comments/inject" | "reload/remap";
+export type HoistTag = "reload/remap";
 
 /** Options shared by `validateRange` and `anchoredRange`. */
 export interface RangeValidationOpts extends FlatRangeOpts {
@@ -172,8 +172,7 @@ export interface RangeValidationOpts extends FlatRangeOpts {
    *    the plain, endpoint-only arm may legally hold a heading prefix in its
    *    INTERIOR, and an edit can then attach a replacement over exactly that
    *    span. A suggestion is a text rewrite DEFERRED to Accept:
-   *    `useAnnotationReview`'s `deleteRange` + insert and `docx-apply`'s
-   *    `flatText.slice(from, to)` replacement both take the stored flat span
+   *    `useAnnotationReview`'s `deleteRange` + insert takes the stored flat span
    *    verbatim, and `snapshotContradicts` cannot object because the snapshot
    *    was captured over that exact span and still matches.
    *  - NOT passed by the plain-comment arm of either creator. A comment
@@ -201,7 +200,7 @@ export interface RangeValidationOpts extends FlatRangeOpts {
    * since written to.
    *
    * Guarded by a flat-length comparison on every call — cheap (a tree walk, no
-   * string build), and sufficient for the three callers that pass it because none
+   * string build), and sufficient for the callers that pass it because none
    * of them writes document text inside its loop. It is NOT a full content
    * check: read `resolveDocText` before adding a call site, because the argument
    * is scoped to what those callers do, not to the option.
@@ -229,8 +228,8 @@ export interface RangeValidationOpts extends FlatRangeOpts {
    * (`documents/reload-remap.ts`, #2269). Its probe is the server's own earlier
    * text, so an external U+00A0→U+0020 edit genuinely IS a document change;
    * normalizing would make the probe answer a match while
-   * `snapshotContradicts` — still exact — refuses the editor accept and the
-   * `.docx` apply, the #1631 divergence shape.
+   * `snapshotContradicts` — still exact — refuses the editor accept, the #1631
+   * divergence shape.
    *
    * Default off because that direction fails safely: a forgotten opt-in
    * reproduces today's visible `RANGE_GONE`, a forgotten opt-out would silently
@@ -292,7 +291,7 @@ function isHighSurrogate(unit: number): boolean {
 /**
  * Is this UTF-16 code unit the TRAILING half of a surrogate pair?
  *
- * Deliberately NOT exported. It was, for the .docx comment export resolver's
+ * Deliberately NOT exported. It once was, for an
  * outward snap, and on its own it is the wrong question: it asks what is AT `i`
  * without asking what precedes it, so it fires on any lone low surrogate — one
  * at offset 0, or one following a non-high unit — where nothing is split and the
@@ -394,10 +393,9 @@ function checkAgainstText(
 /**
  * Validate a flat-offset range against a plain string — no Y.Doc needed.
  *
- * The pure core of {@link validateRange}, and the entry point for the two
- * callers that hold the flat text but deliberately no `Y.Doc`
- * (`tandem_getContext` through a `YDocStore`, and the `.docx` comment export
- * resolver, which resolves through `refreshRange`).
+ * The pure core of {@link validateRange}, and the entry point for a
+ * caller that holds the flat text but deliberately no `Y.Doc`
+ * (`tandem_getContext` through a `YDocStore`).
  *
  * Order: integer, ordering, lower bound, upper bound, emptiness, surrogate.
  *
@@ -991,11 +989,9 @@ export function refreshRange(
   // `{n, n}` is correct. The discriminator is the stored `textSnapshot`.
   //
   // **This arm does NOT inherit the mint arms' `undefined` carve-out**, and the
-  // asymmetry is load-bearing: `docx-comments.ts` strips `textSnapshot` off
-  // every imported Word comment on the drift path, and `docx-comment-export.ts`
-  // writes `refreshed.annotation.range` back into the user's `.docx`. Preserving
-  // a stale non-empty span for one of those would export a Word comment over
-  // unrelated text — a byte change in the user's file. With a snapshot
+  // asymmetry is load-bearing: without a snapshot nothing can say whether the
+  // text survived, and preserving a stale non-empty span would leave the
+  // comment over unrelated text. With a snapshot
   // required, a snapshot-less collapse keeps writing `{n, n}`.
   //
   // An EMPTY snapshot is excluded too: it claims the span held no text, so

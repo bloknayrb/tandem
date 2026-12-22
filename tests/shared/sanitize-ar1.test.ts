@@ -82,9 +82,7 @@ describe("AR1: audience derivation for legacy annotations (no audience field)", 
 
   it("legacy import comment annotation gets audience:private (not yet promoted by user)", () => {
     // An import annotation stored as type:"comment" under the pre-W8 model
-    // is still private — the docx-comments injector migrates it back to a
-    // note on next re-import, but until that happens AR1 must mark it private
-    // so Claude's view at least respects audience.
+    // is still private: AR1 must mark it private so Claude's view at least respects audience.
     const { result, events } = collect({ ...baseAnn, author: "import", type: "comment" });
     expect(result.audience).toBe("private");
     expect(events.some((e) => e.kind === ("audience-derived" as string))).toBe(false);

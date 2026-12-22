@@ -15,7 +15,7 @@
  *   3. Computes the next `rev` via `nextRev` and writes via `withMcp`.
  *
  * Current scope: `create` (Unit 8b), `editPending` (Unit 8c), plus `accept` /
- * `dismiss`. Remove, replies, note promotion and `.docx` import creation each
+ * `dismiss`. Remove, replies, and note promotion each
  * migrate here in their own separately-revertible PR (Units 8d–8h).
  *
  * ## The layering, settled by Unit 8b
@@ -143,14 +143,14 @@ import { boundThreadAnswers, settledThreadKeys, type ThreadEntry } from "./threa
  * structurally unenumerable through the read surface, so answering `not-found`
  * would be the more consistent story; it is also a silent-failure shape, and it
  * buys nothing here, because a note-typed id CAN be one Claude legitimately
- * read and still holds — `file-io/docx-comments.ts` migrates a legacy imported
+ * read and still holds — an older version migrated a legacy imported
  * `comment` to a `note` in place, under an id that is a content hash with no
  * timestamp. `editPending` and {@link AnnotationLifecycle.reply} already
  * disclose "this id is a note", so this discloses nothing new.
  *
  * **"Nothing new" is the honest phrasing, and the pre-existing oracle is
- * stronger than it looks.** `importAnnotationId` is
- * `sha256(commentId from to bodyText)` — a Word comment id is a small integer,
+ * stronger than it looks.** An imported id is
+ * `sha256(commentId from to bodyText)` — a source comment id is a small integer,
  * and `from`/`to` are flat offsets Claude can obtain from
  * `tandem_getTextContent`. So for an imported note the id is *offline
  * computable* from a guess at the body, and any arm that confirms "this id
@@ -1523,19 +1523,10 @@ function writeReply(
  * `tests/server/annotation-reply-seam.test.ts` pins the importer set
  * in both directions: no MCP-side module may import this, and this is the only
  * unguarded producer of a newly authored reply **that any request can reach**.
- * The absolute phrasing would be false: `file-io/docx-comments.ts` writes
- * imported reply records during `.docx` ingest, bypassing this module entirely.
- * That path is driven by a file the user chose to open, never by an MCP call,
- * which is why it is out of this seam rather than a hole in it — but a reader
- * trusting "the only producer" would not go looking for it.
- *
- * **Which modules may write one is now pinned rather than described**, by
- * `tests/server/docx-import-write-seam.test.ts` (ADR-035 Unit 8h): the import
- * path funnels through two module-private writers that stamp the author. Read
- * that pin at its real width — it owns the set of writers WITHIN
- * `docx-comments.ts`, not across modules, so it proves the import path has one
- * door rather than that no other module could open its own. The rationale above is what a census cannot carry, so
- * it stays here; the enumeration moved to where it can fail.
+ * An importer writing a file's own comment replies would be a second producer,
+ * outside this seam because a file the user opened drives it, never an MCP call.
+ * None ships today; `tests/server/import-author-seam.test.ts` fails when one
+ * appears, so it is added on purpose.
  *
  * `actor` is not a parameter: this entry is the browser's by definition, and
  * `browser` is the one origin outside `CHANNEL_SKIP`. A parameter here would be

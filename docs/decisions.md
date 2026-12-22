@@ -66,14 +66,15 @@ The Status column repeats the first status line a record states; a dash means th
 | ADR-049 | The Self-Armed Wake — `ws` Transport, No Arbitration, Payload-Free Frames | Accepted | [Read](#adr-049-the-self-armed-wake--ws-transport-no-arbitration-payload-free-frames) |
 | ADR-050 | `/api` Is Loopback-Only for Non-GET, Enforced at the Mount | Accepted | [Read](#adr-050-api-is-loopback-only-for-non-get-enforced-at-the-mount) |
 | ADR-051 | An Advisory CI Job's Guarantees Are Enforced by a Wiring Test Inside `check` | Accepted | [Read](#adr-051-an-advisory-ci-jobs-guarantees-are-enforced-by-a-wiring-test-inside-check) |
-| ADR-052 | SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor | Shelved | [Read](#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor) |
-| ADR-053 | .docx Ships Dark | Accepted | [Read](#adr-053-docx-ships-dark) |
+| ADR-052 | SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor | Closed by ADR-060 | [Read](#adr-052-superdoc-replaces-the-docx-readwrite-pipeline-server-side-behind-the-existing-editor) |
+| ADR-053 | .docx Ships Dark | Superseded by ADR-060 | [Read](#adr-053-docx-ships-dark) |
 | ADR-054 | Multi-Session Document Ownership — Identity, and Shipping Dark | Accepted (ships dark) | [Read](#adr-054-multi-session-document-ownership--identity-and-shipping-dark) |
 | ADR-055 | Cowork Setup Ships Dark | Accepted | [Read](#adr-055-cowork-setup-ships-dark) |
 | ADR-056 | The Non-Loopback Bind Ships Dark | Accepted | [Read](#adr-056-the-non-loopback-bind-ships-dark) |
 | ADR-057 | Undo, Not Ask: Keep Unsaved Edits a Claude Action Discards | Accepted | [Read](#adr-057-undo-not-ask-keep-unsaved-edits-a-claude-action-discards) |
 | ADR-058 | Checks Over Prose; Review Tiered by Risk | Accepted | [Read](#adr-058-checks-over-prose-review-tiered-by-risk) |
 | ADR-059 | End-of-Life Node Lines: Warn, Rotate Yearly, Red Only as a Backstop | Accepted | [Read](#adr-059-end-of-life-node-lines-warn-rotate-yearly-red-only-as-a-backstop) |
+| ADR-060 | Word Support Is Dropped | Accepted | [Read](#adr-060-word-support-is-dropped) |
 
 ## ADR-001: Tiptap over ProseMirror Direct
 **Decision:** Use Tiptap instead of raw ProseMirror.
@@ -94,7 +95,7 @@ The Status column repeats the first status line a record states; a dash means th
 **Original rationale:** mammoth.js import is lossy (no complex tables, tracked changes, footnotes). Review-only prevents accidental data loss.
 **Supersession (#576):** mammoth import is still lossy, so the data-loss concern is real — but it's addressed by *explicit-save gating* rather than by blocking edits. `.docx` opens writable; edits are held in the Y.Doc and serialized back to `.docx` (body content only — comments/tracked-changes are v1.1) **only on an explicit user/agent save** via the `docx` package (`saveBinary` adapter capability + `atomicWriteBuffer`). Auto-save never writes `.docx` (`BINARY_SAVE_FORMATS` is disjoint from `AUTO_SAVE_FORMATS`). Lossy-import warnings surface at open; export-downgrade warnings surface on save. The export is trust-boundary-gated (scrubbed hyperlinks, inline-only image embeds, no OLE objects, plain-text fallback for unknown nodes). See `src/server/file-io/docx-export.ts`.
 **Engine replacement proposed by ADR-052 (shelved 2026-09-24; `.docx` ships dark under ADR-053):** SuperDoc's engine takes over reading and writing `.docx`, and save becomes a splice into the original file. The explicit-save gate described here stays.
-**See ADR-053:** `.docx` ships dark as of 2026-09-24, so none of this is reachable in a release.
+**See ADR-060:** `.docx` support was removed on 2026-12-22. ADR-053 had already taken it out of releases.
 
 ## ADR-005: Node-Anchored Ranges for Overlays
 **Decision:** Overlays use node-relative anchors (nodeId + offset) instead of character offsets.
@@ -2955,6 +2956,8 @@ acceptance-harness step's unconditional shape), #1529 (`windows-acl-proof`),
 
 ## ADR-052: SuperDoc Replaces the `.docx` Read/Write Pipeline, Server-Side, Behind the Existing Editor
 
+**Closed by ADR-060 (2026-12-22):** `.docx` support is dropped, so this will not be revisited.
+
 **Status:** **Shelved (2026-09-24).** The spike reported NO-GO on S1 and S3–S10 (S2 not run;
 [verdicts](spikes/superdoc-engine-spike.md)), and `.docx` support itself now ships dark
 (ADR-053). Nothing below is being implemented; it is kept as the record of what was decided and
@@ -3415,7 +3418,7 @@ whose "splice, don't rebuild" finding is Decision 3; #1142 (umbrella); #1754.
 
 ## ADR-053: .docx Ships Dark
 
-**Status:** Accepted (2026-09-24)
+**Status:** Superseded by ADR-060 (2026-12-22), which removed the code. Accepted 2026-09-24.
 
 **Context.** Bryan decided on 2026-09-24 that `.docx` support leaves the live build "for the time being": it "is currently not really in a state that is suitable for serious work". The SuperDoc engine evaluation that was meant to replace the mammoth-based pipeline (ADR-052) was shelved the same day after its spike came back NO-GO. That leaves no engine worth shipping, so a release should not offer `.docx` at all.
 
@@ -4385,6 +4388,31 @@ Bryan chose (2026-11-27) to adopt the checks, the bug-class discipline and coloc
 **Alternatives considered.** A dated red with only a 90-day advisory heads-up (forces the macOS decision under a red build); dropping a line's floor at end of life with no dates in the product (a user who never updates Tandem is never told, and the fallback it leans on ends with Node 27's removal of odd lines); refusing end-of-life Node outright (breaks working npm installs on a calendar date).
 
 **Consequences.** Every rotation is a planned PR. On the morning a line ends, any branch still pinned to it is red until rotated, which is the intent. A wrong clock on a user's machine only moves a warning or the walk's choice between already-screened Nodes. The table is one more hand-kept file, checked by CI.
+
+## ADR-060: Word Support Is Dropped
+
+**Status:** Accepted (2026-12-22). Supersedes ADR-053 and closes ADR-052.
+
+**Context.** `.docx` support had shipped dark since 2026-09-24 (ADR-053), which kept its code, its tests and its dependencies in the tree for a possible return. The engine that was meant to replace the old pipeline had been shelved the same day (ADR-052), and none was adopted since. Meanwhile Word has its own assistants. Bryan, 2026-12-22: "im actually thinking we should abandon word doc support altogether; word itself has copilot and claude already".
+
+**Decision.** Tandem does not open, save, annotate or export Word documents, and no work towards it is planned. The code is deleted rather than kept dark.
+
+- **Removed.** The import, export, comment and verification modules under `src/server/file-io/`, the `tandem_applyChanges` and `tandem_convertToMarkdown` tools, `POST /api/apply-changes`, the `allowImageLoss` flag on `POST /api/save`, the fidelity banner, the Apply-changes button, the Word font setting, the `DOCX_ENABLED` constants in TypeScript and Rust, the `__DOCX_ENABLED__` define, `TANDEM_DOCX`, and the six npm packages only this code used. The last commit that holds them is `4e067b4`.
+- **The refusal stays, and is now permanent.** Opening, dropping or uploading a `.docx` still answers with `DOCX_UNSUPPORTED_MESSAGE`, which says how to save a copy from Word as Plain Text or as Web Page.
+- **The upgrade clean-up stays.** An HTTP-mode start with a writable store deletes any `.docx` session it finds and names the ones that would have reopened. Someone can still upgrade straight from a version that opened Word files, and without this their tabs would vanish with no word.
+- **The imported-comment model stays.** `author: "import"`, `importSource`, the batch-promote bar and the ADR-027 guards that keep imported comments private are not Word code. Records an earlier version imported are still on users' disks, and comments in a Portable Markdown file are planned to arrive the same way. `tests/server/import-author-seam.test.ts` pins which modules may write that author.
+- **`POST /api/convert` stays, for `.pmd` only.** Save As on a Portable Markdown file uses it to write a `.md` copy. It takes no caller-named output path.
+- **`tandem_restoreBackup` stays.** It covers every format Tandem writes. It moved to `src/server/mcp/restore-backup.ts`, and its snapshots of earlier `.docx` files age out with the ordinary 30-day clean-up.
+
+**Consequences.**
+- [#2027](security.md#open-findings) (`allowImageLoss` carried no proof of user intent) is closed by removal. Its tripwire stands: another destructive flag behind the same origin gate needs its own decision.
+- #1654 (caller-named write destinations) narrows to Save As's `targetPath` and `tandem_exportAnnotations`' `outputPath`, because the Word tools' `outputPath` and `backupPath` arguments are gone.
+- A return would be a new project that starts from a new ADR, not a flag flip. The re-enable checklist in ADR-053 no longer applies.
+- `tests/build/no-word-support.test.ts` fails if one of the removed packages, the flag or a Word file association comes back, and `tests/server/word-unsupported.test.ts` pins the refusal.
+
+**Alternatives considered.** Keep shipping it dark: every change to shared code carried the cost of a feature nobody could reach. Review-only Word support (Claude's comments spliced into the original file) was the best remaining design, and it still competes with assistants built into Word.
+
+**Cross-references:** ADR-004, ADR-052, ADR-053, #576, #1142, #2110.
 
 ## Related
 

@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "fs/promises";
 import path from "path";
-import type * as Y from "yjs";
 import {
   AUTO_SAVE_FORMATS,
-  BINARY_SAVE_FORMATS,
   CTRL_ROOM,
   DOCX_EXTENSION,
   EXPLICIT_SAVE_FORMATS,
@@ -14,14 +12,12 @@ import {
   Y_MAP_CHAT,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
-  Y_MAP_FIDELITY_REPORT,
   Y_MAP_OPEN_DOCUMENTS,
   Y_MAP_SAVED_AT_VERSION,
   Y_MAP_STORE_READ_ONLY,
 } from "../../shared/constants.js";
 import { withFileSync, withInternal, withMcp } from "../../shared/origins.js";
 import { isPlaintextFormat } from "../../shared/plaintext-format.js";
-import type { FidelityReport } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
 import { docHash } from "../annotations/doc-hash.js";
@@ -48,6 +44,7 @@ import {
   unsavedEditsOf,
 } from "../documents/keep-unsaved.js";
 import { openFromRestore } from "../documents/open.js";
+import { PmdSaveRefusal } from "../documents/pmd-save.js";
 import {
   clearReadOnlyFileState,
   endReadOnlyFileEpisode,
@@ -62,28 +59,14 @@ import { dropPendingUpdates } from "../events/observers/chat-client-undo.js";
 import { notifyDocumentPromoted } from "../events/observers/ctrl-meta.js";
 import { attachObservers, clearFileSyncContext } from "../events/queue.js";
 import { snapshotBeforeFirstWrite } from "../file-io/doc-backup.js";
-import { commentExportDowngrades, prepareExportComments } from "../file-io/docx-comment-export.js";
-import { reconcileImportCommentIds } from "../file-io/docx-comments.js";
-import { detectExportFidelityIssues } from "../file-io/docx-export.js";
-import { docxEnabled, isDarkDocx } from "../file-io/docx-flag.js";
-import {
-  blockReasonMessage,
-  integrityWarningLines,
-  verifyDocxRoundtrips,
-} from "../file-io/docx-verify.js";
 import { validateRenameFilename } from "../file-io/filename-safety.js";
-import { contentFreeRefusal, savePmdBranch } from "./pmd-save-branch.js";
-import {
-  EXTERNAL_CONFLICT_SKIP_REASON,
-  type SaveResult,
-  SaveVerificationError,
-  type SkipCode,
-} from "./save-result.js";
+import { savePmdBranch } from "./pmd-save-branch.js";
+import { EXTERNAL_CONFLICT_SKIP_REASON, type SaveResult, type SkipCode } from "./save-result.js";
 
 export type { SaveResult, SkipCode };
 export { EXTERNAL_CONFLICT_SKIP_REASON };
 
-import { atomicWrite, atomicWriteBuffer, getAdapter } from "../file-io/index.js";
+import { atomicWrite, getAdapter } from "../file-io/index.js";
 import { flattenPlaintextBreaks } from "../file-io/plaintext-flatten.js";
 import { expandShortNames } from "../file-io/short-names.js";
 import { rearmWatch, recordSelfWrite, suppressNextChange, unwatchFile } from "../file-watcher.js";
@@ -191,42 +174,9 @@ export function canSaveToDisk(format: string): boolean {
 /** `reason` for a save refused because the file is read-only on disk (#2273). */
 export const READ_ONLY_FILE_SKIP_REASON = "File is read-only on disk";
 
-/** The persisted fidelity report, defensively typed: it is server-written but
- * survives session restore un-revalidated, so every read tolerates a legacy or
- * malformed value rather than throwing inside a save. */
-function fidelityReportOf(doc: Y.Doc): FidelityReport | undefined {
-  return doc.getMap(Y_MAP_DOCUMENT_META).get(Y_MAP_FIDELITY_REPORT) as FidelityReport | undefined;
-}
-
-/**
- * A positive count field off a fidelity report, or 0. The `typeof` guard is
- * load-bearing rather than ceremonial: `fidelityReportOf` is a bare cast over a
- * CRDT-synced value that survives session restore un-revalidated, so a legacy or
- * malformed field must read as "none" instead of reaching arithmetic.
- *
- * Takes the report rather than the doc so a caller can read it ONCE and use the
- * same snapshot for what it returns and what it persists.
- *
- * - `structuralLosses` (#1142 G3) — content or page furniture that is gone, not
- *   mammoth's style-level tail. This is what the save-time overwrite warning
- *   gates on; see the field's note in `shared/types.ts` for why the broader
- *   count would make it ambient.
- * - `droppedImages` (#1755) — body pictures the import dropped, which REFUSES
- *   the binary save rather than merely warning.
- */
-function reportCount(
-  report: FidelityReport | undefined,
-  field: "structuralLosses" | "droppedImages",
-): number {
-  const value = report?.[field];
-  return typeof value === "number" && value > 0 ? value : 0;
-}
-
 /** Can this format's adapter make its bytes? A `.pmd`'s come from its own branch instead. */
-function adapterCanSave(format: string, isBinary: boolean): boolean {
-  if (format === "pmd") return true;
-  const adapter = getAdapter(format);
-  return Boolean(isBinary ? adapter.saveBinary : adapter.save);
+function adapterCanSave(format: string): boolean {
+  return format === "pmd" || Boolean(getAdapter(format).save);
 }
 
 /**
@@ -234,8 +184,7 @@ function adapterCanSave(format: string, isBinary: boolean): boolean {
  *
  * Guards:
  * - Text formats (.md/.txt) via `adapter.save` + `atomicWrite` (auto-saveable).
- * - Binary formats (.docx) via `adapter.saveBinary` + `atomicWriteBuffer` —
- *   EXPLICIT save only (`source !== "auto-save"`); see `BINARY_SAVE_FORMATS`.
+ * - `.pmd` via its own branch, EXPLICIT save only (`EXPLICIT_SAVE_FORMATS`).
  * - Not upload://
  * - An unresolved external conflict blocks the save outright (#1238)
  * - Checks source file mtime to skip if externally modified
@@ -244,19 +193,6 @@ function adapterCanSave(format: string, isBinary: boolean): boolean {
 export async function saveDocumentToDisk(
   docId: string,
   source: "auto-save" | "manual" | "mcp" = "auto-save",
-  /**
-   * `allowImageLoss` (#1941) — the explicit override for the #1755 refusal, and
-   * the ONLY thing this bag carries. A third OPTIONAL parameter by design: every
-   * existing caller (`reload-family.ts`, `autoSaveAllToDisk`, the auto-save
-   * timer) is unchanged by construction and keeps refusing.
-   *
-   * It changes WHETHER a save proceeds, never WHERE it lands — the destination
-   * is still `docState.filePath`, so #1654's bound on caller-named write
-   * destinations is untouched. Scoped to `import-image-loss` alone: the
-   * post-write verdict block below is a different claim (*the regenerated file
-   * is broken*) and is not overridable.
-   */
-  opts?: { allowImageLoss?: boolean },
 ): Promise<SaveResult> {
   // path.basename eliminates directory components so CodeQL does not trace user input through
   // Map.get(id) to docState.filePath FS sinks (js/path-injection). Valid IDs are 64-char hex /
@@ -290,11 +226,8 @@ export async function saveDocumentToDisk(
     };
   }
 
-  const isBinary = BINARY_SAVE_FORMATS.has(docState.format);
-
   // Read-only blocks every save path, whether the trigger is auto-save or an
-  // explicit save: a read-only .docx is never overwritten, and a writable one
-  // falls through to the binary branch below.
+  // explicit save.
   //
   // The skip CODE has to say WHY, though, and since #1798 read-only no longer
   // means one thing. A doc read-only BECAUSE its format has no way back to disk
@@ -303,7 +236,7 @@ export async function saveDocumentToDisk(
   // document is read-only" — which names the mechanism to a user who never
   // asked for read-only. Falling through to the real UNSUPPORTED_FORMAT branch
   // below is not an option: this check has to run first, or an explicitly
-  // read-only .docx would reach the binary save.
+  // read-only document would reach the write.
   if (docState.readOnly) {
     return canSaveToDisk(docState.format)
       ? { status: "skipped", reason: "Read-only document", skipCode: "READ_ONLY" }
@@ -314,9 +247,8 @@ export async function saveDocumentToDisk(
         };
   }
 
-  // `.docx` and `.pmd` write back only on an EXPLICIT user/agent save
-  // (`EXPLICIT_SAVE_FORMATS`): the auto-save timer must never overwrite a
-  // `.docx` with a re-export of a lossy import, or merge into a `.pmd`.
+  // `.pmd` writes back only on an EXPLICIT user/agent save
+  // (`EXPLICIT_SAVE_FORMATS`): the auto-save timer must never merge into one.
   if (EXPLICIT_SAVE_FORMATS.has(docState.format) && source === "auto-save") {
     return {
       status: "skipped",
@@ -337,7 +269,7 @@ export async function saveDocumentToDisk(
   // disk, and are made only by its own branch below (`documents/pmd-save.ts`).
   const isPmd = docState.format === "pmd";
   const adapter = getAdapter(docState.format);
-  if (!adapterCanSave(docState.format, isBinary)) {
+  if (!adapterCanSave(docState.format)) {
     return {
       status: "skipped",
       reason: "Adapter cannot save",
@@ -369,7 +301,7 @@ export async function saveDocumentToDisk(
     // user has not chosen to discard, and Claude has no surface that would even
     // tell it a conflict is pending. An "unsaved-restore" over an UNCHANGED
     // disk is the one case where an explicit save is unambiguous intent, and it
-    // stays permitted — which is exactly the pre-#1238 `.docx` behaviour.
+    // stays permitted.
     //
     // Skipping here also leaves `snapshotBeforeFirstWrite`'s once-per-run gate
     // unconsumed, so when the user later picks "keep" and saves, the
@@ -468,140 +400,11 @@ export async function saveDocumentToDisk(
     // flag if no newer edit arrived (#851).
     const dirtySnapshot = snapshotDirtyVersion(safeDocId);
 
-    let fidelityWarnings: string[] | undefined;
-    let integrityWarnings: string[] | undefined;
-    let exportDowngrades: string[] = [];
-    let unpreservedImports: number | undefined;
-    let importSnapshot: FidelityReport | undefined;
     let pmdNotices: string[] | undefined;
     if (isPmd) {
       const r = await savePmdBranch(safeDocId, doc, docState, rawConflictBeforeSave, dirtySnapshot);
       if ("done" in r) return r.done;
       pmdNotices = r.notices;
-    } else if (isBinary) {
-      // Binary branch (#576, .docx). Capture fidelity warnings against the same
-      // Y.Doc snapshot we serialize, then write the ZIP via atomicWriteBuffer
-      // (atomicWrite's UTF-8 encoding would corrupt the binary).
-      // Refuse before anything else in this branch (#1755). `exportYDocToDocx`
-      // regenerates the file from a Y.Doc that never received the document's
-      // pictures, so writing would silently strip them from the user's .docx.
-      // Placement is constrained from both sides: it must sit ABOVE the pinned
-      // `prepareExportComments`/`saveBinary` window (no `await` may be inserted
-      // inside that), and being before `saveBinary` means no bytes are
-      // generated and the once-per-run pre-overwrite backup gate is not
-      // consumed, while being before `atomicWriteBuffer`/`suppressNextChange`
-      // means the file is untouched and the watcher suppressor never armed.
-      //
-      // `saveDocumentToDisk` CATCHES this and returns
-      // `{ status: "error", errorCode: "VERIFY_BLOCKED" }` — it does not reject.
-      // The throw also lands before `saveSession`, so no session snapshot is
-      // written: the repo's softer `saved: false` + skip-reason vocabulary reads
-      // as a benign no-op, and these edits genuinely cannot reach .docx.
-      // Annotations are unaffected either way (durable annotation store).
-      //
-      // NOT added to `tandem_applyChanges`: `file-io/docx-apply.ts` edits the
-      // ORIGINAL `word/document.xml` in place and re-zips, so the pictures
-      // survive it. Adding this "for consistency" would break the one write path
-      // that preserves them.
-      //
-      // `opts.allowImageLoss` (#1941) is the explicit override: refuse by
-      // default, proceed when a caller has said, in so many words, that it
-      // accepts losing the pictures. Both surfaces default to FALSE on any
-      // parse failure (`tandem_save` omits the param, `POST /api/save` tests
-      // `=== true`), so a malformed or bodyless request still refuses.
-      if (!opts?.allowImageLoss && reportCount(fidelityReportOf(doc), "droppedImages") > 0) {
-        throw new SaveVerificationError(
-          blockReasonMessage("import-image-loss"),
-          "import-image-loss",
-        );
-      }
-      const warnings = detectExportFidelityIssues(doc);
-      // Comment-side fidelity (#1142 G3): flattened reply threads and comments
-      // whose ranges no longer resolve. Computed from ONE `prepareExportComments`
-      // pass, and this pass must stay immediately adjacent to the `saveBinary`
-      // below — `exportYDocToDocx` re-derives the identical set from the same
-      // unmutated doc as its first statement, so with no `await` between these
-      // two lines the counts describe exactly the bytes written. DO NOT insert
-      // an awaited call here: a Hocuspocus update landing in the gap would make
-      // the report describe a document that was never saved. Pinned by a test
-      // that compares the reported reply count against the produced buffer.
-      const skipped = { unresolved: 0, malformed: 0 };
-      const exportComments = prepareExportComments(doc, (reason) => {
-        if (reason === "malformed") skipped.malformed++;
-        else skipped.unresolved++;
-      });
-      const commentFidelity = commentExportDowngrades(exportComments, skipped);
-      // Snapshot the WHOLE import half HERE, before the write, and use this one
-      // snapshot for both the returned count and the persisted report. The
-      // `withMcp` block runs after five awaits, and Y_MAP_FIDELITY_REPORT has a
-      // second writer (`writeImportLossReport`, on the force-reload and
-      // file-watcher-reload paths). Re-reading it down there could pair a NEWER
-      // import's loss list with this save's downgrades, and would let the
-      // persisted `structuralLosses` disagree with the count already delivered
-      // to the toast and to Claude.
-      importSnapshot = fidelityReportOf(doc);
-      unpreservedImports = reportCount(importSnapshot, "structuralLosses") || undefined;
-      const buffer = await adapter.saveBinary!(doc);
-      // Pre-overwrite snapshot of the on-disk original (first write per path per
-      // run), mirroring the text branch below. .docx is the highest-stakes case:
-      // a regenerated export can drop features mammoth never imported (footnotes,
-      // headers/footers, custom styles), so the verbatim on-disk bytes are the
-      // user's only recovery. snapshotBeforeFirstWrite is format-agnostic (raw
-      // byte copy) and never throws — a snapshot failure must not block the save.
-      await snapshotBeforeFirstWrite(docState.filePath, {
-        appDataDir: resolveAppDataDir(),
-        documentId: safeDocId,
-      });
-      // Post-write verification (#1123 Phase 0e): re-import the produced bytes
-      // and confirm they round-trip the live doc's CONTENT before overwriting.
-      // Runs AFTER the snapshot (so the original is recoverable) and BEFORE the
-      // write/suppressor (so a blocking verdict aborts with the file untouched
-      // and the watcher suppressor un-armed). Never throws — a `blocked` verdict
-      // is a returned value we escalate to a save-error here.
-      const verdict = await verifyDocxRoundtrips(buffer, doc, { docId: safeDocId }, exportComments);
-      if (verdict.kind === "blocked") {
-        throw new SaveVerificationError(blockReasonMessage(verdict.reason), verdict.reason);
-      }
-      // The inner try/finally is what makes the re-arm unconditional (#1749).
-      // Without it a throw from `atomicWriteBuffer` skips both
-      // `recordSelfWrite` and `rearmWatch`, leaving the arrival counter armed
-      // for 2 s on a live POSIX watcher — and the next EXTERNAL atomic save,
-      // which on POSIX arrives as `rename`, is swallowed at arrival. It is
-      // deliberately NOT the function-level `finally` that releases
-      // `savingDocs`: that one runs after `saveSession` and also covers the
-      // conflict skip-return and the mtime guard, paths with no write at all.
-      try {
-        suppressNextChange(docState.filePath);
-        await atomicWriteBuffer(docState.filePath, buffer);
-        recordSelfWrite(docState.filePath, buffer);
-      } finally {
-        rearmWatch(docState.filePath);
-      }
-      // The bytes are on disk, so the `w:id` values in `exportComments` are now
-      // the ones the FILE carries — point the stored `importSource.commentId`s
-      // at them (#1693). `prepareExportComments` re-mints whenever the stored id
-      // is not reusable as a `w:id`, and the next open then misses BOTH layers
-      // that protect an already-promoted Word comment (the hashed offset key and
-      // the `commentId` drift index), injecting a ghost note whose own next save
-      // writes two Word comments for one original (#1448).
-      //
-      // Placement is the contract, on both sides. It is BELOW the write because
-      // this branch can still refuse above it — a `blocked` verify verdict or a
-      // throwing `atomicWriteBuffer` — and rewriting the stored ids for a save
-      // that never landed is the same ghost with the two sides swapped. It is
-      // OUTSIDE the inner `try`, not a fourth line in it: that block is the
-      // #1749 write triple, whose `finally` exists for `rearmWatch` alone.
-      reconcileImportCommentIds(doc, exportComments);
-      // `fidelityWarnings` drives the save toast; `exportDowngrades` is the
-      // persistent notice. They differ by exactly the flattened-reply line,
-      // which is deliberately persistent-only: imported Word reply threads
-      // round-trip by design (#1000), so nearly every reviewed .docx has them,
-      // and the reply TEXT is still written — a per-save toast for a non-loss
-      // would be the same fatigue we refuse to add a third toast for.
-      fidelityWarnings = warnings.length > 0 ? warnings : undefined;
-      exportDowngrades = [...warnings, ...commentFidelity.downgrades];
-      const advisories = [...integrityWarningLines(verdict), ...commentFidelity.integrity];
-      integrityWarnings = advisories.length > 0 ? advisories : undefined;
     } else {
       const output = adapter.save!(doc);
       // Pre-overwrite snapshot of the on-disk original (first write per path
@@ -610,9 +413,14 @@ export async function saveDocumentToDisk(
         appDataDir: resolveAppDataDir(),
         documentId: safeDocId,
       });
-      // Inner try/finally per branch — see the binary arm above for why. One
-      // `try` around the whole `if` would not do: the re-arm has to sit
-      // immediately after the write it belongs to.
+      // The inner try/finally is what makes the re-arm unconditional (#1749).
+      // Without it a throw from `atomicWrite` skips both `recordSelfWrite` and
+      // `rearmWatch`, leaving the arrival counter armed for 2 s on a live POSIX
+      // watcher — and the next EXTERNAL atomic save, which on POSIX arrives as
+      // `rename`, is swallowed at arrival. It is deliberately NOT the
+      // function-level `finally` that releases `savingDocs`: that one runs
+      // after `saveSession` and also covers the conflict skip-return and the
+      // mtime guard, paths with no write at all.
       try {
         suppressNextChange(docState.filePath);
         await atomicWrite(docState.filePath, output);
@@ -636,36 +444,6 @@ export async function saveDocumentToDisk(
       // started; only clear if nothing wrote a different value in between.
       if (meta.get(Y_MAP_EXTERNAL_CONFLICT) === rawConflictBeforeSave) {
         meta.delete(Y_MAP_EXTERNAL_CONFLICT);
-      }
-      // Refresh the export-downgrade half of the fidelity report (#1145, 0c),
-      // preserving the import-loss half set at open. docx-only — only the
-      // binary branch computes fidelityWarnings; `?? []` clears a prior save's
-      // downgrades on a now-clean save. Whole-object replacement is safe: the
-      // value is opaque (no field-level CRDT merge) and all writers are
-      // server-side + serialized, so this read-modify-write can't interleave.
-      if (isBinary) {
-        meta.set(Y_MAP_FIDELITY_REPORT, {
-          importLosses: importSnapshot?.importLosses ?? [],
-          structuralLosses: reportCount(importSnapshot, "structuralLosses"),
-          // Carried, and deliberately RE-READ rather than taken from
-          // `importSnapshot` (#1755) — the opposite of the pinning above,
-          // because this field is a safety gate rather than a number already
-          // delivered to the toast. It looks dead (the refusal at the top of
-          // this branch fires for exactly the documents with a non-zero value),
-          // but five awaits separate the two: a file-watcher reload landing in
-          // that window — the file was replaced on disk by a picture-bearing
-          // version — runs `writeImportLossReport` and sets it. Omitting the
-          // field from this WHOLE-OBJECT replace would then erase the refusal
-          // for the rest of the session and the next `tandem_save` would
-          // regenerate the .docx image-less. `satisfies FidelityReport` cannot
-          // catch the omission: the field is optional.
-          droppedImages: reportCount(fidelityReportOf(doc), "droppedImages"),
-          exportDowngrades,
-          // Post-write verify advisories (#1123 0e) — louder than downgrades;
-          // `?? []` clears a prior save's advisory on a now-clean save.
-          integrityWarnings: integrityWarnings ?? [],
-          updatedAt: Date.now(),
-        } satisfies FidelityReport);
       }
     });
     markCleanIfUnchanged(safeDocId, dirtySnapshot);
@@ -751,7 +529,7 @@ export async function saveDocumentToDisk(
       });
     }
 
-    return { status: "saved", fidelityWarnings, integrityWarnings, unpreservedImports, pmdNotices };
+    return { status: "saved", pmdNotices };
   } catch (err) {
     const errCode = (err as NodeJS.ErrnoException).code ?? "UNKNOWN";
     // #1816: `err.message` is the raw Node fs error and typically embeds the
@@ -763,22 +541,17 @@ export async function saveDocumentToDisk(
     // reaches the log line below; `errorCode` is the one technical detail
     // that travels to the client, for a "(EACCES)"-style detail suffix.
     //
-    // `SaveVerificationError` is the one exception: its message is built by
-    // `blockReasonMessage` specifically to be content-free (never a path or
-    // errno — see its docblock above), so scrubbing it down to the same
-    // generic sentence as a raw FS error would throw away the #1123-0e
-    // "your original file was left unchanged" reassurance for no privacy
-    // gain. Surface it verbatim, on loopback and non-loopback callers alike.
+    // A `.pmd` refusal is the one exception: its message is content-free by
+    // construction (`pmd-save.ts`) and carries the way out (Export), so it is
+    // surfaced verbatim, on loopback and non-loopback callers alike.
     console.error("[Save] saveDocumentToDisk failed for", docState.filePath, err);
-    // A `.pmd` refusal's message is content-free too (`pmd-save.ts`), and it
-    // carries the way out (Export), so it is surfaced the same way.
-    const verificationBlock = contentFreeRefusal(err);
+    const refusal = err instanceof PmdSaveRefusal ? err : null;
     pushNotification({
       id: generateNotificationId(),
       type: "save-error",
       severity: "error",
-      message: verificationBlock
-        ? `Save failed for ${path.basename(docState.filePath)}: ${verificationBlock.message}`
+      message: refusal
+        ? `Save failed for ${path.basename(docState.filePath)}: ${refusal.message}`
         : `Save failed for ${path.basename(docState.filePath)}.`,
       toolName: source,
       errorCode: errCode,
@@ -793,7 +566,7 @@ export async function saveDocumentToDisk(
       // repeats the same phrase stutters — "Save failed: The save failed.
       // (EACCES)". Match Save-As's non-repeating "The document could not
       // be saved to that location." shape instead.
-      reason: verificationBlock ? verificationBlock.message : "The document could not be saved.",
+      reason: refusal ? refusal.message : "The document could not be saved.",
       errorCode: (err as NodeJS.ErrnoException).code,
       errorSyscall: (err as NodeJS.ErrnoException).syscall,
     };
@@ -1042,7 +815,7 @@ export async function saveDocumentAsToDisk(
     // #1460: this promotion can hand a document a format it cannot represent.
     //
     // The promotion below is IN PLACE — same docId, same Y.Doc, same provider —
-    // so a `.md` scratchpad or an uploaded `.docx` holding a hard break becomes a
+    // so a `.md` scratchpad or upload holding a hard break becomes a
     // live plaintext document still holding one. Plaintext saves by joining
     // blocks with `\n`, so from here on the bytes say two lines while the model
     // says one block, every autosave writes that disagreement, and the next open
@@ -1302,8 +1075,7 @@ export interface RenameResult {
  * clients keep their Y.Doc/room and just see a new tab label. See #1017.
  *
  * NOT for scratchpads/uploads (`source !== "file"` → use Save-As) or read-only
- * docs — which since #1798 includes every `.html`, and has never included
- * `.docx` since #576. Renaming preserves bytes + extension — no format change.
+ * docs — which since #1798 includes every `.html`. Renaming preserves bytes + extension — no format change.
  *
  * The ordering here is reviewed and load-bearing; see the inline notes
  * (flush-before-teardown, envelope move + meta heal-write) before changing it.
@@ -1680,7 +1452,7 @@ export async function renameDocument(docId: string, newName: string): Promise<Re
     // bears the new name) and revert the tab label against on-disk reality.
     const fileName = path.basename(newPath);
     try {
-      // Re-target the file watcher (.docx included since #1069 — clean docs
+      // Re-target the file watcher (clean docs
       // reload, dirty docs get the external-conflict flag). No
       // suppressNextChange here: fs.rename already happened before the new watch
       // started (so it emits no change event to suppress), and nothing writes
@@ -2025,7 +1797,7 @@ export async function saveCurrentSession(): Promise<void> {
   for (const [id, state] of openDocs) {
     const doc = getOrCreateDocument(id);
     // `dirty` matters most here (#1069): shutdown's autoSaveAllToDisk flush
-    // skips binary formats — and, since #1238, any format with a pending
+    // skips explicit-save formats (`.pmd`) — and, since #1238, any format with a pending
     // conflict — so a dirty session at shutdown can be the only copy of its
     // unsaved edits. The flag drives the reopen prompt; `conflict` carries an
     // unresolved keep-vs-reload choice across the restart, which cannot be
@@ -2253,18 +2025,19 @@ function partitionByRestoreWindow(sessions: SessionFileEntry[]): {
 }
 
 /**
- * `.docx` ships dark (ADR-053), so a `.docx` session can never reopen. Bryan
- * chose (2026-09-24) to drop that state at upgrade rather than keep it or let
- * it age out: every such session is deleted, and the documents that would have
- * reopened are named once. The records are gone afterwards, so the notice does
- * not repeat on the next boot — except for a delete that fails, whose record
- * survives and is honestly named again.
+ * Tandem no longer opens `.docx` (ADR-053, ADR-060), so a `.docx` session left
+ * by an older version can never reopen. Bryan chose (2026-09-24) to drop that
+ * state at upgrade rather than keep it or let it age out: every such session is
+ * deleted, and the documents that would have reopened are named once. The
+ * records are gone afterwards, so the notice does not repeat on the next boot —
+ * except for a delete that fails, whose record survives and is honestly named
+ * again.
  *
  * Only `restoreOpenDocuments`'s caller decides whether this runs: an HTTP start
  * with a writable store, the one start where a tab can be told. Annotation
  * envelopes and doc backups are left to their own mtime-based cleanups.
  */
-async function dropDarkDocxSessions(
+async function dropWordSessions(
   wouldReopen: SessionFileEntry[],
   outOfWindow: SessionFileEntry[],
 ): Promise<void> {
@@ -2278,7 +2051,7 @@ async function dropDarkDocxSessions(
     ? " Unsaved edits to them were discarded."
     : "";
   const message =
-    `Word documents aren't supported in this version of Tandem, so ${count} ` +
+    `Tandem doesn't support Word documents, so ${count} ` +
     `document${count === 1 ? " wasn't" : "s weren't"} reopened: ${names}. ` +
     `Their files on disk were not changed.${discarded}`;
   console.error(`[Tandem] ${message}`);
@@ -2298,7 +2071,7 @@ async function dropDarkDocxSessions(
  */
 export async function restoreOpenDocuments(
   previousActiveDocId: string | null,
-  options: { dropDarkDocx?: boolean } = {},
+  options: { dropWordSessions?: boolean } = {},
 ): Promise<number> {
   const sessions = await listSessionFilePaths();
   if (sessions.length === 0) return 0;
@@ -2315,30 +2088,32 @@ export async function restoreOpenDocuments(
   }
 }
 
+function isWordSession(s: SessionFileEntry): boolean {
+  return path.extname(s.filePath).toLowerCase() === DOCX_EXTENSION;
+}
+
 async function restoreSessions(
   sessions: SessionFileEntry[],
   previousActiveDocId: string | null,
-  options: { dropDarkDocx?: boolean },
+  options: { dropWordSessions?: boolean },
 ): Promise<number> {
   // Partition over EVERY session, `.docx` included, so the window the others
-  // are measured against is the same one they had before `.docx` went dark.
+  // are measured against does not move when those are dropped.
   const partition = partitionByRestoreWindow(sessions);
   const { newest } = partition;
   let { restore, skip } = partition;
 
-  if (options.dropDarkDocx && !docxEnabled()) {
-    const isDocx = (s: SessionFileEntry) =>
-      path.extname(s.filePath).toLowerCase() === DOCX_EXTENSION;
-    await dropDarkDocxSessions(restore.filter(isDocx), skip.filter(isDocx));
-    restore = restore.filter((s) => !isDocx(s));
-    skip = skip.filter((s) => !isDocx(s));
+  if (options.dropWordSessions) {
+    await dropWordSessions(restore.filter(isWordSession), skip.filter(isWordSession));
+    restore = restore.filter((s) => !isWordSession(s));
+    skip = skip.filter((s) => !isWordSession(s));
   }
 
   for (const skipped of skip) {
     // Only reached for a `.docx` when the drop didn't run (stdio, read-only
-    // store); Recent sessions hides it while `.docx` is dark, so don't point there.
-    const where = isDarkDocx(path.extname(skipped.filePath).toLowerCase())
-      ? "Word documents aren't supported in this version, so it stays closed."
+    // store); Recent sessions hides it, so don't point there.
+    const where = isWordSession(skipped)
+      ? "Tandem doesn't support Word documents, so it stays closed."
       : "It remains available under Recent sessions.";
     console.error(
       "[Tandem] Not reopening %s: its session predates the last working set by more than %d minutes. %s",

@@ -3,9 +3,9 @@
  *
  * ## What this pins, and why it is an AST walk and not a text scan
  *
- * Every `atomicWrite` / `atomicWriteBuffer` call in `src/` is acknowledged by
+ * Every `atomicWrite` call in `src/` is acknowledged by
  * **(file, enclosing function name, count)**, and each is typed
- * `required` / `forbidden` / `n/a`. Not by file (too coarse: one file holds six
+ * `required` / `n/a`. Not by file (too coarse: one file holds six
  * unrelated writes) and not by LINE — `integrations/apply.ts` carries six
  * acknowledged sites, so a 30-line insertion shifts five numbers and the repair
  * a contributor reaches for is `sed` on the numbers, which passes without
@@ -22,16 +22,15 @@
  *
  * ## The rule
  *
- * Match a `CallExpression` whose callee is the identifier `atomicWrite` or
- * `atomicWriteBuffer`, **or any local name a non-type-only `ImportSpecifier`
- * binds to one of those** (so `import { atomicWrite as aw }` keys `aw(`). The
- * two literal names are a floor, never replaced: an alias-only variant measures
+ * Match a `CallExpression` whose callee is the identifier `atomicWrite`,
+ * **or any local name a non-type-only `ImportSpecifier` binds to it** (so `import { atomicWrite as aw }` keys `aw(`). The
+ * literal name is a floor, never replaced: an alias-only variant measures
  * `integrations/apply.ts` at ZERO, because that file imports no `atomicWrite`
  * and all six of its calls target its own LOCAL definition. `import { writeConfig
  * as atomicWrite }` would count a different function — both directions fail red.
  *
  * A definition is a `FunctionDeclaration`, never a `CallExpression`, so
- * `file-io/index.ts`'s two definitions and `integrations/apply.ts:899` are
+ * `file-io/index.ts`'s definition and `integrations/apply.ts:899` are
  * skipped BY CONSTRUCTION and are deliberately NOT census rows. (`apply.ts:899`
  * is a different local `async function atomicWrite(content, dest, opts)` with
  * REVERSED parameters, which this census conflates by identifier. Harmless
@@ -70,12 +69,6 @@
  * acknowledged non-document call and adding a document write in the same file
  * and function — also leaves key set and count identical.
  *
- * The REAL gate for the two `forbidden` rows is the ubuntu `check` run of the
- * "applyChanges completion" test: on Linux a `rearmWatch` there closes the old
- * handle with the write's `rename` still queued against it, `uv_fs_event_stop`
- * discards the event, and the reload never lands. On Windows `rearmWatch` is a
- * no-op, so the mistake passes locally.
- *
  * ## Expected false-red, named so the repair is the right one
  *
  * The `required` rows assert that `rearmWatch`'s argument is TEXTUALLY the same
@@ -88,19 +81,11 @@
  *
  * Likewise the second-argument equality unwraps `as` / `<T>` / parens on EITHER
  * side. `documents/replace-content.ts`'s `replaceContentAndReload` is the live instance requiring
- * it: the two write arms pass `content as Buffer` and `content as string` while
- * the single `recordSelfWrite` that serves both passes a bare `content`. A
+ * it: the write passes `content as string` while `recordSelfWrite` passes a bare `content`. A
  * naked equality is RED on correct code at two of the five `required` rows —
  * and loosening arg 2 re-opens the hole it exists to close, since
  * `recordSelfWrite(p, "")` would disarm layer 2, now the ONLY thing between a
  * self-write echo and a reload on POSIX.
- *
- * ## A6 (#1768), applied
- *
- * `tandem_restoreBackup` no longer writes: its private sidecar copy-back is
- * gone and the sidecar restores through `restoreDocumentFromBackup` like any
- * snapshot. Its row left this table and `docx-apply.ts` went 2 → 1;
- * `reload-family.ts` stayed at 2, because the change added no write.
  */
 
 import fs from "node:fs";
@@ -112,9 +97,9 @@ import { describe, expect, it } from "vitest";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = path.join(REPO_ROOT, "src");
 
-const WRITE_NAMES = ["atomicWrite", "atomicWriteBuffer"] as const;
+const WRITE_NAMES = ["atomicWrite"] as const;
 
-type Rearm = "required" | "forbidden" | "n/a";
+type Rearm = "required" | "n/a";
 
 interface Acknowledged {
   file: string;
@@ -134,9 +119,9 @@ const CENSUS: Acknowledged[] = [
   {
     file: "server/mcp/document-service.ts",
     key: "saveDocumentToDisk",
-    count: 2,
+    count: 1,
     rearm: "required",
-    reason: "the two save arms (.docx buffer, text) — both write the open document",
+    reason: "the save write — the open document itself",
   },
   {
     file: "server/mcp/document-service.ts",
@@ -146,20 +131,11 @@ const CENSUS: Acknowledged[] = [
     reason: "save-as write; the re-arm is a no-op today because nothing watches the new path yet",
   },
   {
-    file: "server/mcp/docx-apply.ts",
-    key: "applyChangesCore",
-    count: 1,
-    rearm: "forbidden",
-    reason:
-      "the watcher reload IS this write's designed completion; a re-arm discards the pending event",
-  },
-  {
     file: "server/documents/replace-content.ts",
     key: "replaceContentAndReload",
-    count: 2,
+    count: 1,
     rearm: "required",
-    reason:
-      "the two arms of one restore triple (docx buffer, text) — one try/finally covers both; the shared core of a backup restore and Replay tutorial (#2605)",
+    reason: "the restore triple; the shared core of a backup restore and Replay tutorial (#2605)",
   },
   {
     file: "server/documents/pmd-save.ts",
@@ -299,7 +275,7 @@ function sourceFilesUnder(dir: string): string[] {
   return out;
 }
 
-/** The matched call names for one file: the two literals PLUS any local name a
+/** The matched call names for one file: the literal PLUS any local name a
  *  non-type-only `ImportSpecifier` binds to them. A floor, never a replacement. */
 function matchedNames(source: ts.SourceFile): Set<string> {
   const names = new Set<string>(WRITE_NAMES);
@@ -462,15 +438,15 @@ describe("document write / rearmWatch site pin (#1749)", () => {
     );
 
     expect(observed).toEqual(expected);
-    // 22 write CALL sites, and the arithmetic is worth keeping explicit because
-    // separate changes each landed on a number from a different base: 17, plus
+    // 19 write CALL sites, and the arithmetic is worth keeping explicit because
+    // separate changes each landed on a number from a different base: 14, plus
     // the two `app-data-owner.ts` sites from #1787 (the ownership stamp and the
     // legacy-migration completion marker), plus `touchSession` from #1880, plus
     // `restampMovedSession` from #2400 (the moved session's stored path), plus
-    // `savePmdToDisk` (a .pmd's explicit save). A `git grep` returns 25 lines;
-    // the three extra are the definitions at `file-io/index.ts` (×2) and
+    // `savePmdToDisk` (a .pmd's explicit save). A `git grep` returns 21 lines;
+    // the two extra are the definitions at `file-io/index.ts` and
     // `integrations/apply.ts`, which the walk skips by construction.
-    expect(sites).toHaveLength(22);
+    expect(sites).toHaveLength(19);
   });
 
   it("no write site keys to <module>", () => {
@@ -557,20 +533,6 @@ describe("document write / rearmWatch site pin (#1749)", () => {
     // that) and a throwing `await` before it.
   });
 
-  it("`forbidden` files contain no reference to rearmWatch AT ALL", () => {
-    // Whole-file scope, as §Fix states. A function-scope absence check is
-    // beaten by one line of indirection and fails OPEN in that direction, and
-    // these files have no legitimate use of the symbol.
-    const forbiddenFiles = [
-      ...new Set(CENSUS.filter((r) => r.rearm === "forbidden").map((r) => r.file)),
-    ];
-    expect(forbiddenFiles).toEqual(["server/mcp/docx-apply.ts"]);
-    for (const rel of forbiddenFiles) {
-      const text = fs.readFileSync(path.join(SRC, rel), "utf-8");
-      expect(text.includes("rearmWatch"), `${rel} must not reference rearmWatch`).toBe(false);
-    }
-  });
-
   it("the exported write primitives of file-io/index.ts are pinned", () => {
     // Companion pin: a new wrapper must be CLASSIFIED rather than inherit the
     // census by being adjacent to one. It catches the ordinary shape, not every
@@ -599,7 +561,7 @@ describe("document write / rearmWatch site pin (#1749)", () => {
         }
       }
     }
-    expect(exported.sort()).toEqual(["atomicWrite", "atomicWriteBuffer"]);
+    expect(exported.sort()).toEqual(["atomicWrite"]);
   });
 });
 
@@ -717,13 +679,13 @@ describe("the enclosing-scope rule, pinned by fixture", () => {
     ).toEqual(["refreshExistingSkillIfStale"]);
   });
 
-  it("an ImportSpecifier ALIAS is matched, and the two literal names are a floor", () => {
+  it("an ImportSpecifier ALIAS is matched, and the literal name is a floor", () => {
     expect(
       keysOf(`
         import { atomicWrite as aw } from "./file-io/index.js";
         async function saveAliased(p: string, out: string) {
           await aw(p, out);
-          await atomicWriteBuffer(p, buf);
+          await atomicWrite(p, buf);
         }
       `),
     ).toEqual(["saveAliased", "saveAliased"]);

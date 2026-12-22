@@ -310,14 +310,6 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   and is present even when the banner is not: a live region created in the same
   commit as its content is commonly never announced (#1431). Do not fold it inside
   the `{#if}`; `tests/client/pending-update-banner.test.ts` pins that.
-- `review-only-banner`, `review-only-dismiss`,
-  `convert-to-markdown-btn`
-- `fidelity-report-banner`, `fidelity-report-details-toggle`,
-  `fidelity-report-details`, `fidelity-report-import-losses`,
-  `fidelity-report-export-downgrades`, `fidelity-report-integrity-warnings`,
-  `fidelity-report-save-anyway` (save a document whose pictures could not be
-  imported, after the loss is stated) (#1145 — `.docx` honesty notice; `.docx`
-  ships dark, ADR-053)
 - `external-conflict-banner`, `external-conflict-keep-btn`,
   `external-conflict-reload-btn` (#1069 — keep-vs-reload after an external
   write; every format since #1238), `external-conflict-reload-anyway-btn`

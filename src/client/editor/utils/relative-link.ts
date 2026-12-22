@@ -1,12 +1,10 @@
-import { BASE_EXTENSIONS } from "../../../shared/constants.js";
+import { SUPPORTED_EXTENSIONS } from "../../../shared/constants.js";
 import { rejectUnsafeWindowsPrefix } from "../../../shared/windows-path-safety.js";
 
 /**
  * File extensions that open as new Tandem tabs when clicked as relative links.
- * `.docx` excluded (it is not in `BASE_EXTENSIONS`) — not navigable as a link
- * target, whether or not `.docx` support is enabled.
  */
-const INTERNAL_LINK_EXTS: ReadonlySet<string> = BASE_EXTENSIONS;
+const INTERNAL_LINK_EXTS: ReadonlySet<string> = SUPPORTED_EXTENSIONS;
 
 /**
  * The same set as prose, for error copy. Derived rather than written out so a

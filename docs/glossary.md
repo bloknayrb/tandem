@@ -246,18 +246,17 @@ pushed. See [Real-time push](user-guide.md#real-time-push-recommended).
 Built, merged and tested, but switched off in release builds by a constant in the source, so users
 cannot reach it. Docs that describe a dark feature describe the code, not something you can use
 today, and turning one on follows its ADR's checklist. These features ship dark:
-[.docx support](#docx-support), [Cowork setup](#cowork-setup) and the [LAN bind](#lan-bind). The
+[Cowork setup](#cowork-setup) and the [LAN bind](#lan-bind). The
 [licensing gate](#licensing-gate) and [multi-session document ownership](#multi-session-document-ownership)
-shipped dark and are now on. The `.docx` and Cowork switches still clean up after earlier versions. Each one's ADR is listed under
+shipped dark and are now on. The Cowork switch still cleans up after earlier versions. Each one's ADR is listed under
 [Internals → Decisions by topic](maps/internals.md#decisions-by-topic).
 
 ## .docx support
 
-Opening and saving Word documents. It ships dark: a release refuses `.docx` files with a message,
-and the `.docx`-only MCP tools are not offered. To work on a Word document, save a copy from Word
-as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it; an HTML file opens
-read-only. See [Supported formats](user-guide.md#supported-formats) and
-[ADR-053](decisions.md#adr-053-docx-ships-dark).
+Tandem does not open or save Word documents, and no work towards it is planned. It once did, and
+[ADR-060](decisions.md#adr-060-word-support-is-dropped) records why that ended. To work on a Word
+document, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to
+review it; an HTML file opens read-only. See [Supported formats](user-guide.md#supported-formats).
 
 ## Cowork setup
 

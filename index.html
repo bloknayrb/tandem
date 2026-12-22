@@ -6,7 +6,7 @@
     <!--
       **`img-src` only, and that narrowness is the point (#1420).**
 
-      A document is untrusted content — people open `.md` and `.docx` files they
+      A document is untrusted content — people open `.md` and `.pmd` files they
       were sent — and until this line an image in one could name any host. The
       browser fetched it on render, with no click and no paste: a tracking pixel
       confirming the file was opened and from which IP, or a GET at a LAN device
@@ -26,9 +26,8 @@
       has no business risking. Absent directives stay unrestricted precisely
       because narrowing them is a separate decision with a separate blast radius.
 
-      `data:` is required — `.docx` embeds arrive as base64 rasters (see
-      `safeImageEmbed` in `server/file-io/docx-export.ts`), and dropping it would
-      blank every imported Word image. `blob:` matches the Tauri list.
+      `data:` is required — pasted and embedded images arrive as base64 rasters,
+      and dropping it would blank them. `blob:` matches the Tauri list.
 
       NOT closed by this: `'self'` still permits `http://127.0.0.1:<port>/…`, so
       a document can still make the app GET its own origin. Reads there are
@@ -181,7 +180,7 @@
         --tandem-author-claude-border: #c2613e;
         /* File-type pip colors for the new-tab launcher recents list. These are
            6px decorative dots (non-text → WCAG text-contrast does not gate).
-           .md/.docx reuse the author tokens; .txt/.html get their own identity
+           .md reuses the author token; .txt/.html get their own identity
            so they don't read as authorship. Light seeds are taken verbatim from
            the Claude Design a7 bundle; dark variants below derive from these by
            applying the same light→dark lightness lift the author-user token uses

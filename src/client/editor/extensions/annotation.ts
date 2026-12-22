@@ -474,7 +474,7 @@ export const AnnotationExtension = Extension.create<{ ydoc: Y.Doc | null }>({
 
         view(editorView) {
           // Coalesce bursts of Y.Map observer fires into a single rebuild —
-          // initial sync (force-reload, session restore, docx import) can fire
+          // initial sync (force-reload, session restore) can fire
           // the observer hundreds of times per tick, each rebuilding O(n).
           let rafId: number | null = null;
           let rebuiltSinceMount = false;

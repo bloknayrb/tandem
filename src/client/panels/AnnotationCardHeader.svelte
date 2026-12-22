@@ -165,7 +165,7 @@ const glyphFill = $derived(glyph.filled ? getHighlightSwatchColor(annotation) : 
   </span>
 </div>
 
-<!-- Reviewer attribution byline. Imports carry the original Word commenter's
+<!-- Reviewer attribution byline. Imports carry the original commenter's
      name; surfacing it lets the user decide which reviewer's comments to
      promote without opening the source file.
 

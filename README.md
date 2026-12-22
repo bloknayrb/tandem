@@ -93,7 +93,7 @@ Either way, the rest is the same:
 
 - Multiple documents open in tabs, with `.md`, `.markdown`, `.txt`, `.html` and [Portable Markdown](https://portablemarkdown.com/) `.pmd` support (HTML opens read-only, for reading and annotating; a `.pmd` saves only when you press Save or ask Claude to, keeping the file's styles, images, comments and signatures). Markdown means CommonMark plus GitHub Flavored Markdown; `[[wikilinks]]` and `![[embeds]]` are saved as literal text, so Obsidian, Logseq and Foam vaults are not a supported input for this release.
 - Tandem snapshots a file before its first write, so you can restore the original from inside the app.
-- Word (`.docx`) files are not supported in this version. Word support wasn't reliable enough for serious work, so it has been taken out of the app for now; to bring a Word document in, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only.
+- Word (`.docx`) files are not supported, and there are no plans to add them. To bring a Word document in, save a copy from Word as Plain Text (`.txt`) to edit it, or as Web Page (`.html`) to review it read-only.
 - From Google Docs, choose **File → Download → Markdown (.md)** and open that file. Tandem edits the copy, not the Google Doc.
 - A scratchpad (`Ctrl+N` on desktop; the **+** button in the tab bar in the browser build, where the browser itself owns `Ctrl+N`) for drafts you don't want to save to disk.
 - A command palette (`Ctrl+Shift+P`) with fuzzy search, ranked by how well each result matches.

@@ -837,9 +837,9 @@ describe("/api/mode endpoint validation", () => {
 
 // ── Cross-document ledger collision (the reason keys are document-scoped) ────
 //
-// `importAnnotationId` hashes only commentId + range + body text — no path, by
-// design, so re-importing the same .docx dedupes instead of accumulating. The
-// consequence is that the SAME Word comment living in two files carries ONE id.
+// An imported note's id hashes only commentId + range + body text — no path, by
+// design, so re-importing the same file dedupes instead of accumulating. The
+// consequence is that the SAME file comment living in two files carries ONE id.
 // Under a bare-id ledger key, surfacing it from document A silently dropped it
 // from document B: one client, no restart, no multi-session involved. Promotion
 // bumps `rev`, not `editedAt`, so the re-surface hatch never fired either.
@@ -1090,7 +1090,7 @@ describe("InboxPollContext (#1702)", () => {
   // surfaced — the imported-Word-comment collision document scoping exists for.
   it("the handler scopes BOTH ledgers by the polled document, not the active one", async () => {
     setCtrlMode("tandem");
-    // Same annotation id and reply id in two files (one imported .docx comment).
+    // Same annotation id and reply id in two files (one imported comment).
     const docA = setupDoc("inbox-ctx-doc-a", "Hello world");
     writeCommentAndReply(docA);
     const docB = setupDoc("inbox-ctx-doc-b", "Hello world");

@@ -23,8 +23,7 @@
  * `tandem_restoreBackup` is `write`; its list mode (no `backup`) is a read and
  * takes no check. `tandem_checkInbox` is `read` here and scoped in PR 2 (ownership design §6).
  * The design's table also names deprecated `flag` / `suggest` stubs: no such
- * tools are registered, so they have no row. `tandem_applyChanges` and
- * `tandem_convertToMarkdown` are registered only where `.docx` is on.
+ * tools are registered, so they have no row.
  */
 export type ToolMode = "write" | "take" | "reply" | "owner-only" | "status" | "read";
 
@@ -41,12 +40,10 @@ export const TOOL_MODES: Readonly<Record<string, ToolModeEntry>> = {
   tandem_edit: w,
   tandem_appendContent: w,
   tandem_editList: w,
-  tandem_applyChanges: w,
   tandem_restoreBackup: w,
   tandem_save: w,
   tandem_rename: w,
   tandem_close: w,
-  tandem_convertToMarkdown: w,
   tandem_comment: w,
   tandem_resolveAnnotation: w,
   tandem_removeAnnotation: w,

@@ -311,7 +311,7 @@ const THREAD_NOT_OWNED_REMEDY =
  * forget one (#1000 security review R1):
  *   1. only a Claude-facing `comment` parent exposes replies at all (#1619);
  *   2. the reply's author is `"user"` or `"claude"`, written as an allow-list:
- *      an imported Word reply (`"import"`), an unknown author and a missing
+ *      an imported reply (`"import"`), an unknown author and a missing
  *      one are all withheld (#2460). Pull cannot copy push's user-only rule,
  *      because `tandem_getAnnotations` and `tandem_exportAnnotations` return
  *      Claude's own replies; and
@@ -319,7 +319,7 @@ const THREAD_NOT_OWNED_REMEDY =
  *      (`replyPrivacyAllows`, shared with the push gate), so a private reply
  *      stays stripped after a note→comment promotion and a non-boolean value
  *      (`"true"`, `1`, `null`, …) fails closed (#2460).
- * This is the only copy of the author rule on the pull side: `file-io/docx.ts`
+ * This is the only copy of the author rule on the pull side: `file-io/annotation-report.ts`
  * and `inbox-selection.ts`'s `replyWaits` restate the privacy half only,
  * because their input has already passed here.
  * The replies Y.Map is only walked for a Claude-facing comment.
@@ -722,7 +722,7 @@ export function registerAnnotationTools(server: McpServer): void {
         results = results.filter((a) => !hideFromAI(a, modeState));
 
         // ADR-027 + #1000: only comment parents expose replies, and `private`
-        // replies (note-authored or imported Word threads) are stripped even
+        // replies (note-authored or imported threads) are stripped even
         // after a note→comment promotion. `channelVisibleReplies` enforces both
         // gates so this read site can't drift from the export path / observer.
         // The trailing Solo filter hides a user's own reply on a Claude comment

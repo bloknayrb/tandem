@@ -168,7 +168,7 @@ function imageFallbackToken(state: MdCoreState, tok: MdToken): MdToken {
  * F5, no longer a limitation (#1664): a solo image hoisted inside a `listItem`
  * used to yield `listItem(paragraph(empty), image)`, because the client
  * `listItem` required a `paragraph` head and `createAndFill` supplied one. The
- * note here reasoned that the server's `.docx` import independently produces a
+ * note here reasoned that the server's importer independently produces a
  * bare `listItem > image` and the two "converge after a save/reload anyway".
  * They did not converge: that bare shape was the one the schema REJECTED, and a
  * rejection is answered by deleting the node out of the shared Y.Doc. `listItem`

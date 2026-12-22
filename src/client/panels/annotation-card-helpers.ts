@@ -3,8 +3,8 @@ import type { AgentIdentity, Annotation } from "../../shared/types";
 import { agentBylineLabel } from "../utils/agentLabel";
 
 /**
- * Whether a record should PRESENT as an import — either because it carries a
- * `.docx` reviewer's name that survived whatever happened to `author`, or
+ * Whether a record should PRESENT as an import — either because it carries an
+ * imported reviewer's name that survived whatever happened to `author`, or
  * because it is simply still stored as one.
  *
  * `promotedAnnotation` rewrites `author: "import" -> "user"` so the user can
@@ -151,8 +151,7 @@ export function getCardLabel(ann: Annotation): string {
  *
  * Extracted rather than left inline in `AnnotationCard.svelte` so the `import`
  * branch is reachable from a unit test. The other two are pinned end-to-end by
- * `annotation-lifecycle.spec.ts`, but rendering an imported card needs a
- * `.docx` import, so that branch would otherwise be covered by nothing.
+ * `annotation-lifecycle.spec.ts`, but no shipped format imports comments today, so that branch would otherwise be covered by nothing.
  *
  * The review-target override (`--tandem-accent-bg`) is NOT here: it is a state,
  * not a taxonomy row, and it belongs with the rest of the card's state styling.

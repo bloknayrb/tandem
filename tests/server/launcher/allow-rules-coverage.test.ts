@@ -49,8 +49,6 @@ describe("launched-session allow rules cover every Tandem tool (#2286)", () => {
       "tandem_save",
       "tandem_rename",
       "tandem_close",
-      "tandem_convertToMarkdown",
-      "tandem_applyChanges",
       "tandem_exportAnnotations",
       "tandem_restoreBackup",
       "tandem_removeAnnotation",

@@ -286,8 +286,8 @@ function unescapeMarkdown(quote: string): string {
  *
  * **`kind` decides the heading-INTERIOR term (#1766 follow-up), and it is a
  * required parameter so forgetting it is a compile error.** A `"replacement"`
- * stores `suggestedText`, which the editor's accept and the `.docx` apply both
- * turn into a verbatim replacement of the stored flat span — so a replacement
+ * stores `suggestedText`, which the editor's accept
+ * turns into a verbatim replacement of the stored flat span — so a replacement
  * whose interior steps over a `"## "` deletes the heading, exactly as
  * `tandem_edit` did before #1766. A `"comment"` writes nothing and keeps the
  * endpoint-only rule, because a comment spanning a section is legal.

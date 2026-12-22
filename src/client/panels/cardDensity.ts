@@ -38,10 +38,9 @@
  * `isEditing`: a stub stays a pip. Reading/acting on a stubbed annotation happens
  * after the viewport widens (the narrow band shows a full card) or via the side
  * rail. A click-to-side-rail affordance for the pip is a tracked follow-up, NOT
- * part of C-2's density scope. Imports (which would lose their byline in a pip)
- * are unaffected: imports are .docx-only and .docx uses the legacy full|off
- * margin path — it never enters the narrow/stub continuum — so `author` is not
- * an input here (plan [F4] import carve-out dropped as unreachable).
+ * part of C-2's density scope. An imported comment would lose its byline in a
+ * pip. No shipped format imports comments today, so `author` is not an input
+ * here; an importer that lands should decide that case.
  */
 import type { MarginMode } from "../layout/editor-stage.svelte";
 

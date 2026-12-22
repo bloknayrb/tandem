@@ -7,7 +7,6 @@ import { BYO_MODELS_ENABLED, Y_MAP_ANNOTATION_REPLIES } from "../../shared/const
 import type { Annotation, AnnotationReply, TandemMode } from "../../shared/types";
 import { isPendingReviewTarget } from "../../shared/types";
 import { scrollFade } from "../actions/scrollFade.svelte.js";
-import ApplyChangesButton from "../components/ApplyChangesButton.svelte";
 import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { createAgentLabel } from "../hooks/useAgentLabel.svelte";
 import { type AnnotationSortMode, sortAnnotations } from "../hooks/useAnnotationOrder.js";
@@ -48,7 +47,6 @@ interface Props {
   annotations: Annotation[];
   editor: TiptapEditor | null;
   ydoc: Y.Doc | null;
-  activeDocFormat?: string;
   documentId?: string;
   activeAnnotationId: string | null;
   onActiveAnnotationChange: (id: string | null) => void;
@@ -79,7 +77,6 @@ let {
   // here — App.svelte passes the editor to the lifted useAnnotationReview.
   editor: _editor,
   ydoc,
-  activeDocFormat,
   documentId,
   activeAnnotationId,
   // The lifted review writes activeAnnotationId directly via App.svelte's setter,
@@ -822,11 +819,6 @@ function handleRailBackgroundClick(e: MouseEvent) {
       filterStatus = "all";
     }}
   />
-
-  <!-- Apply as tracked changes (docx only) -->
-  <div style="padding: var(--tandem-space-1) var(--tandem-space-4) 0;">
-    <ApplyChangesButton {annotations} {activeDocFormat} {documentId} />
-  </div>
 
   <!-- Batch-promote bar: appears when one or more imported notes are checked. -->
   <BatchPromoteBar

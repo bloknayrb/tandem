@@ -7,7 +7,6 @@ aliases: [Architecture, System architecture, How Tandem is built]
 
 [Home](README.md) › [Internals](maps/internals.md)
 
-> **`.docx` ships dark ([ADR-053](decisions.md#adr-053-docx-ships-dark), 2026-09-24).** A release build refuses `.docx` files and registers neither `.docx`-only MCP tool. The `.docx` material below still describes the code accurately, because the code stays merged and tested behind `DOCX_ENABLED`, but none of it is reachable in a shipped Tandem until the flag flips.
 
 ## Contents
 
@@ -51,7 +50,7 @@ graph TB
     Claude <-->|MCP HTTP :3479<br/>tool calls| Tandem
     Claude <-->|stdio<br/>channel notifications| Shim
     Shim <-->|SSE + HTTP<br/>events + replies| Tandem
-    Tandem -->|fs read/write| Files["Local Files<br/>.md .markdown .txt .pmd<br/>.html .htm .docx"]
+    Tandem -->|fs read/write| Files["Local Files<br/>.md .markdown .txt .pmd<br/>.html .htm"]
 ```
 
 Tandem is a single Node.js process that serves three roles simultaneously:
@@ -91,7 +90,7 @@ graph LR
         FO["documents/open.ts<br/>(open pipeline + named entries)"]
         YDoc["Y.Doc per room<br/>(one per open document)"]
         PushLiveness["push-liveness.ts<br/>(consumer heartbeat counters,<br/>diagnostics only)"]
-        FileIO["File I/O<br/>markdown, txt, docx"]
+        FileIO["File I/O<br/>Markdown, txt, pmd"]
     end
 
     subgraph "Channel Shim (subprocess)"
@@ -188,15 +187,15 @@ Claude calls tandem_open("report.md")
       the doc list to Y.Map('documentMeta') in ONE broadcast (ADR-033)
     → Browser receives list, creates tab + provider for room "report-a1b2c3"
 
-Claude calls tandem_open("invoice.docx")
-    → docIdFromPath("invoice.docx") → "invoice-d4e5f6"
+Claude calls tandem_open("invoice.txt")
+    → docIdFromPath("invoice.txt") → "invoice-d4e5f6"
     → New Y.Doc for room "invoice-d4e5f6"
     → activeDocId switches to "invoice-d4e5f6"
     → Browser receives updated list, adds second tab
     → DocumentTabs renders both tabs, second tab active
 
 Claude calls tandem_comment({ from: 10, to: 20, text: "Review this section", documentId: "report-a1b2c3" })
-    → Targets report.md even though invoice.docx is the active document
+    → Targets report.md even though invoice.txt is the active document
 ```
 
 ### Browser Opens a File (HTTP API)
@@ -213,22 +212,7 @@ User clicks "+" in DocumentTabs or drops a file on the editor
     → For uploads: synthetic upload:// path, readOnly=true, no disk save
 ```
 
-### Opening a .docx with Word Comments
-
-Ships dark ([ADR-053](decisions.md#adr-053-docx-ships-dark)): a release refuses `.docx`, so this flow runs only where `docxEnabled()` is on (tsx/vitest with `TANDEM_DOCX=1`, or after the re-enable).
-
-```
-tandem_open("report.docx")
-    → documents/open.ts detects .docx format
-    → docx adapter converts HTML → Y.Doc (mammoth.js in worker thread)
-    → docx-comments.ts extracts <w:comment> elements via JSZip
-    → For each comment: resolves w:commentRangeStart/End to flat text offsets
-    → anchoredRange() creates CRDT-anchored positions
-    → Annotations created as private notes (type "note", author "import", audience "private")
-    → User batch-promotes them (BatchPromoteBar) into user comments the AI can then see
-```
-
-### Annotation Writes: Three Surfaces, One Guarded Seam
+### Annotation Writes: Two Surfaces, One Guarded Seam
 
 Annotations are not written through a single path, and the difference is a
 privacy boundary rather than an accident of layering. ADR-027's guard exists to
@@ -252,11 +236,6 @@ actions deliberately do not cross it.
        which re-checks the toggle's match on the server first, #2553)
        Same underlying mechanisms the lifecycle uses, reached directly, because
        a user replying in their own note thread must not hit Claude's guard.
-
-3. .docx import -- a third surface entirely
-   file-io/docx-comments.ts -> withInternal(...) -> map.set, author: "import"
-       Touches neither the lifecycle nor its mechanisms. ADR-035 Unit 8h
-       DECLINED bringing it inside; see that amendment for why.
 ```
 
 **Do not "fix" surface 2 by routing it through `AnnotationLifecycle`.** That
@@ -318,7 +297,7 @@ On server startup, `listSessionFilePaths()` scans the session directory and `res
 
 ### OS File-Association Open
 
-When the Tauri desktop app is launched via the OS file-association handler (double-clicking a `.md` / `.markdown` / `.txt` / `.html` file in Finder, Explorer, or a Linux file manager; `.docx` is registered only when ADR-053's re-enable flips `DOCX_ENABLED`), the file path reaches the editor via three platform-specific routes:
+When the Tauri desktop app is launched via the OS file-association handler (double-clicking a `.md` / `.markdown` / `.txt` / `.html` file in Finder, Explorer, or a Linux file manager), the file path reaches the editor via three platform-specific routes:
 
 ```
 Cold start, Windows / Linux:
@@ -373,7 +352,7 @@ Both OS entry points share one path validator, `validate_open_candidate` (extens
 
 `validate_open_candidate` owns **every** path-shaped check — the Windows NTFS alternate-data-stream colon scan, UNC rejection, the extension allowlist, and `is_file()` — and the first two run *before* `is_file()` deliberately: `is_file()` on `\\host\share\…` performs the SMB handshake, so a gate placed after it would leak an NTLM hash from the shell process on a path the server was always going to refuse. The ADS scan lives in the validator rather than in `extract_file_arg` for the same reason the extension check does: `classify_opened_url` is unconditionally compiled, so a future Windows or Linux Opened / deep-link handler would otherwise inherit the extension and `is_file()` checks with no ADS scan.
 
-Sharing the validator also made the extension list a **shared contract**, so it must match the server's `BASE_EXTENSIONS` (plus `.docx` only when `DOCX_ENABLED` is on) exactly — pinned by `tests/build/file-association-alignment.test.ts`, which asserts set equality rather than a subset. The first version of the shared validator omitted `.htm`, which the server accepts, and that silently made a `.htm` refusable via "Open With" or a Dock drop while the same file dropped on the *window* still opened (`useTauriFileDrop.svelte.ts` validates against the server list). A per-surface difference in what counts as an openable file is not a policy anyone chose; it is what an inline check drifting from a constant looks like. Note this is separate from what the OS *advertises*: `tauri.conf.json#bundle.fileAssociations` stays deliberately narrower (no `.htm`), and that asymmetry is a product choice.
+Sharing the validator also made the extension list a **shared contract**, so it must match the server's `SUPPORTED_EXTENSIONS` exactly — pinned by `tests/build/file-association-alignment.test.ts`, which asserts set equality rather than a subset. The first version of the shared validator omitted `.htm`, which the server accepts, and that silently made a `.htm` refusable via "Open With" or a Dock drop while the same file dropped on the *window* still opened (`useTauriFileDrop.svelte.ts` validates against the server list). A per-surface difference in what counts as an openable file is not a policy anyone chose; it is what an inline check drifting from a constant looks like. Note this is separate from what the OS *advertises*: `tauri.conf.json#bundle.fileAssociations` stays deliberately narrower (no `.htm`), and that asymmetry is a product choice.
 
 **Rejections have exactly one delivery surface: the `STARTUP_REJECTION` buffer.** Every entry point that refuses a candidate — or, since #1416, accepts one and then fails to open it **over `/api/open`** — calls `surface_startup_rejection`, which buffers the stable, path-free reason code and *then* emits a **payload-free** `startup-file-rejected` event. The failure half adds one code, `open-failed`, covering a non-2xx from `/api/open`, a transport failure, and an open that arrived after the app stopped trying to start the server; the give-up is a latch (`SIDECAR_GAVE_UP`, set under the `PendingOpens` mutex and cleared by any new start attempt), never a deletion of the pending-open queue, because the retry path exists to deliver that queue. **The `/api/open` qualifier is load-bearing, not hedging: it covers the warm-start, drain and Apple-Event routes only.** The argv cold start never posts — it hands the path to the sidecar as `TANDEM_OPEN_FILE`, and `startup-file.ts#maybeOpenStartupFile` catches an `openFromDisk` throw, `console.error`s and returns false, so a 60 MB `.md` double-clicked on Windows or Linux still lands the user on `welcome.md` with the reason in the sidecar log alone. That door is a known gap, not a covered one. The client (`utils/startup-rejection.ts`, wired from `App.svelte`) treats that event purely as a nudge — "something is buffered, don't wait for the next init" — and both it and the init-time drain read through `get_startup_rejection`, which **takes**. So a nudge nobody hears costs one dropped event, not a lost toast, and a doubled nudge cannot double-toast.
 
@@ -599,7 +578,7 @@ The plugin monitor (`src/monitor/index.ts`) is a shipped, installable alternativ
 
 `main()` connects to `GET /api/events` (the same SSE endpoint used by the channel shim) and writes one **payload-free wake line** per event to stdout — the event type plus an instruction to call `tandem_checkInbox`, never the content. Claude Code routes each stdout line to the user as a plugin notification — no polling, no `--dangerously-load-development-channels` flag required.
 
-**Payload-free is a contract, not an implementation detail** ([ADR-049](decisions.md) decision 2, extended to this path in #1354). Until #1354 the line was `formatEventContent(event)`, which carries the annotation body, a verbatim document slice, chat text, selected text, the filename and `[doc: <documentId>]` — and a stdout line here becomes an *unsolicited* model turn, so that was content pushed at a model that had not asked for it. The three reasons it is now a wake, ascending: a line with no content cannot leak content (the sharp case is a `.docx` import, where "Send to Claude" promotes Word comment bodies onto this emit branch); a model that answers from the payload never calls `tandem_checkInbox`, so the item is never marked surfaced and is re-reported; and wakes are lossy under load, so answering from one means answering from a view the model cannot discover is partial (measured on the self-armed `ws` watch — `monitor-self-arm-probe.md` — and transferred here because the loss is in the stdout→notification half the two paths share, including the same host-side rate limiter; a burst has not been run on this path).
+**Payload-free is a contract, not an implementation detail** ([ADR-049](decisions.md) decision 2, extended to this path in #1354). Until #1354 the line was `formatEventContent(event)`, which carries the annotation body, a verbatim document slice, chat text, selected text, the filename and `[doc: <documentId>]` — and a stdout line here becomes an *unsolicited* model turn, so that was content pushed at a model that had not asked for it. The three reasons it is now a wake, ascending: a line with no content cannot leak content (the sharp case is an imported comment, where "Send to Claude" promotes someone else's words onto this emit branch); a model that answers from the payload never calls `tandem_checkInbox`, so the item is never marked surfaced and is re-reported; and wakes are lossy under load, so answering from one means answering from a view the model cannot discover is partial (measured on the self-armed `ws` watch — `monitor-self-arm-probe.md` — and transferred here because the loss is in the stdout→notification half the two paths share, including the same host-side rate limiter; a burst has not been run on this path).
 
 The monitor still consumes the **full** stream rather than `?filter=wake`, because `flushAwareness` needs `event.documentId` to attribute the "Claude is working" indicator to a document and a wake frame carries none. The payload stays inside the monitor process. Dropping per-document awareness here is the one remaining step to making it a `?filter=wake` consumer outright.
 
@@ -732,7 +711,6 @@ Each Y.Map has observers attached by different subsystems. Understanding who own
 | `annotationReplies` | Server event queue | `events/observers/replies.ts`, via `observers/factory.ts` | Emit reply events |
 | `documentMeta` (CTRL_ROOM) | Client Svelte hook | `yjsSync.svelte.ts` → `handleDocumentListRef` | Sync tab list from server broadcasts (CTRL_ROOM) |
 | `documentMeta` (per-doc) | Client Svelte hook | `yjsSync.svelte.ts` → `setupTabObservers()` | Sync readOnly flag per tab |
-| `documentMeta` → `fidelityReport` (per-doc) | Client Svelte component | `src/client/components/FidelityReportBanner.svelte` | Render the `.docx` fidelity notice (#1145). **No server-side observer** — server write-only (open/reload/save), client read-only. |
 
 **Force-reload (`force: true`)** clears the awareness maps, repopulates content and remaps every annotation onto the new content (`documents/reload-remap.ts`, #2269) in a single `doc.transact()` (see `clearAndReload` in `documents/populate.ts`). The annotation maps are never cleared. The Y.Doc instance, Hocuspocus room, and client connections survive. Client-side observers survive because they reference the same Y.Doc/Y.Map instances. Server event queue observers are defensively re-attached via `attachObservers()` (idempotent -- detaches existing first).
 
@@ -750,7 +728,7 @@ Three coordinate systems, unified in dedicated position modules:
 
 - **The unit is a UTF-16 code unit, not a character.** The flat text is an ordinary JavaScript string (`extractText` joins delta inserts) and every offset is an index into it, so one astral character — an emoji, most CJK extension B — is *two* units wide. That is why `validateRange`'s check order ends in a surrogate-safe test, and why an offset landing between the two halves of a pair is a rejection (`reason: "surrogate"`) rather than something to round off. See Critical Rule 4 for the three stored/derived-offset callers exempted from it and the one that snaps outward instead.
 - **Only a heading that is a direct child of the fragment root carries its `#` prefix.** `extractTextWithBreaks` (`src/server/mcp/document-model.ts`) special-cases `nodeName === "heading"` in its heading branch, inside its loop over the root fragment; a heading nested inside a blockquote, list item or any other container is reached through `collectElementFlat`, which has no heading branch at all and emits the text bare. So "flat offsets include heading prefixes" is true of top-level headings and false of nested ones — do not compute a prefix width from the heading level alone.
-- **A range's INTERIOR is checked against heading prefixes by every caller that eventually rewrites the span; only the plain-comment arms keep the endpoint-only rule.** `validateRange`'s `rejectHeadingOverlap` resolves the two endpoints and rejects either one landing inside a prefix; that alone let a range step straight over `"## "` and delete the heading (#1766), so `tandem_edit` additionally passes `rejectHeadingInterior`, which ORs in `rangeOverlapsHeadingPrefix` (`src/shared/positions/ydoc.ts`) — a top-level walk, complete because a nested heading contributes no prefix. The two annotation-creating callers, `YDocStore.anchorRange` (`tandem_comment`) and `src/server/local-model/tools.ts`, pass it on their **suggestion** arm only — a stored `suggestedText` is a rewrite of the same flat span deferred to Accept, and both consumers (the editor's `deleteRange` + insert, and `docx-apply`'s `flatText.slice(from, to)` replacement) take that span verbatim, so a suggestion stepping over a prefix deletes the heading exactly as `tandem_edit` used to. #1766's original rationale — "annotation creation writes no text" — held only for the plain-comment half, which still keeps the endpoint-only rule: a comment spanning a section is legal, and "target the text content only" is not advice its author can follow. Both creators take the arm as a **required** discriminant (`purpose` / `kind`), so a new one cannot default into the wrong half. Since #1626 the reply seam's `{kind: "replacement"}` arm (`replyForClaude`) and the edit path (`editPendingAnnotation`, reached by `tandem_editAnnotation`'s `newText`) screen it too, through one shared `screenSuggestionSpan` over the record's live span (the `refreshRange` result, or the stored range when that refresh answers `degraded` or `failed`), and its refusal names a `cause` (`"heading" | "unresolvable"`).
+- **A range's INTERIOR is checked against heading prefixes by every caller that eventually rewrites the span; only the plain-comment arms keep the endpoint-only rule.** `validateRange`'s `rejectHeadingOverlap` resolves the two endpoints and rejects either one landing inside a prefix; that alone let a range step straight over `"## "` and delete the heading (#1766), so `tandem_edit` additionally passes `rejectHeadingInterior`, which ORs in `rangeOverlapsHeadingPrefix` (`src/shared/positions/ydoc.ts`) — a top-level walk, complete because a nested heading contributes no prefix. The two annotation-creating callers, `YDocStore.anchorRange` (`tandem_comment`) and `src/server/local-model/tools.ts`, pass it on their **suggestion** arm only — a stored `suggestedText` is a rewrite of the same flat span deferred to Accept, and its consumer (the editor's `deleteRange` + insert) takes that span verbatim, so a suggestion stepping over a prefix deletes the heading exactly as `tandem_edit` used to. #1766's original rationale — "annotation creation writes no text" — held only for the plain-comment half, which still keeps the endpoint-only rule: a comment spanning a section is legal, and "target the text content only" is not advice its author can follow. Both creators take the arm as a **required** discriminant (`purpose` / `kind`), so a new one cannot default into the wrong half. Since #1626 the reply seam's `{kind: "replacement"}` arm (`replyForClaude`) and the edit path (`editPendingAnnotation`, reached by `tandem_editAnnotation`'s `newText`) screen it too, through one shared `screenSuggestionSpan` over the record's live span (the `refreshRange` result, or the stored range when that refresh answers `degraded` or `failed`), and its refusal names a `cause` (`"heading" | "unresolvable"`).
 - **The exclusive end is not exclusive for the heading check, and that is deliberate.** `to` equal to the *first* character of a heading prefix is rejected as `HEADING_OVERLAP` even though `[from, to)` does not include it, because `resolveToElement(to)` lands at offset 0 of the heading block and reports `clampedFromPrefix`. It is what stops `tandem_edit` swallowing the `\n` that separates a paragraph from the heading below it. On `"para\n## Head\nnext"` the heading block starts at 5, so `[0, 5)` is refused while `[0, 4)` is accepted.
 
 All conversions go through `src/server/positions.ts` (server) and `src/client/positions.ts` (client). Shared types live in `src/shared/positions/`.
@@ -1170,7 +1148,7 @@ See [docs/decisions.md](decisions.md) for the full list of Architecture Decision
 - Tiptap over ProseMirror direct
 - Hocuspocus for Yjs WebSocket
 - MCP over REST for Claude integration
-- .docx handling — review-only in ADR-004, editable with write-back since #576
+- .docx handling — review-only in ADR-004, editable since #576, dropped in ADR-060
 - Node-anchored ranges for overlays
 - console.error for server logs
 - Y.Map for annotations
@@ -1188,7 +1166,7 @@ Detailed file-level listing for navigating the codebase. For architectural conte
 - `index.ts` -- Entry point, starts MCP HTTP on :3479 and Hocuspocus WebSocket on :3478 (stdio fallback via `TANDEM_TRANSPORT=stdio`)
 - `positions.ts` -- Unified position/coordinate module: `validateRange`, `anchoredRange`, `resolveToElement`, `refreshRange`, `flatOffsetToRelPos`/`relPosToFlatOffset`
 - `notifications.ts` -- Toast notification system: ring buffer of `NotificationPayload` objects, `pushNotification()` + `subscribe()`/`unsubscribe()` for SSE consumers
-- `mcp/` -- MCP tool definitions (document, annotations, navigation, awareness), `document-store.ts` (`YDocStore` -- the per-document handle MCP annotation handlers work through; its Y.Doc and annotations Y.Map are `#private`, so every operation is a named method), `document-service.ts` (shared document lifecycle helpers: `closeDocumentById`, `broadcastStoreReadOnly()`), `server.ts` (MCP transport + Express composition + static file serving from `dist/client/`, `snapshotToolCount()` for diagnostic tool census, `findRepoFile()` for locating bundled docs), `transport-registry.ts` (live MCP sessions keyed by `Mcp-Session-Id` — one `McpServer` per session, LRU cap + idle reaper; ADR-045), `../sessions/context.ts` (`AsyncLocalStorage` carrying the calling Claude session id and, with ownership on, the transport's owner record into each request), `../sessions/caller.ts` (the caller resolver `withErrorBoundary` calls once per tool call — the only reader of the context getters), `../sessions/ownership.ts` (multi-session ownership's owner records, attachment and lapse, and the ownership map; ADR-054, on since the flip), `../sessions/log-id.ts` (session ids in log lines, hashed while ownership is on), `../ownership-flag.ts` (`ownershipEnabled()`, the `__OWNERSHIP_ENABLED__` define), `api-routes.ts` (REST API: `GET /api/info`, `/api/open`, `/api/upload`, `/api/close`, `POST /api/scratchpad`, `GET /api/notify-stream`), `routes/info.ts` (`makeInfoHandler()` factory for `GET /api/info` — loopback-gated fields, token mtime, `changelogPath`, `workflowsPath`, `welcomePath`, `licensePath`), `routes/diagnostics.ts` (`makeDiagnosticsHandler()` factory for `GET /api/diagnostics` — embedded `runDoctor()` report for the About tab's Copy Diagnostics button; loopback-only, cwd-dependent checks filtered, single-flight), `routes/scratchpad.ts` (handler for `POST /api/scratchpad`), `channel-routes.ts` (channel endpoints: `/api/channel-*`, `/api/events`), `docx-apply.ts` (MCP tool definitions for `tandem_applyChanges` and `tandem_restoreBackup`)
+- `mcp/` -- MCP tool definitions (document, annotations, navigation, awareness), `document-store.ts` (`YDocStore` -- the per-document handle MCP annotation handlers work through; its Y.Doc and annotations Y.Map are `#private`, so every operation is a named method), `document-service.ts` (shared document lifecycle helpers: `closeDocumentById`, `broadcastStoreReadOnly()`), `server.ts` (MCP transport + Express composition + static file serving from `dist/client/`, `snapshotToolCount()` for diagnostic tool census, `findRepoFile()` for locating bundled docs), `transport-registry.ts` (live MCP sessions keyed by `Mcp-Session-Id` — one `McpServer` per session, LRU cap + idle reaper; ADR-045), `../sessions/context.ts` (`AsyncLocalStorage` carrying the calling Claude session id and, with ownership on, the transport's owner record into each request), `../sessions/caller.ts` (the caller resolver `withErrorBoundary` calls once per tool call — the only reader of the context getters), `../sessions/ownership.ts` (multi-session ownership's owner records, attachment and lapse, and the ownership map; ADR-054, on since the flip), `../sessions/log-id.ts` (session ids in log lines, hashed while ownership is on), `../ownership-flag.ts` (`ownershipEnabled()`, the `__OWNERSHIP_ENABLED__` define), `api-routes.ts` (REST API: `GET /api/info`, `/api/open`, `/api/upload`, `/api/close`, `POST /api/scratchpad`, `GET /api/notify-stream`), `routes/info.ts` (`makeInfoHandler()` factory for `GET /api/info` — loopback-gated fields, token mtime, `changelogPath`, `workflowsPath`, `welcomePath`, `licensePath`), `routes/diagnostics.ts` (`makeDiagnosticsHandler()` factory for `GET /api/diagnostics` — embedded `runDoctor()` report for the About tab's Copy Diagnostics button; loopback-only, cwd-dependent checks filtered, single-flight), `routes/scratchpad.ts` (handler for `POST /api/scratchpad`), `channel-routes.ts` (channel endpoints: `/api/channel-*`, `/api/events`), `restore-backup.ts` (`tandem_restoreBackup`)
 - `events/` -- Channel event infrastructure: `types.ts` (TandemEvent definitions), `queue.ts` (Y.Map observers + circular buffer + subscriber-gated payload tracking), `sse.ts` (SSE endpoint handler), `push-liveness.ts` (consumer heartbeat counters — diagnostics only, never Claude's presence), `observers/` (per-map event derivation), `file-sync-registry.ts` (durable-annotation file-watcher binding), `wake-socket.ts` (the self-armed `ws://…/api/wake` transport — ADR-049), `delivery-state.ts` (per-item surfaced/pushed bookkeeping)
 - `yjs/` -- Y.Doc management, the authoritative document state. `lifecycle.ts` is the named `HocuspocusLifecycle` seam (ADR-033) — a leaf module, so `provider.ts` can depend on it with no cycle — assembled and installed by `bootstrap/hocuspocus-lifecycle.ts` before every bind.
 - `mode.ts` -- Solo/Tandem authority (CTRL_ROOM `Y_MAP_MODE`), read by `shouldForwardExternally`
@@ -1200,20 +1178,14 @@ Detailed file-level listing for navigating the codebase. For architectural conte
 - `launcher/` -- Auto-launcher and `supervisor.ts` (writes wake turns on the child's stdin)
 - `license/` -- on from v1.0; `local-model/` -- on from v0.32.0; see CLAUDE.md
 - `file-watcher.ts` -- File change detection: `fs.watch` wrapper with 500ms debounce, self-write suppression (`suppressNextChange`), per-path watcher lifecycle (`watchFile`/`unwatchFile`/`unwatchAll`)
-- `file-io/` -- FormatAdapter interface + registry (`getAdapter`), format converters (markdown, docx, docx-html, docx-comments), `atomicWrite` helper
-- `file-io/doc-backup.ts` -- Pre-overwrite snapshots of user documents (`.md`/`.txt`/`.docx`): first write per path per run copies the on-disk bytes verbatim to `{APP_DATA}/doc-backups/<path-hash>/` (format-agnostic raw-byte copy, so `.docx` snapshots are byte-identical; 3 per path, 30-day boot sweep, 500 MB cap)
-- `file-io/docx-walker.ts` -- Shared offset-tracking walker for document.xml (used by comment extraction and suggestion apply)
-- `file-io/docx-lost-features.ts` -- Read-only detection for the two Word families mammoth reports NOTHING about (#1142 G3): tracked changes (insertions/deletions/moves/formatting revisions) and content-bearing header/footer parts. `scanDocxLostFeatures` resolves the main document part through `_rels/.rels` (not a hardcoded `word/document.xml`) and matches OOXML **local** names (not the `w:` prefix), because both are conventions a real package can violate while mammoth imports it perfectly — a hardcoded reader returns a confident false all-clear. `structuralLossLines` / `scanFailureLines` are kept apart: only the former feeds `FidelityReport.structuralLosses`, which gates the save-time overwrite warning ("couldn't check" is not an existence claim). Counts and fixed strings only — no code path reads `w:author` (PII) or header text
-- `file-io/docx-footnotes.ts` -- Read-only footnote/endnote capture for the import honesty + reconstruction layers (#1123 Tier-A #3). `parseDocxFootnotes` reads real notes from `word/footnotes.xml`/`word/endnotes.xml` (excluding Word's structural separator notes), returning footnote **bodies** keyed by OOXML id (reconstruction) + the endnote count. `footnoteLossLines` emits count-only honesty lines driven off the reconstruction partition (`reconcileFootnoteIds`, in `docx-html.ts`): a footnote that reconstructs gets at most a body-formatting-simplified line, one that won't reconstruct (orphan / mammoth-format drift) gets a structural-loss line, endnotes always get the trailing-list line. Never threads body text into the loss lines (privacy).
-  - **Footnote reconstruction**: import-side, `docx-html.ts#htmlToYDoc` reconciles each captured footnote against mammoth's HTML (inline `[N]` ref **and** trailing back-linked `<li>` **and** a captured body — A∩B∩C), attaches a `footnote-ref` mark `{id, kind}` on the verbatim `[N]` (offset-neutral) and prunes the matching `<li>` (granular — endnote `<li>`s survive), then writes the surviving bodies as a whole-value replace to `Y_MAP_FOOTNOTE_BODIES` under `Y_MAP_DOCUMENT_META` (server-write-only, client/Claude-invisible, same posture as the fidelity report). Export-side, `docx-export.ts#emitFootnoteRef` emits one atomic `FootnoteReferenceRun` per marked run (cursor advances by the verbatim marker length; comment boundaries inside the glyph snap to the edge), falling back to a plain `[N]` superscript when no body is available (never a corrupt bodyless reference). Client mark: `src/client/editor/extensions/footnote-ref.ts` (registered in `buildSchemaExtensions`; the `"footnote-ref"` literal byte-matches `DOCX_INLINE_MARKS`, the delta key, and the `Mark` name).
-- `file-io/docx-capture.ts` -- Structure-and-anchor-aware projection of a docx Y.Doc (`captureModel` → tree + visible text + anchored comments + footnote bodies/refs). Shared substrate for BOTH the 0d round-trip scoreboard and the 0e verifier (extracted from the test harness so "measurement" and "verification" share one definition). Read-only on its input.
-- `file-io/docx-verify.ts` -- Post-write verification (#1123 Phase 0e). `verifyDocxRoundtrips(buffer, liveDoc, ctx, exportComments?)` re-imports the just-regenerated bytes into a throwaway Y.Doc and checks CONTENT retention (visible text + exported comments via the real `prepareExportComments` gate + footnote bodies) before they overwrite the user's file. Returns a scalar/enum verdict (never throws): **blocked** (won't re-open / gutted / gross text loss) aborts the save with the original untouched; **advisory** (a comment/footnote that didn't survive, soft text shortfall) writes + surfaces a louder warning via `FidelityReport.integrityWarnings` + a restore prompt; **ok** otherwise. The block is a RETURNED value so a verifier-internal error can only ever degrade to advisory (a broken verifier never denies a save). The verdict is content-free by construction (privacy); size-gated above 25 MB (rely on the snapshot).
-- `file-io/docx-apply.ts` -- Core logic for applying suggestions as tracked changes via JSZip XML manipulation
+- `file-io/` -- FormatAdapter interface + registry (`getAdapter`), format converters (Markdown, plain text, HTML, `pmd/`), `atomicWrite` helper
+- `file-io/annotation-report.ts` -- The Markdown review report behind `tandem_exportAnnotations` (`exportAnnotations`)
+- `file-io/doc-backup.ts` -- Pre-overwrite snapshots of user documents (`.md`/`.txt`/`.pmd`): first write per path per run copies the on-disk bytes verbatim to `{APP_DATA}/doc-backups/<path-hash>/` (3 per path, 30-day boot sweep, 500 MB cap)
 - `platform.ts` -- Cross-platform helpers: `SESSION_DIR`, `LAST_SEEN_VERSION_FILE`, `freePort()`, `waitForPort()` (TCP port availability polling)
 - `version-check.ts` -- `checkVersionChange()`: compares running version to stored last-seen version, returns `"first-install" | "upgraded" | "current"`
 - `app-data-owner.ts` -- The `owner.json` ownership stamp on the app-data root (#1787): desktop and npm installs use separate roots, and the stamp makes any leftover sharing loud instead of silent; the one-time legacy migration records itself separately in `npm-migration-complete`
 - `shutdown-state.ts` -- `isShuttingDown()` / `markShuttingDown()`, a leaf flag `/health` reads so a server that is shutting down says so in its `status` field (not its HTTP code), and a replacement process is not refused as a duplicate (#1758)
-- `startup-notices.ts` -- Notices raised before any client can connect (ADR-053's `.docx` session drop, and a file watch that failed during boot-time session restore, #1662); `routes/notify-stream.ts` replays them to every notify stream that connects for the rest of the process, deduplicated by `dedupKey`. A watch-lost notice is withdrawn when a later watch of that path succeeds or the document is closed
+- `startup-notices.ts` -- Notices raised before any client can connect (the `.docx` session drop of ADR-053 and ADR-060, and a file watch that failed during boot-time session restore, #1662); `routes/notify-stream.ts` replays them to every notify stream that connects for the rest of the process, deduplicated by `dedupKey`. A watch-lost notice is withdrawn when a later watch of that path succeeds or the document is closed
 - `log-filter.ts` -- The desktop sidecar's console filter (`SUPPRESSED_PATTERNS`, `formatLogLine`) as a pure module, kept out of `index.ts` because importing that file runs the server
 - `log-sanitize.ts` -- `sanitizeForLog()`: strips control characters and bidi overrides from an untrusted string and clamps it to `LOG_FIELD_MAX` before it reaches an operator log line
 - `error-filter.ts` -- `isKnownHocuspocusError()`: the narrow set of ws/Hocuspocus errors that are safe to swallow; anything else still exits the process
@@ -1274,7 +1246,6 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `hooks/useConnectionBanner.svelte.ts` -- Disconnect banner state: tracks prolonged disconnect (>30s), auto-clears on reconnect
 - `ToastContainer` (`src/client/components/`) -- Renders toast notifications from `GET /api/notify-stream` SSE endpoint. Type-differentiated auto-dismiss (error 8s, warning 6s, info 4s), dedup with count badge, max 5 visible. `useNotifications` hook manages EventSource connection.
 - `OnboardingTutorial` (`src/client/components/`) -- Getting-started checklist strip in the top banner stack: three self-ticking items (review, ask, edit), any order, no Next (#1711). `useTutorial` owns the ticks (a user resolve, an outbound comment or chat after arming, a focused local user edit). localStorage persistence, suppressed after completion.
-- `ApplyChangesButton` (`src/client/components/`) -- Browser button for applying tracked changes to `.docx` files (ships dark with `.docx`)
 - `FileOpenDialog` (`src/client/components/`) -- Browser-distribution modal for opening files without Claude (HTML file-upload + recent list). In the desktop app the native picker is used directly instead (see `DocumentTabs` above)
 - `HelpModal` (`src/client/components/`) -- Keyboard shortcuts reference, toggled by `?` (suppressed in text inputs)
 - `components/EmptyState.svelte` -- "No document open" placeholder rendered when no tab is active
@@ -1295,7 +1266,7 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `editor/toolbar/selection-toolbar.ts` -- Positioning logic for the floating selection popup (`computeSelectionToolbarPosition`, `attachSelectionToolbarListener`)
 - `editor/toolbar/highlight-toggle.ts` -- Toggle-highlight logic: creates a new highlight, recolors a matching one in place, or asks the server (`POST /api/remove-annotation`, `highlightToggle: true`) to remove one that already has that color; the browser never deletes from the annotations map (#2553)
 - `actions/clickOutside.svelte.ts` -- Svelte action: fires a handler when a mousedown occurs outside the attached element; used by FormattingToolbar heading dropdown and link input popover
-- `SidePanel` -- Annotation filtering (type/author/status; the "Imported" author chip matches only `.docx` comment imports, which ship dark), bulk accept/dismiss (with confirmation, respects active filters), 3-second undo window on accept/dismiss (`scheduleRemoval`'s 3000 ms timer in `src/client/panels/useAnnotationReview.svelte.ts`), inline annotation editing (pencil button on pending annotations). Moving between annotations from the keyboard is the Alt+] / Alt+[ command pair; there is no separate review mode
+- `SidePanel` -- Annotation filtering (type/author/status; the "Imported" author chip matches comments that came in with a file), bulk accept/dismiss (with confirmation, respects active filters), 3-second undo window on accept/dismiss (`scheduleRemoval`'s 3000 ms timer in `src/client/panels/useAnnotationReview.svelte.ts`), inline annotation editing (pencil button on pending annotations). Moving between annotations from the keyboard is the Alt+] / Alt+[ command pair; there is no separate review mode
 - `panels/FilterBar.svelte` -- Filter controls row: type/author/status chip groups (ChipGroup.svelte, A15) + Clear button (extracted from SidePanel)
 - `panels/BulkActions.svelte` -- Bulk accept/dismiss confirmation UI (extracted from SidePanel)
 - `panels/useAnnotationReview.svelte.ts` -- Annotation review state (the `.svelte.ts` suffix is load-bearing; it is a rune-based hook): the auto-advance of the active annotation, accept/dismiss, undo timers, bulk action handlers (extracted from SidePanel)
@@ -1345,7 +1316,7 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 ### Shared (`src/shared/`)
 
 - `types.ts` -- TypeScript interfaces shared between server and client (includes `editedAt` on Annotation, `ConnectionStatus` enum, `NotificationPayload`)
-- `constants.ts` -- Colors, annotation types, defaults, ports, the openable-extension sets (`BASE_EXTENSIONS`, `extensionsFor()`, `CLIENT_EXTENSIONS`) and the ship-dark literals (`DOCX_ENABLED`, `COWORK_ENABLED`, `LAN_BIND_ENABLED`) and `BYO_MODELS_ENABLED` (on)
+- `constants.ts` -- Colors, annotation types, defaults, ports, the openable extensions (`SUPPORTED_EXTENSIONS`) and the ship-dark literals (`COWORK_ENABLED`, `LAN_BIND_ENABLED`) and `BYO_MODELS_ENABLED` (on)
 - `offsets.ts` -- Flat-text format contract: `headingPrefixLength`, `FLAT_SEPARATOR`
 - `positions/` -- Shared position types: `RangeValidation`, `AnchoredRangeResult`, `PmRangeResult`, `ElementPosition`
 

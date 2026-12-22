@@ -40,9 +40,7 @@ import * as Y from "yjs";
 
 import ConnectionBanner from "../../src/client/components/ConnectionBanner.svelte";
 import ExternalConflictBanner from "../../src/client/components/ExternalConflictBanner.svelte";
-import FidelityReportBanner from "../../src/client/components/FidelityReportBanner.svelte";
 import LicenseBanner from "../../src/client/components/LicenseBanner.svelte";
-import ReviewOnlyBanner from "../../src/client/components/ReviewOnlyBanner.svelte";
 import UpdaterBanner from "../../src/client/components/UpdaterBanner.svelte";
 import WakeStallBanner from "../../src/client/components/WakeStallBanner.svelte";
 import SourceView from "../../src/client/editor/SourceView.svelte";
@@ -53,9 +51,8 @@ import {
   Y_MAP_ANNOTATIONS,
   Y_MAP_DOCUMENT_META,
   Y_MAP_EXTERNAL_CONFLICT,
-  Y_MAP_FIDELITY_REPORT,
 } from "../../src/shared/constants.js";
-import type { ExternalConflictState, FidelityReport } from "../../src/shared/types.js";
+import type { ExternalConflictState } from "../../src/shared/types.js";
 
 afterEach(() => {
   cleanup();
@@ -235,22 +232,6 @@ describe("WakeStallBanner live region", () => {
   });
 });
 
-describe("ReviewOnlyBanner live region", () => {
-  const props = (visible: boolean) => ({ visible, documentId: "doc-1" });
-
-  it("mounts the region before the review-only notice, then fills that same node", async () => {
-    const { container, rerender } = render(ReviewOnlyBanner, { props: props(false) });
-    const before = mountedEmpty(container, "review-only-live");
-    expect(q(container, "review-only-banner")).toBeNull();
-
-    await rerender(props(true));
-
-    expect(q(container, "review-only-live")).toBe(before);
-    expect(before.textContent).toContain("review-only mode");
-    notALiveRegion(q(container, "review-only-banner"));
-  });
-});
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Shape 2 — permanently-mounted sr-only announcer beside the visible node
 // ─────────────────────────────────────────────────────────────────────────────
@@ -302,70 +283,6 @@ describe("ExternalConflictBanner live region", () => {
         null,
       );
     }
-  });
-});
-
-describe("FidelityReportBanner live regions", () => {
-  const props = (ydoc: Y.Doc) => ({ ydoc, documentId: "d1", fileName: "report.docx" });
-  const losses: FidelityReport = {
-    importLosses: ["Footnotes were not imported"],
-    exportDowngrades: [],
-    integrityWarnings: [],
-    updatedAt: 1,
-  };
-  const integrity: FidelityReport = {
-    importLosses: [],
-    exportDowngrades: [],
-    integrityWarnings: ["Paragraph count changed"],
-    updatedAt: 2,
-  };
-
-  it("mounts both announcers empty, then fills only the polite one for a fidelity notice", async () => {
-    const ydoc = new Y.Doc();
-    const { container } = render(FidelityReportBanner, { props: props(ydoc) });
-    const polite = mountedEmpty(container, "fidelity-report-live-polite");
-    const assertive = q(container, "fidelity-report-live-assertive");
-    expect(assertive?.getAttribute("role")).toBe("alert");
-    expect(assertive?.getAttribute("aria-live")).toBe("assertive");
-    expect(assertive?.textContent?.trim()).toBe("");
-
-    ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_FIDELITY_REPORT, losses);
-    await tick();
-
-    expect(q(container, "fidelity-report-live-polite")).toBe(polite);
-    expect(polite.textContent).toContain("report.docx");
-    expect(q(container, "fidelity-report-live-assertive")?.textContent?.trim()).toBe("");
-  });
-
-  it("fills only the assertive announcer for an integrity advisory (M5)", async () => {
-    const ydoc = new Y.Doc();
-    const { container } = render(FidelityReportBanner, { props: props(ydoc) });
-    const assertive = q(container, "fidelity-report-live-assertive");
-
-    ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_FIDELITY_REPORT, integrity);
-    await tick();
-
-    expect(q(container, "fidelity-report-live-assertive")).toBe(assertive);
-    expect(assertive?.textContent).toContain("may have changed more than expected");
-    expect(q(container, "fidelity-report-live-polite")?.textContent?.trim()).toBe("");
-  });
-
-  it("never computes role/aria-live from state, and keeps Details reachable", async () => {
-    const ydoc = new Y.Doc();
-    ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_FIDELITY_REPORT, integrity);
-    const { container } = render(FidelityReportBanner, { props: props(ydoc) });
-    await tick();
-
-    // The banner used to be `role={hasIntegrity ? "alert" : "status"}` — a
-    // region whose politeness flipped in the same commit that delivered its
-    // text. Both announcers are fixed; the banner owns neither.
-    notALiveRegion(q(container, "fidelity-report-banner"));
-    expect(
-      container.querySelector<HTMLElement>(".tandem-banner__message")?.getAttribute("aria-hidden"),
-    ).toBe("true");
-    const details = q(container, "fidelity-report-details-toggle");
-    expect(details).toBeTruthy();
-    expect(details?.closest("[aria-hidden='true']")).toBe(null);
   });
 });
 

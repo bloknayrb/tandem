@@ -27,14 +27,12 @@ import type { Prepared } from "../file-io/index.js";
 export const MIN_STATE_BYTES_PER_BLOCK = 12;
 
 /**
- * Lower bound on the state bytes `prepared` will populate into. `.docx` is
- * bounded by its own size gate and the post-populate measurement, so it
- * returns 0 here.
+ * Lower bound on the state bytes `prepared` will populate into.
  */
 export function minimumStateBytes(prepared: Prepared): number {
   // `.pmd` is parsed in the worker, which refuses a tree with too many blocks
   // itself; scanning its untrusted text here would be main-thread work.
-  if (prepared.format === "docx" || prepared.format === "pmd") return 0;
+  if (prepared.format === "pmd") return 0;
   if (prepared.format === "md") {
     return minimumMarkdownBlocks(prepared.content) * MIN_STATE_BYTES_PER_BLOCK;
   }

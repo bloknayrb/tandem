@@ -45,7 +45,6 @@ import ConnectionBanner from "./components/ConnectionBanner.svelte";
 import CoworkAdminDeclinedModal from "./components/CoworkAdminDeclinedModal.svelte";
 import EmptyState from "./components/EmptyState.svelte";
 import ExternalConflictBanner from "./components/ExternalConflictBanner.svelte";
-import FidelityReportBanner from "./components/FidelityReportBanner.svelte";
 import FileOpenDialog from "./components/FileOpenDialog.svelte";
 import FirstRunModelPickerModal from "./components/FirstRunModelPickerModal.svelte";
 import HelpModal from "./components/HelpModal.svelte";
@@ -56,7 +55,6 @@ import OnboardingTutorial from "./components/OnboardingTutorial.svelte";
 import PanelSlot from "./components/PanelSlot.svelte";
 import PendingUpdateBanner from "./components/PendingUpdateBanner.svelte";
 import ReadOnlyFileBanner from "./components/ReadOnlyFileBanner.svelte";
-import ReviewOnlyBanner from "./components/ReviewOnlyBanner.svelte";
 import SettingsModal, { SETTINGS_TAB_IDS } from "./components/SettingsModal.svelte";
 import ToastContainer from "./components/ToastContainer.svelte";
 import UpdaterBanner from "./components/UpdaterBanner.svelte";
@@ -2096,9 +2094,8 @@ const viewport = createViewportWidth();
 // `MARGIN_VIEW_RESERVE_PX` cascade so the margin reserve is taken PER SIDE, only
 // where a margin renders. The pinned-right-rail hide and the narrow auto-hide
 // threshold + hysteresis live in the model; the threshold reads persisted-at-mount
-// rail widths (not the live drag width) so it stays stable mid-drag. Non-docx only.
+// rail widths (not the live drag width) so it stays stable mid-drag.
 const editorStage = createEditorStageModel({
-  getFormat: () => activeTab?.format,
   getMarginView: () => settingsState.settings.marginView,
   getHideWithRightRail: () => settingsState.settings.hideMarginWithRightPanel,
   getEditorMeasure: () => settingsState.settings.editorMeasure,
@@ -2600,8 +2597,8 @@ const documentWorkspace = createDocumentWorkspace({
  * document has neither — `editable: false` is not tabbable — and Chrome and
  * Firefox paper over that by making overflow scrollers implicitly focusable,
  * while **WebKit does not**. WebKit is the desktop app's WebView, so on macOS a
- * read-only document (the changelog after an update, or a `.docx` in
- * review-only) had no keyboard scroll path at all. Now
+ * read-only document (the changelog after an update, or an
+ * `.html` file) had no keyboard scroll path at all. Now
  * that the scroll pill hides the native scrollbar, it also has no visible one
  * until the mouse comes near — so this is the whole keyboard story for that
  * case, not a nicety.
@@ -3413,7 +3410,6 @@ function dismissModelPicker() {
             annotations={visibleAnnotations}
             {editor}
             ydoc={activeTab?.ydoc ?? null}
-            activeDocFormat={activeTab?.format}
             documentId={activeTab?.id}
             activeAnnotationId={railContent.activeAnnotationId}
             onActiveAnnotationChange={(id) => railContent.setActiveAnnotationId(id)}
@@ -3748,7 +3744,7 @@ function dismissModelPicker() {
 
 {#snippet editorColumn()}
   <div class="editor-column-wrap">
-    {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView && activeTab.format !== "docx"}
+    {#if consoleTheme && editor && activeTab && !documentWorkspace.inSourceView}
       <ConsoleReadout {editor} headings={headingsState.headings} index={sectionIndex} />
     {/if}
     <!-- `role="main"`, not `region`: this is the document being edited, so it
@@ -3778,11 +3774,7 @@ function dismissModelPicker() {
       ondragleave={fileDrop.handleEditorDragLeave}
       ondrop={fileDrop.handleEditorDrop}
     >
-    <ReviewOnlyBanner
-      visible={isReadOnly && activeTab?.format === "docx"}
-      documentId={activeTab?.id}
-    />
-    <!-- Every format, not just .docx (#1238): an external change while the
+    <!-- Every format (#1238): an external change while the
          document holds unsaved edits raises the same keep-vs-reload choice
          whatever the format, so this banner must be mountable for all of them.
          It renders nothing unless the server has flagged a conflict.
@@ -3848,13 +3840,6 @@ function dismissModelPicker() {
       stalledMs={aiReadiness.deliveryStalledMs}
       keyed={aiReadiness.deliveryKeyed}
     />
-    {#if activeTab && activeTab.format === "docx"}
-      <FidelityReportBanner
-        ydoc={activeTab.ydoc}
-        documentId={activeTab.id}
-        fileName={activeTab.fileName}
-      />
-    {/if}
     {#snippet editorContent()}
       <Editor
         ydoc={activeTab!.ydoc}
@@ -3883,27 +3868,17 @@ function dismissModelPicker() {
          handlers are identical, so the distinct annotation wiring lives at the
          call site rather than in two near-identical bodies. -->
     {#snippet marginColumn(side: "left" | "right", annotations: readonly Annotation[])}
-      <!-- Per-side geometry + mode resolved from `side`: the format clamp (docx
-           → full|off) and presence-collapse (empty side → off) both live in the
-           editorStage getters, so each call site gets its side-correct width.
+      <!-- Per-side geometry + mode resolved from `side`: presence-collapse
+           (empty side → off) lives in the editorStage getters, so each call site gets its side-correct width.
            A side rendered here is never `off` (the {#if leftVisible/rightVisible}
            guards gate mounting), so `geom` is always the live widthMode track. -->
       {@const geom = side === "left" ? editorStage.leftGeometry : editorStage.rightGeometry}
       {@const mode = side === "left" ? editorStage.leftMode : editorStage.rightMode}
-      <!-- Which box the column's inline geometry measures against. Derived here
-           rather than passed per call site: there are four `{@render}` sites but
-           only ONE <MarginColumn>, so a per-site prop is impossible — and
-           deriving it from the same condition the branch below tests means it
-           cannot drift out of sync. docx renders the column as a direct child of
-           the stage (no `.margin-track` wrapper), so percentage geometry there
-           would resolve against the whole stage. -->
-      {@const sizing = activeTab?.format === "docx" ? "layer" : "track"}
       <MarginColumn
         {side}
         {annotations}
         positions={marginPositions.byId}
         width={geom.column}
-        {sizing}
         edgeInset={geom.inset}
         gap={geom.gap}
         {mode}
@@ -3965,8 +3940,8 @@ function dismissModelPicker() {
 
          INVARIANT 2 — getEnabled() short-circuit ordering: recompute() reads
          layer.getBoundingClientRect() ONLY after the getEnabled() early-return.
-         When margins are off the layer is `display: contents` (docx) or a
-         collapsed grid (non-docx); measuring then would be meaningless, so the
+         When margins are off the layer is a collapsed
+         grid; measuring then would be meaningless, so the
          guard must stay ahead of the rect read. Don't move it.
 
          INVARIANT 3 — no padding/border on the stage: useMarginPositions reads
@@ -3975,68 +3950,58 @@ function dismissModelPicker() {
          every bubble. Spacing lives on `.editor-scroll`; the stage and its
          `.margin-track` cells stay padding/border-free.
 
-         Layout is format-aware (editorStage.layerStyle):
-         - docx keeps its own path — `position: relative` (margin siblings
-           absolutely position against the layer) / `display: contents` off.
-         - non-docx is a CSS Grid stage [1fr · marginL · content · marginR · 1fr]:
+         Layout (editorStage.layerStyle) is a CSS Grid stage
+         [1fr · marginL · content · marginR · 1fr]:
            content track at the reading measure, per-side margin tracks (272px
            shown / 0 hidden), `1fr` gutters centering the block. Reserve is
            taken only where a margin renders (the per-side fix). -->
     <div bind:this={marginLayerEl} data-testid="editor-stage" style={editorStage.layerStyle}>
-      {#if activeTab?.format === "docx"}
-        {#key activeTab.id}
-          {@render editorContent()}
-        {/key}
-        {#if editorStage.leftVisible && activeTab}{@render marginColumn("left", marginNotes)}{/if}
-        {#if editorStage.rightVisible && activeTab}{@render marginColumn("right", marginComments)}{/if}
-      {:else}
-        <!-- Content track (grid column 3). The grid template caps its width at
-             the reading measure; the `1fr` gutters (columns 1 & 5) center it.
+      <!-- Content track (grid column 3). The grid template caps its width at
+           the reading measure; the `1fr` gutters (columns 1 & 5) center it.
 
-             INVARIANT 5 — every cell pins `grid-row: 1`. The margin tracks are
-             declared AFTER the content in DOM order but at lower column indices
-             (2 & 4 vs 3). Under the default sparse `grid-auto-flow: row`, an
-             item whose explicit column is behind the auto-placement cursor is
-             bumped to the next row — so without an explicit row the margin
-             tracks land in row 2, BELOW the content, dumping every bubble at the
-             bottom of the stage. `grid-row: 1` on all three keeps the single-row
-             layout the bubble-offset math assumes. Don't drop it. -->
-        <div class="editor-content-track" style="grid-column: 3; grid-row: 1;">
-          {#if activeTab}
-            {#key activeTab.id}
-              {@render editorContent()}
-            {/key}
-          {:else}
-            <EmptyState
-              connected={yjsSync.connected}
-              aiChip={aiReadiness.chip}
-              onOpenFile={() => (fileOpenDialogOpen = true)}
-              onRetry={() => yjsSync.reconnect()}
-              onOpenSettings={openSettingsModalWithAck}
-              onConnectAi={connectAi}
-              onRestartClaude={restartClaude}
-              onStartFreshClaude={startFreshClaude}
-              onStartClaude={startClaude}
-              aiNotice={aiReadiness.aiNotice}
-              onOpenLicenseSettings={openLicenseSettings}
-            />
-          {/if}
+           INVARIANT 5 — every cell pins `grid-row: 1`. The margin tracks are
+           declared AFTER the content in DOM order but at lower column indices
+           (2 & 4 vs 3). Under the default sparse `grid-auto-flow: row`, an
+           item whose explicit column is behind the auto-placement cursor is
+           bumped to the next row — so without an explicit row the margin
+           tracks land in row 2, BELOW the content, dumping every bubble at the
+           bottom of the stage. `grid-row: 1` on all three keeps the single-row
+           layout the bubble-offset math assumes. Don't drop it. -->
+      <div class="editor-content-track" style="grid-column: 3; grid-row: 1;">
+        {#if activeTab}
+          {#key activeTab.id}
+            {@render editorContent()}
+          {/key}
+        {:else}
+          <EmptyState
+            connected={yjsSync.connected}
+            aiChip={aiReadiness.chip}
+            onOpenFile={() => (fileOpenDialogOpen = true)}
+            onRetry={() => yjsSync.reconnect()}
+            onOpenSettings={openSettingsModalWithAck}
+            onConnectAi={connectAi}
+            onRestartClaude={restartClaude}
+            onStartFreshClaude={startFreshClaude}
+            onStartClaude={startClaude}
+            aiNotice={aiReadiness.aiNotice}
+            onOpenLicenseSettings={openLicenseSettings}
+          />
+        {/if}
+      </div>
+      <!-- Per-side margin tracks (grid columns 2 & 4): a `position: relative`
+           cell of the reserve width. MarginColumn's existing absolute
+           geometry lands unchanged inside it, and the cell top equals the
+           layer top so layer-relative bubble offsets stay valid. Mounted only
+           when that side renders a margin. -->
+      {#if editorStage.leftVisible && activeTab}
+        <div class="margin-track" style="grid-column: 2; grid-row: 1;">
+          {@render marginColumn("left", marginNotes)}
         </div>
-        <!-- Per-side margin tracks (grid columns 2 & 4): a `position: relative`
-             cell of the reserve width. MarginColumn's existing absolute
-             geometry lands unchanged inside it, and the cell top equals the
-             layer top so layer-relative bubble offsets stay valid. Mounted only
-             when that side renders a margin. -->
-        {#if editorStage.leftVisible && activeTab}
-          <div class="margin-track" style="grid-column: 2; grid-row: 1;">
-            {@render marginColumn("left", marginNotes)}
-          </div>
-        {/if}
-        {#if editorStage.rightVisible && activeTab}
-          <div class="margin-track" style="grid-column: 4; grid-row: 1;">
-            {@render marginColumn("right", marginComments)}
-          </div>
-        {/if}
+      {/if}
+      {#if editorStage.rightVisible && activeTab}
+        <div class="margin-track" style="grid-column: 4; grid-row: 1;">
+          {@render marginColumn("right", marginComments)}
+        </div>
       {/if}
     </div>
     <!-- End-of-document marker — gives the editor enough trailing scroll
@@ -4484,8 +4449,8 @@ function dismissModelPicker() {
     justify-content: center;
     font-weight: 700;
   }
-  /* Reduce motion (#1425): a colour-only crossfade, same shape as `.acb-btn`
-     (ApplyChangesButton.svelte) — but this one shipped without the guard pair
+  /* Reduce motion (#1425): a colour-only crossfade, same shape
+     elsewhere — but this one shipped without the guard pair
      `.rail-shell`/`.rail-resize-handle` above already carry. The `@media`
      guard has the SAME specificity as `.rail-tab` (one class each), so it
      wins only by being declared AFTER it — the general hazard
@@ -4551,7 +4516,7 @@ function dismissModelPicker() {
     display: flex;
   }
 
-  /* Editor stage grid cells (Phase 3.5; non-docx). Both cells are
+  /* Editor stage grid cells (Phase 3.5). Both cells are
      padding/border-free so the grid's first row starts at the stage's
      border-box top — the origin useMarginPositions measures bubble offsets
      against (INVARIANT 3). */

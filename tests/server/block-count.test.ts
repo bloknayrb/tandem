@@ -128,12 +128,6 @@ describe("plaintext lower bound", () => {
       doc.destroy();
     });
   }
-
-  it("returns 0 for .docx, which its own gates bound", () => {
-    expect(
-      minimumStateBytes({ format: "docx", html: "", comments: [], footnoteBodies: {}, issues: [] }),
-    ).toBe(0);
-  });
 });
 
 describe("MIN_STATE_BYTES_PER_BLOCK", () => {

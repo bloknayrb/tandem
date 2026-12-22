@@ -63,7 +63,6 @@ const DRIVEN: Array<{
     method: "post",
     body: (id) => ({ documentId: id, annotationId: "ann" }),
   },
-  { constant: "API_APPLY_CHANGES", method: "post", body: (id) => ({ documentId: id }) },
   { constant: "API_CONVERT", method: "post", body: (id) => ({ documentId: id }) },
   {
     constant: "API_DOCUMENT_RELOAD",
@@ -302,7 +301,7 @@ describe("who may import the enforcement code", () => {
     expect(importersOf("src/server/mcp/owned-op.ts")).toEqual([
       "src/server/mcp/annotations.ts",
       "src/server/mcp/document.ts",
-      "src/server/mcp/docx-apply.ts",
+      "src/server/mcp/restore-backup.ts",
     ]);
   });
 

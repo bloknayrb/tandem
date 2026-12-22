@@ -8,10 +8,9 @@
  *  1. `tutorial-note-1` is a **compile-time constant**
  *     (`TUTORIAL_ANNOTATION_PREFIX` + `note-1`), seeded on the welcome document
  *     that auto-opens on first run. Nothing has to leak it.
- *  2. `file-io/docx-comments.ts` migrates a legacy imported `comment` to a
- *     `note` **in place, under the same id**, and `importAnnotationId` is a
- *     content hash with no timestamp — so an id Claude legitimately read
- *     becomes a private note's id on the next `.docx` open.
+ *  2. The Word importer (removed in 1.3) migrated a legacy imported `comment`
+ *     to a `note` **in place, under the same id** — so an id Claude
+ *     legitimately read can be a private note's id in a stored document.
  *  3. `awareness.ts`'s `userResponses` bucket had no type gate at all.
  *
  * Each spec below carries the discriminating precondition its title claims,

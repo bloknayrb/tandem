@@ -30,7 +30,7 @@ Back to the [docs hub](../README.md).
   [When a file changes on disk](../user-guide.md#when-a-file-changes-on-disk) answer "when does my
   file actually change?"
 - [Supported formats](../user-guide.md#supported-formats) lists what opens and what is read-only.
-  Word documents are not supported in this version (`.docx` support ships dark).
+  Word documents are not supported.
 - [Solo / Tandem mode](../user-guide.md#solo--tandem-mode) explains what the title-bar toggle holds
   back from the AI.
 

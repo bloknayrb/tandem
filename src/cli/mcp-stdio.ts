@@ -120,7 +120,7 @@ const STDIO_REQUEST_TIMEOUT_MS = parseTimeoutMs(process.env.TANDEM_REQUEST_TIMEO
  * How long the replayed `initialize` may take before the reconnect gives up.
  *
  * A deadline is mandatory, not defensive. Without one, a server whose event
- * loop is wedged (a large `.docx` import, say) accepts the POST and never
+ * loop is wedged (a large document import, say) accepts the POST and never
  * answers, leaving the reconnect latched forever: every later request queues
  * and times out, and the bridge never recovers even after the server returns.
  * That is strictly worse than the bug being fixed. It also covers a response
@@ -331,7 +331,7 @@ export function makeReplayId(): string {
  * Matching the *prefix* rather than the id currently being awaited is
  * load-bearing. When the replay deadline fires, the failed transport stays
  * installed as `http` (closing it would fire `onclose` → `shutdown(1)`), so a
- * server whose event loop was merely wedged — a large `.docx` import, the exact
+ * server whose event loop was merely wedged — a large document import, the exact
  * case the deadline exists for — can answer that POST seconds later, after
  * `pendingReplayId` has been nulled. An id-equality check would let that
  * response take the ordinary path and be written to stdout, where the host SDK

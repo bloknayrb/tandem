@@ -97,23 +97,11 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
     vi.unstubAllGlobals();
   });
 
-  // #1941: the override is opt-in on the wire too. An ordinary save must send
-  // the body it always sent — the server tests `=== true`, so a stray
-  // `allowImageLoss: false` would be harmless, but a stray `true` would make
-  // every Ctrl+S an image-destroying save.
-  it("omits allowImageLoss from the request body unless asked", async () => {
+  it("sends only the document id", async () => {
     const fetchMock = savedFetchSpy();
     vi.stubGlobal("fetch", fetchMock);
     await triggerSave("doc-1");
     expect(sentBody(fetchMock)).toEqual({ documentId: "doc-1" });
-    vi.unstubAllGlobals();
-  });
-
-  it("sends allowImageLoss: true when the save-anyway caller asks for it", async () => {
-    const fetchMock = savedFetchSpy();
-    vi.stubGlobal("fetch", fetchMock);
-    await triggerSave("doc-1", { allowImageLoss: true });
-    expect(sentBody(fetchMock)).toEqual({ documentId: "doc-1", allowImageLoss: true });
     vi.unstubAllGlobals();
   });
 
@@ -149,9 +137,7 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
   });
 
   // (post-ship review of #1816/#1897) `result.errorCode` can be "UNKNOWN"
-  // (document-service.ts's own catch-all fallback) or "VERIFY_BLOCKED"
-  // (`SaveVerificationError`, whose `reason` is already a deliberately
-  // complete, content-free sentence) — neither should get the jargon suffix.
+  // (document-service.ts's own catch-all fallback), which gets no jargon suffix.
   it('omits the suffix for the "UNKNOWN" fallback code', async () => {
     vi.stubGlobal(
       "fetch",
@@ -166,19 +152,6 @@ describe("triggerSave / saveStore.lastSaveOk", () => {
     await expect(triggerSave("doc-1")).resolves.toBe(false);
     expect(notified(notify, "error", "Save failed: The document could not be saved.")).toBe(true);
     expect(notified(notify, "error", "(UNKNOWN)")).toBe(false);
-    vi.unstubAllGlobals();
-  });
-
-  it('omits the suffix for "VERIFY_BLOCKED" — its reason is already complete', async () => {
-    const reason =
-      "the regenerated file did not re-open cleanly — your original file was left unchanged";
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(fetchWith({ status: "error", reason, errorCode: "VERIFY_BLOCKED" })),
-    );
-    await expect(triggerSave("doc-1")).resolves.toBe(false);
-    expect(notified(notify, "error", `Save failed: ${reason}`)).toBe(true);
-    expect(notified(notify, "error", "(VERIFY_BLOCKED)")).toBe(false);
     vi.unstubAllGlobals();
   });
 
@@ -239,6 +212,15 @@ describe("saveSkippedMessage", () => {
     vi.unstubAllGlobals();
   });
 
+  it("says nothing on a clean save", async () => {
+    const notify = vi.fn();
+    wireDeps(notify, "/tmp/doc.md");
+    vi.stubGlobal("fetch", vi.fn(fetchWith({ status: "saved" })));
+    await triggerSave("doc-1");
+    expect(notify).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it("says nothing for a clean document on a read-only file (#2273)", async () => {
     const notify = vi.fn();
     wireDeps(notify, "/tmp/doc.md");
@@ -250,70 +232,5 @@ describe("saveSkippedMessage", () => {
     expect(saveStore.lastSaveOk).toBe(false);
     expect(notify).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// .docx fidelity toasts (#1142 G3) — two facts, at most ONE warning toast
-// ---------------------------------------------------------------------------
-
-describe("triggerSave — docx fidelity toasts", () => {
-  const notify = vi.fn();
-
-  beforeEach(() => {
-    notify.mockClear();
-    wireDeps(notify, "/tmp/doc.docx");
-  });
-
-  const warnings = () => notify.mock.calls.filter(([level]) => level === "warning");
-
-  it("says nothing at all on a clean save", async () => {
-    vi.stubGlobal("fetch", vi.fn(fetchWith({ status: "saved" })));
-    await triggerSave("doc-1");
-    expect(notify).not.toHaveBeenCalled();
-  });
-
-  it("reports export downgrades with a count (that count is real)", async () => {
-    vi.stubGlobal("fetch", vi.fn(fetchWith({ status: "saved", fidelityWarnings: ["a", "b"] })));
-    await triggerSave("doc-1");
-    expect(warnings()).toHaveLength(1);
-    expect(warnings()[0][1]).toContain("2 Word features were simplified");
-  });
-
-  it("reports unpreserved imports WITHOUT a number", async () => {
-    // unpreservedImports counts capped report LINES, so publishing it as a
-    // feature count would be a falsifiable claim on an honesty surface.
-    vi.stubGlobal("fetch", vi.fn(fetchWith({ status: "saved", unpreservedImports: 3 })));
-    await triggerSave("doc-1");
-    expect(warnings()).toHaveLength(1);
-    expect(warnings()[0][1]).toContain("backed-up original");
-    expect(warnings()[0][1]).not.toContain("3");
-  });
-
-  it("merges both facts into ONE toast, never a third", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(fetchWith({ status: "saved", fidelityWarnings: ["a"], unpreservedImports: 2 })),
-    );
-    await triggerSave("doc-1");
-    expect(warnings()).toHaveLength(1);
-    expect(warnings()[0][1]).toContain("1 Word feature was simplified");
-    expect(warnings()[0][1]).toContain("backed-up original");
-  });
-
-  it("agrees the verb with the count (1 was / 2 were)", async () => {
-    vi.stubGlobal("fetch", vi.fn(fetchWith({ status: "saved", fidelityWarnings: ["a"] })));
-    await triggerSave("doc-1");
-    expect(warnings()[0][1]).toContain("1 Word feature was simplified");
-  });
-
-  it("keeps the integrity error toast distinct and unchanged", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(fetchWith({ status: "saved", integrityWarnings: ["y"], unpreservedImports: 2 })),
-    );
-    await triggerSave("doc-1");
-    expect(notified(notify, "error", "backed up")).toBe(true);
-    expect(warnings()).toHaveLength(1); // the unpreserved half still speaks
   });
 });

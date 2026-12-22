@@ -349,10 +349,10 @@ describe("errorCodeToHttpStatus / errorCodeToLabel — POST /api/convert's codes
     expect(GENERIC_ERROR_MESSAGE.NO_DOCUMENT).not.toBe(GENERIC_ERROR_MESSAGE.NOT_FOUND);
   });
 
-  it("keeps ENOENT / NOT_FOUND / SOURCE_MISSING folded onto NOT_FOUND", () => {
+  it("keeps ENOENT / NOT_FOUND / FILE_NOT_FOUND folded onto NOT_FOUND", () => {
     // The negative half: only NO_DOCUMENT left the fold. Splitting it is not a
     // licence to mint a label per code, and this is what would catch that.
-    for (const code of ["ENOENT", "NOT_FOUND", "SOURCE_MISSING", "FILE_NOT_FOUND"]) {
+    for (const code of ["ENOENT", "NOT_FOUND", "FILE_NOT_FOUND"]) {
       expect(errorCodeToLabel(code), `${code} should still fold onto NOT_FOUND`).toBe("NOT_FOUND");
     }
   });

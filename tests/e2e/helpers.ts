@@ -8,7 +8,7 @@ import { fileURLToPath } from "url";
 import { isDeepStrictEqual } from "util";
 import { E2E_APP_DATA_DIR } from "../../scripts/e2e-paths.js";
 import { E2E_MCP_PORT, E2E_VITE_PORT } from "../../scripts/test-ports.js";
-import { docHash } from "../../src/server/annotations/doc-hash.js";
+import { contentHash, docHash } from "../../src/server/annotations/doc-hash.js";
 import { API_CHAT } from "../../src/shared/api-paths.js";
 import {
   API_MODELS,
@@ -46,6 +46,48 @@ const MCP_URL = `http://127.0.0.1:${E2E_MCP_PORT}/mcp`;
  * against the directory that matters and re-creating the very cascade above.
  */
 const E2E_ANNOTATIONS_DIR = path.join(E2E_APP_DATA_DIR, "annotations");
+
+/**
+ * Create a one-file fixture dir whose document already holds two imported
+ * notes from "Reviewer1", by writing the stored annotation file before the
+ * document is first opened. Nothing in the app imports comments today, but
+ * stored files hold such records and the promote flow must keep working.
+ * Clean up with `cleanupFixtureDir`.
+ */
+export function createImportedNotesFixture(): { dir: string; filePath: string } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-e2e-"));
+  const filePath = path.join(dir, "reviewed.md");
+  // Plain paragraphs: the flat text the offsets index is the file's lines.
+  const lines = ["The first reviewed sentence.", "The second reviewed sentence."];
+  const flat = lines.join("\n");
+  fs.writeFileSync(filePath, `${lines.join("\n\n")}\n`);
+  const annotations = ["first", "second"].map((word, i) => ({
+    id: `import-e2e-${i + 1}`,
+    author: "import",
+    type: "note",
+    audience: "private",
+    range: { from: flat.indexOf(word), to: flat.indexOf(word) + word.length },
+    textSnapshot: word,
+    content: `Please revisit "${word}".`,
+    status: "pending",
+    timestamp: 1_700_000_000_000 + i,
+    rev: 1,
+    importSource: { author: "Reviewer1", file: "review.docx", commentId: String(i + 1) },
+  }));
+  fs.mkdirSync(E2E_ANNOTATIONS_DIR, { recursive: true });
+  fs.writeFileSync(
+    path.join(E2E_ANNOTATIONS_DIR, `${docHash(filePath)}.json`),
+    JSON.stringify({
+      schemaVersion: 1,
+      docHash: docHash(filePath),
+      meta: { filePath, lastUpdated: Date.now(), contentHash: contentHash(flat) },
+      annotations,
+      tombstones: [],
+      replies: [],
+    }),
+  );
+  return { dir, filePath };
+}
 
 /**
  * The one `X-Tandem-Client-Id` every E2E MCP client sends (#2358, ADR-054;

@@ -74,7 +74,7 @@ below still stand before v1.0 either way.
      (`src-tauri/src/lib.rs`) flip together. `tests/docs/license-flip-consts.test.ts` fails
      on a half-flip.
 5. **The pre-v1.0 review is done for v1.0.** 1 of 93 `v1-review` issues is open (2026-12-09):
-   #1754, which is not labelled `v1.0` because it is moot while `.docx` is dark. #1920 closed on
+   #1754, a `.docx` item that closes with the removal of Word support (ADR-060). #1920 closed on
    2026-11-25. #1792 and #1822 closed on 2026-12-08, when Bryan accepted their last residuals
    (`welcome.md` is copied only on first install; the dark licence status fields stay as they
    are), and #1825 closed on 2026-12-09 with the advisory `perf-harness-smoke` CI job (#2702).
@@ -147,9 +147,7 @@ before the flip: fix it, mark it post-v1.0 below, or accept it in
 
 ## Shelved
 
-- **[`.docx` support](glossary.md#docx-support) (2026-09-24, [ADR-053](decisions.md#adr-053-docx-ships-dark)).** It is out of the live build behind `DOCX_ENABLED` because it wasn't ready for serious work. The code stays merged and tested. Re-enabling it is ADR-053's checklist (#2110), not a one-line flip. #576 shipped it, and #1142 is the open umbrella for editing `.docx` with confidence. The history file's Step 5b and Word Comment Import sections describe what it did while it shipped.
 - **Tandem's [Cowork setup](glossary.md#cowork-setup) (2026-10-02, [ADR-055](decisions.md#adr-055-cowork-setup-ships-dark)).** It is out of the live build behind `COWORK_ENABLED`, and Cowork is out of v1.0. The route the setup builds was never verified against a desktop app whose server is pinned to loopback. The code stays merged and tested. Re-enabling it is ADR-055's checklist (#2134), which starts with the transport matrix retired from #1455.
-- **SuperDoc as the `.docx` engine (2026-09-24, ADR-052).** Shelved after the engine spike reported NO-GO on nine of its ten questions.
 
 ## Integration Policy (ADR-038)
 
@@ -199,7 +197,6 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 **Soak gates**
 - **Observer soak.** UNMET, with no recorded run. Six docs open, rapid tab switching, Y.Doc swaps, and network drop and reconnect, with zero leaks and zero broken observers. Then a one-hour session with 50+ annotations, 20+ tab opens and closes, and 5+ network blips.
 - **Claude config JSON shapes corpus.** PARTIAL. It is automated in `tests/server/integrations/apply-malformed.test.ts` (#645). The named-pipe transport, 5 MB+ and concurrent Claude Desktop write shapes have not been confirmed individually.
-- **AR5 `.docx` batch-promote soak.** Suspended while `.docx` ships dark. Restore it with ADR-053's re-enable checklist (#2110), which un-skips the automated `batch-promote` E2E specs but does not mention this manual row.
 
 **Security gate.** The threshold is **zero unresolved HIGH findings**, self-graded by the `security-reviewer` agent.
 - The last full run, on 2026-08-05, failed with two HIGHs. Both are now fixed: #1291 by PR #1296, and #1292 through the #1340 work. The threshold has been met since #1292 closed on 2026-09-08.
@@ -231,7 +228,7 @@ rows, on #2349), and the bridge entry's pre-release smoke is on #2370.
 
 **Cleanup gates**
 - **The uninstaller strips all integration entries** on Windows and on macOS `.app` removal, leaving no orphan entries in the Claude config JSON. Unverified: the v0.23.0 run skipped uninstall.
-- **Zero open position- or anchor-related bugs.** Met on the live build (2026-11-23): #1632 closed, and #1823, the server Lows batch that held the remaining range items, closed on 2026-11-23. Its follow-up #2517 (mark inheritance in `tandem_edit`) merged the same day. Still open are #1754 and #1693, both on the `.docx` path that ships dark, so they block re-enabling `.docx`, not v1.0.
+- **Zero open position- or anchor-related bugs.** Met on the live build (2026-11-23): #1632 closed, and #1823, the server Lows batch that held the remaining range items, closed on 2026-11-23. Its follow-up #2517 (mark inheritance in `tandem_edit`) merged the same day.
 - **Inline decorations show on pending annotations** after MCP creates them, in the Tauri build. No recorded run.
 
 **Documentation gates**
@@ -253,7 +250,7 @@ deferred table are in the history file.
 - **Cloud BYO-model providers** (OpenAI, Gemini, Anthropic API keys) and their adapter. Hidden in the product until they work ([ADR-039](decisions.md#adr-039-non-mcp-model-providers-local-slice-v10-cloud-slice-v11), P4).
 
 **Deferred, open**
-- **Diff/Apply-edit hunk staging.** D3 locked option B (modal-based) for a v1.1 *revisit*, which is not a commitment. The surface is the `.docx` Apply-changes flow, so it waits on #2110.
+- **Diff/Apply-edit hunk staging.** D3 locked option B (modal-based) for a v1.1 *revisit*, which is not a commitment. Its surface was the `.docx` Apply-changes flow, which is gone (ADR-060), so a revisit needs a new home for it.
 - **Merge and conflicts.** Three-way merge and a side-by-side conflict UI. Keep-vs-reload is what v1.0 has.
 - **RANGE_MOVED auto-retry.** The caller retries with relocated coordinates today.
 - **Provider-keyed annotation authorship.** Every MCP client is stored as author `"claude"` (#2115). Local models have provider-keyed authorship (M3); other MCP clients don't.
@@ -272,7 +269,6 @@ deferred table are in the history file.
   - compact density (D9)
   - annotation emoji reactions, which are an explicit cut, not a deferral (D5)
 - **Desktop shell:** frameless window, vibrancy, multi-window, and a file-explorer sidebar are out of scope per HANDOFF.
-- **Re-enabling `.docx`** (#2110).
 - **Re-enabling Tandem's Cowork setup** (#2134), with Cowork on macOS/Linux (#316) and the pre-flight enum decision (#1373) behind it.
 - **Re-enabling the non-loopback bind** (#2141, ADR-056), with the #1906 decision behind it (the #1952 `wakeUrl` fix landed live, independent of the bind, on 2026-11-05).
 - **Remote access for cloud-only Claude surfaces (Claude Duet, mobile without Desktop) through a sign-in relay.** Not supported in v1.0; [integrations.md](integrations.md) still lists claude.ai web chat as not supported, deliberately left as is for now (Bryan, 2026-12-11). One observation, not a support claim: on 2026-12-11 a claude.ai cloud session with Claude Desktop running on the same computer reached Tandem through Desktop's local MCP entry. Claude Duet runs on its own cloud computer and could not reach Tandem, even when opened inside Claude Desktop (Bryan's test, 2026-12-11). The shape on the table: Tandem opens an outbound connection to a Cloudflare Worker on `tandem.ink`, which serves as a remote MCP connector with its own OAuth sign-in (the per-user sign-in claude.ai offers; a connector with no sign-in is open to anyone holding its URL, so the relay must never run without one) and delivers calls to a dedicated listener or gateway on the user's computer. Sign-in need not mean user accounts: the open option is a one-time pairing code that Tandem shows. Using the licence key itself is weaker, since it is a signed document rather than a secret and carries the buyer's email ([licensing-explained.md](licensing-explained.md)). Never deliver into, tunnel to or forward to the existing `127.0.0.1` listener: a loopback caller needs no token and gets write access (the ADR-056 warning). The remote listener treats every caller as remote and offers a narrowed tool set, because `tandem_open` has no root containment (#1666) and callers can name write destinations (#1654). Shipping it is a new AI surface that joins `aiRefusal()` (Critical Rule 9 in CLAUDE.md), reopens #1952 under its stated condition and needs its own entries in [security.md](security.md#open-findings). Not scheduled.
@@ -281,7 +277,7 @@ deferred table are in the history file.
 
 These are intentional scope boundaries, not bugs:
 
-- **No `.docx`.** Release builds open `.md`, `.txt`, `.html` and Portable Markdown `.pmd` (`.html` opens read-only; a `.pmd` is never autosaved). `.docx` is shelved (ADR-053).
+- **No Word documents.** Tandem opens `.md`, `.txt`, `.html` and Portable Markdown `.pmd` (`.html` opens read-only; a `.pmd` is never autosaved). `.docx` support was dropped (ADR-060).
 - **No Cowork setup.** Tandem does not set itself up inside Claude Desktop's Cowork, and Cowork is not a supported surface (ADR-055).
 - **No LAN exposure.** Tandem listens on this computer only; a non-loopback `TANDEM_BIND_HOST` is refused at start (ADR-056).
 - No formula support in tables
@@ -307,6 +303,6 @@ These are intentional scope boundaries, not bugs:
 - [CHANGELOG](../CHANGELOG.md): what has already shipped.
 - [Roadmap history](roadmap-history.md): the full roadmap as it stood on 2026-09-28, frozen.
 - [Licensing operations → Pre-launch gate](licensing-operations.md#8-pre-launch-gate-all-of-these-before-a-stranger-can-pay): the commercial checklist behind the licence flip.
-- [Decisions](decisions.md): ADR-053, ADR-055 and ADR-056 hold the re-enable checklists for the shelved features.
+- [Decisions](decisions.md): ADR-055 and ADR-056 hold the re-enable checklists for the shelved features.
 - [Release smoke checklist](release-smoke-checklist.md): how each tagged build is checked on real machines.
 - [Glossary → Ships dark](glossary.md#ships-dark): which features are built but switched off.

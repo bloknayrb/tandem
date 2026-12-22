@@ -463,7 +463,7 @@ describe("markdownToSlice", () => {
   // F5, no longer a limitation (#1664). This used to assert
   // `listItem(paragraph(empty), image)`: `listItem` was `paragraph block*`, so
   // the schema demanded a paragraph head and `createAndFill` supplied an empty
-  // one. The comment here accepted that, on the grounds that the server's .docx
+  // one. The comment here accepted that, on the grounds that the server's
   // import path independently produces a bare `listItem > image` and the two
   // "converge after a save/reload anyway".
   //

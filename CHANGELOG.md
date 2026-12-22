@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Claude Code session Tandem starts for you no longer receives Tandem's own wake-up and greeting messages as if you had typed them: they are now marked as coming from Tandem, which Claude Code 2.1.332 and later asks for (#2627). Older Claude Code versions most likely show them as before.
 - **Desktop: the app no longer depends on a `package.json` file above its install folder (#2763).** The desktop app's server code now carries its own marker saying how Node should load it. Before, Node looked in the folders above the app for one, so a stray `package.json` in your home folder (left by an `npm install` run there, for example) added a warning to `tandem.log`, and one declaring `"type": "commonjs"` would have stopped Tandem's server from starting.
 
+### Removed
+
+- **Word (`.docx`) support is gone for good (ADR-060).** Tandem stopped opening Word files in 0.28, and the switched-off code has now been taken out instead of being kept for later. Nothing changes in what you can open: a Word file is still refused, with a message saying how to save a copy from Word as Plain Text (`.txt`) or Web Page (`.html`). Your Word files, and any comments an earlier version imported from them, are untouched. Save As on a `.pmd` works as before. The bundled Tandem skill moves to version 47 to match.
+
 ## [1.1.0] - 2026-12-17
 
 ### What's New

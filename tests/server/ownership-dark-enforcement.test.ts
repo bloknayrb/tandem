@@ -33,7 +33,6 @@ import {
 import { registerDiagnosticsTools } from "../../src/server/mcp/diagnostics.js";
 import { populateYDoc, registerDocumentTools } from "../../src/server/mcp/document.js";
 import { getActiveDocId, getOpenDocs } from "../../src/server/mcp/document-service.js";
-import { registerApplyTools } from "../../src/server/mcp/docx-apply.js";
 import { registerNavigationTools } from "../../src/server/mcp/navigation.js";
 import {
   callerOwnerInfo,
@@ -46,6 +45,7 @@ import {
   switchRefusal,
   takeFreshDocument,
 } from "../../src/server/mcp/owned-op.js";
+import { registerRestoreBackupTool } from "../../src/server/mcp/restore-backup.js";
 import { runWithMcpContext } from "../../src/server/sessions/context.js";
 import { isDocOpQueueBusy, runDocOp } from "../../src/server/sessions/doc-op-queue.js";
 import {
@@ -71,7 +71,7 @@ const REGISTRARS: Array<(server: McpServer) => void> = [
   registerAnnotationTools,
   registerNavigationTools,
   registerAwarenessTools,
-  registerApplyTools,
+  registerRestoreBackupTool,
   (server) =>
     registerDiagnosticsTools(server, {} as Parameters<typeof registerDiagnosticsTools>[1]),
 ];

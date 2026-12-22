@@ -11,19 +11,13 @@
  *    remap in `documents/reload-remap.ts` since) searches for it with `indexOf`;
  *    re-anchoring to `match + snapshot.length` would silently shrink a
  *    900-character annotation to 200 — after which accept replaces the wrong
- *    span and the `.docx` apply guard, which compares the same slice, starts
- *    PASSING on the shrunken range instead of rejecting.
+ *    span.
  *
- * A third reads it to REFUSE a write: {@link snapshotContradicts}, shared by the
- * `.docx` apply and the editor's accept.
+ * A third reads it to REFUSE a write: {@link snapshotContradicts}, for the
+ * editor's accept.
  *
- * Deliberately phrased without a count. The previous version said "two
- * consumers … both call this" and was already wrong when written — the `.docx`
- * guard and `SuggestionCard` were callers too, and it named the first of those
- * as a downstream victim rather than as a caller, which is how the count went
- * stale without anyone noticing. A single predicate is the point: the second
- * consumer was missed on the first pass, and a second copy of the rule is how
- * they drift.
+ * Deliberately phrased without a count. A single predicate is the point: a
+ * second copy of the rule is how consumers drift.
  */
 
 /**
@@ -161,8 +155,7 @@ function dropSplitTail(base: string): string {
 
 /**
  * Does `actual` — the text now under this record's range — CONTRADICT what its
- * snapshot captured? Both paths that ACCEPT a stored suggestion gate on this:
- * the `.docx` tracked-changes apply, and accepting one in the editor. (Not
+ * snapshot captured? Accepting a stored suggestion in the editor gates on this. (Not
  * every destructive write — `tandem_edit` and a forced `tandem_open` replace
  * text too, and answer to nothing here.)
  *
@@ -179,17 +172,8 @@ function dropSplitTail(base: string): string {
  * a span longer than {@link SNAPSHOT_CAP}. That turns a silent-overwrite bug
  * into a cannot-accept-anything bug.
  *
- * The `.docx` guard (which has asked this question since #171, and gained the
- * prefix rule in #1486) spelled it out inline and had already drifted against
- * ITSELF: the truncated branch compared `snapshotSearchPrefix(s)`, the other
- * raw `s.textSnapshot`. Those agree only because `snapshotSearchPrefix` is the
- * identity on a complete snapshot — a change to either would have separated
- * them silently. Adding a second inline copy for the editor path is what this
- * exists to avoid.
- *
  * `actual` must be in the SERVER's flat-text projection — the same one
- * `captureSnapshot` slices from — or this compares unlike with unlike. On the
- * server that is `offsetMap.flatText`. On the client it is
+ * `captureSnapshot` slices from — or this compares unlike with unlike. On the client it is
  * `flatTextForPmRange`, and specifically NOT `textBetween`, which omits heading
  * prefixes and mis-spells hard breaks in headings and block leaves; getting
  * that wrong made three ordinary document shapes permanently unacceptable
@@ -215,9 +199,7 @@ export function snapshotContradicts(ann: SnapshotBearing, actual: string): boole
     //
     // A malformed snapshot is evidence the RECORD is corrupt. It is not
     // evidence the text is intact, and `false` is the one answer that lets the
-    // delete through. Fail toward refusing, and say so — the old `.docx` guard
-    // reached the same verdict by accident (`actual !== null` is always true)
-    // and said nothing.
+    // delete through. Fail toward refusing, and say so.
     console.warn(`[snapshot] Non-string textSnapshot on ${ann.id}; treating as a contradiction`);
     return true;
   }
@@ -225,8 +207,8 @@ export function snapshotContradicts(ann: SnapshotBearing, actual: string): boole
   if (!isSnapshotTruncated(ann)) return actual !== expected;
   // TRUNCATED, and the prefix came back EMPTY. `!actual.startsWith("")` is
   // always `false`, so without this the gate is not merely weak on such a
-  // record — it is fully disarmed, and the `.docx` apply and the editor accept
-  // both proceed against a snapshot that asserts nothing.
+  // record — it is fully disarmed, and the editor accept
+  // proceeds against a snapshot that asserts nothing.
   //
   // `snapshotSearchPrefix`'s own docblock warns that an empty needle matches at
   // offset 0; the watcher guards on it (`if (probe.length === 0) continue`) and

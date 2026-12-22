@@ -46,7 +46,7 @@ describe("useFileDrop (browser-only handler)", () => {
     expect(init.method).toBe("POST");
   });
 
-  it("shows the server's refusal in a toast, e.g. the Word message for a .docx (ADR-053)", async () => {
+  it("shows the server's refusal in a toast, e.g. the Word message for a .docx (ADR-060)", async () => {
     fetchMock.mockResolvedValueOnce({
       ok: false,
       status: 400,

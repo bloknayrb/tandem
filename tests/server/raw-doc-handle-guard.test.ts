@@ -6,8 +6,8 @@
  * and `AnnotationLifecycle` expose, and its header says what it cannot see: a
  * third file growing a raw handle. `requireDocument` (`documents/registry.ts`,
  * re-exported by `mcp/document-service.ts`) already returns a raw `Y.Doc` to
- * twelve call sites in three files — seven in `mcp/document.ts`, one in
- * `mcp/docx-apply.ts` and four in `local-model/collaborator.ts`. This file moves
+ * eleven call sites in two files — seven in `mcp/document.ts` and four in
+ * `local-model/collaborator.ts`. This file moves
  * none of them. It makes the set stop growing without anyone deciding to grow
  * it.
  *
@@ -44,7 +44,6 @@ const REQUIRE_DOCUMENT_FILES: readonly string[] = [
   "src/server/local-model/collaborator.ts",
   "src/server/mcp/document-service.ts",
   "src/server/mcp/document.ts",
-  "src/server/mcp/docx-apply.ts",
 ];
 
 /** `file#Class.member` entries allowed to stay public. None today. */

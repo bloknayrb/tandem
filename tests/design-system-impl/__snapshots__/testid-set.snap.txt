@@ -31,7 +31,6 @@ appearance-scroll-pill
 appearance-show-raw-markdown
 appearance-system-light-warm
 appearance-uniform-tab-width
-apply-changes-btn
 archive-btn-{*}
 banner-stack
 batch-promote-bar
@@ -108,7 +107,6 @@ compare-refresh
 connection-banner
 connection-banner-live
 connection-banner-retry
-convert-to-markdown-btn
 cowork-admin-declined-backdrop
 cowork-admin-declined-confirm-disable
 cowork-admin-declined-disable-btn
@@ -221,15 +219,6 @@ external-conflict-keep-btn
 external-conflict-live
 external-conflict-reload-anyway-btn
 external-conflict-reload-btn
-fidelity-report-banner
-fidelity-report-details
-fidelity-report-details-toggle
-fidelity-report-export-downgrades
-fidelity-report-import-losses
-fidelity-report-integrity-warnings
-fidelity-report-live-assertive
-fidelity-report-live-polite
-fidelity-report-save-anyway
 file-open-browse
 file-open-dialog
 file-open-error
@@ -500,9 +489,6 @@ reply-toggle-{*}
 reply-unseen-{*}
 reply-{*}
 resolve-btn-{*}
-review-only-banner
-review-only-dismiss
-review-only-live
 save-indicator
 saved-indicator
 selection-popup
