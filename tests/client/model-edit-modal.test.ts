@@ -144,7 +144,7 @@ describe("ModelEditModal — Save's reason (P10(5), V2, V9)", () => {
   const U1 = "Enter a Model ID to save.";
   const U2 = "Enter an Endpoint to save.";
   const U3 =
-    "The Endpoint must start with http:// and name this computer as 127.0.0.1, localhost or [::1], with no user name or password.";
+    "The Endpoint must start with http:// and name this computer (127.0.0.1, localhost or [::1]) or a private LAN IP address (such as 192.168.1.50), with no user name or password.";
   const U4 =
     "The Endpoint is not a complete address. Check it, including the port number (for example http://127.0.0.1:11434).";
 
@@ -220,7 +220,7 @@ describe("ModelEditModal — Save's reason (P10(5), V2, V9)", () => {
     ["localhost:11434", U3],
     ["https://127.0.0.1:1234", U3],
     ["http://u:p@127.0.0.1:1234", U3],
-    ["http://192.168.1.5:11434", U3],
+    ["http://ollama.example.com:11434", U3],
     ["http://localhost.example:1", U3],
     ["http://0.0.0.0:1", U3],
     ["", U2],
@@ -228,6 +228,7 @@ describe("ModelEditModal — Save's reason (P10(5), V2, V9)", () => {
     ["http://127.0.0.1:1234", null],
     ["http://localhost:1234", null],
     ["http://[::1]:1234", null],
+    ["http://192.168.1.5:11434", null],
     ["  http://127.0.0.1:1  ", null],
   ];
 
@@ -275,7 +276,7 @@ describe("ModelEditModal — Save's reason (P10(5), V2, V9)", () => {
 
   it("first match: Model ID blank and the address refused gives U1", async () => {
     const v = mountMode("Add");
-    await fill(v, "", "http://192.168.1.5:11434");
+    await fill(v, "", "http://ollama.example.com:11434");
     expectRow(v, "Add", U1);
   });
 
@@ -883,5 +884,48 @@ describe("ModelEditModal — the stranded-Escape branch inside Settings' own dia
     } finally {
       outside.remove();
     }
+  });
+});
+
+describe("ModelEditModal — the network-address line (#2778)", () => {
+  const LINE =
+    "This is a local network address. Anything Tandem sends to this model, including your messages and your document's text, travels over plain http, without encryption.";
+  const HINT = "model-edit-endpoint-hint";
+  const NOTICE = "model-edit-endpoint-lan-notice";
+
+  it("shows for an accepted network address only, and is tied to the field while shown", async () => {
+    const v = mountAdd();
+    const field = v.getByTestId("model-edit-endpoint");
+    const expectLine = (shown: boolean) => {
+      expect(v.queryByTestId(NOTICE)?.textContent?.trim() ?? null).toBe(shown ? LINE : null);
+      const ids = (field.getAttribute("aria-describedby") ?? "").split(" ");
+      expect(ids).toEqual(shown ? [HINT, NOTICE] : [HINT]);
+      for (const id of ids) expect(document.getElementById(id)).not.toBeNull();
+    };
+    expectLine(false);
+    for (const [value, shown] of [
+      ["http://192.168.1.5:11434", true],
+      ["http://127.0.0.1:11434", false],
+      ["  http://10.0.0.5:11434  ", true],
+      ["http://ollama.example.com:11434", false],
+      ["http://[fd12:3456::1]:11434", true],
+      ["http://[fd00:ec2::254]", false],
+      ["", false],
+    ] as const) {
+      await fireEvent.input(field, { target: { value } });
+      expectLine(shown);
+    }
+  });
+
+  it("shows at once when a saved network entry is opened", () => {
+    const v = mountEntry({
+      id: "lan",
+      provider: "local-ollama",
+      displayName: "Mine",
+      modelId: "m",
+      endpoint: "http://192.168.1.5:11434",
+      enabled: true,
+    });
+    expect(v.getByTestId(NOTICE).textContent?.trim()).toBe(LINE);
   });
 });

@@ -61,8 +61,8 @@ const AbsolutePath = z.string().min(1).refine(path.isAbsolute, {
  * but reaching them implies someone configured an alternate bind).
  *
  * NOTE: `shared/models/local-endpoint.ts#validateEndpoint` intentionally accepts a WIDER
- * loopback set (`localhost`, `[::1]`) for a user's own model server — do NOT
- * "harmonize" the two. This one is deliberately the stricter posture: it guards
+ * set (`localhost`, `[::1]`, and private LAN IP literals) for a user's own model server
+ * — do NOT "harmonize" the two. This one is deliberately the stricter posture: it guards
  * a planted `~/.claude.json` entry, not a UX-entered endpoint.
  */
 export const LoopbackUrl = z

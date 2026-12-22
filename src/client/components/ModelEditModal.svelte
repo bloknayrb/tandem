@@ -16,6 +16,7 @@ import {
   LOCAL_REQUEST_LINE,
   LOCAL_SENT_TO_LINE,
   LOCAL_SERVERS_LINE,
+  lanEndpointNotice,
   modelRowName,
   modelSaveReason,
 } from "../utils/local-model-copy.js";
@@ -150,6 +151,7 @@ const existingKeyTail = initialEntry?.apiKeyRef ? initialEntry.apiKeyRef.slice(-
 // `validateEndpoint`, called for this line only; the server checks again at
 // resolve and at fetch.
 const saveReason = $derived(isCloud ? null : modelSaveReason({ modelId, endpoint }));
+const lanNotice = $derived(lanEndpointNotice(endpoint));
 // A local entry can save exactly when there is no reason not to (the Display
 // name is optional, V18). The cloud arm is unreachable (see above) and keeps
 // its old conjuncts: a name, a model id, and the existing key or a new one.
@@ -451,12 +453,23 @@ function startReplacingKey() {
             autocomplete="off"
             bind:value={endpoint}
             placeholder={prefill}
-            aria-describedby="model-edit-endpoint-hint"
+            aria-describedby={lanNotice
+              ? "model-edit-endpoint-hint model-edit-endpoint-lan-notice"
+              : "model-edit-endpoint-hint"}
           />
         </label>
         <p id="model-edit-endpoint-hint" class="mem-hint" data-testid="model-edit-endpoint-hint">
           {endpointHint(prefill)}
         </p>
+        {#if lanNotice}
+          <p
+            id="model-edit-endpoint-lan-notice"
+            class="mem-hint"
+            data-testid="model-edit-endpoint-lan-notice"
+          >
+            {lanNotice}
+          </p>
+        {/if}
       </div>
     {/if}
 
