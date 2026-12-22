@@ -4,7 +4,7 @@ import {
   keyColumn,
   keyColumnFits,
   keyColumnReserve,
-} from "../../src/client/shell/key-column.svelte.js";
+} from "../../src/client/shell/key-column.js";
 
 const space = { width: 1440, height: 900, bannerBottom: 0, footer: 82 };
 /** The shortest window the column fits in with nothing above it. */

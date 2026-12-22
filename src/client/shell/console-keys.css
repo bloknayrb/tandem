@@ -1,10 +1,10 @@
 /* The Console toolbar as a column of keys docked to the right edge.
-   key-column.svelte.ts decides when the window has room and sets
+   key-column.ts decides when the window has room and sets
    data-console-keys; without it console-theme.css draws the row instead.
    Loads after console-theme.css, and reuses its key colours and states. */
 :root[data-theme="console"][data-console-keys] {
   --console-keys: 108px;
-  /* With the gap beside them. key-column.svelte.ts reads this one. */
+  /* With the gap beside them. key-column.ts reads this one. */
   --console-keys-space: 116px;
   --tandem-fmtbar-top: calc(max(56px, var(--tandem-banner-stack-bottom, 0px)) + 8px);
 }

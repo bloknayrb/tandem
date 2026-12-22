@@ -28,7 +28,7 @@ import { ENTER_POPUP_MS, motionOff, popupEnter, registerFlySource } from "../../
 import { anchoredFields, pmPosToFlatOffset } from "../../positions";
 import DecorationsMenu from "../../shell/DecorationsMenu.svelte";
 import DisplayMenu from "../../shell/DisplayMenu.svelte";
-import { keyColumnReserve } from "../../shell/key-column.svelte.js";
+import { keyColumnReserve } from "../../shell/key-column.js";
 import { onOutsideEvent } from "../../utils/dismiss-outside";
 import { escapeIsClaimed, modalDialogOpen } from "../../utils/escape-owner";
 import { AI_OFF_TITLE } from "../../utils/license-ui";

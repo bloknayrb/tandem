@@ -12,7 +12,7 @@ import "../editor/toolbar/toolbar-chrome.css";
 import type { DisplayPrefsUpdate, EditorMeasure, TextSize } from "../hooks/useTandemSettings";
 import DecorationsMenu from "./DecorationsMenu.svelte";
 import DisplayMenu from "./DisplayMenu.svelte";
-import { keyColumn } from "./key-column.svelte.js";
+import { keyColumn } from "./key-column.js";
 
 interface Props {
   editor: TiptapEditor | null;

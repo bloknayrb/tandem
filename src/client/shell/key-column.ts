@@ -9,6 +9,8 @@
  * targets.
  */
 
+import { createSubscriber } from "svelte/reactivity";
+
 const ATTR = "data-console-keys";
 const MIN_WIDTH = 1101;
 /** Eighteen 24px keys, the gaps between them and the corner piece above. */
@@ -30,10 +32,22 @@ export function keyColumnFits(
 }
 
 /** 0 while the row shows. */
-let reserve = $state(0);
+let reserve = 0;
+let notify = () => {};
+// Not `$state`: the perf suite loads editor-stage, and so this file, as plain
+// TypeScript, where a rune at module level throws.
+const track = createSubscriber((update) => {
+  notify = update;
+});
+
+function setReserve(px: number): void {
+  reserve = px;
+  notify();
+}
 
 /** Width at the right edge the column takes from everything else. */
 export function keyColumnReserve(): number {
+  track();
   return reserve;
 }
 
@@ -59,7 +73,7 @@ export function keyColumn(_node: HTMLElement) {
     if (next === showing) return;
     showing = next;
     root.toggleAttribute(ATTR, next);
-    reserve = next ? px("--console-keys-space") : 0;
+    setReserve(next ? px("--console-keys-space") : 0);
   }
 
   update();
@@ -73,7 +87,7 @@ export function keyColumn(_node: HTMLElement) {
       observer.disconnect();
       window.removeEventListener("resize", update);
       root.removeAttribute(ATTR);
-      reserve = 0;
+      setReserve(0);
     },
   };
 }
