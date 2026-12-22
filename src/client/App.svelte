@@ -3405,8 +3405,8 @@ function dismissModelPicker() {
               remedy === "start" ? startClaude() : openClaudeCodeSettings()}
             pickupClock={yjsSync.chatOwners}
             messageOwners={yjsSync.chatOwners}
-            ownershipSummary={yjsSync.ownershipSummary}
             acpControls={acp.chatControls}
+            ownershipSummary={yjsSync.ownershipSummary}
           />
           <PanelSlot
             kind="side"

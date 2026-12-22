@@ -20,7 +20,6 @@
  * make a user's follow-up start-worthy (Bryan's Q6).
  */
 
-import { isLocalModelIdentity } from "../../shared/client-attribution.js";
 import { THREAD_ANSWER_KEY_MAX, THREAD_ANSWERS_MAX } from "../../shared/constants.js";
 import { isHeldInSoloMarker, isInProgressMarker } from "../../shared/sanitize.js";
 import type { AnnotationReply } from "../../shared/types.js";
@@ -105,7 +104,7 @@ export function isFinalClaudeThreadReply(row: unknown): boolean {
   const reply = row as Partial<AnnotationReply>;
   return (
     reply.author === "claude" &&
-    !isLocalModelIdentity(reply.agentIdentity) &&
+    reply.agentIdentity === undefined &&
     !isInProgressMarker(reply.inProgress) &&
     Array.isArray(reply.answers)
   );

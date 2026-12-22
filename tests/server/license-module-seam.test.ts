@@ -97,6 +97,7 @@ describe("licence module seam (#1521)", () => {
       activation: ["src/cli/license.ts", "src/server/mcp/routes/license.ts"],
       "ai-refusal": [
         "src/server/acp/api-routes.ts",
+        "src/server/acp/supervisor-types.ts",
         "src/server/acp/supervisor.ts",
         "src/server/events/queue.ts",
         "src/server/events/sse.ts",

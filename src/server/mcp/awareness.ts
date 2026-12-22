@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as Y from "yjs";
 import { z } from "zod";
-import { classifyClientName, isLocalModelIdentity } from "../../shared/client-attribution.js";
+import { classifyClientName } from "../../shared/client-attribution.js";
 import {
   CTRL_ROOM,
   Y_MAP_ANNOTATION_REPLIES,
@@ -2665,7 +2665,7 @@ function answeredChatIds(chatMap: Y.Map<unknown>): Set<string> {
     const msg = value as Partial<ChatMessage>;
     if (
       msg.author === "claude" &&
-      !isLocalModelIdentity(msg.agentIdentity) &&
+      msg.agentIdentity === undefined &&
       msg.chatNotice === undefined &&
       typeof msg.replyTo === "string"
     ) {

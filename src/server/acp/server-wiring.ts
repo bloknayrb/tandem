@@ -168,3 +168,11 @@ export function confirmAcpTransportBind(
 export function noteAcpTransportClosed(mcpSessionId: string): void {
   noteAcpBoundTransportRemoved(mcpSessionId);
 }
+
+/** Named facade for `src/server/index.ts` (avoids `import * as` for startup-ordering checks). */
+export const acpServer = {
+  acpPeriodForClaudeLauncher,
+  initAcpServer,
+  primeAcpManagedAgent,
+  stopAcpServerForShutdown,
+};

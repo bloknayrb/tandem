@@ -133,15 +133,7 @@ export function registerAcpRoutes(
   const baseDir = deps.appDataDir ?? resolveAppDataDir();
   let activeSseSubscribers = 0;
 
-  const darkOptions: Handler = (_req, res, next) => {
-    if (!acpEnabled()) {
-      sendDisabled(res);
-      return;
-    }
-    next();
-  };
-
-  app.options(API_ACP_STATUS, darkOptions, mw);
+  app.options(API_ACP_STATUS, mw);
   app.get(API_ACP_STATUS, mw, (req: Request, res: Response) => {
     if (!acpEnabled()) {
       sendDisabled(res);
@@ -161,7 +153,7 @@ export function registerAcpRoutes(
     res.json(scrubStatusForCaller(req, s));
   });
 
-  app.options(API_ACP_START, darkOptions, mw);
+  app.options(API_ACP_START, mw);
   app.post(API_ACP_START, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
@@ -181,7 +173,7 @@ export function registerAcpRoutes(
     res.json(next);
   });
 
-  app.options(API_ACP_STOP, darkOptions, mw);
+  app.options(API_ACP_STOP, mw);
   app.post(API_ACP_STOP, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
@@ -189,7 +181,7 @@ export function registerAcpRoutes(
     res.json({ ok: true });
   });
 
-  app.options(API_ACP_RELAUNCH, darkOptions, mw);
+  app.options(API_ACP_RELAUNCH, mw);
   app.post(API_ACP_RELAUNCH, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
@@ -209,7 +201,7 @@ export function registerAcpRoutes(
     res.json(next);
   });
 
-  app.options(API_ACP_CANCEL, darkOptions, mw);
+  app.options(API_ACP_CANCEL, mw);
   app.post(API_ACP_CANCEL, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
@@ -217,14 +209,14 @@ export function registerAcpRoutes(
     res.json({ ok: true, cancelled });
   });
 
-  app.options(API_ACP_PERMISSIONS, darkOptions, mw);
+  app.options(API_ACP_PERMISSIONS, mw);
   app.get(API_ACP_PERMISSIONS, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
     const sup = deps.getSupervisor();
     res.json({ pending: sup ? sup.permissions.listPending() : [] });
   });
 
-  app.options(API_ACP_PERMISSIONS_STREAM, darkOptions, mw);
+  app.options(API_ACP_PERMISSIONS_STREAM, mw);
   app.get(API_ACP_PERMISSIONS_STREAM, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow, true)) return;
     if (activeSseSubscribers >= MAX_SSE_SUBSCRIBERS) {
@@ -267,7 +259,7 @@ export function registerAcpRoutes(
     });
   });
 
-  app.options(API_ACP_PERMISSIONS_DECIDE, darkOptions, mw);
+  app.options(API_ACP_PERMISSIONS_DECIDE, mw);
   app.post(API_ACP_PERMISSIONS_DECIDE, mw, largeBody, (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const body = (req.body ?? {}) as Partial<AcpPermissionDecisionRequest>;
@@ -301,7 +293,7 @@ export function registerAcpRoutes(
     res.json({ ok: true, requestId: result.requestId });
   });
 
-  app.options(API_ACP_MANAGED_AGENT, darkOptions, mw);
+  app.options(API_ACP_MANAGED_AGENT, mw);
   app.get(API_ACP_MANAGED_AGENT, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
     res.json({ agent: getManagedAgent() });
@@ -320,7 +312,7 @@ export function registerAcpRoutes(
     res.json({ agent: next });
   });
 
-  app.options(API_ACP_SETTINGS, darkOptions, mw);
+  app.options(API_ACP_SETTINGS, mw);
   app.get(API_ACP_SETTINGS, mw, (req: Request, res: Response) => {
     if (requireOwnWindowRead(req, res, deps.ownWindow)) return;
     res.json(readAcpSettings(baseDir));
@@ -358,7 +350,7 @@ export function registerAcpRoutes(
     res.json(updated);
   });
 
-  app.options(API_ACP_WORKING_DIRECTORY, darkOptions, mw);
+  app.options(API_ACP_WORKING_DIRECTORY, mw);
   app.post(API_ACP_WORKING_DIRECTORY, mw, largeBody, async (req: Request, res: Response) => {
     if (requireOwnWindowPost(req, res, deps.ownWindow)) return;
     const body = (req.body ?? {}) as { workingDirectory?: string | null };

@@ -11,7 +11,7 @@ import {
   LAN_BIND_ENABLED,
   TANDEM_ALLOW_UNAUTHENTICATED_LAN_ENV,
 } from "../shared/constants.js";
-import * as acpServer from "./acp/server-wiring.js";
+import { acpServer } from "./acp/server-wiring.js";
 import { docHash } from "./annotations/doc-hash.js";
 import { cleanupOrphanedAnnotationFiles, logOrphanSweep } from "./annotations/orphan-sweep.js";
 import {

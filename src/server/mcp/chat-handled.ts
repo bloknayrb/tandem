@@ -24,7 +24,6 @@
  */
 
 import type * as Y from "yjs";
-import { isLocalModelIdentity } from "../../shared/client-attribution.js";
 import { isInProgressMarker, isSupersededMarker } from "../../shared/sanitize.js";
 import type { ChatMessage } from "../../shared/types.js";
 
@@ -48,11 +47,7 @@ export function isLiveClaudeAck(row: Partial<ChatMessage>): boolean {
 
 /** Whether `msg` is a real AI final reply whose `replyTo` and `settles` count (excludes local-model rows). */
 function isFinalClaudeReply(msg: Partial<ChatMessage>): boolean {
-  return (
-    isCountedClaudeRow(msg) &&
-    !isLocalModelIdentity(msg.agentIdentity) &&
-    msg.chatNotice === undefined
-  );
+  return isCountedClaudeRow(msg) && msg.agentIdentity === undefined && msg.chatNotice === undefined;
 }
 
 /** The keys of the user chat messages handled by this rule. */

@@ -27,8 +27,9 @@ export function finalizeAcpChatReply(id: string, finalText?: string): void {
     finalText && finalText.length > 0 ? finalText : (sidecarText ?? existing.text);
 
   withMcp(ctrlDoc, () => {
-    const { inProgress: _inProgress, ...rest } = existing;
-    chatMap.set(id, { ...rest, text: resolvedText });
+    const next: ChatMessage = { ...existing, text: resolvedText };
+    delete next.inProgress;
+    chatMap.set(id, next);
     if (streamMap.has(id)) streamMap.delete(id);
   });
 }

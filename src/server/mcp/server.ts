@@ -71,7 +71,6 @@ import {
   shouldLogUnboundHandle,
 } from "../sessions/owner-handle-bind.js";
 import {
-  LOCAL_OWNER_ID,
   noteTransportChanged,
   noteTransportRegistered,
   ownSpawnRoutingActive,
@@ -792,17 +791,6 @@ export async function startMcpServerStdio(
   }
   const server = createMcpServer({ version: APP_VERSION, transport: "stdio", ...ports });
   await server.connect(transport);
-  const origOnMessage = transport.onmessage;
-  if (origOnMessage) {
-    let stdioClientName: string | undefined;
-    transport.onmessage = (msg, extra) => {
-      if (isInitializeRequest(msg)) stdioClientName = readClientName(msg);
-      return runWithMcpContext(
-        { ownerId: LOCAL_OWNER_ID, ...(stdioClientName ? { clientName: stdioClientName } : {}) },
-        () => origOnMessage(msg, extra),
-      );
-    };
-  }
 }
 
 /** Snapshot registered MCP tool count via SDK `_registeredTools` (null on shape drift). */

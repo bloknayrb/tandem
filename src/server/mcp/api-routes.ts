@@ -210,7 +210,7 @@ export function createApiMiddleware(extraHosts: string[] = []): Handler {
     res.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.header(
       "Access-Control-Allow-Headers",
-      req.path.startsWith("/api/acp/")
+      typeof req.path === "string" && req.path.startsWith("/api/acp/")
         ? "Content-Type, X-Tandem-Desktop-Acp-Token"
         : "Content-Type",
     );

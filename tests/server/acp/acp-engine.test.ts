@@ -491,8 +491,6 @@ describe("ACP HTTP API routes (dark 404, own-window + D5 desktop token, CWD vali
         body: "{}",
       });
       expect(res.status, `POST ${p} must 404 when dark`).toBe(404);
-      const optRes = await fetch(`${base}${p}`, { method: "OPTIONS" });
-      expect(optRes.status, `OPTIONS ${p} must 404 when dark`).toBe(404);
     }
   });
 
