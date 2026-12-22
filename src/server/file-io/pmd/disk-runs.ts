@@ -108,9 +108,10 @@ function readingOf(n: HtmlRun): string | undefined {
  * read-back, the disk side of matching) a run reading as raw runs is kept.
  * The disk's readings decide only how a merged run splits: a run edited to
  * read as no run of the disk (a link's text or name changed) is kept as long
- * as it reads as raw runs under the edited definitions. It always comes back
- * as the runs it reads as, as the disk's own nodes do: whether a run would
- * start a block (`blockLikeRunsAsText`) is then judged for each alike.
+ * as it reads as raw runs under the edited definitions. With disk reads it
+ * comes back as the runs it reads as, as the disk's own nodes do: whether a
+ * run would start a block (`blockLikeRunsAsText`) is then judged for each
+ * alike. Without them the runs come from the reader, already apart.
  */
 export function keptRaw(value: string, refs: RefMap, before?: DiskReads): PhrasingContent[] | null {
   if (!before) return rawRunsOf(value, refs) ? [{ type: "html", value }] : null;

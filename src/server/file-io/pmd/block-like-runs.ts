@@ -15,13 +15,15 @@ import type { NormalizeReport } from "./normalize.js";
  * paragraph's start any HTML block opens; after a line end, only one that
  * may interrupt a paragraph (types 1 to 6). A later line of a run counts too
  * (`breaksInside`), and so does a run inside a mark or link, whose own
- * delimiters are written before its first run and after its last.
+ * delimiters are written before its first run and after its last. After a
+ * box (`afterBox`) any text is a paragraph, so the first run opens nothing.
  */
 export function blockLikeRunsAsText(
   nodes: PhrasingContent[],
   report: NormalizeReport,
+  afterBox = false,
 ): PhrasingContent[] {
-  return runsAsText(nodes, report, new Set(), true);
+  return runsAsText(nodes, report, new Set(), !afterBox);
 }
 
 /** `around` names the marks and links these nodes are in, `atStart` whether the first starts a line. */

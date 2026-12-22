@@ -475,11 +475,12 @@ function lfOnly(s: string): string {
   return s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
 }
 
-function block<T extends Nodes>(node: T, report: NormalizeReport): T | null {
+function block<T extends Nodes>(node: T, report: NormalizeReport, afterBox = false): T | null {
   if (node.type === "paragraph") {
     const children = blockLikeRunsAsText(
       breakLeadingLabel(trimEdges(phrasing(node.children, "para", report)), mapsOf(report)),
       report,
+      afterBox,
     );
     return children.length === 0 ? null : ({ ...node, children } as T);
   }
@@ -548,7 +549,10 @@ function table(node: Table, report: NormalizeReport): Nodes | null {
 }
 
 function listItem(node: ListItem, report: NormalizeReport): ListItem {
-  const item = keepOffBox({ ...node, children: blocks(node.children, report) });
+  const item = keepOffBox({
+    ...node,
+    children: blocks(node.children, report, node.checked != null),
+  });
   const children = item.children;
   // An item of one block is written with no blank line inside it, so it reads
   // back tight whatever it was before (`hasInnerBlank` in blocks.ts).
@@ -588,7 +592,8 @@ function container(node: Nodes & { children: unknown[] }, report: NormalizeRepor
   return { ...node, children } as Nodes;
 }
 
-function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
+/** `boxed`: the first block written goes on the line of an item's box. */
+function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport, boxed = false): T[] {
   const out: T[] = [];
   for (const n of nodes) {
     if (n.type === "html") {
@@ -597,7 +602,7 @@ function blocks<T extends Nodes>(nodes: T[], report: NormalizeReport): T[] {
       else if (raw) out.push(raw as T);
       continue;
     }
-    const b = block(n, report);
+    const b = block(n, report, boxed && out.length === 0);
     if (b) out.push(b);
   }
   return out;

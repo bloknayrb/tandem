@@ -17,7 +17,7 @@
  * It also returns a line map, old body line → new body line, for the comments
  * section's `at=` attributes.
  */
-import type { BlockContent, List, ListItem, Root, RootContent } from "mdast";
+import type { BlockContent, List, ListItem, Paragraph, Root, RootContent } from "mdast";
 import { dropColumns, isBlankText, leadingSpace } from "../../../shared/pmd/columns.js";
 import { htmlCloser } from "../../../shared/pmd/html.js";
 import { sameRefs } from "../../../shared/pmd/refs.js";
@@ -502,6 +502,8 @@ function layInlineBox(
 /** Does a boxed item's box stand alone on its line (no first paragraph, or alone on disk over content)? */
 function boxAlone(node: ListItem, disk?: PmdItem): boolean {
   if (!textOnBoxLine(node)) return true;
+  // Under the box a raw run could start a block; on its line it cannot.
+  if ((node.children[0] as Paragraph).children[0].type === "html") return false;
   return disk?.box?.alone === true && disk.children.length > 0;
 }
 

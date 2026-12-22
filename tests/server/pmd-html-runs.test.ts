@@ -4,10 +4,11 @@
  * are judged. The random loop is in pmd-commonmark.test.ts ("saves an
  * unedited document byte for byte").
  */
-import type { Paragraph, PhrasingContent, Root } from "mdast";
+import type { List, Paragraph, PhrasingContent, Root } from "mdast";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdastToYDoc, yDocToMdast } from "../../src/server/file-io/mdast-ydoc.js";
+import { blockLikeRunsAsText } from "../../src/server/file-io/pmd/block-like-runs.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 
 /** Save `body` after a trip through the editor and `edit`: the saved body and the notices. */
@@ -110,11 +111,29 @@ describe("a paragraph of touching inline HTML after an edit", () => {
     expect(save(body)).toEqual({ body, changed: false, notices: [] });
   });
 
-  it("reads many runs over two lines in one paragraph in linear time", () => {
-    const body = `a ${"<!-- c\nd -->".repeat(6000)}`;
-    // Well under a second; a parse of the rest of the paragraph per run took over ten.
-    const start = performance.now();
-    save(body, append(" b"));
-    expect(performance.now() - start).toBeLessThan(5000);
+  it.each([
+    ["inline", "- [x] <div><span>", "- [x] <div><span> b"],
+    ["alone on its line", "- [x]\n  foo <div>", "- [x] <div> b"],
+  ])("keeps a tag that starts the text of a boxed item: box %s", (_name, body, want) => {
+    const r = save(body, (tree) => {
+      const p = (tree.children[0] as List).children[0].children[0] as Paragraph;
+      if (p.children[0].type === "text") p.children.shift();
+      p.children.push({ type: "text", value: " b" });
+    });
+    expect(r).toMatchObject({ body: want, notices: [] });
+  });
+
+  it("looks at each of many runs over two lines a few times, not once per run before it", () => {
+    let reads = 0;
+    const nodes = Array.from({ length: 500 }, () => ({
+      type: "html" as const,
+      get value() {
+        reads++;
+        return "<!-- c\nd -->";
+      },
+    }));
+    const report = { droppedMarks: false, reparsed: false, refs: new Map() };
+    blockLikeRunsAsText([{ type: "text", value: "a " }, ...nodes], report);
+    expect(reads).toBeLessThan(500 * 10);
   });
 });
