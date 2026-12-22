@@ -22,6 +22,7 @@ const REACHABLE = [
   "src/server/file-io/mdast-ydoc.ts",
   "src/server/file-io/pmd/anchor.ts",
   "src/server/file-io/pmd/assets.ts",
+  "src/server/file-io/pmd/block-like-runs.ts",
   "src/server/file-io/pmd/block-parse.ts",
   "src/server/file-io/pmd/blocks.ts",
   "src/server/file-io/pmd/canon.ts",

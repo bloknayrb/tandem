@@ -32,7 +32,6 @@ import type {
   Table,
 } from "mdast";
 import { parseAttrBlock } from "../../../shared/pmd/attrs.js";
-import { htmlBlockStart } from "../../../shared/pmd/html.js";
 import { readsAsLink } from "../../../shared/pmd/inlines.js";
 import { type RefMap } from "../../../shared/pmd/refs.js";
 import {
@@ -44,6 +43,7 @@ import {
   trimEndBy,
   trimStartBy,
 } from "../../../shared/pmd/space.js";
+import { blockLikeRunsAsText } from "./block-like-runs.js";
 import { parseBody, readsAsDefinitions, VALIDITY_ONLY } from "./blocks.js";
 import { canonicalize, keyOf } from "./canon.js";
 import { type DiskReads, endsWithShortcut, freshBudget, keptRaw } from "./disk-runs.js";
@@ -468,38 +468,6 @@ function code(node: Code, report: NormalizeReport): Code {
   if (info([lang, meta]) !== info([node.lang, node.meta])) report.droppedMarks = true;
   const out = { ...node, value, lang: lang || null, meta };
   return out;
-}
-
-/**
- * A raw run that starts a paragraph line (`<!-- note -->`, `<div>`) would be
- * read as an HTML block there, not as part of the paragraph, and the writer
- * cannot escape a raw run: such a run is kept as text, reported. At the
- * paragraph's start any HTML block opens; after a line end, only one that
- * may interrupt a paragraph (types 1 to 6).
- */
-function blockLikeRunsAsText(nodes: PhrasingContent[], report: NormalizeReport): PhrasingContent[] {
-  return nodes.map((n, k) => {
-    if (n.type !== "html") return n;
-    const prev = nodes[k - 1];
-    const lineStart =
-      k === 0 || prev?.type === "break" || (prev?.type === "text" && prev.value.endsWith("\n"));
-    if (!lineStart || htmlBlockStart(lineFrom(nodes, k), k > 0) === 0) return n;
-    report.droppedMarks = true;
-    return { type: "text", value: n.value };
-  });
-}
-
-/** The written line that starts with node `k` (a tag alone on its line is HTML type 7). */
-function lineFrom(nodes: PhrasingContent[], k: number): string {
-  let line = (nodes[k] as { value: string }).value;
-  for (let j = k + 1; j < nodes.length && !line.includes("\n"); j++) {
-    const n = nodes[j];
-    // A hard break is written as a backslash ending this line.
-    if (n.type === "break") return `${line}\\`;
-    // Anything but text writes something on the line: a placeholder for it.
-    line += n.type === "text" ? n.value : "x";
-  }
-  return line.split("\n", 1)[0];
 }
 
 /** CRLF and lone CR as LF: a carriage return makes a file Tandem will not overwrite. */
