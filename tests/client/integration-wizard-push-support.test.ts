@@ -351,6 +351,17 @@ describe("IntegrationWizardModal — per-target push support (#1299)", () => {
     expect(text).not.toContain("open in another program");
   });
 
+  it("tells a refused OpenCode removal to delete the entry, never to run setup", async () => {
+    const { container } = mountDone(
+      [pickedCode()],
+      [{ id: "claude-code-1", status: "error", code: "CONFIG_MANUAL_REMOVE" }],
+    );
+    await tick();
+    const text = container.textContent ?? "";
+    expect(text).toContain("delete the “tandem” entry");
+    expect(text).not.toContain("tandem setup --apply");
+  });
+
   it("says nothing on a row that did not apply", async () => {
     // An error row is about the write failing; leading with a delivery caveat
     // would bury the actionable problem under one the user cannot act on yet.

@@ -27,6 +27,8 @@ export function resultErrorText(result: ApplyItemResult): string {
       return "This settings file isn't usable — it must be a JSON object. Tandem left it untouched, so fix or restore the file, then try again.";
     case "CONFIG_MANUAL_EDIT":
       return "Tandem won't edit this OpenCode settings file: its comments would be lost, or its Tandem entry is in opencode.jsonc. Run “tandem setup --apply --target=opencode” in a terminal to see what to change.";
+    case "CONFIG_MANUAL_REMOVE":
+      return "Tandem is still connected to OpenCode. Tandem won't edit this settings file, so open opencode.json and opencode.jsonc in OpenCode's settings folder and delete the “tandem” entry under “mcp”.";
     case "OTHER_MCP_NOT_APPLICABLE":
       return "Tandem can't auto-configure this app — connect it manually from that app's settings.";
     default:

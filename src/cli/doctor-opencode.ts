@@ -107,8 +107,14 @@ export function checkOpencodeMcpConfigOutcome(homeOverride?: string): OpencodeDo
   if (!res.tandemEntry && res.manualEditFile) {
     return {
       status: "warn",
-      message: "OpenCode MCP config: no Tandem MCP entry, and opencode.json has comments",
-      fix: "Run `tandem setup --apply --target=opencode` to see the entry to add by hand (Tandem would delete the comments)",
+      message:
+        res.manualEditFile === "opencode.jsonc"
+          ? "OpenCode MCP config: the Tandem entry in opencode.jsonc is not one OpenCode can use"
+          : "OpenCode MCP config: no Tandem MCP entry, and opencode.json has comments",
+      fix:
+        res.manualEditFile === "opencode.jsonc"
+          ? "Remove the `tandem` entry from opencode.jsonc, then run `tandem setup --apply --target=opencode` (Tandem never edits that file)"
+          : "Run `tandem setup --apply --target=opencode` to see the entry to add by hand (Tandem would delete the comments)",
       data: { status: "ok", configured: false, manualEditFile: res.manualEditFile },
     };
   }

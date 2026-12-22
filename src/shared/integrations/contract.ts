@@ -299,6 +299,9 @@ export const ERROR_CODE_CONFIG_MALFORMED = "CONFIG_MALFORMED";
  *  `opencode.jsonc`, which Tandem never writes, or an `opencode.json` whose
  *  comments a rewrite would delete. The part that needs editing is untouched. */
 export const ERROR_CODE_CONFIG_MANUAL_EDIT = "CONFIG_MANUAL_EDIT";
+/** As {@link ERROR_CODE_CONFIG_MANUAL_EDIT}, for a removal. Its own code because
+ *  the remedy is the opposite: running setup would keep the entry. */
+export const ERROR_CODE_CONFIG_MANUAL_REMOVE = "CONFIG_MANUAL_REMOVE";
 
 /** Specific failure codes the wizard can branch on. */
 export type ApplyItemErrorCode =
@@ -309,7 +312,8 @@ export type ApplyItemErrorCode =
   | typeof ERROR_CODE_WRITE_FAILED
   | typeof ERROR_CODE_CONFIG_TOO_LARGE
   | typeof ERROR_CODE_CONFIG_MALFORMED
-  | typeof ERROR_CODE_CONFIG_MANUAL_EDIT;
+  | typeof ERROR_CODE_CONFIG_MANUAL_EDIT
+  | typeof ERROR_CODE_CONFIG_MANUAL_REMOVE;
 
 export interface ApplyItemResult {
   id: string;

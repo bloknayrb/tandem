@@ -5,6 +5,7 @@ import { dirname, sep } from "node:path";
 import {
   type ERROR_CODE_CONFIG_MALFORMED,
   type ERROR_CODE_CONFIG_MANUAL_EDIT,
+  type ERROR_CODE_CONFIG_MANUAL_REMOVE,
   type ERROR_CODE_CONFIG_TOO_LARGE,
 } from "../../shared/integrations/contract.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
@@ -29,7 +30,8 @@ export class ConfigRefusalError extends Error {
     readonly reason:
       | typeof ERROR_CODE_CONFIG_TOO_LARGE
       | typeof ERROR_CODE_CONFIG_MALFORMED
-      | typeof ERROR_CODE_CONFIG_MANUAL_EDIT,
+      | typeof ERROR_CODE_CONFIG_MANUAL_EDIT
+      | typeof ERROR_CODE_CONFIG_MANUAL_REMOVE,
     message: string,
   ) {
     super(message);

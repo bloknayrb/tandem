@@ -6,6 +6,7 @@ import { opencodeConfigTarget } from "../../shared/integrations/client-config-pa
 import {
   ERROR_CODE_CONFIG_MALFORMED,
   ERROR_CODE_CONFIG_MANUAL_EDIT,
+  ERROR_CODE_CONFIG_MANUAL_REMOVE,
   ERROR_CODE_CONFIG_TOO_LARGE,
 } from "../../shared/integrations/contract.js";
 import { detectOpencodeCli } from "../../shared/integrations/detect-opencode-cli.js";
@@ -162,6 +163,7 @@ async function atomicWriteOpencodeJson(
     reserved = await reserveBackup(bDir, OPENCODE_BACKUP_PREFIX);
   }
 
+  let backupPath: string | undefined;
   const tmpPath = path.join(dir, `.opencode.json.tandem-${randomBytes(8).toString("hex")}.tmp`);
   try {
     const fh = await open(tmpPath, "wx", 0o600);
@@ -176,35 +178,44 @@ async function atomicWriteOpencodeJson(
     } else {
       await chmod(tmpPath, 0o600);
     }
-    let backupPath: string | undefined;
     if (reserved && rawBefore !== undefined) {
       backupPath = await commitReservedBackup(reserved, Buffer.from(rawBefore, "utf8"));
       reserved = undefined;
-      if (bDir) {
-        await pruneOldBackups(
-          bDir,
-          OPENCODE_BACKUP_PREFIX,
-          ".json",
-          undefined,
-          path.basename(backupPath),
-        );
-      }
     }
     assertUnchangedSince(configPath, rawBefore);
     await withTransientRenameRetry(() => rename(tmpPath, configPath));
-    return backupPath;
   } catch (err) {
+    // The original is untouched, so a backup of it would only push out an older one.
     if (reserved) await discardReservedBackup(reserved);
+    if (backupPath) await unlink(backupPath).catch(() => {});
     await unlink(tmpPath).catch(() => {});
     throw err;
+  }
+  if (bDir && backupPath) await pruneAfterWrite(bDir, path.basename(backupPath));
+  return backupPath;
+}
+
+/** Cap the backups once the write has landed. Failing to is not a failed write. */
+async function pruneAfterWrite(dir: string, justWritten: string): Promise<void> {
+  try {
+    await pruneOldBackups(dir, OPENCODE_BACKUP_PREFIX, ".json", undefined, justWritten);
+  } catch {
+    // Over the cap until the next write.
   }
 }
 
 type EditableFile = Extract<OpencodeFile, { state: "ok" }> | { state: "missing" };
 
-/** Throw a refusal for a file Tandem can't read. Messages never carry a token. */
+/** A config the OS would not let Tandem read. Not a refusal of its contents, so
+ * the wizard says "couldn't write", never "isn't usable JSON". */
+class OpencodeUnreadableError extends Error {
+  override readonly name = "OpencodeUnreadableError";
+}
+
+/** Throw for a file Tandem can't read or use. Messages never carry a token. */
 function refuseUnlessReadable(file: OpencodeFile): asserts file is EditableFile {
   if (file.state !== "bad") return;
+  if (file.status === "error") throw new OpencodeUnreadableError(file.errorMessage);
   throw new ConfigRefusalError(
     file.oversize ? ERROR_CODE_CONFIG_TOO_LARGE : ERROR_CODE_CONFIG_MALFORMED,
     file.errorMessage,
@@ -325,13 +336,14 @@ async function applyToFile(
   opts: OpenCodeApplyOptions,
 ): Promise<OpenCodeApplyResult> {
   const { json, jsonc } = readBothForMutation(configPath, opts.allowedRoots);
-  refuseUnlessReadable(jsonc);
-
   const jsonEntry = rawTandemEntryIn(json);
   const jsoncEntry = rawTandemEntryIn(jsonc);
+  // An unreadable opencode.jsonc counts as no entry here: rotation reports only
+  // on an install Tandem can see is connected.
   if (opts.onlyIfPresent && jsonEntry === undefined && jsoncEntry === undefined) {
     return { changed: false, absent: true };
   }
+  refuseUnlessReadable(jsonc);
   if (jsoncEntry !== undefined && !entryIsCurrent(jsoncEntry, opts.url, opts.authToken)) {
     throw manualEditRefusal(
       'opencode.jsonc has its own "tandem" MCP entry, with a different address or token. Tandem doesn\'t ' +
@@ -342,9 +354,12 @@ async function applyToFile(
 
   if (json.state === "ok" && json.commented) {
     if (entryIsCurrent(jsonEntry, opts.url, opts.authToken)) return { changed: false };
+    const remedy =
+      jsonEntry === undefined
+        ? `Add this under "mcp" yourself: "tandem": ${JSON.stringify(buildOpencodeTandemEntry(opts.url))}`
+        : `Its "tandem" MCP entry is out of date: set the entry's url to ${opts.url} and remove its Authorization header`;
     throw manualEditRefusal(
-      "opencode.json has comments or trailing commas that a rewrite would delete, so Tandem left it alone. " +
-        `Add this under "mcp" yourself: "tandem": ${JSON.stringify(buildOpencodeTandemEntry(opts.url))}`,
+      `opencode.json has comments or trailing commas that a rewrite would delete, so Tandem left it alone. ${remedy}`,
     );
   }
   const root = json.state === "ok" ? json.root : {};
@@ -423,7 +438,8 @@ export async function removeOpencodeTandemEntry(
 export async function removeOpencodeTandemEntryOrThrow(configPath: string): Promise<void> {
   const { left } = await removeOpencodeTandemEntry(configPath);
   if (left.length === 0) return;
-  throw manualEditRefusal(
+  throw new ConfigRefusalError(
+    ERROR_CODE_CONFIG_MANUAL_REMOVE,
     `Tandem doesn't edit ${left.map((f) => path.basename(f)).join(" or ")}: ` +
       'remove its "tandem" MCP entry yourself',
   );
@@ -441,6 +457,9 @@ export async function removeOpencodeConfigEntryForScrub(
     if (left.length > 0) return { status: "left-in-place", left };
     return lstatOrNull(configPath) ? { status: "no-op" } : { status: "missing" };
   } catch (err) {
+    if (err instanceof OpencodeUnreadableError) {
+      return { status: "left-in-place", left: [configPath, jsoncSiblingPath(configPath)] };
+    }
     if (err instanceof ConfigRefusalError) {
       const jsoncPath = jsoncSiblingPath(configPath);
       const jsonc = readOpencodeFile(jsoncPath, "opencode.jsonc");

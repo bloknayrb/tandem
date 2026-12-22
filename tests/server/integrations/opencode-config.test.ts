@@ -338,6 +338,47 @@ describe("opencode integration (Phase 2)", () => {
         expect(checkOpencodeMcpConfigOutcome(homeDir)?.message).toContain("comments");
       });
 
+      it("tells the user to update, not add, an out-of-date entry in a commented opencode.json", async () => {
+        const entry = `"tandem": { "type": "remote", "url": "${URL_}", "headers": { "Authorization": "Bearer old" } }`;
+        fs.writeFileSync(cfgPath, `{ "mcp": { ${entry} } } // mine`);
+        const err = await refusal(apply("new-secret"));
+        expect(err.message).toContain("out of date");
+        expect(err.message).not.toMatch(/Add this|new-secret|Bearer/);
+      });
+
+      it("names opencode.jsonc in doctor when its entry is unusable", () => {
+        fs.writeFileSync(jsoncPath, '{ "mcp": { "tandem": null } }');
+        const outcome = checkOpencodeMcpConfigOutcome(homeDir);
+        expect(outcome?.message).toContain("opencode.jsonc");
+        expect(outcome?.message).not.toContain("comments");
+      });
+
+      it("leaves no backup, and prunes none, when the file changed under the write", async () => {
+        const dir = path.join(appDataDir, ".backups");
+        const theirs = '{ "model": "c/d" }';
+        fs.writeFileSync(cfgPath, '{ "model": "a/b" }');
+        const run = apply("t");
+        fs.writeFileSync(cfgPath, theirs);
+        await expect(run).rejects.toThrow(/changed while/);
+        expect(fs.readFileSync(cfgPath, "utf8")).toBe(theirs);
+        expect(fs.existsSync(dir) ? fs.readdirSync(dir) : []).toEqual([]);
+      });
+
+      it("a file the OS won't read is not called bad JSON, and rotation ignores a jsonc with no visible entry", async () => {
+        fs.mkdirSync(jsoncPath);
+        const err = await apply("t").then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        expect(err).toBeInstanceOf(Error);
+        expect(err).not.toBeInstanceOf(ConfigRefusalError);
+        expect(await apply("t", { onlyIfPresent: true })).toEqual({ changed: false, absent: true });
+        expect(await removeOpencodeConfigEntryForScrub(cfgPath)).toEqual({
+          status: "left-in-place",
+          left: [jsoncPath],
+        });
+      });
+
       it("refuses an opencode.jsonc it cannot read rather than guessing", async () => {
         fs.writeFileSync(jsoncPath, "{ nope");
         expect((await refusal(apply())).reason).toBe("CONFIG_MALFORMED");
@@ -376,7 +417,7 @@ describe("opencode integration (Phase 2)", () => {
         expect(res).toMatchObject({ changed: true, left: [jsoncPath] });
         expect(readJson()).toEqual({ mcp: {} });
         expect((await refusal(removeOpencodeTandemEntryOrThrow(cfgPath))).reason).toBe(
-          "CONFIG_MANUAL_EDIT",
+          "CONFIG_MANUAL_REMOVE",
         );
         expect(await removeOpencodeConfigEntryForScrub(cfgPath)).toEqual({
           status: "left-in-place",

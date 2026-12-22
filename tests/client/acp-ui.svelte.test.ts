@@ -384,6 +384,9 @@ describe("ACP pure view helpers & App wiring pins", () => {
 
     expect(acpStatusView(makeStatus({ state: "ready" }), 0, true)?.tone).toBe("active");
     expect(acpStatusView(makeStatus({ state: "busy" }), 0, true)?.tone).toBe("busy");
+    // A state from a newer server reads as stopped rather than throwing.
+    const unknown = makeStatus({ state: "paused" as AcpStatusResponse["state"] });
+    expect(acpStatusView(unknown, 0, true)?.label).toBe("OpenCode stopped");
     expect(acpStatusView(makeStatus({ state: "starting" }), 0, true)?.tone).toBe("busy");
     expect(acpStatusView(makeStatus({ state: "unlicensed" }), 0, true)?.tone).toBe("muted");
     expect(acpStatusView(makeStatus({ state: "error" }), 0, true)?.tone).toBe("error");

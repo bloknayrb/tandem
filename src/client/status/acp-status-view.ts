@@ -74,5 +74,7 @@ export function acpStatusView(
       pendingPermissions,
     };
   }
-  return { ...STATE_VIEWS[status.state](status), pendingPermissions: 0 };
+  // A server from another version may send a state this client doesn't know.
+  const view = Object.hasOwn(STATE_VIEWS, status.state) ? STATE_VIEWS[status.state] : stopped;
+  return { ...view(status), pendingPermissions: 0 };
 }

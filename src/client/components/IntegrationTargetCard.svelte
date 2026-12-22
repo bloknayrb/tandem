@@ -93,7 +93,7 @@ const statusLine = $derived.by((): StatusLine => {
     }
     if (install.manualEditFile) {
       return {
-        text: `Already connected — ${install.manualEditFile} is yours to edit`,
+        text: `Already connected — a new address or token has to go in ${install.manualEditFile} by hand`,
         family: null,
       };
     }
@@ -104,6 +104,12 @@ const statusLine = $derived.by((): StatusLine => {
     return selected
       ? { text: "Already connected — we'll refresh it", family: "success" }
       : { text: "Already connected — left as it is", family: null };
+  }
+  if (install.manualEditFile === "opencode.jsonc") {
+    return {
+      text: "The Tandem entry in opencode.jsonc can't be used — you'll need to fix it by hand",
+      family: "warning",
+    };
   }
   if (install.manualEditFile) {
     return {

@@ -99,7 +99,7 @@ async function commentOnFirstParagraph(page: Page, text: string): Promise<void> 
 
 test.beforeAll(async () => {
   stub = await startStubModel();
-  mcp = new McpTestClient();
+  mcp = new McpTestClient(undefined, { clientName: "claude-code" });
   await mcp.connect();
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tandem-e2e-local-chat-"));
   filePath = path.join(tmpDir, "sample.md");
