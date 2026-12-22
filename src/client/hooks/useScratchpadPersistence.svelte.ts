@@ -1,9 +1,9 @@
 /**
  * Scratchpad persistence + close-warning hook (#864).
  *
- * Scratchpads are ephemeral in-memory Y.Doc rooms (synthetic path
- * `upload://scratchpad/<uuid>/Scratchpad.md`) with NO durable store and NO
- * close warning, so content is lost on app close / tab close. This hook:
+ * A scratchpad (synthetic path `upload://scratchpad/<uuid>/Scratchpad.md`) has
+ * no file. The server reopens the ones open when it stopped (#2361), and closing
+ * the tab discards it. This hook covers what the server cannot:
  *
  *  1. Observes each open scratchpad tab's Y.Doc `update` event and persists its
  *     plain-text content to localStorage (debounced) keyed by install id plus
@@ -12,7 +12,9 @@
  *     other's recovery content; the install segment is #1387.
  *  2. Restores the most-recently-persisted unsaved scratchpad content into a
  *     freshly-opened scratchpad (each Ctrl+N mints a new UUID, so recovery
- *     targets the latest persisted text rather than an exact UUID match).
+ *     targets the latest persisted text rather than an exact UUID match). When
+ *     the server reopened a scratchpad without text this browser still has, that
+ *     text goes to a new scratchpad instead (`scratchpad-recovery.ts`).
  *  3. Registers a `beforeunload` warning when any scratchpad has unsaved
  *     content, and exposes `hasUnsavedContent(uuid)` for the tab-close
  *     confirmation.
@@ -20,15 +22,24 @@
  * All localStorage access is wrapped in try/catch — some browsers (incognito,
  * storage-disabled) throw on access (CLAUDE.md gotcha).
  *
- * Scratchpad annotations are intentionally out of scope (accepted loss); only
- * document text is persisted.
+ * Only document text is persisted here; the server's copy also has the notes.
  */
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import * as Y from "yjs";
-import { withBrowser } from "../../shared/origins.js";
 import { isScratchpadPath, scratchpadUuidFromPath } from "../../shared/paths.js";
+import { notifyUser } from "../actions/executor.js";
 import type { OpenTab } from "../types.js";
 import { type Debounced, debounce } from "../utils/debounce.js";
+import { encodeHeldEdits, fillBlank, holdsEdits, isBlankFragment } from "./scratchpad-recovery.js";
+import {
+  heldEditsKey,
+  readCopy,
+  readStorage,
+  removeCopy,
+  removeStorage,
+  type SavedCopy,
+  writeStorage,
+} from "./scratchpad-storage.js";
 
 /**
  * localStorage key for a scratchpad's persisted text.
@@ -63,6 +74,22 @@ export function scratchpadStorageKey(installId: string, uuid: string): string {
  */
 function scratchpadLatestKey(installId: string): string {
   return scratchpadStorageKey(installId, "latest");
+}
+
+/** Text set aside from the scratchpad `uuid`, waiting for an empty one (#2361). */
+const SET_ASIDE_PREFIX = "set-aside-";
+
+function setAsideKey(installId: string, uuid: string, source: string): string {
+  return scratchpadStorageKey(installId, `${SET_ASIDE_PREFIX}${uuid}-${source}`);
+}
+
+function firstSetAsideKey(installId: string): string | null {
+  const prefix = scratchpadStorageKey(installId, SET_ASIDE_PREFIX);
+  try {
+    return Object.keys(localStorage).find((key) => key.startsWith(prefix)) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -236,14 +263,6 @@ export function scratchpadBlockToParagraph(block: ScratchpadBlock): Y.XmlElement
 }
 
 /**
- * Plain-text view of the fragment, used only for the "is there anything here"
- * emptiness check. Deliberately marks-free — that question is about characters.
- */
-export function extractFragmentText(fragment: Y.XmlFragment): string {
-  return extractFragmentBlocks(fragment).map(blockText).join("\n");
-}
-
-/**
  * Encode a scratchpad's blocks for localStorage.
  *
  * JSON, not `blocks.join("\n")`, because since #1448 a paragraph's own text can
@@ -321,6 +340,12 @@ interface ScratchpadEntry {
    * `resolveInstallId` observes a non-null value — see that function for why.
    */
   lockedInstallId: string | null;
+  /** This browser's copy as the tab attached; null once the sync has dealt with it. */
+  copyAtAttach: SavedCopy | null;
+  /** The text last stored for, or synced into, this window. */
+  settledBlocks: string | null;
+  /** Names this attachment's own set-aside text, apart from other windows'. */
+  attachId: string;
 }
 
 export interface ScratchpadPersistence {
@@ -335,30 +360,6 @@ export interface ScratchpadPersistence {
   clearUnsaved: (uuid: string) => void;
   /** Caller invokes this in component teardown. */
   destroy: () => void;
-}
-
-function readStorage(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeStorage(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // localStorage unavailable — recovery silently degrades; never crash.
-  }
-}
-
-function removeStorage(key: string): void {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    // ignore
-  }
 }
 
 /**
@@ -386,10 +387,13 @@ function removeStorage(key: string): void {
  *   `fetchServerIdentity` resolves, and that same response carries both the
  *   generation id and `storagePath` (they share one `if (loopback)` block in
  *   `server/mcp/routes/info.ts`). Split those two fields and this comes alive.
+ * @param openScratchpad Opens a new scratchpad, for text set aside from a
+ *   reopened one. When it fails, the text waits for the next one opened.
  */
 export function createScratchpadPersistence(
   getTabs: () => OpenTab[],
   getInstallId: () => string | null,
+  openScratchpad: () => Promise<void> = async () => {},
 ): ScratchpadPersistence {
   // Tracked scratchpad rooms keyed by UUID. Non-reactive — observers drive
   // persistence directly; the unsaved-content map below carries reactive state.
@@ -449,23 +453,45 @@ export function createScratchpadPersistence(
     // the recovery net is exactly what is missing. (The pre-existing storage
     // wrappers swallow QuotaExceededError for the same reason: on a failed
     // write the flag stays true and the user is warned.)
-    unsaved[entry.uuid] = hasContent;
+    unsaved[entry.uuid] = !isBlankFragment(fragment);
 
     const installId = resolveInstallId(entry);
     if (installId === null) return; // fail closed on STORAGE only — see getInstallId
     const latestKey = scratchpadLatestKey(installId);
     const key = scratchpadStorageKey(installId, entry.uuid);
+    const ownSetAside = setAsideKey(installId, entry.uuid, entry.attachId);
+    const encoded = encodeScratchpadBlocks(blocks);
+    if (storedCopyHasMore(entry, key, encoded)) {
+      // Never overwrite it. Text typed here as well is set aside.
+      if (hasContent && encoded !== entry.settledBlocks) writeStorage(ownSetAside, encoded);
+      return;
+    }
+    removeStorage(ownSetAside);
+    entry.settledBlocks = encoded;
     if (!hasContent) {
       // Empty scratchpad — clear any stale recovery so a later open doesn't
       // resurrect text the user deleted.
-      removeStorage(key);
+      removeCopy(key);
       if (readStorage(latestKey) === entry.uuid) {
         removeStorage(latestKey);
       }
       return;
     }
-    writeStorage(key, encodeScratchpadBlocks(blocks));
+    writeStorage(key, encoded);
+    writeStorage(heldEditsKey(key), encodeHeldEdits(entry.ydoc));
     writeStorage(latestKey, entry.uuid);
+  };
+
+  /**
+   * Whether the stored copy holds text this Y.Doc lacks: always, as far as
+   * anyone can tell, before the sync; afterwards, when another window typed
+   * while the server was down.
+   */
+  const storedCopyHasMore = (entry: ScratchpadEntry, key: string, encoded: string): boolean => {
+    if (entry.syncedHandler !== null) return entry.copyAtAttach !== null;
+    const stored = readCopy(key);
+    if (stored === null || stored.held === null || stored.blocks === encoded) return false;
+    return !holdsEdits(entry.ydoc, stored.held);
   };
 
   const attach = (uuid: string, ydoc: Y.Doc, provider: HocuspocusProvider) => {
@@ -478,6 +504,9 @@ export function createScratchpadPersistence(
       syncedHandler: null,
       persist: debounce(() => {}, PERSIST_DEBOUNCE_MS),
       lockedInstallId: null,
+      copyAtAttach: null,
+      settledBlocks: null,
+      attachId: crypto.randomUUID(),
     };
     entry.persist = debounce(() => persistEntry(entry), PERSIST_DEBOUNCE_MS);
     // Observe the Y.Doc `update` event (NOT a content-reading $effect, which
@@ -500,7 +529,8 @@ export function createScratchpadPersistence(
     // this room was actually opened against. A no-op when the id isn't known
     // yet (resolveInstallId leaves it unlocked, matching the documented
     // null-retry behavior on `getInstallId` above).
-    resolveInstallId(entry);
+    const installId = resolveInstallId(entry);
+    if (installId !== null) entry.copyAtAttach = readCopy(scratchpadStorageKey(installId, uuid));
 
     // Restore must wait until the provider has synced the room's authoritative
     // state — restoring before sync races the incoming server content and the
@@ -538,10 +568,24 @@ export function createScratchpadPersistence(
     const fragment = entry.ydoc.getXmlFragment("default");
     // Only restore into a genuinely empty scratchpad (provider has synced, so
     // a non-empty fragment means real server content we must not clobber).
-    if (extractFragmentText(fragment).length > 0) return;
+    const copy = entry.copyAtAttach;
+    entry.copyAtAttach = null;
+    if (!isBlankFragment(fragment)) {
+      if (copy !== null) reconcileCopy(entry, copy, installId);
+      entry.settledBlocks = encodeScratchpadBlocks(extractFragmentBlocks(fragment));
+      return;
+    }
 
-    // Prefer an exact-UUID match (same room reopened); else fall back to the
-    // latest persisted scratchpad for cross-session recovery.
+    const ownKey = scratchpadStorageKey(installId, entry.uuid);
+    // Emptied after that copy was made, by the user or by Claude.
+    if (copy?.held && holdsEdits(entry.ydoc, copy.held)) {
+      removeCopy(ownKey);
+      return;
+    }
+
+    // Prefer an exact-UUID match (same room reopened), then text set aside from
+    // a reopened scratchpad; else fall back to the latest persisted scratchpad
+    // for cross-session recovery.
     //
     // The `latest`-pointer fallback is GATED to single-open sessions
     // (`entries.size === 1`). Without this gate, opening a fresh scratchpad
@@ -551,16 +595,9 @@ export function createScratchpadPersistence(
     // load-bearing here: `attach()` calls `entries.set(uuid, entry)` BEFORE
     // invoking `restoreInto`, so at this point `entries.size === 1` means
     // "this is the only open scratchpad" regardless of caller timing.
-    let sourceUuid = entry.uuid;
-    let stored = readStorage(scratchpadStorageKey(installId, sourceUuid));
-    if (stored === null && entries.size === 1) {
-      const latest = readStorage(scratchpadLatestKey(installId));
-      if (latest && latest !== entry.uuid) {
-        stored = readStorage(scratchpadStorageKey(installId, latest));
-        sourceUuid = latest;
-      }
-    }
-    if (stored === null || stored.length === 0) return;
+    const sourceKey = findRecoveryKey(ownKey, installId);
+    const stored = sourceKey === null ? null : readStorage(sourceKey);
+    if (sourceKey === null || !stored) return;
 
     // Insert restored text as paragraphs into the (empty) fragment. y-prosemirror
     // reconciles this into the editor on mount. Build elements detached then
@@ -584,20 +621,59 @@ export function createScratchpadPersistence(
     // origin field, and Hocuspocus re-tags every incoming update with the
     // `Connection` (hocuspocus-server.esm.js:1408 -> :1151). The server's
     // CHANNEL_SKIP check therefore never sees BROWSER_ORIGIN from a browser at
-    // all, so `withBrowser` here is neither the danger nor the safeguard — it
+    // all, so `withBrowser` (in `fillBlank`) is neither the danger nor the safeguard — it
     // is one mental model per Critical Rule 2. See docs/gotchas.md.
-    withBrowser(entry.ydoc, () => {
-      // Clear any default empty paragraph y-prosemirror may have created.
-      if (fragment.length > 0) fragment.delete(0, fragment.length);
-      fragment.insert(0, paragraphs);
-    });
+    fillBlank(entry.ydoc, paragraphs, `${entry.uuid}:${stored}`);
 
     // Re-point latest at THIS scratchpad's UUID and persist under it so the
     // recovered content survives a subsequent reload of this room.
-    writeStorage(scratchpadStorageKey(installId, entry.uuid), stored);
-    writeStorage(scratchpadLatestKey(installId), entry.uuid);
-    if (sourceUuid !== entry.uuid) removeStorage(scratchpadStorageKey(installId, sourceUuid));
-    unsaved[entry.uuid] = true;
+    removeCopy(sourceKey); // First: storage may not fit both.
+    persistEntry(entry);
+  };
+
+  /** In turn, because a request made while another is running opens nothing. */
+  let opening = Promise.resolve();
+
+  /** Where an empty scratchpad's text may be waiting: its own copy first. */
+  const findRecoveryKey = (ownKey: string, installId: string): string | null => {
+    if (readStorage(ownKey) !== null) return ownKey;
+    const setAside = firstSetAsideKey(installId);
+    if (setAside !== null) return setAside;
+    const latest = entries.size === 1 ? readStorage(scratchpadLatestKey(installId)) : null;
+    return latest === null ? null : scratchpadStorageKey(installId, latest);
+  };
+
+  /**
+   * The server reopened this scratchpad with text in it, and this browser had a
+   * copy. Store the server's version, first moving the copy to a scratchpad of
+   * its own if it has text the server never received.
+   */
+  const reconcileCopy = (entry: ScratchpadEntry, copy: SavedCopy, installId: string) => {
+    if (copy.held !== null && holdsEdits(entry.ydoc, copy.held)) return;
+    const key = scratchpadStorageKey(installId, entry.uuid);
+    // Another window has already dealt with it.
+    if (readCopy(key)?.held !== copy.held) return;
+    const reopened = extractFragmentBlocks(entry.ydoc.getXmlFragment("default"));
+    // Edits can be missing with the same text: moving the cursor is one.
+    const differs = copy.blocks !== encodeScratchpadBlocks(reopened);
+    removeCopy(key); // First: storage may not fit both.
+    if (
+      differs &&
+      !writeStorage(setAsideKey(installId, entry.uuid, crypto.randomUUID()), copy.blocks)
+    ) {
+      // Leave it where it was; `storedCopyHasMore` keeps it from being overwritten.
+      writeStorage(key, copy.blocks);
+      writeStorage(heldEditsKey(key), copy.held ?? "");
+      return;
+    }
+    persistEntry(entry);
+    if (!differs) return;
+    notifyUser(
+      "info",
+      "A scratchpad had changes that weren't saved when Tandem stopped. That version is in a separate scratchpad.",
+      { dedupKey: "scratchpad-set-aside", id: "scratchpad-set-aside" },
+    );
+    opening = opening.then(openScratchpad).catch(() => {});
   };
 
   const detach = (uuid: string) => {
@@ -636,7 +712,7 @@ export function createScratchpadPersistence(
     const entry = entries.get(uuid);
     const installId = entry?.lockedInstallId ?? getInstallId();
     if (installId !== null) {
-      removeStorage(scratchpadStorageKey(installId, uuid));
+      removeCopy(scratchpadStorageKey(installId, uuid));
       const latestKey = scratchpadLatestKey(installId);
       if (readStorage(latestKey) === uuid) removeStorage(latestKey);
     }

@@ -138,6 +138,7 @@ is switched back. See [Awareness tools](mcp-tools.md#awareness-tools).
 ## Scratchpad
 
 A Markdown document not tied to any file, for drafting before you decide where the text belongs.
+It comes back when Tandem restarts, and is gone once you close its tab.
 **Save As** turns it into an ordinary file. The AI can create one with `tandem_scratchpad`. See
 [Scratchpads](user-guide.md#scratchpads) and
 [Using scratchpads for drafting](workflows.md#using-scratchpads-for-drafting).

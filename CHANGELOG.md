@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Scratchpads come back when Tandem restarts (#2361).** The scratchpads you had open reopen with their text and annotations, after a normal close, an update or a crash. Before, only your files reopened, and a scratchpad's text turned up in the next new scratchpad you opened, without its annotations, and only one of them if you had several. Tandem now saves a scratchpad within a few seconds of a change. Changes it hadn't received when it stopped open in a scratchpad of their own.
 - **Ctrl+Shift+S no longer also strikes through the selection.** In every document, Ctrl+Shift+S used to strike through the selected text as well as opening Save As. Now it only opens Save As, and strikethrough is Ctrl+Shift+X, the shortcut the toolbar has always shown.
 - **The word count no longer runs paragraphs together.** The last word of one paragraph and the first word of the next used to count as one, so the word, page and reading-time figures came out low.
 - **A narrow window keeps the open tab and the new-tab menu in view.** Making the window narrower could push the open document's tab out of sight, and the new-tab menu could run past the edge.

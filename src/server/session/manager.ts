@@ -17,7 +17,7 @@ import {
   Y_MAP_USER_AWARENESS,
 } from "../../shared/constants.js";
 import { withInternal } from "../../shared/origins.js";
-import { isUploadPath } from "../../shared/paths.js";
+import { isScratchpadPath, isUploadPath, UPLOAD_PREFIX } from "../../shared/paths.js";
 import type { ChatMessage, ExternalConflictState, SessionData } from "../../shared/types.js";
 import { generateNotificationId } from "../../shared/utils.js";
 import { rejectUnsafeWindowsPrefix } from "../../shared/windows-path-safety.js";
@@ -35,7 +35,7 @@ import { clientWritesUndoneGrant } from "../chat-client-writes.js";
 import { noteChatRowsDeleted } from "../chat-row-deletions.js";
 import { reconcileStreamSidecars } from "../chat-stream-staleness.js";
 import { dropMessageDeliveryRounds } from "../events/delivery-state.js";
-import { atomicWrite } from "../file-io/index.js";
+import { atomicWrite, unlinkSerialized } from "../file-io/index.js";
 import { ensurePrivateStoreDir, PRIVATE_FILE_MODE } from "../file-io/private-dir.js";
 import { dropRestoredModeLiveness } from "../mode-liveness.js";
 import {
@@ -190,12 +190,14 @@ function legacySessionPath(filePath: string): string | null {
  * loops over every open document — so a tenth call site that forgot to pass the
  * flag would not merely fail to set it, it would erase a correct value on a
  * timer.
+ * `opts.stillOpen` (#2361) keeps a document closed mid-save from getting its
+ * deleted session back.
  */
 export async function saveSession(
   filePath: string,
   format: string,
   doc: Y.Doc,
-  opts?: { dirty?: boolean; conflict?: ExternalConflictState },
+  opts?: { dirty?: boolean; conflict?: ExternalConflictState; stillOpen?: () => boolean },
 ): Promise<void> {
   let sourceFileMtime = 0;
   // Upload paths have no disk file — skip stat
@@ -210,8 +212,10 @@ export async function saveSession(
 
   await ensureSessionDirReady();
 
-  // No await between the snapshot and `atomicWrite`: its per-path queue orders
-  // renames by call, so call order must be snapshot order.
+  // No await between here and `atomicWrite`: its per-path queue orders renames
+  // by call, so call order must be snapshot order, and a close that lands after
+  // this check queues its delete behind the write.
+  if (opts?.stillOpen?.() === false) return;
   const state = Y.encodeStateAsUpdate(doc);
   const ydocState = Buffer.from(state).toString("base64");
 
@@ -231,6 +235,7 @@ export async function saveSession(
     ...(readOnly ? { readOnly: true } : {}),
     // #2360 (ownership on): only a lit build marks the file; see `restoreYDoc`.
     ...(clientWritesUndoneGrant() ? { threadFieldsTrusted: true as const } : {}),
+    ...(isScratchpadPath(filePath) ? { openAtSave: true as const } : {}),
   };
 
   await atomicWrite(sessionPathFor(filePath), JSON.stringify(data), SESSION_FILE_WRITE);
@@ -569,14 +574,9 @@ export function restoreYDoc(doc: Y.Doc, session: SessionData): void {
  */
 export function decodeSessionToScratchDoc(session: SessionData): Y.Doc {
   const scratch = new Y.Doc();
-  const state = Buffer.from(session.ydocState, "base64");
-  Y.applyUpdate(scratch, new Uint8Array(state));
-  // #2360 (#2574 review): the fallback clone copies these rows into the live
-  // doc, so it takes `restoreYDoc`'s rule: an unmarked (or, dark, any) file's
-  // `answers` / `inProgress` are stripped before they can be cloned in.
-  if (!(clientWritesUndoneGrant() && session.threadFieldsTrusted === true)) {
-    stripThreadFields(scratch);
-  }
+  // Its thread-field strip included (#2574 review): the clone copies these rows
+  // into the live doc.
+  restoreYDoc(scratch, session);
   return scratch;
 }
 
@@ -721,7 +721,7 @@ export async function deleteSession(filePath: string): Promise<void> {
   for (const target of [sessionPathFor(filePath), legacySessionPath(filePath)]) {
     if (target === null) continue;
     try {
-      await fs.unlink(target);
+      await unlinkSerialized(target);
     } catch (err: unknown) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "ENOENT") {
@@ -1263,9 +1263,10 @@ export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
       if (!file.endsWith(".json")) continue;
       // Skip ctrl session. Keyed on the LITERAL name `saveCtrlSession` writes
       // (`CTRL_SESSION_KEY = CTRL_ROOM = "__tandem_ctrl__"`, encode-invariant).
-      // #1750 rehashed DOCUMENT keys only — the ctrl session deliberately keeps
-      // its literal name, so this stays literal too.
+      // #1750 rehashed DOCUMENT keys only.
       if (file === `${encodeURIComponent(CTRL_ROOM)}.json`) continue;
+      // By name, unread: a garbled scratchpad is `restoreScratchpads`' to report.
+      if (file.startsWith(encodeURIComponent(UPLOAD_PREFIX))) continue;
 
       try {
         const raw = await fs.readFile(path.join(SESSION_DIR, file), "utf-8");
@@ -1328,8 +1329,7 @@ export async function listSessionFilePaths(): Promise<SessionFileEntry[]> {
         // SyntaxError-gated. NOTE the absolute path: `file` is a bare
         // `readdir` name, and passing it would resolve against cwd, ENOENT,
         // and be swallowed by the tolerance below into a silent no-quarantine.
-        // This list has three callers (restoreOpenDocuments,
-        // listSessionsMetadata, clearAllSessions), so a Recents refresh can
+        // This list has three callers, so a Recents refresh can
         // quarantine mid-session — a live, deliverable toast path, and why a
         // quarantine can originate from a listing, not only from an open.
         if (err instanceof SyntaxError) {

@@ -168,6 +168,8 @@ describe("registry primitives stay out of production code", () => {
       "getOpenDocs",
       "hasDoc",
       "isDirtyMirrorEligible",
+      // #2361: whether a session save still describes an open document.
+      "isStillOpenAs",
       "requireDocument",
       "toDocListEntry",
       // The publish, and the composites that each end in exactly one.
