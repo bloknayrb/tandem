@@ -2814,10 +2814,10 @@ Inverting the default fixes all three at once: deny is structural, and the hand-
 
 **Status:** Accepted (2026-09-01)
 
-**Context.** Only five checks are required on `master`: `check`, the three
-`rust-test` legs, and `windows-acl-proof` (six from 2026-11-08, when
-`ownership-flag-on` joined them, until 2026-11-27, when it left after the ownership flip; see ADR-054; and six again since 2026-12-22, when
-`coverage` became required, #1728). Everything else — CodeQL,
+**Context.** Only six checks are required on `master`: `check`, the three
+`rust-test` legs, `windows-acl-proof` and `coverage` (the last since 2026-12-22,
+#1728; `ownership-flag-on` was also required from 2026-11-08 to 2026-11-27, see
+ADR-054). Everything else — CodeQL,
 and since #2397 `vitest-windows` — reports red without blocking a merge. That is a deliberate cost decision, not
 an oversight, and it is a repo setting rather than a tracked file.
 

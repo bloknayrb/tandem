@@ -15,7 +15,11 @@ import { type AnyExtension, Editor, getExtensionField } from "@tiptap/core";
 import Collaboration from "@tiptap/extension-collaboration";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { chordsEqual, RESERVED_CHORDS } from "../../src/client/actions/keybindings";
+import {
+  chordsEqual,
+  isBindableChord,
+  RESERVED_CHORDS,
+} from "../../src/client/actions/keybindings";
 import { claimedByFixedShortcut } from "../../src/client/actions/shortcut-conflicts";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
 import { FindReplaceExtension } from "../../src/client/editor/extensions/find-replace";
@@ -124,19 +128,20 @@ describe("editor and app shortcuts (#2802)", () => {
     for (const c of Object.keys(BOTH_ON_PURPOSE)) expect([...found.keys()], c).toContain(c);
   });
 
-  it("keeps a custom shortcut off every editor chord that uses Ctrl", () => {
+  it("keeps a custom shortcut off every editor chord it could be set to", () => {
     // `RESERVED_CHORDS` is written by hand; this is what keeps it complete.
     const open = editorBindings()
       .map(([ext, binding]) => ({ ext, binding, event: eventFor(binding) }))
-      .filter(({ event }) => event.ctrlKey && !(chordName(event) in BOTH_ON_PURPOSE))
+      .filter(({ event }) => !(chordName(event) in BOTH_ON_PURPOSE))
       .filter(({ event }) => {
         const chord = {
-          ctrlOrMeta: true,
+          ctrlOrMeta: event.ctrlKey,
           alt: event.altKey,
           shift: event.shiftKey,
           code: event.code,
         };
         return (
+          isBindableChord(chord) &&
           claimedByFixedShortcut(chord) === null &&
           !RESERVED_CHORDS.some((reserved) => chordsEqual(reserved.chord, chord))
         );

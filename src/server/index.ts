@@ -370,8 +370,10 @@ async function shutdown(signal: string) {
   // must not be able to observe it unset.
   if (!markShuttingDown()) return;
   console.error(`[Tandem] ${signal} received, saving session...`);
-  const annotationsDeadline = Date.now() + 5000;
-  void flushAllStores(); // awaited below, after the session save (#2777)
+  // Half the desktop shell's 6 s hard kill, so the launcher stop and the store
+  // lock release still get their turn when another program holds a file (#2777).
+  const annotationsDeadline = Date.now() + 3000;
+  void flushAllStores(); // awaited below, after the session save
   try {
     unwatchAll();
     // Abort any in-flight local-model run before tearing down (no-op while dark)
@@ -403,31 +405,28 @@ async function shutdown(signal: string) {
   } catch (err) {
     console.error("[Tandem] MCP session close on shutdown failed:", err);
   }
-  // Annotations still debounced, or retrying a file another program holds. After
-  // the session save, so a held file costs that save nothing.
-  if (!(await settlesWithin(flushAllStores(), annotationsDeadline - Date.now()))) {
-    console.error("[Tandem] Some annotations were still being written at shutdown");
-  }
   // MCP produces the search work, so that worker (and the md parse one, #2610)
-  // go after it, in their OWN try/catch: a rejection swallowed up in the first
+  // go after it, with their OWN catch: a rejection swallowed up in the first
   // would be misreported as a failed session save AND would skip autoSaveAll-
   // ToDisk/saveCurrentSession, while a bare await here would escape into the
   // .catch-less SIGTERM handler and exit(1) past launcherSupervisor, etc.
   //
   // Raced, for the same reason the disk flush above is. `process.exit(0)` at the
-  // bottom is unconditional in SOURCE POSITION, not in reachability: everything
-  // after this await — launcherSupervisor.stop(), releaseStoreLock(),
-  // httpServer.close() — runs only if the await settles, so a terminate that
-  // never settled would strand the store lockfile. Terminating a worker mid-exec
-  // was measured at 4.7-9.8 ms, and the whole shutdown at 5 ms against a live
-  // `(a+)+$` with the hard timer disabled, so the ceiling should never be
-  // reached; it exists so that a wedged terminate costs a leaked handle at exit
-  // instead of a lockfile the next launch has to reclaim.
-  try {
-    await settlesWithin(Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]), 2000);
-  } catch (err) {
-    console.error("[Tandem] search worker shutdown failed:", err);
+  // bottom is reached only if this settles, so a terminate that never settled
+  // would strand the store lockfile. Terminating a worker mid-exec was measured
+  // at 4.7-9.8 ms, so the ceiling should never be reached; a wedged terminate
+  // then costs a leaked handle at exit instead.
+  const workersStopped = settlesWithin(
+    Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]),
+    2000,
+  ).catch((err) => console.error("[Tandem] search worker shutdown failed:", err));
+  // Annotations still debounced, or retrying a file another program holds. After
+  // the session save, so a held file costs that save nothing, and beside the
+  // worker stop, so the two waits don't add up.
+  if (!(await settlesWithin(flushAllStores(), annotationsDeadline - Date.now()))) {
+    console.error("[Tandem] Some annotations were still being written at shutdown");
   }
+  await workersStopped;
   // Stop the launcher BEFORE we tear down everything else — supervisor.stop()
   // signals the reaper, which reaps Claude. If we skip this and just
   // process.exit(0), the OS-level Job Object (Windows) / PDEATHSIG (Linux) /

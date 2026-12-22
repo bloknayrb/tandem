@@ -318,8 +318,7 @@ export const GENERIC_ERROR_MESSAGE: Record<string, string> = {
 
 /** Labels {@link errorCodeToLabel} can return. Exported for the exhaustiveness test. */
 export const ERROR_LABELS: readonly string[] = [
-  ...new Set(Object.values(API_ERRORS).flatMap((row) => row.label ?? [])),
-  "INTERNAL",
+  ...new Set([...Object.values(API_ERRORS).flatMap((row) => row.label ?? []), "INTERNAL"]),
 ];
 
 /**
