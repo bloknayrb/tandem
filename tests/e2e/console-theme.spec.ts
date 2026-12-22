@@ -388,3 +388,50 @@ test("Console keeps scrolling text and the last line above the footer", async ({
     cleanupFixtureDir(dir);
   }
 });
+
+test("the Console new-tab menu opens above the keys to its right", async ({ page }) => {
+  const dir = createFixtureDir();
+  const filePath = path.join(dir, "menu.md");
+  writeFileSync(filePath, "A line of text.\n", "utf8");
+  const mcp = new McpTestClient();
+  await mcp.connect();
+  try {
+    await mcp.callTool("tandem_open", { filePath });
+    await page.addInitScript(() => {
+      const key = "tandem:settings";
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), theme: "console" }),
+      );
+    });
+    // Narrow enough that the open menu reaches the TANDEM MENU key.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await boot(page);
+    await page.locator("[data-testid='open-file-btn']").click();
+    const hint = page.locator(".ntl-esc");
+    await expect(hint).toBeVisible();
+    // Only meaningful while the two overlap, so say so if the layout moves.
+    await expect
+      .poll(async () => {
+        const [menu, key] = await Promise.all([
+          page.locator(".nt-morph").boundingBox(),
+          page.locator(BRAND).boundingBox(),
+        ]);
+        return !!menu && !!key && menu.x + menu.width > key.x;
+      })
+      .toBe(true);
+    await expect
+      .poll(() =>
+        hint.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return top === el;
+        }),
+      )
+      .toBe(true);
+  } finally {
+    await cleanupAllOpenDocuments(mcp);
+    await mcp.close();
+    cleanupFixtureDir(dir);
+  }
+});

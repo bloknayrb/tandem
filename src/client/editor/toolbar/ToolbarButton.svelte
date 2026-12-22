@@ -84,7 +84,7 @@ const titleAttr = $derived(
   onclick={onClick}
   {style}
 >
-  {#if children}{@render children()}{:else if word}<span>{label}</span>{:else}{label}{/if}
+  {#if children}{@render children()}{:else}{label}{/if}
 </button>
 
 <style>

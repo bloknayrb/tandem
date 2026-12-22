@@ -12,3 +12,12 @@ it("keeps the descriptive name when the Console word replaces an icon", async ()
   await view.rerender({ ariaLabel: "Bullet list", word: undefined });
   expect(button.hasAttribute("data-console-word")).toBe(false);
 });
+
+// A wrapper here reaches every theme, not only Console, and turned the axe
+// contrast check of the Bold, Italic and Strike keys inconclusive in all of them.
+it("renders a text glyph as the button's own text", () => {
+  const view = render(ToolbarButton, { props: { ariaLabel: "Bold", label: "B", word: "BOLD" } });
+  const button = view.getByRole("button", { name: "Bold" });
+  expect(button.childElementCount).toBe(0);
+  expect(button.textContent?.trim()).toBe("B");
+});

@@ -98,6 +98,9 @@
   border-radius: 24px 0 17px 0;
   box-shadow: none;
 }
+:root[data-theme="console"] .activity-shell .pill-row > span {
+  font-family: var(--tandem-font-sans);
+}
 :root[data-theme="console"] .activity-shell .tray-head {
   gap: 4px;
   padding: 0;
@@ -304,6 +307,18 @@
   gap: 3px;
   padding: 0 3px;
 }
+:root[data-theme="console"] .selection-popup [data-console-group="heading"] svg {
+  color: currentColor !important;
+}
+/* The document's own marks stay dim behind tan text. The keys that pick them
+   show the full colour. */
+:root[data-theme="console"]
+  :is(.popup-swatch, .highlight-swatch-preview, .highlight-picker-swatch) {
+  --tandem-highlight-yellow: var(--tandem-warning);
+  --tandem-highlight-green: var(--tandem-lcars-green);
+  --tandem-highlight-blue: var(--tandem-lcars-blue);
+  --tandem-highlight-pink: var(--tandem-lcars-pink);
+}
 :root[data-theme="console"] .selection-popup .popup-swatch {
   width: 24px;
   height: 26px;
@@ -420,6 +435,115 @@
 }
 :root[data-theme="console"] .settings-modal-nav-btn svg {
   margin-right: auto;
+}
+/* The option cards carry inline colours, hence !important. */
+:root[data-theme="console"] .settings-modal .settings-card {
+  background: var(--tandem-lcars-bluegrey) !important;
+  color: var(--tandem-lcars-ink) !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  font-size: 14px !important;
+}
+:root[data-theme="console"] .settings-modal .settings-card[aria-checked="true"] {
+  background: var(--tandem-lcars-orange) !important;
+  box-shadow: inset 6px 0 var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .settings-modal .settings-card:focus-visible {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -5px;
+}
+:root[data-theme="console"] .palette-modal {
+  --tandem-font-mono: var(--tandem-font-sans);
+}
+/* The new-tab menu opens inside the tab strip's morphing shell, so the shell
+   carries the frame and the menu's own rows become the usual blocks. */
+/* The menu key and the window keys share the tab strip's level and come later
+   in the page, so an open new-tab menu would have its search row covered.
+   They step down while it is open, still above decorum's drag strip. */
+:root[data-theme="console"]
+  .title-bar-center:has(.nt-morph.filled)
+  ~ :is(.title-bar-left, .title-bar-controls),
+:root[data-theme="console"] .title-bar-left:has(~ .title-bar-center .nt-morph.filled) {
+  z-index: var(--tandem-z-popover);
+}
+:root[data-theme="console"] .nt-morph.open {
+  border-color: var(--tandem-lcars-orange);
+  border-radius: 0 18px 18px 18px;
+  box-shadow: 0 0 0 2px var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .new-tab-menu {
+  --tandem-font-mono: var(--tandem-font-sans);
+}
+:root[data-theme="console"] .new-tab-menu .ntl-search input {
+  font-size: 16px;
+}
+:root[data-theme="console"] .new-tab-menu :is(.ntl-count, .ntl-path, .ntl-when, .ntl-footer) {
+  font-size: 13px;
+}
+:root[data-theme="console"] .new-tab-menu :is(.ntl-esc, .ntl-key) {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-blue);
+  color: var(--tandem-lcars-ink);
+  font-size: 13px;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .new-tab-menu :is(.ntl-right, .ntl-footer) {
+  background: var(--tandem-surface);
+}
+:root[data-theme="console"] .new-tab-menu .ntl-colhead-label {
+  color: var(--tandem-lcars-orange);
+  font-size: 14px;
+}
+:root[data-theme="console"] .new-tab-menu .ntl-recent {
+  border-radius: 0;
+  font-size: 15px;
+}
+:root[data-theme="console"] .new-tab-menu .ntl-pip {
+  flex-basis: 8px;
+  height: 32px;
+  border-radius: 0;
+}
+:root[data-theme="console"] .new-tab-menu .ntl-action {
+  gap: 4px;
+  border: 0;
+  border-radius: 0 16px 16px 0;
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  font-size: 14px;
+}
+:root[data-theme="console"] .new-tab-menu .ntl-action.ntl-action-primary {
+  background: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .new-tab-menu .ntl-action:hover {
+  filter: brightness(1.1);
+}
+:root[data-theme="console"] .new-tab-menu .ntl-action:focus {
+  outline: 2px solid var(--tandem-lcars-ink);
+  outline-offset: -4px;
+  box-shadow: none;
+}
+:root[data-theme="console"] .new-tab-menu .ntl-action :is(.ntl-kbd, .ntl-glyph) {
+  color: var(--tandem-lcars-ink);
+  font-size: 13px;
+  opacity: 1;
+}
+/* Source view: square keys and a plain field, like the rest of the document
+   area, instead of the default rounded controls. */
+:root[data-theme="console"] .source-view .source-view-btn {
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .source-view .source-view-exit {
+  border-radius: 14px 0 0 14px;
+  background: var(--tandem-lcars-tan);
+}
+:root[data-theme="console"] .source-view :is(.source-view-warning, .source-view-textarea) {
+  border-radius: 0;
 }
 :root[data-theme="console"] .console-sound-setting {
   display: flex;
@@ -756,7 +880,7 @@
   box-sizing: border-box;
   letter-spacing: 0.06em;
   --tandem-r-pill: 0px;
-  --tandem-surface: var(--tandem-lcars-tan);
+  --tandem-surface: var(--tandem-lcars-periwinkle);
   --tandem-surface-muted: var(--tandem-surface);
   --tandem-fg: var(--tandem-lcars-ink);
   --tandem-fg-muted: var(--tandem-lcars-ink);
@@ -767,13 +891,35 @@
   --tandem-success: var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .tab-flip:nth-child(3n + 2) .tab-pill {
-  --tandem-surface: var(--tandem-lcars-periwinkle);
-}
-:root[data-theme="console"] .tab-flip:nth-child(3n) .tab-pill {
   --tandem-surface: var(--tandem-lcars-lilac);
 }
+:root[data-theme="console"] .tab-flip:nth-child(3n) .tab-pill {
+  --tandem-surface: var(--tandem-lcars-bluegrey);
+}
+/* Tan is reserved for the open document, so it never matches a neighbour. */
 :root[data-theme="console"] .tab-flip .tab-pill[data-active="true"] {
   --tandem-surface: var(--tandem-lcars-tan);
+}
+/* The open document keeps its close key in view. As on touch screens, the
+   unsaved dot then moves beside the key instead of hiding under it. */
+:root[data-theme="console"]
+  .tab-pill[data-active="true"]:not([data-lifted="true"], [data-renaming="true"]) {
+  --tab-reveal: 1;
+  --tab-close-events: auto;
+  padding-right: 42px !important;
+}
+:root[data-theme="console"]
+  .tab-pill[data-active="true"]:not([data-lifted="true"], [data-renaming="true"])
+  .save-indicator {
+  right: 27px;
+  z-index: var(--tandem-z-base);
+  opacity: 1;
+}
+/* The label already stops short of the key, so nothing needs fading out. */
+:root[data-theme="console"]
+  .tab-pill[data-active="true"]:not([data-lifted="true"], [data-renaming="true"])
+  .tab-close-fade {
+  display: none;
 }
 :root[data-theme="console"] .tab-pill .tab-close {
   right: 0;
@@ -797,6 +943,8 @@
   border: 0;
   border-right: 3px solid var(--tandem-lcars-ink);
   border-radius: 0;
+  /* Cover the pill's own left padding and drop-indicator border. */
+  margin-left: -6px;
 }
 :root[data-theme="console"] .nt-wrap .tab-add-pill {
   height: var(--console-band);
@@ -962,6 +1110,27 @@
   height: var(--console-band);
   text-transform: uppercase;
   font-size: 14px;
+}
+:root[data-theme="console"] .activity-anchor .pill-row .chev {
+  color: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .activity-anchor .pill-row .led {
+  width: 8px;
+  height: 14px;
+  border-radius: 0;
+}
+:root[data-theme="console"] .activity-anchor .activity-shell:not(.has-warning, .has-error) .led {
+  background: var(--tandem-lcars-ink);
+}
+:root[data-theme="console"] .activity-anchor .activity-shell.has-warning .led {
+  background: var(--tandem-lcars-orange);
+}
+:root[data-theme="console"] .activity-anchor .pill-row .count {
+  border: 0;
+  border-radius: 0;
+  background: var(--tandem-lcars-ink);
+  color: var(--tandem-lcars-tan);
+  font: 600 13px / 1.2 var(--tandem-font-sans);
 }
 @media (max-width: 980px) {
   :root[data-theme="console"] .model-chip {
@@ -1150,10 +1319,14 @@
   outline: 2px solid var(--tandem-lcars-orange);
   outline-offset: 2px;
 }
+/* The red block fills whatever height the headings leave in the column. */
 :root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y {
   padding: 0 !important;
-  background: var(--tandem-lcars-ink);
+  background: var(--tandem-lcars-red);
   mask-image: none;
+}
+:root[data-theme="console"] .rail-full-left .tandem-scroll-fade-y > div {
+  color: var(--tandem-lcars-ink) !important;
 }
 :root[data-theme="console"] .rail-full-left ul {
   background: var(--tandem-lcars-ink);
@@ -1162,23 +1335,25 @@
 :root[data-theme="console"] .rail-full-left li {
   --row: var(--tandem-lcars-tan);
 }
+/* Orange is reserved for the current section. */
 :root[data-theme="console"] .rail-full-left li + li {
   margin-top: 6px;
 }
 :root[data-theme="console"] .rail-full-left li:nth-child(4n + 2) {
-  --row: var(--tandem-lcars-orange);
-}
-:root[data-theme="console"] .rail-full-left li:nth-child(4n + 3) {
   --row: var(--tandem-lcars-lilac);
 }
-:root[data-theme="console"] .rail-full-left li:nth-child(4n) {
+:root[data-theme="console"] .rail-full-left li:nth-child(4n + 3) {
   --row: var(--tandem-lcars-periwinkle);
+}
+:root[data-theme="console"] .rail-full-left li:nth-child(4n) {
+  --row: var(--tandem-lcars-bluegrey);
 }
 :root[data-theme="console"] .outline-item {
   --tandem-accent: var(--tandem-lcars-ink);
   --tandem-fg: var(--tandem-lcars-ink);
   --tandem-fg-muted: var(--tandem-lcars-ink);
   --tandem-fg-subtle: var(--tandem-lcars-ink);
+  --tandem-surface-muted: transparent;
   background: var(--row) !important;
   min-height: clamp(36px, 7vh, 80px);
   letter-spacing: 0.035em;
@@ -1186,6 +1361,9 @@
   align-items: flex-end !important;
   border-radius: 0;
   font-size: 17px !important;
+}
+:root[data-theme="console"] .outline-tick {
+  display: none;
 }
 :root[data-theme="console"] .outline-number {
   display: block;
@@ -1200,7 +1378,7 @@
 :root[data-theme="console"] .console-footer {
   display: grid;
   gap: 6px;
-  padding: 0;
+  padding: 6px 0 0;
   max-height: 60%;
   overflow-y: auto;
   background: var(--tandem-lcars-ink);
@@ -1211,7 +1389,8 @@
   display: grid;
   gap: 6px;
   padding: 6px 12px 10px;
-  color: var(--tandem-lcars-tan);
+  background: var(--tandem-lcars-red);
+  color: var(--tandem-lcars-ink);
   text-align: right;
 }
 :root[data-theme="console"] .console-progress-segments {
@@ -1223,8 +1402,8 @@
   height: 8px;
   background: linear-gradient(
     to right,
-    var(--tandem-lcars-orange) var(--segment-fill),
-    var(--tandem-lcars-red) var(--segment-fill)
+    var(--tandem-lcars-tan) var(--segment-fill),
+    color-mix(in srgb, var(--tandem-lcars-red) 45%, var(--tandem-lcars-ink)) var(--segment-fill)
   );
 }
 :root[data-theme="console"] .console-footer button {
@@ -1358,30 +1537,20 @@
 :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"] {
   --key-fill: var(--tandem-lcars-periwinkle);
 }
-@media (min-width: 1200px) {
-  :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="history"]:first-child {
-    border-radius: 24px 0 0;
-    padding-left: 16px;
-  }
-  :root[data-theme="console"] .tandem-fmtbar-wrap .console-history-elbow {
-    /* Keep the return outside the clipped track and off the text's ancestors
-       so each control's background remains measurable for contrast. */
-    display: block;
-    position: absolute;
-    top: calc(100% - var(--tandem-space-1));
-    left: var(--tandem-space-1);
-    width: 30px;
-    height: 12px;
-    background: radial-gradient(
-      circle at bottom right,
-      transparent 11px,
-      var(--tandem-lcars-periwinkle) 12px
-    );
-    pointer-events: none;
-  }
-}
-:root[data-theme="console"] .tandem-fmtbar-wrap > .tandem-floating-pill {
-  position: relative;
+/* Whichever key leads the strip rounds it off: Undo while editing, Highlight
+   in the source view, where the format keys are absent. */
+:root[data-theme="console"]
+  .tandem-fmtbar-wrap
+  [data-testid="formatting-bar-track"]
+  > .format-tools
+  > .toolbar-btn:first-child,
+:root[data-theme="console"]
+  .tandem-fmtbar-wrap
+  [data-testid="formatting-bar-track"]:not(:has(> .format-tools))
+  .highlight-picker-wrap
+  > .tandem-toolbar-ctl:first-child {
+  border-radius: 20px 0 0 20px;
+  padding-left: 14px;
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-group="heading"] {
   --key-fill: var(--tandem-lcars-peach);
@@ -1452,9 +1621,16 @@
   .tandem-toolbar-ctl:is(.is-active, .on, [aria-pressed="true"], [aria-expanded="true"]) {
   background: var(--tandem-lcars-orange);
   color: var(--tandem-lcars-ink);
-  /* Keep the coloured edge flush with adjacent keys, even at fractional scale. */
-  outline: 2px solid var(--tandem-lcars-ink);
-  outline-offset: -4px;
+  /* A lamp along the top of the key marks it as on without relying on hue. A
+     shadow, not a gradient: axe can't measure text over a background image. */
+  box-shadow:
+    inset 0 4px 0 var(--tandem-lcars-orange),
+    inset 0 7px 0 var(--tandem-lcars-ink);
+}
+/* Decorations are normally on, and the key's word or glyph already says which
+   way it will go, so a lit key here would only read as stuck. */
+:root[data-theme="console"] .tandem-fmtbar-wrap .half-main.on:not(:hover) {
+  background: var(--tandem-lcars-blue);
   box-shadow: none;
 }
 :root[data-theme="console"] .tandem-fmtbar-wrap .tandem-toolbar-ctl:focus-visible {
@@ -1472,11 +1648,15 @@
     padding-right: 16px;
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap .toolbar-btn[data-console-word] {
-    /* The compact glyphs carry inline type styles, including strikethrough. */
-    font: 600 14px / 1 var(--tandem-font-sans) !important;
+    /* The compact glyphs carry inline type styles, including strikethrough.
+       A plain-text glyph has no element to hide, so its size goes to zero and
+       the word sets its own. */
+    font: 600 var(--glyph-size, 0) / 1 var(--tandem-font-sans) !important;
     text-decoration: none !important;
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-word] {
+    /* No gap: an emptied text glyph would still push the word off centre. */
+    gap: 0;
     padding: 0 clamp(4px, 1.8vw - 18px, 11px) 7px;
     align-items: flex-end;
     width: auto;
@@ -1487,6 +1667,7 @@
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap [data-console-word]::after {
     content: var(--word-content, attr(data-console-word));
+    font-size: 14px;
   }
 }
 @media (min-width: 1200px) and (max-width: 1359px) {
@@ -1494,6 +1675,7 @@
     .tandem-fmtbar-wrap
     :is([data-console-group="history"], [data-console-group="list"]) {
     --glyph-display: block;
+    --glyph-size: 14px;
     --word-content: none;
     align-items: center;
     padding: 0 6px;
@@ -1504,16 +1686,18 @@
      insufficient room to fit it beside the outline. Terminate the upper
      elbow above that row so the first tool never cuts into orange. */
   :root[data-theme="console"]:has(.tandem-fmtbar-wrap) .title-bar-spacer-fixed::before {
-    height: max(var(--console-band), calc(var(--tandem-fmtbar-top, 52px) - 16px));
+    height: var(--console-band);
+    background: none;
+    border-top-left-radius: var(--console-band);
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap {
-    left: var(--console-inset) !important;
+    left: calc(var(--console-inset) - 4px) !important;
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap::before {
     display: none;
   }
-  :root[data-theme="console"] .tandem-fmtbar-wrap .tandem-floating-pill {
-    justify-content: center;
+  :root[data-theme="console"] .tandem-fmtbar-wrap > .tandem-floating-pill {
+    max-width: 100% !important;
   }
 }
 @media (max-width: 900px) {
@@ -1632,10 +1816,36 @@
 }
 :root[data-theme="console"]
   [data-density="full"]
-  :is(.ach-type, .ach-author, .ach-time, .ach-badge, .ach-edited, .ach-edit-btn) {
+  :is(.ach-type, .ach-author, .ach-time, .ach-badge, .ach-edited, .ach-edit-btn, .ach-status) {
   color: var(--tandem-lcars-ink);
   font: 500 14px var(--tandem-font-sans);
   flex-wrap: wrap;
+}
+/* Status and Solo colours were picked for a black card and fail on the bands. */
+:root[data-theme="console"] [data-density="full"] .ach-status {
+  text-transform: uppercase;
+}
+:root[data-theme="console"]
+  [data-density="full"]
+  .ach-type
+  > :is(.ach-held-pill, [data-testid="annotation-private-pill"]) {
+  /* The private pill carries its colours inline. */
+  background: var(--tandem-lcars-ink) !important;
+  color: var(--band) !important;
+  border: 0;
+  border-radius: 0 !important;
+}
+:root[data-theme="console"] [data-density="full"] .ach-dot {
+  display: none;
+}
+:root[data-theme="console"] [data-density="full"] .art-root textarea {
+  background: var(--tandem-surface-muted) !important;
+  border: 0 !important;
+  border-left: 5px solid var(--band) !important;
+  border-radius: 0 !important;
+}
+:root[data-theme="console"] [data-density="full"] .art-root button:disabled {
+  background: var(--tandem-lcars-bluegrey) !important;
 }
 :root[data-theme="console"] [data-density="full"] .ach-time {
   font-variant-numeric: tabular-nums;
@@ -1674,7 +1884,7 @@
   flex: 1 0 14px;
   pointer-events: none;
 }
-:root[data-theme="console"] [data-density="full"] :is(.aca-btn, [data-testid^="reply-btn-"]) {
+:root[data-theme="console"] [data-density="full"] :is(.aca-btn, .art-root button:not(.art-toggle)) {
   color: var(--tandem-lcars-ink) !important;
   background: var(--tandem-lcars-tan) !important;
   border: 0 !important;
@@ -1833,6 +2043,28 @@
   grid-row: 2;
   min-width: 0;
   padding: 8px 12px 0;
+}
+/* Stop at whole lines instead of cutting through the third. */
+:root[data-theme="console"] .chat-anchor-quote {
+  line-height: 1.3;
+  border-radius: 0 !important;
+}
+:root[data-theme="console"] .chat-anchor-quote:not(:hover, :focus-visible) {
+  max-height: calc(3.9em + 4px);
+}
+:root[data-theme="console"] .chat-header-action {
+  padding: 4px 12px;
+  background: var(--tandem-lcars-bluegrey);
+  color: var(--tandem-lcars-ink);
+  border: 0;
+  border-radius: 0;
+  font: 600 13px / 1.2 var(--tandem-font-sans);
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+:root[data-theme="console"] .chat-header-action:enabled:is(:hover, :focus-visible) {
+  background: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-ink);
 }
 :root[data-theme="console"] .chat-message-actions {
   align-items: center;
@@ -2020,7 +2252,12 @@
   font-size: 16px;
 }
 :root[data-theme="console"] .rail-full-right .tandem-annotation-card {
-  font-size: 18px;
+  /* Antonio runs narrow. Lift the small steps with the body so a suggestion
+     reads at the same size as a comment. */
+  --tandem-text-2xs: 13px;
+  --tandem-text-xs: 14px;
+  --tandem-text-sm: 15px;
+  font-size: 16px;
 }
 @media (min-width: 1200px) {
   :root[data-theme="console"] .tandem-editor {
