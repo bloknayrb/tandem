@@ -90,7 +90,7 @@ describe("coverage policy — the gated set", () => {
   });
 
   it("points every gated path at a file that exists", () => {
-    // STALE, caught in `check` rather than only in the advisory job. A rename
+    // STALE, caught in `check` rather than only in the `coverage` job. A rename
     // that forgets the policy fails here, at the same time as the rename.
     for (const m of policy.modules) {
       expect(existsSync(path.join(ROOT, m.path)), `${m.path} is missing`).toBe(true);

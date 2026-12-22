@@ -14,6 +14,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { WAKE_URL_PRODUCERS } from "../../src/server/mcp/wake-url.js";
 import { claudeMdFiles } from "../docs/claude-md-files.js";
+import { timeoutMs } from "../helpers/timing.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -372,6 +373,11 @@ describe("acceptance-harness runner rejects suites that evaluated nothing", () =
     return { status: proc.status, output: `${proc.stdout ?? ""}${proc.stderr ?? ""}` };
   }
 
+  // Each case starts a Python interpreter, which on a loaded Windows runner has
+  // taken more than the default 15 s (#2398). How long it takes is not the
+  // property under test.
+  const PYTHON_RUN_TIMEOUT_MS = timeoutMs(60_000, 120_000);
+
   const HEALTHY = `import unittest
 
 
@@ -386,32 +392,46 @@ class Healthy(unittest.TestCase):
         self.assertTrue(True)
 `;
 
-  it("accepts a healthy suite (the control: without this, always-exit-1 would pass)", () => {
-    const { status, output } = runAgainst(HEALTHY);
-    expect(output).toContain("collected=3 run=3 skipped=0 expected_failures=0");
-    expect(status).toBe(0);
-  });
+  it(
+    "accepts a healthy suite (the control: without this, always-exit-1 would pass)",
+    () => {
+      const { status, output } = runAgainst(HEALTHY);
+      expect(output).toContain("collected=3 run=3 skipped=0 expected_failures=0");
+      expect(status).toBe(0);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 
-  it("rejects a suite whose test methods were renamed away (collects nothing)", () => {
-    // `python -m unittest` reports "Ran 0 tests ... OK" and exits 0 here.
-    const { status, output } = runAgainst(HEALTHY.replace(/def test_/g, "def check_"));
-    expect(output).toContain("collected no tests");
-    expect(status).toBe(1);
-  });
+  it(
+    "rejects a suite whose test methods were renamed away (collects nothing)",
+    () => {
+      // `python -m unittest` reports "Ran 0 tests ... OK" and exits 0 here.
+      const { status, output } = runAgainst(HEALTHY.replace(/def test_/g, "def check_"));
+      expect(output).toContain("collected no tests");
+      expect(status).toBe(1);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 
-  it("rejects a suite where every test is skipped", () => {
-    // `python -m unittest` reports "OK (skipped=3)" and exits 0 here.
-    const skipped = HEALTHY.replace("class Healthy", '@unittest.skip("disabled")\nclass Healthy');
-    const { status, output } = runAgainst(skipped);
-    expect(output).toMatch(/tests skipped|no test body ran/);
-    expect(status).toBe(1);
-  });
+  it(
+    "rejects a suite where every test is skipped",
+    () => {
+      // `python -m unittest` reports "OK (skipped=3)" and exits 0 here.
+      const skipped = HEALTHY.replace("class Healthy", '@unittest.skip("disabled")\nclass Healthy');
+      const { status, output } = runAgainst(skipped);
+      expect(output).toMatch(/tests skipped|no test body ran/);
+      expect(status).toBe(1);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 
-  it("rejects a suite at exactly MAX_SKIPS where nothing executed", () => {
-    // The ceiling alone cannot see this: 2 collected, 2 skipped satisfies both
-    // `collected > 0` and `skipped <= MAX_SKIPS`. Caught by the derived
-    // `testsRun - skipped` check, not by lowering the ceiling.
-    const twoSkipped = `import unittest
+  it(
+    "rejects a suite at exactly MAX_SKIPS where nothing executed",
+    () => {
+      // The ceiling alone cannot see this: 2 collected, 2 skipped satisfies both
+      // `collected > 0` and `skipped <= MAX_SKIPS`. Caught by the derived
+      // `testsRun - skipped` check, not by lowering the ceiling.
+      const twoSkipped = `import unittest
 
 
 @unittest.skip("disabled")
@@ -422,65 +442,81 @@ class Boundary(unittest.TestCase):
     def test_two(self):
         self.assertTrue(True)
 `;
-    const { status, output } = runAgainst(twoSkipped);
-    expect(output).toContain("no test body ran");
-    expect(status).toBe(1);
-  });
+      const { status, output } = runAgainst(twoSkipped);
+      expect(output).toContain("no test body ran");
+      expect(status).toBe(1);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 
-  it("rejects a failing test laundered through @unittest.expectedFailure", () => {
-    // The nastiest of the three: unittest scores an expected failure as a PASS,
-    // so `wasSuccessful()` stays true, `testsRun` and the skip count are
-    // unchanged, and `python -m unittest` prints "OK (expected failures=1)" and
-    // exits 0. Reproduced against the real 82-test harness before this guard
-    // existed: every count in the summary line was byte-identical to a healthy run.
-    const laundered = `${HEALTHY}
+  it(
+    "rejects a failing test laundered through @unittest.expectedFailure",
+    () => {
+      // The nastiest of the three: unittest scores an expected failure as a PASS,
+      // so `wasSuccessful()` stays true, `testsRun` and the skip count are
+      // unchanged, and `python -m unittest` prints "OK (expected failures=1)" and
+      // exits 0. Reproduced against the real 82-test harness before this guard
+      // existed: every count in the summary line was byte-identical to a healthy run.
+      const laundered = `${HEALTHY}
 
 class Laundered(unittest.TestCase):
     @unittest.expectedFailure
     def test_broken(self):
         self.fail("this failure is being hidden")
 `;
-    const { status, output } = runAgainst(laundered);
-    expect(output).toContain("expected_failures=1");
-    expect(output).toContain("@unittest.expectedFailure");
-    expect(status).toBe(1);
-  });
+      const { status, output } = runAgainst(laundered);
+      expect(output).toContain("expected_failures=1");
+      expect(output).toContain("@unittest.expectedFailure");
+      expect(status).toBe(1);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 
-  it("refuses unittest flags rather than running everything and reporting success", () => {
-    // `loadTestsFromName(MODULE)` hard-codes the target and nothing reads argv, so
-    // `-v`, `-k <pattern>`, `-f` and `Class.test_name` -- all of which worked
-    // against the `python -m unittest MODULE` this runner replaced -- would run
-    // the FULL suite and exit 0. A developer narrowing to one test would read that
-    // 0 as "my one test passed" while having run a superset. The control above
-    // proves this same suite exits 0 with no arguments, so the non-zero here is
-    // attributable to the argument and nothing else.
-    const { status, output } = runAgainst(HEALTHY, ["-v"]);
-    expect(output).toContain("takes no arguments");
-    expect(status).not.toBe(0);
-  });
+  it(
+    "refuses unittest flags rather than running everything and reporting success",
+    () => {
+      // `loadTestsFromName(MODULE)` hard-codes the target and nothing reads argv, so
+      // `-v`, `-k <pattern>`, `-f` and `Class.test_name` -- all of which worked
+      // against the `python -m unittest MODULE` this runner replaced -- would run
+      // the FULL suite and exit 0. A developer narrowing to one test would read that
+      // 0 as "my one test passed" while having run a superset. The control above
+      // proves this same suite exits 0 with no arguments, so the non-zero here is
+      // attributable to the argument and nothing else.
+      const { status, output } = runAgainst(HEALTHY, ["-v"]);
+      expect(output).toContain("takes no arguments");
+      expect(status).not.toBe(0);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 
-  it("rejects a suite with a genuinely failing test", () => {
-    // Isolates `wasSuccessful()`. Every other case in this block is a SUCCESSFUL
-    // unittest run that evaluated nothing, so without this one the whole
-    // `if not result.wasSuccessful(): return 1` line can be changed to `return 0`
-    // with this suite still green -- measured, that is exactly what happened to
-    // the first version of this block.
-    const failing = `${HEALTHY}
+  it(
+    "rejects a suite with a genuinely failing test",
+    () => {
+      // Isolates `wasSuccessful()`. Every other case in this block is a SUCCESSFUL
+      // unittest run that evaluated nothing, so without this one the whole
+      // `if not result.wasSuccessful(): return 1` line can be changed to `return 0`
+      // with this suite still green -- measured, that is exactly what happened to
+      // the first version of this block.
+      const failing = `${HEALTHY}
 
 class Broken(unittest.TestCase):
     def test_fails(self):
         self.fail("a real failure")
 `;
-    const { status } = runAgainst(failing);
-    expect(status).toBe(1);
-  });
+      const { status } = runAgainst(failing);
+      expect(status).toBe(1);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 
-  it("rejects a suite that skips more than MAX_SKIPS while still executing something", () => {
-    // Isolates the ceiling. The all-skipped cases above are caught by the
-    // executed-body guard before the ceiling is ever reached, so the ceiling
-    // comparison itself is only covered here: 3 skips (> MAX_SKIPS) with one test
-    // still running.
-    const overCeiling = `import unittest
+  it(
+    "rejects a suite that skips more than MAX_SKIPS while still executing something",
+    () => {
+      // Isolates the ceiling. The all-skipped cases above are caught by the
+      // executed-body guard before the ceiling is ever reached, so the ceiling
+      // comparison itself is only covered here: 3 skips (> MAX_SKIPS) with one test
+      // still running.
+      const overCeiling = `import unittest
 
 
 class Mixed(unittest.TestCase):
@@ -499,16 +535,22 @@ class Mixed(unittest.TestCase):
     def test_c(self):
         self.assertTrue(True)
 `;
-    const { status, output } = runAgainst(overCeiling);
-    expect(output).toContain("tests skipped, at most 2 expected");
-    expect(status).toBe(1);
-  });
+      const { status, output } = runAgainst(overCeiling);
+      expect(output).toContain("tests skipped, at most 2 expected");
+      expect(status).toBe(1);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 
-  it("rejects a suite that cannot be imported", () => {
-    const { status, output } = runAgainst("import nonexistent_module_for_this_test\n");
-    expect(output).toContain("could not be collected");
-    expect(status).toBe(1);
-  });
+  it(
+    "rejects a suite that cannot be imported",
+    () => {
+      const { status, output } = runAgainst("import nonexistent_module_for_this_test\n");
+      expect(output).toContain("could not be collected");
+      expect(status).toBe(1);
+    },
+    PYTHON_RUN_TIMEOUT_MS,
+  );
 });
 
 describe("docs match the wiring", () => {

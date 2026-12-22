@@ -252,8 +252,8 @@ jobs:
   # it first.
   #
   # **ADVISORY: this is not a required status check.** A red `vitest-windows`
-  # does not block a merge. Whether it becomes required is #2398 (decide by
-  # 2026-12-15); re-measure with
+  # does not block a merge. #2398 decided on 2026-12-22 to keep it that way
+  # (ADR-051 has the runs it was decided on); re-measure with
   # `gh api repos/bloknayrb/tandem/branches/master/protection` rather than
   # trusting this comment. To read a red one: compare it with this job's latest
   # run on master. A failure master also has is not the PR's; a new one usually
@@ -372,18 +372,17 @@ jobs:
   # `scripts/ci/coverage-policy.json` against the summary and exits non-zero on
   # a module below its floor, uninstrumented, absent, or collapsed in size.
   #
-  # **That gate is ADVISORY, because this job is not a required status check.**
-  # A red `coverage` does not block a merge today; making it required is a
-  # branch-protection setting, tracked in its own issue. Do not describe this
-  # job as blocking until that flips — re-measure with
+  # **This job is a required status check since 2026-12-22 (#1728)**, so a red
+  # `coverage` blocks a merge. That is a branch-protection setting, not a
+  # tracked file: re-measure with
   # `gh api repos/bloknayrb/tandem/branches/master/protection` rather than
-  # trusting this comment.
+  # trusting this comment. Never give the job an `if:` or a path filter: a
+  # required check that does not report leaves the PR waiting for it.
   #
   # A percentage floor detects new code arriving untested. It does NOT detect
   # deleted behaviour — the arithmetic is in the comparator's header. The half
-  # that catches deletion, and the half that blocks, are the same one:
-  # `tests/scripts/coverage-gate-wiring.test.ts` runs inside `check` and fails
-  # there if the gated set shrinks, a floor drifts past its allowance, a gated
+  # that catches deletion is `tests/scripts/coverage-gate-wiring.test.ts`,
+  # which runs inside `check` and fails there if the gated set shrinks, a floor drifts past its allowance, a gated
   # module's named behavioural suite disappears, a coverage-ignore hint appears
   # in a gated file, or this job becomes conditional.
   #

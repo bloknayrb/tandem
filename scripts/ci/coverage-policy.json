@@ -18,9 +18,9 @@
     "cannot see logic MOVED into an ungated sibling -- the survivors keep the ratio",
     "up -- so the gate also refuses a module whose statement count has collapsed.",
     "",
-    "suite: one behavioural suite that owns this module. The floors live in the",
-    "advisory `coverage` job; this path is checked inside `check`, so deleting the",
-    "suite reds a REQUIRED job even while the floors cannot."
+    "suite: one behavioural suite that owns this module. The floors cannot see",
+    "deleted behaviour, so this path is checked inside `check`: deleting the suite",
+    "is red there even where every floor still passes."
   ],
   "modules": [
     {
