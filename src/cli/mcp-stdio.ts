@@ -77,8 +77,8 @@ import {
   STDIO_BRIDGE_REQUEST_TIMEOUT_MS,
 } from "../shared/constants.js";
 import { AI_REFUSAL_RECONNECT_HINT, LICENSE_REQUIRED } from "../shared/license-copy.js";
-import { loopbackFetch } from "../shared/loopback-fetch.js";
 import { OWNER_HANDLE_HEADER, ownerHandleForUpstream } from "../shared/owner-handle.js";
+import { legacySessionFetch } from "./legacy-session-fetch.js";
 import { probeTandemServer } from "./preflight.js";
 
 redirectConsoleToStderr();
@@ -218,9 +218,8 @@ const SESSION_NOT_FOUND_CODE = -32001;
 /**
  * Did this `send()` rejection come from a 404?
  *
- * Structural (`err.status === 404`), not `instanceof SdkHttpError` — that
- * needs a deep import into the SDK's dist and reads false across a duplicated
- * SDK copy, silently, which is the failure class this guard exists for.
+ * Structural (`err.status === 404`), not `instanceof SdkHttpError`, which
+ * would read false, silently, across a second copy of the SDK.
  *
  * `status` is the HTTP status; `code` on the same error is an SDK error name.
  * Compare to 404 exactly, never `>= 400`.
@@ -555,8 +554,7 @@ export async function runMcpStdio(): Promise<void> {
     return new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
       requestInit: { headers: upstreamHeaders },
       ...(cancelSession !== undefined ? { sessionId: cancelSession } : {}),
-      // Never through an environment proxy for a `127.0.0.1` / `[::1]` URL (#2422).
-      fetch: loopbackFetch,
+      fetch: legacySessionFetch,
     });
   }
 

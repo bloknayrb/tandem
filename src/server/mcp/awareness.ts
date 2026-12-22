@@ -4417,7 +4417,7 @@ export type InboxItem = InboxUserAction | InboxUserResponse | InboxUserReply;
  * Both optional flags are `true`-only, matching `z.literal(true).optional()` in
  * `output-schemas.ts`. That is load-bearing, not cosmetic: the MCP SDK hard-
  * validates structured output against the declared schema and throws
- * `McpError(InvalidParams)` on a mismatch, which fails the WHOLE checkInbox
+ * `ProtocolError(InvalidParams)` on a mismatch, which fails the WHOLE checkInbox
  * response rather than dropping the field. Widening either to `boolean` would let
  * `edited: false` typecheck and then blow up at runtime.
  *

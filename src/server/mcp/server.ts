@@ -884,7 +884,7 @@ export async function startMcpServerStdio(
 /**
  * Snapshot the number of registered MCP tools from a server instance.
  *
- * Uses `_registeredTools`, a private field of McpServer (SDK 1.30.0, plain object keyed
+ * Uses `_registeredTools`, a private field of McpServer (plain object keyed
  * by tool name). Returns null if the field is absent or not a plain object — callers
  * should log and surface null rather than silently returning 0.
  *
@@ -1127,7 +1127,7 @@ export async function startMcpServerHttp(
     //
     // Answered as HTTP 200 + `application/json`: the only shape the SDK client
     // hands to `onmessage` unmodified, which makes `Client.connect` reject with
-    // an `McpError` carrying `data`. No session is created for a refused
+    // a `ProtocolError` carrying `data`. No session is created for a refused
     // `initialize`.
     const refusal = aiRefusal();
     if (refusal) {
@@ -1269,23 +1269,23 @@ export async function startMcpServerHttp(
   // this same function, so a request that fails auth AND a Host check is answered 401 by
   // auth, never 403 by the Host check.
   //
-  // There are TWO Host checks in front of /api/*, not one. `app.use(mcpApp)` below mounts
-  // the SDK sub-app at the ROOT with no path prefix, and createMcpExpressApp installs its
-  // hostHeaderValidation as a bare app.use INSIDE that sub-app — so every request that
-  // reaches that line, /api/* included, passes through the SDK's Host check, and it is
+  // There are TWO Host checks in front of /api/*, not one, and an Origin check beside the
+  // first. `app.use(mcpApp)` below mounts the SDK sub-app at the ROOT with no path prefix,
+  // and createMcpExpressApp installs its hostHeaderValidation, then its originValidation,
+  // as a bare app.use INSIDE that sub-app — so every request that reaches that line,
+  // /api/* included, passes through the SDK's checks, and they are
   // registered before registerApiRoutes attaches lanAwareApiMiddleware per route. The
   // real /api chain is therefore:
   //     authMiddleware -> enforceLoopbackMutation -> mcpApp's hostHeaderValidation +
-  //     express.json -> the route's lanAwareApiMiddleware -> handler
-  // (SDK 1.31 moved express.json after the Host check; before that it ran first.)
+  //     originValidation + express.json -> the route's lanAwareApiMiddleware -> handler
   // A route listed in ROUTE_OWNED_BODY_PARSERS (#1981) takes one more branch, through
   // the pre-parse router mounted directly above mcpApp:
-  //     authMiddleware -> enforceLoopbackMutation -> a copy of the SDK Host check ->
-  //     lanAwareApiMiddleware -> the route-sized parser -> mcpApp (Host check again;
-  //     its express.json skips the parsed body) -> the registration -> handler
-  // so on those routes the body is read only after BOTH Host checks.
-  // The SDK check fires first and answers with a JSON-RPC body ("Invalid Host: evil.com");
-  // lanAwareApiMiddleware narrows it further per route, rejecting hosts the SDK's list
+  //     authMiddleware -> enforceLoopbackMutation -> a copy of the SDK's two checks ->
+  //     lanAwareApiMiddleware -> the route-sized parser -> mcpApp (both again; its
+  //     express.json skips the parsed body) -> the registration -> handler
+  // so on those routes the body is read only after all three.
+  // The SDK's checks fire first and answer with a JSON-RPC body ("Invalid Host: …" or
+  // "Invalid Origin: …"); lanAwareApiMiddleware narrows it further per route, rejecting hosts the SDK's list
   // admits (e.g. "localhost:PORT") with {"error":"FORBIDDEN"}. Reading a
   // 403 on /api without checking the body will attribute it to the wrong middleware.
   //
@@ -1363,7 +1363,7 @@ export async function startMcpServerHttp(
   // sub-app: the SDK's root express.json (100kb) would otherwise read every /api
   // body first, and body-parser skips a stream that is already consumed. A
   // preflight leaves it untouched (its CORS answer comes from the registrations);
-  // for the rest its first layer is the SDK Host check (copy), then
+  // for the rest its first layer is the SDK's Host and Origin checks (copy), then
   // lanAwareApiMiddleware, then the parser — it never answers a success. See
   // api-body-preparse.ts.
   //

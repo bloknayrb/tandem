@@ -1,8 +1,8 @@
 /**
  * Route-sized `/api` body parsing, ahead of the SDK sub-app (#1981).
  *
- * **Why this exists.** `createMcpExpressApp` installs a bare `express.json()`
- * (body-parser's 100 kB default) inside the SDK sub-app, and server.ts mounts
+ * **Why this exists.** `createMcpExpressApp` installs an `express.json()` at
+ * body-parser's 100 kB default inside the SDK sub-app, and server.ts mounts
  * that sub-app at the ROOT, above every `/api` registrar. body-parser skips a
  * request whose stream has already been read, so whichever parser runs first
  * owns the body. Before this module the SDK's parser was first for every
@@ -25,7 +25,7 @@
  * the limit each route really gets is its row in
  * {@link ROUTE_OWNED_BODY_PARSERS}.
  *
- * **Both Host checks stay in front of the parse, on purpose.** After
+ * **Every Host and Origin check stays in front of the parse, on purpose.** After
  * {@link exitRouterOnPreflight} (an OPTIONS leaves at once and gets its CORS
  * answer downstream), the router's first layer is a path-less `use` of
  * {@link sdkRequestGateFor} — a copy of
@@ -59,6 +59,7 @@
  * ordering, the router's shape, and this table against the registrations).
  */
 import {
+  type CreateMcpExpressAppOptions,
   hostHeaderValidation,
   localhostHostValidation,
   localhostOriginValidation,
@@ -103,11 +104,10 @@ import { rejectOversizeLicenseBody, scratchpadJsonBody } from "./api-routes.js";
 import type { Handler } from "./routes/_shared.js";
 
 /** The `createMcpExpressApp` options that decide which requests it refuses. */
-export interface SdkRequestGateOptions {
-  host: string;
-  allowedHosts?: string[];
-  allowedOrigins?: string[];
-}
+export type SdkRequestGateOptions = Pick<
+  CreateMcpExpressAppOptions,
+  "allowedHosts" | "allowedOrigins"
+> & { host: string };
 
 /**
  * What Tandem's own SDK sub-app is created with. One value for both the
@@ -132,7 +132,6 @@ export function sdkAppOptionsFor(host: string, resolvedLanIP?: string): SdkReque
 }
 
 const SDK_LOCALHOST_BINDS = ["127.0.0.1", "localhost", "::1"];
-const passThrough: Handler = (_req, _res, next) => next();
 
 /**
  * The SDK sub-app's Host and Origin checks, rebuilt from the same inputs.
@@ -146,7 +145,7 @@ const passThrough: Handler = (_req, _res, next) => next();
  * It is a copy, and a copy can drift: `tests/server/api-body-limit.test.ts`
  * builds both for every config and asserts identical answers, so an SDK
  * upgrade that changes a branch fails that suite instead of silently changing
- * which request the pre-parse router admits. The pass-through arms are kept
+ * which request the pre-parse router admits. The arms with no check are kept
  * for parity only — under `LAN_BIND_ENABLED = false` the bind backstop limits
  * `host` to a loopback name, so the shipped path always has both validators.
  */
@@ -155,17 +154,13 @@ export function sdkRequestGateFor({
   allowedHosts,
   allowedOrigins,
 }: SdkRequestGateOptions): Handler {
+  const gate = express.Router();
   const localBind = SDK_LOCALHOST_BINDS.includes(host);
-  let checkHost: Handler = localBind ? localhostHostValidation() : passThrough;
-  if (allowedHosts) checkHost = hostHeaderValidation(allowedHosts);
-  let checkOrigin: Handler = localBind ? localhostOriginValidation() : passThrough;
-  if (allowedOrigins) checkOrigin = originValidation(allowedOrigins);
-  return (req, res, next) => {
-    checkHost(req, res, (err?: unknown) => {
-      if (err !== undefined) next(err);
-      else checkOrigin(req, res, next);
-    });
-  };
+  if (allowedHosts) gate.use(hostHeaderValidation(allowedHosts));
+  else if (localBind) gate.use(localhostHostValidation());
+  if (allowedOrigins) gate.use(originValidation(allowedOrigins));
+  else if (localBind) gate.use(localhostOriginValidation());
+  return gate;
 }
 
 /** How a listed route's body is parsed. See {@link ROUTE_OWNED_BODY_PARSERS}. */

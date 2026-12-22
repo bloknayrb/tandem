@@ -14,7 +14,8 @@ import { afterEach, describe, expect, it } from "vitest";
  * introduced the failure mode ADR-012 described, every regex in that file would
  * stay green while the docs quietly became wrong again.
  *
- * `package.json` pins `^1.12.1`; the probe measured 1.30.0. A minor bump inside
+ * `package.json` declares a `^` range; the probe measured 1.30.0, and the move
+ * to v2 (#1505) left all three true. A minor bump inside
  * that range can move this behaviour without any of our files changing, and
  * these tests are the only thing that would notice.
  *

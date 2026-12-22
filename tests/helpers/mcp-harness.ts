@@ -14,9 +14,9 @@
  * boilerplate is exactly the friction that produces the next hand-rolled
  * filter test, and a one-line import makes the right shape the easy one.
  *
- * Deliberately imports NO `src/` module at all — not even `src/shared` — so a
- * suite whose `vi.mock` factories and hoisted dynamic imports decide its module
- * graph can import this file without perturbing that graph. (Stricter than its
+ * Imports ONE `src/` module, `tool-host.js`, whose only runtime import is
+ * `zod` — so a suite whose `vi.mock` factories and hoisted dynamic imports decide its module
+ * graph can import this file without perturbing that graph. Keep it at one. (Stricter than its
  * precedent, `tests/helpers/wire-code-fixtures.ts`, which says "no `src/server`
  * module" and then imports `src/shared/constants.js`.)
  *

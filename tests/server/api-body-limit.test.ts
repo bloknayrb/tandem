@@ -393,7 +393,7 @@ describe.skipIf(process.platform !== "linux")(
 // ── E: the copied Host and Origin checks answer exactly as the SDK's ─────────
 
 describe("#1981 E — sdkRequestGateFor matches createMcpExpressApp's Host and Origin checks", () => {
-  type Config = { host: string; allowedHosts?: string[]; allowedOrigins?: string[] };
+  type Config = Parameters<typeof sdkRequestGateFor>[0];
   const CONFIGS: Config[] = [
     // The shipped shape: the options server.ts really uses.
     sdkAppOptionsFor("127.0.0.1"),
