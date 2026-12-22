@@ -75,9 +75,16 @@ export async function makeTunnel(reg: Registry) {
       return;
     }
     proxied.push(target.host);
+    // Every test upstream is on this computer, so the host is one of two
+    // literals and never the caller's: this proxy can reach nothing else.
     const upstream = httpRequest(
-      target,
-      { method: req.method, headers: req.headers },
+      {
+        host: target.hostname === "[::1]" ? "::1" : "127.0.0.1",
+        port: target.port,
+        path: target.pathname + target.search,
+        method: req.method,
+        headers: req.headers,
+      },
       (upstreamRes) => {
         res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
         upstreamRes.pipe(res);
