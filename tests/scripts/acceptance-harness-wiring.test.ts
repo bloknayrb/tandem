@@ -336,7 +336,11 @@ describe("acceptance-harness runner is fail-closed", () => {
  * is not optional: without it, a runner that unconditionally exited 1 would
  * satisfy every negative case here.
  */
-describe("acceptance-harness runner rejects suites that evaluated nothing", () => {
+// Each test starts Python twice. The first start on a loaded Windows runner has
+// taken more than the default 15 s.
+describe("acceptance-harness runner rejects suites that evaluated nothing", {
+  timeout: 60_000,
+}, () => {
   const workspaces: string[] = [];
   afterAll(() => {
     for (const dir of workspaces) rmSync(dir, { recursive: true, force: true });
