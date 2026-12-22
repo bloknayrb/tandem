@@ -425,7 +425,6 @@ function closeDirective(ctx: Ctx): void {
   ctx.st.chain.pop();
 }
 
-/** The marker as written and the item's first content line. */
 /** An item's first line: its marker, content column and content; `base` is the column after the marker itself. */
 type FirstLine = { marker: string; w: number; base: number; content: Line };
 function itemFirstLine(ctx: Ctx, m: ListMarker): FirstLine {
