@@ -40,6 +40,14 @@ describe("server boot ordering invariants (#334)", () => {
     expect(sessionIdx, "shutdown must save the session").toBeGreaterThan(-1);
     expect(stopIdx).toBeLessThan(flushIdx);
     expect(flushIdx).toBeLessThan(sessionIdx);
+
+    // Annotations (#2777): flushed, but AWAITED only after the session save. A
+    // file another program holds is retried for seconds, and the desktop shell
+    // hard-kills this process 6 s in, so waiting first could cost the session.
+    const awaited = body.indexOf("await settlesWithin(flushAllStores()");
+    expect(awaited, "shutdown must wait for pending annotation writes").toBeGreaterThan(sessionIdx);
+    expect(body.indexOf("await flushAllStores()")).toBe(-1); // never unbounded
+    expect(awaited).toBeLessThan(body.indexOf("releaseStoreLock()"));
   });
 });
 

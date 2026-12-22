@@ -16,6 +16,7 @@ import { cleanupOrphanedAnnotationFiles, logOrphanSweep } from "./annotations/or
 import {
   acquireStoreLock,
   ensureAnnotationsDirPrivate,
+  flushAllStores,
   getAnnotationsDir,
   isStoreReadOnly,
   releaseStoreLock,
@@ -128,6 +129,7 @@ import {
   tandemWorkWaiting,
   undoClientChatWrites,
 } from "./sessions/ownership.js";
+import { settlesWithin } from "./settles-within.js";
 import { isShuttingDown, markShuttingDown } from "./shutdown-state.js";
 import { installSidecarPipeGuard } from "./sidecar-pipe-guard.js";
 import { maybeOpenStartupFile } from "./startup-file.js";
@@ -368,6 +370,8 @@ async function shutdown(signal: string) {
   // must not be able to observe it unset.
   if (!markShuttingDown()) return;
   console.error(`[Tandem] ${signal} received, saving session...`);
+  const annotationsDeadline = Date.now() + 5000;
+  void flushAllStores(); // awaited below, after the session save (#2777)
   try {
     unwatchAll();
     // Abort any in-flight local-model run before tearing down (no-op while dark)
@@ -385,11 +389,7 @@ async function shutdown(signal: string) {
     // stall SIGTERM past the Tauri shell's 5s health-poll patience. Saves are
     // sequential, so many large dirty docs may not all flush in time — the
     // session save below remains the recovery path, same as before.
-    const flushed = await Promise.race([
-      autoSaveAllToDisk().then(() => true),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000)),
-    ]);
-    if (!flushed) {
+    if (!(await settlesWithin(autoSaveAllToDisk(), 5000))) {
       console.error(
         "[Tandem] Shutdown disk flush timed out after 5s — session saved with a stale saved-at version; unflushed edits recover from the session on next launch",
       );
@@ -402,6 +402,11 @@ async function shutdown(signal: string) {
     await closeMcpSession();
   } catch (err) {
     console.error("[Tandem] MCP session close on shutdown failed:", err);
+  }
+  // Annotations still debounced, or retrying a file another program holds. After
+  // the session save, so a held file costs that save nothing.
+  if (!(await settlesWithin(flushAllStores(), annotationsDeadline - Date.now()))) {
+    console.error("[Tandem] Some annotations were still being written at shutdown");
   }
   // MCP produces the search work, so that worker (and the md parse one, #2610)
   // go after it, in their OWN try/catch: a rejection swallowed up in the first
@@ -419,14 +424,7 @@ async function shutdown(signal: string) {
   // reached; it exists so that a wedged terminate costs a leaked handle at exit
   // instead of a lockfile the next launch has to reclaim.
   try {
-    let settleTimer: NodeJS.Timeout | undefined;
-    await Promise.race([
-      Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]),
-      new Promise<void>((resolve) => {
-        settleTimer = setTimeout(resolve, 2000);
-      }),
-    ]);
-    if (settleTimer) clearTimeout(settleTimer);
+    await settlesWithin(Promise.all([shutdownSearchWorker(), shutdownMarkdownParser()]), 2000);
   } catch (err) {
     console.error("[Tandem] search worker shutdown failed:", err);
   }
