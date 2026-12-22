@@ -246,12 +246,13 @@ const WRITER_SITES: Record<
  * writer set repo-wide without pinning every unrelated `writeFile` in `src/`.
  */
 const CONFIG_API =
-  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeOpencodeTandemEntry|removeOpencodeTandemEntryOrThrow|removeOpencodeConfigEntryForScrub|rotateOpencodeToken|removeTargetConfigEntries|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigTarget)\b/;
+  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeOpencodeTandemEntry|removeOpencodeTandemEntryOrThrow|removeOpencodeConfigEntryForScrub|rotateOpencodeToken|rotateOtherClient|removeOtherClientEntry|applyCodexConfig|removeCodexTandemEntry|removeCodexConfigEntryForScrub|codexConfigTarget|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigTarget)\b/;
 
 const CONFIG_API_REFERENCES = [
   "src/cli/doctor-opencode.ts",
   "src/cli/doctor.ts",
   "src/cli/rotate-token.ts",
+  "src/cli/setup-codex.ts",
   "src/cli/setup.ts",
   "src/cli/uninstall-scrub.ts",
   "src/server/integrations/api-routes.ts",
@@ -259,10 +260,13 @@ const CONFIG_API_REFERENCES = [
   // writes through `opencode-config.ts`, so the writer set is unchanged.
   "src/server/integrations/apply-item.ts",
   "src/server/integrations/apply.ts",
+  "src/server/integrations/codex-config.ts",
   "src/server/integrations/existing-config.ts",
   "src/server/integrations/opencode-config.ts",
   // #2764: finds OpenCode's settings folder, for the wake plugin beside the config. Reads only.
   "src/server/integrations/opencode-plugin-read.ts",
+  // Sends each non-Claude client to its own writer; it writes nothing itself.
+  "src/server/integrations/other-clients.ts",
   // #1610: runs the boot sweep for `src/server/index.ts` (and marks it settled);
   // the sweep's writes stay in `apply.ts`, so the writer set is unchanged.
   "src/server/integrations/stale-entry-nudge.ts",

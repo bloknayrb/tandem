@@ -1,4 +1,4 @@
-/** One item of `POST /api/integrations/apply`: OpenCode's write, and any failure. */
+/** One item of `POST /api/integrations/apply`: OpenCode's and Codex's writes, and any failure. */
 
 import {
   type ApplyItemResult,
@@ -6,6 +6,7 @@ import {
   ERROR_CODE_WRITE_FAILED,
 } from "../../shared/integrations/contract.js";
 import { getWakeEndpoint } from "../events/wake-socket.js";
+import { applyCodexConfig, removeCodexTandemEntry, repliesHeld } from "./codex-config.js";
 import { applyOpencodeConfig, removeOpencodeTandemEntryOrThrow } from "./opencode-config.js";
 import {
   installOpencodePlugin,
@@ -117,4 +118,25 @@ async function logged(
     console.error(`[Tandem] apply: ${id}: OpenCode plugin failed:`, err);
     return null;
   }
+}
+
+/** Write or remove Codex's entry for one wizard item. Throws on refusal. `url`
+ * is this server's own address, never one the page or the saved record gave. */
+export async function applyCodexItem(
+  id: string,
+  configPath: string,
+  url: string,
+  remove: boolean,
+): Promise<ApplyItemResult> {
+  if (remove) {
+    await removeCodexTandemEntry(configPath);
+    return { id, status: "applied" };
+  }
+  const { entry } = await applyCodexConfig(configPath, url);
+  return {
+    id,
+    status: "applied",
+    ...(entry?.disabled ? { switchedOff: true as const } : {}),
+    ...(entry && repliesHeld(entry) ? { repliesHeld: true as const } : {}),
+  };
 }

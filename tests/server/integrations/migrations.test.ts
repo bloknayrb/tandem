@@ -19,6 +19,32 @@ describe("migrateUp", () => {
     ).toThrow(/No migration registered/);
   });
 
+  describe("v4 → v5", () => {
+    it("keeps an OpenCode record as it is", () => {
+      const v4 = {
+        schemaVersion: 4,
+        integrations: [
+          {
+            kind: "opencode",
+            id: "oc-1",
+            label: "OpenCode",
+            configPath: "/home/user/.config/opencode/opencode.json",
+            transport: "http",
+            url: "http://127.0.0.1:3479/mcp",
+            apply: "skip",
+          },
+        ],
+        defaultIntegrationId: "oc-1",
+      };
+      expect(migrateUp(v4, 4, 5)).toEqual({ ...v4, schemaVersion: 5 });
+    });
+
+    it("refuses a v4 file that names a kind v4 did not have", () => {
+      const v4 = { schemaVersion: 4, integrations: [{ kind: "codex", id: "c", label: "Codex" }] };
+      expect(() => migrateUp(v4, 4, 5)).toThrow();
+    });
+  });
+
   describe("v1 → v2", () => {
     it("bumps schemaVersion and preserves an empty integrations array", () => {
       const v1 = { schemaVersion: 1, integrations: [] };

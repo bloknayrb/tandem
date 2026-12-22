@@ -112,9 +112,10 @@ import {
   type RemovableEntry,
   recordSkillInstallOutcome,
   shouldRegisterChannelShim,
+  TANDEM_MCP_ENDPOINT,
   warmClaudeCodeBridge,
 } from "./apply.js";
-import { applyFailure, applyOpencodeItem } from "./apply-item.js";
+import { applyCodexItem, applyFailure, applyOpencodeItem } from "./apply-item.js";
 import { type readExistingTandemEntries } from "./existing-config.js";
 import {
   ClaudeInstallError,
@@ -885,7 +886,7 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
         // Resolve token via keychain. Missing secret → per-integration
         // error, doesn't fail the batch.
         let token: string | undefined;
-        if (entry.tokenSecretRef !== undefined) {
+        if (entry.kind !== "codex" && entry.tokenSecretRef !== undefined) {
           try {
             const secret = await deps.keychain.getSecret(entry.tokenSecretRef);
             if (secret === null) {
@@ -935,6 +936,11 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
                 (removals[entry.id] ?? []).includes("tandem"),
               ),
             );
+          } else if (entry.kind === "codex") {
+            const remove = (removals[entry.id] ?? []).includes("tandem");
+            results.push(
+              await applyCodexItem(entry.id, target.configPath, TANDEM_MCP_ENDPOINT, remove),
+            );
           } else {
             // No third argument, so this is always false since Track E made the
             // shim opt-in — the wizard writes the tandem HTTP entry and nothing
@@ -977,7 +983,7 @@ function makeApplyHandler(deps: IntegrationsRoutesDeps): Handler {
       }
 
       // Skill install runs once if any Claude target applied (per-user side effect).
-      // Deliberately skipped for OpenCode-only applies so we never create ~/.claude/.
+      // Deliberately skipped when only OpenCode or Codex applied, so we never create ~/.claude/.
       if (anyClaudeApplied) {
         try {
           const skill = await (deps.installSkill ?? installSkill)();

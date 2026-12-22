@@ -18,6 +18,7 @@ import {
   IntegrationsFileV1Schema,
   IntegrationsFileV2Schema,
   IntegrationsFileV3Schema,
+  IntegrationsFileV4Schema,
 } from "./schema.js";
 
 export type MigrationFn = (input: unknown) => unknown;
@@ -79,12 +80,29 @@ const migrateV3ToV4: MigrationFn = (input) => {
   };
 };
 
+/** v4 → v5: additive `codex` integration kind; v4 records are valid unchanged. */
+const migrateV4ToV5: MigrationFn = (input) => {
+  const parsed = IntegrationsFileV4Schema.parse(input);
+  return {
+    schemaVersion: 5,
+    integrations: parsed.integrations,
+    ...(parsed.defaultIntegrationId !== undefined
+      ? { defaultIntegrationId: parsed.defaultIntegrationId }
+      : {}),
+  };
+};
+
 /**
  * Ordered migration chain. `migrations[i]` migrates v(i+1) → v(i+2).
  * Module-local — exposed only via `migrateUp` so external code cannot
  * inject a migration at runtime.
  */
-const migrations: ReadonlyArray<MigrationFn> = [migrateV1ToV2, migrateV2ToV3, migrateV3ToV4];
+const migrations: ReadonlyArray<MigrationFn> = [
+  migrateV1ToV2,
+  migrateV2ToV3,
+  migrateV3ToV4,
+  migrateV4ToV5,
+];
 
 /**
  * Run the migration chain forward from `fromVersion` to `toVersion`. The

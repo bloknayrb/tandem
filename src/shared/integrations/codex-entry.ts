@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 
 import { parse } from "smol-toml";
 
+import { CODEX_REPLY_TOOLS, type CodexReplyTool, codexEntryLines } from "./codex-entry-lines.js";
+
 /**
  * Read and edit Tandem's entry in the text of Codex's `config.toml`. Pure: no
  * file access, so the server's writer and `tandem doctor` share one meaning.
@@ -15,16 +17,6 @@ import { parse } from "smol-toml";
  * - `smol-toml` quotes source lines in its error messages, so no parser error
  *   leaves this module.
  */
-
-/** Tools Codex may use without asking: they talk to the user about a document,
- * and none changes its text or touches a file. */
-export const CODEX_REPLY_TOOLS = [
-  "tandem_comment",
-  "tandem_annotationReply",
-  "tandem_reply",
-  "tandem_resolveAnnotation",
-  "tandem_editAnnotation",
-] as const;
 
 type TomlTable = Record<string, unknown>;
 
@@ -48,9 +40,9 @@ export interface CodexEntryState {
   /** `enabled = false`: Codex has the entry but won't connect. */
   disabled: boolean;
   /** Reply tools Codex stops to ask about. */
-  asksBefore: string[];
+  asksBefore: CodexReplyTool[];
   /** Reply tools the user's settings hide from Codex. */
-  hidden: string[];
+  hidden: CodexReplyTool[];
   /** The user's settings let Codex edit documents without asking. */
   editsWithoutAsking: boolean;
 }
@@ -117,18 +109,6 @@ export function codexEntryState(root: TomlTable): CodexEntryState | undefined {
     hidden: CODEX_REPLY_TOOLS.filter(isHidden),
     editsWithoutAsking: approved("tandem_edit") && !isHidden("tandem_edit"),
   };
-}
-
-/** The approval blocks alone, for a user to add to an entry of their own. */
-export function codexApprovalLines(tools: readonly string[] = CODEX_REPLY_TOOLS): string {
-  return tools
-    .map((tool) => `[${SERVERS}.${NAME}.tools.${tool}]\napproval_mode = "approve"\n`)
-    .join("\n");
-}
-
-/** The entry Tandem adds, which is also what a user is shown to paste in. */
-export function codexEntryLines(url: string): string {
-  return `[${SERVERS}.${NAME}]\nurl = ${JSON.stringify(url)}\n\n${codexApprovalLines()}`;
 }
 
 /** An address some Tandem on this computer had, so it is Tandem's to update. */

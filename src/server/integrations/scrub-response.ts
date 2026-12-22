@@ -8,6 +8,12 @@ import type { McpEntry } from "./apply.js";
 import type { EntryValidation, ExistingMcpInstall } from "./existing-config.js";
 import { scrubCurrency } from "./stale-entry-nudge.js";
 
+const MANUAL_EDIT_FILES: ReadonlySet<ExistingMcpInstall["manualEditFile"]> = new Set([
+  "opencode.json",
+  "opencode.jsonc",
+  "config.toml",
+]);
+
 /**
  * Scrub the GET /api/integrations/existing response for non-loopback callers (#1294).
  *
@@ -35,7 +41,7 @@ export function scrubExistingInstalls(req: PeerRequest, installs: ExistingMcpIns
     ...(install.tandemCurrency && { tandemCurrency: scrubCurrency(install.tandemCurrency) }),
     ...(install.channelCurrency && { channelCurrency: scrubCurrency(install.channelCurrency) }),
     ...(install.tandemDisabled ? { tandemDisabled: true as const } : {}),
-    ...(install.manualEditFile === "opencode.json" || install.manualEditFile === "opencode.jsonc"
+    ...(MANUAL_EDIT_FILES.has(install.manualEditFile)
       ? { manualEditFile: install.manualEditFile }
       : {}),
     ...(install.errorMessage === undefined

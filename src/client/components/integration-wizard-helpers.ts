@@ -13,6 +13,43 @@ import {
 } from "../../shared/integrations/contract.js";
 import type { LauncherStandby, TandemClaudeAfterSetup } from "../../shared/launcher/contract.js";
 import type { AiRemedy } from "../hooks/useAiReadiness.svelte";
+import type { ReachabilityStatus } from "../hooks/useReachabilityCheck.svelte.js";
+
+type AssistantKind = IntegrationConfig["kind"];
+
+/** What the wizard's sentences call an assistant. */
+function assistantName(kind: AssistantKind | undefined): "Claude" | "OpenCode" | "Codex" {
+  if (kind === "opencode") return "OpenCode";
+  return kind === "codex" ? "Codex" : "Claude";
+}
+
+/** The names to use where the wizard would say "Claude", or `null` when Claude
+ * is among the picks and its sentences hold. */
+export function otherAssistantsOnly(kinds: readonly AssistantKind[]): string | null {
+  const names = [...new Set(kinds.map(assistantName))];
+  return names.length === 0 || names.includes("Claude") ? null : names.join(" and ");
+}
+
+export function reachabilityText(
+  status: ReachabilityStatus,
+  kind: AssistantKind | undefined,
+  claudeConnected: boolean,
+): string {
+  const name = assistantName(kind);
+  switch (status) {
+    case "verifying":
+      return "Checking Tandem is reachable…";
+    case "reachable":
+      if (name !== "Claude") return `Server's up — restart ${name} to connect it`;
+      return claudeConnected
+        ? "Claude connected just now"
+        : "Server's up — restart Claude and run /mcp to connect it";
+    case "unreachable":
+      return `Config written, but the Tandem MCP server isn't responding — start Tandem, then restart ${name}.`;
+    case "not-applicable":
+      return "Tandem starts when Claude Desktop opens";
+  }
+}
 
 export type DoneHeaderState = "connected" | "waiting" | "partial";
 
@@ -89,6 +126,11 @@ const OPENCODE_WAKE_OFF: PushSupportNote = {
 const OPENCODE_DOES_NOT_WAKE: PushSupportNote = {
   text: "Tandem couldn't add its plugin to OpenCode, so OpenCode will see your comments and messages the next time it checks in, not as they happen.",
 };
+/** Codex has no channel to push down, but once a conversation has called Tandem,
+ * Tandem knows it and can queue it a message (`src/server/codex-wake`). */
+const CODEX_WAKE: PushSupportNote = {
+  text: "Once Codex has used Tandem in a conversation, Tandem can wake it there when you comment, reply or chat.",
+};
 
 /**
  * The Done screen's per-target delivery line, or `null` to say nothing.
@@ -128,6 +170,7 @@ export function pushSupportNote(
     return wakePlugin === "off" ? OPENCODE_WAKE_OFF : OPENCODE_DOES_NOT_WAKE;
   }
   if (kind === undefined || kind === "other-mcp") return null;
+  if (kind === "codex") return CODEX_WAKE;
   return targetPushSupport(kind) === "none" ? NO_PUSH_TRANSPORT : null;
 }
 

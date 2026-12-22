@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  CODEX_REPLY_TOOLS,
-  codexApprovalLines,
-  codexEntryLines,
   codexEntryState,
   readCodexConfigText,
   removeCodexEntry,
   setCodexEntry,
 } from "../../src/shared/integrations/codex-entry.js";
+import {
+  CODEX_REPLY_TOOLS,
+  codexApprovalLines,
+  codexEntryLines,
+} from "../../src/shared/integrations/codex-entry-lines.js";
 import { TANDEM_PREAPPROVED_TOOLS } from "../../src/shared/launcher/contract.js";
 
 const URL = "http://127.0.0.1:3479/mcp";

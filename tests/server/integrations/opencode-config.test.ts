@@ -465,6 +465,7 @@ describe("opencode integration (Phase 2)", () => {
           errors: [],
           staleTokenTargets: [],
           unconnected: ["OpenCode"],
+          tokenless: [],
         });
         expect(fs.readFileSync(cfgPath, "utf8")).toBe(text);
       });

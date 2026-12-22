@@ -263,6 +263,22 @@ function pickedCode(id = "claude-code-1"): PickedIntegration {
   };
 }
 
+function pickedCodex(id = "codex-1"): PickedIntegration {
+  return {
+    id,
+    config: {
+      kind: "codex",
+      id,
+      label: "Codex",
+      configPath: "/home/u/.codex/config.toml",
+      transport: "http",
+      url: "http://127.0.0.1:3479/mcp",
+    },
+    hasStoredSecret: false,
+    keychainUnavailable: false,
+  };
+}
+
 const applied = (id: string): ApplyItemResult => ({ id, status: "applied" });
 
 function mountDone(picked: IntegrationWizardState["picked"], results: ApplyItemResult[]) {
@@ -350,6 +366,33 @@ describe("IntegrationWizardModal — per-target push support (#1299)", () => {
     // has to say the original file IS the recovery target.
     expect(text).toContain("left it untouched");
     expect(text).not.toContain("open in another program");
+  });
+
+  it("speaks of Codex, never Claude, when only Codex was set up", () => {
+    const { container, getByTestId } = mountDone(
+      [pickedCodex()],
+      [{ id: "codex-1", status: "applied", repliesHeld: true }],
+    );
+    const row = getByTestId("integration-wizard-apply-result-codex-1").textContent ?? "";
+    expect(row).toContain("keep it from replying to you without asking first");
+    expect(row).toContain("Tandem can wake it there");
+    const next = getByTestId("integration-wizard-whats-next").textContent ?? "";
+    expect(next).toContain("Restart Codex");
+    expect(next).not.toContain("Claude");
+    expect(container.querySelector(".iw-done-title")?.textContent).toContain("Codex");
+  });
+
+  it("offers no access token for Codex, whose entry never holds one", () => {
+    wizardStub.step = "connect";
+    wizardStub.existing = [
+      {
+        target: { kind: "codex", label: "Codex", configPath: "/home/u/.codex/config.toml" },
+        status: "ok",
+      },
+    ];
+    const { getByTestId, queryByTestId } = mountDone([pickedCodex()], []);
+    expect(getByTestId("integration-wizard-card-home-u-codex-config-toml")).toBeTruthy();
+    expect(queryByTestId("integration-wizard-advanced")).toBeNull();
   });
 
   it("tells a refused OpenCode removal to delete the entry, never to run setup", async () => {

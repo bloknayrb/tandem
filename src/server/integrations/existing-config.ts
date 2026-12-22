@@ -34,7 +34,7 @@
  */
 
 import { readFile, stat } from "node:fs/promises";
-
+import type { CodexPermissions } from "../../shared/integrations/contract.js";
 import {
   channelEntryCurrency,
   type EntryClient,
@@ -54,7 +54,9 @@ import {
   detectTargets,
   MAX_CONFIG_BYTES,
   type McpEntry,
+  TANDEM_MCP_ENDPOINT,
 } from "./apply.js";
+import { inspectCodexConfig } from "./codex-config.js";
 import { currentEntryExpectation } from "./entry-expectation.js";
 import { LoopbackUrl } from "./schema.js";
 
@@ -99,10 +101,12 @@ export interface ExistingMcpInstall {
   tandemCurrency?: EntryCurrency;
   /** The same for `channelEntry`. */
   channelCurrency?: EntryCurrency;
-  /** OpenCode only: the entry says `enabled: false`. */
+  /** OpenCode and Codex: the entry is switched off in the client's settings. */
   tandemDisabled?: true;
-  /** OpenCode only: the file the user has to edit because Tandem won't. */
-  manualEditFile?: "opencode.json" | "opencode.jsonc";
+  /** The file the user has to edit because Tandem won't. */
+  manualEditFile?: "opencode.json" | "opencode.jsonc" | "config.toml";
+  /** Codex only, when it has a Tandem entry. */
+  codexPermissions?: CodexPermissions;
   /** When `status === "error"`, the underlying error message. */
   errorMessage?: string;
 }
@@ -267,11 +271,45 @@ function readOpencodeTarget(target: DetectedTarget): ExistingMcpInstall {
   };
 }
 
+const CODEX_READ_ERRORS = {
+  "unsafe-path": "Codex's config.toml is on a network path",
+  unreadable: "Codex's config.toml could not be read",
+  "too-large": "Codex's config.toml is too large for Tandem to read",
+} as const;
+
+/** Fixed words only: the file can hold another server's key. */
+function readCodexTarget(target: DetectedTarget): ExistingMcpInstall {
+  const { file, entry, manual } = inspectCodexConfig(target.configPath, TANDEM_MCP_ENDPOINT);
+  const byHand = manual ? { manualEditFile: "config.toml" as const } : {};
+  if (file.state === "bad") {
+    if (file.why === "linked") return { target, status: "ok", ...byHand };
+    if (file.why === "malformed") return { target, status: "malformed" };
+    return { target, status: "error", errorMessage: CODEX_READ_ERRORS[file.why] };
+  }
+  if (file.state === "missing") return { target, status: "missing", ...byHand };
+  if (entry === undefined) return { target, status: "ok", ...byHand };
+  const tandemEntry: McpEntry = entry.transport === "http" ? { type: "http", url: entry.url } : {};
+  return {
+    target,
+    status: "ok",
+    tandemEntry,
+    tandemValidation: validateTandemEntry(tandemEntry),
+    ...(entry.disabled ? { tandemDisabled: true as const } : {}),
+    codexPermissions: {
+      asksBefore: entry.asksBefore,
+      hidden: entry.hidden,
+      editsWithoutAsking: entry.editsWithoutAsking,
+    },
+    ...byHand,
+  };
+}
+
 async function readOneTarget(
   target: DetectedTarget,
   exp: EntryExpectation | null,
 ): Promise<ExistingMcpInstall> {
   if (target.kind === "opencode") return readOpencodeTarget(target);
+  if (target.kind === "codex") return readCodexTarget(target);
   // Size cap BEFORE the read (#1823 item 5). This runs request-driven from
   // `GET /api/integrations/existing` and parses SYNCHRONOUSLY, so a
   // multi-megabyte `~/.claude.json` — the routinely-large population #1801

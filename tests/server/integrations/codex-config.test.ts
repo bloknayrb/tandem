@@ -8,7 +8,7 @@ import {
   removeCodexTandemEntry,
 } from "../../../src/server/integrations/codex-config.js";
 import { codexConfigTarget } from "../../../src/shared/integrations/client-config-paths.js";
-import { codexEntryLines } from "../../../src/shared/integrations/codex-entry.js";
+import { codexEntryLines } from "../../../src/shared/integrations/codex-entry-lines.js";
 
 const URL = "http://127.0.0.1:3479/mcp";
 const USER = '# mine\nmodel = "x"\n\n[mcp_servers.other.env]\nKEY = "s3cret"\n';

@@ -26,6 +26,7 @@ import {
   switchOffOpencodePlugin,
 } from "../server/integrations/opencode-plugin-file.js";
 import { loopbackPort } from "../server/integrations/opencode-plugin-read.js";
+import { isOtherClient } from "../server/integrations/other-clients.js";
 import { readTokenFromFile } from "../shared/auth/token-file.js";
 import { resolveAuthTokenCandidate } from "../shared/cli-runtime.js";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../shared/constants.js";
@@ -35,6 +36,7 @@ import {
   ERROR_CODE_CONFIG_TOO_LARGE,
   targetPushSupport,
 } from "../shared/integrations/contract.js";
+import { codexByHandHint, connectCodex } from "./setup-codex.js";
 
 /**
  * Parse repeatable `--target=<kind>` CLI args into valid target kinds plus the
@@ -49,7 +51,7 @@ export function parseTargetArgs(args: string[]): {
 } {
   const raw = args.filter((a) => a.startsWith("--target=")).map((a) => a.slice("--target=".length));
   const isTarget = (t: string): t is TargetKind =>
-    t === "claude-code" || t === "claude-desktop" || t === "opencode";
+    t === "claude-code" || t === "claude-desktop" || t === "opencode" || t === "codex";
   const targets = raw.filter(isTarget);
   const unknown = raw.filter((t) => !isTarget(t));
   return { targets, unknown };
@@ -97,7 +99,7 @@ export interface SetupOptions {
    *  out from now on. `--with-opencode-wake` (true): add it again after that. */
   opencodeWake?: boolean;
   /**
-   * Restrict to specific target kinds (`--target=claude-code|claude-desktop`).
+   * Restrict to specific target kinds (`--target=claude-code|claude-desktop|opencode|codex`).
    * Empty/undefined = all detected targets.
    */
   targets?: TargetKind[];
@@ -123,16 +125,37 @@ function printGuidance(): void {
   console.error(
     "\nTandem setup is wizard-driven.\n\n" +
       "  • Run `tandem` to launch the editor; the first-run wizard connects\n" +
-      "    Claude (Claude Code / Claude Desktop) for you.\n" +
-      "  • Or run `tandem setup --apply` to write the default Claude MCP config\n" +
+      "    Claude Code, Claude Desktop, OpenCode or Codex for you.\n" +
+      "  • Or run `tandem setup --apply` to write the default MCP config\n" +
       "    non-interactively. Honors --force, --target=<kind>,\n" +
       "    --with-channel-shim, --without-channel-shim.\n",
   );
 }
 
-/** `--target=opencode` alone: nothing of Claude's is set up, its skill included. */
-function isOpencodeOnly(targets: TargetKind[] = []): boolean {
-  return targets.length > 0 && targets.every((t) => t === "opencode");
+/** Only other assistants asked for: nothing of Claude's is set up, its skill included. */
+export function leavesClaudeOut(targets: TargetKind[] = []): boolean {
+  return targets.length > 0 && targets.every((kind) => isOtherClient({ kind }));
+}
+
+function nothingFoundText(targets: TargetKind[] = []): string {
+  const lines: string[] = [];
+  if (targets.includes("codex")) {
+    lines.push(
+      "  Codex not found: its settings folder (~/.codex, or CODEX_HOME) doesn't exist yet.",
+      "  Start Codex once, then run this again.",
+    );
+  }
+  if (targets.includes("opencode")) {
+    lines.push("  OpenCode not found. Connect it anyway with: tandem setup --apply --force");
+  }
+  if (!leavesClaudeOut(targets)) {
+    lines.push(
+      "  No matching Claude installations detected.",
+      "  If Claude Code is installed, ensure ~/.claude exists.",
+      "  Force configuration to default paths with: tandem setup --apply --force",
+    );
+  }
+  return lines.join("\n");
 }
 
 async function installClaudeSkill(): Promise<void> {
@@ -171,7 +194,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
     process.exit(1);
   }
 
-  console.error("Detecting Claude installations...");
+  console.error("Detecting AI assistants...");
 
   let targets = detectTargets({ force: opts.force });
   if (opts.targets && opts.targets.length > 0) {
@@ -207,6 +230,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
     refusals: [],
     pathRejections: [],
     shimRegisteredFor: [],
+    codexFailed: false,
   };
   if (targets.length === 0) {
     // `detectTargets` returns an empty list for two very different reasons, and
@@ -222,11 +246,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
           "  --force will not help — it derives the same paths from the same root.",
       );
     } else {
-      console.error(
-        "  No matching Claude installations detected.\n" +
-          "  If Claude Code is installed, ensure ~/.claude exists.\n" +
-          "  Force configuration to default paths with: tandem setup --apply --force",
-      );
+      console.error(nothingFoundText(opts.targets));
     }
   } else {
     for (const t of targets) {
@@ -254,7 +274,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
       // equalities miss, sending a mixed run back to the generic dead end.
       const declined = outcome.refusals.length + outcome.pathRejections.length;
       if (declined === outcome.failures) {
-        if (outcome.refusals.length > 0) console.error(refusalSummary(outcome.refusals));
+        if (outcome.refusals.length > 0) console.error(refusalSummary(outcome));
         if (outcome.pathRejections.length > 0) {
           console.error(pathRejectionSummary(outcome.pathRejections));
         }
@@ -269,13 +289,15 @@ async function applySetup(opts: SetupOptions): Promise<void> {
       );
     } else {
       console.error("\nSetup complete! Start Tandem with: tandem");
-      console.error("Then in Claude, your tandem_* tools will be available.");
+      if (targets.some((t) => !isOtherClient(t))) {
+        console.error("Then in Claude, your tandem_* tools will be available.");
+      }
     }
   }
 
-  if (!isOpencodeOnly(opts.targets)) await installClaudeSkill();
+  if (!leavesClaudeOut(opts.targets)) await installClaudeSkill();
 
-  if (targets.length > 0 && outcome.failures < targets.length) {
+  if (targets.some((t) => !isOtherClient(t)) && outcome.failures < targets.length) {
     printPushStatus(outcome.shimRegisteredFor);
   }
 
@@ -299,11 +321,13 @@ async function applySetup(opts: SetupOptions): Promise<void> {
  * (`resultErrorText`); this is the CLI half of the same
  * fact.
  */
-function refusalSummary(reasons: readonly ConfigRefusalError["reason"][]): string {
+function refusalSummary({ refusals, codexFailed }: WriteOutcome): string {
   const lead =
     "\nSetup failed — Tandem refused to rewrite the config file(s) above and left them\n" +
     "exactly as found.";
-  const kinds = new Set(reasons);
+  // Codex's file is TOML, so only its own line above fits it.
+  if (codexFailed) return `${lead} Each line above says what its file needs.`;
+  const kinds = new Set(refusals);
   if (kinds.size === 1 && kinds.has(ERROR_CODE_CONFIG_TOO_LARGE)) {
     // No "fix the JSON" and no backup: nothing is broken. The per-target line
     // above already printed the size and the cap, so this only has to say what
@@ -415,6 +439,8 @@ interface WriteOutcome {
    *  returns false for every Claude Desktop target, so a run that registered no
    *  shim anywhere was still announcing push as enabled. */
   shimRegisteredFor: string[];
+  /** Codex's own line said what its file needs; the JSON advice is not for it. */
+  codexFailed: boolean;
 }
 
 /**
@@ -532,6 +558,7 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
   const refusals: ConfigRefusalError["reason"][] = [];
   const pathRejections: PathRejectedError["reason"][] = [];
   const shimRegisteredFor: string[] = [];
+  let codexFailed = false;
 
   // #1823 item 10. `writeTargets` called `buildMcpEntries` with NO token, while
   // `applyConfigWithToken` (the `rotate-token` path) passes one. The builder
@@ -558,6 +585,10 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
         if (opts.opencodeWake === false) await removeWakePlugin(t.configPath);
         if (opts.opencodeWake === true) await forgetWakePluginOff(t.configPath);
         await setUpOpencode(t, token, opts.opencodeWake === false);
+        continue;
+      }
+      if (t.kind === "codex") {
+        await connectCodex(t.configPath);
         continue;
       }
       // Opt-in since Track E: absent the flag this writes the tandem HTTP entry
@@ -612,9 +643,14 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
       console.error(
         `  \x1b[31m✗\x1b[0m ${t.label}: ${err instanceof Error ? err.message : String(err)}`,
       );
+      if (t.kind === "codex") {
+        codexFailed = true;
+        const hint = codexByHandHint(err);
+        if (hint !== null) console.error(hint);
+      }
     }
   }
-  return { failures, refusals, pathRejections, shimRegisteredFor };
+  return { failures, refusals, pathRejections, shimRegisteredFor, codexFailed };
 }
 
 /**

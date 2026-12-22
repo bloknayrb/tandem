@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   _resetApplyGateForTests,
   _resetInstallGateForTests,
@@ -49,6 +48,7 @@ import {
   TANDEM_DISABLE_FIRST_RUN_WIZARD_ENV,
   TAURI_HOSTNAME,
 } from "../../../src/shared/constants.js";
+import { codexEntryLines } from "../../../src/shared/integrations/codex-entry-lines.js";
 import {
   ERROR_CODE_APPLY_IN_PROGRESS,
   ERROR_CODE_BAD_ORIGIN,
@@ -1660,6 +1660,49 @@ describe("integrations API routes", () => {
     });
 
     describe("apply: with stubbed detectTargets (real applyConfig)", () => {
+      it("connects Codex at this server's address, with no token and nothing of Claude's", async () => {
+        const configPath = path.join(tmpDir, "config.toml");
+        await deps.store.write({
+          schemaVersion: INTEGRATIONS_SCHEMA_VERSION,
+          integrations: [
+            {
+              kind: "codex",
+              id: "cx-1",
+              label: "Codex",
+              configPath: "/somewhere/else/config.toml",
+              transport: "http",
+              url: "http://127.0.0.1:9999/mcp",
+              tokenSecretRef: "never-stored",
+            },
+          ],
+        });
+        const app = makeApp({
+          ...deps,
+          detectTargets: () => [{ label: "Codex", configPath, kind: "codex" }],
+        });
+        const apply = async (removals: Record<string, string[]>) =>
+          (
+            await request(
+              app,
+              "POST",
+              API_INTEGRATIONS_APPLY,
+              { ids: ["cx-1"], confirmationNonce: await freshNonce(app), removals },
+              TAURI_ORIGIN,
+            )
+          ).body as { results: unknown[] };
+
+        expect((await apply({})).results).toEqual([{ id: "cx-1", status: "applied" }]);
+        expect(fs.readFileSync(configPath, "utf8")).toBe(
+          codexEntryLines("http://127.0.0.1:3479/mcp"),
+        );
+        expect(installSkillSpy).not.toHaveBeenCalled();
+
+        expect((await apply({ "cx-1": ["tandem"] })).results).toEqual([
+          { id: "cx-1", status: "applied" },
+        ]);
+        expect(fs.readFileSync(configPath, "utf8")).toBe("");
+      });
+
       it("removes tandem-channel from the target config when the shim is not being (re)created", async () => {
         const tmpClaudeJson = path.join(tmpDir, ".claude.json");
         fs.writeFileSync(
