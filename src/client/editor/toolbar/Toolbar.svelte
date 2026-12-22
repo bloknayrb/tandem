@@ -452,7 +452,7 @@ function updateSelectionAffordance(ed: TiptapEditor, tr?: Transaction) {
       toolbarHeight: SELECTION_POPUP_HEIGHT_RESERVE,
       toolbarWidth,
       viewportHeight,
-      viewportWidth: viewportWidth - keyColumnReserve(),
+      viewportWidth: viewportWidth - untrack(keyColumnReserve),
       previousPlacement: lastPlacement,
     });
     lastPlacement = nextPosition.placement;

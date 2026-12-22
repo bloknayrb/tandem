@@ -103,11 +103,21 @@ test("every key is usable at each size, and the row returns when they don't fit"
     [1440, 900],
     [1200, 800],
     [1101, 744],
+    // Eight pixels under the limit: an open column holds on to here.
+    [1101, 736],
     [1920, 1040],
   ]) {
     await page.setViewportSize({ width, height });
     await expect(column(page)).toHaveCount(1);
     await expect.poll(() => brokenKeys(page), `${width}x${height}`).toEqual([]);
+    if (height === 744) {
+      // key-column.ts repeats the column's CSS heights to find this limit. If
+      // the two drift apart, the keys no longer fit their column here.
+      const [bar, last] = await page
+        .locator(".tandem-fmtbar-wrap, .fmtbar-hide")
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().bottom));
+      expect(last).toBeLessThanOrEqual(bar + 0.5);
+    }
     const words = await page
       .locator(`${KEYS}[data-console-word]`)
       .evaluateAll((keys) => keys.map((key) => getComputedStyle(key, "::after").content));
