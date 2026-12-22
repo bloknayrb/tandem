@@ -1501,7 +1501,7 @@ Open a file by its absolute path on disk. Equivalent to `tandem_open` but callab
 { "data": { "documentId": "report-a1b2c3", "fileName": "report.md", "format": "md", "readOnly": false, "source": "file", ... } }
 ```
 
-**Errors:** `400 BAD_REQUEST` (missing/non-string `filePath`, and unsupported format -- `UNSUPPORTED_FORMAT` is mapped to `BAD_REQUEST` by `errorCodeToLabel`), `404 NOT_FOUND` (the wire label; `FILE_NOT_FOUND`/`ENOENT` map to it), `400 INVALID_PATH`, `413 FILE_TOO_LARGE`, `423 FILE_LOCKED` (`EBUSY`, or `EPERM` from a syscall other than `open`), `403 PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`)
+**Errors:** `400 BAD_REQUEST` (missing/non-string `filePath`, and unsupported format -- `UNSUPPORTED_FORMAT` is mapped to `BAD_REQUEST` by `errorCodeToLabel`), `404 NOT_FOUND` (the wire label; `FILE_NOT_FOUND`/`ENOENT` map to it), `400 INVALID_PATH`, `400 FORMAT_ERROR` (a `.pmd` file that is not valid Portable Markdown), `413 FILE_TOO_LARGE`, `423 FILE_LOCKED` (`EBUSY`, or `EPERM` from a syscall other than `open`), `403 PERMISSION_DENIED` (`EACCES`, or `EPERM` from `open`)
 
 ### POST /api/scratchpad
 
@@ -1562,7 +1562,7 @@ For binary formats (.docx), `content` is base64-encoded.
 
 Uploaded files are always read-only — there is no disk path to save to. The synthetic `upload://` path is used as the session key. `tandem_save` on an uploaded file returns a session-only save.
 
-**Errors:** `400 BAD_REQUEST` -- covers both a malformed body and an unsupported format (`UNSUPPORTED_FORMAT` is mapped to `BAD_REQUEST` by `errorCodeToLabel`)
+**Errors:** `400 BAD_REQUEST` -- covers both a malformed body and an unsupported format (`UNSUPPORTED_FORMAT` is mapped to `BAD_REQUEST` by `errorCodeToLabel`); `400 FORMAT_ERROR` (a `.pmd` file that is not valid Portable Markdown)
 
 ### CORS
 
