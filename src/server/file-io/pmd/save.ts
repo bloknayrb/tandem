@@ -45,7 +45,14 @@ import {
   textSignature,
 } from "./normalize.js";
 import { type Entry, type Mode, pairSiblings } from "./pair.js";
-import { countsUp, itemMarker, itemWidth, type ListAt, spacedIfFilled } from "./save-markers.js";
+import {
+  countsUp,
+  itemMarker,
+  itemWidth,
+  type ListAt,
+  spacedIfFilled,
+  untabbed,
+} from "./save-markers.js";
 import {
   newReport,
   quoteLines,
@@ -55,7 +62,7 @@ import {
   writeItemBlocks,
 } from "./write.js";
 import { guardUnderDefinitions } from "./write-definitions.js";
-import { aloneBoxColumn, freshBox, itemLines, textOnBoxLine } from "./write-items.js";
+import { aloneBoxColumn, boxSpelling, itemLines, textOnBoxLine } from "./write-items.js";
 
 export interface OutLine {
   text: string;
@@ -385,15 +392,13 @@ function itemContentCopy(it: PmdItem): OutLine[] {
 }
 
 function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt): OutLine[] {
-  const marker = spacedIfFilled(itemMarker(e.disk, list, index, at), e.disk, list.children[index]);
-  // A box alone on its line set the content one column after the marker;
-  // with the box gone, the marker's own spaces set it.
-  const lostAloneBox = e.disk?.box?.alone === true && e.node.checked == null;
-  const width = itemWidth(marker, lostAloneBox ? undefined : e.disk);
+  const { marker, width } = markerOf(e, list, index, at);
   if (e.matched && e.disk) {
     // Matched, the item has the disk's box too, and its content lines hold it.
     if (marker === e.disk.marker) return copied(e.disk);
-    return layItem(marker, itemContentCopy(e.disk), width, e.disk);
+    // A renumbered marker keeps a box alone on its line one column after it.
+    const w = e.disk.box?.alone ? aloneBoxColumn(marker) : width;
+    return layItem(marker, itemContentCopy(e.disk), w, e.disk);
   }
   const lay = (content: OutLine[], disk?: PmdItem) =>
     layBoxed(marker, content, width, e.node, disk, e.disk) ?? layItem(marker, content, width, disk);
@@ -409,6 +414,23 @@ function emitItem(e: ItemEntry, list: List, index: number, ctx: Ctx, at: ListAt)
   }
   const fresh = written(writeItemBlocks(e.node, ctx.report));
   return keepOrigin(lay(fresh), e.disk, e.noOrigin);
+}
+
+/** The marker to write for an item, and the width its content goes at. */
+function markerOf(
+  e: ItemEntry,
+  list: List,
+  index: number,
+  at: ListAt,
+): { marker: string; width: number } {
+  const kept = spacedIfFilled(itemMarker(e.disk, list, index, at), e.disk, list.children[index]);
+  // A box alone on its line set the content one column after the marker;
+  // with the box gone, the marker's own spaces set it, as counted by length.
+  if (e.disk?.box?.alone === true && e.node.checked == null) {
+    const marker = untabbed(kept);
+    return { marker, width: itemWidth(marker, undefined) };
+  }
+  return { marker: kept, width: itemWidth(kept, e.disk) };
 }
 
 /**
@@ -447,8 +469,11 @@ function layBoxed(
   const spaced = /[ \t]$/.test(marker) ? marker : `${marker} `;
   if (!boxAlone(node, boxed)) {
     // A box that stood alone set the content one column after the marker;
-    // inline, the content column is the marker's as written, spaces and all.
-    const w = was?.alone || spaced !== marker ? spaced.length : width;
+    // inline, the content column is the marker's as written, spaces and all,
+    // counted by length, so with no tab in them.
+    if (was?.alone)
+      return layInlineBox(untabbed(spaced), box, content, untabbed(spaced).length, disk);
+    const w = spaced !== marker ? spaced.length : width;
     return layInlineBox(spaced, box, content, w, disk);
   }
   const keptLine = was?.alone ? (disk?.lines[0]?.abs ?? null) : null;
@@ -458,14 +483,6 @@ function layBoxed(
     head,
     ...layItem(marker, [{ text: "", abs: null }, ...content], under, disk, true).slice(1),
   ];
-}
-
-/** The disk's spelling of a box while it is ticked alike, else a fresh one. */
-function boxSpelling(
-  checked: boolean,
-  was: { text: string; checked: boolean } | undefined,
-): string {
-  return was && was.checked === checked ? was.text : freshBox(checked);
 }
 
 /** A box and the item's first paragraph on the marker's line, the rest indented by `width`. */

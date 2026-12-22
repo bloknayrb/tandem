@@ -113,3 +113,12 @@ export interface ListAt {
   /** The disk item nearest before it (else after it), whose indent a new marker takes. */
   near?: PmdItem;
 }
+
+/**
+ * A marker whose spacing holds a tab, respelled with one space: a tab's
+ * width depends on its column, so a width worked out from the marker's
+ * length needs none.
+ */
+export function untabbed(marker: string): string {
+  return marker.includes("\t") ? marker.replace(/[ \t]+$/, " ") : marker;
+}

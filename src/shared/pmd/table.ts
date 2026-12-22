@@ -146,14 +146,22 @@ function delimiterOf(rows: Row[]): number {
 }
 
 /**
- * Do two lines open a table: a header row with a pipe, then a delimiter row
- * of the same width? A cheap test for a raw block's first two lines, which
- * parses no cell.
+ * Does `text` open with a table: header rows with a pipe, then a delimiter
+ * row as wide as the row above it? A cheap test for a raw block, which
+ * parses no cell and reads no further than the delimiter row (or the first
+ * line that cannot be a header row).
  */
-export function opensTable(header: string, delimiter: string): boolean {
-  const head = splitRow(header);
-  const delim = splitRow(delimiter);
-  return head.piped && isDelimiterRow(delim) && cellsOf(head).length === cellsOf(delim).length;
+export function opensTable(text: string): boolean {
+  let above: Row | null = null;
+  for (let at = 0; at <= text.length; ) {
+    const nl = text.indexOf("\n", at);
+    const row = splitRow(text.slice(at, nl === -1 ? undefined : nl));
+    if (above && isDelimiterRow(row) && cellsOf(above).length === cellsOf(row).length) return true;
+    if (!row.piped || nl === -1) return false;
+    above = row;
+    at = nl + 1;
+  }
+  return false;
 }
 
 export function parseTableLines(lines: string[], refs: RefMap = NO_REFS): PmdTable {

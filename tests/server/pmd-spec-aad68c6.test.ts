@@ -223,6 +223,36 @@ describe("boxes (SPEC 3.1, 6b090c2 and aad68c6)", () => {
     expect(item.children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
   });
 
+  it("counts a tab after the marker by its column when a box that stood alone moves", () => {
+    const typed = saved("-\t[x]\n- z", (tree) => {
+      const item = firstList(tree).children[0];
+      item.spread = true;
+      item.children = [
+        { type: "paragraph", children: [{ type: "text", value: "a" }] },
+        { type: "paragraph", children: [{ type: "text", value: "b" }] },
+      ];
+    });
+    expect(itemsOf(typed)[0].children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
+    const removed = saved("-\t[x]\n  a\n\n  b", (tree) => {
+      firstList(tree).children[0].checked = null;
+    });
+    const item = itemsOf(removed)[0];
+    expect(item.checked ?? null).toBeNull();
+    expect(item.children.map((c) => c.type)).toEqual(["paragraph", "paragraph"]);
+  });
+
+  it("keeps the content of a renumbered item with a box alone one column after the marker", () => {
+    const out = saved("1.  [x]\n      - y\n2. z", (tree) => {
+      const list = firstList(tree);
+      list.children.unshift({
+        type: "listItem",
+        spread: false,
+        children: [{ type: "paragraph", children: [{ type: "text", value: "new" }] }],
+      });
+    });
+    expect(out).toBe("1.  new\n2.  [x]\n      - y\n3. z");
+  });
+
   it("writes a box on an item that had none", () => {
     const out = saved("- a\n- b", (tree) => {
       firstList(tree).children[1].checked = false;
@@ -318,12 +348,15 @@ describe("table rows without edge pipes (SPEC 3.1, 51172ab)", () => {
     expect(parseTableLines(["| a |", "|---|", "| 1 | {#row}"]).ids).toEqual(["row"]);
   });
 
-  it("tells a table's first two lines without parsing a cell", () => {
-    expect(opensTable("a | b", "--|--")).toBe(true);
-    expect(opensTable("| a |", "|---|")).toBe(true);
-    expect(opensTable("a \\| b", "|-")).toBe(false);
-    expect(opensTable("a | b", "--")).toBe(false);
-    expect(opensTable("a | b", "text")).toBe(false);
+  it("tells a table's opening rows without parsing a cell", () => {
+    expect(opensTable("a | b\n--|--\n1 | 2")).toBe(true);
+    expect(opensTable("| a |\n|---|")).toBe(true);
+    // Several header rows (kept raw by the editor).
+    expect(opensTable("| h1 |\n| h2 |\n|---|\n| 1 |")).toBe(true);
+    expect(opensTable("a \\| b\n|-")).toBe(false);
+    expect(opensTable("a | b\n--")).toBe(false);
+    expect(opensTable("a | b\ntext\n--|--")).toBe(false);
+    expect(opensTable("a | b")).toBe(false);
   });
 
   it("starts no table on a lazy line", () => {

@@ -74,3 +74,11 @@ export function boxedItemLines(marker: string, item: ListItem, content: string[]
   const head = (marker + box).trimEnd();
   return content.length === 0 ? [head] : [head, ...prefixLines(content, under, under)];
 }
+
+/** The disk's spelling of a box while it is ticked alike, else a fresh one. */
+export function boxSpelling(
+  checked: boolean,
+  was: { text: string; checked: boolean } | undefined,
+): string {
+  return was && was.checked === checked ? was.text : freshBox(checked);
+}
