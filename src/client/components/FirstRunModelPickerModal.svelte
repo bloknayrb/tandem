@@ -35,6 +35,7 @@ import { createModelsWriteAccess } from "../hooks/useModelsWriteAccess.svelte";
 import { trapTab } from "../utils/focus-trap.js";
 import {
   endpointHint,
+  lanEndpointNotice,
   PICKER_LOCAL_SUBTITLE,
   PICKER_MODEL_ID_HINT,
   PICKER_TITLE,
@@ -127,6 +128,7 @@ const isCloud = $derived(!isLocalProvider(provider));
 // visible reason and Save's state never disagree. The cloud test stays for the
 // unreachable cloud branch.
 const saveReason = $derived(isCloud ? null : pickerSaveReason({ endpoint, modelId }));
+const lanNotice = $derived(lanEndpointNotice(endpoint));
 const canSave = $derived(
   isCloud ? modelId.trim().length > 0 && apiKey.trim().length > 0 : saveReason === null,
 );
@@ -401,12 +403,23 @@ function handleSkip() {
               bind:value={endpoint}
               autocomplete="off"
               class="frm-mono"
-              aria-describedby="first-run-endpoint-hint"
+              aria-describedby={lanNotice
+                ? "first-run-endpoint-hint first-run-endpoint-lan-notice"
+                : "first-run-endpoint-hint"}
             />
           </label>
           <p id="first-run-endpoint-hint" class="frm-hint" data-testid="first-run-endpoint-hint">
             {endpointHint(endpointPrefill(provider))}
           </p>
+          {#if lanNotice}
+            <p
+              id="first-run-endpoint-lan-notice"
+              class="frm-hint"
+              data-testid="first-run-endpoint-lan-notice"
+            >
+              {lanNotice}
+            </p>
+          {/if}
         </div>
       {/if}
 

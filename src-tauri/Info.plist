@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    macOS 15 (Sequoia)+ Local Network Privacy (#2778): Tauri merges this file
+    into the .app bundle's Contents/Info.plist so macOS displays a clear
+    permission prompt when the bundled sidecar connects to a user-configured
+    private LAN model server (e.g. Ollama on 192.168.x.x).
+  -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Tandem uses your local network only when you configure a local AI model server on another machine on your LAN.</string>
+</dict>
+</plist>

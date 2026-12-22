@@ -143,16 +143,30 @@ describe("ollama-client — transport normalization", () => {
 });
 
 describe("ollama-client — security/robustness", () => {
-  it("rejects a non-loopback endpoint at fetch time (validate-at-use)", async () => {
+  it("rejects a non-local endpoint at fetch time (validate-at-use)", async () => {
     const fetchMock = stubFetch(() => new Response("{}"));
     await expect(
       chat({
-        config: { endpoint: "http://192.168.1.9:11434", modelId: "m", transport: "v1" },
+        config: { endpoint: "http://ollama.example.com:11434", modelId: "m", transport: "v1" },
         messages: [],
         tools: [],
       }),
     ).rejects.toThrow(/invalid local-model endpoint/);
     expect(fetchMock).not.toHaveBeenCalled(); // never even dialed out
+  });
+
+  it("accepts a private LAN IP endpoint at fetch time (#2778)", async () => {
+    const fetchMock = stubFetch(
+      () => new Response(JSON.stringify({ choices: [{ message: { content: "hi from lan" } }] })),
+    );
+    const res = await chat({
+      config: { endpoint: "http://192.168.1.9:11434", modelId: "m", transport: "v1" },
+      messages: [],
+      tools: [],
+    });
+    expect(res.content).toBe("hi from lan");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("http://192.168.1.9:11434/v1/chat/completions");
   });
 
   it("aborts a response that exceeds the byte cap", async () => {
@@ -708,7 +722,7 @@ describe("ollama-client — failure tags", () => {
     stubFetch(() => new Response("{}"));
     const err = await rejectionOf(
       chat({
-        config: { endpoint: "http://192.168.1.9:11434", modelId: "m", transport: "v1" },
+        config: { endpoint: "http://ollama.example.com:11434", modelId: "m", transport: "v1" },
         messages: [],
         tools: [],
       }),
