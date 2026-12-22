@@ -86,7 +86,8 @@ export const MarkdownHtmlExtension = Extension.create({
 
 export const RAW_ATTRS = ["markdownHtml", "markdownRaw", "markdownFrontmatter"] as const;
 
-function isRaw(node: PmNode | null | undefined): node is PmNode {
+/** A paragraph that holds Markdown source as text (an HTML block, a raw `.pmd` block, frontmatter). */
+export function isRaw(node: PmNode | null | undefined): node is PmNode {
   return !!node && node.type.name === "paragraph" && RAW_ATTRS.some((k) => node.attrs[k]);
 }
 

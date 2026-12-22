@@ -4,6 +4,7 @@ import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
 import Paragraph from "@tiptap/extension-paragraph";
 import Placeholder from "@tiptap/extension-placeholder";
+import { Strike } from "@tiptap/extension-strike";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
 import { Table } from "@tiptap/extension-table";
@@ -276,6 +277,19 @@ const SubscriptWithoutShortcut = Subscript.extend({
   addKeyboardShortcuts: () => ({}),
 });
 
+/**
+ * Strikethrough on Ctrl+Shift+X, the chord the toolbar and the shortcut list
+ * name. Tiptap 3's Strike binds Mod-Shift-s, which is also Save As: one
+ * keystroke struck the selection and opened Save As. Bound here instead of
+ * consumed, so Ctrl+Shift+S reaches the app untouched (not even
+ * `preventDefault`), whatever the user has bound it to.
+ */
+export const StrikeX = Strike.extend({
+  addKeyboardShortcuts() {
+    return { "Mod-Shift-x": () => this.editor.commands.toggleStrike() };
+  },
+});
+
 export function buildSchemaExtensions(): AnyExtension[] {
   return [
     // `listItem:false` disables StarterKit's stock ListItem so our
@@ -295,6 +309,8 @@ export function buildSchemaExtensions(): AnyExtension[] {
       link: false,
       underline: false,
       trailingNode: false,
+      // strike:false — StrikeX below binds Ctrl+Shift+X, not Save As's chord.
+      strike: false,
     }),
     SoftWrapParagraph,
     ListItemCheckbox,
@@ -304,6 +320,7 @@ export function buildSchemaExtensions(): AnyExtension[] {
     // StarterKit does not provide. Required client-side or y-prosemirror deletes
     // the marked text on sync (see DOCX_INLINE_MARKS). Underline → Mod-u.
     Underline,
+    StrikeX,
     Superscript,
     SubscriptWithoutShortcut,
     // Footnote reference mark — REQUIRED client-side or y-prosemirror deletes the

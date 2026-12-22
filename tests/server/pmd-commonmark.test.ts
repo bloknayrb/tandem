@@ -313,8 +313,10 @@ function randomBody(rnd: () => number, fragments: string[]): string {
   return lines.join("\n");
 }
 
+/** PMD's own since spec aad68c6, which commonmark.js does not read: struck text and boxes. */
+const PMD_FRAGMENTS = ["~a~", "~~b~~", "~", "~~", "- [ ] ", "- [x] ", "* [X]", "[ ]", "a | b"];
 const ALL = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS, ...HTML_FRAGMENTS];
-const NO_HTML = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS];
+const NO_HTML = [...INLINE_FRAGMENTS, ...BLOCK_FRAGMENTS, ...PMD_FRAGMENTS];
 
 // -- Tests -------------------------------------------------------------------------
 
@@ -358,12 +360,26 @@ describe("PMD body reader: CommonMark spec examples", () => {
 
 describe("PMD body reader: random documents against commonmark.js", () => {
   it("reads 1500 random documents as the reference parser does", () => {
+    let boxed = 0;
     for (let seed = 1; seed <= 1500; seed++) {
       const body = randomBody(mulberry32(seed), ALL);
+      // A box (`- [x]`, SPEC 3.1) is PMD's, not CommonMark's.
+      if (holdsBox(body)) {
+        boxed++;
+        continue;
+      }
       expect(ours(body), `seed ${seed}: ${JSON.stringify(body)}`).toEqual(reference(body));
     }
+    expect(boxed).toBeLessThan(100);
   });
 });
+
+/** Does the body read with a box on any list item? */
+function holdsBox(body: string): boolean {
+  const walk = (n: { checked?: boolean | null; children?: unknown[] }): boolean =>
+    n.checked != null || (n.children ?? []).some((c) => walk(c as typeof n));
+  return parseBody(body).blocks.some((b) => walk(b.node as never));
+}
 
 function editorTree(text: string): Root {
   const doc = new Y.Doc();
@@ -405,6 +421,14 @@ describe("PMD writer: random documents", () => {
   it("saves an unedited document byte for byte", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const body = randomBody(mulberry32(seed), ALL);
+      const text = `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
+      expect(savePmd(text, editorTree(text)).text, `seed ${seed}: ${JSON.stringify(body)}`).toBe(
+        text,
+      );
+    }
+    // With struck text and boxes too (spec aad68c6), and no HTML.
+    for (let seed = 1; seed <= 400; seed++) {
+      const body = randomBody(mulberry32(seed), NO_HTML);
       const text = `%PMD-0.1\n%PMD:meta\ntitle: T\n%PMD:body\n${body}\n%PMD:end\n`;
       expect(savePmd(text, editorTree(text)).text, `seed ${seed}: ${JSON.stringify(body)}`).toBe(
         text,

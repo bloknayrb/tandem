@@ -28,7 +28,6 @@ import { SRC_FILES } from "../helpers/src-tree.js";
 const BOTH_ON_PURPOSE: Record<string, string> = {
   "Ctrl+Enter": "App.svelte's accept returns when the editor already handled the key (#1777)",
   "Ctrl+KeyA": "the app's Select all runs the editor's own command",
-  "Ctrl+Shift+KeyS": "Strike also claims Save As; fixed with the .pmd shortcuts in PR 2787",
 };
 
 const NAMED_KEYS = new Set([

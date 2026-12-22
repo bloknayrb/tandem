@@ -59,7 +59,7 @@ const UNICODE_PUNCT = /^[\p{P}\p{S}]$/u;
 
 interface Delim {
   kind: "delim";
-  ch: "*" | "_";
+  ch: "*" | "_" | "~";
   count: number;
   orig: number;
   canOpen: boolean;
@@ -195,9 +195,17 @@ function charAtIn(st: Scan, i: number): string | undefined {
   return i >= st.s.length ? st.edges?.after : charAt(st.s, i);
 }
 
-/** A run of `*` or `_`, and whether it can open or close (SPEC 3.3, Emphasis). */
-function scanDelim(st: Scan, ch: "*" | "_"): void {
+/**
+ * A run of `*`, `_` or `~`, and whether it can open or close (SPEC 3.3,
+ * Emphasis, Struck text). A run of three tildes or more is text.
+ */
+function scanDelim(st: Scan, ch: "*" | "_" | "~"): void {
   const e = runEnd(st.s, st.i, ch);
+  if (ch === "~" && e - st.i > 2) {
+    st.buf += st.s.slice(st.i, e);
+    st.i = e;
+    return;
+  }
   const before = charBeforeIn(st, st.i);
   const after = charAtIn(st, e);
   const left = !isWs(after) && (!isPunct(after) || isWs(before) || isPunct(before));
@@ -509,7 +517,7 @@ function scanOne(st: Scan): void {
   const c = st.s[st.i];
   if (c === "\\") return scanBackslash(st);
   if (c === "`") return scanBacktick(st);
-  if (c === "*" || c === "_") return scanDelim(st, c);
+  if (c === "*" || c === "_" || c === "~") return scanDelim(st, c);
   if (c === "\n") return scanSoftBreak(st);
   if (c === "&" && scanEntity(st)) return;
   if (c === "<" && scanAngle(st)) return;
@@ -521,6 +529,8 @@ function scanOne(st: Scan): void {
 // -- Emphasis: CommonMark's delimiter algorithm, PMD's flanking rule --------
 
 function ruleOfThreeBlocks(opener: Delim, closer: Delim): boolean {
+  // Struck text has no rule of three: a run pairs with one as long as itself.
+  if (closer.ch === "~") return opener.orig !== closer.orig;
   if (!(opener.canClose || closer.canOpen)) return false;
   if ((opener.orig + closer.orig) % 3 !== 0) return false;
   return !(opener.orig % 3 === 0 && closer.orig % 3 === 0);
@@ -535,6 +545,7 @@ function ruleOfThreeBlocks(opener: Delim, closer: Delim): boolean {
 type Floors = Map<string, number>;
 
 function floorKey(closer: Delim): string {
+  if (closer.ch === "~") return `~|${closer.orig}`;
   return `${closer.ch}|${closer.orig % 3}|${closer.canOpen}`;
 }
 
@@ -576,9 +587,11 @@ function delimToText(d: Delim): Leaf {
   return textLeaf(d.ch.repeat(d.count));
 }
 
-/** Levels of emphasis and links a parsed node holds, itself included (SPEC 5). */
+const MARK_TYPES = new Set(["emphasis", "strong", "delete", "link"]);
+
+/** Levels of emphasis, struck text and links a parsed node holds, itself included (SPEC 5). */
 function nestOf(node: PhrasingContent): number {
-  const own = node.type === "emphasis" || node.type === "strong" || node.type === "link" ? 1 : 0;
+  const own = MARK_TYPES.has(node.type) ? 1 : 0;
   const kids = "children" in node ? (node.children as PhrasingContent[]) : [];
   return own + kids.reduce((m, k) => Math.max(m, nestOf(k)), 0);
 }
@@ -592,11 +605,13 @@ function innerNest(o: Cell, c: Cell): number {
   return max;
 }
 
-/** Wrap the cells between o and c (exclusive) into one emphasis/strong. */
+/** Wrap the cells between o and c (exclusive) into one emphasis, strong or struck text. */
 function wrap(o: Cell, c: Cell): void {
   const opener = o.it as Delim;
   const closer = c.it as Delim;
-  const use = opener.count >= 2 && closer.count >= 2 ? 2 : 1;
+  const strike = closer.ch === "~";
+  // Struck text takes the whole run (the two are as long, `findOpener` saw to it).
+  const use = strike ? closer.count : opener.count >= 2 && closer.count >= 2 ? 2 : 1;
   const inner: Leaf[] = [];
   for (let k = o.next; k !== null && k !== c; k = k.next) {
     // A delimiter used up by an inner pair leaves nothing, as at the top level.
@@ -604,10 +619,8 @@ function wrap(o: Cell, c: Cell): void {
     inner.push(k.it.kind === "delim" ? delimToText(k.it) : k.it);
   }
   const children = inner.map((it) => it.node);
-  const node: PhrasingContent =
-    use === 2
-      ? { type: "strong", children: children as never }
-      : { type: "emphasis", children: children as never };
+  const type = strike ? "delete" : use === 2 ? "strong" : "emphasis";
+  const node = { type, children } as PhrasingContent;
   const leaf: Leaf = {
     kind: "node",
     node,
