@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as Y from "yjs";
 import { z } from "zod";
 import { Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
@@ -42,7 +41,6 @@ import { hideFromAI, readModeState } from "../mode.js";
 import { honourLocalPeriodRecords, isLocalModelRecord } from "../models/local-period.js";
 import { pushNotification } from "../notifications.js";
 import { captureSnapshotFromText } from "../positions.js";
-
 import { forgetThreadAnswerers } from "../sessions/ownership.js";
 import type { RefusalFamily } from "../sessions/ownership-refusal.js";
 import type { FlatBreak } from "./document-model.js";
@@ -78,6 +76,7 @@ import {
   withStructuredErrors,
 } from "./response.js";
 import { IDEMPOTENT_OVERWRITE_TOOL, IDEMPOTENT_WRITE_TOOL } from "./tool-annotations.js";
+import type { ToolHost } from "./tool-host.js";
 import { sanitizeAnnotationIdForPresence, withTypingPresence } from "./typing-presence.js";
 
 /**
@@ -537,7 +536,7 @@ function withAnchorVerdicts(refreshed: readonly RefreshResult[]): {
   };
 }
 
-export function registerAnnotationTools(server: McpServer): void {
+export function registerAnnotationTools(server: ToolHost): void {
   // `tandem_getAnnotations`' output shape, decided once per registration
   // (#2465; the local-model mark, #1123 item 31 F1): with local-period records
   // honoured (never while dark) annotation and reply items also declare

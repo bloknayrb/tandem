@@ -23,9 +23,10 @@
  * No `server` handle is returned: nothing needs one, and returning it invites
  * registering a tool after connect.
  */
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
+import { type ToolHost, toolHost } from "../../src/server/mcp/tool-host.js";
 
 /**
  * Stand up a connected in-memory MCP client over `registrars`.
@@ -47,7 +48,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
  * client instead.
  */
 export async function setupMcpServer(
-  registrars: Array<(server: McpServer) => void>,
+  registrars: Array<(server: ToolHost) => void>,
   options: {
     /**
      * Run each message the server receives inside `dispatch` — how a suite
@@ -65,7 +66,7 @@ export async function setupMcpServer(
   } = {},
 ): Promise<{ client: Client; close: () => Promise<void> }> {
   const server = new McpServer({ name: "tandem-test", version: "0.0.1" });
-  for (const register of registrars) register(server);
+  for (const register of registrars) register(toolHost(server));
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test-client", version: "0.0.1" });

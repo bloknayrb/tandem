@@ -6,14 +6,12 @@ import { DOCX_ENABLED, OWNERSHIP_ENABLED } from "./src/shared/constants.js";
 
 const require = createRequire(import.meta.url);
 const pkg = require("./package.json") as { version: string };
-// require("@modelcontextprotocol/sdk/package.json") resolves to dist/cjs/package.json
-// (a CJS type marker without "version") due to the SDK's exports map. Walk the resolved
-// path back to the package root to read the real version.
-const sdkStub = require.resolve("@modelcontextprotocol/sdk/package.json");
-const sdkRoot = sdkStub.slice(0, sdkStub.lastIndexOf("dist"));
-const mcpSdkPkg = JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8")) as {
-  version: string;
-};
+const mcpSdkPkg = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, "node_modules/@modelcontextprotocol/server/package.json"),
+    "utf8",
+  ),
+) as { version: string };
 
 // License gate (ADR-040): on since v1.0 (dark in every earlier release). Injected as
 // __LICENSE_GATE_ENABLED__ into every bundle whose tree imports src/server/license/*

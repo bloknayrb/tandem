@@ -1434,7 +1434,7 @@ Returns app metadata for the client's About panel and version indicator. Sensiti
 |-------|------|--------------|-------------|
 | `version` | string | no | Running app version (from `package.json`) |
 | `toolCount` | number \| null | no | MCP tools registered at startup; `null` if SDK private field shape drifted |
-| `mcpSdkVersion` | string | no | `@modelcontextprotocol/sdk` version, baked at build time |
+| `mcpSdkVersion` | string | no | `@modelcontextprotocol/server` version, baked at build time |
 | `transport` | `"http"` | no | Always `"http"` for HTTP mode |
 | `bindHost` | string | no | Present only when the server was given an explicit bind host |
 | `bindPort` | number | no | Present only when the server was given an explicit bind port |

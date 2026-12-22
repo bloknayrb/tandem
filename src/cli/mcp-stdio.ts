@@ -59,9 +59,9 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { JSONRPCMessage } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import {
   CLAUDE_SESSION_HEADER,
   redirectConsoleToStderr,
@@ -218,16 +218,15 @@ const SESSION_NOT_FOUND_CODE = -32001;
 /**
  * Did this `send()` rejection come from a 404?
  *
- * Structural (`err.code === 404`), not `instanceof StreamableHTTPError` — that
+ * Structural (`err.status === 404`), not `instanceof SdkHttpError` — that
  * needs a deep import into the SDK's dist and reads false across a duplicated
  * SDK copy, silently, which is the failure class this guard exists for.
  *
- * `.code` is NOT always an HTTP status: the SDK also throws
- * `StreamableHTTPError(-1, "Unexpected content type: …")`. Compare to 404
- * exactly, never `>= 400`.
+ * `status` is the HTTP status; `code` on the same error is an SDK error name.
+ * Compare to 404 exactly, never `>= 400`.
  */
 export function isStaleSessionError(err: unknown): boolean {
-  return err instanceof Error && (err as { code?: unknown }).code === 404;
+  return err instanceof Error && (err as { status?: unknown }).status === 404;
 }
 
 /**
@@ -274,8 +273,8 @@ export function carriedSessionNotFound(err: unknown): boolean {
  *
  * 1 is kept for the very first GET, launched from `send()`'s 202 branch, which
  * schedules no retries at all — so 4 can never arrive for it. Note it is NOT
- * exclusive to that first GET: `_startOrAuthSse` calls `onerror` *and* rethrows
- * (`client/streamableHttp.js:110-112`), so every scheduled retry that gets a
+ * exclusive to that first GET: `_startOrAuthSse` calls `onerror` *and*
+ * rethrows, so every scheduled retry that gets a
  * non-ok response emits 1 before 3 wraps it. That just means the bridge
  * reconnects one attempt earlier than the ~2.5s the "4 is primary" reasoning
  * implies, and the `reconnectPending || reconnecting` latch dedupes the rest.
@@ -815,7 +814,7 @@ export async function runMcpStdio(): Promise<void> {
         // the two things that produce it are the two things hardest to
         // diagnose from the outside: something other than Tandem is answering
         // the port, or the SDK changed the message format this parse depends
-        // on (`^1.12.1` is the declared range, so a minor bump can do it). The
+        // on (package.json declares a `^` range, so a minor bump can do it). The
         // effect is silent otherwise — every tool call correctly degrades to
         // -32000 instead of being replayed, which looks exactly like the bug
         // this branch was written to fix.
@@ -1263,8 +1262,8 @@ export async function runMcpStdio(): Promise<void> {
       );
       if (gen !== generation || shuttingDown) return;
       // Predicate order is load-bearing. A GET that 404s satisfies BOTH
-      // predicates (the SDK throws StreamableHTTPError(404, "Failed to open
-      // SSE stream: …")), and taking the 404 branch for it would look for a
+      // predicates (the SDK throws an SdkHttpError with status 404 and
+      // "Failed to open SSE stream: …"), and taking the 404 branch for it would look for a
       // request to replay that does not exist.
       if (isSseStreamLostError(err)) {
         triggerReconnect("SSE stream lost");
@@ -1744,10 +1743,9 @@ export async function runMcpStdio(): Promise<void> {
   // ready, or answered with -32000 if upstream never comes up.
   await stdio.start();
 
-  // The SDK's StdioServerTransport watches stdin for 'data' and 'error' only —
-  // it does not call onclose when the plugin host closes stdin (EOF). Register
-  // our own one-shot listener so that plugin-host close (stdin.end() / HUP)
-  // triggers the same clean shutdown path as stdio.onclose does.
+  // Since SDK v2 StdioServerTransport also closes itself when stdin ends, which
+  // reaches shutdown() through stdio.onclose. This listener stays because it
+  // does not depend on that; shutdown() runs once whichever comes first.
   process.stdin.once("end", () => {
     void shutdown(0);
   });
@@ -1782,7 +1780,7 @@ export async function runMcpStdio(): Promise<void> {
     );
   }
 
-  // The current @modelcontextprotocol/sdk's StreamableHTTPClientTransport.start()
+  // The current @modelcontextprotocol/client's StreamableHTTPClientTransport.start()
   // only creates an AbortController and returns synchronously — this catch is
   // defensive for future SDK versions that may perform real I/O during start().
   try {

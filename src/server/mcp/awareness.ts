@@ -1,4 +1,3 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as Y from "yjs";
 import { z } from "zod";
 import {
@@ -111,6 +110,7 @@ import {
   withStructuredErrors,
 } from "./response.js";
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from "./tool-annotations.js";
+import type { ToolHost } from "./tool-host.js";
 import { withTypingPresence } from "./typing-presence.js";
 
 /**
@@ -3400,7 +3400,7 @@ function lastLosses<T extends { documentId: string; change: string }>(
   return last;
 }
 
-export function registerAwarenessTools(server: McpServer): void {
+export function registerAwarenessTools(server: ToolHost): void {
   server.tool(
     "tandem_getActivity",
     "Report whether the user is currently typing (`isTyping`) and where their cursor is, in " +

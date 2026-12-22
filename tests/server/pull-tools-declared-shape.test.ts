@@ -36,7 +36,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import type { Request, Response } from "express";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
@@ -1081,7 +1081,7 @@ describe("G4: an invalid declared value still fails as it does today", () => {
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toBeUndefined();
     expect(result.content[0]?.text).toMatch(
-      /^MCP error -32602: Output validation error: Invalid structured content for tool tandem_getAnnotations/,
+      /^Output validation error: Invalid structured content for tool tandem_getAnnotations/,
     );
   });
 });

@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A hidden colour scheme.** There is a fifth one now, and it isn't in the menu until you find it. Hint: the Tandem mark in the top-left corner likes attention. It has since grown from a set of colours into a whole look, with its own frame, keys, menus and optional sounds.
 - **Images in a `.pmd` show as pictures.** An image stored in the file (a PNG, JPEG, GIF or WebP asset) now draws in the text at its own size, shrunk to fit the page width, instead of as its description. Tandem checks each one before it is shown: an SVG, an image whose contents don't match its type, one larger than 16,384 pixels a side or 40 megapixels, and anything past 200 images or 200 megapixels in one file shows its description instead, as does an image that isn't stored in the file. Put the cursor on an image to edit its source. A `.pmd` opened by upload shows descriptions only.
 
+### Changed
+
+- **Tandem's AI connection runs on version 2 of the MCP toolkit.** Claude Code, Claude Desktop and other MCP clients connect as before, with no setup to redo. Two answers read differently if you write your own client: a call with bad arguments no longer starts its message with `MCP error -32602:`, and a call to a tool that doesn't exist is now a protocol error instead of a tool result. ([#1505](https://github.com/bloknayrb/tandem/issues/1505))
+
 ### Fixed
 
 - **The word count no longer runs paragraphs together.** The last word of one paragraph and the first word of the next used to count as one, so the word, page and reading-time figures came out low.

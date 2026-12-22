@@ -17,7 +17,7 @@
  * cache so per-test mode stubs are observed without TTL bleed.
  */
 
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import type { Server } from "@modelcontextprotocol/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHANNEL_MAX_RETRIES, CHANNEL_RETRY_DELAY_MS } from "../../src/shared/constants.js";
 import { OWNERSHIP_CHANGED_SSE_FRAME } from "../../src/shared/events/wake-scope.js";

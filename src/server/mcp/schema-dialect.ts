@@ -1,8 +1,8 @@
 /**
  * Strip the JSON Schema dialect declaration from `tools/list` (#1564).
  *
- * The MCP SDK converts every `inputSchema` and `outputSchema` with zod 4's
- * `toJSONSchema` at its **default target** (draft-07), which stamps
+ * MCP SDK v1 converted every `inputSchema` and `outputSchema` with zod 4's
+ * `toJSONSchema` at its **default target**, which stamped
  * `"$schema": "http://json-schema.org/draft-07/schema#"` on the root of each
  * one. Claude Code's MCP client validates advertised output schemas as JSON
  * Schema **2020-12 only** and rejects a tool that declares any other dialect —
@@ -16,24 +16,18 @@
  * and `tandem_status` among them, so the entire poll surface — from a live
  * Claude Code session, while the same calls succeeded over raw JSON-RPC.
  *
+ * SDK v2 (#1505) stamps `https://json-schema.org/draft/2020-12/schema`, the
+ * dialect the protocol fixes. The strip stays so that upgrade changed nothing
+ * a client reads: a client that knows only draft-07 would otherwise meet a
+ * declaration it never saw from Tandem before.
+ *
  * ## Why strip rather than re-declare
  *
  * The dialect is not a consumer default to be negotiated — the protocol fixes
- * it. The SDK's own wire types say so: `ToolSchema.inputSchema` is documented
- * as "A JSON Schema 2020-12 object defining the expected parameters for the
- * tool", and `outputSchema` likewise. So the draft-07 stamp is a spec violation
- * on the SDK's side and Claude Code is the conformant party. (The stamp travels
- * rather than being rejected at the SDK boundary because the wire schema is a
- * `.catchall(z.unknown())` — it declares `type`/`properties`/`required` and
- * passes anything else through.)
- *
- * Given that, rewriting the value to the 2020-12 URI would be a redundant claim
- * — and a false one if the emitted schema ever used a construct the two
- * dialects read differently. Omitting it says exactly what is true: this is the
- * one dialect the protocol allows.
- *
- * This is worth reporting upstream rather than only working around; nothing
- * here depends on that happening.
+ * it: `ToolSchema.inputSchema` is documented as "A JSON Schema 2020-12 object
+ * defining the expected parameters for the tool", and `outputSchema` likewise.
+ * So a declaration is redundant when right and rejected when wrong. Omitting it
+ * says exactly what is true: this is the one dialect the protocol allows.
  *
  * The strip is only sound while nothing we emit is dialect-sensitive, and that
  * is not a thing to assume — `tests/server/mcp-schema-dialect.test.ts` walks
@@ -46,8 +40,8 @@
  * ## Why input schemas too, when only output schemas were rejected
  *
  * The bug report inferred that input schemas were accepted because they omit
- * `$schema`. They do not — all 33 carry the identical draft-07 declaration, and
- * the only reason they pass is that the client does not currently run them
+ * `$schema`. They did not — all carried the identical draft-07 declaration, and
+ * the only reason they passed is that the client does not currently run them
  * through the same validator. Fixing one half would leave the other half armed
  * against exactly the client-side tightening that produced this issue.
  *
@@ -55,11 +49,10 @@
  *
  * The conversion happens inside the SDK's own `tools/list` handler, from zod
  * shapes it holds privately, at list time — there is no seam before it, and no
- * public option reaches it: `toJsonSchemaCompat` accepts a `target`, but
- * `mcp.js` never passes one. The
+ * public option omits the declaration. The
  * handler map is the one place the finished result can be intercepted without
  * reimplementing the listing (and thereby silently dropping `title`,
- * `annotations`, `execution`, `_meta`, or the `enabled` filter on the next SDK
+ * `annotations`, `_meta`, or the `enabled` filter on the next SDK
  * bump).
  *
  * ## What happens if the SDK moves that field
@@ -80,8 +73,8 @@
  * reaches a user's machine anyway.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/core";
+import type { McpServer } from "@modelcontextprotocol/server";
 
 /** The wire method name, read from the SDK's own schema so a rename cannot silently no-op. */
 const LIST_TOOLS_METHOD: string = ListToolsRequestSchema.shape.method.value;

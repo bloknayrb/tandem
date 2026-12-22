@@ -23,7 +23,6 @@
  * doctor` and `/api/diagnostics` stay available regardless.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { DoctorReport, RunDoctorOptions } from "../../cli/doctor.js";
 import { runDoctor } from "../../cli/doctor.js";
 import { DEFAULT_MCP_PORT, DEFAULT_WS_PORT } from "../../shared/constants.js";
@@ -32,6 +31,7 @@ import { diagnosticsOutputShape } from "./output-schemas.js";
 import { mcpStructured, withErrorBoundary, withStructuredErrors } from "./response.js";
 import { filterDevRepoChecks } from "./routes/diagnostics.js";
 import { READ_ONLY_TOOL } from "./tool-annotations.js";
+import type { ToolHost } from "./tool-host.js";
 
 export interface DiagnosticsToolDeps {
   /** Running app version string (APP_VERSION from server.ts). */
@@ -57,7 +57,7 @@ export interface DiagnosticsToolDeps {
  * enumeration reads as complete and sends the next reader hunting for a bug
  * in the checks it omitted.
  */
-export function registerDiagnosticsTools(server: McpServer, deps: DiagnosticsToolDeps = {}): void {
+export function registerDiagnosticsTools(server: ToolHost, deps: DiagnosticsToolDeps = {}): void {
   const version = deps.version ?? "unknown";
   const transport = deps.transport ?? "http";
   const wsPort = deps.wsPort ?? DEFAULT_WS_PORT;

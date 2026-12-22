@@ -352,8 +352,7 @@ let startupComplete = false;
 if (transportMode === "stdio") {
   process.stdin.on("end", () => {
     console.error("[Tandem] stdin ended (MCP transport closed)");
-    // `StdioServerTransport` registers only `data`/`error` on stdin, never
-    // `end`, so before #1823 item 3 the server simply logged this and outlived
+    // Before #1823 item 3 the server simply logged this and outlived
     // its MCP client forever. Accepted scope change: a stdio run whose stdin is
     // already closed at spawn now exits instead of surviving.
     if (startupComplete) void shutdown("stdin EOF");
