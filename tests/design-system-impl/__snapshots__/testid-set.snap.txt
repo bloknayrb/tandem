@@ -108,6 +108,8 @@ compare-refresh
 connection-banner
 connection-banner-live
 connection-banner-retry
+console-sounds-toggle
+console-sounds-volume
 convert-to-markdown-btn
 cowork-admin-declined-backdrop
 cowork-admin-declined-confirm-disable
@@ -255,6 +257,7 @@ first-run-apikey
 first-run-displayname
 first-run-endpoint
 first-run-endpoint-hint
+first-run-endpoint-lan-notice
 first-run-error
 first-run-model-modal
 first-run-modelid
@@ -404,6 +407,7 @@ model-edit-cancel
 model-edit-displayname
 model-edit-endpoint
 model-edit-endpoint-hint
+model-edit-endpoint-lan-notice
 model-edit-error
 model-edit-local-intro
 model-edit-modal
