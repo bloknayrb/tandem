@@ -1,9 +1,10 @@
-import { type AnyExtension, Extension, mergeAttributes, type RawCommands } from "@tiptap/core";
+import { type AnyExtension, mergeAttributes, type RawCommands } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
 import Paragraph from "@tiptap/extension-paragraph";
 import Placeholder from "@tiptap/extension-placeholder";
+import { Strike } from "@tiptap/extension-strike";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
 import { Table } from "@tiptap/extension-table";
@@ -270,18 +271,13 @@ const TableWithAlignment = Table.extend({
 /**
  * Strikethrough on Ctrl+Shift+X, the chord the toolbar and the shortcut list
  * name. Tiptap 3's Strike binds Mod-Shift-s, which is also Save As: one
- * keystroke struck the selection and opened Save As. Higher priority than
- * Strike's own keymap, so Mod-Shift-s is consumed here and reaches only the
- * app's Save As handler (which does not read `defaultPrevented`).
+ * keystroke struck the selection and opened Save As. Bound here instead of
+ * consumed, so Ctrl+Shift+S reaches the app untouched (not even
+ * `preventDefault`), whatever the user has bound it to.
  */
-export const StrikeShortcut = Extension.create({
-  name: "strikeShortcut",
-  priority: 1000,
+export const StrikeX = Strike.extend({
   addKeyboardShortcuts() {
-    return {
-      "Mod-Shift-x": () => this.editor.commands.toggleStrike(),
-      "Mod-Shift-s": () => true,
-    };
+    return { "Mod-Shift-x": () => this.editor.commands.toggleStrike() };
   },
 });
 
@@ -304,6 +300,8 @@ export function buildSchemaExtensions(): AnyExtension[] {
       link: false,
       underline: false,
       trailingNode: false,
+      // strike:false — StrikeX below binds Ctrl+Shift+X, not Save As's chord.
+      strike: false,
     }),
     SoftWrapParagraph,
     ListItemCheckbox,
@@ -313,7 +311,7 @@ export function buildSchemaExtensions(): AnyExtension[] {
     // StarterKit does not provide. Required client-side or y-prosemirror deletes
     // the marked text on sync (see DOCX_INLINE_MARKS). Underline → Mod-u.
     Underline,
-    StrikeShortcut,
+    StrikeX,
     Superscript,
     Subscript,
     // Footnote reference mark — REQUIRED client-side or y-prosemirror deletes the

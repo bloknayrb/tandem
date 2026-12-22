@@ -173,8 +173,10 @@ describe("strikethrough shortcut", () => {
     for (const format of ["pmd", "md"]) {
       const editor = makeEditor(format);
       editor.commands.setTextSelection({ from: 1, to: 6 });
-      press(editor, "S");
+      const event = press(editor, "S");
       expect(markNames(editor)).not.toContain("strike");
+      // Untouched, so any action the user binds to the chord still sees it.
+      expect(event.defaultPrevented).toBe(false);
     }
   });
 });

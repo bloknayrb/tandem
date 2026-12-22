@@ -42,6 +42,7 @@ const REACHABLE = [
   "src/server/file-io/pmd/write-definitions.ts",
   "src/server/file-io/pmd/write-items.ts",
   "src/server/file-io/pmd/write-marks.ts",
+  "src/server/file-io/pmd/write-tables.ts",
   "src/server/file-io/pmd/write.ts",
   "src/server/mcp/document-model.ts",
   "src/server/mcp/populate-lines.ts",

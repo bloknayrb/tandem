@@ -1,3 +1,4 @@
+import { Schema } from "@tiptap/pm/model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getCount,
@@ -97,6 +98,8 @@ describe("word-count-cycle — getCount derivations", () => {
       state: {
         doc: {
           textContent,
+          content: { size: textContent.length },
+          textBetween: () => textContent,
           forEach: (cb: (node: { type: { name: string }; textContent: string }) => void) => {
             for (const n of nodes)
               cb({ type: { name: n.type ?? "paragraph" }, textContent: n.text });
@@ -131,6 +134,39 @@ describe("word-count-cycle — getCount derivations", () => {
     expect(getCount(makeEditor("") as never, "words")).toBe(0);
     // Repeated whitespace doesn't double-count
     expect(getCount(makeEditor("a   b   c") as never, "words")).toBe(3);
+  });
+
+  it("reads the document once however many places show its word count", () => {
+    const e = makeEditor("a b c");
+    const read = vi.spyOn(e.state.doc, "textBetween");
+    expect(getCount(e as never, "words")).toBe(3);
+    expect(getCount(e as never, "words")).toBe(3);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  // The stub above answers `textBetween` with whatever it was given, so only a
+  // real document can show that neighbouring blocks are kept apart.
+  it("counts the words on either side of a block or line break separately", () => {
+    const schema = new Schema({
+      nodes: {
+        doc: { content: "paragraph+" },
+        paragraph: { content: "inline*" },
+        text: { group: "inline" },
+        hardBreak: { group: "inline", inline: true },
+      },
+    });
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, [schema.text("one two")]),
+      schema.node("paragraph", null, [
+        schema.text("three"),
+        schema.node("hardBreak"),
+        schema.text("four"),
+      ]),
+    ]);
+    const editor = { isDestroyed: false, state: { doc } };
+    expect(getCount(editor as never, "words")).toBe(4);
+    // Characters stay the raw text, with no separator counted.
+    expect(getCount(editor as never, "characters")).toBe("one twothreefour".length);
   });
 
   it("sentences = [.!?]+ boundary count", () => {
