@@ -326,7 +326,7 @@ describe(".pmd open, edit and Save", () => {
     }
   });
 
-  it("tandem_editList refuses checkbox state on a .pmd, which has none", async () => {
+  it("tandem_editList ticks a box on a .pmd, and the save writes `- [x]`", async () => {
     const p = await writeFixture("list.pmd", FILE.replace("A single paragraph.", "- one\n- two"));
     await openFromDisk(p);
     const text = (await call("tandem_getTextContent")).data as { text: string };
@@ -335,8 +335,10 @@ describe(".pmd open, edit and Save", () => {
       op: "setChecked",
       checked: true,
     });
-    expect(result.code).toBe("FORMAT_ERROR");
-    expect(JSON.stringify(result)).toContain("Portable Markdown");
+    expect(result.error).toBeFalsy();
+    await call("tandem_save");
+    const disk = await fs.readFile(p, "utf-8");
+    expect(disk).toContain("- [x] one\n- two");
   });
 
   it("a restore that fails after keeping the edits says they were kept", async () => {

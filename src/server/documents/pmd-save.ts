@@ -175,8 +175,7 @@ const NOTICE_TEXT: { [K in PmdNotice["kind"]]: (n: NoticeOf<K>) => string } = {
   "layout-dropped": () => "The file's page layout was removed because the text changed.",
   "signature-kept": () => "The file's signature no longer matches the edited text.",
   "marks-dropped": () =>
-    "Underline, strikethrough, highlight, sub- and superscript aren't part of Portable Markdown and weren't saved.",
-  "tasks-as-text": () => "Checkboxes were saved as plain text.",
+    "Some formatting wasn't saved: Portable Markdown has no underline, highlight, sub- or superscript, and some marks can't be written where they stand.",
   reshaped: () =>
     "Some text was saved in a slightly different block structure; reopen the file to see it as saved.",
   "directive-closed": (n) =>

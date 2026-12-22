@@ -16,7 +16,6 @@ import {
   parseBody,
   treeRefs,
 } from "../../src/server/file-io/pmd/blocks.js";
-import { PMD_SPEC_COMMIT } from "../../src/server/file-io/pmd/container.js";
 import { diskReads, usesRemovedDefinition } from "../../src/server/file-io/pmd/disk-runs.js";
 import { loadPmd, savePmd } from "../../src/server/file-io/pmd/file.js";
 import { normalizeForPmd } from "../../src/server/file-io/pmd/normalize.js";
@@ -53,12 +52,6 @@ function refRun(body: string): ReturnType<typeof referenceOf> {
 function codes(body: string): string[] {
   return parseBody(body).issues.map((i) => `${i.line}:${i.code}`);
 }
-
-describe("PMD spec pin", () => {
-  it("follows spec c535290", () => {
-    expect(PMD_SPEC_COMMIT).toBe("c535290b607260308ad88465952cb29bb41723d3");
-  });
-});
 
 describe("definitions (SPEC 3.1)", () => {
   it("reads a definition at a paragraph start as no block, carried raw", () => {

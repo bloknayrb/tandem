@@ -1,5 +1,6 @@
 /**
- * The writer's view of `*` flanking (SPEC 3.3, Emphasis): which marks would
+ * The writer's view of `*` and `~` flanking (SPEC 3.3, Emphasis, Struck
+ * text): which marks would
  * not open or close where they stand, and so are written as their text, and
  * the escapes a piece needs where it meets its neighbours. Split from
  * write.ts for size.
@@ -74,7 +75,8 @@ export function unflankedMarks(
   let tail = edges?.before ?? "";
   out.forEach((w, k) => {
     const inner = inners[k];
-    const flank = inner !== null && inner !== w ? markFlanks(w, tail, after[k]) : "yes";
+    const ch = nodes[k]?.type === "delete" ? "~" : "*";
+    const flank = inner !== null && inner !== w ? markFlanks(w, ch, tail, after[k]) : "yes";
     if (flank === "no" || (flank === "joins" && !rejoins(k))) {
       out[k] = escapeJoins(inner as string, nodes, k);
       escapeBangBefore(out, k);
@@ -88,35 +90,41 @@ export function unflankedMarks(
 /** Characters of the text before a piece that flanking looks at. */
 const TAIL = 16;
 
-/** Does the text end in a `*` that no backslash escapes (an even run of them before it)? */
-function endsWithBareStar(text: string): boolean {
-  if (!text.endsWith("*")) return false;
+/** Does the text end in a `ch` that no backslash escapes (an even run of them before it)? */
+function endsWithBare(text: string, ch: string): boolean {
+  if (!text.endsWith(ch)) return false;
   let k = text.length - 2;
   while (k >= 0 && text[k] === "\\") k--;
   return (text.length - 2 - k) % 2 === 0;
 }
 
 /**
- * Do a mark's `*` runs open and close where they stand, with `tail` the text
- * before it and `next` the first character after it? "joins" when they would,
- * but one touches a neighbour's run (`**a***b*`): the two then read as one
- * run, which may still split as written, so the caller reads them back.
+ * Do a mark's `ch` runs (`*`, or `~` for struck text) open and close where
+ * they stand, with `tail` the text before it and `next` the first character
+ * after it? "joins" when they would, but one touches a neighbour's run
+ * (`**a***b*`): the two then read as one run, which may still split as
+ * written, so the caller reads them back.
  */
-function markFlanks(w: string, tail: string, next: string | undefined): "yes" | "no" | "joins" {
+function markFlanks(
+  w: string,
+  ch: string,
+  tail: string,
+  next: string | undefined,
+): "yes" | "no" | "joins" {
   // Flanking is judged on whole delimiter runs: a mark around a mark
   // (`***x***`) is one run of three on each side.
-  const lead = w.indexOf("*");
+  const lead = w.indexOf(ch);
   let open = lead;
-  while (w[open] === "*") open++;
-  const end = w.lastIndexOf("*");
+  while (w[open] === ch) open++;
+  const end = w.lastIndexOf(ch);
   let close = end;
-  while (close > open && w[close] === "*") close--;
+  while (close > open && w[close] === ch) close--;
   // Characters are judged whole, as the reader does: an emoji is one.
   const before = lead === 0 ? lastChar(tail) : lastChar(w.slice(0, lead));
   const after = end === w.length - 1 ? next : firstChar(w.slice(end + 1));
   // A run that touches a neighbour's run (`*a***b**`) is one run with it.
-  const joinsBefore = lead === 0 && endsWithBareStar(tail);
-  const joinsAfter = end === w.length - 1 && next === "*";
+  const joinsBefore = lead === 0 && endsWithBare(tail, ch);
+  const joinsAfter = end === w.length - 1 && next === ch;
   const inside = firstChar(w.slice(open));
   const insideEnd = lastChar(w.slice(0, close + 1));
   if (!flanks(before, inside) || !flanks(after, insideEnd)) return "no";

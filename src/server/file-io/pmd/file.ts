@@ -44,7 +44,6 @@ export type PmdNotice =
   | { kind: "layout-dropped" }
   | { kind: "signature-kept" }
   | { kind: "marks-dropped" }
-  | { kind: "tasks-as-text" }
   /** The file reads back with the same text in a different block structure. */
   | { kind: "reshaped" }
   | { kind: "directive-closed"; count: number }
@@ -552,7 +551,6 @@ function lossNotices(saved: SaveBodyResult): PmdNotice[] {
   const out: PmdNotice[] = [];
   if (saved.htmlClosed > 0) out.push({ kind: "html-closed", count: saved.htmlClosed });
   if (saved.report.droppedMarks) out.push({ kind: "marks-dropped" });
-  if (saved.tasksAsText) out.push({ kind: "tasks-as-text" });
   return out;
 }
 

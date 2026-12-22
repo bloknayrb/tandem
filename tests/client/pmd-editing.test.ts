@@ -3,8 +3,8 @@ import { TextSelection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { buildSchemaExtensions } from "../../src/client/editor/editor-extensions";
+import { makeEditorProps } from "../../src/client/editor/editor-props";
 import {
-  editorFormat,
   PMD_UNSUPPORTED_MARKS,
   PmdMarksExtension,
 } from "../../src/client/editor/extensions/pmd-marks";
@@ -17,7 +17,7 @@ import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META, Y_MAP_READ_ONLY_FILE } from "../../sr
 
 /**
  * The editor's `.pmd` gating (PR 2): the marks Portable Markdown 0.1 has no
- * syntax for, the checklist slash command, and the close confirmation. Each
+ * syntax for, the slash menu, and the close confirmation. Each
  * case has a non-`.pmd` control, because every rule here must be inert for
  * every other format.
  */
@@ -63,25 +63,31 @@ describe("PmdMarksExtension", () => {
 
   it("keeps the same marks on a Markdown document", () => {
     const editor = makeEditor("md");
-    editor.view.dispatch(editor.state.tr.addMark(1, 6, editor.schema.marks.strike.create()));
+    editor.view.dispatch(editor.state.tr.addMark(1, 6, editor.schema.marks.underline.create()));
+    expect(markNames(editor)).toContain("underline");
+  });
+
+  it.each(["bold", "strike"])("keeps a mark PMD has (%s) on a .pmd document", (name) => {
+    const editor = makeEditor("pmd");
+    editor.view.dispatch(editor.state.tr.addMark(1, 6, editor.schema.marks[name]!.create()));
+    expect(markNames(editor)).toContain(name);
+  });
+
+  it("removes an underline carried in by inserted content", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.insertContentAt(1, "<u>gone</u> ");
+    expect(editor.state.doc.textContent).toContain("gone");
+    expect(markNames(editor)).not.toContain("underline");
+  });
+
+  it("keeps struck text carried in by inserted content (PMD has ~~x~~)", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.insertContentAt(1, "<s>kept</s> ");
     expect(markNames(editor)).toContain("strike");
   });
 
-  it("keeps the marks PMD has (bold) on a .pmd document", () => {
-    const editor = makeEditor("pmd");
-    editor.view.dispatch(editor.state.tr.addMark(1, 6, editor.schema.marks.bold.create()));
-    expect(markNames(editor)).toContain("bold");
-  });
-
-  it("removes a strike mark carried in by inserted content", () => {
-    const editor = makeEditor("pmd");
-    editor.commands.insertContentAt(1, "<s>gone</s> ");
-    expect(editor.state.doc.textContent).toContain("gone");
-    expect(markNames(editor)).not.toContain("strike");
-  });
-
   it.each([
-    ["pmd", []],
+    ["pmd", [false]],
     ["md", [false]],
   ])("a pasted checklist item on %s keeps checked as %j", (format, expected) => {
     const editor = makeEditor(format);
@@ -93,10 +99,7 @@ describe("PmdMarksExtension", () => {
     expect(checked).toEqual(expected);
   });
 
-  it.each([
-    ["~~draft~", "~", "~~draft~~"],
-    ["==draft=", "=", "==draft=="],
-  ])(
+  it.each([["==draft=", "=", "==draft=="]])(
     "keeps typed %s%s as typed on .pmd (the plugin runs before the input rule)",
     (typed, last, want) => {
       const editor = makeEditor("pmd", `<p>${typed}</p>`);
@@ -117,7 +120,7 @@ describe("PmdMarksExtension", () => {
     const editor = makeEditor("pmd", {
       type: "doc",
       content: [
-        { type: "paragraph", content: [{ type: "text", text: "a ~~x~" }] },
+        { type: "paragraph", content: [{ type: "text", text: "a ==x=" }] },
         {
           type: "paragraph",
           attrs: { markdownRaw: true },
@@ -127,14 +130,14 @@ describe("PmdMarksExtension", () => {
     } as unknown as string);
     const view = editor.view;
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 7, 12)));
-    view.someProp("handleTextInput", (f) => f(view, 7, 12, "~", () => view.state.tr));
-    expect(view.state.doc.child(0).textContent).toBe("a ~~x~~");
+    view.someProp("handleTextInput", (f) => f(view, 7, 12, "=", () => view.state.tr));
+    expect(view.state.doc.child(0).textContent).toBe("a ==x==");
     expect(view.state.doc.child(1).textContent).toBe(" note");
     expect(view.state.doc.child(1).attrs.markdownRaw).toBe(true);
   });
 
-  it("lets the same typed ~~draft~~ become strike on .md (the control)", () => {
-    const editor = makeEditor("md", "<p>~~draft~</p>");
+  it.each(["md", "pmd"])("lets typed ~~draft~~ become strike on %s", (format) => {
+    const editor = makeEditor(format, "<p>~~draft~</p>");
     const view = editor.view;
     const end = view.state.doc.content.size - 1;
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
@@ -142,18 +145,187 @@ describe("PmdMarksExtension", () => {
     expect(editor.getText()).toBe("draft");
     expect(markNames(editor)).toContain("strike");
   });
+});
 
-  it("names its format for the toolbar", () => {
-    expect(editorFormat(makeEditor("pmd"))).toBe("pmd");
-    expect(editorFormat(makeEditor("md"))).toBe("md");
-    expect(editorFormat(null)).toBeUndefined();
+describe("a raw block in a .pmd (saved as its plain text)", () => {
+  const raw = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        attrs: { markdownHtml: true },
+        content: [{ type: "text", text: "| a |" }],
+      },
+    ],
+  };
+
+  function typeText(editor: Editor, text: string) {
+    for (const ch of text) {
+      const { from, to } = editor.state.selection;
+      const handled = editor.view.someProp("handleTextInput", (f) =>
+        f(editor.view, from, to, ch, () => editor.state.tr.insertText(ch, from, to)),
+      );
+      if (!handled) editor.view.dispatch(editor.state.tr.insertText(ch, from, to));
+    }
+  }
+
+  it("keeps typed `~~x~~` as typed, tildes and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    typeText(editor, " ~~old~~");
+    expect(editor.state.doc.textContent).toBe("| a | ~~old~~");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("takes off a mark a command adds there", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.toggleStrike();
+    editor.commands.toggleBold();
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("takes off a link added there", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.setLink({ href: "https://example.com" });
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("takes no block input rule: `[x] ` stays text, the item unticked", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { markdownHtml: true },
+                  content: [{ type: "text", text: "| a |" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    editor.commands.setTextSelection(3);
+    typeText(editor, "[x] ");
+    expect(editor.state.doc.textContent).toBe("[x] | a |");
+    let checked: unknown = null;
+    editor.state.doc.descendants((n) => {
+      if (n.type.name === "listItem") checked = n.attrs.checked ?? null;
+    });
+    expect(checked).not.toBe(true);
+  });
+
+  it("pastes one line as its text, `~~` and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    const event = { clipboardData: { getData: () => "~~old~~" } } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| a |~~old~~");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("pastes several lines as their text, delimiters and all", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    const event = {
+      clipboardData: { getData: () => "~~old~~ text\r\n**more**" },
+    } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| a |~~old~~ text\n**more**");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("pastes a URL over selected source as text, not a lost link", () => {
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    const editor = new Editor({
+      element,
+      extensions: [
+        ...buildSchemaExtensions(),
+        PmdMarksExtension.configure({ getFormat: () => "pmd" }),
+      ],
+      editorProps: makeEditorProps(true, () => "pmd"),
+    });
+    editors.push(editor);
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    const event = {
+      clipboardData: { getData: () => "https://example.com" },
+    } as unknown as ClipboardEvent;
+    const handled = editor.view.someProp("handlePaste", (f) =>
+      f(editor.view, event, editor.state.doc.slice(0, 0)),
+    );
+    expect(handled).toBe(true);
+    expect(editor.state.doc.textContent).toBe("| https://example.com |");
+    expect(markNames(editor)).toEqual([]);
+  });
+
+  it("leaves a Markdown document's raw block alone", () => {
+    const editor = makeEditor("md");
+    editor.commands.setContent(raw);
+    editor.commands.setTextSelection({ from: 3, to: 4 });
+    editor.commands.toggleStrike();
+    expect(markNames(editor)).toContain("strike");
   });
 });
 
-describe("slash menu on .pmd", () => {
-  it("hides the checklist command on .pmd only", () => {
-    expect(filterSlashCommands("", "pmd").map((c) => c.id)).not.toContain("task-list");
-    expect(filterSlashCommands("", "md").map((c) => c.id)).toContain("task-list");
+describe("strikethrough shortcut", () => {
+  // A browser sends the shifted letter with its key code, which is what
+  // ProseMirror's keymap falls back on for a Shift chord.
+  function press(editor: Editor, key: string) {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      keyCode: key.charCodeAt(0),
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    editor.view.dom.dispatchEvent(event);
+    return event;
+  }
+
+  it("strikes on Ctrl+Shift+X, the chord the toolbar names", () => {
+    const editor = makeEditor("pmd");
+    editor.commands.setTextSelection({ from: 1, to: 6 });
+    press(editor, "X");
+    expect(markNames(editor)).toContain("strike");
+  });
+
+  it("leaves Ctrl+Shift+S to Save As: no strike from that chord", () => {
+    for (const format of ["pmd", "md"]) {
+      const editor = makeEditor(format);
+      editor.commands.setTextSelection({ from: 1, to: 6 });
+      const event = press(editor, "S");
+      expect(markNames(editor)).not.toContain("strike");
+      // Untouched, so any action the user binds to the chord still sees it.
+      expect(event.defaultPrevented).toBe(false);
+    }
+  });
+});
+
+describe("slash menu", () => {
+  it("offers the checklist command (a .pmd holds boxes since spec aad68c6)", () => {
     expect(filterSlashCommands("").map((c) => c.id)).toContain("task-list");
   });
 });
