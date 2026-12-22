@@ -226,6 +226,17 @@ describe("/api/acp/*", () => {
       expect((await post(API_ACP_PERMISSIONS_DECIDE, pick)).status).toBe(404);
     });
 
+    it("an option the card does not have is an error, not a refusal", async () => {
+      const answer = raise();
+      const { requestId, digest } = broker.list().pending[0];
+      const pick = { requestId, outcome: "selected", digest };
+      const unknown = await post(API_ACP_PERMISSIONS_DECIDE, { ...pick, optionId: "gone" });
+      expect(unknown.status).toBe(400);
+      expect(broker.count()).toBe(1);
+      await post(API_ACP_PERMISSIONS_DECIDE, { ...pick, optionId: "no" });
+      expect(await answer).toEqual({ outcome: { outcome: "selected", optionId: "no" } });
+    });
+
     it("without a licence, Deny still works and Allow does not", async () => {
       refusal.now = { error: "LICENSE_REQUIRED", kind: "unlicensed", message: "No licence." };
       const answer = raise();

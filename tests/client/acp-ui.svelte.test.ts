@@ -11,7 +11,10 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsManagedAgentSection from "../../src/client/components/settings-tabs/SettingsManagedAgentSection.svelte";
 import { createAcpAppBridge } from "../../src/client/hooks/useAcpAppBridge.svelte";
-import { createAcpPermissionsStore } from "../../src/client/hooks/useAcpPermissions.svelte";
+import {
+  createAcpPermissionsStore,
+  REFUSED_RETRY_MS,
+} from "../../src/client/hooks/useAcpPermissions.svelte";
 import { createAcpStatusStore } from "../../src/client/hooks/useAcpStatus.svelte";
 import AcpChatControls from "../../src/client/panels/AcpChatControls.svelte";
 import AcpPermissionCard from "../../src/client/panels/AcpPermissionCard.svelte";
@@ -64,7 +67,9 @@ function makeStatus(overrides?: Partial<AcpStatusResponse>): AcpStatusResponse {
 }
 
 class MockEventSource {
+  static readonly CLOSED = 2;
   static instances: MockEventSource[] = [];
+  readyState = 1;
   readonly url: string;
   closed = false;
   onerror: (() => void) | null = null;
@@ -371,6 +376,31 @@ describe("createAcpPermissionsStore", () => {
     visibility.mockRestore();
   });
 
+  it("asks again for a stream the server refused, and leaves a dropped one to the browser", async () => {
+    const store = createAcpPermissionsStore({ enabled: true });
+    await store.connect();
+    vi.useFakeTimers();
+    try {
+      const [first] = MockEventSource.instances;
+      first.readyState = 0;
+      first.onerror?.();
+      await vi.advanceTimersByTimeAsync(REFUSED_RETRY_MS);
+      expect(MockEventSource.instances).toHaveLength(1);
+      first.readyState = MockEventSource.CLOSED;
+      first.onerror?.();
+      await vi.advanceTimersByTimeAsync(REFUSED_RETRY_MS);
+      expect(MockEventSource.instances).toHaveLength(2);
+      const second = MockEventSource.instances[1];
+      second.readyState = MockEventSource.CLOSED;
+      second.onerror?.();
+      store.destroy();
+      await vi.advanceTimersByTimeAsync(REFUSED_RETRY_MS);
+      expect(MockEventSource.instances).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("streams permissions via SSE, announces new cards, decides via POST, and closes on destroy", async () => {
     fetchSpy.mockResolvedValue(new Response(JSON.stringify({ resolved: true }), { status: 200 }));
 
@@ -445,6 +475,19 @@ describe("ACP pure view helpers & App wiring pins", () => {
     });
     expect(working?.kind).toBe("acp-working");
     expect(chatPickupLabel(working!)).toBe("OpenCode is working on this…");
+
+    // A turn for a comment, or a start with Tandem, is not work on a message.
+    const answered: ChatMessage[] = [
+      ...msgs,
+      { id: "m2", author: "claude", text: "Hi", timestamp: now, replyTo: "m1", read: true },
+    ];
+    for (const messages of [[], answered]) {
+      for (const state of ["busy", "starting"] as const) {
+        expect(chatPickup(messages, now, null, undefined, { state, pendingPermissions: 0 })).toBe(
+          null,
+        );
+      }
+    }
 
     const waiting = chatPickup(msgs, now, null, undefined, {
       state: "busy",

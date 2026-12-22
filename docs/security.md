@@ -1206,6 +1206,16 @@ Read a shrinking alert list as a scanner outcome until the code says otherwise.
   path is still a mount-time constant, and that the bind is still loopback-only
   — under a non-loopback bind this becomes a real question.
 
+- **`js/missing-rate-limiting` on the managed-agent routes**
+  (`src/server/acp/api-routes.ts`, raised on #2785). Same reasoning, and not
+  dismissed there either. CodeQL reads the own-window test as authorization and
+  asks for a limiter in front of it. The test compares the browser-set `Origin`
+  exactly; it holds no secret that repeated guesses could find. The handlers
+  that change anything accept Tandem's own window only, start at most one agent
+  at a time, and sit behind the path-wide loopback rule. **Check before
+  re-dismissing after any later move:** that every handler still runs its
+  own-window test first, and that the bind is still loopback-only.
+
 ## Reporting security issues
 
 Email security reports to the address in [package.json](../package.json)'s `bugs.email` field, or open a private security advisory at <https://github.com/bloknayrb/tandem/security/advisories/new>. Please don't file public issues for vulnerabilities.

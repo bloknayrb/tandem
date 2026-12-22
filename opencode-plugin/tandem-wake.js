@@ -161,8 +161,11 @@ function createWaker(place, { look, send, get }) {
       await send(target, seen);
     } catch {
       // The session is gone, or OpenCode would not take the message. The next
-      // use of a Tandem tool starts again.
-      if (state.session === target && !stopped) letGo();
+      // use of a Tandem tool starts again, with the news still to be told.
+      if (state.session !== target || stopped) return;
+      letGo();
+      state.dirtyAt = Date.now();
+      state.held = {};
     }
   };
 

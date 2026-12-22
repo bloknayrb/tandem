@@ -322,9 +322,12 @@ export function createAcpSupervisor(deps: AcpSupervisorDeps): AcpSupervisor {
       if (gate() !== null) await halt("gate");
     },
     release: async () => {
-      lastRunBound = false;
       const gone = await halt("gate");
-      waker.forgetFailures();
+      // One that would not close stays chosen, and its error stays shown.
+      if (gone) {
+        lastRunBound = false;
+        waker.forgetFailures();
+      }
       return gone;
     },
     wake: waker.wake,

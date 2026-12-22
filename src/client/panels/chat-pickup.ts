@@ -75,13 +75,6 @@ export const LOCAL_RUN_UNJUDGED_MAX_MS = DEFAULT_RUN_DEADLINE_MS + 60_000;
  * keep claiming a state. A real stall past 2 min is `WakeStallBanner`'s story. */
 export const PICKUP_MAX_AGE_MS = 10 * 60_000;
 
-/** The managed agent's row, while it has a turn or is asking for permission. */
-function acpPickup(acp: AcpPickupInputs | null): ChatPickup | null {
-  if (!acp) return null;
-  if (acp.pendingPermissions > 0) return { kind: "acp-waiting-permission" };
-  return acp.state === "busy" || acp.state === "starting" ? { kind: "acp-working" } : null;
-}
-
 function latestUserMessage(messages: readonly ChatMessage[]): ChatMessage | null {
   let latest: ChatMessage | null = null;
   for (const m of messages) {
@@ -107,8 +100,22 @@ export function chatPickup(
   clock: PickupClock = NO_CLOCK,
   acp: AcpPickupInputs | null = null,
 ): ChatPickup | null {
-  const acpRow = acpPickup(acp);
-  if (acpRow !== null) return acpRow;
+  // A card can come from work on a comment, so it needs no chat message.
+  if (acp && acp.pendingPermissions > 0) return { kind: "acp-waiting-permission" };
+  const row = messagePickup(messages, now, local, clock);
+  const agentBusy = acp?.state === "busy" || acp?.state === "starting";
+  // The managed agent also takes turns for comments, and starts with Tandem.
+  // It is only "working on this" while the message still waits for an answer.
+  const unanswered = row?.kind === "waiting" || row?.kind === "received" || row?.kind === "working";
+  return agentBusy && unanswered ? { kind: "acp-working" } : row;
+}
+
+function messagePickup(
+  messages: readonly ChatMessage[],
+  now: number,
+  local: LocalPickupInputs | null,
+  clock: PickupClock,
+): ChatPickup | null {
   // Only the latest user message is a candidate, so answering it can never
   // resurrect an older one as pending.
   const latest = latestUserMessage(messages);
