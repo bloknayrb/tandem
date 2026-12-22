@@ -7,17 +7,15 @@ import type {
   TextSize,
   ThemePreference,
 } from "../hooks/useTandemSettings.svelte";
-import { setSounds, soundsEnabled } from "../shell/console-sounds";
 import { settingsThemeValues } from "../shell/theme-options";
 import { disabledControlStyle } from "../utils/colors";
+import ConsoleSoundSettings from "./ConsoleSoundSettings.svelte";
 import "./settings-card.css";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
 
 type Props = SettingsTabContext;
 
 let { settings, onUpdate, readOnly }: Props = $props();
-
-let soundUnavailable = $state(false);
 
 const THEME_LABEL: Record<ThemePreference, string> = {
   light: "Light",
@@ -114,18 +112,7 @@ const densityRg = createRadioGroup<Density>(
     {/each}
   </div>
   {#if settings.theme === "console"}
-    <label class="console-sound-setting">
-      <input type="checkbox" checked={soundsEnabled()}
-        onchange={(event) => {
-          const input = event.currentTarget;
-          soundUnavailable = !setSounds(input.checked);
-          if (soundUnavailable) input.checked = !input.checked;
-        }} />
-      Console control sounds
-    </label>
-    {#if soundUnavailable}
-      <span role="status">This window cannot save the sound preference.</span>
-    {/if}
+    <ConsoleSoundSettings />
   {/if}
   <!-- #993: when System resolves to a LIGHT OS appearance, let the user pick the
        paper-tone Warm theme instead of neutral Light. Dark is unaffected. Only

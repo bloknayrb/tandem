@@ -83,11 +83,13 @@ export const WAKE_ADVISORY_TEXT =
  *
  * Impure by design: the rate limit is the feature, so the decision and the
  * bookkeeping cannot be separated without letting a caller ask twice and get
- * two advisories. `wokenByTandem`: the caller is the agent Tandem runs.
+ * two advisories. `externalConsumerCount` leaves out OpenCode's wake plugin,
+ * which wakes no Claude. `wokenAlready`: the caller is the agent Tandem runs, or
+ * an OpenCode whose plugin is attached.
  */
 export function takeWakeAdvisory(
   externalConsumerCount: number,
-  wokenByTandem = false,
+  wokenAlready = false,
 ): string | null {
   // The RE-ARM runs above the Solo gate, deliberately. A consumer being
   // attached is a transport fact, not an AI-surfacing one, so it is not Solo's
@@ -120,8 +122,8 @@ export function takeWakeAdvisory(
 
   // The agent Tandem runs is woken by Tandem itself. The managed agent's waker
   // (ADR-060) is no external subscriber, so the count alone would tell it that
-  // nothing can reach it. The latch is left for a session this is true of.
-  if (wokenByTandem) return null;
+  // nothing can reach it; OpenCode's plugin is not in it either. The latch is left for a session this is true of.
+  if (wokenAlready) return null;
 
   if (externalConsumerCount > 0 || advisedWhileEmpty) return null;
   advisedWhileEmpty = true;

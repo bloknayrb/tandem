@@ -35,7 +35,9 @@ import { parseTableLines } from "../../../shared/pmd/table.js";
 import {
   definitionLines,
   type Issue,
+  type ItemBox,
   type Line,
+  leafDefinitionLines,
   MAX_DEPTH,
   type PCont,
   type PLeaf,
@@ -123,6 +125,8 @@ export type PmdBlock = LeafBlock | ListBlock | QuoteBlock;
 export interface PmdItem {
   /** The marker as written, from the line start to the content, e.g. `- ` or ` 12)  `. */
   marker: string;
+  /** Its box as written (SPEC 3.1, Boxes), after the marker and before the content. */
+  box?: ItemBox;
   /** The content's column, counted from where the marker line starts. */
   contentCol: number;
   /** All the item's lines as written in its container. */
@@ -370,7 +374,7 @@ function definitionsLeaf(lines: SrcLine[], n: number, heads: boolean): LeafBlock
 function setextLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
   const textLines = leaf.lines.slice(0, -1);
   // The block parser made no heading of definitions alone, so text is left.
-  const n = definitionLines(textLines);
+  const n = leaf.afterBox ? 0 : definitionLines(textLines);
   const rest = textLines.slice(n);
   const heading = headingLeaf(
     ctx,
@@ -383,7 +387,7 @@ function setextLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
 }
 
 function paraLeaf(ctx: Ctx, leaf: PLeaf): LeafBlock[] {
-  const n = definitionLines(leaf.lines);
+  const n = leafDefinitionLines(leaf);
   const lines = leaf.lines.slice(n);
   if (lines.length === 0) return definitionsLeaf(leaf.lines, n, false);
   const source = inlineSource(lines);
@@ -494,7 +498,9 @@ function itemOf(ctx: Ctx, it: PCont, frame: Line[]): PmdItem {
     spread: hasInnerBlank(children),
     children: children.map((c) => c.node) as ListItem["children"],
   };
+  if (it.box) node.checked = it.box.checked;
   return {
+    box: it.box,
     marker: it.marker as string,
     contentCol: it.contentCol as number,
     lines: frameSlice(frame, it.startAbs, it.endAbs),
@@ -639,7 +645,7 @@ interface FoundDefinition {
 /** A paragraph's (or setext heading's text's) definitions, with their lines. */
 function leafDefinitions(leaf: PLeaf): FoundDefinition[] {
   const lines = leaf.kind === "setext" ? leaf.lines.slice(0, -1) : leaf.lines;
-  if (definitionLines(lines) === 0) return [];
+  if (leaf.afterBox || definitionLines(lines) === 0) return [];
   const content = lines.map((l) => l.text.replace(/^[ \t]+/, "")).join("\n");
   let at = 0;
   let line = 0;

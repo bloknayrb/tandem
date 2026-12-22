@@ -20,6 +20,12 @@ import {
   warmClaudeCodeBridge,
 } from "../server/integrations/apply.js";
 import { applyOpencodeConfig } from "../server/integrations/opencode-config.js";
+import {
+  forgetOpencodePluginOff,
+  installOpencodePlugin,
+  switchOffOpencodePlugin,
+} from "../server/integrations/opencode-plugin-file.js";
+import { loopbackPort } from "../server/integrations/opencode-plugin-read.js";
 import { readTokenFromFile } from "../shared/auth/token-file.js";
 import { resolveAuthTokenCandidate } from "../shared/cli-runtime.js";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../shared/constants.js";
@@ -59,8 +65,18 @@ export function parseTargetArgs(args: string[]): {
  * deletes a deliberate opt-in. Pure + side-effect-free for unit testing.
  */
 export function parseChannelShimArgs(args: string[]): { intent?: boolean; conflict: boolean } {
-  const on = args.includes("--with-channel-shim");
-  const off = args.includes("--without-channel-shim");
+  return parseOnOffArgs(args, "channel-shim");
+}
+
+/** The same for `--with-opencode-wake` and `--without-opencode-wake`; neither
+ * leaves the plugin as the user last had it. */
+export function parseOpencodeWakeArgs(args: string[]): { intent?: boolean; conflict: boolean } {
+  return parseOnOffArgs(args, "opencode-wake");
+}
+
+function parseOnOffArgs(args: string[], name: string): { intent?: boolean; conflict: boolean } {
+  const on = args.includes(`--with-${name}`);
+  const off = args.includes(`--without-${name}`);
   if (on && off) return { conflict: true };
   if (on) return { intent: true, conflict: false };
   if (off) return { intent: false, conflict: false };
@@ -77,6 +93,9 @@ export interface SetupOptions {
   apply?: boolean;
   force?: boolean;
   withChannelShim?: boolean;
+  /** `--without-opencode-wake` (false): remove OpenCode's wake plugin and leave it
+   *  out from now on. `--with-opencode-wake` (true): add it again after that. */
+  opencodeWake?: boolean;
   /**
    * Restrict to specific target kinds (`--target=claude-code|claude-desktop`).
    * Empty/undefined = all detected targets.
@@ -429,6 +448,85 @@ async function readTokenOrWarn(): Promise<string | undefined> {
   }
 }
 
+async function setUpOpencode(
+  target: DetectedTarget,
+  authToken: string | undefined,
+  withoutWake: boolean,
+): Promise<void> {
+  const { configPath, label } = target;
+  try {
+    const res = await applyOpencodeConfig(configPath, { url: `${MCP_URL}/mcp`, authToken });
+    console.error(`  \x1b[32m✓\x1b[0m ${label}`);
+    if (res.switchedOff) {
+      console.error(
+        "    Its tandem entry says `enabled: false`, which was kept: OpenCode won't connect until you remove it.",
+      );
+    } else if (!withoutWake) {
+      await addWakePlugin(configPath);
+    }
+  } catch (err) {
+    // The user is about to add the entry by hand, so the plugin is still wanted.
+    const byHand =
+      err instanceof ConfigRefusalError && err.reason === ERROR_CODE_CONFIG_MANUAL_EDIT;
+    if (byHand && !withoutWake) await addWakePlugin(configPath);
+    throw err;
+  }
+}
+
+/** The plugin is an extra: a problem adding it is a warning, never a failed setup. */
+function warnAboutPlugin(what: string, reason: string): void {
+  console.error(`    \x1b[33m⚠\x1b[0m Could not ${what} the OpenCode wake plugin: ${reason}`);
+}
+
+async function addWakePlugin(configPath: string): Promise<void> {
+  const port = loopbackPort(MCP_URL);
+  if (port === null) return;
+  try {
+    const outcome = await installOpencodePlugin(configPath, port);
+    if (outcome.result === "left") return warnAboutPlugin("add", outcome.reason);
+    if (outcome.result === "off") {
+      console.error(
+        "    Left out the OpenCode wake plugin, which you switched off. To add it again:\n" +
+          "    tandem setup --apply --target=opencode --with-opencode-wake",
+      );
+      return;
+    }
+    if (outcome.result !== "installed") return;
+    console.error(
+      "    Added a plugin, plugins/tandem-wake.js in OpenCode's settings folder. Restart OpenCode\n" +
+        "    (1.4 or newer), and new comments, replies and messages in Tandem wake a session that has used it.\n" +
+        "    OpenCode 1 downloads a helper package at its next start, which can take a minute or two;\n" +
+        "    while it can't reach the internet, each start waits about 70 seconds.\n" +
+        "    To remove it: tandem setup --apply --target=opencode --without-opencode-wake",
+    );
+  } catch (err) {
+    warnAboutPlugin("add", err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function forgetWakePluginOff(configPath: string): Promise<void> {
+  try {
+    await forgetOpencodePluginOff(configPath);
+  } catch (err) {
+    warnAboutPlugin("add", err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** The user asked for this, so a plugin that stays makes the run exit 1. */
+async function removeWakePlugin(configPath: string): Promise<void> {
+  let kept: string | undefined;
+  try {
+    const outcome = await switchOffOpencodePlugin(configPath);
+    if (outcome.result === "removed") console.error("    Removed the OpenCode wake plugin.");
+    if (outcome.result === "left") kept = outcome.reason;
+  } catch (err) {
+    kept = err instanceof Error ? err.message : String(err);
+  }
+  if (kept === undefined) return;
+  warnAboutPlugin("remove", kept);
+  process.exitCode = 1;
+}
+
 async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Promise<WriteOutcome> {
   let failures = 0;
   const refusals: ConfigRefusalError["reason"][] = [];
@@ -457,16 +555,9 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
   for (const t of targets) {
     try {
       if (t.kind === "opencode") {
-        const res = await applyOpencodeConfig(t.configPath, {
-          url: `${MCP_URL}/mcp`,
-          authToken: token,
-        });
-        console.error(`  \x1b[32m✓\x1b[0m ${t.label}`);
-        if (res.switchedOff) {
-          console.error(
-            "    Its tandem entry says `enabled: false`, which was kept: OpenCode won't connect until you remove it.",
-          );
-        }
+        if (opts.opencodeWake === false) await removeWakePlugin(t.configPath);
+        if (opts.opencodeWake === true) await forgetWakePluginOff(t.configPath);
+        await setUpOpencode(t, token, opts.opencodeWake === false);
         continue;
       }
       // Opt-in since Track E: absent the flag this writes the tandem HTTP entry

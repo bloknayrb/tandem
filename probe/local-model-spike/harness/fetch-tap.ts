@@ -2,7 +2,7 @@
  * The fetch tap: an OBSERVER of the shipped chat client's traffic.
  *
  * It wraps the `fetch` the shipped client posts with
- * (`localModelFetchForHarness()`, which is `loopbackFetch` unless something else
+ * (`localModelFetchForHarness()`, which is `localOrLanFetch` unless something else
  * already wrapped it), passes every call through untouched, and for the
  * two chat paths reads a `clone()` of the response beside the product's own
  * read. It builds no request and changes none: what the product sends and what
@@ -167,8 +167,8 @@ async function readClone(
  * Start observing. Wraps whatever the client's `fetch` is NOW
  * (`localModelFetchForHarness()`), so install it after any stub and restore it
  * before the stub is removed. Not `globalThis.fetch`: the client posts through
- * `loopbackFetch` (#2422), which a global replacement never sees. (In a vitest
- * run `loopbackFetch` delegates to the global `fetch`, so a test's
+ * `localOrLanFetch` (#2422, #2778), which a global replacement never sees. (In a vitest
+ * run `localOrLanFetch` delegates to the global `fetch`, so a test's
  * `vi.stubGlobal("fetch", …)` still sits underneath the tap.)
  */
 export function installFetchTap(): FetchTap {

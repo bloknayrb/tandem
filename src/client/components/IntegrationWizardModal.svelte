@@ -753,10 +753,10 @@ const doneHeaderState = $derived(computeDoneHeaderState(anyApplyErrors, userClau
 const tandemClaudeLine = $derived(tandemClaudeDoneCopy(wizard.tandemClaude, tandemClaudeLive));
 
 /** Per-row delivery truth, joined the same way `resultLabel` joins the label.
- *  Static (a fact of the target kind), so unlike `reachabilityLine` it needs no
- *  probe and cannot be wrong about a running system. */
+ *  A fact of the kind and of what the apply did, so it needs no probe. */
 function pushSupportNoteFor(id: string): PushSupportNote | null {
-  return pushSupportNote(wizard.picked.find((p) => p.id === id)?.config.kind);
+  const result = wizard.applyResults?.find((r) => r.id === id);
+  return pushSupportNote(wizard.picked.find((p) => p.id === id)?.config.kind, result?.wakePlugin);
 }
 </script>
 
@@ -859,16 +859,16 @@ function pushSupportNoteFor(id: string): PushSupportNote | null {
   {/if}
 {/snippet}
 
-<!-- Renders ONLY on a structural "nothing can notify this client" (today:
-     Claude Desktop). There is deliberately no affirmative counterpart — see
-     `pushSupportNote`. -->
+<!-- Renders on a structural "nothing can notify this client" (today: Claude
+     Desktop), and for OpenCode, to say whether its plugin went in. No line
+     promises delivery — see `pushSupportNote`. -->
 {#snippet pushSupportLine(id: string)}
   {@const note = pushSupportNoteFor(id)}
   {#if note}
     <span
       class="iw-push-support"
       data-testid="integration-wizard-push-support-{id}"
-      data-push-support="none"
+      data-push-support={note.wakes ? "wakes" : "none"}
     >
       {note.text}
     </span>

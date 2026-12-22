@@ -5,7 +5,14 @@ import {
   ERROR_CODE_PATH_REJECTED,
   ERROR_CODE_WRITE_FAILED,
 } from "../../shared/integrations/contract.js";
+import { getWakeEndpoint } from "../events/wake-socket.js";
 import { applyOpencodeConfig, removeOpencodeTandemEntryOrThrow } from "./opencode-config.js";
+import {
+  installOpencodePlugin,
+  type OpencodePluginOutcome,
+  removeOpencodePlugin,
+} from "./opencode-plugin-file.js";
+import { loopbackPort } from "./opencode-plugin-read.js";
 import { ConfigRefusalError, PathRejectedError } from "./path-safety.js";
 
 /** The leak-safe result for an apply that threw; the detail goes to the log. */
@@ -60,9 +67,54 @@ export async function applyOpencodeItem(
   remove: boolean,
 ): Promise<ApplyItemResult> {
   if (remove) {
+    // The plugin goes even when the user has to edit the config by hand.
+    const plugin = await logged(entry.id, removeOpencodePlugin(configPath));
     await removeOpencodeTandemEntryOrThrow(configPath);
+    if (plugin === null) throw new Error("the OpenCode plugin could not be deleted");
     return { id: entry.id, status: "applied" };
   }
   const { switchedOff } = await applyOpencodeConfig(configPath, { url: entry.url, authToken });
-  return { id: entry.id, status: "applied", ...(switchedOff ? { switchedOff } : {}) };
+  if (switchedOff) return { id: entry.id, status: "applied", switchedOff };
+  return { id: entry.id, status: "applied", wakePlugin: await addPlugin(entry, configPath) };
+}
+
+/** Add the plugin that wakes the user's own OpenCode. Its address is this
+ * server's own; an entry that names another one gets no plugin. */
+async function addPlugin(
+  entry: { id: string; url: string },
+  configPath: string,
+): Promise<"installed" | "off" | "failed"> {
+  const port = loopbackPort(getWakeEndpoint());
+  if (port === null) {
+    console.error(
+      `[Tandem] apply: ${entry.id}: no OpenCode plugin, this server has no 127.0.0.1 wake address`,
+    );
+    return "failed";
+  }
+  if (loopbackPort(entry.url) !== port) {
+    console.error(
+      `[Tandem] apply: ${entry.id}: no OpenCode plugin, its entry names another address`,
+    );
+    return "failed";
+  }
+  const outcome = await logged(entry.id, installOpencodePlugin(configPath, port));
+  if (outcome?.result === "off") return "off";
+  return outcome === null || outcome.result === "left" ? "failed" : "installed";
+}
+
+/** What happened to the plugin, with any problem logged; null if the write failed. */
+async function logged(
+  id: string,
+  work: Promise<OpencodePluginOutcome>,
+): Promise<OpencodePluginOutcome | null> {
+  try {
+    const outcome = await work;
+    if (outcome.result === "left") {
+      console.error(`[Tandem] apply: ${id}: OpenCode plugin left as it was: ${outcome.reason}`);
+    }
+    return outcome;
+  } catch (err) {
+    console.error(`[Tandem] apply: ${id}: OpenCode plugin failed:`, err);
+    return null;
+  }
 }

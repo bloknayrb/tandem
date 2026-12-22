@@ -7,6 +7,7 @@
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
 import { isPlaintextFormat } from "../../shared/plaintext-format";
+import { isRaw } from "./extensions/markdown-html";
 import { markdownToSlice } from "./utils/markdown-paste";
 import { splitPastedHardBreaks, splitSliceHardBreaks } from "./utils/paste-breaks";
 import { normalizePastedHtmlWhitespace } from "./utils/paste-whitespace";
@@ -129,6 +130,9 @@ export function makeEditorProps(
 
       const { selection } = view.state;
       if (selection.empty || !(selection instanceof TextSelection)) return false;
+      // A .pmd raw block saves as its text, so a link there would be lost:
+      // its own paste handler (pmd-marks.ts) puts the URL in as text.
+      if (getFormat() === "pmd" && isRaw(selection.$from.parent)) return false;
 
       const linkType = view.state.schema.marks.link;
       if (!linkType) return false;

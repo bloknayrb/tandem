@@ -97,6 +97,33 @@ describe("opencode integration (Phase 2)", () => {
       expect(resolved.knownUnstartable).toBe(false);
     });
 
+    it("starts the program behind the shim that npm installs on Windows, once it is one", () => {
+      const npmDir = path.join(tmpRoot, "npm-global");
+      const bin = path.join(npmDir, "node_modules", "opencode-ai", "bin");
+      fs.mkdirSync(bin, { recursive: true });
+      fs.writeFileSync(path.join(npmDir, "opencode.cmd"), "@echo off\r\n");
+      const later = path.join(tmpRoot, "later");
+      fs.mkdirSync(later);
+      fs.writeFileSync(path.join(later, "opencode.exe"), "MZ");
+      const launch = (...dirs: string[]) =>
+        resolveOpencodeLaunch({
+          homeOverride: homeDir,
+          pathOverride: dirs.join(path.delimiter),
+          platformOverride: "win32",
+        });
+
+      // What npm leaves when the package's install script did not run.
+      fs.writeFileSync(path.join(bin, "opencode.exe"), "echo not installed");
+      expect(launch(npmDir)).toEqual({ command: null, knownUnstartable: true });
+      expect(launch(npmDir, later).command).toBe(path.join(later, "opencode.exe"));
+
+      fs.truncateSync(path.join(bin, "opencode.exe"), 2_000_000);
+      expect(launch(npmDir, later)).toEqual({
+        command: path.join(bin, "opencode.exe"),
+        knownUnstartable: false,
+      });
+    });
+
     it("rejects Windows .cmd shim as knownUnstartable (bareNameLaunchable=false)", () => {
       const fakeBinDir = path.join(tmpRoot, "winbin");
       fs.mkdirSync(fakeBinDir, { recursive: true });

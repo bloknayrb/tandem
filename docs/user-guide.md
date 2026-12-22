@@ -250,10 +250,10 @@ file. Tandem opens the document's text for editing; everything else stays in the
   longer fits. A signature is kept but no longer matches the edited text. The file's comments
   follow the text they are on; a comment whose passage you deleted is kept on the whole document,
   and a highlight whose passage you deleted is removed.
-- **Formatting.** Portable Markdown 0.1 has no way to write strikethrough, underline,
-  superscript, subscript, highlight or checklists, so a `.pmd` doesn't offer them: their shortcuts
-  do nothing, the toolbar has no Strikethrough button, and the slash menu has no checklist. Pasted
-  text loses those marks.
+- **Formatting.** Strikethrough and checklists work in a `.pmd` as in any Markdown document
+  (saved as `~~text~~` and `- [ ]` / `- [x]`). Portable Markdown 0.1 has no way to write
+  underline, superscript, subscript or highlight, so a `.pmd` doesn't offer them: their shortcuts
+  do nothing, and pasted text loses those marks.
 - **Closing with unsaved edits.** Tandem asks first. If you close anyway, your edits are kept in
   Version history, where you can bring them back after reopening the file.
 - **Save As.** Writes your text to a new Markdown (`.md`) file beside the `.pmd` and opens it in a
@@ -496,7 +496,22 @@ You don't have to press Start before writing, though. Sending a chat message —
 
 When to start it, and whether it stops after a stretch of idle time, are set in [Settings → AI Assistant](#ai-assistant-settings).
 
-**The first hello.** The first time Tandem's Claude starts on a new install, it says hello in the chat: a few sentences on what it can do here, and that it waits to be asked. If no hello arrives within about a minute, the chat shows "Tandem's Claude hasn't said hello", with the two usual causes: Claude Code isn't signed in (run `claude` in a terminal to sign in), or Claude isn't allowed to use Tandem's tools. A button offers to restart Tandem's Claude, or the relevant fix, once you've sorted that out. [Troubleshooting → Tandem's Claude didn't say hello](troubleshooting.md#tandems-claude-didnt-say-hello) has the details.
+#### Using OpenCode instead
+
+Tandem can run [OpenCode](https://opencode.ai) in the background in place of Claude. Install OpenCode 1.x or 2.x (on Windows with npm, 1.15.1 or newer), sign in to a model provider in it, then pick **OpenCode** under **Settings → AI Assistant → Managed CLI agent**. Tandem runs one of the two at a time, and picking Claude Code switches back.
+
+- It answers comments, replies and chat by itself, as Tandem's Claude does. Solo holds back your comments and replies, not chat.
+- It works only on documents that are open in Tandem. It can't run commands, browse the web or read other files.
+- It reads, comments, replies and resolves comments without asking. Before it changes text, opens, saves, renames or closes a file, restores a backup, or removes a comment, a card in the chat panel shows what it wants to do, with **Allow once** and **Deny**. A card nobody answers is denied after two minutes.
+- What it reads goes to the model provider you set up in OpenCode, and OpenCode keeps its own history of it.
+- Its **Start mode** is in the same place: automatic, on click, or off. It stops after 15 idle minutes and starts again when you write. Each start is a new conversation: it can read the chat and the comments again, but it doesn't remember its earlier thinking.
+- OpenCode 1 downloads helper files the first time it starts, so its first answer can take a minute or two.
+
+An OpenCode you open yourself is separate from this one: the setup wizard connects it, and it keeps its own tools and permissions.
+
+#### The first hello
+
+The first time Tandem's Claude starts on a new install, it says hello in the chat: a few sentences on what it can do here, and that it waits to be asked. If no hello arrives within about a minute, the chat shows "Tandem's Claude hasn't said hello", with the two usual causes: Claude Code isn't signed in (run `claude` in a terminal to sign in), or Claude isn't allowed to use Tandem's tools. A button offers to restart Tandem's Claude, or the relevant fix, once you've sorted that out. [Troubleshooting → Tandem's Claude didn't say hello](troubleshooting.md#tandems-claude-didnt-say-hello) has the details.
 
 **No Claude Code yet?** If nothing Tandem can wake is answering your chat — for example, you have only Claude Desktop connected — the chat panel offers: "Answers here can come from Tandem's own Claude, as you send them. It isn't set up yet." It appears on an empty chat, or once a message has been left waiting. **Set up…** opens the setup wizard to install and connect Claude Code; **Not now** hides the offer until Tandem next starts. It never installs anything by itself, and it stays hidden while you are in Solo or while chat is set to a local model.
 
@@ -534,18 +549,18 @@ Change any of this under **Settings → Notifications**, in its **When Claude re
 - **Notification content** — what the notification says: *Generic* ("Claude replied"), *Document name* (the default, "Claude replied in report.md"), or *Message preview* (adds the start of the reply). Notifications can appear on your lock screen, so the reply text is off unless you choose it. A reply from a [local model](#local-models) reads "Your local model replied" (or "Your local model sent N replies"), never the model's name, and a batch mixing both reads "N new replies".
 - **Flash the taskbar icon until you switch to Tandem** (desktop) / **Show the unread count in the tab title** (browser).
 - **I keep Tandem visible beside other apps** — off by default. When it's on, replies count as read whenever Tandem is open on screen with chat showing, even behind other windows, and Tandem treats that window as the one you're using: you hear the sound but get no notification, flash or title count while it's on screen.
-- **Sound** — one of nine short phrases played on recorded instruments (Marimba and glockenspiel; Harp and glockenspiel; Piano and vibraphone; Vibes over low marimba, the default; Glockenspiel hands off to vibes; Balafon and hand chimes; Xylophone tap into chimes; Harp, vibes and glockenspiel; Hand chimes over low harp) or None, with a **Preview** button and a volume slider. If you had picked one of the older sounds (Chime, Bell, Pop or Ping), you now hear the default until you choose another. If a sound can't be loaded, Settings says so under the list.
+- **Sound** — one of nine short phrases played on recorded instruments (Marimba and glockenspiel; Harp and glockenspiel; Piano and vibraphone; Vibes over low marimba, the default; Glockenspiel hands off to vibes; Balafon and hand chimes; Xylophone tap into chimes; Harp, vibes and glockenspiel; Hand chimes over low harp) or None, with a **Preview** button and a volume slider. If you had picked one of the older sounds (Chime, Bell, Pop or Ping), you now hear the default until you choose another. If a sound can't be loaded, Settings says so under the list. One hidden color scheme has sounds of its own, which replace this one while they are on; None, or this volume at 0, keeps replies silent there too.
 - **Send a test notification** — check that notifications reach you. Clicking the test notification only brings Tandem forward.
 
 In the browser, a reply that arrives before your first click or keypress in the Tandem tab plays no sound, because browsers block audio until you interact with the page; the notification and the title count still appear. In the desktop app, whether notifications appear at all is up to your operating system's notification settings, such as Focus Assist or Do Not Disturb. A desktop app hidden to the tray has no taskbar icon to flash, so you get the notification and sound only. If several Tandem windows are open, the one you're using plays the sound; with **I keep Tandem visible beside other apps** on, every window that counts as in use plays it, so two visible windows both chime. A window you're not using stays quiet once the reply has been read in another window.
 
 ## Local models
 
-Tandem can use a model running on your own computer to answer chat instead of Claude. It is optional: chat stays with Claude until you choose otherwise.
+Tandem can use a model running on your own computer or on another machine on your local network (LAN) to answer chat instead of Claude. It is optional: chat stays with Claude until you choose otherwise.
 
-**What you need.** A model server on this computer that offers the OpenAI-compatible chat API and supports tool calling, such as Ollama, LM Studio or llama.cpp, with a model loaded. Tandem does not download models. Tandem recommends no model: use any local model; results depend on the model, and smaller models answer less reliably.
+**What you need.** A model server on this computer or your local network that offers the OpenAI-compatible chat API and supports tool calling, such as Ollama, LM Studio or llama.cpp, with a model loaded. Tandem does not download models. Tandem recommends no model: use any local model; results depend on the model, and smaller models answer less reliably.
 
-**Adding one.** In Settings → **Models**, choose **+ Add model** (**Add your first model** while the list is empty). Ollama and LM Studio come with their usual address filled in; for llama.cpp or another server, enter its address and port. In **Model ID**, enter the model's name exactly as your server lists it. The address must be on this computer (127.0.0.1, localhost or [::1]). A model is used only when it is switched **On**: the one marked **Default** is used, and if it is switched Off no model is used, even when another is On; with none marked, a sole model that is On is used. In the browser version, open Tandem at its 127.0.0.1 address to change models: a `localhost` page cannot. A cloud model (Anthropic, OpenAI or Gemini) saved by an earlier version stays in the list marked "This provider can't be used in Tandem."; you can view or delete it.
+**Adding one.** In Settings → **Models**, choose **+ Add model** (**Add your first model** while the list is empty). Ollama and LM Studio come with their usual address filled in; for llama.cpp, another server, or a server on another machine on your LAN, enter its address and port. In **Model ID**, enter the model's name exactly as your server lists it. The address must be a plain `http://` URL on this computer (`127.0.0.1`, `localhost` or `[::1]`) or a numeric private LAN IP address (`10.x.x.x`, `172.16–31.x.x`, `192.168.x.x`, or IPv6 ULA `[fc00::]`/`[fd00::]`) — hostnames and `.local` names are not accepted. Note that Ollama binds to `127.0.0.1` by default, so a LAN server needs `OLLAMA_HOST=0.0.0.0` (and its firewall port open), on macOS 15+ the desktop app needs **Local Network** permission (**System Settings → Privacy & Security → Local Network**; for the npm install, see [Troubleshooting](troubleshooting.md)), and LAN requests travel over unencrypted HTTP. A model is used only when it is switched **On**: the one marked **Default** is used, and if it is switched Off no model is used, even when another is On; with none marked, a sole model that is On is used. In the browser version, open Tandem at its 127.0.0.1 address to change models: a `localhost` page cannot. A cloud model (Anthropic, OpenAI or Gemini) saved by an earlier version stays in the list marked "This provider can't be used in Tandem."; you can view or delete it.
 
 ![Settings open on the Models tab, listing one local model switched On and marked Default, with the Who answers your chat choice below it](screenshots/23-settings-models.png)
 
@@ -617,6 +632,7 @@ Most of what shapes the reading surface lives here.
   - *How long should it run?* **Keep it running in the background** (the default), or **Stop it when it has been idle** for a number of minutes you choose (30 by default, 1 to 1440). The idle time counts from the end of its last turn, so it never stops in the middle of one, and an idle stop keeps its conversation for the next start.
 
   ![Settings → AI Assistant scrolled to the Tandem's Claude section, set to Wait until I click Start and Keep it running in the background](screenshots/25-settings-tandems-claude.png)
+- **Managed CLI agent** — Which assistant Tandem runs in the background: Claude Code (the default) or OpenCode. See [Using OpenCode instead](#using-opencode-instead).
 - **Real-time updates** — How a Claude Code session you started yourself hears about your comments as they happen. See [Real-Time Push](#real-time-push-recommended).
 - **Open integration wizard…** / **Reopen integration wizard…** — Connect Claude Code or Claude Desktop.
 

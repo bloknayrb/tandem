@@ -1,4 +1,4 @@
-// Managed OpenCode via Agent Client Protocol (ACP, #2764, ADR-060), ships DARK.
+// Managed OpenCode via Agent Client Protocol (ACP, #2764, ADR-060), on since 1.2.
 // `__ACP_ENABLED__` is injected by tsup (see tsup.config.ts) from `ACP_ENABLED`
 // in src/shared/acp/contract.ts into the server + cli bundles. The define-less
 // bundles (stdio-bridge, channel, monitor) and `src/shared` never import this
@@ -17,7 +17,7 @@ if (process.env.TANDEM_TAURI_SIDECAR === "1" && typeof __ACP_ENABLED__ === "unde
 
 /**
  * Whether managed ACP support is enabled. The build define wins in release
- * bundles so environment variables cannot enable a dark build. Absent a define
+ * bundles so environment variables cannot change a release. Absent a define
  * (tsx dev, vitest), `TANDEM_ACP === "1"` enables it and any other set value
  * disables it; when unset, follows the `ACP_ENABLED` source literal.
  */

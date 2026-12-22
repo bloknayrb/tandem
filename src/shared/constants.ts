@@ -113,8 +113,8 @@ export const TANDEM_SUPPORT_EMAIL = "support@tandem.ink";
 /**
  * The switch for the local-model collaborator and its UI (ADR-039, #1123): the
  * Settings → Models tab, the first-run window, the chat-answerer control and the
- * server-side loop that lets a model on this computer answer chat and, if the
- * user allows it, comment and suggest changes. On since 0.32. Cloud providers
+ * server-side loop that lets a model on this computer or the local network
+ * answer chat and, if the user allows it, comment and suggest changes. On since 0.32. Cloud providers
  * stay hidden in the UI (ADR-039 P4). Turning it back off is its own reviewed
  * release, not a one-line revert: a dark build after a lit one misreads what the
  * lit build left behind (chat sent during a local period is handed to Claude,
@@ -326,15 +326,15 @@ export const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
  *   1 — pre-#1448 (implicit; absent field reads as 0, which is also stale)
  *   2 — #1448: whitespace/hardBreak, frontmatter, table alignment, list spread,
  *       code-span fences, line endings
- *   3 — #1754/#1755: markdown images keep their source verbatim, and a
- *       `.docx` import stamps `droppedImages` (which refuses a save that would
- *       strip the user's pictures); unbumped, the fix would not have reached
- *       restored sessions for up to `SESSION_MAX_AGE`.
+ *   3 — #1754/#1755: markdown images keep their source verbatim; a `.docx`
+ *       import stamps `droppedImages` (refusing a save that strips pictures).
  *   4 — #2775: `.pmd` links by reference and their definitions (raw blocks),
- *       GitHub table rows; an older session holds a definition as plain text,
- *       which a save would escape, breaking the links that use it.
+ *       GitHub table rows; an older session holds a definition as plain text.
+ *   5 — PMD spec aad68c6: `.pmd` struck text (`~~x~~`), task boxes (`- [ ]`),
+ *       GitHub tables without edge pipes; an older session holds them as text,
+ *       which a save would escape.
  */
-export const DOCUMENT_MODEL_REVISION = 4;
+export const DOCUMENT_MODEL_REVISION = 5;
 export const TYPING_DEBOUNCE = 3000; // 3 seconds
 export const DISCONNECT_DEBOUNCE_MS = 3000; // 3 seconds before showing "server not reachable"
 export const PROLONGED_DISCONNECT_MS = 30_000; // 30 seconds before showing App-level disconnect banner

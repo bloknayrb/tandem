@@ -105,6 +105,7 @@ const RELEASE_TRIPLES = [
 const FIRST_PARTY_RESOURCES = new Map([
   ["../sample/", "Tandem's own sample documents"],
   ["../skills/", "Tandem's own Claude skill"],
+  ["../opencode-plugin/", "Tandem's own plugin for OpenCode, which imports nothing (#2764)"],
   ["../CHANGELOG.md", "Tandem's own changelog"],
   ["../docs/workflows.md", "Tandem's own documentation"],
   ["resources/dist-package.json", "Tandem's own ESM module-type marker (#2763)"],
@@ -119,7 +120,8 @@ const FIRST_PARTY_RESOURCES = new Map([
  * Non-script files the client build emits, and why none needs a trace:
  * first-party HTML and images, the fonts (their OFL texts ship beside them),
  * the reply-sound recordings (CC0; their licence file ships beside them and
- * must name each one, `chimeLicenceProblems`), and the CSS Vite extracts. CSS
+ * must name each one, `chimeLicenceProblems`), the Console theme's sounds (ours:
+ * `scripts/chimes/console-synth.py` makes them), and the CSS Vite extracts. CSS
  * can only carry third-party styles by import: an import from JS shows up in
  * the chunk trace, and the wiring test refuses an `@import` from node_modules
  * in client CSS, which the trace cannot see.
@@ -131,6 +133,7 @@ const CLIENT_KNOWN_ASSETS = [
   /^fonts\/OFL-[^/]+\.txt$/,
   /^chimes\/[^/]+\.wav$/,
   /^chimes\/LICENSE-VCSL\.txt$/,
+  /^chimes\/console\/[^/]+\.wav$/,
   /^assets\/[^/]+\.css$/,
 ];
 

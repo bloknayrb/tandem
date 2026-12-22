@@ -1,7 +1,19 @@
 import { createServer, type Server } from "node:http";
-import { getGlobalDispatcher, MockAgent, setGlobalDispatcher, fetch as undiciFetch } from "undici";
+import {
+  Agent,
+  Dispatcher,
+  getGlobalDispatcher,
+  MockAgent,
+  setGlobalDispatcher,
+  fetch as undiciFetch,
+} from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isLoopbackTarget, loopbackFetch } from "../../src/shared/loopback-fetch.js";
+import {
+  isLocalOrPrivateTarget,
+  isLoopbackTarget,
+  localOrLanFetch,
+  loopbackFetch,
+} from "../../src/shared/loopback-fetch.js";
 
 // Every test file runs with `loopbackFetch` delegating to the global `fetch`
 // (tests/setup/loopback-fetch-passthrough.ts). This one tests the real routing.
@@ -209,5 +221,99 @@ describe("loopbackFetch", () => {
       setGlobalDispatcher(previous);
       await blocked.close();
     }
+  });
+});
+
+describe("isLocalOrPrivateTarget (#2778)", () => {
+  it.each([
+    ["http://127.0.0.1:11434/v1/chat/completions", true],
+    ["http://[::1]:11434/v1/chat/completions", true],
+    ["http://192.168.1.50:11434/v1/chat/completions", true],
+    ["http://10.0.0.5:11434/v1/chat/completions", true],
+    ["http://172.16.0.1:11434/v1/chat/completions", true],
+    ["http://172.31.255.254:11434/v1/chat/completions", true],
+    ["http://[fc00::1]:11434/v1/chat/completions", true],
+    ["http://[fd12:3456::1]:11434/v1/chat/completions", true],
+    ["http://172.15.255.255:11434/", false],
+    ["http://172.32.0.1:11434/", false],
+    ["http://169.254.169.254/latest/meta-data/", false],
+    ["http://100.64.0.1:11434/", false],
+    ["http://[fe80::1]:11434/", false],
+    ["http://[fc::1]:11434/", false],
+    ["http://8.8.8.8:11434/", false],
+    ["https://example.com/", false],
+    ["http://mac-studio.local:11434/", false],
+    ["not a url", false],
+  ])("%s → %s", (url, expected) => {
+    expect(isLocalOrPrivateTarget(url)).toBe(expected);
+  });
+});
+
+describe("localOrLanFetch (#2778)", () => {
+  it("delegates public targets to globalThis.fetch (never an unrestricted proxy bypass)", async () => {
+    const globalSpy = vi.fn(async () => new Response("global"));
+    vi.stubGlobal("fetch", globalSpy);
+    const init = { method: "POST" };
+    for (const url of [
+      "https://example.com/",
+      "http://8.8.8.8:11434/",
+      "http://169.254.169.254/",
+    ]) {
+      globalSpy.mockClear();
+      const res = await localOrLanFetch(url, init);
+      expect(await res.text()).toBe("global");
+      expect(globalSpy).toHaveBeenCalledTimes(1);
+      expect(globalSpy).toHaveBeenCalledWith(url, init);
+    }
+  });
+
+  it("bypasses globalThis.fetch for loopback targets", async () => {
+    const port = await listen((_req, res) => res.end("local-ok"));
+    const globalSpy = vi.fn(async () => new Response("global"));
+    vi.stubGlobal("fetch", globalSpy);
+    const res = await localOrLanFetch(`http://127.0.0.1:${port}/`);
+    expect(await res.text()).toBe("local-ok");
+    expect(globalSpy).not.toHaveBeenCalled();
+  });
+
+  it("sends private LAN IPv4 and IPv6 ULA targets through one private Agent, apart from loopback's", async () => {
+    const globalSpy = vi.fn(async () => new Response("global"));
+    vi.stubGlobal("fetch", globalSpy);
+    const previous = getGlobalDispatcher();
+    const sent: { via: "global" | "agent"; agent: unknown; origin: string }[] = [];
+    // Neither dispatcher connects: each records who was asked, then fails the request.
+    class RecordingGlobal extends Dispatcher {
+      override dispatch(opts: Dispatcher.DispatchOptions): boolean {
+        sent.push({ via: "global", agent: this, origin: String(opts.origin) });
+        throw new Error("not sent");
+      }
+    }
+    setGlobalDispatcher(new RecordingGlobal());
+    const spy = vi.spyOn(Agent.prototype, "dispatch").mockImplementation(function (
+      this: unknown,
+      opts: Dispatcher.DispatchOptions,
+    ): boolean {
+      sent.push({ via: "agent", agent: this, origin: String(opts.origin) });
+      throw new Error("not sent");
+    });
+    const origins = [
+      "http://127.0.0.1:11434",
+      "http://192.168.1.50:11434",
+      "http://10.0.0.5:11434",
+      "http://[fd00::1]:11434",
+    ];
+    try {
+      for (const origin of origins) {
+        await expect(localOrLanFetch(`${origin}/v1/chat/completions`)).rejects.toThrow();
+      }
+    } finally {
+      spy.mockRestore();
+      setGlobalDispatcher(previous);
+    }
+    expect(sent.map((s) => [s.via, s.origin])).toEqual(origins.map((o) => ["agent", o]));
+    const [loopback, ...lan] = sent.map((s) => s.agent);
+    expect(new Set(lan).size).toBe(1);
+    expect(lan[0]).not.toBe(loopback);
+    expect(globalSpy).not.toHaveBeenCalled();
   });
 });

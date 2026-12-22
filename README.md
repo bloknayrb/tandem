@@ -103,7 +103,7 @@ Either way, the rest is the same:
 - Suggestions shown as word-level diffs, so you can see exactly which words change.
 - Optional smart typography (curly quotes, em dashes) and a spellcheck toggle, in Settings (`Ctrl+,`).
 - Light, dark and warm themes.
-- Local models (Settings → Models): any model served on your computer by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server with tool calling can read your document and answer your chat. Letting it comment and suggest changes is a separate, experimental switch that starts off. [The user guide](docs/user-guide.md#local-models) covers setup.
+- Local models (Settings → Models): any model served on your computer or your local network by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server with tool calling can read your document and answer your chat. Letting it comment and suggest changes is a separate, experimental switch that starts off. [The user guide](docs/user-guide.md#local-models) covers setup.
 - Keyboard navigation through pending suggestions: `Alt+]` and `Alt+[` to move between them, `Ctrl+Enter` to accept, `Ctrl+Shift+Enter` to dismiss.
 
 <details>
@@ -160,7 +160,7 @@ Either way, the rest is the same:
 
 ## Where Tandem is headed
 
-Tandem is past v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records what landed in each release and [docs/roadmap.md](docs/roadmap.md) has the full plan. The default integration is Claude (Claude Code or Claude Desktop) over MCP, set up by the in-app wizard. From v0.32.0 you can also use a local model: any model served on your computer by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server that supports tool calling, set up in Settings → Models. Results depend on the model, and chat stays with Claude until you choose otherwise ([#1123](https://github.com/bloknayrb/tandem/issues/1123)). Local models fall under the same one-time license as Claude, and every pre-1.0 release stays free for personal use. Cloud API-key providers (OpenAI, Gemini) are planned for a later release. [License](#license) below explains the licence model and the free trial.
+Tandem is past v1.0, and I keep shipping. [CHANGELOG.md](CHANGELOG.md) records what landed in each release and [docs/roadmap.md](docs/roadmap.md) has the full plan. The default integration is Claude (Claude Code or Claude Desktop) over MCP, set up by the in-app wizard. From v0.32.0 you can also use a local model: any model served on your computer or your local network by Ollama, LM Studio, llama.cpp or another OpenAI-compatible server that supports tool calling, set up in Settings → Models. Results depend on the model, and chat stays with Claude until you choose otherwise ([#1123](https://github.com/bloknayrb/tandem/issues/1123)). Local models fall under the same one-time license as Claude, and every pre-1.0 release stays free for personal use. Cloud API-key providers (OpenAI, Gemini) are planned for a later release. [License](#license) below explains the licence model and the free trial.
 
 ## Documentation and help
 

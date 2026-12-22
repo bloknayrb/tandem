@@ -476,11 +476,11 @@ the Models tab is filtered out of Settings entirely.
 - Local-model editing opt-in (#1123): `local-model-editing-{section,toggle,loading,load-error,retry,force-off,force-off-pending,error}`
 - Who answers your chat (#1123 part B): `chat-answerer-{section,claude,local,status,loading,load-error,retry,use-claude,set-claude-done,refused,unavailable,error}` (`chat-answerer-{claude,local}` are the two radios)
 - Not Tandem's own window (#2404): `models-own-window-notice` (the one visible message at the top of the tab) and `models-own-window-live` (its always-mounted screen-reader announcer)
-- Edit modal: `model-edit-{modal,cancel,provider,provider-note,displayname,modelid,apikey,apikey-replace-btn,endpoint,error,save,save-reason}`
+- Edit modal: `model-edit-{modal,cancel,provider,provider-note,displayname,modelid,apikey,apikey-replace-btn,endpoint,endpoint-hint,endpoint-lan-notice,error,save,save-reason}`
   (`apikey` and `apikey-replace-btn` are kept but unreachable while cloud providers
   are hidden; `provider-note` is now the unavailable window's sentence). An old
   cloud entry's window: `model-edit-unavailable-{provider,close}`
-- First-run picker: `first-run-{model-modal,providers,provider-{*},displayname,modelid,modelid-hint,apikey,endpoint,endpoint-hint,error,save,save-reason,skip,skip-secondary}`
+- First-run picker: `first-run-{model-modal,providers,provider-{*},displayname,modelid,modelid-hint,apikey,endpoint,endpoint-hint,endpoint-lan-notice,error,save,save-reason,skip,skip-secondary}`
 
 ### Integration wizard (unified onboarding wizard)
 The wizard shipped as a detection-led single screen (MAIN view) + a Cowork
@@ -518,9 +518,10 @@ shipped and were removed:
 - Start at login (#1463): `integration-wizard-autostart{,-toggle,-error}` — desktop only, and
   hidden entirely when the OS reports no tray, so absence is not a regression signal on its own.
 - Per-target delivery honesty (#1299): `integration-wizard-push-support-{*}` —
-  renders ONLY on a client Tandem structurally cannot notify (today Claude
-  Desktop), so its ABSENCE is the assertion for every other row. Carries
-  `data-push-support="none"`; there is deliberately no affirmative counterpart.
+  renders on a client Tandem structurally cannot notify (today Claude Desktop)
+  with `data-push-support="none"`, and on OpenCode to say whether its wake plugin
+  went in (`"wakes"` when it did, else `"none"`). Its ABSENCE is the assertion for
+  every other row; no line promises delivery.
 - CLI honesty: `integration-wizard-shim-warning` — renders in the connect step
   for ALL detection outcomes, unlike the empty-state-only install testids
 - More integrations + Cowork sub-view: `integration-wizard-more`,

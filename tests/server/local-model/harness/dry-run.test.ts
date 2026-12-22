@@ -61,7 +61,7 @@ import {
   Y_MAP_SELECTION,
   Y_MAP_USER_AWARENESS,
 } from "../../../../src/shared/constants.js";
-import { loopbackFetch } from "../../../../src/shared/loopback-fetch.js";
+import { localOrLanFetch } from "../../../../src/shared/loopback-fetch.js";
 import { withBrowser, withInternal } from "../../../../src/shared/origins.js";
 import {
   advanceUntil,
@@ -840,7 +840,7 @@ describe("the fetch tap observes and changes nothing", () => {
     expect(tap.records).toHaveLength(1); // the metadata path is not observed
     expect(globalThis.fetch).toBe(base);
     // settle() restores the client's fetch too.
-    expect(localModelFetchForHarness()).toBe(loopbackFetch);
+    expect(localModelFetchForHarness()).toBe(localOrLanFetch);
   });
 
   it("cancels a clone the product stopped reading, so a cut stream cannot run on", async () => {

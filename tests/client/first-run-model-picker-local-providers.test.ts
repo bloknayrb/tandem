@@ -69,9 +69,9 @@ const PREFILL_LITERAL: Readonly<Record<string, string>> = {
 
 /** S3 per local provider, as literals (never built with `endpointHint`). */
 const HINT_WITH_PORT = (address: string) =>
-  `The server's address on this computer, for example ${address}. Leave off /chat/completions; a trailing /v1 is ignored.`;
+  `The server's address on this computer or your local network, for example ${address}. Leave off /chat/completions; a trailing /v1 is ignored.`;
 const HINT_NO_PORT =
-  "The server's address on this computer, including its port, for example http://127.0.0.1 followed by the port. Leave off /chat/completions; a trailing /v1 is ignored.";
+  "The server's address on this computer or your local network, including its port, for example http://127.0.0.1 followed by the port. Leave off /chat/completions; a trailing /v1 is ignored.";
 const HINT: Readonly<Record<string, string>> = {
   "local-ollama": HINT_WITH_PORT("http://127.0.0.1:11434"),
   "local-llamacpp": HINT_NO_PORT,
@@ -233,7 +233,7 @@ describe("first-run picker — copy (S3, the subtitle, Ruling L-h)", () => {
       expect(m.getByTestId("first-run-endpoint-hint").textContent?.trim()).toBe(hint);
       // The subtitle no longer counts steps (#1123 item 21).
       expect(m.getByTestId("first-run-subtitle").textContent?.trim()).toBe(
-        "Chat stays set to Claude. Your model server must be running on this computer for Tandem to use the model; you can also add models any time in Settings → Models.",
+        "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models.",
       );
       expect(m.queryByText(/OS keychain/)).toBeNull();
     });
@@ -242,12 +242,12 @@ describe("first-run picker — copy (S3, the subtitle, Ruling L-h)", () => {
   it("the hint names the prefill when there is one, and no port when there is none", async () => {
     const m = mount();
     expect(m.getByTestId("first-run-endpoint-hint").textContent?.trim()).toBe(
-      "The server's address on this computer, for example http://127.0.0.1:11434. Leave off /chat/completions; a trailing /v1 is ignored.",
+      "The server's address on this computer or your local network, for example http://127.0.0.1:11434. Leave off /chat/completions; a trailing /v1 is ignored.",
     );
     await choose(m, "local-other");
     const text = m.getByTestId("first-run-endpoint-hint").textContent?.trim() ?? "";
     expect(text).toBe(
-      "The server's address on this computer, including its port, for example http://127.0.0.1 followed by the port. Leave off /chat/completions; a trailing /v1 is ignored.",
+      "The server's address on this computer or your local network, including its port, for example http://127.0.0.1 followed by the port. Leave off /chat/completions; a trailing /v1 is ignored.",
     );
     expect(text).not.toMatch(/:\d{2,5}\b/);
   });

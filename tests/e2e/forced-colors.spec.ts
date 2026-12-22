@@ -5,6 +5,7 @@ import {
   cleanupFixtureDir,
   createFixtureDir,
   cssAlpha,
+  enableForcedColors,
   McpTestClient,
   openAnnotatePopup,
   submitAnnotation,
@@ -42,27 +43,6 @@ import {
  */
 
 test.describe.configure({ timeout: 90_000 });
-
-// NOT `test.use({ forcedColors: "active" })`.
-//
-// That is the documented option and it is inert here: on Playwright 1.58 with
-// bundled headless Chromium 145, `matchMedia("(forced-colors: active)")`
-// reports false under it — verified on a blank `setContent` page, so it is the
-// emulation and not anything about Tandem. It fails silently, which is the
-// dangerous shape: every assertion in this file would have run against ordinary
-// rendering and passed, reporting a criterion as covered that was never once
-// exercised. That is precisely what the guard test below exists to catch, and
-// it caught it on the first run.
-//
-// The same emulation driven straight over CDP does work, so this suite sends
-// `Emulation.setEmulatedMedia` itself. Chromium-only, which is acceptable: the
-// criterion is Windows High Contrast, and Tandem's desktop WebView is Chromium.
-async function enableForcedColors(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setEmulatedMedia", {
-    features: [{ name: "forced-colors", value: "active" }],
-  });
-}
 
 let mcp: McpTestClient;
 let tmpDir: string;

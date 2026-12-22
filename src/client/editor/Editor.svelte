@@ -11,6 +11,7 @@ import type { TandemNotification } from "../../shared/types.js";
 import { licenseStore } from "../hooks/useLicense.svelte";
 import { createTandemSettings } from "../hooks/useTandemSettings.svelte";
 import { readStoredName, subscribeToUserName } from "../hooks/useUserName";
+import { keyColumnReserve } from "../shell/key-column.js";
 import { attributeActivity } from "../status/attributed-activity";
 import { PmdAssetStore } from "../utils/pmd-assets";
 import { fetchPmdView } from "../utils/pmd-view";
@@ -201,7 +202,6 @@ $effect(() => {
       }),
       SlashCommandExtension.configure({
         onOpenChange: onSlashCommandMenuChange,
-        getFormat: () => format ?? undefined,
       }),
       FindReplaceExtension,
       SelectionDecorationExtension,
@@ -223,7 +223,7 @@ $effect(() => {
       // scratchpad becoming a `.txt` file. A captured format would stay "md" and
       // keep accepting hardBreaks into a document that is now plaintext.
       PlaintextBreaksExtension.configure({ getFormat: () => format ?? undefined }),
-      // Marks a .pmd body cannot hold (strike, underline, sup/sub, highlight):
+      // Marks a .pmd body cannot hold (underline, sup/sub, highlight):
       // the same live getter, for the same reason.
       PmdMarksExtension.configure({ getFormat: () => format ?? undefined }),
       // Draws a .pmd body's directives, ids and inline directives over their
@@ -259,7 +259,10 @@ $effect(() => {
       contextLinkHref = getInitialLinkHref(next);
       try {
         const coords = next.view.coordsAtPos(next.state.selection.head);
-        const left = Math.max(8, Math.min(coords.left, window.innerWidth - 264));
+        const left = Math.max(
+          8,
+          Math.min(coords.left, window.innerWidth - keyColumnReserve() - 264),
+        );
         const top = Math.max(8, Math.min(coords.bottom + 6, window.innerHeight - 56));
         contextLinkPosition = `position: fixed; left: ${left}px; top: ${top}px;`;
       } catch {

@@ -1,3 +1,8 @@
+import {
+  inspectOpencodePlugin,
+  type OpencodePluginState,
+  screenedOpencodeConfigPath,
+} from "../server/integrations/opencode-plugin-read.js";
 import { opencodeConfigTarget } from "../shared/integrations/client-config-paths.js";
 import type { OpencodeCliPresence } from "../shared/integrations/contract.js";
 import {
@@ -131,4 +136,66 @@ export function checkOpencodeMcpConfigOutcome(homeOverride?: string): OpencodeDo
     message: "OpenCode MCP config: Tandem entry present",
     data: { status: "ok", configured: true },
   };
+}
+
+const PLUGIN_SETUP =
+  "Run `tandem setup --apply --target=opencode` (or connect OpenCode again in the Setup Wizard)";
+
+/** Word what was found of the plugin that wakes the user's own OpenCode. */
+export function evaluateOpencodePlugin(
+  found: OpencodePluginState,
+  connected: boolean,
+): OpencodeDoctorOutcome | null {
+  const data = { state: found.state };
+  const warn = (message: string, fix: string): OpencodeDoctorOutcome => ({
+    status: "warn",
+    message: `OpenCode wake plugin: ${message}`,
+    fix,
+    data,
+  });
+  switch (found.state) {
+    case "missing":
+      // Optional, and `--without-opencode-wake` leaves it out on purpose.
+      if (!connected) return null;
+      return {
+        status: "pass",
+        message: "OpenCode wake plugin: not installed, so OpenCode looks at Tandem only when asked",
+        data,
+      };
+    case "current":
+      return { status: "pass", message: "OpenCode wake plugin: installed", data };
+    case "older":
+      return warn("from an older Tandem", PLUGIN_SETUP);
+    case "changed":
+      return warn("edited, or set to another address", PLUGIN_SETUP);
+    case "newer":
+      if (found.addressMatches) {
+        return { status: "pass", message: "OpenCode wake plugin: from a newer Tandem", data };
+      }
+      return warn(
+        "from a newer Tandem, with another address",
+        `Delete plugins/tandem-wake.js in OpenCode's settings folder. ${PLUGIN_SETUP}`,
+      );
+    case "not-ours":
+      return warn(
+        "plugins/tandem-wake.js is not Tandem's file, so Tandem leaves it alone",
+        `Rename that file. ${PLUGIN_SETUP}`,
+      );
+    case "refused":
+      return warn(
+        "could not be checked (a link, a network path or an unreadable file)",
+        "Make OpenCode's settings folder and its plugins folder ordinary folders on this computer",
+      );
+  }
+}
+
+/** Check the wake plugin's file against what setup would write for `mcpPort`. */
+export function checkOpencodePluginOutcome(
+  mcpPort: number,
+  homeOverride?: string,
+): OpencodeDoctorOutcome | null {
+  const configPath = screenedOpencodeConfigPath(homeOverride);
+  if (configPath === null) return null;
+  const connected = readOpencodeTandemEntry(configPath).tandemEntry !== undefined;
+  return evaluateOpencodePlugin(inspectOpencodePlugin(configPath, mcpPort), connected);
 }

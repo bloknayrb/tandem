@@ -87,6 +87,8 @@ export function opencodeEnv(ctx: AcpSpawnContext, password: string): NodeJS.Proc
     OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(ctx)),
     // 1.x opens an HTTP server beside the pipe. Nobody is told this password.
     OPENCODE_SERVER_PASSWORD: password,
+    // Tells the wake plugin that setup installs to stay out: this one has its own wake.
+    TANDEM_MANAGED_AGENT: "1",
   };
 }
 
