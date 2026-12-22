@@ -53,7 +53,7 @@
     1px
   );
   z-index: var(--tandem-z-base);
-  color: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-amber);
   border-top: var(--console-band) solid;
   border-top-left-radius: 60px;
   background:
@@ -76,7 +76,48 @@
 :root[data-theme="console"] .title-bar-center > div::after {
   content: "";
   flex: 1;
+  /* Uneven cuts, one of them half height, measured from the right. A bar too
+     short for them stays whole. The colours are a border image because the
+     accessibility checks can't measure text near a background image. */
+  --end: clamp(0px, (100% - 115px) * 9, 26px);
+  --cut: clamp(0px, (100% - 115px) * 9, 5px);
+  --half: clamp(0px, (100% - 115px) * 9, 40px);
+  --a: calc(var(--end) + var(--cut));
+  --b: calc(var(--a) + var(--half));
+  --c: calc(var(--b) + var(--cut));
+  --d: max(72%, 240px);
+  --e: calc(var(--d) + 5px);
+  height: 0;
   border-top: var(--console-band) solid var(--tandem-lcars-red);
+  border-image: linear-gradient(
+      to left,
+      var(--tandem-lcars-bluegrey) var(--a),
+      var(--tandem-lcars-peach) 0 var(--c),
+      var(--tandem-lcars-red) 0 var(--d),
+      var(--tandem-lcars-lilac) 0
+    )
+    1 0 0 0;
+  mask:
+    linear-gradient(
+      to left,
+      var(--tandem-lcars-ink) var(--end),
+      transparent 0 var(--a),
+      var(--tandem-lcars-ink) 0 var(--b),
+      transparent 0 var(--c),
+      var(--tandem-lcars-ink) 0 var(--d),
+      transparent 0 var(--e),
+      var(--tandem-lcars-ink) 0
+    )
+    bottom / 100% 50% no-repeat border-box,
+    linear-gradient(
+      to left,
+      var(--tandem-lcars-ink) var(--end),
+      transparent 0 var(--c),
+      var(--tandem-lcars-ink) 0 var(--d),
+      transparent 0 var(--e),
+      var(--tandem-lcars-ink) 0
+    )
+    top / 100% 50% no-repeat border-box;
   margin-left: 6px;
   pointer-events: none;
 }
@@ -355,6 +396,12 @@
   opacity: 0.65;
 }
 
+/* Large, light capitals set a panel's name apart from its small labels. */
+:root[data-theme="console"] :is(.settings-modal-sidebar-title, .shortcut-modal h2) {
+  font-size: 30px !important;
+  font-weight: 400 !important;
+  line-height: 1.15 !important;
+}
 /* Panel frames use the same asymmetric sweep and squared-off controls as
    the workspace. Keep the native modal bounds and scroll owners intact. */
 :root[data-theme="console"]
@@ -365,8 +412,8 @@
   --tandem-shadow-4: none;
   background: var(--tandem-lcars-ink) !important;
   border: 0 !important;
-  border-left: 16px solid var(--tandem-lcars-orange) !important;
-  border-block: 8px solid var(--tandem-lcars-orange) !important;
+  border-left: 16px solid var(--tandem-lcars-amber) !important;
+  border-block: 8px solid var(--tandem-lcars-amber) !important;
   border-bottom-color: var(--tandem-lcars-red) !important;
   border-radius: 32px 0 0 32px !important;
   box-shadow: 0 0 0 5px var(--tandem-lcars-ink) !important;
@@ -591,7 +638,7 @@
 }
 @media (forced-colors: none) {
   :is(.console-readout i, .rail-tab.on, .console-footer button):where([data-theme="console"] *) {
-    animation: console-light 240ms ease-out;
+    animation: console-light 240ms step-end;
   }
   @media (prefers-reduced-motion: reduce) {
     :is(.console-readout i, .rail-tab.on, .console-footer button):where([data-theme="console"] *) {
@@ -611,12 +658,10 @@
     animation-delay: 140ms;
   }
 }
+/* Panel lights switch between two levels; they never fade. */
 @keyframes console-light {
   35% {
     filter: brightness(1.35);
-  }
-  to {
-    filter: brightness(1);
   }
 }
 @keyframes tandem-console-sweep {
@@ -699,7 +744,7 @@
   margin: 0;
   padding: 0 12px 5px;
   place-items: end;
-  background: var(--tandem-lcars-orange);
+  background: var(--tandem-lcars-amber);
   color: var(--tandem-lcars-ink);
   font: 600 15px / 1.2 var(--tandem-font-sans);
   text-transform: uppercase;
@@ -711,7 +756,7 @@
   border-radius: 0;
 }
 :root[data-theme="console"] .brand-btn[aria-expanded="true"] {
-  background: var(--tandem-lcars-peach);
+  background: var(--tandem-lcars-orange);
 }
 :root[data-theme="console"] .brand-btn .titlebar-settings-dot {
   left: 6px;
@@ -750,12 +795,12 @@
   align-items: flex-start;
   padding: 0;
   color: var(--tandem-lcars-orange);
-  font: 600 18px / 24px var(--tandem-font-sans);
+  font: 400 24px / 24px var(--tandem-font-sans);
   letter-spacing: 0.08em;
 }
 :root[data-theme="console"] .brand-menu-heading::before {
   content: "";
-  color: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-amber);
   flex: 1 0 auto;
   height: 34px;
   border-top-left-radius: 34px;
@@ -770,7 +815,7 @@
   width: 24px;
   height: 24px;
   border-radius: 0 16px 16px 0;
-  background: var(--tandem-lcars-orange);
+  background: var(--tandem-lcars-amber);
 }
 :root[data-theme="console"] .brand-theme-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1002,7 +1047,46 @@
 :root[data-theme="console"] .status-dock::after {
   content: "";
   flex: 1;
+  /* Cut like the title bar's band, with the half piece on the other edge. */
+  --end: clamp(0px, (100% - 170px) * 9, 40px);
+  --cut: clamp(0px, (100% - 170px) * 9, 5px);
+  --half: clamp(0px, (100% - 170px) * 9, 64px);
+  --a: calc(var(--end) + var(--cut));
+  --b: calc(var(--a) + var(--half));
+  --c: calc(var(--b) + var(--cut));
+  --d: max(80%, 330px);
+  --e: calc(var(--d) + 5px);
+  height: 0;
   border-top: var(--console-band) solid var(--tandem-lcars-periwinkle);
+  border-image: linear-gradient(
+      to left,
+      var(--tandem-lcars-lilac) var(--a),
+      var(--tandem-lcars-bluegrey) 0 var(--c),
+      var(--tandem-lcars-periwinkle) 0 var(--d),
+      var(--tandem-lcars-blue) 0
+    )
+    1 0 0 0;
+  mask:
+    linear-gradient(
+      to left,
+      var(--tandem-lcars-ink) var(--end),
+      transparent 0 var(--a),
+      var(--tandem-lcars-ink) 0 var(--b),
+      transparent 0 var(--c),
+      var(--tandem-lcars-ink) 0 var(--d),
+      transparent 0 var(--e),
+      var(--tandem-lcars-ink) 0
+    )
+    top / 100% 50% no-repeat border-box,
+    linear-gradient(
+      to left,
+      var(--tandem-lcars-ink) var(--end),
+      transparent 0 var(--c),
+      var(--tandem-lcars-ink) 0 var(--d),
+      transparent 0 var(--e),
+      var(--tandem-lcars-ink) 0
+    )
+    bottom / 100% 50% no-repeat border-box;
   pointer-events: none;
 }
 :root[data-theme="console"] .status-dock .title-bar-mode {
@@ -1175,7 +1259,7 @@
   padding-bottom: 10px;
   flex: 0 0 clamp(44px, 9vh, 80px);
   box-sizing: border-box;
-  background: var(--tandem-lcars-orange);
+  background: var(--tandem-lcars-amber);
   border-top-right-radius: 36px;
   opacity: 1;
   font-size: 0;
@@ -1287,11 +1371,12 @@
 }
 :root[data-theme="console"] .outline-header-label {
   text-transform: uppercase;
-  background: var(--tandem-lcars-orange);
+  background: var(--tandem-lcars-amber);
   color: var(--tandem-lcars-ink);
   text-align: right;
   padding: 6px 14px;
-  font-size: 15px;
+  font: 400 26px / 1.15 var(--tandem-font-sans);
+  letter-spacing: 0.04em;
 }
 :root[data-theme="console"] .outline-search-pill {
   gap: 5px;
@@ -1339,7 +1424,7 @@
 :root[data-theme="console"] .rail-full-left li {
   --row: var(--tandem-lcars-tan);
 }
-/* Orange is reserved for the current section. */
+/* Orange is reserved for the current section. The frame uses amber. */
 :root[data-theme="console"] .rail-full-left li + li {
   margin-top: 6px;
 }
@@ -1451,9 +1536,9 @@
   border-radius: 0 24px 10px 0;
   pointer-events: none;
   background:
-    linear-gradient(var(--tandem-lcars-orange) 0 0) top / 100% 32px no-repeat,
+    linear-gradient(var(--tandem-lcars-amber) 0 0) top / 100% 32px no-repeat,
     linear-gradient(
-      var(--tandem-lcars-orange) 0 20%,
+      var(--tandem-lcars-amber) 0 20%,
       var(--tandem-lcars-ink) 20% calc(20% + 6px),
       var(--tandem-lcars-bluegrey) calc(20% + 6px) 28%,
       var(--tandem-lcars-ink) 28% calc(28% + 6px),
@@ -1477,7 +1562,7 @@
   border-radius: 0;
   min-height: 32px;
   text-transform: uppercase;
-  font-size: 14px;
+  font: 400 18px / 22px var(--tandem-font-sans);
   letter-spacing: 0.04em;
 }
 :root[data-theme="console"] .rail-tab:first-child {
@@ -1689,15 +1774,27 @@
 }
 @media (max-width: 1100px) {
   /* The toolbar gets a continuous row across the console when there is
-     insufficient room to fit it beside the outline. Terminate the upper
-     elbow above that row so the first tool never cuts into orange. */
+     insufficient room to fit it beside the outline. The frame slims to a
+     spine past that row, curving out again into the outline's title. */
+  :root[data-theme="console"] {
+    --console-spine: clamp(8px, 4vw - 18px, 20px);
+  }
   :root[data-theme="console"]:has(.tandem-fmtbar-wrap) .title-bar-spacer-fixed::before {
-    height: var(--console-band);
-    background: none;
-    border-top-left-radius: var(--console-band);
+    --bend: 14px;
+    border-left-width: var(--console-spine);
+    border-top-left-radius: 36px;
+    /* Painted under the border too, or the thin inner corner shows a seam. */
+    background:
+      radial-gradient(circle at bottom right, transparent 13px, currentColor 14px) top left /
+      var(--bend) var(--bend) no-repeat padding-box border-box,
+      radial-gradient(circle at top right, transparent 13px, currentColor 14px) bottom left /
+      var(--bend) var(--bend) no-repeat padding-box border-box;
+  }
+  :root[data-theme="console"] .console-elbow::before {
+    border-bottom-left-radius: 36px;
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap {
-    left: calc(var(--console-inset) - 4px) !important;
+    left: calc(var(--console-inset) + var(--console-spine) + 2px) !important;
   }
   :root[data-theme="console"] .tandem-fmtbar-wrap::before {
     display: none;
@@ -1771,7 +1868,7 @@
 }
 /* Leave compact, clamped and private stub layouts in charge of their own visibility. */
 :root[data-theme="console"] .tandem-annotation-card[data-density="full"] {
-  --band: var(--tandem-lcars-orange);
+  --band: var(--tandem-lcars-amber);
   /* Inline closed opacity would dim the entire header below AA. The status
      badge still distinguishes closed records. */
   opacity: 1 !important;
@@ -1917,7 +2014,7 @@
 }
 
 :root[data-theme="console"] .chat-bubble:is(.user, .claude) {
-  --channel: var(--tandem-lcars-orange);
+  --channel: var(--tandem-lcars-amber);
   /* Header and rail share the same outer grid line. A border and a
      compensating margin round differently at fractional display scales. */
   --rail-column: 1;
@@ -2140,7 +2237,7 @@
   display: inline;
 }
 :root[data-theme="console"] .ProseMirror :is(h1, h2) {
-  color: var(--tandem-lcars-orange);
+  color: var(--tandem-lcars-amber);
 }
 :root[data-theme="console"] .ProseMirror h3 {
   color: var(--tandem-lcars-peach);
@@ -2188,6 +2285,28 @@
   outline: 2px solid var(--tandem-lcars-ink);
   outline-offset: -3px;
   box-shadow: inset 0 0 0 4px var(--tandem-lcars-periwinkle);
+}
+/* Keys and lamps change colour at once, like a lit panel. */
+:root[data-theme="console"]
+  :is(
+    .title-bar-btn,
+    .brand-btn,
+    .brand-theme-sw,
+    .brand-menu-item,
+    .tab-close,
+    .rail-tab,
+    .mode-toggle button,
+    .outline-item,
+    .console-footer button,
+    .aca-btn,
+    .tandem-toolbar-ctl,
+    .chat-send-btn,
+    .settings-modal-nav-btn
+  ) {
+  transition: none;
+}
+:root[data-theme="console"] .status-dock :is(.status-dot, .claude-dot) {
+  animation-timing-function: step-end !important;
 }
 @media (forced-colors: active) {
   :root[data-theme="console"] .title-bar-spacer-fixed::before,
@@ -2271,7 +2390,15 @@
     font-size: calc(var(--tandem-editor-font-size, 17px) * 1.35);
   }
 }
+@media (max-height: 700px) {
+  :root[data-theme="console"] .outline-header-label {
+    font-size: 20px;
+  }
+}
 @media (max-width: 680px) {
+  :root[data-theme="console"] .tandem-fmtbar-wrap {
+    --group-gap: 2px;
+  }
   :root[data-theme="console"] .status-dock {
     padding-left: 0;
     right: var(--console-inset);

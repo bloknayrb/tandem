@@ -142,6 +142,7 @@ async function measure(page: Page, theme: string): Promise<Array<Pair & { ratio:
       if (t === "console") {
         for (const fill of [
           "orange",
+          "amber",
           "tan",
           "peach",
           "lilac",

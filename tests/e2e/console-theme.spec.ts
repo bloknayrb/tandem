@@ -516,6 +516,19 @@ test("a narrow Console window keeps the open tab and the new-tab menu in view", 
     });
     await page.setViewportSize({ width: 800, height: 600 });
     await boot(page);
+    // The frame slims beside the toolbar but still joins the outline's title.
+    const frame = await page.locator(".title-bar-spacer-fixed").evaluate((el) => {
+      const style = getComputedStyle(el, "::before");
+      const top = el.getBoundingClientRect().top + parseFloat(style.top);
+      const title = document.querySelector(".outline-header-label")!.getBoundingClientRect();
+      const key = document.querySelector(".tandem-fmtbar-wrap .toolbar-btn")!;
+      return {
+        gap: title.top - (top + parseFloat(style.height)),
+        overlap: title.left + parseFloat(style.borderLeftWidth) - key.getBoundingClientRect().left,
+      };
+    });
+    expect(Math.abs(frame.gap)).toBeLessThanOrEqual(1.5);
+    expect(frame.overlap).toBeLessThan(0);
     for (const width of [800, 850]) {
       await page.setViewportSize({ width, height: 600 });
       await page.locator("[data-testid='open-file-btn']").click();

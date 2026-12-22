@@ -51,7 +51,7 @@ const words = $derived.by(() => {
     gap: 10px;
     height: 30px;
     color: var(--tandem-lcars-orange);
-    font: 600 15px / 1.3 var(--tandem-font-sans);
+    font: 400 24px / 1.2 var(--tandem-font-sans);
     letter-spacing: 0.055em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -60,6 +60,7 @@ const words = $derived.by(() => {
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--tandem-lcars-tan);
+    font-size: 17px;
     font-weight: 500;
     letter-spacing: 0.02em;
     text-transform: none;
@@ -69,11 +70,14 @@ const words = $derived.by(() => {
     border-top: 3px solid var(--tandem-lcars-periwinkle);
   }
   span:last-child {
+    font-size: 16px;
+    font-weight: 500;
     color: var(--tandem-lcars-periwinkle);
   }
   @container editor-pane (width < 340px) {
     b { display: none; }
-    .console-readout { font-size: 12px; gap: 5px; }
+    .console-readout { font-size: 18px; gap: 5px; }
+    span:last-child { font-size: 13px; }
     i { flex-basis: 0; }
   }
   @container editor-pane (width < 195px) {
