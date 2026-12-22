@@ -715,7 +715,16 @@ jobs:
       - name: Check desktop third-party notices for every release target
         run: node scripts/third-party-notices/generate.mjs check-crates
 
+      # `tests/server/acp/acp-engine.test.ts` runs the managed agent under the
+      # real reaper. Elsewhere that test skips when no reaper is built;
+      # TANDEM_REQUIRE_REAPER makes this required job fail instead, so the test
+      # cannot stop running unnoticed (`tests/scripts/acp-reaper-wiring.test.ts`).
+      - name: Build reaper for the managed-agent engine test
+        run: cargo build --release --manifest-path reaper/Cargo.toml
+
       - name: Test
+        env:
+          TANDEM_REQUIRE_REAPER: "1"
         run: npm test -- --run --reporter=default --reporter=json --outputFile.json=.vitest-report.json
 
       # #1673: vitest's summary counts what it RAN, and nothing compared that

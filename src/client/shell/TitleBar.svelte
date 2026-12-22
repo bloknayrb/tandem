@@ -3,11 +3,12 @@ import { isTauriRuntime } from "@client/cowork/cowork-helpers.js";
 import type { Window as TauriWindow } from "@tauri-apps/api/window";
 import { onDestroy, onMount, type Snippet } from "svelte";
 import type { TandemMode } from "../../shared/types";
-import ModeToggle from "../editor/toolbar/ModeToggle.svelte";
 import { type ThemePreference } from "../hooks/useTandemSettings.svelte";
 import { onOutsideEvent } from "../utils/dismiss-outside";
 import { focusMenuEntryPoint, handleMenuArrowKeys } from "../utils/menuKeys";
+import CollaborationControls from "./CollaborationControls.svelte";
 import { brandMenuThemeOptions } from "./theme-options";
+import WindowControlGlyph from "./WindowControlGlyph.svelte";
 
 interface Props {
   /**
@@ -49,7 +50,7 @@ interface Props {
    */
   defaultModelLabel?: string | null;
   /** Click handler for the default-model chip. Receives no args. */
-  onOpenModelsSettings?: () => void;
+  onOpenModelsSettings?: (e: MouseEvent) => void;
 }
 
 let {
@@ -240,7 +241,11 @@ function chooseHelp() {
       aria-expanded={brandMenuOpen}
       onclick={toggleBrandMenu}
     >
-      <img class="brand-mark" src="/logo.png" alt="" width="32" height="32" />
+      {#if theme === "console"}
+        Tandem menu
+      {:else}
+        <img class="brand-mark" src="/logo.png" alt="" width="32" height="32" />
+      {/if}
       {#if isTauriRuntime() && updateAvailable}
         <span
           class="titlebar-settings-dot"
@@ -304,9 +309,12 @@ function chooseHelp() {
             role="menuitem"
             onclick={chooseHelp}
           >
-            <span>Keyboard Shortcuts</span>
+            <span>{theme === "console" ? "Shortcuts" : "Keyboard Shortcuts"}</span>
             <kbd class="brand-menu-kbd">?</kbd>
           </button>
+        {/if}
+        {#if theme === "console"}
+          <span class="brand-menu-foot" aria-hidden="true"></span>
         {/if}
       </div>
     {/if}
@@ -332,34 +340,8 @@ function chooseHelp() {
 
   <div class="title-bar-spacer" data-tauri-drag-region></div>
 
-  <div class="title-bar-actions">
-    {#if defaultModelLabel && onOpenModelsSettings}
-      <button
-        type="button"
-        class="model-chip"
-        data-testid="titlebar-default-model"
-        aria-label={`Chat is set to your local model: ${defaultModelLabel}. Open Settings → Models.`}
-        title={`Chat is set to your local model: ${defaultModelLabel}`}
-        onclick={onOpenModelsSettings}
-      >
-        <span class="model-chip-dot" aria-hidden="true"></span>
-        <span class="model-chip-label">{defaultModelLabel}</span>
-      </button>
-    {/if}
-  </div>
-
-  <!-- Keep the collaboration toggle immediately beside the native window
-       controls. Dynamic titlebar content lives to its left, so Connect/Restart,
-       source-view eligibility, and document format can no longer move this
-       control's bounding box. -->
-  {#if tandemMode && onModeChange}
-    <div
-      class="title-bar-mode"
-      class:native-window-row={isTauriRuntime()}
-      data-tauri-drag-region="false"
-    >
-      <ModeToggle {tandemMode} {onModeChange} />
-    </div>
+  {#if theme !== "console"}
+    <CollaborationControls {tandemMode} {onModeChange} {defaultModelLabel} {onOpenModelsSettings} />
   {/if}
 
   {#if isTauriRuntime()}
@@ -369,70 +351,43 @@ function chooseHelp() {
         type="button"
         class="title-bar-btn"
         aria-label="Minimize"
+        title={theme === "console" ? "Minimize" : undefined}
         disabled={win === null}
         onclick={minimize}
       >
-        <svg
-          width="10"
-          height="1"
-          viewBox="0 0 10 1"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <rect width="10" height="1" fill="currentColor" />
-        </svg>
+        {#if theme === "console"}
+          Min<span class="window-verb-tail">imize</span>
+        {:else}
+          <WindowControlGlyph kind="minimize" />
+        {/if}
       </button>
       <button
         type="button"
         class="title-bar-btn"
         aria-label={isMaximized ? "Restore" : "Maximize"}
+        title={theme === "console" ? (isMaximized ? "Restore" : "Maximize") : undefined}
         disabled={win === null}
         onclick={toggleMaximize}
       >
-        {#if isMaximized}
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 10 10"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path
-              d="M3 0H10V7H7V10H0V3H3V0ZM3 3H1V9H6V7H3V3ZM4 1V6H9V1H4Z"
-              fill="currentColor"
-            />
-          </svg>
+        {#if theme === "console"}
+          {#if isMaximized}Restore{:else}Max<span class="window-verb-tail">imize</span>{/if}
         {:else}
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 10 10"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path d="M0 0H10V10H0V0ZM1 2V9H9V2H1Z" fill="currentColor" />
-          </svg>
+          <WindowControlGlyph kind="maximize" {isMaximized}/>
         {/if}
       </button>
       <button
         type="button"
         class="title-bar-btn title-bar-close"
         aria-label="Close"
+        title={theme === "console" ? "Close" : undefined}
         disabled={win === null}
         onclick={closeWindow}
       >
-        <svg
-          width="10"
-          height="10"
-          viewBox="0 0 10 10"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            d="M1 0L0 1L4 5L0 9L1 10L5 6L9 10L10 9L6 5L10 1L9 0L5 4L1 0Z"
-            fill="currentColor"
-          />
-        </svg>
+        {#if theme === "console"}
+          Close
+        {:else}
+          <WindowControlGlyph kind="close" />
+        {/if}
       </button>
     </div>
   {/if}
@@ -702,68 +657,6 @@ function chooseHelp() {
   }
 
   .brand-theme-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .title-bar-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-2);
-    padding: 0 var(--tandem-space-2);
-    flex-shrink: 0;
-    /* Same z-index lift reason as .title-bar-center — buttons need to sit
-       above decorum's overlay drag-region to receive clicks. */
-    position: relative;
-    z-index: var(--tandem-z-titlebar);
-  }
-
-  .title-bar-mode {
-    display: inline-flex;
-    align-items: center;
-    flex: 0 0 auto;
-    position: relative;
-    z-index: var(--tandem-z-titlebar);
-  }
-  .title-bar-mode.native-window-row {
-    height: 30px;
-    margin-top: -14px;
-    align-self: flex-start;
-  }
-
-  /* #659 default-model chip. Sits in the right action cluster; clicking
-     opens Settings → Models. Compact so it doesn't crowd the toolbar; the
-     accent-tinted dot signals "active model" without occupying the same
-     visual slot as the Claude-active status dot on the brand side. */
-  .model-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 22px;
-    padding: 0 8px;
-    margin: 0 4px;
-    background: var(--tandem-surface);
-    border: 1px solid var(--tandem-border);
-    border-radius: var(--tandem-r-pill);
-    color: var(--tandem-fg-muted);
-    font-size: 11px;
-    font-weight: 500;
-    cursor: pointer;
-    max-width: 160px;
-  }
-  .model-chip:hover {
-    background: var(--tandem-surface-muted);
-    color: var(--tandem-fg);
-  }
-  .model-chip-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: var(--tandem-r-circle);
-    background: var(--tandem-accent);
-    flex-shrink: 0;
-  }
-  .model-chip-label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

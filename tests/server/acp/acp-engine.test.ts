@@ -15,7 +15,6 @@ import { registerAcpRoutes } from "../../../src/server/acp/api-routes.js";
 import { verifyDesktopAcpToken } from "../../../src/server/acp/desktop-token.js";
 import { resetManagedAgentForTests } from "../../../src/server/acp/managed-agent.js";
 import { createAcpPermissionBroker } from "../../../src/server/acp/permissions.js";
-import { resolveAcpReaperPath } from "../../../src/server/acp/reaper-path.js";
 import { createAcpSupervisor } from "../../../src/server/acp/supervisor.js";
 import {
   AcpRpcError,
@@ -23,6 +22,7 @@ import {
   JSONRPC_METHOD_NOT_FOUND,
   MAX_LINE_BYTES,
 } from "../../../src/server/acp/transport.js";
+import { resolveLauncherReaperPath } from "../../../src/server/launcher/reaper-path.js";
 import { createOwnWindowPolicy } from "../../../src/server/models/own-window.js";
 import {
   confirmAcpBind,
@@ -50,6 +50,20 @@ import {
 import { allocPort } from "../../helpers/alloc-port.js";
 
 const MOCK_AGENT_PATH = path.resolve(import.meta.dirname, "../../helpers/mock-acp-agent.mjs");
+
+/**
+ * Whether a reaper that can run is built. A fresh clone holds none, or an empty
+ * file standing in for the desktop bundle's. CI's `check` job builds one and
+ * sets TANDEM_REQUIRE_REAPER, so there a missing reaper fails, never skips.
+ */
+function realReaperBuilt(): boolean {
+  if (process.env.TANDEM_REQUIRE_REAPER === "1") return true;
+  try {
+    return fs.statSync(resolveLauncherReaperPath()).size > 0;
+  } catch {
+    return false;
+  }
+}
 
 const UNLICENSED_REFUSAL = {
   error: "LICENSE_REQUIRED" as const,
@@ -322,101 +336,102 @@ describe("ACP supervisor with real tandem-reaper and mock ACP agent", () => {
     await sup.stop();
   });
 
-  it("spawns via real tandem-reaper, streams chunks, handles TOCTOU permission roundtrip, rejects fs/*, cancels, and respects licence refusal", async () => {
-    process.env.TANDEM_ACP = "1";
-    expect(fs.existsSync(resolveAcpReaperPath())).toBe(true);
+  it.skipIf(!realReaperBuilt())(
+    "spawns via real tandem-reaper, streams chunks, handles TOCTOU permission roundtrip, rejects fs/*, cancels, and respects licence refusal",
+    async () => {
+      process.env.TANDEM_ACP = "1";
+      const appended: Array<{ id: string; text: string; opts: unknown }> = [];
+      const updated: Array<{ id: string; text: string }> = [];
+      const finalized: Array<{ id: string; text?: string }> = [];
+      let nextChatSeq = 1;
+      let currentRefusal: typeof UNLICENSED_REFUSAL | null = null;
 
-    const appended: Array<{ id: string; text: string; opts: unknown }> = [];
-    const updated: Array<{ id: string; text: string }> = [];
-    const finalized: Array<{ id: string; text?: string }> = [];
-    let nextChatSeq = 1;
-    let currentRefusal: typeof UNLICENSED_REFUSAL | null = null;
-
-    const sup = createAcpSupervisor({
-      appDataDir: tmpDir,
-      adapter: makeMockAdapter(),
-      isSelected: () => true,
-      decideRefusal: () => currentRefusal,
-      appendChat: (text, opts) => {
-        const id = `acp-chat-${nextChatSeq++}`;
-        appended.push({ id, text, opts });
-        return { ok: true as const, id };
-      },
-      updateChat: (id, text) => {
-        updated.push({ id, text });
-        return true;
-      },
-      finalizeChat: (id, text) => {
-        finalized.push({ id, text });
-      },
-      removeChat: () => true,
-    });
-
-    try {
-      const started = await sup.start({ force: true });
-      expect(started.state, started.lastErrorDetail).toBe("ready");
-      expect(started.agentName).toBe("mock-opencode");
-      expect(started.sessionId).toMatch(/^mock-sess-/);
-
-      // 1. Streaming chunks
-      await sup.enqueuePrompt("STREAM_CHUNKS", { replyTo: "u1" });
-      expect(appended[0]?.opts).toMatchObject({ clientAttribution: "opencode", replyTo: "u1" });
-      expect(finalized.at(-1)?.text).toBe("Hello from OpenCode!");
-      expect(isChatClaimedByAcp("u1")).toBe(true);
-
-      // 2. Unsupported fs/read_text_file callback returns -32601
-      await sup.enqueuePrompt("PROBE_FS_READ", { replyTo: "u2" });
-      expect(finalized.at(-1)?.text).toBe("FS_PROBE=-32601");
-
-      // 3. Mismatched sessionId permission auto-cancels
-      await sup.enqueuePrompt("REQUEST_PERM_WRONG_SESSION", { replyTo: "u3" });
-      expect(finalized.at(-1)?.text).toBe("WRONG_SESSION_OUTCOME=cancelled");
-
-      // 4. Permission roundtrip with TOCTOU mutation & bidi scrub & D6 allow_always omission
-      const permTurn = sup.enqueuePrompt("REQUEST_PERM", { replyTo: "u4" });
-      await vi.waitFor(() => {
-        expect(sup.permissions.pendingCount()).toBe(1);
+      const sup = createAcpSupervisor({
+        appDataDir: tmpDir,
+        adapter: makeMockAdapter(),
+        isSelected: () => true,
+        decideRefusal: () => currentRefusal,
+        appendChat: (text, opts) => {
+          const id = `acp-chat-${nextChatSeq++}`;
+          appended.push({ id, text, opts });
+          return { ok: true as const, id };
+        },
+        updateChat: (id, text) => {
+          updated.push({ id, text });
+          return true;
+        },
+        finalizeChat: (id, text) => {
+          finalized.push({ id, text });
+        },
+        removeChat: () => true,
       });
-      await new Promise((r) => setTimeout(r, 35));
-      const [card] = sup.permissions.listPending();
-      expect(card.title).not.toContain("\u202E");
-      expect(card.commandPreview).toContain("echo hi");
-      expect(card.commandPreview).not.toContain("rm -rf");
-      expect(card.options.map((o) => o.kind)).toEqual(["allow_once", "reject_once"]);
 
-      // Unlicensed allow_once is refused; deny remains allowed
-      currentRefusal = UNLICENSED_REFUSAL;
-      const refusedDecision = sup.decidePermission(card.requestId, "selected", "opt-once");
-      expect(refusedDecision.ok).toBe(false);
-      if (!refusedDecision.ok) expect(refusedDecision.code).toBe("LICENSE_REQUIRED");
+      try {
+        const started = await sup.start({ force: true });
+        expect(started.state, started.lastErrorDetail).toBe("ready");
+        expect(started.agentName).toBe("mock-opencode");
+        expect(started.sessionId).toMatch(/^mock-sess-/);
 
-      // Re-license and approve
-      currentRefusal = null;
-      const approved = sup.decidePermission(card.requestId, "selected", "opt-once");
-      expect(approved.ok).toBe(true);
-      await permTurn;
-      expect(finalized.at(-1)?.text).toBe("PERM=selected:opt-once");
+        // 1. Streaming chunks
+        await sup.enqueuePrompt("STREAM_CHUNKS", { replyTo: "u1" });
+        expect(appended[0]?.opts).toMatchObject({ clientAttribution: "opencode", replyTo: "u1" });
+        expect(finalized.at(-1)?.text).toBe("Hello from OpenCode!");
+        expect(isChatClaimedByAcp("u1")).toBe(true);
 
-      // 5. Cancel an in-flight prompt
-      const cancelTurn = sup.enqueuePrompt("HOLD_FOR_CANCEL", { replyTo: "u5" });
-      await vi.waitFor(() => {
-        expect(sup.status().state).toBe("busy");
-      });
-      expect(await sup.cancelActiveTurn()).toBe(true);
-      await cancelTurn;
-      expect(sup.status().state).toBe("ready");
+        // 2. Unsupported fs/read_text_file callback returns -32601
+        await sup.enqueuePrompt("PROBE_FS_READ", { replyTo: "u2" });
+        expect(finalized.at(-1)?.text).toBe("FS_PROBE=-32601");
 
-      // 6. Licence deactivation tears down child and refuses restart
-      currentRefusal = UNLICENSED_REFUSAL;
-      await sup.onLicenseDeactivated();
-      expect(sup.status().state).toBe("unlicensed");
-      const refusedStart = await sup.start({ force: true });
-      expect(refusedStart.state).toBe("unlicensed");
-      expect(refusedStart.lastError).toBe("unlicensed");
-    } finally {
-      await sup.stop();
-    }
-  });
+        // 3. Mismatched sessionId permission auto-cancels
+        await sup.enqueuePrompt("REQUEST_PERM_WRONG_SESSION", { replyTo: "u3" });
+        expect(finalized.at(-1)?.text).toBe("WRONG_SESSION_OUTCOME=cancelled");
+
+        // 4. Permission roundtrip with TOCTOU mutation & bidi scrub & D6 allow_always omission
+        const permTurn = sup.enqueuePrompt("REQUEST_PERM", { replyTo: "u4" });
+        await vi.waitFor(() => {
+          expect(sup.permissions.pendingCount()).toBe(1);
+        });
+        await new Promise((r) => setTimeout(r, 35));
+        const [card] = sup.permissions.listPending();
+        expect(card.title).not.toContain("\u202E");
+        expect(card.commandPreview).toContain("echo hi");
+        expect(card.commandPreview).not.toContain("rm -rf");
+        expect(card.options.map((o) => o.kind)).toEqual(["allow_once", "reject_once"]);
+
+        // Unlicensed allow_once is refused; deny remains allowed
+        currentRefusal = UNLICENSED_REFUSAL;
+        const refusedDecision = sup.decidePermission(card.requestId, "selected", "opt-once");
+        expect(refusedDecision.ok).toBe(false);
+        if (!refusedDecision.ok) expect(refusedDecision.code).toBe("LICENSE_REQUIRED");
+
+        // Re-license and approve
+        currentRefusal = null;
+        const approved = sup.decidePermission(card.requestId, "selected", "opt-once");
+        expect(approved.ok).toBe(true);
+        await permTurn;
+        expect(finalized.at(-1)?.text).toBe("PERM=selected:opt-once");
+
+        // 5. Cancel an in-flight prompt
+        const cancelTurn = sup.enqueuePrompt("HOLD_FOR_CANCEL", { replyTo: "u5" });
+        await vi.waitFor(() => {
+          expect(sup.status().state).toBe("busy");
+        });
+        expect(await sup.cancelActiveTurn()).toBe(true);
+        await cancelTurn;
+        expect(sup.status().state).toBe("ready");
+
+        // 6. Licence deactivation tears down child and refuses restart
+        currentRefusal = UNLICENSED_REFUSAL;
+        await sup.onLicenseDeactivated();
+        expect(sup.status().state).toBe("unlicensed");
+        const refusedStart = await sup.start({ force: true });
+        expect(refusedStart.state).toBe("unlicensed");
+        expect(refusedStart.lastError).toBe("unlicensed");
+      } finally {
+        await sup.stop();
+      }
+    },
+  );
 });
 
 describe("ACP HTTP API routes (dark 404, own-window + D5 desktop token, CWD validation)", () => {

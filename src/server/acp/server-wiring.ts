@@ -35,10 +35,6 @@ let acpSupervisor: AcpSupervisor | null = null;
 let onSwitchCallback: ((agent: "claude" | "opencode") => Promise<void> | void) | undefined;
 let unsubLocalPeriod: (() => void) | null = null;
 
-export function getAcpSupervisor(): AcpSupervisor | null {
-  return acpSupervisor;
-}
-
 /** Prime `managed-agent.json` BEFORE Claude's launcher boots (no-op while dark). */
 export function primeAcpManagedAgent(appDataDir?: string): void {
   if (!acpEnabled()) return;

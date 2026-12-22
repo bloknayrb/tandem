@@ -34,6 +34,10 @@ export function scrubExistingInstalls(req: PeerRequest, installs: ExistingMcpIns
       : { channelValidation: scrubValidation(install.channelValidation) }),
     ...(install.tandemCurrency && { tandemCurrency: scrubCurrency(install.tandemCurrency) }),
     ...(install.channelCurrency && { channelCurrency: scrubCurrency(install.channelCurrency) }),
+    ...(install.tandemDisabled ? { tandemDisabled: true as const } : {}),
+    ...(install.manualEditFile === "opencode.json" || install.manualEditFile === "opencode.jsonc"
+      ? { manualEditFile: install.manualEditFile }
+      : {}),
     ...(install.errorMessage === undefined
       ? {}
       : { errorMessage: "Could not read the configuration file." }),

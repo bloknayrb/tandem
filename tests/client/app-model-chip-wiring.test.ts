@@ -25,7 +25,10 @@ describe("App's title-bar chip wiring (#1123 L2)", () => {
   });
 
   it("passes the title bar no label while dark", () => {
-    expect(count(/defaultModelLabel=\{BYO_MODELS_ENABLED \? defaultModelLabel : null\}/)).toBe(1);
+    expect(
+      count(/const modelChip = \$derived\(BYO_MODELS_ENABLED \? defaultModelLabel : null\)/),
+    ).toBe(1);
+    expect(count(/defaultModelLabel=\{modelChip\}/)).toBe(2);
   });
 
   it("the chat setting is the pill's, and null while dark", () => {

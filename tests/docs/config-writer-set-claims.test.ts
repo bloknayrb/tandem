@@ -194,13 +194,14 @@ const WRITER_SITES: Record<
       "entry in docs/security.md so the accepted scope is unchanged.",
   },
   "src/server/integrations/opencode-config.ts": {
-    sites: 4,
+    sites: 3,
     disposition: "covered",
     why:
       "ADR-060 D3 (#2764, re-accepted by Bryan 2026-12-20): isolated writer/remover for OpenCode's " +
-      "`opencode.json` (two `atomicWriteOpencodeJson` calls, plus its internal `writeFile` and " +
-      "`rename`). Enforces `assertPathSafe`, refuses symlinks and comment-bearing `.jsonc`, " +
-      "backs up via `reserveBackup`, and never imports `token-file.ts`.",
+      "`opencode.json` (one `atomicWriteOpencodeJson` call, plus its internal `writeFile` and " +
+      "`rename`). Reads the `opencode.jsonc` beside it and never writes it. Enforces " +
+      "`assertPathSafe`, refuses symlinks and an `opencode.json` holding comments, backs up via " +
+      "`reserveBackup`, and never imports `token-file.ts`.",
   },
   "src/server/integrations/walkthrough.ts": {
     sites: 1,
@@ -237,7 +238,7 @@ const WRITER_SITES: Record<
  * writer set repo-wide without pinning every unrelated `writeFile` in `src/`.
  */
 const CONFIG_API =
-  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeOpencodeTandemEntry|removeTargetConfigEntries|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigPath|opencodeConfigTarget)\b/;
+  /\b(applyConfig|applyConfigWithToken|applyOpencodeConfig|removeConfigEntries|removeOpencodeTandemEntry|removeOpencodeTandemEntryOrThrow|removeOpencodeConfigEntryForScrub|rotateOpencodeToken|removeTargetConfigEntries|readConfigForMutation|refreshMcpEntryBinary|refreshAllMcpEntryBinaries|detectTargets|claudeCodeConfigPath|claudeDesktopConfigPath|claudeDesktopConfigTarget|opencodeConfigTarget)\b/;
 
 const CONFIG_API_REFERENCES = [
   "src/cli/doctor-opencode.ts",
@@ -246,6 +247,9 @@ const CONFIG_API_REFERENCES = [
   "src/cli/setup.ts",
   "src/cli/uninstall-scrub.ts",
   "src/server/integrations/api-routes.ts",
+  // #2764: the apply route's OpenCode item, split out of `api-routes.ts`. It
+  // writes through `opencode-config.ts`, so the writer set is unchanged.
+  "src/server/integrations/apply-item.ts",
   "src/server/integrations/apply.ts",
   "src/server/integrations/existing-config.ts",
   "src/server/integrations/opencode-config.ts",
@@ -324,7 +328,7 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   "src/server/integrations/apply.ts": 10,
   "src/server/integrations/backup.ts": 3,
   "src/server/integrations/install-claude-cli.ts": 2,
-  "src/server/integrations/opencode-config.ts": 4,
+  "src/server/integrations/opencode-config.ts": 3,
   "src/server/integrations/storage.ts": 8,
   // #2198: `v1-walkthrough.json`, same app-data root, never a Claude config.
   "src/server/integrations/bridge-copy.ts": 2,

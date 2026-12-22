@@ -93,6 +93,7 @@
  */
 
 import type * as Y from "yjs";
+import { attributionField, type ClientAttribution } from "../../shared/client-attribution.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import { withBrowser, withMcp } from "../../shared/origins.js";
 import type { AnchoredRangeResult } from "../../shared/positions/index.js";
@@ -109,7 +110,6 @@ import type {
   AnnotationReply,
   AnnotationStatus,
   AnnotationType,
-  ClientAttribution,
 } from "../../shared/types.js";
 import {
   generateAnnotationId,
@@ -1417,7 +1417,7 @@ function writeReply(
   thread?: ReplyThreadFields,
   clientAttribution?: ClientAttribution,
 ): ReplyResult {
-  // #1295 L3: bound text at the model layer at the same REPLY_TEXT_MAX as the durable schema.
+  // #1295 L3, #1626: each field at the durable schema's own cap, so no reply is lost at reload.
   if (text.length > REPLY_TEXT_MAX) return { kind: "too-long", max: REPLY_TEXT_MAX };
   if (suggestedText !== undefined && suggestedText.length > REPLY_TEXT_MAX) {
     return { kind: "too-long", max: REPLY_TEXT_MAX };
@@ -1472,7 +1472,7 @@ function writeReply(
       : {}),
     // #1123 M3: agent byline, local-model collaborator only. Absent ⇒ omitted.
     ...(agentIdentity ? { agentIdentity } : {}),
-    ...(clientAttribution ? { clientAttribution } : {}),
+    ...attributionField(clientAttribution),
     // #1626: the refined proposal, over the PARENT's range. Only reachable from
     // `replyForClaude`, which screens that range first; `addUserReply` passes
     // nothing, so the key is omitted entirely on the user path.

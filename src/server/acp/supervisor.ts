@@ -7,8 +7,10 @@ import type {
   AcpSupervisorState,
 } from "../../shared/acp/contract.js";
 import { DEFAULT_MCP_PORT } from "../../shared/constants.js";
+import { REAPER_NOT_FOUND_MARKER } from "../../shared/launcher/contract.js";
 import { shouldForwardExternally, subscribe, unsubscribe } from "../events/queue.js";
 import type { TandemEvent } from "../events/types.js";
+import { resolveLauncherReaperPath } from "../launcher/reaper-path.js";
 import { childEnv, homeCwd, resolveRouteCwd } from "../launcher/supervisor.js";
 import { type AiRefusal, aiRefusal } from "../license/ai-refusal.js";
 import {
@@ -28,15 +30,15 @@ import { gracefulStopAcpChild } from "./child-stop.js";
 import { getManagedAgent, isAcpManagedAgentSelected } from "./managed-agent.js";
 import { createAcpPermissionBroker } from "./permissions.js";
 import {
-  ACP_PROTOCOL_VERSION,
   AcpInitializeResultSchema,
   AcpPromptResultSchema,
   AcpRequestPermissionParamsSchema,
   AcpSessionNewResultSchema,
   AcpSessionUpdateParamsSchema,
+  configOptionSummary,
   extractChunkText,
+  INITIALIZE_PARAMS,
 } from "./protocol.js";
-import { ACP_REAPER_NOT_FOUND_MARKER, resolveAcpReaperPath } from "./reaper-path.js";
 import type { AcpSupervisor, AcpSupervisorOptions } from "./supervisor-types.js";
 import {
   AcpRpcError,
@@ -69,6 +71,8 @@ const TURN_WATCHDOG_MS = 180_000;
 const STREAM_FLUSH_MS = 150;
 const STDERR_TAIL_LIMIT = 4_096;
 
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
 interface QueuedPrompt {
   text: string;
   replyTo?: string;
@@ -87,7 +91,7 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
   const adapter = opts.adapter ?? createOpenCodeAdapter();
   const mcpPort = opts.mcpPort ?? DEFAULT_MCP_PORT;
   const appDataDir = opts.appDataDir ?? resolveAppDataDir();
-  const getReaperPath = opts.reaperPath ?? resolveAcpReaperPath;
+  const getReaperPath = opts.reaperPath ?? resolveLauncherReaperPath;
   const getDecideRefusal = opts.decideRefusal ?? aiRefusal;
   const readSettings = opts.readSettings ?? (() => readAcpSettings(appDataDir));
   const isSelected = opts.isSelected ?? isAcpManagedAgentSelected;
@@ -224,21 +228,32 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     };
   };
 
+  /** Post the turn's text so far as the agent's reply to the message it answers. */
+  const appendTurnChat = (extra: { inProgress?: true } = {}) => {
+    const chatOpts = {
+      clientAttribution: "opencode" as const,
+      ...extra,
+      ...(turnReplyTo ? { replyTo: turnReplyTo } : {}),
+      ...(turnDocumentId ? { documentId: turnDocumentId } : {}),
+    };
+    return opts.appendChat
+      ? opts.appendChat(turnAccumulatedText, chatOpts)
+      : appendClaudeChatMessage(turnAccumulatedText, chatOpts);
+  };
+
+  /** Finish the streamed reply, or take it back when the turn said nothing. */
+  const settleStreamedChat = (chatId: string): void => {
+    if (turnAccumulatedText.trim().length > 0) finalizeChat(chatId, turnAccumulatedText);
+    else removeChat(chatId);
+  };
+
   const flushStreamText = (): void => {
     clearStreamTimer();
     if (!turnActive || turnCancelling) return;
     if (turnAccumulatedText.length === 0) return;
     if (getDecideRefusal() !== null) return;
     if (turnChatId === null) {
-      const chatOpts = {
-        clientAttribution: "opencode" as const,
-        inProgress: true as const,
-        ...(turnReplyTo ? { replyTo: turnReplyTo } : {}),
-        ...(turnDocumentId ? { documentId: turnDocumentId } : {}),
-      };
-      const res = opts.appendChat
-        ? opts.appendChat(turnAccumulatedText, chatOpts)
-        : appendClaudeChatMessage(turnAccumulatedText, chatOpts);
+      const res = appendTurnChat({ inProgress: true });
       if (res.ok) turnChatId = res.id;
       return;
     }
@@ -262,11 +277,7 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
       return;
     }
     if (update.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
-      configOptions = update.configOptions.map((c) => ({
-        id: c.id,
-        name: c.name ?? c.id,
-        ...(c.currentValue !== undefined ? { currentValue: c.currentValue } : {}),
-      }));
+      configOptions = update.configOptions.map(configOptionSummary);
       emitStatus();
       return;
     }
@@ -322,8 +333,7 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     turnActive = false;
     turnCancelling = false;
     if (turnChatId !== null) {
-      if (turnAccumulatedText.trim().length > 0) finalizeChat(turnChatId, turnAccumulatedText);
-      else removeChat(turnChatId);
+      settleStreamedChat(turnChatId);
       turnChatId = null;
     }
     turnAccumulatedText = "";
@@ -347,43 +357,122 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     return homeCwd();
   };
 
-  const startInternal = async (force = false): Promise<AcpStatusResponse> => {
+  const failStart = (
+    nextState: "error" | "unavailable",
+    code: AcpErrorCode,
+    detail: string | undefined,
+  ): AcpStatusResponse => {
+    lastError = code;
+    lastErrorDetail = detail;
+    state = nextState;
+    emitStatus();
+    return status();
+  };
+
+  /** True when the agent must not start; the state then says why. */
+  const startRefused = (force: boolean): boolean => {
     if (!acpEnabled()) {
       state = "unavailable";
-      return status();
+      return true;
     }
     const refusal = getDecideRefusal();
-    if (refusal !== null) return recordUnlicensed(refusal);
+    if (refusal !== null) {
+      recordUnlicensed(refusal);
+      return true;
+    }
     activeRefusal = null;
-    const settings = readSettings();
-    if (!force && (settings.startMode === "off" || inLocalPeriod())) {
+    if (!force && (readSettings().startMode === "off" || inLocalPeriod())) {
       state = "stopped";
       emitStatus();
-      return status();
+      return true;
     }
+    return false;
+  };
+
+  /** The reaper command line for the agent, or null once the failure is recorded. */
+  const resolveSpawnCommand = () => {
+    const launch = adapter.resolveLaunch();
+    if (!launch.ok) {
+      failStart("unavailable", launch.code, launch.detail);
+      return null;
+    }
+    try {
+      const reaperBin = getReaperPath();
+      const { command, args, envOverrides } = launch.spec;
+      return { reaperBin, args: [String(process.pid), command, ...args], envOverrides };
+    } catch (err) {
+      failStart(
+        "error",
+        "reaper-missing",
+        err instanceof Error ? err.message : REAPER_NOT_FOUND_MARKER,
+      );
+      return null;
+    }
+  };
+
+  const watchChildExit = (proc: ChildProcess, epoch: number): void => {
+    proc.on("exit", (code) => {
+      if (epoch !== spawnEpoch) return;
+      if (stopping) {
+        cleanupChildState("stopped");
+        return;
+      }
+      const errCode = adapter.classifyError(stderrTail, code);
+      cleanupChildState("error", {
+        code: errCode,
+        detail: stderrTail.trim().slice(-400) || `ACP agent exited with code ${code ?? "null"}`,
+      });
+    });
+
+    proc.on("error", (err) => {
+      if (epoch !== spawnEpoch) return;
+      cleanupChildState("error", { code: "spawn-failed", detail: err.message });
+    });
+  };
+
+  /** Initialize the agent and open its session; a failure stops the child. */
+  const handshake = async (
+    tx: AcpTransport,
+    bind: AcpSpawnBind,
+    cwd: string,
+    epoch: number,
+  ): Promise<void> => {
+    try {
+      const initRaw = await tx.request("initialize", INITIALIZE_PARAMS, HANDSHAKE_TIMEOUT_MS);
+      if (epoch !== spawnEpoch) return;
+      const initRes = AcpInitializeResultSchema.parse(initRaw);
+      agentName = initRes.agentInfo?.name ?? adapter.displayName;
+      agentVersion = initRes.agentInfo?.version;
+
+      const mcpServers = adapter.buildMcpServers({
+        mcpBaseUrl: `http://127.0.0.1:${mcpPort}`,
+        acpHandle: bind.handle,
+        stdioBridge: opts.stdioBridge?.() ?? null,
+      });
+
+      const sessRaw = await tx.request("session/new", { cwd, mcpServers }, HANDSHAKE_TIMEOUT_MS);
+      if (epoch !== spawnEpoch) return;
+      const sessRes = AcpSessionNewResultSchema.parse(sessRaw);
+      activeSessionId = sessRes.sessionId;
+      configOptions = sessRes.configOptions?.map(configOptionSummary);
+      state = "ready";
+      emitStatus();
+      scheduleIdleStop();
+      void pumpQueue();
+    } catch (err) {
+      if (epoch !== spawnEpoch) return;
+      await stopWithError("handshake-failed", errorText(err));
+    }
+  };
+
+  const startInternal = async (force = false): Promise<AcpStatusResponse> => {
+    if (startRefused(force)) return status();
     if (child !== null && (state === "ready" || state === "busy")) {
       return status();
     }
 
-    const launch = adapter.resolveLaunch();
-    if (!launch.ok) {
-      lastError = launch.code;
-      lastErrorDetail = launch.detail;
-      state = "unavailable";
-      emitStatus();
-      return status();
-    }
-
-    let reaperBin: string;
-    try {
-      reaperBin = getReaperPath();
-    } catch (err) {
-      lastError = "reaper-missing";
-      lastErrorDetail = err instanceof Error ? err.message : ACP_REAPER_NOT_FOUND_MARKER;
-      state = "error";
-      emitStatus();
-      return status();
-    }
+    const command = resolveSpawnCommand();
+    if (command === null) return status();
 
     const cwd = resolveEffectiveCwd();
     activeCwd = cwd;
@@ -398,23 +487,18 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     const bind = registerAcpSpawn({ agentId: adapter.agentRecordId });
     spawnBind = bind;
 
-    const env = { ...childEnv(), ...launch.spec.envOverrides };
     let proc: ChildProcess;
     try {
-      proc = spawn(reaperBin, [String(process.pid), launch.spec.command, ...launch.spec.args], {
+      proc = spawn(command.reaperBin, command.args, {
         cwd,
-        env,
+        env: { ...childEnv(), ...command.envOverrides },
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
       });
     } catch (err) {
       endAcpSpawn(bind);
       spawnBind = null;
-      lastError = "spawn-failed";
-      lastErrorDetail = err instanceof Error ? err.message : String(err);
-      state = "error";
-      emitStatus();
-      return status();
+      return failStart("error", "spawn-failed", errorText(err));
     }
 
     child = proc;
@@ -449,68 +533,9 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     });
     transport = tx;
 
-    proc.on("exit", (code) => {
-      if (epoch !== spawnEpoch) return;
-      if (stopping) {
-        cleanupChildState("stopped");
-        return;
-      }
-      const errCode = adapter.classifyError(stderrTail, code);
-      cleanupChildState("error", {
-        code: errCode,
-        detail: stderrTail.trim().slice(-400) || `ACP agent exited with code ${code ?? "null"}`,
-      });
-    });
-
-    proc.on("error", (err) => {
-      if (epoch !== spawnEpoch) return;
-      cleanupChildState("error", { code: "spawn-failed", detail: err.message });
-    });
-
-    try {
-      const initRaw = await tx.request(
-        "initialize",
-        {
-          protocolVersion: ACP_PROTOCOL_VERSION,
-          clientInfo: { name: "tandem-editor", version: "1.0.0" },
-          clientCapabilities: {
-            fs: { readTextFile: false, writeTextFile: false },
-            terminal: false,
-          },
-        },
-        HANDSHAKE_TIMEOUT_MS,
-      );
-      if (epoch !== spawnEpoch) return status();
-      const initRes = AcpInitializeResultSchema.parse(initRaw);
-      agentName = initRes.agentInfo?.name ?? adapter.displayName;
-      agentVersion = initRes.agentInfo?.version;
-
-      const mcpServers = adapter.buildMcpServers({
-        mcpBaseUrl: `http://127.0.0.1:${mcpPort}`,
-        acpHandle: bind.handle,
-        stdioBridge: opts.stdioBridge?.() ?? null,
-      });
-
-      const sessRaw = await tx.request("session/new", { cwd, mcpServers }, HANDSHAKE_TIMEOUT_MS);
-      if (epoch !== spawnEpoch) return status();
-      const sessRes = AcpSessionNewResultSchema.parse(sessRaw);
-      activeSessionId = sessRes.sessionId;
-      configOptions = sessRes.configOptions?.map((c) => ({
-        id: c.id,
-        name: c.name ?? c.id,
-        ...(c.currentValue !== undefined ? { currentValue: c.currentValue } : {}),
-      }));
-      state = "ready";
-      emitStatus();
-      scheduleIdleStop();
-      void pumpQueue();
-      return status();
-    } catch (err) {
-      if (epoch !== spawnEpoch) return status();
-      const detail = err instanceof Error ? err.message : String(err);
-      await stopWithError("handshake-failed", detail);
-      return status();
-    }
+    watchChildExit(proc, epoch);
+    await handshake(tx, bind, cwd, epoch);
+    return status();
   };
 
   const abortInFlightHandshake = (): void => {
@@ -575,6 +600,29 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
     return true;
   };
 
+  /** Post what the turn said and return to `ready`. */
+  const finishTurn = (): void => {
+    if (turnChatId !== null) {
+      settleStreamedChat(turnChatId);
+    } else if (
+      turnAccumulatedText.trim().length > 0 &&
+      !turnCancelling &&
+      getDecideRefusal() === null
+    ) {
+      const res = appendTurnChat();
+      if (res.ok) finalizeChat(res.id, turnAccumulatedText);
+    }
+    turnActive = false;
+    turnCancelling = false;
+    turnChatId = null;
+    turnAccumulatedText = "";
+    if (state === "busy") {
+      state = "ready";
+      emitStatus();
+      scheduleIdleStop();
+    }
+  };
+
   const runPrompt = async (item: QueuedPrompt): Promise<void> => {
     const refusal = getDecideRefusal();
     if (refusal !== null) {
@@ -612,36 +660,7 @@ export function createAcpSupervisor(opts: AcpSupervisorOptions = {}): AcpSupervi
       clearStreamTimer();
       clearWatchdog();
       if (epoch === spawnEpoch) {
-        if (turnChatId !== null) {
-          if (turnAccumulatedText.trim().length > 0) {
-            finalizeChat(turnChatId, turnAccumulatedText);
-          } else {
-            removeChat(turnChatId);
-          }
-        } else if (
-          turnAccumulatedText.trim().length > 0 &&
-          !turnCancelling &&
-          getDecideRefusal() === null
-        ) {
-          const chatOpts = {
-            clientAttribution: "opencode" as const,
-            ...(turnReplyTo ? { replyTo: turnReplyTo } : {}),
-            ...(turnDocumentId ? { documentId: turnDocumentId } : {}),
-          };
-          const res = opts.appendChat
-            ? opts.appendChat(turnAccumulatedText, chatOpts)
-            : appendClaudeChatMessage(turnAccumulatedText, chatOpts);
-          if (res.ok) finalizeChat(res.id, turnAccumulatedText);
-        }
-        turnActive = false;
-        turnCancelling = false;
-        turnChatId = null;
-        turnAccumulatedText = "";
-        if (state === "busy") {
-          state = "ready";
-          emitStatus();
-          scheduleIdleStop();
-        }
+        finishTurn();
       }
     }
   };

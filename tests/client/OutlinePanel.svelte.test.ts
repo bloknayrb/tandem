@@ -2,7 +2,7 @@
 
 import { render } from "@testing-library/svelte";
 import type { ComponentProps } from "svelte";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import OutlinePanel from "../../src/client/components/OutlinePanel.svelte";
 import type { HeadingEntry } from "../../src/client/utils/headings";
 
@@ -57,5 +57,52 @@ describe("OutlinePanel headings prop (#832)", () => {
     await expect(rerender(baseProps({ headings: [heading(1, "A", 0)] }))).resolves.not.toThrow();
 
     expect(container.querySelectorAll('[data-testid^="outline-heading-"]')).toHaveLength(1);
+  });
+});
+
+describe("OutlinePanel current section while typing", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("measures the headings once after a run of document resizes, not on each", () => {
+    vi.useFakeTimers();
+    let resize = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const coordsAtPos = vi.fn(() => ({ top: 0 }));
+    const scroller = document.createElement("div");
+    scroller.className = "editor-scroll";
+    const dom = scroller.appendChild(document.createElement("div"));
+    const editor = {
+      isDestroyed: false,
+      state: { doc: { content: { size: 1 } } },
+      view: { dom, coordsAtPos },
+      on() {},
+      off() {},
+    } as unknown as ComponentProps<typeof OutlinePanel>["editor"];
+    const { unmount } = render(OutlinePanel, {
+      props: baseProps({ editor, headings: [heading(1, "A", 0)], onSectionChange: () => {} }),
+    });
+    coordsAtPos.mockClear();
+
+    for (let i = 0; i < 5; i++) resize();
+    expect(coordsAtPos).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(coordsAtPos).toHaveBeenCalledTimes(1);
+
+    resize();
+    unmount();
+    vi.advanceTimersByTime(200);
+    expect(coordsAtPos).toHaveBeenCalledTimes(1);
   });
 });

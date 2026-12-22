@@ -124,9 +124,9 @@ import {
   stableManagerPath,
 } from "./node-binary.js";
 import {
-  applyOpencodeConfig,
-  detectOpencodeTarget,
+  detectOpencodeTargets,
   removeOpencodeConfigEntryForScrub,
+  rotateOpencodeToken,
 } from "./opencode-config.js";
 import {
   assertPathSafe,
@@ -1107,10 +1107,7 @@ function detectWith(
 
   // OpenCode — cross-platform (ADR-060 D3). Screened and detected via lstatSync
   // before the win32 MSIX block (whose early returns would otherwise skip it).
-  const opencodeTarget = detectOpencodeTarget(opts, onLeafRefused);
-  if (opencodeTarget !== null) {
-    targets.push(opencodeTarget);
-  }
+  targets.push(...detectOpencodeTargets(opts, onLeafRefused));
 
   // Claude Desktop (MSIX) — Windows only.
   // MSIX-packaged installs (Microsoft Store) redirect %APPDATA% to a per-package
@@ -1757,7 +1754,10 @@ export async function applyConfig(configPath: string, opsIn: ApplyOps): Promise<
 
 export type RemoveEntriesResult =
   | ConfigReadRefusal
-  | { status: "removed"; removed: RemovableEntry[] }
+  /** `left` names OpenCode files that still hold (or may hold) the entry and
+   *  that Tandem won't edit, so no caller can report a clean removal. */
+  | { status: "removed"; removed: RemovableEntry[]; left?: string[] }
+  | { status: "left-in-place"; left: string[] }
   | { status: "no-op" };
 
 /** Why a config could not be opened for a non-destructive mutation. Shared so
@@ -2897,8 +2897,8 @@ export async function refreshAllMcpEntryBinaries(
     );
   };
 
-  targetLoop: for (const target of targets) {
-    if (target.kind === "opencode") continue;
+  // OpenCode's file holds no Claude entry to refresh.
+  targetLoop: for (const target of targets.filter((t) => t.kind !== "opencode")) {
     /** The last read's "left untouched" lines, printed once when this config settles. */
     let skipLines: string[] = [];
     try {
@@ -3737,6 +3737,8 @@ export async function applyConfigWithToken(
   updated: number;
   errors: string[];
   staleTokenTargets: { label: string; kind: TargetKind }[];
+  /** Installs found with no Tandem entry to update: a rotation adds none. */
+  unconnected: string[];
 }> {
   // `homeOverride` exists for tests only, and it earns its keep: the
   // preserve-vs-re-derive distinction below is a property of the WIRING, not of
@@ -3747,14 +3749,12 @@ export async function applyConfigWithToken(
   let updated = 0;
   const errors: string[] = [];
   const staleTokenTargets: { label: string; kind: TargetKind }[] = [];
+  const unconnected: string[] = [];
   for (const t of targets) {
     try {
       if (t.kind === "opencode") {
-        await applyOpencodeConfig(t.configPath, {
-          url: `${MCP_URL}/mcp`,
-          authToken: token ?? undefined,
-        });
-        updated++;
+        if (await rotateOpencodeToken(t.configPath, `${MCP_URL}/mcp`, token)) updated++;
+        else unconnected.push(t.label);
         continue;
       }
       const preserveShim = await resolveChannelShimIntent(
@@ -3796,5 +3796,5 @@ export async function applyConfigWithToken(
       errors.push(`${t.label}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  return { updated, errors, staleTokenTargets };
+  return { updated, errors, staleTokenTargets, unconnected };
 }

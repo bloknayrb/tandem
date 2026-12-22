@@ -234,6 +234,10 @@ export interface ExistingMcpInstall {
   /** Is the entry one this build would write differently (#1610)? Enum-only. */
   tandemCurrency?: EntryCurrency;
   channelCurrency?: EntryCurrency;
+  /** OpenCode only: the entry says `enabled: false`. */
+  tandemDisabled?: true;
+  /** OpenCode only: the file the user has to edit because Tandem won't. */
+  manualEditFile?: "opencode.json" | "opencode.jsonc";
   errorMessage?: string;
 }
 
@@ -291,6 +295,13 @@ export const ERROR_CODE_CONFIG_TOO_LARGE = "CONFIG_TOO_LARGE";
  *  untouched (#1802). One code for both because the remedy is the same: fix or
  *  restore the file. */
 export const ERROR_CODE_CONFIG_MALFORMED = "CONFIG_MALFORMED";
+/** The Tandem entry is in a file only the user can change (OpenCode, #2764): an
+ *  `opencode.jsonc`, which Tandem never writes, or an `opencode.json` whose
+ *  comments a rewrite would delete. The part that needs editing is untouched. */
+export const ERROR_CODE_CONFIG_MANUAL_EDIT = "CONFIG_MANUAL_EDIT";
+/** As {@link ERROR_CODE_CONFIG_MANUAL_EDIT}, for a removal. Its own code because
+ *  the remedy is the opposite: running setup would keep the entry. */
+export const ERROR_CODE_CONFIG_MANUAL_REMOVE = "CONFIG_MANUAL_REMOVE";
 
 /** Specific failure codes the wizard can branch on. */
 export type ApplyItemErrorCode =
@@ -300,7 +311,9 @@ export type ApplyItemErrorCode =
   | typeof ERROR_CODE_PATH_REJECTED
   | typeof ERROR_CODE_WRITE_FAILED
   | typeof ERROR_CODE_CONFIG_TOO_LARGE
-  | typeof ERROR_CODE_CONFIG_MALFORMED;
+  | typeof ERROR_CODE_CONFIG_MALFORMED
+  | typeof ERROR_CODE_CONFIG_MANUAL_EDIT
+  | typeof ERROR_CODE_CONFIG_MANUAL_REMOVE;
 
 export interface ApplyItemResult {
   id: string;
@@ -309,6 +322,8 @@ export interface ApplyItemResult {
   code?: ApplyItemErrorCode;
   /** Human-readable detail. Never includes tokens or full file contents. */
   message?: string;
+  /** OpenCode: applied, but the user's own `enabled: false` was kept. */
+  switchedOff?: true;
 }
 
 export interface ApplyResponse {

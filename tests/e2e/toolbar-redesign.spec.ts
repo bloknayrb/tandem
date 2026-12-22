@@ -312,9 +312,9 @@ test("floating selection toolbar exposes first-pass formatting actions", async (
   // the annotate pill. The format pill reuses FormattingToolbar (variant=popup),
   // so Strike/Code/Link — previously removed from the popup — are now present.
   // Undo/Redo are intentionally omitted in popup mode (they stay on the bar).
-  await expect(toolbar.getByRole("button", { name: "B", exact: true })).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: "I", exact: true })).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: "S", exact: true })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Bold", exact: true })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Italic", exact: true })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Strikethrough", exact: true })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Link" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Bullet list" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: /Highlight / })).toHaveCount(4);
@@ -1077,7 +1077,7 @@ async function openAndWaitForToolbar(page: import("@playwright/test").Page) {
   await selectTextStable(editor.locator("p").first());
   const toolbar = page.getByRole("toolbar", { name: "Selection tools" });
   await expect(toolbar).toBeVisible({ timeout: 5_000 });
-  await expect(toolbar.getByRole("button", { name: "B", exact: true })).toBeVisible({
+  await expect(toolbar.getByRole("button", { name: "Bold", exact: true })).toBeVisible({
     timeout: 3_000,
   });
   return { editor, toolbar };
@@ -1088,7 +1088,7 @@ test("selection popup keeps Tab focus within its own controls", async ({ page })
 
   // Start on the Bold ("B") control, Tab once — focus must land on another
   // control and stay inside the popup (it must not escape to the document).
-  await toolbar.getByRole("button", { name: "B", exact: true }).focus();
+  await toolbar.getByRole("button", { name: "Bold", exact: true }).focus();
   await page.keyboard.press("Tab");
 
   const inToolbar = await page.evaluate(
@@ -1101,7 +1101,7 @@ test("selection popup keeps Tab focus within its own controls", async ({ page })
 test("Escape closes the selection popup and returns focus to the editor", async ({ page }) => {
   const { editor, toolbar } = await openAndWaitForToolbar(page);
 
-  await toolbar.getByRole("button", { name: "B", exact: true }).focus();
+  await toolbar.getByRole("button", { name: "Bold", exact: true }).focus();
   await page.keyboard.press("Escape");
 
   await expect(toolbar).toBeHidden({ timeout: 3_000 });

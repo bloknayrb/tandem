@@ -32,7 +32,9 @@ export function createOpenCodeAdapter(opts: OpenCodeAdapterOptions = {}): AcpAge
 
     resolveLaunch(): AcpLaunchResolution {
       if (opts.launchOverride) return opts.launchOverride();
-      const resolved = resolveOpencodeLaunch();
+      const resolved = resolveOpencodeLaunch({
+        opencodeCmdOverride: process.env.TANDEM_OPENCODE_CMD,
+      });
       if (resolved.command !== null) {
         const mergeNoProxy = (existing: string | undefined): string => {
           const parts = (existing ?? "")

@@ -25,6 +25,7 @@ import { resolveAuthTokenCandidate } from "../shared/cli-runtime.js";
 import { CLAUDE_PLUGIN_INSTALL_COMMANDS } from "../shared/constants.js";
 import {
   ERROR_CODE_CONFIG_MALFORMED,
+  ERROR_CODE_CONFIG_MANUAL_EDIT,
   ERROR_CODE_CONFIG_TOO_LARGE,
   targetPushSupport,
 } from "../shared/integrations/contract.js";
@@ -108,6 +109,36 @@ function printGuidance(): void {
       "    non-interactively. Honors --force, --target=<kind>,\n" +
       "    --with-channel-shim, --without-channel-shim.\n",
   );
+}
+
+/** `--target=opencode` alone: nothing of Claude's is set up, its skill included. */
+function isOpencodeOnly(targets: TargetKind[] = []): boolean {
+  return targets.length > 0 && targets.every((t) => t === "opencode");
+}
+
+async function installClaudeSkill(): Promise<void> {
+  // Skill install is per-user, not per-integration — run it on any --apply
+  // invocation (contrarian review S5), even when no targets were written.
+  console.error("\nInstalling Claude Code skill...");
+  try {
+    const result = await installSkill();
+    if (!result.written) {
+      // The remedy names DELETING the file, never "upgrade Tandem to move it":
+      // no Tandem version moves a `version: 999` file, so that would be a
+      // dead-end fix line.
+      console.error(
+        `  \x1b[33m⚠\x1b[0m kept the installed skill (v${result.onDiskVersion} on disk is newer ` +
+          `than this install's v${result.bundledVersion}) — delete ` +
+          "~/.claude/skills/tandem/SKILL.md and re-run to replace it",
+      );
+    } else {
+      console.error("  \x1b[32m✓\x1b[0m ~/.claude/skills/tandem/SKILL.md");
+    }
+  } catch (err) {
+    console.error(
+      `  \x1b[33m⚠\x1b[0m Could not install skill: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 async function applySetup(opts: SetupOptions): Promise<void> {
@@ -223,35 +254,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
     }
   }
 
-  const opencodeOnly =
-    opts.targets !== undefined &&
-    opts.targets.length > 0 &&
-    opts.targets.every((t) => t === "opencode");
-
-  if (!opencodeOnly) {
-    // Skill install is per-user, not per-integration — run it on any --apply
-    // invocation (contrarian review S5), even when no targets were written.
-    console.error("\nInstalling Claude Code skill...");
-    try {
-      const result = await installSkill();
-      if (!result.written) {
-        // The remedy names DELETING the file, never "upgrade Tandem to move it":
-        // no Tandem version moves a `version: 999` file, so that would be a
-        // dead-end fix line.
-        console.error(
-          `  \x1b[33m⚠\x1b[0m kept the installed skill (v${result.onDiskVersion} on disk is newer ` +
-            `than this install's v${result.bundledVersion}) — delete ` +
-            "~/.claude/skills/tandem/SKILL.md and re-run to replace it",
-        );
-      } else {
-        console.error("  \x1b[32m✓\x1b[0m ~/.claude/skills/tandem/SKILL.md");
-      }
-    } catch (err) {
-      console.error(
-        `  \x1b[33m⚠\x1b[0m Could not install skill: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
+  if (!isOpencodeOnly(opts.targets)) await installClaudeSkill();
 
   if (targets.length > 0 && outcome.failures < targets.length) {
     printPushStatus(outcome.shimRegisteredFor);
@@ -274,7 +277,7 @@ async function applySetup(opts: SetupOptions): Promise<void> {
  * population #1801 exists for — was told to fix JSON that parses perfectly and
  * to restore a backup they have no reason to have, then to re-run the identical
  * command. The wizard already branches on `err.reason`
- * (`IntegrationWizardModal#resultErrorText`); this is the CLI half of the same
+ * (`resultErrorText`); this is the CLI half of the same
  * fact.
  */
 function refusalSummary(reasons: readonly ConfigRefusalError["reason"][]): string {
@@ -304,6 +307,9 @@ function refusalSummary(reasons: readonly ConfigRefusalError["reason"][]): strin
       "backup, then re-run:\n" +
       "  tandem setup --apply"
     );
+  }
+  if (kinds.size === 1 && kinds.has(ERROR_CODE_CONFIG_MANUAL_EDIT)) {
+    return `${lead} Nothing is broken: make the change named above by hand.`;
   }
   // Mixed reasons across several targets: no single remedy is true of all of
   // them, so point at the per-target lines rather than guessing.
@@ -451,11 +457,16 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
   for (const t of targets) {
     try {
       if (t.kind === "opencode") {
-        await applyOpencodeConfig(t.configPath, {
+        const res = await applyOpencodeConfig(t.configPath, {
           url: `${MCP_URL}/mcp`,
           authToken: token,
         });
         console.error(`  \x1b[32m✓\x1b[0m ${t.label}`);
+        if (res.switchedOff) {
+          console.error(
+            "    Its tandem entry says `enabled: false`, which was kept: OpenCode won't connect until you remove it.",
+          );
+        }
         continue;
       }
       // Opt-in since Track E: absent the flag this writes the tandem HTTP entry

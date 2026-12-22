@@ -37,6 +37,7 @@ import { readFile, stat } from "node:fs/promises";
 
 import {
   channelEntryCurrency,
+  type EntryClient,
   type EntryCurrency,
   type EntryExpectation,
   tandemEntryCurrency,
@@ -46,6 +47,7 @@ import {
   isCanonicalNpxStdioArgs,
   TANDEM_STDIO_NPX_ARGS,
 } from "../../shared/integrations/npx-entry-spec.js";
+import { readOpencodeTandemEntry } from "../../shared/integrations/opencode-entry.js";
 import {
   type DetectedTarget,
   type DetectOptions,
@@ -54,7 +56,6 @@ import {
   type McpEntry,
 } from "./apply.js";
 import { currentEntryExpectation } from "./entry-expectation.js";
-import { readOpencodeTandemEntry } from "./opencode-config.js";
 import { LoopbackUrl } from "./schema.js";
 
 export type ExistingConfigReadStatus = "ok" | "missing" | "malformed" | "error";
@@ -98,6 +99,10 @@ export interface ExistingMcpInstall {
   tandemCurrency?: EntryCurrency;
   /** The same for `channelEntry`. */
   channelCurrency?: EntryCurrency;
+  /** OpenCode only: the entry says `enabled: false`. */
+  tandemDisabled?: true;
+  /** OpenCode only: the file the user has to edit because Tandem won't. */
+  manualEditFile?: "opencode.json" | "opencode.jsonc";
   /** When `status === "error"`, the underlying error message. */
   errorMessage?: string;
 }
@@ -113,6 +118,18 @@ export interface ExistingMcpInstall {
 // Shape, spec regex and reason-string tuple all come from the shared leaf now —
 // the writer, this validator and the boot sweep must agree token-for-token, and
 // three local copies is how they stop agreeing. See `npx-entry-spec.ts`.
+
+/** HTTP / OpenCode remote variant: `{ type: "http" | "remote", url: "http://127.0.0.1:..." }`. */
+function validateHttpEntry(entry: McpEntry): EntryValidation {
+  if (typeof entry.url !== "string" || entry.url.length === 0) {
+    return { status: "invalid-shape", reason: "HTTP entry missing url" };
+  }
+  const parsed = LoopbackUrl.safeParse(entry.url);
+  if (!parsed.success) {
+    return { status: "invalid-url", reason: `url must be loopback http; got ${entry.url}` };
+  }
+  return { status: "valid" };
+}
 
 /**
  * Validate an existing `tandem` mcpServers entry against the canonical shapes
@@ -138,16 +155,8 @@ export interface ExistingMcpInstall {
  * being widened into validity by a later "accept trailing tokens" change.
  */
 export function validateTandemEntry(entry: McpEntry): EntryValidation {
-  // HTTP / OpenCode remote variant: { type: "http" | "remote", url: "http://127.0.0.1:..." }
   if (entry.type === "http" || entry.type === "remote" || typeof entry.url === "string") {
-    if (typeof entry.url !== "string" || entry.url.length === 0) {
-      return { status: "invalid-shape", reason: "HTTP entry missing url" };
-    }
-    const parsed = LoopbackUrl.safeParse(entry.url);
-    if (!parsed.success) {
-      return { status: "invalid-url", reason: `url must be loopback http; got ${entry.url}` };
-    }
-    return { status: "valid" };
+    return validateHttpEntry(entry);
   }
 
   // stdio variants: command + args tuple equality
@@ -244,20 +253,25 @@ export async function readExistingTandemEntries(
   return Promise.all(targets.map((t) => readOneTarget(t, exp)));
 }
 
+function readOpencodeTarget(target: DetectedTarget): ExistingMcpInstall {
+  const res = readOpencodeTandemEntry(target.configPath);
+  return {
+    target,
+    status: res.status,
+    ...(res.tandemEntry
+      ? { tandemEntry: res.tandemEntry, tandemValidation: validateTandemEntry(res.tandemEntry) }
+      : {}),
+    ...(res.disabled ? { tandemDisabled: true as const } : {}),
+    ...(res.manualEditFile ? { manualEditFile: res.manualEditFile } : {}),
+    ...(res.errorMessage ? { errorMessage: res.errorMessage } : {}),
+  };
+}
+
 async function readOneTarget(
   target: DetectedTarget,
   exp: EntryExpectation | null,
 ): Promise<ExistingMcpInstall> {
-  if (target.kind === "opencode") {
-    const res = readOpencodeTandemEntry(target.configPath);
-    return {
-      target,
-      status: res.status,
-      ...(res.tandemEntry ? { tandemEntry: res.tandemEntry } : {}),
-      ...(res.tandemEntry ? { tandemValidation: validateTandemEntry(res.tandemEntry) } : {}),
-      ...(res.errorMessage ? { errorMessage: res.errorMessage } : {}),
-    };
-  }
+  if (target.kind === "opencode") return readOpencodeTarget(target);
   // Size cap BEFORE the read (#1823 item 5). This runs request-driven from
   // `GET /api/integrations/existing` and parses SYNCHRONOUSLY, so a
   // multi-megabyte `~/.claude.json` — the routinely-large population #1801
@@ -318,15 +332,21 @@ async function readOneTarget(
     return { target, status: "ok" };
   }
 
+  return { target, status: "ok", ...readClaudeEntries(target.kind, mcp, exp) };
+}
+
+/** Both Tandem entries of a Claude config, validated and compared. */
+function readClaudeEntries(
+  kind: EntryClient,
+  mcp: Record<string, unknown>,
+  exp: EntryExpectation | null,
+): Omit<ExistingMcpInstall, "target" | "status"> {
   const tandemEntry = extractEntry(mcp, "tandem");
   const channelEntry = extractEntry(mcp, "tandem-channel");
   return {
-    target,
-    status: "ok",
     tandemEntry,
     tandemValidation: tandemEntry ? validateTandemEntry(tandemEntry) : undefined,
-    tandemCurrency:
-      tandemEntry && exp ? tandemEntryCurrency(target.kind, mcp.tandem, exp) : undefined,
+    tandemCurrency: tandemEntry && exp ? tandemEntryCurrency(kind, mcp.tandem, exp) : undefined,
     channelEntry,
     channelValidation: channelEntry ? validateChannelEntry(channelEntry) : undefined,
     channelCurrency: channelEntry ? channelEntryCurrency(mcp["tandem-channel"]) : undefined,

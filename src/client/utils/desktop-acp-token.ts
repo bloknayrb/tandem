@@ -37,9 +37,3 @@ export async function desktopAcpAuthHeaders(): Promise<Record<string, string>> {
   const token = await getDesktopAcpToken();
   return token ? { [TANDEM_DESKTOP_ACP_HEADER]: token } : {};
 }
-
-/** Reset cached token (test-only). */
-export function resetDesktopAcpTokenCacheForTests(): void {
-  cachedToken = undefined;
-  inflight = null;
-}

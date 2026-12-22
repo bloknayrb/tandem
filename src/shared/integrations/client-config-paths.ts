@@ -168,8 +168,3 @@ export function opencodeConfigTarget(opts: OpenCodeConfigPathOptions = {}): Open
     jsoncPath: join(configBase, "opencode", "opencode.jsonc"),
   };
 }
-
-/** Global `opencode.json` path (convenience wrapper over {@link opencodeConfigTarget}). */
-export function opencodeConfigPath(opts: OpenCodeConfigPathOptions = {}): string {
-  return opencodeConfigTarget(opts).path;
-}

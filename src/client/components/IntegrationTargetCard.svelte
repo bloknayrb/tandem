@@ -88,6 +88,15 @@ const statusLine = $derived.by((): StatusLine => {
       );
       return { text, family: "warning", diagnostic };
     }
+    if (install.tandemDisabled) {
+      return { text: "Connected, but switched off in OpenCode's own settings", family: "warning" };
+    }
+    if (install.manualEditFile) {
+      return {
+        text: `Already connected — a new address or token has to go in ${install.manualEditFile} by hand`,
+        family: null,
+      };
+    }
     if (cardReadsStale(install, selected)) {
       return { text: "Set up by an older Tandem — we'll bring it up to date", family: "warning" };
     }
@@ -95,6 +104,18 @@ const statusLine = $derived.by((): StatusLine => {
     return selected
       ? { text: "Already connected — we'll refresh it", family: "success" }
       : { text: "Already connected — left as it is", family: null };
+  }
+  if (install.manualEditFile === "opencode.jsonc") {
+    return {
+      text: "The Tandem entry in opencode.jsonc can't be used — you'll need to fix it by hand",
+      family: "warning",
+    };
+  }
+  if (install.manualEditFile) {
+    return {
+      text: `${install.manualEditFile} has comments, so you'll need to add Tandem by hand`,
+      family: "warning",
+    };
   }
   if (install.status === "missing") {
     return { text: "Ready to connect (settings file will be created)", family: null };

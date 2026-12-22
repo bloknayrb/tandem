@@ -77,6 +77,21 @@ export const LOCAL_RUN_UNJUDGED_MAX_MS = DEFAULT_RUN_DEADLINE_MS + 60_000;
  * keep claiming a state. A real stall past 2 min is `WakeStallBanner`'s story. */
 export const PICKUP_MAX_AGE_MS = 10 * 60_000;
 
+/** The managed agent's row, while it has a turn or is asking for permission. */
+function acpPickup(acp: AcpPickupInputs | null): ChatPickup | null {
+  if (!acp?.active || !(acp.enabled ?? ACP_ENABLED)) return null;
+  if (acp.pendingPermissions > 0) return { kind: "acp-waiting-permission" };
+  return acp.state === "busy" || acp.state === "starting" ? { kind: "acp-working" } : null;
+}
+
+function latestUserMessage(messages: readonly ChatMessage[]): ChatMessage | null {
+  let latest: ChatMessage | null = null;
+  for (const m of messages) {
+    if (m.author === "user" && (latest === null || m.timestamp >= latest.timestamp)) latest = m;
+  }
+  return latest;
+}
+
 /**
  * Each unanswered message's pickup and stall clock, by message id: the
  * `since` a flag-on server publishes under `Y_MAP_OWNERSHIP_CHAT` (#2358 PR
@@ -94,16 +109,11 @@ export function chatPickup(
   clock: PickupClock = NO_CLOCK,
   acp: AcpPickupInputs | null = null,
 ): ChatPickup | null {
-  if ((acp?.enabled ?? ACP_ENABLED) && acp?.active) {
-    if (acp.pendingPermissions > 0) return { kind: "acp-waiting-permission" };
-    if (acp.state === "busy" || acp.state === "starting") return { kind: "acp-working" };
-  }
+  const acpRow = acpPickup(acp);
+  if (acpRow !== null) return acpRow;
   // Only the latest user message is a candidate, so answering it can never
   // resurrect an older one as pending.
-  let latest: ChatMessage | null = null;
-  for (const m of messages) {
-    if (m.author === "user" && (latest === null || m.timestamp >= latest.timestamp)) latest = m;
-  }
+  const latest = latestUserMessage(messages);
   if (latest === null) return null;
   // #2358 PR 5e (ownership design §6.5; Bryan, 2026-11-24, "Both
   // (Recommended)"): where the server publishes the message's clock, the row

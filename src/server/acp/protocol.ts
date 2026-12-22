@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AcpConfigOptionSummary } from "../../shared/acp/contract.js";
 
 /**
  * Zod schemas for Agent Client Protocol (ACP) v1 JSON-RPC 2.0 over NDJSON stdio
@@ -39,7 +40,6 @@ export const AcpInitializeResultSchema = z.object({
     .optional(),
   agentCapabilities: z.record(z.string(), z.unknown()).optional(),
 });
-export type AcpInitializeResult = z.infer<typeof AcpInitializeResultSchema>;
 
 // --- Session new / resume result ---------------------------------------------
 
@@ -53,27 +53,18 @@ export const AcpSessionNewResultSchema = z.object({
   sessionId: z.string().min(1),
   configOptions: z.array(AcpConfigOptionSchema).optional(),
 });
-export type AcpSessionNewResult = z.infer<typeof AcpSessionNewResultSchema>;
 
 // --- Session prompt result ---------------------------------------------------
 
 export const AcpPromptResultSchema = z.object({
   stopReason: z.string().optional(),
 });
-export type AcpPromptResult = z.infer<typeof AcpPromptResultSchema>;
 
 // --- Session update notification ---------------------------------------------
 
 export const AcpToolCallLocationSchema = z.object({
   path: z.string(),
   line: z.number().int().optional(),
-});
-
-export const AcpToolCallDiffContentSchema = z.object({
-  type: z.literal("diff"),
-  path: z.string().optional(),
-  oldText: z.string().optional(),
-  newText: z.string().optional(),
 });
 
 export const AcpContentBlockSchema = z.object({
@@ -160,4 +151,25 @@ export function extractChunkText(update: z.infer<typeof AcpSessionUpdatePayloadS
       .join("");
   }
   return content.type === "text" && typeof content.text === "string" ? content.text : "";
+}
+
+export const INITIALIZE_PARAMS = {
+  protocolVersion: ACP_PROTOCOL_VERSION,
+  clientInfo: { name: "tandem-editor", version: "1.0.0" },
+  clientCapabilities: {
+    fs: { readTextFile: false, writeTextFile: false },
+    terminal: false,
+  },
+};
+
+export function configOptionSummary(c: {
+  id: string;
+  name?: string;
+  currentValue?: AcpConfigOptionSummary["currentValue"];
+}): AcpConfigOptionSummary {
+  return {
+    id: c.id,
+    name: c.name ?? c.id,
+    ...(c.currentValue !== undefined ? { currentValue: c.currentValue } : {}),
+  };
 }
