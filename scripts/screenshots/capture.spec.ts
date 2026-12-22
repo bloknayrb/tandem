@@ -346,11 +346,11 @@ async function openWithMarginAnnotations(): Promise<string> {
   const documentId = await openWelcome();
   const text = await documentText(documentId);
 
-  const pasteText = "its suggested rewrites wait beside your words";
+  const rewritesText = "its suggested rewrites wait beside your words";
   await annotate({
-    ...findRange(text, pasteText),
+    ...findRange(text, rewritesText),
     text: "This is the sentence that lands the whole pitch.",
-    textSnapshot: pasteText,
+    textSnapshot: rewritesText,
   });
 
   const openerText = "Both you and your AI can see and edit this document at the same time";

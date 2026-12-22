@@ -34,7 +34,7 @@ Tandem's core differentiator is that AI suggestions are **first-class data objec
 - **Persistent** — survives server restarts via session persistence
 - **Exportable** — `tandem_exportAnnotations` outputs a structured review report
 
-Claude Docs now does much of this too: Claude comments, suggests and makes attributed edits in place, and the comments persist (see [Competitive Landscape](#competitive-landscape)). What it doesn't do is keep them with a file on your own disk; they live in your Claude account. Among tools that work on your own files, no shipping product does this today. Word Copilot generates rewrite suggestions, but they're ephemeral sidebar content. Google Docs' "Help me write" is prompt-response. Grammarly's suggestions are confidence scores, not objects you can converse about. The only product with a comparable model is GitHub Copilot's PR review comments — but that's code-only.
+Claude Docs now does much of this too: Claude comments, suggests and makes attributed edits in place, and the comments persist (see [Competitive Landscape](#competitive-landscape)). What it doesn't do is keep them with a file on your own disk; they live in your Claude account. Among tools that work on your own files, [Prose](https://github.com/solo-ist/prose) comes closest: a macOS Markdown editor whose MCP tools let an AI suggest tracked changes that you accept or reject in the text (checked 2026-12-22). So "no other product does this" is no longer true, and Tandem should not say it. What Tandem combines is suggestions and threaded comments you can go back and forth on, private notes and Solo, a choice of AI, and Windows, macOS and Linux. Word Copilot generates rewrite suggestions, but they're ephemeral sidebar content. Google Docs' "Help me write" is prompt-response. Grammarly's suggestions are confidence scores, not objects you can converse about. The other product with a comparable model is GitHub Copilot's PR review comments — but that's code-only.
 
 ### The presence model
 
@@ -66,7 +66,7 @@ The underserved gap is **narrative document review** — proposals, reports, tec
 
 Copy-paste into a chat window, or Word + Track Changes + email. A 2024 AIIM survey found 67% of organizations still route documents for review via email and 43% report "version confusion" as a regular problem — and the individual feeling that pain is the one Tandem helps. For AI, chat users still often paste text into ChatGPT or Claude and paste the answer back. Claude Code users don't: it edits files directly, and in VS Code it sees the text you select (code.claude.com/docs/en/vs-code, checked 2026-12-18). So copy-paste is not a lead for this audience; a LinkedIn reader called it "Claude from 2024" (2026-12-18). What they lack is a place to discuss the text on the file itself: today they talk it over in the terminal or a Claude Doc, then have Claude write the final file.
 
-Bluebeam Revu built a $300M+ business solving document review for PDFs in the architecture/engineering/construction market. There is no equivalent for the everyday .docx/Markdown review loop an individual runs.
+Bluebeam Revu built a $300M+ business solving document review for PDFs in the architecture/engineering/construction market. For the everyday .docx/Markdown review loop an individual runs, there is nothing of that size.
 
 ### AI adoption in document review
 
@@ -76,7 +76,7 @@ Very little outside legal contracts and e-discovery. The Gartner 2024 Hype Cycle
 
 **Claude Docs is the main competitor** (Bryan, 2026-12-03: "claude docs is the main competitor"). It launched on 2026-09-16 and is on every Claude plan, Free included. Claude already comments, suggests and makes attributed edits there, in place, so "Claude comments in your document" no longer sets Tandem apart. These facts come from Anthropic's public help page (support.claude.com/en/articles/16923645), as checked for tandem-website #74; check that page again before writing a new claim about Docs.
 
-What Tandem leads with, next to Docs. The first two are contrasts with Docs drawn from the help page; the rest set Tandem apart from hosted editors generally:
+What Tandem leads with, next to Docs. The first two are contrasts with Docs: where a Doc lives is stated on the help page, and that a Doc is a separate copy of a local file is inferred from it. The rest set Tandem apart from hosted editors generally:
 
 - **The file stays on your disk and is edited in place.** A Docs document lives in your Claude account. Tandem works on the Markdown already in your notes folder or repo, so there is nothing to export, and git or any other editor sees the same file.
 - **The discussion happens on the file, not on a copy.** The help page says a Doc is saved in your Claude account and exports to .md, .docx and other formats, and that from the terminal "Claude gives you a link to open the doc on the web" (checked 2026-12-18). So a Doc made from a local file is a separate copy, and the file on disk catches up only when Claude writes it back or you export it (an inference from those two facts; the page does not describe a sync). In Tandem the file is the finished version when you're done.
@@ -91,6 +91,7 @@ Docs is the better fit for writing with other people, because you can share a do
 |------|-------|-------------|------------|--------|----------------|
 | Claude Code | Edits files directly; review is a diff of the source (Manual mode asks per edit) | No | No | No | No (code-first) |
 | Claude Docs | Living doc in your Claude account; Claude edits in place | Yes: comments and suggestions | Yes, in the Claude account (not a file on disk) | Not checked (see the help page) | Partial (writing with people) |
+| Prose | macOS Markdown editor; an AI suggests edits over MCP | Yes: tracked changes to accept or reject (comments not checked) | Not checked | No (Markdown) | Yes (prose) |
 | Word Copilot | Sidebar chat + batch rewrite | Ephemeral suggestions | No | Native | Partial |
 | Google Docs Gemini | Sidebar chat + "Help me write" | No | No | Import only | No (writing) |
 | Notion AI | Block-level actions | No | No | No | No (writing) |
@@ -132,11 +133,11 @@ The revenue question is now settled in [ADR-040](decisions.md#adr-040-audience-a
 
 **Lead with:** "Your own files, on your disk — your Claude works on them in place." Since Claude Docs (2026-09-16), seeing and editing the document is no longer enough to set Tandem apart, so the lines below follow this one rather than lead.
 
-**Do say:** "Claude can already edit your files. Tandem is where you talk it over: comment on your own file like a shared doc, and its suggested rewrites wait beside the text until you accept or dismiss them."
+**Do say:** "Claude Code can already edit your files. Tandem is where you talk it over: comment on your own file like a shared doc, and its suggested rewrites wait beside the text until you accept or dismiss them."
 **Do say:** "Your full Claude — or any MCP-capable AI you bring, or (from v0.32.0) a local model — just now it can see and edit your document too"
 **Do say:** "Point at text, the AI sees it, iterate together"
 
-The narrower and more specific the positioning, the stronger it is. The broadest defensible claim: **Tandem is the first tool that connects your full AI, via MCP, to the document file on your own disk, so you discuss and revise the text on the file itself — and the AI's suggestions are first-class, addressable, persistent objects you can accept, dismiss, and converse about.**
+The narrower and more specific the positioning, the stronger it is. The broadest defensible claim: **Tandem connects your full AI, via MCP, to the document file on your own disk, so you discuss and revise the text on the file itself — and the AI's suggestions are first-class, addressable, persistent objects you can accept, dismiss, and converse about.**
 
 ## Related
 
