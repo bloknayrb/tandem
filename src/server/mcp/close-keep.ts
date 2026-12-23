@@ -92,7 +92,7 @@ export function sessionNotKeptMessage(
  * unsaved edits: a conflict is pending, or a read-only file refused them. The
  * user was told they are kept, so a failed write refuses the close
  * ("refused"), like a failed backup, unless the user has already agreed to
- * lose them ("discarded": the caller deletes the older session on disk, which
+ * lose them ("not-kept": the caller deletes the older session on disk, which
  * would reopen the document). "edits-kept": the session holds unsaved edits.
  */
 export async function writeKeptSession(
@@ -101,7 +101,7 @@ export async function writeKeptSession(
   doc: Y.Doc,
   conflict: ExternalConflictState | undefined,
   opts: CloseOpts | undefined,
-): Promise<"edits-kept" | "refused" | "discarded" | undefined> {
+): Promise<"edits-kept" | "refused" | "not-kept" | undefined> {
   const dirty = isDirty(id);
   try {
     await saveSession(docState.filePath, docState.format, doc, { dirty, conflict });
@@ -109,7 +109,7 @@ export async function writeKeptSession(
   } catch (err) {
     console.error("[Tandem] Closing %s: its unsaved-edits session write failed:", id, err);
     if (!dirty) return undefined;
-    return opts?.discardUnsavedEdits === true ? "discarded" : "refused";
+    return opts?.discardUnsavedEdits === true ? "not-kept" : "refused";
   }
 }
 

@@ -1921,7 +1921,7 @@ export async function closeDocumentById(
     conflictAtClose !== undefined || readOnlyBlockedAtClose || keptForSkippedBackup;
   const kept = keepSession
     ? await writeKeptSession(safeId, docState, closingDoc, conflictAtClose, opts)
-    : undefined;
+    : "not-kept";
   if (kept === "refused") {
     // Only the watch is gone yet: put it back, unless a second close landed during the write.
     if (openDocs.get(safeId) === docState)
@@ -1988,7 +1988,7 @@ export async function closeDocumentById(
   // Delete the session file so this document doesn't reopen on restart —
   // unless it is the surviving copy of unpersisted edits. The document then
   // reopens with its unanswered keep-vs-reload choice: the conservative outcome.
-  if (keepSession && kept !== "discarded") {
+  if (kept !== "not-kept") {
     logKeptSession(closedPath, conflictAtClose !== undefined, readOnlyBlockedAtClose);
   } else {
     try {
