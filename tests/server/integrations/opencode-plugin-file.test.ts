@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkOpencodePluginOutcome } from "../../../src/cli/doctor-opencode.js";
 import { readOpencodePluginSource } from "../../../src/cli/opencode-plugin-source.js";
-import { applyOpencodeItem } from "../../../src/server/integrations/apply-item.js";
+import { applyOtherClientItem } from "../../../src/server/integrations/apply-item.js";
 import {
   forgetOpencodePluginOff,
   installOpencodePlugin,
@@ -34,6 +34,7 @@ import {
   opencodePluginPath,
 } from "../../../src/server/integrations/opencode-plugin-read.js";
 import { opencodeConfigTarget } from "../../../src/shared/integrations/client-config-paths.js";
+import type { OpenCodeIntegration } from "../../../src/shared/integrations/contract.js";
 
 const wake = vi.hoisted(() => ({ url: null as string | null }));
 vi.mock("../../../src/server/events/wake-socket.js", async (original) => ({
@@ -237,9 +238,9 @@ describe("switched off", () => {
 });
 
 describe("the setup wizard's apply", () => {
-  const entry = { id: "oc", url: `http://127.0.0.1:${PORT}/mcp` };
+  const entry = { id: "oc", kind: "opencode", url: `http://127.0.0.1:${PORT}/mcp` };
   const apply = (over = {}, remove = false) =>
-    applyOpencodeItem({ ...entry, ...over }, config, undefined, remove);
+    applyOtherClientItem({ ...entry, ...over } as OpenCodeIntegration, config, undefined, remove);
 
   it("adds the plugin with the server's own port, and removal takes it away", async () => {
     expect(await apply()).toEqual({ id: "oc", status: "applied", wakePlugin: "installed" });
