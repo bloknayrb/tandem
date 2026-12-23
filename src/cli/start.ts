@@ -60,8 +60,15 @@ export function runStart(): void {
   // it becomes `TerminateProcess`, so the child would die outright with none of
   // that shutdown (#1823 item 4). Ctrl+C there reaches the child directly, from
   // the console, so this process only waits for it to exit.
+  //
+  // It has to outlive the child, whose console dies with it on Windows. So the
+  // listeners already here go first: `when-exit` (loaded by update-notifier)
+  // answers a signal by killing this process at once, and its clean-up runs on
+  // `exit` as well. `on`, not `once`: with no listener left, a second Ctrl+C
+  // would end this process mid-save. The server ignores repeats.
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.once(sig, () => {
+    process.removeAllListeners(sig);
+    process.on(sig, () => {
       if (process.platform !== "win32") proc.kill();
     });
   }
