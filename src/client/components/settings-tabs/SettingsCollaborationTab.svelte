@@ -2,7 +2,7 @@
 import { createRadioGroup } from "../../hooks/useRadioGroup.svelte";
 import type { PrimaryTab } from "../../hooks/useTandemSettings.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
-import { settingsCardStyle } from "../settings-card";
+import "../settings-card.css";
 import SettingsLinks from "./SettingsLinks.svelte";
 import SettingsSection from "./SettingsSection.svelte";
 import SettingsToggle from "./SettingsToggle.svelte";
@@ -48,7 +48,6 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
       aria-disabled={readOnly}
       onclick={() => primaryTabRg.activate("chat")}
       class="settings-card"
-      style={settingsCardStyle(settings.primaryTab === "chat", readOnly)}
     >
       Chat
     </button>
@@ -60,7 +59,6 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
       aria-disabled={readOnly}
       onclick={() => primaryTabRg.activate("annotations")}
       class="settings-card"
-      style={settingsCardStyle(settings.primaryTab === "annotations", readOnly)}
     >
       Annotations
     </button>

@@ -1,11 +1,16 @@
 <script lang="ts">
-import type { SettingsSectionId } from "../../settings/destinations";
+import {
+  SETTINGS_PAGES,
+  SETTINGS_SECTIONS,
+  type SettingsSectionId,
+} from "../../settings/destinations";
 import { settingsNav } from "../../settings/nav";
 import SettingsLink from "./SettingsLink.svelte";
 
 /** One line of links after a lead-in, such as "On this page:". */
 interface Props {
-  lead: string;
+  /** Left out, it names the page the first link goes to. */
+  lead?: string;
   to: readonly (SettingsSectionId | { section: SettingsSectionId; label: string })[];
 }
 
@@ -21,7 +26,7 @@ const links = $derived(
 
 {#if links.length > 0}
   <p class="settings-hint settings-links">
-    <span>{lead}</span>
+    <span>{lead ?? `In ${SETTINGS_PAGES[SETTINGS_SECTIONS[links[0].section].page].label}:`}</span>
     {#each links as { section, label } (section)}
       <SettingsLink to={section} {label} />
     {/each}

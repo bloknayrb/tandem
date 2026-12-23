@@ -12,6 +12,7 @@ type Outcome = { ok: true } | { ok: false; error: string };
 
 export interface HelpActions {
   readonly changelog: HelpAction;
+  readonly documentation: HelpAction;
   readonly license: HelpAction;
   readonly replay: HelpAction;
   /** False until the app's details, which name the files, have been read. */
@@ -26,9 +27,9 @@ export interface HelpActions {
 }
 
 /**
- * Settings' "open the changelog", "open the license text" and "replay the
- * tutorial" actions. Each closes Settings when it worked, because what it
- * opened is behind the dialog.
+ * The Settings buttons that open one of Tandem's own documents, or replay the
+ * tutorial. All but the documentation close Settings when they worked, because
+ * what they opened is behind the dialog.
  */
 export function createHelpActions(opts: {
   appInfo: AppInfoState;
@@ -44,7 +45,10 @@ export function createHelpActions(opts: {
     if (opts.page() === null) closings += 1;
   });
 
-  function createAction(perform: () => Promise<Outcome>): HelpAction & { clearError(): void } {
+  function createAction(
+    perform: () => Promise<Outcome>,
+    closes = true,
+  ): HelpAction & { clearError(): void } {
     let loading = $state(false);
     let error = $state<string | null>(null);
     return {
@@ -65,7 +69,7 @@ export function createHelpActions(opts: {
         const result = await perform();
         loading = false;
         if (result.ok) {
-          if (closings === closingsBefore) opts.onClose();
+          if (closes && closings === closingsBefore) opts.onClose();
         } else if (startedOn !== null && opts.page() === startedOn) {
           error = result.error;
         } else {
@@ -95,6 +99,16 @@ export function createHelpActions(opts: {
     });
   }
 
+  async function handleViewDocumentation(): Promise<Outcome> {
+    const filePath = opts.appInfo.info?.workflowsPath;
+    if (!filePath) return { ok: false, error: "Documentation file not found." };
+    return openServerPath(filePath, {
+      readOnly: true,
+      notFoundMessage: "Documentation file not found.",
+      failureMessage: "Failed to open documentation.",
+    });
+  }
+
   async function handleViewLicense(): Promise<Outcome> {
     if (!licensePath) return { ok: false, error: "License file not found." };
     return openServerPath(licensePath, {
@@ -117,11 +131,13 @@ export function createHelpActions(opts: {
   }
 
   const changelog = createAction(handleViewChangelog);
+  const documentation = createAction(handleViewDocumentation, false);
   const license = createAction(handleViewLicense);
   const replay = createAction(handleReplayTutorial);
 
   return {
     changelog,
+    documentation,
     license,
     replay,
     get ready() {
@@ -137,7 +153,7 @@ export function createHelpActions(opts: {
       return Boolean(opts.appInfo.info?.welcomePath && opts.onReplayTutorial());
     },
     clearErrors() {
-      for (const action of [changelog, license, replay]) action.clearError();
+      for (const action of [changelog, documentation, license, replay]) action.clearError();
     },
   };
 }

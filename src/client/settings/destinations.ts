@@ -1,5 +1,21 @@
 import type { SettingsTabId } from "./ids";
 
+/** Each page's name and the sidebar heading it is listed under. */
+export const SETTINGS_PAGES: Record<SettingsTabId, { label: string; group: string }> = {
+  general: { label: "General", group: "Preferences" },
+  appearance: { label: "Appearance", group: "Preferences" },
+  editor: { label: "Editor", group: "Preferences" },
+  collaboration: { label: "Panels & annotations", group: "Preferences" },
+  accessibility: { label: "Accessibility", group: "Preferences" },
+  notifications: { label: "Notifications", group: "Preferences" },
+  shortcuts: { label: "Shortcuts", group: "Preferences" },
+  "claude-code": { label: "AI Assistant", group: "AI" },
+  models: { label: "Models & chat", group: "AI" },
+  network: { label: "Server", group: "System & help" },
+  license: { label: "License", group: "System & help" },
+  about: { label: "Help & about", group: "System & help" },
+};
+
 /**
  * Every place inside Settings that a button, link or result can point at.
  *

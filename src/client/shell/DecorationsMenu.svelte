@@ -525,6 +525,5 @@ function chooseSettings() {
   .mi.link {
     color: var(--tandem-fg-muted);
     font-size: 12px;
-    justify-content: space-between;
   }
 </style>

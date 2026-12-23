@@ -7,7 +7,6 @@ import { isCrashReportingEnabled } from "../../sentry";
 import { readClientLog } from "../../utils/client-log";
 import { formatDiagnostics, summarizeUserAgent } from "../../utils/diagnostics";
 import { fetchDiagnostics } from "../../utils/diagnostics-fetch";
-import { openServerPath } from "../../utils/server-paths";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsActionButton from "./SettingsActionButton.svelte";
 import SettingsLinks from "./SettingsLinks.svelte";
@@ -23,8 +22,6 @@ const appInfo = createAppInfo(() => ctx.open);
 // Primed from the link's hover or focus, not from the page opening: see the
 // hook. The getter is for teardown, which the hook owns.
 const bugReport = createBugReportUrl(() => ctx.open);
-let docsLoading = $state(false);
-let docsError = $state<string | null>(null);
 let diagLoading = $state(false);
 
 async function handleCopyDiagnostics(): Promise<void> {
@@ -102,26 +99,6 @@ async function handleOpenLogFolder(): Promise<void> {
   }
 }
 
-async function handleViewDocumentation(): Promise<void> {
-  const filePath = appInfo.info?.workflowsPath;
-  if (!filePath) {
-    docsError = "Documentation file not found.";
-    return;
-  }
-  docsLoading = true;
-  docsError = null;
-  const result = await openServerPath(filePath, {
-    readOnly: true,
-    notFoundMessage: "Documentation file not found.",
-    failureMessage: "Failed to open documentation.",
-  });
-  docsLoading = false;
-  if (!result.ok) {
-    docsError = result.error;
-  }
-  // Unlike the changelog button, this one keeps Settings open when it worked.
-}
-
 const aboutRows = $derived.by(() => {
   const info = appInfo.info;
   if (!info) return [];
@@ -189,15 +166,15 @@ const aboutRows = $derived.by(() => {
 
 <SettingsSection id="learn-tandem">
   <div class="about-actions">
-    <button
-      type="button"
-      class="settings-action"
-      data-testid="settings-modal-view-documentation-btn"
-      onclick={() => void handleViewDocumentation()}
-      disabled={docsLoading || appInfo.loading}
-    >
-      {docsLoading ? "Opening…" : "View documentation"}
-    </button>
+    {#if ctx.help}
+      <SettingsActionButton
+        data-testid="settings-modal-view-documentation-btn"
+        action={ctx.help.documentation}
+        ready={ctx.help.ready}
+        label="View documentation"
+        busyLabel="Opening…"
+      />
+    {/if}
     <!-- Offered only when fully wired (WS-E, #2605): the server names a
          welcomePath AND the app gave a re-arm callback. A mount that forgets
          the callback can't show a button that reopens the doc but silently
@@ -212,8 +189,8 @@ const aboutRows = $derived.by(() => {
       />
     {/if}
   </div>
-  {#if docsError}
-    <div role="alert" class="settings-action-error">{docsError}</div>
+  {#if ctx.help?.documentation.error}
+    <div role="alert" class="settings-action-error">{ctx.help.documentation.error}</div>
   {/if}
   {#if ctx.help?.canReplay}
     {#if ctx.help.replay.error}
@@ -271,7 +248,7 @@ const aboutRows = $derived.by(() => {
     Report a bug opens a public GitHub issue form, which may already hold your diagnostics. Read it
     through before you send it.
   </div>
-  <SettingsLinks lead="In Server:" to={["document-sync"]} />
+  <SettingsLinks to={["document-sync"]} />
 </SettingsSection>
 
 <SettingsSection id="app-details" data-testid="settings-modal-app-info-footer">

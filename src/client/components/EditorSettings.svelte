@@ -14,7 +14,7 @@ import {
 import { disabledControlStyle } from "../utils/colors";
 import CollapsibleSection from "./CollapsibleSection.svelte";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
-import { settingsCardStyle } from "./settings-card";
+import "./settings-card.css";
 import SettingsLinks from "./settings-tabs/SettingsLinks.svelte";
 import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 import SettingsToggle from "./settings-tabs/SettingsToggle.svelte";
@@ -137,7 +137,6 @@ const commentChord = $derived(
             aria-disabled={readOnly}
             onclick={() => textSizeRg.activate(size)}
             class="settings-card"
-            style={settingsCardStyle(settings.textSize === size, readOnly)}
           >
             {TEXT_SIZE_LABEL[size]}
           </button>
@@ -162,7 +161,6 @@ const commentChord = $derived(
             aria-disabled={readOnly}
             onclick={() => editorFontRg.activate(value)}
             class="settings-card"
-            style={settingsCardStyle(settings.editorFont === value, readOnly)}
           >
             {label}
           </button>
@@ -237,7 +235,6 @@ const commentChord = $derived(
                     aria-disabled={readOnly}
                     onclick={() => fontByExtensionRgs[row.format].activate(value)}
                     class="settings-card"
-                    style={settingsCardStyle(effectiveFontFor(row.format) === value, readOnly)}
                   >
                     {label}
                   </button>
@@ -290,7 +287,6 @@ const commentChord = $derived(
     {/snippet}
   </SettingsToggle>
   <SettingsLinks
-    lead="In AI Assistant:"
     to={[{ section: "selection-delay", label: "When does AI notice a selection?" }]}
   />
 </SettingsSection>
@@ -379,7 +375,7 @@ const commentChord = $derived(
 <SettingsLinks
   lead="Elsewhere:"
   to={[
-    { section: "text-marks", label: "Marks in the text" },
+    "text-marks",
     "margin-cards",
     { section: "default-folder", label: "Default folder" },
   ]}

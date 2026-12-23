@@ -7,6 +7,11 @@ export const SYNC_TEXT: Record<SyncState, string> = {
   reconnecting: "Sync reconnecting…",
   disconnected: "Sync offline",
 };
+
+export function syncStateOf(connected: boolean, reconnectAttempts: number): SyncState {
+  if (connected) return "connected";
+  return reconnectAttempts > 0 ? "reconnecting" : "disconnected";
+}
 </script>
 
 <script lang="ts">
@@ -276,7 +281,6 @@ export function focusCurrent(): void {
       bottom: 0;
       left: 0;
       width: min(260px, 80vw);
-      border-right: 1px solid var(--tandem-border);
       transform: translateX(-100%);
       transition: transform 0.18s ease;
       z-index: 2;

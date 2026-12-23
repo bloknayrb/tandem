@@ -1,12 +1,5 @@
 <script lang="ts" module>
-// The one import path for callers, pages and tests. The definitions live in
-// `src/client/settings/`, which the pages can import without a cycle.
-export {
-  SETTINGS_TAB_IDS,
-  type SettingsTab,
-  type SettingsTabContext,
-  type SettingsTabId,
-} from "../settings/ids";
+export type { SettingsTabContext } from "../settings/ids";
 </script>
 
 <script lang="ts">
@@ -32,7 +25,7 @@ import { focusablesWithin, trapTab } from "../utils/focus-trap";
 import { activationKeydown } from "../utils/keyboard-activate";
 import LiveRegion from "./LiveRegion.svelte";
 import SettingsReadonlyBanner from "./SettingsReadonlyBanner.svelte";
-import SettingsSidebar, { SYNC_TEXT } from "./SettingsSidebar.svelte";
+import SettingsSidebar, { SYNC_TEXT, syncStateOf } from "./SettingsSidebar.svelte";
 
 const HEADING_ID = "tandem-settings-modal-heading";
 
@@ -336,9 +329,7 @@ const activeTab = $derived(
 );
 const activeTabLabel = $derived(activeTab.label);
 
-const syncState = $derived(
-  connected ? "connected" : reconnectAttempts > 0 ? "reconnecting" : "disconnected",
-);
+const syncState = $derived(syncStateOf(connected, reconnectAttempts));
 
 // Forward-compat read-only: derived once here, threaded to every tab via
 // the context. The hook's silent no-op in `updateSettings` is the

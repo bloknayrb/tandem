@@ -5,6 +5,7 @@ import type { SidecarRetryStrategy } from "../hooks/useTandemSettings.svelte.js"
 import { disabledControlStyle } from "../utils/colors.js";
 import CollapsibleSection from "./CollapsibleSection.svelte";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
+import { type SyncState, syncStateOf } from "./SettingsSidebar.svelte";
 import SettingsLinks from "./settings-tabs/SettingsLinks.svelte";
 import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 
@@ -37,8 +38,13 @@ const RETRY_OPTIONS: Array<{ value: SidecarRetryStrategy; label: string }> = [
   { value: "constant-2s", label: "Constant (2s)" },
 ];
 
-const labelStyle =
-  "font-size: 11px; font-weight: 600; color: var(--tandem-fg); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;";
+const SYNC_ROW: Record<SyncState, { dot: string; text: string }> = {
+  connected: { dot: "var(--tandem-success)", text: "Connected" },
+  reconnecting: { dot: "var(--tandem-warning)", text: "Reconnecting…" },
+  disconnected: { dot: "var(--tandem-error)", text: "Offline" },
+};
+const syncRow = $derived(SYNC_ROW[syncStateOf(connected, reconnectAttempts)]);
+
 const subtextStyle =
   "font-size: 10px; color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);";
 const errorStyle =
@@ -56,15 +62,11 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
     style="display: flex; align-items: center; gap: var(--tandem-space-2); padding: var(--tandem-space-2) var(--tandem-space-3); border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-3); background: var(--tandem-surface);"
   >
     <span
-      style="width: 8px; height: 8px; border-radius: var(--tandem-r-circle); background: {connected
-        ? 'var(--tandem-success)'
-        : reconnectAttempts > 0
-          ? 'var(--tandem-warning)'
-          : 'var(--tandem-error)'}; flex-shrink: 0;"
+      style="width: 8px; height: 8px; border-radius: var(--tandem-r-circle); background: {syncRow.dot}; flex-shrink: 0;"
       aria-hidden="true"
     ></span>
     <span style="font-size: 12px; color: var(--tandem-fg); flex: 1;">
-      {connected ? "Connected" : reconnectAttempts > 0 ? "Reconnecting…" : "Offline"}
+      {syncRow.text}
       {#if reconnectAttempts > 0}
         <span style="color: var(--tandem-fg-subtle);">· {reconnectAttempts} retry attempt{reconnectAttempts === 1 ? "" : "s"}</span>
       {/if}
@@ -137,7 +139,7 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
 <CollapsibleSection label="Advanced settings" testid="network-advanced">
   <!-- Degraded Banner Delay -->
   <div>
-    <div style={labelStyle}>
+    <div class="settings-section-label">
       Show a connection warning after:
       <span style="font-weight: 400; text-transform: none;">
         {settings.degradedBannerDelayMs / 1000}s
@@ -166,7 +168,7 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
 
   <!-- Reconnect Strategy — controls the provider backoff curve (wired via yjsSync). -->
   <div>
-    <div id="network-retry-label" style={labelStyle}>Reconnect Strategy</div>
+    <div id="network-retry-label" class="settings-section-label">Reconnect Strategy</div>
     <select
       data-testid="network-retry-strategy"
       value={settings.sidecarRetryStrategy}
@@ -185,7 +187,7 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
   <!-- Token Rotation -->
   {#if tokenRotatedAt !== undefined}
     <div>
-      <div style={labelStyle}>Token Rotation</div>
+      <div class="settings-section-label">Token Rotation</div>
       <div data-allow-context-menu style="font-size: 12px; color: var(--tandem-fg);">
         {tokenRotatedAt === null
           ? "Auth token not yet created"

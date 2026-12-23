@@ -5,7 +5,7 @@ import { sectionHeadingId } from "../settings/destinations";
 import { settingsThemeValues } from "../shell/theme-options";
 import { disabledControlStyle } from "../utils/colors";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
-import { settingsCardStyle } from "./settings-card";
+import "./settings-card.css";
 import SettingsLinks from "./settings-tabs/SettingsLinks.svelte";
 import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 import SettingsToggle from "./settings-tabs/SettingsToggle.svelte";
@@ -59,7 +59,6 @@ const densityRg = createRadioGroup<Density>(
         aria-disabled={readOnly}
         onclick={() => themeRg.activate(t)}
         class="settings-card"
-        style={settingsCardStyle(settings.theme === t, readOnly)}
       >
         {THEME_LABEL[t]}
       </button>
@@ -69,29 +68,19 @@ const densityRg = createRadioGroup<Density>(
        paper-tone Warm theme instead of neutral Light. Dark is unaffected. Only
        meaningful while Theme === "system". -->
   {#if settings.theme === "system"}
-    <label
-      data-testid="appearance-system-light-warm"
-      style="display: flex; align-items: center; gap: var(--tandem-space-2); cursor: pointer; font-size: var(--tandem-text-sm); color: var(--tandem-fg); min-height: var(--tandem-space-5); margin-top: var(--tandem-space-2);"
-    >
-      <input
-        type="checkbox"
+    <div style="margin-top: var(--tandem-space-2);">
+      <SettingsToggle
+        data-testid="appearance-system-light-warm"
+        label="Use Warm when system is light"
         checked={settings.systemLightVariant === "warm"}
         disabled={readOnly}
-        aria-describedby="appearance-system-light-warm-hint"
-        onchange={(e) =>
-          onUpdate({
-            systemLightVariant: (e.target as HTMLInputElement).checked ? "warm" : "light",
-          })}
-        style="accent-color: var(--tandem-accent); {disabledControlStyle(readOnly)}"
-      />
-      <span>Use Warm when system is light</span>
-    </label>
-    <div
-      id="appearance-system-light-warm-hint"
-      style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);"
-    >
-      When your OS reports a light appearance, use the paper-tone Warm theme instead of
-      neutral Light. A dark OS appearance still resolves to Dark.
+        onToggle={(warm) => onUpdate({ systemLightVariant: warm ? "warm" : "light" })}
+      >
+        {#snippet hint()}
+          When your OS reports a light appearance, use the paper-tone Warm theme instead of
+          neutral Light. A dark OS appearance still resolves to Dark.
+        {/snippet}
+      </SettingsToggle>
     </div>
   {/if}
   <SettingsLinks lead="Also in Settings:" to={["console-sounds"]} />
@@ -152,14 +141,12 @@ const densityRg = createRadioGroup<Density>(
         aria-disabled={readOnly}
         onclick={() => densityRg.activate(value)}
         class="settings-card"
-        style={settingsCardStyle(settings.density === value, readOnly)}
       >
         {label}
       </button>
     {/each}
   </div>
   <SettingsLinks
-    lead="In Editor:"
     to={[{ section: "document-text", label: "Document text and font" }, "toolbars", "scrolling"]}
   />
 </SettingsSection>
@@ -177,5 +164,5 @@ const densityRg = createRadioGroup<Density>(
       grow until they hit a cap.
     {/snippet}
   </SettingsToggle>
-  <SettingsLinks lead="In Panels & annotations:" to={["side-panels"]} />
+  <SettingsLinks to={["side-panels"]} />
 </SettingsSection>

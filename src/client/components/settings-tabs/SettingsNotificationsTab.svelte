@@ -14,6 +14,7 @@ import { disabledControlStyle } from "../../utils/colors";
 import ConsoleSoundSettings from "../ConsoleSoundSettings.svelte";
 import LiveRegion from "../LiveRegion.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsLink from "./SettingsLink.svelte";
 import SettingsSection from "./SettingsSection.svelte";
 import SettingsToggle from "./SettingsToggle.svelte";
 
@@ -27,6 +28,7 @@ const desktop = isTauriRuntime();
 let permission = $state<WebNotificationPermission>(
   desktop ? "granted" : webNotificationPermission(),
 );
+const testBlocked = $derived(!desktop && permission !== "granted");
 
 // A permission changed in the browser's site settings, or answered in another
 // tab, reaches the status line without reopening Settings. Browser only: the
@@ -283,15 +285,15 @@ function sendTest(): void {
     type="button"
     data-testid="notifications-test-button"
     aria-describedby="notifications-test-hint"
-    disabled={!desktop && permission !== "granted"}
+    disabled={testBlocked}
     onclick={sendTest}
-    style="{buttonStyle} {disabledControlStyle(!desktop && permission !== 'granted')}"
+    style="{buttonStyle} {disabledControlStyle(testBlocked)}"
   >
     Send a test notification
   </button>
-  {#if !desktop && permission !== "granted"}
+  {#if testBlocked}
     <div id="notifications-test-hint" class="settings-hint">
-      Your browser has to allow notifications from Tandem first. See Replies, above.
+      Your browser has to allow notifications from Tandem first. See <SettingsLink to="replies" />.
     </div>
   {/if}
 </SettingsSection>

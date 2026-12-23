@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SETTINGS_SECTIONS } from "../../src/client/settings/destinations";
+import { SETTINGS_PAGES, SETTINGS_SECTIONS } from "../../src/client/settings/destinations";
+import type { SettingsTabId } from "../../src/client/settings/ids";
 
 /**
  * Directions to a setting, held to the Settings dialog that exists.
@@ -114,16 +115,14 @@ function componentText(file: string, seen = new Set<string>()): string {
 
 /** Each page's text, with line breaks and spacing flattened. */
 const shownOn = new Map(
-  [...TABS.matchAll(/id: "([^"]+)",[^}]*?label: "([^"]+)"[^}]*?component: (\w+)/g)].map(
-    ([, id, label, component]) => {
-      const path = TABS.match(new RegExp(`import ${component} from "\\.\\./(.+)"`))?.[1];
-      const headings = Object.values(SETTINGS_SECTIONS)
-        .filter((s) => s.page === id)
-        .map((s) => s.label);
-      const text = [componentText(`src/client/${path}`), ...headings].join("\n");
-      return [label, text.replace(/\s+/g, " ")] as const;
-    },
-  ),
+  [...TABS.matchAll(/id: "([^"]+)",[^}]*?component: (\w+)/g)].map(([, id, component]) => {
+    const path = TABS.match(new RegExp(`import ${component} from "\\.\\./(.+)"`))?.[1];
+    const headings = Object.values(SETTINGS_SECTIONS)
+      .filter((s) => s.page === id)
+      .map((s) => s.label);
+    const text = [componentText(`src/client/${path}`), ...headings].join("\n");
+    return [SETTINGS_PAGES[id as SettingsTabId].label, text.replace(/\s+/g, " ")] as const;
+  }),
 );
 
 const ARROW = String.raw`\s*(?:\*\*)?\s*(?:→|->|&gt;|>)\s*(?:\*\*)?\s*`;

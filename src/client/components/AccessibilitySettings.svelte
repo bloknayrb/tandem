@@ -43,7 +43,7 @@ let { settings, onUpdate, readOnly }: Props = $props();
   >
     {#snippet hint()}Tells kinds of annotation apart by pattern as well as color.{/snippet}
   </SettingsToggle>
-  <SettingsLinks lead="In Panels & annotations:" to={["text-marks"]} />
+  <SettingsLinks to={["text-marks"]} />
 </SettingsSection>
 
 <SettingsLinks

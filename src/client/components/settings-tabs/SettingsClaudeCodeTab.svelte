@@ -372,7 +372,7 @@ function handleReset() {
     type="button"
     onclick={openWizard}
     data-testid="settings-modal-open-integration-wizard"
-    style="font-size: 12px; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: var(--tandem-surface-muted); color: var(--tandem-fg); cursor: pointer; align-self: flex-start;"
+    style="font-size: 12px; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: var(--tandem-surface-muted); color: var(--tandem-fg); cursor: pointer;"
   >
     <!-- "Reopen" reads as a power-user re-entry; for an unconfigured user this
          is the setup entry point, so the label adapts (#1022). Keyed off the
@@ -416,7 +416,7 @@ function handleReset() {
     How long text has to stay selected before your AI is told about it. It has no effect on the
     toolbar that appears when you select text.
   </div>
-  <SettingsLinks lead="In Editor:" to={["toolbars"]} />
+  <SettingsLinks to={["toolbars"]} />
 </SettingsSection>
 
 {#if wdLoaded && !hasIntegration && lastLoadError}

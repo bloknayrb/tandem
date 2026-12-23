@@ -187,7 +187,7 @@ async function toggleAutostart(box: HTMLInputElement): Promise<void> {
       Reset
     </button>
   </form>
-  <SettingsLinks lead="In AI Assistant:" to={["claude-folder"]} />
+  <SettingsLinks to={["claude-folder"]} />
 </SettingsSection>
 
 {#if isTauri && (autostartStatus !== null || ctx.requestedSection === "startup")}
