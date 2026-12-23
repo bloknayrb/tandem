@@ -115,6 +115,12 @@ export interface McpSessionEntry<S extends ClosableServer = ClosableServer, T = 
    * the same `isSpawnLive` mask.
    */
   bindKind?: BoundTransportKind;
+  /**
+   * The serial of the managed agent's spawn this transport bound to (ADR-060),
+   * never the handle. Set once and never cleared, so every call on it passes
+   * `refuseAcpRequest` even after that spawn has ended.
+   */
+  acpSpawn?: number;
   /** A Codex the user opened, not one Tandem started (`codex-wake/session.ts`). */
   userCodex?: boolean;
   /** Its Codex thread, once a tool call has named one. Never logged. */
@@ -293,6 +299,9 @@ export function readClientName(initialize: unknown): string | undefined {
   return sanitizeForLog(name) === name ? name : undefined;
 }
 
+/** The Claude sessions Tandem ran itself: their ids, or a test for one. */
+export type OwnClaudeSessions = ReadonlySet<string> | ((claudeSessionId: string) => boolean);
+
 /**
  * Whether a LIVE entry from any client other than the Claude sessions in
  * `ownClaudeSessionIds` is in the registry — the launcher's "is another AI on?"
@@ -318,17 +327,23 @@ export function readClientName(initialize: unknown): string | undefined {
  */
 export function hasLiveEntryOtherThan(
   entries: ReadonlyArray<
-    Pick<McpSessionEntry, "claudeSessionId" | "clientName" | "openStreams" | "lastSeenAt">
+    Pick<
+      McpSessionEntry,
+      "claudeSessionId" | "clientName" | "openStreams" | "lastSeenAt" | "acpSpawn"
+    >
   >,
-  ownClaudeSessionIds: ReadonlySet<string>,
+  ownClaude: OwnClaudeSessions,
   now: number,
 ): boolean {
-  const own = new Set([...ownClaudeSessionIds].map(claudeIdKey));
+  const keys = typeof ownClaude === "function" ? null : new Set([...ownClaude].map(claudeIdKey));
+  const isOwn = (id: string): boolean =>
+    typeof ownClaude === "function" ? ownClaude(id) : keys?.has(claudeIdKey(id)) === true;
   return entries.some(
     (e) =>
       isLiveEntry(e, now) &&
+      e.acpSpawn === undefined &&
       e.clientName !== CLAUDE_DESKTOP_CLIENT_NAME &&
-      (e.claudeSessionId === undefined || !own.has(claudeIdKey(e.claudeSessionId))),
+      (e.claudeSessionId === undefined || !isOwn(e.claudeSessionId)),
   );
 }
 

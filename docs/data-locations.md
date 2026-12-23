@@ -63,6 +63,9 @@ Inside either directory:
 | `chat-answerer.json` | Who answers your chat: Claude or a local model. Written from v0.32.0. Missing, unreadable or not understood means Claude; a file from a newer version of Tandem reads as Claude too. When you choose Claude in Tandem's own window it is written as `answerer: "claude"` with a `setBy: "own-window"` mark, so the next start knows the choice was yours and says nothing. Deleting it switches your chat back to Claude; if you had chosen a local model, Tandem tells you so at the next start. If a switch to Claude could not write the file, Tandem renames it to `.chat-answerer.json.removed-by-tandem` beside it instead (or, if that rename fails, empties the file in place, which reads as Claude), so the next start does not say the file was removed; Tandem deletes that marker when it writes the file again; a write by another program clears it only at the next start. It is safe to delete. |
 | `codex-wake.json` | Whether Tandem may wake a Codex session you opened yourself (Settings → AI Assistant → Codex), and whether it has told you once that it did. Missing means on. A file that cannot be read, or whose `version` is not exactly the one this build writes, means off. |
 | `local-model-baseline.json` | A marker written once, the first time Tandem starts with local models switched on: it means "the model found then was taken as your starting point", so nobody is warned about a model saved before local models existed. Written from v0.32.0. Deleting it changes nothing unless `local-model-announced.json` is missing too, in which case the next start takes what it finds as the starting point again. |
+| `managed-agent.json` | Which assistant Tandem runs itself: Claude Code or OpenCode (Settings → AI Assistant). Missing or unreadable means Claude. |
+| `acp-settings.json` | How the OpenCode that Tandem runs starts: automatically, when you click Start, or off, and after how long idle it stops. Missing or unreadable means automatically. |
+| `acp-workdir/` | The empty folder that OpenCode runs in. Tandem puts nothing there. OpenCode keeps its own history in its own data folder, including the text it read from your documents. |
 | `launcher-settings.json` | How Tandem's own Claude starts and how long it runs (Settings → AI Assistant → Tandem's Claude, #2195). Deleting it restores the defaults: start automatically, keep running. |
 | `v1-walkthrough.json` | **From the next release.** Whether you have been through the setup wizard on v1.0 (#2198). Not written before v1.0, unless `TANDEM_FORCE_V1_WALKTHROUGH=1` is set for release-candidate testing. Written once, when you click **Keep this setup** or an Apply succeeds. Until it exists, every launch of a v1.0 release opens the wizard and holds Tandem's Claude until you confirm. Deleting it brings the walkthrough back on the next launch; an unreadable one is treated as done. |
 | `first-run-greeting.json` | Whether Tandem's own Claude still owes you its one-time hello in the chat panel (#2197): written `owed` on a first install and on the first run of v1.0, `done` once the hello arrives. Deleting it does not bring the hello back on its own; it is armed again only on a first install or the first run of v1.0. |
@@ -230,6 +233,9 @@ These are what go stale if you delete Tandem without cleaning up:
   Microsoft Store installs).
 - `~/.claude/skills/tandem/SKILL.md` — the bundled skill Claude Code
   auto-discovers.
+- OpenCode's settings folder (`~/.config/opencode/`, or under `XDG_CONFIG_HOME`), if you
+  connected OpenCode: the `tandem` entry under `mcp` in `opencode.json`, and the plugin
+  `plugins/tandem-wake.js` (or `plugins/tandem-wake.off`, if you switched it off). A plugin left behind does nothing until OpenCode uses a Tandem tool.
 - Windows only, and only if you enabled Cowork in v0.28.0 or earlier:
   `Tandem Cowork*` firewall rules and Cowork plugin registration entries (see
   [below](#if-you-enabled-cowork-in-an-earlier-version)).
@@ -296,7 +302,7 @@ to retire it.
 entries, `cowork-meta.json` and the start-at-login registration, and it attempts
 the `Tandem Cowork*` firewall rules (deleting those needs an administrator, which
 the uninstaller is not). The MCP entries in `~/.claude.json` and the Claude Desktop config,
-and the bundled skill at `~/.claude/skills/tandem/`, are **not** touched — that
+the bundled skill at `~/.claude/skills/tandem/` and what Tandem added to OpenCode are **not** touched — that
 half lives in the npm CLI, whose bundle the desktop app does not ship. So run
 the command below yourself as well if you want no traces. The automatic scrub is
 also skipped during an *upgrade* (the installer runs the old uninstaller to
@@ -347,7 +353,8 @@ On a Linux AppImage, Claude Code's `tandem` entry runs the bridge copy in `bin/<
 3. Open `~/.claude.json` in an editor and delete the `"tandem"` (and
    `"tandem-channel"`, if present) keys under `"mcpServers"`. Do the same in
    `claude_desktop_config.json` if you use Claude Desktop.
-4. Delete `~/.claude/skills/tandem/`.
+4. Delete `~/.claude/skills/tandem/`. If you connected OpenCode, delete
+   `plugins/tandem-wake.js` and the `tandem` entry in its settings folder too.
 5. Remove the three keychain services (`tandem`, `tandem-integrations`,
    `tandem-models`) with your OS's credential manager. Any of them may simply
    not be there — see the note above.

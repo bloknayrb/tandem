@@ -260,7 +260,7 @@ let standbySubscribeProbe: (() => void) | null;
 
 async function writeIntegration(present = true): Promise<void> {
   const file: IntegrationsFile = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     integrations: present
       ? [
           {

@@ -6,7 +6,8 @@
 :root[data-theme="console"] {
   --console-band: 32px;
   --console-inset: clamp(6px, 1.1vw, 16px);
-  --tandem-status-clearance-total: calc(70px + var(--tandem-space-3));
+  --tandem-status-clearance: 70px;
+  --tandem-status-clearance-total: calc(var(--tandem-status-clearance) + var(--tandem-space-3));
 }
 :root[data-theme="console"] [data-tandem-mode] {
   --console-col: min(var(--console-width, 200px), calc(42vw - 40px), max(200px, 100vw - 670px));

@@ -146,6 +146,13 @@ const EXCLUDED: Record<string, string> = {
   "post API_REPLAY_TUTORIAL":
     "opens the welcome document itself and takes no documentId; the open path is covered by API_OPEN",
   "delete API_MODELS_SECRET": "keychain; takes no document",
+  "post API_ACP_START": "ACP managed agent control; takes no document",
+  "post API_ACP_STOP": "ACP managed agent control; takes no document",
+  "post API_ACP_RELAUNCH": "ACP managed agent control; takes no document",
+  "post API_ACP_CANCEL": "ACP managed agent control; takes no document",
+  "post API_ACP_PERMISSIONS_DECIDE": "ACP permission decision; takes no document",
+  "post API_ACP_MANAGED_AGENT": "ACP managed agent selection; takes no document",
+  "post API_ACP_SETTINGS": "ACP settings; takes no document",
 };
 
 let httpServer: Server | undefined;

@@ -126,7 +126,7 @@ beforeEach(async () => {
   });
   errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   const file: IntegrationsFile = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     integrations: [
       {
         kind: "claude-code",
@@ -219,7 +219,7 @@ describe("supervisor licence refusal (#1521)", () => {
     // NO_CLAUDE_INTEGRATION — the refusal is the reason nothing can start.
     fs.writeFileSync(
       path.join(baseDir, "integrations.json"),
-      JSON.stringify({ schemaVersion: 3, integrations: [] }),
+      JSON.stringify({ schemaVersion: 4, integrations: [] }),
     );
     refused = true;
     const sup = makeSupervisor();
@@ -432,7 +432,7 @@ describe("launcher routes answer a licence refusal with 403 (#1521)", () => {
   }
 
   const store = {
-    read: async () => ({ schemaVersion: 3, integrations: [] }),
+    read: async () => ({ schemaVersion: 4, integrations: [] }),
     write: async () => {},
   } as unknown as Parameters<typeof registerLauncherRoutes>[2]["store"];
 

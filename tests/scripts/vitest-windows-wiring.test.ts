@@ -72,6 +72,18 @@ function checkStep(predicate: (s: Step) => boolean, label: string): Step {
   return step;
 }
 
+/**
+ * `check`'s Test step without the variable that requires a built reaper: this
+ * job builds none, so the one test that needs it skips here. Only that exact
+ * `env` is dropped; any other would survive and fail the comparison.
+ */
+function windowsTestStep(): Step {
+  const step = checkStep(isFullSuiteRun, "Test");
+  expect(step.env).toEqual({ TANDEM_REQUIRE_REAPER: "1" });
+  const { env: _env, ...rest } = step;
+  return rest;
+}
+
 const usesStep = (prefix: string) =>
   checkStep((s) => typeof s.uses === "string" && s.uses.startsWith(prefix), prefix);
 
@@ -131,7 +143,7 @@ describe("the vitest-windows job (#2397, ADR-051)", () => {
         name: "Create the \\tmp directory document-service.test.ts writes under",
         run: `node -e "require('node:fs').mkdirSync('/tmp',{recursive:true})"`,
       },
-      checkStep(isFullSuiteRun, "Test"),
+      windowsTestStep(),
       anchor,
     ]);
     // The comparison above is to `check`'s steps, so it would also pass if

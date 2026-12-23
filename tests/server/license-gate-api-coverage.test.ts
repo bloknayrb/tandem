@@ -215,6 +215,43 @@ const ROUTE_GATES: RouteGate[] = [
     gate: "open",
     why: "who answers chat, Claude or the local model (#1123, ADR-039); it starts nothing and reaches no model — the local model is refused per chat event by `aiRefusal()` in `local-model/collaborator.ts`, and switching to Claude must never be refused",
   },
+
+  // ---- managed ACP agent (ADR-060; 404 while dark) ----
+  {
+    constant: "API_ACP_START",
+    gate: "refused",
+    why: "starts the managed ACP agent (OpenCode); supervisor consults `aiRefusal()` and the handler answers 403 `LICENSE_REQUIRED` via `sendAiRefusal`",
+  },
+  {
+    constant: "API_ACP_RELAUNCH",
+    gate: "refused",
+    why: "relaunches the managed ACP agent (OpenCode); supervisor consults `aiRefusal()` and the handler answers 403 `LICENSE_REQUIRED` via `sendAiRefusal`",
+  },
+  {
+    constant: "API_ACP_PERMISSIONS_DECIDE",
+    gate: "refused",
+    why: "approving an ACP tool permission (`allow_once`) is refused while unlicensed (`sendAiRefusal`); denials remain allowed so pending turns unwind cleanly",
+  },
+  {
+    constant: "API_ACP_STOP",
+    gate: "open",
+    why: "stopping a managed ACP agent must always work keyless",
+  },
+  {
+    constant: "API_ACP_CANCEL",
+    gate: "open",
+    why: "cancelling an active ACP turn must always work keyless",
+  },
+  {
+    constant: "API_ACP_MANAGED_AGENT",
+    gate: "open",
+    why: "switches Tandem's managed agent preference between Claude and OpenCode (ADR-060); switching back to Claude must work keyless, and spawning OpenCode refuses downstream in the ACP supervisor",
+  },
+  {
+    constant: "API_ACP_SETTINGS",
+    gate: "open",
+    why: "writes Tandem's own ACP start-mode and idle-timeout settings; starts nothing and turning OpenCode off must work keyless",
+  },
   {
     constant: "API_CODEX_WAKE",
     gate: "open",

@@ -244,6 +244,24 @@ export function detectedToPicked(install: ExistingMcpInstall): PickedIntegration
       keychainUnavailable: false,
     };
   }
+  if (install.target.kind === "opencode") {
+    const defaultUrl = MCP_BASE_URL.endsWith("/mcp") ? MCP_BASE_URL : `${MCP_BASE_URL}/mcp`;
+    const url = install.tandemEntry?.url ?? defaultUrl;
+    const id = newPickedId("opencode");
+    return {
+      id,
+      config: {
+        kind: "opencode",
+        id,
+        label: install.target.label,
+        configPath: install.target.configPath,
+        transport: "http",
+        url,
+      },
+      hasStoredSecret: false,
+      keychainUnavailable: false,
+    };
+  }
   return null;
 }
 

@@ -315,12 +315,23 @@ Tandem can wake an OpenAI Codex session you opened in a terminal, once that sess
 1. **The switch.** Settings → AI Assistant → Codex → **Wake Codex when I comment, reply or chat**. Each wake starts a Codex turn, which uses your OpenAI plan.
 2. **Codex has used Tandem since Tandem started.** Tandem learns which session to wake from its first tool call. Ask Codex to check Tandem once. When it can be woken, the Codex section says "One Codex session can be woken now."
 3. **The comment is Codex's to answer.** In Solo only chat wakes it. A document another session holds, Tandem's own Claude included, goes to that session.
-4. **Codex asks before every Tandem call.** Add this to the Tandem entry in `~/.codex/config.toml`, so a wake is not left waiting for your approval:
+4. **Codex asks before it replies.** Add this to `~/.codex/config.toml`, after the Tandem entry, so a wake is not left waiting for your approval. Codex still asks before it changes your text:
 
    ```toml
-   [mcp_servers.tandem]
-   url = "http://127.0.0.1:3479/mcp"
-   default_tools_approval_mode = "approve"
+   [mcp_servers.tandem.tools.tandem_comment]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_annotationReply]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_reply]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_resolveAnnotation]
+   approval_mode = "approve"
+
+   [mcp_servers.tandem.tools.tandem_editAnnotation]
+   approval_mode = "approve"
    ```
 
 5. **Tandem can find Codex.** It looks on `PATH` and in `~/.local/bin`. Codex inside WSL can't be woken by Tandem on Windows. After three failed tries Tandem stops until Codex next uses a Tandem tool.

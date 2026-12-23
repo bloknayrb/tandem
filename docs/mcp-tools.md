@@ -434,7 +434,7 @@ Target an item by a flat offset anywhere inside it. Flat text is structurally bl
 
 **Errors:** `READ_ONLY` (read-only document), `FORMAT_ERROR` (a plaintext format, which has no list structure; or `setChecked` on a `.docx`, since Word lists have no checkbox state), `INVALID_RANGE` (offset is not inside a list -- the message names `tandem_edit` and `tandem_appendContent` as the alternatives), `INVALID_ARGUMENT` (missing `markdown` or `checked`), `FILE_TOO_LARGE`, `EMPTY_DOCUMENT`, `NO_DOCUMENT`
 
-**Format support:** markdown **and `.docx`** -- Word documents hold real bulleted and numbered lists and Tandem writes them back on save, so the ops apply there too; only `setChecked` is markdown-only. Plaintext formats (`.txt`, `.html`) have no list model at all.
+**Format support:** markdown **and `.docx`** -- Word documents hold real bulleted and numbered lists and Tandem writes them back on save, so the ops apply there too; only `setChecked` is markdown-only (`.md` and `.pmd`, which has boxes since spec aad68c6). Plaintext formats (`.txt`, `.html`) have no list model at all.
 
 **No `move` or list-type conversion, deliberately -- and reordering by hand is lossy.** Yjs has no move primitive and `nodeName` is immutable, so relocating an item or switching a list between bulleted and numbered means delete-and-rebuild, which destroys the annotations, authorship and CRDT anchors on everything it touches -- the same loss the range-replace design was rejected for. Composing `remove` + `insertAfter` to reorder has exactly that cost: **the moved item's annotations and authorship do not survive**, and nothing warns you. Prefer leaving the item where it is, or accept the loss knowingly.
 
@@ -1396,6 +1396,8 @@ Registered in `src/server/mcp/api-routes.ts` (`registerApiRoutes`), `src/server/
 | `GET/POST /api/codex/wake` | Whether Tandem wakes a Codex session the user opened, how many it could wake now, and why the last try failed. | loopback; Tandem's own window only |
 | `POST/DELETE /api/models/secrets/:ref` | Store or remove a model provider key in the OS keychain (service `tandem-models`). There is no read route. | origin + loopback |
 | `GET/POST /api/launcher/*` | Claude launcher status, nonce, relaunch, working directory. | origin + loopback + nonce; relaunch, start-fresh and the deferred start answer 403 `LAUNCHER_UNLICENSED` (with the licence envelope) while Tandem is unlicensed |
+| `GET /api/acp/status` · `GET/POST /api/acp/managed-agent` · `GET/POST /api/acp/settings` | The assistant Tandem runs itself (Claude Code or OpenCode, ADR-060), its state and start mode. | status: loopback-readable, error details only for Tandem's own window; the rest: loopback; Tandem's own window only, plus the per-launch token on desktop |
+| `POST /api/acp/{start,stop,relaunch,cancel}` · `GET /api/acp/permissions` · `GET /api/acp/permissions/stream` · `POST /api/acp/permissions/decide` | Run that OpenCode and answer its cards. | loopback; Tandem's own window only, plus the per-launch token on desktop; start, relaunch and Allow are refused while Tandem is unlicensed |
 | `/api/channel-*`, `DELETE /api/chat` | Channel shim + monitor transport. | carved out of the loopback invariant by name; `POST /api/channel-reply` answers 403 `LICENSE_REQUIRED` while Tandem is unlicensed |
 | `/api/wake` | WebSocket upgrade for the self-armed idle watch (ADR-049). | own Origin guard; never reaches Express; refused 403 (JSON body) while unlicensed, and a live socket is closed `4403 LICENSE_REQUIRED` |
 

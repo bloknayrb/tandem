@@ -105,6 +105,7 @@ const RELEASE_TRIPLES = [
 const FIRST_PARTY_RESOURCES = new Map([
   ["../sample/", "Tandem's own sample documents"],
   ["../skills/", "Tandem's own Claude skill"],
+  ["../opencode-plugin/", "Tandem's own plugin for OpenCode, which imports nothing (#2764)"],
   ["../CHANGELOG.md", "Tandem's own changelog"],
   ["../docs/workflows.md", "Tandem's own documentation"],
   ["resources/dist-package.json", "Tandem's own ESM module-type marker (#2763)"],
