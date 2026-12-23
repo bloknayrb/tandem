@@ -7,7 +7,7 @@ import {
   type LicenseStatusResponse,
   planLicenseGraceNotice,
 } from "../../src/client/utils/license-ui.js";
-import { TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
+import { TANDEM_SITE_URL } from "../../src/shared/constants.js";
 
 /**
  * #1521: a keyless install refuses the AI, never the editor. `LicenseUi`
@@ -169,7 +169,7 @@ describe("aiOffCopy", () => {
     for (const text of [c.short, c.sentence, c.remedy]) {
       expect(text).not.toMatch(/unlicensed/i);
       expect(text).not.toContain("Activate a license");
-      expect(text).not.toContain(TANDEM_PURCHASE_URL);
+      expect(text).not.toContain(TANDEM_SITE_URL);
     }
   });
 });
@@ -227,7 +227,7 @@ describe("planLicenseGraceNotice (#2231)", () => {
     });
     expect(plan.push?.message).toContain("until 2026-11-12");
     expect(plan.push?.message).toContain("support@tandem.ink");
-    expect(plan.push?.message).not.toContain(TANDEM_PURCHASE_URL);
+    expect(plan.push?.message).not.toContain(TANDEM_SITE_URL);
   });
 
   it("does not push again on a later poll of the same page load", () => {
