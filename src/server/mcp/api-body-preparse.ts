@@ -47,8 +47,8 @@
  * handler-level `assertOriginAllowlisted` / `assertLoopbackForMutation` still
  * run after the parse, exactly as before.
  *
- * **Two exceptions: the three local-model settings POSTs** (kind
- * `models-own-window`, #2404) **and the licence activate and deactivate**
+ * **Two exceptions: the three local-model settings POSTs and the Codex wake
+ * setting's** (kind `models-own-window`, #2404) **and the licence activate and deactivate**
  * (kinds `license` and `license-remove`, #2707). For those the origin decision
  * is made in THIS router, between `mw` and the parser, so a request that is not
  * from Tandem's own window (or, for the licence, an Origin-less local caller)

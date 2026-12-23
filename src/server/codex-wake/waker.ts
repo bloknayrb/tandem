@@ -20,15 +20,17 @@
  */
 
 import type { WakeableCodex } from "./session.js";
-import type { WaitingItem } from "./waiting.js";
+import type { Waiting, WaitingItem } from "./waiting.js";
 
 /** Gather a burst of comments into one wake. */
 export const GATHER_MS = 2_000;
 /** A session that called a tool this recently is mid-turn: let it finish. */
 export const QUIET_MS = 5_000;
 export const OUTSTANDING_MS = 10 * 60_000;
+/** The longest an unanswered wake holds back the next one (also what a timer can hold). */
+export const LONGEST_OUTSTANDING_MS = 24 * 60 * 60_000;
 export const RETRY_MS = [5_000, 30_000] as const;
-/** How often to ask again while nothing may reach an AI. */
+/** How often to ask again while nothing may reach an AI, or after a look that failed. */
 export const REFUSED_MS = 60_000;
 export const MAX_WAKES_PER_HOUR = 60;
 const HOUR_MS = 60 * 60_000;
@@ -40,7 +42,7 @@ export interface CodexWakerDeps {
   sessions(): WakeableCodex[];
   /** Licence, mode, local model and the setting, read live. A throw is "none". */
   allowance(): WakeAllowance;
-  waiting(ownerId: string, documents: boolean): WaitingItem[];
+  waiting(ownerId: string, documents: boolean): Waiting;
   /** Resolves to whether the message was, or may have been, stored. Never rejects. */
   wake(threadId: string): Promise<boolean>;
 }
@@ -60,7 +62,7 @@ export interface CodexWaker {
 
 interface ThreadState {
   /** Waiting items a poll has already handed it. */
-  handed: ReadonlySet<string>;
+  handed: ReadonlyMap<string, WaitingItem>;
   /** Wakes sent since its last poll, when the last one was, and what it was for. */
   unanswered: number;
   wokenAt: number;
@@ -97,7 +99,7 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
     if (state === undefined) {
       const none = new Set<string>();
       state = {
-        handed: none,
+        handed: new Map(),
         unanswered: 0,
         wokenAt: 0,
         wokenFor: none,
@@ -133,7 +135,8 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
     if (state.unanswered > 0) {
       const news = items.some((item) => !state.wokenFor.has(item.key));
       if (state.unanswered > 1 && !news) return false;
-      from = Math.max(from, state.wokenAt + OUTSTANDING_MS * 2 ** (state.unanswered - 1));
+      const outstanding = OUTSTANDING_MS * 2 ** (state.unanswered - 1);
+      from = Math.max(from, state.wokenAt + Math.min(outstanding, LONGEST_OUTSTANDING_MS));
     }
     if (from > now) lookIn(from - now);
     return from <= now;
@@ -167,11 +170,14 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
     for (const session of deps.sessions().sort((a, b) => expected(a) - expected(b))) {
       const state = stateOf(session.threadId);
       const waiting = deps.waiting(session.ownerId, allowed === "all");
-      // Only what still waits: an item that comes back after a change of owner is news.
+      // Drop what stopped waiting: an item that comes back after a change of owner is news.
       if (allowed === "all") {
-        state.handed = new Set(waiting.map((i) => i.key).filter((key) => state.handed.has(key)));
+        const still = new Set(waiting.items.map((item) => item.key));
+        state.handed = new Map(
+          [...state.handed].filter(([key, item]) => still.has(key) || !waiting.settled(item)),
+        );
       }
-      const items = waiting.filter(
+      const items = waiting.items.filter(
         ({ key, unowned }) =>
           !state.handed.has(key) && (unowned === undefined || !spokenFor.has(unowned)),
       );
@@ -232,6 +238,8 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
       console.error(
         `[Codex] Could not tell whether Codex has work waiting (${err instanceof Error ? err.name : "error"}).`,
       );
+      // The work that asked for this look still waits, and may bring no other event.
+      lookIn(REFUSED_MS);
     } finally {
       running = false;
     }
@@ -241,14 +249,16 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
     look: () => lookIn(GATHER_MS),
     noteCall(threadId, ownerId, poll) {
       const state = stateOf(threadId);
+      // It is reachable again: what it could not be woken for may still wait.
+      if (state.failures > 0) lookIn(GATHER_MS);
       state.failures = 0;
       state.retryAt = 0;
       if (poll === undefined) return;
       state.unanswered = 0;
-      const handed = new Set(state.handed);
-      for (const { key, documentId } of deps.waiting(ownerId, true)) {
-        const asked = poll.documentId === undefined || documentId === undefined;
-        if (asked || documentId === poll.documentId) handed.add(key);
+      const handed = new Map(state.handed);
+      for (const item of deps.waiting(ownerId, true).items) {
+        const asked = poll.documentId === undefined || item.documentId === undefined;
+        if (asked || item.documentId === poll.documentId) handed.set(item.key, item);
       }
       state.handed = handed;
     },

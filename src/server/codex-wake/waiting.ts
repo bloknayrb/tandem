@@ -29,13 +29,25 @@ export interface WaitingItem {
   readonly unowned?: string;
 }
 
-/** Total: a document that cannot be read holds nothing waiting. */
-function keysOn(documentId: string): string[] {
+export interface Waiting {
+  readonly items: WaitingItem[];
+  /**
+   * Whether an item that is not in `items` is really no longer waiting for this
+   * session. False when its document is closed or could not be read just now:
+   * it may be back at the next look, and is then no news.
+   */
+  settled(item: WaitingItem): boolean;
+}
+
+export const NOTHING_KNOWN: Waiting = { items: [], settled: () => false };
+
+/** Null for a document that cannot be read. */
+function keysOn(documentId: string): string[] | null {
   try {
     const input = documentWaitingInput(documentId);
-    return input === null ? [] : documentWaitingKeys(input);
+    return input === null ? null : documentWaitingKeys(input);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -44,17 +56,22 @@ function keysOn(documentId: string): string[] {
  * is not known). While ownership is off there is no telling whose the work is,
  * so nothing is reported.
  */
-export function workWaitingFor(ownerId: string, documents: boolean): WaitingItem[] {
+export function workWaitingFor(ownerId: string, documents: boolean): Waiting {
   const open = [...getOpenDocs().keys()];
   const scope = inboxOwnership.begin({ ownerId }, open, performance.now());
-  if (!scope.scoped) return [];
+  if (!scope.scoped) return NOTHING_KNOWN;
 
   const items: WaitingItem[] = [];
+  const read = new Set<string>();
+  const unreadChat = new Set<string>();
   for (const documentId of documents ? open : []) {
     const standing = scope.scopeOf(documentId);
-    if (standing !== "holds" && standing !== "may-claim") continue;
+    if (standing === "unread") continue;
+    const keys = standing === "neither" ? [] : keysOn(documentId);
+    if (keys === null) continue;
+    read.add(documentId);
     const unowned = standing === "holds" ? {} : { unowned: `document:${documentId}` };
-    for (const key of keysOn(documentId)) items.push({ key, documentId, ...unowned });
+    for (const key of keys) items.push({ key, documentId, ...unowned });
   }
   for (const id of ownershipChatSide.owedToFreshReader()) {
     const documentId = ownershipChatSide.message(id)?.documentId;
@@ -63,6 +80,13 @@ export function workWaitingFor(ownerId: string, documents: boolean): WaitingItem
     if (standing === "owns") items.push({ key });
     else if (standing === "take") items.push({ key, unowned: key });
     else if (standing === "claim") items.push({ key, unowned: `document:${documentId}` });
+    else if (documentId !== undefined && scope.scopeOf(documentId) === "unread") {
+      unreadChat.add(key);
+    }
   }
-  return items;
+  return {
+    items,
+    settled: ({ key, documentId }) =>
+      documentId === undefined ? !unreadChat.has(key) : read.has(documentId),
+  };
 }

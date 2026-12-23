@@ -109,27 +109,39 @@ afterEach(() => {
 
 /** The items as `held` or what they are unowned under, in order. */
 const standing = (who: string, documents = true) =>
-  workWaitingFor(who, documents).map((item) => item.unowned ?? "held");
+  workWaitingFor(who, documents).items.map((item) => item.unowned ?? "held");
 
 describe("workWaitingFor", () => {
   it("is nothing when nothing is waiting", () => {
     openDoc("mine", ME);
     openDoc("free");
-    expect(workWaitingFor(ME, true)).toEqual([]);
+    expect(workWaitingFor(ME, true).items).toEqual([]);
   });
 
   it("a comment is waiting for the document's owner, and for nobody else", () => {
     const { id, ydoc } = openDoc("mine", ME);
     comment(ydoc);
-    expect(workWaitingFor(ME, true)).toEqual([
+    expect(workWaitingFor(ME, true).items).toEqual([
       { key: expect.stringContaining(id), documentId: id },
     ]);
-    expect(workWaitingFor(OTHER, true)).toEqual([]);
+    expect(workWaitingFor(OTHER, true).items).toEqual([]);
+  });
+
+  it("an item is settled only while its document is open", () => {
+    const { id, ydoc } = openDoc("mine", ME);
+    comment(ydoc);
+    const waiting = workWaitingFor(ME, true);
+    const [item] = waiting.items;
+    expect(waiting.settled(item)).toBe(true);
+    // Another session has it now: gone for this one.
+    expect(workWaitingFor(OTHER, true).settled(item)).toBe(true);
+    removeDoc(id);
+    expect(workWaitingFor(ME, true).settled(item)).toBe(false);
   });
 
   it("an edited comment is another item; a second comment too", () => {
     const { ydoc } = openDoc("mine", ME);
-    const keys = () => workWaitingFor(ME, true).map((item) => item.key);
+    const keys = () => workWaitingFor(ME, true).items.map((item) => item.key);
     comment(ydoc, { id: "x" });
     const first = keys();
     comment(ydoc);
@@ -177,6 +189,6 @@ describe("workWaitingFor", () => {
     const { ydoc } = openDoc("free");
     comment(ydoc);
     vi.stubEnv("TANDEM_OWNERSHIP", "");
-    expect(workWaitingFor(ME, true)).toEqual([]);
+    expect(workWaitingFor(ME, true).items).toEqual([]);
   });
 });

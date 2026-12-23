@@ -43,6 +43,17 @@ describe("the wake setting", () => {
     expect(createCodexWakeSetting(base).enabled()).toBe(false);
   });
 
+  it("a later version's file keeps its version and fields; an on is not saved into it", async () => {
+    const later = { version: 2, enabled: true, told: true, extra: [1] };
+    writeFileSync(file, JSON.stringify(later));
+    const setting = createCodexWakeSetting(base);
+    expect(await setting.set(true)).toBe(false);
+    expect(setting.enabled()).toBe(false);
+    expect(onDisk()).toEqual(later);
+    expect(await setting.set(false)).toBe(true);
+    expect(onDisk()).toEqual({ ...later, enabled: false });
+  });
+
   it("survives a restart, both ways", async () => {
     expect(await createCodexWakeSetting(base).set(false)).toBe(true);
     expect(createCodexWakeSetting(base).enabled()).toBe(false);

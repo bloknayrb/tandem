@@ -31,7 +31,7 @@ import { ownWindowSubscriberCount, pushNotification } from "../notifications.js"
 import { resolveAppDataDir } from "../platform.js";
 import { readCodexCall, recordCodexThread, wakeableCodexes } from "./session.js";
 import { type CodexWakeSetting, createCodexWakeSetting } from "./setting.js";
-import { workWaitingFor } from "./waiting.js";
+import { NOTHING_KNOWN, workWaitingFor } from "./waiting.js";
 import { type CodexWaker, createCodexWaker, type WakeAllowance } from "./waker.js";
 
 /** Constant text: no document name and nothing the user wrote. */
@@ -150,7 +150,8 @@ function noteRequest(
       sessions: () => wakeableCodexes(entries()),
       allowance: codexWakeAllowance,
       // A poll hands out nothing while a local model answers.
-      waiting: (ownerId, documents) => (inLocalPeriod() ? [] : workWaitingFor(ownerId, documents)),
+      waiting: (ownerId, documents) =>
+        inLocalPeriod() ? NOTHING_KNOWN : workWaitingFor(ownerId, documents),
       wake: queueWake,
     });
     subscribe(onEvent, "internal");

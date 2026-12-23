@@ -5,6 +5,7 @@ import type { WaitingItem } from "../../../src/server/codex-wake/waiting.js";
 import {
   createCodexWaker,
   GATHER_MS,
+  LONGEST_OUTSTANDING_MS,
   MAX_WAKES_PER_HOUR,
   OUTSTANDING_MS,
   QUIET_MS,
@@ -25,6 +26,8 @@ const unowned = (name: string): WaitingItem[] => [{ key: `in ${name}`, unowned: 
 let sessions: WakeableCodex[];
 let allowed: () => WakeAllowance;
 let work: Record<string, WaitingItem[]>;
+/** Documents that are closed, or cannot be read just now. */
+let unread: Set<string>;
 let outcome: (threadId: string) => boolean | Promise<boolean>;
 let woken: string[];
 let askedDocuments: boolean[];
@@ -42,6 +45,7 @@ beforeEach(() => {
   sessions = [session("a")];
   allowed = () => "all";
   work = { "owner-a": HELD };
+  unread = new Set();
   outcome = () => true;
   woken = [];
   askedDocuments = [];
@@ -50,7 +54,10 @@ beforeEach(() => {
     allowance: () => allowed(),
     waiting: (ownerId, documents) => {
       askedDocuments.push(documents);
-      return work[ownerId] ?? [];
+      return {
+        items: (work[ownerId] ?? []).filter((i) => !unread.has(i.documentId ?? "")),
+        settled: (i) => !unread.has(i.documentId ?? ""),
+      };
     },
     wake: async (threadId) => {
       woken.push(threadId);
@@ -148,6 +155,32 @@ describe("one wake for one piece of news", () => {
     waker.look();
     await pass(GATHER_MS);
     expect(woken).toHaveLength(1);
+  });
+
+  it("an item handed before its document closed or failed to read is no news when it is back", async () => {
+    poll();
+    unread.add("d");
+    waker.look();
+    await pass(GATHER_MS);
+    unread.clear();
+    waker.look();
+    await pass(GATHER_MS);
+    expect(woken).toEqual([]);
+  });
+
+  it("holds back an ignored session no longer than a timer can count", async () => {
+    // Without a bound the wait passes 2^31 ms, which Node runs as 1 ms: a busy loop.
+    for (let i = 0; i < 20; i++) {
+      work = { "owner-a": [item(`n${i}`)] };
+      waker.look();
+      await pass(LONGEST_OUTSTANDING_MS);
+    }
+    expect(woken.length).toBeGreaterThanOrEqual(20);
+    askedDocuments = [];
+    work = { "owner-a": [item("last")] };
+    waker.look();
+    await pass(OUTSTANDING_MS);
+    expect(askedDocuments.length).toBeLessThan(5);
   });
 
   it("does not count a call that is not a poll as an answer", async () => {
@@ -317,10 +350,25 @@ describe("a command that fails", () => {
     waker.look();
     await pass(OUTSTANDING_MS * 3);
     expect(woken).toHaveLength(3);
+    // The call itself brings the next look: the work may bring no other event.
     call();
-    waker.look();
     await pass(GATHER_MS);
     expect(woken).toHaveLength(4);
+  });
+
+  it("looks again after a look that failed", async () => {
+    Object.defineProperty(work, "owner-a", {
+      configurable: true,
+      get: () => {
+        throw new Error("scope");
+      },
+    });
+    waker.look();
+    await pass(GATHER_MS);
+    expect(woken).toEqual([]);
+    work = { "owner-a": HELD };
+    await pass(REFUSED_MS);
+    expect(woken).toHaveLength(1);
   });
 
   it("retries for new work after wakes that went unanswered", async () => {

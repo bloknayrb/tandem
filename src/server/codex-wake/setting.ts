@@ -5,6 +5,9 @@
  * A wake spends the user's OpenAI plan, so every doubt reads as off: a file
  * that cannot be read, is not this shape, or came from a later build. A switch
  * to off holds at once, saved or not. A switch to on holds only once saved.
+ *
+ * A later build's file keeps its version and its other fields, so an off can be
+ * saved into it. An on cannot: this build would read it as off again.
  */
 
 import { existsSync } from "node:fs";
@@ -23,13 +26,26 @@ interface Stored {
   told: boolean;
 }
 
-function readStored(file: string): Stored {
+/** The file as it was read, and what this build makes of it. */
+interface Read {
+  current: Stored;
+  /** What a later build wrote. Empty for a file of this build's own version. */
+  later: Record<string, unknown>;
+}
+
+function readStored(file: string): Read {
   const parsed = readBoundedJsonFileSync(file, MAX_BYTES);
-  if (parsed === null && !existsSync(file)) return { enabled: true, told: false };
-  const { version, enabled, told } = (
-    typeof parsed === "object" && parsed !== null ? parsed : {}
-  ) as Record<string, unknown>;
-  return { enabled: version === VERSION && enabled === true, told: told === true };
+  if (parsed === null && !existsSync(file))
+    return { current: { enabled: true, told: false }, later: {} };
+  const fields = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<
+    string,
+    unknown
+  >;
+  const { version, enabled, told } = fields;
+  return {
+    current: { enabled: version === VERSION && enabled === true, told: told === true },
+    later: typeof version === "number" && version > VERSION ? fields : {},
+  };
 }
 
 export interface CodexWakeSetting {
@@ -42,7 +58,8 @@ export interface CodexWakeSetting {
 
 export function createCodexWakeSetting(base: string): CodexWakeSetting {
   const file = path.join(base, CODEX_WAKE_FILE_NAME);
-  let current = readStored(file);
+  const { later, ...read } = readStored(file);
+  let current = read.current;
   let writes: Promise<unknown> = Promise.resolve();
 
   /** One write at a time, each of what is current when its turn comes. */
@@ -51,7 +68,7 @@ export function createCodexWakeSetting(base: string): CodexWakeSetting {
       try {
         await atomicWriteConfigFile(
           file,
-          `${JSON.stringify({ version: VERSION, ...next() }, null, 2)}\n`,
+          `${JSON.stringify({ version: VERSION, ...later, ...next() }, null, 2)}\n`,
         );
         return true;
       } catch (err) {
@@ -72,6 +89,10 @@ export function createCodexWakeSetting(base: string): CodexWakeSetting {
       if (!enabled) {
         offs++;
         current = { ...current, enabled };
+      }
+      if (enabled && later.version !== undefined) {
+        console.error(`[Codex] ${CODEX_WAKE_FILE_NAME} is from a later Tandem; left as it is.`);
+        return false;
       }
       const offsBefore = offs;
       const saved = await save(() => ({ ...current, enabled }));
