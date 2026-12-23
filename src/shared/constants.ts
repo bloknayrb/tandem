@@ -82,11 +82,11 @@ export const TANDEM_SITE_URL = "https://tandem.ink";
  * license" without saying where to get one is the most avoidable dead end in the
  * whole flow.
  *
- * Points at the site root rather than a checkout path, because the path doesn't
- * exist yet and a 404 at the moment of purchase is worse than one extra click.
- * Repoint at the real Paddle checkout URL at the v1.0 gate flip.
+ * Opens the checkout itself (Bryan, 2026-12-23): `/buy` shows price and tax and
+ * links the terms, refund policy and pricing details. Installed copies keep this
+ * URL for good, so the site must never rename the route.
  */
-export const TANDEM_PURCHASE_URL = TANDEM_SITE_URL;
+export const TANDEM_PURCHASE_URL = `${TANDEM_SITE_URL}/buy`;
 
 /**
  * Where a buyer with a licensing problem should write. Deliberately NOT the

@@ -8,7 +8,6 @@
     "binaries|tests/server/launcher/resolver-flavour.test.ts|subst",
     "binaries|tests/server/short-name-documents.win.test.ts|subst",
     "dependencies|package.json|@napi-rs/keyring",
-    "duplicates|src/shared/constants.ts|TANDEM_PURCHASE_URL|TANDEM_SITE_URL",
     "exports|src/client/editor/slash-menu/index.ts|isSlashMenuSuppressed",
     "exports|src/client/hooks/useAccentHue.svelte.ts|applyAccentHue",
     "exports|src/client/hooks/useAnnotationPatterns.svelte.ts|applyAnnotationPatterns",
