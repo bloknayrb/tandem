@@ -214,7 +214,7 @@ $effect(() => {
  *     required to blur inert content — same for closing the drawer from a nav
  *     click or Escape;
  *   - narrow → wide flips the hamburger to `display: none`;
- *   - Changelog / Read license terms / Replay tutorial `disabled` the button that was just
+ *   - a button that opens one of Tandem's files, or Replay tutorial, `disabled` the button that was just
  *     activated, and on the error branch the dialog stays open around it;
  *   - a delete-confirm button removes the row it lives in, and
  *     `{#key activeTab.id}` destroys the whole tab body.
@@ -507,9 +507,9 @@ $effect(() => {
   return () => window.removeEventListener("keydown", handler);
 });
 
-// Clear stale view-changelog / view-license / replay-tutorial errors when tab changes.
+// A failure shown beside a button lasts until the page changes or Settings closes.
 $effect(() => {
-  activeTabId;
+  void [activeTabId, open];
   untrack(() => help.clearErrors());
 });
 </script>

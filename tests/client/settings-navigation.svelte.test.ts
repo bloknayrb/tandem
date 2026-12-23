@@ -430,7 +430,7 @@ describe("a request from outside", () => {
   });
 });
 
-describe("the changelog, license and replay buttons", () => {
+describe("the buttons that open Tandem's own files", () => {
   const INFO = { version: "0.0.0-test", toolCount: 1, mcpSdkVersion: "0", transport: "http" };
 
   /** A changelog request the test answers when it wants to. */
@@ -447,7 +447,13 @@ describe("the changelog, license and replay buttons", () => {
       vi.fn((url: string) => {
         if (String(url).endsWith(API_INFO)) {
           return Promise.resolve(
-            new Response(JSON.stringify({ ...INFO, changelogPath: "/opt/CHANGELOG.md" })),
+            new Response(
+              JSON.stringify({
+                ...INFO,
+                changelogPath: "/opt/CHANGELOG.md",
+                workflowsPath: "/opt/workflows.md",
+              }),
+            ),
           );
         }
         if (String(url).endsWith(API_OPEN)) {
@@ -490,7 +496,7 @@ describe("the changelog, license and replay buttons", () => {
 
   it("closes Settings on success, but not one opened again since", async () => {
     const onClose = vi.fn();
-    const view = mount({ onClose });
+    const view = mount({ onClose, initialTabId: "about" });
     await startChangelog(view);
     answer(200);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -503,6 +509,33 @@ describe("the changelog, license and replay buttons", () => {
     answer(200);
     await waitFor(() => expect(btn().textContent).not.toContain("Opening"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a failure when Settings closes", async () => {
+    const view = mount({ initialTabId: "about" });
+    await startChangelog(view);
+    answer(404);
+    await waitFor(() => expect(view.find("settings-modal-changelog-error")).not.toBeNull());
+    await view.rerender({ open: false });
+    // From the menu: no page asked for, so it opens where it was.
+    await view.rerender({ open: true, initialTabId: null });
+    expect(view.page()).toBe("settings-modal-tab-about");
+    expect(view.find("settings-modal-changelog-error")).toBeNull();
+  });
+
+  it.each([
+    ["changelog", true],
+    ["documentation", false],
+  ])("once it has opened the %s, closes Settings: %s", async (file, closes) => {
+    const onClose = vi.fn();
+    const view = mount({ onClose, initialTabId: "about" });
+    const btn = () => view.find(`settings-modal-view-${file}-btn`) as HTMLButtonElement;
+    await waitFor(() => expect(btn().disabled).toBe(false));
+    await fireEvent.click(btn());
+    expect(btn().disabled).toBe(true);
+    answer(200);
+    await waitFor(() => expect(btn().disabled).toBe(false));
+    expect(onClose).toHaveBeenCalledTimes(closes ? 1 : 0);
   });
 });
 

@@ -60,7 +60,7 @@ export interface SettingsTabContext {
    * (path leak risk). A noop when the dialog is mounted without `notify`.
    */
   notify: (severity: "info" | "warning" | "error", message: string) => void;
-  /** Changelog, license text and Replay. The dialog owns them, so one still
+  /** Changelog, documentation, license text and Replay. The dialog owns them, so one still
    * running when its page goes away can report how it ended. */
   help?: HelpActions;
   /**
