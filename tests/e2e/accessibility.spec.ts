@@ -800,6 +800,7 @@ for (const theme of THEMES) {
 // other pages get axe's own verdict, in one visit per theme.
 for (const theme of THEMES) {
   test(`every Settings page has no violations — ${theme} mode`, async ({ page }) => {
+    test.setTimeout(120_000); // twelve scans
     await page.addInitScript((t) => {
       if (t !== "console") return;
       const key = "tandem:settings";
