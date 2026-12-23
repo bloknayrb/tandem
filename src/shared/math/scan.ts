@@ -105,6 +105,30 @@ export function scanMath(text: string): MathSpan[] {
 }
 
 /**
+ * Which of the `escaped` dollars of `text` must stay escaped, in order: those
+ * without whose backslash the scanner would read a formula (`\$x\$` is held as
+ * `$x$`). A kept one ends the text before it, so what follows starts afresh.
+ */
+export function escapesToKeep(text: string, escaped: ReadonlySet<number>): number[] {
+  const kept: number[] = [];
+  let start = 0;
+  for (let i = text.indexOf(DOLLAR); i !== -1; ) {
+    const span = mathAt(text, i, start);
+    const cut =
+      span &&
+      [span.from, span.from + span.size - 1, span.to - span.size, span.to - 1].find((at) =>
+        escaped.has(at),
+      );
+    if (cut != null) {
+      kept.push(cut);
+      start = cut + 1;
+    }
+    i = text.indexOf(DOLLAR, cut != null ? start : span ? span.to : i + dollarRun(text, i));
+  }
+  return kept;
+}
+
+/**
  * How a `$$` block is laid out: which of its two delimiters stand on a line of
  * their own. `fence` both, `compact` neither, `open` / `close` that one only.
  */

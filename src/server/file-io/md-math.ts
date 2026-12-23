@@ -9,12 +9,11 @@ import type {
 } from "micromark-util-types";
 import {
   canOpenAfter,
-  dollarRun,
+  escapesToKeep,
   indexMathBlocks,
   isInlineMath,
   type MathBlocks,
   type MathShape,
-  mathAt,
   readMathShape,
 } from "../../shared/math/scan.js";
 
@@ -44,7 +43,7 @@ declare module "mdast" {
     mathFence?: MathShape;
   }
   interface TextData {
-    /** Offsets in `value` of dollars the file escaped (`\$`). Gone once parsed. */
+    /** Offsets in `value` of dollars the file escaped (`\$` or `&#36;`). Gone once parsed. */
     escapedDollars?: number[];
   }
 }
@@ -57,7 +56,7 @@ interface ParseState {
   blocks: MathBlocks;
   /** Openers to read as prose, because their closing line lies outside their quote or list item. */
   disabled: Set<number>;
-  /** The first opener this pass found to be one of those, or Infinity. */
+  /** How many openers this pass found to be one of those (and disabled). */
   failed: number;
 }
 
@@ -157,7 +156,7 @@ const ownNextLine = {
  * A `$$` block. It decides on its first two characters, from the index of the
  * whole text, and never backs out: micromark settles quotes and lists line by
  * line while a block is open, and those decisions cannot be undone. A block
- * whose container ends before its closing line is reported in `failed`, and
+ * whose container ends before its closing line is put in `disabled`, and
  * `parseWithMath` reads the text again without it.
  */
 function tokenizeBlock(
@@ -236,7 +235,8 @@ function tokenizeBlock(
     return space;
   }
   function unclosed(code: Code): State | undefined {
-    state.failed = Math.min(state.failed, opener);
+    state.disabled.add(opener);
+    state.failed++;
     effects.exit("mathFlow");
     return ok(code);
   }
@@ -276,14 +276,23 @@ function exitInlineMath(this: CompileContext, token: Token): void {
 }
 
 /** Remember which dollars the file escaped, so they do not come back as a formula. */
+function noteEscapedDollar(context: CompileContext): void {
+  const tail = context.stack[context.stack.length - 1] as Text;
+  if (tail.type !== "text") return;
+  tail.data ??= {};
+  tail.data.escapedDollars ??= [];
+  tail.data.escapedDollars.push(tail.value.length);
+}
+
 function exitEscape(this: CompileContext, token: Token): void {
-  const tail = this.stack[this.stack.length - 1] as Text;
-  if (tail.type === "text" && this.sliceSerialize(token) === "$") {
-    tail.data ??= {};
-    tail.data.escapedDollars ??= [];
-    tail.data.escapedDollars.push(tail.value.length);
-  }
+  if (this.sliceSerialize(token) === "$") noteEscapedDollar(this);
   exitText.call(this, token);
+}
+
+/** `&#36;`, `&#x24;` and `&dollar;` escape a dollar as `\$` does. The value itself follows on exit. */
+function enterReference(this: CompileContext, token: Token): void {
+  enterText.call(this, token);
+  if (/^&(?:#0*36|#[xX]0*24|dollar);$/.test(this.sliceSerialize(token))) noteEscapedDollar(this);
 }
 
 const mathFromMarkdown: MdastExtension = {
@@ -294,6 +303,7 @@ const mathFromMarkdown: MdastExtension = {
       this.buffer();
     },
     mathFlowValue: enterText,
+    characterReference: enterReference,
   },
   exit: {
     mathTextData: exitInlineMath,
@@ -315,22 +325,12 @@ const mathFromMarkdown: MdastExtension = {
  * `\$` followed by `x$`. Without this the next save would write a real formula.
  */
 function keepEscapes({ value, data }: Text): (Text | Html)[] {
-  const escaped = new Set(data?.escapedDollars);
   const out: (Text | Html)[] = [];
   let start = 0;
-  for (let i = value.indexOf("$"); i !== -1; ) {
-    const span = mathAt(value, i, start);
-    const cut =
-      span &&
-      [span.from, span.from + span.size - 1, span.to - span.size, span.to - 1].find((at) =>
-        escaped.has(at),
-      );
-    if (cut != null) {
-      if (cut > start) out.push({ type: "text", value: value.slice(start, cut) });
-      out.push({ type: "html", value: "\\$" });
-      start = cut + 1;
-    }
-    i = value.indexOf("$", cut != null ? start : span ? span.to : i + dollarRun(value, i));
+  for (const cut of escapesToKeep(value, new Set(data?.escapedDollars))) {
+    if (cut > start) out.push({ type: "text", value: value.slice(start, cut) });
+    out.push({ type: "html", value: "\\$" });
+    start = cut + 1;
   }
   if (start < value.length) out.push({ type: "text", value: value.slice(start) });
   return out;
@@ -349,28 +349,26 @@ function settleEscapes(root: Root): void {
   }
 }
 
-/** How often one text is read again before its `$$` blocks are given up as prose. */
-const MAX_PASSES = 6;
+/**
+ * How often one text is read before its `$$` blocks are given up as prose. The
+ * openers that fail are all dropped at once, so a second reading settles every
+ * ordinary file; a third is needed only where dropping one makes another.
+ */
+const MAX_PASSES = 4;
 
 /** Read `text` with math on: `parse` gets the extensions to add to its own. */
 export function parseWithMath(
   text: string,
   parse: (syntax: SyntaxExtension, tree: MdastExtension) => Root,
 ): Root {
-  const state: ParseState = {
-    blocks: indexMathBlocks(text),
-    disabled: new Set(),
-    failed: Number.POSITIVE_INFINITY,
-  };
+  const state: ParseState = { blocks: indexMathBlocks(text), disabled: new Set(), failed: 0 };
   for (let pass = 1; ; pass++) {
+    state.failed = 0;
     const tree = parse(mathSyntax(state), mathFromMarkdown);
-    if (state.failed === Number.POSITIVE_INFINITY) {
+    if (state.failed === 0) {
       settleEscapes(tree);
       return tree;
     }
-    // Only the first is certain: what follows a wrong block was read wrongly too.
-    state.disabled.add(state.failed);
-    state.failed = Number.POSITIVE_INFINITY;
     if (pass >= MAX_PASSES) state.blocks = { closerOf: () => null };
   }
 }

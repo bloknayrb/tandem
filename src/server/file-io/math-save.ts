@@ -17,19 +17,28 @@ import {
 const STARTS_BLOCK =
   /^[ \t]*(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|=+[ \t]*$|[-:|][-:| \t]*$|(?:[*_][ \t]*){3,}$|>|<[A-Za-z!?/]|`{3}|~{3})/;
 
+/** Where a text node stands: in a table cell, and with nothing beside it on its first or last line. */
+export interface TextPlace {
+  inCell: boolean;
+  startsLine: boolean;
+  endsLine: boolean;
+}
+
 /** One formula as it is written: verbatim, but never able to end its paragraph or cell. */
-function written(value: string, span: MathSpan, inCell: boolean): string {
+function written(value: string, span: MathSpan, place: TextPlace): string {
   const source = value.slice(span.from, span.to);
-  if (inCell) {
+  if (place.inCell) {
     // A cell is one line, and only a bare bar can be escaped in it: `\|` (the norm) has another name.
     return source
       .replace(/\n/g, " ")
       .replace(/\\([\s\S])|\|/g, (m, next) => (m === "|" ? "\\|" : next === "|" ? "\\Vert " : m));
   }
   if (!source.includes("\n")) return source;
-  const before = value.slice(value.lastIndexOf("\n", span.from) + 1, span.from);
+  const lineStart = value.lastIndexOf("\n", span.from) + 1;
+  const before = lineStart || place.startsLine ? value.slice(lineStart, span.from) : "x";
   const next = value.indexOf("\n", span.to);
-  const after = value.slice(span.to, next === -1 ? undefined : next);
+  const lineEnd = next === -1 ? value.length : next;
+  const after = next !== -1 || place.endsLine ? value.slice(span.to, lineEnd) : "x";
   // On lines of its own a `$$` formula is a block, where any line is safe.
   if (span.size === 2 && before.trim() === "" && after.trim() === "") return source;
   const lines = source.split("\n");
@@ -134,19 +143,17 @@ function standIn(value: string): string {
 /**
  * `value` with its formulas (and the dollars at `escapes`) swapped out for
  * numbered placeholders, and how to put them back, in the whole or in any part.
- * `startsLine`: nothing stands before `value` on its line.
  */
 export function shieldMath(
   value: string,
-  inCell: boolean,
+  place: TextPlace,
   escapes: readonly number[] | undefined,
-  startsLine: boolean,
 ): { text: string; restore: (escaped: string) => string } {
   if (!value.includes("$")) return { text: value, restore: (s) => s };
   const found: { from: number; to: number; out: string }[] = scanMath(value).map((s) => ({
     from: s.from,
     to: s.to,
-    out: written(value, s, inCell),
+    out: written(value, s, place),
   }));
   for (const from of escapes ?? []) {
     const n = dollarRun(value, from);
@@ -154,7 +161,9 @@ export function shieldMath(
   }
   // Not after another inline piece: there it opens no block, and the emphasis
   // rules would write the mark out as a character reference.
-  const lineStart = startsLine ? /(?<=^|\n)([ \t]*)\$\$(?!\$)/g : /(?<=\n)([ \t]*)\$\$(?!\$)/g;
+  const lineStart = place.startsLine
+    ? /(?<=^|\n)([ \t]*)\$\$(?!\$)/g
+    : /(?<=\n)([ \t]*)\$\$(?!\$)/g;
   for (const m of value.matchAll(lineStart)) {
     const from = m.index + m[1].length;
     found.push({ from, to: from + 2, out: `${MAYBE_BLOCK}$$` });

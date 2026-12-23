@@ -37,13 +37,17 @@ function remarkMath(this: Processor, syntax: SyntaxExtension, tree: MdastExtensi
   data.fromMarkdownExtensions = [...(data.fromMarkdownExtensions ?? []), tree];
 }
 
+/** A dollar, or a character reference that could be one (`&#36;`, `&dollar;`). */
+const MAY_HOLD_DOLLAR = /\$|&(?:#|dollar;)/;
+
 /**
  * Markdown parser shared by production and tests. Only `parse` is offered,
  * because math needs a look at the whole text first (`parseWithMath`).
  */
 export const mdParser = {
-  parse(text: string): Root {
-    if (!text.includes("$")) return processor.parse(text) as Root;
+  /** `math: false` reads formulas as prose, as the versions before document model 6 did. */
+  parse(text: string, { math = true } = {}): Root {
+    if (!math || !MAY_HOLD_DOLLAR.test(text)) return processor.parse(text) as Root;
     return parseWithMath(
       text,
       (syntax, tree) => processor().use(remarkMath, syntax, tree).parse(text) as Root,

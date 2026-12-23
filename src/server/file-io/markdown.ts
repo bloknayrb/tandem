@@ -156,9 +156,12 @@ const mdStringifier = unified()
         // below, and `safe` itself, would rewrite the LaTeX inside it.
         const math = shieldMath(
           node.value,
-          state.stack.includes("tableCell"),
+          {
+            inCell: state.stack.includes("tableCell"),
+            startsLine: !info.before || info.before === "\n",
+            endsLine: !info.after || info.after === "\n",
+          },
           activeDollars.get(node),
-          !info.before || info.before === "\n",
         );
         let s = state.safe(math.text, info);
 

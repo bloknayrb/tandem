@@ -1,8 +1,11 @@
 import type { Root } from "mdast";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdParser, saveMarkdown } from "../../../src/server/file-io/markdown.js";
+import { parseWithMath } from "../../../src/server/file-io/md-math.js";
 import { extractText } from "../../../src/server/mcp/document-model.js";
+import { parseMarkdownArgument } from "../../../src/server/mcp/md-argument.js";
 import { makeMarkdownDoc } from "../../helpers/ydoc-factory.js";
 
 /**
@@ -182,6 +185,15 @@ describe("dollars that are not formulas", () => {
     }
   });
 
+  it("keeps a dollar written as a character reference out of a formula", () => {
+    for (const s of ["A &#36;x&#36; b", "A &#x24;x&dollar; b", "A &#36;x$ b"]) {
+      const once = roundtrip(s);
+      expect(once).toContain("\\$");
+      expect(roundtrip(once)).toBe(once);
+    }
+    expect(roundtrip("[a](<b&#36;c>) costs &#36;5")).toBe("[a](b$c) costs $5");
+  });
+
   it("does not let a block swallow prose", () => {
     expect(mathBlocks("$$a$$ is bigger than $$b$$")).toEqual([]);
     expect(mathBlocks("$$\na = b $$\n\nProse *text*\n\n- item\n\n$$\nc = d $$")).toEqual([
@@ -195,6 +207,32 @@ describe("dollars that are not formulas", () => {
       expect(mathBlocks(s)).toEqual([]);
       expect(mdParser.parse(s).children.some((c) => c.type === "list")).toBe(true);
     }
+  });
+
+  it("keeps the good blocks of a file with many that never close", () => {
+    const bad = "> $$\n> a\n\ntext\n\n";
+    const good = "$$\n\\{x\\}\n$$\n\n";
+    for (const n of [1, 6, 7, 40]) {
+      // Each bad opener reaches for the next `$$`, so an even count keeps the pairs aligned.
+      const source = bad.repeat(2 * n) + good.repeat(3);
+      expect(mathBlocks(source)).toEqual(["\\{x\\}", "\\{x\\}", "\\{x\\}"]);
+    }
+  });
+
+  it("reads a tool argument with Windows line ends as it reads a file", async () => {
+    const parsed = await parseMarkdownArgument("$$\r\nx\r\n\r\ny\r\n$$\r\n");
+    if (!("tree" in parsed)) throw new Error("refused");
+    expect(parsed.tree.children).toMatchObject([{ type: "code", lang: "math", value: "x\n\ny" }]);
+  });
+
+  it("reads a file at most four times, however its blocks fail", () => {
+    let parses = 0;
+    const text = "- - $$\n    a\n  $$\n\nb\n\n".repeat(50);
+    parseWithMath(text, (syntax, tree) => {
+      parses++;
+      return fromMarkdown(text, { extensions: [syntax], mdastExtensions: [tree] });
+    });
+    expect(parses).toBeLessThanOrEqual(4);
   });
 });
 
@@ -221,6 +259,10 @@ describe("formulas made in the editor", () => {
   it("never lets a formula's line start a block", () => {
     expect(saved(typed(["x $a\n- b$ y"]))).toBe("x $a - b$ y");
     expect(saved(typed(["x $a % c\n- b$ y"]))).toBe("x $a % c\n- b$ y");
+    // Beside another inline piece `$$` opens no block, so its lines need the same care.
+    const bold = { bold: {} };
+    expect(saved(typed(["a", bold], ["$$\n- z\n$$"]))).toBe("**a**$$ - z\n$$");
+    expect(saved(typed(["$$\n- z\n$$"], ["a", bold]))).toBe("$$ - z\n$$**a**");
   });
 
   it("escapes a dollar only where it would pair with one past a format change", () => {

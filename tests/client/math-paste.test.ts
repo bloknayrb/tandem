@@ -93,6 +93,30 @@ describe("pasting math", () => {
     expect(pasted(md)).toEqual(spaced(loaded(md)));
   });
 
+  it("an escaped dollar stays escaped where it would make a formula", () => {
+    const raw = (md: string): string[] => {
+      const out: string[] = [];
+      markdownToSlice(md, editor.state.schema)?.content.descendants((node) => {
+        if (node.isText && node.marks.some((m) => m.type.name === "rawMarkdown"))
+          out.push(node.text ?? "");
+      });
+      return out;
+    };
+    for (const md of [
+      "**A** \\$x\\$ b",
+      "**A** \\$x$ b",
+      "**A** &#36;x&#36; b",
+      "**A** \\$x\ny\\$ b",
+      "**A** $a$ and \\$b\\$",
+    ]) {
+      expect(raw(md)).toEqual(["\\$"]);
+      expect(pasted(md).map((l) => l.text)).toEqual(
+        loaded(md).map((l) => l.text.replace(/\n/g, " ")),
+      );
+    }
+    expect(raw("**A** costs \\$5")).toEqual([]);
+  });
+
   it("a format without math keeps the dollars as text", () => {
     for (const format of ["pmd", "txt"]) {
       const slice = markdownToSlice("# H\n\n$$\nx\n$$", editor.state.schema, format);

@@ -8,6 +8,7 @@
  * not marked retryable (#2610 review).
  */
 
+import { stripBom, toLf } from "../file-io/line-endings.js";
 import type { MarkdownRoot as Root } from "../file-io/markdown.js";
 import { describeParseLimit, isParseRefusal, parseMarkdownTree } from "../file-io/md-parse.js";
 import { type McpToolResult, mcpError } from "./response.js";
@@ -26,7 +27,7 @@ export type ParsedArgument =
 
 export async function parseMarkdownArgument(markdown: string): Promise<ParsedArgument> {
   try {
-    return { tree: await parseMarkdownTree(markdown) };
+    return { tree: await parseMarkdownTree(stripBom(toLf(markdown))) };
   } catch (err) {
     if (!isParseRefusal(err)) throw err;
     if (err.code === "PARSE_BUSY") {

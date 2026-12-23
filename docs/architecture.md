@@ -1203,7 +1203,7 @@ Detailed file-level listing for navigating the codebase. For architectural conte
 - `license/` -- on from v1.0; `local-model/` -- on from v0.32.0; see CLAUDE.md
 - `file-watcher.ts` -- File change detection: `fs.watch` wrapper with 500ms debounce, self-write suppression (`suppressNextChange`), per-path watcher lifecycle (`watchFile`/`unwatchFile`/`unwatchAll`)
 - `file-io/` -- FormatAdapter interface + registry (`getAdapter`), format converters (markdown, docx, docx-html, docx-comments), `atomicWrite` helper
-- `file-io/md-math.ts`, `file-io/math-save.ts` -- `$...$` and `$$` math in Markdown: the micromark extension that reads it, and the escaping that writes it back byte for byte. Both use `src/shared/math/scan.ts`, the one definition of what a formula is
+- `file-io/md-math.ts`, `file-io/math-save.ts` -- `$...$` and `$$` math in Markdown: the micromark extension that reads it, and the escaping that writes it back byte for byte (a `$$` block's own indent of up to three spaces is dropped, as a code fence's is). Both use `src/shared/math/scan.ts`, the one definition of what a formula is
 - `documents/stale-session-anchors.ts` -- moves annotation ranges when an outdated session is dropped and its file parsed again (model revision bump)
 - `file-io/doc-backup.ts` -- Pre-overwrite snapshots of user documents (`.md`/`.txt`/`.docx`): first write per path per run copies the on-disk bytes verbatim to `{APP_DATA}/doc-backups/<path-hash>/` (format-agnostic raw-byte copy, so `.docx` snapshots are byte-identical; 3 per path, 30-day boot sweep, 500 MB cap)
 - `file-io/docx-walker.ts` -- Shared offset-tracking walker for document.xml (used by comment extraction and suggestion apply)

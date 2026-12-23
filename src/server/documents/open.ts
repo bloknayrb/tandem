@@ -626,7 +626,7 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     restoreInto: (d) => maybeRestoreSession(resolved, d, fileName, format, readOnly, id),
   });
   const restoredFromSession = restore.restored;
-  const afterMerge = moveStaleAnchors(doc, restore.staleSession, resolved);
+  const afterMerge = await moveStaleAnchors(doc, restore, resolved, format);
   await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, afterMerge);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
 

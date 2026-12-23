@@ -19,6 +19,7 @@ import MarkdownIt, { type StateBlock, type StateInline } from "markdown-it";
 import type { ParseSpec } from "prosemirror-markdown";
 import { MarkdownParser } from "prosemirror-markdown";
 import {
+  escapesToKeep,
   formatHasMath,
   hasMathBlock,
   indexMathBlocks,
@@ -248,6 +249,34 @@ function mathInline(state: StateInline, silent: boolean): boolean {
   return true;
 }
 
+/**
+ * Core rule, before markdown-it joins the pieces of a text: a dollar the source
+ * escaped stays escaped where the text would otherwise hold a formula, as the
+ * file loader has it (`keepEscapes` in `md-math.ts`).
+ */
+function keepEscapedDollars(state: MdCoreState): void {
+  for (const { children } of state.tokens) {
+    if (!children?.some((t) => t.type === "text_special" && t.content === "$")) continue;
+    let text = "";
+    let escapes = new Map<number, MdToken>();
+    const settle = (): void => {
+      for (const at of escapesToKeep(text, new Set(escapes.keys()))) {
+        const token = escapes.get(at);
+        if (token) Object.assign(token, { type: "raw_dollar", content: "\\$" });
+      }
+      text = "";
+      escapes = new Map();
+    };
+    for (const token of children) {
+      if (token.type === "text_special" && token.content === "$") escapes.set(text.length, token);
+      if (token.type === "softbreak") text += "\n";
+      else if (token.type === "text" || token.type === "text_special") text += token.content;
+      else settle();
+    }
+    settle();
+  }
+}
+
 /** Block rule: a `$$` block becomes the code block the file loader makes of it. */
 function mathBlock(state: StateBlock, start: number, end: number, silent: boolean): boolean {
   const from = state.bMarks[start] + state.tShift[start];
@@ -380,6 +409,7 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
     strong: { mark: "bold" },
     s: { mark: "strike" },
     code_inline: { mark: "code", noCloseToken: true },
+    raw_dollar: { mark: "rawMarkdown", noCloseToken: true },
     link: {
       mark: "link",
       getAttrs: (tok) => ({
@@ -444,6 +474,9 @@ export function createMarkdownParser(schema: Schema, math = true): MarkdownParse
     tokenizer.block.ruler.before("fence", "tandem-math-block", mathBlock, {
       alt: ["paragraph", "reference", "blockquote", "list"],
     });
+    if (schema.marks.rawMarkdown) {
+      tokenizer.core.ruler.before("text_join", "tandem-escaped-dollars", keepEscapedDollars);
+    }
   }
   tokenizer.core.ruler.push("tandem-wrap-cell-paragraphs", wrapCellParagraphs);
   tokenizer.core.ruler.push("tandem-normalize-images", normalizeImagesForPaste);
