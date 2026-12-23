@@ -103,12 +103,14 @@ function getStore(): ModelStore {
 
 /**
  * Warm the cache from disk. Awaited at boot before the collaborator starts.
- * Never throws — any failure leaves the cache empty (loop inert).
+ * Never throws — any failure leaves the cache empty (loop inert). `readOnly`:
+ * another Tandem owns this data and may be saving a key right now, so unused
+ * keys are left to it.
  */
-export async function primeModelStoreCache(): Promise<void> {
+export async function primeModelStoreCache(readOnly = false): Promise<void> {
   try {
     setCache(await getStore().read(), PRIME);
-    await pruneUnusedModelKeys();
+    if (!readOnly) await pruneUnusedModelKeys();
   } catch (err) {
     // read() is contractually non-throwing, so reaching here means a genuine
     // failure (e.g. createModelStore rejecting a bad appData path). Log it —

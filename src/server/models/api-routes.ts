@@ -534,17 +534,22 @@ function makePostModelsHandler(ownWindow: OwnWindowPolicy): Handler {
   };
 }
 
+/** The key a save or delete names, or null when the request was refused here. */
+function secretRef(deps: ModelsRoutesDeps, req: Request, res: Response): string | null {
+  if (deps.ownWindow.classify(req) === null) {
+    refuseNotOwnWindow(res);
+    return null;
+  }
+  if (assertLoopbackForMutation(req, res)) return null;
+  if (isValidRef(req.params.ref)) return req.params.ref;
+  res.status(400).json({ error: "BAD_REQUEST", message: "Invalid :ref" });
+  return null;
+}
+
 function makePostSecretHandler(deps: ModelsRoutesDeps): Handler {
   return async (req: Request, res: Response) => {
-    if (deps.ownWindow.classify(req) === null) {
-      refuseNotOwnWindow(res);
-      return;
-    }
-    if (assertLoopbackForMutation(req, res)) return;
-    if (!isValidRef(req.params.ref)) {
-      res.status(400).json({ error: "BAD_REQUEST", message: "Invalid :ref" });
-      return;
-    }
+    const ref = secretRef(deps, req, res);
+    if (ref === null) return;
     const { secret, endpoint } = (req.body ?? {}) as { secret?: unknown; endpoint?: unknown };
     if (typeof secret !== "string" || !isSendableApiKey(secret)) {
       res.status(400).json({
@@ -563,7 +568,7 @@ function makePostSecretHandler(deps: ModelsRoutesDeps): Handler {
       return;
     }
     try {
-      await saveModelKey(req.params.ref, secret, endpoint);
+      await saveModelKey(ref, secret, endpoint);
       res.status(204).end();
     } catch (err) {
       sendKeyFileError(res, "save", err);
@@ -573,16 +578,8 @@ function makePostSecretHandler(deps: ModelsRoutesDeps): Handler {
 
 function makeDeleteSecretHandler(deps: ModelsRoutesDeps): Handler {
   return async (req: Request, res: Response) => {
-    if (deps.ownWindow.classify(req) === null) {
-      refuseNotOwnWindow(res);
-      return;
-    }
-    if (assertLoopbackForMutation(req, res)) return;
-    if (!isValidRef(req.params.ref)) {
-      res.status(400).json({ error: "BAD_REQUEST", message: "Invalid :ref" });
-      return;
-    }
-    const ref = req.params.ref;
+    const ref = secretRef(deps, req, res);
+    if (ref === null) return;
     try {
       const inFile = await deleteModelKey(ref);
       // Best effort: only an old cloud entry has one there, and a computer with

@@ -101,6 +101,30 @@ describe("model-keys.json", () => {
     expect(fs.readdirSync(dir)).toEqual([MODEL_KEYS_FILE_NAME]);
   });
 
+  it("a file that cannot be read is never saved over, and is used once it can be", async () => {
+    await saveModelKey("r1", "sk-1", LAN);
+    const good = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, "held by another program");
+    restart();
+    await expect(saveModelKey("r2", "sk-2", LAN)).rejects.toThrow();
+    await expect(deleteModelKey("r1")).rejects.toThrow();
+    expect(fs.readFileSync(file, "utf8")).toBe("held by another program");
+    fs.writeFileSync(file, good);
+    expect(modelKeyFor("r1", LAN)).toBe("sk-1");
+  });
+
+  it("a write that fails half-way leaves no part of the key behind", async () => {
+    const open = fs.promises.open;
+    const spy = vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const fh = await open(...args);
+      vi.spyOn(fh, "sync").mockRejectedValue(Object.assign(new Error("full"), { code: "ENOSPC" }));
+      return fh;
+    });
+    await expect(saveModelKey("r1", "sk-1", LAN)).rejects.toThrow("full");
+    spy.mockRestore();
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("a hand-edited key that cannot go in a header is not used", () => {
     const keys = { r1: { secret: "sk\r\nx: y", origin: LAN }, r2: { secret: "", origin: LAN } };
     fs.writeFileSync(file, JSON.stringify({ version: 1, keys }));
@@ -145,6 +169,8 @@ describe("the key in the answering model's config", () => {
     await primeModelStoreCache(); // no models.json
     expect(modelKeyFor("orphan", LAN)).toBe("sk-2");
     await persist([entry]);
+    await primeModelStoreCache(true); // beside another Tandem that may be saving
+    expect(modelKeyFor("orphan", LAN)).toBe("sk-2");
     await primeModelStoreCache();
     restart();
     expect(modelKeyFor("orphan", LAN)).toBeUndefined();

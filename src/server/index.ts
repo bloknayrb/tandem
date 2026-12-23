@@ -776,7 +776,7 @@ async function main() {
   if (BYO_MODELS_ENABLED) {
     try {
       const { primeModelStoreCache } = await import("./models/registry.js");
-      await primeModelStoreCache();
+      await primeModelStoreCache(isStoreReadOnly());
       // The editing opt-in (#1123) lives beside the registry and is read under
       // the same gate: a dark build never opens `local-model-settings.json`.
       const { primeLocalModelSettings } = await import("./models/local-model-settings.js");

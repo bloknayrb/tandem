@@ -114,6 +114,7 @@ function focusNext(testId: string) {
   .lak-btn:focus-visible {
     outline: 2px solid var(--tandem-accent);
     outline-offset: 1px;
+    border-color: var(--tandem-accent-border);
   }
   .lak-row {
     display: flex;

@@ -31,6 +31,8 @@ interface SavedKey {
 }
 
 let cache: Map<string, SavedKey> | null = null;
+/** The "could not be read" line is logged once, not at every chat. */
+let unreadableLogged = false;
 /** Writes run one at a time, so two saves cannot each drop the other's key. */
 let writes: Promise<unknown> = Promise.resolve();
 
@@ -49,23 +51,30 @@ function parseSavedKeys(raw: unknown): Map<string, SavedKey> | null {
   return keys;
 }
 
-function savedKeys(): Map<string, SavedKey> {
+/**
+ * The saved keys, or null when the file is there but cannot be read. That is
+ * never remembered (another program may hold the file for a moment), and it is
+ * never the same as "no keys": saving over it would drop every key in it.
+ */
+function savedKeys(): Map<string, SavedKey> | null {
   if (cache) return cache;
   const raw = readBoundedJsonFileSync(filePath(), MAX_FILE_BYTES);
-  const parsed = raw === null ? new Map<string, SavedKey>() : parseSavedKeys(raw);
-  if (!parsed) {
+  cache = raw === null ? new Map() : parseSavedKeys(raw);
+  if (!cache && !unreadableLogged) {
+    unreadableLogged = true;
     console.error(
-      `[tandem] ${MODEL_KEYS_FILE_NAME} could not be read; no saved API key is used for local models.`,
+      `[tandem] ${MODEL_KEYS_FILE_NAME} could not be read, so no saved API key is used for local models and none can be changed. If this continues, delete the file and enter the keys again.`,
     );
   }
-  cache = parsed ?? new Map();
   return cache;
 }
 
 /** Apply `change` to a copy and save it; `false` from `change` writes nothing. */
 function update(change: (keys: Map<string, SavedKey>) => boolean): Promise<boolean> {
   const turn = writes.then(async () => {
-    const next = new Map(savedKeys());
+    const current = savedKeys();
+    if (!current) throw new Error("the saved keys could not be read");
+    const next = new Map(current);
     if (!change(next)) return false;
     const body = { version: VERSION, keys: Object.fromEntries(next) };
     await atomicWriteConfigFile(filePath(), `${JSON.stringify(body, null, 2)}\n`);
@@ -102,7 +111,7 @@ export function pruneModelKeys(isUsed: (ref: string) => boolean): Promise<boolea
 
 /** The key saved under `ref`, if it was saved for `endpoint`'s origin. */
 export function modelKeyFor(ref: string, endpoint: string): string | undefined {
-  const saved = savedKeys().get(ref);
+  const saved = savedKeys()?.get(ref);
   if (!saved || saved.origin !== endpointOrigin(endpoint)) return undefined;
   return isSendableApiKey(saved.secret) ? saved.secret : undefined;
 }
@@ -111,5 +120,6 @@ export function modelKeyFor(ref: string, endpoint: string): string | undefined {
 export function __resetModelKeysForTests(basePath?: string): void {
   testBasePath = basePath ?? null;
   cache = null;
+  unreadableLogged = false;
   writes = Promise.resolve();
 }

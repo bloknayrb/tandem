@@ -627,9 +627,8 @@ export function createModels(): ModelsState {
         await dropKey(oldRef);
         await dropKey(newRef);
       }
-      // Report commit, not `landed`: in the rare `committed && !landed` window (a
-      // concurrent delete of `id` adopted on the stale-reload path), the write
-      // itself succeeded, so the caller closes the editor as "saved" — and the
+      // Report the commit even when a concurrent delete of `id` was adopted on
+      // the stale-reload path: the write itself succeeded, so the caller closes the editor as "saved" — and the
       // reactive list, now missing the concurrently-deleted row, already tells the
       // honest story. Returning `false` here would reopen the editor with a
       // misleading "save failed" when nothing the user did failed.

@@ -171,10 +171,9 @@ export type RouteBodyKind =
  *   they see no change. Listed explicitly rather than left to the SDK, so the
  *   limit does not depend on an SDK default and this table stays complete.
  *
- * - `models-own-window` (100 kB, after the own-window test): the three POSTs
- *   that decide what a local model does (#2404) and the one that saves its API
- *   key (#2778). Their `Origin` must be one of
- *   Tandem's own page origins, and that is decided HERE, before the parser, so
+ * - `models-own-window` (100 kB, after the own-window test): the four
+ *   local-model POSTs (#2404, #2778). Their `Origin` must be one of Tandem's
+ *   own page origins, and that is decided HERE, before the parser, so
  *   a refused request's body is never read. The handlers decide again.
  * - `acp-own-window` (100 kB, after `acpOwnWindowGate`): the mutating ACP
  *   routes (ADR-060). Passes through while `!acpEnabled()` so dark builds
