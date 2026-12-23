@@ -261,6 +261,7 @@ deferred table are in the history file.
 - **Provider-keyed annotation authorship.** Every MCP client is stored as author `"claude"` (#2115). Local models have provider-keyed authorship (M3); other MCP clients don't.
 - **Auto-launchers beyond Claude Code and OpenCode, and validating other MCP clients.**
 - **Obsidian vaults**, out of scope for v1 (Decision A, #1827). The README says so. Tandem warns once per open when a `.md` file contains a `[[…]]` wikilink.
+- **Search in Settings.** A search box that finds a setting by name and opens the tab that holds it. Settings has 11 tabs and no search. The command palette (`Ctrl+Shift+P`) searches commands, some of which toggle a setting, but not Settings itself. Requested by Bryan on 2026-12-23; no release picked and no design yet.
 - **Document groups**, only if demand appears: named groups, cross-reference tools, split panes.
 - **Server auto-stop on idle.** Never wired.
 - **Review mode:** a threshold banner and document dimming.
