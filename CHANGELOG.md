@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-23
+
+### What's New
+
+Fixes for what turned up in the first day of 1.2.
+
+- Closing a `.pmd` says where your unsaved edits went
+- Tabs come back in the order you left them, and an unchanged document no longer shows the unsaved dot
+- On the desktop, the source of a `.pmd` table shows one row per line again
+- A setting shows the line breaks inside a Markdown paragraph
+- On Windows 11, the light line along the top of the window is gone
+
 ### Added
 
 - **A setting to show the line breaks inside a Markdown paragraph.** Some Markdown files break their paragraphs into short lines. Tandem joins those lines to fill the page; turn on **Settings → Editor → Show line breaks inside paragraphs** to see each line as it is in the file. The file keeps its lines either way.
