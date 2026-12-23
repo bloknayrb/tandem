@@ -15,7 +15,7 @@
 import { documentWaitingInput, ownershipChatSide } from "../mcp/awareness.js";
 import { getOpenDocs } from "../mcp/document-service.js";
 import { documentWaitingKeys } from "../mcp/inbox-selection.js";
-import { inboxOwnership } from "../sessions/ownership.js";
+import { type InboxDocumentScope, inboxOwnership } from "../sessions/ownership.js";
 
 export interface WaitingItem {
   /** Names the item and its version. */
@@ -41,8 +41,10 @@ export interface Waiting {
 
 export const NOTHING_KNOWN: Waiting = { items: [], settled: () => false };
 
-/** Null for a document that cannot be read. */
-function keysOn(documentId: string): string[] | null {
+/** What waits on a document for a session that stands so. Null when that cannot be read. */
+function keysFor(documentId: string, standing: InboxDocumentScope): string[] | null {
+  if (standing === "unread") return null;
+  if (standing !== "holds" && standing !== "may-claim") return [];
   try {
     const input = documentWaitingInput(documentId);
     return input === null ? null : documentWaitingKeys(input);
@@ -66,8 +68,7 @@ export function workWaitingFor(ownerId: string, documents: boolean): Waiting {
   const unreadChat = new Set<string>();
   for (const documentId of documents ? open : []) {
     const standing = scope.scopeOf(documentId);
-    if (standing === "unread") continue;
-    const keys = standing === "neither" ? [] : keysOn(documentId);
+    const keys = keysFor(documentId, standing);
     if (keys === null) continue;
     read.add(documentId);
     const unowned = standing === "holds" ? {} : { unowned: `document:${documentId}` };
