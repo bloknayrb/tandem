@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### What's New
 
-Portable Markdown files now look like the documents they describe, and a local model can run on another computer on your network.
+Portable Markdown files now look like the documents they describe, OpenCode can answer you in Tandem as Claude does, and a local model can run on another computer on your network.
 
 - A `.pmd` shows its notes, figures, page breaks, form fields, pictures and tables drawn, not as source
 - Strikethrough and checklists work in a `.pmd`
+- OpenCode can answer your comments, replies and chat: Tandem can run it for you, or wake one you opened yourself
+- Comments, replies and chat show which assistant wrote them
 - A local model can run on another computer on your network, by its IP address
 - Close Others, Close to the Right and Close to the Left close every tab they can before asking about unsaved ones
 - Backspace and Delete no longer mix raw source into your text
