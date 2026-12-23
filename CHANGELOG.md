@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows 11: no more light line along the top of the window.** Windows was still drawing the first row or two of its own title bar above Tandem's, with a Close button you could click there. Tandem's window now reaches the top edge.
+- **Console theme: no more dark line through the bars at the top and bottom.** It showed at some display scales and zoom levels.
+
 ## [1.2.0] - 2026-12-23
 
 ### What's New

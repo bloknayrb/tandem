@@ -1340,6 +1340,7 @@ The flagless alternative to the channel shim, run as `tandem monitor` by the plu
 - `src/sidecar_job.rs` -- Windows job-object containment for the sidecar
 - `src/uninstall_scrub.rs` -- The scrub the NSIS uninstaller hook invokes (Cowork entries, `cowork-meta.json`, firewall rules, start-at-login). Distinct from `src/cli/uninstall-scrub.ts`, which is the npm CLI's scrub (MCP entries + skill, plus Cowork entries under both Claude Desktop session roots) and is never invoked by NSIS.
 - `src/win_app_mode.rs` -- Windows app-mode detection
+- `src/win_chrome.rs` -- The Windows window frame: rounded corners and no outline (#984), and the frame proc that removes the native title bar rows tao leaves at the top
 
 ### stdio bridge (`src/stdio-bridge/`)
 
