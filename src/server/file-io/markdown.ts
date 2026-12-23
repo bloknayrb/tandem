@@ -88,9 +88,13 @@ export function loadMarkdownTree(doc: Y.Doc, markdown: string, tree: Root): void
   mdastToYDoc(doc, tree);
 }
 
-/** Serialize a Y.Doc's XmlFragment back to markdown, in the doc's own endings. */
-export function saveMarkdown(doc: Y.Doc): string {
-  return restoreBom(doc, restoreLineEndings(doc, serializeMdast(yDocToMdast(doc))));
+/**
+ * Serialize a Y.Doc's XmlFragment back to markdown, in the doc's own endings.
+ * `math: false` is for a format whose reader knows no formulas: `$*a*$` is
+ * escaped there like any other text.
+ */
+export function saveMarkdown(doc: Y.Doc, options?: { math?: boolean }): string {
+  return restoreBom(doc, restoreLineEndings(doc, serializeMdast(yDocToMdast(doc), options)));
 }
 
 /**
@@ -103,6 +107,8 @@ export function saveMarkdown(doc: Y.Doc): string {
 let activeRefDefs = new Set<string>();
 /** Dollars to escape in that tree, set and safe on the same terms (`math-save.ts`). */
 let activeDollars: ReadonlyMap<Nodes, readonly number[]> = new Map();
+/** Takes the formulas out of a text, or nothing out of it where there is no math. */
+let shield: typeof shieldMath = shieldMath;
 
 /**
  * A reference/footnote definition line inside a raw-carrier `html` node's value
@@ -154,7 +160,7 @@ const mdStringifier = unified()
       text(node, parent, state, info) {
         // A formula is taken out first and put back verbatim last: every rule
         // below, and `safe` itself, would rewrite the LaTeX inside it.
-        const math = shieldMath(
+        const math = shield(
           node.value,
           {
             inCell: state.stack.includes("tableCell"),
@@ -294,9 +300,10 @@ const mdStringifier = unified()
  * whitespace-collapsed by mdast/from-markdown; labels pulled from text nodes
  * are re-normalized before comparison in the handler).
  */
-export function serializeMdast(tree: Root): string {
+export function serializeMdast(tree: Root, { math = true } = {}): string {
   activeRefDefs = new Set<string>();
-  activeDollars = crossNodeDollars(tree);
+  activeDollars = math ? crossNodeDollars(tree) : new Map();
+  shield = math ? shieldMath : (text) => ({ text, restore: (s) => s });
   visit(tree, "definition", (node) => {
     activeRefDefs.add(node.identifier);
   });

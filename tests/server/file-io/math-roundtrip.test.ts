@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { mdParser, saveMarkdown } from "../../../src/server/file-io/markdown.js";
 import { parseWithMath } from "../../../src/server/file-io/md-math.js";
+import { pmdAdapter } from "../../../src/server/file-io/pmd-adapter.js";
 import { extractText } from "../../../src/server/mcp/document-model.js";
 import { parseMarkdownArgument } from "../../../src/server/mcp/md-argument.js";
 import { makeMarkdownDoc } from "../../helpers/ydoc-factory.js";
@@ -381,6 +382,13 @@ describe("formulas made in the editor", () => {
     for (const line of ["1. b", "01. b", "+ b"]) {
       expect(saved(typed([`x $a\n${line}$ y`]))).toBe(`x $a\n    ${line}$ y`);
     }
+  });
+
+  it("shields no formula in a .pmd backup, whose reader has no math", () => {
+    const doc = typed(["$*a*$ costs $$_b_$$"]);
+    expect(pmdAdapter.backupText?.(doc).trim()).toBe(S`$\*a\*$ costs $$\_b\_$$`);
+    // The next save of a .md is not affected.
+    expect(saved(doc)).toBe("$*a*$ costs $$_b_$$");
   });
 
   it("keeps a noncharacter of the document's own", () => {
