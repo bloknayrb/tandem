@@ -100,8 +100,8 @@ mod cowork_meta;
 // `WebviewWindow::set_theme` there.
 #[cfg(target_os = "windows")]
 mod win_app_mode;
-// The Windows window frame. `test` too, so its pure half is tested everywhere.
-#[cfg(any(target_os = "windows", test))]
+// The Windows window frame.
+#[cfg(target_os = "windows")]
 mod win_chrome;
 
 // Windows-only: kill-on-job-close ownership so the sidecar dies with the shell
@@ -1801,7 +1801,10 @@ pub fn run() {
                 // window-event handler since snap/maximize resets the corner
                 // preference.
                 #[cfg(target_os = "windows")]
-                win_chrome::apply_window_chrome(&main_window);
+                {
+                    win_chrome::warn_if_frame_proc_missing();
+                    win_chrome::apply_window_chrome(&main_window);
+                }
             } else {
                 log::warn!("main window not found at theme-seed time — useTauriTheme bridge will handle initial theme");
             }
