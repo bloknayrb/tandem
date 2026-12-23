@@ -23,7 +23,7 @@ aliases: [Licensing operations, Licensing runbook, Licence operations runbook]
 - [Vocabulary](#vocabulary-use-these-words-consistently) — license key, order number and license id
 - [0. Key management](#0-key-management-the-ceremony--do-this-once-and-it-freezes-more-than-the-key), including [rotating the signing key](#rotating-the-signing-key)
 - [1. Grandfathering beta testers](#1-grandfathering-beta-testers-the-main-flow)
-- [2. Issuing a paid license manually](#2-issuing-a-paid-license-manually-fallback), including [a key you sign by hand for a Paddle order](#2a-a-key-you-sign-by-hand-for-a-paddle-order)
+- [2. Issuing a paid license manually](#2-issuing-a-paid-license-manually-fallback), including [a key you sign by hand for a Paddle order](#2a-a-key-you-sign-by-hand-for-a-paddle-order) and [a buyer who gave the wrong email address](#2b-a-buyer-who-gave-the-wrong-email-address)
 - [3. The update endpoint](#3-the-l3-update-endpoint-cloudflare--owner-deployed) and [3.5. the issuance endpoint](#35-the-issuance-endpoint-cloudflare--owner-deployed)
 - [4. The v1.0 flag flip](#4-the-v10-flag-flip-enabling-enforcement)
 - [5. First-sale verification and reconciling from Paddle](#5-first-sale-verification-and-reconciling-from-paddle)
@@ -460,6 +460,12 @@ is what makes the Worker's revoke reach it, on both the matched path and the
      your own copy of the `GRANDFATHER_EMAILS` list (§1b; the secret can't be
      read back), otherwise `personal` (the rule
      "Restore by hand" uses for a key it finds under the index).
+
+   For the address only: if your support records hold a "wrong address" note
+   for the order (§2b), never sign to the buyer's Paddle email. Use the
+   record's `email`, which §2b corrected, or with no full record the address
+   in the support thread the note names. If neither exists, treat the request
+   as a new §2b.
 2. Sign with that type and **no `--expires`**, with the §1a KV environment
    set:
 
@@ -541,6 +547,62 @@ The buyer may now hold two working keys for one order, as after a double mint,
 and a refund revokes both. A key you give the same buyer for some **other**
 reason (a complimentary or grandfather key, §1a) is not this order's, so don't
 index it: refunding the order should not revoke it.
+
+### 2b. A buyer who gave the wrong email address
+
+The key, and probably Paddle's receipt, went to an address the buyer can't
+read. The address is signed into the key, so the fix is a new key, not a
+re-send.
+
+1. **Check it is their order.** Whoever does read that address holds the
+   receipt, so nothing printed on a receipt proves anything, the order number
+   included. Require all of these:
+   - The order number (`txn_…`), which `tandem.ink/thanks` shows after
+     checkout, in that browser tab only. Use it to open the transaction in
+     Paddle. If they closed the page, look through that day's transactions for
+     an address close to the one they meant to type, and ask for one more
+     detail (below).
+   - That the order's address is a plausible slip of the one they want the key
+     sent to (`gmial.com`, a dropped letter). If it isn't, such as an old
+     address a wallet filled in, ask for one more detail (below).
+   - One detail that the transaction shows and the receipt doesn't, plus one
+     more for each case above that applies. Compare the two before you ask,
+     and never ask for a card number.
+
+   Say only whether it matches, never what the record says. If it doesn't,
+   issue nothing and refund nothing, because a full refund revokes the real
+   buyer's updates. Point them to Paddle's own buyer support
+   (`https://paddle.net`).
+2. **Check the new address works**: write to it and wait for a reply. A second
+   typo would repeat the problem.
+3. **Correct the ledger record**, if `order:live:<txn_id>` has a full one
+   with `"refunded": false`: set `email` to the new address and `emailSent` to
+   `true`, and put the whole record back as in "Revoke by hand" step 1 (§7).
+   This keeps a stranger's address out of the ledger, and stops Paddle retries
+   sending the first key again. Read the record right before the put. Right
+   after it, check the transaction in Paddle for a refund, credit or
+   chargeback: your put may have overwritten one, so if there is any, set
+   `refunded` back to `true`, follow "Revoke by hand", and stop. Change nothing
+   else: a refund finds the order by its number, and revokes every key on it.
+4. **Sign and index a new key** by following §2a, signing to the new address.
+   In §2a step 3, before the key is sent, also record:
+   - for the order: "wrong address, replaced by `<new licenseId>`", with a
+     pointer to the support thread. Don't copy the address into the note: the
+     ledger and its backups are the only records meant to hold buyers' addresses
+     ([data-locations.md](data-locations.md#if-you-buy-a-license-what-the-seller-keeps)).
+   - for every earlier key on the order signed to the wrong address (the
+     ledger's `licenseId`, and any under `txnlic:live:<txn_id>:`): "wrong
+     address, leave revoked".
+
+   If §2a has you abort, take those "leave revoked" marks off again and skip
+   step 5, because the earlier keys are then still the buyer's only ones.
+5. **Stop updates for those earlier keys**: write each one's tombstone (§7,
+   "Revoking updates"). Their AI features keep working for anyone who holds
+   them, because a paid key is only checked by its signature. A Paddle
+   redelivery of the order switches the ledger key's updates back on, which
+   isn't worth chasing.
+6. **Send the receipt too**, if they want it: attach the invoice PDF from the
+   transaction in Paddle.
 
 ## 3. The L3 update endpoint (Cloudflare — owner-deployed)
 
@@ -2056,27 +2118,28 @@ cannot revoke again, keep the note, and delete the notice.
      entitlement (as for a `txnlic:` key on a tombstone, in "Restore by
      hand" below; for one whose value reads `hand-issued`, the value your
      support records hold, §2a step 3, as "Restore by hand" step 2 reads it,
-     and leave revoked one they mark "aborted, never sent" or revoked for
-     another reason, never using it as the record's `licenseId`) instead of minting a second
+     and leave revoked one they mark "aborted, never sent", "wrong address"
+     (§2b) or revoked for another reason, never using it as the record's `licenseId`) instead of minting a second
      key, and rewrite the record from it rather than deleting it: from the
      Worker's key (empty value) if there is one. With only a hand-signed key,
      rewrite it only if the value your support records hold for that key is
      `{"updateWindowEnd":null,"status":"personal"|"grandfathered","version":"1.0"}`,
      and write it in full:
-     `{"orderId":"<txn_id>","licenseId":"<that id>","email":"<the buyer's Paddle email>","type":"<its status>","createdAt":"<now, ISO 8601>","updateWindowEnd":null,"emailSent":true,"refunded":false,"version":"1.0","lines":1}`
+     `{"orderId":"<txn_id>","licenseId":"<that id>","email":"<the buyer's Paddle email, or the corrected one (§2b)>","type":"<its status>","createdAt":"<now, ISO 8601>","updateWindowEnd":null,"emailSent":true,"refunded":false,"version":"1.0","lines":1}`
      (with `"email":""` instead if your erasure log lists the buyer; without `lines`, a full refund Paddle sends as top-level `partial`
      with full items, as the dashboard does, leaves a `refund-partial`
      notice that revokes nothing; and the Worker rejects any other `type`). For any other value (`commercial`, a window), leave the
      tombstone in place and note in your support records that the order was
      restored by hand, because a replay re-drives a record and would write
      the derived value over the key's own. Only when
-     the list is empty, or holds only `hand-issued` keys your support records
-     mark "aborted, never sent" or revoked for another reason (those stay
-     revoked), delete the
+     the list is empty, or holds only keys your support records mark
+     "aborted, never sent", "wrong address" (§2b) or revoked for another reason
+     (those stay revoked), delete the
      tombstone (`npx wrangler@4.130.0 kv key delete "order:live:<txn_id>"
      --remote --namespace-id <LEDGER_KV id>`) and replay the purchase's
      `transaction.completed` (§5b) so the Worker mints, or sign one by hand
-     through §2a (which indexes it). If the purchase already arrived and re-drove as `duplicate`, its
+     through §2a (which indexes it). For an order with a "wrong address" note,
+     always sign by hand: a replay emails the key to the wrong address. If the purchase already arrived and re-drove as `duplicate`, its
      `evt:live:<event_id>` marker answers a replay within 4 days; delete that
      key first. Then delete the notice and stop.
 2. Check the tombstone: read `order:live:<txn_id>` and confirm `refunded` is
@@ -2140,6 +2203,9 @@ the tombstone carries no proof this procedure ran. Once it is done, delete
 those notices too.
 
 ### Restore by hand
+
+Throughout this section, leave revoked any `licenseId` your support records
+mark "wrong address, leave revoked" (§2b), the ledger's own included.
 
 For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 `credit-reverse`, `adjustment-reversed`):
