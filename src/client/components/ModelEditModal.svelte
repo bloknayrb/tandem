@@ -478,37 +478,39 @@ function startReplacingKey() {
       <span>Enabled</span>
     </label>
 
-    {#if error}
-      <div role="alert" id="model-edit-error-text" data-testid="model-edit-error" class="mem-error">
-        {error}
-      </div>
-    {/if}
+    <div class="mem-footer">
+      {#if error}
+        <div role="alert" id="model-edit-error-text" data-testid="model-edit-error" class="mem-error">
+          {error}
+        </div>
+      {/if}
 
-    <div class="mem-actions">
-      <button type="button" class="mem-btn mem-btn--ghost" onclick={onCancel}>
-        Cancel
-      </button>
-      <button
-        type="submit"
-        class="mem-btn mem-btn--primary"
-        data-testid="model-edit-save"
-        aria-disabled={saveInert || saving}
-        aria-describedby={saveUnavailable
-          ? "model-edit-error-text"
-          : saveReason !== null
-            ? "model-edit-save-reason"
-            : undefined}
-      >
-        {saving ? "Saving…" : isEditing ? "Save changes" : "Add model"}
-      </button>
+      <div class="mem-actions">
+        <button type="button" class="mem-btn mem-btn--ghost" onclick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="submit"
+          class="mem-btn mem-btn--primary"
+          data-testid="model-edit-save"
+          aria-disabled={saveInert || saving}
+          aria-describedby={saveUnavailable
+            ? "model-edit-error-text"
+            : saveReason !== null
+              ? "model-edit-save-reason"
+              : undefined}
+        >
+          {saving ? "Saving…" : isEditing ? "Save changes" : "Add model"}
+        </button>
+      </div>
+      <!-- Why Save is greyed out (P10(5)). Not a live region: nothing is
+           announced as the fields change (P10(4)); Save's description reads it. -->
+      {#if saveReason !== null && !saveUnavailable}
+        <p id="model-edit-save-reason" class="mem-save-reason" data-testid="model-edit-save-reason">
+          {saveReason}
+        </p>
+      {/if}
     </div>
-    <!-- Why Save is greyed out (P10(5)). Not a live region: nothing is
-         announced as the fields change (P10(4)); Save's description reads it. -->
-    {#if saveReason !== null && !saveUnavailable}
-      <p id="model-edit-save-reason" class="mem-save-reason" data-testid="model-edit-save-reason">
-        {saveReason}
-      </p>
-    {/if}
   </form>
   {/if}
 </div>
@@ -524,7 +526,10 @@ function startReplacingKey() {
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding-top: 80px;
+    /* This box is Settings, not the window: `.settings-modal` has a transform,
+       which makes it the containing block of a fixed descendant, and it clips.
+       So the dialog is bounded by this box and scrolls inside it (#2778). */
+    padding: var(--tandem-space-5);
     background: color-mix(in srgb, var(--tandem-bg) 70%, transparent);
   }
   .mem-dialog {
@@ -532,7 +537,12 @@ function startReplacingKey() {
     border: 1px solid var(--tandem-border);
     border-radius: var(--tandem-r-5);
     box-shadow: var(--tandem-shadow-3);
-    width: min(480px, calc(100vw - 40px));
+    width: 480px;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    /* A field focused by Tab stops above the footer, not behind it. */
+    scroll-padding-bottom: 96px;
     padding: 20px;
     display: flex;
     flex-direction: column;
@@ -696,11 +706,32 @@ function startReplacingKey() {
     font-size: 12px;
   }
 
+  /* The error, the buttons and Save's reason stay in view while the fields
+     scroll. Pulled out over the dialog's padding so nothing shows beneath. */
+  .mem-footer {
+    position: sticky;
+    bottom: -20px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--tandem-space-3);
+    margin: 0 -20px -20px;
+    padding: var(--tandem-space-2) 20px 20px;
+    background: var(--tandem-surface);
+  }
+  /* Too short for a pinned footer (or zoomed in): the whole dialog scrolls. */
+  @media (max-height: 480px) {
+    .mem-dialog {
+      scroll-padding-bottom: 0;
+    }
+    .mem-footer {
+      position: static;
+    }
+  }
+
   .mem-actions {
     display: flex;
     justify-content: flex-end;
     gap: var(--tandem-space-2);
-    margin-top: var(--tandem-space-2);
   }
   .mem-btn {
     padding: 6px var(--tandem-space-3);
