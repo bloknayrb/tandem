@@ -78,7 +78,11 @@ describe("annotation store retries a held envelope (#2623)", () => {
     store.queueWrite(() => docWith("kept"));
 
     // The debounce fires the write; the first atomicWrite fails, the store retries.
-    await vi.waitFor(() => expect(rename.mock.calls.length).toBeGreaterThan(RENAMES_PER_WRITE + 1));
+    // Longer than waitFor's one second: a loaded Windows runner missed that (PR 2816).
+    await vi.waitFor(
+      () => expect(rename.mock.calls.length).toBeGreaterThan(RENAMES_PER_WRITE + 1),
+      { timeout: 4000 },
+    );
     await store.flush(); // nothing pending: waits for the in-flight retry
 
     expect((await readEnvelope()).annotations.map((a: { id: string }) => a.id)).toEqual(["kept"]);

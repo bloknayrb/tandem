@@ -76,6 +76,9 @@ export async function moveStaleAnchors(
   };
 }
 
+// Safe FS sink (CodeQL js/path-injection): `filePath` is the path `openValidated`
+// screened (`resolveAndValidatePath`: UNC, extension, size) and has just read to
+// open this document, so the read below reaches nothing the open did not.
 /** The file as versions before revision 6 read it, if the stored comments were placed in that text. */
 async function readBeforeMath(
   doc: Y.Doc,
