@@ -56,6 +56,8 @@ export function codexWakeSetting(): CodexWakeSetting {
 }
 
 export function codexWakeStatus(): CodexWakeResponse {
+  // Installed since: the next wake will find it.
+  if (problem === "not-found" && resolveCodexCommand() !== null) problem = undefined;
   return {
     enabled: codexWakeSetting().enabled(),
     sessions: wakeableCodexes(entries()).length,
@@ -79,6 +81,7 @@ function queueWake(threadId: string): Promise<boolean> {
     problem = "not-found";
     return Promise.resolve(false);
   }
+  const { signal } = abort;
   return new Promise((resolve) => {
     execFile(
       command,
@@ -91,9 +94,11 @@ function queueWake(threadId: string): Promise<boolean> {
         timeout: COMMAND_TIMEOUT_MS,
         killSignal: "SIGKILL",
         windowsHide: true,
-        signal: abort.signal,
+        signal,
       },
       (err) => {
+        // Tandem is stopping, which says nothing about Codex.
+        if (signal.aborted) return resolve(false);
         const maybeStored = err?.killed === true;
         problem = err && !maybeStored ? "failed" : undefined;
         if (err)

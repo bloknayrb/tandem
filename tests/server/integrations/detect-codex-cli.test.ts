@@ -41,6 +41,7 @@ const find = (platformOverride: NodeJS.Platform, ...dirs: string[]) =>
     archOverride: "x64",
     homeOverride: home,
     pathOverride: dirs.join(delimiter),
+    installDirsOverride: [join(root, "brew")],
   });
 
 describe.skipIf(!POSIX)("resolveCodexCommand off Windows", () => {
@@ -65,6 +66,13 @@ describe.skipIf(!POSIX)("resolveCodexCommand off Windows", () => {
   it("falls back to ~/.local/bin", () => {
     const codex = seed("home", ".local", "bin", "codex");
     expect(find("linux", join(root, "empty"))).toBe(codex);
+  });
+
+  it("then to where Homebrew puts it, which a desktop app's PATH lacks", () => {
+    const brewed = seed("brew", "codex");
+    expect(find("darwin", join(root, "empty"))).toBe(brewed);
+    const own = seed("home", ".local", "bin", "codex");
+    expect(find("darwin", join(root, "empty"))).toBe(own);
   });
 
   describe("an npm install", () => {

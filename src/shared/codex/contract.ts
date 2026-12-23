@@ -23,7 +23,8 @@ export interface CodexWakeResponse {
 }
 
 export interface CodexWakePostResponse extends CodexWakeResponse {
-  /** False when the change holds for this run of Tandem only: it was not saved. */
+  /** False when it was not saved: the change holds for this run of Tandem only,
+   *  or was refused, and then `enabled` is not what was asked for. */
   persisted: boolean;
 }
 

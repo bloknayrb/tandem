@@ -25,7 +25,15 @@ export interface ResolveCodexOptions {
   pathOverride?: string;
   platformOverride?: NodeJS.Platform;
   archOverride?: string;
+  installDirsOverride?: readonly string[];
 }
+
+/** Where Homebrew and npm put programs. A desktop app opened from the Dock or a
+ *  menu has a PATH without them. Another npm prefix (nvm's, say) is not found there. */
+const INSTALL_DIRS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
+  darwin: ["/opt/homebrew/bin", "/usr/local/bin"],
+  linux: ["/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin"],
+};
 
 /** The target directory inside npm's `codex-<platform>-<arch>` package. */
 const NPM_TRIPLE: Readonly<Record<string, string>> = {
@@ -86,12 +94,15 @@ function resolveUnguarded(opts: ResolveCodexOptions): string | null {
     return inNpmPackage(dirname(dirname(real))) ?? found;
   };
 
-  for (const dir of startablePathDirs(opts.pathOverride ?? process.env.PATH ?? "", platform)) {
+  const home = opts.homeOverride ?? homedir();
+  const homeIsSafe = !win32 || rejectUnsafeWindowsPrefix(home) === null;
+  for (const dir of [
+    ...startablePathDirs(opts.pathOverride ?? process.env.PATH ?? "", platform),
+    ...(homeIsSafe ? [join(home, ".local", "bin")] : []),
+    ...(opts.installDirsOverride ?? INSTALL_DIRS[platform] ?? []),
+  ]) {
     const hit = inDirectory(dir);
     if (hit !== null) return hit;
   }
-
-  const home = opts.homeOverride ?? homedir();
-  if (win32 && rejectUnsafeWindowsPrefix(home) !== null) return null;
-  return inDirectory(join(home, ".local", "bin"));
+  return null;
 }

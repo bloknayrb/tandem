@@ -354,6 +354,19 @@ describe("a command that fails", () => {
     call();
     await pass(GATHER_MS);
     expect(woken).toHaveLength(4);
+    // One more try for one more call, and none of them uses up the hour's wakes.
+    await pass(RETRY_MS[1]);
+    expect(woken).toHaveLength(4);
+    for (let i = 0; i < MAX_WAKES_PER_HOUR; i++) {
+      call();
+      await pass(GATHER_MS);
+    }
+    const failed = woken.length;
+    expect(failed).toBe(MAX_WAKES_PER_HOUR + 4);
+    outcome = () => true;
+    call();
+    await pass(GATHER_MS);
+    expect(woken).toHaveLength(failed + 1);
   });
 
   it("looks again after a look that failed", async () => {

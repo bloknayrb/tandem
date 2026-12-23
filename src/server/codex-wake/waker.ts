@@ -15,8 +15,8 @@
  *     the command starts, with nothing awaited in between;
  *   - the message says nothing about the work, so one that runs late is harmless.
  *
- * A wake is a paid turn, hence also the per-hour ceiling and the give-up after
- * three failures.
+ * A wake is a paid turn, hence also the per-hour ceiling. After three failures it
+ * gives up, and each time the session is seen using a tool it tries once more.
  */
 
 import type { WakeableCodex } from "./session.js";
@@ -202,8 +202,8 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
     state.unanswered++;
     state.wokenAt = wokenAt;
     state.wokenFor = new Set(items.map((item) => item.key));
-    sent.push(wokenAt);
     if (await deps.wake(threadId)) {
+      sent.push(wokenAt);
       state.failures = 0;
       return;
     }
@@ -249,10 +249,13 @@ export function createCodexWaker(deps: CodexWakerDeps): CodexWaker {
     look: () => lookIn(GATHER_MS),
     noteCall(threadId, ownerId, poll) {
       const state = stateOf(threadId);
-      // It is reachable again: what it could not be woken for may still wait.
-      if (state.failures > 0) lookIn(GATHER_MS);
-      state.failures = 0;
-      state.retryAt = 0;
+      if (state.failures > 0) {
+        // It may be reachable again: one more try for what still waits. Not
+        // three, or a command that always fails would run after every call.
+        state.failures = Math.min(state.failures, RETRY_MS.length);
+        state.retryAt = 0;
+        lookIn(GATHER_MS);
+      }
       if (poll === undefined) return;
       state.unanswered = 0;
       const handed = new Map(state.handed);
