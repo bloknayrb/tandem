@@ -105,6 +105,29 @@ export function scanMath(text: string): MathSpan[] {
 }
 
 /**
+ * The start of a line that would begin a block of its own (or finish a table's
+ * or heading's) in the middle of a paragraph. There a list needs a first item
+ * with words in it, and a numbered one has to start at 1.
+ */
+const BLOCK_START = String.raw` {0,3}(?:(?:[-+*]|0*1[.)])[ \t]+\S|#{1,6}(?:[ \t]|$)|=+[ \t]*$|[-:|][-:| \t]*$|(?:[*_][ \t]*){3,}$|>|<[A-Za-z!?/]|\x60{3}|~{3})`;
+const STARTS_BLOCK = new RegExp(`^${BLOCK_START}`);
+const INDENTED_BLOCK_START = new RegExp(`\n {4}(?=${BLOCK_START}| {0,3}\\$\\$(?!\\$))`, "gm");
+
+/**
+ * Four spaces in front of a line keep it in its paragraph whatever it starts
+ * with, so that is how the save writes a formula's line that would start a block.
+ */
+export const KEEP_IN_PARAGRAPH = "    ";
+export function startsBlock(line: string): boolean {
+  return STARTS_BLOCK.test(line);
+}
+
+/** A formula as the document holds it: without the spaces `KEEP_IN_PARAGRAPH` puts in the file. */
+export function readFormula(source: string): string {
+  return source.replace(INDENTED_BLOCK_START, "\n");
+}
+
+/**
  * Which of the `escaped` dollars of `text` must stay escaped, in order: those
  * without whose backslash the scanner would read a formula (`\$x\$` is held as
  * `$x$`). A kept one ends the text before it, so what follows starts afresh.

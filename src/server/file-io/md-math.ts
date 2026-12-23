@@ -14,6 +14,7 @@ import {
   isInlineMath,
   type MathBlocks,
   type MathShape,
+  readFormula,
   readMathShape,
 } from "../../shared/math/scan.js";
 
@@ -282,7 +283,7 @@ function enterInlineMath(this: CompileContext, token: Token): void {
 }
 
 function exitInlineMath(this: CompileContext, token: Token): void {
-  const source = this.resume();
+  const source = readFormula(this.resume());
   const node = this.stack[this.stack.length - 1] as unknown as MathSource;
   // A table cell's `\|` is a plain bar: GFM unescapes it before anything else reads the cell.
   const inTable = (this.data as { inTable?: boolean }).inTable;

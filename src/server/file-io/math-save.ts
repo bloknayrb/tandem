@@ -3,23 +3,17 @@ import { visit } from "unist-util-visit";
 import {
   dollarRun,
   indexMathBlocks,
+  KEEP_IN_PARAGRAPH,
   type MathSpan,
   mathAt,
   scanMath,
+  startsBlock,
 } from "../../shared/math/scan.js";
 
 /**
  * The save half of math. A formula is plain text in the document, so the
  * serializer has to find it again and keep the escaper off it.
  */
-
-/**
- * A line that would start a block of its own (or finish a table's or heading's)
- * in a paragraph. There a list needs a first item with words in it, and a
- * numbered one has to start at 1.
- */
-const STARTS_BLOCK =
-  /^[ \t]*(?:(?:[-+*]|0*1[.)])[ \t]+\S|#{1,6}(?:[ \t]|$)|=+[ \t]*$|[-:|][-:| \t]*$|(?:[*_][ \t]*){3,}$|>|<[A-Za-z!?/]|`{3}|~{3})/;
 
 /**
  * Where a text node stands: in a table cell, at the start of its paragraph, and
@@ -50,16 +44,17 @@ function written(value: string, span: MathSpan, place: TextPlace): string {
   const ownLines = span.size === 2 && before.trim() === "" && after.trim() === "";
   // On lines of its own a `$$` formula is a block, where any line is safe.
   if (ownLines && lineStart === 0 && place.startsBlock) return source;
-  const lines = source.split("\n");
-  // Below other lines that block would cut the paragraph in two, and leave the
-  // backslash of a hard break above it as text. Four spaces keep it a line of the paragraph.
-  lines[0] = `${ownLines ? "    " : ""}${lines[0]}`;
-  return lines.reduce((out, line) => {
-    const last = out.slice(out.lastIndexOf("\n") + 1);
-    // Joining after a comment would comment the next line out too.
-    const comment = /(^|[^\\])%/.test(last);
-    return out + (STARTS_BLOCK.test(line) && !comment ? " " : "\n") + line;
-  });
+  return source
+    .split("\n")
+    .map((line, i) => {
+      // Below other lines that block would cut the paragraph in two, and leave
+      // the backslash of a hard break above it as text.
+      if (ownLines && /^ {0,3}\$\$/.test(line)) return KEEP_IN_PARAGRAPH + line;
+      if (i === 0) return line;
+      if (/^ {0,3}\$\$(?!\$)/.test(line)) return MAYBE_BLOCK_LINE + line;
+      return startsBlock(line) ? KEEP_IN_PARAGRAPH + line : line;
+    })
+    .join("\n");
 }
 
 /** Roughly what a wrapper writes on each side: enough to judge what a `$` stands next to. */
@@ -119,25 +114,31 @@ export function crossNodeDollars(tree: Root): Map<Nodes, number[]> {
  */
 const MAYBE_BLOCK = "\uFDD0\uFDD1\uFDD0";
 
-/** Escape each marked `$$` that would now open a block (and swallow what follows it); unmark the rest. */
+/** The same before a formula's last line, which may not be escaped: it is indented instead. */
+const MAYBE_BLOCK_LINE = "\uFDD1\uFDD0\uFDD1";
+const MARKS = new RegExp(`(${MAYBE_BLOCK}|${MAYBE_BLOCK_LINE})`);
+
+/** Defuse each marked `$$` that would now open a block (and swallow what follows it); unmark the rest. */
 export function settleMaybeBlocks(out: string): string {
-  if (!out.includes(MAYBE_BLOCK)) return out;
-  const parts = out.split(MAYBE_BLOCK);
+  // Text, mark, text, mark, ... text: each mark gives way to what has to stand there.
+  const parts = out.split(MARKS);
+  if (parts.length === 1) return out;
+  const defused = parts.map((p, i) => (i % 2 ? "" : p));
   // An escaped `$$` no longer stands between an earlier one and its closer, so look again.
   for (let pass = 0; pass < 8; pass++) {
-    const blocks = indexMathBlocks(parts.join(""));
+    const blocks = indexMathBlocks(defused.join(""));
     let changed = false;
     let at = 0;
-    parts.forEach((part, i) => {
-      if (i > 0 && part[0] === "$" && blocks.closerOf(at) !== null) {
-        parts[i] = `\\${part}`;
+    for (let i = 0; i < parts.length; i++) {
+      const spaces = i % 2 ? (/^ */.exec(parts[i + 1])?.[0].length ?? 0) : 0;
+      if (i % 2 && defused[i] === "" && blocks.closerOf(at + spaces) !== null) {
+        defused[i] = parts[i] === MAYBE_BLOCK ? "\\" : KEEP_IN_PARAGRAPH;
         changed = true;
-      }
-      at += part.length;
-    });
+      } else at += defused[i].length;
+    }
     if (!changed) break;
   }
-  return parts.join("");
+  return defused.join("");
 }
 
 /**

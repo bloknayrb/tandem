@@ -24,6 +24,7 @@ import {
   hasMathBlock,
   indexMathBlocks,
   mathAt,
+  readFormula,
   readMathShape,
 } from "../../../shared/math/scan";
 import { sanitizeHrefForPaste, sanitizeImageSrcForPaste } from "./url-safety";
@@ -241,7 +242,7 @@ function mathInline(state: StateInline, silent: boolean): boolean {
     // Its line ends stay (as a space, one after a `%` would comment out the rest), and it is
     // not `text` until `text_join`, so linkify makes no link of the address in a `\href`.
     const token = state.push("text_special", "", 0);
-    token.content = state.src.slice(span.from, span.to);
+    token.content = readFormula(state.src.slice(span.from, span.to));
     token.markup = token.content;
     token.info = "math";
   }

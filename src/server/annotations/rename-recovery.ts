@@ -173,11 +173,13 @@ interface RenameScan {
   files: readonly string[];
   currentFile: string;
   currentFilePath: string;
+  /** Every content hash the scan has met, so a hash nobody has needs no second one. */
+  seen: Set<string>;
 }
 
 /** The orphaned envelopes stored against `wantHash`: content-hash match + old path vanished. */
 async function findRenameSources(
-  { dir, files, currentFile, currentFilePath }: RenameScan,
+  { dir, files, currentFile, currentFilePath, seen }: RenameScan,
   wantHash: string,
 ): Promise<{ doc: AnnotationDocV1; file: string }[]> {
   // Track the source FILENAME alongside the parsed doc — the filename is the
@@ -196,6 +198,8 @@ async function findRenameSources(
     } catch {
       continue; // unreadable — skip, never fail the whole recovery
     }
+    const met = /"contentHash":"([a-f0-9]+)"/.exec(raw)?.[1];
+    if (met) seen.add(met);
     // Perf: short-circuit on hash mismatch before the Zod parse. The store
     // serializes `meta.contentHash` as a compact `"contentHash":"<hex>"`
     // substring (no spacing, JSON.stringify default), so this substring
@@ -229,6 +233,23 @@ async function findRenameSources(
     candidates.push({ doc: parsed.doc, file });
   }
   return candidates;
+}
+
+/**
+ * The sources stored against `wantHash`, else those stored against the older
+ * reading of the file (`older` is then its hash): a file with math reads
+ * differently since document model 6.
+ */
+async function findCurrentOrOlderSources(
+  scan: RenameScan,
+  wantHash: string,
+  olderHash: (() => Promise<string | undefined>) | undefined,
+): Promise<{ candidates: Awaited<ReturnType<typeof findRenameSources>>; older?: string }> {
+  const candidates = await findRenameSources(scan, wantHash);
+  if (candidates.length > 0) return { candidates };
+  const older = await olderHash?.();
+  if (!older || older === wantHash || !scan.seen.has(older)) return { candidates };
+  return { candidates: await findRenameSources(scan, older), older };
 }
 
 /**
@@ -289,12 +310,8 @@ export async function recoverRenamedEnvelope(
       throw err;
     }
 
-    const scan = { dir, files, currentFile, currentFilePath };
-    let candidates = await findRenameSources(scan, wantHash);
-    // A file with math reads differently since document model 6, so its comments
-    // may have been stored against the older text.
-    const older = candidates.length === 0 ? await olderHash?.() : undefined;
-    if (older) candidates = await findRenameSources(scan, older);
+    const scan = { dir, files, currentFile, currentFilePath, seen: new Set<string>() };
+    const { candidates, older } = await findCurrentOrOlderSources(scan, wantHash, olderHash);
 
     // Re-key only on a unique 1:1 match. Ambiguity → bail (don't guess).
     const picked = pickSource(candidates);
