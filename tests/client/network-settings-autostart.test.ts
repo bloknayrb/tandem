@@ -49,6 +49,7 @@ vi.mock(import("../../src/client/hooks/useAutostart.svelte.js"), () => ({
       return toggleError;
     },
     loading: false,
+    loadFailed: false,
     toggle,
   }),
 }));

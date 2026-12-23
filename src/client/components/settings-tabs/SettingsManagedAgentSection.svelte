@@ -6,7 +6,9 @@ import {
   type ManagedAgentKind,
 } from "../../../shared/acp/contract";
 import { createAcpStatusStore } from "../../hooks/useAcpStatus.svelte";
+import { sectionHeadingId } from "../../settings/destinations";
 import { acpStatusView } from "../../status/acp-status-view";
+import SettingsSection from "./SettingsSection.svelte";
 
 /**
  * Settings > Integrations section for choosing Tandem's managed CLI agent
@@ -58,12 +60,12 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
 </script>
 
 {#if enabled}
-  <section class="acp-settings" data-testid="settings-managed-agent-section">
-    <div class="settings-section-label">Managed CLI agent</div>
+  <SettingsSection id="managed-agent" data-testid="settings-managed-agent-section">
+  <div class="acp-settings">
     <p class="settings-hint acp-settings-hint">
       Choose which CLI agent Tandem starts and manages for you in Chat.
     </p>
-    <div class="acp-agent-toggle" role="radiogroup" aria-label="Managed CLI agent">
+    <div class="acp-agent-toggle" role="radiogroup" aria-labelledby={sectionHeadingId("managed-agent")}>
       <button
         type="button"
         role="radio"
@@ -170,7 +172,8 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
         This choice isn't available on the Tandem server you're connected to.
       </p>
     {/if}
-  </section>
+  </div>
+  </SettingsSection>
 {/if}
 
 <style>

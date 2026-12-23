@@ -1,8 +1,10 @@
 <script lang="ts">
 import { USER_NAME_MAX_LEN } from "../../../shared/constants";
 import { createUserName } from "../../hooks/useUserName.svelte";
+import { sectionHeadingId } from "../../settings/destinations";
 import { disabledControlStyle } from "../../utils/colors";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsSection from "./SettingsSection.svelte";
 
 // Keep `$props()` as a single proxy variable and read fields via `ctx.foo`.
 // Capturing into a local and then destructuring (`let c = $props(); let { settings } = c`)
@@ -23,11 +25,10 @@ $effect(() => {
 });
 </script>
 
-<div>
-  <label for="settings-modal-display-name" class="settings-section-label">Display Name</label>
+<SettingsSection id="display-name">
   <input
     bind:this={inputEl}
-    id="settings-modal-display-name"
+    aria-labelledby={sectionHeadingId("display-name")}
     data-testid="settings-modal-display-name"
     type="text"
     value={nameInput}
@@ -45,7 +46,7 @@ $effect(() => {
     maxlength={USER_NAME_MAX_LEN}
     style="width: 100%; padding: 8px 10px; font-size: 13px; color: var(--tandem-fg); background: var(--tandem-surface); border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); outline: none;"
   />
-</div>
+</SettingsSection>
 
 <label
   data-testid="settings-modal-solo-rail-hidden-toggle"

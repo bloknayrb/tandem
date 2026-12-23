@@ -186,6 +186,8 @@ import { resolveWithUndoToast } from "./panels/resolve-with-undo-toast";
 import { setThreadAnswersContext } from "./panels/thread-answers-context";
 import { useAnnotationReview } from "./panels/useAnnotationReview.svelte";
 import { createChatResume } from "./panels/useChatResume.svelte";
+import { type SettingsTarget, settingsSection } from "./settings/destinations";
+import { createSettingsTarget } from "./settings/target.svelte";
 import CollaborationControls from "./shell/CollaborationControls.svelte";
 import ConsoleFooter from "./shell/ConsoleFooter.svelte";
 import ConsoleReadout from "./shell/ConsoleReadout.svelte";
@@ -1402,7 +1404,11 @@ function requestOpenFile(): Promise<void> {
 // the `showDot` getter loses reactivity when pulled out.
 const updateAvailable = createUpdateAvailable();
 
-function openSettingsModalWithAck(e?: Event) {
+// Applied only on the closed → open transition, so a mid-open chip click leaves
+// the user's current page alone.
+const settingsTarget = createSettingsTarget(() => settingsModalOpen);
+
+function openSettingsModalWithAck(e?: Event, target: SettingsTarget | null = null) {
   // #1713: prevent every entry point from opening over an already visible wizard.
   if (shouldShowWizard) return;
   // #1123 (RW-2): nor over the first-run local-model window.
@@ -1416,6 +1422,7 @@ function openSettingsModalWithAck(e?: Event) {
       ? active
       : null;
   updateAvailable.acknowledge();
+  settingsTarget.request(target);
   settingsModalOpen = true;
 }
 
@@ -1431,25 +1438,18 @@ const defaultModelLabel = $derived(
 );
 const modelChip = $derived(BYO_MODELS_ENABLED ? defaultModelLabel : null);
 
-// `initialTabId` is applied only on the closed → open transition, so a
-// mid-open chip click leaves the user's current tab alone.
-let nextSettingsTabId = $state<string | null>(null);
-
 function openModelsSettings(e?: Event) {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.models;
-  openSettingsModalWithAck(e);
+  openSettingsModalWithAck(e, settingsSection("chat-answerer"));
 }
 
-/** Settings → Claude Code (#2358 PR 5b): the composer line's "No AI will answer" pointer. */
+/** Settings → AI Assistant (#2358 PR 5b): the composer line's "No AI will answer" pointer. */
 function openClaudeCodeSettings() {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.claudeCode;
-  openSettingsModalWithAck();
+  openSettingsModalWithAck(undefined, { page: SETTINGS_TAB_IDS.claudeCode });
 }
 
 /** Settings → License (#1521): the AI-off notice, the pill CTA and EmptyState. */
 function openLicenseSettings() {
-  if (!settingsModalOpen) nextSettingsTabId = SETTINGS_TAB_IDS.license;
-  openSettingsModalWithAck();
+  openSettingsModalWithAck(undefined, settingsSection("activate-license"));
 }
 
 function focusChat(): void {
@@ -3495,19 +3495,15 @@ function dismissModelPicker() {
 
     <SettingsModal
       open={settingsModalOpen}
-      onClose={() => {
-        settingsModalOpen = false;
-        // Reset so a subsequent open without an explicit target lands on the
-        // default tab instead of replaying the last-requested initial.
-        nextSettingsTabId = null;
-      }}
+      onClose={() => (settingsModalOpen = false)}
       settings={settingsState.settings}
       onUpdate={settingsState.updateSettings}
       returnFocusEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
       triggerEl={consoleTheme && settingsOpener ? settingsOpener : settingsBtnEl}
       connected={yjsSync.connected}
       reconnectAttempts={yjsSync.reconnectAttempts}
-      initialTabId={nextSettingsTabId}
+      initialTabId={settingsTarget.current?.page}
+      initialSectionId={settingsTarget.current?.section}
       notify={(severity, message) =>
         notifications.push({
           id: `settings-${Date.now()}`,

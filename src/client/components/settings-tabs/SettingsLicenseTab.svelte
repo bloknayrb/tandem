@@ -12,6 +12,7 @@ import { deactivateLicenseClient } from "../../hooks/useLicense";
 import { licenseStore } from "../../hooks/useLicense.svelte";
 import LicenseActivateForm from "../LicenseActivateForm.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsSection from "./SettingsSection.svelte";
 
 // Settings → License (#1116). Shows the current status and reuses the shared
 // activation form. Keep `$props()` as a single proxy and read via `ctx.foo`.
@@ -126,8 +127,8 @@ async function confirmRemove(): Promise<void> {
 }
 </script>
 
-<div data-testid="license-settings-section">
-  <div class="settings-section-label">License status</div>
+<div data-testid="license-settings-section" class="license-sections">
+<SettingsSection id="license-status">
   <div class="license-pill" data-testid="license-status-pill">{pillLabel}</div>
 
   {#if gateDark && !darkInstalled}
@@ -205,9 +206,9 @@ async function confirmRemove(): Promise<void> {
     </div>
   {/if}
 
-  <div class="settings-section-label" style="margin-top: var(--tandem-space-4);">
-    Activate a license
-  </div>
+</SettingsSection>
+
+<SettingsSection id="activate-license">
   <LicenseActivateForm {onActivated} />
   <!-- The CLI clause is browser/npm only (#1789). The desktop bundle ships no
        `tandem` binary — `bundle.resources` carries no `dist/cli` and
@@ -270,14 +271,13 @@ async function confirmRemove(): Promise<void> {
     license key publicly, it contains your email address.
   </div>
 
+</SettingsSection>
+
   {#if canRemove}
     <!-- #1943: local only — deletes this device's license file and grace
          record, releases no seat. Inline two-step confirm (the Models tab's
          pattern), never `window.confirm`. -->
-    <div data-testid="license-remove-section">
-      <div class="settings-section-label" style="margin-top: var(--tandem-space-4);">
-        Remove license
-      </div>
+    <SettingsSection id="remove-license" data-testid="license-remove-section">
       {#if removeConfirming}
         <div class="license-warning" data-testid="license-remove-confirm">
           Remove the license from this device? {removeConsequence}
@@ -320,11 +320,26 @@ async function confirmRemove(): Promise<void> {
           {removeError}
         </div>
       {/if}
-    </div>
+    </SettingsSection>
   {/if}
 </div>
 
 <style>
+.license-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tandem-space-5);
+}
+
+/* The browser's own link blue is unreadable on the dark theme. */
+.license-sections a {
+  color: var(--tandem-accent-fg-strong);
+}
+
+.license-sections .license-warning a {
+  color: inherit;
+}
+
 .license-warning {
   margin-top: var(--tandem-space-2);
   padding: var(--tandem-space-2) var(--tandem-space-3);

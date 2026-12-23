@@ -9,9 +9,11 @@ import {
   watchWebNotificationPermission,
   webNotificationPermission,
 } from "../../notifications/web-notifier";
+import { sectionHeadingId } from "../../settings/destinations";
 import { disabledControlStyle } from "../../utils/colors";
 import LiveRegion from "../LiveRegion.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsSection from "./SettingsSection.svelte";
 
 // Keep `$props()` as a single proxy variable and read fields via `ctx.foo`
 // (feedback_svelte_getter_destructuring).
@@ -131,14 +133,13 @@ function sendTest(): void {
 }
 </script>
 
-<div>
-  <div class="settings-section-label">When Claude replies</div>
+<SettingsSection id="replies">
   <div class="settings-hint">
     In chat, or in the thread of a comment you wrote. While Tandem isn't the window you're
     using, a reply shows a notification and
     {desktop ? "flashes the taskbar icon" : "a count in the tab title"}. The sound plays either way.
   </div>
-</div>
+</SettingsSection>
 
 <div data-testid="notifications-permission-status" class="settings-hint">
   {#if desktop}
@@ -224,11 +225,10 @@ function sendTest(): void {
   </div>
 </div>
 
-<div>
-  <label for="notifications-sound-select" class="settings-section-label">Sound</label>
+<SettingsSection id="reply-sound">
   <div style="display: flex; align-items: center; gap: var(--tandem-space-2);">
     <select
-      id="notifications-sound-select"
+      aria-labelledby={sectionHeadingId("reply-sound")}
       data-testid="notifications-sound-select"
       value={ctx.settings.chatSound}
       disabled={ctx.readOnly}
@@ -260,7 +260,7 @@ function sendTest(): void {
     <div data-testid="notifications-sound-error" aria-hidden="true" class="settings-hint" style="color: var(--tandem-error-fg);">{SOUND_ERROR}</div>
   {/if}
   <LiveRegion message={soundError ? SOUND_ERROR : ""} srOnly />
-</div>
+</SettingsSection>
 
 <div>
   <div id="notifications-volume-label" class="settings-section-label">Volume</div>

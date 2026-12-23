@@ -7,16 +7,15 @@ import {
   type EditorFont,
   type EditorMeasure,
 } from "../hooks/useTandemSettings";
+import { sectionHeadingId } from "../settings/destinations";
 import { disabledControlStyle } from "../utils/colors";
 import "./settings-card.css";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
+import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 
 type Props = SettingsTabContext;
 
 let { settings, onUpdate, notify, readOnly }: Props = $props();
-
-const sectionLabelStyle =
-  "font-size: 11px; font-weight: 600; color: var(--tandem-fg); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;";
 
 // #1262: moved from AppearanceSettings — fonts are a property of the
 // document surface, not app chrome.
@@ -165,14 +164,14 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
 </script>
 
 <div>
-  <div id="settings-measure-label" style={sectionLabelStyle}>Reading Measure</div>
+<SettingsSection id="line-width">
   <div style="font-size: 10px; color: var(--tandem-fg-subtle); margin-bottom: 8px;">
     The line length of the editor text. A stable measure keeps lines readable
     regardless of panel state.
   </div>
   <div
     role="radiogroup"
-    aria-labelledby="settings-measure-label"
+    aria-labelledby={sectionHeadingId("line-width")}
     tabindex="-1"
     onkeydown={measureRg.handleKeyDown}
     style="display: flex; gap: var(--tandem-space-1); border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-2); padding: 2px;"
@@ -196,14 +195,14 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
   <div style="font-size: 10px; color: var(--tandem-fg-subtle); margin-top: 6px;">
     {activeHint}
   </div>
+</SettingsSection>
 
   <!-- Editor Font (#1262: moved from Appearance — a property of the document
        surface, not app chrome) -->
-  <div style="margin-top: var(--tandem-space-5);">
-    <div id="settings-editor-font-label" style={sectionLabelStyle}>Editor Font</div>
+  <SettingsSection id="editor-font" style="margin-top: var(--tandem-space-5);">
     <div
       role="radiogroup"
-      aria-labelledby="settings-editor-font-label"
+      aria-labelledby={sectionHeadingId("editor-font")}
       tabindex="-1"
       onkeydown={editorFontRg.handleKeyDown}
       style="display: flex; gap: var(--tandem-space-2);"
@@ -223,14 +222,11 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
         </button>
       {/each}
     </div>
-  </div>
+  </SettingsSection>
 
   <!-- Default Font by File Type (#811, moved #1262) -->
-  <div data-testid="font-by-extension-section" style="margin-top: var(--tandem-space-5);">
-    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-      <div id="settings-font-by-ext-label" style={`${sectionLabelStyle} margin-bottom: 0;`}>
-        Default font by file type
-      </div>
+  <SettingsSection id="font-by-file-type" data-testid="font-by-extension-section" style="margin-top: var(--tandem-space-5);">
+    {#snippet aside()}
       <button
         data-testid="font-by-extension-reset"
         type="button"
@@ -240,7 +236,7 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
       >
         Reset to defaults
       </button>
-    </div>
+    {/snippet}
     <div style="display: flex; flex-direction: column; gap: var(--tandem-space-2);">
       {#each FONT_FORMAT_ROWS as row (row.format)}
         <div
@@ -276,13 +272,12 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
     <div style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);">
       Each file type uses this font; files with no specific choice fall back to the Editor Font above.
     </div>
-  </div>
+  </SettingsSection>
 
   <!-- Margin annotations (#649). Moved here from the AI Assistant tab: the
        margin view is a property of the document surface. The testids keep
        their historical "settings-modal-" prefix (Critical Rule 7). -->
-  <div data-testid="settings-margin-annotations" style="margin-top: var(--tandem-space-5);">
-    <div style={sectionLabelStyle}>Margin Annotations</div>
+  <SettingsSection id="margin-cards" data-testid="settings-margin-annotations" style="margin-top: var(--tandem-space-5);">
     <label
       data-testid="settings-modal-margin-view-toggle"
       style="display: flex; align-items: center; gap: var(--tandem-space-2); cursor: pointer; font-size: var(--tandem-text-sm); color: var(--tandem-fg); min-height: var(--tandem-space-5);"
@@ -329,10 +324,9 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
       bring the margins back. A panel that slides out over the editor without being
       pinned leaves them in place.
     </div>
-  </div>
+  </SettingsSection>
 
-  <div data-testid="settings-default-save-folder" style="margin-top: var(--tandem-space-5);">
-    <div style={sectionLabelStyle}>Default Save Folder</div>
+  <SettingsSection id="default-folder" data-testid="settings-default-save-folder" style="margin-top: var(--tandem-space-5);">
     <div style="font-size: 10px; color: var(--tandem-fg-subtle); margin-bottom: 8px;">
       Where new files go when you use <strong>Save As</strong> in the desktop app.
       Leave empty to fall back to your AI's working directory, then your home
@@ -374,7 +368,7 @@ const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasu
         Reset
       </button>
     </form>
-  </div>
+  </SettingsSection>
 
   <!-- Smart typography (A4) -->
   <div style="margin-top: var(--tandem-space-5);">

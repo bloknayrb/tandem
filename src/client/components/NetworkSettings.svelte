@@ -7,10 +7,19 @@ import { resyncCheckbox } from "../utils/checkbox-sync.js";
 import { disabledControlStyle } from "../utils/colors.js";
 import CollapsibleSection from "./CollapsibleSection.svelte";
 import type { SettingsTabContext } from "./SettingsModal.svelte";
+import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 
 type Props = SettingsTabContext;
 
-const { open, settings, onUpdate, connected, reconnectAttempts, readOnly }: Props = $props();
+const {
+  open,
+  settings,
+  onUpdate,
+  connected,
+  reconnectAttempts,
+  readOnly,
+  requestedSection = null,
+}: Props = $props();
 
 const appInfo = createAppInfo(() => open);
 const isTauri = isTauriRuntime();
@@ -92,8 +101,7 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
 </script>
 
 <!-- Connection Status -->
-<div>
-  <div style={labelStyle}>Connection Status</div>
+<SettingsSection id="document-sync">
   <div
     style="display: flex; align-items: center; gap: var(--tandem-space-2); padding: var(--tandem-space-2) var(--tandem-space-3); border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-3); background: var(--tandem-surface);"
   >
@@ -136,11 +144,10 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
       {restartError}
     </div>
   {/if}
-</div>
+</SettingsSection>
 
 <!-- Sidecar Transport -->
-<div>
-  <div style={labelStyle}>Transport</div>
+<SettingsSection id="connection-details">
   <div
     data-allow-context-menu
     style="display: flex; gap: var(--tandem-space-4); padding: var(--tandem-space-2) var(--tandem-space-3); border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-3); background: var(--tandem-surface); font-size: 12px; color: var(--tandem-fg);"
@@ -150,55 +157,65 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
       <span><strong>Host:</strong> {bindHost}</span>
     {/if}
   </div>
-</div>
+</SettingsSection>
 
 <!-- Start at login (#1236) — desktop only. Top-level rather than inside
      Advanced: it changes what happens on every boot, which is not a
      rarely-touched knob. -->
-{#if isTauri && autostartStatus !== null}
-  <div>
-    <div style={labelStyle}>Startup</div>
-    <label
-      style="display: flex; align-items: flex-start; gap: var(--tandem-space-2); {rowCardStyle} {disabledControlStyle(
-        autostartDisabled,
-      )}"
-    >
-      <input
-        type="checkbox"
-        data-testid="network-autostart-toggle"
-        checked={autostartStatus.enabled}
-        disabled={autostartDisabled}
-        onchange={(e) => void toggleAutostart(e.currentTarget)}
-        style="accent-color: var(--tandem-accent); margin-top: 2px; flex-shrink: 0; {disabledControlStyle(
+{#if isTauri && (autostartStatus !== null || requestedSection === "startup")}
+  <SettingsSection id="startup">
+    {#if autostartStatus !== null}
+      <label
+        style="display: flex; align-items: flex-start; gap: var(--tandem-space-2); {rowCardStyle} {disabledControlStyle(
           autostartDisabled,
         )}"
-      />
-      <span style="flex: 1;">
-        <span style="font-size: 12px; color: var(--tandem-fg); display: block;">Start Tandem when my computer starts</span>
-        <span style="{subtextStyle} display: block;">
-          {#if autostartBlocked}
-            Unavailable — Tandem couldn't create a tray icon on this system, so a hidden
-            startup would leave no way to reach the app.
-          {:else}
-            Tandem starts minimized to the tray. Your AI assistant isn't launched until you
-            open the window. The document server runs whenever Tandem is running.
-          {/if}
+      >
+        <input
+          type="checkbox"
+          data-testid="network-autostart-toggle"
+          checked={autostartStatus.enabled}
+          disabled={autostartDisabled}
+          onchange={(e) => void toggleAutostart(e.currentTarget)}
+          style="accent-color: var(--tandem-accent); margin-top: 2px; flex-shrink: 0; {disabledControlStyle(
+            autostartDisabled,
+          )}"
+        />
+        <span style="flex: 1;">
+          <span style="font-size: 12px; color: var(--tandem-fg); display: block;">Start Tandem when my computer starts</span>
+          <span style="{subtextStyle} display: block;">
+            {#if autostartBlocked}
+              Unavailable — Tandem couldn't create a tray icon on this system, so a hidden
+              startup would leave no way to reach the app.
+            {:else}
+              Tandem starts minimized to the tray. Your AI assistant isn't launched until you
+              open the window. The document server runs whenever Tandem is running.
+            {/if}
+          </span>
         </span>
-      </span>
-    </label>
-    {#if autostart.error}
-      <div data-testid="network-autostart-error" style={errorStyle}>
-        {autostart.error}
+      </label>
+      {#if autostart.error}
+        <div data-testid="network-autostart-error" style={errorStyle}>
+          {autostart.error}
+        </div>
+      {/if}
+    {:else}
+      <!-- Only for someone sent here: ordinary browsing leaves the section out
+           until the OS has answered. -->
+      <div data-testid="network-autostart-unread" style={subtextStyle} role="status">
+        {autostart.loadFailed
+          ? "Tandem couldn't read this computer's startup setting. Close and reopen Settings to try again."
+          : "Checking this computer's startup setting…"}
       </div>
     {/if}
-  </div>
+  </SettingsSection>
 {/if}
 
 <!-- Advanced — collapsed by default. Holds the rarely-touched knobs: loopback
      port, banner delay, retry strategy, token rotation.
      Disclosure state is ephemeral by design (resets on each settings open).
      See PR 6 description for rationale. -->
-<CollapsibleSection label="Advanced" testid="network-advanced">
+<SettingsSection id="server-advanced">
+<CollapsibleSection label="Show advanced settings" testid="network-advanced">
   <!-- Loopback Port (HTTP only, read-only — port changes require CLI/server restart) -->
   {#if isHttp}
     <div>
@@ -272,3 +289,4 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
     </div>
   {/if}
 </CollapsibleSection>
+</SettingsSection>

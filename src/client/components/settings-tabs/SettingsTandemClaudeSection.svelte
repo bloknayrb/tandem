@@ -44,6 +44,7 @@ import {
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { API_BASE } from "../../utils/fileUpload";
 import "../warning-box.css";
+import SettingsSection from "./SettingsSection.svelte";
 
 interface Props {
   /** The setup wizard's v1.0 walkthrough (#2198): the start choice alone,
@@ -302,8 +303,8 @@ function commitIdleMinutes(): void {
 const controlsDisabled = $derived(settings === null || readOnly);
 </script>
 
-<div class="tc-section" data-testid="settings-modal-tandem-claude">
-  <div class="settings-section-label">Tandem's Claude</div>
+<SettingsSection id="tandem-claude" data-testid="settings-modal-tandem-claude">
+<div class="tc-section">
   <div class="settings-hint" data-testid="settings-modal-tandem-claude-disclosure">
     Tandem's Claude is a Claude Code session that Tandem runs in the background, so it can answer
     your chat and comments.
@@ -469,6 +470,7 @@ const controlsDisabled = $derived(settings === null || readOnly);
     </div>
   {/if}
 </div>
+</SettingsSection>
 
 <style>
   .tc-section {

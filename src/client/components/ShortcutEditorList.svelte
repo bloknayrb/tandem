@@ -12,6 +12,7 @@ import { ACTION_GROUPS, getActionsMap } from "../actions/registry.svelte.js";
 import { buildOverrides, findConflict } from "../actions/shortcut-conflicts.js";
 import { STATIC_SHORTCUT_ROWS } from "../actions/static-shortcuts.js";
 import type { TandemSettings } from "../hooks/useTandemSettings.svelte.js";
+import SettingsSection from "./settings-tabs/SettingsSection.svelte";
 
 interface Props {
   settings: TandemSettings;
@@ -117,11 +118,8 @@ const kbdStyle =
 </script>
 
 <div style="display: flex; flex-direction: column; gap: var(--tandem-space-4);">
-  <section>
-    <div
-      style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;"
-    >
-      <div class="settings-section-label">Customizable</div>
+  <SettingsSection id="customize-shortcuts">
+    {#snippet aside()}
       <button
         type="button"
         data-testid="shortcuts-reset-all"
@@ -134,7 +132,7 @@ const kbdStyle =
       >
         Reset all
       </button>
-    </div>
+    {/snippet}
 
     <div style="display: flex; flex-direction: column; gap: 4px;">
       {#each REMAPPABLE_SHORTCUT_IDS as id (id)}
@@ -197,7 +195,7 @@ const kbdStyle =
         </div>
       {/each}
     </div>
-  </section>
+  </SettingsSection>
 
   {#each fixedRegistrySections as section (section.title)}
     <section>
