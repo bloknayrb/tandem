@@ -150,6 +150,14 @@ describe("formulas survive open and save", () => {
     }
   });
 
+  it("reads a block with tabs in it, also before its closing line", () => {
+    for (const s of ["$$\nx\n\t$$", "$$ a\t$$", "$$\n\tx\t\ty\n  \t$$", "- $$\n\tx\n\t$$"]) {
+      expect(mathBlocks(s)).toHaveLength(1);
+      expect(mathBlocks(roundtrip(s))).toEqual(mathBlocks(s));
+    }
+    expect(mathBlocks("$$ a\t$$")).toEqual([" a\t"]);
+  });
+
   it("reads a block that interrupts a paragraph", () => {
     expect(mathBlocks("text\n$$\nx\n- y\n$$\nmore")).toEqual(["x\n- y"]);
   });
@@ -195,6 +203,18 @@ describe("dollars that are not formulas", () => {
       expect(roundtrip(once)).toBe(once);
     }
     expect(roundtrip("[a](<b&#36;c>) costs &#36;5")).toBe("[a](b$c) costs $5");
+  });
+
+  it("keeps an escaped dollar beside an address", () => {
+    for (const s of [S`See https://a.example for \$x\$.`, S`\$x\$ $y$ a@b.co \$z\$`]) {
+      const once = roundtrip(s);
+      expect(once.replace(/[\\<>]/g, "")).toBe(s.replaceAll("\\$", "$"));
+      expect(once.match(/\\\$/g)).toHaveLength(s.includes("$y$") ? 2 : 1);
+      expect(roundtrip(once)).toBe(once);
+      expect(s.includes("@") ? /mailto/ : /https/).toSatisfy((re: RegExp) =>
+        re.test(JSON.stringify(mdParser.parse(s))),
+      );
+    }
   });
 
   it("still links an address beside a formula, and keeps an escape after one", () => {
@@ -300,6 +320,15 @@ describe("formulas made in the editor", () => {
       const once = saved(broken);
       expect(once.startsWith("a\\\n    $$")).toBe(true);
       expect(extractText(makeMarkdownDoc(once))).toBe(`a\n${formula}`);
+      expect(roundtrip(once)).toBe(once);
+    }
+  });
+
+  it("keeps a $$ formula that opens a paragraph in it", () => {
+    for (const formula of ["$$a$$", "$$\na\n- b\n$$"]) {
+      const once = saved(typed([`${formula}\nand more`]));
+      expect(mathBlocks(once)).toEqual([]);
+      expect(extractText(makeMarkdownDoc(once))).toBe(`${formula} and more`);
       expect(roundtrip(once)).toBe(once);
     }
   });

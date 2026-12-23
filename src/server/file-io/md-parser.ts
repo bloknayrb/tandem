@@ -38,7 +38,8 @@ const processor = newProcessor().freeze();
 function remarkMath(this: Processor, syntax: SyntaxExtension, tree: MdastExtension): void {
   const data = this.data();
   data.micromarkExtensions = [...(data.micromarkExtensions ?? []), syntax];
-  data.fromMarkdownExtensions = [...(data.fromMarkdownExtensions ?? []), tree];
+  // First, so that its transform runs before GFM's.
+  data.fromMarkdownExtensions = [tree, ...(data.fromMarkdownExtensions ?? [])];
 }
 
 /** A dollar, or a character reference that could be one (`&#36;`, `&dollar;`). */

@@ -246,7 +246,8 @@ async function findCurrentOrOlderSources(
   olderHash: (() => Promise<string | undefined>) | undefined,
 ): Promise<{ candidates: Awaited<ReturnType<typeof findRenameSources>>; older?: string }> {
   const candidates = await findRenameSources(scan, wantHash);
-  if (candidates.length > 0) return { candidates };
+  const others = [...scan.seen].some((hash) => hash !== wantHash);
+  if (candidates.length > 0 || !others) return { candidates };
   const older = await olderHash?.();
   if (!older || older === wantHash || !scan.seen.has(older)) return { candidates };
   return { candidates: await findRenameSources(scan, older), older };

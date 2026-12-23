@@ -14,6 +14,11 @@
  * and used only if it is the very text the envelope was written against. The
  * records are then moved by the same line diff every content-replacing reload
  * uses (`reload-remap.ts`).
+ *
+ * Not covered: a closed file with a formula inside a footnote or a link
+ * definition that the older version stored with extra backslashes. Those are
+ * held as re-written source, which this reading writes as today's save does, so
+ * the hashes differ and the comments keep their stored positions.
  */
 
 import { readFile } from "node:fs/promises";

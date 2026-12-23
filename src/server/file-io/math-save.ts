@@ -162,7 +162,15 @@ export function shieldMath(
   escapes: readonly number[] | undefined,
 ): { text: string; restore: (escaped: string) => string } {
   if (!value.includes("$")) return { text: value, restore: (s) => s };
-  const found: { from: number; to: number; out: string }[] = scanMath(value).map((s) => ({
+  const spans = scanMath(value);
+  // A `$$` formula alone on a paragraph's first lines would leave it as a block.
+  // The words below it, brought up beside it, keep it in the paragraph.
+  const first = spans[0];
+  if (place.startsBlock && first?.size === 2 && value.slice(0, first.from).trim() === "") {
+    const rest = value.slice(first.to);
+    value = value.slice(0, first.to) + rest.replace(/^([ \t]*)\n/, "$1 ");
+  }
+  const found: { from: number; to: number; out: string }[] = spans.map((s) => ({
     from: s.from,
     to: s.to,
     out: written(value, s, place),
