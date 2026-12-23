@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### What's New
 
-Fixes for what turned up in the first day of 1.2.
+Fixes for what turned up in the first day of 1.2, and an API key for local models that ask for one.
 
+- Save and Cancel are always in view when you add a model, and a local model can have an API key
 - Closing a `.pmd` says where your unsaved edits went
 - Tabs come back in the order you left them, and an unchanged document no longer shows the unsaved dot
 - On the desktop, the source of a `.pmd` table shows one row per line again
@@ -21,6 +22,7 @@ Fixes for what turned up in the first day of 1.2.
 
 ### Added
 
+- **An API key for a local model.** Settings → Models has an optional "API key" field for servers that ask for one. When you fill it in, Tandem sends it with every request to that server, as `Authorization: Bearer`. Tandem keeps it in a file on your computer that only your user account can read, and sends it only to the address you typed it for. To a server on your network it travels unencrypted, like the rest of the request (#2778).
 - **A setting to show the line breaks inside a Markdown paragraph.** Some Markdown files break their paragraphs into short lines. Tandem joins those lines to fill the page; turn on **Settings → Editor → Show line breaks inside paragraphs** to see each line as it is in the file. The file keeps its lines either way.
 
 ### Changed
@@ -29,6 +31,7 @@ Fixes for what turned up in the first day of 1.2.
 
 ### Fixed
 
+- **Save and Cancel can always be reached when you add or edit a model.** In a short window the bottom of the form was cut off, and both buttons with it. The form now scrolls and the buttons stay in view, there and in the first-run window (#2778).
 - **Closing a `.pmd` says where your unsaved edits went.** While Tandem was still asking whether to keep restored edits or reload the file, closing it said a copy was kept in Version history. The edits were kept with the document instead, and came back when you opened it again. The question before closing no longer names a place, and the message after it says which of the two happened. If Tandem can't keep the edits at all, it now says so and leaves the document open; before, a failed write went unmentioned.
 - **An expired OpenCode key gets the right advice.** When OpenCode's model provider refused it, Tandem only said to sign in. It now also says the key may be missing, wrong or expired, and to replace it.
 - **Tabs come back in the order you left them.** Each restart used to reverse them.

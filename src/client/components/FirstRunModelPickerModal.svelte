@@ -423,45 +423,47 @@ function handleSkip() {
         </div>
       {/if}
 
-      {#if shownError}
-        <div role="alert" id="first-run-error-text" class="frm-error" data-testid="first-run-error">
-          {shownError}
-        </div>
-      {/if}
+      <div class="frm-footer">
+        {#if shownError}
+          <div role="alert" id="first-run-error-text" class="frm-error" data-testid="first-run-error">
+            {shownError}
+          </div>
+        {/if}
 
-      <div class="frm-actions">
-        <button
-          type="button"
-          onclick={handleSkip}
-          data-testid="first-run-skip-secondary"
-          class="frm-btn frm-btn-secondary"
-        >
-          No thanks
-        </button>
-        <!-- V14: while Save cannot save it stays focusable (aria-disabled) and
-             is described by the reason; the own-window refusal, when shown,
-             wins. Natively disabled only while a save is in flight. -->
-        <button
-          type="submit"
-          bind:this={saveEl}
-          disabled={saving}
-          aria-disabled={saveInert}
-          aria-describedby={access.blocked
-            ? "first-run-error-text"
-            : saveReason !== null
-              ? "first-run-save-reason"
-              : undefined}
-          data-testid="first-run-save"
-          class="frm-btn frm-btn-primary"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
+        <div class="frm-actions">
+          <button
+            type="button"
+            onclick={handleSkip}
+            data-testid="first-run-skip-secondary"
+            class="frm-btn frm-btn-secondary"
+          >
+            No thanks
+          </button>
+          <!-- V14: while Save cannot save it stays focusable (aria-disabled) and
+               is described by the reason; the own-window refusal, when shown,
+               wins. Natively disabled only while a save is in flight. -->
+          <button
+            type="submit"
+            bind:this={saveEl}
+            disabled={saving}
+            aria-disabled={saveInert}
+            aria-describedby={access.blocked
+              ? "first-run-error-text"
+              : saveReason !== null
+                ? "first-run-save-reason"
+                : undefined}
+            data-testid="first-run-save"
+            class="frm-btn frm-btn-primary"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+        {#if saveReason !== null && !access.blocked}
+          <p id="first-run-save-reason" class="frm-hint frm-save-reason" data-testid="first-run-save-reason">
+            {saveReason}
+          </p>
+        {/if}
       </div>
-      {#if saveReason !== null && !access.blocked}
-        <p id="first-run-save-reason" class="frm-hint frm-save-reason" data-testid="first-run-save-reason">
-          {saveReason}
-        </p>
-      {/if}
     </form>
   </div>
 </div>
@@ -474,7 +476,7 @@ function handleSkip() {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 80px;
+  padding: var(--tandem-space-5);
   /* Theme-adaptive backdrop (cluster 3.2 modal recipe). */
   background: color-mix(in srgb, var(--tandem-bg) 70%, transparent);
 }
@@ -484,7 +486,12 @@ function handleSkip() {
   border-radius: var(--tandem-r-5);
   box-shadow: var(--tandem-shadow-4);
   width: 520px;
-  max-width: calc(100vw - 40px);
+  max-width: 100%;
+  /* Bounded by the window and scrolls inside it (#2778). */
+  max-height: 100%;
+  overflow-y: auto;
+  /* A field focused by Tab stops above the footer, not behind it. */
+  scroll-padding-bottom: 104px;
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -613,11 +620,31 @@ function handleSkip() {
   color: var(--tandem-error-fg-strong);
   font-size: 12px;
 }
+/* The error, the buttons and Save's reason stay in view while the fields
+   scroll. Pulled out over the dialog's padding so nothing shows beneath. */
+.frm-footer {
+  position: sticky;
+  bottom: -24px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tandem-space-3);
+  margin: 0 -24px -24px;
+  padding: var(--tandem-space-2) 24px 24px;
+  background: var(--tandem-surface);
+}
+/* Too short for a pinned footer (or zoomed in): the whole dialog scrolls. */
+@media (max-height: 480px) {
+  .frm-dialog {
+    scroll-padding-bottom: 0;
+  }
+  .frm-footer {
+    position: static;
+  }
+}
 .frm-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--tandem-space-2);
-  margin-top: var(--tandem-space-2);
 }
 .frm-btn {
   padding: 8px 14px;

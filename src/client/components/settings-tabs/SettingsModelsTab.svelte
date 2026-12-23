@@ -409,7 +409,7 @@ async function handleSave(data: {
   provider: ModelProvider;
   displayName: string;
   modelId: string;
-  plaintextApiKey?: string;
+  plaintextApiKey?: string | null;
   endpoint?: string;
   enabled: boolean;
 }) {
@@ -425,7 +425,7 @@ async function handleSave(data: {
     const committed =
       editingId !== undefined
         ? await models.updateModel(editingId, patch, plaintextApiKey)
-        : (await models.addModel(patch, plaintextApiKey)) !== null;
+        : (await models.addModel(patch, plaintextApiKey ?? undefined)) !== null;
     if (gen !== openGen) return await afterStaleSave();
     if (!committed) {
       // Refused because this is not Tandem's own window: the dialog stays
@@ -445,9 +445,9 @@ async function handleSave(data: {
     focusListAfterWindow(returnId);
   } catch (err) {
     if (gen !== openGen) return await afterStaleSave();
-    // Pre-write throw (keychain unavailable / store failed). Hygiene: never echo
-    // the plaintext or raw server output — `useModels` already shapes the message
-    // (`KEYCHAIN_UNAVAILABLE` / `STORE_FAILED`); surface it as-is.
+    // The API key could not be saved, so nothing was. `local-model-keys.ts`
+    // already shapes the message, which never holds the key or raw server
+    // output; surface it as-is.
     modalError = err instanceof Error ? err.message : "Failed to save";
   }
 }

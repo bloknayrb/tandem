@@ -1,3 +1,4 @@
+import { isSendableApiKey } from "../../shared/models/local-api-key.js";
 import { validateEndpoint } from "../../shared/models/local-endpoint.js";
 
 /**
@@ -67,7 +68,7 @@ export function endpointHint(prefill: string): string {
  *  local network (#2778). True whether or not anything is sent, and whether the
  *  address is another device's or this computer's own. */
 export const LAN_ENDPOINT_NOTICE =
-  "This is a local network address. Anything Tandem sends to this model, including your messages and your document's text, travels over plain http, without encryption.";
+  "This is a local network address. Anything Tandem sends to this model, including your messages, your document's text and any API key, travels over plain http, without encryption.";
 
 /** `LAN_ENDPOINT_NOTICE` when the address is an accepted local network one,
  *  else null (this computer, blank, or refused). */
@@ -126,22 +127,39 @@ export const MODEL_SAVE_REASON = {
   /** U4: starts with http:// but is not a complete address. */
   incomplete:
     "The Endpoint is not a complete address. Check it, including the port number (for example http://127.0.0.1:11434).",
+  /** A typed key that cannot be sent in a request header (#2778). */
+  badApiKey: "The API key can't contain spaces or special characters. Check it and paste it again.",
 } as const;
+
+/** Under the API key field (#2778). */
+export const API_KEY_HINT =
+  "Only if the server asks for one. Tandem sends it to this address, as an Authorization: Bearer header, with every request. It is saved in a file in your user folder on this computer, without encryption.";
+
+/** Instead of the saved key, once the address typed is another server's. */
+export const API_KEY_OTHER_SERVER =
+  "The saved key was for the previous address, so it is not kept. Enter this server's key if it needs one.";
 
 /**
  * Why the add-model window's Save cannot save (a local provider), or null when
- * it can. First match wins, one reason at a time, Model ID first. Trims both
- * fields itself. The address check is the server's own `validateEndpoint`,
+ * it can. First match wins, one reason at a time, Model ID first. Trims every
+ * field itself. The address check is the server's own `validateEndpoint`,
  * called here for the Save reason only (and by `lanEndpointNotice`); the server checks again at resolve and
  * at fetch and never sees this answer.
  */
-export function modelSaveReason(fields: { modelId: string; endpoint: string }): string | null {
+export function modelSaveReason(fields: {
+  modelId: string;
+  endpoint: string;
+  apiKey: string;
+}): string | null {
   if (fields.modelId.trim() === "") return MODEL_SAVE_REASON.noModelId;
   if (fields.endpoint.trim() === "") return MODEL_SAVE_REASON.noEndpoint;
-  return addressReason(fields.endpoint, {
+  const address = addressReason(fields.endpoint, {
     notThisComputer: MODEL_SAVE_REASON.notThisComputer,
     incomplete: MODEL_SAVE_REASON.incomplete,
   });
+  if (address !== null) return address;
+  const apiKey = fields.apiKey.trim();
+  return apiKey === "" || isSendableApiKey(apiKey) ? null : MODEL_SAVE_REASON.badApiKey;
 }
 
 /** The one address rule both windows share: the server's `validateEndpoint`, on
