@@ -533,6 +533,8 @@ const FAN_OUT = [
   "server/documents/stale-session-anchors.ts -> server/file-io/md-parse.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/mcp/document-model.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> server/session/manager.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/math/scan.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/origins.ts (value) x1",
   "server/documents/stale-session-anchors.ts -> shared/types.ts (type) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",

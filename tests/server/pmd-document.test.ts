@@ -341,6 +341,22 @@ describe(".pmd open, edit and Save", () => {
     expect(disk).toContain("- [x] one\n- two");
   });
 
+  it("tandem_editList reads no math into a .pmd", async () => {
+    const p = await writeFixture("math.pmd", FILE.replace("A single paragraph.", "- one\n- two"));
+    await openFromDisk(p);
+    const text = (await call("tandem_getTextContent")).data as { text: string };
+    const result = await call("tandem_editList", {
+      at: text.text.indexOf("one"),
+      op: "insertAfter",
+      markdown: "- $$\n  x\n  $$",
+    });
+    expect(result.error).toBeFalsy();
+    await call("tandem_save");
+    const disk = await fs.readFile(p, "utf-8");
+    expect(disk).not.toContain("```");
+    expect(disk).toMatch(/- one\n- \\?\$\\?\$/);
+  });
+
   it("a restore that fails after keeping the edits says they were kept", async () => {
     const p = await writeFixture("note.pmd", FILE);
     const opened = await openFromDisk(p);

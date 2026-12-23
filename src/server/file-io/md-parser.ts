@@ -24,11 +24,15 @@ import { parseWithMath } from "./md-math.js";
  */
 export const FRONTMATTER_FLAVOURS: ["yaml", "toml"] = ["yaml", "toml"];
 
-const processor = unified()
-  .use(remarkParse)
-  .use(remarkFrontmatter, FRONTMATTER_FLAVOURS)
-  .use(remarkGfm)
-  .freeze();
+/**
+ * A fresh processor. Not a copy of the frozen one below: a copy keeps the
+ * syntax GFM registered and registers it a second time, so every construct
+ * would be tried twice.
+ */
+const newProcessor = () =>
+  unified().use(remarkParse).use(remarkFrontmatter, FRONTMATTER_FLAVOURS).use(remarkGfm);
+
+const processor = newProcessor().freeze();
 
 /** Hands remark-parse the two halves of `md-math.ts`. */
 function remarkMath(this: Processor, syntax: SyntaxExtension, tree: MdastExtension): void {
@@ -50,7 +54,7 @@ export const mdParser = {
     if (!math || !MAY_HOLD_DOLLAR.test(text)) return processor.parse(text) as Root;
     return parseWithMath(
       text,
-      (syntax, tree) => processor().use(remarkMath, syntax, tree).parse(text) as Root,
+      (syntax, tree) => newProcessor().use(remarkMath, syntax, tree).parse(text) as Root,
     );
   },
 };

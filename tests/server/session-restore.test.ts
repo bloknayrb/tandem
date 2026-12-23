@@ -843,6 +843,47 @@ describe("corrupt ydocState quarantine (#1800)", () => {
       expect(refreshRange(ann, doc).kind).toBe("ok");
     });
 
+    it("in a closed file whose only math is a block", async () => {
+      const { resolved } = await writeDocFile(
+        "closed-block.md",
+        "$$\na \\\\ b\n$$\n\nThe target word.\n",
+      );
+      const old = "$$\na \\ b\n$$\nThe target word.";
+      const from = old.indexOf("target");
+      const comment = {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: { from, to: from + 6 },
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number];
+      await seedEnvelope(resolved, [comment], [], { contentHash: contentHash(old) });
+      const doc = getOrCreateDocument((await openFromDisk(resolved)).documentId);
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(extractText(doc)).not.toContain("$");
+      expect(extractText(doc).slice(ann.range.from, ann.range.to)).toBe("target");
+    });
+
+    it("in a file that was renamed while it was closed", async () => {
+      const { resolved } = await setup("before-rename.md", (old) => old);
+      const renamed = path.join(path.dirname(resolved), "after-rename.md");
+      await fs.rename(resolved, renamed);
+      const { marked, doc } = await openAndRead(renamed);
+      expect(marked).toBe("target");
+      const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+      expect(refreshRange(ann, doc).kind).toBe("ok");
+      // Stored in the new coordinates, or the next open would find the old ones.
+      const file = path.join(getAnnotationsDir(), `${docHash(renamed)}.json`);
+      await vi.waitFor(async () => {
+        const env = JSON.parse(await fs.readFile(file, "utf-8")) as AnnotationDocV1;
+        expect(env.meta.contentHash).toBe(contentHash(extractText(doc)));
+        expect(env.annotations[0].range).toEqual(ann.range);
+      }, 4000);
+    });
+
     it("but not when the comments were placed in some other text", async () => {
       const { resolved } = await setup("other-formula.md", () => "something else");
       expect((await openAndRead(resolved)).marked).not.toBe("target");

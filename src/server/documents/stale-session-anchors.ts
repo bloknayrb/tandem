@@ -17,10 +17,13 @@
  */
 
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import * as Y from "yjs";
+import { scanMath } from "../../shared/math/scan.js";
+import { withInternal } from "../../shared/origins.js";
 import type { SessionData } from "../../shared/types.js";
 import { contentHash, docHash } from "../annotations/doc-hash.js";
-import { createStore } from "../annotations/store.js";
+import { getAnnotationsDir } from "../annotations/store.js";
 import { stripBom, toLf } from "../file-io/line-endings.js";
 import { loadMarkdownTree } from "../file-io/markdown.js";
 import { parseMarkdownTree } from "../file-io/md-parse.js";
@@ -28,82 +31,110 @@ import { extractText } from "../mcp/document-model.js";
 import { decodeSessionToScratchDoc } from "../session/manager.js";
 import { captureRemapInput, remapEnvelopeWins } from "./reload-remap.js";
 
-type AfterMerge = (ids: ReadonlySet<string>) => boolean;
+/** What `wireAnnotationStore` needs to place comments that were stored against older text. */
+export interface StaleAnchors {
+  afterMerge: (ids: ReadonlySet<string>) => boolean;
+  /** The older text's content hash, for a file that was also renamed. */
+  olderHash?: () => Promise<string | undefined>;
+}
+
+/** An older text, as `reload-remap.ts` takes it. */
+type OldText = ReturnType<typeof captureRemapInput>;
 
 const reason = (err: unknown): unknown => (err instanceof Error ? err.message : err);
 
-function destroyScratch(scratch: Y.Doc | undefined): void {
+/** Read what the remap needs from a scratch document, and free it. */
+function capture(scratch: Y.Doc, filePath: string): OldText {
   try {
-    scratch?.destroy();
-  } catch (err) {
-    console.error("[Tandem] Could not free the outdated text:", reason(err));
+    return captureRemapInput(scratch, filePath);
+  } finally {
+    try {
+      scratch.destroy();
+    } catch (err) {
+      console.error("[Tandem] Could not free the outdated text:", reason(err));
+    }
   }
 }
 
 /**
- * `wireAnnotationStore`'s `afterMerge` for an open that read the file again, or
- * `undefined` when the stored positions already fit. A dropped session is
- * decoded only once there are records to move. When the old text cannot be read
- * the records keep their stored offsets.
+ * For an open that read the file again, or `undefined` when the stored positions
+ * already fit. A dropped session is decoded only once there are records to move.
+ * When the old text cannot be read the records keep their stored offsets.
  */
 export async function moveStaleAnchors(
   doc: Y.Doc,
   { restored, staleSession }: { restored: boolean; staleSession?: SessionData },
   filePath: string,
   format: string,
-): Promise<AfterMerge | undefined> {
+): Promise<StaleAnchors | undefined> {
   if (restored) return undefined;
-  const readOld = staleSession
-    ? () => decodeSessionToScratchDoc(staleSession)
-    : await readBeforeMath(doc, filePath, format);
-  if (!readOld) return undefined;
-  return (ids) => {
-    let scratch: Y.Doc | undefined;
+  const move = (ids: ReadonlySet<string>, readOld: () => OldText | undefined): boolean => {
     try {
-      scratch = readOld();
-      const old = captureRemapInput(scratch, filePath);
+      const old = readOld();
       // `hunks: null` makes the remap diff the old text against the live document.
-      return remapEnvelopeWins(doc, { ...old, newText: "", hunks: null }, ids);
+      return old !== undefined && remapEnvelopeWins(doc, { ...old, newText: "", hunks: null }, ids);
     } catch (err) {
       console.error(
         "[Tandem] Could not read the outdated text; comments keep their stored positions:",
         reason(err),
       );
       return false;
-    } finally {
-      destroyScratch(scratch);
     }
   };
+  if (staleSession) {
+    const decode = () => capture(decodeSessionToScratchDoc(staleSession), filePath);
+    return { afterMerge: (ids) => move(ids, decode) };
+  }
+  if (format !== "md") return undefined;
+
+  // Read at most once: now if this file's stored comments were placed in other
+  // text, or when a renamed file's are looked for.
+  let reading: Promise<OldText | undefined> | undefined;
+  let old: OldText | undefined;
+  const olderHash = async (): Promise<string | undefined> => {
+    old = await (reading ??= readBeforeMath(filePath));
+    return old && contentHash(old.oldText);
+  };
+  const stored = await storedContentHash(filePath);
+  if (stored) {
+    if (stored === contentHash(extractText(doc))) return undefined;
+    if ((await olderHash()) !== stored) return undefined;
+  }
+  return { afterMerge: (ids) => move(ids, () => old), olderHash };
+}
+
+/**
+ * The text the file's stored comments were placed in, by hash, or `undefined`
+ * when it has none. A plain look at the file: `store.load()` would move a
+ * damaged one aside, which is for the merge to do.
+ */
+async function storedContentHash(filePath: string): Promise<string | undefined> {
+  try {
+    const raw = await readFile(
+      path.join(getAnnotationsDir(), `${docHash(filePath)}.json`),
+      "utf-8",
+    );
+    if (raw.includes('"annotations":[]')) return undefined;
+    return /"contentHash":"([a-f0-9]+)"/.exec(raw)?.[1];
+  } catch {
+    return undefined;
+  }
 }
 
 // Safe FS sink (CodeQL js/path-injection): `filePath` is the path `openValidated`
 // screened (`resolveAndValidatePath`: UNC, extension, size) and has just read to
 // open this document, so the read below reaches nothing the open did not.
-/** The file as versions before revision 6 read it, if the stored comments were placed in that text. */
-async function readBeforeMath(
-  doc: Y.Doc,
-  filePath: string,
-  format: string,
-): Promise<(() => Y.Doc) | undefined> {
-  if (format !== "md") return undefined;
+/** The file as versions before revision 6 read it, or `undefined` when it holds no math. */
+async function readBeforeMath(filePath: string): Promise<OldText | undefined> {
   try {
-    const text = extractText(doc);
-    if (!text.includes("$")) return undefined;
-    const { annotations, meta } = await createStore(docHash(filePath), { filePath }).load();
-    if (annotations.length === 0 || !meta.contentHash || meta.contentHash === contentHash(text)) {
-      return undefined;
-    }
     const source = await readFile(filePath, "utf-8");
-    const tree = await parseMarkdownTree(stripBom(toLf(source)), { math: false });
-    const read = (): Y.Doc => {
-      const scratch = new Y.Doc();
-      loadMarkdownTree(scratch, source, tree);
-      return scratch;
-    };
-    const old = read();
-    const placedHere = contentHash(extractText(old)) === meta.contentHash;
-    destroyScratch(old);
-    return placedHere ? read : undefined;
+    const text = stripBom(toLf(source));
+    // An escaped dollar can read differently too, so those count.
+    if (!/\$\$|\\\$|&(?:#|dollar;)/.test(text) && scanMath(text).length === 0) return undefined;
+    const tree = await parseMarkdownTree(text, { math: false });
+    const scratch = new Y.Doc();
+    withInternal(scratch, () => loadMarkdownTree(scratch, source, tree));
+    return capture(scratch, filePath);
   } catch (err) {
     console.error(
       "[Tandem] Could not check stored comments against the older reading of the file:",

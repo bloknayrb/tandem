@@ -145,7 +145,7 @@ import {
 } from "./registry.js";
 import { remapEnvelopeWins } from "./reload-remap.js";
 import { moveShortNameRecords, rewriteMovedEnvelope } from "./short-name-records.js";
-import { moveStaleAnchors } from "./stale-session-anchors.js";
+import { moveStaleAnchors, type StaleAnchors } from "./stale-session-anchors.js";
 import { assertPreparedFits, assertSourceFits, fileTooLargeError } from "./sync-state-cap.js";
 import { wireFileWatcher } from "./watcher.js";
 
@@ -626,8 +626,8 @@ async function openResolved(target: ResolvedPath, options?: OpenOptions): Promis
     restoreInto: (d) => maybeRestoreSession(resolved, d, fileName, format, readOnly, id),
   });
   const restoredFromSession = restore.restored;
-  const afterMerge = await moveStaleAnchors(doc, restore, resolved, format);
-  await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, afterMerge);
+  const stale = await moveStaleAnchors(doc, restore, resolved, format);
+  await finalizeDocOpen(id, doc, resolved, fileName, format, readOnly, stale);
   if (movedEnvelope) await rewriteMovedEnvelope(id, doc, resolved);
 
   // Second half of the fallback-anchor repair (#1800, site b), as an anchor overlay (#1863). The
@@ -1602,7 +1602,7 @@ async function finalizeDocOpen(
   fileName: string,
   format: string,
   readOnly: boolean,
-  afterMerge?: (fileWonIds: ReadonlySet<string>) => boolean,
+  stale?: StaleAnchors,
 ): Promise<void> {
   await openDocumentWhenReady(
     { id, filePath: resolved, format, readOnly, source: "file" },
@@ -1610,7 +1610,7 @@ async function finalizeDocOpen(
       writeDocMeta(doc, id, fileName, format, readOnly);
       await initSavedBaseline(doc, resolved);
       // Normal first open of a real file — enable rename recovery (#313).
-      await wireAnnotationStore(id, doc, resolved, { allowRecovery: true, afterMerge });
+      await wireAnnotationStore(id, doc, resolved, { allowRecovery: true, ...stale });
 
       // Register the autosave dirty-tracking observer NOW (#851), after content
       // has been loaded into the body — so the open-time baseline is "clean" and

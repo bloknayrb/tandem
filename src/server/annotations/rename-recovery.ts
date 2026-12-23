@@ -168,6 +168,69 @@ function liveCopyWins(fileRec: { rev: number; editedAt?: number }, live: unknown
   return pickWinner(fileRec, liveStamp) !== "file";
 }
 
+interface RenameScan {
+  dir: string;
+  files: readonly string[];
+  currentFile: string;
+  currentFilePath: string;
+}
+
+/** The orphaned envelopes stored against `wantHash`: content-hash match + old path vanished. */
+async function findRenameSources(
+  { dir, files, currentFile, currentFilePath }: RenameScan,
+  wantHash: string,
+): Promise<{ doc: AnnotationDocV1; file: string }[]> {
+  // Track the source FILENAME alongside the parsed doc — the filename is the
+  // storage key and the only path-safe handle (it passed ENVELOPE_FILENAME_RE). The
+  // envelope's internal `meta`/`docHash` are unconstrained JSON and must never
+  // be used to build a filesystem path (path-injection + a legacy envelope's
+  // `docHash` can disagree with its filename, e.g. `docHash: ""`).
+  const candidates: { doc: AnnotationDocV1; file: string }[] = [];
+  for (const file of files) {
+    if (!ENVELOPE_FILENAME_RE.test(file)) continue;
+    if (file === currentFile) continue; // can't be its own source
+
+    let raw: string;
+    try {
+      raw = await fs.readFile(path.join(dir, file), "utf-8");
+    } catch {
+      continue; // unreadable — skip, never fail the whole recovery
+    }
+    // Perf: short-circuit on hash mismatch before the Zod parse. The store
+    // serializes `meta.contentHash` as a compact `"contentHash":"<hex>"`
+    // substring (no spacing, JSON.stringify default), so this substring
+    // check is a cheap O(N) filter that rejects 99%+ of envelopes without
+    // paying the parser cost. Whitespace-sensitive: if the writer ever
+    // switches to pretty-printed JSON, this optimization silently stops
+    // working — guarded by the freshly-written-envelope test below.
+    if (!raw.includes(`"contentHash":"${wantHash}"`)) continue;
+    const parsed = parseAnnotationDoc(raw);
+    if (!parsed.ok) continue;
+
+    const stored = parsed.doc.meta.contentHash;
+    if (typeof stored !== "string" || stored !== wantHash) continue;
+
+    if (!(await isVanishedRenameSource(parsed.doc.meta.filePath, currentFilePath))) continue;
+
+    // #1791(a): a partially-tolerated envelope is not a safe base for a
+    // full-envelope clobber. Recovery re-keys `parsed.doc` under the NEW
+    // docHash, flushes it, then unlinks the source — so recovering one would
+    // durably delete every row this build could not read. Skip this
+    // candidate (the function's existing "never fail the recovery" rule).
+    // Skipping alone is not enough: the source is now an orphan whose old
+    // path is gone, and `cleanupOrphanedAnnotationFiles` unlinks it after 30
+    // days. Park the same `.partial.` copy `loadOne` keeps, which no sweeper
+    // matches. Checked last so only a genuine rename source gets one.
+    if (isPartialParse(parsed)) {
+      await preservePartialEnvelope(path.join(dir, file), raw);
+      continue;
+    }
+
+    candidates.push({ doc: parsed.doc, file });
+  }
+  return candidates;
+}
+
 /**
  * Attempt to recover an orphaned annotation envelope for a renamed document.
  *
@@ -185,12 +248,18 @@ function liveCopyWins(fileRec: { rev: number; editedAt?: number }, live: unknown
  * Best-effort: any failure is swallowed (logged to stderr). Recovery never
  * blocks a doc open; annotations are additive durability.
  *
+ * `olderHash` gives the content hash of the file as an older version read it,
+ * asked for only when nothing matches the current one. A match on it is re-keyed
+ * but NOT injected: its positions are in the older text, so the `loadAndMerge`
+ * that follows has to take the rows from the file and hand them to `afterMerge`.
+ *
  * @returns `true` if an envelope was recovered and re-keyed, `false` otherwise.
  */
 export async function recoverRenamedEnvelope(
   doc: Y.Doc,
   currentHash: string,
   currentFilePath: string,
+  olderHash?: () => Promise<string | undefined>,
 ): Promise<boolean> {
   try {
     // Read-only mode OR the feature kill-switch (`TANDEM_ANNOTATION_STORE=off`):
@@ -220,55 +289,12 @@ export async function recoverRenamedEnvelope(
       throw err;
     }
 
-    // Collect candidate envelopes: content-hash match + old path vanished.
-    // Track the source FILENAME alongside the parsed doc — the filename is the
-    // storage key and the only path-safe handle (it passed ENVELOPE_FILENAME_RE). The
-    // envelope's internal `meta`/`docHash` are unconstrained JSON and must never
-    // be used to build a filesystem path (path-injection + a legacy envelope's
-    // `docHash` can disagree with its filename, e.g. `docHash: ""`).
-    const candidates: { doc: AnnotationDocV1; file: string }[] = [];
-    for (const file of files) {
-      if (!ENVELOPE_FILENAME_RE.test(file)) continue;
-      if (file === currentFile) continue; // can't be its own source
-
-      let raw: string;
-      try {
-        raw = await fs.readFile(path.join(dir, file), "utf-8");
-      } catch {
-        continue; // unreadable — skip, never fail the whole recovery
-      }
-      // Perf: short-circuit on hash mismatch before the Zod parse. The store
-      // serializes `meta.contentHash` as a compact `"contentHash":"<hex>"`
-      // substring (no spacing, JSON.stringify default), so this substring
-      // check is a cheap O(N) filter that rejects 99%+ of envelopes without
-      // paying the parser cost. Whitespace-sensitive: if the writer ever
-      // switches to pretty-printed JSON, this optimization silently stops
-      // working — guarded by the freshly-written-envelope test below.
-      if (!raw.includes(`"contentHash":"${wantHash}"`)) continue;
-      const parsed = parseAnnotationDoc(raw);
-      if (!parsed.ok) continue;
-
-      const stored = parsed.doc.meta.contentHash;
-      if (typeof stored !== "string" || stored !== wantHash) continue;
-
-      if (!(await isVanishedRenameSource(parsed.doc.meta.filePath, currentFilePath))) continue;
-
-      // #1791(a): a partially-tolerated envelope is not a safe base for a
-      // full-envelope clobber. Recovery re-keys `parsed.doc` under the NEW
-      // docHash, flushes it, then unlinks the source — so recovering one would
-      // durably delete every row this build could not read. Skip this
-      // candidate (the function's existing "never fail the recovery" rule).
-      // Skipping alone is not enough: the source is now an orphan whose old
-      // path is gone, and `cleanupOrphanedAnnotationFiles` unlinks it after 30
-      // days. Park the same `.partial.` copy `loadOne` keeps, which no sweeper
-      // matches. Checked last so only a genuine rename source gets one.
-      if (isPartialParse(parsed)) {
-        await preservePartialEnvelope(path.join(dir, file), raw);
-        continue;
-      }
-
-      candidates.push({ doc: parsed.doc, file });
-    }
+    const scan = { dir, files, currentFile, currentFilePath };
+    let candidates = await findRenameSources(scan, wantHash);
+    // A file with math reads differently since document model 6, so its comments
+    // may have been stored against the older text.
+    const older = candidates.length === 0 ? await olderHash?.() : undefined;
+    if (older) candidates = await findRenameSources(scan, older);
 
     // Re-key only on a unique 1:1 match. Ambiguity → bail (don't guess).
     const picked = pickSource(candidates);
@@ -315,7 +341,7 @@ export async function recoverRenamedEnvelope(
         ...sourceMeta,
         filePath: currentFilePath,
         lastUpdated: Date.now(),
-        contentHash: wantHash,
+        contentHash: older ?? wantHash,
         keyIdentity: KEY_IDENTITY_FORMAT,
       },
       annotations: routed.annotations,
@@ -339,6 +365,7 @@ export async function recoverRenamedEnvelope(
     // live copy that wins stays, and the `loadAndMerge` that runs next persists
     // it over the envelope's row.
     withInternal(doc, () => {
+      if (older) return;
       for (const ann of rekeyed.annotations) {
         if (liveCopyWins(ann, annMap.get(ann.id))) continue;
         annMap.set(ann.id, ann);
