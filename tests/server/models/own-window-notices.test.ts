@@ -2017,7 +2017,7 @@ describe("where the automatic-default marker may go (#1123 R2.2, R3.2, R4.1)", (
     expect(setCacheCalls).toHaveLength(3);
     const prime = blockSpan(
       reg,
-      "export async function primeModelStoreCache(readOnly = false): Promise<void> {",
+      'export async function primeModelStoreCache(readOnly = false, transport = "http"): Promise<void> {',
     );
     const persist = blockSpan(reg, "  meta: ModelsWriteMeta = UNSPECIFIED,\n): Promise<void> {");
     const inSpan = (i: number, sp: { start: number; end: number }) => i > sp.start && i < sp.end;

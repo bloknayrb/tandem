@@ -184,7 +184,10 @@ describe("the key in the answering model's config", () => {
     expect(modelKeyFor("orphan", LAN)).toBe("sk-2");
     await persist([entry]);
     await primeModelStoreCache(true); // beside another Tandem that may be saving
+    await primeModelStoreCache(false, "stdio"); // so may the app that runs without the lock
     expect(modelKeyFor("orphan", LAN)).toBe("sk-2");
+    const boot = fs.readFileSync(path.join(process.cwd(), "src/server/index.ts"), "utf8");
+    expect(boot).toContain("primeModelStoreCache(isStoreReadOnly(), transportMode)");
     await primeModelStoreCache();
     restart();
     expect(modelKeyFor("orphan", LAN)).toBeUndefined();

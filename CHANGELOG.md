@@ -22,7 +22,7 @@ Fixes for what turned up in the first day of 1.2, and an API key for local model
 
 ### Added
 
-- **An API key for a local model.** Settings → Models has an optional "API key" field for servers that ask for one. When you fill it in, Tandem sends it with every request to that server, as `Authorization: Bearer`. Tandem keeps it in a file on your computer that only your user account can read, and sends it only to the address you typed it for. To a server on your network it travels unencrypted, like the rest of the request (#2778).
+- **An API key for a local model.** Settings → Models has an optional "API key" field for servers that ask for one. When you fill it in, Tandem sends it with every request to that server, as `Authorization: Bearer`. Tandem keeps it in a file in your user folder, without encryption, and sends it only to the address you typed it for. To a server on your network it travels unencrypted, like the rest of the request (#2778).
 - **A setting to show the line breaks inside a Markdown paragraph.** Some Markdown files break their paragraphs into short lines. Tandem joins those lines to fill the page; turn on **Settings → Editor → Show line breaks inside paragraphs** to see each line as it is in the file. The file keeps its lines either way.
 
 ### Changed
