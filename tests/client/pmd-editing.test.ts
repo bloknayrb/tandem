@@ -10,10 +10,16 @@ import {
 } from "../../src/client/editor/extensions/pmd-marks";
 import { filterSlashCommands } from "../../src/client/editor/slash-menu";
 import {
+  closeAndDrop,
   confirmCloseWithUnsavedEdits,
   reportCloseResult,
 } from "../../src/client/hooks/close-confirm";
-import { Y_MAP_DIRTY, Y_MAP_DOCUMENT_META, Y_MAP_READ_ONLY_FILE } from "../../src/shared/constants";
+import {
+  Y_MAP_DIRTY,
+  Y_MAP_DOCUMENT_META,
+  Y_MAP_EXTERNAL_CONFLICT,
+  Y_MAP_READ_ONLY_FILE,
+} from "../../src/shared/constants";
 
 /**
  * The editor's `.pmd` gating (PR 2): the marks Portable Markdown 0.1 has no
@@ -345,7 +351,9 @@ describe("closing a .pmd tab", () => {
     const confirm = vi.fn(async (_message: string) => false);
     expect(await confirmCloseWithUnsavedEdits(tab("pmd", true), confirm)).toBe(false);
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(confirm.mock.calls[0][0]).toContain("Version history");
+    // Only the server knows where a close puts the edits, so no question says.
+    expect(confirm.mock.calls[0][0]).toContain("Tandem keeps a copy of them");
+    expect(confirm.mock.calls[0][0]).not.toContain("Version history");
 
     confirm.mockClear();
     expect(await confirmCloseWithUnsavedEdits(tab("pmd", false), confirm)).toBe(true);
@@ -355,7 +363,41 @@ describe("closing a .pmd tab", () => {
     // A read-only file asks its own question (#2273), whatever the format.
     expect(await confirmCloseWithUnsavedEdits(tab("pmd", true, true), confirm)).toBe(false);
     expect(confirm.mock.calls[0][0]).toContain("read-only on disk");
+
+    // An unanswered keep-or-reload question: the edits stay with the file, and
+    // Save works only after the answer. A read-only file still asks its own.
+    confirm.mockClear();
+    const prompted = tab("pmd", true);
+    prompted.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_EXTERNAL_CONFLICT, { kind: "x" });
+    await confirmCloseWithUnsavedEdits(prompted, confirm);
+    expect(confirm.mock.calls[0][0]).toContain("come back when you open the file again");
+    expect(confirm.mock.calls[0][0]).toContain('"Keep my edits"');
+    expect(confirm.mock.calls[0][0]).not.toContain("Version history");
+    prompted.ydoc.getMap(Y_MAP_DOCUMENT_META).set(Y_MAP_READ_ONLY_FILE, "x");
+    await confirmCloseWithUnsavedEdits(prompted, confirm);
+    expect(confirm.mock.calls[1][0]).toContain("read-only on disk");
   });
+
+  it.each([Y_MAP_EXTERNAL_CONFLICT, Y_MAP_READ_ONLY_FILE])(
+    "a Markdown tab with %s keeps its state until the server has kept the edits",
+    async (flag) => {
+      const md = tab("md", true);
+      md.ydoc.getMap(Y_MAP_DOCUMENT_META).set(flag, "x");
+      const steps = {
+        close: async () =>
+          new Response(JSON.stringify({ error: "BACKUP_FAILED" }), { status: 409 }),
+        drop: vi.fn(),
+        reactivate: vi.fn(),
+        alive: () => true,
+        ask: vi.fn(async () => false),
+        notify: vi.fn(),
+      };
+      await closeAndDrop(md, true, steps);
+      expect(steps.ask).toHaveBeenCalledTimes(1);
+      expect(steps.drop).not.toHaveBeenCalled();
+      expect(steps.reactivate).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("reports kept edits and a refused close", async () => {
     const notify = vi.fn();
@@ -365,6 +407,11 @@ describe("closing a .pmd tab", () => {
     const kept = json(200, { data: { unsavedEditsKept: true } });
     expect(await reportCloseResult(kept, "note.pmd", notify)).toBe("closed");
     expect(notify).toHaveBeenLastCalledWith("info", expect.stringContaining("Version history"));
+
+    const session = json(200, { data: { sessionKept: true } });
+    expect(await reportCloseResult(session, "note.pmd", notify)).toBe("closed");
+    expect(notify).toHaveBeenLastCalledWith("info", expect.stringContaining("come back when"));
+    expect(notify.mock.lastCall?.[1]).not.toContain("Version history");
 
     notify.mockClear();
     // The close-anyway prompt speaks for a refusal; no toast.

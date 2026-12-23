@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A setting to show the line breaks inside a Markdown paragraph.** Some Markdown files break their paragraphs into short lines. Tandem joins those lines to fill the page; turn on **Settings → Editor → Show line breaks inside paragraphs** to see each line as it is in the file. The file keeps its lines either way.
+
+### Changed
+
+- **The browser version now joins a paragraph's lines too.** It used to show every line end in the file as a line break, while the desktop app joined the lines, as GitHub does. The setting above brings the breaks back. A real line break (Shift+Enter) always shows.
+
+### Fixed
+
+- **Closing a `.pmd` says where your unsaved edits went.** While Tandem was still asking whether to keep restored edits or reload the file, closing it said a copy was kept in Version history. The edits were kept with the document instead, and came back when you opened it again. The question before closing no longer names a place, and the message after it says which of the two happened. If Tandem can't keep the edits at all, it now says so and leaves the document open; before, a failed write went unmentioned.
+- **An expired OpenCode key gets the right advice.** When OpenCode's model provider refused it, Tandem only said to sign in. It now also says the key may be missing, wrong or expired, and to replace it.
+- **Tabs come back in the order you left them.** Each restart used to reverse them.
+- **An unchanged document no longer shows the unsaved dot after a slow start.** When a document took more than half a second to load into its tab, its first load was taken for an edit.
+- **Desktop: line breaks and spaces show as they are.** The desktop app left out some of the editor's basic styling, so a `.pmd` table's source and other source blocks ran together on one line. Typing two spaces in a row could also save one of them as a no-break space, which looks the same but doesn't match an ordinary space in a search. Such characters already in a file stay until you retype them.
+- **Stopping the server saves your open documents (macOS and Linux).** Ending `tandem` with Ctrl+C, a stop signal or by closing its terminal window could quit before the open documents, unsaved edits and chat were saved, so the next start came up without them. On Windows, `tandem` no longer ends the server at once on Ctrl+C, and waits for it to save.
+
 ## [1.2.0] - 2026-12-23
 
 ### What's New

@@ -224,14 +224,12 @@ export interface TandemSettings {
   showComments: boolean;
   showHighlights: boolean;
   showNotes: boolean;
-  // #981: show/hide raw markdown passthrough (footnote/reference refs + defs,
-  // inline HTML) in the editor. Display-only — the source is always preserved in
-  // the Y.Doc and round-trips to disk regardless of this toggle. Default on.
+  // #981: show raw markdown passthrough (footnotes, reference links, inline
+  // HTML) in the editor. Display-only: it is saved either way. Default on.
   showRawMarkdown: boolean;
-  // #1738: wrap long lines in the Markdown source view's textarea
-  // (`white-space: pre-wrap`) instead of scrolling horizontally. Display-only.
-  // Default off, so every existing source view renders exactly as before.
+  // #1738: wrap long lines in the Markdown source view. Display-only, default off.
   sourceViewLineWrap: boolean;
+  showSoftBreaks: boolean; // a .md's line ends inside a paragraph, as breaks
   // 1.13: transient master "mute all decorations" overlay (clean reading view).
   // Suppresses all decoration rendering without clobbering the per-type prefs,
   // so restoring returns exactly the prior set. Editing a per-type row auto-unmutes.
@@ -370,6 +368,7 @@ const DEFAULTS: TandemSettings = {
   showNotes: true,
   showRawMarkdown: true,
   sourceViewLineWrap: false,
+  showSoftBreaks: false,
   decorationsMuted: false,
   models: [],
   defaultModelId: null,
@@ -726,6 +725,7 @@ function normalizeKnownFields(parsed: Record<string, unknown>): TandemSettings {
     showNotes: parsed.showNotes === false ? false : DEFAULTS.showNotes,
     showRawMarkdown: parsed.showRawMarkdown === false ? false : DEFAULTS.showRawMarkdown,
     sourceViewLineWrap: parsed.sourceViewLineWrap === true,
+    showSoftBreaks: parsed.showSoftBreaks === true,
     decorationsMuted: parsed.decorationsMuted === true,
     models: parseModels(parsed.models),
     defaultModelId:

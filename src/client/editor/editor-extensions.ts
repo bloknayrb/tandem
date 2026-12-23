@@ -191,9 +191,10 @@ const LinkWithHoverTitle = Link.extend({
  *   stripping it back out would mean editing text the user typed on purpose.
  *
  * A third — that preserved newlines would render as collapsed spaces because
- * nothing sets `white-space` on `.tandem-editor` — is not real: `@tiptap/core`
- * injects `.ProseMirror { white-space: pre-wrap }` itself (`injectCSS` defaults
- * to true and is not disabled here), so do NOT add a rule for it.
+ * nothing sets `white-space` on `.tandem-editor` — was real in the desktop app
+ * until 1.3: Tiptap's own rule is a run-time <style>, which the desktop's CSP
+ * blocks. `tiptap-base.css` sets it now, so do NOT add another rule for it.
+ * `soft-wrap.ts` then draws each soft line end as a space on purpose.
  */
 const SoftWrapParagraph = Paragraph.extend({ whitespace: "pre" });
 

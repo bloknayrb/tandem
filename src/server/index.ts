@@ -120,7 +120,12 @@ import {
   tandemWorkWaiting,
   undoClientChatWrites,
 } from "./sessions/ownership.js";
-import { isShuttingDown, markShuttingDown } from "./shutdown-state.js";
+import {
+  armShutdownDeadline,
+  isShuttingDown,
+  markShuttingDown,
+  SHUTDOWN_SIGNALS,
+} from "./shutdown-state.js";
 import { installSidecarPipeGuard } from "./sidecar-pipe-guard.js";
 import { maybeOpenStartupFile } from "./startup-file.js";
 import { checkVersionChange } from "./version-check.js";
@@ -306,35 +311,30 @@ process.on("exit", (code) => {
 /**
  * Has `main()` finished restoring the session and the open documents?
  *
- * The stdin-EOF handler below is armed at MODULE scope, while
- * `restoreCtrlSession()` / `restoreOpenDocuments()` are awaited inside
- * `main()`. The gate is not optional and is invisible at the call site: an EOF
- * arriving during boot would reach `shutdown()` → `saveCurrentSession()` →
- * `saveCtrlSession`, which `session/manager.ts` persists with NO restore guard
- * — cloning a freshly-created, still-empty CTRL doc over the user's real chat
- * history. So before the restore completes the process leaves immediately and
- * writes nothing.
+ * `shutdown()`'s callers (stdin EOF, signals) are armed at MODULE scope, while
+ * `restoreCtrlSession()` / `restoreOpenDocuments()` are awaited in `main()`.
+ * One arriving during boot would reach `saveCtrlSession`, which persists with
+ * NO restore guard, cloning a still-empty CTRL doc over the user's real chat.
+ * So until the restore completes `shutdown()` exits at once, writing nothing.
  */
 let startupComplete = false;
 
 if (transportMode === "stdio") {
   process.stdin.on("end", () => {
     console.error("[Tandem] stdin ended (MCP transport closed)");
-    // `StdioServerTransport` registers only `data`/`error` on stdin, never
-    // `end`, so before #1823 item 3 the server simply logged this and outlived
-    // its MCP client forever. Accepted scope change: a stdio run whose stdin is
-    // already closed at spawn now exits instead of surviving.
-    if (startupComplete) void shutdown("stdin EOF");
-    else process.exit(0);
+    // `StdioServerTransport` never listens for `end`, so without this the server
+    // outlives its MCP client (#1823 item 3). Accepted: a stdio run whose stdin
+    // is already closed at spawn exits.
+    void shutdown("stdin EOF");
   });
 }
 
 // Graceful shutdown: save session + stop auto-save before exit
 async function shutdown(signal: string) {
-  // The latch and the single-flight guard are one call (see
-  // `shutdown-state.ts`): `/health` reads the same flag, so a second SIGTERM
-  // must not be able to observe it unset.
+  if (!startupComplete) process.exit(0);
+  // Latch and single-flight guard in one call: `/health` reads the same flag.
   if (!markShuttingDown()) return;
+  armShutdownDeadline();
   console.error(`[Tandem] ${signal} received, saving session...`);
   // Cut off at once, awaited below: its exit must not hold up the saves.
   const agentGone = acpServer.stopForShutdown();
@@ -433,8 +433,7 @@ async function shutdown(signal: string) {
   if (httpServer) httpServer.close();
   process.exit(0);
 }
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
+for (const signal of SHUTDOWN_SIGNALS) process.on(signal, () => void shutdown(signal));
 // The desktop shell died and took its pipe ends with it (#1988): see
 // `sidecar-pipe-guard.ts` for why an unhandled EPIPE here spins forever.
 if (isTauriSidecar()) {
@@ -734,7 +733,7 @@ async function main() {
   setChatClientWritesUndone(undoClientChatWrites);
 
   // Must complete before Hocuspocus starts to prevent browsers seeing stale openDocuments
-  const previousActiveDocId = await restoreCtrlSession().catch((err) => {
+  const previousTabs = await restoreCtrlSession().catch((err) => {
     console.error("[Tandem] Failed to restore chat history:", err);
     return null;
   });
@@ -743,7 +742,7 @@ async function main() {
   // `.docx` sessions are dropped (ADR-053) only where a tab can be told: an
   // HTTP start that holds the store. stdio mounts no `/api`, so no notice
   // could reach anyone, and it usually runs read-only beside a desktop app.
-  await restoreOpenDocuments(previousActiveDocId, {
+  await restoreOpenDocuments(previousTabs, {
     dropDarkDocx: transportMode === "http" && !isStoreReadOnly(),
   }).catch((err) => {
     console.error("[Tandem] Failed to restore open documents:", err);

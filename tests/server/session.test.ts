@@ -515,7 +515,7 @@ describe("Session persistence", () => {
       expect((restoredChat.get("msg1") as any).text).toBe("hello");
     });
 
-    it("restoreCtrlSession keeps chat, returns the previous active doc and clears the stale doc list", async () => {
+    it("restoreCtrlSession keeps chat, returns the previous tabs and clears the stale doc list", async () => {
       // The real boot path, not a hand-written imitation of its clear: a
       // restart has no document open, so a restored list would point every
       // reconnecting tab at documents that do not exist.
@@ -539,7 +539,11 @@ describe("Session persistence", () => {
 
       removeDocument(CTRL_ROOM);
       try {
-        expect(await restoreCtrlSession()).toBe("stale-doc-1");
+        expect(await restoreCtrlSession()).toEqual({
+          paths: ["/old/p.md"],
+          activeId: "stale-doc-1",
+          activePath: "/old/p.md",
+        });
         const ctrl = getOrCreateDocument(CTRL_ROOM);
         expect((ctrl.getMap(Y_MAP_CHAT).get("msg1") as { text: string }).text).toBe("hello");
         const meta = ctrl.getMap(Y_MAP_DOCUMENT_META);

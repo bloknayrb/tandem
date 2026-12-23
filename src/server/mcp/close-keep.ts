@@ -3,6 +3,9 @@
  * out of `document-service.ts`, which is at its size ceiling.
  */
 
+import path from "path";
+import type * as Y from "yjs";
+import type { ExternalConflictState } from "../../shared/types.js";
 import { isDirty } from "../documents/dirty.js";
 import {
   type KeepActor,
@@ -11,6 +14,7 @@ import {
   notifyUnsavedEditsKept,
 } from "../documents/keep-unsaved.js";
 import type { OpenDoc } from "../documents/registry.js";
+import { saveSession } from "../session/manager.js";
 
 /** `closeDocumentById`'s options. */
 export interface CloseOpts {
@@ -65,4 +69,45 @@ export function notifyCloseKept(
   opts: CloseOpts | undefined,
 ): void {
   if (closeKeepActor(opts) === "claude") notifyUnsavedEditsKept(id, closedPath, "close", kept);
+}
+
+/** Why a close was refused when the session that would hold the edits could not be written. */
+export const SESSION_NOT_KEPT_MESSAGE =
+  "Couldn't keep the unsaved edits, so the document was not closed.";
+
+/**
+ * Write the session of a closing document that has no other copy of its
+ * unsaved edits: a conflict is pending, or a read-only file refused them. The
+ * user was told they are kept, so a failed write refuses the close
+ * ("refused"), like a failed backup, unless the user has already agreed to
+ * lose them. "edits-kept": the session holds unsaved edits.
+ */
+export async function writeKeptSession(
+  id: string,
+  docState: OpenDoc,
+  doc: Y.Doc,
+  conflict: ExternalConflictState | undefined,
+  opts: CloseOpts | undefined,
+): Promise<"edits-kept" | "refused" | undefined> {
+  const dirty = isDirty(id);
+  try {
+    await saveSession(docState.filePath, docState.format, doc, { dirty, conflict });
+    return dirty ? "edits-kept" : undefined;
+  } catch (err) {
+    console.error("[Tandem] Closing %s: its unsaved-edits session write failed:", id, err);
+    return dirty && opts?.discardUnsavedEdits !== true ? "refused" : undefined;
+  }
+}
+
+/** Say in the log why a closed document's session stays. */
+export function logKeptSession(closedPath: string, conflict: boolean, readOnly: boolean): void {
+  console.warn(
+    "[Tandem] Keeping the session for %s: closed with %s, so the session holds the only copy of its unsaved edits.",
+    path.basename(closedPath),
+    conflict
+      ? "an unresolved external conflict"
+      : readOnly
+        ? "edits a read-only file refused"
+        : "unsaved edits that were not backed up",
+  );
 }
