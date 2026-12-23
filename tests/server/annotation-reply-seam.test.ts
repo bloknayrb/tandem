@@ -164,7 +164,7 @@ describe("ADR-035 Unit 8f: who may write a reply", () => {
     // The store forwards both discriminants and adds none.
     const store = codeOf("src/server/mcp/document-store.ts");
     expect(store).toMatch(
-      /this\.lifecycle\.reply\(annotationId, text, suggestion, parents, tracking,/,
+      /this\.lifecycle\.reply\(\s*annotationId,\s*text,\s*suggestion,\s*parents,\s*tracking,/,
     );
     expect(store).not.toMatch(/"claude-facing-comment"|"untracked"|"own"/);
     // The seam reads no flag (ownership-module-seam pins the importer set).

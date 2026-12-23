@@ -21,6 +21,7 @@
  */
 
 import { z } from "zod";
+import { PUBLISHED_DISPLAY_KINDS } from "../../shared/ownership-published.js";
 import { ANCHOR_VERDICTS } from "../../shared/positions/index.js";
 import {
   AnnotationStatusSchema,
@@ -264,7 +265,7 @@ export const statusOwnershipShape = {
   owner: z
     .object({
       label: z.string().describe("This session's label, e.g. owner-k7qx"),
-      displayKind: z.enum(["Tandem's Claude", "terminal", "Claude Desktop", "other app"]),
+      displayKind: z.enum(PUBLISHED_DISPLAY_KINDS),
       holding: z.array(z.string()).describe("Ids of the documents this session holds"),
     })
     .optional()
@@ -285,7 +286,7 @@ export const statusOwnershipShape = {
 const OwnerLabelSchema = z
   .object({
     label: z.string().describe("The holding session's label, e.g. owner-k7qx"),
-    displayKind: z.enum(["Tandem's Claude", "terminal", "Claude Desktop", "other app"]),
+    displayKind: z.enum(PUBLISHED_DISPLAY_KINDS),
     kind: z
       .enum(["default", "claimed", "opened", "assigned"])
       .describe(

@@ -1,5 +1,5 @@
 import { HIGHLIGHT_COLOR_VARS, normalizeHighlightColor } from "../../shared/constants";
-import type { AgentIdentity, Annotation } from "../../shared/types";
+import type { AgentIdentity, Annotation, ClientAttribution } from "../../shared/types";
 import { agentBylineLabel } from "../utils/agentLabel";
 
 /**
@@ -72,8 +72,11 @@ export function getAuthorLabel(
   author: Annotation["author"],
   agentLabel?: string,
   agentIdentity?: AgentIdentity,
+  clientAttribution?: ClientAttribution,
 ): string {
-  if (author === "claude") return agentBylineLabel(agentIdentity, agentLabel ?? "Assistant");
+  if (author === "claude") {
+    return agentBylineLabel(agentIdentity, agentLabel ?? "Assistant", clientAttribution);
+  }
   if (author === "import") return "Imported";
   return "You";
 }

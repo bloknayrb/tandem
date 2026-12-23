@@ -45,9 +45,9 @@ export function isLiveClaudeAck(row: Partial<ChatMessage>): boolean {
   );
 }
 
-/** Whether `msg` is a real Claude final reply whose `replyTo` and `settles` count. */
+/** Whether `msg` is a real AI final reply whose `replyTo` and `settles` count (excludes local-model rows). */
 function isFinalClaudeReply(msg: Partial<ChatMessage>): boolean {
-  return isCountedClaudeRow(msg) && !msg.agentIdentity && msg.chatNotice === undefined;
+  return isCountedClaudeRow(msg) && msg.agentIdentity === undefined && msg.chatNotice === undefined;
 }
 
 /** The keys of the user chat messages handled by this rule. */

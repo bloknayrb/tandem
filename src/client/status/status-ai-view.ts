@@ -75,6 +75,7 @@ export interface AiIndicatorView {
     | "solo-paused"
     | "not-connected"
     | "tandem-claude"
+    | "other-agent" // ADR-060: `agentIndicatorView`
     | "restarting"
     /** Tandem's Claude is not running by choice (#2195); see `STANDBY`. */
     | "standby"
@@ -458,9 +459,8 @@ export function withSessionCount(base: BaseView, count: number | null): AiIndica
 }
 
 /**
- * Returns the indicator view, or `null` to render nothing (booting with no live
- * session, Solo with nothing running, or a stale-running launcher behind an
- * unreachable server).
+ * The indicator view, or `null` to render nothing (booting with no live session,
+ * Solo with nothing running, or a stale-running launcher and no server).
  */
 export function aiIndicatorView(input: AiIndicatorInput): AiIndicatorView | null {
   const row = baseIndicatorRow(input);

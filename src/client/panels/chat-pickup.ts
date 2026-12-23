@@ -1,3 +1,4 @@
+import type { AcpSupervisorState } from "../../shared/acp/contract";
 import { BYO_MODELS_ENABLED, DELIVERY_STALL_MS } from "../../shared/constants";
 import { DEFAULT_RUN_DEADLINE_MS, effectiveLocalRun } from "../../shared/local-run";
 import { isInProgressMarker, isSupersededMarker } from "../../shared/sanitize";
@@ -36,7 +37,16 @@ export type ChatPickup =
   /** A run that stopped, with no reply row and no notice row for the message. */
   | { kind: "local-stopped" }
   /** Sent by this window to its local model; no run recorded yet (Ruling B-a). */
-  | { kind: "local-sent" };
+  | { kind: "local-sent" }
+  /** ADR-060: managed OpenCode ACP is actively streaming or executing a turn. */
+  | { kind: "acp-working" }
+  /** ADR-060: managed OpenCode ACP is waiting for a user permission decision. */
+  | { kind: "acp-waiting-permission" };
+
+export interface AcpPickupInputs {
+  readonly state: AcpSupervisorState;
+  readonly pendingPermissions: number;
+}
 
 /**
  * What the pickup row needs beyond the chat map for a message a local model
@@ -65,6 +75,14 @@ export const LOCAL_RUN_UNJUDGED_MAX_MS = DEFAULT_RUN_DEADLINE_MS + 60_000;
  * keep claiming a state. A real stall past 2 min is `WakeStallBanner`'s story. */
 export const PICKUP_MAX_AGE_MS = 10 * 60_000;
 
+function latestUserMessage(messages: readonly ChatMessage[]): ChatMessage | null {
+  let latest: ChatMessage | null = null;
+  for (const m of messages) {
+    if (m.author === "user" && (latest === null || m.timestamp >= latest.timestamp)) latest = m;
+  }
+  return latest;
+}
+
 /**
  * Each unanswered message's pickup and stall clock, by message id: the
  * `since` a flag-on server publishes under `Y_MAP_OWNERSHIP_CHAT` (#2358 PR
@@ -80,13 +98,27 @@ export function chatPickup(
   now: number,
   local: LocalPickupInputs | null = null,
   clock: PickupClock = NO_CLOCK,
+  acp: AcpPickupInputs | null = null,
+): ChatPickup | null {
+  // A card can come from work on a comment, so it needs no chat message.
+  if (acp && acp.pendingPermissions > 0) return { kind: "acp-waiting-permission" };
+  const row = messagePickup(messages, now, local, clock);
+  const agentBusy = acp?.state === "busy" || acp?.state === "starting";
+  // The managed agent also takes turns for comments, and starts with Tandem.
+  // It is only "working on this" while the message still waits for an answer.
+  const unanswered = row?.kind === "waiting" || row?.kind === "received" || row?.kind === "working";
+  return agentBusy && unanswered ? { kind: "acp-working" } : row;
+}
+
+function messagePickup(
+  messages: readonly ChatMessage[],
+  now: number,
+  local: LocalPickupInputs | null,
+  clock: PickupClock,
 ): ChatPickup | null {
   // Only the latest user message is a candidate, so answering it can never
   // resurrect an older one as pending.
-  let latest: ChatMessage | null = null;
-  for (const m of messages) {
-    if (m.author === "user" && (latest === null || m.timestamp >= latest.timestamp)) latest = m;
-  }
+  const latest = latestUserMessage(messages);
   if (latest === null) return null;
   // #2358 PR 5e (ownership design §6.5; Bryan, 2026-11-24, "Both
   // (Recommended)"): where the server publishes the message's clock, the row
@@ -205,6 +237,8 @@ const PICKUP_TEXT = {
   "local-working": "Your local model is working on this…",
   "local-stopped": "Your local model stopped without answering.",
   "local-sent": "Sent to your local model",
+  "acp-working": "OpenCode is working on this…",
+  "acp-waiting-permission": "OpenCode needs your permission",
 } as const satisfies Record<ChatPickup["kind"], string>;
 
 /** Is this one of the local model's rows (#1123 part B)? */

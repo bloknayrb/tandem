@@ -48,12 +48,12 @@ export function wizardCloseReason(
   startedWithSetup: boolean,
 ): WizardCloseReason {
   if (step !== "done") return "other";
-  const claudeApplied = applyResults.some((r) => {
+  const agentApplied = applyResults.some((r) => {
     if (r.status !== "applied") return false;
     const kind = picked.find((p) => p.id === r.id)?.config.kind;
-    return kind === "claude-code" || kind === "claude-desktop";
+    return kind === "claude-code" || kind === "claude-desktop" || kind === "opencode";
   });
-  if (!claudeApplied) return "other";
+  if (!agentApplied) return "other";
   return startedWithSetup ? "claude-set-up-again" : "claude-set-up";
 }
 

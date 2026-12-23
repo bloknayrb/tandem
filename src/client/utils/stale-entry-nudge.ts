@@ -61,6 +61,7 @@ export type NudgeUpdateInput = Omit<StaleEntryNudgeInput, "marked" | "wizardOpen
 const CLIENT_NAMES: Record<EntryClient, string> = {
   "claude-code": "Claude Code",
   "claude-desktop": "Claude Desktop",
+  opencode: "OpenCode",
 };
 
 interface NudgeStorage {

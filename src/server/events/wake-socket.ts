@@ -62,6 +62,12 @@ import { generateEventId } from "../../shared/utils.js";
 import { isLoopback } from "../auth/middleware.js";
 import { aiRefusal } from "../license/ai-refusal.js";
 import { isHostAllowed, isLocalhostOrigin } from "../mcp/api-routes.js";
+import {
+  forgetOpencodeWatch,
+  isOpencodeWatch,
+  noteOpencodeWatch,
+  opencodeWatchCount,
+} from "./opencode-watchers.js";
 import { subscribe, unsubscribe } from "./queue.js";
 import type { TandemEvent } from "./types.js";
 
@@ -87,7 +93,8 @@ export const WAKE_CLOSE_LICENSE_REQUIRED = 4403;
  * open for the same effect, with FULL payloads). What it bounds is unbounded
  * accumulation, and it converts a runaway arm-loop in a model or a script from
  * a slow leak into a loud, logged refusal. Sized for the real ceiling — a
- * handful of concurrent Claude sessions — not for a crowd.
+ * handful of concurrent Claude sessions — not for a crowd. OpenCode's plugin
+ * holds one for each folder it is open in, so those have a cap of their own.
  */
 const MAX_WAKE_CONSUMERS = 16;
 
@@ -338,7 +345,9 @@ export function attachWakeSocket(httpServer: Server, extraHosts: string[] = []):
       socket.destroy();
       return;
     }
-    if (wss.clients.size >= MAX_WAKE_CONSUMERS) {
+    const opencode = opencodeWatchCount();
+    const alike = isOpencodeWatch(req.url) ? opencode : wss.clients.size - opencode;
+    if (alike >= MAX_WAKE_CONSUMERS) {
       socket.on("error", () => {});
       if (socket.writable) {
         socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
@@ -354,7 +363,8 @@ export function attachWakeSocket(httpServer: Server, extraHosts: string[] = []):
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   }
 
-  wss.on("connection", (ws: WebSocket) => {
+  wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
+    if (isOpencodeWatch(req.url)) noteOpencodeWatch(ws);
     alive.add(ws);
     ws.on("pong", () => alive.add(ws));
 
@@ -391,9 +401,13 @@ export function attachWakeSocket(httpServer: Server, extraHosts: string[] = []):
     // over 123 bytes, so the refusal message itself cannot ride here.
     subscribe(onEvent, "external", { onRevoke: () => closeLicenseRequired(ws) });
 
-    ws.on("close", () => unsubscribe(onEvent));
-    ws.on("error", () => {
+    const detach = () => {
+      forgetOpencodeWatch(ws);
       unsubscribe(onEvent);
+    };
+    ws.on("close", detach);
+    ws.on("error", () => {
+      detach();
       ws.terminate();
     });
     console.error("[Wake] Consumer connected to /api/wake");

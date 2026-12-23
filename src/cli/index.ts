@@ -54,12 +54,18 @@ Usage:
   tandem setup                      Print first-run setup guidance (setup is wizard-driven)
   tandem setup --apply              Write MCP config to detected AI clients non-interactively
   tandem setup --apply --force      Apply to default paths regardless of detection
-  tandem setup --apply --target=claude-code|claude-desktop
+  tandem setup --apply --target=claude-code|claude-desktop|opencode
                                     Restrict --apply to specific client(s)
   tandem setup --apply --with-channel-shim
                                     Also register the stdio channel shim (legacy opt-in)
   tandem setup --apply --without-channel-shim
                                     Remove the stdio channel shim registration
+  tandem setup --apply --target=opencode --without-opencode-wake
+                                    Remove the plugin that wakes OpenCode when
+                                    something new arrives in Tandem, and leave
+                                    it out of later setups
+  tandem setup --apply --target=opencode --with-opencode-wake
+                                    Add that plugin again after leaving it out
   tandem doctor                     Diagnose setup issues (Node version, MCP config,
                                     ports, server health, push path, annotation
                                     store)
@@ -120,14 +126,16 @@ try {
     const exitCode = await runUninstallScrub();
     process.exit(exitCode);
   } else if (args[0] === "setup") {
-    const { runSetup, parseTargetArgs, parseChannelShimArgs } = await import("./setup.js");
+    const { runSetup, parseTargetArgs, parseChannelShimArgs, parseOpencodeWakeArgs } = await import(
+      "./setup.js"
+    );
     // `--target=claude-code` / `--target=claude-desktop`, repeatable. Warn on
     // unrecognized values so a typo doesn't silently become a confusing "No
     // matching installations" downstream.
     const { targets, unknown } = parseTargetArgs(args);
     for (const t of unknown) {
       console.error(
-        `[tandem] Ignoring unrecognized --target value "${t}" (expected claude-code or claude-desktop).`,
+        `[tandem] Ignoring unrecognized --target value "${t}" (expected claude-code, claude-desktop or opencode).`,
       );
     }
     // If the user asked for targets but NONE resolved, fail closed rather than
@@ -136,7 +144,7 @@ try {
     // --apply write path.
     if (unknown.length > 0 && targets.length === 0) {
       console.error(
-        "[tandem] No valid --target values given (expected claude-code or claude-desktop); refusing to apply to all clients. Aborting.",
+        "[tandem] No valid --target values given (expected claude-code, claude-desktop or opencode); refusing to apply to all clients. Aborting.",
       );
       process.exit(1);
     }
@@ -155,10 +163,18 @@ try {
       );
       process.exit(1);
     }
+    const wake = parseOpencodeWakeArgs(args);
+    if (wake.conflict) {
+      console.error(
+        "[tandem] --with-opencode-wake and --without-opencode-wake are mutually exclusive. Aborting.",
+      );
+      process.exit(1);
+    }
     await runSetup({
       apply: args.includes("--apply"),
       force: args.includes("--force"),
       withChannelShim: shim.intent,
+      opencodeWake: wake.intent,
       targets,
     });
   } else if (args[0] === "mcp-stdio") {

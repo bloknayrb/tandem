@@ -127,7 +127,10 @@ describe("index.ts installs it on both console shapes (source pin)", () => {
   });
 
   it("the supervisor is handed the bound MCP address (Ruling D14)", () => {
-    expect(src).toMatch(/getBoundMcpAddress: \(\) => \{\s*const addr = httpServer\?\.address\(\);/);
+    expect(src).toMatch(/getBoundMcpAddress: boundMcpAddress,/);
+    expect(src).toMatch(
+      /function boundMcpAddress\(\)[^{]*\{[^}]*\} \| null \{\s*const addr = httpServer\?\.address\(\);/,
+    );
   });
 });
 
