@@ -265,14 +265,29 @@ function exitText(this: CompileContext, token: Token): void {
   this.config.exit.data.call(this, token);
 }
 
-/** A table cell's `\|` is a plain bar: GFM unescapes it before anything else reads the cell. */
+/**
+ * An inline formula while the tree is built. Not `text` yet: once the tree
+ * stands, GFM looks through every text node for bare addresses and would make a
+ * link of the one in `$\href{https://a.example}{x}$`. `settleText` joins it to the text around it.
+ */
+interface MathSource {
+  type: "mathSource";
+  value: string;
+  position?: Text["position"];
+}
+
+function enterInlineMath(this: CompileContext, token: Token): void {
+  this.enter({ type: "mathSource", value: "" } satisfies MathSource as unknown as Text, token);
+  this.buffer();
+}
+
 function exitInlineMath(this: CompileContext, token: Token): void {
-  const tail = this.stack[this.stack.length - 1] as Text;
-  const from = tail.value.length;
-  exitText.call(this, token);
-  if ((this.data as { inTable?: boolean }).inTable) {
-    tail.value = tail.value.slice(0, from) + tail.value.slice(from).replace(/\\\|/g, "|");
-  }
+  const source = this.resume();
+  const node = this.stack[this.stack.length - 1] as unknown as MathSource;
+  // A table cell's `\|` is a plain bar: GFM unescapes it before anything else reads the cell.
+  const inTable = (this.data as { inTable?: boolean }).inTable;
+  node.value = inTable ? source.replace(/\\\|/g, "|") : source;
+  this.exit(token);
 }
 
 /** Remember which dollars the file escaped, so they do not come back as a formula. */
@@ -297,6 +312,7 @@ function enterReference(this: CompileContext, token: Token): void {
 
 const mathFromMarkdown: MdastExtension = {
   enter: {
+    mathText: enterInlineMath,
     mathTextData: enterText,
     mathFlow(token) {
       this.enter({ type: "code", lang: "math", meta: null, value: "" } as CodeNode, token);
@@ -306,7 +322,8 @@ const mathFromMarkdown: MdastExtension = {
     characterReference: enterReference,
   },
   exit: {
-    mathTextData: exitInlineMath,
+    mathText: exitInlineMath,
+    mathTextData: exitText,
     characterEscapeValue: exitEscape,
     mathFlowValue: exitText,
     mathFlow(token) {
@@ -336,11 +353,32 @@ function keepEscapes({ value, data }: Text): (Text | Html)[] {
   return out;
 }
 
+/** Turn each formula back into text, one node with the text it stands in. */
+function joinFormulas(children: (Parents | Text | MathSource)[]): (Parents | Text)[] {
+  const out: (Parents | Text)[] = [];
+  let afterFormula = false;
+  for (const child of children) {
+    const formula = child.type === "mathSource";
+    const node: Parents | Text = formula ? { ...child, type: "text" } : child;
+    const tail = out[out.length - 1];
+    if (node.type === "text" && tail?.type === "text" && (formula || afterFormula)) {
+      const escaped = node.data?.escapedDollars?.map((at) => at + tail.value.length);
+      if (escaped) {
+        tail.data = { escapedDollars: [...(tail.data?.escapedDollars ?? []), ...escaped] };
+      }
+      tail.value += node.value;
+      if (tail.position && node.position) tail.position.end = node.position.end;
+    } else out.push(node);
+    afterFormula = formula;
+  }
+  return out;
+}
+
 /** Iterative: the depth cap is only applied after the parse. */
-function settleEscapes(root: Root): void {
+function settleText(root: Root): void {
   const stack: Parents[] = [root];
   for (let parent = stack.pop(); parent; parent = stack.pop()) {
-    const children = parent.children as (Parents | Text)[];
+    const children = joinFormulas(parent.children as (Parents | Text | MathSource)[]);
     parent.children = children.flatMap((child): (Parents | Text | Html)[] => {
       if (child.type === "text") return child.data?.escapedDollars ? keepEscapes(child) : [child];
       if ("children" in child) stack.push(child);
@@ -366,7 +404,7 @@ export function parseWithMath(
     state.failed = 0;
     const tree = parse(mathSyntax(state), mathFromMarkdown);
     if (state.failed === 0) {
-      settleEscapes(tree);
+      settleText(tree);
       return tree;
     }
     if (pass >= MAX_PASSES) state.blocks = { closerOf: () => null };

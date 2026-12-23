@@ -238,12 +238,12 @@ function mathInline(state: StateInline, silent: boolean): boolean {
   const span = state.src[state.pos] === "$" ? mathAt(state.src, state.pos) : null;
   if (!span || span.to > state.posMax) return false;
   if (!silent) {
-    const [first, ...rest] = state.src.slice(span.from, span.to).split("\n");
-    state.pending += first;
-    for (const line of rest) {
-      state.push("softbreak", "br", 0);
-      state.pending += line;
-    }
+    // Its line ends stay (as a space, one after a `%` would comment out the rest), and it is
+    // not `text` until `text_join`, so linkify makes no link of the address in a `\href`.
+    const token = state.push("text_special", "", 0);
+    token.content = state.src.slice(span.from, span.to);
+    token.markup = token.content;
+    token.info = "math";
   }
   state.pos = span.to;
   return true;

@@ -49,6 +49,9 @@ const INLINE = [
   S`$~a~$`,
   S`$a & b$`,
   S`$\\$`,
+  S`$\href{https://a.example}{x}$`,
+  S`$\text{see www.a.example}$`,
+  S`$a@b.co$`,
 ];
 
 const BLOCKS = [
@@ -194,6 +197,23 @@ describe("dollars that are not formulas", () => {
     expect(roundtrip("[a](<b&#36;c>) costs &#36;5")).toBe("[a](b$c) costs $5");
   });
 
+  it("still links an address beside a formula, and keeps an escape after one", () => {
+    const [p] = mdParser.parse(S`$x$ at www.a.example, $y$ or \$z\$`).children;
+    expect("children" in p && p.children.map((c) => c.type)).toEqual([
+      "text",
+      "link",
+      "text",
+      "html",
+      "text",
+    ]);
+    const [q] = mdParser.parse(S`a $x$ b \$z\$`).children;
+    expect("children" in q && q.children).toMatchObject([
+      { type: "text", value: "a $x$ b " },
+      { type: "html", value: S`\$` },
+      { type: "text", value: "z$" },
+    ]);
+  });
+
   it("does not let a block swallow prose", () => {
     expect(mathBlocks("$$a$$ is bigger than $$b$$")).toEqual([]);
     expect(mathBlocks("$$\na = b $$\n\nProse *text*\n\n- item\n\n$$\nc = d $$")).toEqual([
@@ -263,6 +283,42 @@ describe("formulas made in the editor", () => {
     const bold = { bold: {} };
     expect(saved(typed(["a", bold], ["$$\n- z\n$$"]))).toBe("**a**$$ - z\n$$");
     expect(saved(typed(["$$\n- z\n$$"], ["a", bold]))).toBe("$$ - z\n$$**a**");
+  });
+
+  it("keeps a $$ line below other text in its paragraph", () => {
+    const words = (doc: Y.Doc) => extractText(doc).replace(/ - /g, "\n- ");
+    for (const formula of ["$$x$$", "$$a\nb$$", "$$a\n- b$$"]) {
+      for (const text of [`a\n${formula}`, `a\n${formula}\nb`]) {
+        const doc = typed([text]);
+        const once = saved(doc);
+        expect(mathBlocks(once)).toEqual([]);
+        expect(words(makeMarkdownDoc(once))).toBe(text);
+        expect(roundtrip(once)).toBe(once);
+      }
+      const broken = typed(["a"], [formula]);
+      const text = (broken.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      text.insertEmbed(1, new Y.XmlElement("hardBreak"));
+      const once = saved(broken);
+      expect(once.startsWith("a\\\n    $$")).toBe(true);
+      expect(words(makeMarkdownDoc(once))).toBe(`a\n${formula}`);
+      expect(roundtrip(once)).toBe(once);
+    }
+  });
+
+  it("joins no line that could not start a list here", () => {
+    for (const s of ["x $a\n2. b$ y", "x $a\n12) b$ y", "x $a\n+\nb$ y"]) {
+      expect(saved(typed([s]))).toBe(s);
+      expect(roundtrip(s)).toBe(s);
+      expect(extractText(makeMarkdownDoc(s))).toBe(s);
+      expect(roundtrip(`- ${s.replaceAll("\n", "\n  ")}`)).toBe(`- ${s.replaceAll("\n", "\n  ")}`);
+    }
+    for (const line of ["1. b", "01. b", "+ b"]) {
+      expect(saved(typed([`x $a\n${line}$ y`]))).toBe(`x $a ${line}$ y`);
+    }
+  });
+
+  it("keeps a noncharacter of the document's own", () => {
+    expect(saved(typed(["\uFDD0$$ a\n$$ b"]))).toBe("\uFDD0$$ a\n$$ b");
   });
 
   it("escapes a dollar only where it would pair with one past a format change", () => {

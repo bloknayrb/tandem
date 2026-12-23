@@ -82,15 +82,26 @@ describe("pasting math", () => {
     ["a block in a quote", "> $$\n> a_b\n> $$\n>\n> after"],
     ["a block straight after text", "Text\n$$\nx\n$$\nmore"],
     ["a formula over two lines", "So $a_b\n+ c_d$ *holds*."],
+    ["an address in a formula", "**See** $\\href{https://a.example}{x}$ and $a@b.co$."],
     ["an unclosed block", "$$\nx\n\n- y"],
     ["indented four spaces", "# Code\n\n    $$\n    x\n    $$"],
     ["inside code", "`$a\\,b$` and\n\n```\n$$\nx\n$$\n```"],
   ])("%s reads as the file loader reads it", (_name, md) => {
     // A wrapped line pastes as a space; the loader keeps the line break. Inside
-    // a code block both keep it.
+    // a code block or a formula both keep it.
     const spaced = (leaves: Leaf[]) =>
       leaves.map((l) => (l.type === "codeBlock" ? l : { ...l, text: l.text.replace(/\n/g, " ") }));
-    expect(pasted(md)).toEqual(spaced(loaded(md)));
+    expect(spaced(pasted(md))).toEqual(spaced(loaded(md)));
+  });
+
+  it("a formula keeps its line ends and gets no link", () => {
+    // As a space, the line end would let the comment swallow what follows it.
+    expect(pasted("**A** $a % why\n= b$ c").map((l) => l.text)).toEqual(["A $a % why\n= b$ c"]);
+    const slice = markdownToSlice("**A** $\\href{https://a.example}{x}$", editor.state.schema);
+    slice?.content.descendants((node) => {
+      expect(node.marks.map((m) => m.type.name)).not.toContain("link");
+    });
+    expect(slice?.content.textBetween(0, slice.content.size)).toContain("https://a.example");
   });
 
   it("an escaped dollar stays escaped where it would make a formula", () => {

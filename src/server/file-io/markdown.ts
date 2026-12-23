@@ -151,13 +151,14 @@ const mdStringifier = unified()
       // that flow through safe(). Of those, `~` and (conditionally) `@` are
       // un-escaped below — `~` because GFM strikethrough requires `~~`, and
       // `@` only when the following text cannot re-form an email autolink.
-      text(node, _parent, state, info) {
+      text(node, parent, state, info) {
         // A formula is taken out first and put back verbatim last: every rule
         // below, and `safe` itself, would rewrite the LaTeX inside it.
         const math = shieldMath(
           node.value,
           {
             inCell: state.stack.includes("tableCell"),
+            startsBlock: parent?.type === "paragraph" && parent.children[0] === node,
             startsLine: !info.before || info.before === "\n",
             endsLine: !info.after || info.after === "\n",
           },

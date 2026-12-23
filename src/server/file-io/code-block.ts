@@ -23,9 +23,9 @@ export function codeToYxml(node: Code): Y.XmlElement {
   // anything outside the client schema is deleted on sync.
   //
   // Each stored only when there is something to store — same reasoning as
-  // `spread` above: an unconditional `setAttribute` would put `language=""`
-  // on every bare fence with byte-identical output, which is why it would
-  // go unnoticed.
+  // a list's `spread` (`blockToYxml` in `mdast-ydoc.ts`): an unconditional
+  // `setAttribute` would put `language=""` on every bare fence with
+  // byte-identical output, which is why it would go unnoticed.
   const lang = (node.lang ?? "").trim();
   const meta = (node.meta ?? "").trim();
   if (lang) el.setAttribute("language", lang);
@@ -38,7 +38,7 @@ export function codeToYxml(node: Code): Y.XmlElement {
 export function codeToMdast(el: Y.XmlElement, value: string): Code {
   // `language` is the fence language, `meta` the Docusaurus/Shiki tail
   // (#1799) — two attributes, because Tiptap round-trips `language`
-  // through a CSS class (see `case "code"`). mdast wants `null` rather
+  // through a CSS class (see `codeToYxml`). mdast wants `null` rather
   // than `""` for either when absent.
   //
   // Both are normalised here rather than trusted: they reach the Y.Doc

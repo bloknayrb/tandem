@@ -13,13 +13,21 @@ import {
  * serializer has to find it again and keep the escaper off it.
  */
 
-/** A line that would start a block of its own (or finish a table's or heading's) in a paragraph. */
+/**
+ * A line that would start a block of its own (or finish a table's or heading's)
+ * in a paragraph. There a list needs a first item with words in it, and a
+ * numbered one has to start at 1.
+ */
 const STARTS_BLOCK =
-  /^[ \t]*(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|=+[ \t]*$|[-:|][-:| \t]*$|(?:[*_][ \t]*){3,}$|>|<[A-Za-z!?/]|`{3}|~{3})/;
+  /^[ \t]*(?:(?:[-+*]|0*1[.)])[ \t]+\S|#{1,6}(?:[ \t]|$)|=+[ \t]*$|[-:|][-:| \t]*$|(?:[*_][ \t]*){3,}$|>|<[A-Za-z!?/]|`{3}|~{3})/;
 
-/** Where a text node stands: in a table cell, and with nothing beside it on its first or last line. */
+/**
+ * Where a text node stands: in a table cell, at the start of its paragraph, and
+ * with nothing beside it on its first or last line.
+ */
 export interface TextPlace {
   inCell: boolean;
+  startsBlock: boolean;
   startsLine: boolean;
   endsLine: boolean;
 }
@@ -33,15 +41,19 @@ function written(value: string, span: MathSpan, place: TextPlace): string {
       .replace(/\n/g, " ")
       .replace(/\\([\s\S])|\|/g, (m, next) => (m === "|" ? "\\|" : next === "|" ? "\\Vert " : m));
   }
-  if (!source.includes("\n")) return source;
+  if (span.size === 1 && !source.includes("\n")) return source;
   const lineStart = value.lastIndexOf("\n", span.from) + 1;
   const before = lineStart || place.startsLine ? value.slice(lineStart, span.from) : "x";
   const next = value.indexOf("\n", span.to);
   const lineEnd = next === -1 ? value.length : next;
   const after = next !== -1 || place.endsLine ? value.slice(span.to, lineEnd) : "x";
+  const ownLines = span.size === 2 && before.trim() === "" && after.trim() === "";
   // On lines of its own a `$$` formula is a block, where any line is safe.
-  if (span.size === 2 && before.trim() === "" && after.trim() === "") return source;
+  if (ownLines && lineStart === 0 && place.startsBlock) return source;
   const lines = source.split("\n");
+  // Below other lines that block would cut the paragraph in two, and leave the
+  // backslash of a hard break above it as text. Four spaces keep it a line of the paragraph.
+  lines[0] = `${ownLines ? "    " : ""}${lines[0]}`;
   return lines.reduce((out, line) => {
     const last = out.slice(out.lastIndexOf("\n") + 1);
     // Joining after a comment would comment the next line out too.
@@ -103,9 +115,9 @@ export function crossNodeDollars(tree: Root): Map<Nodes, number[]> {
 /**
  * Stands before a `$$` that begins a line of prose until the whole file is
  * written, because only then is it known whether a later line would close it.
- * A Unicode noncharacter, so no document holds it for a reason of its own.
+ * Unicode noncharacters in an order of our own, so no document holds it.
  */
-const MAYBE_BLOCK = "\uFDD0";
+const MAYBE_BLOCK = "\uFDD0\uFDD1\uFDD0";
 
 /** Escape each marked `$$` that would now open a block (and swallow what follows it); unmark the rest. */
 export function settleMaybeBlocks(out: string): string {
@@ -125,8 +137,7 @@ export function settleMaybeBlocks(out: string): string {
     });
     if (!changed) break;
   }
-  // A mark not before a `$` was the document's own character after all.
-  return parts.map((p, i) => (i > 0 && !/^\\?\$/.test(p) ? MAYBE_BLOCK + p : p)).join("");
+  return parts.join("");
 }
 
 /**
