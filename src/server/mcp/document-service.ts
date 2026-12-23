@@ -123,7 +123,7 @@ import {
   keepsEditsOnClose,
   logKeptSession,
   notifyCloseKept,
-  SESSION_NOT_KEPT_MESSAGE,
+  sessionNotKeptMessage,
   writeKeptSession,
 } from "./close-keep.js";
 
@@ -1926,7 +1926,8 @@ export async function closeDocumentById(
     // Only the watch is gone yet: put it back, unless a second close landed during the write.
     if (openDocs.get(safeId) === docState)
       wireFileWatcher(safeId, docState.filePath, docState.format);
-    return { success: false, error: SESSION_NOT_KEPT_MESSAGE, code: "BACKUP_FAILED" };
+    const error = sessionNotKeptMessage(safeId, closedPath, unsavedEditsKept, opts);
+    return { success: false, error, code: "BACKUP_FAILED" };
   }
 
   // Flush the durable annotation store FIRST (while the in-memory tombstone
@@ -1985,10 +1986,9 @@ export async function closeDocumentById(
   closeDocument(safeId);
 
   // Delete the session file so this document doesn't reopen on restart —
-  // unless the block above just wrote it as the surviving copy of unpersisted
-  // edits. Keeping it means the document reopens still carrying its unanswered
-  // keep-vs-reload choice, which is the conservative outcome.
-  if (keepSession) {
+  // unless it is the surviving copy of unpersisted edits. The document then
+  // reopens with its unanswered keep-vs-reload choice: the conservative outcome.
+  if (keepSession && kept !== "discarded") {
     logKeptSession(closedPath, conflictAtClose !== undefined, readOnlyBlockedAtClose);
   } else {
     try {

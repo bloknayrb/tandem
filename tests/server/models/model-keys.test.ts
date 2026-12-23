@@ -77,6 +77,20 @@ describe("model-keys.json", () => {
     expect(modelKeyFor("__proto__", LAN)).toBe("sk-__proto__");
   });
 
+  it("sees and keeps a key another Tandem on the same app data saved", async () => {
+    await saveModelKey("mine", "sk-1", LAN);
+    const other = JSON.parse(fs.readFileSync(file, "utf8"));
+    other.keys.theirs = { secret: "sk-2", origin: LAN };
+    fs.writeFileSync(`${file}.new`, JSON.stringify(other));
+    fs.renameSync(`${file}.new`, file);
+    await saveModelKey("mine2", "sk-3", LAN);
+    expect(["mine", "theirs", "mine2"].map((ref) => modelKeyFor(ref, LAN))).toEqual([
+      "sk-1",
+      "sk-2",
+      "sk-3",
+    ]);
+  });
+
   it("a failed write keeps nothing and does not block the next one", async () => {
     fs.rmSync(dir, { recursive: true });
     fs.writeFileSync(dir, "not a folder");

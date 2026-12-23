@@ -12,6 +12,7 @@ import {
   type KeptBackup,
   keepUnsavedEdits,
   notifyUnsavedEditsKept,
+  reportKeptBackupOnFailure,
 } from "../documents/keep-unsaved.js";
 import type { OpenDoc } from "../documents/registry.js";
 import { saveSession } from "../session/manager.js";
@@ -71,16 +72,28 @@ export function notifyCloseKept(
   if (closeKeepActor(opts) === "claude") notifyUnsavedEditsKept(id, closedPath, "close", kept);
 }
 
-/** Why a close was refused when the session that would hold the edits could not be written. */
-export const SESSION_NOT_KEPT_MESSAGE =
-  "Couldn't keep the unsaved edits, so the document was not closed.";
+/**
+ * Why a close was refused when the session that would hold the edits could not
+ * be written. Names the backup too, when this close had already made one.
+ */
+export function sessionNotKeptMessage(
+  id: string,
+  filePath: string,
+  kept: KeptBackup | undefined,
+  opts: CloseOpts | undefined,
+): string {
+  const err = new Error("Couldn't keep the unsaved edits, so the document was not closed.");
+  reportKeptBackupOnFailure(err, id, filePath, "close", kept, { actor: closeKeepActor(opts) });
+  return err.message;
+}
 
 /**
  * Write the session of a closing document that has no other copy of its
  * unsaved edits: a conflict is pending, or a read-only file refused them. The
  * user was told they are kept, so a failed write refuses the close
  * ("refused"), like a failed backup, unless the user has already agreed to
- * lose them. "edits-kept": the session holds unsaved edits.
+ * lose them ("discarded": the caller deletes the older session on disk, which
+ * would reopen the document). "edits-kept": the session holds unsaved edits.
  */
 export async function writeKeptSession(
   id: string,
@@ -88,14 +101,15 @@ export async function writeKeptSession(
   doc: Y.Doc,
   conflict: ExternalConflictState | undefined,
   opts: CloseOpts | undefined,
-): Promise<"edits-kept" | "refused" | undefined> {
+): Promise<"edits-kept" | "refused" | "discarded" | undefined> {
   const dirty = isDirty(id);
   try {
     await saveSession(docState.filePath, docState.format, doc, { dirty, conflict });
     return dirty ? "edits-kept" : undefined;
   } catch (err) {
     console.error("[Tandem] Closing %s: its unsaved-edits session write failed:", id, err);
-    return dirty && opts?.discardUnsavedEdits !== true ? "refused" : undefined;
+    if (!dirty) return undefined;
+    return opts?.discardUnsavedEdits === true ? "discarded" : "refused";
   }
 }
 

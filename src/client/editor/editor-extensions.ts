@@ -192,7 +192,7 @@ const LinkWithHoverTitle = Link.extend({
  *
  * A third — that preserved newlines would render as collapsed spaces because
  * nothing sets `white-space` on `.tandem-editor` — was real in the desktop app
- * until 1.3: Tiptap's own rule is a run-time <style>, which the desktop's CSP
+ * until 1.2.1: Tiptap's own rule is a run-time <style>, which the desktop's CSP
  * blocks. `tiptap-base.css` sets it now, so do NOT add another rule for it.
  * `soft-wrap.ts` then draws each soft line end as a space on purpose.
  */

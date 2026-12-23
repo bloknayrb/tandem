@@ -15,7 +15,7 @@ Fixes for what turned up in the first day of 1.2, and an API key for local model
 
 - Save and Cancel are always in view when you add a model, and a local model can have an API key
 - Closing a `.pmd` says where your unsaved edits went
-- Tabs come back in the order you left them, and an unchanged document no longer shows the unsaved dot
+- Tabs come back in the order you opened them, and an unchanged document no longer shows the unsaved dot
 - On the desktop, the source of a `.pmd` table shows one row per line again
 - A setting shows the line breaks inside a Markdown paragraph
 - On Windows 11, the light line along the top of the window is gone
@@ -34,7 +34,7 @@ Fixes for what turned up in the first day of 1.2, and an API key for local model
 - **Save and Cancel can always be reached when you add or edit a model.** In a short window the bottom of the form was cut off, and both buttons with it. The form now scrolls and the buttons stay in view, there and in the first-run window (#2778).
 - **Closing a `.pmd` says where your unsaved edits went.** While Tandem was still asking whether to keep restored edits or reload the file, closing it said a copy was kept in Version history. The edits were kept with the document instead, and came back when you opened it again. The question before closing no longer names a place, and the message after it says which of the two happened. If Tandem can't keep the edits at all, it now says so and leaves the document open; before, a failed write went unmentioned.
 - **An expired OpenCode key gets the right advice.** When OpenCode's model provider refused it, Tandem only said to sign in. It now also says the key may be missing, wrong or expired, and to replace it.
-- **Tabs come back in the order you left them.** Each restart used to reverse them.
+- **Tabs come back in the order you opened them.** Each restart used to reverse them. An order you drag them into is still not remembered.
 - **An unchanged document no longer shows the unsaved dot after a slow start.** When a document took more than half a second to load into its tab, its first load was taken for an edit.
 - **Desktop: line breaks and spaces show as they are.** The desktop app left out some of the editor's basic styling, so a `.pmd` table's source and other source blocks ran together on one line. Typing two spaces in a row could also save one of them as a no-break space, which looks the same but doesn't match an ordinary space in a search. Such characters already in a file stay until you retype them.
 - **Stopping the server saves your open documents (macOS and Linux).** Ending `tandem` with Ctrl+C, a stop signal or by closing its terminal window could quit before the open documents, unsaved edits and chat were saved, so the next start came up without them. On Windows, `tandem` no longer ends the server at once on Ctrl+C, and waits for it to save.

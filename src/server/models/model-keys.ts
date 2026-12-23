@@ -14,6 +14,7 @@
  * one), and a file that cannot be read is never copied to `.broken-backups`.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 
 import { isSendableApiKey } from "../../shared/models/local-api-key.js";
@@ -30,10 +31,11 @@ interface SavedKey {
   origin: string;
 }
 
-let cache: Map<string, SavedKey> | null = null;
+/** What was last read, and which version of the file it came from. */
+let cache: { keys: Map<string, SavedKey>; stamp: string } | null = null;
 /** The "could not be read" line is logged once, not at every chat. */
 let unreadableLogged = false;
-/** Writes run one at a time, so two saves cannot each drop the other's key. */
+/** This process's writes run one at a time, so two saves cannot each drop the other's key. */
 let writes: Promise<unknown> = Promise.resolve();
 
 let testBasePath: string | null = null;
@@ -51,22 +53,38 @@ function parseSavedKeys(raw: unknown): Map<string, SavedKey> | null {
   return keys;
 }
 
+/** Changes whenever the file does: every write renames a new file into place. */
+function fileStamp(): string {
+  try {
+    const { ino, size, mtimeMs } = fs.lstatSync(filePath());
+    return `${ino}:${size}:${mtimeMs}`;
+  } catch {
+    return "none";
+  }
+}
+
 /**
  * The saved keys, or null when the file is there but cannot be read. That is
  * never remembered (another program may hold the file for a moment), and it is
  * never the same as "no keys": saving over it would drop every key in it.
+ *
+ * Read again whenever the file has changed, because a second Tandem on the
+ * same app data (a stdio server beside the desktop app) may have saved a key.
  */
 function savedKeys(): Map<string, SavedKey> | null {
-  if (cache) return cache;
+  // Taken before the read, so a change during it is read next time.
+  const stamp = fileStamp();
+  if (cache?.stamp === stamp) return cache.keys;
   const raw = readBoundedJsonFileSync(filePath(), MAX_FILE_BYTES);
-  cache = raw === null ? new Map() : parseSavedKeys(raw);
-  if (!cache && !unreadableLogged) {
+  const keys = raw === null ? new Map<string, SavedKey>() : parseSavedKeys(raw);
+  cache = keys && { keys, stamp };
+  if (!keys && !unreadableLogged) {
     unreadableLogged = true;
     console.error(
       `[tandem] ${MODEL_KEYS_FILE_NAME} could not be read, so no saved API key is used for local models and none can be changed. If this continues, delete the file and enter the keys again.`,
     );
   }
-  return cache;
+  return keys;
 }
 
 /** Apply `change` to a copy and save it; `false` from `change` writes nothing. */
@@ -78,7 +96,7 @@ function update(change: (keys: Map<string, SavedKey>) => boolean): Promise<boole
     if (!change(next)) return false;
     const body = { version: VERSION, keys: Object.fromEntries(next) };
     await atomicWriteConfigFile(filePath(), `${JSON.stringify(body, null, 2)}\n`);
-    cache = next;
+    cache = null;
     return true;
   });
   writes = turn.catch(() => undefined);

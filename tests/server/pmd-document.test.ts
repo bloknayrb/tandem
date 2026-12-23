@@ -346,6 +346,16 @@ describe(".pmd open, edit and Save", () => {
     }
   });
 
+  it("agreeing to lose the edits also removes the older session, so the tab stays closed", async () => {
+    const { p, documentId } = await promptedAndDirty("older-session.pmd");
+    await saveSession(p, "pmd", getOrCreateDocument(documentId), { dirty: true });
+    const full = vi.spyOn(fs, "rename").mockRejectedValue(new Error("disk full"));
+    const agreed = await closeDocumentById(documentId, { discardUnsavedEdits: true });
+    full.mockRestore();
+    expect(agreed.success).toBe(true);
+    expect(await loadSession(p)).toBeNull();
+  });
+
   it("the editor's close anyway closes a dirty .pmd without keeping its edits", async () => {
     const p = await writeFixture("discarded.pmd", FILE);
     const opened = await openFromDisk(p);
