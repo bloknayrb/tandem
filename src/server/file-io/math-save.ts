@@ -49,9 +49,10 @@ function written(value: string, span: MathSpan, place: TextPlace): string {
     .map((line, i) => {
       // Below other lines that block would cut the paragraph in two, and leave
       // the backslash of a hard break above it as text.
-      if (ownLines && /^ {0,3}\$\$/.test(line)) return KEEP_IN_PARAGRAPH + line;
+      if (ownLines && /^ *\$\$/.test(line)) return KEEP_IN_PARAGRAPH + line;
       if (i === 0) return line;
       if (/^ {0,3}\$\$(?!\$)/.test(line)) return MAYBE_BLOCK_LINE + line;
+      if (/^ +\$\$(?!\$)/.test(line)) return KEEP_IN_PARAGRAPH + line;
       return startsBlock(line) ? KEEP_IN_PARAGRAPH + line : line;
     })
     .join("\n");
@@ -153,6 +154,31 @@ function standIn(value: string): string {
 }
 
 /**
+ * The dollars of prose that a backslash in the document keeps from making a
+ * formula (`$x\$ and $y$`). The escaper doubles that backslash and so frees the
+ * dollar: where that would make a formula in the file, the dollar is escaped too.
+ */
+function backslashedDollars(
+  value: string,
+  spans: readonly MathSpan[],
+): { from: number; to: number; out: string }[] {
+  if (!value.includes("\\$")) return [];
+  const inFormula = (at: number) => spans.some((s) => s.from <= at && at < s.to);
+  const held = [...value.matchAll(/(?<!\\)\\(?:\\\\)*\$/g)].filter((m) => !inFormula(m.index));
+  let freed = value;
+  for (const { 0: run, index } of held) {
+    freed = `${freed.slice(0, index)}${"-".repeat(run.length - 1)}${freed.slice(index + run.length - 1)}`;
+  }
+  const after = scanMath(freed);
+  if (after.length === spans.length && after.every((s, i) => s.from === spans[i].from)) return [];
+  return held.map(({ 0: run, index }) => ({
+    from: index,
+    to: index + run.length,
+    out: `${"\\\\".repeat(run.length - 1)}\\$`,
+  }));
+}
+
+/**
  * `value` with its formulas (and the dollars at `escapes`) swapped out for
  * numbered placeholders, and how to put them back, in the whole or in any part.
  */
@@ -175,6 +201,7 @@ export function shieldMath(
     to: s.to,
     out: written(value, s, place),
   }));
+  found.push(...backslashedDollars(value, spans));
   for (const from of escapes ?? []) {
     const n = dollarRun(value, from);
     found.push({ from, to: from + n, out: "\\$".repeat(n) });

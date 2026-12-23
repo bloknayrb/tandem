@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { describe, expect, it } from "vitest";
+import type * as Y from "yjs";
 import {
   FRONTMATTER_FLAVOURS,
   mdParser,
@@ -104,5 +105,20 @@ describe("math fuzz", () => {
     }
     expect(math).toBeGreaterThan(2000);
     expect(bad).toEqual([]);
+  });
+
+  it("gives a typed line of dollars and backslashes back as it was", () => {
+    const signs = ["$", "$", "\\", "x", " ", "5", "y"];
+    for (let seed = 0; seed < 5000; seed++) {
+      const next = mulberry32(seed);
+      const pick = () => signs[Math.floor(next() * signs.length)];
+      const middle = Array.from({ length: 3 + Math.floor(next() * 10) }, pick).join("");
+      const text = `a${middle.replace(/ +/g, " ")}b`;
+      const doc = makeMarkdownDoc("a");
+      const paragraph = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+      (paragraph.get(0) as Y.XmlText).insert(1, text.slice(1));
+      const out = saveMarkdown(doc);
+      expect(extractText(makeMarkdownDoc(out)), `seed ${seed}: ${out}`).toBe(text);
+    }
   });
 });

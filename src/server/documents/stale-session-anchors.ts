@@ -24,7 +24,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import * as Y from "yjs";
-import { scanMath } from "../../shared/math/scan.js";
+import { DOLLAR_REFERENCE, scanMath } from "../../shared/math/scan.js";
 import { withInternal } from "../../shared/origins.js";
 import type { SessionData } from "../../shared/types.js";
 import { contentHash, docHash } from "../annotations/doc-hash.js";
@@ -135,7 +135,8 @@ async function readBeforeMath(filePath: string): Promise<OldText | undefined> {
     const source = await readFile(filePath, "utf-8");
     const text = stripBom(toLf(source));
     // An escaped dollar can read differently too, so those count.
-    if (!/\$\$|\\\$|&(?:#|dollar;)/.test(text) && scanMath(text).length === 0) return undefined;
+    const mayDiffer = /\$\$|\\\$/.test(text) || DOLLAR_REFERENCE.test(text);
+    if (!mayDiffer && scanMath(text).length === 0) return undefined;
     const tree = await parseMarkdownTree(text, { math: false });
     const scratch = new Y.Doc();
     withInternal(scratch, () => loadMarkdownTree(scratch, source, tree));

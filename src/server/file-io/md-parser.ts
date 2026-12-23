@@ -5,6 +5,7 @@ import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { type Processor, unified } from "unified";
+import { DOLLAR_REFERENCE } from "../../shared/math/scan.js";
 import { parseWithMath } from "./md-math.js";
 
 // Split out of `markdown.ts` (which re-exports both) so the parse worker
@@ -42,8 +43,7 @@ function remarkMath(this: Processor, syntax: SyntaxExtension, tree: MdastExtensi
   data.fromMarkdownExtensions = [tree, ...(data.fromMarkdownExtensions ?? [])];
 }
 
-/** A dollar, or a character reference that could be one (`&#36;`, `&dollar;`). */
-const MAY_HOLD_DOLLAR = /\$|&(?:#|dollar;)/;
+const holdsDollar = (text: string): boolean => text.includes("$") || DOLLAR_REFERENCE.test(text);
 
 /**
  * Markdown parser shared by production and tests. Only `parse` is offered,
@@ -52,7 +52,7 @@ const MAY_HOLD_DOLLAR = /\$|&(?:#|dollar;)/;
 export const mdParser = {
   /** `math: false` reads formulas as prose, as the versions before document model 6 did. */
   parse(text: string, { math = true } = {}): Root {
-    if (!math || !MAY_HOLD_DOLLAR.test(text)) return processor.parse(text) as Root;
+    if (!math || !holdsDollar(text)) return processor.parse(text) as Root;
     return parseWithMath(
       text,
       (syntax, tree) => newProcessor().use(remarkMath, syntax, tree).parse(text) as Root,

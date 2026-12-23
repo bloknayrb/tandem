@@ -335,15 +335,22 @@ describe("formulas made in the editor", () => {
 
   it("reads back every formula whose lines could start a block", () => {
     const lines = ["- b", "1. b", "# b", "=", "---", "- | -", "***", "> b", "<b", "~~~", "$$"];
-    for (const line of ["  - b", "+ b", "01) b", "    - b", "        - b", ...lines]) {
+    for (const line of [
+      "  - b",
+      "+ b",
+      "01) b",
+      "    - b",
+      "     - b",
+      "        - b",
+      "    + b",
+      ...lines,
+    ]) {
       for (const f of line === "$$" ? [`$$a\n$$`] : [`$a\n${line} c$`, `$$a % c\n${line} d$$`]) {
         for (const text of [`x ${f} y`, `x ${f}\nB\nx ${f}`, `x\n${f}\nB\n${f}`]) {
           if (line === "$$" && text.endsWith(" y")) continue;
           const once = saved(typed([text]));
           expect(mathBlocks(once)).toEqual([]);
-          // A line typed with four spaces is safe as it is; reading it takes them for the save's.
-          const back = text.replace(/\n {4}(?= {0,3}-)/g, "\n");
-          expect(extractText(makeMarkdownDoc(once))).toBe(line === "        - b" ? text : back);
+          expect(extractText(makeMarkdownDoc(once))).toBe(text);
           expect(roundtrip(once)).toBe(once);
           const listed = `- ${once.replaceAll("\n", "\n  ")}`;
           expect(roundtrip(listed)).toBe(listed);
@@ -354,6 +361,14 @@ describe("formulas made in the editor", () => {
     const two = "A\n    $$\nx\n    $$\nB\n    $$\ny\n    $$";
     expect(roundtrip(two)).toBe(two);
     expect(roundtrip("Let $a % c\n    - b$ end")).toBe("Let $a % c\n    - b$ end");
+  });
+
+  it("makes no formula of a dollar behind a typed backslash", () => {
+    for (const text of [S`$x\$ and $y$`, S`$x\$`, S`a $x\\\$ b`, S`C:\$x and \$y`, S`$5 \$ 6$`]) {
+      const once = saved(typed([text]));
+      expect(extractText(makeMarkdownDoc(once)), once).toBe(text);
+      expect(roundtrip(once)).toBe(once);
+    }
   });
 
   it("indents no line that could not start a list here", () => {

@@ -9,6 +9,7 @@ import type {
 } from "micromark-util-types";
 import {
   canOpenAfter,
+  DOLLAR_REFERENCE,
   escapesToKeep,
   indexMathBlocks,
   isInlineMath,
@@ -311,7 +312,7 @@ function exitEscape(this: CompileContext, token: Token): void {
 /** `&#36;`, `&#x24;` and `&dollar;` escape a dollar as `\$` does. The value itself follows on exit. */
 function enterReference(this: CompileContext, token: Token): void {
   enterText.call(this, token);
-  if (/^&(?:#0*36|#[xX]0*24|dollar);$/.test(this.sliceSerialize(token))) noteEscapedDollar(this);
+  if (DOLLAR_REFERENCE.test(this.sliceSerialize(token))) noteEscapedDollar(this);
 }
 
 const mathFromMarkdown: MdastExtension = {

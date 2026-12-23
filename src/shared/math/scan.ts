@@ -21,6 +21,8 @@ export interface MathSpan {
 }
 
 const DOLLAR = "$";
+/** The character references that stand for a dollar: `&#36;`, `&#x24;`, `&dollar;`. */
+export const DOLLAR_REFERENCE = /&(?:#0*36|#[xX]0*24|dollar);/;
 /** ASCII only: Chinese and Japanese put a formula straight against a word. */
 const WORD = /[A-Za-z0-9]/;
 const DIGIT = /[0-9]/;
@@ -109,9 +111,9 @@ export function scanMath(text: string): MathSpan[] {
  * or heading's) in the middle of a paragraph. There a list needs a first item
  * with words in it, and a numbered one has to start at 1.
  */
-const BLOCK_START = String.raw` {0,3}(?:(?:[-+*]|0*1[.)])[ \t]+\S|#{1,6}(?:[ \t]|$)|=+[ \t]*$|[-:|][-:| \t]*$|(?:[*_][ \t]*){3,}$|>|<[A-Za-z!?/]|\x60{3}|~{3})`;
+const BLOCK_START = String.raw` *(?:(?:[-+*]|0*1[.)])[ \t]+\S|#{1,6}(?:[ \t]|$)|=+[ \t]*$|[-:|][-:| \t]*$|(?:[*_][ \t]*){3,}$|>|<[A-Za-z!?/]|\x60{3}|~{3})`;
 const STARTS_BLOCK = new RegExp(`^${BLOCK_START}`);
-const INDENTED_BLOCK_START = new RegExp(`\n {4}(?=${BLOCK_START}| {0,3}\\$\\$(?!\\$))`, "gm");
+const INDENTED_BLOCK_START = new RegExp(`\n {4}(?=${BLOCK_START}| *\\$\\$(?!\\$))`, "gm");
 
 /**
  * Four spaces in front of a line keep it in its paragraph whatever it starts
@@ -122,7 +124,11 @@ export function startsBlock(line: string): boolean {
   return STARTS_BLOCK.test(line);
 }
 
-/** A formula as the document holds it: without the spaces `KEEP_IN_PARAGRAPH` puts in the file. */
+/**
+ * A formula as the document holds it: without the spaces `KEEP_IN_PARAGRAPH`
+ * puts in the file. The save adds them whatever the line's own indent is, so
+ * that taking four off always gives the line back.
+ */
 export function readFormula(source: string): string {
   return source.replace(INDENTED_BLOCK_START, "\n");
 }
