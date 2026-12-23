@@ -150,6 +150,15 @@ function settingsTargetProps(section: Parameters<typeof settingsSection>[0]) {
   return { initialTabId: target.page, initialSectionId: target.section };
 }
 
+it("reads the app's details once per opening, not on every settings write", async () => {
+  const view = mount();
+  const reads = () =>
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(API_INFO)).length;
+  expect(reads()).toBe(1);
+  await view.rerender({ settings: { ...loadSettings(), reduceMotion: true } });
+  expect(reads()).toBe(1);
+});
+
 describe("moving inside Settings", () => {
   it("jumps across pages, and again within the same page", async () => {
     const { goTo, heading, page } = mountWithGoTo();
@@ -166,12 +175,16 @@ describe("moving inside Settings", () => {
 
   it("lands on the last of two quick choices", async () => {
     const { goTo, heading } = mountWithGoTo();
+    const focused: EventTarget[] = [];
+    const onFocus = (e: FocusEvent) => focused.push(e.target as EventTarget);
+    document.addEventListener("focusin", onFocus);
     goTo(settingsSection("contrast"));
     goTo(settingsSection("annotation-patterns"));
     await tick();
     await tick();
-    expect(document.activeElement).toBe(heading("annotation-patterns"));
-    expect(heading("contrast")?.hasAttribute("data-reached")).toBe(false);
+    document.removeEventListener("focusin", onFocus);
+    // The first was dropped, not reached and then left.
+    expect(focused).toEqual([heading("annotation-patterns")]);
   });
 
   it("drops a jump when Settings closes before it lands", async () => {
@@ -196,6 +209,7 @@ describe("moving inside Settings", () => {
     goTo(settingsSection("server-advanced"));
     await tick();
     expect(details().open).toBe(true);
+    expect(document.activeElement).toBe(heading("server-advanced"));
 
     // It starts closed again on the next visit.
     goTo({ page: "editor" });
@@ -225,6 +239,9 @@ describe("moving inside Settings", () => {
     await fireEvent.click(find("settings-modal-narrow-hamburger") as HTMLElement);
     await fireEvent.click(find("settings-modal-tab-editor") as HTMLElement);
     await tick();
+    // A browser blurs the hidden button to nowhere, which starts the recovery.
+    document.dispatchEvent(new FocusEvent("focusout", { relatedTarget: null }));
+    await afterNextFrame();
     const name = container.querySelector<HTMLElement>("[data-settings-page-name]");
     expect(name?.textContent?.trim()).toBe("Editor");
     expect(document.activeElement).toBe(name);
@@ -232,6 +249,18 @@ describe("moving inside Settings", () => {
 });
 
 describe("staying where a jump landed", () => {
+  it("keeps the marker when the window loses focus, and drops it when the heading does", async () => {
+    const { goTo, heading, find } = mountWithGoTo();
+    goTo(settingsSection("contrast"));
+    await tick();
+    const reached = heading("contrast") as HTMLElement;
+    // Switching windows: a blur with the heading still the active element.
+    reached.dispatchEvent(new FocusEvent("blur"));
+    expect(reached.hasAttribute("data-reached")).toBe(true);
+    find("settings-modal-tab-editor")?.focus();
+    expect(reached.hasAttribute("data-reached")).toBe(false);
+  });
+
   it("does not treat a focused heading as lost focus, but recovers from a removed one", async () => {
     const { goTo, heading, find } = mountWithGoTo();
     goTo(settingsSection("contrast"));
@@ -302,7 +331,7 @@ describe("staying where a jump landed", () => {
       expect(document.activeElement).toBe(heading("contrast"));
     });
 
-    it.each(["wheel", "keydown", "pointerdown"])(
+    it.each(["wheel", "touchmove", "keydown", "pointerdown"])(
       "leaves the pane alone after a %s",
       async (type) => {
         const { find } = await land();
@@ -311,6 +340,24 @@ describe("staying where a jump landed", () => {
         expect(scrolls).not.toHaveBeenCalled();
       },
     );
+
+    it("stops following when Settings closes, and after a few seconds", async () => {
+      const view = await land();
+      await view.rerender({ open: false });
+      expect(disconnected).toBeGreaterThan(0);
+      view.unmount();
+
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        await land();
+        vi.advanceTimersByTime(4000);
+        expect(disconnected).toBe(0);
+        vi.advanceTimersByTime(2000);
+        expect(disconnected).toBeGreaterThan(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
 
     it("leaves the pane alone once focus has moved on", async () => {
       const { find } = await land();

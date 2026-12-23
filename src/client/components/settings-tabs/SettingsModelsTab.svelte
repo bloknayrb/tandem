@@ -787,9 +787,9 @@ async function cancelDelete(id: string) {
         {@const bucket = grouped.get(provider) ?? []}
         {#if bucket.length > 0}
           <div>
-            <div class="settings-section-label">
+            <h3 class="settings-section-label">
               {providerHeading(provider)}
-            </div>
+            </h3>
             <div style="display: flex; flex-direction: column; gap: 4px;">
               {#each bucket as entry, i (entry.id)}
                 {@const unusableProvider = !isLocalProvider(entry.provider)}

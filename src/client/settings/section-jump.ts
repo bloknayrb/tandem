@@ -7,9 +7,18 @@ const REACHED = "data-reached";
 /** Any of these is the user taking over, so nothing may move under them. */
 const TAKEOVER_EVENTS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
 
+/** How long a section's page may keep loading before a shift is the user's. */
+const LATE_CONTENT_MS = 5000;
+
 function markReached(heading: HTMLElement): void {
   heading.setAttribute(REACHED, "");
-  heading.addEventListener("blur", () => heading.removeAttribute(REACHED), { once: true });
+  const onBlur = () => {
+    // Switching windows blurs it too, and it is still focused on return.
+    if (document.activeElement === heading) return;
+    heading.removeAttribute(REACHED);
+    heading.removeEventListener("blur", onBlur);
+  };
+  heading.addEventListener("blur", onBlur);
 }
 
 /** Open the disclosures a section sits in, and the one it consists of. */
@@ -38,7 +47,9 @@ export function createSectionJump(opts: {
 
   /**
    * Content that arrives late above the heading pushes it away. Put it back
-   * once, and only while the user is still on it and has not taken over.
+   * once, and only while the user is still on it and has not taken over. The
+   * time limit covers a takeover no event reports, such as a screen reader
+   * moving its own cursor.
    */
   function watchForLateContent(heading: HTMLElement): void {
     const dialog = opts.dialog();
@@ -52,7 +63,9 @@ export function createSectionJump(opts: {
       stop();
       heading.scrollIntoView({ block: "start", behavior: "instant" });
     });
+    const expiry = setTimeout(stop, LATE_CONTENT_MS);
     function stop(): void {
+      clearTimeout(expiry);
       observer.disconnect();
       for (const type of TAKEOVER_EVENTS) dialog?.removeEventListener(type, stop, true);
       stopWatching = null;

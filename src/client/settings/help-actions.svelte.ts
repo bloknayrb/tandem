@@ -20,7 +20,7 @@ export function createHelpActions(opts: {
   /** The page the user is looking at, or `null` while Settings is closed. */
   page: () => string | null;
   onClose: () => void;
-  notify: (severity: "error", message: string) => void;
+  notifyError: (message: string) => void;
   onReplayTutorial: () => ((resetSeedIds: readonly string[]) => void) | undefined;
 }) {
   function createAction(perform: () => Promise<Outcome>): HelpAction & { clearError(): void } {
@@ -47,8 +47,8 @@ export function createHelpActions(opts: {
         } else if (startedOn !== null && opts.page() === startedOn) {
           error = result.error;
         } else {
-          // The place that would have shown it is gone.
-          opts.notify("error", result.error);
+          // They moved on, so a message beside the button could go unseen.
+          opts.notifyError(result.error);
         }
       },
     };
@@ -99,9 +99,9 @@ export function createHelpActions(opts: {
   const replay = createAction(handleReplayTutorial);
 
   return {
-    changelog: changelog as HelpAction,
-    license: license as HelpAction,
-    replay: replay as HelpAction,
+    changelog,
+    license,
+    replay,
     /** Whether this copy's license text is a file `/api/open` accepts. */
     get licenseOpenable() {
       return licensePath !== undefined;

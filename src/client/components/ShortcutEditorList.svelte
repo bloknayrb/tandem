@@ -199,7 +199,7 @@ const kbdStyle =
 
   {#each fixedRegistrySections as section (section.title)}
     <section>
-      <div class="settings-section-label">{section.title} (fixed)</div>
+      <h3 class="settings-section-label">{section.title} (fixed)</h3>
       <div
         style="display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px 14px; align-items: center;"
       >
@@ -212,7 +212,7 @@ const kbdStyle =
   {/each}
 
   <section>
-    <div class="settings-section-label">Other (fixed)</div>
+    <h3 class="settings-section-label">Other (fixed)</h3>
     <div
       style="display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px 14px; align-items: center;"
     >

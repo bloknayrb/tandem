@@ -3,8 +3,8 @@ import type { SettingsTabId } from "./ids";
 /**
  * Every place inside Settings that a button, link or result can point at.
  *
- * Fixed text only: no value, path, key or endpoint belongs here. A section's id
- * is stable; its page and label are what a reorganization changes.
+ * Fixed text only: no value, path, key or endpoint belongs here. Nothing stores
+ * a section's id, so sections can be merged or renamed freely.
  * `tests/client/settings-destinations.test.ts` mounts each page and fails on a
  * row with no heading, or a heading with no row.
  */

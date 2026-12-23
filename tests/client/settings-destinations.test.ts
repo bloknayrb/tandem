@@ -36,6 +36,7 @@ vi.mock(import("../../src/client/cowork/cowork-invoke"), async (importOriginal) 
 }));
 
 const { default: SettingsModal } = await import("../../src/client/components/SettingsModal.svelte");
+const { licenseStore } = await import("../../src/client/hooks/useLicense.svelte");
 const { DEFAULT_SETTINGS_TABS } = await import("../../src/client/settings/tabs");
 
 let claudeCode = false;
@@ -97,7 +98,7 @@ const NEEDS_CLAUDE_CODE: SettingsSectionId[] = [
   "tandem-claude",
   "real-time-updates",
 ];
-/** Shown only with a license to remove, which `settings-license-tab.test.ts` covers. */
+/** Shown only with a license to remove; checked on its own below. */
 const NEEDS_LICENSE: SettingsSectionId[] = ["remove-license"];
 
 describe("settings destinations", () => {
@@ -122,6 +123,9 @@ describe("settings destinations", () => {
         expect(expected.length).toBeGreaterThan(0);
 
         const { sections } = mountPage(page);
+        // Let every read that can add a section land first: a wrong extra row
+        // would otherwise arrive after the comparison had already passed.
+        for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
         await waitFor(() =>
           expect(
             sections()
@@ -138,6 +142,19 @@ describe("settings destinations", () => {
       },
     );
   }
+
+  it("gives the license-removal section its row's heading", () => {
+    licenseStore.set({
+      gateActive: true,
+      status: "licensed",
+      updateWindowCurrent: true,
+      license: { email: "paying@example.com", type: "personal" },
+    });
+    const { sections } = mountPage("license");
+    const removal = sections().find((s) => s.id === "remove-license");
+    expect(removal?.heading?.textContent?.trim()).toBe(SETTINGS_SECTIONS["remove-license"].label);
+    licenseStore.set({ gateActive: false, status: "trial", updateWindowCurrent: false });
+  });
 
   it("covers every page, and names only pages that exist", () => {
     const pages = new Set(Object.values(SETTINGS_SECTIONS).map((s) => s.page));

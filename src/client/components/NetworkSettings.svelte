@@ -215,7 +215,7 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
      Disclosure state is ephemeral by design (resets on each settings open).
      See PR 6 description for rationale. -->
 <SettingsSection id="server-advanced">
-<CollapsibleSection label="Show advanced settings" testid="network-advanced">
+<CollapsibleSection label="Advanced settings" testid="network-advanced">
   <!-- Loopback Port (HTTP only, read-only — port changes require CLI/server restart) -->
   {#if isHttp}
     <div>

@@ -102,7 +102,7 @@ const help = createHelpActions({
   appInfo,
   page: () => (open ? activeTabId : null),
   onClose: () => onClose(),
-  notify: (severity, message) => notify(severity, message),
+  notifyError: (message) => notify("error", message),
   onReplayTutorial: () => onReplayTutorial,
 });
 // W9: narrow-viewport sidebar drawer. At <860px the sidebar collapses out
@@ -987,15 +987,15 @@ $effect(() => {
     max-width: 620px;
   }
 
-  /* Shared section-label style consumed by every tab body
-     (SettingsAboutTab, SettingsClaudeCodeTab, SettingsCollaborationTab,
-     SettingsShortcutsTab). `:global` so the class survives the scoping
-     transform applied to tab body components. */
+  /* The quieter label pages use below a section's own heading
+     (SettingsSection). `:global` so the class survives the scoping transform
+     applied to page components. It sits on headings too, hence the full
+     margin. */
   :global(.settings-section-label) {
     font-size: 11px;
     font-weight: 600;
     color: var(--tandem-fg);
-    margin-bottom: 6px;
+    margin: 0 0 6px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
   }

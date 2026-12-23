@@ -1,7 +1,6 @@
 <script lang="ts">
 import { USER_NAME_MAX_LEN } from "../../../shared/constants";
 import { createUserName } from "../../hooks/useUserName.svelte";
-import { sectionHeadingId } from "../../settings/destinations";
 import { disabledControlStyle } from "../../utils/colors";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsSection from "./SettingsSection.svelte";
@@ -25,10 +24,10 @@ $effect(() => {
 });
 </script>
 
-<SettingsSection id="display-name">
+<SettingsSection id="display-name" labelFor="settings-modal-display-name">
   <input
     bind:this={inputEl}
-    aria-labelledby={sectionHeadingId("display-name")}
+    id="settings-modal-display-name"
     data-testid="settings-modal-display-name"
     type="text"
     value={nameInput}

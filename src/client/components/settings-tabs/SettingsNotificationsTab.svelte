@@ -9,7 +9,6 @@ import {
   watchWebNotificationPermission,
   webNotificationPermission,
 } from "../../notifications/web-notifier";
-import { sectionHeadingId } from "../../settings/destinations";
 import { disabledControlStyle } from "../../utils/colors";
 import LiveRegion from "../LiveRegion.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
@@ -225,10 +224,10 @@ function sendTest(): void {
   </div>
 </div>
 
-<SettingsSection id="reply-sound">
+<SettingsSection id="reply-sound" labelFor="notifications-sound-select">
   <div style="display: flex; align-items: center; gap: var(--tandem-space-2);">
     <select
-      aria-labelledby={sectionHeadingId("reply-sound")}
+      id="notifications-sound-select"
       data-testid="notifications-sound-select"
       value={ctx.settings.chatSound}
       disabled={ctx.readOnly}
