@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An unchanged document no longer shows the unsaved dot after a slow start.** When a document took more than half a second to load into its tab, its first load was taken for an edit.
 - **Desktop: line breaks and spaces show as they are.** The desktop app left out some of the editor's basic styling, so a `.pmd` table's source and other source blocks ran together on one line. Typing two spaces in a row could also save one of them as a no-break space, which looks the same but doesn't match an ordinary space in a search. Such characters already in a file stay until you retype them.
 - **Stopping the server saves your open documents (macOS and Linux).** Ending `tandem` with Ctrl+C, a stop signal or by closing its terminal window could quit before the open documents, unsaved edits and chat were saved, so the next start came up without them. On Windows, `tandem` no longer ends the server at once on Ctrl+C, and waits for it to save.
+- **Windows 11: no more light line along the top of the window.** Windows was still drawing the first row or two of its own title bar above Tandem's, with a Close button you could click there. Tandem's window now reaches the top edge.
+- **Console theme: no more dark line through the bars at the top and bottom.** It showed at some display scales and zoom levels.
 
 ## [1.2.0] - 2026-12-23
 

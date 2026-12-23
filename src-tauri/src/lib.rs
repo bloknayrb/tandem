@@ -100,6 +100,9 @@ mod cowork_meta;
 // `WebviewWindow::set_theme` there.
 #[cfg(target_os = "windows")]
 mod win_app_mode;
+// The Windows window frame.
+#[cfg(target_os = "windows")]
+mod win_chrome;
 
 // Windows-only: kill-on-job-close ownership so the sidecar dies with the shell
 // even on ungraceful exit (taskkill / crash / dev-runner restart). See #987.
@@ -1193,6 +1196,13 @@ pub fn run() {
         ));
     }
 
+    // Ready hooks run in registration order, so this has to come before the
+    // window-state plugin below. See `win_chrome.rs`.
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.plugin(win_chrome::plugin());
+    }
+
     builder
         // Blocks reload shortcuts (F5, Ctrl+F5, Shift+F5, Ctrl+R, Ctrl+Shift+R) only.
         // DevTools, Find, Print, and right-click are preserved. Fixes #541.
@@ -1791,7 +1801,10 @@ pub fn run() {
                 // window-event handler since snap/maximize resets the corner
                 // preference.
                 #[cfg(target_os = "windows")]
-                apply_window_chrome(&main_window);
+                {
+                    win_chrome::warn_if_frame_proc_missing();
+                    win_chrome::apply_window_chrome(&main_window);
+                }
             } else {
                 log::warn!("main window not found at theme-seed time — useTauriTheme bridge will handle initial theme");
             }
@@ -1808,7 +1821,7 @@ pub fn run() {
             // No-op on non-Windows; `apply_window_chrome` is Windows-only.
             #[cfg(target_os = "windows")]
             if matches!(event, tauri::WindowEvent::Resized(_)) {
-                apply_window_chrome(window);
+                win_chrome::apply_window_chrome(window);
             }
             if matches!(event, tauri::WindowEvent::Focused(true))
                 && window.label() == MAIN_WINDOW_LABEL
@@ -2340,97 +2353,6 @@ fn copy_sample_files(handle: &tauri::AppHandle) -> Result<(), String> {
     }
 
     Ok(())
-}
-
-/// Abstracts over the Tauri window types that expose a native `hwnd()` on
-/// Windows. `setup()` hands us a `WebviewWindow`; the `on_window_event` handler
-/// hands us a `Window`. Both expose `hwnd()` returning a `windows`-crate `HWND`
-/// (`pub struct HWND(pub *mut core::ffi::c_void)`); `.0` extracts the raw pointer,
-/// which is the same underlying type as `windows-sys`'s `type HWND = *mut c_void`,
-/// so no cast is needed at either end.
-#[cfg(target_os = "windows")]
-trait RawHwnd {
-    fn raw_hwnd(&self) -> Result<*mut core::ffi::c_void, String>;
-}
-
-#[cfg(target_os = "windows")]
-impl RawHwnd for tauri::WebviewWindow {
-    fn raw_hwnd(&self) -> Result<*mut core::ffi::c_void, String> {
-        self.hwnd().map(|h| h.0).map_err(|e| e.to_string())
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl RawHwnd for tauri::Window {
-    fn raw_hwnd(&self) -> Result<*mut core::ffi::c_void, String> {
-        self.hwnd().map(|h| h.0).map_err(|e| e.to_string())
-    }
-}
-
-/// Force rounded window corners and suppress the borderless-window outline via
-/// the Desktop Window Manager. Windows-only; a no-op stub on every other OS so
-/// call sites stay platform-agnostic. See issue #984.
-///
-/// Windows 11 rounds normal windows by default but **squares the corners when
-/// the window is snapped or maximized**, and the `decorations: false`
-/// borderless window can draw a thin 1px outline. We explicitly opt in to
-/// `DWMWCP_ROUND` (so snapped/maximized windows stay rounded) and set the
-/// border color to `DWMWA_COLOR_NONE` (so no outline is drawn). Both attributes
-/// reset on some window-state transitions, so this is invoked at setup AND
-/// re-asserted from the window-event handler on `Resized`.
-///
-/// All DWM calls are best-effort: a failing `DwmSetWindowAttribute` (e.g. an
-/// older Windows 10 build that predates these attributes — they require Win11
-/// build 22000+) is silently ignored so startup is never aborted. A `debug`-level
-/// log is emitted, but the shipping log filter is Info/Warn (and the log plugin is
-/// absent under the `devtools` feature), so in practice the failure leaves no trace
-/// — that is intentional: a pre-Win11 fallback is expected, not actionable.
-///
-/// Generic over the window type so it accepts both the `WebviewWindow` from
-/// `setup()` and the `Window` delivered to the `on_window_event` handler — both
-/// expose `hwnd()` on Windows.
-#[cfg(target_os = "windows")]
-fn apply_window_chrome<W: RawHwnd>(window: &W) {
-    use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-    };
-
-    let hwnd: HWND = match window.raw_hwnd() {
-        Ok(v) => v,
-        Err(e) => {
-            log::warn!("apply_window_chrome: hwnd() unavailable: {e}");
-            return;
-        }
-    };
-
-    // SAFETY: `hwnd` is a live top-level window handle owned by this process for
-    // the lifetime of the call. Each attribute value is a stack local whose size
-    // we pass exactly; DwmSetWindowAttribute only reads `cbAttribute` bytes.
-    unsafe {
-        let corner_pref: i32 = DWMWCP_ROUND;
-        let hr = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-            std::ptr::addr_of!(corner_pref).cast(),
-            std::mem::size_of::<i32>() as u32,
-        );
-        if hr != 0 {
-            log::debug!("DwmSetWindowAttribute(CORNER_PREFERENCE) failed: hr=0x{hr:08x}");
-        }
-
-        let border_color: u32 = DWMWA_COLOR_NONE;
-        let hr = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR as u32,
-            std::ptr::addr_of!(border_color).cast(),
-            std::mem::size_of::<u32>() as u32,
-        );
-        if hr != 0 {
-            log::debug!("DwmSetWindowAttribute(BORDER_COLOR) failed: hr=0x{hr:08x}");
-        }
-    }
 }
 
 /// Invoked from `TitleBar.svelte` after the WebView page has loaded.
