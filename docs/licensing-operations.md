@@ -455,12 +455,16 @@ is what makes the Worker's revoke reach it, on both the matched path and the
      finds the tombstone, revokes every indexed key and raises an
      `-unmatched` notice.
    - A record with `"refunded": false`: use its `type`, and its `email`
-     unless erased (below) or your support records hold a "wrong address" note
-     for the order (§2b): then use the address in the note.
+     unless erased (below).
    - No record: use type `grandfathered` if the buyer's Paddle email is in
      your own copy of the `GRANDFATHER_EMAILS` list (§1b; the secret can't be
      read back), otherwise `personal` (the rule
      "Restore by hand" uses for a key it finds under the index).
+
+   Whatever the record says, if your support records hold a "wrong address"
+   note for the order (§2b), sign to the corrected address, from the support
+   thread the note names, in place of any address step 2 gives. If that
+   thread is gone, treat the request as a new §2b.
 2. Sign with that type and **no `--expires`**, with the §1a KV environment
    set:
 
@@ -553,12 +557,15 @@ re-send.
    receipt, so nothing printed on a receipt proves anything, the order number
    included. Require all of these:
    - The order number (`txn_…`), which `tandem.ink/thanks` shows after
-     checkout. Use it to open the transaction in Paddle.
+     checkout, in that browser tab only. Use it to open the transaction in
+     Paddle. If they closed the page, find the transaction by its date and the
+     address they think they typed, and ask for one more detail (below).
    - That the order's address is a plausible slip of the one they want the key
      sent to (`gmial.com`, a dropped letter). If it isn't, such as an old
-     address a wallet filled in, ask for two of the details below, not one.
-   - A detail the transaction shows and the receipt doesn't. Compare the two
-     before you ask, and never ask for a card number.
+     address a wallet filled in, ask for one more detail (below).
+   - One detail that the transaction shows and the receipt doesn't, plus one
+     more for each case above that applies. Compare the two before you ask,
+     and never ask for a card number.
 
    Say only whether it matches, never what the record says. If it doesn't,
    issue nothing and refund nothing, because a full refund revokes the real
@@ -566,21 +573,28 @@ re-send.
    (`https://paddle.net`).
 2. **Check the new address works**: write to it and wait for a reply. A second
    typo would repeat the problem.
-3. **Sign and index a new key** by following §2a, signing to that address in
-   step 2 instead of the one on the order. Do every other step.
-4. **Record it.** In your support records, beside §2a's entry, write "wrong
-   address, replaced by `<new licenseId>`, use `<new address>`". §2a step 1
-   looks for this note, so a later replacement isn't sent to the wrong address.
-5. **Stop updates for the first key**, if §2a step 1 found a `licenseId`: write
-   its tombstone (§7, "Revoking updates") and record it as revoked for another
-   reason. Its AI features keep working for anyone who holds it, because a paid
-   key is only checked by its signature. A Paddle redelivery of the order
-   switches its updates back on, which isn't worth chasing.
+3. **Stop the automated email**, if the ledger record reads
+   `"emailSent": false`: put the whole record back with only that changed to
+   `true`, as in "Revoke by hand" step 1 (§7). Otherwise every Paddle retry
+   sends the key to the wrong address again, and the delivery check keeps
+   alerting. Change nothing else in the record: a refund finds the order by its
+   number, and revokes every key on it.
+4. **Sign and index a new key** by following §2a, signing to the new address.
+   In §2a step 3, before the key is sent, also record:
+   - for the order: "wrong address, replaced by `<new licenseId>`", with a
+     pointer to the support thread. Don't copy the address itself: the ledger
+     and its backups are the only records meant to hold buyers' addresses
+     ([data-locations.md](data-locations.md#if-you-buy-a-license-what-the-seller-keeps)).
+   - for every earlier key on the order signed to the wrong address (the
+     ledger's `licenseId`, and any under `txnlic:live:<txn_id>:`): "wrong
+     address, leave revoked".
+5. **Stop updates for those earlier keys**: write each one's tombstone (§7,
+   "Revoking updates"). Their AI features keep working for anyone who holds
+   them, because a paid key is only checked by its signature. A Paddle
+   redelivery of the order switches the ledger key's updates back on, which
+   isn't worth chasing.
 6. **Send the receipt too**, if they want it: attach the invoice PDF from the
    transaction in Paddle.
-
-Leave the ledger record as it is. A refund finds the order by its number, and
-revokes both keys.
 
 ## 3. The L3 update endpoint (Cloudflare — owner-deployed)
 
@@ -2096,8 +2110,8 @@ cannot revoke again, keep the note, and delete the notice.
      entitlement (as for a `txnlic:` key on a tombstone, in "Restore by
      hand" below; for one whose value reads `hand-issued`, the value your
      support records hold, §2a step 3, as "Restore by hand" step 2 reads it,
-     and leave revoked one they mark "aborted, never sent" or revoked for
-     another reason, never using it as the record's `licenseId`) instead of minting a second
+     and leave revoked one they mark "aborted, never sent", "wrong address"
+     (§2b) or revoked for another reason, never using it as the record's `licenseId`) instead of minting a second
      key, and rewrite the record from it rather than deleting it: from the
      Worker's key (empty value) if there is one. With only a hand-signed key,
      rewrite it only if the value your support records hold for that key is
@@ -2181,6 +2195,9 @@ those notices too.
 
 ### Restore by hand
 
+Throughout this section, leave revoked any `licenseId` your support records
+mark "wrong address, leave revoked" (§2b), the ledger's own included.
+
 For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 `credit-reverse`, `adjustment-reversed`):
 
@@ -2188,8 +2205,7 @@ For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 2. Re-`PUT` the live entitlement for the ledger's `licenseId` and every
    `licenseId` under `txnlic:live:<txn_id>:`. For an id whose `txnlic:` value reads `hand-issued` (§2a), write the value your support records hold for
    it, verbatim, unless they mark it "aborted, never sent" or revoked for
-   another reason: leave that one revoked. The same goes for the ledger's own
-   `licenseId` when they mark it "wrong address" (§2b). If the recorded value is "absent"
+   another reason: leave that one revoked. If the recorded value is "absent"
    or "unknown (already revoked)" (a key backfilled under §2a), write what
    `scripts/sign-license.ts` would have, from the recorded `expiresAt`,
    `type` and `version`, as the tombstone paragraph below describes. For every other id the value is fully derivable from
