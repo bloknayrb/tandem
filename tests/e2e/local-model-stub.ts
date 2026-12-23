@@ -26,6 +26,8 @@ export type StubMode = { kind: "reply"; text: string } | { kind: "status"; code:
 export interface StubRequest {
   method: string;
   path: string;
+  /** The `Authorization` header, or undefined when none was sent. */
+  authorization?: string;
   /** The parsed JSON body, or the raw text when it was not JSON. */
   body: unknown;
 }
@@ -61,7 +63,12 @@ export async function startStubModel(): Promise<StubModel> {
         // Kept as text: a test can still see what arrived.
       }
       const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
-      requests.push({ method: req.method ?? "", path, body });
+      requests.push({
+        method: req.method ?? "",
+        path,
+        authorization: req.headers.authorization,
+        body,
+      });
 
       if (req.method !== "POST" || path !== COMPLETIONS) {
         res.writeHead(404, { "content-type": "application/json" });

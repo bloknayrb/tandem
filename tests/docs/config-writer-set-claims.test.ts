@@ -420,6 +420,8 @@ const DURABLE_WRITER_FILES: Record<string, number> = {
   // the accepted #1599 scope is unchanged.
   "src/server/models/chat-answerer.ts": 7,
   "src/server/models/store.ts": 1,
+  // `model-keys.json`, a local model's API keys (#2778).
+  "src/server/models/model-keys.ts": 1,
   // 4th is `touchSession`, which rewrites one metadata field of a session
   // record in SESSION_DIR; 5th is `restampMovedSession`'s `atomicWrite`, which
   // rewrites the stored path of a session moved from a short spelling's key

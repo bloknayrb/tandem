@@ -11,10 +11,13 @@
  *                                       file (`models.json`). The client's
  *                                       localStorage→server reconcile and CRUD
  *                                       write-through (M2) target this.
- *   POST   /api/models/secrets/:ref   — store an outbound provider API key in
- *                                       the OS keychain under `ref` (service
- *                                       `tandem-models`).
- *   DELETE /api/models/secrets/:ref   — remove a stored key.
+ *   POST   /api/models/secrets/:ref   — save a local model's API key under
+ *                                       `ref` (`model-keys.ts`, #2778). Body
+ *                                       `{ secret, endpoint }`; the key is
+ *                                       sent to that endpoint's origin only.
+ *   DELETE /api/models/secrets/:ref   — remove a saved key, and any cloud key
+ *                                       an earlier version left in the OS
+ *                                       keychain (`tandem-models`).
  *
  *   GET    /api/models/local-settings — whether local models may comment and
  *                                       suggest (#1123). Loopback, and
@@ -29,13 +32,12 @@
  *                                       `{ answerer: "claude" | "local" }`.
  *
  * **Secrets never travel back to the client.** There is intentionally no
- * `GET .../secrets/:ref` route — only server-side code reads the plaintext when
- * proxying an outbound request. Only the opaque `apiKeyRef` is persisted; the
+ * `GET .../secrets/:ref` route — only server-side code reads the plaintext, to
+ * call the model's server. Only the opaque `apiKeyRef` is persisted; the
  * registry file itself holds no plaintext (the schema is `.strict()`).
  *
- * **The three POSTs that decide what a local model does accept a request only
- * from Tandem's own window** (#2404): `POST /api/models`,
- * `POST /api/models/local-settings` and `POST /api/models/chat-answerer` test the browser-set `Origin` against
+ * **Every write here is accepted only from Tandem's own window** (#2404, and
+ * the secrets routes since #2778): they test the browser-set `Origin` against
  * Tandem's own page origins exactly (`own-window.ts`), not against the shared
  * allowlist, which admits any `127.0.0.1` port. The decision is made before
  * the body is read by the pre-parse router (`api-body-preparse.ts`) — that
@@ -43,12 +45,11 @@
  * registration made without it (a test's bare app) parses, then refuses. The
  * handler makes the same decision again: it is what learns how the write got
  * in, and what stands if the router is ever absent.
- * The secrets routes stay on the shared allowlist: a stored key does not change
- * which model answers or where text is sent.
+ * `DELETE` has no body and is not in that router, so its handler's test is the
+ * only one.
  *
- * The other mutating routes mirror `src/server/integrations/api-routes.ts`'s
- * gating — origin allowlist + loopback-for-mutation, and (registry route) a
- * `.strict()` safeParse defense-in-depth. `POST` (not `PUT`): `Access-Control-Allow-Methods`
+ * Then loopback-for-mutation, and (registry route) a `.strict()` safeParse
+ * defense-in-depth. `POST` (not `PUT`): `Access-Control-Allow-Methods`
  * omits PUT, so a PUT preflight from the cross-origin `tauri.localhost` client
  * would be rejected. The keychain is scoped to a separate service
  * (`tandem-models`, `KEYCHAIN_SERVICE_MODELS`) so refs can't cross over with
@@ -82,17 +83,16 @@ import {
   type ModelsGetResponse,
   type ModelsPostResponse,
 } from "../../shared/models/contract.js";
+import { isSendableApiKey, LOCAL_API_KEY_MAX_LENGTH } from "../../shared/models/local-api-key.js";
+import { endpointOrigin } from "../../shared/models/local-endpoint.js";
 import { isLoopback } from "../auth/middleware.js";
-import {
-  assertLoopbackForMutation,
-  assertOriginAllowlisted,
-  sendKeychainError,
-} from "../integrations/api-routes.js";
+import { assertLoopbackForMutation } from "../integrations/api-routes.js";
 import type { Keychain } from "../integrations/keychain.js";
 import type { Handler } from "../mcp/routes/_shared.js";
 import { chatAnswerer, setChatAnswerer } from "./chat-answerer.js";
 import { isLocalModelEditingEnabled, setLocalModelEditing } from "./local-model-settings.js";
 import { LOCAL_RUN_GENERATION } from "./local-run-generation.js";
+import { deleteModelKey, saveModelKey } from "./model-keys.js";
 import { mayReadOwnWindowSetting, type OwnWindowPolicy, refuseNotOwnWindow } from "./own-window.js";
 import {
   getCachedModelsFile,
@@ -106,9 +106,10 @@ import { ModelsFileSchema } from "./schema.js";
 export const API_MODELS_SECRET = "/api/models/secrets/:ref";
 
 export interface ModelsRoutesDeps {
+  /** Holds only cloud keys an earlier version saved; never read, only deleted from. */
   keychain: Keychain;
   /**
-   * Decides whether a request to one of the two settings POSTs comes from
+   * Decides whether a request to one of these writes comes from
    * Tandem's own window (#2404). Required: a registration without it would
    * have to fall back to something, and every fallback is wider.
    */
@@ -132,10 +133,9 @@ export interface ModelsRoutesDeps {
 
 // Ref / secret bounds. Refs are client-chosen but server-validated against
 // `REF_CHAR_CLASS` so a malformed value (path traversal, oversized blob) is
-// rejected before reaching the native keychain backend.
+// rejected before reaching the key file or the native keychain backend.
 const REF_CHAR_CLASS = /^[A-Za-z0-9_-]+$/;
 const REF_MAX_LENGTH = 64;
-const SECRET_MAX_LENGTH = 8192;
 
 function isValidRef(ref: unknown): ref is string {
   return (
@@ -536,44 +536,68 @@ function makePostModelsHandler(ownWindow: OwnWindowPolicy): Handler {
 
 function makePostSecretHandler(deps: ModelsRoutesDeps): Handler {
   return async (req: Request, res: Response) => {
-    if (assertOriginAllowlisted(req, res, API_MODELS_SECRET)) return;
+    if (deps.ownWindow.classify(req) === null) {
+      refuseNotOwnWindow(res);
+      return;
+    }
     if (assertLoopbackForMutation(req, res)) return;
     if (!isValidRef(req.params.ref)) {
       res.status(400).json({ error: "BAD_REQUEST", message: "Invalid :ref" });
       return;
     }
-    const ref = req.params.ref;
-    const secret = (req.body as { secret?: unknown }).secret;
-    if (typeof secret !== "string" || secret.length === 0 || secret.length > SECRET_MAX_LENGTH) {
+    const { secret, endpoint } = (req.body ?? {}) as { secret?: unknown; endpoint?: unknown };
+    if (typeof secret !== "string" || !isSendableApiKey(secret)) {
       res.status(400).json({
         error: "BAD_REQUEST",
         code: ERROR_CODE_INVALID_SECRET,
-        message: `Body must include { secret: <non-empty string up to ${SECRET_MAX_LENGTH} chars> }`,
+        message: `Body must include { secret: <1 to ${LOCAL_API_KEY_MAX_LENGTH} visible ASCII characters> }`,
+      });
+      return;
+    }
+    if (typeof endpoint !== "string" || endpointOrigin(endpoint) === null) {
+      res.status(400).json({
+        error: "BAD_REQUEST",
+        message:
+          "Body must include { endpoint: <the model's address on this computer or network> }",
       });
       return;
     }
     try {
-      await deps.keychain.setSecret(ref, secret);
+      await saveModelKey(req.params.ref, secret, endpoint);
       res.status(204).end();
     } catch (err) {
-      sendKeychainError(res, err, "Failed to store model secret");
+      sendKeyFileError(res, "save", err);
     }
   };
 }
 
 function makeDeleteSecretHandler(deps: ModelsRoutesDeps): Handler {
   return async (req: Request, res: Response) => {
-    if (assertOriginAllowlisted(req, res, API_MODELS_SECRET)) return;
+    if (deps.ownWindow.classify(req) === null) {
+      refuseNotOwnWindow(res);
+      return;
+    }
     if (assertLoopbackForMutation(req, res)) return;
     if (!isValidRef(req.params.ref)) {
       res.status(400).json({ error: "BAD_REQUEST", message: "Invalid :ref" });
       return;
     }
+    const ref = req.params.ref;
     try {
-      const existed = await deps.keychain.deleteSecret(req.params.ref);
-      res.status(200).json({ existed });
+      const inFile = await deleteModelKey(ref);
+      // Best effort: only an old cloud entry has one there, and a computer with
+      // no keychain has none to delete.
+      const inKeychain = await deps.keychain.deleteSecret(ref).catch(() => false);
+      res.status(200).json({ existed: inFile || inKeychain });
     } catch (err) {
-      sendKeychainError(res, err, "Failed to delete model secret");
+      sendKeyFileError(res, "delete", err);
     }
   };
+}
+
+/** Logs the error's code only: a file error's message names a path, never a key. */
+function sendKeyFileError(res: Response, action: "save" | "delete", err: unknown): void {
+  const code = (err as NodeJS.ErrnoException | null)?.code ?? "unknown error";
+  console.error(`[tandem] Could not ${action} a local model's API key (${code}).`);
+  res.status(500).json({ error: "INTERNAL", message: `Could not ${action} the API key.` });
 }

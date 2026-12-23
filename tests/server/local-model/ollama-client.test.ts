@@ -731,3 +731,52 @@ describe("ollama-client — failure tags", () => {
     expect(requestFailure(err)).toBeUndefined();
   });
 });
+
+describe("ollama-client — the API key (#2778)", () => {
+  const LINES = {
+    v1: 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n',
+    native: '{"message":{"content":"ok"},"done":true}\n',
+  };
+  const JSON_BODY = { choices: [{ message: { content: "ok" } }], message: { content: "ok" } };
+
+  for (const base of [V1, NATIVE]) {
+    for (const streaming of [false, true]) {
+      it.each([
+        ["with a key", "sk-1", "Bearer sk-1"],
+        ["without one", undefined, null],
+      ])(
+        `${base.transport}, ${streaming ? "streaming" : "whole"}, %s`,
+        async (_n, apiKey, sent) => {
+          const fetchMock = stubFetch(() =>
+            streaming
+              ? streamResponse([LINES[base.transport]])
+              : new Response(JSON.stringify(JSON_BODY)),
+          );
+          await chat({
+            config: { ...base, ...(apiKey ? { apiKey } : {}) },
+            messages: [],
+            tools: [],
+            ...(streaming ? { onContentDelta: () => {} } : {}),
+          });
+          const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+          expect(new Headers(init.headers).get("authorization")).toBe(sent);
+          expect(init.redirect).toBe("error");
+          expect(String(init.body)).not.toContain("sk-1");
+        },
+      );
+    }
+  }
+
+  it("a refused key is in neither the error nor the log", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    stubFetch(() => new Response("bad key sk-LEAK", { status: 401 }));
+    const err = await chat({
+      config: { ...V1, apiKey: "sk-LEAK" },
+      messages: [],
+      tools: [],
+    }).catch((e: Error) => e);
+    expect(String((err as Error).stack)).not.toContain("LEAK");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("LEAK");
+    log.mockRestore();
+  });
+});

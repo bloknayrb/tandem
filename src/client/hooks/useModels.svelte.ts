@@ -1,5 +1,4 @@
 import { BYO_MODELS_ENABLED } from "../../shared/constants.js";
-import { apiModelsSecretPath } from "../../shared/integrations/contract.js";
 import { autoDefaultFor } from "../../shared/models/auto-default.js";
 import {
   API_MODELS,
@@ -12,13 +11,17 @@ import {
   type ModelsPostResponse,
   OWN_WINDOW_ONLY_MESSAGE,
 } from "../../shared/models/contract.js";
+import { endpointOrigin } from "../../shared/models/local-endpoint.js";
 import { reconcileModelsToServerOnce } from "../actions/reconcile-models-registry.js";
-import { createDefaultKeychainBackend } from "../keychain/keychain-backend.js";
+import {
+  deleteModelKey,
+  KEY_DELETE_FAILED,
+  saveLocalModelKey,
+} from "../models/local-model-keys.js";
 import { signalModelsWriteCommitted } from "../models/models-write-signal.js";
 import { projectModelsFile } from "../models/project.js";
 import { modelsWriteWasRefused, noteModelsWriteRefused } from "../models/write-refusal.js";
 import type { AgentLabelSource } from "../utils/agentLabel.js";
-import { MCP_BASE_URL } from "../utils/backend-ports.js";
 import { API_BASE } from "../utils/fileUpload.js";
 import { throwUnlessReadable } from "./useModelsWriteAccess.svelte.js";
 import {
@@ -55,7 +58,7 @@ import {
  * touch this store's `$state`); see `actions/reconcile-models-registry.ts`.
  *
  * Plaintext keys travel through `addModel`/`updateModel` as `plaintextApiKey` and
- * are stored via the OS-keychain abstraction; only the opaque `apiKeyRef` is
+ * are saved by the server (`models/local-model-keys.ts`); only the opaque `apiKeyRef` is
  * persisted (server schema is `.strict()`; there is no client read path for the
  * plaintext).
  */
@@ -89,11 +92,15 @@ export interface ModelsState {
     entry: Omit<ModelRegistryEntry, "id" | "apiKeyRef" | "_legacyApiKey">,
     plaintextApiKey?: string,
   ) => Promise<string | null>;
-  /** Update a model. Returns `true` when the write committed, `false` otherwise. */
+  /**
+   * Update a model. Returns `true` when the write committed, `false` otherwise.
+   * `plaintextApiKey`: a new key, `null` to remove the saved one, or absent to
+   * keep it, which a change to another server's address does not (#2778).
+   */
   updateModel: (
     id: string,
     patch: Partial<Omit<ModelRegistryEntry, "id" | "apiKeyRef" | "_legacyApiKey">>,
-    plaintextApiKey?: string,
+    plaintextApiKey?: string | null,
   ) => Promise<boolean>;
   deleteModel: (id: string) => Promise<void>;
   toggleEnabled: (id: string) => Promise<void>;
@@ -154,12 +161,6 @@ export function _settleReconcile(): void {
   _resolveReconcile?.();
 }
 
-// Vite dev server does not proxy `/api/*` so we hit the backend port directly.
-const keychain = createDefaultKeychainBackend({
-  baseUrl: MCP_BASE_URL,
-  pathFor: apiModelsSecretPath,
-});
-
 // --- Helpers ----------------------------------------------------------------
 
 /** Opaque 128-bit URL-safe ref. Matches the server-side ref shape. */
@@ -175,6 +176,14 @@ function generateModelId(): string {
   return crypto.randomUUID();
 }
 
+/** Do two saved addresses name the same server? A key follows only that. */
+function sameServer(a: string | undefined, b: string | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  const origin = endpointOrigin(a);
+  return origin !== null && origin === endpointOrigin(b);
+}
+
 /**
  * Runtime guard against caller bugs. The error message MUST NOT include
  * `apiKey` / `endpoint` values from the patch —
@@ -186,12 +195,10 @@ function assertValidPatch(patch: { provider?: unknown }): void {
   }
 }
 
-/** Store a plaintext secret in the keychain. Throws on failure. */
-async function storeSecret(ref: string, plaintext: string): Promise<void> {
-  const result = await keychain.set(ref, plaintext);
-  if (result.status === "ok") return;
-  const code = result.status === "unavailable" ? "KEYCHAIN_UNAVAILABLE" : "STORE_FAILED";
-  throw new Error(`Failed to store model key (${code})`);
+/** Delete a saved key, unless an entry still names it. */
+async function dropKey(ref: string | undefined): Promise<void> {
+  if (ref === undefined || _models.some((m) => m.apiKeyRef === ref)) return;
+  if (!(await deleteModelKey(ref))) _saveError = KEY_DELETE_FAILED;
 }
 
 /**
@@ -272,7 +279,7 @@ async function postCurrentWithBusyRetry(): Promise<PostOutcome> {
 
 /**
  * The disposition of a write-through, returned so a caller (e.g. `addModel`) can
- * decide keychain cleanup from an authoritative signal instead of reconstructing
+ * decide key cleanup from an authoritative signal instead of reconstructing
  * it from side effects:
  *   - `committed`   — the user's entry landed on the server (200);
  *   - `reconciled`  — a concurrent writer won; we adopted server state and the
@@ -560,10 +567,10 @@ export function createModels(): ModelsState {
       const id = generateModelId();
       let apiKeyRef: string | undefined;
       if (plaintextApiKey && plaintextApiKey.length > 0) {
-        // Secret-before-registry (keychain order): mint + store the secret, then
-        // write the registry. If the write does NOT commit, the ref is orphaned.
+        // Secret-before-registry: mint + store the secret, then write the
+        // registry. If the write does NOT commit, the ref is orphaned.
         apiKeyRef = generateKeyRef();
-        await storeSecret(apiKeyRef, plaintextApiKey);
+        await saveLocalModelKey(apiKeyRef, plaintextApiKey, entry.endpoint);
       }
       const next: ModelRegistryEntry = { ...entry, id, ...(apiKeyRef ? { apiKeyRef } : {}) };
       const outcome = await writeThrough(
@@ -576,7 +583,7 @@ export function createModels(): ModelsState {
       // rollback OR a reconcile-adopt the minted ref backs nothing. Best-effort
       // delete (never throws). Keying on the outcome (not reconstructed side
       // effects) also covers the reconcile-adopt orphan the old guard missed.
-      if (apiKeyRef && outcome !== "committed") await keychain.delete(apiKeyRef);
+      if (apiKeyRef && outcome !== "committed") await deleteModelKey(apiKeyRef);
       // Return the id ONLY on commit so a branch-on-success caller (first-run
       // picker, Settings save) never proceeds with an id whose entry didn't land.
       return outcome === "committed" ? id : null;
@@ -590,32 +597,35 @@ export function createModels(): ModelsState {
         return false;
       }
       let newRef: string | undefined;
-      if (plaintextApiKey !== undefined && plaintextApiKey.length > 0) {
+      if (plaintextApiKey) {
         // Store the NEW secret but do NOT delete the old ref yet — a failed write
-        // rolls the entry back to reference `existing.apiKeyRef`, so deleting it
-        // eagerly would strand the reverted entry against a missing secret.
+        // rolls the entry back to reference the old one, so deleting it eagerly
+        // would strand the reverted entry against a missing secret.
         newRef = generateKeyRef();
-        await storeSecret(newRef, plaintextApiKey);
+        await saveLocalModelKey(newRef, plaintextApiKey, patch.endpoint ?? existing.endpoint);
       }
+      // Set by every `apply` run: the 409 re-run may meet a different entry.
+      let oldRef: string | undefined;
       const outcome = await writeThrough(() => {
-        _models = _models.map((m) =>
-          m.id === id ? { ...m, ...patch, ...(newRef ? { apiKeyRef: newRef } : {}) } : m,
-        );
+        _models = _models.map((m) => {
+          if (m.id !== id) return m;
+          oldRef = m.apiKeyRef;
+          const { apiKeyRef: _replaced, ...next } = { ...m, ...patch };
+          const keep = plaintextApiKey === undefined && sameServer(m.endpoint, next.endpoint);
+          const ref = newRef ?? (keep ? oldRef : undefined);
+          return ref === undefined ? next : { ...next, apiKeyRef: ref };
+        });
       });
-      if (newRef) {
+      if (newRef && outcome !== "committed") {
+        await deleteModelKey(newRef);
+      } else if (outcome === "committed") {
         // The new ref is live only if the entry actually persisted REFERENCING it.
         // `committed` usually implies that — but a concurrent delete of `id`
         // (adopted on the stale-reload path) makes the retry POST an entry-less
         // registry that still 200s "committed", leaving `newRef` referenced by
-        // nothing. So confirm the entry+ref survived the write before dropping the
-        // old ref; otherwise drop `newRef` (no orphan) and keep the old. Best-effort.
-        const landed =
-          outcome === "committed" && _models.some((m) => m.id === id && m.apiKeyRef === newRef);
-        if (landed) {
-          if (existing.apiKeyRef) await keychain.delete(existing.apiKeyRef);
-        } else {
-          await keychain.delete(newRef);
-        }
+        // nothing. `dropKey` deletes whichever of the two no entry names.
+        await dropKey(oldRef);
+        await dropKey(newRef);
       }
       // Report commit, not `landed`: in the rare `committed && !landed` window (a
       // concurrent delete of `id` adopted on the stale-reload path), the write
@@ -626,14 +636,15 @@ export function createModels(): ModelsState {
       return outcome === "committed";
     },
     async deleteModel(id) {
-      const ref = _models.find((m) => m.id === id)?.apiKeyRef;
+      let ref: string | undefined;
       const outcome = await writeThrough(() => {
+        ref = _models.find((m) => m.id === id)?.apiKeyRef;
         _models = _models.filter((m) => m.id !== id);
         if (_defaultModelId === id) _defaultModelId = null;
       });
       // Only drop the secret once the delete actually committed; a rollback or a
       // reconcile-adopt may leave the entry (and its ref) still live.
-      if (ref && outcome === "committed") await keychain.delete(ref);
+      if (outcome === "committed") await dropKey(ref);
     },
     async toggleEnabled(id) {
       // Absolute (idempotent) intent: capture the target so a 409 re-apply after

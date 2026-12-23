@@ -118,8 +118,8 @@ export { VALID_MODEL_PROVIDERS };
 /**
  * Models registry entry shape.
  *
- * **API keys never live in this object.** Cloud-provider keys are stored in
- * the OS keychain (`tandem-models` service) via `POST /api/models/secrets/:ref`;
+ * **API keys never live in this object.** A local model's key is saved by the
+ * server in `model-keys.json` (#2778) via `POST /api/models/secrets/:ref`;
  * only the opaque `apiKeyRef` is persisted to localStorage. Reading a key
  * requires a server-side resolve — there is no GET secrets endpoint.
  *
@@ -137,8 +137,8 @@ export interface ModelRegistryEntry {
   /** Provider's own model identifier (e.g. "claude-opus-4-7", "gpt-4o", "llama3.1:70b"). */
   modelId: string;
   /**
-   * Opaque keychain reference (base64url, ≤ 64 chars). Cloud providers only.
-   * The actual secret lives in the OS keychain under service `tandem-models`.
+   * Opaque reference to a saved API key (base64url, ≤ 64 chars). The key itself
+   * is in `model-keys.json`, or for an old cloud entry in the OS keychain.
    */
   apiKeyRef?: string;
   /** Local providers only (`LOCAL_MODEL_PROVIDERS` in `shared/models/contract.ts`). */
@@ -236,8 +236,8 @@ export interface TandemSettings {
   // Suppresses all decoration rendering without clobbering the per-type prefs,
   // so restoring returns exactly the prior set. Editing a per-type row auto-unmutes.
   decorationsMuted: boolean;
-  // #659: AI provider registry. API keys live in the OS keychain
-  // (`tandem-models` service) via `POST /api/models/secrets/:ref`; the
+  // #659: AI provider registry. API keys are saved by the server, via
+  // `POST /api/models/secrets/:ref`; the
   // entries here only carry the opaque `apiKeyRef`.
   models: ModelRegistryEntry[];
   /**

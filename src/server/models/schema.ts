@@ -6,7 +6,7 @@
  * carrying an unexpected key (most importantly a plaintext `apiKey` or the
  * client-transient `_legacyApiKey`) is REJECTED, not silently stripped. That
  * loud rejection is the enforcement point for "no new plaintext-secret surface":
- * only `apiKeyRef` (an opaque keychain handle) is ever persisted.
+ * only `apiKeyRef` (an opaque handle into `model-keys.json`) is ever persisted.
  */
 
 import { z } from "zod";
@@ -20,7 +20,7 @@ import {
 // than re-constructed so the two can't drift.
 import { ModelProviderSchema } from "../../shared/types.js";
 
-/** Opaque keychain ref: base64url, ≤64. Matches the client + secrets-route shape. */
+/** Opaque key ref: base64url, ≤64. Matches the client + secrets-route shape. */
 const ApiKeyRef = z
   .string()
   .min(1)

@@ -23,6 +23,7 @@ import {
   isLocalModelEditingEnabled,
   LOCAL_MODEL_SETTINGS_FILE_NAME,
 } from "../../../src/server/models/local-model-settings.js";
+import { MODEL_KEYS_FILE_NAME } from "../../../src/server/models/model-keys.js";
 import { type BoundAddress, createOwnWindowPolicy } from "../../../src/server/models/own-window.js";
 import {
   __resetModelRegistryForTests,
@@ -1130,25 +1131,27 @@ describe("registerModelsRoutes, lit, with the real apiMiddleware (#2404 R1)", ()
     expect(bytes(modelsFile)).toBe(before);
   });
 
-  it("POST /api/models/secrets/:ref is NOT covered: another loopback port can still store and delete a key", async () => {
+  it("POST and DELETE /api/models/secrets/:ref are covered (#2778): refused from another loopback port, the desktop origin off the sidecar, and with no Origin", async () => {
     await boot();
-    const foreign = "http://127.0.0.1:8080";
-    const stored = await send(port, "/api/models/secrets/ref-1", {
-      origin: foreign,
-      contentType: JSON_CT,
-      body: JSON.stringify({ secret: "sk-test" }),
-    });
-    expect(stored.status).toBe(204);
-    expect(backend.get(KEYCHAIN_SERVICE_MODELS, "ref-1")).toBe("sk-test");
-    const removed = await send(port, "/api/models/secrets/ref-1", {
-      method: "DELETE",
-      origin: foreign,
-    });
-    expect(removed.status).toBe(200);
+    const url = "/api/models/secrets/ref-1";
+    const keysFile = path.join(dir, MODEL_KEYS_FILE_NAME);
+    const save = (origin: string | undefined) =>
+      send(port, url, {
+        origin,
+        contentType: JSON_CT,
+        body: JSON.stringify({ secret: "sk-test", endpoint: localModel.endpoint }),
+      });
+    expect((await save(own)).status).toBe(204);
+    const before = bytes(keysFile);
+    expect(before).toContain("sk-test");
+    for (const origin of ["http://127.0.0.1:8080", `http://${TAURI_HOSTNAME}`, undefined]) {
+      expectOwnWindowRefusal(await save(origin));
+      expectOwnWindowRefusal(await send(port, url, { method: "DELETE", origin }));
+    }
+    expect(bytes(keysFile)).toBe(before);
+    const removed = await send(port, url, { method: "DELETE", origin: own });
     expect(removed.json).toEqual({ existed: true });
-    // …and it changes neither which model answers nor the commenting opt-in.
-    expect(bytes(modelsFile)).toBeNull();
-    expect(bytes(settingsFile)).toBeNull();
+    expect(bytes(keysFile)).not.toContain("sk-test");
   });
 });
 

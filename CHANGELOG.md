@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An API key for a local model.** Settings → Models has an optional "API key" field for servers that ask for one. When you fill it in, Tandem sends it with every request to that server, as `Authorization: Bearer`. Tandem keeps it in a file on your computer that only your user account can read, and sends it only to the address you typed it for. To a server on your network it travels unencrypted, like the rest of the request (#2778).
+
+### Fixed
+
+- **Save and Cancel can always be reached when you add or edit a model.** In a short window the bottom of the form was cut off, and both buttons with it. The form now scrolls and the buttons stay in view, there and in the first-run window (#2778).
+
 ## [1.2.0] - 2026-12-23
 
 ### What's New
