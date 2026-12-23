@@ -554,7 +554,7 @@ export const RUN_FAILURE_TEXT: Record<RunFailureCause, string> = {
   "bad-request":
     "Your local model's server refused Tandem's request. Tandem needs a model that supports tool calling; if this one does not, use another, or set chat to Claude in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
   "refused-access":
-    "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models.",
+    "Your local model's server refused access to Tandem. If the server needs an API key, check the one saved for this model in Settings → Models & chat.",
   "server-error":
     "Your local model's server reported an error; its own log may say why. Try again in a moment, or set chat to Claude in Settings → Models & chat and send your message again. Any comments your local model already added are still there.",
   unreadable:

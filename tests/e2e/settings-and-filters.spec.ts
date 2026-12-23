@@ -64,7 +64,7 @@ test("settings modal opens via brand menu and exposes dwell slider", async ({ pa
   // Modal mounts with its own testid
   const modal = page.locator("[data-testid='settings-modal']");
   await expect(modal).toBeVisible({ timeout: 2_000 });
-  await expect(page.locator("[data-testid='settings-modal-tab-appearance']")).toHaveAttribute(
+  await expect(page.locator("[data-testid='settings-modal-tab-general']")).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -162,12 +162,17 @@ test("settings dialog sections and About panel reflect the redesign closeout", a
   await expect(modal).toBeVisible({ timeout: 2_000 });
 
   for (const id of [
+    "general",
     "appearance",
     "editor",
-    "accessibility",
     "collaboration",
-    "claude-code",
+    "accessibility",
+    "notifications",
     "shortcuts",
+    "claude-code",
+    "models",
+    "network",
+    "license",
     "about",
   ]) {
     await expect(page.locator(`[data-testid='settings-modal-tab-${id}']`)).toBeVisible();
@@ -217,7 +222,7 @@ test("selection toolbar toggle persists and drives toolbar visibility", async ({
   await openSettingsViaBrandMenu(page);
   const modal = page.locator("[data-testid='settings-modal']");
   await expect(modal).toBeVisible({ timeout: 2_000 });
-  await page.locator("[data-testid='settings-modal-tab-claude-code']").click();
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
 
   const toggle = modal.locator("[data-testid='settings-modal-selection-toolbar-toggle'] input");
   if (await toggle.isChecked()) {
@@ -242,7 +247,7 @@ test("selection toolbar toggle persists and drives toolbar visibility", async ({
 
   await openSettingsViaBrandMenu(page);
   const reopenedModal = page.locator("[data-testid='settings-modal']");
-  await reopenedModal.locator("[data-testid='settings-modal-tab-claude-code']").click();
+  await reopenedModal.locator("[data-testid='settings-modal-tab-editor']").click();
   const reopenedToggle = reopenedModal.locator(
     "[data-testid='settings-modal-selection-toolbar-toggle'] input",
   );
@@ -1078,4 +1083,19 @@ test("settings dialog at 600x800 viewport — section content readable, no clipp
   const contentBox = await dialog.locator("[data-testid='settings-modal-content']").boundingBox();
   expect(contentBox).not.toBeNull();
   expect(contentBox!.width).toBeGreaterThanOrEqual(200);
+});
+
+// The smallest window Tandem is checked at: the top bar and the page's name
+// must leave room to read and use the page itself.
+test("settings dialog at 640x360 viewport — most of the page stays in view", async ({ page }) => {
+  const dialog = await openSettingsDialog(page, 640, 360);
+  const body = dialog.locator(".settings-modal-content-body");
+  const box = await body.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(120);
+
+  await page.getByTestId("settings-modal-narrow-hamburger").click();
+  await page.getByTestId("settings-modal-tab-about").scrollIntoViewIfNeeded();
+  await page.getByTestId("settings-modal-tab-about").click();
+  await expect(dialog.getByRole("heading", { level: 2, name: "Help & about" })).toBeVisible();
 });

@@ -547,7 +547,7 @@ test("v2 → current schema migration boot — settings survive; a model added l
     .toEqual(["Migration sentinel"]);
   // A model write never touches the browser settings blob (the registry is the
   // server's), so make a real settings write to flush the migrated shape.
-  await page.locator("[data-testid='settings-modal-tab-appearance']").click();
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
   await page.locator("[data-testid='text-size-s-btn']").click();
   const stored = () =>
     page.evaluate((key) => {

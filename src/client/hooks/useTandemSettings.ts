@@ -190,7 +190,7 @@ export interface TandemSettings {
   /**
    * Default folder new files are saved into when the user runs "Save As" on
    * the desktop app (#1023). `null` means "no folder chosen" — Save As then
-   * falls back to the Claude working directory (if an integration is
+   * falls back to the Claude working folder (if an integration is
    * configured), then the OS home directory. Desktop-only: in the browser,
    * Save As is a download and ignores this. Stored as an absolute path string.
    */

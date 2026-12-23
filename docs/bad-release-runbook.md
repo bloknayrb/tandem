@@ -170,7 +170,7 @@ and runs the same three steps as `npm run build:tauri` with it. The overlay chan
   desktop shell's version: what the updater compares, what the pending-update marker checks after
   the restart, and what the installer registers (Windows: Settings → Apps, or the exe's
   Properties → Details; macOS: Get Info on `Tandem.app`). That is where you tell a staging build
-  apart. **About and Copy Diagnostics do not show it**: they report the version compiled into the
+  apart. **About and Copy diagnostics do not show it**: they report the version compiled into the
   checkout (`Cargo.toml` and `package.json`, which the release pins keep equal), so a staging build built from a checkout of release X already reads X there.
   After an update the installed version is the release's, and the "may not have finished updating"
   banner stays away.

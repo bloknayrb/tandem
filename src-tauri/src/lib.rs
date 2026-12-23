@@ -1425,7 +1425,7 @@ pub fn run() {
                 // Hold RESTART_IN_PROGRESS across the initial spawn. The window
                 // mounts while this is still looping — and that loop is now up
                 // to ~2 minutes (HEALTH_TIMEOUT 30s x 4 attempts) — so Settings
-                // → Network → Restart server is clickable the whole time. Without
+                // → Server → Restart server is clickable the whole time. Without
                 // the gate, `restart_sidecar` would find it free and run a second
                 // start_sidecar concurrently, racing this one over SidecarState
                 // and orphaning a child. That is the exact failure the gate was
