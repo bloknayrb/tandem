@@ -777,6 +777,50 @@ describe("corrupt ydocState quarantine (#1800)", () => {
     expect(doc.getMap(Y_MAP_ANNOTATIONS).get("survivor")).toBeDefined();
   });
 
+  it("comments follow their words when a stale-model session is dropped", async () => {
+    // Revision 6 keeps a formula's backslashes, so the re-parsed text is longer
+    // than the session's and everything after the formula moves.
+    const { resolved } = await writeDocFile(
+      "formula.md",
+      "Let $\\{x\\}$ and $a\\,b$ be.\n\nThe target word.\n",
+    );
+    const old = new Y.Doc();
+    old.transact(() => {
+      appendParagraph(old, "Let ${x}$ and $a,b$ be.");
+      appendParagraph(old, "The target word.");
+    }, "internal");
+    const sessionPath = await writeSessionFile(resolved, "md", old, false);
+    const rec = JSON.parse(await fs.readFile(sessionPath, "utf-8")) as Record<string, unknown>;
+    rec.modelRevision = 5;
+    await fs.writeFile(sessionPath, JSON.stringify(rec), "utf-8");
+
+    const from = extractText(old).indexOf("target");
+    const anchored = anchoredRange(old, toFlatOffset(from), toFlatOffset(from + 6));
+    if (!anchored.ok || !anchored.fullyAnchored) throw new Error("fixture did not anchor");
+    // As the browser writes one: no textSnapshot to notice a wrong position by.
+    await seedEnvelope(resolved, [
+      {
+        id: "browser-comment",
+        author: "user",
+        type: "comment",
+        range: anchored.range,
+        relRange: anchored.relRange,
+        content: "why this word?",
+        status: "pending",
+        timestamp: 1700000000000,
+        rev: 1,
+      } as unknown as AnnotationDocV1["annotations"][number],
+    ]);
+
+    const res = await openFromDisk(resolved);
+    const doc = getOrCreateDocument(res.documentId);
+    const text = extractText(doc);
+    expect(text).toContain("$\\{x\\}$");
+    const ann = doc.getMap(Y_MAP_ANNOTATIONS).get("browser-comment") as Annotation;
+    expect(text.slice(ann.range.from, ann.range.to)).toBe("target");
+    expect(refreshRange(ann, doc).kind).toBe("ok");
+  });
+
   // ------------------------------------------------------------------
   // Post-A2 dual-name cases: legacy + hashed records for one document.
   // ------------------------------------------------------------------

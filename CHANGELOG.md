@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Saving a Markdown file no longer damages its math.** Tandem did not know about LaTeX formulas (`$...$` and `$$` blocks), so a save dropped backslashes (`$\{x\}$` became `${x}$`), added others (`$x_{a}$` became `$x\_{a}$`), joined matrix rows, and could turn lines of a block into a list. Formulas are now kept exactly as written when a file is opened, edited, pasted into and saved; a price such as `$5` stays a price. Formulas still show as their source. A formula an earlier save already damaged stays damaged, and so does one in a file that had unsaved edits when you updated. `\(...\)` and `\[...\]` are not supported.
+- **Pasting Markdown with wrapped lines no longer joins words.** The last word of a line and the first word of the next ran together; they now have a space between them.
 - **Ctrl+Shift+S no longer also strikes through the selection.** In every document, Ctrl+Shift+S used to strike through the selected text as well as opening Save As. Now it only opens Save As, and strikethrough is Ctrl+Shift+X, the shortcut the toolbar has always shown.
 - **The word count no longer runs paragraphs together.** The last word of one paragraph and the first word of the next used to count as one, so the word, page and reading-time figures came out low.
 - **A narrow window keeps the open tab and the new-tab menu in view.** Making the window narrower could push the open document's tab out of sight, and the new-tab menu could run past the edge.

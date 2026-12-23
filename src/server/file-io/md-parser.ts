@@ -1,7 +1,11 @@
+import type { Root } from "mdast";
+import type { Extension as MdastExtension } from "mdast-util-from-markdown";
+import type { Extension as SyntaxExtension } from "micromark-util-types";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { type Processor, unified } from "unified";
+import { parseWithMath } from "./md-math.js";
 
 // Split out of `markdown.ts` (which re-exports both) so the parse worker
 // (`md-parse-worker.ts`, #2610) bundles the parser and nothing else.
@@ -20,9 +24,29 @@ import { unified } from "unified";
  */
 export const FRONTMATTER_FLAVOURS: ["yaml", "toml"] = ["yaml", "toml"];
 
-/** Markdown parser shared by production and tests. */
-export const mdParser = unified()
+const processor = unified()
   .use(remarkParse)
   .use(remarkFrontmatter, FRONTMATTER_FLAVOURS)
   .use(remarkGfm)
   .freeze();
+
+/** Hands remark-parse the two halves of `md-math.ts`. */
+function remarkMath(this: Processor, syntax: SyntaxExtension, tree: MdastExtension): void {
+  const data = this.data();
+  data.micromarkExtensions = [...(data.micromarkExtensions ?? []), syntax];
+  data.fromMarkdownExtensions = [...(data.fromMarkdownExtensions ?? []), tree];
+}
+
+/**
+ * Markdown parser shared by production and tests. Only `parse` is offered,
+ * because math needs a look at the whole text first (`parseWithMath`).
+ */
+export const mdParser = {
+  parse(text: string): Root {
+    if (!text.includes("$")) return processor.parse(text) as Root;
+    return parseWithMath(
+      text,
+      (syntax, tree) => processor().use(remarkMath, syntax, tree).parse(text) as Root,
+    );
+  },
+};

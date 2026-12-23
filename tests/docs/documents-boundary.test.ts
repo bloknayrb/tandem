@@ -524,6 +524,8 @@ const FAN_OUT = [
   "server/documents/open-state-cap.ts -> shared/constants.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/origins.ts (value) x1",
   "server/documents/open-state-cap.ts -> shared/utils.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> server/session/manager.ts (value) x1",
+  "server/documents/stale-session-anchors.ts -> shared/types.ts (type) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/docx-size-gate.ts (value) x1",
   "server/documents/sync-state-cap.ts -> server/file-io/index.ts (value) x1",
   // #2610: the parse refusals' reasons join the FILE_TOO_LARGE reason union.

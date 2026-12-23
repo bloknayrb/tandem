@@ -15,9 +15,16 @@
 
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import { Slice } from "@tiptap/pm/model";
-import MarkdownIt from "markdown-it";
+import MarkdownIt, { type StateBlock, type StateInline } from "markdown-it";
 import type { ParseSpec } from "prosemirror-markdown";
 import { MarkdownParser } from "prosemirror-markdown";
+import {
+  formatHasMath,
+  hasMathBlock,
+  indexMathBlocks,
+  mathAt,
+  readMathShape,
+} from "../../../shared/math/scan";
 import { sanitizeHrefForPaste, sanitizeImageSrcForPaste } from "./url-safety";
 
 // Link-href sanitization uses the shared ALLOWLIST in ./url-safety.ts
@@ -222,6 +229,48 @@ function normalizeImagesForPaste(state: MdCoreState): void {
 }
 
 /**
+ * Inline rule: a formula is kept as the text it is, so no other rule reads the
+ * LaTeX inside it (`\\,` lost its backslash, `_y_` became italics). The same
+ * scanner as the file parser and the save (`shared/math/scan.ts`).
+ */
+function mathInline(state: StateInline, silent: boolean): boolean {
+  const span = state.src[state.pos] === "$" ? mathAt(state.src, state.pos) : null;
+  if (!span || span.to > state.posMax) return false;
+  if (!silent) {
+    const [first, ...rest] = state.src.slice(span.from, span.to).split("\n");
+    state.pending += first;
+    for (const line of rest) {
+      state.push("softbreak", "br", 0);
+      state.pending += line;
+    }
+  }
+  state.pos = span.to;
+  return true;
+}
+
+/** Block rule: a `$$` block becomes the code block the file loader makes of it. */
+function mathBlock(state: StateBlock, start: number, end: number, silent: boolean): boolean {
+  const from = state.bMarks[start] + state.tShift[start];
+  if (!state.src.startsWith("$$", from) || state.sCount[start] - state.blkIndent >= 4) return false;
+  // The block's own lines: up to the next `$$`, or where its quote or list item ends.
+  let last = start;
+  for (let at = from + 2; last < end; at = state.bMarks[last]) {
+    if (!state.isEmpty(last) && state.sCount[last] < state.blkIndent) break;
+    if (/(?<!\\)(?:\\\\)*\$\$/.test(state.src.slice(at, state.eMarks[last++]))) break;
+  }
+  const text = state.getLines(start, last, state.blkIndent, false).trimStart();
+  const close = indexMathBlocks(text).closerOf(0);
+  if (close === null) return false;
+  if (silent) return true;
+  const { text: content, shape } = readMathShape(text.slice(2, close));
+  const token = state.push("math_block", "code", 0);
+  token.content = content;
+  token.meta = { shape };
+  state.line = start + text.slice(0, close).split("\n").length;
+  return true;
+}
+
+/**
  * markdown-it token -> Tiptap schema entity map.
  *
  * Scope (per issue #788, extended by the #885 follow-up): paragraphs,
@@ -284,17 +333,15 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
       noCloseToken: true,
       getAttrs: (tok) => splitFenceInfo(tok.info),
     },
+    math_block: {
+      block: "codeBlock",
+      noCloseToken: true,
+      getAttrs: (tok) => ({ language: "math", mathFence: tok.meta?.shape ?? null }),
+    },
     hr: { node: "horizontalRule" },
     hardbreak: { node: "hardBreak" },
-    // markdown-it emits softbreak for an in-paragraph line break in the
-    // source. There's no Tiptap equivalent (StarterKit collapses these to
-    // spaces during DOM serialization anyway); drop the token cleanly so it
-    // doesn't surface as an "unsupported token" parser error. `noCloseToken`
-    // is required because softbreak/html_inline/html_block are emitted as
-    // single tokens (no `_open`/`_close` pair) — without it,
-    // prosemirror-markdown would register `softbreak_open`/`_close` handlers
-    // that never fire and the bare `softbreak` token still throws.
-    softbreak: { ignore: true, noCloseToken: true },
+    // `softbreak` is left to prosemirror-markdown's own handler, which writes a
+    // space. Ignoring the token joined the words either side of the line break.
     // `html: false` causes markdown-it to emit raw HTML as text tokens — but
     // some plugins still surface html_block/html_inline tokens for things
     // like comments. Ignore them defensively so the parser doesn't throw.
@@ -304,7 +351,7 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
     // `thead`/`tbody` are paired wrapper tokens with no Tiptap equivalent —
     // NOT `noCloseToken` (they DO have separate `_open`/`_close` tokens; that
     // flag is only for markdown-it's single-token constructs like `image` or
-    // `softbreak`). `th`/`td` map to Tiptap's `block+` cell nodes; their
+    // `html_inline`). `th`/`td` map to Tiptap's `block+` cell nodes; their
     // inline content is paragraph-wrapped by the `wrapCellParagraphs`
     // core-ruler plugin before this spec ever sees them.
     table: { block: "table" },
@@ -386,12 +433,18 @@ function buildTokenSpec(schema: Schema): { [name: string]: ParseSpec } {
  * place against the `block+` schema — so the cell would still be dropped,
  * just for a different reason.
  */
-export function createMarkdownParser(schema: Schema): MarkdownParser {
+export function createMarkdownParser(schema: Schema, math = true): MarkdownParser {
   const tokenizer = MarkdownIt("commonmark", { html: false }).enable([
     "strikethrough",
     "linkify",
     "table",
   ]);
+  if (math) {
+    tokenizer.inline.ruler.before("escape", "tandem-math", mathInline);
+    tokenizer.block.ruler.before("fence", "tandem-math-block", mathBlock, {
+      alt: ["paragraph", "reference", "blockquote", "list"],
+    });
+  }
   tokenizer.core.ruler.push("tandem-wrap-cell-paragraphs", wrapCellParagraphs);
   tokenizer.core.ruler.push("tandem-normalize-images", normalizeImagesForPaste);
   return new MarkdownParser(schema, tokenizer, buildTokenSpec(schema));
@@ -477,8 +530,8 @@ function isTableDelimiterLine(line: string): boolean {
  * table when the header and delimiter row cell counts differ. Without it, a
  * hand-typed table with a column-count typo (e.g. a header cell the author
  * forgot to close with `|`) would still route through the markdown path,
- * where `softbreak: ignore` glues every source line into one word-soup
- * paragraph instead of leaving the text alone.
+ * where every source line runs together into one paragraph
+ * instead of leaving the text alone.
  */
 function hasMarkdownTable(text: string): boolean {
   const lines = text.split(/\r\n|\r|\n/);
@@ -530,13 +583,16 @@ const INLINE_MARKDOWN_PATTERN = new RegExp(
  * or inline marker that markdown-it would meaningfully transform. Single-line
  * text with no markers returns false so ordinary paste behavior is preserved.
  */
-export function looksLikeMarkdown(text: string): boolean {
+export function looksLikeMarkdown(text: string, math = true): boolean {
   if (!text) return false;
 
   // Block-level markers (anchored to line starts).
   const blockPattern =
     /^\s{0,3}(#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s|```|~~~|-{3,}\s*$|\*{3,}\s*$|_{3,}\s*$)/m;
   if (blockPattern.test(text)) return true;
+
+  // A `$$` block: as plain text each of its lines would become a paragraph.
+  if (math && hasMathBlock(text)) return true;
 
   if (INLINE_MARKDOWN_PATTERN.test(text)) return true;
 
@@ -568,12 +624,18 @@ export function looksLikeMarkdown(text: string): boolean {
  * other token in this file's map targets an isolating node, so passing
  * `false` unconditionally is safe for every other case too.
  */
-export function markdownToSlice(text: string, schema: Schema): Slice | null {
-  if (!looksLikeMarkdown(text)) return null;
+export function markdownToSlice(
+  text: string,
+  schema: Schema,
+  format?: string | null,
+): Slice | null {
+  // Elsewhere a `$$` block would be saved as a code block, or lose its dollars.
+  const math = formatHasMath(format);
+  if (!looksLikeMarkdown(text, math)) return null;
 
   let doc: ProseMirrorNode;
   try {
-    const parser = createMarkdownParser(schema);
+    const parser = createMarkdownParser(schema, math);
     const parsed = parser.parse(text);
     if (!parsed) return null;
     doc = parsed;

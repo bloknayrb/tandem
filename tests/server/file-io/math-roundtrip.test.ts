@@ -1,0 +1,294 @@
+import type { Root } from "mdast";
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { mdParser, saveMarkdown } from "../../../src/server/file-io/markdown.js";
+import { extractText } from "../../../src/server/mcp/document-model.js";
+import { makeMarkdownDoc } from "../../helpers/ydoc-factory.js";
+
+/**
+ * Formulas survive open + save byte for byte, prices stay prose, and the parser
+ * (`md-math.ts`), the save (`math-save.ts`) and the scanner (`shared/math/scan.ts`)
+ * read `$` alike.
+ */
+
+const S = String.raw;
+
+const roundtrip = (markdown: string): string =>
+  saveMarkdown(makeMarkdownDoc(markdown)).replace(/\n$/, "");
+
+/** The formula blocks of a parsed text, wherever they sit. */
+function mathBlocks(markdown: string): string[] {
+  const out: string[] = [];
+  const walk = (node: Root | Root["children"][number]): void => {
+    if (node.type === "code" && node.data?.mathFence) out.push(node.value);
+    if ("children" in node) for (const c of node.children) walk(c as Root["children"][number]);
+  };
+  walk(mdParser.parse(markdown));
+  return out;
+}
+
+const INLINE = [
+  S`$E = mc^2$`,
+  S`$\sum_{i=1}^n x_i$`,
+  S`$a_1 * b * c_2$`,
+  S`$\{x \mid x>0\}$`,
+  S`$a\,b\;c\!d$`,
+  S`$_y_ + *z*$`,
+  S`$x<y$`,
+  S`$x_{a}$`,
+  S`$[a](b$`.replace("](", "] ("),
+  S`$\$5$`,
+  S`$\text{cost: \$5}$`,
+  "$`a_b`$",
+  S`$$a_{1} \\ *b*$$`,
+  S`$$ a_{1} \\ *b* $$`,
+  S`$2x^2$`,
+  S`$~a~$`,
+  S`$a & b$`,
+  S`$\\$`,
+];
+
+const BLOCKS = [
+  S`$$
+\begin{pmatrix} a & b \\ c & d \end{pmatrix}
+$$`,
+  S`$$
+x
+= y
+- z
++ 1. w
+> v
+# u
+$$`,
+  S`$$
+a
+
+b
+$$`,
+  S`$$ \begin{aligned}
+a &= b \\
+- c
+\end{aligned} $$`,
+  S`$$a_{1} *b* c$$`,
+  S`$$
+a_1 \\
+- b $$`,
+  S`$$ a_1
+b_2
+$$`,
+  "$$\n$$",
+  S`$$
+\text{if $x$}
+$$`,
+];
+
+/** Prose with dollars in it: nothing is a formula and nothing gains an escape. */
+const PROSE = [
+  "Costs $5 and $10.",
+  "Between US$5-US$10 or $20k-$30k.",
+  "Paths $HOME:$PATH and ${FOO}:${BAR}.",
+  "From $5, or use `$` signs, or $6.",
+  "$$$ Fancy, $$ - moderate, $ cheap",
+  "[$5](https://a.example) or [$6](https://b.example)",
+  "**$5** or **$6**",
+  "$AAPL and $TSLA rose $3.",
+  "A lone $ sign",
+  "$$\nnever closed\n\n- one\n- two\n\ntext *here*",
+  "Price $$ x\n\n- one\n- two",
+];
+
+describe("formulas survive open and save", () => {
+  const places: [string, (f: string) => string][] = [
+    ["alone", (f) => f],
+    ["in a sentence", (f) => `Let ${f} be *given* and ${f}.`],
+    ["in a heading", (f) => `## The ${f} rule`],
+    ["in a quote", (f) => `> Say ${f} now`],
+    ["in a list", (f) => `- one ${f}\n- two`],
+    ["against bold", (f) => `**Note:**${f}*(a)*`],
+    ["in bold alone", (f) => `**${f}** and *${f}*`],
+    ["in bold", (f) => `So **bold ${f} here** ends`],
+    ["in a link", (f) => `See [the ${f} page](https://a.example)`],
+    ["after an escaped label", (f) => `[see ${f}] and more`],
+    ["in a footnote", (f) => `Text[^1]\n\n[^1]: where ${f} holds`],
+  ];
+  for (const [name, put] of places) {
+    it.each(INLINE)(`${name}: %s`, (formula) => {
+      const source = put(formula);
+      expect(roundtrip(source)).toBe(source);
+    });
+  }
+
+  it.each(INLINE)("is plain text in the document: %s", (formula) => {
+    expect(extractText(makeMarkdownDoc(`Let ${formula} be`))).toBe(`Let ${formula} be`);
+  });
+
+  it.each(BLOCKS)("block: %s", (block) => {
+    for (const source of [block, `Before\n\n${block}\n\nAfter *it*\n\n- x`]) {
+      expect(mathBlocks(source)).toHaveLength(1);
+      expect(roundtrip(source)).toBe(source);
+    }
+  });
+
+  it.each(BLOCKS)("block in a quote and in a list: %s", (block) => {
+    const quoted = block
+      .split("\n")
+      .map((l) => (l ? `> ${l}` : ">"))
+      .join("\n");
+    const listed = `- a\n\n${block
+      .split("\n")
+      .map((l) => (l ? `  ${l}` : l))
+      .join("\n")}\n\n- b`;
+    for (const source of [quoted, listed]) {
+      expect(mathBlocks(source)).toHaveLength(1);
+      expect(roundtrip(source)).toBe(source);
+    }
+  });
+
+  it("reads a block that interrupts a paragraph", () => {
+    expect(mathBlocks("text\n$$\nx\n- y\n$$\nmore")).toEqual(["x\n- y"]);
+  });
+
+  it("keeps a table's formulas, bars included", () => {
+    const source = S`| a | b |
+| - | - |
+| $x_1$ and $\{y\}$ | $\frac{1}{2}$ |
+| $\|x\|$ | $$a\,b$$ |`;
+    expect(roundtrip(source)).toBe(source);
+    expect(extractText(makeMarkdownDoc(source))).toContain("$|x|$");
+  });
+});
+
+describe("dollars that are not formulas", () => {
+  it.each(PROSE)("%s", (source) => {
+    expect(mathBlocks(source)).toEqual([]);
+    expect(roundtrip(source)).toBe(source);
+  });
+
+  it("keeps an escaped dollar escaped where it would make a formula", () => {
+    for (const s of [
+      S`A \$x\$ b`,
+      S`A \$x$ b`,
+      S`A $x\$ b`,
+      S`\$a\$ and \$b\$`,
+      S`$a$ and \$b\$`,
+    ]) {
+      const once = roundtrip(s);
+      expect(once.replaceAll("\\", "")).toBe(s.replaceAll("\\", ""));
+      expect(once).toContain("\\$");
+      expect(roundtrip(once)).toBe(once);
+      const texts = (m: string) =>
+        JSON.stringify(makeMarkdownDoc(m).getXmlFragment("default").toJSON());
+      expect(texts(once)).toBe(texts(s));
+    }
+  });
+
+  it("does not let a block swallow prose", () => {
+    expect(mathBlocks("$$a$$ is bigger than $$b$$")).toEqual([]);
+    expect(mathBlocks("$$\na = b $$\n\nProse *text*\n\n- item\n\n$$\nc = d $$")).toEqual([
+      "a = b ",
+      "c = d ",
+    ]);
+  });
+
+  it("gives up an opener whose closing line is outside its quote or list", () => {
+    for (const s of ["> $$\n> a\n\n- one\n- two\n\nx $$", "- $$\n  a\n\npara\n\n1. b\n\n$$"]) {
+      expect(mathBlocks(s)).toEqual([]);
+      expect(mdParser.parse(s).children.some((c) => c.type === "list")).toBe(true);
+    }
+  });
+});
+
+/** A document holding one paragraph of plain text, as the editor or `tandem_edit` leaves it. */
+function typed(...runs: [string, Record<string, unknown>?][]): Y.Doc {
+  const doc = new Y.Doc();
+  const p = new Y.XmlElement("paragraph");
+  const t = new Y.XmlText();
+  p.insert(0, [t]);
+  doc.getXmlFragment("default").insert(0, [p]);
+  // `bold: null` stops a run taking the format of the one before it.
+  for (const [text, marks] of runs) t.insert(t.length, text, { bold: null, ...marks });
+  return doc;
+}
+const saved = (doc: Y.Doc): string => saveMarkdown(doc).replace(/\n$/, "");
+
+describe("formulas made in the editor", () => {
+  it("writes a typed formula verbatim", () => {
+    expect(saved(typed([S`So $\{a_{1}\}$ and [b]`]))).toBe(S`So $\{a_{1}\}$ and [b]`);
+    expect(saved(typed([S`$$ a_{1} \\ *b* $$`]))).toBe(S`$$ a_{1} \\ *b* $$`);
+    expect(saved(typed(["$$\na\n- b\n$$"]))).toBe("$$\na\n- b\n$$");
+  });
+
+  it("never lets a formula's line start a block", () => {
+    expect(saved(typed(["x $a\n- b$ y"]))).toBe("x $a - b$ y");
+    expect(saved(typed(["x $a % c\n- b$ y"]))).toBe("x $a % c\n- b$ y");
+  });
+
+  it("escapes a dollar only where it would pair with one past a format change", () => {
+    const doc = typed(["$"], ["a", { bold: {} }], ["$"]);
+    expect(saved(doc)).toBe(S`\$**a**$`);
+    expect(roundtrip(S`\$**a**$`)).toBe(S`\$**a**$`);
+    expect(saved(typed(["$5 "], ["a", { bold: {} }], [" $6"]))).toBe("$5 **a** $6");
+  });
+
+  it("writes a math block that cannot stand between $$ as a fence", () => {
+    const doc = makeMarkdownDoc("$$\nx\n$$");
+    const el = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+    (el.get(0) as Y.XmlText).insert(0, "$$\n");
+    expect(saved(doc)).toBe("```math\n$$\nx\n```");
+    el.setAttribute("language", "latex");
+    expect(saved(doc)).toBe("```latex\n$$\nx\n```");
+  });
+
+  it("escapes a typed $$ line only when a later one would close it", () => {
+    const doc = typed(["$$"]);
+    for (const text of ["- not a list", "$$"]) {
+      const p = new Y.XmlElement("paragraph");
+      p.insert(0, [new Y.XmlText(text)]);
+      doc.getXmlFragment("default").push([p]);
+    }
+    expect(saved(doc)).toBe("\\$$\n\n\\- not a list\n\n$$");
+    expect(saved(typed(["$$ - moderate"]))).toBe("$$ - moderate");
+  });
+
+  it("splits no table row on a typed bar or line end", () => {
+    const doc = makeMarkdownDoc("| a |\n| - |\n| b |");
+    const table = doc.getXmlFragment("default").get(0) as Y.XmlElement;
+    const cell = (table.get(1) as Y.XmlElement).get(0) as Y.XmlElement;
+    const text = (cell.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+    text.insert(1, S` $\|x\| + |y|` + "\n+ z$");
+    expect(saved(doc)).toBe(S`| a |
+| - |
+| b $\Vert x\Vert  + \|y\| + z$ |`);
+  });
+});
+
+describe("scale", () => {
+  it.each([
+    "$",
+    "$$",
+    "$a ",
+    "$a$",
+    "$$a\n",
+    "$$ a\n",
+    "$$\n",
+    "> $$\n",
+    "> $$\n\n",
+    "- $$\n",
+    "\\$",
+    "$$a$b",
+    "\\[$x$",
+    "[$x$] ",
+  ])("reads and writes 100 KB of %j in reasonable time", (unit) => {
+    const text = unit.repeat(Math.ceil(100_000 / unit.length));
+    const start = performance.now();
+    roundtrip(text);
+    expect(performance.now() - start).toBeLessThan(15_000);
+  });
+
+  it("parses 100 KB of escaped dollars in reasonable time", () => {
+    // Parse only: thousands of raw pieces in one paragraph are slow to load whatever they hold.
+    const start = performance.now();
+    mdParser.parse("\\$x\\$ ".repeat(17_000));
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
