@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### What's New
 
 Portable Markdown files now look like the documents they describe, OpenCode can answer you in Tandem as Claude does, and a local model can run on another computer on your network.
