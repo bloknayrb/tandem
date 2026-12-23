@@ -30,7 +30,7 @@ import {
 } from "./local-model-strings";
 
 /**
- * Settings → Models E2E (#659; rewritten for local providers in #1123 PR 8a,
+ * Settings → Models & chat E2E (#659; rewritten for local providers in #1123 PR 8a,
  * ADR-039's amendment on E2E for the Models specs).
  *
  * The registry, who answers chat and the commenting switch are SERVER state

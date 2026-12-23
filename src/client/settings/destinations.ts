@@ -11,51 +11,80 @@ import type { SettingsTabId } from "./ids";
 export interface SettingsSectionInfo {
   page: SettingsTabId;
   label: string;
+  /** What has to be true for the section to exist at all. */
+  needs?: keyof SettingsEnvironment;
+}
+
+/** The facts, known without asking the server, that decide which sections exist. */
+export interface SettingsEnvironment {
+  desktop: boolean;
+  consoleTheme: boolean;
+  managedAgents: boolean;
 }
 
 export const SETTINGS_SECTIONS = {
+  "display-name": { page: "general", label: "Display name" },
+  "default-folder": { page: "general", label: "Default folder for Open and Save As" },
+  startup: { page: "general", label: "Start Tandem at login", needs: "desktop" },
+
   theme: { page: "appearance", label: "Theme" },
-  "default-tab": { page: "appearance", label: "Default Tab" },
-  "text-size": { page: "appearance", label: "Text Size" },
-  "accent-color": { page: "appearance", label: "Accent Color" },
-  spacing: { page: "appearance", label: "Spacing Density" },
-  "text-marks": { page: "appearance", label: "Decorations" },
+  "accent-color": { page: "appearance", label: "Accent color" },
+  spacing: { page: "appearance", label: "Spacing" },
+  "document-tabs": { page: "appearance", label: "Document tabs" },
 
-  "line-width": { page: "editor", label: "Reading Measure" },
-  "editor-font": { page: "editor", label: "Editor Font" },
-  "font-by-file-type": { page: "editor", label: "Default font by file type" },
-  "margin-cards": { page: "editor", label: "Margin Annotations" },
-  "default-folder": { page: "editor", label: "Default Save Folder" },
+  "document-text": { page: "editor", label: "Document text" },
+  "font-by-file-type": { page: "editor", label: "Font by file type" },
+  toolbars: { page: "editor", label: "Toolbars" },
+  typing: { page: "editor", label: "Typing" },
+  markdown: { page: "editor", label: "Markdown" },
+  scrolling: { page: "editor", label: "Scrolling" },
 
-  "document-sync": { page: "network", label: "Connection Status" },
-  "connection-details": { page: "network", label: "Transport" },
-  startup: { page: "network", label: "Startup" },
-  "server-advanced": { page: "network", label: "Advanced" },
+  "side-panels": { page: "collaboration", label: "Side panels" },
+  "margin-cards": { page: "collaboration", label: "Margin cards" },
+  "text-marks": { page: "collaboration", label: "Marks in the text" },
 
   contrast: { page: "accessibility", label: "Contrast" },
-  "annotation-patterns": { page: "accessibility", label: "Annotation Patterns" },
+  motion: { page: "accessibility", label: "Motion" },
+  "annotation-patterns": { page: "accessibility", label: "Annotation patterns" },
 
-  "display-name": { page: "collaboration", label: "Display Name" },
+  replies: { page: "notifications", label: "Chat and comment replies" },
+  away: { page: "notifications", label: "When you're away" },
+  "reply-sound": { page: "notifications", label: "Reply sound" },
+  "console-sounds": { page: "notifications", label: "Console sounds", needs: "consoleTheme" },
+  "test-notification": { page: "notifications", label: "Test notification" },
 
-  replies: { page: "notifications", label: "When Claude replies" },
-  "reply-sound": { page: "notifications", label: "Sound" },
+  "customize-shortcuts": { page: "shortcuts", label: "Customize shortcuts" },
+  "fixed-shortcuts": { page: "shortcuts", label: "Fixed shortcuts" },
 
-  "selection-delay": { page: "claude-code", label: "Selection Sensitivity" },
-  "claude-folder": { page: "claude-code", label: "Claude working directory" },
-  "managed-agent": { page: "claude-code", label: "Managed CLI agent" },
+  "connect-app": { page: "claude-code", label: "Connect an app" },
+  "selection-delay": { page: "claude-code", label: "Selection delay" },
+  "claude-folder": { page: "claude-code", label: "Claude working folder" },
+  "managed-agent": {
+    page: "claude-code",
+    label: "Assistant Tandem runs",
+    needs: "managedAgents",
+  },
+  "opencode-startup": { page: "claude-code", label: "OpenCode startup", needs: "managedAgents" },
   "tandem-claude": { page: "claude-code", label: "Tandem's Claude" },
   "real-time-updates": { page: "claude-code", label: "Real-time updates" },
 
   "chat-answerer": { page: "models", label: "Who answers your chat" },
-  "local-suggestions": { page: "models", label: "Local models and your document" },
+  "local-models": { page: "models", label: "Local models" },
+  "local-suggestions": { page: "models", label: "Local comments & suggestions" },
 
-  "customize-shortcuts": { page: "shortcuts", label: "Customizable" },
+  "document-sync": { page: "network", label: "Document sync" },
+  "connection-details": { page: "network", label: "Connection details" },
+  "server-advanced": { page: "network", label: "Advanced" },
 
   "license-status": { page: "license", label: "License status" },
   "activate-license": { page: "license", label: "Activate a license" },
+  "license-terms": { page: "license", label: "Read license terms" },
   "remove-license": { page: "license", label: "Remove license" },
 
-  "app-details": { page: "about", label: "About" },
+  "version-changes": { page: "about", label: "Version and changes" },
+  "learn-tandem": { page: "about", label: "Learn Tandem" },
+  troubleshooting: { page: "about", label: "Troubleshooting" },
+  "app-details": { page: "about", label: "App details" },
 } as const satisfies Record<string, SettingsSectionInfo>;
 
 export type SettingsSectionId = keyof typeof SETTINGS_SECTIONS;
@@ -74,4 +103,10 @@ export function settingsSection(section: SettingsSectionId): SettingsTarget {
 /** DOM id of a section's heading, for `aria-labelledby`. */
 export function sectionHeadingId(section: SettingsSectionId): string {
   return `settings-section-${section}`;
+}
+
+/** Whether the section can exist here. `false` means nothing should offer it. */
+export function sectionExists(section: SettingsSectionId, env: SettingsEnvironment): boolean {
+  const { needs }: SettingsSectionInfo = SETTINGS_SECTIONS[section];
+  return needs === undefined || env[needs];
 }

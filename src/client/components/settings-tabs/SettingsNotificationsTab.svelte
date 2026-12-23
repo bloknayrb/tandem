@@ -9,10 +9,13 @@ import {
   watchWebNotificationPermission,
   webNotificationPermission,
 } from "../../notifications/web-notifier";
+import { sectionHeadingId } from "../../settings/destinations";
 import { disabledControlStyle } from "../../utils/colors";
+import ConsoleSoundSettings from "../ConsoleSoundSettings.svelte";
 import LiveRegion from "../LiveRegion.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsSection from "./SettingsSection.svelte";
+import SettingsToggle from "./SettingsToggle.svelte";
 
 // Keep `$props()` as a single proxy variable and read fields via `ctx.foo`
 // (feedback_svelte_getter_destructuring).
@@ -111,8 +114,6 @@ async function preview(sound: ChatSound, volume: number): Promise<void> {
 
 const selectStyle =
   "width: 100%; padding: 6px 8px; font-size: 13px; color: var(--tandem-fg); background: var(--tandem-surface); border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2);";
-const toggleStyle =
-  "display: flex; align-items: center; gap: var(--tandem-space-2); cursor: pointer; font-size: 12px; color: var(--tandem-fg); min-height: 24px;";
 const buttonStyle =
   "padding: 4px 10px; font-size: 12px; color: var(--tandem-fg); background: var(--tandem-surface); border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); cursor: pointer;";
 
@@ -132,102 +133,95 @@ function sendTest(): void {
 }
 </script>
 
-<SettingsSection id="replies">
+<SettingsSection id="replies" class="notify-section">
   <div class="settings-hint">
-    In chat, or in the thread of a comment you wrote. While Tandem isn't the window you're
-    using, a reply shows a notification and
-    {desktop ? "flashes the taskbar icon" : "a count in the tab title"}. The sound plays either way.
+    A reply in chat, or in the thread of a comment you wrote, can come from any assistant you use
+    or from your local model.
+  </div>
+  <div data-testid="notifications-permission-status" class="settings-hint">
+    {#if desktop}
+      Whether notifications appear is managed by your operating system's notification settings.
+    {:else if permission === "granted"}
+      This browser allows Tandem's notifications.
+    {:else if permission === "denied"}
+      Notifications are blocked for this site. Allow them in your browser's site settings.
+    {:else if permission === "unsupported"}
+      This browser doesn't support notifications.
+    {:else}
+      <span>This browser needs your permission to show notifications.</span>
+      <button
+        type="button"
+        data-testid="notifications-allow-button"
+        onclick={allowNotifications}
+        style="{buttonStyle} margin-left: var(--tandem-space-2);"
+      >
+        Allow notifications
+      </button>
+    {/if}
+  </div>
+  <SettingsToggle
+    data-testid="notifications-enable-toggle"
+    label="Show a notification"
+    checked={ctx.settings.chatNotifications}
+    disabled={ctx.readOnly}
+    onToggle={setEnabled}
+  >
+    {#snippet hint()}Only while Tandem isn't the window you're using.{/snippet}
+  </SettingsToggle>
+  <div>
+    <label for="notifications-content-select" class="settings-section-label">Notification content</label>
+    <select
+      id="notifications-content-select"
+      data-testid="notifications-content-select"
+      value={ctx.settings.chatNotificationContent}
+      disabled={ctx.readOnly}
+      onchange={(e) =>
+        ctx.onUpdate({
+          chatNotificationContent: (e.target as HTMLSelectElement).value as ChatNotificationContent,
+        })}
+      style="{selectStyle} {disabledControlStyle(ctx.readOnly)}"
+    >
+      {#each CONTENT_OPTIONS as opt (opt.value)}
+        <option value={opt.value}>{opt.label}</option>
+      {/each}
+    </select>
+    <div class="settings-hint" style="margin-top: var(--tandem-space-1);">
+      Notifications can appear on your lock screen.
+    </div>
   </div>
 </SettingsSection>
 
-<div data-testid="notifications-permission-status" class="settings-hint">
-  {#if desktop}
-    Whether notifications appear is managed by your operating system's notification settings.
-  {:else if permission === "granted"}
-    This browser allows Tandem's notifications.
-  {:else if permission === "denied"}
-    Notifications are blocked for this site. Allow them in your browser's site settings.
-  {:else if permission === "unsupported"}
-    This browser doesn't support notifications.
-  {:else}
-    <span>This browser needs your permission to show notifications.</span>
-    <button
-      type="button"
-      data-testid="notifications-allow-button"
-      onclick={allowNotifications}
-      style="{buttonStyle} margin-left: var(--tandem-space-2);"
-    >
-      Allow notifications
-    </button>
-  {/if}
-</div>
-
-<label data-testid="notifications-enable-toggle" style={toggleStyle}>
-  <input
-    type="checkbox"
-    checked={ctx.settings.chatNotifications}
-    disabled={ctx.readOnly}
-    onchange={(e) => setEnabled((e.target as HTMLInputElement).checked)}
-    style="accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly)}"
-  />
-  <span>Show a notification</span>
-</label>
-
-<div>
-  <label for="notifications-content-select" class="settings-section-label">Notification content</label>
-  <select
-    id="notifications-content-select"
-    data-testid="notifications-content-select"
-    value={ctx.settings.chatNotificationContent}
-    disabled={ctx.readOnly}
-    onchange={(e) =>
-      ctx.onUpdate({
-        chatNotificationContent: (e.target as HTMLSelectElement).value as ChatNotificationContent,
-      })}
-    style="{selectStyle} {disabledControlStyle(ctx.readOnly)}"
-  >
-    {#each CONTENT_OPTIONS as opt (opt.value)}
-      <option value={opt.value}>{opt.label}</option>
-    {/each}
-  </select>
-  <div class="settings-hint" style="margin-top: var(--tandem-space-1);">
-    Notifications can appear on your lock screen.
-  </div>
-</div>
-
-<label data-testid="notifications-flash-toggle" style={toggleStyle}>
-  <input
-    type="checkbox"
+<SettingsSection id="away">
+  <SettingsToggle
+    data-testid="notifications-flash-toggle"
+    label={desktop ? "Flash the taskbar icon until you switch to Tandem" : "Show the unread count in the tab title"}
     checked={ctx.settings.chatAttentionFlash}
     disabled={ctx.readOnly}
-    onchange={(e) => ctx.onUpdate({ chatAttentionFlash: (e.target as HTMLInputElement).checked })}
-    style="accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly)}"
+    onToggle={(chatAttentionFlash) => ctx.onUpdate({ chatAttentionFlash })}
   />
-  <span>{desktop ? "Flash the taskbar icon until you switch to Tandem" : "Show the unread count in the tab title"}</span>
-</label>
+  <SettingsToggle
+    data-testid="notifications-visible-toggle"
+    label="I keep Tandem visible beside other apps"
+    checked={ctx.settings.chatSeenWhenVisible}
+    disabled={ctx.readOnly}
+    onToggle={(chatSeenWhenVisible) => ctx.onUpdate({ chatSeenWhenVisible })}
+  >
+    {#snippet hint()}
+      Replies count as read whenever Tandem is on screen with chat (or the comment's open thread)
+      showing, even behind other windows. While it's on screen you'll hear the sound but get no
+      notification.
+    {/snippet}
+  </SettingsToggle>
+</SettingsSection>
 
-<div>
-  <label data-testid="notifications-visible-toggle" style={toggleStyle}>
-    <input
-      type="checkbox"
-      checked={ctx.settings.chatSeenWhenVisible}
-      disabled={ctx.readOnly}
-      onchange={(e) => ctx.onUpdate({ chatSeenWhenVisible: (e.target as HTMLInputElement).checked })}
-      style="accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly)}"
-    />
-    <span>I keep Tandem visible beside other apps</span>
-  </label>
-  <div class="settings-hint" style="margin-top: var(--tandem-space-1);">
-    Replies count as read whenever Tandem is on screen with chat (or the comment's open thread)
-    showing, even behind other windows.
-    While it's on screen you'll hear the sound but get no notification.
+<SettingsSection id="reply-sound" class="notify-section">
+  <div class="settings-hint">
+    Plays with or without a notification. To silence replies, choose None here.
   </div>
-</div>
-
-<SettingsSection id="reply-sound" labelFor="notifications-sound-select">
   <div style="display: flex; align-items: center; gap: var(--tandem-space-2);">
     <select
       id="notifications-sound-select"
+      aria-labelledby={sectionHeadingId("reply-sound")}
       data-testid="notifications-sound-select"
       value={ctx.settings.chatSound}
       disabled={ctx.readOnly}
@@ -259,26 +253,31 @@ function sendTest(): void {
     <div data-testid="notifications-sound-error" aria-hidden="true" class="settings-hint" style="color: var(--tandem-error-fg);">{SOUND_ERROR}</div>
   {/if}
   <LiveRegion message={soundError ? SOUND_ERROR : ""} srOnly />
+  <div>
+    <div id="notifications-volume-label" class="settings-section-label">Volume</div>
+    <input
+      data-testid="notifications-volume-slider"
+      type="range"
+      min="0"
+      max="100"
+      step="5"
+      aria-labelledby="notifications-volume-label"
+      value={ctx.settings.chatSoundVolume}
+      disabled={ctx.readOnly || ctx.settings.chatSound === "none"}
+      oninput={(e) => ctx.onUpdate({ chatSoundVolume: Number((e.target as HTMLInputElement).value) })}
+      onchange={() => void preview(ctx.settings.chatSound, ctx.settings.chatSoundVolume)}
+      style="width: 100%; accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly || ctx.settings.chatSound === 'none', 'auto')}"
+    />
+  </div>
 </SettingsSection>
 
-<div>
-  <div id="notifications-volume-label" class="settings-section-label">Volume</div>
-  <input
-    data-testid="notifications-volume-slider"
-    type="range"
-    min="0"
-    max="100"
-    step="5"
-    aria-labelledby="notifications-volume-label"
-    value={ctx.settings.chatSoundVolume}
-    disabled={ctx.readOnly || ctx.settings.chatSound === "none"}
-    oninput={(e) => ctx.onUpdate({ chatSoundVolume: Number((e.target as HTMLInputElement).value) })}
-    onchange={() => void preview(ctx.settings.chatSound, ctx.settings.chatSoundVolume)}
-    style="width: 100%; accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly || ctx.settings.chatSound === 'none', 'auto')}"
-  />
-</div>
+{#if ctx.settings.theme === "console"}
+  <SettingsSection id="console-sounds">
+    <ConsoleSoundSettings />
+  </SettingsSection>
+{/if}
 
-<div>
+<SettingsSection id="test-notification">
   <button
     type="button"
     data-testid="notifications-test-button"
@@ -288,4 +287,12 @@ function sendTest(): void {
   >
     Send a test notification
   </button>
-</div>
+</SettingsSection>
+
+<style>
+  :global(.notify-section) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tandem-space-2);
+  }
+</style>

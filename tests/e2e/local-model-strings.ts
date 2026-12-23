@@ -16,14 +16,14 @@ export { nameFallback, providerHeading } from "../../src/shared/models/provider-
 
 /** `FIRST_LOCAL_MODEL_TOAST_TEXT`, `src/client/hooks/useChatAnswerer.svelte.ts`. */
 export const FIRST_LOCAL_MODEL_TOAST_TEXT =
-  "Chat is still set to Claude. To use your local model for chat, choose Local model under Who answers your chat in Settings → Models.";
+  "Chat is still set to Claude. To use your local model for chat, choose Local model under Who answers your chat in Settings → Models & chat.";
 
 /** `USE_IT_FOR_CHAT_LABEL`, `src/client/hooks/useChatAnswerer.svelte.ts`. */
 export const USE_IT_FOR_CHAT_LABEL = "Use it for chat";
 
 /** `ANSWERER_LOCAL_NOTICE`, `src/server/models/chat-answerer.ts`. */
 export const ANSWERER_LOCAL_NOTICE =
-  "Your chat was set to be answered by a local model. If you did not do this, set who answers your chat back to Claude in Settings → Models.";
+  "Your chat was set to be answered by a local model. If you did not do this, set who answers your chat back to Claude in Settings → Models & chat.";
 
 /** `UNAVAILABLE_TITLE`, `src/client/components/ModelEditModal.svelte`. */
 export const MODEL_UNAVAILABLE_TITLE = "Model unavailable";
@@ -54,7 +54,7 @@ export const LOCAL_PERIOD_STATUS_LINE =
 
 /** `RUN_FAILURE_TEXT["not-found"]`, `src/server/local-model/collaborator.ts`. */
 export const RUN_FAILURE_NOT_FOUND =
-  "Your local model's server could not find the model or address Tandem asked for. Check that the model is downloaded, then check its Model ID and Endpoint in Settings → Models.";
+  "Your local model's server could not find the model or address Tandem asked for. Check that the model is downloaded, then check its Model ID and Endpoint in Settings → Models & chat.";
 
 /** Save's label while a save is in flight, `ModelEditModal.svelte` (Ruling R-b). */
 export const SAVING_LABEL = "Saving…";

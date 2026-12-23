@@ -168,7 +168,7 @@ async function handleSubmit(e: SubmitEvent) {
   try {
     await onSave(payload);
   } catch (err) {
-    // `onSave` is a prop: the Models tab's never rejects, but a caller's might.
+    // `onSave` is a prop: the Models & chat page's never rejects, but a caller's might.
     console.warn("[models] save failed", err);
   } finally {
     // Harmless after unmount (a committed save closes this window).

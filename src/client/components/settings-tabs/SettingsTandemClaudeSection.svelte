@@ -354,7 +354,7 @@ const controlsDisabled = $derived(settings === null || readOnly);
       data-testid="settings-modal-tandem-claude-bind-failed"
     >
       Tandem's Claude couldn't connect its Tandem tools, so it isn't holding your documents or
-      answering for them. Starting it again won't fix this: reopen the integration wizard below to
+      answering for them. Starting it again won't fix this: reopen the integration wizard to
       set Claude Code up again{#if isTauriRuntime()}.{:else}, or run <code>tandem doctor</code> in a
         terminal to see what's wrong.{/if}
     </div>

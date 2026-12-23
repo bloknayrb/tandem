@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * "Who answers your chat" in Settings → Models (#1123 part B, R2), mounted
+ * "Who answers your chat" in Settings → Models & chat (#1123 part B, R2), mounted
  * with the REAL chat-answerer store (`hooks/useChatAnswerer.svelte.ts`) and
  * only `fetch` stubbed; the models list and the editing setting are still
  * poses. `BYO_MODELS_ENABLED` is flipped on by mocking the constant.

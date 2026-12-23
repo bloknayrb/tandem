@@ -50,6 +50,7 @@ function renderModal(onClose = vi.fn()) {
       onUpdate: vi.fn(),
       connected: true,
       reconnectAttempts: 0,
+      initialTabId: "license",
     },
   });
   return { ...view, onClose };
@@ -121,6 +122,10 @@ describe("SettingsModal License link", () => {
     const { container } = renderModal();
     await waitForInfo(container);
     expect(byTestId(container, "settings-modal-view-license-btn")).toBeNull();
+    // The path stands in for it, so every copy can say where the text is.
+    expect(byTestId(container, "license-terms-path")?.textContent).toContain(
+      "/usr/lib/node_modules/tandem-editor/LICENSE",
+    );
   });
 
   it("offers no button when the server found no licence", async () => {

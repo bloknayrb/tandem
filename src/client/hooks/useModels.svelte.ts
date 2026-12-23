@@ -76,7 +76,7 @@ export interface ModelsState {
   readonly loaded: boolean;
   /**
    * True when the last server load threw (network / non-OK / bad JSON). Lets the
-   * Models tab render a "couldn't load — retry" state instead of asserting "No
+   * Models & chat page render a "couldn't load — retry" state instead of asserting "No
    * models configured" over an empty `_models` that is empty only because the
    * load failed. Cleared on the next successful load.
    */
@@ -133,7 +133,7 @@ let _autoDefaultId: string | null = null;
 let _saveError = $state<string | null>(null);
 let _loading = $state(false);
 // Distinct from `_saveError`: a load failure must not be confused with a
-// write/rollback error. The Models tab keys its "couldn't load" state on this so
+// write/rollback error. The Models & chat page keys its "couldn't load" state on this so
 // its empty-state never asserts "No models configured" when the truth is the
 // fetch failed. Single writer: `loadFromServer` (true on catch, false on success).
 let _loadFailed = $state(false);
@@ -210,7 +210,7 @@ async function dropKey(ref: string | undefined): Promise<void> {
  *   - `refused` (403 OWN_WINDOW_ONLY) — this page is not Tandem's own window
  *                                   (#2404). Terminal for the whole page: roll
  *                                   back, say why, and latch the shared
- *                                   "blocked" state so the Models tab stops
+ *                                   "blocked" state so the Models & chat page stops
  *                                   offering what cannot be saved;
  *   - `failed` (400/500/network)  — terminal; roll back.
  * Folding `busy` into `failed` (the pre-review behavior) turned a retryable
@@ -395,7 +395,7 @@ async function writeThrough(
       }
       // `busy` (retries exhausted) is transient — tell the user to retry rather
       // than implying their change was rejected. `failed` is terminal.
-      // `refused`: the plain reason, for the surfaces outside the Models tab
+      // `refused`: the plain reason, for the surfaces outside the Models & chat page
       // (the edit modal, the first-run picker); the tab shows its own notice
       // once and hides this banner.
       if (first.kind === "refused") return rollback(OWN_WINDOW_ONLY_MESSAGE);

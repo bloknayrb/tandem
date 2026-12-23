@@ -28,7 +28,7 @@ let {
       type="button"
       class="model-chip"
       data-testid="titlebar-default-model"
-      aria-label={`Chat is set to your local model: ${defaultModelLabel}. Open Settings → Models.`}
+      aria-label={`Chat is set to your local model: ${defaultModelLabel}. Open Settings → Models & chat.`}
       title={`Chat is set to your local model: ${defaultModelLabel}`}
       onclick={onOpenModelsSettings}
     >
@@ -75,7 +75,7 @@ let {
   }
 
   /* #659 default-model chip. Also used in the Console footer. Clicking
-     opens Settings → Models. Compact so it doesn't crowd the toolbar; the
+     opens Settings → Models & chat. Compact so it doesn't crowd the toolbar; the
      accent-tinted dot signals "active model" without occupying the same
      visual slot as the Claude-active status dot on the brand side. */
   .model-chip {

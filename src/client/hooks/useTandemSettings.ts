@@ -522,7 +522,7 @@ function parseFontByExtension(raw: unknown): Partial<Record<string, EditorFont>>
  *   right is hard-coded to Annotations + Chat in the UI.
  * v5→v6: drop `showIntegrationWizard` (the wizard now auto-opens based on
  *   server-side first-run detection; the "Reopen wizard" button in
- *   Settings → Claude Code replaces the toggle). Dismissal state lives in
+ *   Settings → AI Assistant replaces the toggle). Dismissal state lives in
  *   its own localStorage key `tandem:wizard-dismissed`, separate from
  *   `tandem:settings` (orthogonal lifecycle).
  * v6→v7: introduce `defaultModelId: null` and switch `ModelRegistryEntry`

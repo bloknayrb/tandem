@@ -588,10 +588,8 @@ async function cancelDelete(id: string) {
   </div>
 {/if}
 
-<!-- Who answers your chat (#1123 part B, R2). First in the tab: it is the
-     setting the merged notices send the user to ("set who answers your chat
-     back to Claude in Settings → Models"). Live-region roles sit on the text
-     lines only; R2.8's line is not a live region. -->
+<!-- Who answers your chat (#1123 part B, R2). First: the notices send people
+     here. Live-region roles sit on the text lines only; R2.8's is not one. -->
 <SettingsSection
   id="chat-answerer" data-testid="chat-answerer-section"
   style="display: flex; flex-direction: column; gap: var(--tandem-space-2); margin-bottom: var(--tandem-space-4); padding-bottom: var(--tandem-space-3); border-bottom: 1px solid var(--tandem-border);"
@@ -702,73 +700,234 @@ async function cancelDelete(id: string) {
   {/if}
 </SettingsSection>
 
-<!-- #1123 R4 (S1, S2): what a local model can be and what Tandem sends it.
-     Outside the list-state branch below, so it shows in all five states. -->
-<div
-  data-testid="models-local-intro"
-  style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--tandem-space-3); font-size: 12px; color: var(--tandem-fg-muted);"
->
-  <p style="margin: 0;">{LOCAL_SERVERS_LINE}</p>
-  <p style="margin: 0;">{LOCAL_REQUEST_LINE}</p>
-</div>
+<SettingsSection id="local-models">
+  <!-- #1123 R4 (S1, S2): what a local model can be and what Tandem sends it.
+       Outside the list-state branch below, so it shows in all five states. -->
+  <div
+    data-testid="models-local-intro"
+    style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--tandem-space-3); font-size: 12px; color: var(--tandem-fg-muted);"
+  >
+    <p style="margin: 0;">{LOCAL_SERVERS_LINE}</p>
+    <p style="margin: 0;">{LOCAL_REQUEST_LINE}</p>
+  </div>
 
-<div bind:this={listEl} style="display: flex; flex-direction: column; gap: var(--tandem-space-3);">
-  {#if defaultBlocksLocalLine !== null}
-    <!-- DD1 (#1123): a cloud or switched-off default keeps local models from
-         answering. Above the first model row; static, no role, no live region. -->
-    <p style="margin: 0; font-size: 12px; color: var(--tandem-fg-muted);">
-      {defaultBlocksLocalLine}
-    </p>
-  {/if}
-  {#if models.loading}
-    <!-- Load in flight: a skeleton, NOT the "No models configured" empty state —
-         `_models` is still [] mid-load and asserting "none" would be a lie. -->
-    <div
-      data-testid="models-loading"
-      aria-busy="true"
-      aria-label="Loading models"
-      style="display: flex; flex-direction: column; gap: 4px;"
-    >
-      {#each [0, 1, 2] as i (i)}
-        <div
-          style="height: 44px; border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-3); background: var(--tandem-surface-muted);"
-        ></div>
-      {/each}
-    </div>
-  {:else if models.loadFailed && access.foreign}
-    <!-- A page that is plainly not Tandem's own (`http://localhost:<port>` can
-         read nothing from the server) AND the read failed: the notice above is
-         the whole explanation. No alert and no Retry — a Retry here could never
-         succeed. (A development page that was merely refused a write is not
-         `access.foreign`, so it keeps the ordinary load error and its Retry
-         below. Its read is refused too, since the server's models reads
-         answer only Tandem's own window once local models are on — #1123
-         item 31 — so it reaches the load error rather than the list.) This branch is still TAKEN, so the list never
-         falls through to "No models configured". -->
-  {:else if models.loadFailed}
-    <!-- Load threw: distinct from the empty state so we never claim "no models"
-         when the truth is the fetch failed. Offers a retry via `reload`. -->
-    <div
-      role="alert"
-      data-testid="models-load-error"
-      style="padding: var(--tandem-space-5) var(--tandem-space-3); text-align: center; border: 1px dashed var(--tandem-error-border); border-radius: var(--tandem-r-3); color: var(--tandem-fg-muted); font-size: 13px;"
-    >
-      <p style="margin: 0 0 var(--tandem-space-3) 0;">Couldn't load your models from the server.</p>
-      <button
-        type="button"
-        data-testid="models-reload-btn"
-        onclick={() => models.reload()}
-        style="padding: 6px var(--tandem-space-3); font-size: 13px; font-weight: 500; border: 1px solid var(--tandem-accent-border); border-radius: var(--tandem-r-2); cursor: pointer; background: var(--tandem-surface); color: var(--tandem-accent);"
+  <div bind:this={listEl} style="display: flex; flex-direction: column; gap: var(--tandem-space-3);">
+    {#if defaultBlocksLocalLine !== null}
+      <!-- DD1 (#1123): a cloud or switched-off default keeps local models from
+           answering. Above the first model row; static, no role, no live region. -->
+      <p style="margin: 0; font-size: 12px; color: var(--tandem-fg-muted);">
+        {defaultBlocksLocalLine}
+      </p>
+    {/if}
+    {#if models.loading}
+      <!-- Load in flight: a skeleton, NOT the "No models configured" empty state —
+           `_models` is still [] mid-load and asserting "none" would be a lie. -->
+      <div
+        data-testid="models-loading"
+        aria-busy="true"
+        aria-label="Loading models"
+        style="display: flex; flex-direction: column; gap: 4px;"
       >
-        Retry
-      </button>
-    </div>
-  {:else if models.models.length === 0}
-    <div
-      data-testid="models-empty-state"
-      style="padding: var(--tandem-space-5) var(--tandem-space-3); text-align: center; border: 1px dashed var(--tandem-border-strong); border-radius: var(--tandem-r-3); color: var(--tandem-fg-muted); font-size: 13px;"
-    >
-      <p style="margin: 0 0 var(--tandem-space-3) 0;">No models configured.</p>
+        {#each [0, 1, 2] as i (i)}
+          <div
+            style="height: 44px; border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-3); background: var(--tandem-surface-muted);"
+          ></div>
+        {/each}
+      </div>
+    {:else if models.loadFailed && access.foreign}
+      <!-- A page that is plainly not Tandem's own (`http://localhost:<port>` can
+           read nothing from the server) AND the read failed: the notice above is
+           the whole explanation. No alert and no Retry — a Retry here could never
+           succeed. (A development page that was merely refused a write is not
+           `access.foreign`, so it keeps the ordinary load error and its Retry
+           below. Its read is refused too, since the server's models reads
+           answer only Tandem's own window once local models are on — #1123
+           item 31 — so it reaches the load error rather than the list.) This branch is still TAKEN, so the list never
+           falls through to "No models configured". -->
+    {:else if models.loadFailed}
+      <!-- Load threw: distinct from the empty state so we never claim "no models"
+           when the truth is the fetch failed. Offers a retry via `reload`. -->
+      <div
+        role="alert"
+        data-testid="models-load-error"
+        style="padding: var(--tandem-space-5) var(--tandem-space-3); text-align: center; border: 1px dashed var(--tandem-error-border); border-radius: var(--tandem-r-3); color: var(--tandem-fg-muted); font-size: 13px;"
+      >
+        <p style="margin: 0 0 var(--tandem-space-3) 0;">Couldn't load your models from the server.</p>
+        <button
+          type="button"
+          data-testid="models-reload-btn"
+          onclick={() => models.reload()}
+          style="padding: 6px var(--tandem-space-3); font-size: 13px; font-weight: 500; border: 1px solid var(--tandem-accent-border); border-radius: var(--tandem-r-2); cursor: pointer; background: var(--tandem-surface); color: var(--tandem-accent);"
+        >
+          Retry
+        </button>
+      </div>
+    {:else if models.models.length === 0}
+      <div
+        data-testid="models-empty-state"
+        style="padding: var(--tandem-space-5) var(--tandem-space-3); text-align: center; border: 1px dashed var(--tandem-border-strong); border-radius: var(--tandem-r-3); color: var(--tandem-fg-muted); font-size: 13px;"
+      >
+        <p style="margin: 0 0 var(--tandem-space-3) 0;">No models configured.</p>
+        <button
+          type="button"
+          data-testid="model-add-btn"
+          disabled={readOnly}
+          aria-disabled={access.blocked}
+          aria-describedby="models-own-window-msg"
+          onclick={openAdd}
+          style="padding: 6px var(--tandem-space-3); font-size: 13px; font-weight: 500; border: none; border-radius: var(--tandem-r-2); {disabledControlStyle(unavailable)} background: var(--tandem-accent); color: var(--tandem-accent-fg);"
+        >
+          Add your first model
+        </button>
+      </div>
+    {:else}
+      <div style="display: flex; flex-direction: column; gap: var(--tandem-space-3);">
+        {#each PROVIDER_ORDER as provider (provider)}
+          {@const bucket = grouped.get(provider) ?? []}
+          {#if bucket.length > 0}
+            <div>
+              <h3 class="settings-section-label">
+                {providerHeading(provider)}
+              </h3>
+              <div style="display: flex; flex-direction: column; gap: 4px;">
+                {#each bucket as entry, i (entry.id)}
+                  {@const unusableProvider = !isLocalProvider(entry.provider)}
+                  {@const rowName = modelRowName(entry)}
+                  {@const reasonId = `model-unavailable-${provider}-${i}`}
+                  {@const rowDescribedBy = unusableProvider
+                    ? `${reasonId} models-own-window-msg`
+                    : "models-own-window-msg"}
+                  <!-- An old cloud entry (#1123, ADR-039's "Shown as unavailable"):
+                       listed, with why it can't be used; its Default and On/Off
+                       keep their checked state but are unavailable and say why;
+                       its window is a view; Delete works. The reason's HTML id is
+                       built from the provider and index, never `entry.id`, which a
+                       hand-edited file can fill with spaces. -->
+                  <div
+                    data-testid={`model-row-${entry.id}`}
+                    style="display: flex; align-items: center; gap: var(--tandem-space-2); padding: var(--tandem-space-2) var(--tandem-space-3); border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-3); background: var(--tandem-surface);"
+                  >
+                    <div style="flex: 1; min-width: 0;">
+                      <div
+                        style="font-size: 13px; color: var(--tandem-fg); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                      >
+                        {entry.displayName}
+                      </div>
+                      <div
+                        style="font-size: 11px; color: var(--tandem-fg-subtle); font-family: var(--tandem-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                      >
+                        {entry.modelId}
+                      </div>
+                      {#if unusableProvider}
+                        <!-- Its colour is pinned by a source test on THIS tag (the one
+                             carrying the sentence's data-testid); moving the style to
+                             a class means moving that pin with it. -->
+                        <div
+                          id={reasonId}
+                          data-testid={`model-unavailable-${entry.id}`}
+                          style="font-size: 11px; color: var(--tandem-fg-muted);"
+                        >
+                          This provider can't be used in Tandem.
+                        </div>
+                      {/if}
+                    </div>
+                    <label
+                      style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--tandem-fg-muted);"
+                      title="Use as the default model"
+                    >
+                      <input
+                        type="radio"
+                        name="default-model"
+                        data-testid={`model-default-${entry.id}`}
+                        aria-label={rowControlName("Default", rowName, ": ")}
+                        value={entry.id}
+                        checked={models.defaultModelId === entry.id}
+                        disabled={readOnly}
+                        aria-disabled={access.blocked || unusableProvider}
+                        aria-describedby={rowDescribedBy}
+                        onclick={(e) => refuseDefaultWhen(e, access.blocked || unusableProvider)}
+                        onchange={() => {
+                          if (!access.blocked && !unusableProvider) void models.setDefault(entry.id);
+                        }}
+                        style="accent-color: var(--tandem-accent); {disabledControlStyle(unavailable || unusableProvider)}"
+                      />
+                      <span>Default</span>
+                    </label>
+                    <label
+                      style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--tandem-fg-muted);"
+                    >
+                      <input
+                        type="checkbox"
+                        data-testid={`model-toggle-${entry.id}`}
+                        aria-label={rowControlName(entry.enabled ? "On" : "Off", rowName, ": ")}
+                        checked={entry.enabled}
+                        disabled={readOnly}
+                        aria-disabled={access.blocked || unusableProvider}
+                        aria-describedby={rowDescribedBy}
+                        onclick={(e) => refuseWhen(e, access.blocked || unusableProvider)}
+                        onchange={() => {
+                          if (!access.blocked && !unusableProvider) void models.toggleEnabled(entry.id);
+                        }}
+                        style="accent-color: var(--tandem-accent); {disabledControlStyle(unavailable || unusableProvider)}"
+                      />
+                      <span>{entry.enabled ? "On" : "Off"}</span>
+                    </label>
+                    <button
+                      type="button"
+                      data-testid={`model-edit-btn-${entry.id}`}
+                      aria-label={rowControlName(unusableProvider ? "View" : "Edit", rowName)}
+                      disabled={readOnly}
+                      aria-disabled={access.blocked}
+                      aria-describedby="models-own-window-msg"
+                      onclick={() => openEdit(entry)}
+                      style="padding: 2px var(--tandem-space-2); font-size: 11px; border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); background: var(--tandem-surface); color: var(--tandem-fg); {disabledControlStyle(unavailable)}"
+                    >
+                      {unusableProvider ? "View" : "Edit"}
+                    </button>
+                    {#if pendingDeleteId === entry.id}
+                      <button
+                        type="button"
+                        data-testid={`model-delete-confirm-${entry.id}`}
+                        aria-label={rowControlName("Confirm", rowName === "" ? "" : `deleting ${rowName}`)}
+                        disabled={readOnly}
+                        aria-disabled={access.blocked}
+                        aria-describedby="models-own-window-msg"
+                        onclick={() => confirmDelete(entry.id)}
+                        style="padding: 2px var(--tandem-space-2); font-size: 11px; border: 1px solid var(--tandem-error-border); border-radius: var(--tandem-r-2); background: var(--tandem-error-bg); color: var(--tandem-error-fg-strong); {disabledControlStyle(unavailable)}"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`model-delete-cancel-${entry.id}`}
+                        aria-label={rowControlName("Cancel", rowName === "" ? "" : `deleting ${rowName}`)}
+                        onclick={() => cancelDelete(entry.id)}
+                        style="padding: 2px var(--tandem-space-2); font-size: 11px; border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); background: var(--tandem-surface); color: var(--tandem-fg-muted); cursor: pointer;"
+                      >
+                        Cancel
+                      </button>
+                    {:else}
+                      <button
+                        type="button"
+                        data-testid={`model-delete-btn-${entry.id}`}
+                        aria-label={rowControlName("Delete", rowName)}
+                        disabled={readOnly}
+                        aria-disabled={access.blocked}
+                        aria-describedby="models-own-window-msg"
+                        onclick={() => askDelete(entry.id)}
+                        style="padding: 2px var(--tandem-space-2); font-size: 11px; border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); background: var(--tandem-surface); color: var(--tandem-error-fg-strong); {disabledControlStyle(unavailable)}"
+                      >
+                        Delete
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            </div>
+          {/if}
+        {/each}
+      </div>
+
       <button
         type="button"
         data-testid="model-add-btn"
@@ -776,172 +935,13 @@ async function cancelDelete(id: string) {
         aria-disabled={access.blocked}
         aria-describedby="models-own-window-msg"
         onclick={openAdd}
-        style="padding: 6px var(--tandem-space-3); font-size: 13px; font-weight: 500; border: none; border-radius: var(--tandem-r-2); {disabledControlStyle(unavailable)} background: var(--tandem-accent); color: var(--tandem-accent-fg);"
+        style="align-self: flex-start; padding: 6px var(--tandem-space-3); font-size: 13px; font-weight: 500; border: 1px solid var(--tandem-accent-border); border-radius: var(--tandem-r-2); {disabledControlStyle(unavailable)} background: var(--tandem-surface); color: var(--tandem-accent);"
       >
-        Add your first model
+        + Add model
       </button>
-    </div>
-  {:else}
-    <div style="display: flex; flex-direction: column; gap: var(--tandem-space-3);">
-      {#each PROVIDER_ORDER as provider (provider)}
-        {@const bucket = grouped.get(provider) ?? []}
-        {#if bucket.length > 0}
-          <div>
-            <h3 class="settings-section-label">
-              {providerHeading(provider)}
-            </h3>
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-              {#each bucket as entry, i (entry.id)}
-                {@const unusableProvider = !isLocalProvider(entry.provider)}
-                {@const rowName = modelRowName(entry)}
-                {@const reasonId = `model-unavailable-${provider}-${i}`}
-                {@const rowDescribedBy = unusableProvider
-                  ? `${reasonId} models-own-window-msg`
-                  : "models-own-window-msg"}
-                <!-- An old cloud entry (#1123, ADR-039's "Shown as unavailable"):
-                     listed, with why it can't be used; its Default and On/Off
-                     keep their checked state but are unavailable and say why;
-                     its window is a view; Delete works. The reason's HTML id is
-                     built from the provider and index, never `entry.id`, which a
-                     hand-edited file can fill with spaces. -->
-                <div
-                  data-testid={`model-row-${entry.id}`}
-                  style="display: flex; align-items: center; gap: var(--tandem-space-2); padding: var(--tandem-space-2) var(--tandem-space-3); border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-3); background: var(--tandem-surface);"
-                >
-                  <div style="flex: 1; min-width: 0;">
-                    <div
-                      style="font-size: 13px; color: var(--tandem-fg); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
-                    >
-                      {entry.displayName}
-                    </div>
-                    <div
-                      style="font-size: 11px; color: var(--tandem-fg-subtle); font-family: var(--tandem-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
-                    >
-                      {entry.modelId}
-                    </div>
-                    {#if unusableProvider}
-                      <!-- Its colour is pinned by a source test on THIS tag (the one
-                           carrying the sentence's data-testid); moving the style to
-                           a class means moving that pin with it. -->
-                      <div
-                        id={reasonId}
-                        data-testid={`model-unavailable-${entry.id}`}
-                        style="font-size: 11px; color: var(--tandem-fg-muted);"
-                      >
-                        This provider can't be used in Tandem.
-                      </div>
-                    {/if}
-                  </div>
-                  <label
-                    style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--tandem-fg-muted);"
-                    title="Use as the default model"
-                  >
-                    <input
-                      type="radio"
-                      name="default-model"
-                      data-testid={`model-default-${entry.id}`}
-                      aria-label={rowControlName("Default", rowName, ": ")}
-                      value={entry.id}
-                      checked={models.defaultModelId === entry.id}
-                      disabled={readOnly}
-                      aria-disabled={access.blocked || unusableProvider}
-                      aria-describedby={rowDescribedBy}
-                      onclick={(e) => refuseDefaultWhen(e, access.blocked || unusableProvider)}
-                      onchange={() => {
-                        if (!access.blocked && !unusableProvider) void models.setDefault(entry.id);
-                      }}
-                      style="accent-color: var(--tandem-accent); {disabledControlStyle(unavailable || unusableProvider)}"
-                    />
-                    <span>Default</span>
-                  </label>
-                  <label
-                    style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--tandem-fg-muted);"
-                  >
-                    <input
-                      type="checkbox"
-                      data-testid={`model-toggle-${entry.id}`}
-                      aria-label={rowControlName(entry.enabled ? "On" : "Off", rowName, ": ")}
-                      checked={entry.enabled}
-                      disabled={readOnly}
-                      aria-disabled={access.blocked || unusableProvider}
-                      aria-describedby={rowDescribedBy}
-                      onclick={(e) => refuseWhen(e, access.blocked || unusableProvider)}
-                      onchange={() => {
-                        if (!access.blocked && !unusableProvider) void models.toggleEnabled(entry.id);
-                      }}
-                      style="accent-color: var(--tandem-accent); {disabledControlStyle(unavailable || unusableProvider)}"
-                    />
-                    <span>{entry.enabled ? "On" : "Off"}</span>
-                  </label>
-                  <button
-                    type="button"
-                    data-testid={`model-edit-btn-${entry.id}`}
-                    aria-label={rowControlName(unusableProvider ? "View" : "Edit", rowName)}
-                    disabled={readOnly}
-                    aria-disabled={access.blocked}
-                    aria-describedby="models-own-window-msg"
-                    onclick={() => openEdit(entry)}
-                    style="padding: 2px var(--tandem-space-2); font-size: 11px; border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); background: var(--tandem-surface); color: var(--tandem-fg); {disabledControlStyle(unavailable)}"
-                  >
-                    {unusableProvider ? "View" : "Edit"}
-                  </button>
-                  {#if pendingDeleteId === entry.id}
-                    <button
-                      type="button"
-                      data-testid={`model-delete-confirm-${entry.id}`}
-                      aria-label={rowControlName("Confirm", rowName === "" ? "" : `deleting ${rowName}`)}
-                      disabled={readOnly}
-                      aria-disabled={access.blocked}
-                      aria-describedby="models-own-window-msg"
-                      onclick={() => confirmDelete(entry.id)}
-                      style="padding: 2px var(--tandem-space-2); font-size: 11px; border: 1px solid var(--tandem-error-border); border-radius: var(--tandem-r-2); background: var(--tandem-error-bg); color: var(--tandem-error-fg-strong); {disabledControlStyle(unavailable)}"
-                    >
-                      Confirm
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`model-delete-cancel-${entry.id}`}
-                      aria-label={rowControlName("Cancel", rowName === "" ? "" : `deleting ${rowName}`)}
-                      onclick={() => cancelDelete(entry.id)}
-                      style="padding: 2px var(--tandem-space-2); font-size: 11px; border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); background: var(--tandem-surface); color: var(--tandem-fg-muted); cursor: pointer;"
-                    >
-                      Cancel
-                    </button>
-                  {:else}
-                    <button
-                      type="button"
-                      data-testid={`model-delete-btn-${entry.id}`}
-                      aria-label={rowControlName("Delete", rowName)}
-                      disabled={readOnly}
-                      aria-disabled={access.blocked}
-                      aria-describedby="models-own-window-msg"
-                      onclick={() => askDelete(entry.id)}
-                      style="padding: 2px var(--tandem-space-2); font-size: 11px; border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); background: var(--tandem-surface); color: var(--tandem-error-fg-strong); {disabledControlStyle(unavailable)}"
-                    >
-                      Delete
-                    </button>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          </div>
-        {/if}
-      {/each}
-    </div>
-
-    <button
-      type="button"
-      data-testid="model-add-btn"
-      disabled={readOnly}
-      aria-disabled={access.blocked}
-      aria-describedby="models-own-window-msg"
-      onclick={openAdd}
-      style="align-self: flex-start; padding: 6px var(--tandem-space-3); font-size: 13px; font-weight: 500; border: 1px solid var(--tandem-accent-border); border-radius: var(--tandem-r-2); {disabledControlStyle(unavailable)} background: var(--tandem-surface); color: var(--tandem-accent);"
-    >
-      + Add model
-    </button>
-  {/if}
-</div>
+    {/if}
+  </div>
+</SettingsSection>
 
 <!-- Rendered outside the loading / load-failed / empty / list chain above, so
      the off switch is there in every state of the list. -->

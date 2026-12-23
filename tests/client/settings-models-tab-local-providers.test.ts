@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * Settings → Models for #1123's LM Studio and "another local server"
+ * Settings → Models & chat for #1123's LM Studio and "another local server"
  * (2026-11-15):
  *  - R1.2: an entry of EVERY provider in `VALID_MODEL_PROVIDERS` is listed,
  *    under its own label's heading (a hand-written group order used to drop

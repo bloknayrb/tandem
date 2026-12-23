@@ -130,7 +130,7 @@ const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
  *  not come from Tandem's own window (the development allowance). */
 export { ANSWERER_LOCAL_NOTICE_KEY };
 export const ANSWERER_LOCAL_NOTICE =
-  "Your chat was set to be answered by a local model. If you did not do this, set who answers your chat back to Claude in Settings → Models.";
+  "Your chat was set to be answered by a local model. If you did not do this, set who answers your chat back to Claude in Settings → Models & chat.";
 
 export interface SetChatAnswererResult {
   /** The effective value once this request settled. */
@@ -530,7 +530,7 @@ export function answererClaudeNotice(
         : cause === "unreadable-no-retry"
           ? " Tandem could not read the file that holds this setting."
           : "";
-  return `Chat in Tandem is now answered by Claude, not by a local model.${clause} If you did not make this change, check Settings → Models.`;
+  return `Chat in Tandem is now answered by Claude, not by a local model.${clause} If you did not make this change, check Settings → Models & chat.`;
 }
 
 /** The cause clause the disk supports right now, if any. `kept`: the record

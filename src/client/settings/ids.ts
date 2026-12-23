@@ -7,10 +7,12 @@
  */
 import type { Component } from "svelte";
 import type { TandemSettings } from "../hooks/useTandemSettings.svelte";
-import type { SettingsSectionId, SettingsTarget } from "./destinations";
+import type { SettingsSectionId } from "./destinations";
+import type { HelpActions } from "./help-actions.svelte";
 
 /** Stable page ids. Callers and `settings-modal-tab-<id>` selectors rely on them. */
 export const SETTINGS_TAB_IDS = {
+  general: "general",
   appearance: "appearance",
   editor: "editor",
   network: "network",
@@ -58,8 +60,9 @@ export interface SettingsTabContext {
    * (path leak risk). A noop when the dialog is mounted without `notify`.
    */
   notify: (severity: "info" | "warning" | "error", message: string) => void;
-  /** Go to a page, or to a section of one, inside this dialog. */
-  goTo?: (target: SettingsTarget) => void;
+  /** Changelog, license text and Replay. The dialog owns them, so one still
+   * running when its page goes away can report how it ended. */
+  help?: HelpActions;
   /**
    * The section the user was just sent to. A page draws that section's heading
    * even when it would leave the section out, so the jump has somewhere to land
@@ -79,4 +82,6 @@ export interface SettingsTab {
   label: string;
   icon: string;
   component: Component<SettingsTabContext>;
+  /** The heading it is listed under. Without one it stands on its own. */
+  group?: string;
 }

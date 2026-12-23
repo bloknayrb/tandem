@@ -10,6 +10,21 @@ export interface HelpAction {
 
 type Outcome = { ok: true } | { ok: false; error: string };
 
+export interface HelpActions {
+  readonly changelog: HelpAction;
+  readonly license: HelpAction;
+  readonly replay: HelpAction;
+  /** False until the app's details, which name the files, have been read. */
+  readonly ready: boolean;
+  /** Whether this copy's license text is a file `/api/open` accepts. */
+  readonly licenseOpenable: boolean;
+  /** Where the license text is, for a copy that can't open it from here. */
+  readonly licensePath: string | undefined;
+  /** Whether Replay is wired: a welcome file to restore and a tutorial to re-arm. */
+  readonly canReplay: boolean;
+  clearErrors(): void;
+}
+
 /**
  * Settings' "open the changelog", "open the license text" and "replay the
  * tutorial" actions. Each closes Settings when it worked, because what it
@@ -22,7 +37,7 @@ export function createHelpActions(opts: {
   onClose: () => void;
   notifyError: (message: string) => void;
   onReplayTutorial: () => ((resetSeedIds: readonly string[]) => void) | undefined;
-}) {
+}): HelpActions {
   // Counts closings, so a slow success never closes a Settings opened since.
   let closings = 0;
   $effect(() => {
@@ -64,7 +79,7 @@ export function createHelpActions(opts: {
   // The licence must be displayable on every copy (LICENSE). The desktop bundle
   // ships it as LICENSE.txt so `/api/open` will take it; a dev or npm tree only
   // has the bare LICENSE, which `/api/open` refuses, so no button is offered
-  // there rather than one that always fails. The About page still shows the path.
+  // there rather than one that always fails. The License page then shows where it is.
   const licensePath = $derived.by(() => {
     const p = opts.appInfo.info?.licensePath;
     return p && hasOpenableExtension(p) ? p : undefined;
@@ -109,9 +124,17 @@ export function createHelpActions(opts: {
     changelog,
     license,
     replay,
-    /** Whether this copy's license text is a file `/api/open` accepts. */
+    get ready() {
+      return !opts.appInfo.loading;
+    },
     get licenseOpenable() {
       return licensePath !== undefined;
+    },
+    get licensePath() {
+      return opts.appInfo.info?.licensePath;
+    },
+    get canReplay() {
+      return Boolean(opts.appInfo.info?.welcomePath && opts.onReplayTutorial());
     },
     clearErrors() {
       for (const action of [changelog, license, replay]) action.clearError();

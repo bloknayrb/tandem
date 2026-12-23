@@ -84,7 +84,7 @@ export const PICKER_TITLE = "Add a local model (optional)";
 /** The first-run window's subtitle (#1123 item 21; the name is S6's, kept so
  *  the dark test still finds it absent). Two sentences; no step count. */
 export const PICKER_LOCAL_SUBTITLE =
-  "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models.";
+  "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models & chat.";
 
 /** Under the first-run window's Model ID field (V8): names no model. */
 export const PICKER_MODEL_ID_HINT = "The model's name exactly as your server lists it.";

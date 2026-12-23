@@ -116,7 +116,7 @@ const DEFAULT_NOT_SET = {
   type: "general-error",
   severity: "warning",
   message:
-    "Your local model was saved, but Tandem could not make it your Default model. You can mark it as Default in Settings → Models.",
+    "Your local model was saved, but Tandem could not make it your Default model. You can mark it as Default in Settings → Models & chat.",
   dedupKey: "first-run-default-not-set",
   timestamp: expect.any(Number),
 };
@@ -180,7 +180,7 @@ describe("FirstRunModelPickerModal — copy (R2.1)", () => {
     const subtitle = m.getByTestId("first-run-subtitle").textContent?.trim();
     expect(subtitle).toBe(PICKER_LOCAL_SUBTITLE);
     expect(PICKER_LOCAL_SUBTITLE).toBe(
-      "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models.",
+      "Chat stays set to Claude. Your model server must be running on this computer or your local network for Tandem to use the model; you can also add models any time in Settings → Models & chat.",
     );
     expect(m.getByTestId("first-run-model-modal").textContent).not.toMatch(/Step 1 of 2/);
     // 26c: the document-text sentences belong to the add-model window only.

@@ -392,6 +392,7 @@ license-status-live-region
 license-status-pill
 license-status-unavailable
 license-support-link
+license-terms-path
 license-trial-banner
 license-trial-beta
 license-trial-buy
@@ -457,6 +458,7 @@ network-autostart-error
 network-autostart-toggle
 network-autostart-unread
 network-degraded-delay-slider
+network-http-port
 network-restart-sidecar
 network-retry-strategy
 new-tab-browse
@@ -553,10 +555,12 @@ settings-default-save-folder
 settings-default-save-folder-input
 settings-default-save-folder-pick
 settings-default-save-folder-reset
+settings-link-{*}
 settings-managed-agent-error
 settings-managed-agent-section
 settings-managed-agent-unavailable
 settings-margin-annotations
+settings-marks-muted
 settings-modal
 settings-modal-app-info-footer
 settings-modal-changelog-error
@@ -588,6 +592,7 @@ settings-modal-shortcuts-list
 settings-modal-sidebar-footer
 settings-modal-sidebar-version
 settings-modal-solo-rail-hidden-toggle
+settings-modal-sync-announcer
 settings-modal-tab-{*}
 settings-modal-tandem-claude
 settings-modal-tandem-claude-absent
@@ -614,6 +619,7 @@ settings-modal-working-directory-load-error
 settings-modal-working-directory-pick
 settings-modal-working-directory-reset
 settings-modal-working-directory-save
+settings-modal-working-directory-unready
 settings-opencode-acp-controls
 settings-opencode-acp-state
 settings-opencode-mode-{*}

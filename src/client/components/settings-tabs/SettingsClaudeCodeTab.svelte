@@ -22,6 +22,7 @@ import {
 import { fetchLauncherStatus } from "../../actions/builtin.svelte.js";
 import { isTauriRuntime } from "../../cowork/cowork-helpers";
 import { licenseStore } from "../../hooks/useLicense.svelte";
+import { sectionHeadingId } from "../../settings/destinations";
 import { disabledControlStyle } from "../../utils/colors";
 import { API_BASE } from "../../utils/fileUpload";
 import { aiOffCopy } from "../../utils/license-ui";
@@ -29,6 +30,8 @@ import "../warning-box.css";
 import { responseErrorMessage } from "../../utils/response-error";
 import PushRoutesInfo from "../PushRoutesInfo.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsLink from "./SettingsLink.svelte";
+import SettingsLinks from "./SettingsLinks.svelte";
 import SettingsManagedAgentSection from "./SettingsManagedAgentSection.svelte";
 import SettingsSection from "./SettingsSection.svelte";
 import SettingsTandemClaudeSection from "./SettingsTandemClaudeSection.svelte";
@@ -43,17 +46,17 @@ import SettingsTandemClaudeSection from "./SettingsTandemClaudeSection.svelte";
 function workingDirErrorForCode(code: unknown): string {
   switch (code) {
     case LAUNCHER_ERROR_PATH_REJECTED:
-      return "Working directory must be a folder inside your home directory.";
+      return "Claude's working folder must be inside your home folder.";
     case LAUNCHER_ERROR_INVALID_BODY:
-      return "Working directory path is invalid.";
+      return "That folder path is not valid.";
     case LAUNCHER_ERROR_IN_PROGRESS:
-      return "Another working-directory update is in progress. Try again.";
+      return "Another change to the working folder is still being saved. Try again.";
     case LAUNCHER_ERROR_NO_INTEGRATION:
       return "No Claude Code integration is configured.";
     case LAUNCHER_ERROR_NOT_AVAILABLE:
       return "Auto-launcher is not available in this Tandem build.";
     default:
-      return "Couldn't save working directory.";
+      return "Couldn't save the working folder.";
   }
 }
 
@@ -172,7 +175,7 @@ async function loadWorkingDirectory() {
     // can contain absolute paths and URLs from the underlying fetch error).
     // Debug detail still goes to the console for developer triage.
     console.warn("[Settings] Failed to load workingDirectory:", err);
-    lastLoadError = "Couldn't load Claude working directory.";
+    lastLoadError = "Couldn't load Claude's working folder.";
   } finally {
     if (mounted) wdLoaded = true;
   }
@@ -266,13 +269,13 @@ async function persistWorkingDirectory(value: string | null) {
     // Fixed-string success toast (E5). Never include `err.message` or the
     // resolved path — the toast surface is shared with other warnings and
     // path leakage isn't appropriate there.
-    ctx.notify("info", "Working directory saved.");
+    ctx.notify("info", "Working folder saved.");
   } catch (err) {
     if (!mounted) return;
     // Fixed-string banner — `err.message` can carry absolute paths / URLs
     // from the underlying fetch failure. Detail goes to the console only.
     console.warn("[Settings] Failed to save workingDirectory:", err);
-    wdError = "Couldn't save working directory.";
+    wdError = "Couldn't save the working folder.";
   } finally {
     if (mounted) wdInflight = false;
   }
@@ -296,7 +299,7 @@ async function pickFolder() {
     const selected = await openFn({
       directory: true,
       multiple: false,
-      title: "Choose Claude working directory",
+      title: "Choose Claude's working folder",
     });
     if (typeof selected === "string") {
       void persistWorkingDirectory(selected);
@@ -332,37 +335,52 @@ function handleReset() {
   </div>
 {/if}
 
-{#if showConnectCallout}
-  <div
-    data-testid="settings-modal-connect-ai-callout"
-    style="display: flex; flex-direction: column; align-items: flex-start; gap: var(--tandem-space-2); padding: var(--tandem-space-3); background: var(--tandem-info-bg); border: 1px solid var(--tandem-info-border); border-radius: var(--tandem-r-3); margin-bottom: var(--tandem-space-3);"
-  >
-    <div style="font-size: 13px; font-weight: 600; color: var(--tandem-info-fg-strong);">
-      No AI connected yet
-    </div>
-    <div style="font-size: 12px; line-height: 1.5; color: var(--tandem-info-fg-strong);">
-      Tandem's AI works through Claude Code or Claude Desktop using your existing Claude
-      sign-in — no API key needed. The setup wizard connects it in one step.
-    </div>
-    <button
-      type="button"
-      onclick={openWizard}
-      data-testid="settings-modal-connect-ai-btn"
-      style="font-size: 12px; font-weight: 500; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-accent); background: var(--tandem-accent); color: var(--tandem-accent-fg); cursor: pointer;"
+<SettingsSection id="connect-app" class="connect-app">
+  {#if showConnectCallout}
+    <div
+      data-testid="settings-modal-connect-ai-callout"
+      style="display: flex; flex-direction: column; align-items: flex-start; gap: var(--tandem-space-2); padding: var(--tandem-space-3); background: var(--tandem-info-bg); border: 1px solid var(--tandem-info-border); border-radius: var(--tandem-r-3); margin-bottom: var(--tandem-space-3);"
     >
-      Connect AI…
-    </button>
-  </div>
-{/if}
+      <div style="font-size: 13px; font-weight: 600; color: var(--tandem-info-fg-strong);">
+        Set up an AI app
+      </div>
+      <div style="font-size: 12px; line-height: 1.5; color: var(--tandem-info-fg-strong);">
+        Tandem's AI works through Claude Code or Claude Desktop using your existing Claude
+        sign-in — no API key needed. The setup wizard connects it in one step.
+      </div>
+      <button
+        type="button"
+        onclick={openWizard}
+        data-testid="settings-modal-connect-ai-btn"
+        style="font-size: 12px; font-weight: 500; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-accent); background: var(--tandem-accent); color: var(--tandem-accent-fg); cursor: pointer;"
+      >
+        Connect AI…
+      </button>
+    </div>
+  {/if}
 
-<p
-  style="font-size: 12px; line-height: 1.5; color: var(--tandem-fg-muted); margin: 0 0 var(--tandem-space-3);"
->
-  Tandem connects to any MCP-capable AI client over its MCP endpoint. Claude (Claude Code and
-  Claude Desktop) is the default integration — auto-configured, tested, and the only client whose
-  channel-push and auto-launch extras are validated today. Other clients can connect
-  manually using the MCP endpoint on the Network tab.
-</p>
+  <p
+    style="font-size: 12px; line-height: 1.5; color: var(--tandem-fg-muted); margin: 0 0 var(--tandem-space-3);"
+  >
+    Tandem connects to any MCP-capable AI client over its MCP endpoint. Claude (Claude Code and
+    Claude Desktop) is the default integration — auto-configured, tested, and the only client whose
+    channel-push and auto-launch extras are validated today. Other clients can connect
+    manually using the MCP endpoint. The Server page shows its host and port.
+  </p>
+  <button
+    type="button"
+    onclick={openWizard}
+    data-testid="settings-modal-open-integration-wizard"
+    style="font-size: 12px; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: var(--tandem-surface-muted); color: var(--tandem-fg); cursor: pointer; align-self: flex-start;"
+  >
+    <!-- "Reopen" reads as a power-user re-entry; for an unconfigured user this
+         is the setup entry point, so the label adapts (#1022). Keyed off the
+         load-settled callout state (not `hasIntegration` directly) so configured
+         users keep the historical "Reopen…" label during the brief integrations
+         fetch instead of seeing it flicker. -->
+    {showConnectCallout ? "Open integration wizard…" : "Reopen integration wizard…"}
+  </button>
+</SettingsSection>
 
 <SettingsSection id="selection-delay">
   {#snippet aside()}
@@ -370,8 +388,8 @@ function handleReset() {
       {(ctx.settings.selectionDwellMs / 1000).toFixed(1)}s
     </span>
   {/snippet}
-  <div class="settings-hint" style="margin-bottom: 6px;">
-    How long you must hold a selection before your AI notices it
+  <div id="selection-delay-label" class="settings-section-label">
+    How long before AI notices selected text
   </div>
   <input
     data-testid="settings-modal-dwell-time-slider"
@@ -384,7 +402,8 @@ function handleReset() {
     oninput={(e) =>
       ctx.onUpdate({ selectionDwellMs: Number((e.target as HTMLInputElement).value) })}
     style="width: 100%; accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly, 'auto')}"
-    aria-label="Selection dwell time"
+    aria-labelledby="selection-delay-label"
+    aria-describedby="selection-delay-hint"
   />
   <div
     style="display: flex; justify-content: space-between; font-size: 10px; color: var(--tandem-fg-subtle);"
@@ -392,22 +411,12 @@ function handleReset() {
     <span>{(SELECTION_DWELL_MIN_MS / 1000).toFixed(1)}s</span>
     <span>{(SELECTION_DWELL_MAX_MS / 1000).toFixed(1)}s</span>
   </div>
+  <div id="selection-delay-hint" class="settings-hint" style="margin-top: var(--tandem-space-1);">
+    How long text has to stay selected before your AI is told about it. It has no effect on the
+    toolbar that appears when you select text.
+  </div>
+  <SettingsLinks lead="In Editor:" to={["toolbars"]} />
 </SettingsSection>
-
-<label
-  data-testid="settings-modal-selection-toolbar-toggle"
-  style="display: flex; align-items: center; gap: var(--tandem-space-2); cursor: pointer; font-size: 12px; color: var(--tandem-fg); min-height: 24px;"
->
-  <input
-    type="checkbox"
-    checked={ctx.settings.selectionToolbar}
-    disabled={ctx.readOnly}
-    onchange={(e) =>
-      ctx.onUpdate({ selectionToolbar: (e.target as HTMLInputElement).checked })}
-    style="accent-color: var(--tandem-accent); {disabledControlStyle(ctx.readOnly)}"
-  />
-  <span>Show floating selection toolbar</span>
-</label>
 
 {#if wdLoaded && !hasIntegration && lastLoadError}
   <div
@@ -419,15 +428,22 @@ function handleReset() {
   </div>
 {/if}
 
-{#if wdLoaded && hasIntegration}
-  <SettingsSection id="claude-folder" data-testid="settings-modal-working-directory" style="display: flex; flex-direction: column; gap: var(--tandem-space-2);">
+<!-- One heading throughout, so a visit that asked for this section keeps its
+     focus when the answer arrives. An ordinary visit waits for the answer. -->
+{#if (wdLoaded && hasIntegration) || ctx.requestedSection === "claude-folder"}
+  <SettingsSection id="claude-folder">
+  {#if wdLoaded && hasIntegration}
+  <div data-testid="settings-modal-working-directory" style="display: flex; flex-direction: column; gap: var(--tandem-space-2);">
     <div class="settings-hint">
-      Folder where Claude launches. Defaults to your home directory if empty.
+      The folder Tandem's Claude starts in. Leave blank for your home folder. To see the
+      suggestions about this folder again, run Show working-folder reminders again in the command
+      palette.
     </div>
     <form onsubmit={handleManualSave} style="display: flex; gap: var(--tandem-space-2);">
       <input
         type="text"
         name="wd"
+        aria-labelledby={sectionHeadingId("claude-folder")}
         value={workingDirectory ?? ""}
         placeholder={"(default: home)"}
         disabled={wdInflight}
@@ -474,6 +490,18 @@ function handleReset() {
         {wdError}
       </div>
     {/if}
+  </div>
+  {:else}
+    <div class="settings-hint" role="status" data-testid="settings-modal-working-directory-unready">
+      {#if !wdLoaded}
+        Checking whether Claude Code is set up…
+      {:else if lastLoadError}
+        Tandem couldn't read this setting. The reason is shown above.
+      {:else}
+        This needs Claude Code, which isn't set up yet. Start with <SettingsLink to="connect-app" />.
+      {/if}
+    </div>
+  {/if}
   </SettingsSection>
 {/if}
 
@@ -498,7 +526,7 @@ function handleReset() {
      Gated on `hasIntegration`, which is what this tab already means by "Claude
      Code is set up". Honest, but UNDERSIZED: someone who wired Claude Code by
      hand (`claude mcp add`) has all three routes and no `integrations.json`
-     entry, so they see the "No AI connected yet" callout instead — the same
+     entry, so they see the "Set up an AI app" callout instead — the same
      predicate negated, and a pre-existing #1022 limitation this section
      inherits rather than introduces. Widening it is not free: showing
      Claude-Code-only routes to a Claude-Desktop-only user is #1299's lie
@@ -557,20 +585,6 @@ function handleReset() {
   </SettingsSection>
 {/if}
 
-<button
-  type="button"
-  onclick={openWizard}
-  data-testid="settings-modal-open-integration-wizard"
-  style="font-size: 12px; padding: var(--tandem-space-2) var(--tandem-space-3); border-radius: var(--tandem-r-2); border: 1px solid var(--tandem-border); background: var(--tandem-surface-muted); color: var(--tandem-fg); cursor: pointer; align-self: flex-start;"
->
-  <!-- "Reopen" reads as a power-user re-entry; for an unconfigured user this
-       is the setup entry point, so the label adapts (#1022). Keyed off the
-       load-settled callout state (not `hasIntegration` directly) so configured
-       users keep the historical "Reopen…" label during the brief integrations
-       fetch instead of seeing it flicker. -->
-  {showConnectCallout ? "Open integration wizard…" : "Reopen integration wizard…"}
-</button>
-
 {#if COWORK_ENABLED && isTauriRuntime()}
   {#await import("../CoworkSettings.svelte")}
     <div
@@ -584,3 +598,11 @@ function handleReset() {
     <CoworkSettingsComp />
   {/await}
 {/if}
+
+<style>
+  :global(.connect-app) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+</style>

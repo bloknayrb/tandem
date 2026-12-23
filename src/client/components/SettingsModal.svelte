@@ -11,23 +11,28 @@ export {
 
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
+import { ACP_ENABLED } from "../../shared/acp/contract";
 import { scrollFade } from "../actions/scrollFade.svelte";
+import { isTauriRuntime } from "../cowork/cowork-helpers";
 import { createAppInfo } from "../hooks/useAppInfo.svelte";
-import { createBugReportUrl } from "../hooks/useBugReportUrl.svelte";
 import type { TandemSettings } from "../hooks/useTandemSettings.svelte";
 import {
   SETTINGS_SECTIONS,
   type SettingsSectionId,
   type SettingsTarget,
+  sectionExists,
 } from "../settings/destinations";
 import { createHelpActions } from "../settings/help-actions.svelte";
 import type { SettingsTab, SettingsTabContext } from "../settings/ids";
+import { provideSettingsNav } from "../settings/nav";
 import { createSectionJump } from "../settings/section-jump";
 import { DEFAULT_SETTINGS_TABS } from "../settings/tabs";
 import { modalDialogOpen } from "../utils/escape-owner";
 import { focusablesWithin, trapTab } from "../utils/focus-trap";
 import { activationKeydown } from "../utils/keyboard-activate";
+import LiveRegion from "./LiveRegion.svelte";
 import SettingsReadonlyBanner from "./SettingsReadonlyBanner.svelte";
+import SettingsSidebar, { SYNC_TEXT } from "./SettingsSidebar.svelte";
 
 const HEADING_ID = "tandem-settings-modal-heading";
 
@@ -93,11 +98,9 @@ let modalEl: HTMLDivElement | undefined = $state();
 let scrollerEl: HTMLDivElement | undefined = $state();
 let pageNameEl: HTMLHeadingElement | undefined = $state();
 let hamburgerEl: HTMLButtonElement | undefined = $state();
+let sidebar: SettingsSidebar | undefined = $state();
+let contentEl: HTMLElement | undefined = $state();
 const appInfo = createAppInfo(() => open);
-// Primed from the Report-a-bug link's hover/focus, not from `open` — see the
-// hook's docstring for why the modal opening is the wrong trigger. The getter
-// is for teardown, which the hook owns.
-const bugReport = createBugReportUrl(() => open);
 const help = createHelpActions({
   appInfo,
   page: () => (open ? activeTabId : null),
@@ -106,7 +109,7 @@ const help = createHelpActions({
   onReplayTutorial: () => onReplayTutorial,
 });
 // W9: narrow-viewport sidebar drawer. At <860px the sidebar collapses out
-// of the grid into an absolute drawer toggled by the header hamburger.
+// of the grid into a drawer below the top bar, toggled by its sections button.
 // Reset to closed each time the modal opens.
 let narrowSidebarOpen = $state(false);
 $effect(() => {
@@ -126,6 +129,18 @@ function sectionOn(tab: SettingsTab, section: SettingsTarget["section"]) {
   return stock?.component === tab.component ? section : null;
 }
 
+/** Whether a link to the section would land on it. */
+function canReach(section: SettingsSectionId): boolean {
+  const tab = resolvedTabs.find((t) => t.id === SETTINGS_SECTIONS[section].page);
+  if (!tab || !sectionOn(tab, section)) return false;
+  return sectionExists(section, {
+    desktop: isTauriRuntime(),
+    consoleTheme: settings.theme === "console",
+    managedAgents: ACP_ENABLED,
+  });
+}
+provideSettingsNav({ goTo: (target) => void goTo(target), canReach });
+
 /** Every move inside the dialog: the sidebar, a link, an outside request. */
 function goTo(target: SettingsTarget, onMissing?: () => void): boolean {
   const tab = resolvedTabs.find((t) => t.id === target.page);
@@ -137,7 +152,10 @@ function goTo(target: SettingsTarget, onMissing?: () => void): boolean {
   requestedSection = section;
   narrowSidebarOpen = false;
   if (section) void jump.to(section, onMissing);
-  else if (changesPage && scrollerEl) scrollerEl.scrollTop = 0;
+  else if (changesPage) {
+    // In a short window the whole content pane scrolls instead of the body.
+    for (const el of [scrollerEl, contentEl]) if (el) el.scrollTop = 0;
+  }
   return section !== null;
 }
 
@@ -146,6 +164,12 @@ function goToPage(id: string): void {
   const drawerCloses = isNarrow && narrowSidebarOpen;
   goTo({ page: id });
   if (drawerCloses) void tick().then(() => pageNameEl?.focus({ preventScroll: true }));
+}
+
+/** Opening the drawer hands focus to the current page's entry in it. */
+function toggleDrawer(): void {
+  narrowSidebarOpen = !narrowSidebarOpen;
+  if (narrowSidebarOpen) void tick().then(() => narrowSidebarOpen && sidebar?.focusCurrent());
 }
 
 // Track the 860px breakpoint via matchMedia so we can mark the closed drawer
@@ -195,7 +219,7 @@ $effect(() => {
  *     required to blur inert content — same for closing the drawer from a nav
  *     click or Escape;
  *   - narrow → wide flips the hamburger to `display: none`;
- *   - View Changelog / View license / Replay tutorial `disabled` the button that was just
+ *   - Changelog / Read license terms / Replay tutorial `disabled` the button that was just
  *     activated, and on the error branch the dialog stays open around it;
  *   - a delete-confirm button removes the row it lives in, and
  *     `{#key activeTab.id}` destroys the whole tab body.
@@ -255,9 +279,7 @@ function rehomeStrandedFocus(): void {
   // Semantic successor of whatever went away: at narrow widths the hamburger
   // owns the (now off-canvas) section list; at wide widths the section list is
   // back and the current tab is its live entry.
-  const preferred = isNarrow
-    ? hamburgerEl
-    : modalEl.querySelector<HTMLElement>('.settings-modal-nav-btn[aria-current="page"]');
+  const preferred = isNarrow ? hamburgerEl : sidebar?.currentButton();
   const target =
     preferred && focusables.includes(preferred) ? preferred : (focusables[0] ?? modalEl);
   target.focus();
@@ -301,7 +323,7 @@ const resolvedTabs = $derived(tabs.length > 0 ? tabs : DEFAULT_SETTINGS_TABS);
 // Kept as `$state` (not `$derived`) because user clicks must mutate it
 // (see the nav button's `onclick` below). The default-seed only matters
 // when the caller passes a custom `tabs` prop whose first id differs from
-// "appearance"; the snap-effect below realigns activeTabId on every change
+// "general"; the snap-effect below realigns activeTabId on every change
 // to `activeTab.id` so the initial divergence flagged in PR #671 review
 // can't surface — see comment above the $effect.
 let activeTabId = $state<string>(DEFAULT_SETTINGS_TABS[0].id);
@@ -311,6 +333,10 @@ const activeTab = $derived(
   resolvedTabs.find((t) => t.id === activeTabId) ?? resolvedTabs[0],
 );
 const activeTabLabel = $derived(activeTab.label);
+
+const syncState = $derived(
+  connected ? "connected" : reconnectAttempts > 0 ? "reconnecting" : "disconnected",
+);
 
 // Forward-compat read-only: derived once here, threaded to every tab via
 // the context. The hook's silent no-op in `updateSettings` is the
@@ -326,13 +352,13 @@ const tabContext = $derived<SettingsTabContext>({
   reconnectAttempts,
   readOnly,
   notify,
-  goTo: (target) => void goTo(target),
+  help,
   requestedSection,
 });
 
 // Keep `activeTabId` in sync with the resolved tab. Two cases matter:
 //   1. Initial mount with a custom `tabs` prop whose first id isn't
-//      "appearance" — without this, `activeTabId` ("appearance") and
+//      "general" — without this, `activeTabId` ("general") and
 //      `activeTab.id` (first custom tab) diverge until the user clicks.
 //   2. The caller swaps the `tabs` prop and the previously active id is
 //      no longer present — `activeTab` falls back to `resolvedTabs[0]`;
@@ -385,7 +411,7 @@ $effect(() => {
     if (!target) return;
     if (triggerEl?.contains(target)) return;
     // Toasts paint ABOVE modals (#2257), so a click on one lands outside this
-    // dialog. Dismissing "Working directory saved." must not close Settings.
+    // dialog. Dismissing "Working folder saved." must not close Settings.
     if (target instanceof Element && target.closest("[data-testid='toast-container']")) return;
     if (modalEl && !modalEl.contains(target)) {
       onClose();
@@ -522,212 +548,76 @@ $effect(() => {
     class="settings-modal"
     data-narrow-sidebar-open={narrowSidebarOpen ? "true" : "false"}
   >
-    <aside
-      class="settings-modal-sidebar tandem-scroll-fade-y"
-      use:scrollFade={"y"}
-      inert={isNarrow && !narrowSidebarOpen}
-    >
-      <div class="settings-modal-sidebar-head">
-        <div id={HEADING_ID} class="settings-modal-sidebar-title">Settings</div>
-        {#if appInfo.info}
-          <span
-            class="settings-modal-version-chip"
-            data-testid="settings-modal-sidebar-version"
-          >
-            v{appInfo.info.version}
-          </span>
-        {/if}
-      </div>
-
-      <nav aria-label="Settings sections" class="settings-modal-sidebar-nav">
-        {#each resolvedTabs as tab (tab.id)}
-          <button
-            type="button"
-            aria-current={activeTabId === tab.id ? "page" : undefined}
-            data-active={activeTabId === tab.id ? "true" : "false"}
-            data-testid={`settings-modal-tab-${tab.id}`}
-            onclick={() => goToPage(tab.id)}
-            class="settings-modal-nav-btn"
-          >
-            <svg
-              aria-hidden="true"
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              style="flex-shrink: 0;"
-            >
-              <path d={tab.icon} />
-            </svg>
-            <span>{tab.label}</span>
-          </button>
-        {/each}
-      </nav>
-
-      <div
-        class="settings-modal-sidebar-foot"
-        data-testid="settings-modal-sidebar-footer"
+    <!-- Before both columns, so the drawer opens under it and never covers it. -->
+    <header class="settings-modal-bar">
+      <button
+        bind:this={hamburgerEl}
+        type="button"
+        class="settings-modal-narrow-hamburger"
+        data-testid="settings-modal-narrow-hamburger"
+        aria-label={narrowSidebarOpen ? "Hide sections" : "Show sections"}
+        aria-expanded={narrowSidebarOpen}
+        onclick={toggleDrawer}
       >
-        <button
-          type="button"
-          data-testid="settings-modal-view-changelog-btn"
-          onclick={() => void help.changelog.run()}
-          disabled={help.changelog.loading || appInfo.loading}
-          class="settings-modal-sidebar-link"
+        <svg
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
         >
-          {help.changelog.loading ? "Opening…" : "Changelog"}
-        </button>
-        {#if help.changelog.error}
-          <div
-            role="alert"
-            data-testid="settings-modal-changelog-error"
-            style="font-size: 11px; color: var(--tandem-error-fg-strong); padding: 0 var(--tandem-space-2);"
-          >
-            {help.changelog.error}
-          </div>
-        {/if}
-        {#if help.licenseOpenable}
-          <button
-            type="button"
-            data-testid="settings-modal-view-license-btn"
-            onclick={() => void help.license.run()}
-            disabled={help.license.loading || appInfo.loading}
-            class="settings-modal-sidebar-link"
-          >
-            {help.license.loading ? "Opening…" : "View license"}
-          </button>
-          {#if help.license.error}
-            <div
-              role="alert"
-              data-testid="settings-modal-license-error"
-              style="font-size: 11px; color: var(--tandem-error-fg-strong); padding: 0 var(--tandem-space-2);"
-            >
-              {help.license.error}
-            </div>
-          {/if}
-        {/if}
-        <!-- Replay tutorial (WS-E, #2605). Shown only when fully wired: the
-             server names a welcomePath (it always does since #2605, which
-             recreates a missing file) AND a re-arm callback is provided. Gating on
-             onReplayTutorial too means a mount that forgets it can't show a
-             button that reopens the doc but silently fails to replay. -->
-        {#if appInfo.info?.welcomePath && onReplayTutorial}
-          <button
-            type="button"
-            data-testid="settings-modal-replay-tutorial-btn"
-            onclick={() => void help.replay.run()}
-            disabled={help.replay.loading || appInfo.loading}
-            class="settings-modal-sidebar-link"
-          >
-            {help.replay.loading ? "Restoring…" : "Replay tutorial"}
-          </button>
-          {#if help.replay.error}
-            <div
-              role="alert"
-              data-testid="settings-modal-replay-error"
-              style="font-size: 11px; color: var(--tandem-error-fg-strong); padding: 0 var(--tandem-space-2);"
-            >
-              {help.replay.error}
-            </div>
-          {/if}
-        {/if}
-        <!-- Stays an <a>: the href is upgraded in place once diagnostics land,
-             so the click never awaits a fetch (which would lose user activation
-             and get popup-blocked in the browser build). Hover/focus start the
-             prefetch; if it hasn't landed, this is still the plain issue URL. -->
-        <a
-          href={bugReport.url}
-          onpointerenter={bugReport.primeOnDwell}
-          onpointerleave={bugReport.cancelDwell}
-          onfocus={bugReport.primeOnDwell}
-          onblur={bugReport.cancelDwell}
-          target="_blank"
-          rel="noreferrer"
-          data-testid="settings-modal-report-bug-link"
-          class="settings-modal-sidebar-link"
-        >
-          Report a bug
-        </a>
-        <div
-          class="settings-modal-sidebar-status"
-          data-testid="settings-modal-mcp-status"
-          aria-live="polite"
-        >
-          <span
-            class="settings-modal-status-dot"
-            data-state={connected
-              ? "connected"
-              : reconnectAttempts > 0
-                ? "reconnecting"
-                : "disconnected"}
-          ></span>
-          <span class="settings-modal-status-label">
-            {#if connected}
-              MCP connected
-            {:else if reconnectAttempts > 0}
-              Reconnecting…
-            {:else}
-              MCP offline
-            {/if}
-          </span>
-        </div>
-      </div>
-    </aside>
+          <line x1="4" y1="7" x2="20" y2="7" />
+          <line x1="4" y1="12" x2="20" y2="12" />
+          <line x1="4" y1="17" x2="20" y2="17" />
+        </svg>
+      </button>
+      <div id={HEADING_ID} class="settings-modal-sidebar-title">Settings</div>
+      <button
+        type="button"
+        onclick={onClose}
+        data-testid="settings-modal-close-btn"
+        class="settings-modal-close"
+        aria-label="Close settings"
+      >
+        ×
+      </button>
+    </header>
+    <!-- Out here because the closed drawer is inert, which would silence it.
+         The visible status in the drawer is therefore not a live region. -->
+    <LiveRegion srOnly message={SYNC_TEXT[syncState]} data-testid="settings-modal-sync-announcer" />
 
-    <section class="settings-modal-content" data-testid="settings-modal-content">
-      <header class="settings-modal-content-head">
-        <button
-          bind:this={hamburgerEl}
-          type="button"
-          class="settings-modal-narrow-hamburger"
-          data-testid="settings-modal-narrow-hamburger"
-          aria-label={narrowSidebarOpen ? "Hide sections" : "Show sections"}
-          aria-expanded={narrowSidebarOpen}
-          onclick={() => {
-            narrowSidebarOpen = !narrowSidebarOpen;
-          }}
-        >
-          <svg
-            aria-hidden="true"
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-          >
-            <line x1="4" y1="7" x2="20" y2="7" />
-            <line x1="4" y1="12" x2="20" y2="12" />
-            <line x1="4" y1="17" x2="20" y2="17" />
-          </svg>
-        </button>
-        <h2
-          bind:this={pageNameEl}
-          class="settings-modal-content-title"
-          tabindex="-1"
-          data-settings-page-name
-        >
-          {activeTabLabel}
-        </h2>
-        <button
-          type="button"
-          onclick={onClose}
-          data-testid="settings-modal-close-btn"
-          class="settings-modal-close"
-          aria-label="Close settings"
-        >
-          ×
-        </button>
-      </header>
+    <div class="settings-modal-panes">
+    <SettingsSidebar
+      bind:this={sidebar}
+      pages={resolvedTabs}
+      currentId={activeTabId}
+      onPick={goToPage}
+      drawer={isNarrow}
+      drawerOpen={narrowSidebarOpen}
+      {syncState}
+      version={appInfo.info?.version}
+    />
+    <section
+      bind:this={contentEl}
+      class="settings-modal-content"
+      data-testid="settings-modal-content"
+      inert={isNarrow && narrowSidebarOpen}
+    >
+      <h2
+        bind:this={pageNameEl}
+        class="settings-modal-content-title"
+        tabindex="-1"
+        data-settings-page-name
+      >
+        {activeTabLabel}
+      </h2>
 
       {#if readOnly}
-        <!-- Non-flexing row between the header and the scroll body so every
-             tab shows it. -->
+        <!-- Non-flexing row between the page name and the scroll body so every
+             page shows it. -->
         <SettingsReadonlyBanner />
       {/if}
 
@@ -743,6 +633,7 @@ $effect(() => {
         </div>
       </div>
     </section>
+    </div>
   </div>
 {/if}
 
@@ -764,168 +655,38 @@ $effect(() => {
        --tandem-z-titlebar lift (tauri-plugin-decorum's overlay); without it the
        title bar's tab strip would intercept clicks on the modal content. */
     z-index: calc(var(--tandem-z-above-titlebar) + 1);
-    display: grid;
-    grid-template-columns: 188px minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     outline: none;
     overflow: hidden;
   }
 
-  .settings-modal-sidebar {
+  .settings-modal-bar {
     display: flex;
-    flex-direction: column;
+    align-items: center;
     gap: var(--tandem-space-3);
-    padding: var(--tandem-space-5) var(--tandem-space-3);
-    border-right: 1px solid var(--tandem-border);
-    background: var(--tandem-surface-muted);
-    overflow-y: auto;
+    flex-shrink: 0;
+    min-height: 48px;
+    padding: 0 var(--tandem-space-4) 0 var(--tandem-space-5);
+    border-bottom: 1px solid var(--tandem-border);
   }
 
-  .settings-modal-sidebar-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--tandem-space-2);
-    padding: 0 var(--tandem-space-2);
+  /* Holds the drawer below the bar. */
+  .settings-modal-panes {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
   }
 
   .settings-modal-sidebar-title {
-    font-size: 18px;
+    margin-right: auto;
+    font-size: 16px;
     font-weight: 700;
     color: var(--tandem-fg);
-  }
-
-  .settings-modal-version-chip {
-    font-family: var(--tandem-font-mono);
-    font-size: 10px;
-    font-weight: 500;
-    color: var(--tandem-fg-subtle);
-    padding: 1px 6px;
-    border: 1px solid var(--tandem-border);
-    border-radius: var(--tandem-r-pill);
-    background: var(--tandem-surface);
-    line-height: 1.5;
-  }
-
-  .settings-modal-sidebar-nav {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    flex: 1;
-  }
-
-  .settings-modal-nav-btn {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: var(--tandem-space-2);
-    min-height: 34px;
-    padding: 0 var(--tandem-space-3);
-    border: 1px solid transparent;
-    border-radius: var(--tandem-r-3);
-    background: transparent;
-    color: var(--tandem-fg-muted);
-    font-size: 13px;
-    font-weight: 500;
-    text-align: left;
-    cursor: pointer;
-    transition: background 100ms, color 100ms;
-  }
-
-  /* Sidebar nav rows: the active tab is conveyed by the final background and
-     weight, so reduced motion can drop the crossfade entirely. */
-  :global(body.tandem-reduce-motion) .settings-modal-nav-btn {
-    transition: none;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .settings-modal-nav-btn {
-      transition: none;
-    }
-  }
-
-  .settings-modal-nav-btn:hover {
-    background: var(--tandem-surface);
-    color: var(--tandem-fg);
-  }
-
-  .settings-modal-nav-btn:focus-visible {
-    outline: 2px solid var(--tandem-accent);
-    outline-offset: 1px;
-  }
-
-  .settings-modal-nav-btn[data-active="true"] {
-    background: var(--tandem-accent-bg);
-    color: var(--tandem-accent-fg-strong);
-    font-weight: 600;
-  }
-
-  .settings-modal-sidebar-foot {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: var(--tandem-space-3) var(--tandem-space-2) 0;
-    margin-top: auto;
-    border-top: 1px solid var(--tandem-border);
-  }
-
-  .settings-modal-sidebar-link {
-    appearance: none;
-    background: none;
-    border: 1px solid transparent;
-    border-radius: var(--tandem-r-2);
-    color: var(--tandem-fg-muted);
-    font-size: 12px;
-    font-weight: 500;
-    text-align: left;
-    text-decoration: none;
-    padding: 6px var(--tandem-space-2);
-    cursor: pointer;
-  }
-
-  .settings-modal-sidebar-link:hover:not(:disabled),
-  .settings-modal-sidebar-link:focus-visible {
-    color: var(--tandem-fg);
-    background: var(--tandem-surface);
-    outline: none;
-  }
-
-  .settings-modal-sidebar-link:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-
-  .settings-modal-sidebar-status {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px var(--tandem-space-2);
-    font-size: 11px;
-    color: var(--tandem-fg-subtle);
-  }
-
-  .settings-modal-status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--tandem-fg-subtle);
-    flex-shrink: 0;
-  }
-
-  .settings-modal-status-dot[data-state="connected"] {
-    background: var(--tandem-success);
-  }
-
-  .settings-modal-status-dot[data-state="reconnecting"] {
-    background: var(--tandem-warning);
-  }
-
-  .settings-modal-status-dot[data-state="disconnected"] {
-    background: var(--tandem-error);
-  }
-
-  .settings-modal-status-label {
-    font-family: var(--tandem-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.02em;
   }
 
   .settings-modal-content {
@@ -935,21 +696,22 @@ $effect(() => {
     min-height: 0;
   }
 
-  .settings-modal-content-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 56px;
-    padding: 0 var(--tandem-space-5);
-    border-bottom: 1px solid var(--tandem-border);
-    background: var(--tandem-surface);
-  }
-
   .settings-modal-content-title {
-    font-size: 16px;
+    flex-shrink: 0;
+    margin: 0;
+    padding: var(--tandem-space-4) var(--tandem-space-5) 0;
+    font-size: 18px;
     font-weight: 700;
     color: var(--tandem-fg);
-    margin: 0;
+  }
+
+  .settings-modal-content-title:focus {
+    outline: none;
+  }
+
+  .settings-modal-content-title:focus-visible {
+    outline: 2px solid var(--tandem-accent);
+    outline-offset: -2px;
   }
 
   .settings-modal-close {
@@ -977,7 +739,7 @@ $effect(() => {
   .settings-modal-content-body {
     flex: 1;
     overflow-y: auto;
-    padding: var(--tandem-space-5);
+    padding: var(--tandem-space-4) var(--tandem-space-5) var(--tandem-space-5);
   }
 
   .settings-modal-content-inner {
@@ -1010,8 +772,38 @@ $effect(() => {
     color: var(--tandem-fg-subtle);
   }
 
+  /* Buttons and links that act rather than set something. */
+  :global(.settings-action) {
+    display: inline-block;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--tandem-fg);
+    text-decoration: none;
+    background: var(--tandem-surface-muted);
+    border: 1px solid var(--tandem-border-strong);
+    border-radius: var(--tandem-r-2);
+    cursor: pointer;
+  }
+  :global(.settings-action:hover:not(:disabled)) {
+    background: var(--tandem-surface-sunk);
+  }
+  :global(.settings-action:focus-visible) {
+    outline: 2px solid var(--tandem-accent);
+    outline-offset: 1px;
+  }
+  :global(.settings-action:disabled) {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  :global(.settings-action-error) {
+    margin: var(--tandem-space-1) 0;
+    font-size: 11px;
+    color: var(--tandem-error-fg-strong);
+  }
+
   /* W9: narrow viewports collapse the persistent sidebar grid column into a
-     slide-in drawer toggled by the header hamburger. The drawer is
+     slide-in drawer toggled by the sections button. The drawer is
      absolutely positioned so it overlays the content rather than pushing
      it; the hamburger button is hidden by default and shown here. */
   .settings-modal-narrow-hamburger {
@@ -1020,7 +812,6 @@ $effect(() => {
     justify-content: center;
     width: 28px;
     height: 28px;
-    margin-right: var(--tandem-space-2);
     padding: 0;
     background: none;
     border: none;
@@ -1038,49 +829,25 @@ $effect(() => {
   }
 
   @media (max-width: 860px) {
-    .settings-modal {
-      grid-template-columns: 1fr;
+    .settings-modal-panes {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .settings-modal-narrow-hamburger {
       display: inline-flex;
     }
 
-    .settings-modal-sidebar {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: min(260px, 80vw);
-      border-right: 1px solid var(--tandem-border);
-      transform: translateX(-100%);
-      transition: transform 0.18s ease;
-      z-index: 2;
-      box-shadow: var(--tandem-shadow-3);
-    }
-
-    /* W9 drawer slide. Both halves stay *inside* the width query — the
-       transition only exists below 860px, and a guard hoisted out of it would
-       also kill motion on layouts that never collapse the sidebar. The drawer
-       still opens and closes; under reduced motion it appears in place. */
-    :global(body.tandem-reduce-motion) .settings-modal-sidebar {
-      transition: none;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .settings-modal-sidebar {
-        transition: none;
-      }
-    }
-
-    .settings-modal[data-narrow-sidebar-open="true"] .settings-modal-sidebar {
-      transform: translateX(0);
-    }
   }
 
-  @media (max-width: 640px) {
-    .settings-modal-sidebar {
-      width: 100%;
-      box-shadow: none;
+  /* A short dialog has no height to spare for a fixed page name and read-only
+     notice, so they scroll away with the page. */
+  @media (max-height: 512px) {
+    .settings-modal-content {
+      overflow-y: auto;
+    }
+    .settings-modal-content-body {
+      flex: none;
+      overflow-y: visible;
     }
   }
 </style>
