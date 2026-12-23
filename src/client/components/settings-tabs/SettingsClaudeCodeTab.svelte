@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
+import { ACP_ENABLED } from "../../../shared/acp/contract";
 import { API_LAUNCHER_WORKING_DIRECTORY } from "../../../shared/api-paths";
 import {
   COWORK_ENABLED,
@@ -28,6 +29,7 @@ import "../warning-box.css";
 import { responseErrorMessage } from "../../utils/response-error";
 import PushRoutesInfo from "../PushRoutesInfo.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
+import SettingsManagedAgentSection from "./SettingsManagedAgentSection.svelte";
 import SettingsTandemClaudeSection from "./SettingsTandemClaudeSection.svelte";
 
 // Map the server's stable `code` field (POST /api/launcher/working-directory,
@@ -121,7 +123,10 @@ const WD_IGNORED_COPY: Record<WorkingDirectoryIgnored["reason"], string> = {
  * know whether an integration exists, so claiming "no AI connected" would
  * be a guess).
  */
-const showConnectCallout = $derived(wdLoaded && !hasIntegration && !lastLoadError);
+let hasOpencodeIntegration = $state(false);
+const showConnectCallout = $derived(
+  wdLoaded && !hasIntegration && !hasOpencodeIntegration && !lastLoadError,
+);
 
 // Mounted-guard for async fetch — matches the pattern in TitleBar.svelte
 // (search "mounted = true" / "if (!mounted) return"). Without it,
@@ -153,6 +158,7 @@ async function loadWorkingDirectory() {
       integrations?: { kind?: string; workingDirectory?: string }[];
     };
     if (!mounted) return;
+    hasOpencodeIntegration = file.integrations?.some((i) => i.kind === "opencode") ?? false;
     const entry = file.integrations?.find((i) => i.kind === "claude-code");
     if (entry) {
       hasIntegration = true;
@@ -470,6 +476,10 @@ function handleReset() {
       </div>
     {/if}
   </div>
+{/if}
+
+{#if ACP_ENABLED}
+  <SettingsManagedAgentSection />
 {/if}
 
 <!-- #2195: how Tandem's own Claude starts and how long it runs. Gated like the

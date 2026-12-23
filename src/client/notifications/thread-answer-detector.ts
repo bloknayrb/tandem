@@ -1,5 +1,5 @@
 import { isInProgressMarker, isPrivateReplyMarker } from "../../shared/sanitize";
-import type { AgentIdentity, AnnotationReply } from "../../shared/types";
+import type { AgentIdentity, AnnotationReply, ClientAttribution } from "../../shared/types";
 
 /**
  * A Claude answer inside a user's comment thread (#2360): what the attention
@@ -22,6 +22,8 @@ export interface ThreadAnswer {
    * to say "your local model" the way a chat reply's does.
    */
   agentIdentity?: AgentIdentity;
+  /** Non-local MCP/ACP client attribution (#2115, #2455, ADR-060 D1). */
+  clientAttribution?: ClientAttribution;
 }
 
 /** The parent fields the predicate reads (a `sanitizeAnnotation`d record). */
@@ -134,6 +136,9 @@ export function createThreadAnswerDetector(): ThreadAnswerDetector {
           text: reply.text,
           timestamp: reply.timestamp,
           ...(reply.agentIdentity !== undefined ? { agentIdentity: reply.agentIdentity } : {}),
+          ...(reply.clientAttribution !== undefined
+            ? { clientAttribution: reply.clientAttribution }
+            : {}),
         });
       }
       return fresh;

@@ -1,3 +1,4 @@
+import { clientAttributionLabel } from "../../shared/client-attribution";
 import { BYO_MODELS_ENABLED } from "../../shared/constants";
 import { type ChatMessage, isChatNoticeRow } from "../../shared/types";
 import type { ChatNotificationContent, ChatSound } from "../hooks/useTandemSettings";
@@ -315,6 +316,27 @@ export function createChatAttention<T extends ChatMessage = ChatMessage>(
 }
 
 /**
+ * Who a reply notification says replied. A local model is "Your local model",
+ * never its name (#1123 part B, R9.2, Ruling B-b).
+ */
+export function notificationSpeakerFor(
+  item: Pick<ChatMessage, "agentIdentity" | "clientAttribution">,
+): string {
+  if (BYO_MODELS_ENABLED && item.agentIdentity !== undefined) return "Your local model";
+  return clientAttributionLabel(item.clientAttribution) ?? "Claude";
+}
+
+/** Replies from more than one speaker read "N new replies". */
+function buildLeadText(answers: readonly ChatMessage[], count: number): string {
+  const speakers = new Set(answers.map(notificationSpeakerFor));
+  if (speakers.size === 1) {
+    const [speaker] = speakers;
+    return count > 1 ? `${speaker} sent ${count} replies` : `${speaker} replied`;
+  }
+  return `${count} new replies`;
+}
+
+/**
  * What the notification says. `generic` never names the document, because the
  * notification can show on a lock screen; `document` names it; `preview` adds
  * the start of the reply. A batch naming more than one document names none.
@@ -358,23 +380,7 @@ export function buildNotificationText(
     content !== "generic" && documentIds.size === 1 && last.documentId
       ? documentName(last.documentId)
       : null;
-  // #1123 part B (R9.2, Ruling B-b): a local model's reply (a row carrying
-  // `agentIdentity`, which only the local model writes) is announced as
-  // "your local model", never by name; a batch mixing local and Claude
-  // replies reads "N new replies". Claude-only batches are unchanged.
-  const localCount = BYO_MODELS_ENABLED
-    ? answers.filter((reply) => reply.agentIdentity !== undefined).length
-    : 0;
-  const lead =
-    localCount === 0
-      ? count > 1
-        ? `Claude sent ${count} replies`
-        : "Claude replied"
-      : localCount === count
-        ? count > 1
-          ? `Your local model sent ${count} replies`
-          : "Your local model replied"
-        : `${count} new replies`;
+  const lead = buildLeadText(answers, count);
   const title = name ? `${lead} in ${name}` : lead;
   const body = content === "preview" ? previewText(last.text) : "";
   return {

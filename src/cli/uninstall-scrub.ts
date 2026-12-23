@@ -47,11 +47,8 @@
  * keychain) — the scrub removes references to a binary about to disappear;
  * user data stays unless the user deletes it (docs/data-locations.md).
  *
- * The signed-binary / binary-planting rationale belongs to the Rust scrub, not
- * to this one: it is what stops the NSIS hook from shelling out to a separate
- * `uninstall_scrub.exe` an attacker could plant. This subcommand is reached
- * only by a user typing it, so it inherits whatever trust its `tandem` on PATH
- * already has.
+ * The signed-binary / binary-planting rationale belongs to the Rust scrub: a
+ * user types this one, so it has whatever trust their `tandem` on PATH has.
  *
  * **Failure policy:** logs every error, exits 0 on clean-or-not-installed,
  * non-zero only on unrecoverable I/O failures. Nothing consumes that exit code
@@ -79,8 +76,10 @@ import {
   detectRemovalTargets,
   isClaudePackageName,
   pathRejectionReason,
-  removeConfigEntries,
+  removeTargetConfigEntries,
 } from "../server/integrations/apply.js";
+import { leftInPlaceLines } from "../server/integrations/opencode-config.js";
+import { scrubOpencodePlugin } from "../server/integrations/opencode-plugin-file.js";
 import { systemBin } from "../server/platform.js";
 import { assertSafeWorkspacePath } from "./win-path-guard.js";
 
@@ -963,10 +962,8 @@ export function removeCoworkSettings(obj: Record<string, unknown>): boolean {
  * Runs on every platform. Returns the failure count; each target is
  * isolated so one failure never skips the rest.
  *
- * `detect` is injectable for tests only. The default passes a callback so a
- * Claude Desktop config that detection refused (a link at the file, #2163) is
- * a warning in this log rather than a silent omission: any Tandem entry behind
- * it stays in place.
+ * `detect` is injectable for tests only. The default logs a config that
+ * detection refused (a link at the file, #2163): any Tandem entry behind it stays.
  */
 export async function scrubMcpConfigs(
   logger: ScrubLogger,
@@ -984,7 +981,8 @@ export async function scrubMcpConfigs(
 
   for (const target of targets) {
     try {
-      const result = await removeConfigEntries(target.configPath, ["tandem", "tandem-channel"]);
+      const result = await removeTargetConfigEntries(target, ["tandem", "tandem-channel"]);
+      for (const line of leftInPlaceLines(result)) logger.warn(line);
       switch (result.status) {
         case "removed":
           logger.info(`removed ${result.removed.join(", ")} from ${target.configPath}`);
@@ -993,6 +991,7 @@ export async function scrubMcpConfigs(
           logger.info(`no Tandem MCP entries in ${target.configPath}`);
           break;
         case "missing":
+        case "left-in-place":
           break;
         case "skipped":
           logger.warn(`left ${target.configPath} untouched (${result.reason})`);
@@ -1275,6 +1274,7 @@ export async function runUninstallScrub(): Promise<number> {
     }
 
     failures += await scrubMcpConfigs(logger);
+    failures += await scrubOpencodePlugin(logger, clientConfigHomeOverride());
     failures += await removeSkillDir(logger);
     failures += await removeAutostartEntry(logger);
 

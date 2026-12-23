@@ -276,6 +276,9 @@ function tally(edges: Edge[]): string[] {
  * decision someone makes deliberately; that edit is the point of the file.
  */
 const FAN_IN = [
+  // The permission card names the file an open would really reach, so it asks
+  // the opener's own resolver instead of repeating it.
+  "server/acp/permission-view.ts -> server/documents/open.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/dirty.ts (value) x1",
   "server/bootstrap/hocuspocus-lifecycle.ts -> server/documents/registry.ts (value) x1",
   "server/events/observers/ctrl-meta.ts -> server/documents/registry.ts (value) x1",

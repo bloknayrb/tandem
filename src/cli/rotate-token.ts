@@ -7,6 +7,28 @@ import { getTokenFilePath, readTokenFromFile } from "../shared/auth/token-file.j
 import { resolveAuthTokenCandidate, resolveTandemUrl } from "../shared/cli-runtime.js";
 import { loopbackFetch } from "../shared/loopback-fetch.js";
 
+/**
+ * Zero updated with zero errors is the quietest bad outcome this command has:
+ * the server now only accepts the new token, every client config still holds
+ * the old one, and nothing else says so. It is what a detection refusal looks
+ * like from here (#1417 rejects the home root and `detectTargets` returns an
+ * empty list), so name the state rather than letting a clean-looking exit 0
+ * imply the clients were re-pointed.
+ *
+ * An OpenCode install that was never connected is not that state: it was found,
+ * and it holds no token to replace.
+ */
+function warnNothingUpdated(unconnected: readonly string[]): void {
+  console.error(
+    unconnected.length > 0
+      ? `  Found ${unconnected.join(", ")}, which isn't connected to Tandem, so there was\n` +
+          "  no config file to update."
+      : "  Warning: no config file was updated, so every client still holds the OLD\n" +
+          "  token, which the server now accepts only from loopback. Re-point them\n" +
+          "  with: tandem setup --apply",
+  );
+}
+
 /** SHA-256 fingerprint — first 8 hex chars. Never logs the full token value. */
 function fingerprint(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex").slice(0, 8);
@@ -150,11 +172,13 @@ export async function rotateToken(): Promise<void> {
   let updatedCount = 0;
   let configErrors: string[] = [];
   let staleTokenTargets: { label: string; kind: TargetKind }[] = [];
+  let unconnected: string[] = [];
   try {
     const result = await applyConfigWithToken(newToken);
     updatedCount = result.updated;
     configErrors = result.errors;
     staleTokenTargets = result.staleTokenTargets;
+    unconnected = result.unconnected;
   } catch (err) {
     console.error(
       `[tandem] Warning: failed to update MCP configs: ${err instanceof Error ? err.message : String(err)}`,
@@ -177,19 +201,7 @@ export async function rotateToken(): Promise<void> {
   console.error(`  New fingerprint: ${fingerprint(newToken)}`);
   console.error(`  Updated ${updatedCount} config file(s).`);
 
-  // Zero updated with zero errors is the quietest bad outcome this command has:
-  // the server now only accepts the new token, every client config still holds
-  // the old one, and nothing above says so. It is what a detection refusal
-  // looks like from here (#1417 rejects the home root and `detectTargets`
-  // returns an empty list), so name the state rather than letting a clean-looking
-  // exit 0 imply the clients were re-pointed.
-  if (updatedCount === 0 && configErrors.length === 0) {
-    console.error(
-      "  Warning: no config file was updated, so every client still holds the OLD\n" +
-        "  token, which the server now accepts only from loopback. Re-point them\n" +
-        "  with: tandem setup --apply",
-    );
-  }
+  if (updatedCount === 0 && configErrors.length === 0) warnNothingUpdated(unconnected);
 
   for (const e of configErrors) {
     console.error(`  Warning: could not update config — ${e}`);

@@ -67,6 +67,7 @@
 // empirical evidence and trade-offs.
 
 import type * as Y from "yjs";
+import { clientAttributionLabel } from "../../shared/client-attribution.js";
 import { Y_MAP_ANNOTATION_REPLIES, Y_MAP_ANNOTATIONS } from "../../shared/constants.js";
 import {
   atMapKey,
@@ -247,7 +248,7 @@ function isImportReply(reply: AnnotationReply): boolean {
 function authorLabel(ann: Annotation): string {
   const imported = ann.importSource?.author?.trim();
   if (imported) return imported;
-  if (ann.author === "claude") return "Claude";
+  if (ann.author === "claude") return clientAttributionLabel(ann.clientAttribution) ?? "Claude";
   if (ann.author === "user") return "User";
   return "Imported";
 }
@@ -263,7 +264,7 @@ function initialsFor(label: string): string {
 }
 
 function replyAuthorLabel(reply: AnnotationReply): string {
-  if (reply.author === "claude") return "Claude";
+  if (reply.author === "claude") return clientAttributionLabel(reply.clientAttribution) ?? "Claude";
   if (reply.author === "user") return "User";
   return reply.importAuthor?.trim() || "Imported";
 }

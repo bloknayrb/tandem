@@ -164,6 +164,8 @@ Four push paths wake a Claude session, and none is the default at setup:
 - **Opt-in [channel shim](glossary.md#channel-shim)** (`--with-channel-shim`), which is the fallback.
 - **[Supervisor](glossary.md#supervisor) stdin**, for auto-launched sessions.
 
+An OpenCode the user opened is woken by a small plugin that setup adds to OpenCode's own settings folder.
+
 Pull (`tandem_checkInbox`) is always authoritative. Integration setup runs through the
 wizard, and Tandem never adds an integration without it. (The boot sweep does rewrite Tandem's
 own existing MCP entries to keep them converged.) The browser UI stays: removing it would need
@@ -257,7 +259,7 @@ deferred table are in the history file.
 - **Merge and conflicts.** Three-way merge and a side-by-side conflict UI. Keep-vs-reload is what v1.0 has.
 - **RANGE_MOVED auto-retry.** The caller retries with relocated coordinates today.
 - **Provider-keyed annotation authorship.** Every MCP client is stored as author `"claude"` (#2115). Local models have provider-keyed authorship (M3); other MCP clients don't.
-- **Per-provider auto-launchers, and validating MCP clients other than Claude.**
+- **Auto-launchers beyond Claude Code and OpenCode, and validating other MCP clients.**
 - **Obsidian vaults**, out of scope for v1 (Decision A, #1827). The README says so. Tandem warns once per open when a `.md` file contains a `[[…]]` wikilink.
 - **Document groups**, only if demand appears: named groups, cross-reference tools, split panes.
 - **Server auto-stop on idle.** Never wired.

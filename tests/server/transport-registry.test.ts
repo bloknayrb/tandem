@@ -425,6 +425,9 @@ describe("hasLiveEntryOtherThan (#2196)", () => {
 
   it("an empty registry has no other AI", () => {
     expect(hasLiveEntryOtherThan([], new Set([OWN]), NOW)).toBe(false);
+    const mine = (id: string): boolean => id === OWN;
+    expect(hasLiveEntryOtherThan([{ claudeSessionId: OWN, ...recent }], mine, NOW)).toBe(false);
+    expect(hasLiveEntryOtherThan([{ claudeSessionId: OTHER, ...recent }], mine, NOW)).toBe(true);
   });
 
   it("Tandem's own just-stopped child, still live-looking, is not another AI — case-folded", () => {
