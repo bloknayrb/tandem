@@ -792,16 +792,19 @@ test("settings modal stays within viewport on short screens", async ({ page }) =
   expect(box!.y).toBeGreaterThanOrEqual(0);
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
 
-  // Target the modal's scroll body directly (rather than a positional
-  // `section > div` selector) — the tab content panel is where overflow
-  // is expected to kick in on short screens.
-  const scrollRegion = page.locator("[data-testid='settings-modal'] .settings-modal-content-body");
+  // A page long enough to overflow: General, the first one, fits. This short,
+  // the page name scrolls with the page, so the whole content pane is the scroller.
+  await page.locator("[data-testid='settings-modal-tab-editor']").click();
+  const scrollRegion = page.locator("[data-testid='settings-modal'] .settings-modal-content");
   const { overflowed, overflowY } = await scrollRegion.evaluate((el) => ({
     overflowed: el.scrollHeight > el.clientHeight,
     overflowY: window.getComputedStyle(el).overflowY,
   }));
   expect(overflowed).toBe(true);
   expect(overflowY).toBe("auto");
+  const last = page.locator("[data-testid='settings-link-default-folder']");
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
 });
 
 // Verifies that selections are buffered server-side and no longer emitted

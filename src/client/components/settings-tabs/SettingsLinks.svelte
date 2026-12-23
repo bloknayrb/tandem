@@ -33,6 +33,6 @@ const links = $derived(
     display: flex;
     flex-wrap: wrap;
     gap: var(--tandem-space-1) var(--tandem-space-3);
-    margin: 0;
+    margin: var(--tandem-space-2) 0 0;
   }
 </style>

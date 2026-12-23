@@ -490,6 +490,11 @@
 :root[data-theme="console"] .settings-modal-nav-btn svg {
   margin-right: auto;
 }
+/* All twelve pages have to fit the dialog's full height. The extra class
+   outranks the shared menu-row margin above. */
+:root[data-theme="console"] .settings-modal-sidebar-nav .settings-modal-nav-btn {
+  margin-block: 1px;
+}
 /* The option cards carry inline colours, hence !important. */
 :root[data-theme="console"] .settings-modal .settings-card {
   border-radius: 0 !important;

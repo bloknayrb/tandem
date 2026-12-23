@@ -262,27 +262,32 @@ test("Settings' links, current page and chosen card use matching system colours"
   const card = page.locator("[data-testid^='theme-'][aria-checked='true']");
   await expect(card).toBeVisible();
 
-  const seen = await page.evaluate(() => {
-    const system = (name: string) => {
-      const probe = document.createElement("span");
-      probe.style.cssText = `forced-color-adjust: none; color: ${name}`;
-      document.body.append(probe);
-      const { color } = getComputedStyle(probe);
-      probe.remove();
-      return color;
-    };
-    const pair = (selector: string) => {
-      const cs = getComputedStyle(document.querySelector(selector) as Element);
-      return { color: cs.color, background: cs.backgroundColor };
-    };
-    return {
-      highlight: { color: system("HighlightText"), background: system("Highlight") },
-      row: pair("[data-testid='settings-modal-tab-appearance']"),
-      card: pair("[data-testid^='theme-'][aria-checked='true']"),
-    };
-  });
-  expect(seen.row).toEqual(seen.highlight);
-  expect(seen.card).toEqual(seen.highlight);
+  // Polled: the row's colours cross-fade in.
+  const read = () =>
+    page.evaluate(() => {
+      const system = (name: string) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = `forced-color-adjust: none; color: ${name}`;
+        document.body.append(probe);
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return color;
+      };
+      const pair = (selector: string) => {
+        const cs = getComputedStyle(document.querySelector(selector) as Element);
+        return { color: cs.color, background: cs.backgroundColor };
+      };
+      return {
+        highlight: { color: system("HighlightText"), background: system("Highlight") },
+        row: pair("[data-testid='settings-modal-tab-appearance']"),
+        card: pair("[data-testid^='theme-'][aria-checked='true']"),
+      };
+    });
+  await expect(async () => {
+    const seen = await read();
+    expect(seen.row).toEqual(seen.highlight);
+    expect(seen.card).toEqual(seen.highlight);
+  }).toPass({ timeout: 5_000 });
 
   await page.locator("[data-testid='settings-modal-tab-editor']").click();
   const link = page.locator("[data-testid='settings-link-toolbars']");
