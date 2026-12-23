@@ -1291,8 +1291,9 @@ describe("waiting on a document (#2358 PR 3b-2b1b)", () => {
     expect(filesMentioning("documentWaiting", ["src/server/mcp/awareness.ts"])).toEqual([
       "src/server/index.ts",
     ]);
-    // Codex's wake asks the rule's inputs directly, for the session it would wake.
+    // OpenCode's end-of-turn check and Codex's wake ask the rule's inputs directly, for the session it would wake.
     expect(filesMentioning("documentWaitingInput", ["src/server/mcp/awareness.ts"])).toEqual([
+      "src/server/acp/unanswered.ts",
       "src/server/codex-wake/waiting.ts",
     ]);
     beforeBothBranches("  setWaitingProbe(documentWaiting);");
