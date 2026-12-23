@@ -20,8 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsZoomed, SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-    SWP_NOSIZE, SWP_NOZORDER, WM_NCCALCSIZE, WM_NCDESTROY,
+    GetWindowPlacement, IsWindowVisible, IsZoomed, SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WINDOWPLACEMENT, WM_NCCALCSIZE,
+    WM_NCDESTROY, WM_WINDOWPOSCHANGED,
 };
 
 const FRAME_PROC_ID: usize = 1;
@@ -90,6 +91,21 @@ unsafe extern "system" fn frame_proc(
 ) -> LRESULT {
     if msg == WM_NCDESTROY {
         RemoveWindowSubclass(hwnd, Some(frame_proc), FRAME_PROC_ID);
+    }
+    if msg == WM_WINDOWPOSCHANGED {
+        let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+        // window-state moves the window and then maximizes it, all while it is
+        // hidden. Windows does not take a hidden move as the place to un-maximize
+        // to unless the size changes too, and now that the restored size is right
+        // it often doesn't. Reading the placement makes Windows record the move.
+        // Measured on Windows 11, not documented; without it the window
+        // un-maximizes to where it was created.
+        if IsWindowVisible(hwnd) == 0 && IsZoomed(hwnd) == 0 {
+            let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
+            placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+            GetWindowPlacement(hwnd, &mut placement);
+        }
+        return result;
     }
     // tao handles only the `wparam != 0` form, and leaves the other to Windows.
     if msg != WM_NCCALCSIZE || wparam == 0 || lparam == 0 {
