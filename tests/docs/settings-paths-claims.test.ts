@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SETTINGS_SECTIONS } from "../../src/client/settings/destinations";
 
@@ -9,7 +10,11 @@ import { SETTINGS_SECTIONS } from "../../src/client/settings/destinations";
  * "Settings → Network" outlives the page it names in guides, notices and Rust
  * dialogs, and nothing else notices. So wherever a reader is sent to Settings,
  * the page has to be one of the twelve, and the thing after it has to be text
- * the client really shows. Comments are not read: they send nobody anywhere.
+ * that page shows. Comments are not read: they send nobody anywhere.
+ *
+ * It reads the arrow form only. A direction in a sentence ("open Settings and
+ * choose the Network page") is caught by the retired names below, not checked
+ * against its page.
  */
 
 const PAGES = [
@@ -32,17 +37,15 @@ const HISTORICAL = [
   "CHANGELOG.md",
   "docs/design-notes/",
   "docs/design-history/",
-  "docs/design-system/",
   "docs/design-system-impl/conflicts-resolved.md",
   "docs/design-system-impl/derived-spec.md",
   "docs/reviews/",
-  "docs/archive/",
   "docs/spikes/",
   "docs/superpowers/",
+  "docs/triage/",
   "docs/plans/",
   "docs/roadmap-history.md",
   "docs/decisions.md",
-  "docs/lessons-learned.md",
   "docs/perf-gate-results.md",
   "docs/v10-triage.md",
 ];
@@ -58,7 +61,7 @@ const NOT_OURS = [
 
 /** Labels the reorganization retired. */
 const RETIRED =
-  /Selection Sensitivity|Show floating selection toolbar|Show degraded banner after|Loopback Port|when my computer starts|Managed CLI agent|No AI connected yet|Margin annotation view|Scroll pill|Hide margins while the side panel|\b(?:Models|Network|About|Collaboration) tab\b/g;
+  /Selection Sensitivity|Show floating selection toolbar|Show degraded banner after|Loopback Port|when my computer starts|Managed CLI agent|No AI connected yet|Margin annotation view|Scroll pill|Hide margins while the side panel|Default Save Folder|Claude working directory|Uniform tab width|Reading measure|Reveal rails on hover|Spacing Density|\b(?:Models|Network|About|Collaboration|Shortcuts|License|Appearance) tab\b|\b(?:Network|Collaboration) page\b/g;
 
 const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8", maxBuffer: 1 << 26 })
   .split("\n")
@@ -84,18 +87,48 @@ function read(file: string): string {
   return isSource(file) ? withoutComments(text) : text.replace(/\n>+ ?/g, "\n");
 }
 
+const fileSet = new Set(tracked);
 const files = tracked.filter((f) => (isDoc(f) || isSource(f)) && !isHistorical(f));
 
-/** Everything the client can show, with line breaks and spacing flattened. */
-const shown = tracked
-  .filter((f) => /^src\/client\/.*\.(svelte|ts)$/.test(f))
-  .map((f) => withoutComments(readFileSync(f, "utf8")))
-  .join("\n")
-  .replace(/\s+/g, " ");
+const TABS = readFileSync("src/client/settings/tabs.ts", "utf8");
+
+/** What a component and the ones it draws say. Plain modules it imports count
+ *  too, but not what they import: that would reach the whole client. */
+function componentText(file: string, seen = new Set<string>()): string {
+  if (seen.has(file)) return "";
+  seen.add(file);
+  const source = readFileSync(file, "utf8");
+  const parts = [withoutComments(source)];
+  for (const [, spec] of source.matchAll(/from "(\.[^"]+)"/g)) {
+    const target = posix.join(posix.dirname(file), spec);
+    // The dialog, imported for its types, and the table of every section.
+    if (/SettingsModal\.svelte$|settings\/destinations$/.test(target)) continue;
+    if (fileSet.has(target) && target.endsWith(".svelte")) parts.push(componentText(target, seen));
+    else {
+      const module = [`${target}.ts`, target.replace(/\.js$/, ".ts")].find((f) => fileSet.has(f));
+      if (module) parts.push(withoutComments(readFileSync(module, "utf8")));
+    }
+  }
+  return parts.join("\n");
+}
+
+/** Each page's text, with line breaks and spacing flattened. */
+const shownOn = new Map(
+  [...TABS.matchAll(/id: "([^"]+)",[^}]*?label: "([^"]+)"[^}]*?component: (\w+)/g)].map(
+    ([, id, label, component]) => {
+      const path = TABS.match(new RegExp(`import ${component} from "\\.\\./(.+)"`))?.[1];
+      const headings = Object.values(SETTINGS_SECTIONS)
+        .filter((s) => s.page === id)
+        .map((s) => s.label);
+      const text = [componentText(`src/client/${path}`), ...headings].join("\n");
+      return [label, text.replace(/\s+/g, " ")] as const;
+    },
+  ),
+);
 
 const ARROW = String.raw`\s*(?:\*\*)?\s*(?:→|->|&gt;|>)\s*(?:\*\*)?\s*`;
 const PATH = new RegExp(
-  String.raw`(\w+ )?\bSettings${ARROW}([A-Z][^→\n*]*(?:\n[^→\n*]*)?)(?:${ARROW}([A-Z][^→*|"()\n]*))?`,
+  String.raw`(\w+ )?\bSettings${ARROW}([A-Z](?:(?!Settings)[^→\n*])*(?:\n(?:(?!Settings)[^→\n*])*)?)(?:${ARROW}([A-Z][^→*|"()\n]*))?`,
   "g",
 );
 
@@ -115,7 +148,7 @@ function directions(file: string, text: string): Direction[] {
     found.push({
       where: `${file}:${text.slice(0, m.index).split("\n").length}`,
       text: m[0].replace(/\s+/g, " ").slice(0, 120),
-      page: PAGES.find((p) => named.startsWith(p)),
+      page: PAGES.find((p) => named.startsWith(p) && !/^\w/.test(named.slice(p.length))),
       control: m[3]
         ?.split(/[.,;:`\]]| (?:and|to|in|on|button|shows|runs|is) /)[0]
         .replace(/\s+/g, " ")
@@ -126,6 +159,11 @@ function directions(file: string, text: string): Direction[] {
 }
 
 const all = files.flatMap((f) => directions(f, read(f)));
+
+const offPage = (list: Direction[]) =>
+  list
+    .filter((d) => d.page && d.control && !shownOn.get(d.page)?.includes(d.control))
+    .map((d) => `${d.where} ${d.page} "${d.control}"`);
 
 describe("directions to a setting", () => {
   it("reads both the docs and the app's own text", () => {
@@ -139,16 +177,24 @@ describe("directions to a setting", () => {
     expect(page.page).toBeUndefined();
     const [control] = directions("x.md", "**Settings → Server → Restart the thing**.");
     expect(control).toMatchObject({ page: "Server", control: "Restart the thing" });
-    expect(shown).not.toContain("Restart the thing");
+    expect(offPage([control])).toHaveLength(1);
+    // Right control, wrong page: the likeliest mistake after a move.
+    expect(offPage(directions("x.md", "**Settings → Editor → Display name**."))).toHaveLength(1);
+    expect(offPage(directions("x.md", "**Settings → General → Display name**."))).toEqual([]);
+    expect(directions("x.md", "Settings → Editorial")[0].page).toBeUndefined();
+    expect("the Network tab".match(RETIRED)).not.toBeNull();
   });
 
   it("names a page Settings has", () => {
     expect(all.filter((d) => !d.page).map((d) => `${d.where} ${d.text}`)).toEqual([]);
   });
 
-  it("names something the client shows", () => {
-    const missing = all.filter((d) => d.control && !shown.includes(d.control));
-    expect(missing.map((d) => `${d.where} "${d.control}"`)).toEqual([]);
+  it("names something that page shows", () => {
+    expect(offPage(all)).toEqual([]);
+  });
+
+  it("every exclusion still excludes something", () => {
+    expect(HISTORICAL.filter((h) => !tracked.some((f) => f === h || f.startsWith(h)))).toEqual([]);
   });
 
   it("uses no retired label", () => {
@@ -157,10 +203,7 @@ describe("directions to a setting", () => {
   });
 
   it("the page list here is the dialog's", () => {
-    const labels = [
-      ...readFileSync("src/client/settings/tabs.ts", "utf8").matchAll(/label: "(.*)"/g),
-    ];
-    expect(labels.map((m) => m[1])).toEqual(PAGES);
+    expect([...shownOn.keys()]).toEqual(PAGES);
     expect(new Set(Object.values(SETTINGS_SECTIONS).map((s) => s.page)).size).toBe(PAGES.length);
   });
 });

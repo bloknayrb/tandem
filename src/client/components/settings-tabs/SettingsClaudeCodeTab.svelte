@@ -365,7 +365,8 @@ function handleReset() {
     Tandem connects to any MCP-capable AI client over its MCP endpoint. Claude (Claude Code and
     Claude Desktop) is the default integration — auto-configured, tested, and the only client whose
     channel-push and auto-launch extras are validated today. Other clients can connect
-    manually using the MCP endpoint. The Server page shows its host and port.
+    manually using the MCP endpoint, whose host and port are on the Server page:
+    <SettingsLink to="connection-details" />.
   </p>
   <button
     type="button"
@@ -434,7 +435,7 @@ function handleReset() {
   <SettingsSection id="claude-folder">
   {#if wdLoaded && hasIntegration}
   <div data-testid="settings-modal-working-directory" style="display: flex; flex-direction: column; gap: var(--tandem-space-2);">
-    <div class="settings-hint">
+    <div id="settings-claude-folder-hint" class="settings-hint">
       The folder Tandem's Claude starts in. Leave blank for your home folder. To see the
       suggestions about this folder again, run Show working-folder reminders again in the command
       palette.
@@ -444,6 +445,7 @@ function handleReset() {
         type="text"
         name="wd"
         aria-labelledby={sectionHeadingId("claude-folder")}
+        aria-describedby="settings-claude-folder-hint"
         value={workingDirectory ?? ""}
         placeholder={"(default: home)"}
         disabled={wdInflight}

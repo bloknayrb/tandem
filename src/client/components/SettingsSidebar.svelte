@@ -221,6 +221,15 @@ export function focusCurrent(): void {
     font-weight: 600;
   }
 
+  /* The accent tint is gone in this mode, and its text color goes with it. */
+  @media (forced-colors: active) {
+    .settings-modal-nav-btn[data-active="true"] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
+
   .settings-modal-sidebar-foot {
     display: flex;
     flex-wrap: wrap;

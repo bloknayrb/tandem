@@ -213,7 +213,7 @@ const aboutRows = $derived.by(() => {
     {/if}
   </div>
   {#if docsError}
-    <div class="settings-action-error">{docsError}</div>
+    <div role="alert" class="settings-action-error">{docsError}</div>
   {/if}
   {#if ctx.help?.canReplay}
     {#if ctx.help.replay.error}

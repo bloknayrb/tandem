@@ -57,6 +57,10 @@ function resetFontsToDefaults(): void {
 }
 
 const hasFontOverrides = $derived(Object.keys(settings.fontByExtension ?? {}).length > 0);
+// Only the rows on show: a stored choice for a hidden type must not be announced.
+const showsFontOverrides = $derived(
+  FONT_FORMAT_ROWS.some((row) => settings.fontByExtension?.[row.format] !== undefined),
+);
 
 // #1964: the `role="radio"` buttons carry `aria-disabled` rather than native
 // `disabled` (disabling the focused node blurs it — same rationale as
@@ -105,6 +109,7 @@ const measureRg = createRadioGroup<EditorMeasure>(
 
 const activeHint = $derived(PRESETS.find((p) => p.value === settings.editorMeasure)?.hint ?? "");
 
+const keys = (code: string) => formatChord({ ctrlOrMeta: true, alt: false, shift: false, code });
 const commentChord = $derived(
   formatChord(effectiveChord("comment-on-selection", buildOverrides(settings.customShortcuts))),
 );
@@ -195,13 +200,13 @@ const commentChord = $derived(
     </div>
     <div class="settings-hint">
       These change how the formatted editor reads, not the file. To scale the whole window, zoom
-      it (Ctrl + = or −). Markdown source has its own fixed font.
+      it ({keys("Equal")} or {keys("Minus")}). Markdown source has its own fixed font.
     </div>
 
     <!-- #811: per-format override, nested because it only refines the font above. -->
     <SettingsSection id="font-by-file-type" level={4} data-testid="font-by-extension-section">
       {#snippet aside()}
-        {#if hasFontOverrides}
+        {#if showsFontOverrides}
           <span class="settings-hint">Some file types use their own font</span>
         {/if}
       {/snippet}
@@ -213,7 +218,7 @@ const commentChord = $derived(
           {#each FONT_FORMAT_ROWS as row (row.format)}
             <div
               data-testid={`font-by-extension-row-${row.format}`}
-              style="display: flex; align-items: center; gap: var(--tandem-space-2);"
+              style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--tandem-space-2);"
             >
               <span style="flex: 0 0 7rem; font-size: 11px; color: var(--tandem-fg-muted);">{row.label}</span>
               <div
@@ -221,7 +226,7 @@ const commentChord = $derived(
                 aria-label={`Default font for ${row.label}`}
                 tabindex="-1"
                 onkeydown={fontByExtensionRgs[row.format].handleKeyDown}
-                style="display: flex; gap: var(--tandem-space-2); flex: 1;"
+                style="display: flex; gap: var(--tandem-space-2); flex: 1 1 11rem;"
               >
                 {#each FONT_OPTIONS as [value, label] (value)}
                   <button
@@ -264,8 +269,8 @@ const commentChord = $derived(
     onToggle={(formattingBarVisible) => onUpdate({ formattingBarVisible })}
   >
     {#snippet hint()}
-      The bar that stays above the document. When hidden, Ctrl+Z and Ctrl+Y still undo and
-      redo{#if settings.selectionToolbar}, and formatting stays available in the toolbar that
+      The bar that stays above the document. When hidden, {keys("KeyZ")} and {keys("KeyY")} still undo
+      and redo{#if settings.selectionToolbar}, and formatting stays available in the toolbar that
         appears when you select text{/if}.
     {/snippet}
   </SettingsToggle>
@@ -280,7 +285,7 @@ const commentChord = $derived(
       {#if settings.selectionToolbar}
         Turning this off also turns off Comment on selection ({commentChord}).
       {:else}
-        While this is off, Comment on selection ({commentChord}) does nothing.
+        Comment on selection ({commentChord}) doesn't work while this is off.
       {/if}
     {/snippet}
   </SettingsToggle>
@@ -298,7 +303,7 @@ const commentChord = $derived(
     disabled={readOnly}
     onToggle={(spellcheck) => onUpdate({ spellcheck })}
   >
-    {#snippet hint()}Show the browser's spelling underlines while you type.{/snippet}
+    {#snippet hint()}Show spelling underlines while you type.{/snippet}
   </SettingsToggle>
   <SettingsToggle
     data-testid="editor-smart-typography"

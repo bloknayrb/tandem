@@ -19,14 +19,12 @@ interface Props extends Omit<HTMLAttributes<HTMLElement>, "id"> {
   id: SettingsSectionId;
   /** 4 for a section inside another one. */
   level?: 3 | 4;
-  /** Id of the one field the section is, so clicking its heading reaches it. */
-  labelFor?: string;
   /** Shown at the end of the heading's row: a current value, a reset button. */
   aside?: Snippet;
   children?: Snippet;
 }
 
-let { id, level = 3, labelFor, aside, children, ...rest }: Props = $props();
+let { id, level = 3, aside, children, ...rest }: Props = $props();
 </script>
 
 <section data-settings-section={id} {...rest}>
@@ -39,11 +37,7 @@ let { id, level = 3, labelFor, aside, children, ...rest }: Props = $props();
       tabindex="-1"
       data-settings-heading
     >
-      {#if labelFor}
-        <label for={labelFor}>{SETTINGS_SECTIONS[id].label}</label>
-      {:else}
-        {SETTINGS_SECTIONS[id].label}
-      {/if}
+      {SETTINGS_SECTIONS[id].label}
     </svelte:element>
     {@render aside?.()}
   </div>

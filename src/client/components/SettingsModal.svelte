@@ -182,6 +182,8 @@ $effect(() => {
   isNarrow = mql.matches;
   const onChange = (e: MediaQueryListEvent) => {
     isNarrow = e.matches;
+    // Left open, it would come back over the page the next time the window narrows.
+    if (!e.matches) narrowSidebarOpen = false;
   };
   mql.addEventListener("change", onChange);
   return () => mql.removeEventListener("change", onChange);
@@ -548,14 +550,15 @@ $effect(() => {
     class="settings-modal"
     data-narrow-sidebar-open={narrowSidebarOpen ? "true" : "false"}
   >
-    <!-- Before both columns, so the drawer opens under it and never covers it. -->
-    <header class="settings-modal-bar">
+    <!-- Before both columns, so the drawer opens under it and never covers it.
+         Not a <header>: inside a dialog that is a second banner landmark. -->
+    <div class="settings-modal-bar">
       <button
         bind:this={hamburgerEl}
         type="button"
         class="settings-modal-narrow-hamburger"
         data-testid="settings-modal-narrow-hamburger"
-        aria-label={narrowSidebarOpen ? "Hide sections" : "Show sections"}
+        aria-label="Settings pages"
         aria-expanded={narrowSidebarOpen}
         onclick={toggleDrawer}
       >
@@ -584,7 +587,7 @@ $effect(() => {
       >
         ×
       </button>
-    </header>
+    </div>
     <!-- Out here because the closed drawer is inert, which would silence it.
          The visible status in the drawer is therefore not a live region. -->
     <LiveRegion srOnly message={SYNC_TEXT[syncState]} data-testid="settings-modal-sync-announcer" />
@@ -729,11 +732,15 @@ $effect(() => {
     border-radius: var(--tandem-r-2);
   }
 
-  .settings-modal-close:hover,
-  .settings-modal-close:focus-visible {
+  .settings-modal-close:hover {
     color: var(--tandem-fg);
     background: var(--tandem-surface-sunk);
-    outline: none;
+  }
+
+  .settings-modal-close:focus-visible {
+    color: var(--tandem-fg);
+    outline: 2px solid var(--tandem-accent);
+    outline-offset: 1px;
   }
 
   .settings-modal-content-body {

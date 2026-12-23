@@ -41,7 +41,7 @@ Tandem is built for keyboard-first work:
 - **New tab / scratchpad** (Ctrl+N in the desktop app; in a browser, click **+** in the tab bar, then **New scratchpad**, because the browser keeps Ctrl+N for itself) — open a fresh scratchpad; Tandem keeps every open file in its own tab.
 - **Find & replace** (Ctrl+F) — search the current document or across every open tab, with regex, case, and whole-word options.
 - **Outline panel** — navigate by heading. To focus, collapse a whole section with the arrow beside its heading in the document.
-- **Keyboard shortcuts** — press ? to see them all, or open Settings (Ctrl+,) and use the Shortcuts tab to remap most of them (text formatting, undo/redo and tab jumps are fixed).
+- **Keyboard shortcuts** — press ? to see them all, or open Settings (Ctrl+,) and use the Shortcuts page to remap most of them (text formatting, undo/redo and tab jumps are fixed).
 
 Want to connect your AI? Open Settings → AI Assistant and use the setup wizard — one click writes Claude Code's connection settings, no API key needed. Restart Claude Code to pick them up, then type `/mcp` to verify — or just ask Claude to open a document. You can also have a model running on your own computer answer your chat: add it in Settings → Models & chat.
 

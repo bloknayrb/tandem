@@ -58,7 +58,9 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
     <span
       style="width: 8px; height: 8px; border-radius: var(--tandem-r-circle); background: {connected
         ? 'var(--tandem-success)'
-        : 'var(--tandem-error)'}; flex-shrink: 0;"
+        : reconnectAttempts > 0
+          ? 'var(--tandem-warning)'
+          : 'var(--tandem-error)'}; flex-shrink: 0;"
       aria-hidden="true"
     ></span>
     <span style="font-size: 12px; color: var(--tandem-fg); flex: 1;">
@@ -101,7 +103,7 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
   <SettingsLinks
     lead="Elsewhere:"
     to={[
-      { section: "troubleshooting", label: "Copy diagnostics" },
+      "troubleshooting",
       { section: "connect-app", label: "Set up an AI app" },
       "startup",
     ]}
@@ -164,7 +166,7 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
 
   <!-- Reconnect Strategy — controls the provider backoff curve (wired via yjsSync). -->
   <div>
-    <div style={labelStyle}>Reconnect Strategy</div>
+    <div id="network-retry-label" style={labelStyle}>Reconnect Strategy</div>
     <select
       data-testid="network-retry-strategy"
       value={settings.sidecarRetryStrategy}
@@ -172,7 +174,7 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
       onchange={(e) =>
         onUpdate({ sidecarRetryStrategy: (e.target as HTMLSelectElement).value as SidecarRetryStrategy })}
       style="width: 100%; padding: 6px 8px; font-size: 13px; color: var(--tandem-fg); background: var(--tandem-surface); border: 1px solid var(--tandem-border-strong); border-radius: var(--tandem-r-2); {disabledControlStyle(readOnly)}"
-      aria-label="Reconnect retry strategy"
+      aria-labelledby="network-retry-label"
     >
       {#each RETRY_OPTIONS as opt (opt.value)}
         <option value={opt.value}>{opt.label}</option>
@@ -189,7 +191,10 @@ const tokenRotatedAt = $derived(appInfo.info?.tokenRotatedAt);
           ? "Auth token not yet created"
           : `Last rotated: ${new Date(tokenRotatedAt).toLocaleString()}`}
       </div>
-      <div data-allow-context-menu style={subtextStyle}>To rotate: run <code>tandem rotate-token</code> in the CLI.</div>
+      <!-- The desktop app installs no `tandem` command. -->
+      {#if !isTauri}
+        <div data-allow-context-menu style={subtextStyle}>To rotate: run <code>tandem rotate-token</code> in a terminal.</div>
+      {/if}
     </div>
   {/if}
 </CollapsibleSection>

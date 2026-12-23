@@ -9,14 +9,12 @@ import { fetchDiagnostics } from "../utils/diagnostics-fetch";
  * `/api/diagnostics` is not an inert read: `runDoctor`'s SSE check opens a real
  * connection to `/api/events`, which registers and immediately drops an
  * `"external"` subscriber — the same count `takeWakeAdvisory` and the Solo
- * forwarding gate read. A pointer merely crossing the sidebar on its way
+ * forwarding gate read. A pointer merely crossing the page on its way
  * somewhere else should not do that, and should not spawn `npm ls -g` either.
  *
- * Keyboard focus is gated the same way, and for the same reason: this link is
- * the last focusable element in the sidebar, with the content pane next in DOM
- * order inside the modal's focus trap, so *every* keyboard user tabbing from
- * the sidebar into the content passes focus through it. Focus in transit is no
- * more a statement of intent than a pointer in transit.
+ * Keyboard focus is gated the same way, and for the same reason: a keyboard user
+ * tabbing through Help & about passes focus through this link. Focus in transit
+ * is no more a statement of intent than a pointer in transit.
  */
 const INTENT_DWELL_MS = 150;
 
@@ -26,7 +24,8 @@ const INTENT_DWELL_MS = 150;
  * The latch is released on failure so a later hover can try again — but without
  * a cooldown, moving the pointer in and out of the link while the endpoint is
  * failing spawns one full collector run per entry, each with its own `npm ls -g`
- * subprocess and `/api/events` subscriber registration.
+ * subprocess and `/api/events` subscriber registration. It lasts as long as the
+ * page is open: leaving Help & about and coming back starts afresh.
  */
 const RETRY_COOLDOWN_MS = 10_000;
 
@@ -40,7 +39,7 @@ export interface BugReportUrlState {
 }
 
 /**
- * Backing state for the Settings sidebar's "Report a bug" link.
+ * Backing state for the "Report a bug" link on Help & about.
  *
  * The element stays an `<a>` and its `href` is upgraded in place: it starts as
  * the bare issue URL and is replaced once diagnostics arrive. The click path

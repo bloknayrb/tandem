@@ -7,6 +7,7 @@
  * to nowhere, and a heading with no row is a section nothing can point at.
  */
 
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSettings, type TandemSettings } from "../../src/client/hooks/useTandemSettings";
@@ -74,12 +75,13 @@ function mountPage(
   section?: SettingsSectionId,
   settings: Partial<TandemSettings> = {},
 ) {
+  const onUpdate = vi.fn();
   const { container } = render(SettingsModal, {
     props: {
       open: true,
       onClose: vi.fn(),
       settings: { ...loadSettings(), ...settings },
-      onUpdate: vi.fn(),
+      onUpdate,
       initialTabId: page,
       initialSectionId: section,
     },
@@ -90,7 +92,7 @@ function mountPage(
       heading: el.querySelector<HTMLElement>("[data-settings-heading]"),
     }));
   const find = (id: string) => container.querySelector<HTMLElement>(`[data-testid='${id}']`);
-  return { container, sections, find };
+  return { container, sections, find, onUpdate };
 }
 
 const rowsFor = (page: string) =>
@@ -220,7 +222,7 @@ const CONTROLS: Record<keyof TandemSettings, [SettingsTabId, string] | "none"> =
   schemaVersion: "none",
   _readOnly: "none",
   panelOrder: "none", // no control since the layout was fixed
-  decorationsMuted: "none", // the Decorations eye button
+  decorationsMuted: "none", // the Decorations eye button; "the eye button" below
   models: "none", // the model list, which has its own tests
   defaultModelId: "none", // the model list
   theme: ["appearance", "theme-dark-btn"],
@@ -317,6 +319,65 @@ describe("where each control is", () => {
     for (const [home, testid] of placed) {
       expect(find(testid) !== null, `${testid} on ${page}`).toBe(home === page);
     }
+  });
+
+  // The rows above name one control per preference. This is all of them, each
+  // option and copy included, so none can be dropped, doubled or moved unseen.
+  it.each(DEFAULT_SETTINGS_TABS.map((t) => t.id))("every control on %s, in order", async (page) => {
+    env.desktop = true;
+    claudeCode = true;
+    const { container } = mountPage(page, undefined, { theme: "console" });
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    const body = container.querySelector(".settings-modal-content") as HTMLElement;
+    const controls = [
+      ...body.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href]"),
+    ].map(
+      (el) =>
+        el.closest<HTMLElement>("[data-testid]:is(button, input, select, textarea, a, label)")
+          ?.dataset.testid ??
+        el.getAttribute("aria-label") ??
+        el.textContent?.trim().replace(/\s+/g, " "),
+    );
+    expect(controls).toMatchSnapshot();
+  });
+});
+
+describe("the eye button's mute, seen from Settings", () => {
+  const mark = (view: ReturnType<typeof mountPage>) =>
+    view.find("appearance-show-comments")?.querySelector("input") as HTMLInputElement;
+
+  it("says every mark is hidden, and changing a type shows them again", async () => {
+    const view = mountPage("collaboration", undefined, { decorationsMuted: true });
+    expect(view.find("settings-marks-muted")?.textContent).toContain("hidden right now");
+    await fireEvent.click(mark(view));
+    expect(view.onUpdate).toHaveBeenCalledWith({ showComments: false, decorationsMuted: false });
+  });
+
+  it("says nothing, and writes only the type, while marks show", async () => {
+    const view = mountPage("collaboration", undefined, { decorationsMuted: false });
+    expect(view.find("settings-marks-muted")).toBeNull();
+    await fireEvent.click(mark(view));
+    expect(view.onUpdate).toHaveBeenCalledWith({ showComments: false });
+  });
+});
+
+// Nothing mounts App in tests, so where its buttons lead is read from source.
+describe("buttons outside Settings that open it", () => {
+  const app = readFileSync("src/client/App.svelte", "utf8");
+
+  it.each([
+    ["the licence banner", /openSection\("activate-license"\)/g, 1],
+    [
+      "the model chip and chat's model line",
+      /onOpenModelsSettings=\{\(e\) => openSection\("chat-answerer", e\)\}/g,
+      2,
+    ],
+    ["the decorations menus", /onOpenSettings=\{\(\) => openSection\("text-marks"\)\}/g, 2],
+    ["the chat box's setup pointer", /startClaude\(\) : openSection\("connect-app"\)/g, 1],
+    ["the wizard's models row", /onSetupModels=\{\(\) => openSection\("local-models"\)\}/g, 1],
+    ["the empty state", /onOpenSettings=\{\(\) => openSection\("document-sync"\)\}/g, 1],
+  ])("%s", (_name, call, times) => {
+    expect(app.match(call) ?? []).toHaveLength(times);
   });
 });
 

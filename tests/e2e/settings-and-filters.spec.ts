@@ -954,13 +954,13 @@ test("settings dialog at 600x800 viewport — section nav reachable without hori
   // overflow:hidden on the dialog means scrollWidth === clientWidth, but we
   // want to confirm each button's right edge is inside the dialog, proving
   // the single-column layout is in effect and buttons are not clipped away.
-  const navButtons = dialog.locator("nav[aria-label='Settings sections'] button");
+  const navButtons = dialog.locator("nav[aria-label='Settings pages'] button");
   await expect(navButtons.first()).toBeVisible();
 
   // Collect all button rects in a single round-trip to avoid N serial calls.
   const { dialogRight, buttonRects } = await page.evaluate(() => {
     const dlg = document.querySelector("[data-testid='settings-modal']")!;
-    const btns = Array.from(dlg.querySelectorAll("nav[aria-label='Settings sections'] button"));
+    const btns = Array.from(dlg.querySelectorAll("nav[aria-label='Settings pages'] button"));
     const dr = dlg.getBoundingClientRect();
     return {
       dialogRight: dr.x + dr.width,
@@ -971,6 +971,7 @@ test("settings dialog at 600x800 viewport — section nav reachable without hori
     };
   });
 
+  expect(buttonRects).toHaveLength(12);
   for (const btn of buttonRects) {
     expect(btn.width).toBeGreaterThan(0);
     expect(btn.right).toBeLessThanOrEqual(dialogRight + 1);
@@ -1060,9 +1061,7 @@ test("settings dialog resize from 600 to 1280 with focus on the hamburger — fo
     expect(
       await dialog.evaluate((dlg) => {
         const active = document.activeElement;
-        const current = dlg.querySelector(
-          'nav[aria-label="Settings sections"] [aria-current="page"]',
-        );
+        const current = dlg.querySelector('nav[aria-label="Settings pages"] [aria-current="page"]');
         return active !== null && active === current;
       }),
     ).toBe(true);

@@ -173,6 +173,7 @@ function sendTest(): void {
     <select
       id="notifications-content-select"
       data-testid="notifications-content-select"
+      aria-describedby="notifications-content-hint"
       value={ctx.settings.chatNotificationContent}
       disabled={ctx.readOnly}
       onchange={(e) =>
@@ -185,7 +186,7 @@ function sendTest(): void {
         <option value={opt.value}>{opt.label}</option>
       {/each}
     </select>
-    <div class="settings-hint" style="margin-top: var(--tandem-space-1);">
+    <div id="notifications-content-hint" class="settings-hint" style="margin-top: var(--tandem-space-1);">
       Notifications can appear on your lock screen.
     </div>
   </div>
@@ -281,12 +282,18 @@ function sendTest(): void {
   <button
     type="button"
     data-testid="notifications-test-button"
+    aria-describedby="notifications-test-hint"
     disabled={!desktop && permission !== "granted"}
     onclick={sendTest}
     style="{buttonStyle} {disabledControlStyle(!desktop && permission !== 'granted')}"
   >
     Send a test notification
   </button>
+  {#if !desktop && permission !== "granted"}
+    <div id="notifications-test-hint" class="settings-hint">
+      Your browser has to allow notifications from Tandem first. See Replies, above.
+    </div>
+  {/if}
 </SettingsSection>
 
 <style>

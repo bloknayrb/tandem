@@ -16,6 +16,7 @@
   "console / new-tab launcher": 7,
   "console / outline panel": 2,
   "console / selection popup": 6,
+  "console / settings appearance": 10,
   "console / settings modal": 10,
   "console / slash command menu": 5,
   "dark / activity tray": 2,
@@ -33,6 +34,7 @@
   "dark / new-tab launcher": 7,
   "dark / outline panel": 2,
   "dark / selection popup": 6,
+  "dark / settings appearance": 10,
   "dark / settings modal": 10,
   "dark / slash command menu": 5,
   "light / activity tray": 2,
@@ -50,6 +52,7 @@
   "light / new-tab launcher": 7,
   "light / outline panel": 2,
   "light / selection popup": 6,
+  "light / settings appearance": 10,
   "light / settings modal": 10,
   "light / slash command menu": 5,
   "warm / activity tray": 2,
@@ -67,6 +70,7 @@
   "warm / new-tab launcher": 7,
   "warm / outline panel": 2,
   "warm / selection popup": 6,
+  "warm / settings appearance": 10,
   "warm / settings modal": 10,
   "warm / slash command menu": 5
 }

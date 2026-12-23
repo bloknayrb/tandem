@@ -7,7 +7,7 @@ import { sectionHeadingId } from "../../settings/destinations";
 import { resyncCheckbox } from "../../utils/checkbox-sync";
 import { disabledControlStyle } from "../../utils/colors";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
-import SettingsLink from "./SettingsLink.svelte";
+import SettingsLinks from "./SettingsLinks.svelte";
 import SettingsSection from "./SettingsSection.svelte";
 
 // Keep `$props()` as a single proxy variable and read fields via `ctx.foo`.
@@ -149,7 +149,6 @@ async function toggleAutostart(box: HTMLInputElement): Promise<void> {
       In the desktop app, Open and Save As start here. Browser Save As downloads the file and
       ignores this folder.
     {/if}
-    <SettingsLink to="claude-folder" />
   </div>
   <form
     onsubmit={handleSaveDirSubmit}
@@ -162,7 +161,7 @@ async function toggleAutostart(box: HTMLInputElement): Promise<void> {
       value={ctx.settings.defaultSaveDirectory ?? ""}
       disabled={ctx.readOnly}
       onblur={(e) => commitSaveDirectory((e.currentTarget as HTMLInputElement).value)}
-      placeholder="(default: Claude's working folder, then home)"
+      placeholder={isTauri ? "(default: Claude's working folder, then home)" : "(not set)"}
       aria-labelledby={sectionHeadingId("default-folder")}
       aria-describedby="settings-default-folder-hint"
       style="flex: 1 1 12rem; min-width: 0; padding: 6px 8px; font-size: 11px; border: 1px solid var(--tandem-border); border-radius: var(--tandem-r-1); background: var(--tandem-surface); color: var(--tandem-fg); {disabledControlStyle(ctx.readOnly, 'auto')}"
@@ -188,6 +187,7 @@ async function toggleAutostart(box: HTMLInputElement): Promise<void> {
       Reset
     </button>
   </form>
+  <SettingsLinks lead="In AI Assistant:" to={["claude-folder"]} />
 </SettingsSection>
 
 {#if isTauri && (autostartStatus !== null || ctx.requestedSection === "startup")}
@@ -201,6 +201,8 @@ async function toggleAutostart(box: HTMLInputElement): Promise<void> {
         <input
           type="checkbox"
           data-testid="network-autostart-toggle"
+          aria-labelledby="settings-autostart-label"
+          aria-describedby="settings-autostart-hint"
           checked={autostartStatus.enabled}
           disabled={autostartDisabled}
           onchange={(e) => void toggleAutostart(e.currentTarget)}
@@ -209,8 +211,8 @@ async function toggleAutostart(box: HTMLInputElement): Promise<void> {
           )}"
         />
         <span style="flex: 1;">
-          <span style="font-size: 12px; color: var(--tandem-fg); display: block;">Start Tandem at login</span>
-          <span class="settings-hint general-hint" style="display: block;">
+          <span id="settings-autostart-label" style="font-size: 12px; color: var(--tandem-fg); display: block;">Start Tandem at login</span>
+          <span id="settings-autostart-hint" class="settings-hint general-hint" style="display: block;">
             {#if autostartBlocked}
               Unavailable — Tandem couldn't create a tray icon on this system, so a hidden
               startup would leave no way to reach the app.

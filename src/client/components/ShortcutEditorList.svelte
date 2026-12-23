@@ -202,7 +202,7 @@ const kbdStyle =
 
   <SettingsSection id="fixed-shortcuts" class="fixed-shortcuts">
     <div class="settings-hint">
-      These always use the same keys. Help shows the full list on one page.
+      These always use the same keys.
     </div>
     {#each fixedRegistrySections as section (section.title)}
       <div>

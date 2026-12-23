@@ -26,3 +26,12 @@ body.tandem-reduce-motion .settings-card {
     transition: none;
   }
 }
+/* The chosen card's tint is gone in this mode. The card's colors are inline,
+ * hence !important. */
+@media (forced-colors: active) {
+  .settings-card[aria-checked="true"]:not([aria-disabled="true"]) {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+}

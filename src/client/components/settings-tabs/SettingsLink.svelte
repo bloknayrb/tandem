@@ -53,4 +53,13 @@ const nav = settingsNav();
     outline: 2px solid var(--tandem-accent);
     outline-offset: 2px;
   }
+
+  /* The accent text color becomes HighlightText here, which is not made to be
+     read on the page's own background. */
+  @media (forced-colors: active) {
+    .settings-link,
+    .settings-link:hover {
+      color: LinkText;
+    }
+  }
 </style>

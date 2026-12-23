@@ -125,6 +125,7 @@ const primaryTabRg = createRadioGroup<PrimaryTab>(
       <span data-testid="settings-modal-margin-hide-with-panel-hint">
         Your annotations stay in the panel's Annotations tab, and the cards return when you close
         it. A panel that only floats over the document, and the outline, leave them in place.
+        {#if !settings.marginView}Turn on "Show annotations in the margins" to change this.{/if}
       </span>
     {/snippet}
   </SettingsToggle>

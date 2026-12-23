@@ -131,7 +131,10 @@ describe("SettingsModal License link", () => {
   it("offers no button when the server found no licence", async () => {
     stubFetch(BASE_INFO);
     const { container } = renderModal();
-    await waitForInfo(container);
+    // Not before the answer: the section says nothing while it is still asking.
+    await waitFor(() =>
+      expect(container.textContent).toContain("couldn't find the license file for this copy"),
+    );
     expect(byTestId(container, "settings-modal-view-license-btn")).toBeNull();
   });
 });

@@ -13,7 +13,6 @@ import { licenseStore } from "../../hooks/useLicense.svelte";
 import LicenseActivateForm from "../LicenseActivateForm.svelte";
 import type { SettingsTabContext } from "../SettingsModal.svelte";
 import SettingsActionButton from "./SettingsActionButton.svelte";
-import SettingsLinks from "./SettingsLinks.svelte";
 import SettingsSection from "./SettingsSection.svelte";
 
 // Settings → License (#1116). Shows the current status and reuses the shared
@@ -296,8 +295,8 @@ async function confirmRemove(): Promise<void> {
     <div class="settings-hint license-path" data-testid="license-terms-path" data-allow-context-menu>
       The text is in this file: <code>{ctx.help.licensePath}</code>
     </div>
-  {:else}
-    <SettingsLinks lead="Its location is listed in Help & about:" to={["app-details"]} />
+  {:else if ctx.help?.ready}
+    <div class="settings-hint">Tandem couldn't find the license file for this copy.</div>
   {/if}
 </SettingsSection>
 

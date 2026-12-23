@@ -416,7 +416,7 @@ more lines in `__snapshots__/testid-set.snap.txt`.
   `settings-modal-open-log-folder-btn`, `settings-modal-replay-tutorial-btn`,
   `settings-modal-replay-error`
 - AI Assistant page: `settings-modal-connect-ai-callout`,
-  `settings-modal-connect-ai-btn`, `settings-modal-margin-view-hint`, and the
+  `settings-modal-connect-ai-btn`, and the
   working-directory block
   `settings-modal-working-directory{,-input,-pick,-reset,-save,-load-error}`
 - `claude-code-ai-off-hint` — Settings → AI Assistant's one-line "AI features are

@@ -18,7 +18,7 @@ const THEME_LABEL: Record<ThemePreference, string> = {
   light: "Light",
   warm: "Warm",
   dark: "Dark",
-  system: "System",
+  system: "Match system",
   console: "Console",
 };
 
@@ -77,6 +77,7 @@ const densityRg = createRadioGroup<Density>(
         type="checkbox"
         checked={settings.systemLightVariant === "warm"}
         disabled={readOnly}
+        aria-describedby="appearance-system-light-warm-hint"
         onchange={(e) =>
           onUpdate({
             systemLightVariant: (e.target as HTMLInputElement).checked ? "warm" : "light",
@@ -86,6 +87,7 @@ const densityRg = createRadioGroup<Density>(
       <span>Use Warm when system is light</span>
     </label>
     <div
+      id="appearance-system-light-warm-hint"
       style="font-size: var(--tandem-text-2xs); color: var(--tandem-fg-subtle); margin-top: var(--tandem-space-1);"
     >
       When your OS reports a light appearance, use the paper-tone Warm theme instead of

@@ -477,6 +477,12 @@
 :root[data-theme="console"] .settings-modal-sidebar-nav {
   gap: 0;
 }
+:root[data-theme="console"] .settings-modal-nav-group-label {
+  font: 600 14px / 1.25 var(--tandem-font-sans);
+  color: var(--tandem-lcars-tan);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 :root[data-theme="console"] .settings-modal-nav-btn {
   justify-content: flex-end;
   padding-right: 16px;
