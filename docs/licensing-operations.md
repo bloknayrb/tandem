@@ -23,7 +23,7 @@ aliases: [Licensing operations, Licensing runbook, Licence operations runbook]
 - [Vocabulary](#vocabulary-use-these-words-consistently) — license key, order number and license id
 - [0. Key management](#0-key-management-the-ceremony--do-this-once-and-it-freezes-more-than-the-key), including [rotating the signing key](#rotating-the-signing-key)
 - [1. Grandfathering beta testers](#1-grandfathering-beta-testers-the-main-flow)
-- [2. Issuing a paid license manually](#2-issuing-a-paid-license-manually-fallback), including [a key you sign by hand for a Paddle order](#2a-a-key-you-sign-by-hand-for-a-paddle-order)
+- [2. Issuing a paid license manually](#2-issuing-a-paid-license-manually-fallback), including [a key you sign by hand for a Paddle order](#2a-a-key-you-sign-by-hand-for-a-paddle-order) and [a buyer who gave the wrong email address](#2b-a-buyer-who-gave-the-wrong-email-address)
 - [3. The update endpoint](#3-the-l3-update-endpoint-cloudflare--owner-deployed) and [3.5. the issuance endpoint](#35-the-issuance-endpoint-cloudflare--owner-deployed)
 - [4. The v1.0 flag flip](#4-the-v10-flag-flip-enabling-enforcement)
 - [5. First-sale verification and reconciling from Paddle](#5-first-sale-verification-and-reconciling-from-paddle)
@@ -455,7 +455,8 @@ is what makes the Worker's revoke reach it, on both the matched path and the
      finds the tombstone, revokes every indexed key and raises an
      `-unmatched` notice.
    - A record with `"refunded": false`: use its `type`, and its `email`
-     unless erased (below).
+     unless erased (below) or your support records hold a "wrong address" note
+     for the order (§2b): then use the address in the note.
    - No record: use type `grandfathered` if the buyer's Paddle email is in
      your own copy of the `GRANDFATHER_EMAILS` list (§1b; the secret can't be
      read back), otherwise `personal` (the rule
@@ -541,6 +542,45 @@ The buyer may now hold two working keys for one order, as after a double mint,
 and a refund revokes both. A key you give the same buyer for some **other**
 reason (a complimentary or grandfather key, §1a) is not this order's, so don't
 index it: refunding the order should not revoke it.
+
+### 2b. A buyer who gave the wrong email address
+
+The key, and probably Paddle's receipt, went to an address the buyer can't
+read. The address is signed into the key, so the fix is a new key, not a
+re-send.
+
+1. **Check it is their order.** Whoever does read that address holds the
+   receipt, so nothing printed on a receipt proves anything, the order number
+   included. Require all of these:
+   - The order number (`txn_…`), which `tandem.ink/thanks` shows after
+     checkout. Use it to open the transaction in Paddle.
+   - That the order's address is a plausible slip of the one they want the key
+     sent to (`gmial.com`, a dropped letter). If it isn't, such as an old
+     address a wallet filled in, ask for two of the details below, not one.
+   - A detail the transaction shows and the receipt doesn't. Compare the two
+     before you ask, and never ask for a card number.
+
+   Say only whether it matches, never what the record says. If it doesn't,
+   issue nothing and refund nothing, because a full refund revokes the real
+   buyer's updates. Point them to Paddle's own buyer support
+   (`https://paddle.net`).
+2. **Check the new address works**: write to it and wait for a reply. A second
+   typo would repeat the problem.
+3. **Sign and index a new key** by following §2a, signing to that address in
+   step 2 instead of the one on the order. Do every other step.
+4. **Record it.** In your support records, beside §2a's entry, write "wrong
+   address, replaced by `<new licenseId>`, use `<new address>`". §2a step 1
+   looks for this note, so a later replacement isn't sent to the wrong address.
+5. **Stop updates for the first key**, if §2a step 1 found a `licenseId`: write
+   its tombstone (§7, "Revoking updates") and record it as revoked for another
+   reason. Its AI features keep working for anyone who holds it, because a paid
+   key is only checked by its signature. A Paddle redelivery of the order
+   switches its updates back on, which isn't worth chasing.
+6. **Send the receipt too**, if they want it: attach the invoice PDF from the
+   transaction in Paddle.
+
+Leave the ledger record as it is. A refund finds the order by its number, and
+revokes both keys.
 
 ## 3. The L3 update endpoint (Cloudflare — owner-deployed)
 
@@ -2148,7 +2188,8 @@ For a reversed chargeback, credit or adjustment (`chargeback-reverse`,
 2. Re-`PUT` the live entitlement for the ledger's `licenseId` and every
    `licenseId` under `txnlic:live:<txn_id>:`. For an id whose `txnlic:` value reads `hand-issued` (§2a), write the value your support records hold for
    it, verbatim, unless they mark it "aborted, never sent" or revoked for
-   another reason: leave that one revoked. If the recorded value is "absent"
+   another reason: leave that one revoked. The same goes for the ledger's own
+   `licenseId` when they mark it "wrong address" (§2b). If the recorded value is "absent"
    or "unknown (already revoked)" (a key backfilled under §2a), write what
    `scripts/sign-license.ts` would have, from the recorded `expiresAt`,
    `type` and `version`, as the tombstone paragraph below describes. For every other id the value is fully derivable from
