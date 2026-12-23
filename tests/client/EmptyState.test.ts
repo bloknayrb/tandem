@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EmptyState from "../../src/client/components/EmptyState.svelte";
 import { AI_CTA, type AiChip } from "../../src/client/hooks/useAiReadiness.svelte";
 import type { AiNotice } from "../../src/client/utils/license-ui.js";
-import { DISCONNECT_DEBOUNCE_MS, TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
+import { DISCONNECT_DEBOUNCE_MS, TANDEM_SITE_URL } from "../../src/shared/constants.js";
 
 function makeProps(overrides: Record<string, unknown> = {}) {
   return {
@@ -135,7 +135,7 @@ describe("EmptyState", () => {
       const text = container.textContent ?? "";
       expect(text).not.toMatch(/unlicensed/i);
       expect(text).not.toContain("Activate a license");
-      expect(text).not.toContain(TANDEM_PURCHASE_URL);
+      expect(text).not.toContain(TANDEM_SITE_URL);
     });
 
     it("Open file… fires onOpenFile", async () => {

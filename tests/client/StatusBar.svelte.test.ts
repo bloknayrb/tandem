@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StatusBar from "../../src/client/status/StatusBar.svelte";
-import { TANDEM_PURCHASE_URL } from "../../src/shared/constants.js";
+import { TANDEM_SITE_URL } from "../../src/shared/constants.js";
 
 const baseProps = {
   connected: true,
@@ -85,7 +85,7 @@ describe("StatusBar AI action indicator", () => {
     ]) {
       expect(text).not.toMatch(/unlicensed/i);
       expect(text).not.toContain("Activate a license");
-      expect(text).not.toContain(TANDEM_PURCHASE_URL);
+      expect(text).not.toContain(TANDEM_SITE_URL);
     }
   });
 

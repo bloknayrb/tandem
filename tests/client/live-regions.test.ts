@@ -185,7 +185,9 @@ describe("LicenseBanner live region", () => {
     const text = q(container, "license-trial-banner")?.textContent ?? "";
     expect(text).toContain("to keep Claude when it ends");
     expect(text).not.toContain("keep editing");
-    expect(q(container, "license-trial-buy")).toBeTruthy();
+    // A literal, not TANDEM_PURCHASE_URL: the link must open the checkout, and
+    // comparing against the constant would pass if it went back to the home page.
+    expect(q(container, "license-trial-buy")?.getAttribute("href")).toBe("https://tandem.ink/buy");
   });
 
   // The README promises beta testers who sent feedback a free license; the

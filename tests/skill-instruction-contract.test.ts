@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { WAKE_URL_PRODUCERS } from "../src/server/mcp/wake-url.js";
-import { TANDEM_PURCHASE_URL } from "../src/shared/constants.js";
+import { TANDEM_SITE_URL } from "../src/shared/constants.js";
 import {
   AI_REFUSAL_LOCAL_MODEL_UNLICENSED_MESSAGE,
   AI_REFUSAL_STATE_UNREADABLE_MESSAGE,
@@ -643,7 +643,7 @@ describe("shipped Tandem skill instruction contract", () => {
       expect(m.startsWith(AI_REFUSAL_UNLICENSED_OPENING)).toBe(false);
       expect(m.startsWith(AI_REFUSAL_UNVERIFIABLE_OPENING)).toBe(false);
       expect(m).not.toContain(AI_REFUSAL_UNVERIFIABLE_OPENING);
-      expect(m).not.toContain(TANDEM_PURCHASE_URL);
+      expect(m).not.toContain(TANDEM_SITE_URL);
       expect(m).not.toMatch(/installed|unlicensed|buy|purchase|activate a license/i);
     });
 
@@ -760,7 +760,7 @@ describe("shipped Tandem skill instruction contract", () => {
     // A link written into the skill would reach every reader, paying or not; the
     // refusal message is the only place a purchase link may come from.
     it("carries no purchase link of its own", () => {
-      expect(skill).not.toContain(TANDEM_PURCHASE_URL);
+      expect(skill).not.toContain(TANDEM_SITE_URL);
     });
 
     it("keeps the kind-neutral wake close kind-neutral", () => {
