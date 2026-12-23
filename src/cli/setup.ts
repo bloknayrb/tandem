@@ -477,9 +477,12 @@ async function readTokenOrWarn(): Promise<string | undefined> {
 async function setUpOpencode(
   target: DetectedTarget,
   authToken: string | undefined,
-  withoutWake: boolean,
+  wake: boolean | undefined,
 ): Promise<void> {
   const { configPath, label } = target;
+  const withoutWake = wake === false;
+  if (wake === false) await removeWakePlugin(configPath);
+  if (wake === true) await forgetWakePluginOff(configPath);
   try {
     const res = await applyOpencodeConfig(configPath, { url: TANDEM_MCP_ENDPOINT, authToken });
     console.error(`  \x1b[32m✓\x1b[0m ${label}`);
@@ -581,9 +584,7 @@ async function writeTargets(targets: DetectedTarget[], opts: SetupOptions): Prom
   for (const t of targets) {
     try {
       if (t.kind === "opencode") {
-        if (opts.opencodeWake === false) await removeWakePlugin(t.configPath);
-        if (opts.opencodeWake === true) await forgetWakePluginOff(t.configPath);
-        await setUpOpencode(t, token, opts.opencodeWake === false);
+        await setUpOpencode(t, token, opts.opencodeWake);
         continue;
       }
       if (t.kind === "codex") {
