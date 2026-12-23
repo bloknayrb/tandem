@@ -78,7 +78,7 @@ describe("local-model production wiring (#1123, #2404)", () => {
     const gated = blockAfter(src, "if (BYO_MODELS_ENABLED) {");
 
     // Both primes are called inside the gate…
-    expect(gated).toMatch(/await\s+primeModelStoreCache\(\)/);
+    expect(gated).toMatch(/await\s+primeModelStoreCache\(isStoreReadOnly\(\)\)/);
     expect(count(gated, "primeLocalModelSettings()")).toBe(1);
     // …and the module is imported there too, lazily: a static import at the
     // top of index.ts is harmless today (the module touches no disk at import)
@@ -124,7 +124,7 @@ describe("local-model production wiring (#1123, #2404)", () => {
     );
     // Not in the registry prime's `try`: a `catch` lies between the two.
     const between = gated.slice(
-      gated.indexOf("primeModelStoreCache()"),
+      gated.indexOf("primeModelStoreCache(isStoreReadOnly())"),
       gated.indexOf("primeChatAnswerer()"),
     );
     expect(between).toMatch(/\}\s*catch\s*\(/);
