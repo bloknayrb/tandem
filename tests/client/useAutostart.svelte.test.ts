@@ -155,6 +155,62 @@ describe("createAutostart", () => {
     cleanup();
   });
 
+  it("says that a read failed, which is not the same as not having read yet", async () => {
+    let fail = true;
+    currentInvoke = (async () => {
+      if (fail) throw new Error("Tauri runtime not available");
+      return ok();
+    }) as InvokeFn;
+
+    let active = $state(true);
+    let handle!: ReturnType<typeof createAutostart>;
+    const cleanup = $effect.root(() => {
+      handle = createAutostart(() => active);
+    });
+    expect(handle.loadFailed).toBe(false);
+    await settle();
+    expect(handle.loadFailed).toBe(true);
+
+    // The next read that works takes it back.
+    fail = false;
+    active = false;
+    flushSync();
+    active = true;
+    await settle();
+    expect(handle.status).not.toBeNull();
+    expect(handle.loadFailed).toBe(false);
+    cleanup();
+  });
+
+  it("does not read the OS again when an unrelated setting changes", async () => {
+    // Settings pages read `open` off one context object that is rebuilt on
+    // every settings write, so the gate re-evaluates to the same `true`.
+    let loads = 0;
+    currentInvoke = (async () => {
+      loads += 1;
+      return ok();
+    }) as InvokeFn;
+
+    let context = $state.raw({ open: true, theme: "light" });
+    const cleanup = $effect.root(() => {
+      createAutostart(() => context.open);
+    });
+    await settle();
+    expect(loads).toBe(1);
+
+    context = { open: true, theme: "dark" };
+    await settle();
+    expect(loads).toBe(1);
+
+    // Positive control: a real close and reopen still reads again.
+    context = { open: false, theme: "dark" };
+    await settle();
+    context = { open: true, theme: "dark" };
+    await settle();
+    expect(loads).toBe(2);
+    cleanup();
+  });
+
   it("passes the tray-unavailable signal through so the UI can disable itself", async () => {
     currentInvoke = (async () => ok({ trayAvailable: false })) as InvokeFn;
 

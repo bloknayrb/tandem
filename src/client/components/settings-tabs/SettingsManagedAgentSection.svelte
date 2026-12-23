@@ -165,6 +165,10 @@ async function selectStartMode(mode: AcpStartMode): Promise<void> {
       <div class="acp-error" role="alert" data-testid="settings-managed-agent-error">
         {store.error}
       </div>
+    {:else if store.unavailable}
+      <p class="settings-hint acp-settings-hint" data-testid="settings-managed-agent-unavailable">
+        This choice isn't available on the Tandem server you're connected to.
+      </p>
     {/if}
   </section>
 {/if}

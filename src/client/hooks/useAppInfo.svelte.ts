@@ -25,8 +25,11 @@ export function createAppInfo(getOpen: () => boolean): AppInfoState {
   let info = $state<AppInfoData | null>(null);
   let loading = $state(false);
 
+  // Derived so the effect re-runs when `open` changes, not whenever the object
+  // the caller reads it from is rebuilt.
+  const open = $derived(getOpen());
   $effect(() => {
-    if (!getOpen()) return;
+    if (!open) return;
 
     let cancelled = false;
     const controller = new AbortController();

@@ -90,6 +90,11 @@ export interface AutostartState {
   /** Live OS state. `null` until the first load resolves. */
   readonly status: AutostartStatus | null;
   readonly loading: boolean;
+  /**
+   * The last read of the OS state failed. `status` is `null` then too, so this
+   * is what tells "could not be read" from "not read yet".
+   */
+  readonly loadFailed: boolean;
   /** Human-readable message derived from the redacted error code. */
   readonly error: string | null;
   toggle: (next: boolean) => Promise<void>;
@@ -115,6 +120,7 @@ export function createAutostart(getActive: () => boolean): AutostartState {
   let status = $state<AutostartStatus | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
+  let loadFailed = $state(false);
 
   function applyResult(next: AutostartStatus): void {
     status = next;
@@ -128,12 +134,14 @@ export function createAutostart(getActive: () => boolean): AutostartState {
       // makes every call after the first a resolved-module lookup — memoizing
       // it here would save nothing.
       applyResult(await autostartGetStatus(await loadInvoke()));
+      loadFailed = false;
     } catch {
       // A rejected invoke means the command isn't reachable (non-Tauri build,
       // or a shell that predates the command). Leave `status` null so the
       // caller renders nothing rather than a control that can't work.
       status = null;
       error = null;
+      loadFailed = true;
     } finally {
       loading = false;
     }
@@ -145,8 +153,14 @@ export function createAutostart(getActive: () => boolean): AutostartState {
   // run once as written. A latch would be dead today AND would break the
   // documented contract ("read the OS on every Settings open") if the modal ever
   // became persistently mounted.
+  //
+  // The gate is derived so the effect depends on its VALUE. A settings page
+  // reads `open` off a context object that is rebuilt on every settings write,
+  // and without this each write re-read the OS and disabled the checkbox while
+  // it did.
+  const active = $derived(getActive());
   $effect(() => {
-    if (getActive()) void load();
+    if (active) void load();
   });
 
   const toggle = async (next: boolean): Promise<void> => {
@@ -181,6 +195,9 @@ export function createAutostart(getActive: () => boolean): AutostartState {
     },
     get loading() {
       return loading;
+    },
+    get loadFailed() {
+      return loadFailed;
     },
     get error() {
       return error;
