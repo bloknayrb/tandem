@@ -135,6 +135,16 @@ const ClaudeDesktopIntegration = BaseIntegrationFields.extend({
   apply: ApplyIntent.optional(),
 }).strict();
 
+/** OpenCode. Tandem writes this one's `opencode.json` itself (ADR-060). */
+const OpenCodeIntegration = BaseIntegrationFields.extend({
+  kind: z.literal("opencode"),
+  configPath: AbsolutePath,
+  transport: z.literal("http"),
+  url: LoopbackUrl,
+  apply: ApplyIntent.optional(),
+  workingDirectory: AbsolutePath.optional(),
+}).strict();
+
 /**
  * Generic MCP-capable client (Cursor, Continue.dev, LM Studio, Ollama, etc.).
  * Tandem doesn't auto-configure these — the user wires their client to
@@ -153,15 +163,6 @@ const ClaudeDesktopIntegration = BaseIntegrationFields.extend({
  * `integrations.json` setting `apply: "create"` on an `other-mcp` entry
  * is rejected at parse time, not silently no-op'd at runtime.
  */
-const OpenCodeIntegration = BaseIntegrationFields.extend({
-  kind: z.literal("opencode"),
-  configPath: AbsolutePath,
-  transport: z.literal("http"),
-  url: LoopbackUrl,
-  apply: ApplyIntent.optional(),
-  workingDirectory: AbsolutePath.optional(),
-}).strict();
-
 const OtherMcpIntegration = BaseIntegrationFields.extend({
   kind: z.literal("other-mcp"),
   transport: z.union([z.literal("http"), z.literal("stdio")]),

@@ -58,6 +58,8 @@ export function opencodeConfig(ctx: AcpSpawnContext): Record<string, unknown> {
     agent: { [ctx.agentName]: { mode: "primary", description: "Tandem", permission } },
     // Tandem's own setup writes this entry for an OpenCode the user opens.
     // Left on, this run would hold a second connection that is not its own.
+    // This key also turns off one the user's file has under `mcp.servers`
+    // (measured on 1.19.6 and 2.6.6).
     mcp: { tandem: { type: "remote", url: ctx.mcpUrl, enabled: false } },
   };
 }

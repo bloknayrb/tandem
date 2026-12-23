@@ -479,8 +479,12 @@ describe.skipIf(!realReaperBuilt())("the managed agent under the real reaper", (
       await sup.start();
       await settled();
       expect(starts()).toHaveLength(1);
+      // A switch to the other agent that fails on it keeps the reason on show.
+      expect(await sup.release()).toBe(false);
+      expect(sup.status().lastError).toBe("stop-failed");
       stop.stuck = false;
-      expect(await sup.stop()).toBe(true);
+      expect(await sup.release()).toBe(true);
+      expect(sup.status().lastError).toBeUndefined();
       expect(alive(starts()[0])).toBe(false);
     });
 

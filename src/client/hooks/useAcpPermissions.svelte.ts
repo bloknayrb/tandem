@@ -23,6 +23,9 @@ import { API_BASE } from "../utils/fileUpload";
  *   `<LiveRegion srOnly>` whenever a new permission card arrives.
  */
 
+/** How long after the server refused the stream it is asked for again. */
+export const REFUSED_RETRY_MS = 5_000;
+
 export interface AcpPermissionsStore {
   readonly pending: AcpPermissionRequestView[];
   /** The card and those behind it. */
@@ -58,6 +61,7 @@ export function createAcpPermissionsStore(opts?: {
   let destroyed = false;
   let connectSeq = 0;
   let source: EventSource | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let seenIds = new Set<string>();
 
   function show(next: AcpPermissionsListResponse): void {
@@ -75,6 +79,7 @@ export function createAcpPermissionsStore(opts?: {
 
   function disconnect(): void {
     connectSeq += 1;
+    clearTimeout(retryTimer);
     if (source !== null) {
       source.close();
       source = null;
@@ -106,7 +111,11 @@ export function createAcpPermissionsStore(opts?: {
 
     es.onerror = () => {
       if (destroyed || source !== es) return;
-      // EventSource automatically retries; keep existing state intact.
+      // The browser retries a dropped stream itself, but gives up for good on
+      // one the server refused (too many windows, or no desktop token yet).
+      if (es.readyState !== EventSource.CLOSED) return;
+      disconnect();
+      retryTimer = setTimeout(() => void connect(), REFUSED_RETRY_MS);
     };
   }
 

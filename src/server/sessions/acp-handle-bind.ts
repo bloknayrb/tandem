@@ -102,7 +102,9 @@ export function judgeAcpBind(rawHandle: string | undefined): AcpBindCandidate | 
 }
 
 /** Record the connection once it is registered; false when the spawn ended
- *  meanwhile. The caller sets its owner record in the same synchronous run. */
+ *  meanwhile. The caller sets its owner record in the same synchronous run.
+ *  The spawn's handle is the identity; the transport id only counts which of
+ *  its connections are still open, so nothing outlives the transport. */
 export function confirmAcpBind(candidate: AcpBindCandidate, mcpSessionId: string): boolean {
   const state = current;
   if (!state || state.serial !== candidate.serial) return false;

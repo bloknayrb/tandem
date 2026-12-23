@@ -487,6 +487,18 @@ describe.each([
     expect(oc.woken).toEqual(["second"]);
   });
 
+  it("still tells what a refused message was to tell, once a tool is used again", async () => {
+    const oc = await start();
+    await oc.use(INBOX);
+    oc.refuse(true);
+    frame();
+    await vi.advanceTimersByTimeAsync(SECOND);
+    oc.refuse(false);
+    await oc.use("tandem_tandem_status");
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(oc.woken).toEqual(["main"]);
+  });
+
   it("closes when it is unloaded, and a reload carries on with the same session", async () => {
     const oc = await start();
     await oc.use(INBOX);

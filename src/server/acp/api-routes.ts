@@ -294,8 +294,10 @@ export function registerAcpRoutes(
     }
     const { permissions } = sup;
     const { requestId, optionId, digest } = decision;
-    const allowing =
-      optionId !== undefined && permissions.optionKind(requestId, optionId) === "allow_once";
+    const kind = optionId === undefined ? undefined : permissions.optionKind(requestId, optionId);
+    // Any chosen option that is not one of the card's refusals goes the Allow
+    // way, which checks it: an unknown one is an error, not a silent "no".
+    const allowing = optionId !== undefined && !kind?.startsWith("reject");
     const refusal = allowing ? aiRefusal() : null;
     if (refusal) {
       sendAiRefusal(res, refusal);
