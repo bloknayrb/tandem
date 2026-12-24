@@ -2,14 +2,30 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { REAPER_NOT_FOUND_MARKER } from "../../shared/launcher/contract.js";
+import { type DevAllowanceBuild, devAllowanceBuild } from "../models/dev-allowance-build.js";
+import { isTauriSidecar } from "../platform.js";
+
+/** This install never had a `tandem-reaper`: only the desktop app ships it, so
+ *  reinstalling the npm package cannot help. */
+export class ReaperNeedsDesktopAppError extends Error {
+  override readonly name = "ReaperNeedsDesktopAppError";
+}
+
+/** What the user is told when Claude can't be started for want of a reaper. */
+export function reaperMissingText(err: unknown): string {
+  return err instanceof ReaperNeedsDesktopAppError
+    ? "Only the Tandem desktop app can start Claude for you. With this install, start Claude Code yourself."
+    : "Claude launcher binary missing — reinstall Tandem to restore it.";
+}
 
 /**
  * Resolve the `tandem-reaper` helper binary path for the Claude Code launcher
  * and the managed ACP agent.
- * Extracted from `supervisor.ts` to keep it under its file-size ceiling;
- * resolution order and production guards are unchanged.
+ * Extracted from `supervisor.ts` to keep it under its file-size ceiling.
  */
-export function resolveLauncherReaperPath(): string {
+export function resolveLauncherReaperPath(
+  build: DevAllowanceBuild = devAllowanceBuild(process.argv),
+): string {
   const exeName = process.platform === "win32" ? "tandem-reaper.exe" : "tandem-reaper";
   // TANDEM_REAPER_PATH is honored only in dev/test runtimes — both
   // NODE_ENV !== "production" AND not a Tauri sidecar build. Belt-and-suspenders
@@ -31,8 +47,13 @@ export function resolveLauncherReaperPath(): string {
     const tauriBin = path.join(path.dirname(process.execPath), "binaries", exeName);
     if (fs.existsSync(tauriBin)) return tauriBin;
   }
-  // 3. Dev: top-level reaper crate output.
+  // 3. Dev: top-level reaper crate output. Never in a release build, where the
+  // working folder is wherever the user started `tandem`: a cloned repository
+  // could carry a program at this path, and Tandem would run it.
   const devPath = path.resolve(process.cwd(), "reaper", "target", "release", exeName);
-  if (fs.existsSync(devPath) && process.env.NODE_ENV !== "production") return devPath;
-  throw new Error(`${REAPER_NOT_FOUND_MARKER} (checked ${adjacent})`);
+  if (build !== "release" && fs.existsSync(devPath)) return devPath;
+  const text = `${REAPER_NOT_FOUND_MARKER} (checked ${adjacent})`;
+  throw build === "release" && !isTauriSidecar()
+    ? new ReaperNeedsDesktopAppError(text)
+    : new Error(text);
 }

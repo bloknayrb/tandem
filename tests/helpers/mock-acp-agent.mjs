@@ -116,7 +116,7 @@ async function onPrompt(id, params) {
   log({ prompt: params.prompt.map((b) => b.text).join("") });
   for (const step of takeTurn()) {
     if (step.error) {
-      send({ id, error: { code: -32000, message: step.error } });
+      send({ id, error: { code: -32000, message: step.error, data: step.data } });
       return;
     }
     await play(step);

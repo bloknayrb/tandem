@@ -2394,7 +2394,9 @@ Three placement details diverge from this ADR's own sketch above and from #1118'
 >   preferring streams would evict a session used a second ago to preserve one idle for 29 minutes.
 >   It is also what stops the pin locking a legitimate client out: the cap-exceeding `initialize`
 >   still evicts rather than being refused, and the bridge's new reconnect makes that eviction
->   recoverable. That pairing is the reason both halves ship together.
+>   recoverable. That pairing is the reason both halves ship together. *(Amended 2026-12-24: the
+>   cap spares the connections of the agent Tandem itself runs, up to half the slots. A managed
+>   agent (ADR-060) does not reconnect, so for it eviction was not recoverable.)*
 >
 > - **The stdio bridge re-initializes on a stale session.** Decision 1 chose `404 -32001`
 >   *specifically* so the client would re-handshake, and the MCP spec makes that a client MUST — but
@@ -4444,6 +4446,7 @@ Bryan chose (2026-11-27) to adopt the checks, the bug-class discipline and coloc
 What the flip was waiting for:
 
 - **Windows.** Real 1.19.6 and 2.6.6 ran under `tandem-reaper.exe` on Windows with a stand-in model server: chat, comments, thread replies, cards, Stop, restart and Solo passed on both. One limit, on 1.x only: its very first start downloads helper files, and until that ends it can ignore Cancel. Tandem then stops it after ten seconds and starts it again. An npm install was found and run, and no OpenCode or reaper process was left after Stop, or after Tandem's own server was killed, on either version.
+- **Only the desktop app runs it.** The npm package ships no `tandem-reaper`, so there the start fails with `needs-desktop-app` (2026-12-24; before, it said to reinstall).
 - **Install channels.** `npm install -g opencode-ai` puts only script shims on PATH, which cannot be spawned without a shell. `resolveOpencodeLaunch` now starts the `opencode.exe` inside that npm package (`opencode-ai` 1.15.1 and later; earlier ones hold a script there, and Settings says OpenCode could not be started). The installers that put an `.exe` on PATH need nothing.
 - **Permission round trip, licence and Solo.** Run against real OpenCode 1.19.6 and 2.6.6 on Linux with a stand-in model server, and in `tests/server/acp/`. **Not run:** a turn with a signed-in account at a real model provider.
 

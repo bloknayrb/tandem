@@ -248,6 +248,10 @@ describe("flag on: the bind fact (R3)", () => {
     await boot("1");
     const spawn = startedSpawn();
     const bound = await initialize(withHandle(LIVE, SID));
+    // The cap spares Tandem's own Claude, up to half the slots.
+    for (let i = 0; i < 16; i++) await initialize({});
+    expect(bindOf(bound)).toBe(spawn.serial);
+    for (let i = 0; i < 8; i++) await initialize(withHandle(LIVE, SID));
     for (let i = 0; i < 16; i++) await initialize({});
     expect(bindOf(bound)).toBeUndefined();
     expect(ownerHandleBindSnapshotForTests().spawns[0].bound).not.toContain(bound);

@@ -77,7 +77,11 @@ export type AcpErrorCode =
   | "cli-missing"
   | "cli-unusable"
   | "reaper-missing"
+  /** Only the desktop app ships what runs the agent. */
+  | "needs-desktop-app"
   | "auth-required"
+  /** The agent's model provider says a limit is reached or credit is gone. */
+  | "usage-limit"
   | "handshake-failed"
   | "protocol-error"
   | "crashed"

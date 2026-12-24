@@ -12,11 +12,11 @@ function textFor(notice: AcpNotice): string {
     case "no-answer":
       return "OpenCode finished without answering in Tandem.";
     case "stopped":
-      return acpStoppedText(notice.failure.code);
+      return `${acpStoppedText(notice.failure.code)}${notice.changed ? " It had already made changes." : ""}`;
     case "turn-failed": {
       const what =
         notice.reason === "timed-out"
-          ? "OpenCode stopped responding while it was working."
+          ? "OpenCode stopped responding while it was working. Its model provider may be slow or over its usage limit."
           : "OpenCode ran into a problem while it was working.";
       return notice.changed
         ? `${what} It had already made changes, so Tandem did not start it over.`

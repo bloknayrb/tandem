@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **OpenCode run by Tandem is no longer cut off by another app.** Tandem keeps up to 16 connections and, when full, closes the one that has been quiet longest. An app that kept opening new ones could push out the OpenCode Tandem runs while it was thinking, and Tandem then stopped it before it had answered. Tandem no longer closes the connection of the assistant it runs to make room, whether that is OpenCode or Claude. Claude did reconnect, but its next step came seconds late.
+- **Tandem says when OpenCode's model has reached a usage limit.** It used to say only that OpenCode ran into a problem, and it tried again although that could not help. OpenCode 1 often waits for the limit without a word; after two tries of a few minutes each, Tandem says that a usage limit may be the cause.
+- **The npm version says that only the desktop app can run OpenCode for you.** It used to tell you to reinstall Tandem, which could not help. The same goes for starting Claude.
+- **Choosing or controlling the assistant from the wrong window gives the right reason.** The error used to talk about local-model settings.
+
+### Security
+
+- **The npm version no longer looks in the folder you start it from for the helper that runs the assistant.** A folder made for the purpose could have had a program of its own run there. The desktop app always has the helper, so it never looked.
+
 ## [1.2.1] - 2026-12-23
 
 ### What's New

@@ -1,6 +1,8 @@
 import { AcpPromptResultSchema, type AcpSessionUpdateParams } from "./protocol.js";
 import { type AcpTransport, AcpTransportClosedError } from "./transport.js";
 
+type AcpUpdate = AcpSessionUpdateParams["update"];
+
 /**
  * One turn of the managed agent (ADR-060): one prompt, settled exactly once.
  *
@@ -13,7 +15,13 @@ export const ACP_WAKE_PROMPT =
   "Something is waiting for you in Tandem. Call tandem_checkInbox (passing back the cursor from your last call, if you have one), then handle each item: answer a chat message with tandem_reply, and a comment with tandem_annotationReply in its own thread. Only what you send through those tools reaches the user; anything you write here is not shown. When the inbox is empty, stop.";
 
 export type AcpCancelledBy = "user" | "gate";
-export type AcpTurnFailure = "crashed" | "timed-out" | "auth-required" | "error";
+/** Refusals of the agent's model provider that only the user can put right. */
+export type AcpProviderRefusal = "auth-required" | "usage-limit";
+export type AcpTurnFailure = "crashed" | "timed-out" | "error" | AcpProviderRefusal;
+
+export function isProviderRefusal(reason: AcpTurnFailure): reason is AcpProviderRefusal {
+  return reason === "auth-required" || reason === "usage-limit";
+}
 
 export type AcpTurnOutcome =
   | { kind: "done" }
@@ -57,12 +65,19 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   "tandem_open",
 ]);
 
+/** The agent's own retry of its model; no `limit` when it says nothing of why. */
+export interface AcpModelRetry {
+  limit?: boolean;
+}
+
 export interface AcpTurnDeps {
   transport: AcpTransport;
   sessionId: string;
   tandemTool: (call: { title?: string; name?: string }) => string | null;
-  /** Whether the agent's error says the user must sign in to it first. */
-  needsSignIn: (message: string) => boolean;
+  /** What the agent's error means. Must not throw: it is given whatever came. */
+  classifyError: (err: unknown) => AcpProviderRefusal | "error";
+  /** Set when the update only says the agent is asking its model again. */
+  modelRetry: (update: AcpUpdate) => AcpModelRetry | null;
   /** The agent ignored a cancel; its child must go. */
   onStuck: () => void;
   timings?: AcpTurnTimings;
@@ -70,7 +85,7 @@ export interface AcpTurnDeps {
 
 export interface AcpTurn {
   readonly settled: Promise<AcpTurnResult>;
-  noteUpdate(update: AcpSessionUpdateParams["update"]): void;
+  noteUpdate(update: AcpUpdate): void;
   /** A card is up: the agent is waiting for the user, not stuck. */
   setPaused(paused: boolean): void;
   cancel(by: AcpCancelledBy): void;
@@ -85,6 +100,8 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
   let replied = false;
   let changed = false;
   let paused = false;
+  /** The last thing heard was a retry against a limit. */
+  let limited = false;
   let over = false;
   /** Decided by us before the agent answered: it wins over what it answers. */
   let ended: AcpTurnOutcome | undefined;
@@ -96,7 +113,7 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
     clearTimeout(timer);
     if (paused) return;
     timer = setTimeout(
-      () => end({ kind: "failed", reason: "timed-out" }),
+      () => end({ kind: "failed", reason: limited ? "usage-limit" : "timed-out" }),
       calls.size > 0 ? timings.toolMs : timings.quietMs,
     );
   };
@@ -109,7 +126,7 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
     timer = setTimeout(deps.onStuck, timings.cancelMs);
   };
 
-  const noteToolCall = (update: AcpSessionUpdateParams["update"]): void => {
+  const noteToolCall = (update: AcpUpdate): void => {
     const id = update.toolCallId;
     if (!id) return;
     // Completion comes without the tool's name, so it is kept from the start.
@@ -136,8 +153,7 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
       return { kind: "done" };
     } catch (err) {
       if (err instanceof AcpTransportClosedError) return { kind: "failed", reason: "crashed" };
-      const signIn = deps.needsSignIn(err instanceof Error ? err.message : "");
-      return { kind: "failed", reason: signIn ? "auth-required" : "error" };
+      return { kind: "failed", reason: deps.classifyError(err) };
     }
   };
 
@@ -152,6 +168,13 @@ export function startAcpTurn(deps: AcpTurnDeps): AcpTurn {
     settled,
     noteUpdate: (update) => {
       if (over) return;
+      const retry = deps.modelRetry(update);
+      if (retry) {
+        // No sign of life: an agent can retry a limit for hours.
+        limited = retry.limit ?? limited;
+        return;
+      }
+      limited = false;
       if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
         noteToolCall(update);
       }
