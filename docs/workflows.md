@@ -430,11 +430,11 @@ tandem_edit({ from: 0, to: 0, newText: "# Draft Outline\n\n1. Introduction\n2. A
 → Content appears in the scratchpad tab
 ```
 
-The user can edit alongside Claude in real-time. To keep the work, use **Save As** (`Ctrl+Shift+S`) — it turns the scratchpad into a real file. Closing a scratchpad tab that has content asks for confirmation first, and confirming discards the text. If the app or browser window closes instead, the unsaved text is kept in local storage and restored into the next new scratchpad; its annotations are not kept.
+The user can edit alongside Claude in real-time. To keep the work, use **Save As** (`Ctrl+Shift+S`) — it turns the scratchpad into a real file. Closing a scratchpad tab that has content asks for confirmation first, and confirming discards the text. If the app or browser window closes instead, or Tandem restarts, the scratchpad reopens with its text and annotations.
 
 **Notes:**
 - Each `Ctrl+N` / `tandem_scratchpad` call creates a new scratchpad with a unique ID
-- Scratchpads are excluded from session restore and channel events (Claude is not notified of scratchpad opens/closes)
+- Scratchpads reopen after a restart, and are excluded from channel events (Claude is not notified of scratchpad opens/closes)
 - Multiple scratchpads can be open simultaneously
 
 ## Related
